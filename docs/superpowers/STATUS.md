@@ -1,5 +1,13 @@
 # Where Sentinel stands
 
+> **Branch `rewrite/rust`: Rust rewrite in progress.** Everything below describes the Go version on `main` and is kept only for reference.
+> Read these first, in order:
+> 1. `docs/superpowers/specs/2026-12-06-rust-rewrite-design.md`: the design (DRAFT until the owner approves it)
+> 2. `docs/superpowers/plans/2026-12-06-rust-core-server.md`: the headless server, built first
+> 3. `docs/superpowers/plans/2026-12-06-ui-design-mockups.md`: the mockups the owner must approve before any UI code is written
+>
+> Never push to or merge into `main` or `dev` from this work. Task 1 of the core server plan replaces this file.
+
 Updated 2026-10-07. Read this first when picking the work up on another machine.
 
 ## Branches
