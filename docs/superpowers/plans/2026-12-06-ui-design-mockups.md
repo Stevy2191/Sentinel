@@ -71,6 +71,7 @@
   - **Incident page:** the error message prominent; the timeline (opened → notified (Discord, ntfy) → acknowledged by `admin` → note → resolved); the last 20 results; affected dependents; Acknowledge and Add note.
   - **Add/edit monitor:** inline validation errors shown on two fields.
   - **Settings, agents section:** shows "agent coming in phase 2" placeholder states, with the create-agent dialog that shows the token once.
+  - **Alerts off:** two monitors (`core-switch`, `edge-router`) shown as silent parents with a muted-bell icon and "alerts off" in the overview row and the detail header. The add/edit form has the "Send alerts" toggle with one line of help: "Turn off when another tool already alerts on this; it still works as a parent."
   - **Empty states:** no monitors yet; no incidents; no channels configured, with a nudge to add one, because alerts are the point.
 - [ ] **Step 3:** Check every page at 390px and 1280px, and fix overflow and truncation (Review Focus 4).
 - [ ] **Step 4:** Commit with the message `design: full v1 mockups in the chosen direction`.

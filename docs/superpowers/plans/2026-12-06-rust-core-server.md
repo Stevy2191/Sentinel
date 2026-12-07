@@ -111,7 +111,7 @@
 - Produces (in `model.rs`):
   - `enum Status { Up, Down, Warning }` (serde lowercase; `to_db() -> i64` with 1/0/2; `from_db`)
   - `enum MonitorSpec`, serde `tag = "kind"`, snake_case, with variants `Http(HttpSpec)`, `Tcp(TcpSpec)`, `Ping(PingSpec)`, `Dns(DnsSpec)`, `Tls(TlsSpec)`, `Domain(DomainSpec)`, `Push(PushSpec)`, `Agent { agent_id: i64 }`. The field names and defaults are exactly those in §6, filled by serde defaults.
-  - `struct Monitor { id, name, spec: MonitorSpec, interval_s: u32, timeout_s: u32, retries: u8, retry_interval_s: u32, paused: bool, group_name: Option<String>, parent_id: Option<i64>, agent_id: Option<i64>, push_token: Option<String>, sla_target: Option<f64>, external_url: Option<String>, created_at, updated_at }`
+  - `struct Monitor { id, name, spec: MonitorSpec, interval_s: u32, timeout_s: u32, retries: u8, retry_interval_s: u32, paused: bool, group_name: Option<String>, parent_id: Option<i64>, agent_id: Option<i64>, push_token: Option<String>, sla_target: Option<f64>, external_url: Option<String>, alerts_enabled: bool, created_at, updated_at }` (`alerts_enabled` defaults to true when omitted from API input)
   - `struct NewMonitor` (the same fields without id or timestamps; push_token is generated)
   - `fn validate(&NewMonitor) -> Result<(), FieldErrors>`, where `FieldErrors = BTreeMap<String, String>`. It applies every rule in §6.
 - Produces (in `db/monitors.rs`): `insert`, `get`, `list`, `update`, `delete`, `set_paused`, `list_active_server_run` (not paused and `agent_id IS NULL`), `get_by_push_token`, and `ancestors(id) -> Vec<i64>` (used for the cycle check).
@@ -121,6 +121,7 @@
   - `validate_rejects`, a table of cases, each asserting the field key: interval 19 → `interval_s`; timeout ≥ interval → `timeout_s`; `ftp://` URL → `spec.url`; domain interval 3600 → `interval_s`; retries 11 → `retries`
   - `parent_cycle_rejected`: A→B, then setting B's parent to A errors on `parent_id`
   - `crud_roundtrip` on `Db::open_memory`
+  - `alerts_enabled_defaults_true`: `NewMonitor` JSON without the field gives true, and it round-trips false through the DB
   - `push_token_unique_and_only_for_push`
 - [ ] **Step 2:** Run them. Expected: FAIL.
 - [ ] **Step 3:** Implement. Expected status strings parse as comma-separated codes and ranges (`"200-299,301"`) via `fn parse_status_set(&str) -> Result<Vec<RangeInclusive<u16>>>`.
@@ -308,6 +309,8 @@
     - `email_via_stub_transport`: use lettre's stub or file transport behind `Deliver`, or a minimal local SMTP sink
   - routing:
     - `routes_to_applies_to_all_plus_linked`
+    - `alerts_off_sends_nothing`: a monitor with `alerts_enabled=false` goes Down and recovers → zero requests on any channel. The incident still opens and resolves, and its timeline has one `note` event whose detail contains `"alerts are off"`.
+    - `silent_parent_still_suppresses_children`: the parent (alerts off) and 3 children (alerts on) all go down → zero requests, and every child incident has `suppressed_by_parent = true`. The parent recovers while one child is still down → exactly one Down message for that child.
     - `disabled_channel_skipped`
   - batching, with paused time:
     - `batch_window_combines_into_digest`: 3 jobs inside 10 s → one request

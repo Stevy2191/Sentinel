@@ -112,7 +112,7 @@ The database runs with `journal_mode=WAL`, `foreign_keys=ON`, `busy_timeout=5000
 
 | Table | Purpose / key columns |
 |---|---|
-| `monitors` | `id`, `name`, `kind`, `spec` (JSON, typed per kind), `interval_s`, `timeout_s`, `retries`, `retry_interval_s`, `paused`, `group_name`, `parent_id` (FK monitors, nullable), `agent_id` (FK agents, nullable: NULL means the server runs it), `push_token` (push kind only, unique), `sla_target` (e.g. 99.9, nullable), `external_url`, `created_at`, `updated_at` |
+| `monitors` | `id`, `name`, `kind`, `spec` (JSON, typed per kind), `interval_s`, `timeout_s`, `retries`, `retry_interval_s`, `paused`, `group_name`, `parent_id` (FK monitors, nullable), `agent_id` (FK agents, nullable: NULL means the server runs it), `push_token` (push kind only, unique), `sla_target` (e.g. 99.9, nullable), `external_url`, `alerts_enabled` (bool, default true; see §8), `created_at`, `updated_at` |
 | `check_results` | `monitor_id`, `ts`, `status` (0 down, 1 up, 2 warning), `latency_ms` (nullable), `message` (NULL when up). Index `(monitor_id, ts)`. Raw data. |
 | `rollups_hourly`, `rollups_daily` | `monitor_id`, `bucket_ts`, `checks`, `up`, `down`, `warning`, `latency_avg_ms`, `latency_p95_ms`, `latency_max_ms`. PK `(monitor_id, bucket_ts)`, `WITHOUT ROWID`. |
 | `monitor_state` | `monitor_id` PK, `status`, `since`, `consecutive_failures`, `last_check_at`, `last_message`. The incident engine's persisted state, so a restart doesn't re-alert. |
@@ -214,7 +214,9 @@ The input is the monitor's `MonitorState`, a `ProbeResult`, `now`, and a context
 5. **Parent Down when a child goes Down:** the incident opens with
    `suppressed_by_parent = true` and no notification is sent. The parent's Down
    notification lists suppressed children ("plus 12 dependent monitors"). If the parent
-   recovers and the child is still down, the child is notified then.
+   recovers and the child is still down, the child is notified then. Children are
+   suppressed the same way when the parent has alerts off (§8). Sentinel then sends
+   nothing, and the other tool that owns the parent sends the one alert.
 6. **Restart:** state is loaded from `monitor_state` and open incidents. Open incidents
    are the truth; a restart never re-sends an alert.
 
@@ -233,6 +235,13 @@ computed from check counts. Check counts and latency come from rollups.
   - `telegram`: bot token, chat id
 - **Routing:** a monitor notifies every channel where `applies_to_all` is set, plus the
   channels linked to it in `monitor_channels`.
+- **Alerts off** (`alerts_enabled = false`): the monitor is still checked, still opens
+  and resolves incidents (so it still counts for uptime and reports), and still acts as
+  a parent. It never sends a notification. This avoids double alerts: a switch or
+  router that a dedicated network tool already alerts on is added to Sentinel only as a
+  silent parent. Its incident timeline gets one `note` event saying alerts are off
+  for this monitor, so the missing notification has an explanation. The UI marks such
+  monitors with a muted-bell icon and the words "alerts off".
 - **Content:** every message carries the monitor name and status (DOWN, RECOVERED,
   WARNING, WARNING CLEARED), the target, the probe message, the start time and (on
   recovery) the duration, a link `{base_url}/incidents/{id}`, and the suppressed-children
