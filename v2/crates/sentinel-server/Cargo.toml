@@ -4,10 +4,12 @@ description = "Sentinel 2 central server"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+repository.workspace = true
 rust-version.workspace = true
 
 [dependencies]
 sentinel-core.workspace = true
+sentinel-store.workspace = true
 anyhow.workspace = true
 axum.workspace = true
 serde_json.workspace = true

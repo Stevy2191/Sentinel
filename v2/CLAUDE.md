@@ -70,7 +70,9 @@ For small IT teams and homelabs alike.
 ```
 cargo fmt --all --check
 cargo clippy --all-targets --locked -- -D warnings
-cargo test --locked
+cargo test --locked                  # database tests skip without a database
+./scripts/test-db.sh                 # all tests against a throwaway TimescaleDB (Docker)
+./scripts/test-db.sh --prepare       # refresh .sqlx/ after changing a query or migration
 cd web && npm ci && npx tsc --noEmit && npx eslint src --max-warnings 0 && npx vite build
 ```
 
@@ -82,10 +84,15 @@ Never run npm as root. Simulator for SNMP work: `deploy/snmpsim` (`SNMPSIM_VERSI
 | --- | --- |
 | `crates/sentinel-core` | Wire types shared by server and agent |
 | `crates/sentinel-server` | Central server (axum) |
+| `crates/sentinel-store` | Database: sqlx pool, migration runner, queries (see `docs/dev/database.md`) |
+| `migrations/` | SQL migrations `NNNN_name.sql`; never edit one already on `v2` |
+| `.sqlx/` | Cached query metadata so builds need no database; commit it |
+| `scripts/` | `test-db.sh` (tests against a throwaway TimescaleDB) |
+| `help/` | Help articles (Markdown) for administrators and users |
 | `crates/sentinel-agent` | Linux and Windows agent; footprint budget under 2 % CPU, 64 MB, ~10 MB binary |
 | `web/` | React UI; kit in `web/src/ui` |
 | `spikes/` | Throwaway experiments and their findings |
-| `docs/` | Plan and feature list (source of truth), phase plans in `docs/plans/`, page designs in `docs/mockups/` |
+| `docs/` | Plan and feature list (source of truth), phase plans in `docs/plans/`, page designs in `docs/mockups/`, developer notes in `docs/dev/` |
 
 ## UI conventions
 

@@ -22,12 +22,41 @@ jobs:
     defaults:
       run:
         working-directory: v2
+    services:
+      # Throwaway TimescaleDB for the database integration tests; same image
+      # as scripts/test-db.sh.
+      db:
+        image: timescale/timescaledb:2.30.1-pg16
+        env:
+          POSTGRES_USER: sentinel
+          POSTGRES_PASSWORD: test
+          POSTGRES_DB: sentinel
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U sentinel -d sentinel"
+          --health-interval 2s --health-timeout 5s --health-retries 30
     env:
       CARGO_TERM_COLOR: always
+      # Query macros use the committed .sqlx/ cache, never a live database.
+      SQLX_OFFLINE: "true"
+      SENTINEL_TEST_DATABASE_URL: postgres://sentinel:test@127.0.0.1:5432/sentinel?sslmode=disable
+      # Database tests fail instead of skipping when the database is missing.
+      SENTINEL_TEST_REQUIRE_DB: "1"
     steps:
       - uses: actions/checkout@v4
       - name: Toolchain
-        run: rustup show active-toolchain
+        run: rustup show active-toolchain && rustc --version
+      - name: Wait for the database
+        # The image starts a temporary server for initdb and then the real
+        # one; both pass pg_isready, so wait for the second "ready" line.
+        run: |
+          for _ in $(seq 1 120); do
+            n="$(docker logs ${{ job.services.db.id }} 2>&1 | grep -c 'database system is ready to accept connections' || true)"
+            [ "${n:-0}" -ge 2 ] && exit 0
+            sleep 0.5
+          done
+          echo "TimescaleDB did not become ready" >&2
+          exit 1
       - uses: actions/cache@v4
         with:
           path: |
@@ -38,6 +67,55 @@ jobs:
       - run: cargo fmt --all --check
       - run: cargo clippy --all-targets --locked -- -D warnings
       - run: cargo test --locked
+
+  sqlx:
+    # The .sqlx/ query cache must match the queries and the migrations.
+    # If this fails, run ./scripts/test-db.sh --prepare and commit .sqlx/.
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: v2
+    services:
+      db:
+        image: timescale/timescaledb:2.30.1-pg16
+        env:
+          POSTGRES_USER: sentinel
+          POSTGRES_PASSWORD: test
+          POSTGRES_DB: sentinel
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U sentinel -d sentinel"
+          --health-interval 2s --health-timeout 5s --health-retries 30
+    env:
+      CARGO_TERM_COLOR: always
+      DATABASE_URL: postgres://sentinel:test@127.0.0.1:5432/sentinel?sslmode=disable
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            ~/.cargo/bin/sqlx
+            ~/.cargo/bin/cargo-sqlx
+            v2/target
+          key: v2-sqlx-${{ runner.os }}-${{ hashFiles('v2/Cargo.lock') }}
+      - name: Install sqlx-cli
+        run: |
+          command -v cargo-sqlx >/dev/null ||
+            cargo install sqlx-cli --version 0.9.1 --no-default-features --features postgres,rustls --locked
+      - name: Wait for the database
+        run: |
+          for _ in $(seq 1 120); do
+            n="$(docker logs ${{ job.services.db.id }} 2>&1 | grep -c 'database system is ready to accept connections' || true)"
+            [ "${n:-0}" -ge 2 ] && exit 0
+            sleep 0.5
+          done
+          echo "TimescaleDB did not become ready" >&2
+          exit 1
+      - run: sqlx migrate run --source migrations
+      - run: cargo sqlx prepare --workspace --check -- --all-targets
 
   web:
     runs-on: ubuntu-latest
