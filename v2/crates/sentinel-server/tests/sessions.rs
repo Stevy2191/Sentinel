@@ -154,9 +154,22 @@ async fn me(state: &AppState, cookie: &str) -> Result<StatusCode> {
     .status)
 }
 
+/// Marks sessions waiting for the second step as done. The second step
+/// itself is tested in `tests/mfa.rs`; these tests are about sessions.
+async fn skip_mfa(state: &AppState) -> Result<()> {
+    sqlx::query(
+        "UPDATE sessions SET mfa_pending = false, mfa_at = now(), expires_at = now() + interval '30 days'
+         WHERE mfa_pending",
+    )
+    .execute(state.store.pool())
+    .await?;
+    Ok(())
+}
+
 async fn signed_in(state: &AppState, name: &str) -> Result<String> {
     let r = sign_in(state, name, PASSWORD).await?;
     assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    skip_mfa(state).await?;
     r.cookie().ok_or_else(|| anyhow::anyhow!("no cookie"))
 }
 
@@ -186,7 +199,20 @@ async fn signing_in_sets_a_strict_http_only_cookie() -> Result<()> {
         assert!(line.contains(part), "{part} missing in {line}");
     }
     assert!(!line.contains("Secure"), "plain HTTP cannot keep a Secure cookie");
+    assert_eq!(ok.body["next"], "mfa_setup");
     let cookie = ok.cookie().unwrap_or_default();
+    // The password alone is not a sign-in: the second step is still due.
+    let pending = call(
+        app(state.clone()),
+        "10.20.1.50:40000",
+        get_req("/api/v2/auth/me", Some(&cookie))?,
+    )
+    .await?;
+    assert_eq!(
+        (pending.status, pending.code()),
+        (StatusCode::UNAUTHORIZED, "mfa_required")
+    );
+    skip_mfa(&state).await?;
     assert_eq!(me(&state, &cookie).await?, StatusCode::OK);
     let anon = call(
         app(state.clone()),

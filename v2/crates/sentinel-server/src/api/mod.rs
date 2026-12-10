@@ -62,7 +62,13 @@ pub struct AppState {
         auth::sign_out,
         auth::sign_out_everywhere,
         auth::me,
-        auth::change_password
+        auth::change_password,
+        auth::mfa_status,
+        auth::mfa_verify,
+        auth::mfa_authenticator_setup,
+        auth::mfa_authenticator_confirm,
+        auth::mfa_step_up,
+        auth::mfa_recovery_codes
     ),
     components(schemas(
         ErrorBody,
@@ -71,7 +77,13 @@ pub struct AppState {
         auth::SignInRequest,
         auth::SessionView,
         auth::UserView,
-        auth::ChangePasswordRequest
+        auth::ChangePasswordRequest,
+        auth::SignInView,
+        auth::NextStep,
+        auth::MfaCodeRequest,
+        auth::RecoveryCodesView,
+        crate::accounts::mfa::MfaStatus,
+        crate::accounts::mfa::TotpSetup
     )),
     tags(
         (name = "system", description = "Server status and API description"),

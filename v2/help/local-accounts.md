@@ -15,8 +15,8 @@ up later in Configure > Integrations.
   appeared in public data breaches, because attackers try those first.
 - **Not one of your last five passwords** for this account.
 
-A second step (an authenticator app or a passkey) is always required as
-well; see the MFA article once it is set up.
+A second step (an authenticator app, later also a passkey) is always
+required as well; see [Two-step sign-in](two-step-sign-in.md).
 
 ## How the breached-password check works
 

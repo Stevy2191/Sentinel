@@ -248,6 +248,11 @@ pub struct Settings {
 }
 
 impl Settings {
+    /// The key ring, for other secrets kept in the database (MFA secrets).
+    pub fn keys(&self) -> &KeyRing {
+        &self.keys
+    }
+
     /// A settings service over the store, sealing secrets with `keys`.
     pub fn new(store: Store, keys: Arc<KeyRing>) -> Self {
         Self { store, keys }

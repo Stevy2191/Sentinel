@@ -8,8 +8,9 @@ Sentinel says only that the sign-in failed, so nobody can find out which
 accounts exist. A lockout lasts 15 minutes. See
 [Local accounts and passwords](local-accounts.md).
 
-A second step (authenticator app or passkey) will be asked for as well
-once multi-factor sign-in is set up.
+After the password, Sentinel asks for a code from your authenticator app
+(or a recovery code). The first time, it helps you set the app up. See
+[Two-step sign-in](two-step-sign-in.md).
 
 ## How long you stay signed in
 

@@ -51,16 +51,16 @@ hourly task in `main.rs` deletes expired and revoked sessions.
 
 | Route | What |
 | --- | --- |
-| `POST /api/v2/auth/sign-in` | `{username, password}`; 401 `invalid_credentials` for wrong, unknown or locked (one message), 403 `account_disabled` only after a right password |
-| `POST /api/v2/auth/sign-out` | Ends this session; always 204 and clears the cookie |
+| `POST /api/v2/auth/sign-in` | `{username, password}`; starts a session waiting for the second step (`next`: `mfa` or `mfa_setup`); 401 `invalid_credentials` for wrong, unknown or locked (one message), 403 `account_disabled` only after a right password |
+| `POST /api/v2/auth/sign-out` | Ends this session (pending ones too); always 204 and clears the cookie |
+| `/api/v2/auth/mfa/*` | The second step, authenticator setup, step-up, recovery codes (see `mfa.md`) |
 | `POST /api/v2/auth/sign-out-everywhere` | Deletes all of the user's sessions (API tokens are kept) |
 | `GET /api/v2/auth/me` | The signed-in user (works while a password change is pending) |
 | `POST /api/v2/auth/password` | `{current_password, new_password}`; 422 with `fields`; ends every other session and sets a new cookie here |
 
-## For B3 (MFA)
+## The second step (B3)
 
-Sign-in currently creates a full session after the password. B3 makes it
-two steps: the password step should create a session marked as waiting
-for MFA (a new column), which `SignedIn` refuses until the second step.
-The wrong-current-password check on `/auth/password` counts toward
-lockout, so a stolen session cannot be used to guess the password.
+Sign-in is two steps; see `mfa.md`. A session waiting for the second step
+(`mfa_pending`) is refused by `SignedIn` with 401 `mfa_required`. The
+wrong-current-password check on `/auth/password` counts toward lockout, so
+a stolen session cannot be used to guess the password.

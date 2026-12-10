@@ -6,7 +6,9 @@
 //! `v2/docs/dev/accounts.md`; user-facing: `v2/help/local-accounts.md`.
 
 pub mod breach;
+pub mod mfa;
 pub mod password;
+pub mod totp;
 
 use secrecy::{ExposeSecret, SecretString};
 use sentinel_store::audit::{self, Actor, ActorKind, AuditEvent, Change, ChangeAction, Origin, Outcome};
@@ -61,6 +63,9 @@ pub enum AccountError {
     /// Hashing failure.
     #[error(transparent)]
     Hash(#[from] HashError),
+    /// Randomness or sealing failed.
+    #[error("generating or sealing a secret failed: {0}")]
+    Random(String),
     /// Reading a file failed.
     #[error("reading the file failed: {0}")]
     Io(#[from] std::io::Error),

@@ -1,0 +1,59 @@
+# Multi-factor sign-in (developer notes)
+
+Code: `crates/sentinel-server/src/accounts/{totp,mfa}.rs`, endpoints in
+`src/api/auth.rs`, store in `crates/sentinel-store/src/mfa.rs`. Schema:
+`migrations/0005_mfa.sql`. Tests: `crates/sentinel-server/tests/mfa.rs`.
+User-facing: `v2/help/two-step-sign-in.md`.
+
+## Flow
+
+1. `POST /auth/sign-in` checks the password and starts a session with
+   `mfa_pending = true` (10-minute lifetime). The answer says
+   `next: "mfa"` or `next: "mfa_setup"`.
+2. A pending session is accepted only by the `MfaPending` extractor
+   (`/auth/mfa/verify`, `/auth/mfa/authenticator`, `.../confirm`, and
+   sign-out). `SignedIn`/`CurrentUser` answer 401 `mfa_required`.
+3. On success the pending session is **deleted and a new full session
+   created** (new token, `mfa_at = now()`), so a token seen before the
+   second step is worth nothing after it.
+
+## TOTP
+
+- RFC 6238, HMAC-SHA1, 6 digits, 30 s, one step of drift each way
+  (`totp.rs`, tested against the RFC vectors). 160-bit secrets.
+- Secrets are sealed with the `KeyRing` (`Settings::keys()`), context
+  `mfa_totp:<user id>`, stored in `mfa_totp.secret_sealed`.
+- **Replay:** `last_used_step` holds the newest step accepted;
+  `use_totp_step` updates it only when the new step is greater, in one
+  `UPDATE`, so two requests with the same code cannot both pass.
+- Setup: `begin_totp` stores an unconfirmed secret (replacing an
+  unconfirmed one); `confirm_totp` needs a code and returns 10 recovery
+  codes. A confirmed secret cannot be replaced through the API (admin
+  reset comes with user management).
+
+## Recovery codes
+
+80 random bits each, shown as `xxxx-xxxx-xxxx-xxxx`; stored as SHA-256
+of the lowercase letters and digits (so dashes, spaces and case do not
+matter). One use each (`used_at`).
+
+## Lockout
+
+5 wrong second steps in a row (`users.failed_mfa`) lock the account for
+15 minutes through the same `locked_until` as passwords. A pending session
+that hits the lock is deleted.
+
+## Step-up
+
+`RecentMfa` extractor: a `CurrentUser` whose session passed the second
+step within `STEP_UP_SECONDS` (5 minutes), else 403
+`mfa_step_up_required`. The UI asks for a code and calls
+`POST /auth/mfa/step-up`, which sets `sessions.mfa_at`, then retries.
+Use `RecentMfa` for every write feature that the plan says needs "MFA
+again before this action".
+
+## Audit actions
+
+`auth.mfa` (success, failure, denied; `detail.method` authenticator or
+recovery_code), `auth.mfa_enrolled`, `auth.recovery_codes_regenerated`,
+`auth.lockout` (`detail.step = "mfa"`).

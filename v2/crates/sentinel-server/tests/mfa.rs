@@ -1,0 +1,484 @@
+//! HTTP tests for multi-factor sign-in (task B3), against a test database
+//! (they skip without one; see `scripts/test-db.sh`).
+
+use std::net::SocketAddr;
+use std::sync::Arc;
+
+use anyhow::{Result, anyhow};
+use axum::Router;
+use axum::body::Body;
+use axum::extract::ConnectInfo;
+use axum::http::{HeaderMap, Request, StatusCode, header};
+use axum::routing::post;
+use http_body_util::BodyExt;
+use secrecy::SecretString;
+use sentinel_server::accounts::breach::BreachChecker;
+use sentinel_server::accounts::password::Hasher;
+use sentinel_server::accounts::totp::{code_at, now_unix, step_of};
+use sentinel_server::accounts::{Accounts, NewAccount};
+use sentinel_server::api::auth::RecentMfa;
+use sentinel_server::api::security::default_trusted_proxies;
+use sentinel_server::secrets::{KeyRing, SecretKey};
+use sentinel_server::settings::Settings;
+use sentinel_server::{AppState, app};
+use sentinel_store::audit::{Actor, Origin};
+use sentinel_store::testing::TestDb;
+use serde_json::{Value, json};
+use tower::ServiceExt;
+
+const PASSWORD: &str = "correct horse battery staple";
+
+fn state(db: &TestDb) -> Result<AppState> {
+    let store = db.store.clone();
+    let settings = Settings::new(store.clone(), Arc::new(KeyRing::new(SecretKey::generate()?)));
+    let accounts = Accounts::with(
+        store.clone(),
+        settings.clone(),
+        Hasher::with_params(1024, 1)?,
+        BreachChecker::with_api("http://127.0.0.1:1"),
+    );
+    Ok(AppState {
+        store,
+        settings,
+        accounts,
+        web_dir: None,
+        trusted_proxies: default_trusted_proxies().into(),
+    })
+}
+
+struct Reply {
+    status: StatusCode,
+    headers: HeaderMap,
+    body: Value,
+}
+
+impl Reply {
+    fn code(&self) -> &str {
+        self.body["error"]["code"].as_str().unwrap_or("")
+    }
+    fn field(&self, name: &str) -> &str {
+        self.body["error"]["fields"][name].as_str().unwrap_or("")
+    }
+    fn cookie(&self) -> Option<String> {
+        self.headers
+            .get_all(header::SET_COOKIE)
+            .iter()
+            .filter_map(|v| v.to_str().ok())
+            .find(|v| !v.contains("Max-Age=0"))
+            .and_then(|v| v.split(';').next())
+            .map(str::to_owned)
+    }
+}
+
+async fn call(router: Router, req: Request<Body>) -> Result<Reply> {
+    let mut req = req;
+    let addr: SocketAddr = "10.20.1.50:40000".parse()?;
+    req.extensions_mut().insert(ConnectInfo(addr));
+    let res = router.oneshot(req).await?;
+    let status = res.status();
+    let headers = res.headers().clone();
+    let bytes = res.into_body().collect().await?.to_bytes();
+    let body = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
+    Ok(Reply {
+        status,
+        headers,
+        body,
+    })
+}
+
+fn request(method: &str, path: &str, cookie: Option<&str>, body: Option<Value>) -> Result<Request<Body>> {
+    let mut b = Request::builder()
+        .method(method)
+        .uri(path)
+        .header(header::HOST, "monitor.example.org");
+    if let Some(c) = cookie {
+        b = b.header(header::COOKIE, c);
+    }
+    Ok(match body {
+        Some(v) => b
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(v.to_string()))?,
+        None => b.body(Body::empty())?,
+    })
+}
+
+async fn api(
+    state: &AppState,
+    method: &str,
+    path: &str,
+    cookie: Option<&str>,
+    body: Option<Value>,
+) -> Result<Reply> {
+    call(app(state.clone()), request(method, path, cookie, body)?).await
+}
+
+async fn sign_in(state: &AppState) -> Result<(Reply, String)> {
+    let r = api(
+        state,
+        "POST",
+        "/api/v2/auth/sign-in",
+        None,
+        Some(json!({"username": "noc", "password": PASSWORD})),
+    )
+    .await?;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    let cookie = r.cookie().ok_or_else(|| anyhow!("no cookie"))?;
+    Ok((r, cookie))
+}
+
+fn base32_decode(text: &str) -> Vec<u8> {
+    let alphabet = b"ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+    let mut out = Vec::new();
+    let (mut buffer, mut bits) = (0u32, 0);
+    for c in text.bytes() {
+        let v = alphabet.iter().position(|&a| a == c).unwrap_or(0);
+        buffer = (buffer << 5) | u32::try_from(v).unwrap_or(0);
+        bits += 5;
+        if bits >= 8 {
+            bits -= 8;
+            out.push(u8::try_from((buffer >> bits) & 0xff).unwrap_or(0));
+        }
+    }
+    out
+}
+
+fn code(secret: &[u8], step_offset: u64) -> String {
+    format!("{:06}", code_at(secret, step_of(now_unix()) + step_offset))
+}
+
+/// Signs in and sets up the authenticator. Returns the secret, the
+/// recovery codes and the full session cookie.
+async fn enroll(state: &AppState) -> Result<(Vec<u8>, Vec<String>, String)> {
+    let (r, pending) = sign_in(state).await?;
+    assert_eq!(r.body["next"], "mfa_setup");
+    let setup = api(
+        state,
+        "POST",
+        "/api/v2/auth/mfa/authenticator",
+        Some(&pending),
+        None,
+    )
+    .await?;
+    assert_eq!(setup.status, StatusCode::OK, "{}", setup.body);
+    let secret_b32 = setup.body["secret"].as_str().unwrap_or_default().to_owned();
+    let uri = setup.body["otpauth_uri"].as_str().unwrap_or_default();
+    assert!(
+        uri.starts_with("otpauth://totp/Sentinel:noc?secret=") && uri.contains(&secret_b32),
+        "{uri}"
+    );
+    let secret = base32_decode(&secret_b32);
+    assert_eq!(secret.len(), 20);
+
+    let wrong = api(
+        state,
+        "POST",
+        "/api/v2/auth/mfa/authenticator/confirm",
+        Some(&pending),
+        Some(json!({"code": "000000"})),
+    )
+    .await?;
+    assert_eq!(wrong.status, StatusCode::UNPROCESSABLE_ENTITY);
+    let ok = api(
+        state,
+        "POST",
+        "/api/v2/auth/mfa/authenticator/confirm",
+        Some(&pending),
+        Some(json!({"code": code(&secret, 0)})),
+    )
+    .await?;
+    assert_eq!(ok.status, StatusCode::OK, "{}", ok.body);
+    let codes: Vec<String> = ok.body["recovery_codes"]
+        .as_array()
+        .map(|a| a.iter().filter_map(|v| v.as_str().map(str::to_owned)).collect())
+        .unwrap_or_default();
+    let full = ok.cookie().ok_or_else(|| anyhow!("no cookie"))?;
+    // The pending cookie is replaced, not upgraded.
+    let old = api(state, "GET", "/api/v2/auth/me", Some(&pending), None).await?;
+    assert_eq!(old.status, StatusCode::UNAUTHORIZED);
+    Ok((secret, codes, full))
+}
+
+async fn setup(db: &TestDb) -> Result<AppState> {
+    let state = state(db)?;
+    let pw = SecretString::from(PASSWORD);
+    state
+        .accounts
+        .create_local(
+            &NewAccount {
+                username: "noc",
+                display_name: "",
+                email: None,
+                password: &pw,
+                must_change_password: false,
+            },
+            &Actor::system("test"),
+            &Origin::default(),
+        )
+        .await?;
+    Ok(state)
+}
+
+#[tokio::test]
+async fn first_sign_in_sets_up_an_authenticator() -> Result<()> {
+    let Some(db) = TestDb::migrated().await? else {
+        return Ok(());
+    };
+    let state = setup(&db).await?;
+
+    // Before the second step the session opens nothing but MFA.
+    let (_, pending) = sign_in(&state).await?;
+    for path in ["/api/v2/auth/me", "/api/v2/auth/mfa"] {
+        let r = api(&state, "GET", path, Some(&pending), None).await?;
+        assert_eq!(
+            (r.status, r.code()),
+            (StatusCode::UNAUTHORIZED, "mfa_required"),
+            "{path}"
+        );
+    }
+    let r = api(
+        &state,
+        "POST",
+        "/api/v2/auth/sign-out-everywhere",
+        Some(&pending),
+        None,
+    )
+    .await?;
+    assert_eq!(r.status, StatusCode::UNAUTHORIZED);
+    let r = api(
+        &state,
+        "POST",
+        "/api/v2/auth/mfa/verify",
+        Some(&pending),
+        Some(json!({"code": "123456"})),
+    )
+    .await?;
+    assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "no authenticator yet");
+
+    let (_, codes, full) = enroll(&state).await?;
+    assert_eq!(codes.len(), 10);
+    let me = api(&state, "GET", "/api/v2/auth/me", Some(&full), None).await?;
+    assert_eq!(me.status, StatusCode::OK);
+    let status = api(&state, "GET", "/api/v2/auth/mfa", Some(&full), None).await?;
+    assert_eq!(
+        status.body,
+        json!({"authenticator": true, "recovery_codes_left": 10})
+    );
+
+    // A second setup is refused once one is confirmed.
+    let (r, pending) = sign_in(&state).await?;
+    assert_eq!(r.body["next"], "mfa");
+    let again = api(
+        &state,
+        "POST",
+        "/api/v2/auth/mfa/authenticator",
+        Some(&pending),
+        None,
+    )
+    .await?;
+    assert_eq!(again.status, StatusCode::CONFLICT);
+
+    // The secret is sealed with the server key, never stored plain.
+    let sealed: Vec<u8> = sqlx::query_scalar("SELECT secret_sealed FROM mfa_totp")
+        .fetch_one(db.store.pool())
+        .await?;
+    assert_eq!(sealed[0], 1, "sealed format version");
+    let stored_codes: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM mfa_recovery_codes WHERE length(code_hash) = 32")
+            .fetch_one(db.store.pool())
+            .await?;
+    assert_eq!(stored_codes, 10);
+    let enrolled: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM audit_log WHERE action = 'auth.mfa_enrolled'")
+            .fetch_one(db.store.pool())
+            .await?;
+    assert_eq!(enrolled, 1);
+    db.drop_db().await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn codes_work_once_and_recovery_codes_too() -> Result<()> {
+    let Some(db) = TestDb::migrated().await? else {
+        return Ok(());
+    };
+    let state = setup(&db).await?;
+    let (secret, codes, _) = enroll(&state).await?;
+
+    // The code used for setup cannot be used again (replay).
+    let (_, pending) = sign_in(&state).await?;
+    let verify = |cookie: String, body: Value| {
+        let state = state.clone();
+        async move {
+            api(
+                &state,
+                "POST",
+                "/api/v2/auth/mfa/verify",
+                Some(&cookie),
+                Some(body),
+            )
+            .await
+        }
+    };
+    let replay = verify(pending.clone(), json!({"code": code(&secret, 0)})).await?;
+    assert_eq!(replay.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert!(replay.field("code").contains("already used"), "{}", replay.body);
+
+    // A newer code works, once.
+    let next = code(&secret, 1);
+    let ok = verify(pending.clone(), json!({"code": next})).await?;
+    assert_eq!(ok.status, StatusCode::OK, "{}", ok.body);
+    let full = ok.cookie().unwrap_or_default();
+    assert_eq!(
+        api(&state, "GET", "/api/v2/auth/me", Some(&full), None)
+            .await?
+            .status,
+        StatusCode::OK
+    );
+    let (_, pending) = sign_in(&state).await?;
+    let again = verify(pending.clone(), json!({"code": next})).await?;
+    assert_eq!(again.status, StatusCode::UNPROCESSABLE_ENTITY);
+
+    // A recovery code, typed carelessly, works once.
+    let careless = codes[3].to_uppercase().replace('-', " ");
+    let ok = verify(pending.clone(), json!({"recovery_code": careless})).await?;
+    assert_eq!(ok.status, StatusCode::OK, "{}", ok.body);
+    let (_, pending) = sign_in(&state).await?;
+    let reused = verify(pending.clone(), json!({"recovery_code": codes[3]})).await?;
+    assert_eq!(reused.status, StatusCode::UNPROCESSABLE_ENTITY);
+    let both = verify(pending, json!({"code": "123456", "recovery_code": codes[4]})).await?;
+    assert_eq!(both.status, StatusCode::UNPROCESSABLE_ENTITY);
+
+    let full = ok.cookie().unwrap_or_default();
+    let status = api(&state, "GET", "/api/v2/auth/mfa", Some(&full), None).await?;
+    assert_eq!(status.body["recovery_codes_left"], 9);
+    db.drop_db().await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn five_wrong_codes_lock_the_account() -> Result<()> {
+    let Some(db) = TestDb::migrated().await? else {
+        return Ok(());
+    };
+    let state = setup(&db).await?;
+    let (secret, _, _) = enroll(&state).await?;
+    let (_, pending) = sign_in(&state).await?;
+    for _ in 0..5 {
+        let r = api(
+            &state,
+            "POST",
+            "/api/v2/auth/mfa/verify",
+            Some(&pending),
+            Some(json!({"code": "000000"})),
+        )
+        .await?;
+        assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY);
+    }
+    // Locked: even the right code is refused and the pending session ends.
+    let r = api(
+        &state,
+        "POST",
+        "/api/v2/auth/mfa/verify",
+        Some(&pending),
+        Some(json!({"code": code(&secret, 1)})),
+    )
+    .await?;
+    assert!(r.field("code").contains("15 minutes"), "{}", r.body);
+    let r = api(
+        &state,
+        "POST",
+        "/api/v2/auth/mfa/verify",
+        Some(&pending),
+        Some(json!({"code": "1"})),
+    )
+    .await?;
+    assert_eq!(r.status, StatusCode::UNAUTHORIZED);
+    // The password step is locked too.
+    let r = api(
+        &state,
+        "POST",
+        "/api/v2/auth/sign-in",
+        None,
+        Some(json!({"username": "noc", "password": PASSWORD})),
+    )
+    .await?;
+    assert_eq!(r.code(), "invalid_credentials");
+    let lockouts: i64 = sqlx::query_scalar("SELECT count(*) FROM audit_log WHERE action = 'auth.lockout'")
+        .fetch_one(db.store.pool())
+        .await?;
+    assert_eq!(lockouts, 1);
+    db.drop_db().await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn sensitive_actions_ask_for_a_recent_second_step() -> Result<()> {
+    let Some(db) = TestDb::migrated().await? else {
+        return Ok(());
+    };
+    let state = setup(&db).await?;
+    let (_, codes, full) = enroll(&state).await?;
+
+    // Right after sign-in the second step is recent.
+    let r = api(
+        &state,
+        "POST",
+        "/api/v2/auth/mfa/recovery-codes",
+        Some(&full),
+        None,
+    )
+    .await?;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    let new_codes: Vec<String> = serde_json::from_value(r.body["recovery_codes"].clone())?;
+    assert_eq!(new_codes.len(), 10);
+
+    // Ten minutes later it is not.
+    sqlx::query("UPDATE sessions SET mfa_at = now() - interval '10 minutes'")
+        .execute(db.store.pool())
+        .await?;
+    let r = api(
+        &state,
+        "POST",
+        "/api/v2/auth/mfa/recovery-codes",
+        Some(&full),
+        None,
+    )
+    .await?;
+    assert_eq!(
+        (r.status, r.code()),
+        (StatusCode::FORBIDDEN, "mfa_step_up_required")
+    );
+    // The same holds for any handler using the helper.
+    let probe = Router::new()
+        .route(
+            "/probe",
+            post(|RecentMfa(s): RecentMfa| async move { s.user.username }),
+        )
+        .with_state(state.clone());
+    let r = call(probe.clone(), request("POST", "/probe", Some(&full), None)?).await?;
+    assert_eq!(r.status, StatusCode::FORBIDDEN);
+
+    // Old recovery codes stopped working when new ones were made.
+    let r = api(
+        &state,
+        "POST",
+        "/api/v2/auth/mfa/step-up",
+        Some(&full),
+        Some(json!({"recovery_code": codes[0]})),
+    )
+    .await?;
+    assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY);
+    let r = api(
+        &state,
+        "POST",
+        "/api/v2/auth/mfa/step-up",
+        Some(&full),
+        Some(json!({"recovery_code": new_codes[0]})),
+    )
+    .await?;
+    assert_eq!(r.status, StatusCode::NO_CONTENT, "{}", r.body);
+    let r = call(probe, request("POST", "/probe", Some(&full), None)?).await?;
+    assert_eq!(r.status, StatusCode::OK);
+    db.drop_db().await?;
+    Ok(())
+}
