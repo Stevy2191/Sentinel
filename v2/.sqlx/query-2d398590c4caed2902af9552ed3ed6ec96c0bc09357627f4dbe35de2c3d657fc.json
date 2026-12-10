@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM invitations WHERE accepted_at IS NULL AND expires_at < now() - interval '30 days'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "2d398590c4caed2902af9552ed3ed6ec96c0bc09357627f4dbe35de2c3d657fc"
+}

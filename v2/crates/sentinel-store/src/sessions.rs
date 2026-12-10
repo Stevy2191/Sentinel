@@ -151,11 +151,12 @@ impl Store {
     }
 
     /// Removes expired sessions and those of an old `token_version`, and
-    /// expired passkey challenges. Sessions idle past the timeout are
+    /// expired passkey challenges, reset links and invitations. Sessions idle past the timeout are
     /// refused on use and removed here once they expire.
     pub async fn purge_sessions(&self) -> Result<u64, StoreError> {
         let mut conn = self.pool().acquire().await?;
         crate::passkeys::purge_ceremonies(&mut conn).await?;
+        crate::links::purge(&mut conn).await?;
         drop(conn);
         let done = sqlx::query!(
             "DELETE FROM sessions s USING users u

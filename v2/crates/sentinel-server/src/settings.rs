@@ -36,6 +36,8 @@ pub enum Kind {
     Port,
     /// `true` or `false`.
     Bool,
+    /// One of these words (lowercase).
+    Choice(&'static [&'static str]),
     /// A whole number from `min` to `max`.
     Int {
         /// Smallest accepted.
@@ -73,6 +75,10 @@ fn smtp_port() -> Value {
     json!(587)
 }
 
+fn smtp_security() -> Value {
+    json!("starttls")
+}
+
 /// Every setting. Keep in step with `v2/help/configuration.md`.
 pub static REGISTRY: &[SettingDef] = &[
     SettingDef {
@@ -94,6 +100,13 @@ pub static REGISTRY: &[SettingDef] = &[
         env: Some("SENTINEL_SMTP_PORT"),
         kind: Kind::Port,
         default: smtp_port,
+        secret: false,
+    },
+    SettingDef {
+        key: "smtp.security",
+        env: Some("SENTINEL_SMTP_SECURITY"),
+        kind: Kind::Choice(&["starttls", "tls", "none"]),
+        default: smtp_security,
         secret: false,
     },
     SettingDef {
@@ -182,6 +195,14 @@ impl SettingDef {
                 "false" | "0" | "no" | "off" => Ok(json!(false)),
                 _ => Err(format!("{shown} is not true or false")),
             },
+            Kind::Choice(words) => {
+                let word = raw.to_ascii_lowercase();
+                if words.contains(&word.as_str()) {
+                    Ok(json!(word))
+                } else {
+                    Err(format!("{shown} is not one of: {}", words.join(", ")))
+                }
+            }
             Kind::Int { min, max } => match raw.parse::<i64>() {
                 Ok(n) if (min..=max).contains(&n) => Ok(json!(n)),
                 _ => Err(format!("{shown} is not a whole number from {min} to {max}")),
@@ -195,7 +216,7 @@ impl SettingDef {
             (_, Value::Null) => Ok(Value::Null),
             (Kind::Port | Kind::Int { .. }, Value::Number(n)) => self.parse(&n.to_string()),
             (Kind::Bool, Value::Bool(b)) => Ok(json!(b)),
-            (Kind::Url | Kind::Text(_), Value::String(s)) => self.parse(s),
+            (Kind::Url | Kind::Text(_) | Kind::Choice(_), Value::String(s)) => self.parse(s),
             _ => Err("has the wrong type".to_owned()),
         }
     }
@@ -531,6 +552,11 @@ mod tests {
         assert!(port.parse("70000").is_err());
         assert_eq!(port.validate(&json!(465)), Ok(json!(465)));
         assert!(port.validate(&json!("465")).is_err());
+
+        let security = SettingDef::find("smtp.security").expect("registered");
+        assert_eq!(security.parse("TLS"), Ok(json!("tls")));
+        assert!(security.parse("ssl").is_err());
+        assert_eq!(security.validate(&json!("none")), Ok(json!("none")));
 
         let from = SettingDef::find("smtp.from").expect("registered");
         assert!(from.parse("sentinel@example.org").is_ok());

@@ -34,6 +34,10 @@ You are also signed out everywhere, at once, when:
 After an admin resets your password, Sentinel asks you to choose a new one
 before anything else.
 
+Forgot it? Choose **Forgot your password?** on the sign-in page to get a
+reset link by email. See
+[Invitations and password reset](invitations-and-password-reset.md).
+
 ## Cookies and HTTPS
 
 Sentinel keeps your sign-in in one cookie that scripts on the page cannot

@@ -58,6 +58,7 @@ pub fn routes() -> Router<AppState> {
         .route("/mfa/step-up", post(mfa_step_up))
         .route("/mfa/recovery-codes", post(mfa_recovery_codes))
         .merge(super::passkeys::routes())
+        .merge(super::links::routes())
 }
 
 fn token_hash(token: &str) -> [u8; 32] {
