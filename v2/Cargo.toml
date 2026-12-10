@@ -23,6 +23,8 @@ axum = "0.8"
 tower = "0.5"
 tower-http = { version = "0.7", features = ["fs"] }
 utoipa = "6"
+uuid = "1"
+webauthn-rs = { version = "0.6", features = ["danger-allow-state-serialisation", "conditional-ui"] }
 aes-gcm = "0.11"
 argon2 = { version = "0.6", features = ["zeroize"] }
 base64 = "0.22"
@@ -34,7 +36,7 @@ secrecy = { version = "0.10", features = ["serde"] }
 sha1 = "0.11"
 sha2 = "0.11"
 zeroize = "1.9"
-sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio", "tls-rustls-ring-webpki", "postgres", "macros", "migrate", "json", "derive", "ipnet"] }
+sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio", "tls-rustls-ring-webpki", "postgres", "macros", "migrate", "json", "derive", "ipnet", "uuid"] }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

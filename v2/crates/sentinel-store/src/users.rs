@@ -237,6 +237,16 @@ pub async fn record_sign_in(conn: &mut PgConnection, id: i64) -> Result<(), Stor
     Ok(())
 }
 
+/// Locks the user row until the transaction ends, so checks such as "is
+/// this the last second step" cannot race. Returns false if there is no
+/// such user.
+pub async fn lock(conn: &mut PgConnection, id: i64) -> Result<bool, StoreError> {
+    let found = sqlx::query_scalar!("SELECT id FROM users WHERE id = $1 FOR UPDATE", id)
+        .fetch_optional(&mut *conn)
+        .await?;
+    Ok(found.is_some())
+}
+
 /// The current password hash and up to `keep - 1` earlier ones, newest
 /// first, locking the user row until the transaction ends.
 pub async fn password_hashes_for_update(

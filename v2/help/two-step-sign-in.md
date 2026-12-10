@@ -1,12 +1,14 @@
 # Two-step sign-in (authenticator app and recovery codes)
 
 Every account signs in with two steps: the password, then a 6-digit code
-from an authenticator app. This is always on; it cannot be turned off.
-Passkeys (Windows Hello, a phone, a security key) will be a second option.
+from an authenticator app or a passkey (Windows Hello, a phone, a password
+manager or a security key; see [Passkeys](passkeys.md)). This is always
+on; it cannot be turned off.
 
 ## Setting up your authenticator app
 
-The first time you sign in, Sentinel asks you to set up an app:
+The first time you sign in, Sentinel asks you to set up an app (or a
+passkey instead):
 
 1. Install any authenticator app (for example Microsoft Authenticator,
    Google Authenticator, 1Password, Bitwarden, or Aegis).
@@ -50,6 +52,7 @@ can run, for the account `jsmith`:
 ```sql
 DELETE FROM mfa_totp WHERE user_id = (SELECT id FROM users WHERE lower(username) = 'jsmith');
 DELETE FROM mfa_recovery_codes WHERE user_id = (SELECT id FROM users WHERE lower(username) = 'jsmith');
+DELETE FROM passkeys WHERE user_id = (SELECT id FROM users WHERE lower(username) = 'jsmith');
 ```
 
-The user then sets up a new app at the next sign-in.
+The user then sets up a new app or passkey at the next sign-in.

@@ -10,6 +10,7 @@ use std::time::{Duration, Instant};
 
 pub mod audit;
 pub mod mfa;
+pub mod passkeys;
 pub mod sessions;
 pub mod settings;
 #[doc(hidden)]

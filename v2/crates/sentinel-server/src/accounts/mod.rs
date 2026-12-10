@@ -7,6 +7,7 @@
 
 pub mod breach;
 pub mod mfa;
+pub mod passkeys;
 pub mod password;
 pub mod totp;
 
@@ -57,6 +58,9 @@ pub enum AccountError {
     /// The account signs in through Active Directory or Microsoft.
     #[error("This account signs in through its directory; its password is not kept in Sentinel.")]
     NotLocal,
+    /// A second step is already set up; pass it instead of adding one.
+    #[error("A second step is already set up for this account. Use it to sign in.")]
+    SecondStepExists,
     /// Database failure.
     #[error(transparent)]
     Store(#[from] StoreError),
