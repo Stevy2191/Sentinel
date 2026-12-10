@@ -10,6 +10,7 @@
 
 pub mod auth;
 pub mod error;
+pub mod passkeys;
 pub mod request;
 pub mod security;
 
@@ -68,7 +69,15 @@ pub struct AppState {
         auth::mfa_authenticator_setup,
         auth::mfa_authenticator_confirm,
         auth::mfa_step_up,
-        auth::mfa_recovery_codes
+        auth::mfa_recovery_codes,
+        passkeys::list,
+        passkeys::remove,
+        passkeys::register_start,
+        passkeys::register_finish,
+        passkeys::verify_start,
+        passkeys::verify_finish,
+        passkeys::sign_in_start,
+        passkeys::sign_in_finish
     ),
     components(schemas(
         ErrorBody,
@@ -82,6 +91,11 @@ pub struct AppState {
         auth::NextStep,
         auth::MfaCodeRequest,
         auth::RecoveryCodesView,
+        passkeys::CeremonyView,
+        passkeys::RegisterFinishRequest,
+        passkeys::PasskeyAddedView,
+        passkeys::PasskeyFinishRequest,
+        crate::accounts::passkeys::PasskeyInfo,
         crate::accounts::mfa::MfaStatus,
         crate::accounts::mfa::TotpSetup
     )),

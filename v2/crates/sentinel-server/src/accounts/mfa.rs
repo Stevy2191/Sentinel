@@ -42,6 +42,8 @@ pub enum MfaCheck {
 pub struct MfaStatus {
     /// An authenticator app is set up.
     pub authenticator: bool,
+    /// Passkeys set up.
+    pub passkeys: i64,
     /// Unused recovery codes left.
     pub recovery_codes_left: i64,
 }
@@ -65,15 +67,19 @@ impl Accounts {
         let mut conn = self.store.pool().acquire().await.map_err(StoreError::from)?;
         let authenticator = mfa::totp(&mut conn, user_id).await?.is_some_and(|t| t.confirmed);
         let recovery_codes_left = mfa::recovery_codes_left(&mut conn, user_id).await?;
+        let passkeys = sentinel_store::passkeys::count(&mut conn, user_id).await?;
         Ok(MfaStatus {
             authenticator,
+            passkeys,
             recovery_codes_left,
         })
     }
 
-    /// Starts setting up an authenticator app: a new secret, stored sealed
-    /// and unconfirmed until [`Accounts::confirm_totp`]. Refused once one
-    /// is confirmed (replacing it is an admin reset).
+    /// Starts setting up an authenticator app at sign-in: a new secret,
+    /// stored sealed and unconfirmed until [`Accounts::confirm_totp`].
+    /// Refused (`None`) once a second step exists: a confirmed authenticator
+    /// (replacing it is an admin reset) or a passkey (else setting one up
+    /// would skip the passkey).
     pub async fn begin_totp(&self, user: &User) -> Result<Option<TotpSetup>, AccountError> {
         let secret = Zeroizing::new(totp::new_secret().map_err(|e| AccountError::Random(e.to_string()))?);
         let sealed = self
@@ -82,6 +88,9 @@ impl Accounts {
             .seal(&context(user.id), secret.as_slice())
             .map_err(|e| AccountError::Random(e.to_string()))?;
         let mut conn = self.store.pool().acquire().await.map_err(StoreError::from)?;
+        if sentinel_store::passkeys::count(&mut conn, user.id).await? > 0 {
+            return Ok(None);
+        }
         if !mfa::begin_totp(&mut conn, user.id, &sealed).await? {
             return Ok(None);
         }
@@ -109,6 +118,10 @@ impl Accounts {
     ) -> Result<Option<Vec<String>>, AccountError> {
         let actor = Actor::user(user.id, &user.username);
         let mut tx = self.store.pool().begin().await.map_err(StoreError::from)?;
+        users::lock(&mut tx, user.id).await?;
+        if sentinel_store::passkeys::count(&mut tx, user.id).await? > 0 {
+            return Err(AccountError::SecondStepExists);
+        }
         let Some(record) = mfa::totp(&mut tx, user.id).await?.filter(|t| !t.confirmed) else {
             return Ok(None);
         };

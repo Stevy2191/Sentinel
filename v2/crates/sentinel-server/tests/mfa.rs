@@ -261,7 +261,7 @@ async fn first_sign_in_sets_up_an_authenticator() -> Result<()> {
     let status = api(&state, "GET", "/api/v2/auth/mfa", Some(&full), None).await?;
     assert_eq!(
         status.body,
-        json!({"authenticator": true, "recovery_codes_left": 10})
+        json!({"authenticator": true, "passkeys": 0, "recovery_codes_left": 10})
     );
 
     // A second setup is refused once one is confirmed.

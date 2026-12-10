@@ -57,6 +57,7 @@ pub fn routes() -> Router<AppState> {
         .route("/mfa/authenticator/confirm", post(mfa_authenticator_confirm))
         .route("/mfa/step-up", post(mfa_step_up))
         .route("/mfa/recovery-codes", post(mfa_recovery_codes))
+        .merge(super::passkeys::routes())
 }
 
 fn token_hash(token: &str) -> [u8; 32] {
@@ -102,7 +103,7 @@ fn clear_cookies(headers: &mut HeaderMap) {
     }
 }
 
-fn client(parts_ext: &axum::http::Extensions) -> ClientInfo {
+pub(super) fn client(parts_ext: &axum::http::Extensions) -> ClientInfo {
     parts_ext.get::<ClientInfo>().cloned().unwrap_or(ClientInfo {
         ip: None,
         https: false,
@@ -168,7 +169,7 @@ impl SignedIn {
 }
 
 /// Any valid session, full or waiting for the second step.
-async fn load_session(
+pub(super) async fn load_session(
     headers: &HeaderMap,
     extensions: &axum::http::Extensions,
     state: &AppState,
@@ -303,7 +304,7 @@ where
 
 /// What kind of session to start.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Stage {
+pub(super) enum Stage {
     /// After the password: only MFA endpoints accept it.
     MfaPending,
     /// After the second step.
@@ -313,7 +314,7 @@ enum Stage {
 }
 
 /// Starts a session for `user` and returns the cookie to set.
-async fn start_session(
+pub(super) async fn start_session(
     state: &AppState,
     user: &User,
     client: &ClientInfo,
@@ -366,11 +367,13 @@ pub struct SessionView {
 #[derive(Debug, Clone, Copy, Serialize, ToSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum NextStep {
-    /// Enter a code from the authenticator app (or a recovery code):
-    /// `POST /api/v2/auth/mfa/verify`.
+    /// Pass the second step: a code from the authenticator app or a
+    /// recovery code (`POST /api/v2/auth/mfa/verify`), or a passkey
+    /// (`POST /api/v2/auth/mfa/passkey/start`, then `.../finish`).
     Mfa,
-    /// Set up an authenticator app first: `POST
-    /// /api/v2/auth/mfa/authenticator`, then `.../confirm`.
+    /// Set up a second step first: an authenticator app (`POST
+    /// /api/v2/auth/mfa/authenticator`, then `.../confirm`) or a passkey
+    /// (`POST /api/v2/auth/passkeys/register/start`, then `.../finish`).
     MfaSetup,
 }
 
@@ -416,7 +419,7 @@ pub async fn sign_in(
         .mfa_status(user.id)
         .await
         .map_err(ApiError::internal)?;
-    let next = if status.authenticator {
+    let next = if status.authenticator || status.passkeys > 0 {
         NextStep::Mfa
     } else {
         NextStep::MfaSetup
@@ -611,15 +614,15 @@ impl MfaCodeRequest {
     }
 }
 
-fn field_error(name: &str, message: &str) -> ApiError {
+pub(super) fn field_error(name: &str, message: &str) -> ApiError {
     ApiError::Validation([(name.to_owned(), message.to_owned())].into_iter().collect())
 }
 
 const WRONG_CODE: &str = "That code is wrong or was already used. Enter the current code.";
-const LOCKED_CODE: &str = "Too many wrong codes. Wait 15 minutes, then sign in again.";
+pub(super) const LOCKED_CODE: &str = "Too many wrong codes. Wait 15 minutes, then sign in again.";
 
 /// Replaces a pending session with a full one; returns the cookie.
-async fn finish_sign_in(
+pub(super) async fn finish_sign_in(
     state: &AppState,
     pending: &MfaPending,
     headers: &HeaderMap,
@@ -705,7 +708,7 @@ pub async fn mfa_verify(
     responses(
         (status = 200, description = "A new secret to scan", body = TotpSetup),
         (status = 401, description = "No session waiting for the second step", body = super::ErrorBody),
-        (status = 409, description = "An authenticator is already set up", body = super::ErrorBody),
+        (status = 409, description = "A second step is already set up", body = super::ErrorBody),
     )
 )]
 pub async fn mfa_authenticator_setup(
@@ -720,8 +723,8 @@ pub async fn mfa_authenticator_setup(
         .map(Json)
         .ok_or_else(|| {
             ApiError::Conflict(
-                "An authenticator app is already set up for this account. Enter its code, or ask an \
-                 administrator to reset it."
+                "A second step (an authenticator app or a passkey) is already set up for this \
+                 account. Use it, or ask an administrator to reset it."
                     .to_owned(),
             )
         })
@@ -761,7 +764,10 @@ pub async fn mfa_authenticator_confirm(
         .accounts
         .confirm_totp(&pending.user, code, &pending.client.audit_origin())
         .await
-        .map_err(ApiError::internal)?
+        .map_err(|e| match e {
+            AccountError::SecondStepExists => ApiError::Conflict(e.to_string()),
+            e => ApiError::internal(e),
+        })?
         .ok_or_else(|| {
             field_error(
                 "code",
@@ -838,7 +844,7 @@ pub async fn mfa_recovery_codes(
     }))
 }
 
-async fn audit(
+pub(super) async fn audit(
     state: &AppState,
     s: &SignedIn,
     action: &str,

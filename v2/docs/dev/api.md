@@ -11,7 +11,7 @@ User-facing article: `v2/help/api.md`.
 | `/health` | Liveness for container health checks: no database, always fast |
 | `/api/v2/health` | Health including a database ping (2 s timeout); `degraded` when it fails |
 | `/api/v2/openapi.json` | The OpenAPI document, generated from the handlers |
-| `/api/v2/auth/*` | Sign-in, sign-out, password change, MFA (see `sessions.md`, `mfa.md`) |
+| `/api/v2/auth/*` | Sign-in, sign-out, password change, MFA, passkeys (see `sessions.md`, `mfa.md`, `passkeys.md`) |
 | `/api/v2/*` (anything else) | JSON `not_found` / `method_not_allowed` errors, never HTML |
 | everything else | The web UI (see below) |
 
