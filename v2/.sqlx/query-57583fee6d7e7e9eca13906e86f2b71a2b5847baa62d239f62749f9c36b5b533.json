@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT s.id AS session_id, s.last_seen_at < now() - interval '1 minute' AS \"stale!\",\n                      u.id, u.username, u.display_name, u.email, u.source,\n                      u.must_change_password, u.disabled, u.token_version\n               FROM sessions s JOIN users u ON u.id = s.user_id\n               WHERE s.token_hash = $1\n                 AND s.expires_at > now()\n                 AND ($2::bigint = 0 OR s.last_seen_at > now() - make_interval(secs => $2::bigint::double precision))\n                 AND s.token_version = u.token_version\n                 AND NOT u.disabled",
+  "query": "SELECT s.id AS session_id, s.last_seen_at < now() - interval '1 minute' AS \"stale!\",\n                      s.mfa_pending,\n                      floor(extract(epoch FROM now() - s.mfa_at))::bigint AS mfa_age_seconds,\n                      u.id, u.username, u.display_name, u.email, u.source,\n                      u.must_change_password, u.disabled, u.token_version\n               FROM sessions s JOIN users u ON u.id = s.user_id\n               WHERE s.token_hash = $1\n                 AND s.expires_at > now()\n                 AND ($2::bigint = 0 OR s.last_seen_at > now() - make_interval(secs => $2::bigint::double precision))\n                 AND s.token_version = u.token_version\n                 AND NOT u.disabled",
   "describe": {
     "columns": [
       {
@@ -22,6 +22,23 @@
       },
       {
         "ordinal": 2,
+        "name": "mfa_pending",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "sessions",
+            "name": "mfa_pending"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "mfa_age_seconds",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 4,
         "name": "id",
         "type_info": "Int8",
         "origin": {
@@ -32,7 +49,7 @@
         }
       },
       {
-        "ordinal": 3,
+        "ordinal": 5,
         "name": "username",
         "type_info": "Text",
         "origin": {
@@ -43,7 +60,7 @@
         }
       },
       {
-        "ordinal": 4,
+        "ordinal": 6,
         "name": "display_name",
         "type_info": "Text",
         "origin": {
@@ -54,7 +71,7 @@
         }
       },
       {
-        "ordinal": 5,
+        "ordinal": 7,
         "name": "email",
         "type_info": "Text",
         "origin": {
@@ -65,7 +82,7 @@
         }
       },
       {
-        "ordinal": 6,
+        "ordinal": 8,
         "name": "source",
         "type_info": "Text",
         "origin": {
@@ -76,7 +93,7 @@
         }
       },
       {
-        "ordinal": 7,
+        "ordinal": 9,
         "name": "must_change_password",
         "type_info": "Bool",
         "origin": {
@@ -87,7 +104,7 @@
         }
       },
       {
-        "ordinal": 8,
+        "ordinal": 10,
         "name": "disabled",
         "type_info": "Bool",
         "origin": {
@@ -98,7 +115,7 @@
         }
       },
       {
-        "ordinal": 9,
+        "ordinal": 11,
         "name": "token_version",
         "type_info": "Int8",
         "origin": {
@@ -119,6 +136,8 @@
       false,
       null,
       false,
+      null,
+      false,
       false,
       false,
       true,
@@ -128,5 +147,5 @@
       false
     ]
   },
-  "hash": "a5986571b7d471ee1c11a6c2280e060fd53d4d2f6e66d189e1383509335da50e"
+  "hash": "57583fee6d7e7e9eca13906e86f2b71a2b5847baa62d239f62749f9c36b5b533"
 }

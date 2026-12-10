@@ -9,6 +9,7 @@ use std::str::FromStr;
 use std::time::{Duration, Instant};
 
 pub mod audit;
+pub mod mfa;
 pub mod sessions;
 pub mod settings;
 #[doc(hidden)]

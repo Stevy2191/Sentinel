@@ -171,6 +171,59 @@ pub async fn record_password_failure(
     })
 }
 
+/// Counts a failed second step (code or recovery code). The `limit`-th in
+/// a row locks the account for `lock_seconds`.
+pub async fn record_mfa_failure(
+    conn: &mut PgConnection,
+    id: i64,
+    limit: i32,
+    lock_seconds: i64,
+) -> Result<FailureCount, StoreError> {
+    let row = sqlx::query!(
+        r#"UPDATE users SET
+              failed_mfa = CASE WHEN failed_mfa + 1 >= $2 THEN 0 ELSE failed_mfa + 1 END,
+              locked_until = CASE WHEN failed_mfa + 1 >= $2
+                                  THEN now() + make_interval(secs => $3::bigint::double precision)
+                                  ELSE locked_until END
+           WHERE id = $1
+           RETURNING failed_mfa,
+                     CASE WHEN locked_until > now()
+                          THEN ceil(extract(epoch FROM locked_until - now()))::bigint END
+                       AS locked_for_seconds"#,
+        id,
+        limit,
+        lock_seconds,
+    )
+    .fetch_one(&mut *conn)
+    .await?;
+    Ok(FailureCount {
+        failures: row.failed_mfa,
+        locked_for_seconds: row.locked_for_seconds,
+    })
+}
+
+/// Seconds until a lockout ends, if the user is locked now.
+pub async fn locked_for_seconds(conn: &mut PgConnection, id: i64) -> Result<Option<i64>, StoreError> {
+    let s = sqlx::query_scalar!(
+        "SELECT CASE WHEN locked_until > now()
+                     THEN ceil(extract(epoch FROM locked_until - now()))::bigint END
+         FROM users WHERE id = $1",
+        id
+    )
+    .fetch_optional(&mut *conn)
+    .await?
+    .flatten();
+    Ok(s)
+}
+
+/// Clears the second-step failure count after a success.
+pub async fn record_mfa_success(conn: &mut PgConnection, id: i64) -> Result<(), StoreError> {
+    sqlx::query!("UPDATE users SET failed_mfa = 0 WHERE id = $1", id)
+        .execute(&mut *conn)
+        .await?;
+    Ok(())
+}
+
 /// Records a successful sign-in: clears the failure counts.
 pub async fn record_sign_in(conn: &mut PgConnection, id: i64) -> Result<(), StoreError> {
     sqlx::query!(

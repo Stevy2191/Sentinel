@@ -23,6 +23,10 @@ pub struct NewSession<'a> {
     pub source_ip: Option<IpAddr>,
     /// Browser's user agent (cut to 256 characters by the caller).
     pub user_agent: Option<&'a str>,
+    /// Waiting for the second step (only MFA endpoints accept it).
+    pub mfa_pending: bool,
+    /// The second step was just passed (sets `mfa_at`).
+    pub mfa_done: bool,
 }
 
 /// A valid session and its user.
@@ -34,14 +38,20 @@ pub struct ActiveSession {
     pub user: User,
     /// Last use was over a minute ago: extend it with [`Store::touch_session`].
     pub stale: bool,
+    /// Waiting for the second step.
+    pub mfa_pending: bool,
+    /// Seconds since the second step was last passed in this session.
+    pub mfa_age_seconds: Option<i64>,
 }
 
 /// Creates a session; returns its id.
 pub async fn insert(conn: &mut PgConnection, new: &NewSession<'_>) -> Result<i64, StoreError> {
     let ip = new.source_ip.map(ipnet::IpNet::from);
     let id = sqlx::query_scalar!(
-        "INSERT INTO sessions (token_hash, user_id, token_version, expires_at, source_ip, user_agent)
-         VALUES ($1, $2, $3, now() + make_interval(secs => $4::bigint::double precision), $5, $6)
+        "INSERT INTO sessions (token_hash, user_id, token_version, expires_at, source_ip, user_agent,
+                               mfa_pending, mfa_at)
+         VALUES ($1, $2, $3, now() + make_interval(secs => $4::bigint::double precision), $5, $6,
+                 $7, CASE WHEN $8 THEN now() END)
          RETURNING id",
         new.token_hash.as_slice(),
         new.user_id,
@@ -49,6 +59,8 @@ pub async fn insert(conn: &mut PgConnection, new: &NewSession<'_>) -> Result<i64
         new.ttl_seconds,
         ip,
         new.user_agent,
+        new.mfa_pending,
+        new.mfa_done,
     )
     .fetch_one(&mut *conn)
     .await?;
@@ -66,6 +78,8 @@ impl Store {
     ) -> Result<Option<ActiveSession>, StoreError> {
         let row = sqlx::query!(
             r#"SELECT s.id AS session_id, s.last_seen_at < now() - interval '1 minute' AS "stale!",
+                      s.mfa_pending,
+                      floor(extract(epoch FROM now() - s.mfa_at))::bigint AS mfa_age_seconds,
                       u.id, u.username, u.display_name, u.email, u.source,
                       u.must_change_password, u.disabled, u.token_version
                FROM sessions s JOIN users u ON u.id = s.user_id
@@ -82,6 +96,8 @@ impl Store {
         Ok(row.map(|r| ActiveSession {
             id: r.session_id,
             stale: r.stale,
+            mfa_pending: r.mfa_pending,
+            mfa_age_seconds: r.mfa_age_seconds,
             user: User {
                 id: r.id,
                 username: r.username,
@@ -106,6 +122,15 @@ impl Store {
         )
         .execute(self.pool())
         .await?;
+        Ok(())
+    }
+
+    /// Records that the second step was passed again in this session
+    /// (step-up).
+    pub async fn mark_session_mfa(&self, id: i64) -> Result<(), StoreError> {
+        sqlx::query!("UPDATE sessions SET mfa_at = now() WHERE id = $1", id)
+            .execute(self.pool())
+            .await?;
         Ok(())
     }
 
