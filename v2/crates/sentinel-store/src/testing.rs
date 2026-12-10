@@ -1,0 +1,74 @@
+//! Test helper: a throwaway database per test, shared by every crate's
+//! database tests. Not for production use.
+
+use std::str::FromStr;
+use std::sync::atomic::{AtomicU32, Ordering};
+
+use sqlx::AssertSqlSafe;
+use sqlx::postgres::{PgConnectOptions, PgPool};
+
+use crate::{Store, StoreError};
+
+/// A database of its own for one test. Call [`TestDb::drop_db`] at the end
+/// (a failed test leaves its database behind in the throwaway server).
+pub struct TestDb {
+    admin: PgPool,
+    name: String,
+    /// The store on the new, empty database (not migrated).
+    pub store: Store,
+}
+
+impl TestDb {
+    /// Creates an empty database on `SENTINEL_TEST_DATABASE_URL`. Returns
+    /// `None` when that is not set, so the test can skip; panics instead
+    /// when `SENTINEL_TEST_REQUIRE_DB` is set (CI, `scripts/test-db.sh`).
+    pub async fn new() -> Result<Option<Self>, StoreError> {
+        let Ok(url) = std::env::var("SENTINEL_TEST_DATABASE_URL") else {
+            assert!(
+                std::env::var_os("SENTINEL_TEST_REQUIRE_DB").is_none(),
+                "SENTINEL_TEST_REQUIRE_DB is set but SENTINEL_TEST_DATABASE_URL is not"
+            );
+            eprintln!("skipped: SENTINEL_TEST_DATABASE_URL is not set (use scripts/test-db.sh)");
+            return Ok(None);
+        };
+        static N: AtomicU32 = AtomicU32::new(0);
+        let name = format!(
+            "sentinel_test_{}_{}",
+            std::process::id(),
+            N.fetch_add(1, Ordering::Relaxed)
+        );
+        let base = PgConnectOptions::from_str(&url)?;
+        let admin = PgPool::connect_with(base.clone()).await?;
+        // The name is ours (digits and underscores), so formatting it in is safe.
+        sqlx::raw_sql(AssertSqlSafe(format!(r#"CREATE DATABASE "{name}""#)))
+            .execute(&admin)
+            .await?;
+        let pool = PgPool::connect_with(base.database(&name)).await?;
+        Ok(Some(Self {
+            admin,
+            name,
+            store: Store::from_pool(pool),
+        }))
+    }
+
+    /// Like [`TestDb::new`], with migrations applied.
+    pub async fn migrated() -> Result<Option<Self>, StoreError> {
+        let Some(db) = Self::new().await? else {
+            return Ok(None);
+        };
+        db.store.migrate().await?;
+        Ok(Some(db))
+    }
+
+    /// Drops the database.
+    pub async fn drop_db(self) -> Result<(), StoreError> {
+        self.store.pool().close().await;
+        sqlx::raw_sql(AssertSqlSafe(format!(
+            r#"DROP DATABASE "{}" WITH (FORCE)"#,
+            self.name
+        )))
+        .execute(&self.admin)
+        .await?;
+        Ok(())
+    }
+}

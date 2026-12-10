@@ -3,65 +3,9 @@
 //! `scripts/test-db.sh` and by CI) and skip without it, unless
 //! `SENTINEL_TEST_REQUIRE_DB` is set, in which case they fail.
 
-use std::str::FromStr;
-use std::sync::atomic::{AtomicU32, Ordering};
-
-use anyhow::{Context, Result};
-use sentinel_store::{MIGRATOR, Store, StoreError};
-use sqlx::AssertSqlSafe;
-use sqlx::postgres::{PgConnectOptions, PgPool};
-
-/// A database of its own for one test, dropped by [`TestDb::drop_db`].
-struct TestDb {
-    admin: PgPool,
-    name: String,
-    store: Store,
-}
-
-impl TestDb {
-    /// `None` when no test database is configured (the test then skips).
-    async fn new() -> Result<Option<Self>> {
-        let Ok(url) = std::env::var("SENTINEL_TEST_DATABASE_URL") else {
-            assert!(
-                std::env::var_os("SENTINEL_TEST_REQUIRE_DB").is_none(),
-                "SENTINEL_TEST_REQUIRE_DB is set but SENTINEL_TEST_DATABASE_URL is not"
-            );
-            eprintln!("skipped: SENTINEL_TEST_DATABASE_URL is not set (use scripts/test-db.sh)");
-            return Ok(None);
-        };
-        static N: AtomicU32 = AtomicU32::new(0);
-        let name = format!(
-            "sentinel_test_{}_{}",
-            std::process::id(),
-            N.fetch_add(1, Ordering::Relaxed)
-        );
-        let base = PgConnectOptions::from_str(&url)?;
-        let admin = PgPool::connect_with(base.clone())
-            .await
-            .context("connecting to SENTINEL_TEST_DATABASE_URL")?;
-        // The name is ours (digits and underscores), so formatting it in is safe.
-        sqlx::raw_sql(AssertSqlSafe(format!(r#"CREATE DATABASE "{name}""#)))
-            .execute(&admin)
-            .await?;
-        let pool = PgPool::connect_with(base.database(&name)).await?;
-        Ok(Some(Self {
-            admin,
-            name,
-            store: Store::from_pool(pool),
-        }))
-    }
-
-    async fn drop_db(self) -> Result<()> {
-        self.store.pool().close().await;
-        sqlx::raw_sql(AssertSqlSafe(format!(
-            r#"DROP DATABASE "{}" WITH (FORCE)"#,
-            self.name
-        )))
-        .execute(&self.admin)
-        .await?;
-        Ok(())
-    }
-}
+use anyhow::Result;
+use sentinel_store::testing::TestDb;
+use sentinel_store::{MIGRATOR, StoreError};
 
 #[tokio::test]
 async fn migrations_apply_to_an_empty_database_and_rerun_is_a_no_op() -> Result<()> {
@@ -78,7 +22,7 @@ async fn migrations_apply_to_an_empty_database_and_rerun_is_a_no_op() -> Result<
     db.store.migrate().await?;
     assert_eq!(db.store.schema_version().await?, latest);
 
-    db.drop_db().await
+    Ok(db.drop_db().await?)
 }
 
 #[tokio::test]
@@ -106,7 +50,7 @@ async fn first_migration_creates_platform_tables_and_timescaledb() -> Result<()>
     .await?;
     assert!(naive.is_empty(), "use TIMESTAMPTZ: {naive:?}");
 
-    db.drop_db().await
+    Ok(db.drop_db().await?)
 }
 
 #[tokio::test]
@@ -140,7 +84,7 @@ async fn audit_log_is_append_only() -> Result<()> {
         .await?;
     assert_eq!(count, 1);
 
-    db.drop_db().await
+    Ok(db.drop_db().await?)
 }
 
 #[tokio::test]
@@ -170,7 +114,7 @@ async fn config_changes_requires_before_and_after_to_match_the_action() -> Resul
             .await;
         assert_eq!(res.is_ok(), ok, "{action} {before:?} {after:?}: {res:?}");
     }
-    db.drop_db().await
+    Ok(db.drop_db().await?)
 }
 
 #[tokio::test]
@@ -191,7 +135,7 @@ async fn a_database_from_a_newer_sentinel_is_refused() -> Result<()> {
     assert!(matches!(err, StoreError::DatabaseTooNew(9999)), "{err}");
     assert!(err.to_string().contains("newer Sentinel"), "{err}");
 
-    db.drop_db().await
+    Ok(db.drop_db().await?)
 }
 
 #[tokio::test]
@@ -207,5 +151,5 @@ async fn an_edited_migration_is_refused() -> Result<()> {
     let err = db.store.migrate().await.expect_err("must refuse");
     assert!(matches!(err, StoreError::MigrationEdited(1)), "{err}");
 
-    db.drop_db().await
+    Ok(db.drop_db().await?)
 }

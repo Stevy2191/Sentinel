@@ -69,7 +69,7 @@ out wrong.
 | ID | Task | Needs | Status |
 | --- | --- | --- | --- |
 | A1 | Database: `sentinel-store` crate, sqlx pool, migration runner, first migration (settings, config_changes, audit_log); `v2/scripts/test-db.sh` running a throwaway TimescaleDB container; CI job with a TimescaleDB service | none | done |
-| A2 | Settings and secrets: settings table with "env seeds once, stored value wins"; `SECRETS_DIR` key file generated on first start (mode 0600), AES-GCM helper for secrets at rest, never logged; config from env with clear startup errors | A1 | todo |
+| A2 | Settings and secrets: settings table with "env seeds once, stored value wins"; `SECRETS_DIR` key file generated on first start (mode 0600), AES-GCM helper for secrets at rest, never logged; config from env with clear startup errors | A1 | done |
 | A3 | API skeleton: `/api/v2` router, one error shape `{error:{code,message,fields?}}`, request ids, tracing, OpenAPI via utoipa, `/api/v2/openapi.json`, server serves the built web UI | A1 | todo |
 | A4 | Audit log and config changes: append-only `audit_log` with hash chain (tamper-evident), `config_changes` with before/after JSON diff; one helper every write path calls; test that a broken chain is detected | A1 | todo |
 | A5 | Security headers and CSRF: Origin check on every mutation, JSON-only mutations, CSP, HSTS when HTTPS, `X-Content-Type-Options`, frame denial; trusted-proxy setting for client IPs (only listed proxies, as in the v1 fix) | A3 | todo |
@@ -217,3 +217,8 @@ license check (needed before phase 3).
 - A1: `audit_log` is already append-only (trigger refuses UPDATE, DELETE, TRUNCATE) and has `prev_hash`/`hash` (32 bytes each); A4 only writes and verifies the chain. `config_changes` has a CHECK tying `action` to `before`/`after`. Both, like `settings`, record the actor as a snapshot (`actor_kind`, `actor_id`, `actor_name`), not a foreign key. Both are kept forever, so D2's "#26 retention" test must allow-list them.
 - A1: the TimescaleDB image restarts once after initdb; a server can connect to the temporary instance on the very first boot. G2's Compose file should start the server only after the database's healthcheck passes twice or use a `depends_on` healthcheck with a start period.
 - A1: an admin how-to is in `v2/help/database.md` (plain Markdown, no front matter); F1 should pick it up when it builds the Help wiki.
+- A2: config lives in `sentinel-server/src/config.rs` (all env errors reported together; `_FILE` variants for secrets); settings in `settings.rs` with a `REGISTRY` of `SettingDef`s, and a test fails if one is missing from `help/configuration.md`. Read settings per use with `Settings::get`; secret settings only via `get_secret`/`set_secret`. Dev notes: `docs/dev/configuration.md`.
+- A2: seal secrets with `KeyRing::seal_str(context, ..)` where `context` is the stable identity of the field (`credential:<id>:password`), never an editable name. The DB stores the key fingerprint as `secrets.key_id`; a different key refuses to start.
+- A2: `smtp.*` settings (host, port 587, username, password (secret), from) are already registered for B7, seeded by `SENTINEL_SMTP_*`. `Settings::set` does not yet write the audit log or `config_changes`; A4 should wrap it.
+- A2: for G2, the secrets folder (`/var/lib/sentinel/secrets`, or `SENTINEL_SECRET_KEY`) must be a persistent volume backed up separately from the database; a lost volume is caught at start by the key check.
+- A2: use `sentinel_store::testing::TestDb::migrated()` for database tests in any crate.
