@@ -25,8 +25,10 @@ fn state(web_dir: Option<std::path::PathBuf>) -> Result<AppState> {
         .connect_lazy("postgres://u:p@127.0.0.1:1/none")?;
     let store = Store::from_pool(pool);
     let keys = Arc::new(KeyRing::new(SecretKey::generate()?));
+    let settings = Settings::new(store.clone(), keys);
     Ok(AppState {
-        settings: Settings::new(store.clone(), keys),
+        accounts: sentinel_server::accounts::Accounts::new(store.clone(), settings.clone()),
+        settings,
         store,
         web_dir,
         trusted_proxies: sentinel_server::api::security::default_trusted_proxies().into(),

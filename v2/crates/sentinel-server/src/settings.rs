@@ -36,6 +36,13 @@ pub enum Kind {
     Port,
     /// `true` or `false`.
     Bool,
+    /// A whole number from `min` to `max`.
+    Int {
+        /// Smallest accepted.
+        min: i64,
+        /// Largest accepted.
+        max: i64,
+    },
 }
 
 /// One setting.
@@ -58,6 +65,9 @@ fn null() -> Value {
 }
 fn yes() -> Value {
     Value::Bool(true)
+}
+fn idle_minutes() -> Value {
+    json!(480)
 }
 fn smtp_port() -> Value {
     json!(587)
@@ -105,6 +115,13 @@ pub static REGISTRY: &[SettingDef] = &[
         env: Some("SENTINEL_SMTP_FROM"),
         kind: Kind::Text(320),
         default: null,
+        secret: false,
+    },
+    SettingDef {
+        key: "security.session_idle_minutes",
+        env: Some("SENTINEL_SESSION_IDLE_MINUTES"),
+        kind: Kind::Int { min: 0, max: 43_200 },
+        default: idle_minutes,
         secret: false,
     },
     SettingDef {
@@ -165,6 +182,10 @@ impl SettingDef {
                 "false" | "0" | "no" | "off" => Ok(json!(false)),
                 _ => Err(format!("{shown} is not true or false")),
             },
+            Kind::Int { min, max } => match raw.parse::<i64>() {
+                Ok(n) if (min..=max).contains(&n) => Ok(json!(n)),
+                _ => Err(format!("{shown} is not a whole number from {min} to {max}")),
+            },
         }
     }
 
@@ -172,7 +193,7 @@ impl SettingDef {
     pub fn validate(&self, value: &Value) -> Result<Value, String> {
         match (self.kind, value) {
             (_, Value::Null) => Ok(Value::Null),
-            (Kind::Port, Value::Number(n)) => self.parse(&n.to_string()),
+            (Kind::Port | Kind::Int { .. }, Value::Number(n)) => self.parse(&n.to_string()),
             (Kind::Bool, Value::Bool(b)) => Ok(json!(b)),
             (Kind::Url | Kind::Text(_), Value::String(s)) => self.parse(s),
             _ => Err("has the wrong type".to_owned()),

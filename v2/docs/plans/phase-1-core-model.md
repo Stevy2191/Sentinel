@@ -79,7 +79,7 @@ out wrong.
 | ID | Task | Needs | Status |
 | --- | --- | --- | --- |
 | B1 | Local accounts: users table, Argon2id, 14+ characters, breached-password check, lockout, `token_version` for revocation | A2, A4 | done |
-| B2 | Sessions: HttpOnly Secure SameSite cookie, 30-day sliding, revoked on role change, delete, password change (#15); "sign out everywhere"; idle timeout setting | B1, A5 | todo |
+| B2 | Sessions: HttpOnly Secure SameSite cookie, 30-day sliding, revoked on role change, delete, password change (#15); "sign out everywhere"; idle timeout setting | B1, A5 | done |
 | B3 | MFA: TOTP with replay protection and recovery codes; MFA always on for local accounts; step-up helper ("ask for MFA again before this action") for later write features | B2 | todo |
 | B4 | Passkeys (WebAuthn, any FIDO2 authenticator such as Windows Hello or a phone; never require a hardware key) as sign-in and as MFA | B3 | todo |
 | B5 | First-run setup: `/setup` only while no admin exists; step 1 local admin (password + authenticator or passkey, recovery codes), steps 2 to 4 (server basics, first devices, alerts) skippable; never asks for Active Directory | B3, C2 | todo |
@@ -230,3 +230,4 @@ license check (needed before phase 3).
 - A4: `Settings::set`, `set_secret` and `reset` now take `(&Actor, &Origin)`; B-tasks build the `Actor` from the session and the `Origin` from the request (A5 supplies the client IP).
 - A5: every request has `Extension<ClientInfo>` (client IP after trusted-proxy handling, https, host); build the audit `Origin` with `client.audit_origin()`. All mutations pass `csrf_layer` (Origin or Sec-Fetch-Site check, JSON-only bodies); API scripts without `Origin` pass, so tokens (B8) must still be checked. CSP has no `'unsafe-inline'`. The Vite dev proxy must keep `Host`. Notes: `docs/dev/security.md`.
 - B1: `sentinel_server::accounts::Accounts` owns local accounts: `create_local`, `check_password` (lockout, audited; returns `Ok/Failed/Locked/Disabled`; B2 shows one message for Failed and Locked), `set_password` (rules, last-5 history, bumps `token_version`). `users.failed_mfa` is ready for B3. No roles yet (B6). sqlx has no time crate feature yet: lock times are computed in SQL; add `time` when a task needs timestamps in Rust. Notes: `docs/dev/accounts.md`.
+- B2: protected handlers take `CurrentUser` (401 without a session, 403 `password_change_required`). Sessions are revoked by bumping `users.token_version` (B6 must bump it on role changes) or disabling the user. Sign-in is one step for now; B3 adds an MFA-pending session state (see `docs/dev/sessions.md`). The idle timeout setting is read per request.
