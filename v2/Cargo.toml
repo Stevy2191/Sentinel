@@ -21,8 +21,10 @@ tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
 axum = "0.8"
 tower = "0.5"
+tower-http = { version = "0.7", features = ["fs"] }
+utoipa = "6"
 aes-gcm = "0.11"
-base64 = "0.23"
+base64 = "0.22"
 getrandom = "0.4"
 secrecy = "0.10"
 sha2 = "0.11"

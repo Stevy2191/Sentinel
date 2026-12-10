@@ -198,6 +198,12 @@ impl Store {
         Ok(())
     }
 
+    /// Checks that the database answers (for health checks).
+    pub async fn ping(&self) -> Result<(), StoreError> {
+        sqlx::query("SELECT 1").execute(&self.pool).await?;
+        Ok(())
+    }
+
     /// The newest applied migration, or `None` on an empty database.
     pub async fn schema_version(&self) -> Result<Option<i64>, StoreError> {
         let exists: Option<String> =
