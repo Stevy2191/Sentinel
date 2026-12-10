@@ -17,6 +17,7 @@ pub mod passkeys;
 pub mod request;
 pub mod security;
 pub mod setup;
+pub mod users;
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -110,7 +111,17 @@ pub struct AppState {
         setup::status,
         setup::account,
         setup::basics,
-        setup::finish
+        setup::finish,
+        users::permissions,
+        users::list_roles,
+        users::create_role,
+        users::update_role,
+        users::delete_role,
+        users::list_users,
+        users::set_access,
+        users::list_invitations,
+        users::invite,
+        users::revoke
     ),
     components(schemas(
         ErrorBody,
@@ -162,14 +173,24 @@ pub struct AppState {
         passkeys::PasskeyFinishRequest,
         crate::accounts::passkeys::PasskeyInfo,
         crate::accounts::mfa::MfaStatus,
-        crate::accounts::mfa::TotpSetup
+        crate::accounts::mfa::TotpSetup,
+        users::PermissionView,
+        users::RoleRequest,
+        users::AccessRequest,
+        users::InviteRequest,
+        users::InvitedView,
+        crate::roles::RoleView,
+        crate::roles::UserAccessView,
+        crate::roles::ScopeFolder,
+        crate::roles::InvitationView
     )),
     tags(
         (name = "system", description = "Server status and API description"),
         (name = "auth", description = "Signing in and out, sessions and passwords"),
         (name = "folders", description = "Folders, sites and inherited settings"),
         (name = "hosts", description = "Hosts, their state and settings overridden on a host"),
-        (name = "setup", description = "First-run setup")
+        (name = "setup", description = "First-run setup"),
+        (name = "users", description = "Users, roles, site scopes and invitations")
     )
 )]
 pub struct ApiDoc;
@@ -190,6 +211,9 @@ pub fn routes() -> Router<AppState> {
         .nest("/folders", folders::routes())
         .nest("/hosts", hosts::routes())
         .nest("/setup", setup::routes())
+        .nest("/users", users::user_routes())
+        .nest("/roles", users::role_routes())
+        .nest("/permissions", users::permission_routes())
         .fallback(not_found)
         .method_not_allowed_fallback(method_not_allowed)
         .layer(DefaultBodyLimit::max(MAX_BODY))

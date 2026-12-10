@@ -1,7 +1,7 @@
 //! Public endpoints for email links, under `/api/v2/auth` (no session):
 //! "Forgot your password?", the reset page, and accepting an invitation.
-//! Sending invitations is an admin action and arrives with user management
-//! (B6). Developer notes: `v2/docs/dev/invitations.md`.
+//! Sending invitations is an admin action under `/api/v2/users/invitations`
+//! (`api/users.rs`). Developer notes: `v2/docs/dev/invitations.md`.
 
 use axum::extract::State;
 use axum::http::StatusCode;
@@ -30,7 +30,7 @@ pub fn routes() -> Router<AppState> {
 }
 
 /// Maps a link error; `password_field` names the password in the request.
-fn link_error(e: LinkError, password_field: &str) -> ApiError {
+pub(super) fn link_error(e: LinkError, password_field: &str) -> ApiError {
     match e {
         LinkError::NotConfigured(_) | LinkError::Mail(MailError::NotConfigured(_)) => {
             ApiError::Conflict(e.to_string())

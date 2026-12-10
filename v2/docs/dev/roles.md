@@ -2,8 +2,10 @@
 
 What a user may do (role, permissions) and where (scope). Code:
 `crates/sentinel-server/src/access.rs` (the one helper every handler uses),
-`crates/sentinel-store/src/roles.rs`, `migrations/0011_roles.sql`. Tests:
-`crates/sentinel-server/tests/scopes.rs`.
+`src/roles.rs` (managing roles, users' access and invitations),
+`src/api/users.rs` (endpoints), `crates/sentinel-store/src/roles.rs`,
+`migrations/0011_roles.sql`. Tests: `crates/sentinel-server/tests/scopes.rs`
+(enforcement) and `tests/roles.rs` (management).
 User-facing: `v2/help/users-and-roles.md`.
 
 ## Model
@@ -52,11 +54,33 @@ pub async fn update(State(s): State<AppState>, user: Caller, ...) -> Result<...,
 
 ## Managing access (`users.manage`)
 
-The endpoints to manage roles, users' access and invitations arrive in B6
-part 2 (`/api/v2/users`, `/roles`, `/permissions`). The store side is
-ready in `sentinel_store::roles`: `insert`/`update`/`delete` roles,
-`set_user_access` (bumps `users.token_version`, so the user's sessions
-end), `lock_admins` and `other_admins` for the last-administrator rule.
-API tokens (B8) must never exceed the owner's current access.
+| Endpoint | What |
+| --- | --- |
+| `GET /permissions` | the permission registry |
+| `GET`, `POST /roles`; `PUT`, `DELETE /roles/{id}` | built-ins: 409 on change |
+| `GET /users` | accounts with role, scope (with paths), MFA, last sign-in |
+| `PUT /users/{id}/access` | `{role_id, scope: [folder ids]}` |
+| `GET`, `POST /users/invitations`; `DELETE /users/invitations/{id}` | invite with `{username, display_name, email, role_id, scope}` |
+
+Reads need `users.manage`; changes also need a second step in the last
+`STEP_UP_SECONDS` (403 `mfa_step_up_required`).
+
+Rules (in `roles::Roles`):
+
+- **Nobody grants more than they have.** A non-admin may only give roles
+  whose permissions they hold (never Administrator), only scopes inside
+  their own (an unscoped grant only if they are unscoped), may only change
+  users whose current access they could have given (so never an
+  administrator), may only edit or delete roles within their permissions,
+  and may only revoke invitations they could have sent. Violations: 403.
+- **Last administrator:** `set_access` first locks every administrator's
+  user row (`roles::lock_admins`, `FOR UPDATE`), so two demotions at once
+  cannot both pass, then refuses (409) to demote the last enabled one.
+- Changing a user's access or a role bumps `users.token_version` for those
+  users: their sessions end. API tokens (B8) must also never exceed the
+  owner's current access.
+- Audit: `record_change` with object `role` (before/after `RoleView`) and
+  `user_access` (`{role_id, role, scope}`); invitations audit as in
+  `invitations.md`.
 
 `users.is_admin` does not exist in v2: "administrator" is `role_id = 1`.
