@@ -188,6 +188,7 @@ func ChangeOwnPasswordHandler(authService *services.AuthService) gin.HandlerFunc
 			respondError(c, http.StatusBadRequest, err.Error())
 			return
 		}
+		reissueSession(c, authService, userID)
 		respondSuccess(c, http.StatusOK, gin.H{"message": "password changed"})
 	}
 }
