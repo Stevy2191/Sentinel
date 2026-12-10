@@ -1,0 +1,18 @@
+[package]
+name = "protocol-spikes"
+description = "Phase 0 spikes: can async-snmp, mib-rs and netflow_parser carry Sentinel 2?"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+anyhow.workspace = true
+tokio.workspace = true
+async-snmp = "0.19"
+mib-rs = "0.10"
+netflow_parser = "1"
+
+[lints]
+workspace = true
