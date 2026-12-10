@@ -8,6 +8,7 @@
 use std::str::FromStr;
 use std::time::{Duration, Instant};
 
+pub mod api_tokens;
 pub mod audit;
 pub mod first_run;
 pub mod folders;

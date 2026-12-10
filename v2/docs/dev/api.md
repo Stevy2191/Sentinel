@@ -29,7 +29,9 @@ User-facing article: `v2/help/api.md`.
    `openapi_describes_the_api_and_every_documented_path_is_served` fails if
    a documented path is not routed.
 4. Shared state is `AppState` (store, settings, accounts, web dir, trusted
-   proxies). Protected handlers take `CurrentUser` (see `sessions.md`). Read settings per
+   proxies). Protected handlers take `Caller` (session or API token, with
+   permissions and scope; see `roles.md`, `api-tokens.md`), or `CurrentUser`
+   for session-only account endpoints (see `sessions.md`). Read settings per
    use through `state.settings`.
 
 ## Errors

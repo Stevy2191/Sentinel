@@ -151,6 +151,48 @@ impl Scope {
     }
 }
 
+/// What an API token may do with its owner's access.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize, utoipa::ToSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum TokenScope {
+    /// Read what the owner can read; no changes at all.
+    Read,
+    /// What the owner can do, except managing users and settings and
+    /// reading the audit log.
+    Write,
+    /// Everything the owner can do (actions that need a fresh second step
+    /// still need a signed-in person).
+    Admin,
+}
+
+impl TokenScope {
+    /// The stored key.
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::Read => "read",
+            Self::Write => "write",
+            Self::Admin => "admin",
+        }
+    }
+
+    /// From the stored key.
+    pub fn from_key(key: &str) -> Option<Self> {
+        match key {
+            "read" => Some(Self::Read),
+            "write" => Some(Self::Write),
+            "admin" => Some(Self::Admin),
+            _ => None,
+        }
+    }
+}
+
+/// Permissions a `write` token never has.
+const ADMIN_ONLY: [Permission; 3] = [
+    Permission::UsersManage,
+    Permission::SettingsManage,
+    Permission::AuditView,
+];
+
 /// A user's role, permissions and scope, loaded per request.
 #[derive(Debug, Clone)]
 pub struct Access {
@@ -213,6 +255,24 @@ impl Access {
         self.permissions.contains(&p)
     }
 
+    /// Narrows the owner's access to what a token with this scope may do.
+    /// Never widens it: the site scope stays the owner's.
+    #[must_use]
+    pub fn limit_to(mut self, scope: TokenScope) -> Self {
+        match scope {
+            TokenScope::Read => {
+                self.admin = false;
+                self.permissions.clear();
+            }
+            TokenScope::Write => {
+                self.admin = false;
+                self.permissions.retain(|p| !ADMIN_ONLY.contains(p));
+            }
+            TokenScope::Admin => {}
+        }
+        self
+    }
+
     /// The permission keys, sorted.
     pub fn permission_keys(&self) -> Vec<&'static str> {
         PERMISSIONS
@@ -247,5 +307,43 @@ mod tests {
         assert!(!s.sees_folder(3));
         assert!(s.is_root(2) && !s.is_root(5));
         assert!(Scope::All.sees_folder(1) && !Scope::All.is_root(1));
+    }
+
+    #[test]
+    fn tokens_never_widen_access() {
+        let admin = Access {
+            user_id: 1,
+            role_id: 1,
+            role_name: "Administrator".to_owned(),
+            admin: true,
+            permissions: PERMISSIONS.iter().map(|(p, _)| *p).collect(),
+            scope: Scope::All,
+        };
+        let read = admin.clone().limit_to(TokenScope::Read);
+        assert!(!read.admin && read.permissions.is_empty());
+        let write = admin.clone().limit_to(TokenScope::Write);
+        assert!(!write.admin);
+        assert!(write.can(Permission::InventoryEdit) && !write.can(Permission::UsersManage));
+        assert!(
+            admin
+                .clone()
+                .limit_to(TokenScope::Admin)
+                .can(Permission::UsersManage)
+        );
+
+        let viewer = Access {
+            admin: false,
+            permissions: HashSet::new(),
+            scope: Scope::Folders {
+                roots: vec![2],
+                visible: [2].into_iter().collect(),
+            },
+            ..admin
+        };
+        let a = viewer.limit_to(TokenScope::Admin);
+        assert!(a.permissions.is_empty() && !a.scope.is_all());
+        for s in [TokenScope::Read, TokenScope::Write, TokenScope::Admin] {
+            assert_eq!(TokenScope::from_key(s.key()), Some(s));
+        }
     }
 }

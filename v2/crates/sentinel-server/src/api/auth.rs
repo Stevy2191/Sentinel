@@ -8,7 +8,7 @@
 //! request came over HTTPS. Developer notes: `v2/docs/dev/sessions.md`.
 
 use axum::extract::{FromRef, FromRequestParts, State};
-use axum::http::header::{COOKIE, SET_COOKIE, USER_AGENT};
+use axum::http::header::{AUTHORIZATION, COOKIE, SET_COOKIE, USER_AGENT};
 use axum::http::request::Parts;
 use axum::http::{HeaderMap, HeaderValue};
 use axum::response::{IntoResponse, Response};
@@ -17,7 +17,7 @@ use axum::{Json, Router};
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use secrecy::SecretString;
-use sentinel_store::audit::{Actor, AuditEvent, Origin, Outcome};
+use sentinel_store::audit::{Actor, ActorKind, AuditEvent, Origin, Outcome};
 use sentinel_store::sessions::{self, ActiveSession, NewSession};
 use sentinel_store::users::User;
 use serde::{Deserialize, Serialize};
@@ -27,7 +27,7 @@ use utoipa::ToSchema;
 
 use super::security::ClientInfo;
 use super::{ApiError, ApiJson, AppState};
-use crate::access::{Access, Permission, Scope};
+use crate::access::{Access, Permission, Scope, TokenScope};
 use crate::accounts::mfa::{MfaCheck, MfaStatus, SecondStep, TotpSetup};
 use crate::accounts::{AccountError, PasswordSignIn};
 use crate::settings::SettingDef;
@@ -278,13 +278,39 @@ where
     }
 }
 
-/// A signed-in user (as [`CurrentUser`]) with their role, permissions and
-/// scope ([`Access`]). Handlers that read or change scoped things, or need
-/// a permission, take this.
+/// How a [`Caller`] proved who they are.
+#[derive(Debug, Clone)]
+pub enum Via {
+    /// A session cookie (a person in a browser).
+    Session {
+        /// The session id.
+        id: i64,
+        /// Seconds since the second step was last passed in it.
+        mfa_age_seconds: Option<i64>,
+    },
+    /// An API token (`Authorization: Bearer ...`).
+    Token {
+        /// The token id.
+        id: i64,
+        /// Its name.
+        name: String,
+        /// Its scope.
+        scope: TokenScope,
+    },
+}
+
+/// A signed-in user (a session as [`CurrentUser`], or an API token) with
+/// their role, permissions and scope ([`Access`]; for a token, narrowed to
+/// its scope). Handlers that read or change scoped things, or need a
+/// permission, take this.
 #[derive(Debug, Clone)]
 pub struct Caller {
-    /// The session.
-    pub signed_in: SignedIn,
+    /// The user (a token's owner).
+    pub user: User,
+    /// Session or token.
+    pub via: Via,
+    /// The client, after trusted-proxy handling.
+    pub client: ClientInfo,
     /// What they may do and where.
     pub access: Access,
 }
@@ -299,28 +325,51 @@ impl Caller {
         }
     }
 
-    /// Refuses (403 `mfa_step_up_required`) unless the second step was
-    /// passed in the last [`STEP_UP_SECONDS`].
+    /// Refuses unless a person passed the second step in this session in
+    /// the last [`STEP_UP_SECONDS`] (403 `mfa_step_up_required`). API
+    /// tokens never pass: these actions need a person (403 `forbidden`).
     pub fn require_recent_mfa(&self) -> Result<(), ApiError> {
-        if self
-            .signed_in
-            .mfa_age_seconds
-            .is_some_and(|age| age <= STEP_UP_SECONDS)
-        {
-            Ok(())
-        } else {
-            Err(ApiError::StepUpRequired)
+        match &self.via {
+            Via::Session { mfa_age_seconds, .. }
+                if mfa_age_seconds.is_some_and(|age| age <= STEP_UP_SECONDS) =>
+            {
+                Ok(())
+            }
+            Via::Session { .. } => Err(ApiError::StepUpRequired),
+            Via::Token { .. } => Err(ApiError::Forbidden),
         }
     }
 
-    /// The user as an audit actor.
+    /// The user (or, for a token, the token) as an audit actor.
     pub fn actor(&self) -> Actor {
-        self.signed_in.actor()
+        match &self.via {
+            Via::Session { .. } => Actor::user(self.user.id, &self.user.username),
+            Via::Token { id, name, .. } => Actor {
+                kind: ActorKind::ApiToken,
+                id: Some(*id),
+                name: format!("{} (token {name})", self.user.username),
+            },
+        }
     }
 
     /// Where the request came from.
     pub fn origin(&self) -> Origin {
-        self.signed_in.origin()
+        self.client.audit_origin()
+    }
+}
+
+/// The token in an `Authorization` header: `Ok(None)` without the header,
+/// `Err` if the header is not `Bearer <token>`.
+fn bearer_token(headers: &HeaderMap) -> Result<Option<&str>, ApiError> {
+    let Some(value) = headers.get(AUTHORIZATION) else {
+        return Ok(None);
+    };
+    let value = value.to_str().map_err(|_| ApiError::Unauthorized)?;
+    match value.split_once(' ') {
+        Some((scheme, token)) if scheme.eq_ignore_ascii_case("bearer") && !token.trim().is_empty() => {
+            Ok(Some(token.trim()))
+        }
+        _ => Err(ApiError::Unauthorized),
     }
 }
 
@@ -332,11 +381,40 @@ where
     type Rejection = ApiError;
 
     async fn from_request_parts(parts: &mut Parts, state: &S) -> Result<Self, Self::Rejection> {
+        let app = AppState::from_ref(state);
+        // A request with an Authorization header is judged by it alone,
+        // never by a cookie sent alongside.
+        if let Some(token) = bearer_token(&parts.headers)? {
+            let found =
+                super::tokens::authenticate(&app, token, &parts.method, &client(&parts.extensions)).await?;
+            let access = Access::load(&app.store, found.user.id)
+                .await
+                .map_err(ApiError::internal)?
+                .limit_to(found.scope);
+            return Ok(Self {
+                user: found.user,
+                via: Via::Token {
+                    id: found.id,
+                    name: found.name,
+                    scope: found.scope,
+                },
+                client: client(&parts.extensions),
+                access,
+            });
+        }
         let CurrentUser(signed_in) = CurrentUser::from_request_parts(parts, state).await?;
-        let access = Access::load(&AppState::from_ref(state).store, signed_in.user.id)
+        let access = Access::load(&app.store, signed_in.user.id)
             .await
             .map_err(ApiError::internal)?;
-        Ok(Self { signed_in, access })
+        Ok(Self {
+            user: signed_in.user,
+            via: Via::Session {
+                id: signed_in.session_id,
+                mfa_age_seconds: signed_in.mfa_age_seconds,
+            },
+            client: signed_in.client,
+            access,
+        })
     }
 }
 

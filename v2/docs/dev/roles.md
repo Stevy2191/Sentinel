@@ -77,8 +77,8 @@ Rules (in `roles::Roles`):
   user row (`roles::lock_admins`, `FOR UPDATE`), so two demotions at once
   cannot both pass, then refuses (409) to demote the last enabled one.
 - Changing a user's access or a role bumps `users.token_version` for those
-  users: their sessions end. API tokens (B8) must also never exceed the
-  owner's current access.
+  users: their sessions end. API tokens follow at once: their access is
+  the owner's, loaded per request (see `api-tokens.md`).
 - Audit: `record_change` with object `role` (before/after `RoleView`) and
   `user_access` (`{role_id, role, scope}`); invitations audit as in
   `invitations.md`.
