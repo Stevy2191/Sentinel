@@ -1,0 +1,47 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* Two themes: dark (default) and light. Values are RGB triplets so Tailwind
+   opacity modifiers work (bg-surface/60). Brand blue and ok green match the
+   network-eye logo (#60a5fa, #34d399). */
+:root,
+[data-theme='dark'] {
+  color-scheme: dark;
+  --bg: 2 6 23;          /* slate-950 */
+  --surface: 15 23 42;   /* slate-900 */
+  --raised: 30 41 59;    /* slate-800 */
+  --line: 51 65 85;      /* slate-700 */
+  --fg: 226 232 240;     /* slate-200 */
+  --muted: 148 163 184;  /* slate-400 */
+  --brand: 96 165 250;   /* blue-400 */
+  --ok: 52 211 153;      /* emerald-400 */
+  --warn: 251 191 36;    /* amber-400 */
+  --crit: 248 113 113;   /* red-400 */
+  --info: 34 211 238;    /* cyan-400 */
+}
+
+[data-theme='light'] {
+  color-scheme: light;
+  --bg: 248 250 252;     /* slate-50 */
+  --surface: 255 255 255;
+  --raised: 241 245 249; /* slate-100 */
+  --line: 203 213 225;   /* slate-300 */
+  --fg: 15 23 42;        /* slate-900 */
+  --muted: 71 85 105;    /* slate-600 */
+  --brand: 37 99 235;    /* blue-600, readable on white */
+  --ok: 5 150 105;       /* emerald-600 */
+  --warn: 180 83 9;      /* amber-700 */
+  --crit: 220 38 38;     /* red-600 */
+  --info: 8 145 178;     /* cyan-600 */
+}
+
+@layer base {
+  html, body, #root { height: 100%; }
+  body { @apply font-sans antialiased; }
+  :focus-visible { @apply outline-none ring-2 ring-brand ring-offset-2 ring-offset-bg; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 1ms !important; transition-duration: 1ms !important; }
+}

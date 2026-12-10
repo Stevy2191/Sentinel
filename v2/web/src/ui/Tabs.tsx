@@ -1,0 +1,77 @@
+import { useId, useRef, type KeyboardEvent, type ReactNode } from 'react'
+import { cx } from './cx'
+
+export interface TabItem<K extends string> {
+  key: K
+  label: string
+  /** Small count shown after the label, e.g. open problems. */
+  count?: number
+}
+
+export interface TabsProps<K extends string> {
+  items: TabItem<K>[]
+  value: K
+  onChange: (key: K) => void
+  /** Rendered as the panel for the selected tab. */
+  children: ReactNode
+  label: string
+}
+
+/** Tabs with ARIA roles and arrow-key, Home and End navigation. */
+export function Tabs<K extends string>({ items, value, onChange, children, label }: TabsProps<K>) {
+  const base = useId()
+  const refs = useRef<Array<HTMLButtonElement | null>>([])
+
+  const onKey = (e: KeyboardEvent, i: number) => {
+    const last = items.length - 1
+    const next =
+      e.key === 'ArrowRight' ? (i === last ? 0 : i + 1)
+      : e.key === 'ArrowLeft' ? (i === 0 ? last : i - 1)
+      : e.key === 'Home' ? 0
+      : e.key === 'End' ? last
+      : null
+    if (next === null) return
+    e.preventDefault()
+    const item = items[next]
+    if (!item) return
+    onChange(item.key)
+    refs.current[next]?.focus()
+  }
+
+  return (
+    <div>
+      <div role="tablist" aria-label={label} className="flex gap-1 border-b border-line">
+        {items.map((t, i) => {
+          const selected = t.key === value
+          return (
+            <button
+              key={t.key}
+              ref={(el) => {
+                refs.current[i] = el
+              }}
+              role="tab"
+              id={`${base}-tab-${t.key}`}
+              aria-selected={selected}
+              aria-controls={`${base}-panel`}
+              tabIndex={selected ? 0 : -1}
+              onClick={() => onChange(t.key)}
+              onKeyDown={(e) => onKey(e, i)}
+              className={cx(
+                '-mb-px border-b-2 px-4 py-2 text-sm font-medium transition-colors',
+                selected ? 'border-brand text-fg' : 'border-transparent text-muted hover:text-fg',
+              )}
+            >
+              {t.label}
+              {t.count !== undefined && (
+                <span className="ml-2 rounded-full bg-raised px-2 py-0.5 text-xs text-muted">{t.count}</span>
+              )}
+            </button>
+          )
+        })}
+      </div>
+      <div role="tabpanel" id={`${base}-panel`} aria-labelledby={`${base}-tab-${value}`} className="pt-4">
+        {children}
+      </div>
+    </div>
+  )
+}

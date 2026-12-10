@@ -1,0 +1,31 @@
+// Colors are semantic tokens backed by CSS variables (src/theme/theme.css),
+// so one class works in both the dark (default) and light themes. Never write
+// raw hex in components; add a token instead.
+const token = (name) => `rgb(var(--${name}) / <alpha-value>)`
+
+/** @type {import('tailwindcss').Config} */
+export default {
+  content: ['./index.html', './src/**/*.{ts,tsx}'],
+  theme: {
+    extend: {
+      colors: {
+        bg: token('bg'),
+        surface: token('surface'),
+        raised: token('raised'),
+        line: token('line'),
+        fg: token('fg'),
+        muted: token('muted'),
+        brand: token('brand'),
+        ok: token('ok'),
+        warn: token('warn'),
+        crit: token('crit'),
+        info: token('info'),
+      },
+      fontFamily: {
+        sans: ['Inter Variable', 'Inter', 'system-ui', 'Segoe UI', 'Roboto', 'sans-serif'],
+        mono: ['JetBrains Mono Variable', 'ui-monospace', 'Menlo', 'monospace'],
+      },
+    },
+  },
+  plugins: [],
+}
