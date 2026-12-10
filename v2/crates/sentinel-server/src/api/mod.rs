@@ -16,6 +16,7 @@ pub mod links;
 pub mod passkeys;
 pub mod request;
 pub mod security;
+pub mod setup;
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -105,7 +106,11 @@ pub struct AppState {
         hosts::pauses,
         hosts::settings,
         hosts::set_setting,
-        hosts::unset_setting
+        hosts::unset_setting,
+        setup::status,
+        setup::account,
+        setup::basics,
+        setup::finish
     ),
     components(schemas(
         ErrorBody,
@@ -140,6 +145,10 @@ pub struct AppState {
         crate::hosts::CheckMode,
         crate::hosts::CheckTarget,
         crate::hosts::HostState,
+        setup::SetupView,
+        setup::AccountRequest,
+        setup::BasicsRequest,
+        crate::setup::SetupStep,
         links::ResetRequest,
         links::TokenRequest,
         links::ResetLinkView,
@@ -157,7 +166,8 @@ pub struct AppState {
         (name = "system", description = "Server status and API description"),
         (name = "auth", description = "Signing in and out, sessions and passwords"),
         (name = "folders", description = "Folders, sites and inherited settings"),
-        (name = "hosts", description = "Hosts, their state and settings overridden on a host")
+        (name = "hosts", description = "Hosts, their state and settings overridden on a host"),
+        (name = "setup", description = "First-run setup")
     )
 )]
 pub struct ApiDoc;
@@ -177,6 +187,7 @@ pub fn routes() -> Router<AppState> {
         .nest("/auth", auth::routes())
         .nest("/folders", folders::routes())
         .nest("/hosts", hosts::routes())
+        .nest("/setup", setup::routes())
         .fallback(not_found)
         .method_not_allowed_fallback(method_not_allowed)
         .layer(DefaultBodyLimit::max(MAX_BODY))

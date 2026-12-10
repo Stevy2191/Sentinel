@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE first_run SET admin_user_id = $1, account_created_at = now(), code_hash = NULL,\n                failed_codes = 0\n         WHERE id = 1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "37db4e58087a36dd6c98f6690758c58beec76a3c0e80a2b0feea2c1564449069"
+}

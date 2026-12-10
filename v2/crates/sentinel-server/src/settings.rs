@@ -71,6 +71,9 @@ fn yes() -> Value {
 fn idle_minutes() -> Value {
     json!(480)
 }
+fn server_name() -> Value {
+    json!("Sentinel")
+}
 fn smtp_port() -> Value {
     json!(587)
 }
@@ -86,6 +89,13 @@ pub static REGISTRY: &[SettingDef] = &[
         env: Some("SENTINEL_EXTERNAL_URL"),
         kind: Kind::Url,
         default: null,
+        secret: false,
+    },
+    SettingDef {
+        key: "general.server_name",
+        env: Some("SENTINEL_SERVER_NAME"),
+        kind: Kind::Text(64),
+        default: server_name,
         secret: false,
     },
     SettingDef {

@@ -38,6 +38,7 @@ over the variable.)
 | Variable | Setting | What |
 | --- | --- | --- |
 | `SENTINEL_EXTERNAL_URL` | `general.external_url` | The address people use to reach Sentinel, e.g. `https://monitor.example.org`. Used in links in emails |
+| `SENTINEL_SERVER_NAME` | `general.server_name` | Name shown in the title bar and in messages (default `Sentinel`), e.g. `Sentinel HQ` |
 | `SENTINEL_SMTP_HOST` | `smtp.host` | Mail server for invitations and password resets |
 | `SENTINEL_SMTP_PORT` | `smtp.port` | Its port (default 587) |
 | `SENTINEL_SMTP_SECURITY` | `smtp.security` | `starttls` (default: plain connection upgraded to TLS, port 587), `tls` (TLS from the start, port 465) or `none` (no encryption; only for a relay on the local network, port 25) |

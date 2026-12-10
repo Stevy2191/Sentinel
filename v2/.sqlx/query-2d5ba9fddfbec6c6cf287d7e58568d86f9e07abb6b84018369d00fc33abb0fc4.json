@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE first_run SET completed_at = now() WHERE id = 1 AND completed_at IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "2d5ba9fddfbec6c6cf287d7e58568d86f9e07abb6b84018369d00fc33abb0fc4"
+}
