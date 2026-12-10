@@ -1,0 +1,181 @@
+//! The API's one error shape: `{"error": {"code", "message", "fields"?,
+//! "request_id"?}}`, and the JSON body extractor that produces it.
+//!
+//! Every handler returns `Result<_, ApiError>`. Messages are written for the
+//! person using the UI; internal details (database errors, panics) are
+//! logged with the request id and never sent to the client.
+
+use std::collections::BTreeMap;
+
+use axum::extract::rejection::JsonRejection;
+use axum::extract::{FromRequest, Request};
+use axum::http::StatusCode;
+use axum::response::{IntoResponse, Response};
+use serde::Serialize;
+use serde::de::DeserializeOwned;
+use utoipa::ToSchema;
+
+use super::request::current_request_id;
+
+/// The body of every error response.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct ErrorBody {
+    /// The error.
+    pub error: ErrorDetail,
+}
+
+/// What went wrong.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct ErrorDetail {
+    /// Stable machine-readable code, e.g. `not_found`, `validation_failed`.
+    #[schema(example = "validation_failed")]
+    pub code: &'static str,
+    /// Human-readable message, safe to show in the UI.
+    #[schema(example = "Some fields need attention.")]
+    pub message: String,
+    /// Per-field messages for `validation_failed`, keyed by field name.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fields: Option<BTreeMap<String, String>>,
+    /// The request's id (also in the `x-request-id` header); quote it when
+    /// reporting a problem.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub request_id: Option<String>,
+}
+
+/// An error a handler can return.
+#[derive(Debug, thiserror::Error)]
+pub enum ApiError {
+    /// 400: the request is malformed.
+    #[error("{0}")]
+    BadRequest(String),
+    /// 422: one or more fields are invalid.
+    #[error("Some fields need attention.")]
+    Validation(BTreeMap<String, String>),
+    /// 401: not signed in.
+    #[error("Sign in to continue.")]
+    Unauthorized,
+    /// 403: signed in but not allowed.
+    #[error("You do not have permission to do this.")]
+    Forbidden,
+    /// 404: the thing (or route) does not exist, or the caller may not see it.
+    #[error("{0}")]
+    NotFound(String),
+    /// 405: the route exists but not for this method.
+    #[error("This method is not allowed here.")]
+    MethodNotAllowed,
+    /// 409: conflicts with the current state (duplicate name, stale edit).
+    #[error("{0}")]
+    Conflict(String),
+    /// 413: the body is too large.
+    #[error("The request body is too large.")]
+    PayloadTooLarge,
+    /// 415: the body is not JSON.
+    #[error("Send the request body as JSON (Content-Type: application/json).")]
+    UnsupportedMediaType,
+    /// 429: too many requests.
+    #[error("Too many requests. Try again shortly.")]
+    RateLimited,
+    /// 500: a bug or an outage. The detail is logged, never sent.
+    #[error("Something went wrong on the server. Quote the request id when reporting it.")]
+    Internal(String),
+    /// 503: a dependency (the database) is unavailable.
+    #[error("{0}")]
+    Unavailable(String),
+}
+
+impl ApiError {
+    /// An internal error from anything displayable; the text is only logged.
+    pub fn internal(e: impl std::fmt::Display) -> Self {
+        Self::Internal(e.to_string())
+    }
+
+    /// The HTTP status.
+    pub fn status(&self) -> StatusCode {
+        match self {
+            Self::BadRequest(_) => StatusCode::BAD_REQUEST,
+            Self::Validation(_) => StatusCode::UNPROCESSABLE_ENTITY,
+            Self::Unauthorized => StatusCode::UNAUTHORIZED,
+            Self::Forbidden => StatusCode::FORBIDDEN,
+            Self::NotFound(_) => StatusCode::NOT_FOUND,
+            Self::MethodNotAllowed => StatusCode::METHOD_NOT_ALLOWED,
+            Self::Conflict(_) => StatusCode::CONFLICT,
+            Self::PayloadTooLarge => StatusCode::PAYLOAD_TOO_LARGE,
+            Self::UnsupportedMediaType => StatusCode::UNSUPPORTED_MEDIA_TYPE,
+            Self::RateLimited => StatusCode::TOO_MANY_REQUESTS,
+            Self::Internal(_) => StatusCode::INTERNAL_SERVER_ERROR,
+            Self::Unavailable(_) => StatusCode::SERVICE_UNAVAILABLE,
+        }
+    }
+
+    /// The stable code in the body.
+    pub fn code(&self) -> &'static str {
+        match self {
+            Self::BadRequest(_) => "bad_request",
+            Self::Validation(_) => "validation_failed",
+            Self::Unauthorized => "unauthorized",
+            Self::Forbidden => "forbidden",
+            Self::NotFound(_) => "not_found",
+            Self::MethodNotAllowed => "method_not_allowed",
+            Self::Conflict(_) => "conflict",
+            Self::PayloadTooLarge => "payload_too_large",
+            Self::UnsupportedMediaType => "unsupported_media_type",
+            Self::RateLimited => "rate_limited",
+            Self::Internal(_) => "internal",
+            Self::Unavailable(_) => "unavailable",
+        }
+    }
+}
+
+impl IntoResponse for ApiError {
+    fn into_response(self) -> Response {
+        if let Self::Internal(detail) = &self {
+            tracing::error!(%detail, "internal error");
+        }
+        let status = self.status();
+        let fields = match &self {
+            Self::Validation(f) => Some(f.clone()),
+            _ => None,
+        };
+        let body = ErrorBody {
+            error: ErrorDetail {
+                code: self.code(),
+                message: self.to_string(),
+                fields,
+                request_id: current_request_id(),
+            },
+        };
+        (status, axum::Json(body)).into_response()
+    }
+}
+
+/// A JSON request body. Like `axum::Json`, but a bad body becomes an
+/// [`ApiError`] in the API's error shape, and only `application/json` is
+/// accepted (no form posts, which is part of the CSRF defense).
+#[derive(Debug, Clone, Copy, Default)]
+pub struct ApiJson<T>(pub T);
+
+impl<T, S> FromRequest<S> for ApiJson<T>
+where
+    T: DeserializeOwned,
+    S: Send + Sync,
+{
+    type Rejection = ApiError;
+
+    async fn from_request(req: Request, state: &S) -> Result<Self, Self::Rejection> {
+        match axum::Json::<T>::from_request(req, state).await {
+            Ok(axum::Json(v)) => Ok(Self(v)),
+            Err(JsonRejection::MissingJsonContentType(_)) => Err(ApiError::UnsupportedMediaType),
+            Err(JsonRejection::JsonSyntaxError(_)) => Err(ApiError::BadRequest(
+                "The request body is not valid JSON.".to_owned(),
+            )),
+            Err(JsonRejection::JsonDataError(e)) => Err(ApiError::BadRequest(format!(
+                "The request body does not have the expected fields: {}",
+                e.body_text()
+            ))),
+            Err(JsonRejection::BytesRejection(e)) if e.status() == StatusCode::PAYLOAD_TOO_LARGE => {
+                Err(ApiError::PayloadTooLarge)
+            }
+            Err(e) => Err(ApiError::BadRequest(e.body_text())),
+        }
+    }
+}

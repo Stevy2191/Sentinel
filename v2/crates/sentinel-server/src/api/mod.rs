@@ -1,0 +1,119 @@
+//! The HTTP API under `/api/v2`. Conventions (developer notes in
+//! `v2/docs/dev/api.md`):
+//!
+//! - Handlers return `Result<Json<T>, ApiError>`; errors always have the
+//!   shape `{"error": {"code", "message", "fields"?, "request_id"?}}`.
+//! - Request bodies are read with [`ApiJson`] (JSON only).
+//! - Every handler has a `#[utoipa::path]` and is listed in [`ApiDoc`], so
+//!   `/api/v2/openapi.json` describes the whole API. A test checks that
+//!   every documented path is served.
+
+pub mod error;
+pub mod request;
+
+use std::path::PathBuf;
+use std::time::Duration;
+
+use axum::extract::{DefaultBodyLimit, State};
+use axum::routing::get;
+use axum::{Json, Router, middleware};
+use sentinel_core::{Health, HealthState};
+use sentinel_store::Store;
+use utoipa::OpenApi;
+
+pub use error::{ApiError, ApiJson, ErrorBody};
+
+use crate::settings::Settings;
+
+/// Largest request body the API accepts.
+pub const MAX_BODY: usize = 1024 * 1024;
+
+/// Shared state for every handler. Cheap to clone.
+#[derive(Clone, Debug)]
+pub struct AppState {
+    /// The database.
+    pub store: Store,
+    /// Settings (read per use).
+    pub settings: Settings,
+    /// Folder of the built web UI, if any.
+    pub web_dir: Option<PathBuf>,
+}
+
+/// The OpenAPI document. Add every new handler to `paths(...)`.
+#[derive(OpenApi)]
+#[openapi(
+    info(
+        title = "Sentinel API",
+        description = "Sentinel 2 REST API. All errors use the ErrorBody shape.",
+        license(name = "AGPL-3.0-only")
+    ),
+    paths(health),
+    components(schemas(ErrorBody, Health, HealthState)),
+    tags((name = "system", description = "Server status and API description"))
+)]
+pub struct ApiDoc;
+
+/// The OpenAPI document with this build's version.
+pub fn openapi() -> utoipa::openapi::OpenApi {
+    let mut doc = ApiDoc::openapi();
+    sentinel_core::VERSION.clone_into(&mut doc.info.version);
+    doc
+}
+
+/// The `/api/v2` routes (relative paths).
+pub fn routes() -> Router<AppState> {
+    Router::new()
+        .route("/health", get(health))
+        .route("/openapi.json", get(openapi_json))
+        .fallback(not_found)
+        .method_not_allowed_fallback(method_not_allowed)
+        .layer(DefaultBodyLimit::max(MAX_BODY))
+}
+
+/// The whole application: API, liveness check and web UI, with request ids
+/// and logging on every request.
+pub fn app(state: AppState) -> Router {
+    Router::new()
+        // Liveness for container health checks: no database, always fast.
+        .route("/health", get(liveness))
+        .nest("/api/v2", routes())
+        .fallback(crate::web::serve)
+        .with_state(state)
+        .layer(middleware::from_fn(request::middleware))
+}
+
+async fn liveness() -> Json<Health> {
+    Json(Health::ok())
+}
+
+/// Server health, including the database.
+#[utoipa::path(
+    get,
+    path = "/api/v2/health",
+    tag = "system",
+    responses(
+        (status = 200, description = "`ok`, or `degraded` when the database does not answer", body = Health),
+    )
+)]
+async fn health(State(state): State<AppState>) -> Json<Health> {
+    let db_ok = tokio::time::timeout(Duration::from_secs(2), state.store.ping())
+        .await
+        .is_ok_and(|r| r.is_ok());
+    let mut h = Health::ok();
+    if !db_ok {
+        h.state = HealthState::Degraded;
+    }
+    Json(h)
+}
+
+async fn openapi_json() -> Json<utoipa::openapi::OpenApi> {
+    Json(openapi())
+}
+
+async fn not_found() -> ApiError {
+    ApiError::NotFound("There is no such API endpoint.".to_owned())
+}
+
+async fn method_not_allowed() -> ApiError {
+    ApiError::MethodNotAllowed
+}

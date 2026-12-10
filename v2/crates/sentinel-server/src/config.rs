@@ -23,6 +23,9 @@ use crate::settings::{REGISTRY, SettingDef};
 /// Default folder for the generated key file.
 pub const DEFAULT_SECRETS_DIR: &str = "/var/lib/sentinel/secrets";
 
+/// Default folder of the built web UI.
+pub const DEFAULT_WEB_DIR: &str = "/usr/share/sentinel/web";
+
 /// Every variable the server reads (settings seeds are added from the
 /// registry). Anything else starting with `SENTINEL_` gets a warning, which
 /// catches typos.
@@ -35,6 +38,7 @@ const VARS: &[&str] = &[
     "SENTINEL_SECRETS_DIR",
     "SENTINEL_SECRET_KEY",
     "SENTINEL_SECRET_KEY_FILE",
+    "SENTINEL_WEB_DIR",
 ];
 
 /// A setting's first value, taken from its environment variable.
@@ -77,6 +81,8 @@ pub struct Config {
     pub listen: SocketAddr,
     /// `SENTINEL_SECRETS_DIR`, default [`DEFAULT_SECRETS_DIR`].
     pub secrets_dir: PathBuf,
+    /// `SENTINEL_WEB_DIR`, default [`DEFAULT_WEB_DIR`]: the built web UI.
+    pub web_dir: PathBuf,
     /// `SENTINEL_SECRET_KEY`; when set, no key file is used.
     pub secret_key: Option<SecretString>,
     /// First values for settings, from their environment variables.
@@ -167,6 +173,7 @@ impl Config {
             ));
         }
         let secret_key = secret_var(&vars, "SENTINEL_SECRET_KEY", &mut errors);
+        let web_dir = PathBuf::from(get("SENTINEL_WEB_DIR").unwrap_or(DEFAULT_WEB_DIR));
 
         let mut seeds = Vec::new();
         for def in REGISTRY {
@@ -201,6 +208,7 @@ impl Config {
             database_wait: Duration::from_secs(wait.into()),
             listen,
             secrets_dir,
+            web_dir,
             secret_key,
             seeds,
             unknown_vars,

@@ -70,7 +70,7 @@ out wrong.
 | --- | --- | --- | --- |
 | A1 | Database: `sentinel-store` crate, sqlx pool, migration runner, first migration (settings, config_changes, audit_log); `v2/scripts/test-db.sh` running a throwaway TimescaleDB container; CI job with a TimescaleDB service | none | done |
 | A2 | Settings and secrets: settings table with "env seeds once, stored value wins"; `SECRETS_DIR` key file generated on first start (mode 0600), AES-GCM helper for secrets at rest, never logged; config from env with clear startup errors | A1 | done |
-| A3 | API skeleton: `/api/v2` router, one error shape `{error:{code,message,fields?}}`, request ids, tracing, OpenAPI via utoipa, `/api/v2/openapi.json`, server serves the built web UI | A1 | todo |
+| A3 | API skeleton: `/api/v2` router, one error shape `{error:{code,message,fields?}}`, request ids, tracing, OpenAPI via utoipa, `/api/v2/openapi.json`, server serves the built web UI | A1 | done |
 | A4 | Audit log and config changes: append-only `audit_log` with hash chain (tamper-evident), `config_changes` with before/after JSON diff; one helper every write path calls; test that a broken chain is detected | A1 | todo |
 | A5 | Security headers and CSRF: Origin check on every mutation, JSON-only mutations, CSP, HSTS when HTTPS, `X-Content-Type-Options`, frame denial; trusted-proxy setting for client IPs (only listed proxies, as in the v1 fix) | A3 | todo |
 
@@ -222,3 +222,6 @@ license check (needed before phase 3).
 - A2: `smtp.*` settings (host, port 587, username, password (secret), from) are already registered for B7, seeded by `SENTINEL_SMTP_*`. `Settings::set` does not yet write the audit log or `config_changes`; A4 should wrap it.
 - A2: for G2, the secrets folder (`/var/lib/sentinel/secrets`, or `SENTINEL_SECRET_KEY`) must be a persistent volume backed up separately from the database; a lost volume is caught at start by the key check.
 - A2: use `sentinel_store::testing::TestDb::migrated()` for database tests in any crate.
+- A3: API conventions are in `docs/dev/api.md`: handlers return `Result<Json<T>, ApiError>`, bodies via `ApiJson<T>` (JSON only), every handler gets `#[utoipa::path]` and goes in `ApiDoc` `paths(...)` (a test fails if a documented path is not routed). Error bodies also carry `request_id`. Router tests need no database (`tests/api.rs` builds `AppState` on a lazy pool to a closed port).
+- A3: utoipa 6 and tower-http 0.7 (only its `fs` feature). Request ids and request logging are our own middleware (`api/request.rs`), not tower-http's, so incoming ids are validated. `/health` stays the database-free liveness check; `/api/v2/health` pings the database.
+- A3: the server serves the built UI from `SENTINEL_WEB_DIR` (default `/usr/share/sentinel/web`); G2's image must copy `web/dist` there. A5 adds security headers on top of `api::app`.
