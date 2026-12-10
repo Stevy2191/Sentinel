@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH RECURSIVE down AS (\n               SELECT id FROM folders WHERE id = ANY($1)\n               UNION\n               SELECT f.id FROM folders f JOIN down ON f.parent_id = down.id\n           )\n           SELECT id AS \"id!\" FROM down",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8Array"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "90da0f14756911b8643276f1f9dca83151a57cb06cec2a9f9e361f3aed56f2c1"
+}

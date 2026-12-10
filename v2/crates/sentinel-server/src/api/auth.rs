@@ -27,6 +27,7 @@ use utoipa::ToSchema;
 
 use super::security::ClientInfo;
 use super::{ApiError, ApiJson, AppState};
+use crate::access::{Access, Permission, Scope};
 use crate::accounts::mfa::{MfaCheck, MfaStatus, SecondStep, TotpSetup};
 use crate::accounts::{AccountError, PasswordSignIn};
 use crate::settings::SettingDef;
@@ -277,6 +278,68 @@ where
     }
 }
 
+/// A signed-in user (as [`CurrentUser`]) with their role, permissions and
+/// scope ([`Access`]). Handlers that read or change scoped things, or need
+/// a permission, take this.
+#[derive(Debug, Clone)]
+pub struct Caller {
+    /// The session.
+    pub signed_in: SignedIn,
+    /// What they may do and where.
+    pub access: Access,
+}
+
+impl Caller {
+    /// Refuses (403) without this permission.
+    pub fn require(&self, p: Permission) -> Result<(), ApiError> {
+        if self.access.can(p) {
+            Ok(())
+        } else {
+            Err(ApiError::Forbidden)
+        }
+    }
+
+    /// Refuses (403 `mfa_step_up_required`) unless the second step was
+    /// passed in the last [`STEP_UP_SECONDS`].
+    pub fn require_recent_mfa(&self) -> Result<(), ApiError> {
+        if self
+            .signed_in
+            .mfa_age_seconds
+            .is_some_and(|age| age <= STEP_UP_SECONDS)
+        {
+            Ok(())
+        } else {
+            Err(ApiError::StepUpRequired)
+        }
+    }
+
+    /// The user as an audit actor.
+    pub fn actor(&self) -> Actor {
+        self.signed_in.actor()
+    }
+
+    /// Where the request came from.
+    pub fn origin(&self) -> Origin {
+        self.signed_in.origin()
+    }
+}
+
+impl<S> FromRequestParts<S> for Caller
+where
+    AppState: FromRef<S>,
+    S: Send + Sync,
+{
+    type Rejection = ApiError;
+
+    async fn from_request_parts(parts: &mut Parts, state: &S) -> Result<Self, Self::Rejection> {
+        let CurrentUser(signed_in) = CurrentUser::from_request_parts(parts, state).await?;
+        let access = Access::load(&AppState::from_ref(state).store, signed_in.user.id)
+            .await
+            .map_err(ApiError::internal)?;
+        Ok(Self { signed_in, access })
+    }
+}
+
 /// A signed-in user whose second step in this session is at most
 /// [`STEP_UP_SECONDS`] old: for sensitive actions ("ask for MFA again
 /// before this"). Otherwise 403 `mfa_step_up_required`; the UI then asks
@@ -498,14 +561,58 @@ pub async fn sign_out_everywhere(
 #[utoipa::path(
     get, path = "/api/v2/auth/me", tag = "auth",
     responses(
-        (status = 200, description = "The signed-in user", body = SessionView),
+        (status = 200, description = "The signed-in user and their access", body = MeView),
         (status = 401, description = "Not signed in", body = super::ErrorBody),
     )
 )]
-pub async fn me(session: SignedIn) -> Json<SessionView> {
-    Json(SessionView {
+pub async fn me(State(state): State<AppState>, session: SignedIn) -> Result<Json<MeView>, ApiError> {
+    let access = Access::load(&state.store, session.user.id)
+        .await
+        .map_err(ApiError::internal)?;
+    Ok(Json(MeView {
         user: (&session.user).into(),
-    })
+        access: AccessView::from(&access),
+    }))
+}
+
+/// What a user may do and where, for the UI to show or hide actions. The
+/// server checks every request itself.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct AccessView {
+    /// Their role.
+    pub role_id: i64,
+    /// Its name.
+    pub role: String,
+    /// Administrator (every permission, everywhere).
+    pub admin: bool,
+    /// Permission keys, e.g. `inventory.edit`.
+    pub permissions: Vec<&'static str>,
+    /// Folders and sites they are limited to; empty means everywhere.
+    pub scope: Vec<i64>,
+}
+
+impl From<&Access> for AccessView {
+    fn from(a: &Access) -> Self {
+        Self {
+            role_id: a.role_id,
+            role: a.role_name.clone(),
+            admin: a.admin,
+            permissions: a.permission_keys(),
+            scope: match &a.scope {
+                Scope::All => Vec::new(),
+                Scope::Folders { roots, .. } => roots.clone(),
+            },
+        }
+    }
+}
+
+/// The signed-in user and their access.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct MeView {
+    /// The user.
+    pub user: UserView,
+    /// Role, permissions and scope.
+    pub access: AccessView,
 }
 
 /// A password change.

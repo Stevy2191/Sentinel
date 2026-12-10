@@ -20,6 +20,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use utoipa::ToSchema;
 
+use crate::access::Scope;
 use crate::folders::{EffectiveSetting, FolderError, FolderView};
 
 /// Most extra addresses on a host.
@@ -457,6 +458,13 @@ fn check(input: &HostInput) -> Result<Checked, HostError> {
     })
 }
 
+/// The host, if it exists and is in scope. Hosts out of scope are "not
+/// found", so their existence does not leak.
+fn in_scope(scope: &Scope, host: Option<Host>) -> Result<Host, HostError> {
+    host.filter(|h| scope.sees_folder(h.folder_id))
+        .ok_or(HostError::NotFound)
+}
+
 fn name_taken(e: StoreError) -> HostError {
     if e.unique_violation() == Some(NAME_TAKEN) {
         HostError::NameTaken
@@ -499,7 +507,7 @@ impl Hosts {
     }
 
     /// Hosts matching the filter, by name.
-    pub async fn list(&self, filter: &HostFilter) -> Result<Vec<HostView>, HostError> {
+    pub async fn list(&self, scope: &Scope, filter: &HostFilter) -> Result<Vec<HostView>, HostError> {
         let mut conn = self.store.pool().acquire().await?;
         let folders = folder_views(&mut conn).await?;
         let in_folders: Option<HashSet<i64>> = filter.folder_id.map(|top| {
@@ -535,6 +543,7 @@ impl Hosts {
         Ok(hosts::list(&mut conn)
             .await?
             .iter()
+            .filter(|h| scope.sees_folder(h.folder_id))
             .filter(|h| in_folders.as_ref().is_none_or(|set| set.contains(&h.folder_id)))
             .filter(|h| filter.state.is_none_or(|s| s.as_str() == h.state))
             .map(|h| view(h, &folders))
@@ -550,14 +559,16 @@ impl Hosts {
     }
 
     /// One host.
-    pub async fn get(&self, id: i64) -> Result<HostView, HostError> {
+    pub async fn get(&self, scope: &Scope, id: i64) -> Result<HostView, HostError> {
         let mut conn = self.store.pool().acquire().await?;
+        in_scope(scope, hosts::get(&mut conn, id, false).await?)?;
         self.view(&mut conn, id).await
     }
 
     /// Creates a host in a folder.
     pub async fn create(
         &self,
+        scope: &Scope,
         folder_id: i64,
         input: &HostInput,
         actor: &Actor,
@@ -567,7 +578,7 @@ impl Hosts {
         let mut tx = self.store.pool().begin().await?;
         // Holds off folder deletes until this host is in place.
         folders::lock_tree(&mut tx).await?;
-        if folders::get(&mut tx, folder_id).await?.is_none() {
+        if folders::get(&mut tx, folder_id).await?.is_none() || !scope.sees_folder(folder_id) {
             return Err(invalid("folder_id", "The folder was not found."));
         }
         let id = hosts::insert(&mut tx, folder_id, &checked.fields())
@@ -591,6 +602,7 @@ impl Hosts {
     /// Replaces a host's fields (not its folder or state).
     pub async fn update(
         &self,
+        scope: &Scope,
         id: i64,
         input: &HostInput,
         actor: &Actor,
@@ -598,7 +610,7 @@ impl Hosts {
     ) -> Result<HostView, HostError> {
         let checked = check(input)?;
         let mut tx = self.store.pool().begin().await?;
-        hosts::get(&mut tx, id, true).await?.ok_or(HostError::NotFound)?;
+        in_scope(scope, hosts::get(&mut tx, id, true).await?)?;
         let before = self.view(&mut tx, id).await?;
         hosts::update(&mut tx, id, &checked.fields())
             .await
@@ -622,6 +634,7 @@ impl Hosts {
     /// settings.
     pub async fn move_to(
         &self,
+        scope: &Scope,
         id: i64,
         folder_id: i64,
         actor: &Actor,
@@ -629,8 +642,8 @@ impl Hosts {
     ) -> Result<HostView, HostError> {
         let mut tx = self.store.pool().begin().await?;
         folders::lock_tree(&mut tx).await?;
-        hosts::get(&mut tx, id, true).await?.ok_or(HostError::NotFound)?;
-        if folders::get(&mut tx, folder_id).await?.is_none() {
+        in_scope(scope, hosts::get(&mut tx, id, true).await?)?;
+        if folders::get(&mut tx, folder_id).await?.is_none() || !scope.sees_folder(folder_id) {
             return Err(invalid("folder_id", "The folder to move into was not found."));
         }
         let before = self.view(&mut tx, id).await?;
@@ -651,9 +664,15 @@ impl Hosts {
     }
 
     /// Deletes a host.
-    pub async fn delete(&self, id: i64, actor: &Actor, origin: &Origin) -> Result<(), HostError> {
+    pub async fn delete(
+        &self,
+        scope: &Scope,
+        id: i64,
+        actor: &Actor,
+        origin: &Origin,
+    ) -> Result<(), HostError> {
         let mut tx = self.store.pool().begin().await?;
-        hosts::get(&mut tx, id, true).await?.ok_or(HostError::NotFound)?;
+        in_scope(scope, hosts::get(&mut tx, id, true).await?)?;
         let before = self.view(&mut tx, id).await?;
         hosts::delete(&mut tx, id).await?;
         record(
@@ -679,6 +698,7 @@ impl Hosts {
     /// the same transaction.
     pub async fn set_state(
         &self,
+        scope: &Scope,
         id: i64,
         state: HostState,
         note: &str,
@@ -692,7 +712,7 @@ impl Hosts {
             note
         };
         let mut tx = self.store.pool().begin().await?;
-        let host = hosts::get(&mut tx, id, true).await?.ok_or(HostError::NotFound)?;
+        let host = in_scope(scope, hosts::get(&mut tx, id, true).await?)?;
         let before = self.view(&mut tx, id).await?;
         if host.state == state.as_str() {
             if host.state_note == note {
@@ -718,11 +738,9 @@ impl Hosts {
     }
 
     /// A host's paused periods, newest first.
-    pub async fn pauses(&self, id: i64) -> Result<Vec<PauseView>, HostError> {
+    pub async fn pauses(&self, scope: &Scope, id: i64) -> Result<Vec<PauseView>, HostError> {
         let mut conn = self.store.pool().acquire().await?;
-        hosts::get(&mut conn, id, false)
-            .await?
-            .ok_or(HostError::NotFound)?;
+        in_scope(scope, hosts::get(&mut conn, id, false).await?)?;
         Ok(hosts::pauses(&mut conn, id)
             .await?
             .into_iter()
@@ -736,11 +754,13 @@ impl Hosts {
 
     /// Every inherited setting's value for this host, and where it comes
     /// from (`set_here` means overridden on the host).
-    pub async fn effective_settings(&self, id: i64) -> Result<Vec<EffectiveSetting>, HostError> {
+    pub async fn effective_settings(
+        &self,
+        scope: &Scope,
+        id: i64,
+    ) -> Result<Vec<EffectiveSetting>, HostError> {
         let mut conn = self.store.pool().acquire().await?;
-        let host = hosts::get(&mut conn, id, false)
-            .await?
-            .ok_or(HostError::NotFound)?;
+        let host = in_scope(scope, hosts::get(&mut conn, id, false).await?)?;
         let chain = folders::chain_settings(&mut conn, host.folder_id).await?;
         let own = hosts::settings(&mut conn, id).await?;
         Ok(crate::folders::effective(&chain, &own, None))
@@ -749,6 +769,7 @@ impl Hosts {
     /// Overrides an inherited setting on a host.
     pub async fn set_setting(
         &self,
+        scope: &Scope,
         id: i64,
         key: &str,
         value: &Value,
@@ -757,7 +778,7 @@ impl Hosts {
     ) -> Result<(), HostError> {
         let mut tx = self.store.pool().begin().await?;
         let value = crate::folders::check_setting(&mut tx, key, value).await?;
-        hosts::get(&mut tx, id, true).await?.ok_or(HostError::NotFound)?;
+        in_scope(scope, hosts::get(&mut tx, id, true).await?)?;
         let before = hosts::setting(&mut tx, id, key).await?;
         hosts::set_setting(&mut tx, id, key, &value).await?;
         let action = if before.is_some() {
@@ -774,6 +795,7 @@ impl Hosts {
     /// it was not overridden.
     pub async fn unset_setting(
         &self,
+        scope: &Scope,
         id: i64,
         key: &str,
         actor: &Actor,
@@ -783,6 +805,7 @@ impl Hosts {
             return Err(HostError::UnknownSetting(key.to_owned()));
         }
         let mut tx = self.store.pool().begin().await?;
+        in_scope(scope, hosts::get(&mut tx, id, true).await?)?;
         let Some(before) = hosts::setting(&mut tx, id, key).await? else {
             return Ok(false);
         };

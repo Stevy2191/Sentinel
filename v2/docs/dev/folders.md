@@ -18,8 +18,8 @@ Schema: `migrations/0008_folders.sql`. Tests:
   (both or neither), networks (`CIDR[]`, normalized to the network
   address) and notes. Site fields must be empty on plain folders. **No site
   inside a site**: refused on create, on flagging (an ancestor or
-  descendant is a site) and on move. B6 scopes roles by site, so each
-  folder has at most one site above it (`FolderView.site_id`).
+  descendant is a site) and on move. Scopes (B6) are usually sites, and
+  each folder has at most one site above it (`FolderView.site_id`).
 - Only empty folders (no folders, no hosts) are deleted; `hosts.folder_id`
   is `ON DELETE RESTRICT` as well.
 - Every tree change (create, update, move, delete) takes
@@ -59,5 +59,7 @@ when a global settings page exists (E-tasks) read it there.
 | `GET /folders/{id}/settings` | every inherited setting: value, source, `set_here` |
 | `PUT`, `DELETE /folders/{id}/settings/{key}` | `{value}`; delete makes it inherit again |
 
-All need `CurrentUser`. There are no roles yet: B6 must check permissions
-and site scope here.
+All take `Caller`; changes need `inventory.edit`. Every `Folders` method
+takes the caller's `Scope`: out-of-scope folders are 404, scope roots cannot
+be moved or deleted by that user, and folders in anyone's scope cannot be
+deleted (409). See `roles.md`.

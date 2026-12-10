@@ -20,6 +20,7 @@ use sentinel_store::{Store, StoreError};
 use serde::Serialize;
 use serde_json::{Value, json};
 
+use crate::access::Scope;
 use resolve::{INHERITED, InheritedDef, Layers, Source, ValueKind};
 
 /// Most networks a site lists.
@@ -52,6 +53,12 @@ pub enum FolderError {
     /// Not an inherited setting.
     #[error("There is no setting named {0}.")]
     UnknownSetting(String),
+    /// Someone's access (or an open invitation) is limited to this folder.
+    #[error("Someone's access is limited to this folder; change their site scope first.")]
+    InScope,
+    /// The caller's own access is limited to this folder.
+    #[error("Your access is limited to this folder, so you cannot move or delete it.")]
+    ScopeRoot,
     /// Database failure.
     #[error(transparent)]
     Store(#[from] StoreError),
@@ -281,6 +288,15 @@ fn check(input: &FolderInput) -> Result<Checked, FolderError> {
     })
 }
 
+/// Folders out of scope are "not found", so their existence does not leak.
+fn see(scope: &Scope, id: i64) -> Result<(), FolderError> {
+    if scope.sees_folder(id) {
+        Ok(())
+    } else {
+        Err(FolderError::NotFound)
+    }
+}
+
 fn name_taken(e: StoreError) -> FolderError {
     if e.unique_violation() == Some(SIBLING_NAME_TAKEN) {
         FolderError::NameTaken
@@ -301,10 +317,13 @@ impl Folders {
         Self { store }
     }
 
-    /// Every folder, with paths.
-    pub async fn list(&self) -> Result<Vec<FolderView>, FolderError> {
+    /// Every folder in scope, with paths.
+    pub async fn list(&self, scope: &Scope) -> Result<Vec<FolderView>, FolderError> {
         let mut conn = self.store.pool().acquire().await?;
-        Ok(views(&folders::list(&mut conn).await?))
+        Ok(views(&folders::list(&mut conn).await?)
+            .into_iter()
+            .filter(|v| scope.sees_folder(v.id))
+            .collect())
     }
 
     async fn view(&self, conn: &mut sqlx::PgConnection, id: i64) -> Result<FolderView, FolderError> {
@@ -315,8 +334,9 @@ impl Folders {
             .ok_or(FolderError::NotFound)
     }
 
-    /// One folder.
-    pub async fn get(&self, id: i64) -> Result<FolderView, FolderError> {
+    /// One folder in scope.
+    pub async fn get(&self, scope: &Scope, id: i64) -> Result<FolderView, FolderError> {
+        see(scope, id)?;
         let mut conn = self.store.pool().acquire().await?;
         self.view(&mut conn, id).await
     }
@@ -324,6 +344,7 @@ impl Folders {
     /// Creates a folder (a site when `input.site` is set) under `parent_id`.
     pub async fn create(
         &self,
+        scope: &Scope,
         parent_id: i64,
         input: &FolderInput,
         actor: &Actor,
@@ -333,7 +354,7 @@ impl Folders {
         let mut tx = self.store.pool().begin().await?;
         folders::lock_tree(&mut tx).await?;
         let chain = folders::chain(&mut tx, parent_id).await?;
-        if chain.is_empty() {
+        if chain.is_empty() || !scope.sees_folder(parent_id) {
             return Err(invalid("parent_id", "The parent folder was not found."));
         }
         if checked.is_site && chain.iter().any(|f| f.is_site) {
@@ -361,11 +382,13 @@ impl Folders {
     /// is refused inside or above another site.
     pub async fn update(
         &self,
+        scope: &Scope,
         id: i64,
         input: &FolderInput,
         actor: &Actor,
         origin: &Origin,
     ) -> Result<FolderView, FolderError> {
+        see(scope, id)?;
         let checked = check(input)?;
         let mut tx = self.store.pool().begin().await?;
         folders::lock_tree(&mut tx).await?;
@@ -403,19 +426,24 @@ impl Folders {
     /// Moves a folder, with everything in it, under `parent_id`.
     pub async fn move_to(
         &self,
+        scope: &Scope,
         id: i64,
         parent_id: i64,
         actor: &Actor,
         origin: &Origin,
     ) -> Result<FolderView, FolderError> {
+        see(scope, id)?;
         if id == ROOT {
             return Err(FolderError::Root);
+        }
+        if scope.is_root(id) {
+            return Err(FolderError::ScopeRoot);
         }
         let mut tx = self.store.pool().begin().await?;
         folders::lock_tree(&mut tx).await?;
         let folder = folders::get(&mut tx, id).await?.ok_or(FolderError::NotFound)?;
         let target = folders::chain(&mut tx, parent_id).await?;
-        if target.is_empty() {
+        if target.is_empty() || !scope.sees_folder(parent_id) {
             return Err(invalid("parent_id", "The folder to move into was not found."));
         }
         if target.iter().any(|f| f.id == id) {
@@ -446,9 +474,19 @@ impl Folders {
     }
 
     /// Deletes an empty folder.
-    pub async fn delete(&self, id: i64, actor: &Actor, origin: &Origin) -> Result<(), FolderError> {
+    pub async fn delete(
+        &self,
+        scope: &Scope,
+        id: i64,
+        actor: &Actor,
+        origin: &Origin,
+    ) -> Result<(), FolderError> {
+        see(scope, id)?;
         if id == ROOT {
             return Err(FolderError::Root);
+        }
+        if scope.is_root(id) {
+            return Err(FolderError::ScopeRoot);
         }
         let mut tx = self.store.pool().begin().await?;
         folders::lock_tree(&mut tx).await?;
@@ -457,6 +495,9 @@ impl Folders {
             || sentinel_store::hosts::folder_has_hosts(&mut tx, id).await?
         {
             return Err(FolderError::NotEmpty);
+        }
+        if sentinel_store::roles::folder_scoped(&mut tx, id).await? {
+            return Err(FolderError::InScope);
         }
         folders::delete(&mut tx, id).await?;
         record(
@@ -475,7 +516,12 @@ impl Folders {
 
     /// Every inherited setting's value at this folder, and where it comes
     /// from.
-    pub async fn effective_settings(&self, id: i64) -> Result<Vec<EffectiveSetting>, FolderError> {
+    pub async fn effective_settings(
+        &self,
+        scope: &Scope,
+        id: i64,
+    ) -> Result<Vec<EffectiveSetting>, FolderError> {
+        see(scope, id)?;
         let mut conn = self.store.pool().acquire().await?;
         if folders::get(&mut conn, id).await?.is_none() {
             return Err(FolderError::NotFound);
@@ -487,12 +533,14 @@ impl Folders {
     /// Sets an inherited setting on a folder.
     pub async fn set_setting(
         &self,
+        scope: &Scope,
         id: i64,
         key: &str,
         value: &Value,
         actor: &Actor,
         origin: &Origin,
     ) -> Result<(), FolderError> {
+        see(scope, id)?;
         let mut tx = self.store.pool().begin().await?;
         let value = check_setting(&mut tx, key, value).await?;
         if folders::get(&mut tx, id).await?.is_none() {
@@ -514,6 +562,7 @@ impl Folders {
     /// if it was not set there.
     pub async fn unset_setting(
         &self,
+        scope: &Scope,
         id: i64,
         key: &str,
         actor: &Actor,
@@ -522,6 +571,7 @@ impl Folders {
         if InheritedDef::find(key).is_none() {
             return Err(FolderError::UnknownSetting(key.to_owned()));
         }
+        see(scope, id)?;
         let mut tx = self.store.pool().begin().await?;
         let Some(before) = folders::setting(&mut tx, id, key).await? else {
             return Ok(false);

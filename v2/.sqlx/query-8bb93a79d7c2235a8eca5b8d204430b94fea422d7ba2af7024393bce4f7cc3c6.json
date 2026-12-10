@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "INSERT INTO invitations (token_hash, username, display_name, email, invited_by, expires_at)\n         VALUES ($1, $2, $3, $4, $5, now() + make_interval(secs => $6::bigint::double precision))\n         RETURNING id",
+  "query": "INSERT INTO invitations (token_hash, username, display_name, email, invited_by, expires_at,\n                                  role_id, scope_folder_ids)\n         VALUES ($1, $2, $3, $4, $5, now() + make_interval(secs => $6::bigint::double precision), $7, $8)\n         RETURNING id",
   "describe": {
     "columns": [
       {
@@ -22,12 +22,14 @@
         "Text",
         "Text",
         "Int8",
-        "Int8"
+        "Int8",
+        "Int8",
+        "Int8Array"
       ]
     },
     "nullable": [
       false
     ]
   },
-  "hash": "d19cb3cb89f3b0cca456fde8379ee54bb60a360f4c19af53fc2c8248a7f0bed5"
+  "hash": "8bb93a79d7c2235a8eca5b8d204430b94fea422d7ba2af7024393bce4f7cc3c6"
 }

@@ -118,6 +118,8 @@ pub struct AppState {
         HealthState,
         auth::SignInRequest,
         auth::SessionView,
+        auth::MeView,
+        auth::AccessView,
         auth::UserView,
         auth::ChangePasswordRequest,
         auth::SignInView,

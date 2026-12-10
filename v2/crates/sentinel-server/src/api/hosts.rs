@@ -1,6 +1,6 @@
 //! `/api/v2/hosts`: hosts, their state (enabled, disabled, paused) and
-//! settings overridden on a host. Any signed-in user may read and change
-//! hosts for now; roles and site scopes (B6) narrow this. Developer notes:
+//! settings overridden on a host. Everyone signed in reads the hosts in
+//! their scope; changes need the `inventory.edit` permission. Developer notes:
 //! `v2/docs/dev/hosts.md`.
 
 use axum::extract::rejection::QueryRejection;
@@ -12,8 +12,9 @@ use serde::Deserialize;
 use serde_json::Value;
 use utoipa::{IntoParams, ToSchema};
 
-use super::auth::{CurrentUser, field_error};
+use super::auth::{Caller, field_error};
 use super::{ApiError, ApiJson, AppState};
+use crate::access::Permission;
 use crate::folders::EffectiveSetting;
 use crate::hosts::{
     CheckMode, CheckTarget, HostError, HostFilter, HostInput, HostState, HostView, Hosts, Link, PauseView,
@@ -156,7 +157,7 @@ pub struct HostSettingRequest {
 )]
 pub async fn list(
     State(state): State<AppState>,
-    _user: CurrentUser,
+    caller: Caller,
     params: Result<Query<ListParams>, QueryRejection>,
 ) -> Result<Json<Vec<HostView>>, ApiError> {
     let Query(p) = params.map_err(|e| ApiError::BadRequest(e.body_text()))?;
@@ -167,7 +168,10 @@ pub async fn list(
         state: p.state,
     };
     Ok(Json(
-        Hosts::new(state.store).list(&filter).await.map_err(host_error)?,
+        Hosts::new(state.store)
+            .list(&caller.access.scope, &filter)
+            .await
+            .map_err(host_error)?,
     ))
 }
 
@@ -183,11 +187,18 @@ pub async fn list(
 )]
 pub async fn create(
     State(state): State<AppState>,
-    CurrentUser(user): CurrentUser,
+    user: Caller,
     ApiJson(body): ApiJson<NewHostRequest>,
 ) -> Result<(StatusCode, Json<HostView>), ApiError> {
+    user.require(Permission::InventoryEdit)?;
     let view = Hosts::new(state.store)
-        .create(body.folder_id, &body.host.into(), &user.actor(), &user.origin())
+        .create(
+            &user.access.scope,
+            body.folder_id,
+            &body.host.into(),
+            &user.actor(),
+            &user.origin(),
+        )
         .await
         .map_err(host_error)?;
     Ok((StatusCode::CREATED, Json(view)))
@@ -204,10 +215,15 @@ pub async fn create(
 )]
 pub async fn read(
     State(state): State<AppState>,
-    _user: CurrentUser,
+    caller: Caller,
     Path(id): Path<i64>,
 ) -> Result<Json<HostView>, ApiError> {
-    Ok(Json(Hosts::new(state.store).get(id).await.map_err(host_error)?))
+    Ok(Json(
+        Hosts::new(state.store)
+            .get(&caller.access.scope, id)
+            .await
+            .map_err(host_error)?,
+    ))
 }
 
 /// Replaces a host's fields (not its folder or state).
@@ -224,13 +240,20 @@ pub async fn read(
 )]
 pub async fn update(
     State(state): State<AppState>,
-    CurrentUser(user): CurrentUser,
+    user: Caller,
     Path(id): Path<i64>,
     ApiJson(body): ApiJson<HostRequest>,
 ) -> Result<Json<HostView>, ApiError> {
+    user.require(Permission::InventoryEdit)?;
     Ok(Json(
         Hosts::new(state.store)
-            .update(id, &body.into(), &user.actor(), &user.origin())
+            .update(
+                &user.access.scope,
+                id,
+                &body.into(),
+                &user.actor(),
+                &user.origin(),
+            )
             .await
             .map_err(host_error)?,
     ))
@@ -247,11 +270,12 @@ pub async fn update(
 )]
 pub async fn remove(
     State(state): State<AppState>,
-    CurrentUser(user): CurrentUser,
+    user: Caller,
     Path(id): Path<i64>,
 ) -> Result<StatusCode, ApiError> {
+    user.require(Permission::InventoryEdit)?;
     Hosts::new(state.store)
-        .delete(id, &user.actor(), &user.origin())
+        .delete(&user.access.scope, id, &user.actor(), &user.origin())
         .await
         .map_err(host_error)?;
     Ok(StatusCode::NO_CONTENT)
@@ -270,13 +294,20 @@ pub async fn remove(
 )]
 pub async fn move_host(
     State(state): State<AppState>,
-    CurrentUser(user): CurrentUser,
+    user: Caller,
     Path(id): Path<i64>,
     ApiJson(body): ApiJson<MoveHostRequest>,
 ) -> Result<Json<HostView>, ApiError> {
+    user.require(Permission::InventoryEdit)?;
     Ok(Json(
         Hosts::new(state.store)
-            .move_to(id, body.folder_id, &user.actor(), &user.origin())
+            .move_to(
+                &user.access.scope,
+                id,
+                body.folder_id,
+                &user.actor(),
+                &user.origin(),
+            )
             .await
             .map_err(host_error)?,
     ))
@@ -295,13 +326,21 @@ pub async fn move_host(
 )]
 pub async fn set_state(
     State(state): State<AppState>,
-    CurrentUser(user): CurrentUser,
+    user: Caller,
     Path(id): Path<i64>,
     ApiJson(body): ApiJson<StateRequest>,
 ) -> Result<Json<HostView>, ApiError> {
+    user.require(Permission::InventoryEdit)?;
     Ok(Json(
         Hosts::new(state.store)
-            .set_state(id, body.state, &body.note, &user.actor(), &user.origin())
+            .set_state(
+                &user.access.scope,
+                id,
+                body.state,
+                &body.note,
+                &user.actor(),
+                &user.origin(),
+            )
             .await
             .map_err(host_error)?,
     ))
@@ -318,11 +357,14 @@ pub async fn set_state(
 )]
 pub async fn pauses(
     State(state): State<AppState>,
-    _user: CurrentUser,
+    caller: Caller,
     Path(id): Path<i64>,
 ) -> Result<Json<Vec<PauseView>>, ApiError> {
     Ok(Json(
-        Hosts::new(state.store).pauses(id).await.map_err(host_error)?,
+        Hosts::new(state.store)
+            .pauses(&caller.access.scope, id)
+            .await
+            .map_err(host_error)?,
     ))
 }
 
@@ -338,12 +380,12 @@ pub async fn pauses(
 )]
 pub async fn settings(
     State(state): State<AppState>,
-    _user: CurrentUser,
+    caller: Caller,
     Path(id): Path<i64>,
 ) -> Result<Json<Vec<EffectiveSetting>>, ApiError> {
     Ok(Json(
         Hosts::new(state.store)
-            .effective_settings(id)
+            .effective_settings(&caller.access.scope, id)
             .await
             .map_err(host_error)?,
     ))
@@ -365,12 +407,20 @@ pub async fn settings(
 )]
 pub async fn set_setting(
     State(state): State<AppState>,
-    CurrentUser(user): CurrentUser,
+    user: Caller,
     Path((id, key)): Path<(i64, String)>,
     ApiJson(body): ApiJson<HostSettingRequest>,
 ) -> Result<StatusCode, ApiError> {
+    user.require(Permission::InventoryEdit)?;
     Hosts::new(state.store)
-        .set_setting(id, &key, &body.value, &user.actor(), &user.origin())
+        .set_setting(
+            &user.access.scope,
+            id,
+            &key,
+            &body.value,
+            &user.actor(),
+            &user.origin(),
+        )
         .await
         .map_err(host_error)?;
     Ok(StatusCode::NO_CONTENT)
@@ -390,11 +440,12 @@ pub async fn set_setting(
 )]
 pub async fn unset_setting(
     State(state): State<AppState>,
-    CurrentUser(user): CurrentUser,
+    user: Caller,
     Path((id, key)): Path<(i64, String)>,
 ) -> Result<StatusCode, ApiError> {
+    user.require(Permission::InventoryEdit)?;
     Hosts::new(state.store)
-        .unset_setting(id, &key, &user.actor(), &user.origin())
+        .unset_setting(&user.access.scope, id, &key, &user.actor(), &user.origin())
         .await
         .map_err(host_error)?;
     Ok(StatusCode::NO_CONTENT)

@@ -1,6 +1,6 @@
 //! `/api/v2/folders`: the folder tree, sites, and settings set on folders.
-//! Any signed-in user may read and change folders for now; roles and site
-//! scopes (B6) narrow this. Developer notes: `v2/docs/dev/folders.md`.
+//! Everyone signed in reads the folders in their scope; changes need the
+//! `inventory.edit` permission. Developer notes: `v2/docs/dev/folders.md`.
 
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
@@ -10,8 +10,9 @@ use serde::Deserialize;
 use serde_json::Value;
 use utoipa::ToSchema;
 
-use super::auth::{CurrentUser, field_error};
+use super::auth::{Caller, field_error};
 use super::{ApiError, ApiJson, AppState};
+use crate::access::Permission;
 use crate::folders::{EffectiveSetting, FolderError, FolderInput, FolderView, Folders, SiteInput};
 
 /// The `/api/v2/folders` routes.
@@ -33,7 +34,9 @@ fn folder_error(e: FolderError) -> ApiError {
         | FolderError::Root
         | FolderError::NotEmpty
         | FolderError::Cycle
-        | FolderError::NestedSite => ApiError::Conflict(e.to_string()),
+        | FolderError::NestedSite
+        | FolderError::InScope
+        | FolderError::ScopeRoot => ApiError::Conflict(e.to_string()),
         FolderError::Store(e) => ApiError::internal(e),
     }
 }
@@ -118,12 +121,12 @@ pub struct SettingValueRequest {
         (status = 401, description = "Not signed in", body = super::ErrorBody),
     )
 )]
-pub async fn list(
-    State(state): State<AppState>,
-    _user: CurrentUser,
-) -> Result<Json<Vec<FolderView>>, ApiError> {
+pub async fn list(State(state): State<AppState>, caller: Caller) -> Result<Json<Vec<FolderView>>, ApiError> {
     Ok(Json(
-        Folders::new(state.store).list().await.map_err(folder_error)?,
+        Folders::new(state.store)
+            .list(&caller.access.scope)
+            .await
+            .map_err(folder_error)?,
     ))
 }
 
@@ -139,11 +142,18 @@ pub async fn list(
 )]
 pub async fn create(
     State(state): State<AppState>,
-    CurrentUser(user): CurrentUser,
+    user: Caller,
     ApiJson(body): ApiJson<NewFolderRequest>,
 ) -> Result<(StatusCode, Json<FolderView>), ApiError> {
+    user.require(Permission::InventoryEdit)?;
     let view = Folders::new(state.store)
-        .create(body.parent_id, &body.folder.into(), &user.actor(), &user.origin())
+        .create(
+            &user.access.scope,
+            body.parent_id,
+            &body.folder.into(),
+            &user.actor(),
+            &user.origin(),
+        )
         .await
         .map_err(folder_error)?;
     Ok((StatusCode::CREATED, Json(view)))
@@ -160,11 +170,14 @@ pub async fn create(
 )]
 pub async fn read(
     State(state): State<AppState>,
-    _user: CurrentUser,
+    caller: Caller,
     Path(id): Path<i64>,
 ) -> Result<Json<FolderView>, ApiError> {
     Ok(Json(
-        Folders::new(state.store).get(id).await.map_err(folder_error)?,
+        Folders::new(state.store)
+            .get(&caller.access.scope, id)
+            .await
+            .map_err(folder_error)?,
     ))
 }
 
@@ -182,13 +195,20 @@ pub async fn read(
 )]
 pub async fn update(
     State(state): State<AppState>,
-    CurrentUser(user): CurrentUser,
+    user: Caller,
     Path(id): Path<i64>,
     ApiJson(body): ApiJson<FolderRequest>,
 ) -> Result<Json<FolderView>, ApiError> {
+    user.require(Permission::InventoryEdit)?;
     Ok(Json(
         Folders::new(state.store)
-            .update(id, &body.into(), &user.actor(), &user.origin())
+            .update(
+                &user.access.scope,
+                id,
+                &body.into(),
+                &user.actor(),
+                &user.origin(),
+            )
             .await
             .map_err(folder_error)?,
     ))
@@ -206,11 +226,12 @@ pub async fn update(
 )]
 pub async fn remove(
     State(state): State<AppState>,
-    CurrentUser(user): CurrentUser,
+    user: Caller,
     Path(id): Path<i64>,
 ) -> Result<StatusCode, ApiError> {
+    user.require(Permission::InventoryEdit)?;
     Folders::new(state.store)
-        .delete(id, &user.actor(), &user.origin())
+        .delete(&user.access.scope, id, &user.actor(), &user.origin())
         .await
         .map_err(folder_error)?;
     Ok(StatusCode::NO_CONTENT)
@@ -229,13 +250,20 @@ pub async fn remove(
 )]
 pub async fn move_folder(
     State(state): State<AppState>,
-    CurrentUser(user): CurrentUser,
+    user: Caller,
     Path(id): Path<i64>,
     ApiJson(body): ApiJson<MoveRequest>,
 ) -> Result<Json<FolderView>, ApiError> {
+    user.require(Permission::InventoryEdit)?;
     Ok(Json(
         Folders::new(state.store)
-            .move_to(id, body.parent_id, &user.actor(), &user.origin())
+            .move_to(
+                &user.access.scope,
+                id,
+                body.parent_id,
+                &user.actor(),
+                &user.origin(),
+            )
             .await
             .map_err(folder_error)?,
     ))
@@ -253,12 +281,12 @@ pub async fn move_folder(
 )]
 pub async fn settings(
     State(state): State<AppState>,
-    _user: CurrentUser,
+    caller: Caller,
     Path(id): Path<i64>,
 ) -> Result<Json<Vec<EffectiveSetting>>, ApiError> {
     Ok(Json(
         Folders::new(state.store)
-            .effective_settings(id)
+            .effective_settings(&caller.access.scope, id)
             .await
             .map_err(folder_error)?,
     ))
@@ -280,12 +308,20 @@ pub async fn settings(
 )]
 pub async fn set_setting(
     State(state): State<AppState>,
-    CurrentUser(user): CurrentUser,
+    user: Caller,
     Path((id, key)): Path<(i64, String)>,
     ApiJson(body): ApiJson<SettingValueRequest>,
 ) -> Result<StatusCode, ApiError> {
+    user.require(Permission::InventoryEdit)?;
     Folders::new(state.store)
-        .set_setting(id, &key, &body.value, &user.actor(), &user.origin())
+        .set_setting(
+            &user.access.scope,
+            id,
+            &key,
+            &body.value,
+            &user.actor(),
+            &user.origin(),
+        )
         .await
         .map_err(folder_error)?;
     Ok(StatusCode::NO_CONTENT)
@@ -305,11 +341,12 @@ pub async fn set_setting(
 )]
 pub async fn unset_setting(
     State(state): State<AppState>,
-    CurrentUser(user): CurrentUser,
+    user: Caller,
     Path((id, key)): Path<(i64, String)>,
 ) -> Result<StatusCode, ApiError> {
+    user.require(Permission::InventoryEdit)?;
     Folders::new(state.store)
-        .unset_setting(id, &key, &user.actor(), &user.origin())
+        .unset_setting(&user.access.scope, id, &key, &user.actor(), &user.origin())
         .await
         .map_err(folder_error)?;
     Ok(StatusCode::NO_CONTENT)

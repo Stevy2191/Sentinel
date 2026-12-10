@@ -67,7 +67,7 @@ One shape everywhere:
   generic message. Never put database errors, addresses or credentials in
   any other variant's message.
 - Something the caller may not see is `NotFound`, not `Forbidden`, so its
-  existence does not leak (site scopes, task B6).
+  existence does not leak (site scopes, see `roles.md`).
 - `request_id` is the plan's `{error:{code,message,fields?}}` plus one
   field, so support can find the log lines.
 

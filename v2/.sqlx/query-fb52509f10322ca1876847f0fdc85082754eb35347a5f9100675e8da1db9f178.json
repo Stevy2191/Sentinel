@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT EXISTS (SELECT 1 FROM user_scopes WHERE folder_id = $1)\n               OR EXISTS (SELECT 1 FROM invitations WHERE $1 = ANY(scope_folder_ids)\n                          AND accepted_at IS NULL AND revoked_at IS NULL AND expires_at > now())\n           AS \"found!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "found!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "fb52509f10322ca1876847f0fdc85082754eb35347a5f9100675e8da1db9f178"
+}

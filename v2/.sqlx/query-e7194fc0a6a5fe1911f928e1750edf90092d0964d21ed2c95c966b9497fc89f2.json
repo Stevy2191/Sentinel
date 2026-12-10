@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE roles SET name = $2, description = $3, permissions = $4, updated_at = now()\n         WHERE id = $1 AND built_in IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text",
+        "Text",
+        "TextArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "e7194fc0a6a5fe1911f928e1750edf90092d0964d21ed2c95c966b9497fc89f2"
+}
