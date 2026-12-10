@@ -32,14 +32,34 @@ var metadataNets = mustParseCIDRs(
 	"fd00:ec2::254/128",  // AWS IMDS, IPv6
 )
 
-// privateNets are RFC1918/loopback/link-local/unique-local ranges. Blocked
-// only when AllowPrivateTargets() returns false.
+// reservedNets are addresses no monitor or notification has a reason to
+// reach. Always blocked, like metadataNets. The unspecified address
+// (0.0.0.0, ::) in particular connects to the backend host's own loopback
+// services on Linux, so it must never get past the guard.
+var reservedNets = mustParseCIDRs(
+	"0.0.0.0/8",     // "this network"; 0.0.0.0 dials the local host
+	"::/128",        // IPv6 unspecified
+	"198.18.0.0/15", // benchmarking (RFC 2544)
+	"240.0.0.0/4",   // reserved, plus 255.255.255.255 broadcast
+	"224.0.0.0/4",   // IPv4 multicast
+	"ff00::/8",      // IPv6 multicast
+)
+
+// nat64Net is the well-known NAT64 prefix. An address in it carries an IPv4
+// address in its last four bytes, which is checked as if dialed directly.
+var nat64Net = mustParseCIDRs("64:ff9b::/96")[0]
+
+// privateNets are RFC1918/loopback/link-local/unique-local ranges, plus
+// carrier-grade NAT space (100.64.0.0/10), which overlay VPNs such as
+// Tailscale use for internal hosts. Blocked only when AllowPrivateTargets()
+// returns false.
 var privateNets = mustParseCIDRs(
 	"127.0.0.0/8",
 	"10.0.0.0/8",
 	"172.16.0.0/12",
 	"192.168.0.0/16",
 	"169.254.0.0/16",
+	"100.64.0.0/10",
 	"::1/128",
 	"fc00::/7",
 	"fe80::/10",
@@ -90,6 +110,14 @@ func (e ErrBlockedAddress) Error() string {
 func IsBlocked(ip net.IP) bool {
 	if ip == nil {
 		return true
+	}
+	if ip.To4() == nil && nat64Net.Contains(ip) {
+		return IsBlocked(net.IP(ip[12:16]))
+	}
+	for _, n := range reservedNets {
+		if n.Contains(ip) {
+			return true
+		}
 	}
 	for _, n := range metadataNets {
 		if n.Contains(ip) {
