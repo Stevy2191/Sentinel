@@ -74,7 +74,8 @@ async fn main() -> anyhow::Result<()> {
         );
     }
     let accounts = sentinel_server::accounts::Accounts::new(store.clone(), settings.clone());
-    // Expired and revoked sessions are removed every hour.
+    // Expired and revoked sessions, passkey challenges and email links are
+    // removed every hour.
     let purge_store = store.clone();
     tokio::spawn(async move {
         let mut every = tokio::time::interval(std::time::Duration::from_secs(3600));

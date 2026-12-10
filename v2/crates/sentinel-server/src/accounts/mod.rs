@@ -6,6 +6,7 @@
 //! `v2/docs/dev/accounts.md`; user-facing: `v2/help/local-accounts.md`.
 
 pub mod breach;
+pub mod links;
 pub mod mfa;
 pub mod passkeys;
 pub mod password;
@@ -17,6 +18,7 @@ use sentinel_store::users::{self, EMAIL_TAKEN, NewLocalUser, USERNAME_TAKEN, Use
 use sentinel_store::{Store, StoreError};
 use serde_json::json;
 
+use crate::mail::Mailer;
 use crate::settings::{SettingDef, Settings};
 use breach::{BreachChecker, BreachStatus};
 use password::{HashError, Hasher, PasswordProblem, local_problems};
@@ -127,6 +129,7 @@ pub struct Accounts {
     settings: Settings,
     hasher: Hasher,
     breach: BreachChecker,
+    mailer: Mailer,
 }
 
 impl Accounts {
@@ -142,7 +145,15 @@ impl Accounts {
             settings,
             hasher,
             breach,
+            mailer: Mailer::default(),
         }
+    }
+
+    /// The same service sending email through `mailer` (tests capture it).
+    #[must_use]
+    pub fn with_mailer(mut self, mailer: Mailer) -> Self {
+        self.mailer = mailer;
+        self
     }
 
     async fn online_check(&self) -> bool {

@@ -10,6 +10,7 @@
 
 pub mod auth;
 pub mod error;
+pub mod links;
 pub mod passkeys;
 pub mod request;
 pub mod security;
@@ -77,7 +78,12 @@ pub struct AppState {
         passkeys::verify_start,
         passkeys::verify_finish,
         passkeys::sign_in_start,
-        passkeys::sign_in_finish
+        passkeys::sign_in_finish,
+        links::reset_request,
+        links::reset_check,
+        links::reset_finish,
+        links::invitation_check,
+        links::invitation_accept
     ),
     components(schemas(
         ErrorBody,
@@ -92,6 +98,12 @@ pub struct AppState {
         auth::MfaCodeRequest,
         auth::RecoveryCodesView,
         passkeys::CeremonyView,
+        links::ResetRequest,
+        links::TokenRequest,
+        links::ResetLinkView,
+        links::ResetFinishRequest,
+        links::InvitationView,
+        links::AcceptRequest,
         passkeys::RegisterFinishRequest,
         passkeys::PasskeyAddedView,
         passkeys::PasskeyFinishRequest,
