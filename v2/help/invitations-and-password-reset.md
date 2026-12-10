@@ -20,8 +20,9 @@ An administrator sets, in the settings (or the environment, see
 
 ## Inviting someone
 
-An administrator enters the new user's user name, name and email address
-(the **Users** page, coming with user management). Sentinel emails a link
+Someone with the **Manage users** permission enters the new user's user
+name, name and email address, and picks their role and sites (see
+[Users, roles and sites](users-and-roles.md)). Sentinel emails a link
 that works for **7 days**. If the email cannot be sent, nothing is created;
 fix the mail settings and try again. Inviting the same address again
 replaces the earlier link, and an invitation can be revoked before it is

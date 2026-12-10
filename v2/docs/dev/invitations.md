@@ -41,10 +41,9 @@ to claim (422 `fields.token`). The unique user name and email indexes
 catch an account created meanwhile some other way (409). The new user then
 signs in normally and sets up the second step.
 
-Sending (and revoking) invitations is an admin action. `Accounts::invite`
-and `revoke_invitation` exist; their admin endpoints come with roles and
-user management (B6), which should also store the invited role on the
-invitation.
+Sending (and revoking) invitations is an admin action:
+`/api/v2/users/invitations` (see `roles.md`). The invitation carries the
+role and scope the account gets.
 
 ## Password reset (#81)
 

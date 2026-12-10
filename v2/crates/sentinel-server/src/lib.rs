@@ -9,6 +9,7 @@ pub mod folders;
 pub mod hosts;
 pub mod mail;
 pub mod markdown;
+pub mod roles;
 pub mod secrets;
 pub mod settings;
 pub mod setup;
