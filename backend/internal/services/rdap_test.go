@@ -13,15 +13,15 @@ import (
 // that do not exist, so the public suffix list decides.
 func TestRegistrableDomain(t *testing.T) {
 	cases := map[string]string{
-		"example.com":        "example.com",
-		"www.example.com":    "example.com",
-		"a.b.c.example.com":  "example.com",
-		"EXAMPLE.COM":        "example.com",
-		"example.com:8443":   "example.com",
-		"example.com.":       "example.com",
-		"example.co.uk":      "example.co.uk",
-		"sub.example.co.uk":  "example.co.uk",
-		"thing.github.io":    "thing.github.io",
+		"example.com":       "example.com",
+		"www.example.com":   "example.com",
+		"a.b.c.example.com": "example.com",
+		"EXAMPLE.COM":       "example.com",
+		"example.com:8443":  "example.com",
+		"example.com.":      "example.com",
+		"example.co.uk":     "example.co.uk",
+		"sub.example.co.uk": "example.co.uk",
+		"thing.github.io":   "thing.github.io",
 		"example.org":       "example.org",
 		"media.example.org": "example.org",
 	}
