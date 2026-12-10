@@ -1,0 +1,74 @@
+# API tokens (task B8, #71)
+
+Code: `crates/sentinel-server/src/api_tokens.rs` (service),
+`src/api/tokens.rs` (endpoints and the bearer check),
+`src/api/auth.rs` (`Caller`, `Via`), `src/access.rs` (`TokenScope`,
+`Access::limit_to`), `crates/sentinel-store/src/api_tokens.rs`,
+`migrations/0012_api_tokens.sql`. Tests:
+`crates/sentinel-server/tests/tokens.rs`. User-facing:
+`v2/help/api-tokens.md`.
+
+## Tokens
+
+- `sntl_` + 32 random bytes in base64url (48 characters). The prefix lets
+  secret scanners find leaked tokens. The database keeps only the SHA-256
+  (`api_tokens.token_hash`, unique) and the first 9 characters
+  (`prefix`) for lists. The token is returned once, by `POST /tokens`.
+- Every token expires: 1 to 365 days, default 90 (`expires_at NOT NULL`).
+  At most 25 working tokens per user (the user's row is locked while one
+  is made).
+- Revoked tokens leave lists at once; expired ones stay 30 days
+  (`active: false`). Rows are kept for the audit trail.
+
+## Authenticating
+
+`Caller` (the extractor every permission- or scope-aware handler takes)
+looks for `Authorization` first:
+
+- Present: it alone decides. Not `Bearer <token>`, unknown, expired,
+  revoked or a disabled owner: 401 (a cookie sent alongside is ignored,
+  never a fallback). Owner must change password: 403
+  `password_change_required`. A `read` token on anything but GET/HEAD: 403.
+- Absent: the session cookie, as before (`Via::Session`).
+
+`last_used_at` / `last_used_ip` are saved at most once a minute per token.
+
+Endpoints that take `SignedIn` or `CurrentUser` (the `/auth/*` account
+endpoints: me, password, MFA, passkeys, sign-out) are **sessions only**;
+tokens get 401 there.
+
+## Never more than the owner
+
+`Access::load(owner)` runs on every request, then
+`Access::limit_to(TokenScope)`:
+
+| Scope | Permissions | `admin` |
+| --- | --- | --- |
+| `read` | none | false |
+| `write` | owner's minus `users.manage`, `settings.manage`, `audit.view` | false |
+| `admin` | owner's | owner's |
+
+The site scope is always the owner's. Role or scope changes, disabling the
+owner, and revoking apply to the next request. `Caller::require_recent_mfa`
+refuses tokens (403 `forbidden`), so step-up actions (user and role
+changes, making tokens) need a person.
+
+The CSRF layer lets requests without `Origin`/`Sec-Fetch-Site` through
+(scripts); that is safe because such requests carry a bearer token, and
+browsers cannot add `Authorization` cross-site without a CORS preflight,
+which Sentinel never allows.
+
+## Endpoints
+
+| Endpoint | Who | What |
+| --- | --- | --- |
+| `GET /tokens` | anyone signed in or a token | own tokens |
+| `GET /tokens?all=true` | administrators | everyone's (with `username`) |
+| `POST /tokens` | a session with a recent second step | `{name, scope, expires_in_days}` → 201 `{token, ...}` |
+| `DELETE /tokens/{id}` | owner, administrators; a token only itself | 204; someone else's is 404 |
+
+## Audit
+
+`api_token.create` (name, scope, days, owner) and `api_token.revoke`.
+Actions done with a token record `actor_kind = 'api_token'`,
+`actor_id` = token id, `actor_name` = `"<user> (token <name>)"`.

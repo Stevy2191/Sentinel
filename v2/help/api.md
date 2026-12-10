@@ -9,7 +9,8 @@ scripts and other tools can do the same.
   Load it into any OpenAPI viewer or client generator.
 - **Format:** requests and answers are JSON. Send request bodies with
   `Content-Type: application/json`; other formats are refused.
-- **Sign-in:** API tokens arrive with a later update (Admin > API tokens).
+- **Sign-in:** scripts use an [API token](api-tokens.md):
+  `Authorization: Bearer sntl_...`.
 
 ## Checking that Sentinel is up
 

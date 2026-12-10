@@ -17,6 +17,7 @@ pub mod passkeys;
 pub mod request;
 pub mod security;
 pub mod setup;
+pub mod tokens;
 pub mod users;
 
 use std::path::PathBuf;
@@ -121,7 +122,10 @@ pub struct AppState {
         users::set_access,
         users::list_invitations,
         users::invite,
-        users::revoke
+        users::revoke,
+        tokens::list,
+        tokens::create,
+        tokens::revoke
     ),
     components(schemas(
         ErrorBody,
@@ -182,7 +186,11 @@ pub struct AppState {
         crate::roles::RoleView,
         crate::roles::UserAccessView,
         crate::roles::ScopeFolder,
-        crate::roles::InvitationView
+        crate::roles::InvitationView,
+        tokens::TokenRequest,
+        tokens::NewTokenView,
+        crate::api_tokens::TokenView,
+        crate::access::TokenScope
     )),
     tags(
         (name = "system", description = "Server status and API description"),
@@ -190,7 +198,8 @@ pub struct AppState {
         (name = "folders", description = "Folders, sites and inherited settings"),
         (name = "hosts", description = "Hosts, their state and settings overridden on a host"),
         (name = "setup", description = "First-run setup"),
-        (name = "users", description = "Users, roles, site scopes and invitations")
+        (name = "users", description = "Users, roles, site scopes and invitations"),
+        (name = "tokens", description = "API tokens for scripts")
     )
 )]
 pub struct ApiDoc;
@@ -214,6 +223,7 @@ pub fn routes() -> Router<AppState> {
         .nest("/users", users::user_routes())
         .nest("/roles", users::role_routes())
         .nest("/permissions", users::permission_routes())
+        .nest("/tokens", tokens::routes())
         .fallback(not_found)
         .method_not_allowed_fallback(method_not_allowed)
         .layer(DefaultBodyLimit::max(MAX_BODY))

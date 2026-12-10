@@ -4,6 +4,7 @@
 pub mod access;
 pub mod accounts;
 pub mod api;
+pub mod api_tokens;
 pub mod config;
 pub mod folders;
 pub mod hosts;
