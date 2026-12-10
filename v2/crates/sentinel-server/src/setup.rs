@@ -233,6 +233,8 @@ impl Setup {
             )
             .await?;
         first_run::set_admin(&mut tx, user.id).await?;
+        sentinel_store::roles::set_new_user_access(&mut tx, user.id, sentinel_store::roles::ADMIN, &[])
+            .await?;
         audit::audit(
             &mut tx,
             &actor(),
@@ -302,6 +304,7 @@ impl Setup {
         if let Some(tz) = input.time_zone.as_deref() {
             Folders::new(self.store.clone())
                 .set_setting(
+                    &crate::access::Scope::All,
                     sentinel_store::folders::ROOT,
                     "time_zone",
                     &Value::String(tz.trim().to_owned()),

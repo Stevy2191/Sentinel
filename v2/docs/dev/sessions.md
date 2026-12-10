@@ -18,7 +18,8 @@ async fn list_hosts(State(state): State<AppState>, CurrentUser(me): CurrentUser)
 - `me.actor()` and `me.origin()` give the audit `Actor` and `Origin`.
 
 `SignedIn` is the same without the password-change check; only the auth
-endpoints use it. Permissions and site scopes come with B6.
+endpoints use it. Handlers that need a permission or read scoped things
+take `Caller` instead (see `roles.md`).
 
 ## The cookie
 

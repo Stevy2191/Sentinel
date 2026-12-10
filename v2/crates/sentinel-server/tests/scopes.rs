@@ -1,0 +1,448 @@
+//! HTTP tests for site scopes and permissions (task B6), against a test
+//! database (they skip without one; see `scripts/test-db.sh`).
+
+use std::net::SocketAddr;
+use std::sync::{Arc, Mutex};
+
+use anyhow::{Result, anyhow};
+use axum::body::Body;
+use axum::extract::ConnectInfo;
+use axum::http::{Request, StatusCode, header};
+use http_body_util::BodyExt;
+use secrecy::SecretString;
+use sentinel_server::accounts::breach::BreachChecker;
+use sentinel_server::accounts::links::NewInvite;
+use sentinel_server::accounts::password::Hasher;
+use sentinel_server::accounts::{Accounts, NewAccount};
+use sentinel_server::api::security::default_trusted_proxies;
+use sentinel_server::mail::{Email, Mailer};
+use sentinel_server::secrets::{KeyRing, SecretKey};
+use sentinel_server::settings::{SettingDef, Settings};
+use sentinel_server::{AppState, app};
+use sentinel_store::audit::{Actor, Origin};
+use sentinel_store::roles;
+use sentinel_store::testing::TestDb;
+use serde_json::{Value, json};
+use tower::ServiceExt;
+
+const PASSWORD: &str = "correct horse battery staple";
+
+struct Reply {
+    status: StatusCode,
+    body: Value,
+}
+
+impl Reply {
+    fn ids(&self) -> Vec<i64> {
+        self.body
+            .as_array()
+            .map(|a| a.iter().filter_map(|v| v["id"].as_i64()).collect())
+            .unwrap_or_default()
+    }
+}
+
+/// Gives a user a role and scope.
+async fn grant(state: &AppState, user: i64, role: i64, scope: &[i64]) -> Result<()> {
+    let mut conn = state.store.pool().acquire().await?;
+    roles::set_user_access(&mut conn, user, role, scope).await?;
+    Ok(())
+}
+
+/// A signed-in user.
+struct Client {
+    state: AppState,
+    cookie: String,
+}
+
+impl Client {
+    async fn send(&mut self, method: &str, path: &str, body: Option<Value>) -> Result<Reply> {
+        let mut b = Request::builder()
+            .method(method)
+            .uri(path)
+            .header(header::HOST, "monitor.example.org");
+        if !self.cookie.is_empty() {
+            b = b.header(header::COOKIE, &self.cookie);
+        }
+        let mut req = match body {
+            Some(v) => b
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(v.to_string()))?,
+            None => b.body(Body::empty())?,
+        };
+        let addr: SocketAddr = "10.20.1.50:40000".parse()?;
+        req.extensions_mut().insert(ConnectInfo(addr));
+        let res = app(self.state.clone()).oneshot(req).await?;
+        let status = res.status();
+        if let Some(c) = res
+            .headers()
+            .get(header::SET_COOKIE)
+            .and_then(|v| v.to_str().ok())
+            .and_then(|v| v.split(';').next())
+        {
+            c.clone_into(&mut self.cookie);
+        }
+        let bytes = res.into_body().collect().await?.to_bytes();
+        let body = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
+        Ok(Reply { status, body })
+    }
+
+    async fn id(&mut self, method: &str, path: &str, body: Value) -> Result<i64> {
+        let r = self.send(method, path, Some(body)).await?;
+        assert_eq!(r.status, StatusCode::CREATED, "{path}: {}", r.body);
+        r.body["id"].as_i64().ok_or_else(|| anyhow!("no id"))
+    }
+}
+
+type Outbox = Arc<Mutex<Vec<Email>>>;
+
+/// A state with captured mail and the external URL set.
+async fn state(db: &TestDb) -> Result<(AppState, Outbox)> {
+    let store = db.store.clone();
+    let settings = Settings::new(store.clone(), Arc::new(KeyRing::new(SecretKey::generate()?)));
+    let (mailer, outbox) = Mailer::capture();
+    let accounts = Accounts::with(
+        store.clone(),
+        settings.clone(),
+        Hasher::with_params(1024, 1)?,
+        BreachChecker::with_api("http://127.0.0.1:1"),
+    )
+    .with_mailer(mailer);
+    let def = SettingDef::find("general.external_url").ok_or_else(|| anyhow!("no setting"))?;
+    settings
+        .set(
+            def,
+            &json!("https://monitor.example.org"),
+            &Actor::system("test"),
+            &Origin::default(),
+        )
+        .await?;
+    Ok((
+        AppState {
+            store,
+            settings,
+            accounts,
+            web_dir: None,
+            trusted_proxies: default_trusted_proxies().into(),
+        },
+        outbox,
+    ))
+}
+
+/// Makes a local account (a Viewer) and returns its id.
+async fn account(state: &AppState, username: &str) -> Result<i64> {
+    let pw = SecretString::from(PASSWORD);
+    let user = state
+        .accounts
+        .create_local(
+            &NewAccount {
+                username,
+                display_name: "",
+                email: None,
+                password: &pw,
+                must_change_password: false,
+            },
+            &Actor::system("test"),
+            &Origin::default(),
+        )
+        .await?;
+    Ok(user.0.id)
+}
+
+/// Signs in, with the second step just passed.
+async fn sign_in(state: &AppState, username: &str) -> Result<Client> {
+    let mut c = Client {
+        state: state.clone(),
+        cookie: String::new(),
+    };
+    let r = c
+        .send(
+            "POST",
+            "/api/v2/auth/sign-in",
+            Some(json!({"username": username, "password": PASSWORD})),
+        )
+        .await?;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    sqlx::query("UPDATE sessions SET mfa_pending = false, mfa_at = now() WHERE mfa_pending")
+        .execute(state.store.pool())
+        .await?;
+    Ok(c)
+}
+
+/// An administrator (`noc`), signed in.
+async fn admin(state: &AppState) -> Result<(i64, Client)> {
+    let id = account(state, "noc").await?;
+    sqlx::query("UPDATE users SET role_id = 1 WHERE id = $1")
+        .bind(id)
+        .execute(state.store.pool())
+        .await?;
+    Ok((id, sign_in(state, "noc").await?))
+}
+
+/// A 404, or a 422 saying a folder field names no folder.
+fn not_found_field(r: &Reply) {
+    let fields = &r.body["error"]["fields"];
+    let named = ["folder_id", "parent_id"]
+        .iter()
+        .any(|f| fields[f].as_str().is_some_and(|m| m.contains("not found")));
+    assert!(
+        r.status == StatusCode::NOT_FOUND || (r.status == StatusCode::UNPROCESSABLE_ENTITY && named),
+        "{}: {}",
+        r.status,
+        r.body
+    );
+}
+
+/// HQ and Annex sites with a host each: (hq, annex, hq_host, annex_host).
+async fn sites(c: &mut Client) -> Result<(i64, i64, i64, i64)> {
+    let hq = c
+        .id(
+            "POST",
+            "/api/v2/folders",
+            json!({"parent_id": 1, "name": "HQ", "site": {}}),
+        )
+        .await?;
+    let annex = c
+        .id(
+            "POST",
+            "/api/v2/folders",
+            json!({"parent_id": 1, "name": "Annex", "site": {}}),
+        )
+        .await?;
+    let hq_host = c
+        .id(
+            "POST",
+            "/api/v2/hosts",
+            json!({"folder_id": hq, "name": "core-sw-01", "address": "10.20.0.2"}),
+        )
+        .await?;
+    let annex_host = c
+        .id(
+            "POST",
+            "/api/v2/hosts",
+            json!({"folder_id": annex, "name": "annex-sw-01", "address": "10.20.8.2"}),
+        )
+        .await?;
+    Ok((hq, annex, hq_host, annex_host))
+}
+
+#[tokio::test]
+async fn a_scoped_user_cannot_see_another_site() -> Result<()> {
+    let Some(db) = TestDb::migrated().await? else {
+        return Ok(());
+    };
+    let (state, _) = state(&db).await?;
+    let (_, mut noc) = admin(&state).await?;
+    let (hq, annex, hq_host, annex_host) = sites(&mut noc).await?;
+    let closet = noc
+        .id(
+            "POST",
+            "/api/v2/folders",
+            json!({"parent_id": annex, "name": "Closet"}),
+        )
+        .await?;
+
+    let editor = {
+        let mut conn = state.store.pool().acquire().await?;
+        roles::insert(&mut conn, "Site editor", "", &["inventory.edit".to_owned()]).await?
+    };
+    let tech = account(&state, "annex-tech").await?;
+    grant(&state, tech, editor, &[annex]).await?;
+
+    let mut t = sign_in(&state, "annex-tech").await?;
+    let me = t.send("GET", "/api/v2/auth/me", None).await?;
+    assert_eq!(me.body["access"]["role"], "Site editor");
+    assert_eq!(me.body["access"]["permissions"], json!(["inventory.edit"]));
+
+    // Lists hold only the Annex.
+    let folders = t.send("GET", "/api/v2/folders", None).await?;
+    assert_eq!(folders.status, StatusCode::OK);
+    let mut seen = folders.ids();
+    seen.sort_unstable();
+    assert_eq!(seen, vec![annex, closet]);
+    assert_eq!(
+        t.send("GET", "/api/v2/hosts", None).await?.ids(),
+        vec![annex_host]
+    );
+
+    // HQ is "not found", for reads and writes alike.
+    for (method, path, body) in [
+        ("GET", format!("/api/v2/folders/{hq}"), None),
+        ("GET", format!("/api/v2/folders/{hq}/settings"), None),
+        ("GET", format!("/api/v2/hosts/{hq_host}"), None),
+        ("GET", format!("/api/v2/hosts/{hq_host}/settings"), None),
+        (
+            "PUT",
+            format!("/api/v2/hosts/{hq_host}"),
+            Some(json!({"name": "mine", "address": "10.20.0.9"})),
+        ),
+        ("DELETE", format!("/api/v2/hosts/{hq_host}"), None),
+        ("DELETE", format!("/api/v2/folders/{hq}"), None),
+        (
+            "PUT",
+            format!("/api/v2/folders/{hq}"),
+            Some(json!({"name": "mine"})),
+        ),
+    ] {
+        let r = t.send(method, &path, body).await?;
+        assert_eq!(r.status, StatusCode::NOT_FOUND, "{method} {path}: {}", r.body);
+    }
+    // Nothing can be put into HQ or moved out of the Annex: the folder is
+    // "not found", exactly as if it did not exist.
+    let r = t
+        .send(
+            "POST",
+            "/api/v2/hosts",
+            Some(json!({"folder_id": hq, "name": "sneaky", "address": "10.20.0.9"})),
+        )
+        .await?;
+    not_found_field(&r);
+    let r = t
+        .send(
+            "POST",
+            &format!("/api/v2/hosts/{annex_host}/move"),
+            Some(json!({"folder_id": hq})),
+        )
+        .await?;
+    not_found_field(&r);
+    let r = t
+        .send(
+            "POST",
+            "/api/v2/folders",
+            Some(json!({"parent_id": 1, "name": "New site"})),
+        )
+        .await?;
+    not_found_field(&r);
+
+    // Inside the Annex they can work, but not delete or move the Annex
+    // itself.
+    t.id(
+        "POST",
+        "/api/v2/hosts",
+        json!({"folder_id": closet, "name": "annex-ap-01", "address": "10.20.8.20"}),
+    )
+    .await?;
+    let r = t
+        .send("DELETE", &format!("/api/v2/folders/{annex}"), None)
+        .await?;
+    assert_eq!(r.status, StatusCode::CONFLICT, "{}", r.body);
+    let r = t
+        .send(
+            "POST",
+            &format!("/api/v2/folders/{annex}/move"),
+            Some(json!({"parent_id": closet})),
+        )
+        .await?;
+    assert_eq!(r.status, StatusCode::CONFLICT, "{}", r.body);
+
+    // The admin cannot delete a folder someone is limited to.
+    let r = noc
+        .send("DELETE", &format!("/api/v2/folders/{annex}"), None)
+        .await?;
+    assert_eq!(r.status, StatusCode::CONFLICT, "{}", r.body);
+
+    Ok(())
+}
+
+#[tokio::test]
+async fn viewers_read_and_cannot_change() -> Result<()> {
+    let Some(db) = TestDb::migrated().await? else {
+        return Ok(());
+    };
+    let (state, _) = state(&db).await?;
+    let (_, mut noc) = admin(&state).await?;
+    let (hq, _, hq_host, _) = sites(&mut noc).await?;
+    account(&state, "viewer").await?;
+    let mut v = sign_in(&state, "viewer").await?;
+
+    let me = v.send("GET", "/api/v2/auth/me", None).await?;
+    assert_eq!(me.body["access"]["role"], "Viewer");
+    assert_eq!(me.body["access"]["admin"], false);
+    assert_eq!(v.send("GET", "/api/v2/hosts", None).await?.ids().len(), 2);
+    assert_eq!(
+        v.send("GET", &format!("/api/v2/folders/{hq}"), None)
+            .await?
+            .status,
+        StatusCode::OK
+    );
+    for (method, path, body) in [
+        (
+            "POST",
+            "/api/v2/folders".to_owned(),
+            json!({"parent_id": 1, "name": "X"}),
+        ),
+        ("PUT", format!("/api/v2/hosts/{hq_host}"), json!({"name": "x"})),
+        (
+            "POST",
+            format!("/api/v2/hosts/{hq_host}/state"),
+            json!({"state": "disabled"}),
+        ),
+    ] {
+        let r = v.send(method, &path, Some(body)).await?;
+        assert_eq!(r.status, StatusCode::FORBIDDEN, "{method} {path}: {}", r.body);
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn invitations_carry_a_role_and_scope() -> Result<()> {
+    let Some(db) = TestDb::migrated().await? else {
+        return Ok(());
+    };
+    let (state, outbox) = state(&db).await?;
+    let (noc_id, mut noc) = admin(&state).await?;
+    let (_, annex, _, annex_host) = sites(&mut noc).await?;
+
+    state
+        .accounts
+        .invite(
+            &NewInvite {
+                username: "jsmith",
+                display_name: "J Smith",
+                email: "jsmith@example.org",
+                role_id: roles::OPERATOR,
+                scope_folder_ids: &[annex],
+            },
+            &Actor::user(noc_id, "noc"),
+            &Origin::default(),
+        )
+        .await?;
+
+    // A folder someone is invited to cannot be deleted either.
+    let r = noc
+        .send("DELETE", &format!("/api/v2/folders/{annex}"), None)
+        .await?;
+    assert_eq!(r.status, StatusCode::CONFLICT, "{}", r.body);
+
+    let token = {
+        let mail = outbox.lock().map_err(|_| anyhow!("poisoned"))?;
+        let body = &mail.last().ok_or_else(|| anyhow!("no email"))?.body;
+        let start = body.find("#token=").ok_or_else(|| anyhow!("no link"))? + 7;
+        body[start..]
+            .split_whitespace()
+            .next()
+            .unwrap_or_default()
+            .to_owned()
+    };
+    let mut anon = Client {
+        state: state.clone(),
+        cookie: String::new(),
+    };
+    let r = anon
+        .send(
+            "POST",
+            "/api/v2/auth/invitation/accept",
+            Some(json!({"token": token, "password": PASSWORD})),
+        )
+        .await?;
+    assert_eq!(r.status, StatusCode::CREATED, "{}", r.body);
+
+    let mut j = sign_in(&state, "jsmith").await?;
+    let me = j.send("GET", "/api/v2/auth/me", None).await?;
+    assert_eq!(me.body["access"]["role"], "Operator");
+    assert_eq!(
+        j.send("GET", "/api/v2/hosts", None).await?.ids(),
+        vec![annex_host]
+    );
+
+    Ok(())
+}

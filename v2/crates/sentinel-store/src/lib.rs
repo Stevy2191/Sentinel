@@ -15,6 +15,7 @@ pub mod hosts;
 pub mod links;
 pub mod mfa;
 pub mod passkeys;
+pub mod roles;
 pub mod sessions;
 pub mod settings;
 #[doc(hidden)]

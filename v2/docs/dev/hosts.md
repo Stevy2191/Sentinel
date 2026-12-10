@@ -71,5 +71,6 @@ server-side filtering in SQL when the list page needs it.
 
 Every write calls `record_change`: object `host` (the `HostView` before
 and after; state changes included) or `host_setting` (`"<host>:<key>"`).
-All endpoints take `CurrentUser`; B6 adds permissions and site scope
-(`HostView.site_id`).
+All endpoints take `Caller`; changes need `inventory.edit`, and every
+`Hosts` method takes the caller's `Scope` (hosts outside it are 404). See
+`roles.md`.

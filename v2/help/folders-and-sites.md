@@ -18,7 +18,8 @@ you know:
 - **Time zone**, as the site's `Time zone` setting (below).
 
 A site cannot be inside another site, so each folder belongs to at most one
-site. Later, roles can be limited to sites.
+site. People can be limited to sites (see
+[Users, roles and sites](users-and-roles.md)).
 
 ## Settings that flow down
 
