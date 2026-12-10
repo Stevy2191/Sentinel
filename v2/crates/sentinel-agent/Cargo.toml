@@ -4,6 +4,7 @@ description = "Sentinel 2 host agent (Linux and Windows): small, light, pushes t
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+repository.workspace = true
 rust-version.workspace = true
 
 [dependencies]

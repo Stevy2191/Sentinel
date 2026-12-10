@@ -4,6 +4,7 @@ description = "Phase 0 spikes: can async-snmp, mib-rs and netflow_parser carry S
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+repository.workspace = true
 rust-version.workspace = true
 publish = false
 

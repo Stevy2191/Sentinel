@@ -45,7 +45,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Toolchain
-        run: rustup show active-toolchain
+        run: rustup show active-toolchain && rustc --version
       - name: Wait for the database
         # The image starts a temporary server for initdb and then the real
         # one; both pass pg_isready, so wait for the second "ready" line.

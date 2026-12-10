@@ -211,7 +211,7 @@ license check (needed before phase 3).
 
 (Add one line per lesson, newest last.)
 
-- A1: sqlx 0.9 needs Rust 1.94, so the workspace `rust-version` is now 1.94. Dynamic SQL strings must be wrapped in `sqlx::AssertSqlSafe` (only for text the code built itself).
+- A1: the workspace `rust-version` is the newest stable Rust (1.100 as of this task; sqlx 0.9 alone needs 1.94). The toolchain file tracks `stable`; raise `rust-version` when a newer feature is needed. Dynamic SQL strings must be wrapped in `sqlx::AssertSqlSafe` (only for text the code built itself).
 - A1: the server needs `SENTINEL_DATABASE_URL` and migrates before listening. Database tests use `TestDb` (own database per test) and skip without `SENTINEL_TEST_DATABASE_URL`; CI and `scripts/test-db.sh` set `SENTINEL_TEST_REQUIRE_DB=1` so they cannot silently skip.
 - A1: after changing a `query!` macro or a migration a query uses, run `./scripts/test-db.sh --prepare` and commit `.sqlx/`; CI's `sqlx` job checks it. Tables a query macro reads must exist when preparing (sqlx's own `_sqlx_migrations` is read with plain `query`).
 - A1: `audit_log` is already append-only (trigger refuses UPDATE, DELETE, TRUNCATE) and has `prev_hash`/`hash` (32 bytes each); A4 only writes and verifies the chain. `config_changes` has a CHECK tying `action` to `before`/`after`. Both, like `settings`, record the actor as a snapshot (`actor_kind`, `actor_id`, `actor_name`), not a foreign key. Both are kept forever, so D2's "#26 retention" test must allow-list them.
