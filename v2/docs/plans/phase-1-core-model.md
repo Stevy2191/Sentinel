@@ -81,7 +81,7 @@ out wrong.
 | B1 | Local accounts: users table, Argon2id, 14+ characters, breached-password check, lockout, `token_version` for revocation | A2, A4 | done |
 | B2 | Sessions: HttpOnly Secure SameSite cookie, 30-day sliding, revoked on role change, delete, password change (#15); "sign out everywhere"; idle timeout setting | B1, A5 | done |
 | B3 | MFA: TOTP with replay protection and recovery codes; MFA always on for local accounts; step-up helper ("ask for MFA again before this action") for later write features | B2 | done |
-| B4 | Passkeys (WebAuthn, any FIDO2 authenticator such as Windows Hello or a phone; never require a hardware key) as sign-in and as MFA | B3 | | done |
+| B4 | Passkeys (WebAuthn, any FIDO2 authenticator such as Windows Hello or a phone; never require a hardware key) as sign-in and as MFA | B3 | done |
 | B5 | First-run setup: `/setup` only while no admin exists; step 1 local admin (password + authenticator or passkey, recovery codes), steps 2 to 4 (server basics, first devices, alerts) skippable; never asks for Active Directory | B3, C2 | todo |
 | B6 | Roles and site scopes: Admin, Operator, Viewer, custom roles from permissions; scope by site or folder enforced in every query (one helper, tested with a user who must not see another site) | B2, C1 | todo |
 | B7 | Invitations and password reset: atomic invite (#19), one-use expiring links, reset for local accounts (#81), SMTP setting | B1, A2 | todo |
