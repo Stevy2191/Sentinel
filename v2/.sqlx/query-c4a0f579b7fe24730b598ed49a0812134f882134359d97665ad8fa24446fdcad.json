@@ -1,0 +1,61 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH RECURSIVE up AS (\n               SELECT f.id, f.parent_id, f.name, 0 AS depth FROM folders f WHERE f.id = $1\n               UNION ALL\n               SELECT p.id, p.parent_id, p.name, up.depth + 1\n               FROM folders p JOIN up ON p.id = up.parent_id\n           )\n           SELECT up.id AS \"folder_id!\", up.name AS \"folder_name!\", up.depth AS \"depth!\",\n                  s.key, s.value\n           FROM up JOIN folder_settings s ON s.folder_id = up.id\n           ORDER BY up.depth, s.key",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "folder_id!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "folder_name!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "depth!",
+        "type_info": "Int4",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "key",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "folder_settings",
+            "name": "key"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "value",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "folder_settings",
+            "name": "value"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      null,
+      null,
+      null,
+      false,
+      false
+    ]
+  },
+  "hash": "c4a0f579b7fe24730b598ed49a0812134f882134359d97665ad8fa24446fdcad"
+}

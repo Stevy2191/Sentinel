@@ -1,0 +1,53 @@
+# Folders and sites
+
+**Configure > Folders and sites** holds the tree every host lives in. At
+the top is **All hosts**; below it you make folders, as deep as you like,
+for example `HQ / Server room / Rack A`.
+
+## Sites
+
+A **site** is a folder that stands for a place: HQ, Annex, a data center.
+Choose **+ Site** (or edit a folder and mark it as a site) and fill in what
+you know:
+
+- **Address** and **map position** (latitude and longitude), for maps.
+- **Networks** at the site, such as `10.20.0.0/16`. Writing an address
+  inside a network (`10.20.1.7/24`) is fine; Sentinel keeps the network
+  (`10.20.1.0/24`).
+- **Notes**, in Markdown.
+- **Time zone**, as the site's `Time zone` setting (below).
+
+A site cannot be inside another site, so each folder belongs to at most one
+site. Later, roles can be limited to sites.
+
+## Settings that flow down
+
+Settings set on a folder apply to every host inside it, including in
+subfolders, unless a nearer folder (or, later, a rule or the host itself)
+sets them too. The folder page shows each setting's value and where it
+comes from: **set here**, **inherited from** a folder above, or **global
+default**. Remove a value to inherit again.
+
+| Setting | Key | Default |
+| --- | --- | --- |
+| Check interval | `check.interval_seconds` | 60 seconds (10 seconds to 1 day) |
+| Retry interval | `check.retry_interval_seconds` | 60 seconds (10 seconds to 1 day) |
+| Attempts before alerting | `check.max_attempts` | 3 (1 to 10) |
+| Agent report interval | `agent.report_interval_seconds` | 30 seconds (10 seconds to 1 hour) |
+| Time zone | `time_zone` | UTC; a name such as `America/Chicago` |
+
+The full order, first match wins: **host > rule > folder (nearest first) >
+device profile > global default**.
+
+## Moving and deleting
+
+- **Move** takes a folder with everything inside it. A folder cannot go
+  into itself or one of its own subfolders, and a site cannot end up
+  inside another site.
+- **Delete** works only on an empty folder. **All hosts** is never moved
+  or deleted.
+- Folder names are unique within the same parent (capitals do not count),
+  and cannot contain `/`.
+
+Every change is recorded in the audit log with what it was before and
+after.
