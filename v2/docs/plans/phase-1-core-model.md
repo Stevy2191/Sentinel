@@ -78,7 +78,7 @@ out wrong.
 
 | ID | Task | Needs | Status |
 | --- | --- | --- | --- |
-| B1 | Local accounts: users table, Argon2id, 14+ characters, breached-password check, lockout, `token_version` for revocation | A2, A4 | todo |
+| B1 | Local accounts: users table, Argon2id, 14+ characters, breached-password check, lockout, `token_version` for revocation | A2, A4 | done |
 | B2 | Sessions: HttpOnly Secure SameSite cookie, 30-day sliding, revoked on role change, delete, password change (#15); "sign out everywhere"; idle timeout setting | B1, A5 | todo |
 | B3 | MFA: TOTP with replay protection and recovery codes; MFA always on for local accounts; step-up helper ("ask for MFA again before this action") for later write features | B2 | todo |
 | B4 | Passkeys (WebAuthn, any FIDO2 authenticator such as Windows Hello or a phone; never require a hardware key) as sign-in and as MFA | B3 | todo |
@@ -228,3 +228,4 @@ license check (needed before phase 3).
 - A4: every configuration write calls `sentinel_store::audit::record_change` on the transaction that makes the change (lock the "before" row with `FOR UPDATE`); other events use `audit(..)` with an `Outcome`, failures and denials included. `Settings::write` is the reference write path. Notes: `docs/dev/audit-log.md`.
 - A4: the hash chain is built by a database trigger (migration 0002), ordered by `chain_seq`; clients cannot set `at`, hashes or the sequence. If a column is added to `audit_log`, extend `audit_log_canonical` in a new migration and bump its `v`. `sentinel-server verify-audit-log` checks the chain.
 - A4: `Settings::set`, `set_secret` and `reset` now take `(&Actor, &Origin)`; B-tasks build the `Actor` from the session and the `Origin` from the request (A5 supplies the client IP).
+- B1: `sentinel_server::accounts::Accounts` owns local accounts: `create_local`, `check_password` (lockout, audited; returns `Ok/Failed/Locked/Disabled`; B2 shows one message for Failed and Locked), `set_password` (rules, last-5 history, bumps `token_version`). `users.failed_mfa` is ready for B3. No roles yet (B6). sqlx has no time crate feature yet: lock times are computed in SQL; add `time` when a task needs timestamps in Rust. Notes: `docs/dev/accounts.md`.

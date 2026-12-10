@@ -56,6 +56,9 @@ pub struct SettingDef {
 fn null() -> Value {
     Value::Null
 }
+fn yes() -> Value {
+    Value::Bool(true)
+}
 fn smtp_port() -> Value {
     json!(587)
 }
@@ -102,6 +105,13 @@ pub static REGISTRY: &[SettingDef] = &[
         env: Some("SENTINEL_SMTP_FROM"),
         kind: Kind::Text(320),
         default: null,
+        secret: false,
+    },
+    SettingDef {
+        key: "security.breached_password_check_online",
+        env: Some("SENTINEL_BREACHED_PASSWORD_CHECK_ONLINE"),
+        kind: Kind::Bool,
+        default: yes,
         secret: false,
     },
 ];

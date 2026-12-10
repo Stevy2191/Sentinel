@@ -11,12 +11,16 @@ rust-version.workspace = true
 sentinel-core = { workspace = true, features = ["openapi"] }
 sentinel-store.workspace = true
 aes-gcm.workspace = true
+argon2.workspace = true
 anyhow.workspace = true
 base64.workspace = true
 getrandom.workspace = true
+reqwest.workspace = true
 secrecy.workspace = true
 serde.workspace = true
+sha1.workspace = true
 sha2.workspace = true
+sqlx.workspace = true
 thiserror.workspace = true
 zeroize.workspace = true
 axum.workspace = true

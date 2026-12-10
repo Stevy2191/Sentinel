@@ -1,6 +1,7 @@
 //! Sentinel 2 central server: configuration, secrets, settings, the HTTP API
 //! and the web UI. `main.rs` wires them together.
 
+pub mod accounts;
 pub mod api;
 pub mod config;
 pub mod secrets;

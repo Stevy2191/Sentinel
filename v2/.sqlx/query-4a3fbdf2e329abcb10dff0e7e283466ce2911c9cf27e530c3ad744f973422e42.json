@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO password_history (user_id, hash)\n         SELECT id, password_hash FROM users WHERE id = $1 AND password_hash IS NOT NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "4a3fbdf2e329abcb10dff0e7e283466ce2911c9cf27e530c3ad744f973422e42"
+}
