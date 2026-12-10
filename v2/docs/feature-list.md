@@ -457,6 +457,8 @@ Built on Zabbix's notification model, which the owner named as the one to copy.
 | Feature | Detail | Source | Phase | Priority |
 | --- | --- | --- | --- | --- |
 | Install | Docker Compose with pinned images, non-root containers, generated secrets, migrations before serving (#62, #65) | v1 | 0 | Must |
+| Linux packages | `.deb` and `.rpm` for the server with a systemd service, its own non-root user and hardening (read-only paths, no new privileges); a setup command installs PostgreSQL 16 and TimescaleDB from their official repositories or points at an existing database; upgrades through the package manager, migrations before serving; signed packages and a signed apt/dnf repository | new | 4 | Must |
+| VM appliance | Ready-made VM image (Nutanix, Proxmox, VMware) and a Proxmox container template | new | later | Could |
 | Upgrades | In-app "update available" notice and changelog; schema version checks | new | 4 | Must |
 | Backups | Nightly config backup and full backup with metrics option; download; restore with version check and real restore test (v1 rules) | v1 | 4 | Must |
 | System health page | Poll lag, queue depths, collector errors, DB size and growth, cache hit, agents online, license-free version info | Z, C | 1 | Must |
