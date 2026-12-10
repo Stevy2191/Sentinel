@@ -9,6 +9,7 @@ use std::str::FromStr;
 use std::time::{Duration, Instant};
 
 pub mod audit;
+pub mod first_run;
 pub mod folders;
 pub mod hosts;
 pub mod links;

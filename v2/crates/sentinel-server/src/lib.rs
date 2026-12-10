@@ -10,6 +10,7 @@ pub mod mail;
 pub mod markdown;
 pub mod secrets;
 pub mod settings;
+pub mod setup;
 pub mod web;
 
 pub use api::{AppState, app};

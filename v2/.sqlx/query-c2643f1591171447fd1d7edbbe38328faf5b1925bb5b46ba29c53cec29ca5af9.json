@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE first_run SET code_hash = $1, failed_codes = 0 WHERE id = 1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Bytea"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "c2643f1591171447fd1d7edbbe38328faf5b1925bb5b46ba29c53cec29ca5af9"
+}

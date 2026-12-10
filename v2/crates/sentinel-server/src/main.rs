@@ -27,8 +27,10 @@ async fn main() -> anyhow::Result<()> {
         Some("load-breached-passwords") => {
             return load_breached_passwords(&config, args.get(1).map(String::as_str)).await;
         }
+        Some("setup-code") => return setup_code(&config).await,
         Some(other) => anyhow::bail!(
-            "unknown command {other:?}; commands: verify-audit-log, load-breached-passwords FILE"
+            "unknown command {other:?}; commands: verify-audit-log, load-breached-passwords FILE, \
+             setup-code"
         ),
         None => {}
     }
@@ -74,6 +76,17 @@ async fn main() -> anyhow::Result<()> {
         );
     }
     let accounts = sentinel_server::accounts::Accounts::new(store.clone(), settings.clone());
+    // A new server: print the code /setup asks for.
+    if let Some(code) = sentinel_server::setup::Setup::new(store.clone())
+        .new_code()
+        .await?
+    {
+        tracing::warn!(
+            setup_code = %code,
+            "no accounts yet: open /setup in a browser and enter this setup code to create the \
+             first admin"
+        );
+    }
     // Expired and revoked sessions, passkey challenges and email links are
     // removed every hour.
     let purge_store = store.clone();
@@ -111,6 +124,18 @@ async fn main() -> anyhow::Result<()> {
     })
     .await
     .context("serving")
+}
+
+/// `sentinel-server setup-code`: prints a fresh code for first-run setup
+/// (replacing the one in the log), while no account exists.
+async fn setup_code(config: &Config) -> anyhow::Result<()> {
+    let store = connect_for_command(config).await?;
+    store.migrate().await?;
+    match sentinel_server::setup::Setup::new(store).new_code().await? {
+        Some(code) => println!("Setup code: {code}"),
+        None => println!("This Sentinel is already set up; there is no setup code."),
+    }
+    Ok(())
 }
 
 /// `sentinel-server load-breached-passwords FILE`: loads SHA-1 hashes (one
