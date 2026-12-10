@@ -26,10 +26,11 @@ utoipa = "6"
 aes-gcm = "0.11"
 base64 = "0.22"
 getrandom = "0.4"
+ipnet = "2"
 secrecy = "0.10"
 sha2 = "0.11"
 zeroize = "1.9"
-sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio", "tls-rustls-ring-webpki", "postgres", "macros", "migrate", "json"] }
+sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio", "tls-rustls-ring-webpki", "postgres", "macros", "migrate", "json", "derive", "ipnet"] }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
