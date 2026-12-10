@@ -1,0 +1,88 @@
+# Server configuration and the secret key
+
+Most of Sentinel is set up in the web interface. A few things have to be
+known before the server starts; those come from environment variables
+(in Docker Compose, the `environment:` section of the `sentinel` service).
+
+If anything is wrong, the server stops at start and lists **every**
+problem at once, each naming its variable.
+
+## Environment variables
+
+| Variable | Default | What |
+| --- | --- | --- |
+| `SENTINEL_DATABASE_URL` | (required) | The database, e.g. `postgres://sentinel:PASSWORD@db:5432/sentinel`. See [Database requirements](database.md) |
+| `SENTINEL_DATABASE_MAX_CONNECTIONS` | `20` | Largest number of database connections (1 to 1000) |
+| `SENTINEL_DATABASE_WAIT_SECONDS` | `60` | How long to wait for the database at start (0 to 3600) |
+| `SENTINEL_LISTEN` | `127.0.0.1:3101` | Address and port the server listens on. Use `0.0.0.0:3101` in a container |
+| `SENTINEL_SECRETS_DIR` | `/var/lib/sentinel/secrets` | Folder for the secret key file (absolute path) |
+| `SENTINEL_SECRET_KEY` | (none) | The secret key itself, instead of the key file. See below |
+
+`SENTINEL_DATABASE_URL` and `SENTINEL_SECRET_KEY` can also be read from a
+file, for Docker or Kubernetes secrets: set `SENTINEL_DATABASE_URL_FILE` or
+`SENTINEL_SECRET_KEY_FILE` to its path (not both forms at once).
+
+Passwords in these variables are never written to the log. A variable
+that starts with `SENTINEL_` but is not one Sentinel knows gets a warning
+in the log, which catches typos.
+
+## Settings you can preset
+
+These variables give a setting its **first** value only. After the first
+start, the value saved in Sentinel wins: change it in **Admin > Settings**,
+not in the environment. (Sentinel logs a note when it keeps a saved value
+over the variable.)
+
+| Variable | Setting | What |
+| --- | --- | --- |
+| `SENTINEL_EXTERNAL_URL` | `general.external_url` | The address people use to reach Sentinel, e.g. `https://monitor.example.org`. Used in links in emails |
+| `SENTINEL_SMTP_HOST` | `smtp.host` | Mail server for invitations and password resets |
+| `SENTINEL_SMTP_PORT` | `smtp.port` | Its port (default 587) |
+| `SENTINEL_SMTP_USERNAME` | `smtp.username` | Sign-in name for the mail server, if it needs one |
+| `SENTINEL_SMTP_PASSWORD` | `smtp.password` | Its password; stored encrypted |
+| `SENTINEL_SMTP_FROM` | `smtp.from` | Sender address, e.g. `sentinel@example.org` |
+
+## The secret key
+
+Sentinel encrypts every password it stores (device logins, the mail
+password, integration tokens) with a secret key that is **not** in the
+database. Someone who copies the database cannot read those passwords
+without the key.
+
+On the first start, Sentinel creates the key file
+`master.key` in `SENTINEL_SECRETS_DIR`, readable only by the Sentinel
+user. It refuses to start if the file can be read by other users.
+
+Instead of the file you can give the key in `SENTINEL_SECRET_KEY`
+(32 random bytes in base64; make one with `openssl rand -base64 32`).
+
+### Back up the key
+
+**Back up the secrets folder (or the key) separately from the database
+backups.** Keep it as carefully as the database itself.
+
+- A database backup alone cannot reveal your stored passwords.
+- But a restored database is only fully usable with the key it was made with.
+
+Sentinel remembers a fingerprint of the key it used. If it starts with a
+different key (a new install pointed at an old database, a lost volume),
+it refuses to start and says so, rather than failing later.
+
+### Lost secret key
+
+If the key is gone for good, the encrypted passwords cannot be recovered.
+Everything else (hosts, history, settings, users) is fine. To carry on with
+a new key:
+
+1. Stop Sentinel.
+2. In the database, forget the old key's fingerprint:
+
+   ```
+   DELETE FROM settings WHERE key = 'secrets.key_id';
+   ```
+
+3. Start Sentinel with the new key (an empty secrets folder makes a new
+   one). It records the new key's fingerprint.
+4. Enter every stored password again (Admin > Settings, credentials).
+   Until you do, using an old one fails with "sealed with a different
+   key" instead of sending a wrong password.

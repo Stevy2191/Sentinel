@@ -8,6 +8,10 @@
 use std::str::FromStr;
 use std::time::{Duration, Instant};
 
+pub mod settings;
+#[doc(hidden)]
+pub mod testing;
+
 use sqlx::migrate::{MigrateError, Migrator};
 use sqlx::postgres::{PgConnectOptions, PgPool, PgPoolOptions};
 

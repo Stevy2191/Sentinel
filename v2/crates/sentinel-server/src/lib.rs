@@ -4,6 +4,10 @@
 use axum::{Json, Router, routing::get};
 use sentinel_core::Health;
 
+pub mod config;
+pub mod secrets;
+pub mod settings;
+
 /// Builds the HTTP router.
 pub fn router() -> Router {
     Router::new().route("/health", get(health))

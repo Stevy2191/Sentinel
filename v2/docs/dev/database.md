@@ -89,7 +89,8 @@ anything from a user or a device), and say why in a comment.
   runs `cargo test --locked` against it with `SENTINEL_TEST_REQUIRE_DB=1`
   (so a database test can never silently skip), and removes the container.
   Arguments go to `cargo test`: `./scripts/test-db.sh -p sentinel-store`.
-- Each database test creates its own database (`TestDb` in
-  `crates/sentinel-store/tests/migrations.rs`), so tests run in parallel and
-  never see each other's rows.
+- Each database test creates its own database with
+  `sentinel_store::testing::TestDb::migrated()` (usable from any crate's
+  tests), so tests run in parallel and never see each other's rows. End
+  the test with `db.drop_db().await`.
 - CI runs the same tests against a TimescaleDB service container.

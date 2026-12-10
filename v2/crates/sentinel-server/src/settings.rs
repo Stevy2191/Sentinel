@@ -1,0 +1,413 @@
+//! Settings: the registry of every setting Sentinel knows, and the service
+//! that reads and writes them.
+//!
+//! Rules (kept from v1, where they were learned the hard way):
+//! - **Env seeds once, the stored value wins.** A setting's environment
+//!   variable only sets its first value. After that an admin's change in
+//!   Settings is kept, even if the variable is still set.
+//! - **Resolve per use.** Read a setting when you need it
+//!   ([`Settings::get`]), never once at construction, so a change applies
+//!   without a restart.
+//! - **Secret settings** (passwords, tokens) are sealed with the key ring
+//!   before they reach the database and are never returned by `get`.
+//!
+//! To add a setting: add a [`SettingDef`] to [`REGISTRY`], document it in
+//! `v2/help/configuration.md`, and read it with [`Settings::get`].
+
+use std::sync::Arc;
+
+use secrecy::{ExposeSecret, SecretString};
+use sentinel_store::{Store, StoreError};
+use serde_json::{Value, json};
+
+use crate::config::{Seed, SeedValue};
+use crate::secrets::{KeyRing, SecretsError};
+
+/// What values a setting accepts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Kind {
+    /// An `http://` or `https://` URL; a trailing `/` is removed.
+    Url,
+    /// Text up to this many characters.
+    Text(usize),
+    /// A TCP port, 1 to 65535.
+    Port,
+    /// `true` or `false`.
+    Bool,
+}
+
+/// One setting.
+#[derive(Debug)]
+pub struct SettingDef {
+    /// Key in the `settings` table, dotted lower snake case.
+    pub key: &'static str,
+    /// Environment variable that seeds the first value, if any.
+    pub env: Option<&'static str>,
+    /// Accepted values.
+    pub kind: Kind,
+    /// Value used while nothing is stored (`null` = not set).
+    pub default: fn() -> Value,
+    /// Stored sealed, never returned by [`Settings::get`].
+    pub secret: bool,
+}
+
+fn null() -> Value {
+    Value::Null
+}
+fn smtp_port() -> Value {
+    json!(587)
+}
+
+/// Every setting. Keep in step with `v2/help/configuration.md`.
+pub static REGISTRY: &[SettingDef] = &[
+    SettingDef {
+        key: "general.external_url",
+        env: Some("SENTINEL_EXTERNAL_URL"),
+        kind: Kind::Url,
+        default: null,
+        secret: false,
+    },
+    SettingDef {
+        key: "smtp.host",
+        env: Some("SENTINEL_SMTP_HOST"),
+        kind: Kind::Text(253),
+        default: null,
+        secret: false,
+    },
+    SettingDef {
+        key: "smtp.port",
+        env: Some("SENTINEL_SMTP_PORT"),
+        kind: Kind::Port,
+        default: smtp_port,
+        secret: false,
+    },
+    SettingDef {
+        key: "smtp.username",
+        env: Some("SENTINEL_SMTP_USERNAME"),
+        kind: Kind::Text(256),
+        default: null,
+        secret: false,
+    },
+    SettingDef {
+        key: "smtp.password",
+        env: Some("SENTINEL_SMTP_PASSWORD"),
+        kind: Kind::Text(1024),
+        default: null,
+        secret: true,
+    },
+    SettingDef {
+        key: "smtp.from",
+        env: Some("SENTINEL_SMTP_FROM"),
+        kind: Kind::Text(320),
+        default: null,
+        secret: false,
+    },
+];
+
+/// Internal setting: fingerprint of the key that sealed this database's
+/// secrets. Not in the registry (no env, never edited).
+pub const KEY_ID_SETTING: &str = "secrets.key_id";
+
+impl SettingDef {
+    /// Finds a setting by key.
+    pub fn find(key: &str) -> Option<&'static SettingDef> {
+        REGISTRY.iter().find(|d| d.key == key)
+    }
+
+    /// Parses text (from an environment variable) into this setting's JSON
+    /// value. Error messages never include the text of a secret setting.
+    pub fn parse(&self, raw: &str) -> Result<Value, String> {
+        let raw = raw.trim();
+        let shown = if self.secret {
+            "the value".to_owned()
+        } else {
+            format!("{raw:?}")
+        };
+        match self.kind {
+            Kind::Url => {
+                let ok = (raw.starts_with("https://") || raw.starts_with("http://"))
+                    && raw.len() > "https://".len()
+                    && !raw.chars().any(char::is_whitespace);
+                if !ok {
+                    return Err(format!(
+                        "{shown} is not a URL; it must start with https:// or http://"
+                    ));
+                }
+                Ok(json!(raw.trim_end_matches('/')))
+            }
+            Kind::Text(max) => {
+                if raw.chars().count() > max {
+                    return Err(format!("{shown} is longer than {max} characters"));
+                }
+                if raw.chars().any(char::is_control) {
+                    return Err(format!("{shown} contains control characters"));
+                }
+                Ok(json!(raw))
+            }
+            Kind::Port => match raw.parse::<u16>() {
+                Ok(p) if p > 0 => Ok(json!(p)),
+                _ => Err(format!("{shown} is not a port number (1 to 65535)")),
+            },
+            Kind::Bool => match raw.to_ascii_lowercase().as_str() {
+                "true" | "1" | "yes" | "on" => Ok(json!(true)),
+                "false" | "0" | "no" | "off" => Ok(json!(false)),
+                _ => Err(format!("{shown} is not true or false")),
+            },
+        }
+    }
+
+    /// Checks a JSON value (from the API) against this setting's kind.
+    pub fn validate(&self, value: &Value) -> Result<Value, String> {
+        match (self.kind, value) {
+            (_, Value::Null) => Ok(Value::Null),
+            (Kind::Port, Value::Number(n)) => self.parse(&n.to_string()),
+            (Kind::Bool, Value::Bool(b)) => Ok(json!(b)),
+            (Kind::Url | Kind::Text(_), Value::String(s)) => self.parse(s),
+            _ => Err("has the wrong type".to_owned()),
+        }
+    }
+
+    fn context(&self) -> String {
+        format!("setting:{}", self.key)
+    }
+}
+
+/// Errors from the settings service.
+#[derive(Debug, thiserror::Error)]
+pub enum SettingsError {
+    /// Reading or writing the database failed.
+    #[error(transparent)]
+    Store(#[from] StoreError),
+    /// Sealing or opening a secret failed.
+    #[error(transparent)]
+    Secrets(#[from] SecretsError),
+    /// The value does not fit the setting.
+    #[error("{key} {why}")]
+    Invalid {
+        /// The setting.
+        key: &'static str,
+        /// What is wrong.
+        why: String,
+    },
+    /// A secret setting was read as plain, or the other way round.
+    #[error("{0} is used the wrong way (secret settings go through get_secret and set_secret)")]
+    Misuse(&'static str),
+    /// The database's secrets were sealed with another key.
+    #[error(
+        "this database's secrets were encrypted with a different key (fingerprint {stored}), \
+         but Sentinel started with key {loaded}. Restore the key file from the backup of the \
+         secrets folder (or set SENTINEL_SECRET_KEY to the old key). If the old key is lost, \
+         see \"Lost secret key\" in the configuration help"
+    )]
+    WrongKey {
+        /// Fingerprint in the database.
+        stored: String,
+        /// Fingerprint of the loaded key.
+        loaded: String,
+    },
+}
+
+/// Reads and writes settings. Cheap to clone.
+#[derive(Clone, Debug)]
+pub struct Settings {
+    store: Store,
+    keys: Arc<KeyRing>,
+}
+
+impl Settings {
+    /// A settings service over the store, sealing secrets with `keys`.
+    pub fn new(store: Store, keys: Arc<KeyRing>) -> Self {
+        Self { store, keys }
+    }
+
+    /// Refuses to go on when the database's secrets were sealed with
+    /// another key; records the key's fingerprint on first start.
+    pub async fn check_key(&self) -> Result<(), SettingsError> {
+        let loaded = self.keys.key_id();
+        self.store
+            .seed_setting(KEY_ID_SETTING, &json!(loaded), "system")
+            .await?;
+        let stored = self.store.setting(KEY_ID_SETTING).await?;
+        match stored.as_ref().and_then(Value::as_str) {
+            Some(s) if s == loaded => Ok(()),
+            other => Err(SettingsError::WrongKey {
+                stored: other.unwrap_or("(unreadable)").to_owned(),
+                loaded,
+            }),
+        }
+    }
+
+    /// Stores each seed whose setting has no value yet. Returns the keys
+    /// that were seeded; for the others the stored value wins.
+    pub async fn apply_seeds(&self, seeds: &[Seed]) -> Result<Vec<&'static str>, SettingsError> {
+        let mut seeded = Vec::new();
+        for seed in seeds {
+            let value = match &seed.value {
+                SeedValue::Plain(v) => v.clone(),
+                SeedValue::Secret(s) => self.sealed(seed.def, s.expose_secret())?,
+            };
+            if self.store.seed_setting(seed.def.key, &value, "env").await? {
+                tracing::info!(key = seed.def.key, "setting seeded from the environment");
+                seeded.push(seed.def.key);
+            } else {
+                tracing::info!(
+                    key = seed.def.key,
+                    env = seed.def.env.unwrap_or_default(),
+                    "kept the saved value; the environment variable only sets the first value \
+                     (change it in Settings)"
+                );
+            }
+        }
+        Ok(seeded)
+    }
+
+    /// The current value of a plain setting: stored, else its default.
+    pub async fn get(&self, def: &'static SettingDef) -> Result<Value, SettingsError> {
+        if def.secret {
+            return Err(SettingsError::Misuse(def.key));
+        }
+        Ok(self.store.setting(def.key).await?.unwrap_or_else(def.default))
+    }
+
+    /// Whether a secret setting has a value, without opening it (for the UI,
+    /// which shows "set" but never the value).
+    pub async fn is_secret_set(&self, def: &'static SettingDef) -> Result<bool, SettingsError> {
+        if !def.secret {
+            return Err(SettingsError::Misuse(def.key));
+        }
+        Ok(self.store.setting(def.key).await?.is_some_and(|v| !v.is_null()))
+    }
+
+    /// The plaintext of a secret setting, or `None` if not set.
+    pub async fn get_secret(&self, def: &'static SettingDef) -> Result<Option<SecretString>, SettingsError> {
+        if !def.secret {
+            return Err(SettingsError::Misuse(def.key));
+        }
+        let Some(v) = self.store.setting(def.key).await? else {
+            return Ok(None);
+        };
+        let Some(sealed) = v.get("sealed").and_then(Value::as_str) else {
+            return Ok(None);
+        };
+        Ok(Some(self.keys.open_str(&def.context(), sealed)?))
+    }
+
+    /// Stores a plain setting after checking it. `by` names who changed it.
+    /// The audit and config-change records arrive with task A4.
+    pub async fn set(&self, def: &'static SettingDef, value: &Value, by: &str) -> Result<(), SettingsError> {
+        if def.secret {
+            return Err(SettingsError::Misuse(def.key));
+        }
+        let value = def
+            .validate(value)
+            .map_err(|why| SettingsError::Invalid { key: def.key, why })?;
+        self.store.set_setting(def.key, &value, by).await?;
+        Ok(())
+    }
+
+    /// Seals and stores a secret setting.
+    pub async fn set_secret(
+        &self,
+        def: &'static SettingDef,
+        plaintext: &str,
+        by: &str,
+    ) -> Result<(), SettingsError> {
+        if !def.secret {
+            return Err(SettingsError::Misuse(def.key));
+        }
+        def.parse(plaintext)
+            .map_err(|why| SettingsError::Invalid { key: def.key, why })?;
+        let value = self.sealed(def, plaintext)?;
+        self.store.set_setting(def.key, &value, by).await?;
+        Ok(())
+    }
+
+    /// Removes a setting's stored value, so its default applies again.
+    pub async fn reset(&self, def: &'static SettingDef) -> Result<(), SettingsError> {
+        self.store.clear_setting(def.key).await?;
+        Ok(())
+    }
+
+    fn sealed(&self, def: &SettingDef, plaintext: &str) -> Result<Value, SettingsError> {
+        Ok(json!({ "sealed": self.keys.seal_str(&def.context(), plaintext)? }))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn registry_keys_are_unique_and_well_formed() {
+        let mut keys: Vec<_> = REGISTRY.iter().map(|d| d.key).collect();
+        keys.sort_unstable();
+        let before = keys.len();
+        keys.dedup();
+        assert_eq!(keys.len(), before, "duplicate setting key");
+        for d in REGISTRY {
+            assert!(
+                d.key.split('.').all(|p| !p.is_empty()
+                    && p.starts_with(|c: char| c.is_ascii_lowercase())
+                    && p.chars()
+                        .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')),
+                "{}",
+                d.key
+            );
+            if let Some(env) = d.env {
+                assert!(env.starts_with("SENTINEL_"), "{env}");
+            }
+            assert_ne!(d.key, KEY_ID_SETTING);
+        }
+    }
+
+    #[test]
+    fn every_setting_is_documented() -> std::io::Result<()> {
+        let help = std::fs::read_to_string(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../help/configuration.md"
+        ))?;
+        for d in REGISTRY {
+            assert!(
+                help.contains(d.key),
+                "{} missing from help/configuration.md",
+                d.key
+            );
+            if let Some(env) = d.env {
+                assert!(help.contains(env), "{env} missing from help/configuration.md");
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn values_are_checked_by_kind() {
+        let url = SettingDef::find("general.external_url").expect("registered");
+        assert_eq!(
+            url.parse("https://monitor.example.org/"),
+            Ok(json!("https://monitor.example.org"))
+        );
+        assert!(url.parse("monitor.example.org").is_err());
+        assert!(url.parse("https://").is_err());
+        assert!(url.parse("https://a b").is_err());
+
+        let port = SettingDef::find("smtp.port").expect("registered");
+        assert_eq!(port.parse("25"), Ok(json!(25)));
+        assert!(port.parse("0").is_err());
+        assert!(port.parse("70000").is_err());
+        assert_eq!(port.validate(&json!(465)), Ok(json!(465)));
+        assert!(port.validate(&json!("465")).is_err());
+
+        let from = SettingDef::find("smtp.from").expect("registered");
+        assert!(from.parse("sentinel@example.org").is_ok());
+        assert!(from.parse("a\nb").is_err());
+    }
+
+    #[test]
+    fn errors_for_secret_settings_do_not_echo_the_value() {
+        let pw = SettingDef::find("smtp.password").expect("registered");
+        let err = pw
+            .parse(&format!("hunter2{}", "x".repeat(2000)))
+            .expect_err("too long");
+        assert!(!err.contains("hunter2"), "{err}");
+    }
+}

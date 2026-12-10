@@ -1,0 +1,356 @@
+//! Server configuration from environment variables.
+//!
+//! Everything is read once at startup and checked together: a bad start
+//! lists every problem at once, each naming its variable, instead of
+//! stopping at the first. Values that hold secrets (the database URL, the
+//! secret key) can also be given as a file with the `_FILE` suffix, for
+//! Docker and Kubernetes secrets, and are never printed.
+//!
+//! Variables that seed settings (see [`crate::settings::REGISTRY`]) are
+//! checked here too; they set a setting's first value only.
+//! The full list is in `v2/help/configuration.md`.
+
+use std::collections::BTreeMap;
+use std::net::SocketAddr;
+use std::path::PathBuf;
+use std::time::Duration;
+
+use secrecy::{ExposeSecret, SecretString};
+use serde_json::Value;
+
+use crate::settings::{REGISTRY, SettingDef};
+
+/// Default folder for the generated key file.
+pub const DEFAULT_SECRETS_DIR: &str = "/var/lib/sentinel/secrets";
+
+/// Every variable the server reads (settings seeds are added from the
+/// registry). Anything else starting with `SENTINEL_` gets a warning, which
+/// catches typos.
+const VARS: &[&str] = &[
+    "SENTINEL_DATABASE_URL",
+    "SENTINEL_DATABASE_URL_FILE",
+    "SENTINEL_DATABASE_MAX_CONNECTIONS",
+    "SENTINEL_DATABASE_WAIT_SECONDS",
+    "SENTINEL_LISTEN",
+    "SENTINEL_SECRETS_DIR",
+    "SENTINEL_SECRET_KEY",
+    "SENTINEL_SECRET_KEY_FILE",
+];
+
+/// A setting's first value, taken from its environment variable.
+#[derive(Debug)]
+pub struct Seed {
+    /// The setting.
+    pub def: &'static SettingDef,
+    /// Its value. Secret settings arrive as a JSON string and are sealed
+    /// before they are stored.
+    pub value: SeedValue,
+}
+
+/// A seed's value, kept secret where the setting is.
+pub enum SeedValue {
+    /// A plain setting's JSON value.
+    Plain(Value),
+    /// A secret setting's text.
+    Secret(SecretString),
+}
+
+impl std::fmt::Debug for SeedValue {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Plain(v) => write!(f, "Plain({v})"),
+            Self::Secret(_) => f.write_str("Secret(redacted)"),
+        }
+    }
+}
+
+/// The server's startup configuration.
+#[derive(Debug)]
+pub struct Config {
+    /// `SENTINEL_DATABASE_URL`. Holds a password; never print it.
+    pub database_url: SecretString,
+    /// `SENTINEL_DATABASE_MAX_CONNECTIONS`, default 20.
+    pub database_max_connections: u32,
+    /// `SENTINEL_DATABASE_WAIT_SECONDS`, default 60.
+    pub database_wait: Duration,
+    /// `SENTINEL_LISTEN`, default `127.0.0.1:3101`.
+    pub listen: SocketAddr,
+    /// `SENTINEL_SECRETS_DIR`, default [`DEFAULT_SECRETS_DIR`].
+    pub secrets_dir: PathBuf,
+    /// `SENTINEL_SECRET_KEY`; when set, no key file is used.
+    pub secret_key: Option<SecretString>,
+    /// First values for settings, from their environment variables.
+    pub seeds: Vec<Seed>,
+    /// `SENTINEL_*` variables that Sentinel does not know (likely typos).
+    pub unknown_vars: Vec<String>,
+}
+
+/// Every problem found in the environment, one per line.
+#[derive(Debug, thiserror::Error)]
+#[error("the server configuration has {} problem(s):\n  - {}", .0.len(), .0.join("\n  - "))]
+pub struct ConfigErrors(pub Vec<String>);
+
+impl Config {
+    /// Reads the process environment.
+    pub fn from_env() -> Result<Self, ConfigErrors> {
+        Self::from_vars(std::env::vars_os().filter_map(|(k, v)| {
+            // Non-UTF-8 values are reported as a problem below.
+            let k = k.into_string().ok()?;
+            Some((k, v.into_string().unwrap_or_else(|_| "\u{FFFD}".to_owned())))
+        }))
+    }
+
+    /// Reads configuration from name/value pairs (the environment, or a
+    /// test's list).
+    pub fn from_vars(vars: impl IntoIterator<Item = (String, String)>) -> Result<Self, ConfigErrors> {
+        let vars: BTreeMap<String, String> = vars
+            .into_iter()
+            .filter(|(k, _)| k.starts_with("SENTINEL_"))
+            .collect();
+        let mut errors = Vec::new();
+        let get = |name: &str| vars.get(name).map(String::as_str).filter(|v| !v.is_empty());
+
+        for (k, v) in &vars {
+            if v.contains('\u{FFFD}') {
+                errors.push(format!("{k} is not valid UTF-8 text"));
+            }
+        }
+
+        let database_url = secret_var(&vars, "SENTINEL_DATABASE_URL", &mut errors);
+        if database_url.is_none() && !errors.iter().any(|e| e.contains("SENTINEL_DATABASE_URL")) {
+            errors.push(
+                "SENTINEL_DATABASE_URL is not set; it must point at PostgreSQL 16 with \
+                 TimescaleDB, for example postgres://sentinel:PASSWORD@db:5432/sentinel"
+                    .to_owned(),
+            );
+        }
+        if let Some(url) = &database_url {
+            let u = url.expose_secret();
+            if !(u.starts_with("postgres://") || u.starts_with("postgresql://")) {
+                errors.push("SENTINEL_DATABASE_URL must start with postgres:// or postgresql://".to_owned());
+            }
+        }
+
+        let database_max_connections = number(
+            get("SENTINEL_DATABASE_MAX_CONNECTIONS"),
+            "SENTINEL_DATABASE_MAX_CONNECTIONS",
+            20,
+            1,
+            1000,
+            &mut errors,
+        );
+        let wait = number(
+            get("SENTINEL_DATABASE_WAIT_SECONDS"),
+            "SENTINEL_DATABASE_WAIT_SECONDS",
+            60,
+            0,
+            3600,
+            &mut errors,
+        );
+
+        let listen = match get("SENTINEL_LISTEN") {
+            None => SocketAddr::from(([127, 0, 0, 1], 3101)),
+            Some(v) => v.parse().unwrap_or_else(|_| {
+                errors.push(format!(
+                    "SENTINEL_LISTEN is {v:?}; it must be an address and port such as \
+                     127.0.0.1:3101 or 0.0.0.0:3101"
+                ));
+                SocketAddr::from(([127, 0, 0, 1], 3101))
+            }),
+        };
+
+        let secrets_dir = PathBuf::from(get("SENTINEL_SECRETS_DIR").unwrap_or(DEFAULT_SECRETS_DIR));
+        if !secrets_dir.is_absolute() {
+            errors.push(format!(
+                "SENTINEL_SECRETS_DIR is {:?}; it must be an absolute path",
+                secrets_dir.display().to_string()
+            ));
+        }
+        let secret_key = secret_var(&vars, "SENTINEL_SECRET_KEY", &mut errors);
+
+        let mut seeds = Vec::new();
+        for def in REGISTRY {
+            let Some(env) = def.env else { continue };
+            let Some(raw) = get(env) else { continue };
+            match def.parse(raw) {
+                Ok(v) if def.secret => seeds.push(Seed {
+                    def,
+                    value: SeedValue::Secret(SecretString::from(v.as_str().unwrap_or_default().to_owned())),
+                }),
+                Ok(v) => seeds.push(Seed {
+                    def,
+                    value: SeedValue::Plain(v),
+                }),
+                Err(why) => errors.push(format!("{env}: {why}")),
+            }
+        }
+
+        let unknown_vars = vars
+            .keys()
+            .filter(|k| !VARS.contains(&k.as_str()) && !REGISTRY.iter().any(|d| d.env == Some(k.as_str())))
+            .filter(|k| !k.starts_with("SENTINEL_TEST_"))
+            .cloned()
+            .collect();
+
+        if !errors.is_empty() {
+            return Err(ConfigErrors(errors));
+        }
+        Ok(Self {
+            database_url: database_url.unwrap_or_else(|| SecretString::from(String::new())),
+            database_max_connections,
+            database_wait: Duration::from_secs(wait.into()),
+            listen,
+            secrets_dir,
+            secret_key,
+            seeds,
+            unknown_vars,
+        })
+    }
+}
+
+/// A secret given either directly (`NAME`) or as a file (`NAME_FILE`).
+fn secret_var(vars: &BTreeMap<String, String>, name: &str, errors: &mut Vec<String>) -> Option<SecretString> {
+    let file_name = format!("{name}_FILE");
+    let direct = vars.get(name).filter(|v| !v.is_empty());
+    let file = vars.get(&file_name).filter(|v| !v.is_empty());
+    match (direct, file) {
+        (Some(_), Some(_)) => {
+            errors.push(format!("set either {name} or {file_name}, not both"));
+            None
+        }
+        (Some(v), None) => Some(SecretString::from(v.clone())),
+        (None, Some(path)) => match std::fs::read_to_string(path) {
+            Ok(text) => Some(SecretString::from(text.trim_end_matches(['\n', '\r']).to_owned())),
+            Err(e) => {
+                errors.push(format!("{file_name}: cannot read {path}: {e}"));
+                None
+            }
+        },
+        (None, None) => None,
+    }
+}
+
+fn number(raw: Option<&str>, name: &str, default: u32, min: u32, max: u32, errors: &mut Vec<String>) -> u32 {
+    match raw {
+        None => default,
+        Some(v) => match v.trim().parse::<u32>() {
+            Ok(n) if (min..=max).contains(&n) => n,
+            _ => {
+                errors.push(format!(
+                    "{name} is {v:?}; it must be a whole number from {min} to {max}"
+                ));
+                default
+            }
+        },
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn vars(list: &[(&str, &str)]) -> Vec<(String, String)> {
+        list.iter()
+            .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
+            .collect()
+    }
+
+    const URL: (&str, &str) = ("SENTINEL_DATABASE_URL", "postgres://sentinel:pw@db:5432/sentinel");
+
+    #[test]
+    fn defaults_need_only_the_database_url() -> anyhow::Result<()> {
+        let c = Config::from_vars(vars(&[URL, ("PATH", "/usr/bin")]))?;
+        assert_eq!(c.listen, SocketAddr::from(([127, 0, 0, 1], 3101)));
+        assert_eq!(c.database_max_connections, 20);
+        assert_eq!(c.database_wait, Duration::from_secs(60));
+        assert_eq!(c.secrets_dir, PathBuf::from(DEFAULT_SECRETS_DIR));
+        assert!(c.secret_key.is_none());
+        assert!(c.seeds.is_empty());
+        assert!(c.unknown_vars.is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn every_problem_is_reported_at_once() {
+        let err = Config::from_vars(vars(&[
+            ("SENTINEL_LISTEN", "everywhere"),
+            ("SENTINEL_DATABASE_MAX_CONNECTIONS", "0"),
+            ("SENTINEL_DATABASE_WAIT_SECONDS", "soon"),
+            ("SENTINEL_SECRETS_DIR", "relative/path"),
+            ("SENTINEL_EXTERNAL_URL", "monitor.example.org"),
+        ]))
+        .expect_err("bad config");
+        let msg = err.to_string();
+        for needle in [
+            "SENTINEL_DATABASE_URL is not set",
+            "SENTINEL_LISTEN",
+            "SENTINEL_DATABASE_MAX_CONNECTIONS",
+            "SENTINEL_DATABASE_WAIT_SECONDS",
+            "SENTINEL_SECRETS_DIR",
+            "SENTINEL_EXTERNAL_URL",
+        ] {
+            assert!(msg.contains(needle), "missing {needle} in:\n{msg}");
+        }
+        assert_eq!(err.0.len(), 6, "{msg}");
+    }
+
+    #[test]
+    fn secrets_are_never_printed() -> anyhow::Result<()> {
+        let c = Config::from_vars(vars(&[
+            (
+                "SENTINEL_DATABASE_URL",
+                "postgres://sentinel:hunter2-db@db/sentinel",
+            ),
+            ("SENTINEL_SECRET_KEY", "hunter2-key"),
+            ("SENTINEL_SMTP_PASSWORD", "hunter2-smtp"),
+        ]))?;
+        let debug = format!("{c:?}");
+        assert!(!debug.contains("hunter2"), "{debug}");
+        Ok(())
+    }
+
+    #[test]
+    fn a_bad_url_is_reported_without_echoing_it() {
+        let err = Config::from_vars(vars(&[("SENTINEL_DATABASE_URL", "mysql://u:hunter2@db/x")]))
+            .expect_err("bad scheme");
+        let msg = err.to_string();
+        assert!(msg.contains("postgres://"), "{msg}");
+        assert!(!msg.contains("hunter2"), "{msg}");
+    }
+
+    #[test]
+    fn secrets_can_come_from_files() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("db-url");
+        std::fs::write(&path, "postgres://sentinel:pw@db/sentinel\n")?;
+        let p = path.display().to_string();
+        let c = Config::from_vars(vars(&[("SENTINEL_DATABASE_URL_FILE", &p)]))?;
+        assert_eq!(
+            c.database_url.expose_secret(),
+            "postgres://sentinel:pw@db/sentinel"
+        );
+
+        let err = Config::from_vars(vars(&[URL, ("SENTINEL_DATABASE_URL_FILE", &p)])).expect_err("both");
+        assert!(err.to_string().contains("not both"), "{err}");
+        Ok(())
+    }
+
+    #[test]
+    fn setting_seeds_are_parsed_and_unknown_vars_listed() -> anyhow::Result<()> {
+        let c = Config::from_vars(vars(&[
+            URL,
+            ("SENTINEL_EXTERNAL_URL", "https://monitor.example.org/"),
+            ("SENTINEL_LISTNE", "typo"),
+            ("SENTINEL_TEST_DATABASE_URL", "ignored"),
+        ]))?;
+        assert_eq!(c.seeds.len(), 1);
+        assert_eq!(c.seeds[0].def.key, "general.external_url");
+        assert!(
+            matches!(&c.seeds[0].value, SeedValue::Plain(v) if v == "https://monitor.example.org"),
+            "{:?}",
+            c.seeds[0].value
+        );
+        assert_eq!(c.unknown_vars, vec!["SENTINEL_LISTNE".to_owned()]);
+        Ok(())
+    }
+}
