@@ -1,0 +1,212 @@
+# Phase 1 build plan: core model
+
+Status: ready to start (written 2026-12-10). Source of truth for scope is
+`v2/docs/plan.md` (phase 1 row) and the phase 1 rows of
+`v2/docs/feature-list.md`. Page designs are in `v2/docs/mockups/phase-1/`.
+
+**Exit criteria (from the plan):** 300 hosts with 20,000 synthetic services
+run for 72 hours with poll lag under 10 seconds, and the state engine passes
+a named test for each of issues #23 to #35. Plus, as for every phase: every
+phase 1 page has its Help article, and the owner signs off a sandbox deploy.
+
+## How to work this plan (any account, any session)
+
+1. Read `v2/CLAUDE.md`, then this file.
+2. Pick the first task whose status is `todo` and whose "Needs" are all
+   `done`. Check the open PRs into `v2` first: a PR titled `P1-XX ...` means
+   someone already has it.
+3. Branch from `v2` as `p1/<task-id>-<short-name>` (e.g. `p1/a1-database`).
+   Open a draft PR into `v2` titled `P1-XX: <task name>` early, so others see it.
+4. Do the task, including its tests and its Help article or dev notes.
+   CI must be green.
+5. In the same PR, set the task's status below to `done` and add one line
+   under "Notes for later tasks" if you learned something the next session
+   needs (a crate quirk, a changed decision, a gotcha).
+6. Ask the owner before merging. One task per PR; split a task if its PR
+   would be over roughly 1,500 changed lines (tests and fixtures excluded).
+
+Statuses: `todo`, `in progress (PR #n)`, `done`, `dropped (reason)`.
+
+## Decisions for this phase
+
+These fill gaps the plan leaves open. Change them here, in a PR, if they turn
+out wrong.
+
+- **Crates, not 15 of them yet.** Phase 1 adds three library crates next to
+  the existing ones: `sentinel-state` (pure state engine, no I/O),
+  `sentinel-store` (sqlx, migrations, queries) and `sentinel-probes` (network
+  checks). API, scheduler, ingest and auth live as modules inside
+  `sentinel-server` until one grows enough to earn its own crate.
+- **Database access:** `sqlx` (postgres, tokio, rustls, migrate) with
+  compile-time checked queries in offline mode (`.sqlx/` committed) so CI
+  builds without a database. Migrations in `v2/migrations/NNNN_name.sql`,
+  run at startup before the server listens (#62).
+- **Minimal problems in phase 1.** The plan puts the problem manager and its
+  UI in phase 2, but issues #23, #24, #30 and #34 are about opening and
+  closing problems. Phase 1 therefore ships the `problems` table with
+  open/close and the one-open-problem-per-key rule, driven by the state
+  engine, with no alerting and no Problems page. Phase 2 builds on it.
+- **Agent stays in phase 5.** A few agent rows in the feature list are tagged
+  phase 1; the plan's phase table puts the agent in phase 5, and that wins.
+  Phase 1 includes the "agent heartbeat" host check mode as a type only.
+- **Trigger expressions** (Must, phase 1) ship as a small expression language
+  with the functions listed in the feature list, parsed and evaluated in
+  `sentinel-state`. The expression tester (last 7 days) needs the metrics
+  store, so it is its own task (D9).
+- **Breached-password check** uses the k-anonymity range API (only the first
+  5 characters of the SHA-1 hash leave the server). If the server has no
+  internet access the check is skipped with a visible notice, and an admin
+  can load an offline list. Homelabs without internet still work.
+- **Email in phase 1** is only what invitations and password reset need: one
+  SMTP setting and a plain sender. Alert channels are phase 2.
+- **Lockout numbers** match v1's phase 0 fix: 10 failed passwords or 5 failed
+  MFA codes lock the account for 15 minutes.
+
+## Tasks
+
+### A. Foundation
+
+| ID | Task | Needs | Status |
+| --- | --- | --- | --- |
+| A1 | Database: `sentinel-store` crate, sqlx pool, migration runner, first migration (settings, config_changes, audit_log); `v2/scripts/test-db.sh` running a throwaway TimescaleDB container; CI job with a TimescaleDB service | none | todo |
+| A2 | Settings and secrets: settings table with "env seeds once, stored value wins"; `SECRETS_DIR` key file generated on first start (mode 0600), AES-GCM helper for secrets at rest, never logged; config from env with clear startup errors | A1 | todo |
+| A3 | API skeleton: `/api/v2` router, one error shape `{error:{code,message,fields?}}`, request ids, tracing, OpenAPI via utoipa, `/api/v2/openapi.json`, server serves the built web UI | A1 | todo |
+| A4 | Audit log and config changes: append-only `audit_log` with hash chain (tamper-evident), `config_changes` with before/after JSON diff; one helper every write path calls; test that a broken chain is detected | A1 | todo |
+| A5 | Security headers and CSRF: Origin check on every mutation, JSON-only mutations, CSP, HSTS when HTTPS, `X-Content-Type-Options`, frame denial; trusted-proxy setting for client IPs (only listed proxies, as in the v1 fix) | A3 | todo |
+
+### B. Accounts and sign-in
+
+| ID | Task | Needs | Status |
+| --- | --- | --- | --- |
+| B1 | Local accounts: users table, Argon2id, 14+ characters, breached-password check, lockout, `token_version` for revocation | A2, A4 | todo |
+| B2 | Sessions: HttpOnly Secure SameSite cookie, 30-day sliding, revoked on role change, delete, password change (#15); "sign out everywhere"; idle timeout setting | B1, A5 | todo |
+| B3 | MFA: TOTP with replay protection and recovery codes; MFA always on for local accounts; step-up helper ("ask for MFA again before this action") for later write features | B2 | todo |
+| B4 | Passkeys (WebAuthn, any FIDO2 authenticator such as Windows Hello or a phone; never require a hardware key) as sign-in and as MFA | B3 | todo |
+| B5 | First-run setup: `/setup` only while no admin exists; step 1 local admin (password + authenticator or passkey, recovery codes), steps 2 to 4 (server basics, first devices, alerts) skippable; never asks for Active Directory | B3, C2 | todo |
+| B6 | Roles and site scopes: Admin, Operator, Viewer, custom roles from permissions; scope by site or folder enforced in every query (one helper, tested with a user who must not see another site) | B2, C1 | todo |
+| B7 | Invitations and password reset: atomic invite (#19), one-use expiring links, reset for local accounts (#81), SMTP setting | B1, A2 | todo |
+| B8 | API tokens: per user, scopes (read, write, admin), expiry, last used, never more than the owner can do; shown once, stored hashed (#71) | B6 | todo |
+
+### C. Inventory
+
+| ID | Task | Needs | Status |
+| --- | --- | --- | --- |
+| C1 | Folders and sites: unlimited-depth tree, move hosts and folders, site flag with address, coordinates, time zone, networks, notes; inherited settings resolver (host override > rule > folder nearest first > profile default > global) returning the value and where it came from | A4 | todo |
+| C2 | Hosts: one host model, check mode (ICMP default, agent heartbeat, TCP port, none), multiple addresses and DNS name, notes (Markdown, sanitized) and links, enable, disable and pause (pause closes open problems, #30) | C1 | todo |
+| C3 | Tags and labels: tag groups, the 7 built-in starter groups (Role, Criticality, Environment, Site, Category, Owner team, Patch group) with auto-fill where detectable and a "Needs a look" list; free `key:value` labels | C2 | todo |
+| C4 | Host groups: named groups by folder, tag, label or hand-picked, for permissions and reports | C3 | todo |
+| C5 | Rules ("Thresholds and settings"): rule sets by topic, match conditions (folder with or without subfolders, tags, labels, host and service name regex, host group), first-match or merge evaluation, disabled and expiring rules, "Rule explain" on any host or service | C3, C4 | todo |
+| C6 | Bulk edit with preview (folder, tags, credentials) and Clone host | C5 | todo |
+
+### D. Monitoring engine
+
+| ID | Task | Needs | Status |
+| --- | --- | --- | --- |
+| D1 | State engine (`sentinel-state`, pure): service states OK/WARNING/CRITICAL/UNKNOWN/PENDING, host UP/DOWN/UNREACHABLE, soft and hard with `max_attempts` and `retry_interval`, thresholds (upper, lower, absolute, percent, rate, "for N minutes"), recovery thresholds, severity mapping, flapping (30 % over 21 checks), stale (3 × interval), human check output; table tests including the #23 to #35 cases below | none | todo |
+| D2 | Metrics store: `series` and the `metrics` hypertable, compression after 2 days, continuous aggregates 5 m, 1 h, 1 d (`WITH NO DATA`), retention policies on every hypertable (#26, #36, #43), text values | A1 | todo |
+| D3 | Ingest pipeline: bounded channel, batches by COPY (at most 1 s or 5,000 rows), latest value per series in memory, back-pressure metrics; problems table with open/close and a partial unique index for one open problem per (host, service, trigger) (#24) | D1, D2 | todo |
+| D4 | Scheduler: per-service interval with jitter, per-protocol concurrency limits (ICMP 64, HTTP 128, tunable), no missed-tick pile-ups (#25), live config (a change reaches the scheduler within 5 s), Check now, poll-lag metric | D3, C5 | todo |
+| D5 | Probes 1: ICMP (loss, RTT min/avg/max, jitter; unprivileged socket or CAP_NET_RAW with a clear error) and TCP (connect time, optional send/expect and TLS) | D4 | todo |
+| D6 | Probes 2: HTTP(S) (method, headers, body, auth, status ranges, keyword present or absent, JSON path, response-time WARN/CRIT, redirects, client certs, #75) and TLS certificate (days left, chain, hostname, weak protocol flags) | D5 | todo |
+| D7 | Probes 3: DNS (A, AAAA, CNAME, MX, TXT, NS, SOA, PTR, SRV; expected values; resolver choice; SOA serial drift) and domain expiry (RDAP with WHOIS fallback, at least 12 h interval, failure = UNKNOWN never CRIT) | D5 | todo |
+| D8 | Push and heartbeat: unique URL per service, down after interval + grace, ping carries status, message and value (#74); rate limited, token in the URL hashed at rest | D4, A5 | todo |
+| D9 | Trigger expressions and the expression tester: `last`, `avg`, `min`, `max`, `sum`, `count`, `change`, `diff`, `nodata`, `percentile`, `trendline`, and/or across metrics; tester replays the last 7 days and shows when it would have fired | D2, D1 | todo |
+| D10 | Self-monitoring: Sentinel is a host with services (poll lag, ingest rate, queue depth, DB size and growth, cache hit) feeding the System health page | D4 | todo |
+
+### E. Web UI
+
+Each page task includes its "?" link and Help article (task F1 must be done
+first), server-side paging where it has a table, loading, empty and error
+states, and a Playwright smoke test against the seeded demo database (E1).
+
+| ID | Task | Needs | Status |
+| --- | --- | --- | --- |
+| E1 | App shell: sidebar (all groups open, scrolls on its own), top bar, routing, theme switch (dark default, light, follow computer, per user), 404 page, error and loading patterns, unsaved-change guard (in-page, no `window.confirm`), one time zone setting with UTC on hover; seeded demo database for tests and screenshots | A3 | todo |
+| E2 | Data plumbing: server-side tables (paging, sort, filter, columns; #51), filters in the URL, saved views, one SSE stream per tab that updates rows in place and pauses in hidden tabs (#57), state badges (icon + word + color), hover mini-graphs (one shared component) | E1, D2 | todo |
+| E3 | Sign in, First-run setup, Your profile (password, MFA, passkeys, theme, time zone, preferences) | B4, B5, E1 | todo |
+| E4 | Hosts page (fills the page height) and Services page | E2, C3 | todo |
+| E5 | Host detail (Overview, Services, History, Settings tabs for phase 1; others appear with their phases) with Check now and host quick actions (ping, traceroute, SSH/RDP/HTTPS links) | E4, D5 | todo |
+| E6 | Service detail: state, thresholds and where each came from (Rule explain), graph, state history, check output | E5, D9 | todo |
+| E7 | Add device, phase 1 version: address, host check mode, pick checks from the probes above, save. SNMP detection and "Add several" arrive in phases 3 and 4 | E5 | todo |
+| E8 | Folders and sites, Thresholds and settings, Tags and labels pages | C5, C6, E2 | todo |
+| E9 | Admin pages: Users and roles (local users; AD section hidden until AD is set up), Authentication (local account rules, MFA policy, passkeys), API tokens, Audit log, System health, Settings (one page, no tabs) | B8, A4, D10, E2 | todo |
+| E10 | Global search (`/` shortcut) over hosts, services, addresses, folders and pages; Getting started checklist on the home page; context links and breadcrumbs everywhere | E4 | todo |
+
+### F. Help and docs
+
+| ID | Task | Needs | Status |
+| --- | --- | --- | --- |
+| F1 | Help wiki engine: Markdown articles in `v2/help/`, built into the web app; Help page and article page; "?" side panel; search with typo tolerance; a build check that fails when a page points to a missing article | E1 | todo |
+| F2 | Developer docs: `v2/docs/dev/` with architecture, data model, state engine rules and "how to add a probe" | D6 | todo |
+
+### G. Load test, security review and sign-off
+
+| ID | Task | Needs | Status |
+| --- | --- | --- | --- |
+| G1 | Load test harness: synthetic targets (local HTTP/TCP/ICMP responders and push senders) for 300 hosts and 20,000 services; report poll lag p50/p95/p99, ingest rate, CPU, memory, DB growth; 72 h run | D8, D10 | todo |
+| G2 | Sandbox deploy: Docker Compose (server, TimescaleDB), non-root, read-only filesystem, pinned images, HTTPS by DNS name, backups of the secrets volume documented | all A to F | todo |
+| G3 | Phase security review: threat model in `v2/docs/dev/threat-model.md`, `cargo audit`, `cargo deny`, `npm audit` in CI, review of auth, sessions, CSRF, scopes and secrets; findings fixed or recorded | G2 | todo |
+| G4 | Owner sign-off: walk through every phase 1 page in the sandbox; update `v2/CLAUDE.md` "Phases" line | G3 | todo |
+
+## Issues #23 to #35 as named tests
+
+Each becomes a named test, mostly in `sentinel-state` (D1) or the problem
+store (D3). Some describe v1 features that arrive in later phases; their
+test is written in that phase, and listed here so it isn't forgotten.
+
+| Issue | What must hold in v2 | Test lives in | Phase |
+| --- | --- | --- | --- |
+| #23 | A state change during downtime is still recorded; when downtime ends, the problem state matches the real state (no stuck "down" or missed recovery) | D1 | 1 (downtime objects themselves arrive in 2; the engine takes a "suppressed" flag now) |
+| #24 | Only one open problem per (host, service, trigger); a second open attempt updates the count instead | D3 | 1 |
+| #25 | Each service runs on its own interval; checks run concurrently; a slow check doesn't delay others; no tick pile-up | D4 | 1 |
+| #26 | Every hypertable and growing table has a retention policy; a test lists tables without one and fails | D2 | 1 |
+| #27 | Certificate and domain expiry warnings re-arm after a renewal | D1, D6 | 1 |
+| #28 | After a restore, every in-memory cache (scheduler, rules, channels, report schedules) reloads | backups task | 4 |
+| #29 | Editing a service can set any field back to "inherit" or empty; saving never changes enabled or paused | C2 | 1 |
+| #30 | Pausing a host or service closes its open problems with a note, and paused time is excluded from availability | C2, D3 | 1 |
+| #31 | Agent offline and recovery: exactly one problem and one recovery, no false offline after a late heartbeat | D1 (heartbeat as a service) | 1, again in 5 |
+| #32 | Report scheduler reloads without races and starts even if the first load fails | reports task | 8 |
+| #33 | Saving config never overwrites state written by the engine (state lives in its own table, never in the config row) | C2, D3 | 1 |
+| #34 | Agent problems are problems like any other (they appear wherever problems do) | D3 | 1, again in 5 |
+| #35 | Every notification, including expiry warnings, is in the delivery log; a retry sends the original message, not the current state | alerting task | 2 |
+
+## Page designs for this phase
+
+Full-page renders of the locked mockups, with sample names. Build to these;
+where a design and the feature list disagree, ask the owner.
+
+| Page | Design |
+| --- | --- |
+| Sign in | [login.png](../mockups/phase-1/login.png) |
+| First-run setup | [setup.png](../mockups/phase-1/setup.png) |
+| Hosts | [hosts.png](../mockups/phase-1/hosts.png) |
+| Host detail | [host-detail.png](../mockups/phase-1/host-detail.png) (phase 1 shows only its own tabs) |
+| Service detail | [service-detail.png](../mockups/phase-1/service-detail.png) |
+| Services | [services.png](../mockups/phase-1/services.png) |
+| Add device | [add-device.png](../mockups/phase-1/add-device.png) (phase 1 version: no SNMP detection yet) |
+| Folders and sites | [folders.png](../mockups/phase-1/folders.png) |
+| Thresholds and settings | [rules.png](../mockups/phase-1/rules.png) |
+| Tags and labels | [tags.png](../mockups/phase-1/tags.png) |
+| Users and roles | [users.png](../mockups/phase-1/users.png) |
+| Authentication | [auth.png](../mockups/phase-1/auth.png) |
+| API tokens | [tokens.png](../mockups/phase-1/tokens.png) |
+| Audit log | [audit.png](../mockups/phase-1/audit.png) |
+| System health | [system.png](../mockups/phase-1/system.png) |
+| Settings | [settings.png](../mockups/phase-1/settings.png) |
+| Your profile | [profile.png](../mockups/phase-1/profile.png) |
+| Help wiki | [help.png](../mockups/phase-1/help.png) |
+| Help article | [help-article.png](../mockups/phase-1/help-article.png) |
+
+The mockups show features from later phases (Problems counts, Interfaces tab,
+AD users, Rackpath links). Leave those out until their phase, without leaving
+holes in the layout.
+
+## Should and Could items (after the Musts, if time allows)
+
+Mail, SSH, LDAP and NTP checks; command palette (`Ctrl K`); table density;
+rule search; experimental features switch; LibreNMS device definitions
+license check (needed before phase 3).
+
+## Notes for later tasks
+
+(Add one line per lesson, newest last.)
