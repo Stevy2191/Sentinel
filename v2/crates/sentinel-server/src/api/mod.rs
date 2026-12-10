@@ -10,6 +10,7 @@
 
 pub mod auth;
 pub mod error;
+pub mod folders;
 pub mod links;
 pub mod passkeys;
 pub mod request;
@@ -83,7 +84,16 @@ pub struct AppState {
         links::reset_check,
         links::reset_finish,
         links::invitation_check,
-        links::invitation_accept
+        links::invitation_accept,
+        folders::list,
+        folders::create,
+        folders::read,
+        folders::update,
+        folders::remove,
+        folders::move_folder,
+        folders::settings,
+        folders::set_setting,
+        folders::unset_setting
     ),
     components(schemas(
         ErrorBody,
@@ -98,6 +108,15 @@ pub struct AppState {
         auth::MfaCodeRequest,
         auth::RecoveryCodesView,
         passkeys::CeremonyView,
+        folders::SiteRequest,
+        folders::FolderRequest,
+        folders::NewFolderRequest,
+        folders::MoveRequest,
+        folders::SettingValueRequest,
+        crate::folders::FolderView,
+        crate::folders::SiteView,
+        crate::folders::EffectiveSetting,
+        crate::folders::resolve::Source,
         links::ResetRequest,
         links::TokenRequest,
         links::ResetLinkView,
@@ -113,7 +132,8 @@ pub struct AppState {
     )),
     tags(
         (name = "system", description = "Server status and API description"),
-        (name = "auth", description = "Signing in and out, sessions and passwords")
+        (name = "auth", description = "Signing in and out, sessions and passwords"),
+        (name = "folders", description = "Folders, sites and inherited settings")
     )
 )]
 pub struct ApiDoc;
@@ -131,6 +151,7 @@ pub fn routes() -> Router<AppState> {
         .route("/health", get(health))
         .route("/openapi.json", get(openapi_json))
         .nest("/auth", auth::routes())
+        .nest("/folders", folders::routes())
         .fallback(not_found)
         .method_not_allowed_fallback(method_not_allowed)
         .layer(DefaultBodyLimit::max(MAX_BODY))

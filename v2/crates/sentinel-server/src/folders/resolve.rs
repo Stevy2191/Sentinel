@@ -1,0 +1,241 @@
+//! Inherited settings: which ones exist, and the order a value is found
+//! in. A setting resolves to the first value found in:
+//!
+//! **host override > rule (most specific first) > folder (nearest first) >
+//! device profile default > global default**
+//!
+//! and the answer says where it came from, so the UI can show "set here",
+//! "inherited from HQ" or "global default". Hosts arrive with C2, rules
+//! with C5 and device profiles with phase 3; each fills its layer of
+//! [`Layers`] and nothing else changes.
+
+use serde::Serialize;
+use serde_json::{Value, json};
+
+/// The kind of value an inherited setting takes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ValueKind {
+    /// A whole number from `min` to `max`.
+    Int {
+        /// Smallest accepted.
+        min: i64,
+        /// Largest accepted.
+        max: i64,
+    },
+    /// An IANA time zone name, such as `America/Chicago` (checked against
+    /// the database's list).
+    TimeZone,
+}
+
+/// One setting that folders (and later rules and hosts) can set.
+#[derive(Debug)]
+pub struct InheritedDef {
+    /// Key, dotted lower snake case.
+    pub key: &'static str,
+    /// Accepted values.
+    pub kind: ValueKind,
+    /// The global default.
+    pub default: fn() -> Value,
+}
+
+/// Every inherited setting. Keep in step with `v2/help/folders-and-sites.md`.
+pub static INHERITED: &[InheritedDef] = &[
+    InheritedDef {
+        key: "check.interval_seconds",
+        kind: ValueKind::Int { min: 10, max: 86_400 },
+        default: || json!(60),
+    },
+    InheritedDef {
+        key: "check.retry_interval_seconds",
+        kind: ValueKind::Int { min: 10, max: 86_400 },
+        default: || json!(60),
+    },
+    InheritedDef {
+        key: "check.max_attempts",
+        kind: ValueKind::Int { min: 1, max: 10 },
+        default: || json!(3),
+    },
+    InheritedDef {
+        key: "agent.report_interval_seconds",
+        kind: ValueKind::Int { min: 10, max: 3_600 },
+        default: || json!(30),
+    },
+    InheritedDef {
+        key: "time_zone",
+        kind: ValueKind::TimeZone,
+        default: || json!("UTC"),
+    },
+];
+
+impl InheritedDef {
+    /// Finds a setting by key.
+    pub fn find(key: &str) -> Option<&'static InheritedDef> {
+        INHERITED.iter().find(|d| d.key == key)
+    }
+
+    /// Checks the shape of a value. A time zone's name is checked against
+    /// the database separately.
+    pub fn check(&self, value: &Value) -> Result<Value, String> {
+        match (self.kind, value) {
+            (ValueKind::Int { min, max }, Value::Number(n)) => match n.as_i64() {
+                Some(v) if (min..=max).contains(&v) => Ok(json!(v)),
+                _ => Err(format!("must be a whole number from {min} to {max}")),
+            },
+            (ValueKind::Int { min, max }, _) => Err(format!("must be a whole number from {min} to {max}")),
+            (ValueKind::TimeZone, Value::String(s)) if !s.trim().is_empty() && s.len() <= 64 => {
+                Ok(json!(s.trim()))
+            }
+            (ValueKind::TimeZone, _) => Err("must be a time zone name such as America/Chicago".to_owned()),
+        }
+    }
+}
+
+/// Where a resolved value came from.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, utoipa::ToSchema)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum Source {
+    /// Set on the host itself.
+    Host,
+    /// From a rule.
+    Rule {
+        /// The rule.
+        rule_id: i64,
+    },
+    /// Set on a folder (the one asked about, or an ancestor).
+    Folder {
+        /// The folder.
+        folder_id: i64,
+        /// Its name.
+        folder_name: String,
+    },
+    /// The device profile's default.
+    Profile {
+        /// The profile.
+        profile_id: i64,
+    },
+    /// The global default.
+    Global,
+}
+
+/// The values one setting has at each level.
+#[derive(Debug, Clone, Default)]
+pub struct Layers {
+    /// Set on the host.
+    pub host: Option<Value>,
+    /// From matching rules, most specific first.
+    pub rules: Vec<(i64, Value)>,
+    /// Set on folders, nearest first: (folder id, name, value).
+    pub folders: Vec<(i64, String, Value)>,
+    /// The device profile's default.
+    pub profile: Option<(i64, Value)>,
+    /// The global default.
+    pub global: Value,
+}
+
+/// The first value in precedence order, and where it came from.
+pub fn resolve(layers: Layers) -> (Value, Source) {
+    if let Some(v) = layers.host {
+        return (v, Source::Host);
+    }
+    if let Some((rule_id, v)) = layers.rules.into_iter().next() {
+        return (v, Source::Rule { rule_id });
+    }
+    if let Some((folder_id, folder_name, v)) = layers.folders.into_iter().next() {
+        return (
+            v,
+            Source::Folder {
+                folder_id,
+                folder_name,
+            },
+        );
+    }
+    if let Some((profile_id, v)) = layers.profile {
+        return (v, Source::Profile { profile_id });
+    }
+    (layers.global, Source::Global)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn folders() -> Vec<(i64, String, Value)> {
+        vec![
+            (5, "Server room".to_owned(), json!(30)),
+            (2, "HQ".to_owned(), json!(120)),
+        ]
+    }
+
+    #[test]
+    fn precedence_is_host_rule_folder_profile_global() {
+        let all = Layers {
+            host: Some(json!(10)),
+            rules: vec![(7, json!(20)), (8, json!(25))],
+            folders: folders(),
+            profile: Some((3, json!(40))),
+            global: json!(60),
+        };
+        assert_eq!(resolve(all.clone()), (json!(10), Source::Host));
+        let no_host = Layers { host: None, ..all };
+        assert_eq!(resolve(no_host.clone()), (json!(20), Source::Rule { rule_id: 7 }));
+        let no_rule = Layers {
+            rules: vec![],
+            ..no_host
+        };
+        assert_eq!(
+            resolve(no_rule.clone()),
+            (
+                json!(30),
+                Source::Folder {
+                    folder_id: 5,
+                    folder_name: "Server room".to_owned()
+                }
+            )
+        );
+        let no_folder = Layers {
+            folders: vec![],
+            ..no_rule
+        };
+        assert_eq!(
+            resolve(no_folder.clone()),
+            (json!(40), Source::Profile { profile_id: 3 })
+        );
+        let none = Layers {
+            profile: None,
+            ..no_folder
+        };
+        assert_eq!(resolve(none), (json!(60), Source::Global));
+    }
+
+    #[test]
+    fn values_are_checked() {
+        let interval = InheritedDef::find("check.interval_seconds").expect("registered");
+        assert_eq!(interval.check(&json!(120)), Ok(json!(120)));
+        assert!(interval.check(&json!(5)).is_err());
+        assert!(interval.check(&json!(1.5)).is_err());
+        assert!(interval.check(&json!("60")).is_err());
+        let tz = InheritedDef::find("time_zone").expect("registered");
+        assert_eq!(
+            tz.check(&json!(" America/Chicago ")),
+            Ok(json!("America/Chicago"))
+        );
+        assert!(tz.check(&json!(3)).is_err());
+        assert!(InheritedDef::find("nope").is_none());
+    }
+
+    #[test]
+    fn sources_serialize_with_a_kind() {
+        assert_eq!(
+            serde_json::to_value(Source::Global).ok(),
+            Some(json!({"kind": "global"}))
+        );
+        assert_eq!(
+            serde_json::to_value(Source::Folder {
+                folder_id: 2,
+                folder_name: "HQ".to_owned()
+            })
+            .ok(),
+            Some(json!({"kind": "folder", "folder_id": 2, "folder_name": "HQ"}))
+        );
+    }
+}

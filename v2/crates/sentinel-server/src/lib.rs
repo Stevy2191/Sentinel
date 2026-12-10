@@ -4,6 +4,7 @@
 pub mod accounts;
 pub mod api;
 pub mod config;
+pub mod folders;
 pub mod mail;
 pub mod secrets;
 pub mod settings;

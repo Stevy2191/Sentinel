@@ -1,0 +1,316 @@
+//! `/api/v2/folders`: the folder tree, sites, and settings set on folders.
+//! Any signed-in user may read and change folders for now; roles and site
+//! scopes (B6) narrow this. Developer notes: `v2/docs/dev/folders.md`.
+
+use axum::extract::{Path, State};
+use axum::http::StatusCode;
+use axum::routing::{get, post, put};
+use axum::{Json, Router};
+use serde::Deserialize;
+use serde_json::Value;
+use utoipa::ToSchema;
+
+use super::auth::{CurrentUser, field_error};
+use super::{ApiError, ApiJson, AppState};
+use crate::folders::{EffectiveSetting, FolderError, FolderInput, FolderView, Folders, SiteInput};
+
+/// The `/api/v2/folders` routes.
+pub fn routes() -> Router<AppState> {
+    Router::new()
+        .route("/", get(list).post(create))
+        .route("/{id}", get(read).put(update).delete(remove))
+        .route("/{id}/move", post(move_folder))
+        .route("/{id}/settings", get(settings))
+        .route("/{id}/settings/{key}", put(set_setting).delete(unset_setting))
+}
+
+fn folder_error(e: FolderError) -> ApiError {
+    match e {
+        FolderError::NotFound => ApiError::NotFound(e.to_string()),
+        FolderError::Invalid(field, msg) => field_error(field, &msg),
+        FolderError::UnknownSetting(_) => ApiError::NotFound(e.to_string()),
+        FolderError::NameTaken
+        | FolderError::Root
+        | FolderError::NotEmpty
+        | FolderError::Cycle
+        | FolderError::NestedSite => ApiError::Conflict(e.to_string()),
+        FolderError::Store(e) => ApiError::internal(e),
+    }
+}
+
+/// Site details.
+#[derive(Debug, Default, Deserialize, ToSchema)]
+pub struct SiteRequest {
+    /// Postal address.
+    #[serde(default)]
+    pub address: Option<String>,
+    /// Latitude (-90 to 90); give both or neither.
+    #[serde(default)]
+    pub latitude: Option<f64>,
+    /// Longitude (-180 to 180).
+    #[serde(default)]
+    pub longitude: Option<f64>,
+    /// Networks at the site, such as `10.20.0.0/16`.
+    #[serde(default)]
+    pub networks: Vec<String>,
+}
+
+/// A folder's editable fields.
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct FolderRequest {
+    /// Name (1 to 128 characters, no `/`; unique among its siblings).
+    pub name: String,
+    /// Notes (Markdown).
+    #[serde(default)]
+    pub notes: String,
+    /// Site details; present makes the folder a site, absent makes it a
+    /// plain folder.
+    #[serde(default)]
+    pub site: Option<SiteRequest>,
+}
+
+impl From<FolderRequest> for FolderInput {
+    fn from(r: FolderRequest) -> Self {
+        Self {
+            name: r.name,
+            notes: r.notes,
+            site: r.site.map(|s| SiteInput {
+                address: s.address,
+                latitude: s.latitude,
+                longitude: s.longitude,
+                networks: s.networks,
+            }),
+        }
+    }
+}
+
+/// A new folder.
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct NewFolderRequest {
+    /// The folder to create it in (1 is "All hosts").
+    pub parent_id: i64,
+    /// Its fields.
+    #[serde(flatten)]
+    pub folder: FolderRequest,
+}
+
+/// Where to move a folder.
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct MoveRequest {
+    /// The new parent folder.
+    pub parent_id: i64,
+}
+
+/// A setting's new value.
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct SettingValueRequest {
+    /// The value (a number for intervals and attempts, a name for the time
+    /// zone).
+    #[schema(value_type = Object)]
+    pub value: Value,
+}
+
+/// Every folder, with its path and site.
+#[utoipa::path(
+    get, path = "/api/v2/folders", tag = "folders",
+    responses(
+        (status = 200, description = "All folders, \"All hosts\" first", body = [FolderView]),
+        (status = 401, description = "Not signed in", body = super::ErrorBody),
+    )
+)]
+pub async fn list(
+    State(state): State<AppState>,
+    _user: CurrentUser,
+) -> Result<Json<Vec<FolderView>>, ApiError> {
+    Ok(Json(
+        Folders::new(state.store).list().await.map_err(folder_error)?,
+    ))
+}
+
+/// Creates a folder, or a site when `site` is given.
+#[utoipa::path(
+    post, path = "/api/v2/folders", tag = "folders",
+    request_body = NewFolderRequest,
+    responses(
+        (status = 201, description = "Created", body = FolderView),
+        (status = 409, description = "Name taken, or a site inside a site", body = super::ErrorBody),
+        (status = 422, description = "A field is wrong", body = super::ErrorBody),
+    )
+)]
+pub async fn create(
+    State(state): State<AppState>,
+    CurrentUser(user): CurrentUser,
+    ApiJson(body): ApiJson<NewFolderRequest>,
+) -> Result<(StatusCode, Json<FolderView>), ApiError> {
+    let view = Folders::new(state.store)
+        .create(body.parent_id, &body.folder.into(), &user.actor(), &user.origin())
+        .await
+        .map_err(folder_error)?;
+    Ok((StatusCode::CREATED, Json(view)))
+}
+
+/// One folder.
+#[utoipa::path(
+    get, path = "/api/v2/folders/{id}", tag = "folders",
+    params(("id" = i64, Path, description = "Folder id")),
+    responses(
+        (status = 200, description = "The folder", body = FolderView),
+        (status = 404, description = "No such folder", body = super::ErrorBody),
+    )
+)]
+pub async fn read(
+    State(state): State<AppState>,
+    _user: CurrentUser,
+    Path(id): Path<i64>,
+) -> Result<Json<FolderView>, ApiError> {
+    Ok(Json(
+        Folders::new(state.store).get(id).await.map_err(folder_error)?,
+    ))
+}
+
+/// Replaces a folder's name, notes and site details.
+#[utoipa::path(
+    put, path = "/api/v2/folders/{id}", tag = "folders",
+    params(("id" = i64, Path, description = "Folder id")),
+    request_body = FolderRequest,
+    responses(
+        (status = 200, description = "Updated", body = FolderView),
+        (status = 404, description = "No such folder", body = super::ErrorBody),
+        (status = 409, description = "Name taken, or a site inside a site", body = super::ErrorBody),
+        (status = 422, description = "A field is wrong", body = super::ErrorBody),
+    )
+)]
+pub async fn update(
+    State(state): State<AppState>,
+    CurrentUser(user): CurrentUser,
+    Path(id): Path<i64>,
+    ApiJson(body): ApiJson<FolderRequest>,
+) -> Result<Json<FolderView>, ApiError> {
+    Ok(Json(
+        Folders::new(state.store)
+            .update(id, &body.into(), &user.actor(), &user.origin())
+            .await
+            .map_err(folder_error)?,
+    ))
+}
+
+/// Deletes an empty folder.
+#[utoipa::path(
+    delete, path = "/api/v2/folders/{id}", tag = "folders",
+    params(("id" = i64, Path, description = "Folder id")),
+    responses(
+        (status = 204, description = "Deleted"),
+        (status = 404, description = "No such folder", body = super::ErrorBody),
+        (status = 409, description = "Not empty, or \"All hosts\"", body = super::ErrorBody),
+    )
+)]
+pub async fn remove(
+    State(state): State<AppState>,
+    CurrentUser(user): CurrentUser,
+    Path(id): Path<i64>,
+) -> Result<StatusCode, ApiError> {
+    Folders::new(state.store)
+        .delete(id, &user.actor(), &user.origin())
+        .await
+        .map_err(folder_error)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Moves a folder, with everything in it.
+#[utoipa::path(
+    post, path = "/api/v2/folders/{id}/move", tag = "folders",
+    params(("id" = i64, Path, description = "Folder id")),
+    request_body = MoveRequest,
+    responses(
+        (status = 200, description = "Moved", body = FolderView),
+        (status = 404, description = "No such folder", body = super::ErrorBody),
+        (status = 409, description = "Into itself, a site into a site, name taken, or \"All hosts\"", body = super::ErrorBody),
+    )
+)]
+pub async fn move_folder(
+    State(state): State<AppState>,
+    CurrentUser(user): CurrentUser,
+    Path(id): Path<i64>,
+    ApiJson(body): ApiJson<MoveRequest>,
+) -> Result<Json<FolderView>, ApiError> {
+    Ok(Json(
+        Folders::new(state.store)
+            .move_to(id, body.parent_id, &user.actor(), &user.origin())
+            .await
+            .map_err(folder_error)?,
+    ))
+}
+
+/// Every inherited setting at this folder: its value and where it comes
+/// from (set here, an ancestor folder, or the global default).
+#[utoipa::path(
+    get, path = "/api/v2/folders/{id}/settings", tag = "folders",
+    params(("id" = i64, Path, description = "Folder id")),
+    responses(
+        (status = 200, description = "Settings and their sources", body = [EffectiveSetting]),
+        (status = 404, description = "No such folder", body = super::ErrorBody),
+    )
+)]
+pub async fn settings(
+    State(state): State<AppState>,
+    _user: CurrentUser,
+    Path(id): Path<i64>,
+) -> Result<Json<Vec<EffectiveSetting>>, ApiError> {
+    Ok(Json(
+        Folders::new(state.store)
+            .effective_settings(id)
+            .await
+            .map_err(folder_error)?,
+    ))
+}
+
+/// Sets a setting on this folder; folders below inherit it.
+#[utoipa::path(
+    put, path = "/api/v2/folders/{id}/settings/{key}", tag = "folders",
+    params(
+        ("id" = i64, Path, description = "Folder id"),
+        ("key" = String, Path, description = "Setting key, e.g. check.interval_seconds"),
+    ),
+    request_body = SettingValueRequest,
+    responses(
+        (status = 204, description = "Set"),
+        (status = 404, description = "No such folder or setting", body = super::ErrorBody),
+        (status = 422, description = "Value not accepted (`fields.value`)", body = super::ErrorBody),
+    )
+)]
+pub async fn set_setting(
+    State(state): State<AppState>,
+    CurrentUser(user): CurrentUser,
+    Path((id, key)): Path<(i64, String)>,
+    ApiJson(body): ApiJson<SettingValueRequest>,
+) -> Result<StatusCode, ApiError> {
+    Folders::new(state.store)
+        .set_setting(id, &key, &body.value, &user.actor(), &user.origin())
+        .await
+        .map_err(folder_error)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Removes a setting from this folder, so it inherits again.
+#[utoipa::path(
+    delete, path = "/api/v2/folders/{id}/settings/{key}", tag = "folders",
+    params(
+        ("id" = i64, Path, description = "Folder id"),
+        ("key" = String, Path, description = "Setting key"),
+    ),
+    responses(
+        (status = 204, description = "Removed (or was not set here)"),
+        (status = 404, description = "No such setting", body = super::ErrorBody),
+    )
+)]
+pub async fn unset_setting(
+    State(state): State<AppState>,
+    CurrentUser(user): CurrentUser,
+    Path((id, key)): Path<(i64, String)>,
+) -> Result<StatusCode, ApiError> {
+    Folders::new(state.store)
+        .unset_setting(id, &key, &user.actor(), &user.origin())
+        .await
+        .map_err(folder_error)?;
+    Ok(StatusCode::NO_CONTENT)
+}
