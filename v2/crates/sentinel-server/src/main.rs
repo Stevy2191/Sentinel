@@ -5,6 +5,7 @@ use secrecy::ExposeSecret;
 use sentinel_server::config::Config;
 use sentinel_server::secrets::{KeyRing, KeySource, load_or_create_key};
 use sentinel_server::settings::Settings;
+use sentinel_server::{AppState, app};
 use sentinel_store::{DbConfig, Store};
 use tracing_subscriber::EnvFilter;
 
@@ -51,10 +52,24 @@ async fn main() -> anyhow::Result<()> {
 
     // 4. Settings: refuse a key that does not match the database, then
     //    store first values from the environment.
-    let settings = Settings::new(store, keys);
+    let settings = Settings::new(store.clone(), keys);
     settings.check_key().await?;
     settings.apply_seeds(&config.seeds).await?;
-    let _settings = settings; // Handed to the API in task A3.
+
+    // 5. The web UI, if installed.
+    if sentinel_server::web::is_installed(&config.web_dir) {
+        tracing::info!(dir = %config.web_dir.display(), "serving the web interface");
+    } else {
+        tracing::warn!(
+            dir = %config.web_dir.display(),
+            "no web interface found (index.html missing); serving the API only"
+        );
+    }
+    let state = AppState {
+        store,
+        settings,
+        web_dir: Some(config.web_dir.clone()),
+    };
 
     // Loopback by default; a reverse proxy or an explicit address exposes it.
     let listener = tokio::net::TcpListener::bind(config.listen)
@@ -62,7 +77,7 @@ async fn main() -> anyhow::Result<()> {
         .with_context(|| format!("binding {}", config.listen))?;
     tracing::info!(addr = %config.listen, version = sentinel_core::VERSION, "sentinel server listening");
 
-    axum::serve(listener, sentinel_server::router())
+    axum::serve(listener, app(state))
         .with_graceful_shutdown(async {
             let _ = tokio::signal::ctrl_c().await;
         })

@@ -9,6 +9,11 @@ rust-version.workspace = true
 
 [dependencies]
 serde.workspace = true
+utoipa = { workspace = true, optional = true }
+
+[features]
+# OpenAPI schemas for the server's API documentation.
+openapi = ["dep:utoipa"]
 
 [dev-dependencies]
 serde_json.workspace = true
