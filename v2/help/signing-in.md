@@ -1,0 +1,43 @@
+# Signing in and staying signed in
+
+## Signing in
+
+Sign in with your user name (capitals do not matter) and password. If the
+password is wrong, or the account is locked after 10 wrong passwords,
+Sentinel says only that the sign-in failed, so nobody can find out which
+accounts exist. A lockout lasts 15 minutes. See
+[Local accounts and passwords](local-accounts.md).
+
+A second step (authenticator app or passkey) will be asked for as well
+once multi-factor sign-in is set up.
+
+## How long you stay signed in
+
+- **Sliding 30 days.** Each time you use Sentinel, your sign-in on that
+  browser is extended to 30 days from now.
+- **Idle timeout.** If you do not use Sentinel for a while, you are signed
+  out. The default is 8 hours; an admin sets it with **Session idle
+  timeout** (`security.session_idle_minutes`, 0 turns it off). See
+  [Server configuration](configuration.md).
+
+You are also signed out everywhere, at once, when:
+
+- your password is changed (by you or an admin), except in the browser
+  where you changed it yourself;
+- an admin disables or deletes your account, or changes your role;
+- you choose **Sign out everywhere** (for example after using a shared
+  computer or losing a laptop).
+
+## Choosing a new password
+
+After an admin resets your password, Sentinel asks you to choose a new one
+before anything else.
+
+## Cookies and HTTPS
+
+Sentinel keeps your sign-in in one cookie that scripts on the page cannot
+read and that other sites cannot use. Over HTTPS the cookie is marked
+secure, so browsers send it only over HTTPS. Over plain HTTP (a homelab
+without a certificate) it still works, but anyone on the network path
+could copy it: use HTTPS for anything beyond a test install (see
+[Running behind a reverse proxy](reverse-proxy.md)).

@@ -1,0 +1,140 @@
+//! Sign-in sessions (migration 0004). The caller makes the random token and
+//! passes only its SHA-256 here. Developer notes: `v2/docs/dev/sessions.md`.
+
+use std::net::IpAddr;
+
+use sqlx::PgConnection;
+
+use crate::users::User;
+use crate::{Store, StoreError};
+
+/// A new session.
+#[derive(Debug, Clone)]
+pub struct NewSession<'a> {
+    /// SHA-256 of the cookie token.
+    pub token_hash: &'a [u8; 32],
+    /// The user.
+    pub user_id: i64,
+    /// The user's `token_version` now.
+    pub token_version: i64,
+    /// Lifetime from now, in seconds (extended on use).
+    pub ttl_seconds: i64,
+    /// Client address.
+    pub source_ip: Option<IpAddr>,
+    /// Browser's user agent (cut to 256 characters by the caller).
+    pub user_agent: Option<&'a str>,
+}
+
+/// A valid session and its user.
+#[derive(Debug, Clone)]
+pub struct ActiveSession {
+    /// Session id.
+    pub id: i64,
+    /// Its user.
+    pub user: User,
+    /// Last use was over a minute ago: extend it with [`Store::touch_session`].
+    pub stale: bool,
+}
+
+/// Creates a session; returns its id.
+pub async fn insert(conn: &mut PgConnection, new: &NewSession<'_>) -> Result<i64, StoreError> {
+    let ip = new.source_ip.map(ipnet::IpNet::from);
+    let id = sqlx::query_scalar!(
+        "INSERT INTO sessions (token_hash, user_id, token_version, expires_at, source_ip, user_agent)
+         VALUES ($1, $2, $3, now() + make_interval(secs => $4::bigint::double precision), $5, $6)
+         RETURNING id",
+        new.token_hash.as_slice(),
+        new.user_id,
+        new.token_version,
+        new.ttl_seconds,
+        ip,
+        new.user_agent,
+    )
+    .fetch_one(&mut *conn)
+    .await?;
+    Ok(id)
+}
+
+impl Store {
+    /// The session for a token hash, if it is still valid: not expired,
+    /// used within `idle_seconds` (0 = no idle limit), user enabled and
+    /// `token_version` unchanged.
+    pub async fn active_session(
+        &self,
+        token_hash: &[u8; 32],
+        idle_seconds: i64,
+    ) -> Result<Option<ActiveSession>, StoreError> {
+        let row = sqlx::query!(
+            r#"SELECT s.id AS session_id, s.last_seen_at < now() - interval '1 minute' AS "stale!",
+                      u.id, u.username, u.display_name, u.email, u.source,
+                      u.must_change_password, u.disabled, u.token_version
+               FROM sessions s JOIN users u ON u.id = s.user_id
+               WHERE s.token_hash = $1
+                 AND s.expires_at > now()
+                 AND ($2::bigint = 0 OR s.last_seen_at > now() - make_interval(secs => $2::bigint::double precision))
+                 AND s.token_version = u.token_version
+                 AND NOT u.disabled"#,
+            token_hash.as_slice(),
+            idle_seconds,
+        )
+        .fetch_optional(self.pool())
+        .await?;
+        Ok(row.map(|r| ActiveSession {
+            id: r.session_id,
+            stale: r.stale,
+            user: User {
+                id: r.id,
+                username: r.username,
+                display_name: r.display_name,
+                email: r.email,
+                source: r.source,
+                must_change_password: r.must_change_password,
+                disabled: r.disabled,
+                token_version: r.token_version,
+            },
+        }))
+    }
+
+    /// Marks a session as used now and extends it by `ttl_seconds`.
+    pub async fn touch_session(&self, id: i64, ttl_seconds: i64) -> Result<(), StoreError> {
+        sqlx::query!(
+            "UPDATE sessions SET last_seen_at = now(),
+                    expires_at = now() + make_interval(secs => $2::bigint::double precision)
+             WHERE id = $1",
+            id,
+            ttl_seconds,
+        )
+        .execute(self.pool())
+        .await?;
+        Ok(())
+    }
+
+    /// Ends one session.
+    pub async fn delete_session(&self, id: i64) -> Result<(), StoreError> {
+        sqlx::query!("DELETE FROM sessions WHERE id = $1", id)
+            .execute(self.pool())
+            .await?;
+        Ok(())
+    }
+
+    /// Ends every session of a user; returns how many there were.
+    pub async fn delete_user_sessions(&self, user_id: i64) -> Result<u64, StoreError> {
+        let done = sqlx::query!("DELETE FROM sessions WHERE user_id = $1", user_id)
+            .execute(self.pool())
+            .await?;
+        Ok(done.rows_affected())
+    }
+
+    /// Removes expired sessions and those of an old `token_version`.
+    /// Sessions idle past the timeout are refused on use and removed here
+    /// once they expire.
+    pub async fn purge_sessions(&self) -> Result<u64, StoreError> {
+        let done = sqlx::query!(
+            "DELETE FROM sessions s USING users u
+             WHERE u.id = s.user_id AND (s.expires_at <= now() OR s.token_version <> u.token_version)"
+        )
+        .execute(self.pool())
+        .await?;
+        Ok(done.rows_affected())
+    }
+}

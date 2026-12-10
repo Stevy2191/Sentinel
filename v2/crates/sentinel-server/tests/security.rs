@@ -24,8 +24,10 @@ use tower::ServiceExt;
 
 fn state_with(store: Store) -> Result<AppState> {
     let keys = Arc::new(KeyRing::new(SecretKey::generate()?));
+    let settings = Settings::new(store.clone(), keys);
     Ok(AppState {
-        settings: Settings::new(store.clone(), keys),
+        accounts: sentinel_server::accounts::Accounts::new(store.clone(), settings.clone()),
+        settings,
         store,
         web_dir: None,
         trusted_proxies: default_trusted_proxies().into(),

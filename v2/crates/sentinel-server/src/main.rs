@@ -73,7 +73,22 @@ async fn main() -> anyhow::Result<()> {
             "no web interface found (index.html missing); serving the API only"
         );
     }
+    let accounts = sentinel_server::accounts::Accounts::new(store.clone(), settings.clone());
+    // Expired and revoked sessions are removed every hour.
+    let purge_store = store.clone();
+    tokio::spawn(async move {
+        let mut every = tokio::time::interval(std::time::Duration::from_secs(3600));
+        loop {
+            every.tick().await;
+            match purge_store.purge_sessions().await {
+                Ok(0) => {}
+                Ok(n) => tracing::info!(sessions = n, "removed ended sessions"),
+                Err(e) => tracing::warn!(error = %e, "removing ended sessions failed"),
+            }
+        }
+    });
     let state = AppState {
+        accounts,
         store,
         settings,
         web_dir: Some(config.web_dir.clone()),

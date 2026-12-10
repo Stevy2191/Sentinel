@@ -54,6 +54,20 @@ pub enum ApiError {
     /// 401: not signed in.
     #[error("Sign in to continue.")]
     Unauthorized,
+    /// 401: the user name or password is wrong, or the account is locked.
+    /// One message for both, so the answer does not reveal which accounts
+    /// exist.
+    #[error(
+        "The user name or password is wrong, or the account is locked after too many \
+         attempts. Try again, or wait 15 minutes."
+    )]
+    InvalidCredentials,
+    /// 403: the account is disabled (said only after a correct password).
+    #[error("This account is disabled. Ask an administrator to enable it.")]
+    AccountDisabled,
+    /// 403: the user must choose a new password before doing anything else.
+    #[error("Choose a new password to continue.")]
+    PasswordChangeRequired,
     /// 403: signed in but not allowed.
     #[error("You do not have permission to do this.")]
     Forbidden,
@@ -97,7 +111,8 @@ impl ApiError {
         match self {
             Self::BadRequest(_) => StatusCode::BAD_REQUEST,
             Self::Validation(_) => StatusCode::UNPROCESSABLE_ENTITY,
-            Self::Unauthorized => StatusCode::UNAUTHORIZED,
+            Self::Unauthorized | Self::InvalidCredentials => StatusCode::UNAUTHORIZED,
+            Self::AccountDisabled | Self::PasswordChangeRequired => StatusCode::FORBIDDEN,
             Self::Forbidden | Self::CrossSite => StatusCode::FORBIDDEN,
             Self::NotFound(_) => StatusCode::NOT_FOUND,
             Self::MethodNotAllowed => StatusCode::METHOD_NOT_ALLOWED,
@@ -116,6 +131,9 @@ impl ApiError {
             Self::BadRequest(_) => "bad_request",
             Self::Validation(_) => "validation_failed",
             Self::Unauthorized => "unauthorized",
+            Self::InvalidCredentials => "invalid_credentials",
+            Self::AccountDisabled => "account_disabled",
+            Self::PasswordChangeRequired => "password_change_required",
             Self::Forbidden => "forbidden",
             Self::CrossSite => "cross_site_request",
             Self::NotFound(_) => "not_found",

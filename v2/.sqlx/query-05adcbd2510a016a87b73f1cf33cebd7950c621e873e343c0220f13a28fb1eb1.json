@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM sessions s USING users u\n             WHERE u.id = s.user_id AND (s.expires_at <= now() OR s.token_version <> u.token_version)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "05adcbd2510a016a87b73f1cf33cebd7950c621e873e343c0220f13a28fb1eb1"
+}

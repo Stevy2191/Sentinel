@@ -11,6 +11,7 @@ User-facing article: `v2/help/api.md`.
 | `/health` | Liveness for container health checks: no database, always fast |
 | `/api/v2/health` | Health including a database ping (2 s timeout); `degraded` when it fails |
 | `/api/v2/openapi.json` | The OpenAPI document, generated from the handlers |
+| `/api/v2/auth/*` | Sign-in, sign-out, password change (see `sessions.md`) |
 | `/api/v2/*` (anything else) | JSON `not_found` / `method_not_allowed` errors, never HTML |
 | everything else | The web UI (see below) |
 
@@ -24,7 +25,8 @@ User-facing article: `v2/help/api.md`.
 3. Add it to `routes()` and to `paths(...)` in `ApiDoc`. The test
    `openapi_describes_the_api_and_every_documented_path_is_served` fails if
    a documented path is not routed.
-4. Shared state is `AppState` (store, settings, web dir, trusted proxies). Read settings per
+4. Shared state is `AppState` (store, settings, accounts, web dir, trusted
+   proxies). Protected handlers take `CurrentUser` (see `sessions.md`). Read settings per
    use through `state.settings`.
 
 ## Errors
@@ -41,6 +43,9 @@ One shape everywhere:
 | `BadRequest(msg)` | 400 | `bad_request` |
 | `Validation(fields)` | 422 | `validation_failed` |
 | `Unauthorized` | 401 | `unauthorized` |
+| `InvalidCredentials` | 401 | `invalid_credentials` |
+| `AccountDisabled` | 403 | `account_disabled` |
+| `PasswordChangeRequired` | 403 | `password_change_required` |
 | `Forbidden` | 403 | `forbidden` |
 | `CrossSite` | 403 | `cross_site_request` (CSRF defense, see `security.md`) |
 | `NotFound(msg)` | 404 | `not_found` |

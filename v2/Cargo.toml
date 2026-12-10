@@ -29,7 +29,7 @@ base64 = "0.22"
 getrandom = "0.4"
 ipnet = "2"
 reqwest = { version = "0.13", default-features = false, features = ["rustls", "http2"] }
-secrecy = "0.10"
+secrecy = { version = "0.10", features = ["serde"] }
 sha1 = "0.11"
 sha2 = "0.11"
 zeroize = "1.9"

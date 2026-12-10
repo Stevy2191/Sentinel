@@ -8,6 +8,7 @@
 //!   `/api/v2/openapi.json` describes the whole API. A test checks that
 //!   every documented path is served.
 
+pub mod auth;
 pub mod error;
 pub mod request;
 pub mod security;
@@ -26,6 +27,7 @@ use utoipa::OpenApi;
 
 pub use error::{ApiError, ApiJson, ErrorBody};
 
+use crate::accounts::Accounts;
 use crate::settings::Settings;
 
 /// Largest request body the API accepts.
@@ -42,6 +44,8 @@ pub struct AppState {
     pub web_dir: Option<PathBuf>,
     /// Proxies whose `X-Forwarded-*` headers are believed.
     pub trusted_proxies: Arc<[IpNet]>,
+    /// Accounts and passwords.
+    pub accounts: Accounts,
 }
 
 /// The OpenAPI document. Add every new handler to `paths(...)`.
@@ -52,9 +56,27 @@ pub struct AppState {
         description = "Sentinel 2 REST API. All errors use the ErrorBody shape.",
         license(name = "AGPL-3.0-only")
     ),
-    paths(health),
-    components(schemas(ErrorBody, Health, HealthState)),
-    tags((name = "system", description = "Server status and API description"))
+    paths(
+        health,
+        auth::sign_in,
+        auth::sign_out,
+        auth::sign_out_everywhere,
+        auth::me,
+        auth::change_password
+    ),
+    components(schemas(
+        ErrorBody,
+        Health,
+        HealthState,
+        auth::SignInRequest,
+        auth::SessionView,
+        auth::UserView,
+        auth::ChangePasswordRequest
+    )),
+    tags(
+        (name = "system", description = "Server status and API description"),
+        (name = "auth", description = "Signing in and out, sessions and passwords")
+    )
 )]
 pub struct ApiDoc;
 
@@ -70,6 +92,7 @@ pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/health", get(health))
         .route("/openapi.json", get(openapi_json))
+        .nest("/auth", auth::routes())
         .fallback(not_found)
         .method_not_allowed_fallback(method_not_allowed)
         .layer(DefaultBodyLimit::max(MAX_BODY))

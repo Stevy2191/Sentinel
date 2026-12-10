@@ -1,0 +1,481 @@
+//! HTTP tests for sign-in sessions (task B2), against a test database
+//! (they skip without one; see `scripts/test-db.sh`).
+
+use std::net::SocketAddr;
+use std::sync::Arc;
+
+use anyhow::Result;
+use axum::Router;
+use axum::body::Body;
+use axum::extract::ConnectInfo;
+use axum::http::{HeaderMap, Request, StatusCode, header};
+use axum::routing::get;
+use http_body_util::BodyExt;
+use secrecy::SecretString;
+use sentinel_server::accounts::breach::BreachChecker;
+use sentinel_server::accounts::password::Hasher;
+use sentinel_server::accounts::{Accounts, NewAccount};
+use sentinel_server::api::auth::CurrentUser;
+use sentinel_server::api::security::default_trusted_proxies;
+use sentinel_server::secrets::{KeyRing, SecretKey};
+use sentinel_server::settings::{SettingDef, Settings};
+use sentinel_server::{AppState, app};
+use sentinel_store::audit::{Actor, Origin};
+use sentinel_store::testing::TestDb;
+use serde_json::{Value, json};
+use tower::ServiceExt;
+
+const PASSWORD: &str = "correct horse battery staple";
+
+fn state(db: &TestDb) -> Result<AppState> {
+    let store = db.store.clone();
+    let settings = Settings::new(store.clone(), Arc::new(KeyRing::new(SecretKey::generate()?)));
+    // Cheap hashing, and no breach lookups (nothing listens on port 1).
+    let accounts = Accounts::with(
+        store.clone(),
+        settings.clone(),
+        Hasher::with_params(1024, 1)?,
+        BreachChecker::with_api("http://127.0.0.1:1"),
+    );
+    Ok(AppState {
+        store,
+        settings,
+        accounts,
+        web_dir: None,
+        trusted_proxies: default_trusted_proxies().into(),
+    })
+}
+
+async fn add_user(state: &AppState, name: &str, must_change: bool) -> Result<i64> {
+    let pw = SecretString::from(PASSWORD);
+    let (user, _) = state
+        .accounts
+        .create_local(
+            &NewAccount {
+                username: name,
+                display_name: "",
+                email: None,
+                password: &pw,
+                must_change_password: must_change,
+            },
+            &Actor::system("test"),
+            &Origin::default(),
+        )
+        .await?;
+    Ok(user.id)
+}
+
+struct Reply {
+    status: StatusCode,
+    headers: HeaderMap,
+    body: Value,
+}
+
+impl Reply {
+    fn code(&self) -> &str {
+        self.body["error"]["code"].as_str().unwrap_or("")
+    }
+
+    /// `name=value` of the session cookie that was set.
+    fn cookie(&self) -> Option<String> {
+        self.headers
+            .get_all(header::SET_COOKIE)
+            .iter()
+            .filter_map(|v| v.to_str().ok())
+            .find(|v| !v.contains("Max-Age=0"))
+            .and_then(|v| v.split(';').next())
+            .map(str::to_owned)
+    }
+
+    fn set_cookie_line(&self) -> String {
+        self.headers
+            .get(header::SET_COOKIE)
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or_default()
+            .to_owned()
+    }
+}
+
+async fn call(router: Router, peer: &str, req: Request<Body>) -> Result<Reply> {
+    let mut req = req;
+    let addr: SocketAddr = peer.parse()?;
+    req.extensions_mut().insert(ConnectInfo(addr));
+    let res = router.oneshot(req).await?;
+    let status = res.status();
+    let headers = res.headers().clone();
+    let bytes = res.into_body().collect().await?.to_bytes();
+    let body = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
+    Ok(Reply {
+        status,
+        headers,
+        body,
+    })
+}
+
+fn post(path: &str, cookie: Option<&str>, body: &Value) -> Result<Request<Body>> {
+    let mut b = Request::post(path)
+        .header(header::HOST, "monitor.example.org")
+        .header(header::CONTENT_TYPE, "application/json")
+        .header(header::USER_AGENT, "test browser");
+    if let Some(c) = cookie {
+        b = b.header(header::COOKIE, c);
+    }
+    Ok(b.body(Body::from(body.to_string()))?)
+}
+
+fn get_req(path: &str, cookie: Option<&str>) -> Result<Request<Body>> {
+    let mut b = Request::get(path).header(header::HOST, "monitor.example.org");
+    if let Some(c) = cookie {
+        b = b.header(header::COOKIE, c);
+    }
+    Ok(b.body(Body::empty())?)
+}
+
+async fn sign_in(state: &AppState, name: &str, password: &str) -> Result<Reply> {
+    call(
+        app(state.clone()),
+        "10.20.1.50:40000",
+        post(
+            "/api/v2/auth/sign-in",
+            None,
+            &json!({"username": name, "password": password}),
+        )?,
+    )
+    .await
+}
+
+async fn me(state: &AppState, cookie: &str) -> Result<StatusCode> {
+    Ok(call(
+        app(state.clone()),
+        "10.20.1.50:40000",
+        get_req("/api/v2/auth/me", Some(cookie))?,
+    )
+    .await?
+    .status)
+}
+
+async fn signed_in(state: &AppState, name: &str) -> Result<String> {
+    let r = sign_in(state, name, PASSWORD).await?;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    r.cookie().ok_or_else(|| anyhow::anyhow!("no cookie"))
+}
+
+#[tokio::test]
+async fn signing_in_sets_a_strict_http_only_cookie() -> Result<()> {
+    let Some(db) = TestDb::migrated().await? else {
+        return Ok(());
+    };
+    let state = state(&db)?;
+    add_user(&state, "noc", false).await?;
+
+    let wrong = sign_in(&state, "noc", "not the password at all").await?;
+    assert_eq!(
+        (wrong.status, wrong.code()),
+        (StatusCode::UNAUTHORIZED, "invalid_credentials")
+    );
+    assert!(wrong.cookie().is_none());
+    let unknown = sign_in(&state, "nobody", PASSWORD).await?;
+    assert_eq!(unknown.body, wrong.body.clone().with_request_id(&unknown.body));
+
+    let ok = sign_in(&state, "NOC", PASSWORD).await?;
+    assert_eq!(ok.status, StatusCode::OK);
+    assert_eq!(ok.body["user"]["username"], "noc");
+    let line = ok.set_cookie_line();
+    assert!(line.starts_with("sentinel_session="), "{line}");
+    for part in ["HttpOnly", "SameSite=Strict", "Path=/", "Max-Age=2592000"] {
+        assert!(line.contains(part), "{part} missing in {line}");
+    }
+    assert!(!line.contains("Secure"), "plain HTTP cannot keep a Secure cookie");
+    let cookie = ok.cookie().unwrap_or_default();
+    assert_eq!(me(&state, &cookie).await?, StatusCode::OK);
+    let anon = call(
+        app(state.clone()),
+        "10.20.1.50:40000",
+        get_req("/api/v2/auth/me", None)?,
+    )
+    .await?;
+    assert_eq!(
+        (anon.status, anon.code()),
+        (StatusCode::UNAUTHORIZED, "unauthorized")
+    );
+    assert_eq!(
+        me(&state, "sentinel_session=forged").await?,
+        StatusCode::UNAUTHORIZED
+    );
+
+    // Only the token's hash is stored, with the client's details.
+    let (hash_len, ip, agent): (i32, String, String) =
+        sqlx::query_as("SELECT length(token_hash), host(source_ip), user_agent FROM sessions")
+            .fetch_one(db.store.pool())
+            .await?;
+    assert_eq!(
+        (hash_len, ip.as_str(), agent.as_str()),
+        (32, "10.20.1.50", "test browser")
+    );
+    let token = cookie
+        .split_once('=')
+        .map(|(_, t)| t.to_owned())
+        .unwrap_or_default();
+    let stored_plain: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM sessions WHERE token_hash = convert_to($1, 'UTF8')")
+            .bind(&token)
+            .fetch_one(db.store.pool())
+            .await?;
+    assert_eq!(stored_plain, 0);
+
+    // Over HTTPS (through a trusted proxy) the cookie is __Host- and Secure.
+    let req = Request::post("/api/v2/auth/sign-in")
+        .header(header::HOST, "127.0.0.1:3101")
+        .header("x-forwarded-proto", "https")
+        .header("x-forwarded-host", "monitor.example.org")
+        .header(header::ORIGIN, "https://monitor.example.org")
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(Body::from(
+            json!({"username": "noc", "password": PASSWORD}).to_string(),
+        ))?;
+    let secure = call(app(state.clone()), "127.0.0.1:40000", req).await?;
+    let line = secure.set_cookie_line();
+    assert!(
+        line.starts_with("__Host-sentinel_session=") && line.ends_with("; Secure"),
+        "{line}"
+    );
+
+    // A sign-in form on another site cannot sign anyone in (login CSRF).
+    let mut req = post(
+        "/api/v2/auth/sign-in",
+        None,
+        &json!({"username": "noc", "password": PASSWORD}),
+    )?;
+    req.headers_mut()
+        .insert(header::ORIGIN, "https://evil.example.org".parse()?);
+    let r = call(app(state.clone()), "10.20.1.50:40000", req).await?;
+    assert_eq!(r.status, StatusCode::FORBIDDEN);
+
+    db.drop_db().await?;
+    Ok(())
+}
+
+/// Compares error bodies without their request ids.
+trait WithRequestId {
+    fn with_request_id(self, other: &Value) -> Value;
+}
+
+impl WithRequestId for Value {
+    fn with_request_id(mut self, other: &Value) -> Value {
+        self["error"]["request_id"] = other["error"]["request_id"].clone();
+        self
+    }
+}
+
+#[tokio::test]
+async fn locked_and_disabled_accounts() -> Result<()> {
+    let Some(db) = TestDb::migrated().await? else {
+        return Ok(());
+    };
+    let state = state(&db)?;
+    add_user(&state, "noc", false).await?;
+    for _ in 0..10 {
+        sign_in(&state, "noc", "not the password at all").await?;
+    }
+    let locked = sign_in(&state, "noc", PASSWORD).await?;
+    assert_eq!(
+        (locked.status, locked.code()),
+        (StatusCode::UNAUTHORIZED, "invalid_credentials")
+    );
+
+    sqlx::query("UPDATE users SET locked_until = NULL, disabled = true")
+        .execute(db.store.pool())
+        .await?;
+    let disabled = sign_in(&state, "noc", PASSWORD).await?;
+    assert_eq!(
+        (disabled.status, disabled.code()),
+        (StatusCode::FORBIDDEN, "account_disabled")
+    );
+    db.drop_db().await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn sessions_end_on_sign_out_revocation_idle_and_expiry() -> Result<()> {
+    let Some(db) = TestDb::migrated().await? else {
+        return Ok(());
+    };
+    let state = state(&db)?;
+    let id = add_user(&state, "noc", false).await?;
+    let exec = |sql: &'static str| sqlx::query(sql).execute(db.store.pool());
+
+    // Sign out ends this session only and clears the cookie.
+    let a = signed_in(&state, "noc").await?;
+    let b = signed_in(&state, "noc").await?;
+    let out = call(
+        app(state.clone()),
+        "10.20.1.50:40000",
+        post("/api/v2/auth/sign-out", Some(&a), &json!({}))?,
+    )
+    .await?;
+    assert_eq!(out.status, StatusCode::NO_CONTENT);
+    assert!(out.set_cookie_line().contains("Max-Age=0"));
+    assert_eq!(me(&state, &a).await?, StatusCode::UNAUTHORIZED);
+    assert_eq!(me(&state, &b).await?, StatusCode::OK);
+    // Signing out without a session still clears cookies.
+    let out = call(
+        app(state.clone()),
+        "10.20.1.50:40000",
+        post("/api/v2/auth/sign-out", None, &json!({}))?,
+    )
+    .await?;
+    assert_eq!(out.status, StatusCode::NO_CONTENT);
+
+    // Sign out everywhere.
+    let c = signed_in(&state, "noc").await?;
+    let r = call(
+        app(state.clone()),
+        "10.20.1.50:40000",
+        post("/api/v2/auth/sign-out-everywhere", Some(&c), &json!({}))?,
+    )
+    .await?;
+    assert_eq!(r.status, StatusCode::NO_CONTENT);
+    assert_eq!(me(&state, &b).await?, StatusCode::UNAUTHORIZED);
+    assert_eq!(me(&state, &c).await?, StatusCode::UNAUTHORIZED);
+
+    // A bumped token_version (role change, password reset) ends sessions.
+    let d = signed_in(&state, "noc").await?;
+    exec("UPDATE users SET token_version = token_version + 1").await?;
+    assert_eq!(me(&state, &d).await?, StatusCode::UNAUTHORIZED);
+
+    // Disabled users lose their sessions at once.
+    let e = signed_in(&state, "noc").await?;
+    exec("UPDATE users SET disabled = true").await?;
+    assert_eq!(me(&state, &e).await?, StatusCode::UNAUTHORIZED);
+    exec("UPDATE users SET disabled = false").await?;
+    assert_eq!(me(&state, &e).await?, StatusCode::OK);
+
+    // Use slides the expiry; past it, the session is gone.
+    exec("UPDATE sessions SET last_seen_at = now() - interval '2 minutes', expires_at = now() + interval '1 hour'")
+        .await?;
+    assert_eq!(me(&state, &e).await?, StatusCode::OK);
+    let days: f64 = sqlx::query_scalar(
+        "SELECT extract(epoch FROM max(expires_at) - now())::float8 / 86400 FROM sessions",
+    )
+    .fetch_one(db.store.pool())
+    .await?;
+    assert!(days > 29.9, "{days}");
+    exec("UPDATE sessions SET expires_at = now() - interval '1 second'").await?;
+    assert_eq!(me(&state, &e).await?, StatusCode::UNAUTHORIZED);
+
+    // Idle timeout (setting, minutes).
+    let f = signed_in(&state, "noc").await?;
+    let def = SettingDef::find("security.session_idle_minutes").expect("registered");
+    state
+        .settings
+        .set(def, &json!(30), &Actor::system("test"), &Origin::default())
+        .await?;
+    exec("UPDATE sessions SET last_seen_at = now() - interval '20 minutes'").await?;
+    assert_eq!(me(&state, &f).await?, StatusCode::OK);
+    exec("UPDATE sessions SET last_seen_at = now() - interval '31 minutes'").await?;
+    assert_eq!(me(&state, &f).await?, StatusCode::UNAUTHORIZED);
+
+    // Purging removes expired and revoked rows.
+    let g = signed_in(&state, "noc").await?;
+    exec("UPDATE sessions SET expires_at = now() - interval '1 second' WHERE last_seen_at < now() - interval '1 minute'")
+        .await?;
+    assert!(db.store.purge_sessions().await? >= 1);
+    assert_eq!(me(&state, &g).await?, StatusCode::OK);
+
+    let audited: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM audit_log WHERE action IN ('auth.sign_out', 'auth.sign_out_everywhere')
+           AND actor_id = $1 AND source_ip = '10.20.1.50'",
+    )
+    .bind(id)
+    .fetch_one(db.store.pool())
+    .await?;
+    assert_eq!(audited, 2);
+    db.drop_db().await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn changing_the_password_ends_other_sessions() -> Result<()> {
+    let Some(db) = TestDb::migrated().await? else {
+        return Ok(());
+    };
+    let state = state(&db)?;
+    add_user(&state, "ops", true).await?;
+    let here = signed_in(&state, "ops").await?;
+    let other = signed_in(&state, "ops").await?;
+
+    // A pending password change blocks everything but the change itself.
+    let probe = Router::new()
+        .route(
+            "/probe",
+            get(|CurrentUser(u): CurrentUser| async move { u.user.username }),
+        )
+        .with_state(state.clone());
+    let r = call(probe.clone(), "10.20.1.50:40000", get_req("/probe", Some(&here))?).await?;
+    assert_eq!(
+        (r.status, r.code()),
+        (StatusCode::FORBIDDEN, "password_change_required")
+    );
+    assert_eq!(me(&state, &here).await?, StatusCode::OK);
+
+    let change = |cookie: &str, current: &str, new: &str| -> Result<Request<Body>> {
+        post(
+            "/api/v2/auth/password",
+            Some(cookie),
+            &json!({"current_password": current, "new_password": new}),
+        )
+    };
+    let r = call(
+        app(state.clone()),
+        "10.20.1.50:40000",
+        change(&here, "wrong current one", "a new long password")?,
+    )
+    .await?;
+    assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert!(
+        r.body["error"]["fields"]["current_password"].is_string(),
+        "{}",
+        r.body
+    );
+    let r = call(
+        app(state.clone()),
+        "10.20.1.50:40000",
+        change(&here, PASSWORD, "short")?,
+    )
+    .await?;
+    assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert!(
+        r.body["error"]["fields"]["new_password"]
+            .as_str()
+            .is_some_and(|m| m.contains("14 characters")),
+        "{}",
+        r.body
+    );
+    let r = call(
+        app(state.clone()),
+        "10.20.1.50:40000",
+        change(&here, PASSWORD, PASSWORD)?,
+    )
+    .await?;
+    assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "reuse is refused");
+
+    let r = call(
+        app(state.clone()),
+        "10.20.1.50:40000",
+        change(&here, PASSWORD, "a brand new long password")?,
+    )
+    .await?;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    assert_eq!(r.body["user"]["must_change_password"], false);
+    let fresh = r.cookie().unwrap_or_default();
+    assert_eq!(me(&state, &here).await?, StatusCode::UNAUTHORIZED);
+    assert_eq!(me(&state, &other).await?, StatusCode::UNAUTHORIZED);
+    assert_eq!(me(&state, &fresh).await?, StatusCode::OK);
+    let r = call(probe, "10.20.1.50:40000", get_req("/probe", Some(&fresh))?).await?;
+    assert_eq!(r.status, StatusCode::OK);
+
+    let ok = sign_in(&state, "ops", "a brand new long password").await?;
+    assert_eq!(ok.status, StatusCode::OK);
+    db.drop_db().await?;
+    Ok(())
+}
