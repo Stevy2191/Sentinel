@@ -918,6 +918,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "ipnet"
+version = "2.12.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "007d6e6b91097094791302ccc6cd0588e0700ddac5c6829035bcd71eff4dc433"
+
+[[package]]
 name = "itoa"
 version = "1.0.19"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1486,6 +1492,7 @@ dependencies = [
  "base64",
  "getrandom 0.4.4",
  "http-body-util",
+ "ipnet",
  "secrecy",
  "sentinel-core",
  "sentinel-store",

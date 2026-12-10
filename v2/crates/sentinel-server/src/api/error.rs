@@ -57,6 +57,9 @@ pub enum ApiError {
     /// 403: signed in but not allowed.
     #[error("You do not have permission to do this.")]
     Forbidden,
+    /// 403: a change was sent from another site's page (CSRF defense).
+    #[error("This request came from another site and was refused.")]
+    CrossSite,
     /// 404: the thing (or route) does not exist, or the caller may not see it.
     #[error("{0}")]
     NotFound(String),
@@ -95,7 +98,7 @@ impl ApiError {
             Self::BadRequest(_) => StatusCode::BAD_REQUEST,
             Self::Validation(_) => StatusCode::UNPROCESSABLE_ENTITY,
             Self::Unauthorized => StatusCode::UNAUTHORIZED,
-            Self::Forbidden => StatusCode::FORBIDDEN,
+            Self::Forbidden | Self::CrossSite => StatusCode::FORBIDDEN,
             Self::NotFound(_) => StatusCode::NOT_FOUND,
             Self::MethodNotAllowed => StatusCode::METHOD_NOT_ALLOWED,
             Self::Conflict(_) => StatusCode::CONFLICT,
@@ -114,6 +117,7 @@ impl ApiError {
             Self::Validation(_) => "validation_failed",
             Self::Unauthorized => "unauthorized",
             Self::Forbidden => "forbidden",
+            Self::CrossSite => "cross_site_request",
             Self::NotFound(_) => "not_found",
             Self::MethodNotAllowed => "method_not_allowed",
             Self::Conflict(_) => "conflict",
