@@ -41,6 +41,17 @@ pub struct ClientInfo {
     pub host: Option<String>,
 }
 
+impl ClientInfo {
+    /// Where this request came from, for the audit log: the client address
+    /// and the current request id.
+    pub fn audit_origin(&self) -> sentinel_store::audit::Origin {
+        sentinel_store::audit::Origin {
+            ip: self.ip,
+            request_id: super::request::current_request_id(),
+        }
+    }
+}
+
 /// The proxies whose forwarding headers are believed.
 pub fn default_trusted_proxies() -> Vec<IpNet> {
     ["127.0.0.0/8", "::1/128"]
@@ -219,11 +230,14 @@ async fn allowed_origins(state: &AppState, info: Option<&ClientInfo>) -> Vec<Str
     out
 }
 
-fn has_body(headers: &HeaderMap) -> bool {
-    headers.contains_key(header::TRANSFER_ENCODING)
-        || header_str(headers, &header::CONTENT_LENGTH)
-            .and_then(|v| v.trim().parse::<u64>().ok())
-            .is_some_and(|n| n > 0)
+/// Whether the request carries a body. HTTP/2 bodies need not have a
+/// `Content-Length`, so "no body" means an empty or finished stream.
+fn has_body(req: &Request) -> bool {
+    use axum::body::HttpBody;
+    let empty_by_header = header_str(req.headers(), &header::CONTENT_LENGTH)
+        .and_then(|v| v.trim().parse::<u64>().ok())
+        == Some(0);
+    !(empty_by_header || req.body().is_end_stream() || req.body().size_hint().exact() == Some(0))
 }
 
 fn is_json(headers: &HeaderMap) -> bool {
@@ -254,7 +268,7 @@ pub async fn csrf_layer(State(state): State<AppState>, req: Request, next: Next)
     }
     // No Origin and no Sec-Fetch-Site: not a browser (a script with an API
     // token), which CSRF cannot affect.
-    if has_body(headers) && !is_json(headers) {
+    if has_body(&req) && !is_json(req.headers()) {
         return ApiError::UnsupportedMediaType.into_response();
     }
     next.run(req).await
