@@ -1,0 +1,101 @@
+# Sentinel 2: notes for Claude Code (and any other contributor)
+
+Read this first in every session, whichever account you are on. The repo is
+the shared memory: anything a later session needs goes here or in `v2/docs/`,
+never only in a chat.
+
+- **Plan:** `v2/docs/plan.md` (decisions D1 to D20, phases, pages, security design).
+- **Features:** `v2/docs/feature-list.md` (every feature, source, phase, priority).
+- **Spikes:** `v2/spikes/README.md` (findings on async-snmp, mib-rs, netflow_parser).
+- v1 (Go) lives in `backend/` and `frontend/` and has its own `CLAUDE.md` at the repo root.
+
+## What Sentinel 2 is
+
+One self-hosted platform that monitors switches, routers, firewalls, UPSes,
+servers, VMs, websites and services, and tells the right person what broke,
+why and what else it took down. It borrows Zabbix's visibility and
+notifications, LibreNMS's NetFlow and discovery, Nagios's easy add-and-pick,
+Checkmk's discovery and folders, OpenNMS's correlation and business services.
+Target scale: about 500 network devices, 300 servers, 10 sites, 25,000 ports.
+For small IT teams and homelabs alike.
+
+## Hard rules
+
+1. **Rust first.** Server and agent are Rust. Only the web UI is TypeScript/React.
+   PostgreSQL 16 + TimescaleDB. One central server; agents push to it. No
+   remote pollers (removed by decision).
+2. **US English everywhere** (UI, docs, code comments, commits): color,
+   center, fiber, license, neighbor, behavior, utilization, virtualization.
+   The UI says "Media", never "Medium".
+3. **Simple by default.** Works with no setup; rarely needed options go under
+   an "Advanced" fold; merge overlapping features instead of adding pages.
+   No template-first workflows.
+4. **Documented or not done.** Every page has a "?" linked to a Help article.
+   A feature's how-to and developer notes ship in the same PR. No phase is
+   done until its Help articles exist.
+5. **Security is tier 0.** Sentinel can hold write access to switches.
+   Read-only by default, write features off by default with a separate login,
+   fixed command templates, MFA step-up, secrets outside the database,
+   tamper-evident audit log, mTLS agents, all device data treated as
+   untrusted input, `unsafe` forbidden. See "Security design" in the plan.
+6. **Local accounts are first-class.** Never assume a Windows domain. First-run
+   setup creates a local admin; Active Directory and Microsoft sign-in are
+   optional and set up in Configure > Integrations.
+7. **No work network details in the repo.** It is public. Use example names:
+   HQ, Annex, `core-sw-01`, `ahv-01`, `10.20.x.x`, `example.org`. Security
+   problems are reported privately (see `SECURITY.md`), never in issues.
+8. **Racks, patch panels and cables belong to Rackpath**, the owner's separate
+   documentation tool. Sentinel never draws them; it reads paths from Rackpath
+   and sends live port state back (phase 7 connector).
+9. **List pages fill the page height** (no empty space below a table). The
+   network map must never overlap boxes or labels; layout is tested.
+10. **Easter eggs** are welcome but never in alerts, reports, tickets, TV mode,
+    status pages or the audit log, and always switch-off-able.
+
+## Branches and workflow
+
+- Sentinel 2 is built on the **`v2`** branch, in the `v2/` folder.
+- Feature work: branch from `v2`, open a PR into `v2`. CI must be green.
+- When Sentinel 2 is ready: `v2` -> `dev` -> `main`, then `v2` is deleted.
+- v1 fixes go to `dev` on their own branches, separate from v2 work.
+- Each phase ends with a sandbox deploy the owner signs off before the next.
+- Ask the owner before merging, before changing production, and before
+  anything outward-facing.
+
+## Commands (from `v2/`)
+
+```
+cargo fmt --all --check
+cargo clippy --all-targets --locked -- -D warnings
+cargo test --locked
+cd web && npm ci && npx tsc --noEmit && npx eslint src --max-warnings 0 && npx vite build
+```
+
+Never run npm as root. Simulator for SNMP work: `deploy/snmpsim` (`SNMPSIM_VERSION=1.2.2 ./run.sh`).
+
+## Layout
+
+| Path | What |
+| --- | --- |
+| `crates/sentinel-core` | Wire types shared by server and agent |
+| `crates/sentinel-server` | Central server (axum) |
+| `crates/sentinel-agent` | Linux and Windows agent; footprint budget under 2 % CPU, 64 MB, ~10 MB binary |
+| `web/` | React UI; kit in `web/src/ui` |
+| `spikes/` | Throwaway experiments and their findings |
+| `docs/` | Plan and feature list (source of truth) |
+
+## UI conventions
+
+- Colors only through theme tokens in `web/src/theme/theme.css`; dark is the
+  default, light is the second theme. No raw hex in components.
+- Component files export components only; hooks and helpers go in `.ts` files.
+- Status is never color alone: icon or word as well.
+- Logo: the "network eye" (blue `#60a5fa` eye, green `#34d399` nodes).
+
+## Phases (short)
+
+0 groundwork (done: workspace, CI, spikes, UI kit) · 1 core model ·
+2 problems and alerting · 3 network (SNMP) · 4 discovery, maps and v1
+cut-over · 5 servers (agent, hypervisors) · 6 flows · 7 events (syslog,
+traps, event rules) · 8 business services and reports · 9 enterprise.
+Details and exit criteria are in the plan.

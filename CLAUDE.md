@@ -1,5 +1,7 @@
 # Sentinel — notes for Claude Code
 
+> **Sentinel 2 (Rust) work:** read `v2/CLAUDE.md` first. This file covers v1 (Go).
+
 Sentinel is a self-hosted monitoring app: uptime monitors (HTTP/DNS/ping/TCP), server agents, SSL/domain expiry, incidents, notifications, reports, and SNMP network monitoring (sites, devices, ports, UPSes, MIB-based custom metrics).
 
 **Start here when resuming work:** read `docs/superpowers/STATUS.md` (where the roadmap stands, which branch has what, and what's next). Design docs live in `docs/superpowers/specs/`, implementation plans in `docs/superpowers/plans/`; the network roadmap is `docs/superpowers/specs/2026-09-28-network-monitoring-roadmap.md`.
