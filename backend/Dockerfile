@@ -59,7 +59,8 @@ RUN --mount=type=cache,target=/go/pkg/mod \
       -o /app/agent-dist/sentinel-agent-windows-amd64.exe ./cmd/agent
 
 # Runtime stage.
-FROM alpine:latest
+# Alpine is pinned: alpine:latest (3.25) no longer ships postgresql16-client.
+FROM alpine:3.24
 # curl is used by the docker-compose healthcheck; tzdata for time zones.
 #
 # postgresql16-client supplies pg_dump and psql for database backup and
