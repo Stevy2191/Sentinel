@@ -68,7 +68,7 @@ out wrong.
 
 | ID | Task | Needs | Status |
 | --- | --- | --- | --- |
-| A1 | Database: `sentinel-store` crate, sqlx pool, migration runner, first migration (settings, config_changes, audit_log); `v2/scripts/test-db.sh` running a throwaway TimescaleDB container; CI job with a TimescaleDB service | none | todo |
+| A1 | Database: `sentinel-store` crate, sqlx pool, migration runner, first migration (settings, config_changes, audit_log); `v2/scripts/test-db.sh` running a throwaway TimescaleDB container; CI job with a TimescaleDB service | none | done |
 | A2 | Settings and secrets: settings table with "env seeds once, stored value wins"; `SECRETS_DIR` key file generated on first start (mode 0600), AES-GCM helper for secrets at rest, never logged; config from env with clear startup errors | A1 | todo |
 | A3 | API skeleton: `/api/v2` router, one error shape `{error:{code,message,fields?}}`, request ids, tracing, OpenAPI via utoipa, `/api/v2/openapi.json`, server serves the built web UI | A1 | todo |
 | A4 | Audit log and config changes: append-only `audit_log` with hash chain (tamper-evident), `config_changes` with before/after JSON diff; one helper every write path calls; test that a broken chain is detected | A1 | todo |
@@ -210,3 +210,10 @@ license check (needed before phase 3).
 ## Notes for later tasks
 
 (Add one line per lesson, newest last.)
+
+- A1: sqlx 0.9 needs Rust 1.94, so the workspace `rust-version` is now 1.94. Dynamic SQL strings must be wrapped in `sqlx::AssertSqlSafe` (only for text the code built itself).
+- A1: the server needs `SENTINEL_DATABASE_URL` and migrates before listening. Database tests use `TestDb` (own database per test) and skip without `SENTINEL_TEST_DATABASE_URL`; CI and `scripts/test-db.sh` set `SENTINEL_TEST_REQUIRE_DB=1` so they cannot silently skip.
+- A1: after changing a `query!` macro or a migration a query uses, run `./scripts/test-db.sh --prepare` and commit `.sqlx/`; CI's `sqlx` job checks it. Tables a query macro reads must exist when preparing (sqlx's own `_sqlx_migrations` is read with plain `query`).
+- A1: `audit_log` is already append-only (trigger refuses UPDATE, DELETE, TRUNCATE) and has `prev_hash`/`hash` (32 bytes each); A4 only writes and verifies the chain. `config_changes` has a CHECK tying `action` to `before`/`after`. Both, like `settings`, record the actor as a snapshot (`actor_kind`, `actor_id`, `actor_name`), not a foreign key. Both are kept forever, so D2's "#26 retention" test must allow-list them.
+- A1: the TimescaleDB image restarts once after initdb; a server can connect to the temporary instance on the very first boot. G2's Compose file should start the server only after the database's healthcheck passes twice or use a `depends_on` healthcheck with a start period.
+- A1: an admin how-to is in `v2/help/database.md` (plain Markdown, no front matter); F1 should pick it up when it builds the Help wiki.

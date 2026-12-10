@@ -1,0 +1,299 @@
+//! Database access for the Sentinel 2 server: the PostgreSQL connection pool,
+//! the embedded migrations and (as later tasks add them) the queries.
+//!
+//! The server calls [`Store::connect`] and then [`Store::migrate`] before it
+//! listens (#62), so a running server always has an up-to-date schema.
+//! Developer notes: `v2/docs/dev/database.md`.
+
+use std::str::FromStr;
+use std::time::{Duration, Instant};
+
+use sqlx::migrate::{MigrateError, Migrator};
+use sqlx::postgres::{PgConnectOptions, PgPool, PgPoolOptions};
+
+/// The migrations in `v2/migrations`, compiled into the binary.
+pub static MIGRATOR: Migrator = sqlx::migrate!("../../migrations");
+
+/// How to reach the database.
+#[derive(Clone)]
+pub struct DbConfig {
+    /// A `postgres://` URL. It can hold a password, so it is never logged
+    /// or shown; use [`DbConfig::describe`] for messages.
+    pub url: String,
+    /// Largest number of pooled connections.
+    pub max_connections: u32,
+    /// How long [`Store::connect`] keeps retrying before it gives up, so the
+    /// server can start before the database is ready (as in Docker Compose).
+    pub wait: Duration,
+}
+
+impl DbConfig {
+    /// A config with the defaults: 20 connections, wait up to 60 seconds.
+    pub fn new(url: impl Into<String>) -> Self {
+        Self {
+            url: url.into(),
+            max_connections: 20,
+            wait: Duration::from_secs(60),
+        }
+    }
+
+    /// `host:port/database`, without user or password, for messages.
+    pub fn describe(&self) -> String {
+        match PgConnectOptions::from_str(&self.url) {
+            Ok(o) => format!(
+                "{}:{}/{}",
+                o.get_host(),
+                o.get_port(),
+                o.get_database().unwrap_or("(default)")
+            ),
+            Err(_) => "(unparsable database URL)".to_owned(),
+        }
+    }
+}
+
+// The URL can hold a password: never print it, even in debug output.
+impl std::fmt::Debug for DbConfig {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("DbConfig")
+            .field("target", &self.describe())
+            .field("max_connections", &self.max_connections)
+            .field("wait", &self.wait)
+            .finish()
+    }
+}
+
+/// Everything that can go wrong in the store, worded for an administrator
+/// reading the server's startup log.
+#[derive(Debug, thiserror::Error)]
+pub enum StoreError {
+    /// The URL could not be parsed. The URL itself is left out on purpose.
+    #[error("the database URL is not valid: {0}")]
+    BadUrl(String),
+    /// The database did not answer within [`DbConfig::wait`].
+    #[error("could not connect to the database at {target} within {waited:?}: {source}")]
+    Connect {
+        /// `host:port/database`.
+        target: String,
+        /// How long we tried.
+        waited: Duration,
+        /// The last error.
+        source: sqlx::Error,
+    },
+    /// The PostgreSQL server has no TimescaleDB extension package.
+    #[error(
+        "TimescaleDB is not installed on this PostgreSQL server. Sentinel needs \
+         PostgreSQL 16 with TimescaleDB (for example the timescale/timescaledb:2.x-pg16 image)"
+    )]
+    TimescaleMissing,
+    /// TimescaleDB is installed but not loaded at server start.
+    #[error(
+        "TimescaleDB is installed but not loaded. Add timescaledb to \
+         shared_preload_libraries in postgresql.conf and restart PostgreSQL"
+    )]
+    TimescaleNotPreloaded,
+    /// The database was migrated by a newer Sentinel than this one.
+    #[error(
+        "the database has migration {0}, which this version of Sentinel does not know: \
+         it was upgraded by a newer Sentinel. Run that version, or restore a backup \
+         taken before the upgrade"
+    )]
+    DatabaseTooNew(i64),
+    /// A migration that was already applied has since been edited.
+    #[error(
+        "migration {0} was changed after it was applied to this database. Applied \
+         migrations must never be edited; this build is broken, do not start it"
+    )]
+    MigrationEdited(i64),
+    /// Any other migration failure.
+    #[error("database migration failed: {0}")]
+    Migrate(MigrateError),
+    /// A query failed.
+    #[error("database query failed: {0}")]
+    Query(#[from] sqlx::Error),
+}
+
+impl From<MigrateError> for StoreError {
+    fn from(e: MigrateError) -> Self {
+        match e {
+            MigrateError::VersionMissing(v) => Self::DatabaseTooNew(v),
+            MigrateError::VersionMismatch(v) => Self::MigrationEdited(v),
+            other => Self::Migrate(other),
+        }
+    }
+}
+
+/// The database handle the server passes around. Cheap to clone.
+#[derive(Clone, Debug)]
+pub struct Store {
+    pool: PgPool,
+}
+
+impl Store {
+    /// Opens the pool, retrying until [`DbConfig::wait`] runs out.
+    pub async fn connect(config: &DbConfig) -> Result<Self, StoreError> {
+        let options = PgConnectOptions::from_str(&config.url)
+            // sqlx's parse errors can quote the URL; keep only the kind.
+            .map_err(|e| StoreError::BadUrl(url_error_kind(&e)))?
+            .application_name("sentinel");
+        let target = config.describe();
+        let started = Instant::now();
+        let mut last_log = None::<Instant>;
+        loop {
+            let attempt = PgPoolOptions::new()
+                .max_connections(config.max_connections)
+                .acquire_timeout(Duration::from_secs(10))
+                .connect_with(options.clone())
+                .await;
+            match attempt {
+                Ok(pool) => {
+                    tracing::info!(%target, "connected to the database");
+                    return Ok(Self { pool });
+                }
+                Err(source) if started.elapsed() >= config.wait => {
+                    return Err(StoreError::Connect {
+                        target,
+                        waited: config.wait,
+                        source,
+                    });
+                }
+                Err(e) => {
+                    if last_log.is_none_or(|t| t.elapsed() >= Duration::from_secs(5)) {
+                        tracing::warn!(%target, error = %e, "database not reachable yet, retrying");
+                        last_log = Some(Instant::now());
+                    }
+                    tokio::time::sleep(Duration::from_millis(500)).await;
+                }
+            }
+        }
+    }
+
+    /// Wraps an existing pool (tests and tools).
+    pub fn from_pool(pool: PgPool) -> Self {
+        Self { pool }
+    }
+
+    /// The connection pool, for queries in this crate's later modules.
+    pub fn pool(&self) -> &PgPool {
+        &self.pool
+    }
+
+    /// Checks that TimescaleDB is available, then applies every migration
+    /// not yet applied, in order. Safe to run from several servers at once
+    /// (sqlx takes an advisory lock). Refuses a database that is newer than
+    /// this build or whose applied migrations were edited.
+    pub async fn migrate(&self) -> Result<(), StoreError> {
+        self.check_timescale().await?;
+        let before = self.schema_version().await.unwrap_or(None);
+        MIGRATOR.run(&self.pool).await?;
+        let after = self.schema_version().await?;
+        if before == after {
+            tracing::info!(version = ?after, "database schema is up to date");
+        } else {
+            tracing::info!(from = ?before, to = ?after, "database schema migrated");
+        }
+        Ok(())
+    }
+
+    /// The newest applied migration, or `None` on an empty database.
+    pub async fn schema_version(&self) -> Result<Option<i64>, StoreError> {
+        let exists: Option<String> =
+            sqlx::query_scalar!(r#"SELECT to_regclass('_sqlx_migrations')::text AS "t""#)
+                .fetch_one(&self.pool)
+                .await?;
+        if exists.is_none() {
+            return Ok(None);
+        }
+        // Not a macro: the table does not exist when queries are prepared
+        // against an empty database, and sqlx owns its layout anyway.
+        let v: Option<i64> = sqlx::query_scalar("SELECT MAX(version) FROM _sqlx_migrations WHERE success")
+            .fetch_one(&self.pool)
+            .await?;
+        Ok(v)
+    }
+
+    /// The TimescaleDB version installed in this database, if any.
+    pub async fn timescale_version(&self) -> Result<Option<String>, StoreError> {
+        let v = sqlx::query_scalar!(
+            r#"SELECT extversion AS "v!" FROM pg_extension WHERE extname = 'timescaledb'"#
+        )
+        .fetch_optional(&self.pool)
+        .await?;
+        Ok(v)
+    }
+
+    async fn check_timescale(&self) -> Result<(), StoreError> {
+        let available = sqlx::query_scalar!(
+            r#"SELECT EXISTS (SELECT 1 FROM pg_available_extensions WHERE name = 'timescaledb') AS "e!""#
+        )
+        .fetch_one(&self.pool)
+        .await?;
+        if !available {
+            return Err(StoreError::TimescaleMissing);
+        }
+        let preload = sqlx::query_scalar!(r#"SELECT current_setting('shared_preload_libraries') AS "p!""#)
+            .fetch_one(&self.pool)
+            .await?;
+        if !preload.split(',').any(|l| l.trim() == "timescaledb") {
+            return Err(StoreError::TimescaleNotPreloaded);
+        }
+        Ok(())
+    }
+}
+
+/// A parse error's description without anything quoted from the input.
+fn url_error_kind(e: &sqlx::Error) -> String {
+    match e {
+        sqlx::Error::Configuration(inner) => {
+            // Messages such as "invalid port number" are safe; anything that
+            // could echo the URL back is replaced.
+            let msg = inner.to_string();
+            if msg.contains("://") || msg.contains('@') {
+                "it could not be parsed".to_owned()
+            } else {
+                msg
+            }
+        }
+        _ => "it could not be parsed".to_owned(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn describe_hides_credentials() {
+        let c = DbConfig::new("postgres://sentinel:hunter2-secret@db.example.org:5433/sentinel");
+        assert_eq!(c.describe(), "db.example.org:5433/sentinel");
+        let debug = format!("{c:?}");
+        assert!(!debug.contains("hunter2"), "{debug}");
+    }
+
+    #[test]
+    fn migrations_are_numbered_without_gaps() {
+        let versions: Vec<i64> = MIGRATOR.iter().map(|m| m.version).collect();
+        let expected: Vec<i64> = (1..=versions.len() as i64).collect();
+        assert_eq!(
+            versions, expected,
+            "migrations must be 0001, 0002, ... with no gaps"
+        );
+    }
+
+    #[test]
+    fn migration_files_follow_the_naming_rule() -> std::io::Result<()> {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../migrations");
+        for entry in std::fs::read_dir(dir)? {
+            let name = entry?.file_name().to_string_lossy().into_owned();
+            let (num, rest) = name.split_at(name.find('_').unwrap_or(0));
+            let ok = num.len() == 4
+                && num.bytes().all(|b| b.is_ascii_digit())
+                && rest.len() > 5
+                && rest.ends_with(".sql")
+                && rest[1..rest.len() - 4]
+                    .bytes()
+                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_');
+            assert!(ok, "{name}: migrations are named NNNN_lower_snake.sql");
+        }
+        Ok(())
+    }
+}

@@ -7,10 +7,11 @@ version = "0.1.0"
 edition = "2024"
 license = "AGPL-3.0-only"
 repository = "https://github.com/Stevy2191/Sentinel"
-rust-version = "1.88"
+rust-version = "1.94"
 
 [workspace.dependencies]
 sentinel-core = { path = "crates/sentinel-core" }
+sentinel-store = { path = "crates/sentinel-store" }
 anyhow = "1"
 thiserror = "2"
 serde = { version = "1", features = ["derive"] }
@@ -20,6 +21,7 @@ tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
 axum = "0.8"
 tower = "0.5"
+sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio", "tls-rustls-ring-webpki", "postgres", "macros", "migrate", "json"] }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

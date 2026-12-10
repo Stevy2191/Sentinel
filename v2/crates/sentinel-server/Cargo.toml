@@ -8,6 +8,7 @@ rust-version.workspace = true
 
 [dependencies]
 sentinel-core.workspace = true
+sentinel-store.workspace = true
 anyhow.workspace = true
 axum.workspace = true
 serde_json.workspace = true
