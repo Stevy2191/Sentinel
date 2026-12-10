@@ -37,6 +37,9 @@ secrecy = { version = "0.10", features = ["serde"] }
 sha1 = "0.11"
 sha2 = "0.11"
 zeroize = "1.9"
+pulldown-cmark = { version = "0.13", default-features = false, features = ["html"] }
+ammonia = "4"
+url = "2"
 sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio", "tls-rustls-ring-webpki", "postgres", "macros", "migrate", "json", "derive", "ipnet", "uuid"] }
 
 [workspace.lints.rust]

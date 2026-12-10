@@ -13,6 +13,7 @@ User-facing article: `v2/help/api.md`.
 | `/api/v2/openapi.json` | The OpenAPI document, generated from the handlers |
 | `/api/v2/auth/*` | Sign-in, sign-out, password change, MFA, passkeys, password reset and invitation links (see `sessions.md`, `mfa.md`, `passkeys.md`, `invitations.md`) |
 | `/api/v2/folders` | Folders, sites and inherited settings (see `folders.md`) |
+| `/api/v2/hosts` | Hosts, their state and host overrides (see `hosts.md`) |
 | `/api/v2/*` (anything else) | JSON `not_found` / `method_not_allowed` errors, never HTML |
 | everything else | The web UI (see below) |
 

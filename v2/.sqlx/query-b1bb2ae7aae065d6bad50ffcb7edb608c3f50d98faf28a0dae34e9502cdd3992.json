@@ -1,0 +1,177 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT id, folder_id, name, dns_name, address,\n                  addresses AS \"addresses: Vec<IpNet>\", check_mode, check_port, check_target,\n                  notes, links, state, state_note,\n                  to_char(state_since AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS \"state_since!\"\n           FROM hosts ORDER BY lower(name)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "hosts",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "folder_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "hosts",
+            "name": "folder_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "hosts",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "dns_name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "hosts",
+            "name": "dns_name"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "address",
+        "type_info": "Inet",
+        "origin": {
+          "Table": {
+            "table": "hosts",
+            "name": "address"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "addresses: Vec<IpNet>",
+        "type_info": "InetArray",
+        "origin": {
+          "Table": {
+            "table": "hosts",
+            "name": "addresses"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "check_mode",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "hosts",
+            "name": "check_mode"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "check_port",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "hosts",
+            "name": "check_port"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "check_target",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "hosts",
+            "name": "check_target"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "notes",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "hosts",
+            "name": "notes"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "links",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "hosts",
+            "name": "links"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "state",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "hosts",
+            "name": "state"
+          }
+        }
+      },
+      {
+        "ordinal": 12,
+        "name": "state_note",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "hosts",
+            "name": "state_note"
+          }
+        }
+      },
+      {
+        "ordinal": 13,
+        "name": "state_since!",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      true,
+      true,
+      false,
+      false,
+      true,
+      false,
+      false,
+      false,
+      false,
+      false,
+      null
+    ]
+  },
+  "hash": "b1bb2ae7aae065d6bad50ffcb7edb608c3f50d98faf28a0dae34e9502cdd3992"
+}

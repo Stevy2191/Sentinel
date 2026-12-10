@@ -1,0 +1,401 @@
+//! `/api/v2/hosts`: hosts, their state (enabled, disabled, paused) and
+//! settings overridden on a host. Any signed-in user may read and change
+//! hosts for now; roles and site scopes (B6) narrow this. Developer notes:
+//! `v2/docs/dev/hosts.md`.
+
+use axum::extract::rejection::QueryRejection;
+use axum::extract::{Path, Query, State};
+use axum::http::StatusCode;
+use axum::routing::{get, post, put};
+use axum::{Json, Router};
+use serde::Deserialize;
+use serde_json::Value;
+use utoipa::{IntoParams, ToSchema};
+
+use super::auth::{CurrentUser, field_error};
+use super::{ApiError, ApiJson, AppState};
+use crate::folders::EffectiveSetting;
+use crate::hosts::{
+    CheckMode, CheckTarget, HostError, HostFilter, HostInput, HostState, HostView, Hosts, Link, PauseView,
+};
+
+/// The `/api/v2/hosts` routes.
+pub fn routes() -> Router<AppState> {
+    Router::new()
+        .route("/", get(list).post(create))
+        .route("/{id}", get(read).put(update).delete(remove))
+        .route("/{id}/move", post(move_host))
+        .route("/{id}/state", post(set_state))
+        .route("/{id}/pauses", get(pauses))
+        .route("/{id}/settings", get(settings))
+        .route("/{id}/settings/{key}", put(set_setting).delete(unset_setting))
+}
+
+fn host_error(e: HostError) -> ApiError {
+    match e {
+        HostError::NotFound | HostError::UnknownSetting(_) => ApiError::NotFound(e.to_string()),
+        HostError::Invalid(field, msg) => field_error(field, &msg),
+        HostError::NameTaken => ApiError::Conflict(e.to_string()),
+        HostError::Store(e) => ApiError::internal(e),
+    }
+}
+
+/// Which hosts to list.
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct ListParams {
+    /// Only hosts in this folder (and, unless `subfolders=false`, in the
+    /// folders below it).
+    pub folder_id: Option<i64>,
+    /// Include hosts in subfolders of `folder_id` (default true).
+    pub subfolders: Option<bool>,
+    /// Text in the name, DNS name or an address.
+    pub q: Option<String>,
+    /// Only hosts in this state.
+    pub state: Option<HostState>,
+}
+
+/// A host's editable fields.
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct HostRequest {
+    /// Name (1 to 128 characters; unique, any case).
+    pub name: String,
+    /// DNS name, such as `core-sw-01.example.org`.
+    #[serde(default)]
+    pub dns_name: Option<String>,
+    /// Primary address (IPv4 or IPv6).
+    #[serde(default)]
+    pub address: Option<String>,
+    /// More addresses (other interfaces, IPv6), at most 32.
+    #[serde(default)]
+    pub addresses: Vec<String>,
+    /// How Sentinel decides the host is up (default `icmp`).
+    #[serde(default)]
+    pub check_mode: CheckMode,
+    /// Port, for `tcp`.
+    #[serde(default)]
+    pub check_port: Option<u16>,
+    /// What the host check reaches; default: the address if there is
+    /// one, else the DNS name.
+    #[serde(default)]
+    pub check_target: Option<CheckTarget>,
+    /// Notes (Markdown).
+    #[serde(default)]
+    pub notes: String,
+    /// Links (at most 20; `http` or `https`).
+    #[serde(default)]
+    pub links: Vec<Link>,
+}
+
+impl From<HostRequest> for HostInput {
+    fn from(r: HostRequest) -> Self {
+        Self {
+            name: r.name,
+            dns_name: r.dns_name,
+            address: r.address,
+            addresses: r.addresses,
+            check_mode: r.check_mode,
+            check_port: r.check_port,
+            check_target: r.check_target,
+            notes: r.notes,
+            links: r.links,
+        }
+    }
+}
+
+/// A new host.
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct NewHostRequest {
+    /// The folder to create it in (default 1, "All hosts").
+    #[serde(default = "root")]
+    pub folder_id: i64,
+    /// Its fields.
+    #[serde(flatten)]
+    pub host: HostRequest,
+}
+
+fn root() -> i64 {
+    sentinel_store::folders::ROOT
+}
+
+/// Where to move a host.
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct MoveHostRequest {
+    /// The folder to move it into.
+    pub folder_id: i64,
+}
+
+/// A new state.
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct StateRequest {
+    /// Enabled, disabled or paused.
+    pub state: HostState,
+    /// Why (shown on the host; at most 500 characters; dropped when
+    /// enabling).
+    #[serde(default)]
+    pub note: String,
+}
+
+/// A setting's new value on a host.
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct HostSettingRequest {
+    /// The value.
+    #[schema(value_type = Object)]
+    pub value: Value,
+}
+
+/// Hosts, by name.
+#[utoipa::path(
+    get, path = "/api/v2/hosts", tag = "hosts",
+    params(ListParams),
+    responses(
+        (status = 200, description = "Matching hosts", body = [HostView]),
+        (status = 400, description = "A parameter is wrong", body = super::ErrorBody),
+        (status = 401, description = "Not signed in", body = super::ErrorBody),
+    )
+)]
+pub async fn list(
+    State(state): State<AppState>,
+    _user: CurrentUser,
+    params: Result<Query<ListParams>, QueryRejection>,
+) -> Result<Json<Vec<HostView>>, ApiError> {
+    let Query(p) = params.map_err(|e| ApiError::BadRequest(e.body_text()))?;
+    let filter = HostFilter {
+        folder_id: p.folder_id,
+        subfolders: p.subfolders.unwrap_or(true),
+        search: p.q,
+        state: p.state,
+    };
+    Ok(Json(
+        Hosts::new(state.store).list(&filter).await.map_err(host_error)?,
+    ))
+}
+
+/// Creates a host.
+#[utoipa::path(
+    post, path = "/api/v2/hosts", tag = "hosts",
+    request_body = NewHostRequest,
+    responses(
+        (status = 201, description = "Created", body = HostView),
+        (status = 409, description = "Name taken", body = super::ErrorBody),
+        (status = 422, description = "A field is wrong", body = super::ErrorBody),
+    )
+)]
+pub async fn create(
+    State(state): State<AppState>,
+    CurrentUser(user): CurrentUser,
+    ApiJson(body): ApiJson<NewHostRequest>,
+) -> Result<(StatusCode, Json<HostView>), ApiError> {
+    let view = Hosts::new(state.store)
+        .create(body.folder_id, &body.host.into(), &user.actor(), &user.origin())
+        .await
+        .map_err(host_error)?;
+    Ok((StatusCode::CREATED, Json(view)))
+}
+
+/// One host.
+#[utoipa::path(
+    get, path = "/api/v2/hosts/{id}", tag = "hosts",
+    params(("id" = i64, Path, description = "Host id")),
+    responses(
+        (status = 200, description = "The host", body = HostView),
+        (status = 404, description = "No such host", body = super::ErrorBody),
+    )
+)]
+pub async fn read(
+    State(state): State<AppState>,
+    _user: CurrentUser,
+    Path(id): Path<i64>,
+) -> Result<Json<HostView>, ApiError> {
+    Ok(Json(Hosts::new(state.store).get(id).await.map_err(host_error)?))
+}
+
+/// Replaces a host's fields (not its folder or state).
+#[utoipa::path(
+    put, path = "/api/v2/hosts/{id}", tag = "hosts",
+    params(("id" = i64, Path, description = "Host id")),
+    request_body = HostRequest,
+    responses(
+        (status = 200, description = "Updated", body = HostView),
+        (status = 404, description = "No such host", body = super::ErrorBody),
+        (status = 409, description = "Name taken", body = super::ErrorBody),
+        (status = 422, description = "A field is wrong", body = super::ErrorBody),
+    )
+)]
+pub async fn update(
+    State(state): State<AppState>,
+    CurrentUser(user): CurrentUser,
+    Path(id): Path<i64>,
+    ApiJson(body): ApiJson<HostRequest>,
+) -> Result<Json<HostView>, ApiError> {
+    Ok(Json(
+        Hosts::new(state.store)
+            .update(id, &body.into(), &user.actor(), &user.origin())
+            .await
+            .map_err(host_error)?,
+    ))
+}
+
+/// Deletes a host.
+#[utoipa::path(
+    delete, path = "/api/v2/hosts/{id}", tag = "hosts",
+    params(("id" = i64, Path, description = "Host id")),
+    responses(
+        (status = 204, description = "Deleted"),
+        (status = 404, description = "No such host", body = super::ErrorBody),
+    )
+)]
+pub async fn remove(
+    State(state): State<AppState>,
+    CurrentUser(user): CurrentUser,
+    Path(id): Path<i64>,
+) -> Result<StatusCode, ApiError> {
+    Hosts::new(state.store)
+        .delete(id, &user.actor(), &user.origin())
+        .await
+        .map_err(host_error)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Moves a host to another folder.
+#[utoipa::path(
+    post, path = "/api/v2/hosts/{id}/move", tag = "hosts",
+    params(("id" = i64, Path, description = "Host id")),
+    request_body = MoveHostRequest,
+    responses(
+        (status = 200, description = "Moved", body = HostView),
+        (status = 404, description = "No such host", body = super::ErrorBody),
+        (status = 422, description = "No such folder (`fields.folder_id`)", body = super::ErrorBody),
+    )
+)]
+pub async fn move_host(
+    State(state): State<AppState>,
+    CurrentUser(user): CurrentUser,
+    Path(id): Path<i64>,
+    ApiJson(body): ApiJson<MoveHostRequest>,
+) -> Result<Json<HostView>, ApiError> {
+    Ok(Json(
+        Hosts::new(state.store)
+            .move_to(id, body.folder_id, &user.actor(), &user.origin())
+            .await
+            .map_err(host_error)?,
+    ))
+}
+
+/// Enables, disables or pauses a host.
+#[utoipa::path(
+    post, path = "/api/v2/hosts/{id}/state", tag = "hosts",
+    params(("id" = i64, Path, description = "Host id")),
+    request_body = StateRequest,
+    responses(
+        (status = 200, description = "The host in its new state", body = HostView),
+        (status = 404, description = "No such host", body = super::ErrorBody),
+        (status = 422, description = "Note too long", body = super::ErrorBody),
+    )
+)]
+pub async fn set_state(
+    State(state): State<AppState>,
+    CurrentUser(user): CurrentUser,
+    Path(id): Path<i64>,
+    ApiJson(body): ApiJson<StateRequest>,
+) -> Result<Json<HostView>, ApiError> {
+    Ok(Json(
+        Hosts::new(state.store)
+            .set_state(id, body.state, &body.note, &user.actor(), &user.origin())
+            .await
+            .map_err(host_error)?,
+    ))
+}
+
+/// A host's paused periods, newest first.
+#[utoipa::path(
+    get, path = "/api/v2/hosts/{id}/pauses", tag = "hosts",
+    params(("id" = i64, Path, description = "Host id")),
+    responses(
+        (status = 200, description = "Paused periods", body = [PauseView]),
+        (status = 404, description = "No such host", body = super::ErrorBody),
+    )
+)]
+pub async fn pauses(
+    State(state): State<AppState>,
+    _user: CurrentUser,
+    Path(id): Path<i64>,
+) -> Result<Json<Vec<PauseView>>, ApiError> {
+    Ok(Json(
+        Hosts::new(state.store).pauses(id).await.map_err(host_error)?,
+    ))
+}
+
+/// Every inherited setting for this host: its value and where it comes
+/// from (the host, a folder, or the global default).
+#[utoipa::path(
+    get, path = "/api/v2/hosts/{id}/settings", tag = "hosts",
+    params(("id" = i64, Path, description = "Host id")),
+    responses(
+        (status = 200, description = "Settings and their sources", body = [EffectiveSetting]),
+        (status = 404, description = "No such host", body = super::ErrorBody),
+    )
+)]
+pub async fn settings(
+    State(state): State<AppState>,
+    _user: CurrentUser,
+    Path(id): Path<i64>,
+) -> Result<Json<Vec<EffectiveSetting>>, ApiError> {
+    Ok(Json(
+        Hosts::new(state.store)
+            .effective_settings(id)
+            .await
+            .map_err(host_error)?,
+    ))
+}
+
+/// Overrides a setting on this host.
+#[utoipa::path(
+    put, path = "/api/v2/hosts/{id}/settings/{key}", tag = "hosts",
+    params(
+        ("id" = i64, Path, description = "Host id"),
+        ("key" = String, Path, description = "Setting key, e.g. check.interval_seconds"),
+    ),
+    request_body = HostSettingRequest,
+    responses(
+        (status = 204, description = "Set"),
+        (status = 404, description = "No such host or setting", body = super::ErrorBody),
+        (status = 422, description = "Value not accepted (`fields.value`)", body = super::ErrorBody),
+    )
+)]
+pub async fn set_setting(
+    State(state): State<AppState>,
+    CurrentUser(user): CurrentUser,
+    Path((id, key)): Path<(i64, String)>,
+    ApiJson(body): ApiJson<HostSettingRequest>,
+) -> Result<StatusCode, ApiError> {
+    Hosts::new(state.store)
+        .set_setting(id, &key, &body.value, &user.actor(), &user.origin())
+        .await
+        .map_err(host_error)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Removes an override, so the host inherits the setting again.
+#[utoipa::path(
+    delete, path = "/api/v2/hosts/{id}/settings/{key}", tag = "hosts",
+    params(
+        ("id" = i64, Path, description = "Host id"),
+        ("key" = String, Path, description = "Setting key"),
+    ),
+    responses(
+        (status = 204, description = "Removed (or was not overridden)"),
+        (status = 404, description = "No such setting", body = super::ErrorBody),
+    )
+)]
+pub async fn unset_setting(
+    State(state): State<AppState>,
+    CurrentUser(user): CurrentUser,
+    Path((id, key)): Path<(i64, String)>,
+) -> Result<StatusCode, ApiError> {
+    Hosts::new(state.store)
+        .unset_setting(id, &key, &user.actor(), &user.origin())
+        .await
+        .map_err(host_error)?;
+    Ok(StatusCode::NO_CONTENT)
+}
