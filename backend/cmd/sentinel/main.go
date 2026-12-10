@@ -422,7 +422,7 @@ func run() error {
 	api.RegisterIncidentRoutes(v1, incidentService, monitorService, siteService, db)
 	api.RegisterMonitorGroupRoutes(v1, monitorService, incidentService)
 	api.RegisterMonitorSharingRoutes(v1, monitorService, authService)
-	api.RegisterStatusPageRoutes(v1, statusPageService, incidentService)
+	api.RegisterStatusPageRoutes(v1, statusPageService, incidentService, monitorService, auditService, authService)
 	api.RegisterNotificationRoutes(v1, notificationManager, monitorService, agentService, deviceService, siteService, authService)
 	api.RegisterSettingsRoutes(v1, settingsService, models.DefaultMonitorCheckInterval, authService, reportScheduler)
 	api.RegisterSSLCertificateRoutes(v1, sslChecker, authService)

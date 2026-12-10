@@ -43,7 +43,7 @@ func uptimePercent(ctx context.Context, incidentService *services.IncidentServic
 }
 
 // CreateStatusPageHandler handles POST /api/v1/status-pages.
-func CreateStatusPageHandler(statusPageService *services.StatusPageService) gin.HandlerFunc {
+func CreateStatusPageHandler(statusPageService *services.StatusPageService, audit auditRecorder) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		var page models.StatusPage
 		if err := c.ShouldBindJSON(&page); err != nil {
@@ -57,6 +57,7 @@ func CreateStatusPageHandler(statusPageService *services.StatusPageService) gin.
 			return
 		}
 
+		recordStatusPageAudit(c, audit, models.ActionStatusPageCreated, &created.ID, created.Slug, map[string]any{"published": created.Published})
 		log.Printf("Status page created: %s", created.Slug)
 		respondSuccess(c, http.StatusCreated, created)
 	}
@@ -138,7 +139,7 @@ func GetStatusPageHandler(statusPageService *services.StatusPageService, inciden
 }
 
 // UpdateStatusPageHandler handles PUT /api/v1/status-pages/:slug.
-func UpdateStatusPageHandler(statusPageService *services.StatusPageService) gin.HandlerFunc {
+func UpdateStatusPageHandler(statusPageService *services.StatusPageService, audit auditRecorder) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		slug := c.Param("slug")
 
@@ -154,13 +155,15 @@ func UpdateStatusPageHandler(statusPageService *services.StatusPageService) gin.
 			return
 		}
 
+		// Publishing is an update of published, so it is recorded here too.
+		recordStatusPageAudit(c, audit, models.ActionStatusPageUpdated, &updated.ID, updated.Slug, map[string]any{"published": updated.Published})
 		log.Printf("Status page updated: %s", slug)
 		respondSuccess(c, http.StatusOK, updated)
 	}
 }
 
 // DeleteStatusPageHandler handles DELETE /api/v1/status-pages/:slug.
-func DeleteStatusPageHandler(statusPageService *services.StatusPageService) gin.HandlerFunc {
+func DeleteStatusPageHandler(statusPageService *services.StatusPageService, audit auditRecorder) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		slug := c.Param("slug")
 
@@ -169,6 +172,7 @@ func DeleteStatusPageHandler(statusPageService *services.StatusPageService) gin.
 			return
 		}
 
+		recordStatusPageAudit(c, audit, models.ActionStatusPageDeleted, nil, slug, nil)
 		log.Printf("Status page deleted: %s", slug)
 		c.Status(http.StatusNoContent)
 	}
@@ -182,7 +186,7 @@ type addMonitorRequest struct {
 }
 
 // AddMonitorToPageHandler handles POST /api/v1/status-pages/:slug/monitors.
-func AddMonitorToPageHandler(statusPageService *services.StatusPageService) gin.HandlerFunc {
+func AddMonitorToPageHandler(statusPageService *services.StatusPageService, monitorService *services.MonitorService, audit auditRecorder) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		slug := c.Param("slug")
 
@@ -196,12 +200,18 @@ func AddMonitorToPageHandler(statusPageService *services.StatusPageService) gin.
 			respondError(c, http.StatusBadRequest, "invalid monitor_id: must be a UUID")
 			return
 		}
+		// A status page shows a monitor's name and history to whoever can see
+		// the page, so the caller must at least be able to view the monitor.
+		if !authorizeMonitor(c, monitorService, monitorID, "view") {
+			return
+		}
 
 		if err := statusPageService.AddMonitorToPage(c.Request.Context(), slug, monitorID, req.GroupName, req.Position); err != nil {
 			respondError(c, classifyStatusPageError(err), err.Error())
 			return
 		}
 
+		recordStatusPageAudit(c, audit, models.ActionStatusPageMonitorAdded, nil, slug, map[string]any{"monitor_id": monitorID.String()})
 		log.Printf("Monitor added to status page %s", slug)
 		respondSuccess(c, http.StatusCreated, gin.H{
 			"message":    "Monitor added to status page",
@@ -212,7 +222,7 @@ func AddMonitorToPageHandler(statusPageService *services.StatusPageService) gin.
 
 // RemoveMonitorFromPageHandler handles DELETE
 // /api/v1/status-pages/:slug/monitors/:monitor_id.
-func RemoveMonitorFromPageHandler(statusPageService *services.StatusPageService) gin.HandlerFunc {
+func RemoveMonitorFromPageHandler(statusPageService *services.StatusPageService, audit auditRecorder) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		slug := c.Param("slug")
 		monitorID, err := uuid.Parse(c.Param("monitor_id"))
@@ -226,6 +236,7 @@ func RemoveMonitorFromPageHandler(statusPageService *services.StatusPageService)
 			return
 		}
 
+		recordStatusPageAudit(c, audit, models.ActionStatusPageMonitorRemoved, nil, slug, map[string]any{"monitor_id": monitorID.String()})
 		log.Printf("Monitor removed from status page %s", slug)
 		c.Status(http.StatusNoContent)
 	}
@@ -359,18 +370,35 @@ func GetPublicStatusPageHandler(
 	}
 }
 
-// RegisterStatusPageRoutes mounts the admin status-page routes under the given
-// group's /status-pages path (so auth middleware on the group applies to them).
-func RegisterStatusPageRoutes(rg *gin.RouterGroup, statusPageService *services.StatusPageService, incidentService *services.IncidentService) {
+// RegisterStatusPageRoutes mounts the status-page routes under the given
+// group's /status-pages path. Any signed-in user may list and view pages
+// (they exist to be shared); creating, changing, publishing and deleting them
+// is for administrators only, and every change is audited.
+func RegisterStatusPageRoutes(rg *gin.RouterGroup, statusPageService *services.StatusPageService, incidentService *services.IncidentService,
+	monitorService *services.MonitorService, audit auditRecorder, users adminChecker) {
 	pages := rg.Group("/status-pages")
-	pages.POST("", CreateStatusPageHandler(statusPageService))
 	pages.GET("", GetStatusPagesHandler(statusPageService))
 	pages.GET("/:slug", GetStatusPageHandler(statusPageService, incidentService))
-	pages.PUT("/:slug", UpdateStatusPageHandler(statusPageService))
-	pages.DELETE("/:slug", DeleteStatusPageHandler(statusPageService))
-	pages.POST("/:slug/monitors", AddMonitorToPageHandler(statusPageService))
-	pages.DELETE("/:slug/monitors/:monitor_id", RemoveMonitorFromPageHandler(statusPageService))
-	pages.PATCH("/:slug/monitors/:monitor_id/position", UpdateMonitorPositionHandler(statusPageService))
+
+	admin := pages.Group("", RequireAdmin(users))
+	admin.POST("", CreateStatusPageHandler(statusPageService, audit))
+	admin.PUT("/:slug", UpdateStatusPageHandler(statusPageService, audit))
+	admin.DELETE("/:slug", DeleteStatusPageHandler(statusPageService, audit))
+	admin.POST("/:slug/monitors", AddMonitorToPageHandler(statusPageService, monitorService, audit))
+	admin.DELETE("/:slug/monitors/:monitor_id", RemoveMonitorFromPageHandler(statusPageService, audit))
+	admin.PATCH("/:slug/monitors/:monitor_id/position", UpdateMonitorPositionHandler(statusPageService))
+}
+
+// recordStatusPageAudit writes one audit entry for a status-page change.
+func recordStatusPageAudit(c *gin.Context, audit auditRecorder, action string, id *uuid.UUID, slug string, extra map[string]any) {
+	if audit == nil {
+		return
+	}
+	summary := map[string]any{"slug": slug}
+	for k, v := range extra {
+		summary[k] = v
+	}
+	audit.Record(c.Request.Context(), actorFrom(c), action, models.ResourceStatusPage, id, models.AuditChanges{Summary: summary})
 }
 
 // RegisterPublicStatusRoutes mounts the unauthenticated public status page JSON

@@ -71,6 +71,12 @@ const (
 	ActionNetToolsSettingsUpdated = "net_tools_settings_updated"
 	ActionUserNetToolsChanged     = "user_net_tools_changed"
 	ActionAgentToolsChanged       = "agent_tools_changed"
+
+	ActionStatusPageCreated        = "status_page_created"
+	ActionStatusPageUpdated        = "status_page_updated"
+	ActionStatusPageDeleted        = "status_page_deleted"
+	ActionStatusPageMonitorAdded   = "status_page_monitor_added"
+	ActionStatusPageMonitorRemoved = "status_page_monitor_removed"
 )
 
 // Audited resource types.
@@ -98,6 +104,8 @@ const (
 	ResourceSettings = "settings"
 	ResourceUser     = "user"
 	ResourceAgent    = "agent"
+
+	ResourceStatusPage = "status_page"
 )
 
 // AuditChanges is the JSONB detail on an audit entry. For an update it carries
