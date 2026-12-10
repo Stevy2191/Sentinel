@@ -21,8 +21,16 @@ async fn main() -> anyhow::Result<()> {
         tracing::warn!(%var, "unknown setting in the environment, ignored (a typo?)");
     }
 
-    if std::env::args().nth(1).as_deref() == Some("verify-audit-log") {
-        return verify_audit_log(&config).await;
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    match args.first().map(String::as_str) {
+        Some("verify-audit-log") => return verify_audit_log(&config).await,
+        Some("load-breached-passwords") => {
+            return load_breached_passwords(&config, args.get(1).map(String::as_str)).await;
+        }
+        Some(other) => anyhow::bail!(
+            "unknown command {other:?}; commands: verify-audit-log, load-breached-passwords FILE"
+        ),
+        None => {}
     }
 
     // 2. The secret key, before anything can need it.
@@ -89,15 +97,45 @@ async fn main() -> anyhow::Result<()> {
     .context("serving")
 }
 
-/// `sentinel-server verify-audit-log`: checks the audit log's hash chain and
-/// exits non-zero if it is broken. Prints the newest hash to note down.
-async fn verify_audit_log(config: &Config) -> anyhow::Result<()> {
+/// `sentinel-server load-breached-passwords FILE`: loads SHA-1 hashes (one
+/// per line, `HASH` or `HASH:count`; `-` reads standard input) into the
+/// offline breached-password list.
+async fn load_breached_passwords(config: &Config, file: Option<&str>) -> anyhow::Result<()> {
+    let Some(file) = file else {
+        anyhow::bail!("usage: sentinel-server load-breached-passwords FILE (or - for standard input)");
+    };
+    let reader: Box<dyn std::io::BufRead> = if file == "-" {
+        Box::new(std::io::stdin().lock())
+    } else {
+        let f = std::fs::File::open(file).with_context(|| format!("opening {file}"))?;
+        Box::new(std::io::BufReader::new(f))
+    };
+    let store = connect_for_command(config).await?;
+    store.migrate().await?;
+    let actor = sentinel_store::audit::Actor::system("load-breached-passwords");
+    let (read, added, skipped) =
+        sentinel_server::accounts::load_breached_list(&store, reader, &actor).await?;
+    println!(
+        "read {read} lines: {added} new hashes, {skipped} lines skipped (not a SHA-1 hash); \
+         the list now holds {} hashes",
+        store.breached_offline_count().await?
+    );
+    Ok(())
+}
+
+async fn connect_for_command(config: &Config) -> anyhow::Result<Store> {
     let db = DbConfig {
         url: config.database_url.expose_secret().to_owned(),
         max_connections: 2,
         wait: config.database_wait,
     };
-    let store = Store::connect(&db).await?;
+    Ok(Store::connect(&db).await?)
+}
+
+/// `sentinel-server verify-audit-log`: checks the audit log's hash chain and
+/// exits non-zero if it is broken. Prints the newest hash to note down.
+async fn verify_audit_log(config: &Config) -> anyhow::Result<()> {
+    let store = connect_for_command(config).await?;
     match store.verify_audit_chain().await? {
         None => {
             match store.audit_chain_head().await? {

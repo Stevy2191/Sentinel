@@ -12,6 +12,7 @@ pub mod audit;
 pub mod settings;
 #[doc(hidden)]
 pub mod testing;
+pub mod users;
 
 use sqlx::migrate::{MigrateError, Migrator};
 use sqlx::postgres::{PgConnectOptions, PgPool, PgPoolOptions};
@@ -115,6 +116,19 @@ pub enum StoreError {
     /// A query failed.
     #[error("database query failed: {0}")]
     Query(#[from] sqlx::Error),
+}
+
+impl StoreError {
+    /// The constraint or unique index name, if this is a unique violation
+    /// (a duplicate user name, for example).
+    pub fn unique_violation(&self) -> Option<&str> {
+        match self {
+            Self::Query(sqlx::Error::Database(e)) if e.is_unique_violation() => {
+                Some(e.constraint().unwrap_or(""))
+            }
+            _ => None,
+        }
+    }
 }
 
 impl From<MigrateError> for StoreError {

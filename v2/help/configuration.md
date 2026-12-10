@@ -43,6 +43,7 @@ over the variable.)
 | `SENTINEL_SMTP_USERNAME` | `smtp.username` | Sign-in name for the mail server, if it needs one |
 | `SENTINEL_SMTP_PASSWORD` | `smtp.password` | Its password; stored encrypted |
 | `SENTINEL_SMTP_FROM` | `smtp.from` | Sender address, e.g. `sentinel@example.org` |
+| `SENTINEL_BREACHED_PASSWORD_CHECK_ONLINE` | `security.breached_password_check_online` | Check new passwords against the online breach list (default `true`). Set `false` on servers without internet access. See [Local accounts and passwords](local-accounts.md) |
 
 ## The secret key
 

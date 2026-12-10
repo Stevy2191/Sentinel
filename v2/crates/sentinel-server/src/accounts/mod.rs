@@ -1,0 +1,458 @@
+//! Local accounts: creating them, password rules, checking a password at
+//! sign-in with lockout, and changing a password.
+//!
+//! Sessions (B2), MFA (B3) and roles (B6) build on this. Every outcome is
+//! audited; failed sign-ins included. Developer notes:
+//! `v2/docs/dev/accounts.md`; user-facing: `v2/help/local-accounts.md`.
+
+pub mod breach;
+pub mod password;
+
+use secrecy::{ExposeSecret, SecretString};
+use sentinel_store::audit::{self, Actor, ActorKind, AuditEvent, Change, ChangeAction, Origin, Outcome};
+use sentinel_store::users::{self, EMAIL_TAKEN, NewLocalUser, USERNAME_TAKEN, User};
+use sentinel_store::{Store, StoreError};
+use serde_json::json;
+
+use crate::settings::{SettingDef, Settings};
+use breach::{BreachChecker, BreachStatus};
+use password::{HashError, Hasher, PasswordProblem, local_problems};
+
+/// Failed passwords in a row that lock an account.
+pub const LOCK_AFTER_FAILURES: i32 = 10;
+/// How long a lockout lasts.
+pub const LOCK_SECONDS: i64 = 15 * 60;
+/// A new password may not be any of this many recent ones (current included).
+pub const PASSWORD_HISTORY: i64 = 5;
+
+/// Why an account change was refused. Messages are shown to people.
+#[derive(Debug, thiserror::Error)]
+pub enum AccountError {
+    /// The new password breaks a rule.
+    #[error("The password does not meet the rules.")]
+    Password(Vec<PasswordProblem>),
+    /// User names are 1 to 64 letters, digits, `.`, `_`, `@` or `-`.
+    #[error(
+        "Use 1 to 64 letters, digits, dots, dashes, underscores or @ for the user name, \
+         starting with a letter or digit."
+    )]
+    InvalidUsername,
+    /// Not an email address.
+    #[error("Enter an email address such as name@example.org.")]
+    InvalidEmail,
+    /// Display names are at most 128 characters.
+    #[error("Use at most 128 characters for the name.")]
+    InvalidDisplayName,
+    /// Another account has this user name.
+    #[error("Another account already uses this user name.")]
+    UsernameTaken,
+    /// Another account has this email.
+    #[error("Another account already uses this email address.")]
+    EmailTaken,
+    /// No such user.
+    #[error("The account was not found.")]
+    NotFound,
+    /// The account signs in through Active Directory or Microsoft.
+    #[error("This account signs in through its directory; its password is not kept in Sentinel.")]
+    NotLocal,
+    /// Database failure.
+    #[error(transparent)]
+    Store(#[from] StoreError),
+    /// Hashing failure.
+    #[error(transparent)]
+    Hash(#[from] HashError),
+    /// Reading a file failed.
+    #[error("reading the file failed: {0}")]
+    Io(#[from] std::io::Error),
+}
+
+/// What a password check at sign-in found.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PasswordSignIn {
+    /// The password is right. MFA (B3) comes next.
+    Ok(User),
+    /// Wrong user name or password. Say only that.
+    Failed,
+    /// Locked after too many failures; for this many more seconds.
+    Locked(i64),
+    /// The password is right but the account is disabled.
+    Disabled,
+}
+
+/// A new local account.
+#[derive(Debug)]
+pub struct NewAccount<'a> {
+    /// Sign-in name.
+    pub username: &'a str,
+    /// Name shown in the UI (may be empty).
+    pub display_name: &'a str,
+    /// Email, if any.
+    pub email: Option<&'a str>,
+    /// The first password.
+    pub password: &'a SecretString,
+    /// Ask for a new password at the first sign-in (set by an admin).
+    pub must_change_password: bool,
+}
+
+/// Checks a user name: 1 to 64 of `A-Z a-z 0-9 . _ @ -`, starting with a
+/// letter or digit (the database checks the same).
+pub fn valid_username(name: &str) -> bool {
+    let mut chars = name.chars();
+    chars.next().is_some_and(|c| c.is_ascii_alphanumeric())
+        && name.len() <= 64
+        && chars.all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '@' | '-'))
+}
+
+fn valid_email(email: &str) -> bool {
+    email.len() <= 254
+        && !email.chars().any(char::is_whitespace)
+        && email
+            .split_once('@')
+            .is_some_and(|(a, b)| !a.is_empty() && !b.is_empty() && !b.contains('@'))
+}
+
+/// The account service.
+#[derive(Debug, Clone)]
+pub struct Accounts {
+    store: Store,
+    settings: Settings,
+    hasher: Hasher,
+    breach: BreachChecker,
+}
+
+impl Accounts {
+    /// The service with the standard hasher and the public breach API.
+    pub fn new(store: Store, settings: Settings) -> Self {
+        Self::with(store, settings, Hasher::default(), BreachChecker::default())
+    }
+
+    /// The service with a given hasher and breach checker (tests).
+    pub fn with(store: Store, settings: Settings, hasher: Hasher, breach: BreachChecker) -> Self {
+        Self {
+            store,
+            settings,
+            hasher,
+            breach,
+        }
+    }
+
+    async fn online_check(&self) -> bool {
+        let Some(def) = SettingDef::find("security.breached_password_check_online") else {
+            return true;
+        };
+        // On a database error, try online: the stricter choice.
+        self.settings
+            .get(def)
+            .await
+            .ok()
+            .and_then(|v| v.as_bool())
+            .unwrap_or(true)
+    }
+
+    /// Checks a new password against every rule but reuse. The returned
+    /// status says whether the breach lists could be checked, so the UI can
+    /// say "not checked" when they could not.
+    pub async fn check_new_password(
+        &self,
+        username: &str,
+        password: &SecretString,
+    ) -> (Vec<PasswordProblem>, BreachStatus) {
+        let mut problems = local_problems(username, password.expose_secret());
+        if problems.contains(&PasswordProblem::TooLong) {
+            return (problems, BreachStatus::NotChecked);
+        }
+        let status = self
+            .breach
+            .check(&self.store, password, self.online_check().await)
+            .await;
+        if status == BreachStatus::Breached {
+            problems.push(PasswordProblem::Breached);
+        }
+        (problems, status)
+    }
+
+    /// Creates a local account. Returns it and whether the password could
+    /// be checked against the breach lists.
+    pub async fn create_local(
+        &self,
+        new: &NewAccount<'_>,
+        actor: &Actor,
+        origin: &Origin,
+    ) -> Result<(User, BreachStatus), AccountError> {
+        let username = new.username.trim();
+        if !valid_username(username) {
+            return Err(AccountError::InvalidUsername);
+        }
+        let email = new.email.map(str::trim).filter(|e| !e.is_empty());
+        if email.is_some_and(|e| !valid_email(e)) {
+            return Err(AccountError::InvalidEmail);
+        }
+        let display_name = new.display_name.trim();
+        if display_name.chars().count() > 128 {
+            return Err(AccountError::InvalidDisplayName);
+        }
+        let (problems, status) = self.check_new_password(username, new.password).await;
+        if !problems.is_empty() {
+            return Err(AccountError::Password(problems));
+        }
+        let hash = self.hasher.hash(new.password).await?;
+
+        let mut tx = self.store.pool().begin().await.map_err(StoreError::from)?;
+        let inserted = users::insert_local(
+            &mut tx,
+            &NewLocalUser {
+                username,
+                display_name,
+                email,
+                password_hash: &hash,
+                must_change_password: new.must_change_password,
+            },
+        )
+        .await;
+        let id = match inserted {
+            Ok(id) => id,
+            Err(e) => {
+                return Err(match e.unique_violation() {
+                    Some(USERNAME_TAKEN) => AccountError::UsernameTaken,
+                    Some(EMAIL_TAKEN) => AccountError::EmailTaken,
+                    _ => e.into(),
+                });
+            }
+        };
+        let user = users::get(&mut tx, id).await?.ok_or(AccountError::NotFound)?;
+        audit::record_change(
+            &mut tx,
+            actor,
+            origin,
+            &Change {
+                object_type: "user",
+                object_id: &id.to_string(),
+                action: ChangeAction::Create,
+                before: None,
+                after: Some(json!(user)),
+            },
+        )
+        .await?;
+        tx.commit().await.map_err(StoreError::from)?;
+        Ok((user, status))
+    }
+
+    /// Checks a user name and password at sign-in, with lockout: after
+    /// [`LOCK_AFTER_FAILURES`] wrong passwords in a row the account is
+    /// locked for [`LOCK_SECONDS`]. Unknown names take as long as known
+    /// ones. Every outcome is audited.
+    pub async fn check_password(
+        &self,
+        username: &str,
+        password: &SecretString,
+        origin: &Origin,
+    ) -> Result<PasswordSignIn, AccountError> {
+        let username = username.trim();
+        let mut conn = self.store.pool().acquire().await.map_err(StoreError::from)?;
+        let record = if valid_username(username) {
+            users::sign_in_record(&mut conn, username).await?
+        } else {
+            None
+        };
+        let Some(record) = record.filter(|r| r.password_hash.is_some()) else {
+            self.hasher.verify_dummy(password).await?;
+            // The name typed is kept only if it looks like a user name, so a
+            // password typed into the wrong box does not land in the log.
+            let shown = if valid_username(username) {
+                username
+            } else {
+                "(not a user name)"
+            };
+            let actor = Actor {
+                kind: ActorKind::User,
+                id: None,
+                name: shown.to_owned(),
+            };
+            self.audit_sign_in(&actor, origin, Outcome::Failure, "unknown_user", json!({}))
+                .await?;
+            return Ok(PasswordSignIn::Failed);
+        };
+        let user = record.user;
+        let actor = Actor::user(user.id, &user.username);
+        if let Some(seconds) = record.locked_for_seconds {
+            self.audit_sign_in(&actor, origin, Outcome::Denied, "locked", json!({}))
+                .await?;
+            return Ok(PasswordSignIn::Locked(seconds));
+        }
+        let stored = record.password_hash.unwrap_or_default();
+        let verified = self.hasher.verify(password, &stored).await?;
+        if !verified.ok {
+            let count =
+                users::record_password_failure(&mut conn, user.id, LOCK_AFTER_FAILURES, LOCK_SECONDS).await?;
+            self.audit_sign_in(&actor, origin, Outcome::Failure, "wrong_password", json!({}))
+                .await?;
+            if let Some(seconds) = count.locked_for_seconds {
+                self.store
+                    .audit(
+                        &actor,
+                        origin,
+                        &AuditEvent {
+                            action: "auth.lockout",
+                            outcome: Outcome::Success,
+                            target: Some(("user", &user.id.to_string())),
+                            detail: json!({ "failures": LOCK_AFTER_FAILURES, "seconds": seconds }),
+                        },
+                    )
+                    .await?;
+            }
+            return Ok(PasswordSignIn::Failed);
+        }
+        if user.disabled {
+            self.audit_sign_in(&actor, origin, Outcome::Denied, "disabled", json!({}))
+                .await?;
+            return Ok(PasswordSignIn::Disabled);
+        }
+        if verified.needs_rehash {
+            let new = self.hasher.hash(password).await?;
+            users::upgrade_password_hash(&mut conn, user.id, &stored, &new).await?;
+        }
+        users::record_sign_in(&mut conn, user.id).await?;
+        self.audit_sign_in(&actor, origin, Outcome::Success, "password", json!({}))
+            .await?;
+        Ok(PasswordSignIn::Ok(user))
+    }
+
+    async fn audit_sign_in(
+        &self,
+        actor: &Actor,
+        origin: &Origin,
+        outcome: Outcome,
+        reason: &str,
+        mut detail: serde_json::Value,
+    ) -> Result<(), StoreError> {
+        detail["reason"] = json!(reason);
+        let target = actor.id.map(|id| id.to_string());
+        self.store
+            .audit(
+                actor,
+                origin,
+                &AuditEvent {
+                    action: "auth.password",
+                    outcome,
+                    target: target.as_deref().map(|id| ("user", id)),
+                    detail,
+                },
+            )
+            .await?;
+        Ok(())
+    }
+
+    /// Sets a new password for a local account, after the caller checked
+    /// who may do it (the user with their current password, or an admin).
+    /// Applies every rule, including no reuse of the last
+    /// [`PASSWORD_HISTORY`] passwords, and ends every session and token of
+    /// the user. `must_change` makes the next sign-in ask for another one
+    /// (an admin reset).
+    pub async fn set_password(
+        &self,
+        user_id: i64,
+        password: &SecretString,
+        must_change: bool,
+        actor: &Actor,
+        origin: &Origin,
+    ) -> Result<BreachStatus, AccountError> {
+        let mut conn = self.store.pool().acquire().await.map_err(StoreError::from)?;
+        let user = users::get(&mut conn, user_id)
+            .await?
+            .ok_or(AccountError::NotFound)?;
+        drop(conn);
+        if user.source != "local" {
+            return Err(AccountError::NotLocal);
+        }
+        let (mut problems, status) = self.check_new_password(&user.username, password).await;
+        if !problems.is_empty() {
+            return Err(AccountError::Password(problems));
+        }
+        let hash = self.hasher.hash(password).await?;
+
+        let mut tx = self.store.pool().begin().await.map_err(StoreError::from)?;
+        let recent = users::password_hashes_for_update(&mut tx, user_id, PASSWORD_HISTORY).await?;
+        if self.hasher.matches_any(password, &recent).await? {
+            problems.push(PasswordProblem::Reused);
+            return Err(AccountError::Password(problems));
+        }
+        users::set_password(&mut tx, user_id, &hash, must_change, PASSWORD_HISTORY).await?;
+        audit::audit(
+            &mut tx,
+            actor,
+            origin,
+            &AuditEvent {
+                action: "user.password_set",
+                outcome: Outcome::Success,
+                target: Some(("user", &user_id.to_string())),
+                detail: json!({ "must_change": must_change, "by_self": actor.id == Some(user_id) }),
+            },
+        )
+        .await?;
+        tx.commit().await.map_err(StoreError::from)?;
+        Ok(status)
+    }
+}
+
+/// Loads SHA-1 hashes (one per line, `HASH` or `HASH:count`) into the
+/// offline breached-password list. Returns (lines read, new hashes,
+/// lines skipped).
+pub async fn load_breached_list(
+    store: &Store,
+    reader: impl std::io::BufRead,
+    actor: &Actor,
+) -> Result<(u64, u64, u64), AccountError> {
+    let mut read = 0u64;
+    let mut added = 0u64;
+    let mut skipped = 0u64;
+    let mut batch = Vec::with_capacity(10_000);
+    let mut conn = store.pool().acquire().await.map_err(StoreError::from)?;
+    for line in reader.lines() {
+        let line = line?;
+        read += 1;
+        match breach::parse_list_line(&line) {
+            Some(h) => batch.push(h),
+            None if line.trim().is_empty() => {}
+            None => skipped += 1,
+        }
+        if batch.len() == 10_000 {
+            added += users::add_breached(&mut conn, &batch).await?;
+            batch.clear();
+        }
+    }
+    if !batch.is_empty() {
+        added += users::add_breached(&mut conn, &batch).await?;
+    }
+    audit::audit(
+        &mut conn,
+        actor,
+        &Origin::default(),
+        &AuditEvent {
+            action: "security.breached_list_loaded",
+            outcome: Outcome::Success,
+            target: None,
+            detail: json!({ "lines": read, "added": added, "skipped": skipped }),
+        },
+    )
+    .await?;
+    Ok((read, added, skipped))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn user_names_and_emails() {
+        for ok in ["admin", "j.smith", "jsmith@example.org", "a", "svc-backup_01"] {
+            assert!(valid_username(ok), "{ok}");
+        }
+        for bad in ["", ".admin", "j smith", "admin;drop", &"a".repeat(65), "é"] {
+            assert!(!valid_username(bad), "{bad}");
+        }
+        assert!(valid_email("noc@example.org"));
+        for bad in ["noc", "@example.org", "noc@", "a b@example.org", "a@b@c"] {
+            assert!(!valid_email(bad), "{bad}");
+        }
+    }
+}
