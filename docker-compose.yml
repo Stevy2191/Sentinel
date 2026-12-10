@@ -134,7 +134,11 @@ services:
       # container.
       HOST_DISK_PATH: ${HOST_DISK_PATH:-/app/migrations}
     ports:
-      - "${BACKEND_PORT:-3001}:3001"
+      # Loopback only by default: browsers and agents reach the API through
+      # the frontend (/api, /agent, /scripts), which sets a clean client
+      # address. Set BACKEND_BIND=0.0.0.0 only if agents must report to this
+      # port directly, and then also set TRUSTED_PROXIES.
+      - "${BACKEND_BIND:-127.0.0.1}:${BACKEND_PORT:-3001}:3001"
     volumes:
       - ./backend/migrations:/app/migrations
       # Generated report PDFs, kept on the host so they survive a container
@@ -189,6 +193,11 @@ services:
       # braces rather than the only thing keeping the frontend alive.
       backend:
         condition: service_healthy
+    environment:
+      # Reverse proxies in front of Sentinel (e.g. Nginx Proxy Manager,
+      # cloudflared), comma-separated IPs or CIDRs. Their X-Forwarded-For is
+      # trusted to find the real client address; nobody else's is.
+      UPSTREAM_PROXIES: ${UPSTREAM_PROXIES:-}
     ports:
       - "${FRONTEND_PORT:-3000}:80"
     restart: unless-stopped
