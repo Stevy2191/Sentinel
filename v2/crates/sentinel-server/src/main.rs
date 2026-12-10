@@ -77,6 +77,7 @@ async fn main() -> anyhow::Result<()> {
         store,
         settings,
         web_dir: Some(config.web_dir.clone()),
+        trusted_proxies: config.trusted_proxies.clone().into(),
     };
 
     // Loopback by default; a reverse proxy or an explicit address exposes it.
@@ -85,12 +86,15 @@ async fn main() -> anyhow::Result<()> {
         .with_context(|| format!("binding {}", config.listen))?;
     tracing::info!(addr = %config.listen, version = sentinel_core::VERSION, "sentinel server listening");
 
-    axum::serve(listener, app(state))
-        .with_graceful_shutdown(async {
-            let _ = tokio::signal::ctrl_c().await;
-        })
-        .await
-        .context("serving")
+    axum::serve(
+        listener,
+        app(state).into_make_service_with_connect_info::<std::net::SocketAddr>(),
+    )
+    .with_graceful_shutdown(async {
+        let _ = tokio::signal::ctrl_c().await;
+    })
+    .await
+    .context("serving")
 }
 
 /// `sentinel-server load-breached-passwords FILE`: loads SHA-1 hashes (one

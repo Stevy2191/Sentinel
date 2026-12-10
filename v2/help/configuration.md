@@ -17,6 +17,7 @@ problem at once, each naming its variable.
 | `SENTINEL_LISTEN` | `127.0.0.1:3101` | Address and port the server listens on. Use `0.0.0.0:3101` in a container |
 | `SENTINEL_SECRETS_DIR` | `/var/lib/sentinel/secrets` | Folder for the secret key file (absolute path) |
 | `SENTINEL_WEB_DIR` | `/usr/share/sentinel/web` | Folder with the built web interface. Without it, Sentinel serves only the API |
+| `SENTINEL_TRUSTED_PROXIES` | `127.0.0.0/8, ::1` | Reverse proxies whose `X-Forwarded-*` headers are believed. See [Running behind a reverse proxy](reverse-proxy.md) |
 | `SENTINEL_SECRET_KEY` | (none) | The secret key itself, instead of the key file. See below |
 
 `SENTINEL_DATABASE_URL` and `SENTINEL_SECRET_KEY` can also be read from a

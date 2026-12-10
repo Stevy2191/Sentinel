@@ -39,6 +39,7 @@ const VARS: &[&str] = &[
     "SENTINEL_SECRET_KEY",
     "SENTINEL_SECRET_KEY_FILE",
     "SENTINEL_WEB_DIR",
+    "SENTINEL_TRUSTED_PROXIES",
 ];
 
 /// A setting's first value, taken from its environment variable.
@@ -83,6 +84,9 @@ pub struct Config {
     pub secrets_dir: PathBuf,
     /// `SENTINEL_WEB_DIR`, default [`DEFAULT_WEB_DIR`]: the built web UI.
     pub web_dir: PathBuf,
+    /// `SENTINEL_TRUSTED_PROXIES`: proxies whose `X-Forwarded-*` headers
+    /// are believed. Default: this machine only (loopback).
+    pub trusted_proxies: Vec<ipnet::IpNet>,
     /// `SENTINEL_SECRET_KEY`; when set, no key file is used.
     pub secret_key: Option<SecretString>,
     /// First values for settings, from their environment variables.
@@ -174,6 +178,17 @@ impl Config {
         }
         let secret_key = secret_var(&vars, "SENTINEL_SECRET_KEY", &mut errors);
         let web_dir = PathBuf::from(get("SENTINEL_WEB_DIR").unwrap_or(DEFAULT_WEB_DIR));
+        let trusted_proxies = match get("SENTINEL_TRUSTED_PROXIES") {
+            None => crate::api::security::default_trusted_proxies(),
+            Some(v) if v.trim().eq_ignore_ascii_case("none") => Vec::new(),
+            Some(v) => parse_networks(v).unwrap_or_else(|bad| {
+                errors.push(format!(
+                    "SENTINEL_TRUSTED_PROXIES: {bad:?} is not an address or network; use a \
+                     comma-separated list such as 10.20.9.5, 172.18.0.0/16, or none"
+                ));
+                Vec::new()
+            }),
+        };
 
         let mut seeds = Vec::new();
         for def in REGISTRY {
@@ -209,11 +224,27 @@ impl Config {
             listen,
             secrets_dir,
             web_dir,
+            trusted_proxies,
             secret_key,
             seeds,
             unknown_vars,
         })
     }
+}
+
+/// Parses `10.20.9.5, 172.18.0.0/16` (single addresses become /32 or
+/// /128). Returns the first bad entry on error.
+fn parse_networks(text: &str) -> Result<Vec<ipnet::IpNet>, String> {
+    text.split(',')
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(|s| {
+            s.parse::<ipnet::IpNet>()
+                .or_else(|_| s.parse::<std::net::IpAddr>().map(ipnet::IpNet::from))
+                .map(|n| n.trunc())
+                .map_err(|_| s.to_owned())
+        })
+        .collect()
 }
 
 /// A secret given either directly (`NAME`) or as a file (`NAME_FILE`).
@@ -324,6 +355,31 @@ mod tests {
         let msg = err.to_string();
         assert!(msg.contains("postgres://"), "{msg}");
         assert!(!msg.contains("hunter2"), "{msg}");
+    }
+
+    #[test]
+    fn trusted_proxies_default_to_loopback_and_can_be_listed() -> anyhow::Result<()> {
+        let c = Config::from_vars(vars(&[URL]))?;
+        let local: std::net::IpAddr = "127.0.0.1".parse()?;
+        let lan: std::net::IpAddr = "10.20.0.1".parse()?;
+        assert!(c.trusted_proxies.iter().any(|n| n.contains(&local)));
+        assert!(!c.trusted_proxies.iter().any(|n| n.contains(&lan)));
+
+        let c = Config::from_vars(vars(&[
+            URL,
+            ("SENTINEL_TRUSTED_PROXIES", "10.20.9.5, 172.18.0.0/16"),
+        ]))?;
+        assert_eq!(c.trusted_proxies.len(), 2);
+        let c = Config::from_vars(vars(&[URL, ("SENTINEL_TRUSTED_PROXIES", "none")]))?;
+        assert!(c.trusted_proxies.is_empty());
+
+        let err = Config::from_vars(vars(&[
+            URL,
+            ("SENTINEL_TRUSTED_PROXIES", "10.20.9.5, proxy.example.org"),
+        ]))
+        .expect_err("bad entry");
+        assert!(err.to_string().contains("proxy.example.org"), "{err}");
+        Ok(())
     }
 
     #[test]

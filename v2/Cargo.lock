@@ -1609,7 +1609,7 @@ dependencies = [
  "once_cell",
  "socket2",
  "tracing",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -1942,6 +1942,7 @@ dependencies = [
  "base64 0.22.1",
  "getrandom 0.4.4",
  "http-body-util",
+ "ipnet",
  "reqwest",
  "secrecy",
  "sentinel-core",
