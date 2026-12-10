@@ -916,6 +916,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "ipnet"
+version = "2.12.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "007d6e6b91097094791302ccc6cd0588e0700ddac5c6829035bcd71eff4dc433"
+
+[[package]]
 name = "itoa"
 version = "1.0.19"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1479,6 +1485,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2",
+ "sqlx",
  "tempfile",
  "thiserror",
  "tokio",
@@ -1493,6 +1500,8 @@ name = "sentinel-store"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "ipnet",
+ "serde",
  "serde_json",
  "sqlx",
  "thiserror",
@@ -1680,6 +1689,7 @@ dependencies = [
  "hashbrown 0.16.1",
  "hashlink",
  "indexmap",
+ "ipnet",
  "log",
  "memchr",
  "percent-encoding",
@@ -1780,6 +1790,7 @@ dependencies = [
  "hex",
  "hkdf",
  "hmac",
+ "ipnet",
  "itoa",
  "log",
  "md-5",

@@ -8,6 +8,7 @@
 use std::str::FromStr;
 use std::time::{Duration, Instant};
 
+pub mod audit;
 pub mod settings;
 #[doc(hidden)]
 pub mod testing;

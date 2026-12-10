@@ -26,6 +26,7 @@ tracing.workspace = true
 tracing-subscriber.workspace = true
 
 [dev-dependencies]
+sqlx.workspace = true
 sentinel-store.workspace = true
 tempfile = "3"
 tower.workspace = true

@@ -20,6 +20,10 @@ async fn main() -> anyhow::Result<()> {
         tracing::warn!(%var, "unknown setting in the environment, ignored (a typo?)");
     }
 
+    if std::env::args().nth(1).as_deref() == Some("verify-audit-log") {
+        return verify_audit_log(&config).await;
+    }
+
     // 2. The secret key, before anything can need it.
     let (key, source) = load_or_create_key(config.secret_key.as_ref(), &config.secrets_dir)?;
     let keys = Arc::new(KeyRing::new(key));
@@ -64,4 +68,35 @@ async fn main() -> anyhow::Result<()> {
         })
         .await
         .context("serving")
+}
+
+/// `sentinel-server verify-audit-log`: checks the audit log's hash chain and
+/// exits non-zero if it is broken. Prints the newest hash to note down.
+async fn verify_audit_log(config: &Config) -> anyhow::Result<()> {
+    let db = DbConfig {
+        url: config.database_url.expose_secret().to_owned(),
+        max_connections: 2,
+        wait: config.database_wait,
+    };
+    let store = Store::connect(&db).await?;
+    match store.verify_audit_chain().await? {
+        None => {
+            match store.audit_chain_head().await? {
+                Some(head) => println!(
+                    "audit log intact: {} entries, newest hash {}",
+                    head.chain_seq, head.hash
+                ),
+                None => println!("audit log intact: no entries yet"),
+            }
+            Ok(())
+        }
+        Some(b) => {
+            let why = match b.problem.as_str() {
+                "gap" => "an entry is missing",
+                "link" => "an entry does not follow the one before it (an earlier entry was rewritten)",
+                _ => "the entry was changed after it was written",
+            };
+            anyhow::bail!("audit log BROKEN at entry {}: {why}", b.chain_seq)
+        }
+    }
 }

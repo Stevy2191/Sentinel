@@ -17,6 +17,8 @@
 use std::sync::Arc;
 
 use secrecy::{ExposeSecret, SecretString};
+use sentinel_store::audit::{Actor, AuditEvent, Change, ChangeAction, Origin, Outcome, audit, record_change};
+use sentinel_store::settings as store_settings;
 use sentinel_store::{Store, StoreError};
 use serde_json::{Value, json};
 
@@ -221,32 +223,80 @@ impl Settings {
     }
 
     /// Refuses to go on when the database's secrets were sealed with
-    /// another key; records the key's fingerprint on first start.
+    /// another key; records the key's fingerprint on first start. Both the
+    /// first registration and a refused key are audited.
     pub async fn check_key(&self) -> Result<(), SettingsError> {
         let loaded = self.keys.key_id();
-        self.store
-            .seed_setting(KEY_ID_SETTING, &json!(loaded), "system")
+        let system = Actor::system("startup");
+        let mut tx = self.store.pool().begin().await.map_err(StoreError::from)?;
+        if store_settings::insert_if_absent(&mut tx, KEY_ID_SETTING, &json!(loaded), "system").await? {
+            audit(
+                &mut tx,
+                &system,
+                &Origin::default(),
+                &AuditEvent {
+                    action: "secrets.key_registered",
+                    outcome: Outcome::Success,
+                    target: None,
+                    detail: json!({ "key_id": loaded }),
+                },
+            )
             .await?;
+        }
+        tx.commit().await.map_err(StoreError::from)?;
+
         let stored = self.store.setting(KEY_ID_SETTING).await?;
         match stored.as_ref().and_then(Value::as_str) {
             Some(s) if s == loaded => Ok(()),
-            other => Err(SettingsError::WrongKey {
-                stored: other.unwrap_or("(unreadable)").to_owned(),
-                loaded,
-            }),
+            other => {
+                let stored = other.unwrap_or("(unreadable)").to_owned();
+                self.store
+                    .audit(
+                        &system,
+                        &Origin::default(),
+                        &AuditEvent {
+                            action: "secrets.key_mismatch",
+                            outcome: Outcome::Denied,
+                            target: None,
+                            detail: json!({ "stored_key_id": stored, "loaded_key_id": loaded }),
+                        },
+                    )
+                    .await?;
+                Err(SettingsError::WrongKey { stored, loaded })
+            }
         }
     }
 
-    /// Stores each seed whose setting has no value yet. Returns the keys
-    /// that were seeded; for the others the stored value wins.
+    /// Stores each seed whose setting has no value yet, recorded as a
+    /// change by the system actor `env`. Returns the keys that were
+    /// seeded; for the others the stored value wins.
     pub async fn apply_seeds(&self, seeds: &[Seed]) -> Result<Vec<&'static str>, SettingsError> {
         let mut seeded = Vec::new();
+        let env = Actor::system("env");
         for seed in seeds {
             let value = match &seed.value {
                 SeedValue::Plain(v) => v.clone(),
                 SeedValue::Secret(s) => self.sealed(seed.def, s.expose_secret())?,
             };
-            if self.store.seed_setting(seed.def.key, &value, "env").await? {
+            let mut tx = self.store.pool().begin().await.map_err(StoreError::from)?;
+            let stored = store_settings::insert_if_absent(&mut tx, seed.def.key, &value, &env.name).await?;
+            if stored {
+                record_change(
+                    &mut tx,
+                    &env,
+                    &Origin::default(),
+                    &Change {
+                        object_type: "setting",
+                        object_id: seed.def.key,
+                        action: ChangeAction::Create,
+                        before: None,
+                        after: Some(json!({ "value": value })),
+                    },
+                )
+                .await?;
+            }
+            tx.commit().await.map_err(StoreError::from)?;
+            if stored {
                 tracing::info!(key = seed.def.key, "setting seeded from the environment");
                 seeded.push(seed.def.key);
             } else {
@@ -292,25 +342,32 @@ impl Settings {
         Ok(Some(self.keys.open_str(&def.context(), sealed)?))
     }
 
-    /// Stores a plain setting after checking it. `by` names who changed it.
-    /// The audit and config-change records arrive with task A4.
-    pub async fn set(&self, def: &'static SettingDef, value: &Value, by: &str) -> Result<(), SettingsError> {
+    /// Stores a plain setting after checking it, with its history and
+    /// audit entry in the same transaction.
+    pub async fn set(
+        &self,
+        def: &'static SettingDef,
+        value: &Value,
+        actor: &Actor,
+        origin: &Origin,
+    ) -> Result<(), SettingsError> {
         if def.secret {
             return Err(SettingsError::Misuse(def.key));
         }
         let value = def
             .validate(value)
             .map_err(|why| SettingsError::Invalid { key: def.key, why })?;
-        self.store.set_setting(def.key, &value, by).await?;
-        Ok(())
+        self.write(def, Some(value), actor, origin).await
     }
 
-    /// Seals and stores a secret setting.
+    /// Seals and stores a secret setting. The history shows that it
+    /// changed, never the value.
     pub async fn set_secret(
         &self,
         def: &'static SettingDef,
         plaintext: &str,
-        by: &str,
+        actor: &Actor,
+        origin: &Origin,
     ) -> Result<(), SettingsError> {
         if !def.secret {
             return Err(SettingsError::Misuse(def.key));
@@ -318,13 +375,55 @@ impl Settings {
         def.parse(plaintext)
             .map_err(|why| SettingsError::Invalid { key: def.key, why })?;
         let value = self.sealed(def, plaintext)?;
-        self.store.set_setting(def.key, &value, by).await?;
-        Ok(())
+        self.write(def, Some(value), actor, origin).await
     }
 
     /// Removes a setting's stored value, so its default applies again.
-    pub async fn reset(&self, def: &'static SettingDef) -> Result<(), SettingsError> {
-        self.store.clear_setting(def.key).await?;
+    pub async fn reset(
+        &self,
+        def: &'static SettingDef,
+        actor: &Actor,
+        origin: &Origin,
+    ) -> Result<(), SettingsError> {
+        self.write(def, None, actor, origin).await
+    }
+
+    /// The one write path: change the row and record it, in one transaction.
+    async fn write(
+        &self,
+        def: &'static SettingDef,
+        value: Option<Value>,
+        actor: &Actor,
+        origin: &Origin,
+    ) -> Result<(), SettingsError> {
+        let mut tx = self.store.pool().begin().await.map_err(StoreError::from)?;
+        let before = store_settings::get_for_update(&mut tx, def.key).await?;
+        let action = match (&before, &value) {
+            (None, None) => return Ok(()),
+            (None, Some(_)) => ChangeAction::Create,
+            (Some(_), Some(_)) => ChangeAction::Update,
+            (Some(_), None) => ChangeAction::Delete,
+        };
+        match &value {
+            Some(v) => store_settings::upsert(&mut tx, def.key, v, &actor.name).await?,
+            None => {
+                store_settings::delete(&mut tx, def.key).await?;
+            }
+        }
+        record_change(
+            &mut tx,
+            actor,
+            origin,
+            &Change {
+                object_type: "setting",
+                object_id: def.key,
+                action,
+                before: before.map(|v| json!({ "value": v })),
+                after: value.map(|v| json!({ "value": v })),
+            },
+        )
+        .await?;
+        tx.commit().await.map_err(StoreError::from)?;
         Ok(())
     }
 

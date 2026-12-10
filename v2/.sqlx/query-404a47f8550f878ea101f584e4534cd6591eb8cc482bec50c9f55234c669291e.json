@@ -1,0 +1,33 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT chain_seq, encode(hash, 'hex') AS \"hash!\" FROM audit_log ORDER BY chain_seq DESC LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "chain_seq",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "audit_log",
+            "name": "chain_seq"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "hash!",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false,
+      null
+    ]
+  },
+  "hash": "404a47f8550f878ea101f584e4534cd6591eb8cc482bec50c9f55234c669291e"
+}
