@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"errors"
 	"log"
 	"net/http"
 	"strings"
@@ -198,6 +199,11 @@ func LoginHandler(authService *services.AuthService) gin.HandlerFunc {
 
 		ctx := c.Request.Context()
 		user, err := authService.VerifyPassword(ctx, req.Username, req.Password)
+		var locked *services.AccountLockedError
+		if errors.As(err, &locked) {
+			respondRateLimited(c, locked.RetryAfter)
+			return
+		}
 		if err != nil {
 			loginIPLimiter.RecordFailure(ip)
 			loginUserLimiter.RecordFailure(userKey)
@@ -220,7 +226,7 @@ func LoginHandler(authService *services.AuthService) gin.HandlerFunc {
 			return
 		}
 
-		token, err := authService.GenerateJWT(user.ID, user.Username, user.IsAdmin)
+		token, err := authService.GenerateJWT(user)
 		if err != nil {
 			respondAuthError(c, http.StatusInternalServerError, "could not issue token")
 			return
@@ -258,10 +264,13 @@ func VerifyMFAHandler(authService *services.AuthService) gin.HandlerFunc {
 			return
 		}
 
-		ok, _ := authService.VerifyMFA(ctx, userID, req.TOTPCode)
-		if !ok {
-			// Fall back to a one-time backup code.
-			ok, _ = authService.VerifyMFABackupCode(ctx, userID, req.TOTPCode)
+		// TOTP (each code once) or a one-time backup code, with the
+		// per-account limit applied whatever IP the guesses come from.
+		ok, err := authService.VerifySecondFactor(ctx, userID, req.TOTPCode)
+		var locked *services.AccountLockedError
+		if errors.As(err, &locked) {
+			respondRateLimited(c, locked.RetryAfter)
+			return
 		}
 		if !ok {
 			mfaLimiter.RecordFailure(mfaKey)
@@ -275,7 +284,7 @@ func VerifyMFAHandler(authService *services.AuthService) gin.HandlerFunc {
 			respondAuthError(c, http.StatusUnauthorized, "user not found")
 			return
 		}
-		token, err := authService.GenerateJWT(userID, username, user.IsAdmin)
+		token, err := authService.GenerateJWT(user)
 		if err != nil {
 			respondAuthError(c, http.StatusInternalServerError, "could not issue token")
 			return
@@ -396,6 +405,36 @@ func LogoutHandler() gin.HandlerFunc {
 	}
 }
 
+// LogoutAllHandler handles POST /api/v1/auth/logout-all (protected): it ends
+// every session the user has, on every device, including this one.
+func LogoutAllHandler(authService *services.AuthService) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		userID, _, _, ok := GetUserFromContext(c)
+		if !ok {
+			respondAuthError(c, http.StatusUnauthorized, "authentication required")
+			return
+		}
+		if err := authService.SignOutEverywhere(c.Request.Context(), userID); err != nil {
+			respondAuthError(c, http.StatusInternalServerError, "could not end sessions")
+			return
+		}
+		clearAuthCookie(c)
+		respondSuccess(c, http.StatusOK, gin.H{"message": "Signed out everywhere"})
+	}
+}
+
+// reissueSession gives the caller a fresh cookie after an action that ended
+// all of the user's sessions (a password change), so they stay signed in here.
+func reissueSession(c *gin.Context, authService *services.AuthService, userID uuid.UUID) {
+	user, err := authService.GetUserByID(c.Request.Context(), userID)
+	if err != nil {
+		return
+	}
+	if token, err := authService.GenerateJWT(user); err == nil {
+		setAuthCookie(c, token, int(authService.JWTExpiry().Seconds()))
+	}
+}
+
 // GetCurrentUserHandler handles GET /api/v1/auth/me (protected).
 func GetCurrentUserHandler(authService *services.AuthService) gin.HandlerFunc {
 	return func(c *gin.Context) {
@@ -450,6 +489,8 @@ func ChangePasswordHandler(authService *services.AuthService) gin.HandlerFunc {
 			respondAuthError(c, http.StatusBadRequest, err.Error())
 			return
 		}
+		// Every other session has ended; keep this one signed in.
+		reissueSession(c, authService, userID)
 		log.Printf("Password changed for: %s", userID)
 		respondSuccess(c, http.StatusOK, gin.H{"message": "Password updated successfully"})
 	}
@@ -483,19 +524,25 @@ func AuthMiddleware(authService *services.AuthService) gin.HandlerFunc {
 			return
 		}
 
-		userIDStr, _ := claims["user_id"].(string)
-		userID, err := uuid.Parse(userIDStr)
+		// Load the account on every request: is_admin comes from the database,
+		// not the token, and a deleted account or a revoked token (password
+		// changed, role changed, signed out everywhere) stops working at once.
+		user, err := authService.UserForToken(c.Request.Context(), claims)
 		if err != nil {
+			msg := "invalid or expired token"
+			if errors.Is(err, services.ErrSessionRevoked) {
+				msg = "session has ended; sign in again"
+			}
 			c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{
 				"success": false,
-				"error":   gin.H{"code": http.StatusUnauthorized, "message": "invalid token subject"},
+				"error":   gin.H{"code": http.StatusUnauthorized, "message": msg},
 			})
 			return
 		}
 
-		c.Set("user_id", userID)
-		c.Set("username", claims["username"])
-		c.Set("is_admin", claims["is_admin"])
+		c.Set("user_id", user.ID)
+		c.Set("username", user.Username)
+		c.Set("is_admin", user.IsAdmin)
 		// When the sign-in ends, for long-lived streams to stop with it.
 		if exp, ok := claims["exp"].(float64); ok {
 			c.Set("token_exp", time.Unix(int64(exp), 0))
@@ -579,5 +626,6 @@ func RegisterAuthRoutes(router *gin.Engine, authService *services.AuthService, s
 	protected.POST("/mfa/disable", DisableMFAHandler(authService))
 	protected.POST("/password", ChangePasswordHandler(authService))
 	protected.POST("/logout", LogoutHandler())
+	protected.POST("/logout-all", LogoutAllHandler(authService))
 	protected.GET("/me", GetCurrentUserHandler(authService))
 }
