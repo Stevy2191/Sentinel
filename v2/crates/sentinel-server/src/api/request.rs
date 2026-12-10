@@ -6,8 +6,9 @@
 //! every log line written while handling the request, so one id finds a
 //! problem in the logs.
 //!
-//! The log line for a request has the method, the path **without** the
-//! query string (queries can hold tokens), the status and the time taken.
+//! The log line for a request has the client address (after trusted-proxy
+//! handling), the method, the path **without** the query string (queries
+//! can hold tokens), the status and the time taken.
 
 use std::time::Instant;
 
@@ -68,7 +69,13 @@ pub async fn middleware(mut req: Request, next: Next) -> Response {
 
     let method = req.method().clone();
     let path = req.uri().path().to_owned();
-    let span = tracing::info_span!("request", request_id = %id, %method, %path);
+    let client = req
+        .extensions()
+        .get::<super::security::ClientInfo>()
+        .and_then(|c| c.ip)
+        .map(|ip| ip.to_string())
+        .unwrap_or_default();
+    let span = tracing::info_span!("request", request_id = %id, %client, %method, %path);
     let started = Instant::now();
 
     let mut res = REQUEST_ID

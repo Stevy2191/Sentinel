@@ -24,7 +24,7 @@ User-facing article: `v2/help/api.md`.
 3. Add it to `routes()` and to `paths(...)` in `ApiDoc`. The test
    `openapi_describes_the_api_and_every_documented_path_is_served` fails if
    a documented path is not routed.
-4. Shared state is `AppState` (store, settings, web dir). Read settings per
+4. Shared state is `AppState` (store, settings, web dir, trusted proxies). Read settings per
    use through `state.settings`.
 
 ## Errors
@@ -42,6 +42,7 @@ One shape everywhere:
 | `Validation(fields)` | 422 | `validation_failed` |
 | `Unauthorized` | 401 | `unauthorized` |
 | `Forbidden` | 403 | `forbidden` |
+| `CrossSite` | 403 | `cross_site_request` (CSRF defense, see `security.md`) |
 | `NotFound(msg)` | 404 | `not_found` |
 | `MethodNotAllowed` | 405 | `method_not_allowed` |
 | `Conflict(msg)` | 409 | `conflict` |

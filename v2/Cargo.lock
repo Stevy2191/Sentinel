@@ -1492,6 +1492,7 @@ dependencies = [
  "base64",
  "getrandom 0.4.4",
  "http-body-util",
+ "ipnet",
  "secrecy",
  "sentinel-core",
  "sentinel-store",

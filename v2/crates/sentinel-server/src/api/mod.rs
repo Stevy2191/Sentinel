@@ -10,13 +10,16 @@
 
 pub mod error;
 pub mod request;
+pub mod security;
 
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::time::Duration;
 
 use axum::extract::{DefaultBodyLimit, State};
 use axum::routing::get;
 use axum::{Json, Router, middleware};
+use ipnet::IpNet;
 use sentinel_core::{Health, HealthState};
 use sentinel_store::Store;
 use utoipa::OpenApi;
@@ -37,6 +40,8 @@ pub struct AppState {
     pub settings: Settings,
     /// Folder of the built web UI, if any.
     pub web_dir: Option<PathBuf>,
+    /// Proxies whose `X-Forwarded-*` headers are believed.
+    pub trusted_proxies: Arc<[IpNet]>,
 }
 
 /// The OpenAPI document. Add every new handler to `paths(...)`.
@@ -70,16 +75,26 @@ pub fn routes() -> Router<AppState> {
         .layer(DefaultBodyLimit::max(MAX_BODY))
 }
 
-/// The whole application: API, liveness check and web UI, with request ids
-/// and logging on every request.
+/// The whole application: API, liveness check and web UI. Layers, from
+/// the outside in: client info (trusted proxies), security headers,
+/// request id and logging, CSRF defense.
 pub fn app(state: AppState) -> Router {
     Router::new()
         // Liveness for container health checks: no database, always fast.
         .route("/health", get(liveness))
         .nest("/api/v2", routes())
         .fallback(crate::web::serve)
-        .with_state(state)
+        .layer(middleware::from_fn_with_state(
+            state.clone(),
+            security::csrf_layer,
+        ))
         .layer(middleware::from_fn(request::middleware))
+        .layer(middleware::from_fn(security::headers_layer))
+        .layer(middleware::from_fn_with_state(
+            state.clone(),
+            security::client_info_layer,
+        ))
+        .with_state(state)
 }
 
 async fn liveness() -> Json<Health> {

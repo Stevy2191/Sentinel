@@ -29,6 +29,7 @@ fn state(web_dir: Option<std::path::PathBuf>) -> Result<AppState> {
         settings: Settings::new(store.clone(), keys),
         store,
         web_dir,
+        trusted_proxies: sentinel_server::api::security::default_trusted_proxies().into(),
     })
 }
 
