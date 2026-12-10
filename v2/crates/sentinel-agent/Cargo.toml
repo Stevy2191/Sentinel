@@ -1,0 +1,14 @@
+[package]
+name = "sentinel-agent"
+description = "Sentinel 2 host agent (Linux and Windows): small, light, pushes to the server"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+sentinel-core.workspace = true
+anyhow.workspace = true
+
+[lints]
+workspace = true
