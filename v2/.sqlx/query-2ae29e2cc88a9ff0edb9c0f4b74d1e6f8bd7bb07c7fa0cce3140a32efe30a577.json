@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE hosts SET name = $2, dns_name = $3, address = $4, addresses = $5, check_mode = $6,\n                check_port = $7, check_target = $8, notes = $9, links = $10, updated_at = now()\n         WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text",
+        "Text",
+        "Inet",
+        "InetArray",
+        "Text",
+        "Int4",
+        "Text",
+        "Text",
+        "Jsonb"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "2ae29e2cc88a9ff0edb9c0f4b74d1e6f8bd7bb07c7fa0cce3140a32efe30a577"
+}

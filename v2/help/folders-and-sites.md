@@ -44,7 +44,7 @@ device profile > global default**.
 - **Move** takes a folder with everything inside it. A folder cannot go
   into itself or one of its own subfolders, and a site cannot end up
   inside another site.
-- **Delete** works only on an empty folder. **All hosts** is never moved
+- **Delete** works only on an empty folder (no folders and no hosts). **All hosts** is never moved
   or deleted.
 - Folder names are unique within the same parent (capitals do not count),
   and cannot contain `/`.

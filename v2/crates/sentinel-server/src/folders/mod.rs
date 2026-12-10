@@ -41,7 +41,7 @@ pub enum FolderError {
     #[error("\"All hosts\" is the top of the tree; it cannot be moved, deleted or made a site.")]
     Root,
     /// The folder still holds folders.
-    #[error("Move or delete the folders inside it first.")]
+    #[error("Move or delete the folders and hosts inside it first.")]
     NotEmpty,
     /// A folder cannot go into itself or below itself.
     #[error("A folder cannot be moved into itself or into one of its own subfolders.")]
@@ -111,8 +111,10 @@ pub struct FolderView {
     pub name: String,
     /// Names from the top, without "All hosts" (`["HQ", "Server room"]`).
     pub path: Vec<String>,
-    /// Notes (Markdown; shown sanitized).
+    /// Notes (Markdown).
     pub notes: String,
+    /// Notes as sanitized HTML, ready to show.
+    pub notes_html: String,
     /// Site details, when the folder is a site.
     pub site: Option<SiteView>,
     /// The site this folder is in (itself, if it is one).
@@ -143,7 +145,7 @@ fn site_of(f: &Folder) -> Option<SiteView> {
 }
 
 /// Builds views for folders, given every folder (for paths and sites).
-fn views(all: &[Folder]) -> Vec<FolderView> {
+pub(crate) fn views(all: &[Folder]) -> Vec<FolderView> {
     let by_id: HashMap<i64, &Folder> = all.iter().map(|f| (f.id, f)).collect();
     all.iter()
         .map(|f| {
@@ -168,6 +170,7 @@ fn views(all: &[Folder]) -> Vec<FolderView> {
                 name: f.name.clone(),
                 path,
                 notes: f.notes.clone(),
+                notes_html: crate::markdown::render(&f.notes),
                 site: site_of(f),
                 site_id,
             }
@@ -450,7 +453,9 @@ impl Folders {
         let mut tx = self.store.pool().begin().await?;
         folders::lock_tree(&mut tx).await?;
         let before = self.view(&mut tx, id).await?;
-        if folders::has_children(&mut tx, id).await? {
+        if folders::has_children(&mut tx, id).await?
+            || sentinel_store::hosts::folder_has_hosts(&mut tx, id).await?
+        {
             return Err(FolderError::NotEmpty);
         }
         folders::delete(&mut tx, id).await?;
@@ -476,28 +481,7 @@ impl Folders {
             return Err(FolderError::NotFound);
         }
         let set = folders::chain_settings(&mut conn, id).await?;
-        Ok(INHERITED
-            .iter()
-            .map(|def| {
-                let here: Vec<_> = set
-                    .iter()
-                    .filter(|s| s.key == def.key)
-                    .map(|s| (s.folder_id, s.folder_name.clone(), s.value.clone()))
-                    .collect();
-                let set_here = here.first().is_some_and(|(fid, _, _)| *fid == id);
-                let (value, source) = resolve::resolve(Layers {
-                    folders: here,
-                    global: (def.default)(),
-                    ..Layers::default()
-                });
-                EffectiveSetting {
-                    key: def.key.to_owned(),
-                    value,
-                    source,
-                    set_here,
-                }
-            })
-            .collect())
+        Ok(effective(&set, &[], Some(id)))
     }
 
     /// Sets an inherited setting on a folder.
@@ -509,19 +493,10 @@ impl Folders {
         actor: &Actor,
         origin: &Origin,
     ) -> Result<(), FolderError> {
-        let def = InheritedDef::find(key).ok_or_else(|| FolderError::UnknownSetting(key.to_owned()))?;
-        let value = def.check(value).map_err(|m| FolderError::Invalid("value", m))?;
         let mut tx = self.store.pool().begin().await?;
+        let value = check_setting(&mut tx, key, value).await?;
         if folders::get(&mut tx, id).await?.is_none() {
             return Err(FolderError::NotFound);
-        }
-        if def.kind == ValueKind::TimeZone
-            && !folders::is_time_zone(&mut tx, value.as_str().unwrap_or_default()).await?
-        {
-            return Err(invalid(
-                "value",
-                "Unknown time zone; use a name such as America/Chicago or Europe/London.",
-            ));
         }
         let before = folders::setting(&mut tx, id, key).await?;
         folders::set_setting(&mut tx, id, key, &value).await?;
@@ -566,6 +541,63 @@ impl Folders {
         tx.commit().await?;
         Ok(true)
     }
+}
+
+/// Every inherited setting's value given the settings on a folder chain
+/// (nearest first) and on a host. `set_here` is true for values set on
+/// `folder` or, when `folder` is `None`, on the host.
+pub(crate) fn effective(
+    set: &[folders::FolderSetting],
+    host: &[(String, Value)],
+    folder: Option<i64>,
+) -> Vec<EffectiveSetting> {
+    INHERITED
+        .iter()
+        .map(|def| {
+            let chain: Vec<_> = set
+                .iter()
+                .filter(|s| s.key == def.key)
+                .map(|s| (s.folder_id, s.folder_name.clone(), s.value.clone()))
+                .collect();
+            let (value, source) = resolve::resolve(Layers {
+                host: host.iter().find(|(k, _)| k == def.key).map(|(_, v)| v.clone()),
+                folders: chain,
+                global: (def.default)(),
+                ..Layers::default()
+            });
+            let set_here = match (&source, folder) {
+                (Source::Folder { folder_id, .. }, Some(f)) => *folder_id == f,
+                (Source::Host, None) => true,
+                _ => false,
+            };
+            EffectiveSetting {
+                key: def.key.to_owned(),
+                value,
+                source,
+                set_here,
+            }
+        })
+        .collect()
+}
+
+/// Checks a value for an inherited setting (the time zone against the
+/// database). Returns the value to store.
+pub(crate) async fn check_setting(
+    conn: &mut sqlx::PgConnection,
+    key: &str,
+    value: &Value,
+) -> Result<Value, FolderError> {
+    let def = InheritedDef::find(key).ok_or_else(|| FolderError::UnknownSetting(key.to_owned()))?;
+    let value = def.check(value).map_err(|m| FolderError::Invalid("value", m))?;
+    if def.kind == ValueKind::TimeZone
+        && !folders::is_time_zone(conn, value.as_str().unwrap_or_default()).await?
+    {
+        return Err(invalid(
+            "value",
+            "Unknown time zone; use a name such as America/Chicago or Europe/London.",
+        ));
+    }
+    Ok(value)
 }
 
 async fn record(

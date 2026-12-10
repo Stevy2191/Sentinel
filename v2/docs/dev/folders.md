@@ -20,8 +20,8 @@ Schema: `migrations/0008_folders.sql`. Tests:
   inside a site**: refused on create, on flagging (an ancestor or
   descendant is a site) and on move. B6 scopes roles by site, so each
   folder has at most one site above it (`FolderView.site_id`).
-- Only empty folders are deleted (C2 adds "and no hosts": `hosts.folder_id`
-  should be `ON DELETE RESTRICT`).
+- Only empty folders (no folders, no hosts) are deleted; `hosts.folder_id`
+  is `ON DELETE RESTRICT` as well.
 - Every tree change (create, update, move, delete) takes
   `folders::lock_tree` (a transaction advisory lock) first, so two moves at
   once cannot make a cycle. Cycle check: the new parent's chain to the root
@@ -43,9 +43,9 @@ rule (most specific first) > folder (nearest first) > device profile
 default > global default**, with a `Source` saying where it came from
 (`{"kind": "folder", "folder_id", "folder_name"}`, `{"kind": "global"}`,
 ...). `Folders::effective_settings` fills the folder and global layers
-from `folders::chain_settings` (one recursive query, nearest first). Later
-tasks fill the other layers: C2 the host override, C5 rules, phase 3
-device profiles. The global default is the registry's default for now;
+from `folders::chain_settings` (one recursive query, nearest first). Hosts fill
+the host layer (`Hosts::effective_settings`, see `hosts.md`); C5 adds
+rules and phase 3 device profiles. The global default is the registry's default for now;
 when a global settings page exists (E-tasks) read it there.
 
 ## API

@@ -11,6 +11,7 @@
 pub mod auth;
 pub mod error;
 pub mod folders;
+pub mod hosts;
 pub mod links;
 pub mod passkeys;
 pub mod request;
@@ -93,7 +94,18 @@ pub struct AppState {
         folders::move_folder,
         folders::settings,
         folders::set_setting,
-        folders::unset_setting
+        folders::unset_setting,
+        hosts::list,
+        hosts::create,
+        hosts::read,
+        hosts::update,
+        hosts::remove,
+        hosts::move_host,
+        hosts::set_state,
+        hosts::pauses,
+        hosts::settings,
+        hosts::set_setting,
+        hosts::unset_setting
     ),
     components(schemas(
         ErrorBody,
@@ -117,6 +129,17 @@ pub struct AppState {
         crate::folders::SiteView,
         crate::folders::EffectiveSetting,
         crate::folders::resolve::Source,
+        hosts::HostRequest,
+        hosts::NewHostRequest,
+        hosts::MoveHostRequest,
+        hosts::StateRequest,
+        hosts::HostSettingRequest,
+        crate::hosts::HostView,
+        crate::hosts::PauseView,
+        crate::hosts::Link,
+        crate::hosts::CheckMode,
+        crate::hosts::CheckTarget,
+        crate::hosts::HostState,
         links::ResetRequest,
         links::TokenRequest,
         links::ResetLinkView,
@@ -133,7 +156,8 @@ pub struct AppState {
     tags(
         (name = "system", description = "Server status and API description"),
         (name = "auth", description = "Signing in and out, sessions and passwords"),
-        (name = "folders", description = "Folders, sites and inherited settings")
+        (name = "folders", description = "Folders, sites and inherited settings"),
+        (name = "hosts", description = "Hosts, their state and settings overridden on a host")
     )
 )]
 pub struct ApiDoc;
@@ -152,6 +176,7 @@ pub fn routes() -> Router<AppState> {
         .route("/openapi.json", get(openapi_json))
         .nest("/auth", auth::routes())
         .nest("/folders", folders::routes())
+        .nest("/hosts", hosts::routes())
         .fallback(not_found)
         .method_not_allowed_fallback(method_not_allowed)
         .layer(DefaultBodyLimit::max(MAX_BODY))

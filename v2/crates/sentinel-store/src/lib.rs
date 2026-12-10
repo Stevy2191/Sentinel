@@ -10,6 +10,7 @@ use std::time::{Duration, Instant};
 
 pub mod audit;
 pub mod folders;
+pub mod hosts;
 pub mod links;
 pub mod mfa;
 pub mod passkeys;
