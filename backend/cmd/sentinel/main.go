@@ -5,8 +5,6 @@ package main
 
 import (
 	"context"
-	"crypto/rand"
-	"encoding/base64"
 	"errors"
 	"fmt"
 	"log"
@@ -116,13 +114,19 @@ func run() error {
 	// Backups dump only tables; say so if anything else has appeared in public.
 	database.WarnNonTableObjects(db)
 
+	// Secrets: env vars win; otherwise generated once and kept in SECRETS_DIR.
+	jwtSecret, err := setupSecrets(context.Background(), db)
+	if err != nil {
+		return err
+	}
+
 	// 3. Services.
 	monitorService := services.NewMonitorService(db)
 	checkService := services.NewCheckService(db)
 	incidentService := services.NewIncidentService(db)
 	statusPageService := services.NewStatusPageService(db)
 	notificationManager := notifications.NewNotificationManager(db)
-	authService := services.NewAuthService(db, resolveJWTSecret())
+	authService := services.NewAuthService(db, jwtSecret)
 	settingsService := services.NewSettingsService(db)
 	// Resolved at each use, not captured here, so an admin editing the base URL
 	// in Settings -> System changes the next email rather than needing a restart.
@@ -1144,25 +1148,6 @@ func getenv(key, fallback string) string {
 		return v
 	}
 	return fallback
-}
-
-// resolveJWTSecret returns JWT_SECRET, or a random per-process secret (with a
-// warning) if it is unset so the server still runs in development.
-func resolveJWTSecret() string {
-	if s := os.Getenv("JWT_SECRET"); s != "" {
-		return s
-	}
-	b := make([]byte, 32)
-	if _, err := rand.Read(b); err != nil {
-		// crypto/rand failing means the OS's secure entropy source is broken.
-		// There is no safe fallback for a JWT signing secret in that state -
-		// continuing with a hardcoded, publicly-known string would let anyone
-		// forge admin tokens. Refuse to start instead.
-		log.Fatalf("FATAL: could not generate a random JWT secret (crypto/rand failed: %v). "+
-			"Set JWT_SECRET explicitly and restart.", err)
-	}
-	log.Printf("WARNING: JWT_SECRET is not set; using a random per-process secret (all sessions reset on restart). Set JWT_SECRET in production.")
-	return base64.StdEncoding.EncodeToString(b)
 }
 
 // resolveTrustedProxies returns the CIDR ranges Gin should trust

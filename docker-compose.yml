@@ -115,6 +115,10 @@ services:
       NTFY_AUTH_TOKEN: ${NTFY_AUTH_TOKEN:-}
       WEBHOOK_URL: ${WEBHOOK_URL:-}
       NOTIFICATION_SECRET_KEY: ${NOTIFICATION_SECRET_KEY:-}
+      # When JWT_SECRET or NOTIFICATION_SECRET_KEY is empty, the backend
+      # generates one on first start and keeps it here (volume below), so
+      # sessions and stored credentials survive restarts.
+      SECRETS_DIR: /var/lib/sentinel/secrets
       # Tuning knobs that previously had no way in from .env.
       DEFAULT_CHECK_INTERVAL: ${DEFAULT_CHECK_INTERVAL:-30}
       REPORT_WORKERS: ${REPORT_WORKERS:-2}
@@ -141,6 +145,10 @@ services:
       # restrictive permissions the backend sets instead of inheriting whatever
       # the host directory allows.
       - sentinel_backups:/var/lib/sentinel/backups
+      # Generated secrets (JWT signing secret, encryption key). Losing this
+      # volume logs everyone out and makes stored credentials unreadable, so
+      # back it up alongside the database backups.
+      - sentinel_secrets:/var/lib/sentinel/secrets
     # CAP_NET_RAW lets the backend open raw ICMP sockets for ping monitor
     # checks and network discovery scans. Without it, both fall back to
     # unprivileged ICMP (if the host's ping_group_range allows it) or a TCP
@@ -226,4 +234,6 @@ volumes:
   # keep their restrictive permissions and are not readable by whoever happens
   # to own the host directory.
   sentinel_backups:
+  # Server-generated secrets; see SECRETS_DIR above.
+  sentinel_secrets:
   postgres_data:

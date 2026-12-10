@@ -34,14 +34,20 @@ Key settings to configure:
 
 - `DB_PASSWORD` — set a strong database password
 - `JWT_SECRET` — a random secret of at least 32 characters (`openssl rand
-  -base64 48`) that signs login sessions. If left unset, Sentinel generates a
-  new one on every restart, which logs everyone out each time the container
-  restarts — set it explicitly for anything beyond a quick local test.
-- `NOTIFICATION_SECRET_KEY` — encrypts the notification secrets Sentinel stores
-  (SMTP password, bot tokens, webhook URLs). Generate it the same way before the
-  first start and never change it. Left empty, the key is derived from
-  `JWT_SECRET`, and then adding one later makes the stored secrets unreadable.
-  `install.sh` generates it on a new install and keeps it when re-run.
+  -base64 48`) that signs login sessions. If left unset, Sentinel generates one
+  on first start and keeps it in the `sentinel_secrets` volume, so sessions
+  survive restarts.
+- `NOTIFICATION_SECRET_KEY` — encrypts the secrets Sentinel stores (SMTP
+  password, bot tokens, webhook URLs, SNMP communities and passwords). Generate
+  it the same way before the first start and never change it. If it is empty
+  and `JWT_SECRET` is set, the key is derived from `JWT_SECRET` (so do not add
+  one later on an existing install). If both are empty, Sentinel generates a
+  key and keeps it in the `sentinel_secrets` volume. There is no built-in
+  default key; an install that used the old one is moved to a real key
+  automatically on the next start. `install.sh` generates both secrets on a new
+  install and keeps them when re-run.
+- Back up the `sentinel_secrets` volume along with your database backups: a
+  backup's stored credentials cannot be read without the key that sealed them.
 - `FRONTEND_PORT` — host port for the web UI (default `3000`; change if it's in use)
 - `BACKEND_PORT` — host port for the API (default `3001`)
 - `TIMEZONE` — your timezone (e.g. `America/Chicago`)
