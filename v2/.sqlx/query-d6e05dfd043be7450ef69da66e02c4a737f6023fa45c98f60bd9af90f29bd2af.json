@@ -1,0 +1,59 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT host_id AS target, group_id, choice_id, (source = 'manual') AS \"manual!\"\n           FROM host_tags WHERE $1::bigint IS NULL OR host_id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "target",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "host_tags",
+            "name": "host_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "group_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "host_tags",
+            "name": "group_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "choice_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "host_tags",
+            "name": "choice_id"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "manual!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      null
+    ]
+  },
+  "hash": "d6e05dfd043be7450ef69da66e02c4a737f6023fa45c98f60bd9af90f29bd2af"
+}

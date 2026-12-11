@@ -14,6 +14,7 @@ pub mod roles;
 pub mod secrets;
 pub mod settings;
 pub mod setup;
+pub mod tags;
 pub mod web;
 
 pub use api::{AppState, app};

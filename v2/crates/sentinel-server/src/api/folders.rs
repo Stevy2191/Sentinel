@@ -23,6 +23,7 @@ pub fn routes() -> Router<AppState> {
         .route("/{id}/move", post(move_folder))
         .route("/{id}/settings", get(settings))
         .route("/{id}/settings/{key}", put(set_setting).delete(unset_setting))
+        .merge(super::tags::folder_routes())
 }
 
 fn folder_error(e: FolderError) -> ApiError {

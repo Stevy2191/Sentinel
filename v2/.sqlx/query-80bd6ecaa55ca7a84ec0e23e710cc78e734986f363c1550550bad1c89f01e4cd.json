@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO host_tags (host_id, group_id, choice_id, source) VALUES ($1, $2, $3, $4)\n         ON CONFLICT (host_id, group_id) DO UPDATE SET choice_id = EXCLUDED.choice_id, source = EXCLUDED.source\n         WHERE $4 = 'manual' OR host_tags.source = 'auto'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8",
+        "Int8",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "80bd6ecaa55ca7a84ec0e23e710cc78e734986f363c1550550bad1c89f01e4cd"
+}

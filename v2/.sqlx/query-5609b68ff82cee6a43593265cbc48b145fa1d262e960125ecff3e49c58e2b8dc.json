@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM host_tags WHERE host_id = $1 AND group_id = $2 AND (NOT $3 OR source = 'auto')",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8",
+        "Bool"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "5609b68ff82cee6a43593265cbc48b145fa1d262e960125ecff3e49c58e2b8dc"
+}

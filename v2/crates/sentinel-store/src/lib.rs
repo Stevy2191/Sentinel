@@ -19,6 +19,7 @@ pub mod passkeys;
 pub mod roles;
 pub mod sessions;
 pub mod settings;
+pub mod tags;
 #[doc(hidden)]
 pub mod testing;
 pub mod users;
