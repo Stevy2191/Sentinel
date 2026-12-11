@@ -306,6 +306,7 @@ Built on Zabbix's notification model, which the owner named as the one to copy.
 | --- | --- | --- | --- | --- |
 | Actions | Each action has conditions (severity, site, folder, host group, tag, host, service name, problem name, time period, acknowledged or not, in downtime or not) combined with and/or or a custom formula | Z | 2 | Must |
 | Operations | Send to users or user groups via chosen media; run a script on the server or an agent; open or update a ticket | Z | 2 | Must |
+| PRISM ticketing | Built-in connector for PRISM (the owner's ticketing system): a problem opens a ticket, updates follow it, and the ticket closes by itself when the problem resolves; a quick return reopens it; PRISM's assign, comment and close come back to Sentinel. Contract: `docs/dev/prism-connector.md` | Owner | 2 | Must |
 | Escalation steps | Steps with from/to and a step duration ("step 1 at 0 min to the network group, step 2 at 15 min to the on-call phone, steps 3 to 5 every 30 min to the IT manager"); stop when acknowledged | Z | 2 | Must |
 | Recovery operations | Separate message and recipients when the problem resolves, with outage duration | Z | 2 | Must |
 | Update operations | Notify when someone acknowledges, comments, changes severity or closes a problem | Z | 2 | Must |
