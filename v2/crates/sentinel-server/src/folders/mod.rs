@@ -56,6 +56,9 @@ pub enum FolderError {
     /// Someone's access (or an open invitation) is limited to this folder.
     #[error("Someone's access is limited to this folder; change their site scope first.")]
     InScope,
+    /// A host group matches on this folder.
+    #[error("The host group \"{0}\" uses this folder; change that group first.")]
+    InHostGroup(String),
     /// The caller's own access is limited to this folder.
     #[error("Your access is limited to this folder, so you cannot move or delete it.")]
     ScopeRoot,
@@ -498,6 +501,13 @@ impl Folders {
         }
         if sentinel_store::roles::folder_scoped(&mut tx, id).await? {
             return Err(FolderError::InScope);
+        }
+        if let Some(g) = sentinel_store::host_groups::using_folder(&mut tx, id)
+            .await?
+            .into_iter()
+            .next()
+        {
+            return Err(FolderError::InHostGroup(g));
         }
         folders::delete(&mut tx, id).await?;
         record(

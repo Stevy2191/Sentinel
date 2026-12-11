@@ -12,6 +12,7 @@ pub mod api_tokens;
 pub mod audit;
 pub mod first_run;
 pub mod folders;
+pub mod host_groups;
 pub mod hosts;
 pub mod labels;
 pub mod links;

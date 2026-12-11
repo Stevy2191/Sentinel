@@ -11,6 +11,7 @@
 pub mod auth;
 pub mod error;
 pub mod folders;
+pub mod host_groups;
 pub mod hosts;
 pub mod links;
 pub mod passkeys;
@@ -127,6 +128,13 @@ pub struct AppState {
         tokens::list,
         tokens::create,
         tokens::revoke,
+        host_groups::list,
+        host_groups::read,
+        host_groups::members,
+        host_groups::create,
+        host_groups::update,
+        host_groups::remove,
+        host_groups::host_groups,
         tags::list_groups,
         tags::create_group,
         tags::update_group,
@@ -209,6 +217,12 @@ pub struct AppState {
         tokens::NewTokenView,
         crate::api_tokens::TokenView,
         crate::access::TokenScope,
+        host_groups::HostGroupRequest,
+        crate::host_groups::ConditionInput,
+        crate::host_groups::ConditionView,
+        crate::host_groups::HostGroupView,
+        crate::host_groups::MemberView,
+        crate::host_groups::GroupRef,
         tags::TagRequest,
         tags::GroupRequest,
         tags::ChoiceRequest,
@@ -234,7 +248,8 @@ pub struct AppState {
         (name = "setup", description = "First-run setup"),
         (name = "users", description = "Users, roles, site scopes and invitations"),
         (name = "tokens", description = "API tokens for scripts"),
-        (name = "tags", description = "Tag groups, host and folder tags, Needs a look")
+        (name = "tags", description = "Tag groups, host and folder tags, Needs a look, labels"),
+        (name = "host-groups", description = "Host groups: hosts by folder, tag, label or picked by hand")
     )
 )]
 pub struct ApiDoc;
@@ -260,6 +275,7 @@ pub fn routes() -> Router<AppState> {
         .nest("/permissions", users::permission_routes())
         .nest("/tokens", tokens::routes())
         .nest("/tags", tags::routes())
+        .nest("/host-groups", host_groups::routes())
         .nest("/labels", tags::label_routes())
         .fallback(not_found)
         .method_not_allowed_fallback(method_not_allowed)

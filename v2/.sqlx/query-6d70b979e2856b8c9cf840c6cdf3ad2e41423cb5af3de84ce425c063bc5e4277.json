@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO host_group_hosts (group_id, host_id) SELECT $1, unnest($2::BIGINT[])",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8Array"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "6d70b979e2856b8c9cf840c6cdf3ad2e41423cb5af3de84ce425c063bc5e4277"
+}
