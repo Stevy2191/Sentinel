@@ -2,8 +2,9 @@
 
 **Tags** sort hosts into fixed choices, such as Role or Criticality. Rules,
 alerts, dashboards, maps and reports use them. Sentinel ships with seven
-groups and fills most of them in for you. (Free `key:value` **labels** come
-in a later update.)
+groups and fills most of them in for you. **Labels** are free `key:value`
+pairs, such as `app:dns` or `rack:B2`, for anything the groups do not
+cover.
 
 ## The built-in groups
 
@@ -17,10 +18,17 @@ in a later update.)
 | **Owner team** | IT, Facilities, Public safety (examples) | You, per folder or per host | Who gets the alert, on-call, ticket queue |
 | **Patch group** | Group A (Tue night), Group B (Sat), Never automatic | You; servers and hypervisors start in Group A | Recurring downtimes while patching |
 
-Coming in the next update: renaming built-in groups and choices, adding
-choices, hiding groups you do not use, **Reset built-ins to defaults**, and
-groups of your own (such as Department: Finance, Courts, Library).
-Built-ins will never be deletable, because rules use them.
+You can rename built-in groups and choices, add choices, and hide a group
+you do not use. Built-ins cannot be deleted, because rules use them.
+**Reset built-ins to defaults** puts their names, order and choices back
+and shows hidden ones again; choices you added and your own groups stay.
+
+## Your own groups
+
+**Your own group** adds a group with any choices, such as Department:
+Finance, Courts, Library. A choice that is still set on hosts or folders
+cannot be removed; change those first. Names cannot start with `~`. Making
+and changing groups needs the **Manage settings** permission.
 
 ## Where a host's tag comes from
 
@@ -50,3 +58,24 @@ When Sentinel is not sure, it does not set the tag. It puts the guess in
 guess on the list. **Dismiss** removes a guess, and Sentinel does not make
 it again. Accepting and dismissing need the **Edit inventory** permission.
 People limited to some sites see only their hosts' guesses.
+
+## Labels
+
+Set labels on a host's page. A key is letters, digits, `_`, `.` or `-` (it
+is saved in lowercase); a value is up to 128 characters. A host has one
+value per key and up to 50 labels of your own. Setting labels needs the
+**Edit inventory** permission.
+
+**Automatic labels** are facts Sentinel detects, and you cannot edit them:
+
+| Label | Set when |
+| --- | --- |
+| `vendor:*` | Detected from sysObjectID or the agent |
+| `os:*` | Detected OS and version family |
+| `model:*` | ENTITY-MIB or the agent's hardware info |
+| `virtual:yes` | The agent sees a hypervisor |
+| `poe:yes` | A PoE budget is found |
+
+They fill in as network and server monitoring detect them. If you set a
+label by hand and Sentinel later detects the same key, the detected value
+replaces yours.

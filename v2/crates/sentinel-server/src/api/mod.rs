@@ -128,6 +128,13 @@ pub struct AppState {
         tokens::create,
         tokens::revoke,
         tags::list_groups,
+        tags::create_group,
+        tags::update_group,
+        tags::delete_group,
+        tags::reset,
+        tags::label_keys,
+        tags::host_labels,
+        tags::set_host_labels,
         tags::needs_a_look,
         tags::accept,
         tags::dismiss,
@@ -203,6 +210,12 @@ pub struct AppState {
         crate::api_tokens::TokenView,
         crate::access::TokenScope,
         tags::TagRequest,
+        tags::GroupRequest,
+        tags::ChoiceRequest,
+        tags::LabelRequest,
+        tags::LabelsRequest,
+        crate::labels::LabelView,
+        crate::labels::LabelKeyView,
         tags::GuessRef,
         tags::AcceptRequest,
         tags::AcceptedView,
@@ -247,6 +260,7 @@ pub fn routes() -> Router<AppState> {
         .nest("/permissions", users::permission_routes())
         .nest("/tokens", tokens::routes())
         .nest("/tags", tags::routes())
+        .nest("/labels", tags::label_routes())
         .fallback(not_found)
         .method_not_allowed_fallback(method_not_allowed)
         .layer(DefaultBodyLimit::max(MAX_BODY))

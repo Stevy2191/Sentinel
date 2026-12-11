@@ -13,6 +13,7 @@ pub mod audit;
 pub mod first_run;
 pub mod folders;
 pub mod hosts;
+pub mod labels;
 pub mod links;
 pub mod mfa;
 pub mod passkeys;

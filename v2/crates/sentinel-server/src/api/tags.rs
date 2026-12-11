@@ -1,6 +1,8 @@
-//! Tags endpoints (task C3): `/api/v2/tags` (groups and "Needs a look"),
-//! and `/api/v2/hosts/{id}/tags`, `/api/v2/folders/{id}/tags`. Everyone
-//! reads what is in their scope; tags on hosts and folders, and accepting
+//! Tags and labels endpoints (task C3): `/api/v2/tags` (groups and "Needs
+//! a look"), `/api/v2/labels`, and `/api/v2/hosts/{id}/tags`,
+//! `/api/v2/hosts/{id}/labels`, `/api/v2/folders/{id}/tags`. Everyone
+//! reads what is in their scope; editing tag groups needs
+//! `settings.manage`; tags and labels on hosts and folders, and accepting
 //! or dismissing guesses, need `inventory.edit`.
 //! Developer notes: `v2/docs/dev/tags.md`.
 
@@ -14,12 +16,15 @@ use utoipa::ToSchema;
 use super::auth::{Caller, field_error};
 use super::{ApiError, ApiJson, AppState};
 use crate::access::{Permission, Scope};
-use crate::tags::{FolderTagView, GroupView, HostTagView, SuggestionView, TagError, Tags};
+use crate::labels::{LabelKeyView, LabelView, Labels};
+use crate::tags::{FolderTagView, GroupInput, GroupView, HostTagView, SuggestionView, TagError, Tags};
 
 /// The `/api/v2/tags` routes.
 pub fn routes() -> Router<AppState> {
     Router::new()
-        .route("/groups", get(list_groups))
+        .route("/groups", get(list_groups).post(create_group))
+        .route("/groups/{id}", put(update_group).delete(delete_group))
+        .route("/reset", post(reset))
         .route("/needs-a-look", get(needs_a_look))
         .route("/needs-a-look/accept", post(accept))
         .route("/needs-a-look/{host_id}/{group_id}", delete(dismiss))
@@ -30,6 +35,12 @@ pub fn host_routes() -> Router<AppState> {
     Router::new()
         .route("/{id}/tags", get(host_tags))
         .route("/{id}/tags/{group_id}", put(set_host_tag).delete(unset_host_tag))
+        .route("/{id}/labels", get(host_labels).put(set_host_labels))
+}
+
+/// The `/api/v2/labels` routes.
+pub fn label_routes() -> Router<AppState> {
+    Router::new().route("/", get(label_keys))
 }
 
 /// Routes merged into `/api/v2/folders`.
@@ -44,8 +55,64 @@ fn tag_error(e: TagError) -> ApiError {
     match e {
         TagError::NotFound(_) => ApiError::NotFound(e.to_string()),
         TagError::Invalid(field, msg) => field_error(field, &msg),
+        TagError::Taken(_) | TagError::BuiltIn | TagError::InUse(_) => ApiError::Conflict(e.to_string()),
         TagError::Store(e) => ApiError::internal(e),
     }
+}
+
+/// A choice in a group request.
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct ChoiceRequest {
+    /// An existing choice's id (to keep or rename it); none for a new one.
+    #[serde(default)]
+    pub id: Option<i64>,
+    /// Name (1 to 64 characters).
+    pub name: String,
+}
+
+/// A tag group's editable fields.
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct GroupRequest {
+    /// Name (1 to 64 characters; unique, any case).
+    pub name: String,
+    /// What it drives (at most 500 characters).
+    #[serde(default)]
+    pub description: String,
+    /// Hidden from pickers.
+    #[serde(default)]
+    pub hidden: bool,
+    /// All its choices, in order. Choices left out are deleted (refused
+    /// for built-in choices and choices in use). The Site group takes none.
+    #[serde(default)]
+    pub choices: Vec<ChoiceRequest>,
+}
+
+impl From<GroupRequest> for GroupInput {
+    fn from(r: GroupRequest) -> Self {
+        Self {
+            name: r.name,
+            description: r.description,
+            hidden: r.hidden,
+            choices: r.choices.into_iter().map(|c| (c.id, c.name)).collect(),
+        }
+    }
+}
+
+/// A label to set.
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct LabelRequest {
+    /// Key: 1 to 64 letters, digits, `_`, `.` or `-` (lowercased).
+    pub key: String,
+    /// Value: 1 to 128 characters.
+    pub value: String,
+}
+
+/// A host's own labels.
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct LabelsRequest {
+    /// All of them (at most 50); labels left out are removed. Automatic
+    /// labels are not listed here and stay.
+    pub labels: Vec<LabelRequest>,
 }
 
 /// A tag to set.
@@ -88,6 +155,129 @@ pub async fn list_groups(
     Ok(Json(
         Tags::new(state.store)
             .groups(&user.access.scope)
+            .await
+            .map_err(tag_error)?,
+    ))
+}
+
+/// Makes a tag group of your own.
+#[utoipa::path(post, path = "/api/v2/tags/groups", tag = "tags", request_body = GroupRequest,
+    responses((status = 201, body = GroupView), (status = 403, body = super::ErrorBody),
+              (status = 409, body = super::ErrorBody), (status = 422, body = super::ErrorBody)))]
+pub async fn create_group(
+    State(state): State<AppState>,
+    user: Caller,
+    ApiJson(body): ApiJson<GroupRequest>,
+) -> Result<(StatusCode, Json<GroupView>), ApiError> {
+    user.require(Permission::SettingsManage)?;
+    let g = Tags::new(state.store)
+        .create_group(&body.into(), &user.actor(), &user.origin())
+        .await
+        .map_err(tag_error)?;
+    Ok((StatusCode::CREATED, Json(g)))
+}
+
+/// Renames, describes or hides a group and replaces its choices.
+#[utoipa::path(put, path = "/api/v2/tags/groups/{id}", tag = "tags", request_body = GroupRequest,
+    params(("id" = i64, Path, description = "Group id")),
+    responses((status = 200, body = GroupView), (status = 403, body = super::ErrorBody),
+              (status = 404, body = super::ErrorBody), (status = 409, body = super::ErrorBody),
+              (status = 422, body = super::ErrorBody)))]
+pub async fn update_group(
+    State(state): State<AppState>,
+    user: Caller,
+    Path(id): Path<i64>,
+    ApiJson(body): ApiJson<GroupRequest>,
+) -> Result<Json<GroupView>, ApiError> {
+    user.require(Permission::SettingsManage)?;
+    Ok(Json(
+        Tags::new(state.store)
+            .update_group(id, &body.into(), &user.actor(), &user.origin())
+            .await
+            .map_err(tag_error)?,
+    ))
+}
+
+/// Deletes a group of your own (built-ins: 409).
+#[utoipa::path(delete, path = "/api/v2/tags/groups/{id}", tag = "tags",
+    params(("id" = i64, Path, description = "Group id")),
+    responses((status = 204), (status = 403, body = super::ErrorBody),
+              (status = 404, body = super::ErrorBody), (status = 409, body = super::ErrorBody)))]
+pub async fn delete_group(
+    State(state): State<AppState>,
+    user: Caller,
+    Path(id): Path<i64>,
+) -> Result<StatusCode, ApiError> {
+    user.require(Permission::SettingsManage)?;
+    Tags::new(state.store)
+        .delete_group(id, &user.actor(), &user.origin())
+        .await
+        .map_err(tag_error)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// "Reset built-ins to defaults": built-in names, descriptions, order and
+/// choices as shipped; your own groups and added choices stay.
+#[utoipa::path(post, path = "/api/v2/tags/reset", tag = "tags",
+    responses((status = 204), (status = 403, body = super::ErrorBody)))]
+pub async fn reset(State(state): State<AppState>, user: Caller) -> Result<StatusCode, ApiError> {
+    user.require(Permission::SettingsManage)?;
+    Tags::new(state.store)
+        .reset_built_ins(&user.actor(), &user.origin())
+        .await
+        .map_err(tag_error)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Every label key on hosts in your scope, with its values, and the
+/// automatic keys Sentinel sets.
+#[utoipa::path(get, path = "/api/v2/labels", tag = "tags",
+    responses((status = 200, body = [LabelKeyView]), (status = 401, body = super::ErrorBody)))]
+pub async fn label_keys(
+    State(state): State<AppState>,
+    user: Caller,
+) -> Result<Json<Vec<LabelKeyView>>, ApiError> {
+    Ok(Json(
+        Labels::new(state.store)
+            .keys(&user.access.scope)
+            .await
+            .map_err(tag_error)?,
+    ))
+}
+
+/// A host's labels.
+#[utoipa::path(get, path = "/api/v2/hosts/{id}/labels", tag = "tags",
+    params(("id" = i64, Path, description = "Host id")),
+    responses((status = 200, body = [LabelView]), (status = 404, body = super::ErrorBody)))]
+pub async fn host_labels(
+    State(state): State<AppState>,
+    user: Caller,
+    Path(id): Path<i64>,
+) -> Result<Json<Vec<LabelView>>, ApiError> {
+    Ok(Json(
+        Labels::new(state.store)
+            .host_labels(&user.access.scope, id)
+            .await
+            .map_err(tag_error)?,
+    ))
+}
+
+/// Replaces a host's own labels; automatic labels stay.
+#[utoipa::path(put, path = "/api/v2/hosts/{id}/labels", tag = "tags", request_body = LabelsRequest,
+    params(("id" = i64, Path, description = "Host id")),
+    responses((status = 200, body = [LabelView]), (status = 403, body = super::ErrorBody),
+              (status = 404, body = super::ErrorBody), (status = 422, body = super::ErrorBody)))]
+pub async fn set_host_labels(
+    State(state): State<AppState>,
+    user: Caller,
+    Path(id): Path<i64>,
+    ApiJson(body): ApiJson<LabelsRequest>,
+) -> Result<Json<Vec<LabelView>>, ApiError> {
+    user.require(Permission::InventoryEdit)?;
+    let input: Vec<_> = body.labels.into_iter().map(|l| (l.key, l.value)).collect();
+    Ok(Json(
+        Labels::new(state.store)
+            .set_host_labels(&user.access.scope, id, &input, &user.actor(), &user.origin())
             .await
             .map_err(tag_error)?,
     ))

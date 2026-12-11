@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM host_labels WHERE host_id = $1 AND key = $2 AND source = 'auto'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "34c7c075ef8c3cb23b13ee9785e049e28fdb3e3dbc66f60912268c9b5defc442"
+}
