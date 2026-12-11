@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM host_labels WHERE host_id = $1 AND source = 'manual'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "74a4ddae53ccfb944f60e1698531a41a5915802b10eeee54adef83a420ba3650"
+}

@@ -8,6 +8,7 @@ pub mod api_tokens;
 pub mod config;
 pub mod folders;
 pub mod hosts;
+pub mod labels;
 pub mod mail;
 pub mod markdown;
 pub mod roles;

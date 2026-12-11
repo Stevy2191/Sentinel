@@ -13,7 +13,7 @@ use std::collections::HashMap;
 use sentinel_store::audit::{self, Actor, AuditEvent, Origin, Outcome};
 use sentinel_store::folders::{self, Folder};
 use sentinel_store::hosts;
-use sentinel_store::tags::{self, Tag, TagChoice, TagGroup};
+use sentinel_store::tags::{self, CHOICE_NAME_TAKEN, GROUP_NAME_TAKEN, Tag, TagChoice, TagGroup};
 use sentinel_store::{Store, StoreError};
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -31,6 +31,15 @@ pub enum TagError {
     /// A field is wrong: (field, message).
     #[error("{1}")]
     Invalid(&'static str, String),
+    /// Another group or choice has this name.
+    #[error("{0}")]
+    Taken(&'static str),
+    /// Built-in groups and choices stay.
+    #[error("Built-in groups and choices cannot be deleted; rename or hide them instead.")]
+    BuiltIn,
+    /// A choice to delete is still used.
+    #[error("The choice \"{0}\" is still set on hosts or folders; change those first.")]
+    InUse(String),
     /// Database failure.
     #[error(transparent)]
     Store(#[from] StoreError),
@@ -44,6 +53,14 @@ impl From<sqlx::Error> for TagError {
 
 fn invalid(field: &'static str, msg: &str) -> TagError {
     TagError::Invalid(field, msg.to_owned())
+}
+
+fn taken(e: StoreError) -> TagError {
+    match e.unique_violation() {
+        Some(GROUP_NAME_TAKEN) => TagError::Taken("Another tag group already has this name."),
+        Some(CHOICE_NAME_TAKEN) => TagError::Taken("Two choices in a group cannot have the same name."),
+        _ => e.into(),
+    }
 }
 
 /// Where a host's tag comes from.
@@ -402,6 +419,61 @@ async fn autofill_folder(conn: &mut PgConnection, folder: i64) -> Result<(), Tag
     Ok(())
 }
 
+/// A group as given by a person.
+#[derive(Debug, Clone, Default)]
+pub struct GroupInput {
+    /// Name.
+    pub name: String,
+    /// What it drives.
+    pub description: String,
+    /// Hidden from pickers.
+    pub hidden: bool,
+    /// Choices in order: `(existing id, name)`; choices left out are
+    /// deleted (if unused and not built in).
+    pub choices: Vec<(Option<i64>, String)>,
+}
+
+fn check_name(field: &'static str, name: &str) -> Result<String, TagError> {
+    let name = name.trim();
+    let n = name.chars().count();
+    if n == 0 || n > 64 || name.chars().any(char::is_control) {
+        return Err(invalid(field, "Use 1 to 64 characters."));
+    }
+    if name.starts_with('~') {
+        return Err(invalid(field, "Names cannot start with \"~\"."));
+    }
+    Ok(name.to_owned())
+}
+
+fn check_group(input: &GroupInput) -> Result<GroupInput, TagError> {
+    let description = input.description.trim().to_owned();
+    if description.chars().count() > 500 {
+        return Err(invalid("description", "Use at most 500 characters."));
+    }
+    if input.choices.len() > 100 {
+        return Err(invalid("choices", "A group can have at most 100 choices."));
+    }
+    let mut choices = Vec::new();
+    for (id, name) in &input.choices {
+        let name = check_name("choices", name)?;
+        if choices
+            .iter()
+            .any(|(_, n): &(Option<i64>, String)| n.eq_ignore_ascii_case(&name))
+        {
+            return Err(TagError::Taken(
+                "Two choices in a group cannot have the same name.",
+            ));
+        }
+        choices.push((*id, name));
+    }
+    Ok(GroupInput {
+        name: check_name("name", &input.name)?,
+        description,
+        hidden: input.hidden,
+        choices,
+    })
+}
+
 async fn audit_tag(
     conn: &mut PgConnection,
     actor: &Actor,
@@ -499,6 +571,179 @@ impl Tags {
                 }
             })
             .collect())
+    }
+
+    async fn group_view(&self, id: i64) -> Result<GroupView, TagError> {
+        self.groups(&Scope::All)
+            .await?
+            .into_iter()
+            .find(|g| g.id == id)
+            .ok_or(TagError::NotFound("The tag group"))
+    }
+
+    /// Makes a group of your own.
+    pub async fn create_group(
+        &self,
+        input: &GroupInput,
+        actor: &Actor,
+        origin: &Origin,
+    ) -> Result<GroupView, TagError> {
+        let input = check_group(input)?;
+        let mut tx = self.store.pool().begin().await?;
+        tags::lock(&mut tx).await?;
+        let id = tags::insert_group(&mut tx, &input.name, &input.description)
+            .await
+            .map_err(taken)?;
+        tags::update_group(&mut tx, id, &input.name, &input.description, input.hidden).await?;
+        for (i, (_, name)) in input.choices.iter().enumerate() {
+            tags::insert_choice(&mut tx, id, name, pos(i))
+                .await
+                .map_err(taken)?;
+        }
+        let detail =
+            json!({ "name": input.name, "choices": input.choices.iter().map(|c| &c.1).collect::<Vec<_>>() });
+        audit_tag(
+            &mut tx,
+            actor,
+            origin,
+            "tags.group.create",
+            ("tag_group", id.to_string()),
+            detail,
+        )
+        .await?;
+        tx.commit().await?;
+        self.group_view(id).await
+    }
+
+    /// Renames, describes or hides a group and replaces its choices.
+    /// Built-in choices and choices in use cannot be removed; the Site
+    /// group's choices are its sites, so it takes none.
+    pub async fn update_group(
+        &self,
+        id: i64,
+        input: &GroupInput,
+        actor: &Actor,
+        origin: &Origin,
+    ) -> Result<GroupView, TagError> {
+        let input = check_group(input)?;
+        let mut tx = self.store.pool().begin().await?;
+        tags::lock(&mut tx).await?;
+        let snap = Snapshot::load(&mut tx, NO_HOST).await?;
+        let group = snap
+            .groups
+            .iter()
+            .find(|g| g.id == id)
+            .ok_or(TagError::NotFound("The tag group"))?;
+        let site = group.built_in.as_deref() == Some("site");
+        if site && !input.choices.is_empty() {
+            return Err(invalid(
+                "choices",
+                "Site choices are your sites; change them in Folders and sites.",
+            ));
+        }
+        tags::update_group(&mut tx, id, &input.name, &input.description, input.hidden)
+            .await
+            .map_err(taken)?;
+        if !site {
+            let current: Vec<_> = snap.choices.iter().filter(|c| c.group_id == id).collect();
+            for c in &current {
+                if input.choices.iter().any(|(cid, _)| *cid == Some(c.id)) {
+                    continue;
+                }
+                if c.built_in.is_some() {
+                    return Err(TagError::BuiltIn);
+                }
+                if tags::choice_in_use(&mut tx, c.id).await? {
+                    return Err(TagError::InUse(c.name.clone()));
+                }
+                tags::delete_choice(&mut tx, c.id).await?;
+            }
+            // Park kept names first so swaps and renames cannot collide.
+            for (cid, _) in &input.choices {
+                if let Some(cid) = cid {
+                    if !current.iter().any(|c| c.id == *cid) {
+                        return Err(invalid("choices", "A choice id is not in this group."));
+                    }
+                    tags::update_choice(&mut tx, *cid, &format!("~{cid}"), 0).await?;
+                }
+            }
+            for (i, (cid, name)) in input.choices.iter().enumerate() {
+                match cid {
+                    Some(cid) => tags::update_choice(&mut tx, *cid, name, pos(i))
+                        .await
+                        .map_err(taken)?,
+                    None => {
+                        tags::insert_choice(&mut tx, id, name, pos(i))
+                            .await
+                            .map_err(taken)?;
+                    }
+                }
+            }
+        }
+        let detail = json!({ "name": input.name, "hidden": input.hidden,
+                             "choices": input.choices.iter().map(|c| &c.1).collect::<Vec<_>>() });
+        audit_tag(
+            &mut tx,
+            actor,
+            origin,
+            "tags.group.update",
+            ("tag_group", id.to_string()),
+            detail,
+        )
+        .await?;
+        tx.commit().await?;
+        self.group_view(id).await
+    }
+
+    /// Deletes a group of your own, with its tags.
+    pub async fn delete_group(&self, id: i64, actor: &Actor, origin: &Origin) -> Result<(), TagError> {
+        let mut tx = self.store.pool().begin().await?;
+        tags::lock(&mut tx).await?;
+        let groups = tags::groups(&mut tx).await?;
+        let group = groups
+            .iter()
+            .find(|g| g.id == id)
+            .ok_or(TagError::NotFound("The tag group"))?;
+        if !tags::delete_group(&mut tx, id).await? {
+            return Err(TagError::BuiltIn);
+        }
+        let detail = json!({ "name": group.name });
+        audit_tag(
+            &mut tx,
+            actor,
+            origin,
+            "tags.group.delete",
+            ("tag_group", id.to_string()),
+            detail,
+        )
+        .await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
+    /// "Reset built-ins to defaults": built-in names, descriptions, order
+    /// and choices as shipped, and shown again. Your own groups and the
+    /// choices you added stay (added choices move after the built-in ones).
+    pub async fn reset_built_ins(&self, actor: &Actor, origin: &Origin) -> Result<(), TagError> {
+        let mut tx = self.store.pool().begin().await?;
+        tags::lock(&mut tx).await?;
+        tags::reset_built_ins(&mut tx).await.map_err(|e| match taken(e) {
+            TagError::Taken(_) => TagError::Taken(
+                "One of your own groups or added choices has a built-in name; rename it first.",
+            ),
+            other => other,
+        })?;
+        audit_tag(
+            &mut tx,
+            actor,
+            origin,
+            "tags.reset",
+            ("tag_group", "built-ins".to_owned()),
+            json!({}),
+        )
+        .await?;
+        tx.commit().await?;
+        Ok(())
     }
 
     /// A host's tag in every group.
@@ -758,6 +1003,10 @@ impl Tags {
     }
 }
 
+fn pos(i: usize) -> i32 {
+    i32::try_from(i + 1).unwrap_or(i32::MAX)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -785,5 +1034,22 @@ mod tests {
             ]
         );
         assert_eq!(derived_from_role("printer")[0].1, None);
+    }
+
+    #[test]
+    fn group_input_is_checked() {
+        let ok = check_group(&GroupInput {
+            name: " Department ".to_owned(),
+            choices: vec![(None, "Finance".to_owned()), (None, "Courts".to_owned())],
+            ..GroupInput::default()
+        });
+        assert!(ok.is_ok_and(|g| g.name == "Department"));
+        let dup = check_group(&GroupInput {
+            name: "x".to_owned(),
+            choices: vec![(None, "A".to_owned()), (None, "a".to_owned())],
+            ..GroupInput::default()
+        });
+        assert!(dup.is_err());
+        assert!(check_name("name", "~1").is_err());
     }
 }

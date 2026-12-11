@@ -6,6 +6,11 @@ use sqlx::PgConnection;
 
 use crate::StoreError;
 
+/// Unique index on group names (any case).
+pub const GROUP_NAME_TAKEN: &str = "tag_groups_name";
+/// Unique index on choice names within a group (any case).
+pub const CHOICE_NAME_TAKEN: &str = "tag_choices_name";
+
 /// A tag group.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TagGroup {
@@ -241,6 +246,139 @@ pub async fn dismiss(conn: &mut PgConnection, host: i64, group: i64) -> Result<b
     .execute(&mut *conn)
     .await?;
     Ok(done.rows_affected() == 1)
+}
+
+/// Makes a group of your own; returns its id.
+pub async fn insert_group(conn: &mut PgConnection, name: &str, description: &str) -> Result<i64, StoreError> {
+    Ok(sqlx::query_scalar!(
+        "INSERT INTO tag_groups (name, description, position)
+         VALUES ($1, $2, (SELECT coalesce(max(position), 0) + 1 FROM tag_groups)) RETURNING id",
+        name,
+        description
+    )
+    .fetch_one(&mut *conn)
+    .await?)
+}
+
+/// Renames, describes or hides a group.
+pub async fn update_group(
+    conn: &mut PgConnection,
+    id: i64,
+    name: &str,
+    description: &str,
+    hidden: bool,
+) -> Result<(), StoreError> {
+    sqlx::query!(
+        "UPDATE tag_groups SET name = $2, description = $3, hidden = $4, updated_at = now() WHERE id = $1",
+        id,
+        name,
+        description,
+        hidden
+    )
+    .execute(&mut *conn)
+    .await?;
+    Ok(())
+}
+
+/// Deletes a group of your own (with its choices and tags). False for a
+/// built-in or missing group.
+pub async fn delete_group(conn: &mut PgConnection, id: i64) -> Result<bool, StoreError> {
+    let done = sqlx::query!("DELETE FROM tag_groups WHERE id = $1 AND built_in IS NULL", id)
+        .execute(&mut *conn)
+        .await?;
+    Ok(done.rows_affected() == 1)
+}
+
+/// Adds a choice of your own; returns its id.
+pub async fn insert_choice(
+    conn: &mut PgConnection,
+    group_id: i64,
+    name: &str,
+    position: i32,
+) -> Result<i64, StoreError> {
+    Ok(sqlx::query_scalar!(
+        "INSERT INTO tag_choices (group_id, name, position) VALUES ($1, $2, $3) RETURNING id",
+        group_id,
+        name,
+        position
+    )
+    .fetch_one(&mut *conn)
+    .await?)
+}
+
+/// Renames and moves a choice.
+pub async fn update_choice(
+    conn: &mut PgConnection,
+    id: i64,
+    name: &str,
+    position: i32,
+) -> Result<(), StoreError> {
+    sqlx::query!(
+        "UPDATE tag_choices SET name = $2, position = $3 WHERE id = $1",
+        id,
+        name,
+        position
+    )
+    .execute(&mut *conn)
+    .await?;
+    Ok(())
+}
+
+/// Whether a host or folder has this choice.
+pub async fn choice_in_use(conn: &mut PgConnection, id: i64) -> Result<bool, StoreError> {
+    Ok(sqlx::query_scalar!(
+        r#"SELECT (EXISTS (SELECT 1 FROM host_tags WHERE choice_id = $1)
+                OR EXISTS (SELECT 1 FROM folder_tags WHERE choice_id = $1)) AS "used!""#,
+        id
+    )
+    .fetch_one(&mut *conn)
+    .await?)
+}
+
+/// Deletes a choice (and any guesses of it).
+pub async fn delete_choice(conn: &mut PgConnection, id: i64) -> Result<(), StoreError> {
+    sqlx::query!("DELETE FROM tag_choices WHERE id = $1", id)
+        .execute(&mut *conn)
+        .await?;
+    Ok(())
+}
+
+/// "Reset built-ins to defaults": built-in groups get their shipped name,
+/// description and place back and are shown; built-in choices get their
+/// shipped name and place, and added choices move after them. Fails with a
+/// unique violation if one of your own groups or added choices has taken a
+/// shipped name.
+pub async fn reset_built_ins(conn: &mut PgConnection) -> Result<(), StoreError> {
+    // Park built-in names first so swapped names cannot collide (people
+    // cannot pick names starting with "~").
+    sqlx::query!("UPDATE tag_groups SET name = '~' || id WHERE built_in IS NOT NULL")
+        .execute(&mut *conn)
+        .await?;
+    sqlx::query!("UPDATE tag_choices SET name = '~' || id WHERE built_in IS NOT NULL")
+        .execute(&mut *conn)
+        .await?;
+    // Built-in groups were seeded with position = id.
+    sqlx::query!(
+        "UPDATE tag_groups SET name = shipped_name, description = shipped_description,
+                hidden = false, position = id, updated_at = now()
+         WHERE built_in IS NOT NULL AND shipped_name IS NOT NULL"
+    )
+    .execute(&mut *conn)
+    .await?;
+    sqlx::query!(
+        "UPDATE tag_choices SET name = shipped_name, position = shipped_position
+         WHERE built_in IS NOT NULL AND shipped_name IS NOT NULL AND shipped_position IS NOT NULL"
+    )
+    .execute(&mut *conn)
+    .await?;
+    sqlx::query!(
+        "UPDATE tag_choices SET position = 1000 + position
+         WHERE built_in IS NULL AND position < 1000
+           AND group_id IN (SELECT id FROM tag_groups WHERE built_in IS NOT NULL)"
+    )
+    .execute(&mut *conn)
+    .await?;
+    Ok(())
 }
 
 /// Serializes tag changes (auto-fill reads several tables).

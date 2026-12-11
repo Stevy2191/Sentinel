@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM tag_groups WHERE id = $1 AND built_in IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "438cfecefc03066f2da3f709da7757c177432294d4ed5e7ff8801c714cf2ffd7"
+}

@@ -1,4 +1,5 @@
-//! HTTP tests for host and folder tags and Needs a look (task C3), against a test database (they skip without one; see `scripts/test-db.sh`).
+//! HTTP tests for tag groups, host and folder tags, Needs a look and labels
+//! (task C3), against a test database (they skip without one; see `scripts/test-db.sh`).
 
 use std::net::SocketAddr;
 use std::sync::{Arc, Mutex};
@@ -456,5 +457,227 @@ async fn needs_a_look_guesses_can_be_dismissed_and_are_scoped() -> Result<()> {
         role.body[0]["hosts"].as_u64().unwrap_or(9) + role.body[0]["unset"].as_u64().unwrap_or(9),
         0
     );
+    Ok(())
+}
+
+#[tokio::test]
+async fn groups_can_be_made_changed_and_reset() -> Result<()> {
+    let Some(db) = TestDb::migrated().await? else {
+        return Ok(());
+    };
+    let (state, _) = state(&db).await?;
+    let (_, mut noc) = admin(&state).await?;
+    let (hq, ..) = sites(&mut noc).await?;
+    let shipped = noc.send("GET", "/api/v2/tags/groups", None).await?.body;
+
+    let dept = noc
+        .id(
+            "POST",
+            "/api/v2/tags/groups",
+            json!({"name": "Department", "choices": [{"name": "Finance"}, {"name": "Courts"}]}),
+        )
+        .await?;
+    let r = noc
+        .send("POST", "/api/v2/tags/groups", Some(json!({"name": "department"})))
+        .await?;
+    assert_eq!(r.status, StatusCode::CONFLICT, "{}", r.body);
+    let d = group(&mut noc, "Department").await?;
+    assert_eq!(d["filled_by"], "You pick");
+    noc.send(
+        "PUT",
+        &format!("/api/v2/folders/{hq}/tags/{dept}"),
+        Some(json!({"choice_id": choice(&d, "Courts")})),
+    )
+    .await?;
+    // A choice in use cannot be removed; a free one can be renamed.
+    let r = noc
+        .send(
+            "PUT",
+            &format!("/api/v2/tags/groups/{dept}"),
+            Some(
+                json!({"name": "Department", "choices": [{"id": choice(&d, "Finance"), "name": "Finance"}]}),
+            ),
+        )
+        .await?;
+    assert_eq!(r.status, StatusCode::CONFLICT, "{}", r.body);
+    let r = noc
+        .send(
+            "PUT",
+            &format!("/api/v2/tags/groups/{dept}"),
+            Some(json!({"name": "Department", "choices": [
+                {"id": choice(&d, "Courts"), "name": "Courts"},
+                {"id": choice(&d, "Finance"), "name": "Finance office"},
+                {"name": "Library"}]})),
+        )
+        .await?;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    let names: Vec<_> = r.body["choices"]
+        .as_array()
+        .map(|a| a.iter().map(|c| c["name"].clone()).collect())
+        .unwrap_or_default();
+    assert_eq!(
+        names,
+        vec![json!("Courts"), json!("Finance office"), json!("Library")]
+    );
+
+    // Built-ins: renamed, extended and hidden, never deleted.
+    let role = group(&mut noc, "Role").await?;
+    let mut choices: Vec<Value> = role["choices"]
+        .as_array()
+        .map(|a| {
+            a.iter()
+                .map(|c| json!({"id": c["id"], "name": c["name"]}))
+                .collect()
+        })
+        .unwrap_or_default();
+    choices.push(json!({"name": "badge reader"}));
+    let r = noc
+        .send(
+            "PUT",
+            &format!("/api/v2/tags/groups/{}", role["id"]),
+            Some(json!({"name": "Device role", "hidden": true, "choices": choices.clone()})),
+        )
+        .await?;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    let r = noc
+        .send(
+            "PUT",
+            &format!("/api/v2/tags/groups/{}", role["id"]),
+            Some(json!({"name": "Device role", "choices": &choices[1..]})),
+        )
+        .await?;
+    assert_eq!(r.status, StatusCode::CONFLICT, "{}", r.body);
+    let r = noc
+        .send("DELETE", &format!("/api/v2/tags/groups/{}", role["id"]), None)
+        .await?;
+    assert_eq!(r.status, StatusCode::CONFLICT, "{}", r.body);
+
+    // Reset: built-ins as shipped, plus the added choice; own group stays.
+    let r = noc.send("POST", "/api/v2/tags/reset", None).await?;
+    assert_eq!(r.status, StatusCode::NO_CONTENT, "{}", r.body);
+    let role = group(&mut noc, "Role").await?;
+    assert_eq!(role["hidden"], false);
+    assert_eq!(role["choices"].as_array().map(Vec::len), Some(14));
+    assert!(choice(&role, "badge reader") > 0);
+    let after = noc.send("GET", "/api/v2/tags/groups", None).await?.body;
+    for i in 1..7 {
+        assert_eq!(after[i]["choices"], shipped[i]["choices"], "group {i}");
+        assert_eq!(after[i]["name"], shipped[i]["name"]);
+    }
+    let r = noc
+        .send("DELETE", &format!("/api/v2/tags/groups/{dept}"), None)
+        .await?;
+    assert_eq!(r.status, StatusCode::NO_CONTENT, "{}", r.body);
+
+    // Groups are settings: Operators may not change them.
+    let op = account(&state, "op").await?;
+    noc.send(
+        "PUT",
+        &format!("/api/v2/users/{op}/access"),
+        Some(json!({"role_id": 2, "scope": [hq]})),
+    )
+    .await?;
+    let mut op = sign_in(&state, "op").await?;
+    let r = op
+        .send("POST", "/api/v2/tags/groups", Some(json!({"name": "Mine"})))
+        .await?;
+    assert_eq!(r.status, StatusCode::FORBIDDEN, "{}", r.body);
+    Ok(())
+}
+
+#[tokio::test]
+async fn labels_are_set_by_hand_next_to_automatic_ones() -> Result<()> {
+    let Some(db) = TestDb::migrated().await? else {
+        return Ok(());
+    };
+    let (state, _) = state(&db).await?;
+    let (_, mut noc) = admin(&state).await?;
+    let (hq, _, hq_host, annex_host) = sites(&mut noc).await?;
+    {
+        let mut conn = state.store.pool().acquire().await?;
+        sentinel_store::labels::set_auto(&mut conn, hq_host, "vendor", Some("ExampleNet")).await?;
+    }
+    let path = format!("/api/v2/hosts/{hq_host}/labels");
+    let r = noc
+        .send(
+            "PUT",
+            &path,
+            Some(json!({"labels": [{"key": " Rack ", "value": " B2 "}, {"key": "app", "value": "dns"}]})),
+        )
+        .await?;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    assert_eq!(
+        r.body,
+        json!([
+            {"key": "app", "value": "dns", "automatic": false},
+            {"key": "rack", "value": "B2", "automatic": false},
+            {"key": "vendor", "value": "ExampleNet", "automatic": true}
+        ])
+    );
+    // Automatic keys, bad keys and repeated keys are refused.
+    for bad in [
+        json!([{"key": "vendor", "value": "Other"}]),
+        json!([{"key": "two words", "value": "x"}]),
+        json!([{"key": "a", "value": "1"}, {"key": "A", "value": "2"}]),
+    ] {
+        let r = noc.send("PUT", &path, Some(json!({ "labels": bad }))).await?;
+        assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", r.body);
+    }
+    // Replacing keeps the automatic label.
+    let r = noc
+        .send(
+            "PUT",
+            &path,
+            Some(json!({"labels": [{"key": "app", "value": "dhcp"}]})),
+        )
+        .await?;
+    assert_eq!(r.body.as_array().map(Vec::len), Some(2), "{}", r.body);
+    noc.send(
+        "PUT",
+        &format!("/api/v2/hosts/{annex_host}/labels"),
+        Some(json!({"labels": [{"key": "app", "value": "files"}]})),
+    )
+    .await?;
+    let keys = noc.send("GET", "/api/v2/labels", None).await?.body;
+    let app = keys
+        .as_array()
+        .and_then(|a| a.iter().find(|k| k["key"] == "app"))
+        .cloned()
+        .unwrap_or_default();
+    assert_eq!(app["hosts"], 2);
+    assert_eq!(app["values"], json!(["dhcp", "files"]));
+    let os = keys
+        .as_array()
+        .and_then(|a| a.iter().find(|k| k["key"] == "os"))
+        .cloned()
+        .unwrap_or_default();
+    assert_eq!(
+        (os["automatic"].clone(), os["hosts"].clone()),
+        (json!(true), json!(0))
+    );
+
+    // Someone limited to HQ who may not edit: reads HQ, never Annex.
+    let viewer = account(&state, "viewer").await?;
+    noc.send(
+        "PUT",
+        &format!("/api/v2/users/{viewer}/access"),
+        Some(json!({"role_id": 2, "scope": [hq]})),
+    )
+    .await?;
+    let mut v = sign_in(&state, "viewer").await?;
+    assert_eq!(v.send("GET", &path, None).await?.status, StatusCode::OK);
+    let r = v.send("PUT", &path, Some(json!({"labels": []}))).await?;
+    assert_eq!(r.status, StatusCode::FORBIDDEN, "{}", r.body);
+    let r = v
+        .send("GET", &format!("/api/v2/hosts/{annex_host}/labels"), None)
+        .await?;
+    assert_eq!(r.status, StatusCode::NOT_FOUND, "{}", r.body);
+    let keys = v.send("GET", "/api/v2/labels", None).await?.body;
+    let app = keys
+        .as_array()
+        .and_then(|a| a.iter().find(|k| k["key"] == "app"))
+        .cloned()
+        .unwrap_or_default();
+    assert_eq!(app["values"], json!(["dhcp"]));
     Ok(())
 }

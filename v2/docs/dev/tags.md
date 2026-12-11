@@ -1,8 +1,9 @@
-# Tags (task C3)
+# Tags and labels (task C3)
 
 Code: `crates/sentinel-server/src/tags.rs` (resolution, auto-fill,
-service), `src/api/tags.rs` (endpoints), `crates/sentinel-store/src/tags.rs`,
-`migrations/0013_tags.sql`. Tests: `crates/sentinel-server/tests/tags.rs`.
+group editing), `src/labels.rs`, `src/api/tags.rs` (endpoints for both),
+`crates/sentinel-store/src/tags.rs` and `labels.rs`,
+`migrations/0013_tags.sql` and `0014_host_labels.sql`. Tests: `crates/sentinel-server/tests/tags.rs`.
 User-facing: `v2/help/tags-and-labels.md`.
 
 ## Model
@@ -23,7 +24,22 @@ User-facing: `v2/help/tags-and-labels.md`.
 The shipped groups live only in migration 0013. `shipped_name`,
 `shipped_description` (groups) and `shipped_name`, `shipped_position`
 (choices) keep the shipped values for "Reset built-ins to defaults";
-`filled_by` is the "Filled in by" text.
+`filled_by` is the "Filled in by" text. Built-in groups were seeded with
+`position = id`, which reset uses.
+
+## Editing groups
+
+`Tags::create_group`, `update_group`, `delete_group`, `reset_built_ins`, all
+under `tags::lock` and audited. `update_group` takes the whole choice list:
+listed ids are kept and renamed, entries without an id are added, and
+choices left out are deleted (409 for a built-in or in-use choice). Kept
+choices are first renamed to `~<id>` so swaps cannot hit the unique name
+index, which is why names may not start with `~`. Reset is SQL in
+`sentinel_store::tags::reset_built_ins`: built-in groups and choices park
+their names the same way, then take their `shipped_*` values. Added
+choices move after the built-ins (`position + 1000`). If an own group or
+added choice has taken a shipped name, the unique violation becomes a 409
+asking for a rename. The Site group takes no choices.
 
 ## Resolution (`Snapshot::resolve`)
 
@@ -60,9 +76,23 @@ when sure and call `tags::suggest` when not.
 | `DELETE /tags/needs-a-look/{host_id}/{group_id}` | `inventory.edit` | dismiss |
 | `GET /hosts/{id}/tags`; `PUT`, `DELETE /hosts/{id}/tags/{group_id}` | read; `inventory.edit` | value and `source` per group |
 | `GET /folders/{id}/tags`; `PUT`, `DELETE /folders/{id}/tags/{group_id}` | read; `inventory.edit` | a folder's own tags |
+| `POST /tags/groups`; `PUT`, `DELETE /tags/groups/{id}` | `settings.manage` | `{name, description, hidden, choices: [{id?, name}]}`; the list replaces the choices |
+| `POST /tags/reset` | `settings.manage` | reset built-ins |
+| `GET /labels` | signed in | label keys on hosts in scope with values (at most 100) and host counts, plus the known automatic keys |
+| `GET /hosts/{id}/labels`; `PUT /hosts/{id}/labels` | read; `inventory.edit` | `{labels: [{key, value}]}` replaces the host's own labels |
 
-Out-of-scope hosts and folders are 404. Audit actions: `tags.host.set`,
-`tags.host.dismiss`, `tags.folder.set`.
+Out-of-scope hosts and folders are 404. Audit actions: `tags.group.create`,
+`tags.group.update`, `tags.group.delete`, `tags.reset`, `tags.host.set`,
+`tags.host.dismiss`, `tags.folder.set`, `labels.host.set`.
 
-C3 part 2 adds editing groups (own groups, rename, hide, choices, reset;
-`settings.manage`) and labels.
+## Labels
+
+`host_labels`: one value per `(host_id, key)`, `source` `manual` or `auto`.
+Keys are lowercased `[a-z0-9][a-z0-9_.-]{0,63}`; values are 1 to 128
+characters, trimmed, with no control characters. These checks are in
+`labels::check_label` and in the table's CHECKs. A person may set up to 50
+labels per host, and a key Sentinel sets on that host is refused (422).
+Detection (phases 3 and 5) calls `sentinel_store::labels::set_auto`, which
+replaces a manual label with the same key. `labels::AUTOMATIC` lists the
+known automatic keys and the "Set when" text. Labels are on hosts only;
+host groups (C4) and rules (C5) match on them.
