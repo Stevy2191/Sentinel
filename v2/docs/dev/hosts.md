@@ -49,8 +49,9 @@ disabled and paused hosts.
 ## Settings
 
 `host_settings` is the host layer of the resolver. `Hosts::effective_settings`
-combines it with the folder chain through `folders::effective` (shared with
-folders); `set_here` means "overridden on this host". Values go through the
+uses `rules::Evaluator` (host, rules, folder chain; see `rules.md`);
+`set_here` means "overridden on this host". `HostView.web_link` is the
+resolved `web.link` setting (see `rules.md`). Values go through the
 same checks as folder settings (`folders::check_setting`).
 
 ## API

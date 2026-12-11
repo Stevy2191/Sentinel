@@ -242,6 +242,10 @@ pub struct HostView {
     pub state_note: String,
     /// When the state last changed (RFC 3339, UTC).
     pub state_since: String,
+    /// The host's own web page (from the `web.link` setting), opened in a
+    /// new browser tab straight from the person's computer; none when the
+    /// setting is empty or the host has no address.
+    pub web_link: Option<String>,
 }
 
 /// A paused period.
@@ -296,7 +300,25 @@ fn view(h: &Host, folders: &HashMap<i64, FolderView>) -> HostView {
         state: HostState::parse(&h.state),
         state_note: h.state_note.clone(),
         state_since: h.state_since.clone(),
+        web_link: None,
     }
+}
+
+/// Fills in `web_link` on views.
+async fn add_web_links(conn: &mut sqlx::PgConnection, views: &mut [HostView]) -> Result<(), HostError> {
+    if views.is_empty() {
+        return Ok(());
+    }
+    let eval = crate::rules::Evaluator::load(conn).await?;
+    let hosts: Vec<_> = views
+        .iter()
+        .map(|v| (v.id, v.address.clone(), v.dns_name.clone()))
+        .collect();
+    let mut links = crate::rules::web_links(&eval, &hosts);
+    for v in views {
+        v.web_link = links.remove(&v.id);
+    }
+    Ok(())
 }
 
 /// Checked fields, ready to store.
@@ -515,7 +537,10 @@ impl Hosts {
 
     async fn view(&self, conn: &mut sqlx::PgConnection, id: i64) -> Result<HostView, HostError> {
         let host = hosts::get(conn, id, false).await?.ok_or(HostError::NotFound)?;
-        Ok(view(&host, &folder_views(conn).await?))
+        let mut v = [view(&host, &folder_views(conn).await?)];
+        add_web_links(conn, &mut v).await?;
+        let [v] = v;
+        Ok(v)
     }
 
     /// Hosts matching the filter, by name.
@@ -552,7 +577,7 @@ impl Hosts {
             .as_deref()
             .map(|s| s.trim().to_lowercase())
             .filter(|s| !s.is_empty());
-        Ok(hosts::list(&mut conn)
+        let mut out: Vec<HostView> = hosts::list(&mut conn)
             .await?
             .iter()
             .filter(|h| scope.sees_folder(h.folder_id))
@@ -567,7 +592,9 @@ impl Hosts {
                         || v.addresses.iter().any(|a| a.contains(n))
                 })
             })
-            .collect())
+            .collect();
+        add_web_links(&mut conn, &mut out).await?;
+        Ok(out)
     }
 
     /// One host.
@@ -793,10 +820,11 @@ impl Hosts {
         id: i64,
     ) -> Result<Vec<EffectiveSetting>, HostError> {
         let mut conn = self.store.pool().acquire().await?;
-        let host = in_scope(scope, hosts::get(&mut conn, id, false).await?)?;
-        let chain = folders::chain_settings(&mut conn, host.folder_id).await?;
-        let own = hosts::settings(&mut conn, id).await?;
-        Ok(crate::folders::effective(&chain, &own, None))
+        in_scope(scope, hosts::get(&mut conn, id, false).await?)?;
+        crate::rules::Evaluator::load(&mut conn)
+            .await?
+            .settings(id)
+            .ok_or(HostError::NotFound)
     }
 
     /// Overrides an inherited setting on a host.

@@ -79,6 +79,7 @@ Each row joins its section when the build plan for that phase is written. Phases
 | Inventory history | Every change to an inventory field is kept with a timestamp ("firmware 17.6.4 → 17.9.3 on 2 Nov") | C | 3 | Must |
 | Custom fields | Admin-defined fields (asset tag, owner, warranty end, purchase date, notes) with warranty-expiry service | Z | 3 | Should |
 | Host notes and links | Markdown notes and external links (vendor portal, runbook, Checkmk/NetBox page) on each host | v1 | 1 | Must |
+| Device web page link | Click a device's address to open its own web page in a new browser tab, straight from the person's computer (never through Sentinel). Link format set by folder, rule or host (`web.link`); phase 3 discovery shows it only when the device answers on a web port | Owner | 1 | Must |
 | Enable, disable, pause | Disable stops checks; pause keeps the host but closes its problems and marks it paused (fixes #30) | v1 | 1 | Must |
 | Bulk edit | Change folder, tags, credentials or template for many hosts at once with a preview | C | 1 | Must |
 | Bulk import | CSV import and export of hosts with a dry run (v1 BulkUpload extended) | v1 | 4 | Must |

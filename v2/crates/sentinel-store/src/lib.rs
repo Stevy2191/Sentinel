@@ -19,6 +19,7 @@ pub mod links;
 pub mod mfa;
 pub mod passkeys;
 pub mod roles;
+pub mod rules;
 pub mod sessions;
 pub mod settings;
 pub mod tags;

@@ -277,6 +277,18 @@ pub async fn settings(conn: &mut PgConnection, id: i64) -> Result<Vec<(String, V
     Ok(rows.into_iter().map(|r| (r.key, r.value)).collect())
 }
 
+/// Every setting overridden on any host: `(host id, key, value)`.
+pub async fn all_settings(conn: &mut PgConnection) -> Result<Vec<(i64, String, Value)>, StoreError> {
+    Ok(
+        sqlx::query!("SELECT host_id, key, value FROM host_settings ORDER BY host_id, key")
+            .fetch_all(&mut *conn)
+            .await?
+            .into_iter()
+            .map(|r| (r.host_id, r.key, r.value))
+            .collect(),
+    )
+}
+
 /// The value overridden on this host for `key`, if any.
 pub async fn setting(conn: &mut PgConnection, id: i64, key: &str) -> Result<Option<Value>, StoreError> {
     let v = sqlx::query_scalar!(

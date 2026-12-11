@@ -1,0 +1,33 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO rules (rule_set, position, host_name, settings, enabled, expires_at, note)\n         VALUES ($1, (SELECT COALESCE(max(position) + 1, 0) FROM rules WHERE rule_set = $1),\n                 $2, $3, $4, $5::TEXT::TIMESTAMPTZ, $6)\n         RETURNING id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "rules",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Jsonb",
+        "Bool",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "fa99c7c2f3245a17a263b5465792852cc74b8ff2c62dc34ceb0b7d3405f79aaa"
+}

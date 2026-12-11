@@ -59,6 +59,9 @@ pub enum FolderError {
     /// A host group matches on this folder.
     #[error("The host group \"{0}\" uses this folder; change that group first.")]
     InHostGroup(String),
+    /// A rule matches on this folder.
+    #[error("A rule ({0}) uses this folder; change that rule first.")]
+    InRule(String),
     /// The caller's own access is limited to this folder.
     #[error("Your access is limited to this folder, so you cannot move or delete it.")]
     ScopeRoot,
@@ -509,6 +512,9 @@ impl Folders {
         {
             return Err(FolderError::InHostGroup(g));
         }
+        if let Some(r) = crate::rules::describe(&sentinel_store::rules::using_folder(&mut tx, id).await?) {
+            return Err(FolderError::InRule(r));
+        }
         folders::delete(&mut tx, id).await?;
         record(
             &mut tx,
@@ -537,7 +543,7 @@ impl Folders {
             return Err(FolderError::NotFound);
         }
         let set = folders::chain_settings(&mut conn, id).await?;
-        Ok(effective(&set, &[], Some(id)))
+        Ok(effective(&set, &[], &HashMap::new(), Some(id)))
     }
 
     /// Sets an inherited setting on a folder.
@@ -604,11 +610,13 @@ impl Folders {
 }
 
 /// Every inherited setting's value given the settings on a folder chain
-/// (nearest first) and on a host. `set_here` is true for values set on
-/// `folder` or, when `folder` is `None`, on the host.
+/// (nearest first), the rule layer (key to winning rule and value) and a
+/// host's overrides. `set_here` is true for values set on `folder` or,
+/// when `folder` is `None`, on the host.
 pub(crate) fn effective(
     set: &[folders::FolderSetting],
     host: &[(String, Value)],
+    rules: &HashMap<String, (i64, Value)>,
     folder: Option<i64>,
 ) -> Vec<EffectiveSetting> {
     INHERITED
@@ -621,6 +629,7 @@ pub(crate) fn effective(
                 .collect();
             let (value, source) = resolve::resolve(Layers {
                 host: host.iter().find(|(k, _)| k == def.key).map(|(_, v)| v.clone()),
+                rules: rules.get(def.key).cloned().into_iter().collect(),
                 folders: chain,
                 global: (def.default)(),
                 ..Layers::default()

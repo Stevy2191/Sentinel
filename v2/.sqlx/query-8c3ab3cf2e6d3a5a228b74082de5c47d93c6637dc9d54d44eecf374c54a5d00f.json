@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM rules WHERE id = $1 RETURNING rule_set",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "rule_set",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "rules",
+            "name": "rule_set"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "8c3ab3cf2e6d3a5a228b74082de5c47d93c6637dc9d54d44eecf374c54a5d00f"
+}

@@ -24,8 +24,8 @@ site. People can be limited to sites (see
 ## Settings that flow down
 
 Settings set on a folder apply to every host inside it, including in
-subfolders, unless a nearer folder (or, later, a rule or the host itself)
-sets them too. The folder page shows each setting's value and where it
+subfolders, unless a nearer folder, a
+[rule](thresholds-and-settings.md) or the host itself sets them too. The folder page shows each setting's value and where it
 comes from: **set here**, **inherited from** a folder above, or **global
 default**. Remove a value to inherit again.
 
@@ -36,6 +36,22 @@ default**. Remove a value to inherit again.
 | Attempts before alerting | `check.max_attempts` | 3 (1 to 10) |
 | Agent report interval | `agent.report_interval_seconds` | 30 seconds (10 seconds to 1 hour) |
 | Time zone | `time_zone` | UTC; a name such as `America/Chicago` |
+| Device web page | `web.link` | `https://{address}`; see below |
+
+### Device web page
+
+Many switches, firewalls and UPSes have their own web page. Sentinel shows
+a host's address as a link to it; clicking it opens the page in a **new
+browser tab, straight from your computer to the device**. Sentinel does
+not sit in between, so it adds nothing to attack, and the device asks for
+its own login.
+
+`web.link` says what the link looks like. It must start with `http://` or
+`https://` and can use `{address}` (the host's address; IPv6 in brackets)
+and `{dns_name}` (its DNS name, or the address when it has none), for
+example `http://{address}:8080/admin`. Leave it empty for no link, for
+example on a folder of servers without one. Set it once on a folder, with
+a [rule](thresholds-and-settings.md) for many hosts, or on one host.
 
 The full order, first match wins: **host > rule > folder (nearest first) >
 device profile > global default**.

@@ -240,6 +240,18 @@ pub async fn chain_settings(conn: &mut PgConnection, id: i64) -> Result<Vec<Fold
     Ok(rows)
 }
 
+/// Every setting set on any folder: `(folder id, key, value)`.
+pub async fn all_settings(conn: &mut PgConnection) -> Result<Vec<(i64, String, Value)>, StoreError> {
+    Ok(
+        sqlx::query!("SELECT folder_id, key, value FROM folder_settings ORDER BY folder_id, key")
+            .fetch_all(&mut *conn)
+            .await?
+            .into_iter()
+            .map(|r| (r.folder_id, r.key, r.value))
+            .collect(),
+    )
+}
+
 /// The value set on this folder for `key`, if any.
 pub async fn setting(conn: &mut PgConnection, id: i64, key: &str) -> Result<Option<Value>, StoreError> {
     let v = sqlx::query_scalar!(

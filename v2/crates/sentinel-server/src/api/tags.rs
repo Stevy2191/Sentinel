@@ -55,9 +55,11 @@ fn tag_error(e: TagError) -> ApiError {
     match e {
         TagError::NotFound(_) => ApiError::NotFound(e.to_string()),
         TagError::Invalid(field, msg) => field_error(field, &msg),
-        TagError::Taken(_) | TagError::BuiltIn | TagError::InUse(_) | TagError::InHostGroup(_) => {
-            ApiError::Conflict(e.to_string())
-        }
+        TagError::Taken(_)
+        | TagError::BuiltIn
+        | TagError::InUse(_)
+        | TagError::InHostGroup(_)
+        | TagError::InRule(_) => ApiError::Conflict(e.to_string()),
         TagError::Store(e) => ApiError::internal(e),
     }
 }

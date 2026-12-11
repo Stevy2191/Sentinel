@@ -62,6 +62,9 @@ scoped, and filter by scope themselves.
 - **Audit:** changes are recorded with `record_change` (object type
   `host_group`), with before and after holding name, description,
   conditions and picked hosts.
+- **Rules (C5):** rules match on host groups; a group a rule uses cannot be
+  deleted (409). Rules reuse `Catalog` (checking and naming conditions),
+  `hit` and `HostGroups::facts`.
 - **Roles (B9):** role grants give permissions on host groups (see
   `roles.md`); a group a grant uses cannot be deleted (409). Seeing stays
   folder-scoped (B6): host groups limit changes, never reads.
