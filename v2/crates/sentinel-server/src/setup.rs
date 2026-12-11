@@ -233,7 +233,7 @@ impl Setup {
             )
             .await?;
         first_run::set_admin(&mut tx, user.id).await?;
-        sentinel_store::roles::set_new_user_access(&mut tx, user.id, sentinel_store::roles::ADMIN, &[])
+        sentinel_store::roles::set_new_user_access(&mut tx, user.id, &[sentinel_store::roles::ADMIN], &[])
             .await?;
         audit::audit(
             &mut tx,

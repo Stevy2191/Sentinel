@@ -275,7 +275,8 @@ pub async fn set_host_labels(
     Path(id): Path<i64>,
     ApiJson(body): ApiJson<LabelsRequest>,
 ) -> Result<Json<Vec<LabelView>>, ApiError> {
-    user.require(Permission::InventoryEdit)?;
+    user.require_on_host(&state.store, Permission::InventoryEdit, id)
+        .await?;
     let input: Vec<_> = body.labels.into_iter().map(|l| (l.key, l.value)).collect();
     Ok(Json(
         Labels::new(state.store)
@@ -309,8 +310,10 @@ pub async fn accept(
     user: Caller,
     ApiJson(body): ApiJson<AcceptRequest>,
 ) -> Result<Json<AcceptedView>, ApiError> {
-    user.require(Permission::InventoryEdit)?;
     let items: Vec<_> = body.items.iter().map(|i| (i.host_id, i.group_id)).collect();
+    let hosts: Vec<_> = items.iter().map(|i| i.0).collect();
+    user.require_on_hosts(&state.store, Permission::InventoryEdit, &hosts)
+        .await?;
     let accepted = Tags::new(state.store)
         .accept(&user.access.scope, &items, &user.actor(), &user.origin())
         .await
@@ -327,7 +330,8 @@ pub async fn dismiss(
     user: Caller,
     Path((host, group)): Path<(i64, i64)>,
 ) -> Result<StatusCode, ApiError> {
-    user.require(Permission::InventoryEdit)?;
+    user.require_on_host(&state.store, Permission::InventoryEdit, host)
+        .await?;
     Tags::new(state.store)
         .dismiss(&user.access.scope, host, group, &user.actor(), &user.origin())
         .await
@@ -359,7 +363,8 @@ async fn host_tag(
     group: i64,
     choice: Option<i64>,
 ) -> Result<Json<Vec<HostTagView>>, ApiError> {
-    user.require(Permission::InventoryEdit)?;
+    user.require_on_host(&state.store, Permission::InventoryEdit, id)
+        .await?;
     Ok(Json(
         Tags::new(state.store)
             .set_host_tag(
@@ -426,7 +431,7 @@ async fn folder_tag(
     group: i64,
     choice: Option<i64>,
 ) -> Result<Json<Vec<FolderTagView>>, ApiError> {
-    user.require(Permission::InventoryEdit)?;
+    user.require_everywhere(Permission::InventoryEdit)?;
     let scope: &Scope = &user.access.scope;
     Ok(Json(
         Tags::new(state.store)

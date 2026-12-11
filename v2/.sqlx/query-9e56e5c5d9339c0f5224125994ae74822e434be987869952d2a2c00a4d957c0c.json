@@ -1,15 +1,14 @@
 {
   "db_name": "PostgreSQL",
-  "query": "UPDATE users SET role_id = $2 WHERE id = $1",
+  "query": "DELETE FROM user_roles WHERE user_id = $1",
   "describe": {
     "columns": [],
     "parameters": {
       "Left": [
-        "Int8",
         "Int8"
       ]
     },
     "nullable": []
   },
-  "hash": "b689b9da8faf6028dc5064f406c582f6e1eada2308e4af5a0adbae0920830564"
+  "hash": "9e56e5c5d9339c0f5224125994ae74822e434be987869952d2a2c00a4d957c0c"
 }

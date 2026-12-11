@@ -1,15 +1,19 @@
 # Users, roles and sites
 
-Every account has one **role**, which says what it may do, and an optional
-**scope**, which says where. Administrators and people with the **Manage
-users** permission change them on the **Users** page.
+Everyone who signs in can **see** everything in their scope: every host,
+its details and its problems. Roles decide what a person may **change**,
+and where. Administrators and people with the **Manage users** permission
+set them on the **Users** page.
+
+A person can have **several roles**; they may do whatever any of them
+allows. An optional **scope** limits which sites they see at all.
 
 ## Built-in roles
 
 | Role | Can |
 | --- | --- |
 | **Administrator** | Everything, everywhere. Never limited to sites. |
-| **Operator** | Read everything in scope, work on problems, use network tools |
+| **Operator** | Work on problems and use network tools, everywhere |
 | **Viewer** (default) | Read everything in scope |
 
 Built-in roles cannot be changed. New accounts are Viewers unless the
@@ -18,27 +22,49 @@ Administrator.
 
 ## Your own roles
 
-Make a role from these permissions (everyone can read what is in their
-scope):
+A role is a list of **grants**. Each grant gives some permissions either
+**everywhere** or only on hosts in chosen [host groups](host-groups.md).
 
-| Permission | Allows |
-| --- | --- |
-| **Edit inventory** | Add and change folders, sites and hosts, and their settings |
-| **Work on problems** | Acknowledge, comment, schedule downtime and check now |
-| **Use tools** | Network tools such as ping and traceroute |
-| **Manage users** | Invite people and set their roles and site scopes; edit roles |
-| **Manage settings** | Server settings and integrations |
-| **Read the audit log** | See who changed what and when |
+| Permission | Allows | On host groups? |
+| --- | --- | --- |
+| **Edit inventory** | Add and change hosts, their settings, tags and labels; everywhere: also folders, sites and host groups | yes |
+| **Work on problems** | Acknowledge, comment, schedule downtime and check now | yes |
+| **Use tools** | Tools such as ping and traceroute | yes |
+| **Change network devices** | Run commands on and push configuration to switches, routers and firewalls | yes |
+| **Act on servers** | Run actions and scripts on servers | yes |
+| **Manage users** | Invite people and set their roles and site scopes; edit roles | everywhere only |
+| **Manage settings** | Server settings and integrations | everywhere only |
+| **Read the audit log** | See who changed what and when | everywhere only |
+
+### Example: network and systems administrators
+
+1. Make two host groups: **Network devices** (tag *Category* is
+   *Network*) and **Servers** (tag *Category* is *Servers*).
+2. Make a role **Network admin** with one grant: *Edit inventory* and
+   *Change network devices* on **Network devices**, and maybe a second
+   grant: *Work on problems* everywhere.
+3. Make a role **Systems admin**: *Edit inventory* and *Act on servers* on
+   **Servers**.
+4. Give each person their role. Someone who does both gets both roles.
+
+The systems administrator still sees every switch and its problems, but
+cannot change a switch, run commands on it, or tag it into **Servers**.
+
+Some changes reach many hosts at once, so they need **Edit inventory
+everywhere**: folders and sites, host groups, and tags on a whole folder.
+A new host can only be added where it will land in a host group the
+person may edit (for example by its tags, or a folder the group includes).
 
 Changing a role signs out everyone who has it, so the change applies at
 once. A role can be deleted only when nobody has it and no open invitation
-gives it.
+gives it. A host group a role uses cannot be deleted; change the role first.
 
 ## Limiting someone to sites
 
 Pick one or more sites or folders as a person's **scope**. They then see
 only those folders, everything below them, and the hosts in them; to them,
 the rest of Sentinel does not exist. With no scope, they see every site.
+Roles apply inside the scope.
 
 - They cannot move or delete the folders they are limited to, or put
   anything outside them.
@@ -49,18 +75,18 @@ the rest of Sentinel does not exist. With no scope, they see every site.
 
 **Invite** sends an email with a one-use link (see
 [Invitations and password reset](invitations-and-password-reset.md)). Pick
-the role and scope in the invitation; the account gets them when the link
-is used.
+the roles and scope in the invitation; the account gets them when the
+link is used.
 
 ## Safety rules
 
-- There is always at least one Administrator: the last one cannot be given
-  another role.
-- Changing someone's role or scope signs them out everywhere.
+- There is always at least one Administrator: the last one cannot lose
+  the role.
+- Changing someone's roles or scope signs them out everywhere.
 - Changes to users and roles ask you to confirm with your second step if
   you have not used it in the last few minutes.
-- People who manage users without being Administrators can only give roles
-  whose permissions they have themselves (never Administrator), only within
-  their own sites, and cannot change an Administrator or anyone with more
-  access than they could give.
+- People who manage users without being Administrators can only give
+  grants they hold themselves, on the same host groups or fewer (never
+  Administrator), only within their own sites, and cannot change an
+  Administrator or anyone with more access than they could give.
 - Every change is in the [audit log](audit-log.md).

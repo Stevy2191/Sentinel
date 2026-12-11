@@ -68,7 +68,7 @@ impl Client {
             )
             .await?;
         // New accounts are Viewers; these tests change things.
-        sqlx::query("UPDATE users SET role_id = 1")
+        sqlx::query("UPDATE user_roles SET role_id = 1")
             .execute(state.store.pool())
             .await?;
         let mut client = Self {

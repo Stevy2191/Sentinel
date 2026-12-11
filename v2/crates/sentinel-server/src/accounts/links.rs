@@ -74,8 +74,8 @@ pub struct NewInvite<'a> {
     pub display_name: &'a str,
     /// Where to send it.
     pub email: &'a str,
-    /// The role the account gets (checked by the caller).
-    pub role_id: i64,
+    /// The roles the account gets (checked by the caller; not empty).
+    pub role_ids: &'a [i64],
     /// The folders it is limited to (checked by the caller; empty:
     /// everywhere).
     pub scope_folder_ids: &'a [i64],
@@ -171,7 +171,7 @@ impl Accounts {
                 email,
                 invited_by: actor.id,
                 ttl_seconds: INVITATION_DAYS * 24 * 3600,
-                role_id: new.role_id,
+                role_ids: new.role_ids,
                 scope_folder_ids: new.scope_folder_ids,
             },
         )
@@ -271,7 +271,7 @@ impl Accounts {
         if roles::existing_folders(&mut tx, scope).await? != i64::try_from(scope.len()).unwrap_or(i64::MAX) {
             return Err(LinkError::InvalidLink);
         }
-        roles::set_new_user_access(&mut tx, id, invitation.role_id, scope).await?;
+        roles::set_new_user_access(&mut tx, id, &invitation.role_ids, scope).await?;
         let user = users::get(&mut tx, id).await?.ok_or(AccountError::NotFound)?;
         let actor = Actor::user(id, &user.username);
         audit::record_change(

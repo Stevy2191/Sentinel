@@ -39,6 +39,7 @@ fn host_error(e: HostError) -> ApiError {
         HostError::NotFound | HostError::UnknownSetting(_) => ApiError::NotFound(e.to_string()),
         HostError::Invalid(field, msg) => field_error(field, &msg),
         HostError::NameTaken => ApiError::Conflict(e.to_string()),
+        HostError::NotYours => ApiError::Forbidden,
         HostError::Store(e) => ApiError::internal(e),
     }
 }
@@ -195,7 +196,7 @@ pub async fn create(
     user.require(Permission::InventoryEdit)?;
     let view = Hosts::new(state.store)
         .create(
-            &user.access.scope,
+            &user.access,
             body.folder_id,
             &body.host.into(),
             &user.actor(),
@@ -246,7 +247,8 @@ pub async fn update(
     Path(id): Path<i64>,
     ApiJson(body): ApiJson<HostRequest>,
 ) -> Result<Json<HostView>, ApiError> {
-    user.require(Permission::InventoryEdit)?;
+    user.require_on_host(&state.store, Permission::InventoryEdit, id)
+        .await?;
     Ok(Json(
         Hosts::new(state.store)
             .update(
@@ -275,7 +277,8 @@ pub async fn remove(
     user: Caller,
     Path(id): Path<i64>,
 ) -> Result<StatusCode, ApiError> {
-    user.require(Permission::InventoryEdit)?;
+    user.require_on_host(&state.store, Permission::InventoryEdit, id)
+        .await?;
     Hosts::new(state.store)
         .delete(&user.access.scope, id, &user.actor(), &user.origin())
         .await
@@ -300,7 +303,8 @@ pub async fn move_host(
     Path(id): Path<i64>,
     ApiJson(body): ApiJson<MoveHostRequest>,
 ) -> Result<Json<HostView>, ApiError> {
-    user.require(Permission::InventoryEdit)?;
+    user.require_on_host(&state.store, Permission::InventoryEdit, id)
+        .await?;
     Ok(Json(
         Hosts::new(state.store)
             .move_to(
@@ -332,7 +336,8 @@ pub async fn set_state(
     Path(id): Path<i64>,
     ApiJson(body): ApiJson<StateRequest>,
 ) -> Result<Json<HostView>, ApiError> {
-    user.require(Permission::InventoryEdit)?;
+    user.require_on_host(&state.store, Permission::InventoryEdit, id)
+        .await?;
     Ok(Json(
         Hosts::new(state.store)
             .set_state(
@@ -413,7 +418,8 @@ pub async fn set_setting(
     Path((id, key)): Path<(i64, String)>,
     ApiJson(body): ApiJson<HostSettingRequest>,
 ) -> Result<StatusCode, ApiError> {
-    user.require(Permission::InventoryEdit)?;
+    user.require_on_host(&state.store, Permission::InventoryEdit, id)
+        .await?;
     Hosts::new(state.store)
         .set_setting(
             &user.access.scope,
@@ -445,7 +451,8 @@ pub async fn unset_setting(
     user: Caller,
     Path((id, key)): Path<(i64, String)>,
 ) -> Result<StatusCode, ApiError> {
-    user.require(Permission::InventoryEdit)?;
+    user.require_on_host(&state.store, Permission::InventoryEdit, id)
+        .await?;
     Hosts::new(state.store)
         .unset_setting(&user.access.scope, id, &key, &user.actor(), &user.origin())
         .await

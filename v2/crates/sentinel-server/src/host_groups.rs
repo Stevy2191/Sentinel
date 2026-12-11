@@ -41,6 +41,9 @@ pub enum HostGroupError {
     /// change them.
     #[error("Your access is limited to some sites, so you cannot change host groups.")]
     Scoped,
+    /// A role's grant uses the group.
+    #[error("The role \"{0}\" gives permissions on this host group; change that role first.")]
+    InRole(String),
     /// Database failure.
     #[error(transparent)]
     Store(#[from] StoreError),
@@ -700,6 +703,13 @@ impl HostGroups {
         let mut tx = self.store.pool().begin().await?;
         host_groups::lock(&mut tx).await?;
         let before = load_stored(&mut tx, id).await?;
+        if let Some(role) = sentinel_store::roles::using_host_group(&mut tx, id)
+            .await?
+            .into_iter()
+            .next()
+        {
+            return Err(HostGroupError::InRole(role));
+        }
         host_groups::delete(&mut tx, id).await?;
         record(
             &mut tx,

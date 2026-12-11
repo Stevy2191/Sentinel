@@ -218,6 +218,8 @@ pub struct AppState {
         crate::api_tokens::TokenView,
         crate::access::TokenScope,
         host_groups::HostGroupRequest,
+        crate::access::GrantView,
+        crate::access::RoleRef,
         crate::host_groups::ConditionInput,
         crate::host_groups::ConditionView,
         crate::host_groups::HostGroupView,

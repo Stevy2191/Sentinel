@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT u.id, u.username, u.display_name, u.email, u.source, u.disabled, u.role_id,\n                  coalesce((SELECT array_agg(s.folder_id ORDER BY s.folder_id) FROM user_scopes s\n                            WHERE s.user_id = u.id), '{}') AS \"scope!\",\n                  (EXISTS (SELECT 1 FROM mfa_totp t WHERE t.user_id = u.id AND t.confirmed_at IS NOT NULL)\n                   OR EXISTS (SELECT 1 FROM passkeys p WHERE p.user_id = u.id)) AS \"mfa!\",\n                  to_char(u.last_sign_in_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS last_sign_in_at\n           FROM users u ORDER BY lower(u.username)",
+  "query": "SELECT u.id, u.username, u.display_name, u.email, u.source, u.disabled,\n                  coalesce((SELECT array_agg(r.role_id ORDER BY r.role_id) FROM user_roles r\n                            WHERE r.user_id = u.id), '{}') AS \"roles!\",\n                  coalesce((SELECT array_agg(s.folder_id ORDER BY s.folder_id) FROM user_scopes s\n                            WHERE s.user_id = u.id), '{}') AS \"scope!\",\n                  (EXISTS (SELECT 1 FROM mfa_totp t WHERE t.user_id = u.id AND t.confirmed_at IS NOT NULL)\n                   OR EXISTS (SELECT 1 FROM passkeys p WHERE p.user_id = u.id)) AS \"mfa!\",\n                  to_char(u.last_sign_in_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS last_sign_in_at\n           FROM users u ORDER BY lower(u.username)",
   "describe": {
     "columns": [
       {
@@ -71,14 +71,9 @@
       },
       {
         "ordinal": 6,
-        "name": "role_id",
-        "type_info": "Int8",
-        "origin": {
-          "Table": {
-            "table": "users",
-            "name": "role_id"
-          }
-        }
+        "name": "roles!",
+        "type_info": "Int8Array",
+        "origin": "Expression"
       },
       {
         "ordinal": 7,
@@ -109,11 +104,11 @@
       true,
       false,
       false,
-      false,
+      null,
       null,
       null,
       null
     ]
   },
-  "hash": "dbb0111b3a9932427bcc6720fc4c8b486ca041245cdb34bb4ec41d968487b7b8"
+  "hash": "8547b79557e29008e2245fce76d0f7fa8ec8c435a29c8321e5a366600e1f35dc"
 }

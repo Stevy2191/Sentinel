@@ -1,28 +1,36 @@
-# Roles and site scopes (task B6)
+# Roles, grants and site scopes (tasks B6 and B9)
 
 What a user may do (role, permissions) and where (scope). Code:
 `crates/sentinel-server/src/access.rs` (the one helper every handler uses),
 `src/roles.rs` (managing roles, users' access and invitations),
 `src/api/users.rs` (endpoints), `crates/sentinel-store/src/roles.rs`,
-`migrations/0011_roles.sql`. Tests: `crates/sentinel-server/tests/scopes.rs`
-(enforcement) and `tests/roles.rs` (management).
+`migrations/0011_roles.sql`, `0016_role_grants.sql`. Tests: `crates/sentinel-server/tests/scopes.rs`
+(enforcement), `tests/roles.rs` (management) and `tests/grants.rs`
+(grants on host groups, several roles).
 User-facing: `v2/help/users-and-roles.md`.
 
 ## Model
 
 - `roles`: built-ins 1 Administrator (`built_in = 'admin'`), 2 Operator,
   3 Viewer (`sentinel_store::roles::{ADMIN, OPERATOR, VIEWER}`); custom
-  roles from id 4. `permissions TEXT[]` holds keys from
-  `access::PERMISSIONS` (validated on write; the Administrator's array is
-  empty and it has every permission in code).
-- `users.role_id` (default Viewer, `ON DELETE RESTRICT`). One role per
-  user. Migration 0011 makes the first-run admin (else the lowest user id)
-  an Administrator.
+  roles from id 4.
+- `role_grants(role_id, position, permissions TEXT[], everywhere)` and
+  `role_grant_groups(grant_id, host_group_id RESTRICT)`: a role is a list
+  of grants (at most `MAX_GRANTS`), each giving permission keys from
+  `access::PERMISSIONS` everywhere or on host groups. Only permissions with
+  `on_hosts` (inventory.edit, problems.act, tools.use, devices.configure,
+  servers.act) may be on host groups. The Administrator has no grants and
+  every permission in code. `HostGroups::delete` refuses a group a grant
+  uses (`HostGroupError::InRole`, 409).
+- `user_roles(user_id CASCADE, role_id RESTRICT)`: several roles per user;
+  the trigger `users_default_role` gives every new user Viewer. "Admin" =
+  has role 1. Migration 0016 moved `users.role_id` and
+  `roles.permissions` here (as everywhere grants) and dropped them.
 - `user_scopes(user_id, folder_id)`: scope roots. None = everywhere.
   Administrators are never scoped. `folder_id` is `RESTRICT`, and
   `Folders::delete` refuses a folder in anyone's scope or an open
   invitation's (`FolderError::InScope`, 409).
-- `invitations.role_id` and `scope_folder_ids` carry access to the account
+- `invitations.role_ids` and `scope_folder_ids` carry access to the account
   made on accept (`roles::set_new_user_access`); a scope folder deleted
   meanwhile makes the link invalid.
 
@@ -49,7 +57,21 @@ pub async fn update(State(s): State<AppState>, user: Caller, ...) -> Result<...,
   (`FolderError::ScopeRoot`, 409) or create a top-level folder.
 - Later scoped things (problems, maps, reports, flows) must take `&Scope`
   the same way: filter by the host's or folder's id in `scope.visible`.
-- `/auth/me` returns `access: {role_id, role, admin, permissions, scope}`
+- **Grants:** `Access.grants` holds every grant of every role (deny is not
+  possible; grants only add). Checks on a host:
+  - `user.require_on_host(&store, p, host)` (404 if the host is missing or
+    out of scope, 403 if no grant reaches it) and `require_on_hosts` for
+    several. Group membership comes from `HostGroups::membership`.
+  - `user.require_everywhere(p)` for changes that reach many hosts:
+    folders, folder tags, host groups.
+  - `user.require(p)` = the permission anywhere (for lists and
+    pages that then filter).
+  - `Hosts::create` checks after the insert, in the same transaction, that
+    the new host is in a group the caller may edit (`HostError::NotYours`,
+    403). A per-host check before a change is enough because a caller can
+    only change hosts they control, and host groups have no negation.
+  - Reads are not grants: anyone sees everything in scope.
+- `/auth/me` returns `access: {roles, admin, permissions, grants, scope}`
   for the UI to hide what the user cannot do (the server still checks).
 
 ## Managing access (`users.manage`)
@@ -59,8 +81,8 @@ pub async fn update(State(s): State<AppState>, user: Caller, ...) -> Result<...,
 | `GET /permissions` | the permission registry |
 | `GET`, `POST /roles`; `PUT`, `DELETE /roles/{id}` | built-ins: 409 on change |
 | `GET /users` | accounts with role, scope (with paths), MFA, last sign-in |
-| `PUT /users/{id}/access` | `{role_id, scope: [folder ids]}` |
-| `GET`, `POST /users/invitations`; `DELETE /users/invitations/{id}` | invite with `{username, display_name, email, role_id, scope}` |
+| `PUT /users/{id}/access` | `{role_ids, scope: [folder ids]}` (`role_id` accepted for one) |
+| `GET`, `POST /users/invitations`; `DELETE /users/invitations/{id}` | invite with `{username, display_name, email, role_ids, scope}` |
 
 Reads need `users.manage`; changes also need a second step in the last
 `STEP_UP_SECONDS` (403 `mfa_step_up_required`).
@@ -68,7 +90,8 @@ Reads need `users.manage`; changes also need a second step in the last
 Rules (in `roles::Roles`):
 
 - **Nobody grants more than they have.** A non-admin may only give roles
-  whose permissions they hold (never Administrator), only scopes inside
+  whose grants are within theirs (`roles::within`: each permission they
+  hold everywhere, or on host groups their own grants cover) (never Administrator), only scopes inside
   their own (an unscoped grant only if they are unscoped), may only change
   users whose current access they could have given (so never an
   administrator), may only edit or delete roles within their permissions,
@@ -80,7 +103,9 @@ Rules (in `roles::Roles`):
   users: their sessions end. API tokens follow at once: their access is
   the owner's, loaded per request (see `api-tokens.md`).
 - Audit: `record_change` with object `role` (before/after `RoleView`) and
-  `user_access` (`{role_id, role, scope}`); invitations audit as in
+  `user_access` (`{roles, scope}`); invitations audit as in
   `invitations.md`.
 
-`users.is_admin` does not exist in v2: "administrator" is `role_id = 1`.
+`users.is_admin` does not exist in v2: "administrator" is having role 1 in
+`user_roles`. Roles take `grants`; a `permissions` list is shorthand for one
+everywhere grant.

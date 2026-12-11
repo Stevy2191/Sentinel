@@ -44,7 +44,7 @@ impl Reply {
 /// Gives a user a role and scope.
 async fn grant(state: &AppState, user: i64, role: i64, scope: &[i64]) -> Result<()> {
     let mut conn = state.store.pool().acquire().await?;
-    roles::set_user_access(&mut conn, user, role, scope).await?;
+    roles::set_user_access(&mut conn, user, &[role], scope).await?;
     Ok(())
 }
 
@@ -171,7 +171,7 @@ async fn sign_in(state: &AppState, username: &str) -> Result<Client> {
 /// An administrator (`noc`), signed in.
 async fn admin(state: &AppState) -> Result<(i64, Client)> {
     let id = account(state, "noc").await?;
-    sqlx::query("UPDATE users SET role_id = 1 WHERE id = $1")
+    sqlx::query("UPDATE user_roles SET role_id = 1 WHERE user_id = $1")
         .bind(id)
         .execute(state.store.pool())
         .await?;
@@ -243,14 +243,24 @@ async fn a_scoped_user_cannot_see_another_site() -> Result<()> {
 
     let editor = {
         let mut conn = state.store.pool().acquire().await?;
-        roles::insert(&mut conn, "Site editor", "", &["inventory.edit".to_owned()]).await?
+        roles::insert(
+            &mut conn,
+            "Site editor",
+            "",
+            &[roles::Grant {
+                permissions: vec!["inventory.edit".to_owned()],
+                everywhere: true,
+                host_groups: Vec::new(),
+            }],
+        )
+        .await?
     };
     let tech = account(&state, "annex-tech").await?;
     grant(&state, tech, editor, &[annex]).await?;
 
     let mut t = sign_in(&state, "annex-tech").await?;
     let me = t.send("GET", "/api/v2/auth/me", None).await?;
-    assert_eq!(me.body["access"]["role"], "Site editor");
+    assert_eq!(me.body["access"]["roles"][0]["name"], "Site editor");
     assert_eq!(me.body["access"]["permissions"], json!(["inventory.edit"]));
 
     // Lists hold only the Annex.
@@ -355,7 +365,7 @@ async fn viewers_read_and_cannot_change() -> Result<()> {
     let mut v = sign_in(&state, "viewer").await?;
 
     let me = v.send("GET", "/api/v2/auth/me", None).await?;
-    assert_eq!(me.body["access"]["role"], "Viewer");
+    assert_eq!(me.body["access"]["roles"][0]["name"], "Viewer");
     assert_eq!(me.body["access"]["admin"], false);
     assert_eq!(v.send("GET", "/api/v2/hosts", None).await?.ids().len(), 2);
     assert_eq!(
@@ -399,7 +409,7 @@ async fn invitations_carry_a_role_and_scope() -> Result<()> {
                 username: "jsmith",
                 display_name: "J Smith",
                 email: "jsmith@example.org",
-                role_id: roles::OPERATOR,
+                role_ids: &[roles::OPERATOR],
                 scope_folder_ids: &[annex],
             },
             &Actor::user(noc_id, "noc"),
@@ -438,7 +448,7 @@ async fn invitations_carry_a_role_and_scope() -> Result<()> {
 
     let mut j = sign_in(&state, "jsmith").await?;
     let me = j.send("GET", "/api/v2/auth/me", None).await?;
-    assert_eq!(me.body["access"]["role"], "Operator");
+    assert_eq!(me.body["access"]["roles"][0]["name"], "Operator");
     assert_eq!(
         j.send("GET", "/api/v2/hosts", None).await?.ids(),
         vec![annex_host]

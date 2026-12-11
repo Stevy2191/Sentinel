@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT DISTINCT r.name FROM roles r JOIN role_grants g ON g.role_id = r.id\n         JOIN role_grant_groups x ON x.grant_id = g.id WHERE x.host_group_id = $1 ORDER BY r.name",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "roles",
+            "name": "name"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "3e6bd53225ab61ce320b97b23ca0f7e0ccaf52903e58d97ebcfe0c7eebe6a85c"
+}

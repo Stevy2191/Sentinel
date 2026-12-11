@@ -57,15 +57,14 @@ scoped, and filter by scope themselves.
   only include hosts in the caller's scope. A folder condition outside
   scope shows `folder: null`, and a Site choice outside scope shows
   `choice: null`.
-- **Writing:** needs `inventory.edit` and `Scope::All`. A scoped caller gets
+- **Writing:** needs `inventory.edit` everywhere and `Scope::All`. A scoped caller gets
   403, because a group spans sites.
 - **Audit:** changes are recorded with `record_change` (object type
   `host_group`), with before and after holding name, description,
   conditions and picked hosts.
-- **Scopes:** user scopes stay folder-based (B6). Host groups do not limit
-  access yet. If the owner wants host-group scopes, `Scope` would need a
-  host set, and every `sees_folder` call on a host would become
-  `sees_host`.
+- **Roles (B9):** role grants give permissions on host groups (see
+  `roles.md`); a group a grant uses cannot be deleted (409). Seeing stays
+  folder-scoped (B6): host groups limit changes, never reads.
 
 ## Endpoints
 

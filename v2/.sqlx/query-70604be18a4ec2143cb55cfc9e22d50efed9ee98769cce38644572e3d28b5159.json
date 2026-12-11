@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT i.id, i.username, i.display_name, i.email, i.role_id, i.scope_folder_ids,\n                  u.username AS \"invited_by?\",\n                  to_char(i.expires_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS \"expires_at!\"\n           FROM invitations i LEFT JOIN users u ON u.id = i.invited_by\n           WHERE i.accepted_at IS NULL AND i.revoked_at IS NULL AND i.expires_at > now()\n           ORDER BY i.id DESC",
+  "query": "SELECT i.id, i.username, i.display_name, i.email, i.role_ids, i.scope_folder_ids,\n                  u.username AS \"invited_by?\",\n                  to_char(i.expires_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS \"expires_at!\"\n           FROM invitations i LEFT JOIN users u ON u.id = i.invited_by\n           WHERE i.accepted_at IS NULL AND i.revoked_at IS NULL AND i.expires_at > now()\n           ORDER BY i.id DESC",
   "describe": {
     "columns": [
       {
@@ -49,12 +49,12 @@
       },
       {
         "ordinal": 4,
-        "name": "role_id",
-        "type_info": "Int8",
+        "name": "role_ids",
+        "type_info": "Int8Array",
         "origin": {
           "Table": {
             "table": "invitations",
-            "name": "role_id"
+            "name": "role_ids"
           }
         }
       },
@@ -101,5 +101,5 @@
       null
     ]
   },
-  "hash": "47c3ef1a2e1d7edb41a31b12973d035ab76e5eae42e9f94dc93f4706747e72a8"
+  "hash": "70604be18a4ec2143cb55cfc9e22d50efed9ee98769cce38644572e3d28b5159"
 }

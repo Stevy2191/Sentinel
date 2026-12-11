@@ -162,7 +162,7 @@ async fn sign_in(state: &AppState, username: &str) -> Result<Client> {
 /// An administrator (`noc`), signed in.
 async fn admin(state: &AppState) -> Result<(i64, Client)> {
     let id = account(state, "noc").await?;
-    sqlx::query("UPDATE users SET role_id = 1 WHERE id = $1")
+    sqlx::query("UPDATE user_roles SET role_id = 1 WHERE user_id = $1")
         .bind(id)
         .execute(state.store.pool())
         .await?;
@@ -472,7 +472,7 @@ async fn invitations_carry_a_role_and_scope() -> Result<()> {
         .await?;
     let list = noc.send("GET", "/api/v2/users/invitations", None).await?;
     assert_eq!(list.ids(), vec![id]);
-    assert_eq!(list.body[0]["role"], "Operator");
+    assert_eq!(list.body[0]["roles"][0]["name"], "Operator");
     assert_eq!(list.body[0]["scope"][0]["path"], "Annex");
 
     // A folder someone is invited to cannot be deleted either.
@@ -506,7 +506,7 @@ async fn invitations_carry_a_role_and_scope() -> Result<()> {
 
     let mut j = sign_in(&state, "jsmith").await?;
     let me = j.send("GET", "/api/v2/auth/me", None).await?;
-    assert_eq!(me.body["access"]["role"], "Operator");
+    assert_eq!(me.body["access"]["roles"][0]["name"], "Operator");
     assert_eq!(
         j.send("GET", "/api/v2/hosts", None).await?.ids(),
         vec![annex_host]
@@ -536,7 +536,7 @@ async fn invitations_carry_a_role_and_scope() -> Result<()> {
         .as_array()
         .map(|a| {
             a.iter()
-                .map(|u| (u["username"].clone(), u["role"].clone()))
+                .map(|u| (u["username"].clone(), u["roles"][0]["name"].clone()))
                 .collect()
         })
         .unwrap_or_default();

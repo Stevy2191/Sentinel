@@ -1,25 +1,29 @@
 //! Managing roles, users' access and invitations (needs `users.manage`).
 //!
+//! A role is a list of grants (permissions, everywhere or on host groups);
+//! a person can have several roles (B9).
+//!
 //! **Nobody grants more than they have:** someone who is not an
-//! administrator can only give roles whose permissions they hold
-//! themselves (never Administrator), only within their own scope, and
-//! cannot change an administrator's access. The last enabled
+//! administrator can only give roles whose grants they hold themselves
+//! (each permission everywhere, or on at least the same host groups; never
+//! Administrator), only within their own scope, and cannot change an
+//! administrator's access. The last enabled
 //! administrator cannot lose the role. Changing a user's access, or a role
 //! they have, ends their sessions so it applies at once. Developer notes:
 //! `v2/docs/dev/roles.md`; user-facing: `v2/help/users-and-roles.md`.
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 
 use sentinel_store::audit::{self, Actor, Change, ChangeAction, Origin};
 use sentinel_store::folders;
 use sentinel_store::links;
-use sentinel_store::roles::{self, ADMIN, NAME_TAKEN, Role};
+use sentinel_store::roles::{self, ADMIN, Grant, NAME_TAKEN, Role};
 use sentinel_store::{Store, StoreError};
 use serde::Serialize;
 use serde_json::json;
 use utoipa::ToSchema;
 
-use crate::access::{Access, PERMISSIONS, Permission, Scope};
+use crate::access::{Access, GrantView, PERMISSIONS, Permission, Reach, RoleRef, Scope};
 use crate::accounts::Accounts;
 use crate::accounts::links::{LinkError, NewInvite};
 
@@ -78,7 +82,10 @@ pub struct RoleView {
     pub built_in: bool,
     /// Administrator: every permission, never limited to sites.
     pub admin: bool,
-    /// Permission keys (every key for the Administrator).
+    /// What it allows where, in order (one grant of every permission,
+    /// everywhere, for the Administrator).
+    pub grants: Vec<GrantView>,
+    /// Every permission key in its grants, for lists.
     pub permissions: Vec<String>,
     /// How many accounts have it.
     pub users: i64,
@@ -87,17 +94,38 @@ pub struct RoleView {
 impl From<&Role> for RoleView {
     fn from(r: &Role) -> Self {
         let admin = r.built_in.as_deref() == Some("admin");
+        let grants: Vec<GrantView> = if admin {
+            vec![GrantView {
+                permissions: PERMISSIONS.iter().map(|(_, i)| i.key.to_owned()).collect(),
+                everywhere: true,
+                host_groups: Vec::new(),
+            }]
+        } else {
+            r.grants
+                .iter()
+                .map(|g| GrantView {
+                    permissions: g.permissions.clone(),
+                    everywhere: g.everywhere,
+                    host_groups: g.host_groups.clone(),
+                })
+                .collect()
+        };
+        let held: BTreeSet<&str> = grants
+            .iter()
+            .flat_map(|g| g.permissions.iter().map(String::as_str))
+            .collect();
         Self {
             id: r.id,
             name: r.name.clone(),
             description: r.description.clone(),
             built_in: r.built_in.is_some(),
             admin,
-            permissions: if admin {
-                PERMISSIONS.iter().map(|(_, i)| i.key.to_owned()).collect()
-            } else {
-                r.permissions.clone()
-            },
+            permissions: PERMISSIONS
+                .iter()
+                .filter(|(_, i)| held.contains(i.key))
+                .map(|(_, i)| i.key.to_owned())
+                .collect(),
+            grants,
             users: r.users,
         }
     }
@@ -127,10 +155,8 @@ pub struct UserAccessView {
     pub source: String,
     /// Cannot sign in.
     pub disabled: bool,
-    /// Role id.
-    pub role_id: i64,
-    /// Role name.
-    pub role: String,
+    /// Roles.
+    pub roles: Vec<RoleRef>,
     /// Folders and sites the account is limited to; empty: all sites.
     pub scope: Vec<ScopeFolder>,
     /// Has a second step (authenticator app or passkey).
@@ -150,10 +176,8 @@ pub struct InvitationView {
     pub display_name: String,
     /// Where it was sent.
     pub email: String,
-    /// Role id.
-    pub role_id: i64,
-    /// Role name.
-    pub role: String,
+    /// Roles the account will get.
+    pub roles: Vec<RoleRef>,
     /// Scope.
     pub scope: Vec<ScopeFolder>,
     /// Who sent it.
@@ -169,15 +193,15 @@ pub struct RoleInput {
     pub name: String,
     /// What it is for.
     pub description: String,
-    /// Permission keys.
-    pub permissions: Vec<String>,
+    /// What it allows where.
+    pub grants: Vec<GrantView>,
 }
 
-/// A role and scope to give someone.
+/// Roles and a scope to give someone.
 #[derive(Debug, Clone, Default)]
 pub struct AccessInput {
-    /// Role id.
-    pub role_id: i64,
+    /// Role ids (at least one).
+    pub role_ids: Vec<i64>,
     /// Folder or site ids; empty: everywhere.
     pub scope: Vec<i64>,
 }
@@ -191,11 +215,16 @@ pub struct InviteInput {
     pub display_name: String,
     /// Where to send it.
     pub email: String,
-    /// Role and scope the account gets.
+    /// Roles and scope the account gets.
     pub access: AccessInput,
 }
 
-fn check_role(input: &RoleInput) -> Result<(String, String, Vec<String>), RoleError> {
+/// Most grants in one role.
+pub const MAX_GRANTS: usize = 20;
+
+/// Checks a role's name, description and grants (host groups are checked
+/// against the database by [`check_groups_exist`]).
+fn check_role(input: &RoleInput) -> Result<(String, String, Vec<Grant>), RoleError> {
     let name = input.name.trim().to_owned();
     let n = name.chars().count();
     if n == 0 || n > 64 || name.chars().any(char::is_control) {
@@ -208,16 +237,66 @@ fn check_role(input: &RoleInput) -> Result<(String, String, Vec<String>), RoleEr
             "Use at most 500 characters for the description.",
         ));
     }
-    let mut permissions = Vec::new();
-    for key in &input.permissions {
-        let p = Permission::from_key(key.trim()).ok_or_else(|| {
-            RoleError::Invalid("permissions", format!("There is no permission named {key}."))
-        })?;
-        if !permissions.contains(&p.key().to_owned()) {
-            permissions.push(p.key().to_owned());
-        }
+    if input.grants.len() > MAX_GRANTS {
+        return Err(invalid("grants", "A role can have at most 20 grants."));
     }
-    Ok((name, description, permissions))
+    let mut grants = Vec::new();
+    for g in &input.grants {
+        let mut perms: BTreeSet<Permission> = BTreeSet::new();
+        for key in &g.permissions {
+            let p = Permission::from_key(key.trim()).ok_or_else(|| {
+                RoleError::Invalid("grants", format!("There is no permission named {key}."))
+            })?;
+            if !g.everywhere && !p.on_hosts() {
+                return Err(RoleError::Invalid(
+                    "grants",
+                    format!(
+                        "\"{}\" can only be given everywhere, not on host groups.",
+                        p.key()
+                    ),
+                ));
+            }
+            perms.insert(p);
+        }
+        if perms.is_empty() {
+            return Err(invalid("grants", "Each grant needs at least one permission."));
+        }
+        let host_groups: Vec<i64> = if g.everywhere {
+            Vec::new()
+        } else {
+            let ids: BTreeSet<i64> = g.host_groups.iter().copied().collect();
+            if ids.is_empty() {
+                return Err(invalid(
+                    "grants",
+                    "Pick at least one host group, or give the permissions everywhere.",
+                ));
+            }
+            ids.into_iter().collect()
+        };
+        grants.push(Grant {
+            permissions: perms.iter().map(|p| p.key().to_owned()).collect(),
+            everywhere: g.everywhere,
+            host_groups,
+        });
+    }
+    Ok((name, description, grants))
+}
+
+async fn check_groups_exist(conn: &mut sqlx::PgConnection, grants: &[Grant]) -> Result<(), RoleError> {
+    let known: BTreeSet<i64> = sentinel_store::host_groups::list(conn)
+        .await?
+        .into_iter()
+        .map(|g| g.id)
+        .collect();
+    if grants
+        .iter()
+        .flat_map(|g| g.host_groups.iter())
+        .all(|id| known.contains(id))
+    {
+        Ok(())
+    } else {
+        Err(invalid("grants", "A host group in the grants was not found."))
+    }
 }
 
 /// Paths of every folder, for showing scopes.
@@ -263,17 +342,28 @@ impl Roles {
         Ok(roles::list(&mut conn).await?.iter().map(RoleView::from).collect())
     }
 
-    /// Refuses a role with permissions the caller lacks.
-    fn within(caller: &Access, permissions: &[String]) -> Result<(), RoleError> {
-        if caller.admin
-            || permissions
-                .iter()
-                .all(|k| Permission::from_key(k).is_some_and(|p| caller.can(p)))
-        {
-            Ok(())
-        } else {
-            Err(RoleError::TooMuch)
+    /// Refuses grants the caller does not hold: each permission must be
+    /// theirs everywhere, or, for a grant on host groups, on at least
+    /// those groups.
+    fn within(caller: &Access, grants: &[Grant]) -> Result<(), RoleError> {
+        if caller.admin {
+            return Ok(());
         }
+        for g in grants {
+            for key in &g.permissions {
+                let Some(p) = Permission::from_key(key) else {
+                    continue;
+                };
+                let ok = match caller.reach(p) {
+                    Reach::Everywhere => true,
+                    Reach::Groups(mine) => !g.everywhere && g.host_groups.iter().all(|id| mine.contains(id)),
+                };
+                if !ok {
+                    return Err(RoleError::TooMuch);
+                }
+            }
+        }
+        Ok(())
     }
 
     /// Creates a custom role.
@@ -284,10 +374,11 @@ impl Roles {
         actor: &Actor,
         origin: &Origin,
     ) -> Result<RoleView, RoleError> {
-        let (name, description, permissions) = check_role(input)?;
-        Self::within(caller, &permissions)?;
+        let (name, description, grants) = check_role(input)?;
+        Self::within(caller, &grants)?;
         let mut tx = self.store.pool().begin().await?;
-        let id = roles::insert(&mut tx, &name, &description, &permissions)
+        check_groups_exist(&mut tx, &grants).await?;
+        let id = roles::insert(&mut tx, &name, &description, &grants)
             .await
             .map_err(name_taken)?;
         let after = role_view(&mut tx, id).await?;
@@ -316,17 +407,21 @@ impl Roles {
         actor: &Actor,
         origin: &Origin,
     ) -> Result<RoleView, RoleError> {
-        let (name, description, permissions) = check_role(input)?;
+        let (name, description, grants) = check_role(input)?;
         let mut tx = self.store.pool().begin().await?;
-        let before = role_view(&mut tx, id).await?;
+        let old = roles::get(&mut tx, id)
+            .await?
+            .ok_or(RoleError::NotFound("The role"))?;
+        let before = RoleView::from(&old);
         if before.built_in {
             return Err(RoleError::BuiltIn);
         }
         // Taking permissions away is a grant too: both old and new must
         // be within the caller's.
-        Self::within(caller, &before.permissions)?;
-        Self::within(caller, &permissions)?;
-        roles::update(&mut tx, id, &name, &description, &permissions)
+        Self::within(caller, &old.grants)?;
+        Self::within(caller, &grants)?;
+        check_groups_exist(&mut tx, &grants).await?;
+        roles::update(&mut tx, id, &name, &description, &grants)
             .await
             .map_err(name_taken)?;
         let after = role_view(&mut tx, id).await?;
@@ -354,11 +449,14 @@ impl Roles {
         origin: &Origin,
     ) -> Result<(), RoleError> {
         let mut tx = self.store.pool().begin().await?;
-        let before = role_view(&mut tx, id).await?;
+        let old = roles::get(&mut tx, id)
+            .await?
+            .ok_or(RoleError::NotFound("The role"))?;
+        let before = RoleView::from(&old);
         if before.built_in {
             return Err(RoleError::BuiltIn);
         }
-        Self::within(caller, &before.permissions)?;
+        Self::within(caller, &old.grants)?;
         if !roles::delete(&mut tx, id).await? {
             return Err(RoleError::InUse);
         }
@@ -380,11 +478,7 @@ impl Roles {
     /// Every account with its role and scope.
     pub async fn users(&self) -> Result<Vec<UserAccessView>, RoleError> {
         let mut conn = self.store.pool().acquire().await?;
-        let names: HashMap<i64, String> = roles::list(&mut conn)
-            .await?
-            .into_iter()
-            .map(|r| (r.id, r.name))
-            .collect();
+        let names = role_names(&mut conn).await?;
         let paths = folder_paths(&mut conn).await?;
         Ok(roles::users(&mut conn)
             .await?
@@ -396,8 +490,7 @@ impl Roles {
                 email: u.email,
                 source: u.source,
                 disabled: u.disabled,
-                role: names.get(&u.role_id).cloned().unwrap_or_default(),
-                role_id: u.role_id,
+                roles: role_refs(&u.roles, &names),
                 scope: scope_view(&u.scope, &paths),
                 mfa: u.mfa,
                 last_sign_in_at: u.last_sign_in_at,
@@ -405,33 +498,46 @@ impl Roles {
             .collect())
     }
 
-    /// Checks a role and scope the caller wants to give. Returns the
-    /// scope, deduplicated.
+    /// Checks roles and a scope the caller wants to give. Returns the
+    /// role ids and the scope, sorted and deduplicated.
     async fn check_grant(
         conn: &mut sqlx::PgConnection,
         caller: &Access,
         input: &AccessInput,
-    ) -> Result<Vec<i64>, RoleError> {
-        let role = roles::get(conn, input.role_id)
-            .await?
-            .ok_or_else(|| invalid("role_id", "That role was not found."))?;
+    ) -> Result<(Vec<i64>, Vec<i64>), RoleError> {
+        let mut ids = input.role_ids.clone();
+        ids.sort_unstable();
+        ids.dedup();
+        if ids.is_empty() {
+            return Err(invalid("role_ids", "Give at least one role."));
+        }
+        if ids.len() > 20 {
+            return Err(invalid("role_ids", "Give at most 20 roles."));
+        }
+        let all = roles::list(conn).await?;
+        let picked: Vec<&Role> = all.iter().filter(|r| ids.contains(&r.id)).collect();
+        if picked.len() != ids.len() {
+            return Err(invalid("role_ids", "A role was not found."));
+        }
         let mut scope = input.scope.clone();
         scope.sort_unstable();
         scope.dedup();
-        if role.id == ADMIN && !scope.is_empty() {
+        if ids.contains(&ADMIN) && !scope.is_empty() {
             return Err(invalid(
                 "scope",
-                "Administrators see everything; choose another role to limit someone to sites.",
+                "Administrators see everything; leave out the Administrator role to limit someone to sites.",
             ));
         }
         if roles::existing_folders(conn, &scope).await? != i64::try_from(scope.len()).unwrap_or(i64::MAX) {
             return Err(invalid("scope", "A folder in the scope was not found."));
         }
         if !caller.admin {
-            if role.id == ADMIN {
+            if ids.contains(&ADMIN) {
                 return Err(RoleError::TooMuch);
             }
-            Self::within(caller, &role.permissions)?;
+            for r in &picked {
+                Self::within(caller, &r.grants)?;
+            }
             // A scoped caller gives only scopes inside their own; an
             // empty scope (everywhere) only if they have it.
             let inside = match &caller.scope {
@@ -444,10 +550,10 @@ impl Roles {
                 return Err(RoleError::TooMuch);
             }
         }
-        Ok(scope)
+        Ok((ids, scope))
     }
 
-    /// Gives a user a role and scope. Their sessions end so the change
+    /// Gives a user roles and a scope. Their sessions end so the change
     /// applies at once.
     pub async fn set_access(
         &self,
@@ -462,7 +568,7 @@ impl Roles {
         let before = roles::user_access(&mut tx, user_id)
             .await?
             .ok_or(RoleError::NotFound("The user"))?;
-        if !caller.admin && before.role_id == ADMIN {
+        if !caller.admin && before.admin() {
             return Err(RoleError::TooMuch);
         }
         if !caller.admin {
@@ -472,25 +578,26 @@ impl Roles {
                 &mut tx,
                 caller,
                 &AccessInput {
-                    role_id: before.role_id,
+                    role_ids: before.role_ids(),
                     scope: before.scope.clone(),
                 },
             )
             .await?;
         }
-        let scope = Self::check_grant(&mut tx, caller, input).await?;
-        if before.role_id == ADMIN
-            && input.role_id != ADMIN
-            && roles::other_admins(&mut tx, user_id).await? == 0
-        {
+        let (ids, scope) = Self::check_grant(&mut tx, caller, input).await?;
+        if before.admin() && !ids.contains(&ADMIN) && roles::other_admins(&mut tx, user_id).await? == 0 {
             return Err(RoleError::LastAdmin);
         }
-        roles::set_user_access(&mut tx, user_id, input.role_id, &scope).await?;
+        roles::set_user_access(&mut tx, user_id, &ids, &scope).await?;
         let after = roles::user_access(&mut tx, user_id)
             .await?
             .ok_or(RoleError::NotFound("The user"))?;
-        let as_json =
-            |a: &roles::UserAccess| json!({ "role_id": a.role_id, "role": a.role_name, "scope": a.scope });
+        let as_json = |a: &roles::UserAccess| {
+            json!({
+                "roles": a.roles.iter().map(|r| json!({ "id": r.id, "name": r.name })).collect::<Vec<_>>(),
+                "scope": a.scope,
+            })
+        };
         record(
             &mut tx,
             actor,
@@ -513,11 +620,7 @@ impl Roles {
     /// Open invitations.
     pub async fn invitations(&self) -> Result<Vec<InvitationView>, RoleError> {
         let mut conn = self.store.pool().acquire().await?;
-        let names: HashMap<i64, String> = roles::list(&mut conn)
-            .await?
-            .into_iter()
-            .map(|r| (r.id, r.name))
-            .collect();
+        let names = role_names(&mut conn).await?;
         let paths = folder_paths(&mut conn).await?;
         Ok(links::open_invitations(&mut conn)
             .await?
@@ -527,8 +630,7 @@ impl Roles {
                 username: i.username,
                 display_name: i.display_name,
                 email: i.email,
-                role: names.get(&i.role_id).cloned().unwrap_or_default(),
-                role_id: i.role_id,
+                roles: role_refs(&i.role_ids, &names),
                 scope: scope_view(&i.scope_folder_ids, &paths),
                 invited_by: i.invited_by,
                 expires_at: i.expires_at,
@@ -545,7 +647,7 @@ impl Roles {
         actor: &Actor,
         origin: &Origin,
     ) -> Result<i64, RoleError> {
-        let scope = {
+        let (ids, scope) = {
             let mut conn = self.store.pool().acquire().await?;
             Self::check_grant(&mut conn, caller, &input.access).await?
         };
@@ -555,7 +657,7 @@ impl Roles {
                     username: &input.username,
                     display_name: &input.display_name,
                     email: &input.email,
-                    role_id: input.access.role_id,
+                    role_ids: &ids,
                     scope_folder_ids: &scope,
                 },
                 actor,
@@ -587,7 +689,7 @@ impl Roles {
                 &mut conn,
                 caller,
                 &AccessInput {
-                    role_id: inv.role_id,
+                    role_ids: inv.role_ids,
                     scope: inv.scope_folder_ids,
                 },
             )
@@ -596,6 +698,23 @@ impl Roles {
         drop(conn);
         Ok(accounts.revoke_invitation(id, actor, origin).await?)
     }
+}
+
+async fn role_names(conn: &mut sqlx::PgConnection) -> Result<HashMap<i64, String>, RoleError> {
+    Ok(roles::list(conn)
+        .await?
+        .into_iter()
+        .map(|r| (r.id, r.name))
+        .collect())
+}
+
+fn role_refs(ids: &[i64], names: &HashMap<i64, String>) -> Vec<RoleRef> {
+    ids.iter()
+        .map(|id| RoleRef {
+            id: *id,
+            name: names.get(id).cloned().unwrap_or_default(),
+        })
+        .collect()
 }
 
 async fn role_view(conn: &mut sqlx::PgConnection, id: i64) -> Result<RoleView, RoleError> {
@@ -646,24 +765,51 @@ mod tests {
 
     #[test]
     fn role_input_is_checked() {
-        let input = |name: &str, perms: &[&str]| RoleInput {
+        let grant = |perms: &[&str], everywhere: bool, groups: &[i64]| GrantView {
+            permissions: perms.iter().map(|p| (*p).to_owned()).collect(),
+            everywhere,
+            host_groups: groups.to_vec(),
+        };
+        let input = |name: &str, grants: Vec<GrantView>| RoleInput {
             name: name.to_owned(),
             description: String::new(),
-            permissions: perms.iter().map(|p| (*p).to_owned()).collect(),
+            grants,
         };
         let ok = check_role(&input(
-            " Network operator ",
-            &["inventory.edit", "inventory.edit", "problems.act"],
+            " Network admin ",
+            vec![
+                grant(
+                    &["devices.configure", "inventory.edit", "inventory.edit"],
+                    false,
+                    &[7, 7],
+                ),
+                grant(&["problems.act"], true, &[9]),
+            ],
         ));
         assert_eq!(
             ok.ok(),
             Some((
-                "Network operator".to_owned(),
+                "Network admin".to_owned(),
                 String::new(),
-                vec!["inventory.edit".to_owned(), "problems.act".to_owned()]
+                vec![
+                    Grant {
+                        permissions: vec!["inventory.edit".to_owned(), "devices.configure".to_owned()],
+                        everywhere: false,
+                        host_groups: vec![7],
+                    },
+                    Grant {
+                        permissions: vec!["problems.act".to_owned()],
+                        everywhere: true,
+                        host_groups: Vec::new(),
+                    },
+                ]
             ))
         );
-        assert!(check_role(&input("", &[])).is_err());
-        assert!(check_role(&input("x", &["root"])).is_err());
+        assert!(check_role(&input("", vec![])).is_err());
+        assert!(check_role(&input("x", vec![grant(&["root"], true, &[])])).is_err());
+        assert!(check_role(&input("x", vec![grant(&[], true, &[])])).is_err());
+        // Non-host permissions only everywhere; host groups need a group.
+        assert!(check_role(&input("x", vec![grant(&["users.manage"], false, &[1])])).is_err());
+        assert!(check_role(&input("x", vec![grant(&["servers.act"], false, &[])])).is_err());
     }
 }

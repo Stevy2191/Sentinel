@@ -1,0 +1,30 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT coalesce((SELECT array_agg(r.role_id ORDER BY r.role_id) FROM user_roles r\n                            WHERE r.user_id = u.id), '{}') AS \"roles!\",\n                  coalesce((SELECT array_agg(s.folder_id ORDER BY s.folder_id) FROM user_scopes s\n                            WHERE s.user_id = u.id), '{}') AS \"scope!\"\n           FROM users u WHERE u.id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "roles!",
+        "type_info": "Int8Array",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "scope!",
+        "type_info": "Int8Array",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      null,
+      null
+    ]
+  },
+  "hash": "8867eab9f435db7369a94352a75d2eddfd7a5aa5d2fc68f8c3489b27781c8555"
+}

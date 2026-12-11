@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT id, username, display_name, email, role_id, scope_folder_ids FROM invitations\n         WHERE token_hash = $1 AND accepted_at IS NULL AND revoked_at IS NULL AND expires_at > now()",
+  "query": "UPDATE invitations SET accepted_at = now()\n         WHERE token_hash = $1 AND accepted_at IS NULL AND revoked_at IS NULL AND expires_at > now()\n         RETURNING id, username, display_name, email, role_ids, scope_folder_ids",
   "describe": {
     "columns": [
       {
@@ -49,12 +49,12 @@
       },
       {
         "ordinal": 4,
-        "name": "role_id",
-        "type_info": "Int8",
+        "name": "role_ids",
+        "type_info": "Int8Array",
         "origin": {
           "Table": {
             "table": "invitations",
-            "name": "role_id"
+            "name": "role_ids"
           }
         }
       },
@@ -84,5 +84,5 @@
       false
     ]
   },
-  "hash": "8156bd823a36dd1943bf660b5d02b20b16d030a92a75f4c12255e5465e3b6e7b"
+  "hash": "b317b5c416dc6f8e67c799c0eaebf5440a94c8db231eef55431389e61abc3218"
 }

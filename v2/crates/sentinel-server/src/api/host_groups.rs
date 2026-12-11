@@ -1,6 +1,6 @@
 //! `/api/v2/host-groups` and `/api/v2/hosts/{id}/groups` (task C4). Everyone
 //! signed in reads the groups, with members limited to their scope; changes
-//! need `inventory.edit` and access to every site. Developer notes:
+//! need `inventory.edit` everywhere and access to every site. Developer notes:
 //! `v2/docs/dev/host-groups.md`.
 
 use axum::extract::{Path, State};
@@ -34,7 +34,7 @@ fn group_error(e: HostGroupError) -> ApiError {
     match e {
         HostGroupError::NotFound(_) => ApiError::NotFound(e.to_string()),
         HostGroupError::Invalid(field, msg) => field_error(field, &msg),
-        HostGroupError::NameTaken => ApiError::Conflict(e.to_string()),
+        HostGroupError::NameTaken | HostGroupError::InRole(_) => ApiError::Conflict(e.to_string()),
         HostGroupError::Scoped => ApiError::Forbidden,
         HostGroupError::Store(e) => ApiError::internal(e),
     }
@@ -123,7 +123,7 @@ pub async fn create(
     user: Caller,
     ApiJson(body): ApiJson<HostGroupRequest>,
 ) -> Result<(StatusCode, Json<HostGroupView>), ApiError> {
-    user.require(Permission::InventoryEdit)?;
+    user.require_everywhere(Permission::InventoryEdit)?;
     let g = HostGroups::new(state.store)
         .create(&user.access.scope, &body.into(), &user.actor(), &user.origin())
         .await
@@ -143,7 +143,7 @@ pub async fn update(
     Path(id): Path<i64>,
     ApiJson(body): ApiJson<HostGroupRequest>,
 ) -> Result<Json<HostGroupView>, ApiError> {
-    user.require(Permission::InventoryEdit)?;
+    user.require_everywhere(Permission::InventoryEdit)?;
     Ok(Json(
         HostGroups::new(state.store)
             .update(
@@ -167,7 +167,7 @@ pub async fn remove(
     user: Caller,
     Path(id): Path<i64>,
 ) -> Result<StatusCode, ApiError> {
-    user.require(Permission::InventoryEdit)?;
+    user.require_everywhere(Permission::InventoryEdit)?;
     HostGroups::new(state.store)
         .delete(&user.access.scope, id, &user.actor(), &user.origin())
         .await

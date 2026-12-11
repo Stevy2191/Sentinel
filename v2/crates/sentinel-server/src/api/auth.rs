@@ -27,7 +27,7 @@ use utoipa::ToSchema;
 
 use super::security::ClientInfo;
 use super::{ApiError, ApiJson, AppState};
-use crate::access::{Access, Permission, Scope, TokenScope};
+use crate::access::{Access, GrantView, Permission, RoleRef, Scope, TokenScope};
 use crate::accounts::mfa::{MfaCheck, MfaStatus, SecondStep, TotpSetup};
 use crate::accounts::{AccountError, PasswordSignIn};
 use crate::settings::SettingDef;
@@ -319,6 +319,58 @@ impl Caller {
     /// Refuses (403) without this permission.
     pub fn require(&self, p: Permission) -> Result<(), ApiError> {
         if self.access.can(p) {
+            Ok(())
+        } else {
+            Err(ApiError::Forbidden)
+        }
+    }
+
+    /// Refuses (403) unless the permission is held everywhere (folders,
+    /// sites, host groups and other changes that reach many hosts).
+    pub fn require_everywhere(&self, p: Permission) -> Result<(), ApiError> {
+        if self.access.can_everywhere(p) {
+            Ok(())
+        } else {
+            Err(ApiError::Forbidden)
+        }
+    }
+
+    /// Refuses unless the permission covers this host: 404 when the host
+    /// does not exist or is out of scope, 403 when no grant reaches it.
+    pub async fn require_on_host(
+        &self,
+        store: &sentinel_store::Store,
+        p: Permission,
+        host: i64,
+    ) -> Result<(), ApiError> {
+        self.require_on_hosts(store, p, &[host]).await
+    }
+
+    /// [`Caller::require_on_host`] for several hosts at once.
+    pub async fn require_on_hosts(
+        &self,
+        store: &sentinel_store::Store,
+        p: Permission,
+        hosts: &[i64],
+    ) -> Result<(), ApiError> {
+        self.require(p)?;
+        let mut conn = store.pool().acquire().await.map_err(ApiError::internal)?;
+        for host in hosts {
+            let found = sentinel_store::hosts::get(&mut conn, *host, false)
+                .await
+                .map_err(ApiError::internal)?
+                .filter(|h| self.access.scope.sees_folder(h.folder_id));
+            if found.is_none() {
+                return Err(ApiError::NotFound("The host was not found.".to_owned()));
+            }
+        }
+        if self.access.can_everywhere(p) {
+            return Ok(());
+        }
+        let members = crate::host_groups::HostGroups::membership(&mut conn)
+            .await
+            .map_err(ApiError::internal)?;
+        if hosts.iter().all(|h| self.access.allows_host(p, *h, &members)) {
             Ok(())
         } else {
             Err(ApiError::Forbidden)
@@ -657,14 +709,15 @@ pub async fn me(State(state): State<AppState>, session: SignedIn) -> Result<Json
 /// server checks every request itself.
 #[derive(Debug, Serialize, ToSchema)]
 pub struct AccessView {
-    /// Their role.
-    pub role_id: i64,
-    /// Its name.
-    pub role: String,
+    /// Their roles.
+    pub roles: Vec<RoleRef>,
     /// Administrator (every permission, everywhere).
     pub admin: bool,
-    /// Permission keys, e.g. `inventory.edit`.
+    /// Permission keys held anywhere, e.g. `inventory.edit`. Host
+    /// permissions may be limited to host groups: see `grants`.
     pub permissions: Vec<&'static str>,
+    /// What they may do where (every role's grants together).
+    pub grants: Vec<GrantView>,
     /// Folders and sites they are limited to; empty means everywhere.
     pub scope: Vec<i64>,
 }
@@ -672,10 +725,10 @@ pub struct AccessView {
 impl From<&Access> for AccessView {
     fn from(a: &Access) -> Self {
         Self {
-            role_id: a.role_id,
-            role: a.role_name.clone(),
+            roles: a.roles.clone(),
             admin: a.admin,
             permissions: a.permission_keys(),
+            grants: a.grants.iter().map(GrantView::from).collect(),
             scope: match &a.scope {
                 Scope::All => Vec::new(),
                 Scope::Folders { roots, .. } => roots.clone(),
