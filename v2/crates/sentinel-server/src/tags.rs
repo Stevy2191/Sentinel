@@ -40,6 +40,9 @@ pub enum TagError {
     /// A choice to delete is still used.
     #[error("The choice \"{0}\" is still set on hosts or folders; change those first.")]
     InUse(String),
+    /// A host group matches on it.
+    #[error("The host group \"{0}\" uses it; change that group first.")]
+    InHostGroup(String),
     /// Database failure.
     #[error(transparent)]
     Store(#[from] StoreError),
@@ -233,6 +236,22 @@ fn environment_from_name(name: &str) -> Option<(&'static str, &'static str)> {
 
 /// Load no host tags (for views that need only groups and folders).
 const NO_HOST: Option<i64> = Some(-1);
+
+/// Every host's tag in every group: `(host id, tag group id)` to choice id
+/// (for Site, the site folder id). Host groups (C4) and rules (C5) match on
+/// this.
+pub async fn resolved(conn: &mut PgConnection) -> Result<HashMap<(i64, i64), i64>, TagError> {
+    let snap = Snapshot::load(conn, None).await?;
+    let mut out = HashMap::new();
+    for h in hosts::list(conn).await? {
+        for g in &snap.groups {
+            if let Some((choice, _)) = snap.resolve(h.id, h.folder_id, g) {
+                out.insert((h.id, g.id), choice);
+            }
+        }
+    }
+    Ok(out)
+}
 
 /// Everything tag resolution needs, read once.
 struct Snapshot {
@@ -653,6 +672,13 @@ impl Tags {
                 if c.built_in.is_some() {
                     return Err(TagError::BuiltIn);
                 }
+                if let Some(g) = sentinel_store::host_groups::using_tag(&mut tx, id, Some(c.id))
+                    .await?
+                    .into_iter()
+                    .next()
+                {
+                    return Err(TagError::InHostGroup(g));
+                }
                 if tags::choice_in_use(&mut tx, c.id).await? {
                     return Err(TagError::InUse(c.name.clone()));
                 }
@@ -704,6 +730,13 @@ impl Tags {
             .iter()
             .find(|g| g.id == id)
             .ok_or(TagError::NotFound("The tag group"))?;
+        if let Some(g) = sentinel_store::host_groups::using_tag(&mut tx, id, None)
+            .await?
+            .into_iter()
+            .next()
+        {
+            return Err(TagError::InHostGroup(g));
+        }
         if !tags::delete_group(&mut tx, id).await? {
             return Err(TagError::BuiltIn);
         }
