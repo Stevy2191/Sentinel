@@ -144,6 +144,9 @@ pub enum HostError {
     /// Not an inherited setting.
     #[error("There is no setting named {0}.")]
     UnknownSetting(String),
+    /// The caller's roles do not reach the host as it would be.
+    #[error("Your roles do not let you add this host: it would not be in a host group you may edit.")]
+    NotYours,
     /// Database failure.
     #[error(transparent)]
     Store(#[from] StoreError),
@@ -575,14 +578,18 @@ impl Hosts {
     }
 
     /// Creates a host in a folder.
+    /// `access` is the caller's: unless they may edit inventory
+    /// everywhere, the new host must land in a host group they may edit
+    /// (checked after its tags are filled in, before commit).
     pub async fn create(
         &self,
-        scope: &Scope,
+        access: &crate::access::Access,
         folder_id: i64,
         input: &HostInput,
         actor: &Actor,
         origin: &Origin,
     ) -> Result<HostView, HostError> {
+        let scope = &access.scope;
         let checked = check(input)?;
         let mut tx = self.store.pool().begin().await?;
         // Holds off folder deletes until this host is in place.
@@ -595,6 +602,17 @@ impl Hosts {
             .map_err(name_taken)?;
         // Name and folder drive automatic tags.
         crate::tags::autofill(&mut tx, id).await?;
+        if !access.can_everywhere(crate::access::Permission::InventoryEdit) {
+            let members = crate::host_groups::HostGroups::membership(&mut tx)
+                .await
+                .map_err(|e| match e {
+                    crate::host_groups::HostGroupError::Store(e) => HostError::Store(e),
+                    other => HostError::Invalid("folder_id", other.to_string()),
+                })?;
+            if !access.allows_host(crate::access::Permission::InventoryEdit, id, &members) {
+                return Err(HostError::NotYours);
+            }
+        }
         let after = self.view(&mut tx, id).await?;
         record(
             &mut tx,

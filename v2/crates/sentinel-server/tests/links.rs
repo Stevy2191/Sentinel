@@ -161,7 +161,7 @@ async fn invite(state: &AppState, username: &str, email: &str) -> Result<i64, Li
                 username,
                 display_name: "Jo Smith",
                 email,
-                role_id: sentinel_store::roles::VIEWER,
+                role_ids: &[sentinel_store::roles::VIEWER],
                 scope_folder_ids: &[],
             },
             &admin(),

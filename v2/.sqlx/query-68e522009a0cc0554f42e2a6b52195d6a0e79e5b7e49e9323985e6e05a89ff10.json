@@ -1,0 +1,59 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT g.role_id, g.permissions, g.everywhere,\n                  coalesce((SELECT array_agg(x.host_group_id ORDER BY x.host_group_id)\n                            FROM role_grant_groups x WHERE x.grant_id = g.id), '{}') AS \"host_groups!\"\n           FROM role_grants g WHERE $1::BIGINT IS NULL OR g.role_id = $1\n           ORDER BY g.role_id, g.position, g.id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "role_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "role_grants",
+            "name": "role_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "permissions",
+        "type_info": "TextArray",
+        "origin": {
+          "Table": {
+            "table": "role_grants",
+            "name": "permissions"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "everywhere",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "role_grants",
+            "name": "everywhere"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "host_groups!",
+        "type_info": "Int8Array",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      null
+    ]
+  },
+  "hash": "68e522009a0cc0554f42e2a6b52195d6a0e79e5b7e49e9323985e6e05a89ff10"
+}

@@ -166,7 +166,7 @@ async fn sign_in(state: &AppState, username: &str) -> Result<Client> {
 /// An administrator (`noc`), signed in.
 async fn admin(state: &AppState) -> Result<(i64, Client)> {
     let id = account(state, "noc").await?;
-    sqlx::query("UPDATE users SET role_id = 1 WHERE id = $1")
+    sqlx::query("UPDATE user_roles SET role_id = 1 WHERE user_id = $1")
         .bind(id)
         .execute(state.store.pool())
         .await?;
@@ -348,7 +348,7 @@ async fn a_token_never_does_more_than_its_owner() -> Result<()> {
     let (_, mut noc) = admin(&state).await?;
     let (_, annex, _, annex_host) = sites(&mut noc).await?;
     let ann = account(&state, "ann").await?;
-    sqlx::query("UPDATE users SET role_id = 1 WHERE id = $1")
+    sqlx::query("UPDATE user_roles SET role_id = 1 WHERE user_id = $1")
         .bind(ann)
         .execute(state.store.pool())
         .await?;

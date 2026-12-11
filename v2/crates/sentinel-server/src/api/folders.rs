@@ -147,7 +147,7 @@ pub async fn create(
     user: Caller,
     ApiJson(body): ApiJson<NewFolderRequest>,
 ) -> Result<(StatusCode, Json<FolderView>), ApiError> {
-    user.require(Permission::InventoryEdit)?;
+    user.require_everywhere(Permission::InventoryEdit)?;
     let view = Folders::new(state.store)
         .create(
             &user.access.scope,
@@ -201,7 +201,7 @@ pub async fn update(
     Path(id): Path<i64>,
     ApiJson(body): ApiJson<FolderRequest>,
 ) -> Result<Json<FolderView>, ApiError> {
-    user.require(Permission::InventoryEdit)?;
+    user.require_everywhere(Permission::InventoryEdit)?;
     Ok(Json(
         Folders::new(state.store)
             .update(
@@ -231,7 +231,7 @@ pub async fn remove(
     user: Caller,
     Path(id): Path<i64>,
 ) -> Result<StatusCode, ApiError> {
-    user.require(Permission::InventoryEdit)?;
+    user.require_everywhere(Permission::InventoryEdit)?;
     Folders::new(state.store)
         .delete(&user.access.scope, id, &user.actor(), &user.origin())
         .await
@@ -256,7 +256,7 @@ pub async fn move_folder(
     Path(id): Path<i64>,
     ApiJson(body): ApiJson<MoveRequest>,
 ) -> Result<Json<FolderView>, ApiError> {
-    user.require(Permission::InventoryEdit)?;
+    user.require_everywhere(Permission::InventoryEdit)?;
     Ok(Json(
         Folders::new(state.store)
             .move_to(
@@ -314,7 +314,7 @@ pub async fn set_setting(
     Path((id, key)): Path<(i64, String)>,
     ApiJson(body): ApiJson<SettingValueRequest>,
 ) -> Result<StatusCode, ApiError> {
-    user.require(Permission::InventoryEdit)?;
+    user.require_everywhere(Permission::InventoryEdit)?;
     Folders::new(state.store)
         .set_setting(
             &user.access.scope,
@@ -346,7 +346,7 @@ pub async fn unset_setting(
     user: Caller,
     Path((id, key)): Path<(i64, String)>,
 ) -> Result<StatusCode, ApiError> {
-    user.require(Permission::InventoryEdit)?;
+    user.require_everywhere(Permission::InventoryEdit)?;
     Folders::new(state.store)
         .unset_setting(&user.access.scope, id, &key, &user.actor(), &user.origin())
         .await

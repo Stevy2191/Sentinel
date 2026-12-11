@@ -1,16 +1,16 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT id FROM users WHERE role_id = 1 FOR UPDATE",
+  "query": "SELECT user_id FROM user_roles WHERE role_id = 1 FOR UPDATE",
   "describe": {
     "columns": [
       {
         "ordinal": 0,
-        "name": "id",
+        "name": "user_id",
         "type_info": "Int8",
         "origin": {
           "Table": {
-            "table": "users",
-            "name": "id"
+            "table": "user_roles",
+            "name": "user_id"
           }
         }
       }
@@ -22,5 +22,5 @@
       false
     ]
   },
-  "hash": "065d92129afcc112519fa61d4f50e1aeb1b0eb566c41ee1af76ca7919670b0cb"
+  "hash": "afd1e0efe4be32fd22c9ccfd68952a70d3b7baa18e4df06ec7019e43f91424e7"
 }

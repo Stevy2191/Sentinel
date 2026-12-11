@@ -14,7 +14,7 @@ use utoipa::ToSchema;
 use super::auth::{Caller, field_error};
 use super::links::link_error;
 use super::{ApiError, ApiJson, AppState};
-use crate::access::{PERMISSIONS, Permission};
+use crate::access::{GrantView, PERMISSIONS, Permission};
 use crate::roles::{
     AccessInput, InvitationView, InviteInput, RoleError, RoleInput, RoleView, Roles, UserAccessView,
 };
@@ -73,6 +73,9 @@ pub struct PermissionView {
     pub name: &'static str,
     /// What it allows.
     pub description: &'static str,
+    /// It is about hosts: a grant can limit it to host groups. Other
+    /// permissions are only given everywhere.
+    pub on_hosts: bool,
 }
 
 /// A role's editable fields.
@@ -83,26 +86,42 @@ pub struct RoleRequest {
     /// What it is for (at most 500 characters).
     #[serde(default)]
     pub description: String,
-    /// Permission keys (see `GET /api/v2/permissions`).
+    /// What the role allows where, in order (see `GET /api/v2/permissions`).
+    #[serde(default)]
+    pub grants: Vec<GrantView>,
+    /// Shorthand: permission keys given everywhere, added as one more
+    /// grant.
     #[serde(default)]
     pub permissions: Vec<String>,
 }
 
 impl From<RoleRequest> for RoleInput {
     fn from(r: RoleRequest) -> Self {
+        let mut grants = r.grants;
+        if !r.permissions.is_empty() {
+            grants.push(GrantView {
+                permissions: r.permissions,
+                everywhere: true,
+                host_groups: Vec::new(),
+            });
+        }
         Self {
             name: r.name,
             description: r.description,
-            permissions: r.permissions,
+            grants,
         }
     }
 }
 
-/// A role and scope to give someone.
+/// Roles and a scope to give someone.
 #[derive(Debug, Deserialize, ToSchema)]
 pub struct AccessRequest {
-    /// Role id.
-    pub role_id: i64,
+    /// Role ids (at least one); they may do what any of them allows.
+    #[serde(default)]
+    pub role_ids: Vec<i64>,
+    /// Shorthand for one role.
+    #[serde(default)]
+    pub role_id: Option<i64>,
     /// Folders or sites the account is limited to (with everything
     /// below them); empty: everywhere. Administrators are never limited.
     #[serde(default)]
@@ -112,7 +131,7 @@ pub struct AccessRequest {
 impl From<AccessRequest> for AccessInput {
     fn from(r: AccessRequest) -> Self {
         Self {
-            role_id: r.role_id,
+            role_ids: r.role_ids.into_iter().chain(r.role_id).collect(),
             scope: r.scope,
         }
     }
@@ -127,8 +146,12 @@ pub struct InviteRequest {
     pub display_name: String,
     /// Where to send the link.
     pub email: String,
-    /// Role id.
-    pub role_id: i64,
+    /// Role ids (at least one).
+    #[serde(default)]
+    pub role_ids: Vec<i64>,
+    /// Shorthand for one role.
+    #[serde(default)]
+    pub role_id: Option<i64>,
     /// Scope; empty: everywhere.
     #[serde(default)]
     pub scope: Vec<i64>,
@@ -153,6 +176,7 @@ pub async fn permissions(caller: Caller) -> Result<Json<Vec<PermissionView>>, Ap
                 key: i.key,
                 name: i.name,
                 description: i.description,
+                on_hosts: i.on_hosts,
             })
             .collect(),
     ))
@@ -299,7 +323,7 @@ pub async fn invite(
         display_name: body.display_name,
         email: body.email,
         access: AccessInput {
-            role_id: body.role_id,
+            role_ids: body.role_ids.into_iter().chain(body.role_id).collect(),
             scope: body.scope,
         },
     };

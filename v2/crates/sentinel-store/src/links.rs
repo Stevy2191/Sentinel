@@ -22,8 +22,8 @@ pub struct Invitation {
     pub display_name: String,
     /// Where the invitation was sent.
     pub email: String,
-    /// The role the account gets.
-    pub role_id: i64,
+    /// The roles the account gets.
+    pub role_ids: Vec<i64>,
     /// The folders the account is limited to (empty: everywhere).
     pub scope_folder_ids: Vec<i64>,
 }
@@ -41,8 +41,8 @@ pub struct NewInvitation<'a> {
     pub email: &'a str,
     /// Who sent it.
     pub invited_by: Option<i64>,
-    /// The role the account gets.
-    pub role_id: i64,
+    /// The roles the account gets.
+    pub role_ids: &'a [i64],
     /// The folders it is limited to.
     pub scope_folder_ids: &'a [i64],
     /// Lifetime.
@@ -90,7 +90,7 @@ pub async fn insert_invitation(conn: &mut PgConnection, new: &NewInvitation<'_>)
     .await?;
     let id = sqlx::query_scalar!(
         "INSERT INTO invitations (token_hash, username, display_name, email, invited_by, expires_at,
-                                  role_id, scope_folder_ids)
+                                  role_ids, scope_folder_ids)
          VALUES ($1, $2, $3, $4, $5, now() + make_interval(secs => $6::bigint::double precision), $7, $8)
          RETURNING id",
         &new.token_hash[..],
@@ -99,7 +99,7 @@ pub async fn insert_invitation(conn: &mut PgConnection, new: &NewInvitation<'_>)
         new.email,
         new.invited_by,
         new.ttl_seconds,
-        new.role_id,
+        new.role_ids,
         new.scope_folder_ids
     )
     .fetch_one(&mut *conn)
@@ -114,7 +114,7 @@ pub async fn open_invitation(
 ) -> Result<Option<Invitation>, StoreError> {
     let row = sqlx::query_as!(
         Invitation,
-        "SELECT id, username, display_name, email, role_id, scope_folder_ids FROM invitations
+        "SELECT id, username, display_name, email, role_ids, scope_folder_ids FROM invitations
          WHERE token_hash = $1 AND accepted_at IS NULL AND revoked_at IS NULL AND expires_at > now()",
         &token_hash[..]
     )
@@ -134,7 +134,7 @@ pub async fn claim_invitation(
         Invitation,
         "UPDATE invitations SET accepted_at = now()
          WHERE token_hash = $1 AND accepted_at IS NULL AND revoked_at IS NULL AND expires_at > now()
-         RETURNING id, username, display_name, email, role_id, scope_folder_ids",
+         RETURNING id, username, display_name, email, role_ids, scope_folder_ids",
         &token_hash[..]
     )
     .fetch_optional(&mut *conn)
@@ -165,8 +165,8 @@ pub struct PendingInvitation {
     pub display_name: String,
     /// Email.
     pub email: String,
-    /// Role.
-    pub role_id: i64,
+    /// Roles.
+    pub role_ids: Vec<i64>,
     /// Scope.
     pub scope_folder_ids: Vec<i64>,
     /// Who sent it.
@@ -179,7 +179,7 @@ pub struct PendingInvitation {
 pub async fn open_invitations(conn: &mut PgConnection) -> Result<Vec<PendingInvitation>, StoreError> {
     let rows = sqlx::query_as!(
         PendingInvitation,
-        r#"SELECT i.id, i.username, i.display_name, i.email, i.role_id, i.scope_folder_ids,
+        r#"SELECT i.id, i.username, i.display_name, i.email, i.role_ids, i.scope_folder_ids,
                   u.username AS "invited_by?",
                   to_char(i.expires_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS "expires_at!"
            FROM invitations i LEFT JOIN users u ON u.id = i.invited_by

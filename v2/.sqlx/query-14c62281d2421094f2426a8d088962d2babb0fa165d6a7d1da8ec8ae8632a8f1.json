@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "INSERT INTO roles (name, description, permissions) VALUES ($1, $2, $3) RETURNING id",
+  "query": "INSERT INTO roles (name, description) VALUES ($1, $2) RETURNING id",
   "describe": {
     "columns": [
       {
@@ -18,13 +18,12 @@
     "parameters": {
       "Left": [
         "Text",
-        "Text",
-        "TextArray"
+        "Text"
       ]
     },
     "nullable": [
       false
     ]
   },
-  "hash": "47304b3a3b9b7eb23454924020ce8f601f3f7dcf284d4a7a992add9e66be295f"
+  "hash": "14c62281d2421094f2426a8d088962d2babb0fa165d6a7d1da8ec8ae8632a8f1"
 }
