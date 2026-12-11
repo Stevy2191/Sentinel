@@ -17,6 +17,7 @@ pub mod passkeys;
 pub mod request;
 pub mod security;
 pub mod setup;
+pub mod tags;
 pub mod tokens;
 pub mod users;
 
@@ -125,7 +126,17 @@ pub struct AppState {
         users::revoke,
         tokens::list,
         tokens::create,
-        tokens::revoke
+        tokens::revoke,
+        tags::list_groups,
+        tags::needs_a_look,
+        tags::accept,
+        tags::dismiss,
+        tags::host_tags,
+        tags::set_host_tag,
+        tags::unset_host_tag,
+        tags::folder_tags,
+        tags::set_folder_tag,
+        tags::unset_folder_tag
     ),
     components(schemas(
         ErrorBody,
@@ -190,7 +201,17 @@ pub struct AppState {
         tokens::TokenRequest,
         tokens::NewTokenView,
         crate::api_tokens::TokenView,
-        crate::access::TokenScope
+        crate::access::TokenScope,
+        tags::TagRequest,
+        tags::GuessRef,
+        tags::AcceptRequest,
+        tags::AcceptedView,
+        crate::tags::GroupView,
+        crate::tags::ChoiceView,
+        crate::tags::HostTagView,
+        crate::tags::FolderTagView,
+        crate::tags::SuggestionView,
+        crate::tags::TagSource
     )),
     tags(
         (name = "system", description = "Server status and API description"),
@@ -199,7 +220,8 @@ pub struct AppState {
         (name = "hosts", description = "Hosts, their state and settings overridden on a host"),
         (name = "setup", description = "First-run setup"),
         (name = "users", description = "Users, roles, site scopes and invitations"),
-        (name = "tokens", description = "API tokens for scripts")
+        (name = "tokens", description = "API tokens for scripts"),
+        (name = "tags", description = "Tag groups, host and folder tags, Needs a look")
     )
 )]
 pub struct ApiDoc;
@@ -224,6 +246,7 @@ pub fn routes() -> Router<AppState> {
         .nest("/roles", users::role_routes())
         .nest("/permissions", users::permission_routes())
         .nest("/tokens", tokens::routes())
+        .nest("/tags", tags::routes())
         .fallback(not_found)
         .method_not_allowed_fallback(method_not_allowed)
         .layer(DefaultBodyLimit::max(MAX_BODY))

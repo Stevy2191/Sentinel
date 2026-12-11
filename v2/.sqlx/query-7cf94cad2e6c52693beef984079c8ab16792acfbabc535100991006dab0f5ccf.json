@@ -1,0 +1,57 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT folder_id AS target, group_id, choice_id, true AS \"manual!\" FROM folder_tags",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "target",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "folder_tags",
+            "name": "folder_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "group_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "folder_tags",
+            "name": "group_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "choice_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "folder_tags",
+            "name": "choice_id"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "manual!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      null
+    ]
+  },
+  "hash": "7cf94cad2e6c52693beef984079c8ab16792acfbabc535100991006dab0f5ccf"
+}

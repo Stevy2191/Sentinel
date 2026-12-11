@@ -149,6 +149,15 @@ pub enum HostError {
     Store(#[from] StoreError),
 }
 
+impl From<crate::tags::TagError> for HostError {
+    fn from(e: crate::tags::TagError) -> Self {
+        match e {
+            crate::tags::TagError::Store(e) => Self::Store(e),
+            _ => Self::NotFound,
+        }
+    }
+}
+
 impl From<sqlx::Error> for HostError {
     fn from(e: sqlx::Error) -> Self {
         Self::Store(e.into())
@@ -584,6 +593,8 @@ impl Hosts {
         let id = hosts::insert(&mut tx, folder_id, &checked.fields())
             .await
             .map_err(name_taken)?;
+        // Name and folder drive automatic tags.
+        crate::tags::autofill(&mut tx, id).await?;
         let after = self.view(&mut tx, id).await?;
         record(
             &mut tx,
@@ -615,6 +626,8 @@ impl Hosts {
         hosts::update(&mut tx, id, &checked.fields())
             .await
             .map_err(name_taken)?;
+        // Name and folder drive automatic tags.
+        crate::tags::autofill(&mut tx, id).await?;
         let after = self.view(&mut tx, id).await?;
         record(
             &mut tx,
@@ -648,6 +661,8 @@ impl Hosts {
         }
         let before = self.view(&mut tx, id).await?;
         hosts::set_folder(&mut tx, id, folder_id).await?;
+        // Name and folder drive automatic tags.
+        crate::tags::autofill(&mut tx, id).await?;
         let after = self.view(&mut tx, id).await?;
         record(
             &mut tx,

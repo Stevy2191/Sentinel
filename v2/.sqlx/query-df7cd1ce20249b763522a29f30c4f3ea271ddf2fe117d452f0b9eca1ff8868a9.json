@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE tag_suggestions SET dismissed = true WHERE host_id = $1 AND group_id = $2 AND NOT dismissed",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "df7cd1ce20249b763522a29f30c4f3ea271ddf2fe117d452f0b9eca1ff8868a9"
+}
