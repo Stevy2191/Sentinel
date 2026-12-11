@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE rules r SET position = o.n\n         FROM (SELECT id, row_number() OVER (ORDER BY position, id) - 1 AS n\n               FROM rules WHERE rule_set = $1) o\n         WHERE r.id = o.id",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "edbe33c911f2d20fec6873b209977aaa4f5d38dab6913ada1ee780e1192b5908"
+}

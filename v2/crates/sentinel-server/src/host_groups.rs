@@ -44,6 +44,9 @@ pub enum HostGroupError {
     /// A role's grant uses the group.
     #[error("The role \"{0}\" gives permissions on this host group; change that role first.")]
     InRole(String),
+    /// A rule matches on the group.
+    #[error("A rule ({0}) uses this host group; change that rule first.")]
+    InRule(String),
     /// Database failure.
     #[error(transparent)]
     Store(#[from] StoreError),
@@ -213,12 +216,45 @@ pub struct GroupRef {
 /// What one host looks like to the matcher.
 #[derive(Debug, Clone, Default)]
 pub struct HostFacts {
+    /// Host name.
+    pub name: String,
     /// Its folder and every folder above it.
     pub folders: Vec<i64>,
     /// Resolved tags: tag group id to choice id.
     pub tags: HashMap<i64, i64>,
     /// Labels: key to value.
     pub labels: HashMap<String, String>,
+    /// Host groups it is in (filled by [`facts`]).
+    pub groups: BTreeSet<i64>,
+}
+
+/// Which "thing" a condition is about (conditions on the same thing are
+/// alternatives) and whether the host matches it.
+pub(crate) fn hit(host: &HostFacts, c: &Condition) -> (String, bool) {
+    match c {
+        Condition::Folder {
+            folder_id,
+            subfolders,
+        } => {
+            let hit = if *subfolders {
+                host.folders.contains(folder_id)
+            } else {
+                host.folders.first() == Some(folder_id)
+            };
+            ("folder".to_owned(), hit)
+        }
+        Condition::Tag { group_id, choice_id } => (
+            format!("tag:{group_id}"),
+            host.tags.get(group_id) == Some(choice_id),
+        ),
+        Condition::Label { key, value } => {
+            let hit = host
+                .labels
+                .get(key)
+                .is_some_and(|v| value.as_ref().is_none_or(|want| want == v));
+            (format!("label:{key}"), hit)
+        }
+    }
 }
 
 /// Whether a host matches these conditions (false for none).
@@ -229,30 +265,7 @@ pub fn matches(host: &HostFacts, conditions: &[Condition]) -> bool {
     // Alternatives per "thing": folders, each tag group, each label key.
     let mut things: BTreeMap<String, bool> = BTreeMap::new();
     for c in conditions {
-        let (thing, hit) = match c {
-            Condition::Folder {
-                folder_id,
-                subfolders,
-            } => {
-                let hit = if *subfolders {
-                    host.folders.contains(folder_id)
-                } else {
-                    host.folders.first() == Some(folder_id)
-                };
-                ("folder".to_owned(), hit)
-            }
-            Condition::Tag { group_id, choice_id } => (
-                format!("tag:{group_id}"),
-                host.tags.get(group_id) == Some(choice_id),
-            ),
-            Condition::Label { key, value } => {
-                let hit = host
-                    .labels
-                    .get(key)
-                    .is_some_and(|v| value.as_ref().is_none_or(|want| want == v));
-                (format!("label:{key}"), hit)
-            }
-        };
+        let (thing, hit) = hit(host, c);
         *things.entry(thing).or_insert(false) |= hit;
     }
     things.values().all(|hit| *hit)
@@ -265,7 +278,6 @@ struct World {
     picked: Vec<(i64, i64)>,
     hosts: Vec<hosts::Host>,
     facts: HashMap<i64, HostFacts>,
-    folders: HashMap<i64, folders::Folder>,
 }
 
 impl World {
@@ -283,6 +295,7 @@ impl World {
                 (
                     h.id,
                     HostFacts {
+                        name: h.name.clone(),
                         folders: chain(&folders, h.folder_id),
                         ..HostFacts::default()
                     },
@@ -305,7 +318,6 @@ impl World {
             picked: host_groups::picked(conn).await?,
             hosts,
             facts,
-            folders,
         })
     }
 
@@ -339,15 +351,6 @@ impl World {
             .iter()
             .any(|h| h.id == host && scope.sees_folder(h.folder_id))
     }
-
-    fn path(&self, folder: i64) -> String {
-        let mut names: Vec<_> = chain(&self.folders, folder)
-            .into_iter()
-            .filter_map(|id| self.folders.get(&id).map(|f| f.name.clone()))
-            .collect();
-        names.reverse();
-        names.join(" / ")
-    }
 }
 
 /// Folder ids from `folder` up to the root.
@@ -362,6 +365,130 @@ fn chain(folders: &HashMap<i64, folders::Folder>, folder: i64) -> Vec<i64> {
         at = folders.get(&id).and_then(|f| f.parent_id);
     }
     out
+}
+
+/// Folders and tags, read once, for checking and showing conditions
+/// (shared with rules).
+pub(crate) struct Catalog {
+    folders: HashMap<i64, folders::Folder>,
+    groups: Vec<tag_store::TagGroup>,
+    choices: Vec<tag_store::TagChoice>,
+}
+
+impl Catalog {
+    pub(crate) async fn load(conn: &mut PgConnection) -> Result<Self, StoreError> {
+        Ok(Self {
+            folders: folders::list(conn)
+                .await?
+                .into_iter()
+                .map(|f| (f.id, f))
+                .collect(),
+            groups: tag_store::groups(conn).await?,
+            choices: tag_store::choices(conn).await?,
+        })
+    }
+
+    /// Checks a condition against what exists; returns the stored form.
+    pub(crate) fn check(&self, c: &ConditionInput) -> Result<Condition, HostGroupError> {
+        Ok(match c {
+            ConditionInput::Folder {
+                folder_id,
+                subfolders,
+            } => {
+                if !self.folders.contains_key(folder_id) {
+                    return Err(invalid("conditions", "A folder in the conditions was not found."));
+                }
+                Condition::Folder {
+                    folder_id: *folder_id,
+                    subfolders: *subfolders,
+                }
+            }
+            ConditionInput::Tag { group_id, choice_id } => {
+                let g =
+                    self.groups.iter().find(|g| g.id == *group_id).ok_or_else(|| {
+                        invalid("conditions", "A tag group in the conditions was not found.")
+                    })?;
+                let ok = if g.built_in.as_deref() == Some("site") {
+                    self.folders.get(choice_id).is_some_and(|f| f.is_site)
+                } else {
+                    self.choices
+                        .iter()
+                        .any(|x| x.id == *choice_id && x.group_id == g.id)
+                };
+                if !ok {
+                    return Err(invalid(
+                        "conditions",
+                        &format!(
+                            "A choice in the conditions is not in the tag group \"{}\".",
+                            g.name
+                        ),
+                    ));
+                }
+                Condition::Tag {
+                    group_id: *group_id,
+                    choice_id: *choice_id,
+                }
+            }
+            ConditionInput::Label { key, value } => {
+                let (key, value) = match value {
+                    Some(v) => {
+                        let (k, v) = crate::labels::check_label(key, v)?;
+                        (k, Some(v))
+                    }
+                    None => (crate::labels::check_label(key, "any")?.0, None),
+                };
+                Condition::Label { key, value }
+            }
+        })
+    }
+
+    /// A condition with names, as `scope` may see it.
+    pub(crate) fn view(&self, scope: &Scope, c: &Condition) -> ConditionView {
+        match c {
+            Condition::Folder {
+                folder_id,
+                subfolders,
+            } => ConditionView::Folder {
+                folder_id: *folder_id,
+                folder: scope.sees_folder(*folder_id).then(|| self.path(*folder_id)),
+                subfolders: *subfolders,
+            },
+            Condition::Tag { group_id, choice_id } => {
+                let tg = self.groups.iter().find(|t| t.id == *group_id);
+                let site = tg.is_some_and(|t| t.built_in.as_deref() == Some("site"));
+                let choice = if site {
+                    self.folders
+                        .get(choice_id)
+                        .filter(|f| scope.sees_folder(f.id))
+                        .map(|f| f.name.clone())
+                } else {
+                    self.choices
+                        .iter()
+                        .find(|x| x.id == *choice_id)
+                        .map(|x| x.name.clone())
+                };
+                ConditionView::Tag {
+                    group_id: *group_id,
+                    group: tg.map(|t| t.name.clone()).unwrap_or_default(),
+                    choice_id: *choice_id,
+                    choice,
+                }
+            }
+            Condition::Label { key, value } => ConditionView::Label {
+                key: key.clone(),
+                value: value.clone(),
+            },
+        }
+    }
+
+    fn path(&self, folder: i64) -> String {
+        let mut names: Vec<_> = chain(&self.folders, folder)
+            .into_iter()
+            .filter_map(|id| self.folders.get(&id).map(|f| f.name.clone()))
+            .collect();
+        names.reverse();
+        names.join(" / ")
+    }
 }
 
 fn check_name(name: &str) -> Result<String, HostGroupError> {
@@ -395,59 +522,10 @@ async fn check(
             "Pick at most 2,000 hosts; use conditions for more.",
         ));
     }
-    let all_folders = folders::list(conn).await?;
-    let groups = tag_store::groups(conn).await?;
-    let choices = tag_store::choices(conn).await?;
+    let catalog = Catalog::load(conn).await?;
     let mut out = Vec::new();
     for c in &input.conditions {
-        let c = match c {
-            ConditionInput::Folder {
-                folder_id,
-                subfolders,
-            } => {
-                if !all_folders.iter().any(|f| f.id == *folder_id) {
-                    return Err(invalid("conditions", "A folder in the conditions was not found."));
-                }
-                Condition::Folder {
-                    folder_id: *folder_id,
-                    subfolders: *subfolders,
-                }
-            }
-            ConditionInput::Tag { group_id, choice_id } => {
-                let g = groups
-                    .iter()
-                    .find(|g| g.id == *group_id)
-                    .ok_or_else(|| invalid("conditions", "A tag group in the conditions was not found."))?;
-                let ok = if g.built_in.as_deref() == Some("site") {
-                    all_folders.iter().any(|f| f.id == *choice_id && f.is_site)
-                } else {
-                    choices.iter().any(|x| x.id == *choice_id && x.group_id == g.id)
-                };
-                if !ok {
-                    return Err(invalid(
-                        "conditions",
-                        &format!(
-                            "A choice in the conditions is not in the tag group \"{}\".",
-                            g.name
-                        ),
-                    ));
-                }
-                Condition::Tag {
-                    group_id: *group_id,
-                    choice_id: *choice_id,
-                }
-            }
-            ConditionInput::Label { key, value } => {
-                let (key, value) = match value {
-                    Some(v) => {
-                        let (k, v) = crate::labels::check_label(key, v)?;
-                        (k, Some(v))
-                    }
-                    None => (crate::labels::check_label(key, "any")?.0, None),
-                };
-                Condition::Label { key, value }
-            }
-        };
+        let c = catalog.check(c)?;
         if !out.contains(&c) {
             out.push(c);
         }
@@ -506,8 +584,7 @@ impl HostGroups {
         scope: &Scope,
     ) -> Result<Vec<HostGroupView>, HostGroupError> {
         let world = World::load(conn).await?;
-        let groups = tag_store::groups(conn).await?;
-        let choices = tag_store::choices(conn).await?;
+        let catalog = Catalog::load(conn).await?;
         Ok(world
             .groups
             .iter()
@@ -516,42 +593,7 @@ impl HostGroups {
                 v.conditions = world
                     .conditions_of(g.id)
                     .iter()
-                    .map(|c| match c {
-                        Condition::Folder {
-                            folder_id,
-                            subfolders,
-                        } => ConditionView::Folder {
-                            folder_id: *folder_id,
-                            folder: scope.sees_folder(*folder_id).then(|| world.path(*folder_id)),
-                            subfolders: *subfolders,
-                        },
-                        Condition::Tag { group_id, choice_id } => {
-                            let tg = groups.iter().find(|t| t.id == *group_id);
-                            let site = tg.is_some_and(|t| t.built_in.as_deref() == Some("site"));
-                            let choice = if site {
-                                world
-                                    .folders
-                                    .get(choice_id)
-                                    .filter(|f| scope.sees_folder(f.id))
-                                    .map(|f| f.name.clone())
-                            } else {
-                                choices
-                                    .iter()
-                                    .find(|x| x.id == *choice_id)
-                                    .map(|x| x.name.clone())
-                            };
-                            ConditionView::Tag {
-                                group_id: *group_id,
-                                group: tg.map(|t| t.name.clone()).unwrap_or_default(),
-                                choice_id: *choice_id,
-                                choice,
-                            }
-                        }
-                        Condition::Label { key, value } => ConditionView::Label {
-                            key: key.clone(),
-                            value: value.clone(),
-                        },
-                    })
+                    .map(|c| catalog.view(scope, c))
                     .collect();
                 v
             })
@@ -614,6 +656,21 @@ impl HostGroups {
                 name: g.name.clone(),
             })
             .collect())
+    }
+
+    /// What every host looks like to matchers, with the host groups it is
+    /// in. Not scoped; callers filter.
+    pub async fn facts(conn: &mut PgConnection) -> Result<HashMap<i64, HostFacts>, HostGroupError> {
+        let world = World::load(conn).await?;
+        let mut facts = world.facts.clone();
+        for g in &world.groups {
+            for host in world.members(g.id).into_keys() {
+                if let Some(f) = facts.get_mut(&host) {
+                    f.groups.insert(g.id);
+                }
+            }
+        }
+        Ok(facts)
     }
 
     /// Every group's members, for rules and other features: group id to
@@ -710,6 +767,10 @@ impl HostGroups {
         {
             return Err(HostGroupError::InRole(role));
         }
+        if let Some(r) = crate::rules::describe(&sentinel_store::rules::using_host_group(&mut tx, id).await?)
+        {
+            return Err(HostGroupError::InRule(r));
+        }
         host_groups::delete(&mut tx, id).await?;
         record(
             &mut tx,
@@ -800,6 +861,7 @@ mod tests {
                 .iter()
                 .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
                 .collect(),
+            ..HostFacts::default()
         }
     }
 

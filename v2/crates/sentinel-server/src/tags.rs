@@ -43,6 +43,9 @@ pub enum TagError {
     /// A host group matches on it.
     #[error("The host group \"{0}\" uses it; change that group first.")]
     InHostGroup(String),
+    /// A rule matches on it.
+    #[error("A rule ({0}) uses it; change that rule first.")]
+    InRule(String),
     /// Database failure.
     #[error(transparent)]
     Store(#[from] StoreError),
@@ -679,6 +682,11 @@ impl Tags {
                 {
                     return Err(TagError::InHostGroup(g));
                 }
+                if let Some(r) =
+                    crate::rules::describe(&sentinel_store::rules::using_tag(&mut tx, id, Some(c.id)).await?)
+                {
+                    return Err(TagError::InRule(r));
+                }
                 if tags::choice_in_use(&mut tx, c.id).await? {
                     return Err(TagError::InUse(c.name.clone()));
                 }
@@ -736,6 +744,9 @@ impl Tags {
             .next()
         {
             return Err(TagError::InHostGroup(g));
+        }
+        if let Some(r) = crate::rules::describe(&sentinel_store::rules::using_tag(&mut tx, id, None).await?) {
+            return Err(TagError::InRule(r));
         }
         if !tags::delete_group(&mut tx, id).await? {
             return Err(TagError::BuiltIn);

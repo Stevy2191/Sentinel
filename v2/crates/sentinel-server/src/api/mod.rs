@@ -16,6 +16,7 @@ pub mod hosts;
 pub mod links;
 pub mod passkeys;
 pub mod request;
+pub mod rules;
 pub mod security;
 pub mod setup;
 pub mod tags;
@@ -135,6 +136,14 @@ pub struct AppState {
         host_groups::update,
         host_groups::remove,
         host_groups::host_groups,
+        rules::sets,
+        rules::list,
+        rules::create,
+        rules::reorder,
+        rules::read,
+        rules::update,
+        rules::remove,
+        rules::explain,
         tags::list_groups,
         tags::create_group,
         tags::update_group,
@@ -225,6 +234,16 @@ pub struct AppState {
         crate::host_groups::HostGroupView,
         crate::host_groups::MemberView,
         crate::host_groups::GroupRef,
+        rules::RuleRequest,
+        rules::OrderRequest,
+        crate::rules::Mode,
+        crate::rules::RuleConditionInput,
+        crate::rules::RuleConditionView,
+        crate::rules::RuleView,
+        crate::rules::RuleSetView,
+        crate::rules::RuleSetSetting,
+        crate::rules::RuleCheck,
+        crate::rules::RuleSetExplain,
         tags::TagRequest,
         tags::GroupRequest,
         tags::ChoiceRequest,
@@ -251,7 +270,8 @@ pub struct AppState {
         (name = "users", description = "Users, roles, site scopes and invitations"),
         (name = "tokens", description = "API tokens for scripts"),
         (name = "tags", description = "Tag groups, host and folder tags, Needs a look, labels"),
-        (name = "host-groups", description = "Host groups: hosts by folder, tag, label or picked by hand")
+        (name = "host-groups", description = "Host groups: hosts by folder, tag, label or picked by hand"),
+        (name = "rules", description = "Thresholds and settings: rules by topic, and Rule explain")
     )
 )]
 pub struct ApiDoc;
@@ -278,6 +298,8 @@ pub fn routes() -> Router<AppState> {
         .nest("/tokens", tokens::routes())
         .nest("/tags", tags::routes())
         .nest("/host-groups", host_groups::routes())
+        .nest("/rule-sets", rules::set_routes())
+        .nest("/rules", rules::rule_routes())
         .nest("/labels", tags::label_routes())
         .fallback(not_found)
         .method_not_allowed_fallback(method_not_allowed)

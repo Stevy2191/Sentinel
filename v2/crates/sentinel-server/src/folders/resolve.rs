@@ -25,6 +25,9 @@ pub enum ValueKind {
     /// An IANA time zone name, such as `America/Chicago` (checked against
     /// the database's list).
     TimeZone,
+    /// A link to a host's own web page: `http://` or `https://` with the
+    /// placeholders `{address}` and `{dns_name}`, or empty for none.
+    WebLink,
 }
 
 /// One setting that folders (and later rules and hosts) can set.
@@ -65,6 +68,11 @@ pub static INHERITED: &[InheritedDef] = &[
         kind: ValueKind::TimeZone,
         default: || json!("UTC"),
     },
+    InheritedDef {
+        key: "web.link",
+        kind: ValueKind::WebLink,
+        default: || json!("https://{address}"),
+    },
 ];
 
 impl InheritedDef {
@@ -86,8 +94,64 @@ impl InheritedDef {
                 Ok(json!(s.trim()))
             }
             (ValueKind::TimeZone, _) => Err("must be a time zone name such as America/Chicago".to_owned()),
+            (ValueKind::WebLink, Value::String(s)) => check_web_link(s.trim()).map(|()| json!(s.trim())),
+            (ValueKind::WebLink, _) => Err(WEB_LINK_RULE.to_owned()),
         }
     }
+}
+
+const WEB_LINK_RULE: &str =
+    "must start with http:// or https:// (placeholders {address} and {dns_name}), or be empty for no link";
+
+fn check_web_link(s: &str) -> Result<(), String> {
+    if s.is_empty() {
+        return Ok(());
+    }
+    let lower = s.to_ascii_lowercase();
+    let rest = lower
+        .strip_prefix("https://")
+        .or_else(|| lower.strip_prefix("http://"))
+        .ok_or_else(|| WEB_LINK_RULE.to_owned())?;
+    if rest.is_empty()
+        || s.len() > 200
+        || s.chars()
+            .any(|c| c.is_whitespace() || c.is_control() || c == '"' || c == '<' || c == '>')
+    {
+        return Err(WEB_LINK_RULE.to_owned());
+    }
+    // Braces only as the two placeholders.
+    let bare = s.replace("{address}", "").replace("{dns_name}", "");
+    if bare.contains(['{', '}']) {
+        return Err(WEB_LINK_RULE.to_owned());
+    }
+    Ok(())
+}
+
+/// A host's web page link from the `web.link` setting, or none when the
+/// setting is empty, a placeholder has no value, or the result is not an
+/// `http`/`https` URL with a host. `{dns_name}` falls back to the address.
+/// IPv6 addresses are put in brackets.
+pub fn web_link(template: &str, address: Option<&str>, dns_name: Option<&str>) -> Option<String> {
+    if template.is_empty() {
+        return None;
+    }
+    let address = address.map(|a| {
+        if a.contains(':') {
+            format!("[{a}]")
+        } else {
+            a.to_owned()
+        }
+    });
+    let mut out = template.to_owned();
+    if out.contains("{address}") {
+        out = out.replace("{address}", address.as_deref()?);
+    }
+    if out.contains("{dns_name}") {
+        out = out.replace("{dns_name}", dns_name.or(address.as_deref())?);
+    }
+    let url = url::Url::parse(&out).ok()?;
+    (matches!(url.scheme(), "http" | "https") && url.host_str().is_some_and(|h| !h.is_empty()))
+        .then(|| url.to_string())
 }
 
 /// Where a resolved value came from.
@@ -221,6 +285,53 @@ mod tests {
         );
         assert!(tz.check(&json!(3)).is_err());
         assert!(InheritedDef::find("nope").is_none());
+        let web = InheritedDef::find("web.link").expect("registered");
+        for ok in [
+            "",
+            "https://{address}",
+            "http://{dns_name}:8080/admin",
+            "HTTPS://10.20.0.1",
+        ] {
+            assert!(web.check(&json!(ok)).is_ok(), "{ok}");
+        }
+        for bad in [
+            "javascript:alert(1)",
+            "ftp://x",
+            "https://",
+            "https://{name}",
+            "https://a b",
+            "//x",
+            "data:text/html,x",
+        ] {
+            assert!(web.check(&json!(bad)).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn web_links_are_built_from_the_template() {
+        assert_eq!(
+            web_link("https://{address}", Some("10.20.0.1"), None).as_deref(),
+            Some("https://10.20.0.1/")
+        );
+        assert_eq!(
+            web_link("http://{address}:8080/", Some("2001:db8::1"), None).as_deref(),
+            Some("http://[2001:db8::1]:8080/")
+        );
+        assert_eq!(
+            web_link(
+                "https://{dns_name}",
+                Some("10.20.0.1"),
+                Some("core-sw-01.example.org")
+            )
+            .as_deref(),
+            Some("https://core-sw-01.example.org/")
+        );
+        assert_eq!(
+            web_link("https://{dns_name}", Some("10.20.0.1"), None).as_deref(),
+            Some("https://10.20.0.1/")
+        );
+        assert_eq!(web_link("https://{address}", None, None), None);
+        assert_eq!(web_link("", Some("10.20.0.1"), None), None);
     }
 
     #[test]

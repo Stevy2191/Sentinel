@@ -38,6 +38,7 @@ fn folder_error(e: FolderError) -> ApiError {
         | FolderError::NestedSite
         | FolderError::InScope
         | FolderError::InHostGroup(_)
+        | FolderError::InRule(_)
         | FolderError::ScopeRoot => ApiError::Conflict(e.to_string()),
         FolderError::Store(e) => ApiError::internal(e),
     }

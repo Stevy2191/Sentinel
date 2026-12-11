@@ -1,0 +1,124 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT c.rule_id, c.kind, c.folder_id, c.subfolders, c.tag_group_id, c.choice_id,\n                c.label_key, c.label_value, c.host_group_id\n         FROM rule_conditions c JOIN rules r ON r.id = c.rule_id\n         WHERE $1::TEXT IS NULL OR r.rule_set = $1 ORDER BY c.rule_id, c.id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "rule_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "rule_conditions",
+            "name": "rule_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "kind",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "rule_conditions",
+            "name": "kind"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "folder_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "rule_conditions",
+            "name": "folder_id"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "subfolders",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "rule_conditions",
+            "name": "subfolders"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "tag_group_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "rule_conditions",
+            "name": "tag_group_id"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "choice_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "rule_conditions",
+            "name": "choice_id"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "label_key",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "rule_conditions",
+            "name": "label_key"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "label_value",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "rule_conditions",
+            "name": "label_value"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "host_group_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "rule_conditions",
+            "name": "host_group_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      false,
+      true,
+      true,
+      true,
+      true,
+      true
+    ]
+  },
+  "hash": "e864b40078a188140654c39808c1b25d55480720af3df4ca1c3c23cbfbe612d1"
+}
