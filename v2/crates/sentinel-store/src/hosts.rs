@@ -331,3 +331,37 @@ pub async fn unset_setting(conn: &mut PgConnection, id: i64, key: &str) -> Resul
     .await?;
     Ok(done.rows_affected() == 1)
 }
+
+/// Copies what a person set on host `from` to host `to` (Clone host):
+/// settings overridden on the host, the host's own tags and its own
+/// labels. Automatic tags and labels are left to detection and auto-fill.
+pub async fn copy_config(conn: &mut PgConnection, from: i64, to: i64) -> Result<(), StoreError> {
+    sqlx::query!(
+        "INSERT INTO host_settings (host_id, key, value)
+         SELECT $2, key, value FROM host_settings WHERE host_id = $1
+         ON CONFLICT (host_id, key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()",
+        from,
+        to
+    )
+    .execute(&mut *conn)
+    .await?;
+    sqlx::query!(
+        "INSERT INTO host_tags (host_id, group_id, choice_id, source)
+         SELECT $2, group_id, choice_id, source FROM host_tags WHERE host_id = $1 AND source = 'manual'
+         ON CONFLICT (host_id, group_id) DO UPDATE SET choice_id = EXCLUDED.choice_id, source = EXCLUDED.source",
+        from,
+        to
+    )
+    .execute(&mut *conn)
+    .await?;
+    sqlx::query!(
+        "INSERT INTO host_labels (host_id, key, value, source)
+         SELECT $2, key, value, source FROM host_labels WHERE host_id = $1 AND source = 'manual'
+         ON CONFLICT (host_id, key) DO NOTHING",
+        from,
+        to
+    )
+    .execute(&mut *conn)
+    .await?;
+    Ok(())
+}
