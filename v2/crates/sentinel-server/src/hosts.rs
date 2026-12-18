@@ -205,6 +205,19 @@ pub struct HostInput {
     pub links: Vec<Link>,
 }
 
+/// What a clone gets of its own (Clone host).
+#[derive(Debug, Clone, Default)]
+pub struct CloneInput {
+    /// Name (unique, any case).
+    pub name: String,
+    /// Primary address.
+    pub address: Option<String>,
+    /// DNS name.
+    pub dns_name: Option<String>,
+    /// Folder; the source's folder when `None`.
+    pub folder_id: Option<i64>,
+}
+
 /// A host as the API shows it.
 #[derive(Debug, Clone, PartialEq, Serialize, ToSchema)]
 pub struct HostView {
@@ -616,6 +629,57 @@ impl Hosts {
         actor: &Actor,
         origin: &Origin,
     ) -> Result<HostView, HostError> {
+        self.create_from(access, folder_id, input, None, actor, origin)
+            .await
+    }
+
+    /// Clone host: a new host with another host's check mode, notes,
+    /// links, and what people set on it (settings overridden on the host,
+    /// its own tags and labels). The clone gets its own name and address,
+    /// no extra addresses, starts enabled, and lands in `folder_id` (the
+    /// source's folder when `None`). Checked like [`Hosts::create`].
+    pub async fn clone_host(
+        &self,
+        access: &crate::access::Access,
+        source_id: i64,
+        clone: &CloneInput,
+        actor: &Actor,
+        origin: &Origin,
+    ) -> Result<HostView, HostError> {
+        let source = self.get(&access.scope, source_id).await?;
+        let address = clone.address.clone().filter(|a| !a.trim().is_empty());
+        let dns_name = clone.dns_name.clone().filter(|d| !d.trim().is_empty());
+        // Keep the source's check target when the clone has one to use.
+        let check_target = match source.check_target {
+            CheckTarget::Address if address.is_some() => Some(CheckTarget::Address),
+            CheckTarget::DnsName if dns_name.is_some() => Some(CheckTarget::DnsName),
+            _ => None,
+        };
+        let input = HostInput {
+            name: clone.name.clone(),
+            dns_name,
+            address,
+            addresses: Vec::new(),
+            check_mode: source.check_mode,
+            check_port: source.check_port,
+            check_target,
+            notes: source.notes.clone(),
+            links: source.links.clone(),
+        };
+        let folder_id = clone.folder_id.unwrap_or(source.folder_id);
+        self.create_from(access, folder_id, &input, Some(&source), actor, origin)
+            .await
+    }
+
+    async fn create_from(
+        &self,
+        access: &crate::access::Access,
+        folder_id: i64,
+        input: &HostInput,
+        source: Option<&HostView>,
+        actor: &Actor,
+        origin: &Origin,
+    ) -> Result<HostView, HostError> {
         let scope = &access.scope;
         let checked = check(input)?;
         let mut tx = self.store.pool().begin().await?;
@@ -627,6 +691,10 @@ impl Hosts {
         let id = hosts::insert(&mut tx, folder_id, &checked.fields())
             .await
             .map_err(name_taken)?;
+        if let Some(source) = source {
+            sentinel_store::tags::lock(&mut tx).await?;
+            hosts::copy_config(&mut tx, source.id, id).await?;
+        }
         // Name and folder drive automatic tags.
         crate::tags::autofill(&mut tx, id).await?;
         if !access.can_everywhere(crate::access::Permission::InventoryEdit) {
@@ -651,6 +719,20 @@ impl Hosts {
             Some(&after),
         )
         .await?;
+        if let Some(source) = source {
+            audit::audit(
+                &mut tx,
+                actor,
+                origin,
+                &audit::AuditEvent {
+                    action: "hosts.clone",
+                    outcome: audit::Outcome::Success,
+                    target: Some(("host", &id.to_string())),
+                    detail: json!({ "from": source.id, "from_name": source.name, "name": after.name }),
+                },
+            )
+            .await?;
+        }
         tx.commit().await?;
         Ok(after)
     }

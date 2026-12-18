@@ -66,6 +66,8 @@ same checks as folder settings (`folders::check_setting`).
 | `GET /hosts/{id}/pauses` | paused periods, newest first |
 | `GET /hosts/{id}/settings` | every inherited setting: value, source, `set_here` |
 | `PUT`, `DELETE /hosts/{id}/settings/{key}` | override, or inherit again |
+| `POST /hosts/{id}/clone` | Clone host (see `bulk-edit.md`) |
+| `POST /hosts/bulk/preview`, `/bulk/apply` | bulk edit with preview (see `bulk-edit.md`) |
 
 The list is not paged: about 800 hosts is the target. Add paging and
 server-side filtering in SQL when the list page needs it.

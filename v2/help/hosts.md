@@ -51,4 +51,7 @@ host's **Settings** tab: the tab shows each value and whether it is set on
 the host, inherited from a folder, or the global default. Remove the
 override to inherit again.
 
+To change many hosts at once, or to add a host like one you already
+have, see [Bulk edit and Clone host](bulk-edit-and-clone.md).
+
 Every change is recorded in the audit log.

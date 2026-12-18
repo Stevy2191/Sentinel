@@ -256,6 +256,35 @@ pub async fn resolved(conn: &mut PgConnection) -> Result<HashMap<(i64, i64), i64
     Ok(out)
 }
 
+/// Resolved tags of several hosts, `(host id, folder id)`, in every group
+/// (bulk edit's preview). Groups without a value are left out.
+pub(crate) async fn resolved_views(
+    conn: &mut PgConnection,
+    hosts: &[(i64, i64)],
+) -> Result<HashMap<i64, Vec<HostTagView>>, TagError> {
+    let snap = Snapshot::load(conn, None).await?;
+    Ok(hosts
+        .iter()
+        .map(|&(host, folder)| {
+            let views = snap
+                .groups
+                .iter()
+                .filter_map(|g| {
+                    let (choice, source) = snap.resolve(host, folder, g)?;
+                    Some(HostTagView {
+                        group_id: g.id,
+                        group: g.name.clone(),
+                        choice_id: Some(choice),
+                        choice: snap.choice_name(g, choice),
+                        source: Some(source),
+                    })
+                })
+                .collect();
+            (host, views)
+        })
+        .collect())
+}
+
 /// Everything tag resolution needs, read once.
 struct Snapshot {
     groups: Vec<TagGroup>,
@@ -815,7 +844,7 @@ impl Tags {
     }
 
     /// Checks that `choice` belongs to `group` and the group takes tags.
-    async fn checked(
+    pub(crate) async fn checked(
         conn: &mut PgConnection,
         group: i64,
         choice: i64,

@@ -15,16 +15,21 @@ use utoipa::{IntoParams, ToSchema};
 use super::auth::{Caller, field_error};
 use super::{ApiError, ApiJson, AppState};
 use crate::access::Permission;
+use crate::bulk::{BulkEdit, BulkEdits, BulkError, BulkResult};
 use crate::folders::EffectiveSetting;
 use crate::hosts::{
-    CheckMode, CheckTarget, HostError, HostFilter, HostInput, HostState, HostView, Hosts, Link, PauseView,
+    CheckMode, CheckTarget, CloneInput, HostError, HostFilter, HostInput, HostState, HostView, Hosts, Link,
+    PauseView,
 };
 
 /// The `/api/v2/hosts` routes.
 pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/", get(list).post(create))
+        .route("/bulk/preview", post(bulk_preview))
+        .route("/bulk/apply", post(bulk_apply))
         .route("/{id}", get(read).put(update).delete(remove))
+        .route("/{id}/clone", post(clone_host))
         .route("/{id}/move", post(move_host))
         .route("/{id}/state", post(set_state))
         .route("/{id}/pauses", get(pauses))
@@ -459,4 +464,140 @@ pub async fn unset_setting(
         .await
         .map_err(host_error)?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+fn bulk_error(e: BulkError) -> ApiError {
+    match e {
+        BulkError::Invalid(field, msg) => field_error(field, &msg),
+        BulkError::NotFound => ApiError::NotFound(e.to_string()),
+        BulkError::NotYours(_) => ApiError::Forbidden,
+        BulkError::Stale => ApiError::Conflict(e.to_string()),
+        BulkError::Store(e) => ApiError::internal(e),
+    }
+}
+
+/// A bulk edit to apply, with the preview it was checked against.
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct BulkApplyRequest {
+    /// `preview_id` from the preview the person looked at.
+    pub preview_id: String,
+    /// The same edit as previewed.
+    #[serde(flatten)]
+    pub edit: BulkEdit,
+}
+
+/// Shows what a bulk edit would change on each host (folder, tags,
+/// labels, settings, inherited values included). Changes nothing.
+#[utoipa::path(
+    post, path = "/api/v2/hosts/bulk/preview", tag = "hosts",
+    request_body = BulkEdit,
+    responses(
+        (status = 200, description = "What would change", body = BulkResult),
+        (status = 403, description = "Your roles do not reach every host, or hosts would leave your host groups", body = super::ErrorBody),
+        (status = 404, description = "A host was not found", body = super::ErrorBody),
+        (status = 422, description = "A field is wrong", body = super::ErrorBody),
+    )
+)]
+pub async fn bulk_preview(
+    State(state): State<AppState>,
+    user: Caller,
+    ApiJson(body): ApiJson<BulkEdit>,
+) -> Result<Json<BulkResult>, ApiError> {
+    user.require(Permission::InventoryEdit)?;
+    if body.host_ids.len() <= crate::bulk::MAX_HOSTS {
+        user.require_on_hosts(&state.store, Permission::InventoryEdit, &body.host_ids)
+            .await?;
+    }
+    Ok(Json(
+        BulkEdits::new(state.store)
+            .preview(&user.access, &body)
+            .await
+            .map_err(bulk_error)?,
+    ))
+}
+
+/// Applies a bulk edit exactly as previewed; 409 when the hosts changed
+/// since the preview (preview again).
+#[utoipa::path(
+    post, path = "/api/v2/hosts/bulk/apply", tag = "hosts",
+    request_body = BulkApplyRequest,
+    responses(
+        (status = 200, description = "Applied", body = BulkResult),
+        (status = 403, description = "Your roles do not reach every host, or hosts would leave your host groups", body = super::ErrorBody),
+        (status = 404, description = "A host was not found", body = super::ErrorBody),
+        (status = 409, description = "Changed since the preview", body = super::ErrorBody),
+        (status = 422, description = "A field is wrong", body = super::ErrorBody),
+    )
+)]
+pub async fn bulk_apply(
+    State(state): State<AppState>,
+    user: Caller,
+    ApiJson(body): ApiJson<BulkApplyRequest>,
+) -> Result<Json<BulkResult>, ApiError> {
+    user.require(Permission::InventoryEdit)?;
+    if body.edit.host_ids.len() <= crate::bulk::MAX_HOSTS {
+        user.require_on_hosts(&state.store, Permission::InventoryEdit, &body.edit.host_ids)
+            .await?;
+    }
+    Ok(Json(
+        BulkEdits::new(state.store)
+            .apply(
+                &user.access,
+                &body.edit,
+                &body.preview_id,
+                &user.actor(),
+                &user.origin(),
+            )
+            .await
+            .map_err(bulk_error)?,
+    ))
+}
+
+/// What the clone gets of its own.
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct CloneRequest {
+    /// Name (1 to 128 characters; unique, any case).
+    pub name: String,
+    /// Primary address.
+    #[serde(default)]
+    pub address: Option<String>,
+    /// DNS name.
+    #[serde(default)]
+    pub dns_name: Option<String>,
+    /// Folder (default: the source's folder).
+    #[serde(default)]
+    pub folder_id: Option<i64>,
+}
+
+/// Clone host: a new host with this host's check mode, notes, links,
+/// settings overridden on it, and its own tags and labels.
+#[utoipa::path(
+    post, path = "/api/v2/hosts/{id}/clone", tag = "hosts",
+    params(("id" = i64, Path, description = "The host to copy")),
+    request_body = CloneRequest,
+    responses(
+        (status = 201, description = "The new host", body = HostView),
+        (status = 404, description = "No such host", body = super::ErrorBody),
+        (status = 409, description = "Name taken", body = super::ErrorBody),
+        (status = 422, description = "A field is wrong", body = super::ErrorBody),
+    )
+)]
+pub async fn clone_host(
+    State(state): State<AppState>,
+    user: Caller,
+    Path(id): Path<i64>,
+    ApiJson(body): ApiJson<CloneRequest>,
+) -> Result<(StatusCode, Json<HostView>), ApiError> {
+    user.require(Permission::InventoryEdit)?;
+    let clone = CloneInput {
+        name: body.name,
+        address: body.address,
+        dns_name: body.dns_name,
+        folder_id: body.folder_id,
+    };
+    let view = Hosts::new(state.store)
+        .clone_host(&user.access, id, &clone, &user.actor(), &user.origin())
+        .await
+        .map_err(host_error)?;
+    Ok((StatusCode::CREATED, Json(view)))
 }

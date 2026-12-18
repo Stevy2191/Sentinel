@@ -5,6 +5,7 @@ pub mod access;
 pub mod accounts;
 pub mod api;
 pub mod api_tokens;
+pub mod bulk;
 pub mod config;
 pub mod folders;
 pub mod host_groups;
