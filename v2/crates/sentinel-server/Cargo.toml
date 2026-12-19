@@ -51,6 +51,9 @@ tempfile = "3"
 tower.workspace = true
 http-body-util = "0.1"
 webauthn-authenticator-rs = { version = "0.6", default-features = false, features = ["softpasskey"] }
+rcgen = "0.14"
+rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["aws_lc_rs", "tls12"] }
 
 [lints]
 workspace = true

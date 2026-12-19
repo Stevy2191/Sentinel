@@ -470,3 +470,93 @@ async fn the_real_http_probe_checks_a_local_site() -> Result<()> {
     db.drop_db().await?;
     Ok(())
 }
+
+#[tokio::test]
+async fn the_real_certificate_probe_reads_a_local_certificate() -> Result<()> {
+    let Some(db) = TestDb::migrated().await? else {
+        return Ok(());
+    };
+    // A self-signed certificate: not trusted, but readable.
+    let cert = rcgen::generate_simple_self_signed(vec!["127.0.0.1".to_owned()])?;
+    let der = rustls::pki_types::CertificateDer::from(cert.cert.der().to_vec());
+    let key = rustls::pki_types::PrivateKeyDer::try_from(cert.signing_key.serialize_der())
+        .map_err(|e| anyhow!(e))?;
+    let config =
+        rustls::ServerConfig::builder_with_provider(Arc::new(rustls::crypto::aws_lc_rs::default_provider()))
+            .with_safe_default_protocol_versions()?
+            .with_no_client_auth()
+            .with_single_cert(vec![der], key)?;
+    let acceptor = tokio_rustls::TlsAcceptor::from(Arc::new(config));
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+    let port = listener.local_addr()?.port();
+    tokio::spawn(async move {
+        while let Ok((s, _)) = listener.accept().await {
+            let acceptor = acceptor.clone();
+            tokio::spawn(async move {
+                let _ = acceptor.accept(s).await;
+            });
+        }
+    });
+    let id = {
+        let mut conn = db.store.pool().acquire().await?;
+        let links = json!([]);
+        let h = hosts::insert(
+            &mut conn,
+            1,
+            &HostFields {
+                name: "ups-01",
+                dns_name: None,
+                address: Some("127.0.0.1/32".parse()?),
+                addresses: &[],
+                check_mode: "none",
+                check_port: None,
+                check_target: "address",
+                notes: "",
+                links: &links,
+            },
+        )
+        .await?;
+        services::insert(&mut conn, h, "Certificate", "tls", &json!({"port": port})).await?;
+        services::insert(
+            &mut conn,
+            h,
+            "Certificate expiry",
+            "tls",
+            &json!({"port": port, "check_chain": false}),
+        )
+        .await?;
+        h
+    };
+    let settings = settings(&db)?;
+    let (_ingest, checks) = start(&db, &settings, sentinel_server::probes::all());
+    checks.reload().await;
+    assert_eq!(checks.check_now(id).await, 2);
+    until("both stored", || async {
+        Ok(stored(&db, id, "Certificate").await?.is_some()
+            && stored(&db, id, "Certificate expiry").await?.is_some())
+    })
+    .await?;
+    let strict = stored(&db, id, "Certificate")
+        .await?
+        .ok_or_else(|| anyhow!("none"))?;
+    assert_eq!(strict["state"], "CRITICAL", "{strict}");
+    assert!(
+        strict["output"]
+            .as_str()
+            .is_some_and(|o| o.contains("not signed by a trusted authority")),
+        "{strict}"
+    );
+    let relaxed = stored(&db, id, "Certificate expiry")
+        .await?
+        .ok_or_else(|| anyhow!("none"))?;
+    assert_eq!(relaxed["state"], "OK", "{relaxed}");
+    assert!(
+        relaxed["output"]
+            .as_str()
+            .is_some_and(|o| o.starts_with("OK: Certificate for 127.0.0.1 expires in")
+                && o.ends_with("(trust not checked).")),
+        "{relaxed}"
+    );
+    db.drop_db().await?;
+    Ok(())
+}

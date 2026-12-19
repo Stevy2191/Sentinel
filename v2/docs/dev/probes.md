@@ -4,15 +4,17 @@ Two layers:
 
 | Layer | Where | What |
 | --- | --- | --- |
-| Measurement | `crates/sentinel-probes` | Plain async checks that measure and report, no states: `resolve`, `icmp::Pinger::ping` -> `PingReport`, `tcp::check` -> `TcpReport`, `http::HttpClient::send` -> `HttpReport` |
-| Judgment | `crates/sentinel-server/src/probes.rs` | Scheduler `Probe` adapters: parse `services.params` (`PingParams`, `TcpParams`, `HttpParams`), run the check within the scheduler's timeout, and turn the report into a state, an output line and `Measured` values. `probes::all()` is registered in `main.rs`. `check_params(kind, params)` validates params per field (for the service API) |
+| Measurement | `crates/sentinel-probes` | Plain async checks that measure and report, no states: `resolve`, `icmp::Pinger::ping` -> `PingReport`, `tcp::check` -> `TcpReport`, `http::HttpClient::send` -> `HttpReport`, `cert::check` -> `CertReport` |
+| Judgment | `crates/sentinel-server/src/probes.rs` | Scheduler `Probe` adapters: parse `services.params` (`PingParams`, `TcpParams`, `HttpParams`, `TlsParams`), run the check within the scheduler's timeout, and turn the report into a state, an output line and `Measured` values. `probes::all()` is registered in `main.rs`. `check_params(kind, params)` validates params per field (for the service API) |
 
-User-facing: `help/ping-and-port-checks.md`, `help/website-checks.md`.
+User-facing: `help/ping-and-port-checks.md`, `help/website-checks.md`,
+`help/certificate-checks.md`.
 Tests: unit tests in both files, and `the_real_tcp_probe_checks_a_local_port`
-and `the_real_http_probe_checks_a_local_site` in
+`the_real_http_probe_checks_a_local_site` and
+`the_real_certificate_probe_reads_a_local_certificate` in
 `crates/sentinel-server/tests/scheduler.rs`.
 
-## Adding a probe (D6b, D7, later)
+## Adding a probe (D7, later)
 
 1. Measurement in `sentinel-probes` (new module), with tests against local
    servers (no internet in tests).
@@ -73,6 +75,31 @@ small dotted path with `[n]` indexes (no quoted keys, no filters).
 - `HttpError::Invalid` is UNKNOWN (bad settings); all other errors are
   CRITICAL.
 - Values: `response_time` (ms), `status_code`, `size` (B).
+
+## TLS certificate (D6b)
+
+One handshake (rustls, aws-lc-rs). The client config uses a `Capture`
+verifier: it asks the real verifier (`rustls-platform-verifier`, built
+once in a `OnceLock`; or a `WebPkiServerVerifier` over given roots in
+tests, `Trust::Roots`), stores the chain and the verdict, and returns OK
+so the handshake completes and an expired, untrusted or wrong-name
+certificate can still be read. Handshake signatures are delegated to the
+real verifier, so the peer must hold the key. Nothing is sent after the
+handshake; the connection is dropped.
+
+The leaf is parsed with x509-parser (`cert::read`): validity, subject and
+issuer common names, SAN DNS names and IPs, key type and size, signature
+algorithm. Key sizes are computed by hand (`rsa_bits`, `ec_bits`) because
+x509-parser's `key_size` is unreliable for EC points. Weak flags: RSA <
+2048, EC < 256, DSA, MD2/MD5/SHA-1 signatures. rustls only offers TLS 1.2
+and 1.3, so servers limited to TLS 1.0/1.1 fail the handshake (documented
+in Help); detecting them would need another TLS stack.
+
+`TlsParams::judge(report, now)`: expired -> CRITICAL; chain error with
+`check_chain` -> CRITICAL; then `crit_days`/`warn_days`; then weak flags
+-> WARNING. Days left are whole days, floored. The verdict depends only on
+the certificate seen now, so a renewal clears the problem and the next
+expiry warns again (#27). Values: `days_left` (d), `handshake_time` (ms).
 
 ## Deployment note (G2)
 

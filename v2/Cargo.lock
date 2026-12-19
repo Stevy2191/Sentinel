@@ -3172,9 +3172,11 @@ dependencies = [
  "serde_json",
  "surge-ping",
  "thiserror 2.0.21",
+ "time",
  "tokio",
  "tokio-rustls",
  "tracing",
+ "x509-parser",
 ]
 
 [[package]]
@@ -3193,8 +3195,10 @@ dependencies = [
  "ipnet",
  "lettre",
  "pulldown-cmark",
+ "rcgen",
  "regex",
  "reqwest",
+ "rustls",
  "secrecy",
  "sentinel-core",
  "sentinel-probes",
@@ -3208,6 +3212,7 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.21",
  "tokio",
+ "tokio-rustls",
  "tower",
  "tower-http 0.7.1",
  "tracing",
