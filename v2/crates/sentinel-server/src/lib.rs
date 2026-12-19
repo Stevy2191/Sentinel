@@ -14,6 +14,7 @@ pub mod ingest;
 pub mod labels;
 pub mod mail;
 pub mod markdown;
+pub mod probes;
 pub mod retention;
 pub mod roles;
 pub mod rules;

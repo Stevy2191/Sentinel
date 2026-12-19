@@ -290,3 +290,79 @@ async fn each_protocol_has_its_own_limit() -> Result<()> {
     db.drop_db().await?;
     Ok(())
 }
+
+#[tokio::test]
+async fn the_real_tcp_probe_checks_a_local_port() -> Result<()> {
+    let Some(db) = TestDb::migrated().await? else {
+        return Ok(());
+    };
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+    let port = listener.local_addr()?.port();
+    tokio::spawn(async move {
+        while let Ok((mut s, _)) = listener.accept().await {
+            use tokio::io::AsyncWriteExt;
+            let _ = s.write_all(b"SSH-2.0-OpenSSH_9.9\r\n").await;
+        }
+    });
+    let id = {
+        let mut conn = db.store.pool().acquire().await?;
+        let links = json!([]);
+        let h = hosts::insert(
+            &mut conn,
+            1,
+            &HostFields {
+                name: "lab-01",
+                dns_name: None,
+                address: Some("127.0.0.1/32".parse()?),
+                addresses: &[],
+                check_mode: "none",
+                check_port: None,
+                check_target: "address",
+                notes: "",
+                links: &links,
+            },
+        )
+        .await?;
+        services::insert(
+            &mut conn,
+            h,
+            "SSH",
+            "tcp",
+            &json!({"port": port, "expect": "SSH-2.0"}),
+        )
+        .await?;
+        services::insert(&mut conn, h, "Telnet", "tcp", &json!({"port": 1})).await?;
+        h
+    };
+    let settings = settings(&db)?;
+    let (_ingest, checks) = start(&db, &settings, sentinel_server::probes::all());
+    checks.reload().await;
+    assert_eq!(checks.check_now(id).await, 2);
+    until("both stored", || async {
+        Ok(stored(&db, id, "SSH").await?.is_some() && stored(&db, id, "Telnet").await?.is_some())
+    })
+    .await?;
+    let ssh = stored(&db, id, "SSH").await?.ok_or_else(|| anyhow!("none"))?;
+    assert_eq!(ssh["state"], "OK", "{ssh}");
+    assert!(
+        ssh["output"]
+            .as_str()
+            .is_some_and(|o| o.starts_with(&format!("OK: Port {port} answered in")))
+    );
+    let telnet = stored(&db, id, "Telnet").await?.ok_or_else(|| anyhow!("none"))?;
+    assert_eq!(telnet["state"], "CRITICAL", "{telnet}");
+    // The connect time is stored as a metric.
+    until("metric written", || async {
+        let n: (i64,) = sqlx::query_as(
+            "SELECT count(*) FROM metrics m JOIN series s ON s.id = m.series_id
+             WHERE s.host_id = $1 AND s.service = 'SSH' AND s.metric = 'connect_time'",
+        )
+        .bind(id)
+        .fetch_one(db.store.pool())
+        .await?;
+        Ok(n.0 == 1)
+    })
+    .await?;
+    db.drop_db().await?;
+    Ok(())
+}
