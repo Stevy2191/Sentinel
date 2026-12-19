@@ -112,20 +112,28 @@ async fn main() -> anyhow::Result<()> {
         }
     });
     // Check results: the ingest pipeline (batches metrics, runs the state
-    // engine, opens and closes problems) and the sweep that marks quiet
-    // checks UNKNOWN. The scheduler (D4) and agents submit to `_ingest`;
-    // keep it alive for as long as the server runs.
-    let _ingest = sentinel_server::ingest::Ingest::start(
+    // engine, opens and closes problems), the sweep that marks quiet
+    // checks UNKNOWN, and the scheduler that runs checks and feeds ingest.
+    // Probes register here as they arrive (D5 to D7).
+    let ingest = sentinel_server::ingest::Ingest::start(
         store.clone(),
         sentinel_server::ingest::IngestConfig::default(),
     );
     sentinel_server::ingest::spawn_stale_sweep(store.clone());
+    let checks = sentinel_server::scheduler::Scheduler::start(
+        store.clone(),
+        settings.clone(),
+        ingest,
+        sentinel_server::scheduler::Probes::default(),
+        sentinel_server::scheduler::SchedulerConfig::default(),
+    );
     let state = AppState {
         accounts,
         store,
         settings,
         web_dir: Some(config.web_dir.clone()),
         trusted_proxies: config.trusted_proxies.clone().into(),
+        checks: Some(checks),
     };
 
     // Loopback by default; a reverse proxy or an explicit address exposes it.

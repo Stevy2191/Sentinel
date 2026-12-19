@@ -1,0 +1,292 @@
+//! The check scheduler (task D4; #25) against a test database, with fake
+//! probes (they skip without a database; see `scripts/test-db.sh`). The
+//! timing rules themselves are unit-tested in `src/scheduler.rs`.
+
+use std::sync::Arc;
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::Duration;
+
+use anyhow::{Result, anyhow};
+use sentinel_server::access::Scope;
+use sentinel_server::hosts::{HostState as Watch, Hosts};
+use sentinel_server::ingest::{Ingest, IngestConfig};
+use sentinel_server::scheduler::{
+    CheckSpec, Probe, ProbeFuture, ProbeKind, ProbeOutput, Probes, Scheduler, SchedulerConfig,
+};
+use sentinel_server::secrets::{KeyRing, SecretKey};
+use sentinel_server::settings::{SettingDef, Settings};
+use sentinel_state::ServiceState;
+use sentinel_store::audit::{Actor, Origin};
+use sentinel_store::hosts::{self, HostFields};
+use sentinel_store::problems;
+use sentinel_store::services;
+use sentinel_store::testing::TestDb;
+use serde_json::{Value, json};
+
+/// Records what it ran; answers `state` after `delay`.
+struct Fake {
+    state: ServiceState,
+    delay: Duration,
+    seen: Mutex<Vec<CheckSpec>>,
+    running: AtomicUsize,
+    most: AtomicUsize,
+}
+
+impl Fake {
+    fn new(state: ServiceState, delay: Duration) -> Arc<Self> {
+        Arc::new(Self {
+            state,
+            delay,
+            seen: Mutex::new(Vec::new()),
+            running: AtomicUsize::new(0),
+            most: AtomicUsize::new(0),
+        })
+    }
+
+    fn seen(&self) -> Vec<CheckSpec> {
+        self.seen.lock().map(|s| s.clone()).unwrap_or_default()
+    }
+}
+
+struct Handle(Arc<Fake>);
+
+impl Probe for Handle {
+    fn run(&self, spec: &CheckSpec, _timeout: Duration) -> ProbeFuture {
+        let fake = self.0.clone();
+        let spec = spec.clone();
+        Box::pin(async move {
+            let now = fake.running.fetch_add(1, Ordering::SeqCst) + 1;
+            fake.most.fetch_max(now, Ordering::SeqCst);
+            tokio::time::sleep(fake.delay).await;
+            fake.running.fetch_sub(1, Ordering::SeqCst);
+            if let Ok(mut s) = fake.seen.lock() {
+                s.push(spec);
+            }
+            ProbeOutput::new(fake.state, "fake")
+        })
+    }
+}
+
+async fn host(db: &TestDb, name: &str, check_mode: &str) -> Result<i64> {
+    let mut conn = db.store.pool().acquire().await?;
+    let links = json!([]);
+    Ok(hosts::insert(
+        &mut conn,
+        1,
+        &HostFields {
+            name,
+            dns_name: Some(&format!("{name}.example.org")),
+            address: Some("10.20.0.10/32".parse()?),
+            addresses: &[],
+            check_mode,
+            check_port: (check_mode == "tcp").then_some(22),
+            check_target: "address",
+            notes: "",
+            links: &links,
+        },
+    )
+    .await?)
+}
+
+async fn service(db: &TestDb, host_id: i64, name: &str, kind: &str) -> Result<i64> {
+    let mut conn = db.store.pool().acquire().await?;
+    Ok(services::insert(&mut conn, host_id, name, kind, &json!({"path": "/"})).await?)
+}
+
+fn settings(db: &TestDb) -> Result<Settings> {
+    Ok(Settings::new(
+        db.store.clone(),
+        Arc::new(KeyRing::new(SecretKey::generate()?)),
+    ))
+}
+
+fn start(db: &TestDb, settings: &Settings, probes: Probes) -> (Ingest, Scheduler) {
+    let ingest = Ingest::start(db.store.clone(), IngestConfig::default());
+    let checks = Scheduler::start(
+        db.store.clone(),
+        settings.clone(),
+        ingest.clone(),
+        probes,
+        SchedulerConfig {
+            reload_every: Duration::from_millis(200),
+            ..SchedulerConfig::default()
+        },
+    );
+    (ingest, checks)
+}
+
+/// Waits (up to 10 s) until `f` is true.
+async fn until<F, Fut>(what: &str, mut f: F) -> Result<()>
+where
+    F: FnMut() -> Fut,
+    Fut: std::future::Future<Output = Result<bool>>,
+{
+    for _ in 0..200 {
+        if f().await? {
+            return Ok(());
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    Err(anyhow!("timed out waiting for {what}"))
+}
+
+async fn stored(db: &TestDb, host_id: i64, svc: &str) -> Result<Option<Value>> {
+    let mut conn = db.store.pool().acquire().await?;
+    Ok(problems::status(&mut conn, host_id, svc).await?)
+}
+
+#[tokio::test]
+async fn checks_run_and_reach_the_state_engine() -> Result<()> {
+    let Some(db) = TestDb::migrated().await? else {
+        return Ok(());
+    };
+    let web = host(&db, "web-01", "icmp").await?;
+    let http = service(&db, web, "Home page", "http").await?;
+    service(&db, web, "Heartbeat", "push").await?;
+    let srv = host(&db, "srv-01", "agent").await?;
+    service(&db, srv, "Intranet", "http").await?;
+    let ssh = host(&db, "ssh-01", "tcp").await?;
+    let off = host(&db, "old-01", "icmp").await?;
+    Hosts::new(db.store.clone())
+        .set_state(
+            &Scope::All,
+            off,
+            Watch::Disabled,
+            "",
+            &Actor::system("test"),
+            &Origin::default(),
+        )
+        .await?;
+
+    let ping = Fake::new(ServiceState::Ok, Duration::ZERO);
+    let web_probe = Fake::new(ServiceState::Critical, Duration::ZERO);
+    let mut probes = Probes::default();
+    probes
+        .register(ProbeKind::Icmp, Arc::new(Handle(ping.clone())))
+        .register(ProbeKind::Http, Arc::new(Handle(web_probe.clone())));
+    let settings = settings(&db)?;
+    let (_ingest, checks) = start(&db, &settings, probes);
+    checks.reload().await;
+
+    // Host check + HTTP; the push service is never polled.
+    assert_eq!(checks.check_now(web).await, 2);
+    // Agent hosts have no polled host check, only their services.
+    assert_eq!(checks.check_now(srv).await, 1);
+    assert_eq!(checks.check_now(off).await, 0, "disabled");
+    // A TCP host check with no TCP probe in this build: skipped, counted.
+    assert_eq!(checks.check_now(ssh).await, 1);
+
+    until("results stored", || async {
+        Ok(stored(&db, web, "").await?.is_some() && stored(&db, web, "Home page").await?.is_some())
+    })
+    .await?;
+    assert_eq!(
+        stored(&db, web, "").await?.ok_or_else(|| anyhow!("none"))?["state"],
+        "UP"
+    );
+    let s = stored(&db, web, "Home page")
+        .await?
+        .ok_or_else(|| anyhow!("none"))?;
+    assert_eq!(s["state"], "CRITICAL");
+    assert_eq!(s["state_type"], "soft", "first failure of three");
+
+    let ran = ping.seen();
+    assert_eq!(ran.len(), 1);
+    assert_eq!(ran[0].target.as_deref(), Some("10.20.0.10"));
+    assert_eq!((ran[0].interval, ran[0].max_attempts), (60, 3), "defaults");
+    let ran = web_probe.seen();
+    assert!(
+        ran.iter()
+            .any(|s| s.id == sentinel_server::scheduler::CheckId::Service(http))
+    );
+    assert!(ran.iter().all(|s| s.params["path"] == "/"));
+    until("no-probe counted", || async { Ok(checks.stats().no_probe == 1) }).await?;
+    let stats = checks.stats();
+    assert_eq!(stats.checks, 4, "web host + HTTP, srv HTTP, ssh host");
+    assert!(stats.started >= 3);
+    db.drop_db().await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn changes_reach_the_scheduler_within_seconds() -> Result<()> {
+    let Some(db) = TestDb::migrated().await? else {
+        return Ok(());
+    };
+    let web = host(&db, "web-01", "icmp").await?;
+    let ping = Fake::new(ServiceState::Ok, Duration::ZERO);
+    let mut probes = Probes::default();
+    probes.register(ProbeKind::Icmp, Arc::new(Handle(ping.clone())));
+    let settings = settings(&db)?;
+    let (_ingest, checks) = start(&db, &settings, probes);
+    checks.reload().await;
+    assert_eq!(checks.check_now(web).await, 1);
+    until("first run", || async { Ok(ping.seen().len() == 1) }).await?;
+
+    // A new setting and a new service, picked up by the periodic reload
+    // (every 200 ms here, 5 s in production) without calling reload().
+    let hosts = Hosts::new(db.store.clone());
+    hosts
+        .set_setting(
+            &Scope::All,
+            web,
+            "check.interval_seconds",
+            &json!(30),
+            &Actor::system("test"),
+            &Origin::default(),
+        )
+        .await?;
+    service(&db, web, "Ping 2", "icmp").await?;
+    until("reload", || async { Ok(checks.stats().checks == 2) }).await?;
+    until("host idle", || async { Ok(checks.stats().running == 0) }).await?;
+    assert_eq!(checks.check_now(web).await, 2);
+    until("second run", || async { Ok(ping.seen().len() == 3) }).await?;
+    assert!(ping.seen()[1..].iter().all(|s| s.interval == 30));
+
+    // Paused: nothing left to check.
+    hosts
+        .set_state(
+            &Scope::All,
+            web,
+            Watch::Paused,
+            "",
+            &Actor::system("test"),
+            &Origin::default(),
+        )
+        .await?;
+    until("paused", || async { Ok(checks.stats().checks == 0) }).await?;
+    assert_eq!(checks.check_now(web).await, 0);
+    db.drop_db().await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn each_protocol_has_its_own_limit() -> Result<()> {
+    let Some(db) = TestDb::migrated().await? else {
+        return Ok(());
+    };
+    let web = host(&db, "web-01", "none").await?;
+    for n in 0..6 {
+        service(&db, web, &format!("Page {n}"), "http").await?;
+    }
+    let slow = Fake::new(ServiceState::Ok, Duration::from_millis(300));
+    let mut probes = Probes::default();
+    probes.register(ProbeKind::Http, Arc::new(Handle(slow.clone())));
+    let settings = settings(&db)?;
+    let def = SettingDef::find("scheduler.concurrency_http").ok_or_else(|| anyhow!("no setting"))?;
+    settings
+        .set(def, &json!(2), &Actor::system("test"), &Origin::default())
+        .await?;
+    let (_ingest, checks) = start(&db, &settings, probes);
+    checks.reload().await;
+    assert_eq!(checks.check_now(web).await, 6);
+    until("all ran", || async { Ok(slow.seen().len() == 6) }).await?;
+    assert_eq!(slow.most.load(Ordering::SeqCst), 2, "never more than the limit");
+    // The last pair waited for two rounds: that wait is poll lag.
+    let stats = checks.stats();
+    assert!(stats.lag_max_ms >= 500, "{stats:?}");
+    assert!(stats.lag_p50_ms <= stats.lag_max_ms);
+    db.drop_db().await?;
+    Ok(())
+}

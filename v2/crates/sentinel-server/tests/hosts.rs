@@ -51,6 +51,7 @@ impl Client {
             accounts,
             web_dir: None,
             trusted_proxies: default_trusted_proxies().into(),
+            checks: None,
         };
         let pw = SecretString::from(PASSWORD);
         state
@@ -429,5 +430,44 @@ async fn host_overrides_beat_folder_settings() -> Result<()> {
     let all = c.ok("GET", &format!("/api/v2/hosts/{id}/settings"), None).await?;
     let s = setting(&all, "check.interval_seconds").ok_or_else(|| anyhow!("missing"))?;
     assert_eq!(s["value"], 120);
+    Ok(())
+}
+
+#[tokio::test]
+async fn check_now_queues_the_hosts_checks() -> Result<()> {
+    let Some(db) = TestDb::migrated().await? else {
+        return Ok(());
+    };
+    let mut c = Client::new(&db).await?;
+    let sw = c
+        .host(json!({"folder_id": 1, "name": "core-sw-01", "address": "10.20.1.2"}))
+        .await?;
+    // No scheduler (a command, or this test): 503, not a silent no-op.
+    let r = c
+        .send("POST", &format!("/api/v2/hosts/{sw}/check-now"), None)
+        .await?;
+    assert_eq!(r.status, StatusCode::SERVICE_UNAVAILABLE, "{}", r.body);
+
+    let ingest = sentinel_server::ingest::Ingest::start(
+        c.state.store.clone(),
+        sentinel_server::ingest::IngestConfig::default(),
+    );
+    let checks = sentinel_server::scheduler::Scheduler::start(
+        c.state.store.clone(),
+        c.state.settings.clone(),
+        ingest,
+        sentinel_server::scheduler::Probes::default(),
+        sentinel_server::scheduler::SchedulerConfig::default(),
+    );
+    checks.reload().await;
+    c.state.checks = Some(checks);
+    let r = c
+        .send("POST", &format!("/api/v2/hosts/{sw}/check-now"), None)
+        .await?;
+    assert_eq!(r.status, StatusCode::ACCEPTED, "{}", r.body);
+    assert_eq!(r.body["queued"], 1);
+    let r = c.send("POST", "/api/v2/hosts/999999/check-now", None).await?;
+    assert_eq!(r.status, StatusCode::NOT_FOUND);
+    db.drop_db().await?;
     Ok(())
 }
