@@ -1,0 +1,22 @@
+[package]
+name = "sentinel-state"
+description = "Sentinel's state engine: check results to states, soft and hard, flapping, stale, problems (pure, no I/O)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+serde.workspace = true
+utoipa = { workspace = true, optional = true }
+
+[features]
+# OpenAPI schemas for the server's API documentation.
+openapi = ["dep:utoipa"]
+
+[dev-dependencies]
+serde_json.workspace = true
+
+[lints]
+workspace = true
