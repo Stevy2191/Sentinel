@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE problems SET closed_at = now(), close_note = $3\n         WHERE host_id = $1 AND service = $2 AND closed_at IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "ccf8528f0d5fb18052a2eeaa698b94801b9cc350e645f826d002373917a7b49d"
+}
