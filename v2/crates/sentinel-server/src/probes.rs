@@ -1,13 +1,15 @@
 //! The probes this server runs, as scheduler [`Probe`]s: they read the
 //! service's `params`, run a `sentinel_probes` check, and turn the report
-//! into a state, an output line and measured values. Task D5: ICMP and TCP.
+//! into a state, an output line and measured values. Task D5: ICMP and TCP;
+//! D6a: HTTP(S).
 //! Developer notes: `v2/docs/dev/probes.md`; user-facing:
-//! `v2/help/ping-and-port-checks.md`.
+//! `v2/help/ping-and-port-checks.md`, `v2/help/website-checks.md`.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Duration;
 
+use sentinel_probes::http::{self, HttpClient, HttpError, HttpReport, HttpRequest};
 use sentinel_probes::icmp::{PingOptions, PingReport, Pinger};
 use sentinel_probes::tcp::{self, TcpOptions, TcpReport};
 use sentinel_state::ServiceState;
@@ -21,7 +23,8 @@ use crate::scheduler::{CheckSpec, Probe, ProbeFuture, ProbeKind, ProbeOutput, Pr
 pub fn all() -> Probes {
     let mut p = Probes::default();
     p.register(ProbeKind::Icmp, Arc::new(Icmp::default()))
-        .register(ProbeKind::Tcp, Arc::new(Tcp));
+        .register(ProbeKind::Tcp, Arc::new(Tcp))
+        .register(ProbeKind::Http, Arc::new(Http::default()));
     p
 }
 
@@ -487,12 +490,408 @@ impl Probe for Tcp {
     }
 }
 
+// ---------------------------------------------------------------------------
+// HTTP(S)
+
+/// Header names that carry secrets. They are refused in plain settings so
+/// a password or token never sits unsealed in `services.params`.
+fn secret_header(name: &str) -> bool {
+    let n = name.to_ascii_lowercase();
+    matches!(n.as_str(), "authorization" | "proxy-authorization" | "cookie")
+        || [
+            "token", "secret", "password", "passwd", "api-key", "apikey", "auth",
+        ]
+        .iter()
+        .any(|w| n.contains(w))
+}
+
+/// Accepted status codes, as ranges (`"200-299,301"`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StatusCodes(Vec<(u16, u16)>);
+
+impl StatusCodes {
+    /// Reads `"200-399"`, `"200,204"`, `"2xx,301"`; codes 100 to 599.
+    pub fn parse(s: &str) -> Option<Self> {
+        let mut out = Vec::new();
+        for part in s.split(',').map(str::trim).filter(|p| !p.is_empty()) {
+            let code = |t: &str| t.trim().parse::<u16>().ok().filter(|c| (100..=599).contains(c));
+            let range = if let Some(d) = part.strip_suffix("xx").or_else(|| part.strip_suffix("XX")) {
+                let d = d.parse::<u16>().ok().filter(|d| (1..=5).contains(d))?;
+                (d * 100, d * 100 + 99)
+            } else if let Some((a, b)) = part.split_once('-') {
+                let (a, b) = (code(a)?, code(b)?);
+                if a > b {
+                    return None;
+                }
+                (a, b)
+            } else {
+                let c = code(part)?;
+                (c, c)
+            };
+            out.push(range);
+        }
+        (!out.is_empty() && out.len() <= 20).then_some(Self(out))
+    }
+
+    /// The code is accepted.
+    pub fn accepts(&self, code: u16) -> bool {
+        self.0.iter().any(|(a, b)| (*a..=*b).contains(&code))
+    }
+}
+
+impl std::fmt::Display for StatusCodes {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let parts: Vec<String> = self
+            .0
+            .iter()
+            .map(|(a, b)| if a == b { a.to_string() } else { format!("{a}-{b}") })
+            .collect();
+        f.write_str(&parts.join(","))
+    }
+}
+
+/// Website settings (`services.params` of an `http` service).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HttpParams {
+    /// Full `http(s)://` URL, or a path (`/health`) on the host's own name
+    /// over HTTPS.
+    pub url: String,
+    /// Method (default GET).
+    pub method: String,
+    /// Extra headers (no secrets: see [`secret_header`]).
+    pub headers: Vec<(String, String)>,
+    /// Request body.
+    pub body: Option<String>,
+    /// Follow redirects (default on).
+    pub follow_redirects: bool,
+    /// Check the certificate (default on).
+    pub tls_verify: bool,
+    /// Accepted status codes (default 200-399).
+    pub status_codes: StatusCodes,
+    /// Text that must be on the page (case-sensitive).
+    pub keyword: Option<String>,
+    /// Text that must NOT be on the page (case-sensitive).
+    pub keyword_absent: Option<String>,
+    /// Where to look in a JSON answer (`data.status`).
+    pub json_path: Option<String>,
+    /// What must be there (compared as text).
+    pub json_equals: Option<String>,
+    /// Response time for WARNING (ms).
+    pub warn_ms: Option<u64>,
+    /// Response time for CRITICAL (ms).
+    pub crit_ms: Option<u64>,
+}
+
+const METHODS: [&str; 7] = ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"];
+
+impl HttpParams {
+    /// Reads and checks the settings.
+    pub fn parse(params: &Value) -> Result<Self, ParamErrors> {
+        let mut e = ParamErrors::new();
+        unknown_keys(
+            params,
+            &[
+                "url",
+                "method",
+                "headers",
+                "body",
+                "follow_redirects",
+                "tls_verify",
+                "status_codes",
+                "keyword",
+                "keyword_absent",
+                "json_path",
+                "json_equals",
+                "warn_ms",
+                "crit_ms",
+            ],
+            &mut e,
+        );
+        let url = match text(params, "url", 2000, &mut e) {
+            Some(u) if u.starts_with('/') => u,
+            Some(u) => match reqwest::Url::parse(&u) {
+                Ok(p) if matches!(p.scheme(), "http" | "https") && p.host_str().is_some() => {
+                    if p.username().is_empty() && p.password().is_none() {
+                        u
+                    } else {
+                        e.insert(
+                            "url".to_owned(),
+                            "Leave the user name and password out of the URL.".to_owned(),
+                        );
+                        String::new()
+                    }
+                }
+                _ => {
+                    e.insert(
+                        "url".to_owned(),
+                        "Enter a URL that starts with http:// or https://, or a path such as /health."
+                            .to_owned(),
+                    );
+                    String::new()
+                }
+            },
+            None => {
+                if !e.contains_key("url") {
+                    e.insert("url".to_owned(), "Enter the address to check.".to_owned());
+                }
+                String::new()
+            }
+        };
+        let method = text(params, "method", 10, &mut e)
+            .map(|m| m.to_ascii_uppercase())
+            .unwrap_or_else(|| "GET".to_owned());
+        if !METHODS.contains(&method.as_str()) {
+            e.insert("method".to_owned(), format!("Use one of {}.", METHODS.join(", ")));
+        }
+        let mut headers = Vec::new();
+        match params.get("headers") {
+            None | Some(Value::Null) => {}
+            Some(Value::Object(map)) if map.len() <= 20 => {
+                for (k, v) in map {
+                    let value = v.as_str().unwrap_or_default();
+                    let ok_name = !k.is_empty()
+                        && k.len() <= 100
+                        && k.bytes().all(|b| b.is_ascii_alphanumeric() || b"-_".contains(&b));
+                    if !ok_name || !v.is_string() || value.len() > 1000 || value.chars().any(char::is_control)
+                    {
+                        e.insert(format!("headers.{k}"), "Not a valid header.".to_owned());
+                    } else if secret_header(k) {
+                        e.insert(
+                            format!("headers.{k}"),
+                            "Secrets can't go in plain headers. Use the check's sign-in settings.".to_owned(),
+                        );
+                    } else {
+                        headers.push((k.clone(), value.to_owned()));
+                    }
+                }
+            }
+            Some(_) => {
+                e.insert(
+                    "headers".to_owned(),
+                    "Enter up to 20 name and value pairs.".to_owned(),
+                );
+            }
+        }
+        let status_codes = match text(params, "status_codes", 200, &mut e) {
+            None => StatusCodes(vec![(200, 399)]),
+            Some(s) => StatusCodes::parse(&s).unwrap_or_else(|| {
+                e.insert(
+                    "status_codes".to_owned(),
+                    "Enter codes or ranges from 100 to 599, such as 200-299,301 or 2xx.".to_owned(),
+                );
+                StatusCodes(vec![(200, 399)])
+            }),
+        };
+        let opt = |key: &str, e: &mut ParamErrors| {
+            params
+                .get(key)
+                .filter(|v| !v.is_null())
+                .map(|_| int(params, key, 1, 120_000, 0, e))
+        };
+        let p = Self {
+            url,
+            method,
+            headers,
+            body: text(params, "body", 10_000, &mut e),
+            follow_redirects: flag(params, "follow_redirects", true, &mut e),
+            tls_verify: flag(params, "tls_verify", true, &mut e),
+            status_codes,
+            keyword: text(params, "keyword", 200, &mut e),
+            keyword_absent: text(params, "keyword_absent", 200, &mut e),
+            json_path: text(params, "json_path", 200, &mut e),
+            json_equals: text(params, "json_equals", 200, &mut e),
+            warn_ms: opt("warn_ms", &mut e),
+            crit_ms: opt("crit_ms", &mut e),
+        };
+        if p.json_equals.is_some() && p.json_path.is_none() {
+            e.insert(
+                "json_path".to_owned(),
+                "Say where to look for the value.".to_owned(),
+            );
+        }
+        if let (Some(w), Some(c)) = (p.warn_ms, p.crit_ms)
+            && w > c
+        {
+            e.insert(
+                "warn_ms".to_owned(),
+                "Must not be above the critical time.".to_owned(),
+            );
+        }
+        if e.is_empty() { Ok(p) } else { Err(e) }
+    }
+
+    /// The URL to ask: a path goes to `https://<target><path>`.
+    pub fn full_url(&self, target: Option<&str>) -> Option<String> {
+        if !self.url.starts_with('/') {
+            return Some(self.url.clone());
+        }
+        let t = target?;
+        let host = if t.parse::<std::net::Ipv6Addr>().is_ok() {
+            format!("[{t}]")
+        } else {
+            t.to_owned()
+        };
+        Some(format!("https://{host}{}", self.url))
+    }
+
+    fn request(&self, url: String, limit: Duration) -> HttpRequest {
+        HttpRequest {
+            url,
+            method: self.method.clone(),
+            headers: self.headers.clone(),
+            body: self.body.clone(),
+            follow_redirects: self.follow_redirects,
+            tls_verify: self.tls_verify,
+            timeout: limit
+                .saturating_sub(Duration::from_millis(200))
+                .max(Duration::from_millis(500)),
+        }
+    }
+
+    /// Judges a report.
+    pub fn judge(&self, r: &HttpReport) -> ProbeOutput {
+        let t = r.response_ms as f64;
+        let values = vec![
+            named("response_time", ms(t)),
+            Measured {
+                unit: String::new(),
+                value: Some(f64::from(r.status)),
+                ..named("status_code", ms(0.0))
+            },
+            Measured {
+                unit: "B".to_owned(),
+                value: Some(r.size as f64),
+                ..named("size", ms(0.0))
+            },
+        ];
+        let said = format!(
+            "HTTP {} in {} ms ({})",
+            r.status,
+            short(t),
+            size(r.size, r.truncated)
+        );
+        let fail = |why: String| ProbeOutput {
+            state: ServiceState::Critical,
+            output: format!("CRITICAL: {said}, but {why}."),
+            values: values.clone(),
+        };
+        if !self.status_codes.accepts(r.status) {
+            let moved = r
+                .location
+                .as_deref()
+                .map(|l| format!(", it points to {}", tcp::printable(l.as_bytes(), 200)))
+                .unwrap_or_default();
+            return fail(format!("the expected status is {}{moved}", self.status_codes));
+        }
+        let page = String::from_utf8_lossy(&r.body);
+        let searched = if r.truncated {
+            " (only the first 1 MiB was searched)"
+        } else {
+            ""
+        };
+        if let Some(k) = &self.keyword
+            && !page.contains(k.as_str())
+        {
+            return fail(format!("\"{k}\" was not on the page{searched}"));
+        }
+        if let Some(k) = &self.keyword_absent
+            && page.contains(k.as_str())
+        {
+            return fail(format!("\"{k}\" was on the page"));
+        }
+        if let Some(path) = &self.json_path {
+            let json: Value = match serde_json::from_slice(&r.body) {
+                Ok(v) => v,
+                Err(_) => return fail("the answer is not JSON".to_owned()),
+            };
+            match (http::json_path(&json, path), &self.json_equals) {
+                (None, _) => return fail(format!("the answer has no {path}")),
+                (Some(found), Some(want)) => {
+                    let got = match found {
+                        Value::String(s) => s.clone(),
+                        other => other.to_string(),
+                    };
+                    if &got != want {
+                        let got = tcp::printable(got.as_bytes(), 100);
+                        return fail(format!("{path} is \"{got}\", not \"{want}\""));
+                    }
+                }
+                (Some(_), None) => {}
+            }
+        }
+        let (state, why) = match (self.crit_ms, self.warn_ms) {
+            (Some(c), _) if r.response_ms >= c => (ServiceState::Critical, format!(" (limit {c} ms)")),
+            (_, Some(w)) if r.response_ms >= w => (ServiceState::Warning, format!(" (limit {w} ms)")),
+            _ => (ServiceState::Ok, String::new()),
+        };
+        ProbeOutput {
+            state,
+            output: format!("{}: {said}{why}.", word(state)),
+            values,
+        }
+    }
+}
+
+/// `512 B`, `5.2 KB`, `1.0 MB+`.
+fn size(bytes: usize, truncated: bool) -> String {
+    let more = if truncated { "+" } else { "" };
+    #[allow(clippy::cast_precision_loss)]
+    let b = bytes as f64;
+    if bytes < 1024 {
+        format!("{bytes} B{more}")
+    } else if bytes < 1024 * 1024 {
+        format!("{:.1} KB{more}", b / 1024.0)
+    } else {
+        format!("{:.1} MB{more}", b / (1024.0 * 1024.0))
+    }
+}
+
+/// The HTTP(S) probe. One shared client set, so connections are reused.
+#[derive(Debug)]
+pub struct Http {
+    client: Result<HttpClient, String>,
+}
+
+impl Default for Http {
+    fn default() -> Self {
+        Self {
+            client: HttpClient::new().map_err(|e| e.to_string()),
+        }
+    }
+}
+
+impl Probe for Http {
+    fn run(&self, spec: &CheckSpec, timeout: Duration) -> ProbeFuture {
+        let client = self.client.clone();
+        let spec = spec.clone();
+        Box::pin(async move {
+            let client = match client {
+                Ok(c) => c,
+                Err(e) => return unknown(format!("The web client could not start: {e}")),
+            };
+            let params = match HttpParams::parse(&spec.params) {
+                Ok(p) => p,
+                Err(e) => return bad_params(&e),
+            };
+            let Some(url) = params.full_url(spec.target.as_deref()) else {
+                return unknown("The URL is a path, but the host has no address or DNS name.");
+            };
+            match client.send(&params.request(url, timeout)).await {
+                Ok(r) => params.judge(&r),
+                Err(HttpError::Invalid(why)) => unknown(why),
+                Err(e) => ProbeOutput::new(ServiceState::Critical, format!("CRITICAL: {e}")),
+            }
+        })
+    }
+}
+
 /// Checks a service's params for its kind; the errors are per field. Kinds
 /// whose probe is not built yet accept any object.
 pub fn check_params(kind: ProbeKind, params: &Value) -> Result<(), ParamErrors> {
     match kind {
         ProbeKind::Icmp => PingParams::parse(params).map(|_| ()),
         ProbeKind::Tcp => TcpParams::parse(params).map(|_| ()),
+        ProbeKind::Http => HttpParams::parse(params).map(|_| ()),
         _ if params.is_object() => Ok(()),
         _ => Err(ParamErrors::from([(
             String::new(),
@@ -631,6 +1030,155 @@ mod tests {
             "CRITICAL: Port 25 answered in 3.1 ms, but \"ESMTP\" was not in the answer (it said \"554 go away\")."
         );
         assert!(check_params(ProbeKind::Http, &json!({"url": "https://example.org"})).is_ok());
+        assert!(check_params(ProbeKind::Dns, &json!({"anything": 1})).is_ok());
         assert!(check_params(ProbeKind::Tcp, &json!({"port": 0})).is_err());
+    }
+
+    fn page(status: u16, body: &str) -> HttpReport {
+        HttpReport {
+            status,
+            final_url: "https://www.example.org/".to_owned(),
+            location: None,
+            response_ms: 120,
+            size: body.len(),
+            truncated: false,
+            body: body.as_bytes().to_vec(),
+            content_type: None,
+        }
+    }
+
+    #[test]
+    fn status_codes() {
+        let c = StatusCodes::parse("2xx, 301,400-404").unwrap_or_else(|| panic!("parses"));
+        assert!(c.accepts(204) && c.accepts(301) && c.accepts(404));
+        assert!(!c.accepts(302) && !c.accepts(500));
+        assert_eq!(c.to_string(), "200-299,301,400-404");
+        for bad in ["", "abc", "99", "600", "404-400", "7xx"] {
+            assert!(StatusCodes::parse(bad).is_none(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn http_settings() {
+        let e = HttpParams::parse(&json!({})).err().unwrap_or_default();
+        assert!(e.contains_key("url"));
+        for bad in ["ftp://x", "example.org", "https://user:pw@example.org/"] {
+            assert!(HttpParams::parse(&json!({"url": bad})).is_err(), "{bad}");
+        }
+        let e = HttpParams::parse(&json!({
+            "url": "/health",
+            "method": "brew",
+            "headers": {"Authorization": "Bearer x", "X-Api-Key": "k", "Accept": "text/html"},
+            "json_equals": "up",
+            "warn_ms": 900, "crit_ms": 100,
+            "status_codes": "999",
+        }))
+        .err()
+        .unwrap_or_default();
+        for k in [
+            "method",
+            "headers.Authorization",
+            "headers.X-Api-Key",
+            "json_path",
+            "warn_ms",
+            "status_codes",
+        ] {
+            assert!(e.contains_key(k), "{k}: {e:?}");
+        }
+        assert!(!e.contains_key("headers.Accept"));
+        let p = HttpParams::parse(&json!({"url": "/health"})).unwrap_or_else(|e| panic!("{e:?}"));
+        assert!(p.tls_verify && p.follow_redirects);
+        assert_eq!(p.method, "GET");
+        assert_eq!(
+            p.full_url(Some("web-01.example.org")).as_deref(),
+            Some("https://web-01.example.org/health")
+        );
+        assert_eq!(
+            p.full_url(Some("fd00::5")).as_deref(),
+            Some("https://[fd00::5]/health")
+        );
+        assert_eq!(p.full_url(None), None);
+    }
+
+    #[test]
+    fn http_verdicts() {
+        let p = HttpParams::parse(
+            &json!({"url": "https://www.example.org/", "keyword": "Welcome", "warn_ms": 100, "crit_ms": 500}),
+        )
+        .unwrap_or_else(|e| panic!("{e:?}"));
+        let ok = p.judge(&HttpReport {
+            response_ms: 40,
+            ..page(200, "<h1>Welcome</h1>")
+        });
+        assert_eq!(
+            (ok.state, ok.output.as_str()),
+            (ServiceState::Ok, "OK: HTTP 200 in 40 ms (16 B).")
+        );
+        assert_eq!(ok.values.len(), 3);
+        let slow = p.judge(&page(200, "Welcome"));
+        assert_eq!(
+            (slow.state, slow.output.as_str()),
+            (
+                ServiceState::Warning,
+                "WARNING: HTTP 200 in 120 ms (7 B) (limit 100 ms)."
+            )
+        );
+        let missing = p.judge(&page(200, "Maintenance"));
+        assert_eq!(missing.state, ServiceState::Critical);
+        assert_eq!(
+            missing.output,
+            "CRITICAL: HTTP 200 in 120 ms (11 B), but \"Welcome\" was not on the page."
+        );
+        let down = p.judge(&page(503, "Welcome"));
+        assert_eq!(
+            down.output,
+            "CRITICAL: HTTP 503 in 120 ms (7 B), but the expected status is 200-399."
+        );
+        let moved = HttpParams::parse(&json!({"url": "http://www.example.org/", "status_codes": "200"}))
+            .unwrap_or_else(|e| panic!("{e:?}"))
+            .judge(&HttpReport {
+                location: Some("https://www.example.org/\x1b[2J".to_owned()),
+                ..page(301, "")
+            });
+        assert_eq!(
+            moved.output,
+            "CRITICAL: HTTP 301 in 120 ms (0 B), but the expected status is 200, it points to https://www.example.org/ [2J."
+        );
+
+        let j = HttpParams::parse(&json!({"url": "https://api.example.org/health", "json_path": "$.checks[0].state", "json_equals": "up"}))
+            .unwrap_or_else(|e| panic!("{e:?}"));
+        assert_eq!(
+            j.judge(&page(200, r#"{"checks":[{"state":"up"}]}"#)).state,
+            ServiceState::Ok
+        );
+        assert_eq!(
+            j.judge(&page(200, r#"{"checks":[{"state":"down"}]}"#)).output,
+            "CRITICAL: HTTP 200 in 120 ms (29 B), but $.checks[0].state is \"down\", not \"up\"."
+        );
+        assert!(
+            j.judge(&page(200, "<html>"))
+                .output
+                .ends_with("but the answer is not JSON.")
+        );
+        assert!(
+            j.judge(&page(200, "{}"))
+                .output
+                .ends_with("but the answer has no $.checks[0].state.")
+        );
+        let n = HttpParams::parse(
+            &json!({"url": "https://x.example.org/", "json_path": "count", "json_equals": "3"}),
+        )
+        .unwrap_or_else(|e| panic!("{e:?}"));
+        assert_eq!(n.judge(&page(200, r#"{"count":3}"#)).state, ServiceState::Ok);
+        let absent = HttpParams::parse(&json!({"url": "https://x.example.org/", "keyword_absent": "Error"}))
+            .unwrap_or_else(|e| panic!("{e:?}"));
+        assert!(
+            absent
+                .judge(&page(200, "Fatal Error"))
+                .output
+                .ends_with("but \"Error\" was on the page.")
+        );
+        assert_eq!(size(2048, false), "2.0 KB");
+        assert_eq!(size(1024 * 1024, true), "1.0 MB+");
     }
 }
