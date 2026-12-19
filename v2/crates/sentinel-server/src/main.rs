@@ -88,12 +88,22 @@ async fn main() -> anyhow::Result<()> {
         );
     }
     // Expired and revoked sessions, passkey challenges and email links are
-    // removed every hour.
+    // removed every hour, and the retention settings are applied (at start
+    // too: the first tick is immediate).
     let purge_store = store.clone();
+    let purge_settings = settings.clone();
     tokio::spawn(async move {
         let mut every = tokio::time::interval(std::time::Duration::from_secs(3600));
         loop {
             every.tick().await;
+            match sentinel_server::retention::apply(&purge_store, &purge_settings).await {
+                Ok(changed) => {
+                    for (table, days) in changed {
+                        tracing::info!(table, days, "retention policy set");
+                    }
+                }
+                Err(e) => tracing::warn!(error = %e, "applying retention settings failed"),
+            }
             match purge_store.purge_sessions().await {
                 Ok(0) => {}
                 Ok(n) => tracing::info!(sessions = n, "removed ended sessions"),

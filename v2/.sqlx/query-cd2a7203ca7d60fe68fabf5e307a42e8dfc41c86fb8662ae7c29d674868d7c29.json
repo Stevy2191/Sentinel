@@ -1,0 +1,73 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT extract(epoch FROM bucket)::BIGINT AS \"at!\", avg AS \"avg!\", min AS \"min!\",\n                          max AS \"max!\", samples AS \"samples!\"\n                   FROM metrics_1d WHERE series_id = $1\n                     AND bucket >= to_timestamp($2::BIGINT) AND bucket < to_timestamp($3::BIGINT)\n                   ORDER BY bucket",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "at!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "avg!",
+        "type_info": "Float8",
+        "origin": {
+          "Table": {
+            "table": "metrics_1d",
+            "name": "avg"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "min!",
+        "type_info": "Float8",
+        "origin": {
+          "Table": {
+            "table": "metrics_1d",
+            "name": "min"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "max!",
+        "type_info": "Float8",
+        "origin": {
+          "Table": {
+            "table": "metrics_1d",
+            "name": "max"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "samples!",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "metrics_1d",
+            "name": "samples"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      null,
+      true,
+      true,
+      true,
+      true
+    ]
+  },
+  "hash": "cd2a7203ca7d60fe68fabf5e307a42e8dfc41c86fb8662ae7c29d674868d7c29"
+}

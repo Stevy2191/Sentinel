@@ -13,6 +13,7 @@ pub mod hosts;
 pub mod labels;
 pub mod mail;
 pub mod markdown;
+pub mod retention;
 pub mod roles;
 pub mod rules;
 pub mod secrets;
