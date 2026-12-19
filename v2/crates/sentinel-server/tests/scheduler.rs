@@ -670,3 +670,105 @@ async fn website_checks_sign_in_with_sealed_secrets() -> Result<()> {
     db.drop_db().await?;
     Ok(())
 }
+
+/// A one-record DNS server: answers every A query with 10.20.0.10.
+async fn tiny_dns() -> Result<std::net::SocketAddr> {
+    let socket = tokio::net::UdpSocket::bind("127.0.0.1:0").await?;
+    let addr = socket.local_addr()?;
+    tokio::spawn(async move {
+        let mut buf = [0_u8; 512];
+        while let Ok((len, from)) = socket.recv_from(&mut buf).await {
+            if len < 12 {
+                continue;
+            }
+            // The question ends after the name's zero byte, type and class.
+            let Some(zero) = buf[12..len].iter().position(|b| *b == 0) else {
+                continue;
+            };
+            let q_end = 12 + zero + 1 + 4;
+            if q_end > len {
+                continue;
+            }
+            let mut reply = Vec::with_capacity(q_end + 16);
+            reply.extend_from_slice(&buf[0..2]); // id
+            reply.extend_from_slice(&[0x85, 0x80, 0, 1, 0, 1, 0, 0, 0, 0]); // answer, AA, RD, RA; 1 question, 1 answer
+            reply.extend_from_slice(&buf[12..q_end]);
+            reply.extend_from_slice(&[0xC0, 0x0C, 0, 1, 0, 1, 0, 0, 0x0E, 0x10, 0, 4, 10, 20, 0, 10]);
+            let _ = socket.send_to(&reply, from).await;
+        }
+    });
+    Ok(addr)
+}
+
+#[tokio::test]
+async fn the_real_dns_probe_asks_a_chosen_server() -> Result<()> {
+    let Some(db) = TestDb::migrated().await? else {
+        return Ok(());
+    };
+    let dns = tiny_dns().await?;
+    let id = {
+        let mut conn = db.store.pool().acquire().await?;
+        let links = json!([]);
+        let h = hosts::insert(
+            &mut conn,
+            1,
+            &HostFields {
+                name: "dns-01",
+                dns_name: Some("www.example.org"),
+                address: Some("10.20.0.2/32".parse()?),
+                addresses: &[],
+                check_mode: "none",
+                check_port: None,
+                check_target: "dns_name",
+                notes: "",
+                links: &links,
+            },
+        )
+        .await?;
+        services::insert(
+            &mut conn,
+            h,
+            "DNS www",
+            "dns",
+            &json!({"server": dns.to_string(), "expect": ["10.20.0.10"]}),
+        )
+        .await?;
+        services::insert(
+            &mut conn,
+            h,
+            "DNS moved",
+            "dns",
+            &json!({"server": dns.to_string(), "expect": ["10.20.0.99"]}),
+        )
+        .await?;
+        h
+    };
+    let settings = settings(&db)?;
+    let (_ingest, checks) = start(&db, &settings, sentinel_server::probes::all(settings.key_ring()));
+    checks.reload().await;
+    assert_eq!(checks.check_now(id).await, 2);
+    until("both stored", || async {
+        Ok(stored(&db, id, "DNS www").await?.is_some() && stored(&db, id, "DNS moved").await?.is_some())
+    })
+    .await?;
+    let ok = stored(&db, id, "DNS www").await?.ok_or_else(|| anyhow!("none"))?;
+    assert_eq!(ok["state"], "OK", "{ok}");
+    assert!(
+        ok["output"]
+            .as_str()
+            .is_some_and(|o| o.starts_with("OK: www.example.org A: 10.20.0.10 (")),
+        "{ok}"
+    );
+    let moved = stored(&db, id, "DNS moved")
+        .await?
+        .ok_or_else(|| anyhow!("none"))?;
+    assert_eq!(moved["state"], "CRITICAL", "{moved}");
+    assert!(
+        moved["output"]
+            .as_str()
+            .is_some_and(|o| o.ends_with("but 10.20.0.99 was not in the answer.")),
+        "{moved}"
+    );
+    db.drop_db().await?;
+    Ok(())
+}

@@ -1,17 +1,19 @@
 //! The probes this server runs, as scheduler [`Probe`]s: they read the
 //! service's `params`, run a `sentinel_probes` check, and turn the report
 //! into a state, an output line and measured values. Task D5: ICMP and TCP;
-//! D6a: HTTP(S); D6b: TLS certificates; D6c: sign-in for HTTP(S).
+//! D6a: HTTP(S); D6b: TLS certificates; D6c: sign-in for HTTP(S); D7a: DNS.
 //! Developer notes: `v2/docs/dev/probes.md`; user-facing:
 //! `v2/help/ping-and-port-checks.md`, `v2/help/website-checks.md`,
 //! `v2/help/certificate-checks.md`.
 
 use std::collections::BTreeMap;
+use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Duration;
 
 use secrecy::ExposeSecret;
 use sentinel_probes::cert::{self, CertOptions, CertReport, Trust};
+use sentinel_probes::dns::{self, DnsQuery, DnsReport, ServerSerial};
 use sentinel_probes::http::{self, ClientIdentity, HttpAuth, HttpClient, HttpError, HttpReport, HttpRequest};
 use sentinel_probes::icmp::{PingOptions, PingReport, Pinger};
 use sentinel_probes::tcp::{self, TcpOptions, TcpReport};
@@ -30,7 +32,8 @@ pub fn all(keys: Arc<KeyRing>) -> Probes {
     p.register(ProbeKind::Icmp, Arc::new(Icmp::default()))
         .register(ProbeKind::Tcp, Arc::new(Tcp))
         .register(ProbeKind::Http, Arc::new(Http::new(keys)))
-        .register(ProbeKind::Tls, Arc::new(Tls));
+        .register(ProbeKind::Tls, Arc::new(Tls))
+        .register(ProbeKind::Dns, Arc::new(Dns));
     p
 }
 
@@ -1206,6 +1209,318 @@ fn unix_now() -> i64 {
         .unwrap_or(0)
 }
 
+// ---------------------------------------------------------------------------
+// DNS
+
+/// DNS settings (`services.params` of a `dns` service).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DnsParams {
+    /// Name to look up (default: the host's DNS name or address).
+    pub name: Option<String>,
+    /// Record type (default A).
+    pub rtype: String,
+    /// Server to ask (`10.20.0.2` or `10.20.0.2:5353`); the system's
+    /// resolvers when `None`.
+    pub server: Option<SocketAddr>,
+    /// Values that must be in the answer.
+    pub expect: Vec<String>,
+    /// The answer must be exactly `expect`, nothing more.
+    pub expect_only: bool,
+    /// Compare the SOA serial on every name server (SOA only).
+    pub check_serials: bool,
+    /// Response time for WARNING (ms).
+    pub warn_ms: Option<u64>,
+    /// Response time for CRITICAL (ms).
+    pub crit_ms: Option<u64>,
+}
+
+/// Lowercase, no final dot, single spaces: how answers are compared.
+fn dns_norm(s: &str) -> String {
+    s.split_whitespace()
+        .map(|t| t.trim_end_matches('.').to_ascii_lowercase())
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+impl DnsParams {
+    /// Reads and checks the settings.
+    pub fn parse(params: &Value) -> Result<Self, ParamErrors> {
+        let mut e = ParamErrors::new();
+        unknown_keys(
+            params,
+            &[
+                "name",
+                "type",
+                "server",
+                "expect",
+                "expect_only",
+                "check_serials",
+                "warn_ms",
+                "crit_ms",
+            ],
+            &mut e,
+        );
+        let rtype = text(params, "type", 10, &mut e)
+            .map(|t| t.to_ascii_uppercase())
+            .unwrap_or_else(|| "A".to_owned());
+        if dns::record_type(&rtype).is_none() {
+            e.insert(
+                "type".to_owned(),
+                format!("Use one of {}.", dns::TYPES.join(", ")),
+            );
+        }
+        let name = text(params, "name", 253, &mut e);
+        if let Some(n) = &name
+            && (n.chars().any(|c| c.is_whitespace() || c.is_control()) || n.starts_with('.'))
+        {
+            e.insert(
+                "name".to_owned(),
+                "Enter a DNS name, such as www.example.org.".to_owned(),
+            );
+        }
+        let server = text(params, "server", 60, &mut e).and_then(|s| {
+            let parsed = s.parse::<SocketAddr>().ok().or_else(|| {
+                s.parse::<std::net::IpAddr>()
+                    .ok()
+                    .map(|ip| SocketAddr::new(ip, 53))
+            });
+            if parsed.is_none() {
+                e.insert(
+                    "server".to_owned(),
+                    "Enter an IP address, such as 10.20.0.2 or 10.20.0.2:5353.".to_owned(),
+                );
+            }
+            parsed
+        });
+        let mut expect = Vec::new();
+        match params.get("expect") {
+            None | Some(Value::Null) => {}
+            Some(Value::Array(items)) if items.len() <= 20 => {
+                for v in items {
+                    match v.as_str() {
+                        Some(s)
+                            if !s.trim().is_empty() && s.len() <= 255 && !s.chars().any(char::is_control) =>
+                        {
+                            expect.push(s.trim().to_owned());
+                        }
+                        _ => {
+                            e.insert(
+                                "expect".to_owned(),
+                                "Each value must be text of 1 to 255 characters.".to_owned(),
+                            );
+                        }
+                    }
+                }
+            }
+            Some(_) => {
+                e.insert("expect".to_owned(), "Enter a list of up to 20 values.".to_owned());
+            }
+        }
+        let opt = |key: &str, e: &mut ParamErrors| {
+            params
+                .get(key)
+                .filter(|v| !v.is_null())
+                .map(|_| int(params, key, 1, 60_000, 0, e))
+        };
+        let p = Self {
+            name,
+            server,
+            expect,
+            expect_only: flag(params, "expect_only", false, &mut e),
+            check_serials: flag(params, "check_serials", false, &mut e),
+            warn_ms: opt("warn_ms", &mut e),
+            crit_ms: opt("crit_ms", &mut e),
+            rtype,
+        };
+        if p.expect_only && p.expect.is_empty() {
+            e.insert(
+                "expect".to_owned(),
+                "Enter the values the answer must be.".to_owned(),
+            );
+        }
+        if p.check_serials && p.rtype != "SOA" {
+            e.insert("check_serials".to_owned(), "Only for SOA lookups.".to_owned());
+        }
+        if let (Some(w), Some(c)) = (p.warn_ms, p.crit_ms)
+            && w > c
+        {
+            e.insert(
+                "warn_ms".to_owned(),
+                "Must not be above the critical time.".to_owned(),
+            );
+        }
+        if e.is_empty() { Ok(p) } else { Err(e) }
+    }
+
+    /// The query for `target` (the host's name or address).
+    pub fn query(&self, target: Option<&str>, limit: Duration) -> Option<DnsQuery> {
+        Some(DnsQuery {
+            name: self.name.clone().or_else(|| target.map(str::to_owned))?,
+            rtype: dns::record_type(&self.rtype)?,
+            server: self.server,
+            timeout: limit
+                .saturating_sub(Duration::from_millis(300))
+                .max(Duration::from_millis(500)),
+        })
+    }
+
+    /// Judges a report; `serials` when `check_serials` is on.
+    pub fn judge(&self, r: &DnsReport, serials: Option<&[ServerSerial]>) -> ProbeOutput {
+        let mut values = vec![
+            named("response_time", ms(r.response_ms)),
+            Measured {
+                unit: String::new(),
+                value: Some(r.answers.len() as f64),
+                ..named("answers", ms(0.0))
+            },
+        ];
+        if let Some(s) = r.serial {
+            values.push(Measured {
+                unit: String::new(),
+                value: Some(f64::from(s)),
+                ..named("serial", ms(0.0))
+            });
+        }
+        let shown: Vec<String> = r
+            .answers
+            .iter()
+            .take(10)
+            .map(|a| tcp::printable(a.as_bytes(), 100))
+            .collect();
+        let more = if r.answers.len() > 10 {
+            format!(" and {} more", r.answers.len() - 10)
+        } else {
+            String::new()
+        };
+        let said = format!(
+            "{} {}: {}{more} ({} ms)",
+            tcp::printable(r.name.as_bytes(), 253),
+            self.rtype,
+            shown.join(", "),
+            short(r.response_ms)
+        );
+        let out = |state: ServiceState, why: String| ProbeOutput {
+            state,
+            output: format!("{}: {said}{why}.", word(state)),
+            values: values.clone(),
+        };
+        let got: Vec<String> = r.answers.iter().map(|a| dns_norm(a)).collect();
+        let missing: Vec<&String> = self
+            .expect
+            .iter()
+            .filter(|x| !got.contains(&dns_norm(x)))
+            .collect();
+        if !missing.is_empty() {
+            let list: Vec<String> = missing.iter().map(|m| (*m).clone()).collect();
+            let verb = if list.len() == 1 { "was" } else { "were" };
+            return out(
+                ServiceState::Critical,
+                format!(", but {} {verb} not in the answer", list.join(", ")),
+            );
+        }
+        if self.expect_only {
+            let wanted: Vec<String> = self.expect.iter().map(|x| dns_norm(x)).collect();
+            let extra: Vec<String> = r
+                .answers
+                .iter()
+                .filter(|a| !wanted.contains(&dns_norm(a)))
+                .map(|a| tcp::printable(a.as_bytes(), 100))
+                .collect();
+            if !extra.is_empty() {
+                let verb = if extra.len() == 1 { "was" } else { "were" };
+                return out(
+                    ServiceState::Critical,
+                    format!(", but {} {verb} not expected", extra.join(", ")),
+                );
+            }
+        }
+        if let (Some(c), _) = (self.crit_ms, self.warn_ms)
+            && r.response_ms >= c as f64
+        {
+            return out(ServiceState::Critical, format!(" (limit {c} ms)"));
+        }
+        if let Some(w) = self.warn_ms
+            && r.response_ms >= w as f64
+        {
+            return out(ServiceState::Warning, format!(" (limit {w} ms)"));
+        }
+        if let Some(list) = serials {
+            let mut seen: Vec<u32> = list
+                .iter()
+                .filter_map(|s| s.serial.as_ref().ok().copied())
+                .collect();
+            seen.sort_unstable();
+            seen.dedup();
+            let failed: Vec<String> = list
+                .iter()
+                .filter_map(|s| {
+                    s.serial
+                        .as_ref()
+                        .err()
+                        .map(|why| tcp::printable(why.as_bytes(), 150))
+                })
+                .collect();
+            let each = || {
+                list.iter()
+                    .map(|s| match &s.serial {
+                        Ok(n) => format!("{} {n}", tcp::printable(s.server.as_bytes(), 100)),
+                        Err(_) => format!("{} no answer", tcp::printable(s.server.as_bytes(), 100)),
+                    })
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            };
+            if seen.len() > 1 {
+                return out(
+                    ServiceState::Warning,
+                    format!(", but the name servers disagree on the serial ({})", each()),
+                );
+            }
+            if !failed.is_empty() {
+                return out(
+                    ServiceState::Warning,
+                    format!(", but not every name server answered ({})", failed.join("; ")),
+                );
+            }
+        }
+        out(ServiceState::Ok, String::new())
+    }
+}
+
+/// The DNS probe.
+#[derive(Debug, Default)]
+pub struct Dns;
+
+impl Probe for Dns {
+    fn run(&self, spec: &CheckSpec, timeout: Duration) -> ProbeFuture {
+        let spec = spec.clone();
+        Box::pin(async move {
+            let params = match DnsParams::parse(&spec.params) {
+                Ok(p) => p,
+                Err(e) => return bad_params(&e),
+            };
+            let Some(query) = params.query(spec.target.as_deref(), timeout) else {
+                return unknown("Enter the name to look up: the host has no DNS name or address.");
+            };
+            let report = match dns::lookup(&query).await {
+                Ok(r) => r,
+                Err(e @ dns::DnsError::Invalid(_)) => return unknown(format!("{e}.")),
+                Err(e) => return ProbeOutput::new(ServiceState::Critical, format!("CRITICAL: {e}.")),
+            };
+            let serials = if params.check_serials {
+                Some(dns::serials(&query, 53).await.unwrap_or_else(|e| {
+                    vec![ServerSerial {
+                        server: "the zone".to_owned(),
+                        serial: Err(format!("its name servers could not be listed: {e}")),
+                    }]
+                }))
+            } else {
+                None
+            };
+            params.judge(&report, serials.as_deref())
+        })
+    }
+}
+
 /// Checks a service's params for its kind; the errors are per field. Kinds
 /// whose probe is not built yet accept any object.
 pub fn check_params(kind: ProbeKind, params: &Value) -> Result<(), ParamErrors> {
@@ -1214,6 +1529,7 @@ pub fn check_params(kind: ProbeKind, params: &Value) -> Result<(), ParamErrors> 
         ProbeKind::Tcp => TcpParams::parse(params).map(|_| ()),
         ProbeKind::Http => HttpParams::parse(params).map(|_| ()),
         ProbeKind::Tls => TlsParams::parse(params).map(|_| ()),
+        ProbeKind::Dns => DnsParams::parse(params).map(|_| ()),
         _ if params.is_object() => Ok(()),
         _ => Err(ParamErrors::from([(
             String::new(),
@@ -1352,7 +1668,7 @@ mod tests {
             "CRITICAL: Port 25 answered in 3.1 ms, but \"ESMTP\" was not in the answer (it said \"554 go away\")."
         );
         assert!(check_params(ProbeKind::Http, &json!({"url": "https://example.org"})).is_ok());
-        assert!(check_params(ProbeKind::Dns, &json!({"anything": 1})).is_ok());
+        assert!(check_params(ProbeKind::Domain, &json!({"anything": 1})).is_ok());
         assert!(check_params(ProbeKind::Tcp, &json!({"port": 0})).is_err());
     }
 
@@ -1621,5 +1937,114 @@ mod tests {
             .unwrap_or_else(|e| panic!("{e:?}"));
         assert_eq!(bearer.secrets_needed(), vec!["token"]);
         assert_eq!(secret_context(7, "token"), "service:7:token");
+    }
+
+    fn answer(answers: &[&str]) -> DnsReport {
+        DnsReport {
+            name: "www.example.org".to_owned(),
+            answers: answers.iter().map(|a| (*a).to_owned()).collect(),
+            response_ms: 12.0,
+            serial: None,
+        }
+    }
+
+    #[test]
+    fn dns_settings_and_verdicts() {
+        let e = DnsParams::parse(
+            &json!({"type": "ANY", "server": "dns.example.org", "expect_only": true,
+            "check_serials": true, "name": "bad name", "expect": "x"}),
+        )
+        .err()
+        .unwrap_or_default();
+        for k in ["type", "server", "expect", "check_serials", "name"] {
+            assert!(e.contains_key(k), "{k}: {e:?}");
+        }
+        let p = DnsParams::parse(&json!({"server": "10.20.0.2"})).unwrap_or_else(|e| panic!("{e:?}"));
+        assert_eq!(
+            p.server,
+            Some(
+                "10.20.0.2:53"
+                    .parse()
+                    .unwrap_or_else(|_| SocketAddr::from(([0, 0, 0, 0], 0)))
+            )
+        );
+        let q = p.query(Some("web-01.example.org"), Duration::from_secs(10));
+        assert_eq!(q.map(|q| q.name), Some("web-01.example.org".to_owned()));
+        assert!(p.query(None, Duration::from_secs(10)).is_none());
+
+        let ok = p.judge(&answer(&["10.20.0.10", "10.20.0.11"]), None);
+        assert_eq!(
+            (ok.state, ok.output.as_str()),
+            (
+                ServiceState::Ok,
+                "OK: www.example.org A: 10.20.0.10, 10.20.0.11 (12 ms)."
+            )
+        );
+        let want = DnsParams::parse(&json!({"expect": ["10.20.0.10", "10.20.0.12"]}))
+            .unwrap_or_else(|e| panic!("{e:?}"));
+        assert_eq!(
+            want.judge(&answer(&["10.20.0.10", "10.20.0.11"]), None).output,
+            "CRITICAL: www.example.org A: 10.20.0.10, 10.20.0.11 (12 ms), but 10.20.0.12 was not in the answer."
+        );
+        let only =
+            DnsParams::parse(&json!({"type": "mx", "expect": ["10 Mail.Example.org."], "expect_only": true}))
+                .unwrap_or_else(|e| panic!("{e:?}"));
+        assert_eq!(
+            only.judge(&answer(&["10 mail.example.org"]), None).state,
+            ServiceState::Ok
+        );
+        assert!(
+            only.judge(&answer(&["10 mail.example.org", "20 evil.example.net"]), None)
+                .output
+                .ends_with("but 20 evil.example.net was not expected.")
+        );
+        let slow =
+            DnsParams::parse(&json!({"warn_ms": 10, "crit_ms": 100})).unwrap_or_else(|e| panic!("{e:?}"));
+        assert_eq!(
+            slow.judge(&answer(&["10.20.0.10"]), None).state,
+            ServiceState::Warning
+        );
+
+        let soa = DnsParams::parse(&json!({"type": "SOA", "check_serials": true}))
+            .unwrap_or_else(|e| panic!("{e:?}"));
+        let same = [
+            ServerSerial {
+                server: "ns1.example.org".to_owned(),
+                serial: Ok(5),
+            },
+            ServerSerial {
+                server: "ns2.example.org".to_owned(),
+                serial: Ok(5),
+            },
+        ];
+        assert_eq!(
+            soa.judge(
+                &answer(&["ns1.example.org hostmaster.example.org 5"]),
+                Some(&same)
+            )
+            .state,
+            ServiceState::Ok
+        );
+        let drift = [
+            ServerSerial {
+                server: "ns1.example.org".to_owned(),
+                serial: Ok(5),
+            },
+            ServerSerial {
+                server: "ns2.example.org".to_owned(),
+                serial: Ok(4),
+            },
+        ];
+        let d = soa.judge(
+            &answer(&["ns1.example.org hostmaster.example.org 5"]),
+            Some(&drift),
+        );
+        assert_eq!(d.state, ServiceState::Warning);
+        assert!(
+            d.output
+                .ends_with("disagree on the serial (ns1.example.org 5, ns2.example.org 4)."),
+            "{}",
+            d.output
+        );
     }
 }

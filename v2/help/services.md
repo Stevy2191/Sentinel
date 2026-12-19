@@ -1,7 +1,8 @@
 # Services: the checks on a host
 
 A **service** is one thing Sentinel checks on a host: a ping, a TCP port,
-a website, a certificate, and soon a DNS name or a heartbeat. A host's own
+a website, a certificate, a DNS name, and soon a domain's expiry or a
+heartbeat. A host's own
 up/down check (its **Host check** setting) is separate and always there.
 
 ## Adding a service
@@ -14,8 +15,9 @@ On the host, add a service and pick:
 - its **settings**, which depend on the kind. Leave them empty to take the
   defaults. Each kind's settings are explained in its own article, for
   example [Ping and port checks](ping-and-port-checks.md),
-  [Website checks](website-checks.md) and
-  [Certificate checks](certificate-checks.md).
+  [Website checks](website-checks.md),
+  [Certificate checks](certificate-checks.md) and
+  [DNS checks](dns-checks.md).
 
 Settings are checked when you save: a wrong value is pointed out field by
 field, and nothing is saved until all are right.
