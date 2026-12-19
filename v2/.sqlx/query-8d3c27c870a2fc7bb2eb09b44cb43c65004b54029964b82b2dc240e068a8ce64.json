@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT id, host_id, name, kind, params, state, state_note FROM services\n         WHERE host_id = $1 ORDER BY lower(name)",
+  "query": "SELECT id, host_id, name, kind, params, state, state_note, secrets FROM services WHERE id = $1",
   "describe": {
     "columns": [
       {
@@ -79,6 +79,17 @@
             "name": "state_note"
           }
         }
+      },
+      {
+        "ordinal": 7,
+        "name": "secrets",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "services",
+            "name": "secrets"
+          }
+        }
       }
     ],
     "parameters": {
@@ -93,8 +104,9 @@
       false,
       false,
       false,
+      false,
       false
     ]
   },
-  "hash": "c1d842a3e1b3d3dfa6015448e53930ff6e3f1fc3f13eba3209f80fc157783358"
+  "hash": "8d3c27c870a2fc7bb2eb09b44cb43c65004b54029964b82b2dc240e068a8ce64"
 }

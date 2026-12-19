@@ -31,6 +31,7 @@ fn service_error(e: ServiceError) -> ApiError {
         ServiceError::NotFound => ApiError::NotFound(e.to_string()),
         ServiceError::Invalid(fields) => ApiError::Validation(fields),
         ServiceError::NameTaken => ApiError::Conflict(e.to_string()),
+        ServiceError::Sealing(_) => ApiError::internal(e),
         ServiceError::Store(e) => ApiError::internal(e),
     }
 }
@@ -66,7 +67,7 @@ pub async fn list(
     Path(id): Path<i64>,
 ) -> Result<Json<Vec<ServiceView>>, ApiError> {
     Ok(Json(
-        Services::new(state.store)
+        Services::new(state.store.clone(), state.settings.key_ring())
             .list(&user.access.scope, id)
             .await
             .map_err(service_error)?,
@@ -93,7 +94,7 @@ pub async fn create(
 ) -> Result<(StatusCode, Json<ServiceView>), ApiError> {
     user.require_on_host(&state.store, Permission::InventoryEdit, id)
         .await?;
-    let view = Services::new(state.store.clone())
+    let view = Services::new(state.store.clone(), state.settings.key_ring())
         .create(&user.access.scope, id, &body, &user.actor(), &user.origin())
         .await
         .map_err(service_error)?;
@@ -116,7 +117,7 @@ pub async fn read(
     Path(id): Path<i64>,
 ) -> Result<Json<ServiceView>, ApiError> {
     Ok(Json(
-        Services::new(state.store)
+        Services::new(state.store.clone(), state.settings.key_ring())
             .get(&user.access.scope, id)
             .await
             .map_err(service_error)?,
@@ -144,7 +145,7 @@ pub async fn update(
     let host = host_of(&state, id).await?;
     user.require_on_host(&state.store, Permission::InventoryEdit, host)
         .await?;
-    let view = Services::new(state.store.clone())
+    let view = Services::new(state.store.clone(), state.settings.key_ring())
         .update(&user.access.scope, id, &body, &user.actor(), &user.origin())
         .await
         .map_err(service_error)?;
@@ -172,7 +173,7 @@ pub async fn set_state(
     let host = host_of(&state, id).await?;
     user.require_on_host(&state.store, Permission::InventoryEdit, host)
         .await?;
-    let view = Services::new(state.store.clone())
+    let view = Services::new(state.store.clone(), state.settings.key_ring())
         .set_state(
             &user.access.scope,
             id,
@@ -204,7 +205,7 @@ pub async fn remove(
     let host = host_of(&state, id).await?;
     user.require_on_host(&state.store, Permission::InventoryEdit, host)
         .await?;
-    Services::new(state.store.clone())
+    Services::new(state.store.clone(), state.settings.key_ring())
         .delete(&user.access.scope, id, &user.actor(), &user.origin())
         .await
         .map_err(service_error)?;

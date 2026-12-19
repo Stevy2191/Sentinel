@@ -8,6 +8,8 @@ use reqwest::header::{HeaderMap, HeaderName, HeaderValue};
 use reqwest::{Client, Method, redirect};
 use serde_json::Value;
 
+use zeroize::Zeroizing;
+
 use crate::millis;
 
 /// Most bytes of an answer kept.
@@ -33,6 +35,116 @@ pub struct HttpRequest {
     pub tls_verify: bool,
     /// Whole request, connect to last byte.
     pub timeout: Duration,
+    /// Sign-in, if any. Sent only over https (the server refuses it in
+    /// settings for http://), and dropped by redirects to another host.
+    pub auth: Option<HttpAuth>,
+    /// Client certificate and its private key (PEM), if any.
+    pub identity: Option<ClientIdentity>,
+}
+
+/// How to sign in.
+#[derive(Clone, PartialEq, Eq)]
+pub enum HttpAuth {
+    /// `Authorization: Basic`.
+    Basic {
+        /// User name.
+        username: String,
+        /// Password.
+        password: Zeroizing<String>,
+    },
+    /// `Authorization: Bearer`.
+    Bearer(Zeroizing<String>),
+}
+
+impl std::fmt::Debug for HttpAuth {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Basic { username, .. } => f
+                .debug_struct("Basic")
+                .field("username", username)
+                .finish_non_exhaustive(),
+            Self::Bearer(_) => f.write_str("Bearer(..)"),
+        }
+    }
+}
+
+/// A client certificate (PEM, may include its chain) and its private key
+/// (PEM).
+#[derive(Clone, PartialEq, Eq)]
+pub struct ClientIdentity {
+    /// Certificate(s).
+    pub cert_pem: String,
+    /// Private key.
+    pub key_pem: Zeroizing<String>,
+}
+
+impl std::fmt::Debug for ClientIdentity {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ClientIdentity").finish_non_exhaustive()
+    }
+}
+
+impl ClientIdentity {
+    fn reqwest(&self) -> Result<reqwest::Identity, HttpError> {
+        let mut both = Zeroizing::new(Vec::with_capacity(self.cert_pem.len() + self.key_pem.len() + 1));
+        both.extend_from_slice(self.key_pem.as_bytes());
+        both.push(b'\n');
+        both.extend_from_slice(self.cert_pem.as_bytes());
+        reqwest::Identity::from_pem(&both).map_err(|_| {
+            HttpError::Invalid("The client certificate or its key could not be read.".to_owned())
+        })
+    }
+}
+
+/// Checks a PEM certificate list: at least one certificate, and nothing
+/// else that looks like a private key.
+pub fn check_cert_pem(pem: &str) -> Result<(), String> {
+    use rustls::pki_types::CertificateDer;
+    use rustls::pki_types::pem::PemObject;
+    if pem.contains("PRIVATE KEY") {
+        return Err("This is a private key: paste it in the client key field instead.".to_owned());
+    }
+    let certs: Result<Vec<_>, _> = CertificateDer::pem_slice_iter(pem.as_bytes()).collect();
+    match certs {
+        Ok(c) if !c.is_empty() => Ok(()),
+        _ => Err("Paste a PEM certificate (-----BEGIN CERTIFICATE-----).".to_owned()),
+    }
+}
+
+/// Checks a PEM private key.
+pub fn check_key_pem(pem: &str) -> Result<(), String> {
+    use rustls::pki_types::PrivateKeyDer;
+    use rustls::pki_types::pem::PemObject;
+    PrivateKeyDer::from_pem_slice(pem.as_bytes())
+        .map(|_| ())
+        .map_err(|_| "Paste a PEM private key (-----BEGIN PRIVATE KEY-----), without a password.".to_owned())
+}
+
+/// Checks that a certificate and a key belong together (the key's public
+/// part is the one in the first certificate).
+pub fn check_identity(cert_pem: &str, key_pem: &str) -> Result<(), String> {
+    use rustls::pki_types::pem::PemObject;
+    use rustls::pki_types::{CertificateDer, PrivateKeyDer};
+    let certs: Vec<CertificateDer<'static>> = CertificateDer::pem_slice_iter(cert_pem.as_bytes())
+        .collect::<Result<_, _>>()
+        .map_err(|_| "The client certificate could not be read.".to_owned())?;
+    if certs.is_empty() {
+        return Err("The client certificate could not be read.".to_owned());
+    }
+    let key = PrivateKeyDer::from_pem_slice(key_pem.as_bytes())
+        .map_err(|_| "The private key could not be read.".to_owned())?;
+    let provider = rustls::crypto::aws_lc_rs::default_provider();
+    rustls::sign::CertifiedKey::from_der(certs, key, &provider)
+        .map_err(|_| "This key does not belong to the client certificate.".to_owned())?
+        .keys_match()
+        .map_err(|_| "This key does not belong to the client certificate.".to_owned())?;
+    ClientIdentity {
+        cert_pem: cert_pem.to_owned(),
+        key_pem: Zeroizing::new(key_pem.to_owned()),
+    }
+    .reqwest()
+    .map(|_| ())
+    .map_err(|e| e.to_string())
 }
 
 impl HttpRequest {
@@ -46,6 +158,8 @@ impl HttpRequest {
             follow_redirects: true,
             tls_verify: true,
             timeout,
+            auth: None,
+            identity: None,
         }
     }
 }
@@ -118,16 +232,7 @@ impl HttpClient {
     /// checks go straight to the target.
     pub fn new() -> Result<Self, HttpError> {
         let build = |verify: bool, follow: bool| {
-            Client::builder()
-                .user_agent(concat!("Sentinel/", env!("CARGO_PKG_VERSION"), " (monitoring)"))
-                .no_proxy()
-                .tls_danger_accept_invalid_certs(!verify)
-                .redirect(if follow {
-                    redirect::Policy::limited(MAX_REDIRECTS)
-                } else {
-                    redirect::Policy::none()
-                })
-                .pool_idle_timeout(Duration::from_secs(30))
+            Self::builder(verify, follow)
                 .build()
                 .map_err(|e| HttpError::Other(chain(&e)))
         };
@@ -139,6 +244,19 @@ impl HttpClient {
                 build(false, false)?,
             ],
         })
+    }
+
+    fn builder(verify: bool, follow: bool) -> reqwest::ClientBuilder {
+        Client::builder()
+            .user_agent(concat!("Sentinel/", env!("CARGO_PKG_VERSION"), " (monitoring)"))
+            .no_proxy()
+            .tls_danger_accept_invalid_certs(!verify)
+            .redirect(if follow {
+                redirect::Policy::limited(MAX_REDIRECTS)
+            } else {
+                redirect::Policy::none()
+            })
+            .pool_idle_timeout(Duration::from_secs(30))
     }
 
     fn client(&self, verify: bool, follow: bool) -> &Client {
@@ -164,11 +282,33 @@ impl HttpClient {
                 .map_err(|_| HttpError::Invalid(format!("The value of {k} is not valid.")))?;
             headers.append(name, value);
         }
-        let mut builder = self
-            .client(req.tls_verify, req.follow_redirects)
-            .request(method, url)
-            .headers(headers)
-            .timeout(req.timeout);
+        if (req.auth.is_some() || req.identity.is_some()) && url.scheme() != "https" {
+            return Err(HttpError::Invalid(
+                "Sign-in is only sent over https://.".to_owned(),
+            ));
+        }
+        // A client certificate needs its own client (not pooled with
+        // other checks' connections).
+        let own;
+        let client = match &req.identity {
+            Some(id) => {
+                own = Self::builder(req.tls_verify, req.follow_redirects)
+                    .identity(id.reqwest()?)
+                    .pool_max_idle_per_host(0)
+                    .build()
+                    .map_err(|e| HttpError::Other(chain(&e)))?;
+                &own
+            }
+            None => self.client(req.tls_verify, req.follow_redirects),
+        };
+        let mut builder = client.request(method, url).headers(headers).timeout(req.timeout);
+        match &req.auth {
+            Some(HttpAuth::Basic { username, password }) => {
+                builder = builder.basic_auth(username, Some(password.as_str()));
+            }
+            Some(HttpAuth::Bearer(token)) => builder = builder.bearer_auth(token.as_str()),
+            None => {}
+        }
         if let Some(body) = &req.body {
             builder = builder.body(body.clone());
         }
@@ -392,6 +532,137 @@ mod tests {
             ))
             .await;
         assert_eq!(r, Err(HttpError::Timeout(1)));
+        Ok(())
+    }
+
+    /// An HTTPS server (self-signed for 127.0.0.1) that answers with the
+    /// Authorization header it got and whether a client certificate from
+    /// `client_ca` was shown. With `client_ca`, one is required.
+    async fn tls_server(
+        client_ca: Option<CertificateDerOwned>,
+    ) -> Result<String, Box<dyn std::error::Error>> {
+        use std::sync::Arc;
+        let cert = rcgen::generate_simple_self_signed(vec!["127.0.0.1".to_owned()])?;
+        let der = rustls::pki_types::CertificateDer::from(cert.cert.der().to_vec());
+        let key = rustls::pki_types::PrivateKeyDer::try_from(cert.signing_key.serialize_der())?;
+        let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
+        let builder = rustls::ServerConfig::builder_with_provider(provider.clone())
+            .with_safe_default_protocol_versions()?;
+        let config = match client_ca {
+            Some(ca) => {
+                let mut roots = rustls::RootCertStore::empty();
+                roots.add(ca)?;
+                let verifier =
+                    rustls::server::WebPkiClientVerifier::builder_with_provider(Arc::new(roots), provider)
+                        .build()?;
+                builder.with_client_cert_verifier(verifier)
+            }
+            None => builder.with_no_client_auth(),
+        }
+        .with_single_cert(vec![der], key)?;
+        let acceptor = tokio_rustls::TlsAcceptor::from(Arc::new(config));
+        let listener = TcpListener::bind("127.0.0.1:0").await?;
+        let base = format!("https://{}", listener.local_addr()?);
+        tokio::spawn(async move {
+            while let Ok((s, _)) = listener.accept().await {
+                let acceptor = acceptor.clone();
+                tokio::spawn(async move {
+                    let Ok(mut tls) = acceptor.accept(s).await else {
+                        return;
+                    };
+                    let shown = tls.get_ref().1.peer_certificates().is_some_and(|c| !c.is_empty());
+                    let mut buf = vec![0_u8; 4096];
+                    let n = tls.read(&mut buf).await.unwrap_or(0);
+                    let req = String::from_utf8_lossy(&buf[..n]).to_string();
+                    let auth = req
+                        .lines()
+                        .find_map(|l| l.strip_prefix("authorization: "))
+                        .unwrap_or("none")
+                        .to_owned();
+                    let text = format!("{auth}|cert={shown}");
+                    let _ = tls
+                        .write_all(
+                            format!("HTTP/1.1 200 OK\r\ncontent-length: {}\r\n\r\n{text}", text.len())
+                                .as_bytes(),
+                        )
+                        .await;
+                    let _ = tls.shutdown().await;
+                });
+            }
+        });
+        Ok(base)
+    }
+
+    type CertificateDerOwned = rustls::pki_types::CertificateDer<'static>;
+
+    fn body(r: &HttpReport) -> String {
+        String::from_utf8_lossy(&r.body).to_string()
+    }
+
+    #[tokio::test]
+    async fn sign_in_is_sent_only_over_https() -> Result<(), Box<dyn std::error::Error>> {
+        let client = HttpClient::new()?;
+        let base = tls_server(None).await?;
+        let mut req = HttpRequest::get(&format!("{base}/"), Duration::from_secs(3));
+        req.tls_verify = false;
+        assert_eq!(body(&client.send(&req).await?), "none|cert=false");
+        req.auth = Some(HttpAuth::Basic {
+            username: "monitor".to_owned(),
+            password: Zeroizing::new("s3cret".to_owned()),
+        });
+        // base64("monitor:s3cret")
+        assert_eq!(
+            body(&client.send(&req).await?),
+            "Basic bW9uaXRvcjpzM2NyZXQ=|cert=false"
+        );
+        req.auth = Some(HttpAuth::Bearer(Zeroizing::new("tok-123".to_owned())));
+        assert_eq!(body(&client.send(&req).await?), "Bearer tok-123|cert=false");
+        assert!(
+            !format!("{req:?}").contains("tok-123"),
+            "secrets stay out of Debug"
+        );
+
+        req.url = "http://127.0.0.1:9/".to_owned();
+        assert!(matches!(client.send(&req).await, Err(HttpError::Invalid(_))));
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn client_certificates() -> Result<(), Box<dyn std::error::Error>> {
+        use rcgen::{BasicConstraints, CertificateParams, IsCa, Issuer, KeyPair};
+        let mut ca_params = CertificateParams::new(Vec::<String>::new())?;
+        ca_params.is_ca = IsCa::Ca(BasicConstraints::Unconstrained);
+        let ca_key = KeyPair::generate()?;
+        let ca = ca_params.self_signed(&ca_key)?;
+        let issuer = Issuer::new(ca_params, ca_key);
+        let client_key = KeyPair::generate()?;
+        let client_cert = CertificateParams::new(vec!["sentinel.example.org".to_owned()])?
+            .signed_by(&client_key, &issuer)?;
+        let (cert_pem, key_pem) = (client_cert.pem(), client_key.serialize_pem());
+
+        assert_eq!(check_cert_pem(&cert_pem), Ok(()));
+        assert!(check_cert_pem(&key_pem).is_err());
+        assert!(check_cert_pem("hello").is_err());
+        assert_eq!(check_key_pem(&key_pem), Ok(()));
+        assert!(check_key_pem(&cert_pem).is_err());
+        assert_eq!(check_identity(&cert_pem, &key_pem), Ok(()));
+        let stranger = KeyPair::generate()?.serialize_pem();
+        assert!(
+            check_identity(&cert_pem, &stranger).is_err(),
+            "a key from another pair"
+        );
+
+        let base = tls_server(Some(rustls::pki_types::CertificateDer::from(ca.der().to_vec()))).await?;
+        let client = HttpClient::new()?;
+        let mut req = HttpRequest::get(&format!("{base}/"), Duration::from_secs(3));
+        req.tls_verify = false;
+        // Without a certificate the server ends the handshake.
+        assert!(client.send(&req).await.is_err());
+        req.identity = Some(ClientIdentity {
+            cert_pem,
+            key_pem: Zeroizing::new(key_pem),
+        });
+        assert_eq!(body(&client.send(&req).await?), "none|cert=true");
         Ok(())
     }
 }

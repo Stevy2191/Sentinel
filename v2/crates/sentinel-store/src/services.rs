@@ -27,6 +27,8 @@ pub struct Service {
     pub state: String,
     /// Why it was disabled or paused.
     pub state_note: String,
+    /// Sealed secrets (field -> base64), migration 0021. Never shown.
+    pub secrets: Value,
 }
 
 /// Adds a service. A duplicate name is a unique violation on [`NAME_TAKEN`].
@@ -52,7 +54,7 @@ pub async fn insert(
 pub async fn for_host(conn: &mut PgConnection, host_id: i64) -> Result<Vec<Service>, StoreError> {
     Ok(sqlx::query_as!(
         Service,
-        "SELECT id, host_id, name, kind, params, state, state_note FROM services
+        "SELECT id, host_id, name, kind, params, state, state_note, secrets FROM services
          WHERE host_id = $1 ORDER BY lower(name)",
         host_id
     )
@@ -65,7 +67,7 @@ pub async fn get(conn: &mut PgConnection, id: i64, lock: bool) -> Result<Option<
     let row = if lock {
         sqlx::query_as!(
             Service,
-            "SELECT id, host_id, name, kind, params, state, state_note FROM services WHERE id = $1 FOR UPDATE",
+            "SELECT id, host_id, name, kind, params, state, state_note, secrets FROM services WHERE id = $1 FOR UPDATE",
             id
         )
         .fetch_optional(&mut *conn)
@@ -73,7 +75,7 @@ pub async fn get(conn: &mut PgConnection, id: i64, lock: bool) -> Result<Option<
     } else {
         sqlx::query_as!(
             Service,
-            "SELECT id, host_id, name, kind, params, state, state_note FROM services WHERE id = $1",
+            "SELECT id, host_id, name, kind, params, state, state_note, secrets FROM services WHERE id = $1",
             id
         )
         .fetch_optional(&mut *conn)
@@ -95,6 +97,18 @@ pub async fn update(
         id,
         name,
         params
+    )
+    .execute(&mut *conn)
+    .await?;
+    Ok(done.rows_affected() == 1)
+}
+
+/// Replaces a service's sealed secrets (field -> sealed base64).
+pub async fn set_secrets(conn: &mut PgConnection, id: i64, secrets: &Value) -> Result<bool, StoreError> {
+    let done = sqlx::query!(
+        "UPDATE services SET secrets = $2, updated_at = now() WHERE id = $1",
+        id,
+        secrets
     )
     .execute(&mut *conn)
     .await?;
@@ -232,6 +246,8 @@ pub struct ServiceCheck {
     pub kind: String,
     /// Probe settings.
     pub params: Value,
+    /// Sealed secrets (opened by the probe).
+    pub secrets: Value,
     /// The host's address or DNS name, per its `check_target`.
     pub target: Option<String>,
 }
@@ -262,7 +278,7 @@ pub async fn schedule(conn: &mut PgConnection) -> Result<(Vec<HostCheck>, Vec<Se
     })
     .collect();
     let services = sqlx::query!(
-        r#"SELECT s.id, s.host_id, s.name, s.kind, s.params, h.check_target,
+        r#"SELECT s.id, s.host_id, s.name, s.kind, s.params, s.secrets, h.check_target,
                   h.address AS "address: IpNet", h.dns_name
            FROM services s JOIN hosts h ON h.id = s.host_id
            WHERE s.state = 'enabled' AND h.state = 'enabled'
@@ -277,6 +293,7 @@ pub async fn schedule(conn: &mut PgConnection) -> Result<(Vec<HostCheck>, Vec<Se
         name: r.name,
         kind: r.kind,
         params: r.params,
+        secrets: r.secrets,
         target: target(&r.check_target, r.address, r.dns_name),
     })
     .collect();

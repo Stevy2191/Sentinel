@@ -42,3 +42,32 @@ So in one transaction:
 
 `config_changes` object type `service`, before and after as `ServiceView`
 without `status` (results are not configuration).
+
+## Secrets (D6c)
+
+`services.secrets` (migration 0021) is a JSON object field -> sealed
+base64 (`KeyRing::seal_str`), context `service:<id>:<field>`
+(`probes::secret_context`), so a value copied to another service or
+field fails to open. Only `http` services have secrets today
+(`probes::HTTP_SECRETS`: `password`, `token`, `client_key`).
+
+- API: `ServiceInput.secrets` / `ServiceUpdate.secrets` are write-only
+  `{field: "value" | null}`; a field not mentioned is kept. `ServiceView`
+  has `secrets_set` (names only). The input types have a hand-written
+  `Debug` that prints field names only.
+- Checks (`Services::apply_secrets`): every secret the settings need
+  (`HttpParams::secrets_needed`) must be set after the change; a client
+  certificate must match its key (`http::check_identity`, which opens the
+  stored key when only the certificate changes). Errors are
+  `secrets.<field>`.
+- Create seals after the insert (the id is part of the context), in the
+  same transaction.
+- History: `before`/`after` carry `secrets_set`; `after` also gets
+  `secrets_changed: [{field, change: set|removed}]`. Never a value or the
+  sealed text.
+- The scheduler loads the sealed values into `CheckSpec.secrets`; the
+  `Http` probe opens only what its settings use, into `Zeroizing`
+  strings, per check. A value that won't open is UNKNOWN ("enter it
+  again"), not CRITICAL.
+- Phase 3 credentials (shared, reusable) can later add a `credential_id`
+  setting next to these per-service secrets.

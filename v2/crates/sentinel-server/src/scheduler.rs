@@ -157,6 +157,9 @@ pub struct CheckSpec {
     pub target: Option<String>,
     /// Probe settings (the host check's TCP port is `{"port": n}`).
     pub params: Value,
+    /// Sealed secrets (field -> base64, context `service:<id>:<field>`);
+    /// `{}` for host checks. The probe opens what it needs.
+    pub secrets: Value,
     /// Seconds between checks.
     pub interval: u32,
     /// Seconds between retries after a failure.
@@ -496,6 +499,7 @@ pub fn specs(hosts: Vec<HostCheck>, services: Vec<ServiceCheck>, eval: &Evaluato
             kind,
             target: h.target,
             params,
+            secrets: Value::Object(serde_json::Map::new()),
             interval,
             retry_interval,
             max_attempts,
@@ -513,6 +517,7 @@ pub fn specs(hosts: Vec<HostCheck>, services: Vec<ServiceCheck>, eval: &Evaluato
             kind,
             target: s.target,
             params: s.params,
+            secrets: s.secrets,
             interval,
             retry_interval,
             max_attempts,
@@ -910,6 +915,7 @@ mod tests {
             kind: ProbeKind::Icmp,
             target: None,
             params: Value::Null,
+            secrets: Value::Null,
             interval,
             retry_interval: 10,
             max_attempts: 3,

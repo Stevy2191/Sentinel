@@ -67,8 +67,13 @@ small dotted path with `[n]` indexes (no quoted keys, no filters).
   are refused.
 - Headers that look like secrets (`secret_header`: Authorization, Cookie,
   names containing token/key/secret/password/auth) are refused, because
-  `services.params` is plain JSONB. Sign-in comes in D6c with sealed
-  secret params.
+  `services.params` is plain JSONB. Sign-in (D6c) uses `auth` (`basic`
+  needs `username` and the sealed `password`, `bearer` the sealed
+  `token`) and `client_cert` (with the sealed `client_key`); see
+  "Secrets" in `docs/dev/services.md`. Sign-in needs an https URL (checked
+  in settings and again in `HttpClient::send`). A client certificate gets
+  a one-off reqwest client (`identity` is per client), not the pooled
+  ones. reqwest drops `Authorization` on redirects to another host.
 - Order of tests in `judge`: status codes, keyword, keyword_absent, JSON
   path/equals, then response time. The first failure is CRITICAL with
   `but <why>`; slow is WARNING/CRITICAL by `warn_ms`/`crit_ms`.

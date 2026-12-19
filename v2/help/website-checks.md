@@ -70,14 +70,40 @@ That means Sentinel cannot tell the real device from an impostor, so do
 it only on trusted networks. To be warned before a certificate expires,
 add a [certificate check](certificate-checks.md).
 
-## Passwords and tokens
+## Signing in
+
+A website check can sign in, for pages behind a login or an API that
+wants a token:
+
+| Setting | |
+| --- | --- |
+| Sign-in (`auth`) | `none` (default), `basic` (user name and password) or `bearer` (a token, as `Authorization: Bearer ...`) |
+| User name (`username`) | For basic sign-in |
+| Password (secret `password`) | For basic sign-in |
+| Token (secret `token`) | For bearer sign-in |
+| Client certificate (`client_cert`) | A PEM certificate, for sites that ask the visitor for one |
+| Client certificate's key (secret `client_key`) | Its PEM private key, without a password |
+
+Passwords, tokens and keys are **secrets**. They are encrypted as soon as
+you save them, can only be used by this one check, and are never shown
+again, not even to administrators: the check only shows which ones are
+set. To change one, enter the new value; to remove one, clear it. The
+change history records that a secret was set or removed, never its value.
+
+Sign-in only works over `https://`, so a password never crosses the
+network in clear text. When a redirect leads to another site, the sign-in
+is not sent there.
+
+A wrong password usually shows as `CRITICAL: HTTP 401 ...`, since 401 is
+not an accepted status code. If a secret can no longer be opened (for
+example after the server's secret key was replaced), the check is
+UNKNOWN and asks you to enter it again.
 
 Headers that carry secrets (`Authorization`, `Cookie`, or any name with
-`token`, `key`, `secret`, `password` or `auth` in it) are refused here,
-and so is an address with a user name and password in it. Settings are
-stored as plain text, and secrets must never be. Sign-in for website
-checks (basic, bearer token, client certificate) comes in a later update
-and keeps the secret sealed.
+`token`, `key`, `secret`, `password` or `auth` in it) are refused in
+**Extra headers**, and so is an address with a user name and password in
+it, because those settings are stored as plain text. Use the sign-in
+settings above instead.
 
 ## Good to know
 

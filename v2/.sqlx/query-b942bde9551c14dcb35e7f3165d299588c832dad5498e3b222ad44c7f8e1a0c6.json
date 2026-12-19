@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT s.id, s.host_id, s.name, s.kind, s.params, h.check_target,\n                  h.address AS \"address: IpNet\", h.dns_name\n           FROM services s JOIN hosts h ON h.id = s.host_id\n           WHERE s.state = 'enabled' AND h.state = 'enabled'\n           ORDER BY s.id",
+  "query": "SELECT id, host_id, name, kind, params, state, state_note, secrets FROM services WHERE id = $1 FOR UPDATE",
   "describe": {
     "columns": [
       {
@@ -60,40 +60,42 @@
       },
       {
         "ordinal": 5,
-        "name": "check_target",
+        "name": "state",
         "type_info": "Text",
         "origin": {
           "Table": {
-            "table": "hosts",
-            "name": "check_target"
+            "table": "services",
+            "name": "state"
           }
         }
       },
       {
         "ordinal": 6,
-        "name": "address: IpNet",
-        "type_info": "Inet",
+        "name": "state_note",
+        "type_info": "Text",
         "origin": {
           "Table": {
-            "table": "hosts",
-            "name": "address"
+            "table": "services",
+            "name": "state_note"
           }
         }
       },
       {
         "ordinal": 7,
-        "name": "dns_name",
-        "type_info": "Text",
+        "name": "secrets",
+        "type_info": "Jsonb",
         "origin": {
           "Table": {
-            "table": "hosts",
-            "name": "dns_name"
+            "table": "services",
+            "name": "secrets"
           }
         }
       }
     ],
     "parameters": {
-      "Left": []
+      "Left": [
+        "Int8"
+      ]
     },
     "nullable": [
       false,
@@ -102,9 +104,9 @@
       false,
       false,
       false,
-      true,
-      true
+      false,
+      false
     ]
   },
-  "hash": "32d9510b67e9dcb7c4bdb23bd9082349f6a4ce293f5e255da6eed9f0a312ff40"
+  "hash": "b942bde9551c14dcb35e7f3165d299588c832dad5498e3b222ad44c7f8e1a0c6"
 }

@@ -1,7 +1,7 @@
 //! The probes this server runs, as scheduler [`Probe`]s: they read the
 //! service's `params`, run a `sentinel_probes` check, and turn the report
 //! into a state, an output line and measured values. Task D5: ICMP and TCP;
-//! D6a: HTTP(S); D6b: TLS certificates.
+//! D6a: HTTP(S); D6b: TLS certificates; D6c: sign-in for HTTP(S).
 //! Developer notes: `v2/docs/dev/probes.md`; user-facing:
 //! `v2/help/ping-and-port-checks.md`, `v2/help/website-checks.md`,
 //! `v2/help/certificate-checks.md`.
@@ -10,23 +10,26 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Duration;
 
+use secrecy::ExposeSecret;
 use sentinel_probes::cert::{self, CertOptions, CertReport, Trust};
-use sentinel_probes::http::{self, HttpClient, HttpError, HttpReport, HttpRequest};
+use sentinel_probes::http::{self, ClientIdentity, HttpAuth, HttpClient, HttpError, HttpReport, HttpRequest};
 use sentinel_probes::icmp::{PingOptions, PingReport, Pinger};
 use sentinel_probes::tcp::{self, TcpOptions, TcpReport};
 use sentinel_state::ServiceState;
 use sentinel_store::metrics::Kind;
 use serde_json::Value;
+use zeroize::Zeroizing;
 
 use crate::ingest::Measured;
-use crate::scheduler::{CheckSpec, Probe, ProbeFuture, ProbeKind, ProbeOutput, Probes};
+use crate::scheduler::{CheckId, CheckSpec, Probe, ProbeFuture, ProbeKind, ProbeOutput, Probes};
+use crate::secrets::KeyRing;
 
-/// Every probe this build has.
-pub fn all() -> Probes {
+/// Every probe this build has; `keys` opens services' sealed secrets.
+pub fn all(keys: Arc<KeyRing>) -> Probes {
     let mut p = Probes::default();
     p.register(ProbeKind::Icmp, Arc::new(Icmp::default()))
         .register(ProbeKind::Tcp, Arc::new(Tcp))
-        .register(ProbeKind::Http, Arc::new(Http::default()))
+        .register(ProbeKind::Http, Arc::new(Http::new(keys)))
         .register(ProbeKind::Tls, Arc::new(Tls));
     p
 }
@@ -583,7 +586,44 @@ pub struct HttpParams {
     pub warn_ms: Option<u64>,
     /// Response time for CRITICAL (ms).
     pub crit_ms: Option<u64>,
+    /// Sign-in: none, basic (user name + sealed `password`) or bearer
+    /// (sealed `token`).
+    pub auth: HttpAuthKind,
+    /// User name for basic sign-in.
+    pub username: Option<String>,
+    /// Client certificate (PEM); its key is the sealed `client_key`.
+    pub client_cert: Option<String>,
 }
+
+/// How a website check signs in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HttpAuthKind {
+    /// No sign-in.
+    None,
+    /// User name and password.
+    Basic,
+    /// A token.
+    Bearer,
+}
+
+impl HttpParams {
+    /// The sealed secrets these settings use (field names).
+    pub fn secrets_needed(&self) -> Vec<&'static str> {
+        let mut out = Vec::new();
+        match self.auth {
+            HttpAuthKind::Basic => out.push("password"),
+            HttpAuthKind::Bearer => out.push("token"),
+            HttpAuthKind::None => {}
+        }
+        if self.client_cert.is_some() {
+            out.push("client_key");
+        }
+        out
+    }
+}
+
+/// Secrets a website check can hold.
+pub const HTTP_SECRETS: [&str; 3] = ["password", "token", "client_key"];
 
 const METHODS: [&str; 7] = ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"];
 
@@ -607,6 +647,9 @@ impl HttpParams {
                 "json_equals",
                 "warn_ms",
                 "crit_ms",
+                "auth",
+                "username",
+                "client_cert",
             ],
             &mut e,
         );
@@ -705,7 +748,43 @@ impl HttpParams {
             json_equals: text(params, "json_equals", 200, &mut e),
             warn_ms: opt("warn_ms", &mut e),
             crit_ms: opt("crit_ms", &mut e),
+            auth: match text(params, "auth", 10, &mut e).as_deref() {
+                None | Some("none") => HttpAuthKind::None,
+                Some("basic") => HttpAuthKind::Basic,
+                Some("bearer") => HttpAuthKind::Bearer,
+                Some(_) => {
+                    e.insert("auth".to_owned(), "Use none, basic or bearer.".to_owned());
+                    HttpAuthKind::None
+                }
+            },
+            username: text(params, "username", 200, &mut e),
+            client_cert: text(params, "client_cert", 16_000, &mut e),
         };
+        if p.auth == HttpAuthKind::Basic
+            && p.username
+                .as_deref()
+                .is_none_or(|u| u.contains(':') || u.chars().any(char::is_control))
+        {
+            e.insert(
+                "username".to_owned(),
+                "Enter the user name (no colon).".to_owned(),
+            );
+        }
+        if let Some(c) = &p.client_cert
+            && let Err(why) = sentinel_probes::http::check_cert_pem(c)
+        {
+            e.insert("client_cert".to_owned(), why);
+        }
+        if (p.auth != HttpAuthKind::None || p.client_cert.is_some())
+            && !p.url.is_empty()
+            && !p.url.starts_with('/')
+            && !p.url.starts_with("https://")
+        {
+            e.insert(
+                "url".to_owned(),
+                "Sign-in and client certificates need an https:// address.".to_owned(),
+            );
+        }
         if p.json_equals.is_some() && p.json_path.is_none() {
             e.insert(
                 "json_path".to_owned(),
@@ -748,6 +827,8 @@ impl HttpParams {
             timeout: limit
                 .saturating_sub(Duration::from_millis(200))
                 .max(Duration::from_millis(500)),
+            auth: None,
+            identity: None,
         }
     }
 
@@ -853,19 +934,63 @@ fn size(bytes: usize, truncated: bool) -> String {
 #[derive(Debug)]
 pub struct Http {
     client: Result<HttpClient, String>,
+    keys: Option<Arc<KeyRing>>,
+}
+
+impl Http {
+    /// A website probe that opens sealed secrets with `keys`.
+    pub fn new(keys: Arc<KeyRing>) -> Self {
+        Self {
+            keys: Some(keys),
+            ..Self::default()
+        }
+    }
 }
 
 impl Default for Http {
+    /// Without a key ring: checks that sign in are UNKNOWN.
     fn default() -> Self {
         Self {
             client: HttpClient::new().map_err(|e| e.to_string()),
+            keys: None,
         }
+    }
+}
+
+/// The sealing context of a service's secret field. Bound to the service
+/// id, so a sealed value copied to another service or field won't open.
+pub fn secret_context(service_id: i64, field: &str) -> String {
+    format!("service:{service_id}:{field}")
+}
+
+/// Opens one of a check's sealed secrets.
+fn open_secret(keys: Option<&KeyRing>, spec: &CheckSpec, field: &str) -> Result<Zeroizing<String>, String> {
+    let CheckId::Service(id) = spec.id else {
+        return Err("Host checks have no secrets.".to_owned());
+    };
+    let Some(sealed) = spec.secrets.get(field).and_then(Value::as_str) else {
+        return Err(format!("The {} is not set.", secret_label(field)));
+    };
+    let keys = keys.ok_or_else(|| "Secrets can't be opened here.".to_owned())?;
+    keys.open_str(&secret_context(id, field), sealed)
+        .map(|s| Zeroizing::new(s.expose_secret().to_owned()))
+        .map_err(|_| format!("The {} could not be opened: enter it again.", secret_label(field)))
+}
+
+/// A secret field in words.
+pub fn secret_label(field: &str) -> &str {
+    match field {
+        "password" => "password",
+        "token" => "token",
+        "client_key" => "client certificate's key",
+        other => other,
     }
 }
 
 impl Probe for Http {
     fn run(&self, spec: &CheckSpec, timeout: Duration) -> ProbeFuture {
         let client = self.client.clone();
+        let keys = self.keys.clone();
         let spec = spec.clone();
         Box::pin(async move {
             let client = match client {
@@ -879,7 +1004,34 @@ impl Probe for Http {
             let Some(url) = params.full_url(spec.target.as_deref()) else {
                 return unknown("The URL is a path, but the host has no address or DNS name.");
             };
-            match client.send(&params.request(url, timeout)).await {
+            let mut req = params.request(url, timeout);
+            let open = |field| open_secret(keys.as_deref(), &spec, field);
+            req.auth = match params.auth {
+                HttpAuthKind::None => None,
+                HttpAuthKind::Basic => match open("password") {
+                    Ok(password) => Some(HttpAuth::Basic {
+                        username: params.username.clone().unwrap_or_default(),
+                        password,
+                    }),
+                    Err(why) => return unknown(why),
+                },
+                HttpAuthKind::Bearer => match open("token") {
+                    Ok(t) => Some(HttpAuth::Bearer(t)),
+                    Err(why) => return unknown(why),
+                },
+            };
+            if let Some(cert_pem) = &params.client_cert {
+                match open("client_key") {
+                    Ok(key_pem) => {
+                        req.identity = Some(ClientIdentity {
+                            cert_pem: cert_pem.clone(),
+                            key_pem,
+                        });
+                    }
+                    Err(why) => return unknown(why),
+                }
+            }
+            match client.send(&req).await {
                 Ok(r) => params.judge(&r),
                 Err(HttpError::Invalid(why)) => unknown(why),
                 Err(e) => ProbeOutput::new(ServiceState::Critical, format!("CRITICAL: {e}")),
@@ -1443,5 +1595,31 @@ mod tests {
             w.output
                 .ends_with("but it uses an RSA key of 1024 bits (2048 or more is safe).")
         );
+    }
+
+    #[test]
+    fn website_sign_in_settings() {
+        let basic = HttpParams::parse(&json!({"url": "/login", "auth": "basic", "username": "monitor"}))
+            .unwrap_or_else(|e| panic!("{e:?}"));
+        assert_eq!(basic.secrets_needed(), vec!["password"]);
+        let e = HttpParams::parse(
+            &json!({"url": "http://x.example.org/", "auth": "token", "client_cert": "nope"}),
+        )
+        .err()
+        .unwrap_or_default();
+        for k in ["auth", "client_cert"] {
+            assert!(e.contains_key(k), "{k}: {e:?}");
+        }
+        let e =
+            HttpParams::parse(&json!({"url": "http://x.example.org/", "auth": "basic", "username": "a:b"}))
+                .err()
+                .unwrap_or_default();
+        for k in ["url", "username"] {
+            assert!(e.contains_key(k), "{k}: {e:?}");
+        }
+        let bearer = HttpParams::parse(&json!({"url": "https://x.example.org/", "auth": "bearer"}))
+            .unwrap_or_else(|e| panic!("{e:?}"));
+        assert_eq!(bearer.secrets_needed(), vec!["token"]);
+        assert_eq!(secret_context(7, "token"), "service:7:token");
     }
 }

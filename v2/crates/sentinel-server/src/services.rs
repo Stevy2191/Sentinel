@@ -4,6 +4,10 @@
 //! Developer notes: `v2/docs/dev/services.md`; user-facing:
 //! `v2/help/services.md`.
 
+use std::collections::BTreeMap;
+use std::sync::Arc;
+
+use secrecy::ExposeSecret;
 use sentinel_store::audit::{self, Actor, Change, ChangeAction, Origin};
 use sentinel_store::services::{self, NAME_TAKEN, Service};
 use sentinel_store::{Store, StoreError, hosts, problems};
@@ -13,8 +17,9 @@ use utoipa::ToSchema;
 
 use crate::access::Scope;
 use crate::hosts::HostState;
-use crate::probes::{ParamErrors, check_params};
+use crate::probes::{HTTP_SECRETS, HttpParams, ParamErrors, check_params, secret_context, secret_label};
 use crate::scheduler::ProbeKind;
+use crate::secrets::KeyRing;
 
 /// What runs a service.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
@@ -89,10 +94,17 @@ pub struct ServiceView {
     pub state_note: String,
     /// The latest result; `None` until it has run (PENDING).
     pub status: Option<CheckStatus>,
+    /// Which secrets are stored (names only; values are never shown).
+    pub secrets_set: Vec<String>,
 }
 
+/// Secret changes: a value sets the field, `null` clears it, a field that
+/// is not mentioned keeps its stored value. Write-only: values are sealed
+/// and never returned.
+pub type SecretChanges = BTreeMap<String, Option<String>>;
+
 /// A new service.
-#[derive(Debug, Clone, Deserialize, ToSchema)]
+#[derive(Clone, Deserialize, ToSchema)]
 pub struct ServiceInput {
     /// Name (1 to 128 characters, unique on the host in any case).
     pub name: String,
@@ -102,10 +114,14 @@ pub struct ServiceInput {
     #[serde(default = "empty")]
     #[schema(value_type = Object)]
     pub params: Value,
+    /// Secrets (website checks: `password`, `token`, `client_key`).
+    #[serde(default)]
+    #[schema(value_type = Object)]
+    pub secrets: SecretChanges,
 }
 
 /// A service's editable fields.
-#[derive(Debug, Clone, Deserialize, ToSchema)]
+#[derive(Clone, Deserialize, ToSchema)]
 pub struct ServiceUpdate {
     /// Name.
     pub name: String,
@@ -113,6 +129,31 @@ pub struct ServiceUpdate {
     #[serde(default = "empty")]
     #[schema(value_type = Object)]
     pub params: Value,
+    /// Secret changes; fields not mentioned are kept.
+    #[serde(default)]
+    #[schema(value_type = Object)]
+    pub secrets: SecretChanges,
+}
+
+impl std::fmt::Debug for ServiceInput {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ServiceInput")
+            .field("name", &self.name)
+            .field("kind", &self.kind)
+            .field("params", &self.params)
+            .field("secrets", &self.secrets.keys().collect::<Vec<_>>())
+            .finish()
+    }
+}
+
+impl std::fmt::Debug for ServiceUpdate {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ServiceUpdate")
+            .field("name", &self.name)
+            .field("params", &self.params)
+            .field("secrets", &self.secrets.keys().collect::<Vec<_>>())
+            .finish()
+    }
 }
 
 fn empty() -> Value {
@@ -131,6 +172,9 @@ pub enum ServiceError {
     /// The host already has a service by this name.
     #[error("This host already has a service with this name.")]
     NameTaken,
+    /// A secret could not be sealed.
+    #[error("A secret could not be stored: {0}")]
+    Sealing(String),
     /// Database failure.
     #[error(transparent)]
     Store(#[from] StoreError),
@@ -188,16 +232,143 @@ fn check_settings(kind: ServiceKind, params: &Value, errors: &mut ParamErrors) {
     }
 }
 
+fn secret_limit(field: &str) -> usize {
+    match field {
+        "password" => 1_000,
+        "token" => 8_000,
+        _ => 16_000,
+    }
+}
+
+/// Checks secret changes on their own (names, sizes, key format).
+fn check_secrets(kind: ServiceKind, changes: &SecretChanges, errors: &mut ParamErrors) {
+    if kind != ServiceKind::Http && !changes.is_empty() {
+        errors.insert(
+            "secrets".to_owned(),
+            "This kind of check has no secrets.".to_owned(),
+        );
+    }
+    for (field, value) in changes {
+        let key = format!("secrets.{field}");
+        if !HTTP_SECRETS.contains(&field.as_str()) {
+            errors.insert(key, "Not a secret of this check.".to_owned());
+            continue;
+        }
+        let Some(v) = value else { continue };
+        let pem = field == "client_key";
+        if v.trim().is_empty() {
+            errors.insert(key, "Enter a value, or send null to remove it.".to_owned());
+        } else if v.len() > secret_limit(field) {
+            errors.insert(key, format!("At most {} characters.", secret_limit(field)));
+        } else if !pem && v.chars().any(char::is_control) {
+            errors.insert(key, "Control characters are not allowed.".to_owned());
+        } else if pem && let Err(why) = sentinel_probes::http::check_key_pem(v) {
+            errors.insert(key, why);
+        }
+    }
+}
+
+/// The secret names stored after `changes`.
+fn merged_names(stored: &Value, changes: &SecretChanges) -> Vec<String> {
+    let mut names: Vec<String> = stored
+        .as_object()
+        .map(|m| m.keys().cloned().collect())
+        .unwrap_or_default();
+    for (field, value) in changes {
+        names.retain(|n| n != field);
+        if value.is_some() {
+            names.push(field.clone());
+        }
+    }
+    names.sort();
+    names
+}
+
 /// The service operations.
 #[derive(Debug, Clone)]
 pub struct Services {
     store: Store,
+    keys: Arc<KeyRing>,
 }
 
 impl Services {
-    /// Over this database.
-    pub fn new(store: Store) -> Self {
-        Self { store }
+    /// Over this database; `keys` seals secrets.
+    pub fn new(store: Store, keys: Arc<KeyRing>) -> Self {
+        Self { store, keys }
+    }
+
+    /// After the settings and secret changes are valid on their own: the
+    /// secrets the settings need are there, and a client certificate
+    /// matches its key. Then seals the changes into `stored`.
+    fn apply_secrets(
+        &self,
+        id: i64,
+        kind: ServiceKind,
+        params: &Value,
+        stored: &Value,
+        changes: &SecretChanges,
+        errors: &mut ParamErrors,
+    ) -> Result<Value, ServiceError> {
+        let names = merged_names(stored, changes);
+        if kind == ServiceKind::Http
+            && let Ok(p) = HttpParams::parse(params)
+        {
+            for need in p.secrets_needed() {
+                if !names.iter().any(|n| n == need) {
+                    errors.insert(
+                        format!("secrets.{need}"),
+                        format!("Enter the {}.", secret_label(need)),
+                    );
+                }
+            }
+            if let Some(cert) = &p.client_cert
+                && !errors.contains_key("secrets.client_key")
+            {
+                let key = match changes.get("client_key") {
+                    Some(Some(k)) => Some(zeroize::Zeroizing::new(k.clone())),
+                    _ => stored
+                        .get("client_key")
+                        .and_then(Value::as_str)
+                        .and_then(|b64| self.keys.open_str(&secret_context(id, "client_key"), b64).ok())
+                        .map(|k| zeroize::Zeroizing::new(k.expose_secret().to_owned())),
+                };
+                match key {
+                    Some(k) => {
+                        if sentinel_probes::http::check_identity(cert, &k).is_err() {
+                            errors.insert(
+                                "secrets.client_key".to_owned(),
+                                "This key does not belong to the client certificate.".to_owned(),
+                            );
+                        }
+                    }
+                    None => {
+                        errors.insert(
+                            "secrets.client_key".to_owned(),
+                            "The stored key could not be opened: enter it again.".to_owned(),
+                        );
+                    }
+                }
+            }
+        }
+        if !errors.is_empty() {
+            return Err(ServiceError::Invalid(std::mem::take(errors)));
+        }
+        let mut out = stored.as_object().cloned().unwrap_or_default();
+        for (field, value) in changes {
+            match value {
+                Some(v) => {
+                    let sealed = self
+                        .keys
+                        .seal_str(&secret_context(id, field), v)
+                        .map_err(|e| ServiceError::Sealing(e.to_string()))?;
+                    out.insert(field.clone(), Value::String(sealed));
+                }
+                None => {
+                    out.remove(field);
+                }
+            }
+        }
+        Ok(Value::Object(out))
     }
 
     async fn host_in_scope(
@@ -281,6 +452,7 @@ impl Services {
         let mut errors = ParamErrors::new();
         let name = check_name(&input.name, &mut errors);
         check_settings(input.kind, &input.params, &mut errors);
+        check_secrets(input.kind, &input.secrets, &mut errors);
         if !errors.is_empty() {
             return Err(ServiceError::Invalid(errors));
         }
@@ -289,6 +461,18 @@ impl Services {
         let id = services::insert(&mut tx, host_id, &name, input.kind.as_str(), &input.params)
             .await
             .map_err(taken)?;
+        // Sealing needs the id (it is part of the context).
+        let sealed = self.apply_secrets(
+            id,
+            input.kind,
+            &input.params,
+            &json!({}),
+            &input.secrets,
+            &mut errors,
+        )?;
+        if !input.secrets.is_empty() {
+            services::set_secrets(&mut tx, id, &sealed).await?;
+        }
         let s = services::get(&mut tx, id, false)
             .await?
             .ok_or(ServiceError::NotFound)?;
@@ -301,6 +485,7 @@ impl Services {
             ChangeAction::Create,
             None,
             Some(&after),
+            &input.secrets,
         )
         .await?;
         tx.commit().await?;
@@ -323,10 +508,12 @@ impl Services {
         let mut errors = ParamErrors::new();
         let name = check_name(&input.name, &mut errors);
         check_settings(kind, &input.params, &mut errors);
+        check_secrets(kind, &input.secrets, &mut errors);
         if !errors.is_empty() {
             return Err(ServiceError::Invalid(errors));
         }
-        if name == s.name && input.params == s.params {
+        let sealed = self.apply_secrets(id, kind, &input.params, &s.secrets, &input.secrets, &mut errors)?;
+        if name == s.name && input.params == s.params && input.secrets.is_empty() {
             return Self::view(&mut tx, s).await;
         }
         let host_id = s.host_id;
@@ -335,6 +522,9 @@ impl Services {
         services::update(&mut tx, id, &name, &input.params)
             .await
             .map_err(taken)?;
+        if !input.secrets.is_empty() {
+            services::set_secrets(&mut tx, id, &sealed).await?;
+        }
         if name != old_name {
             services::rename_history(&mut tx, host_id, &old_name, &name).await?;
         }
@@ -350,6 +540,7 @@ impl Services {
             ChangeAction::Update,
             Some(&before),
             Some(&after),
+            &input.secrets,
         )
         .await?;
         tx.commit().await?;
@@ -410,6 +601,7 @@ impl Services {
             ChangeAction::Update,
             Some(&before),
             Some(&after),
+            &SecretChanges::new(),
         )
         .await?;
         tx.commit().await?;
@@ -441,6 +633,7 @@ impl Services {
             ChangeAction::Delete,
             Some(&before),
             None,
+            &SecretChanges::new(),
         )
         .await?;
         tx.commit().await?;
@@ -449,7 +642,14 @@ impl Services {
 }
 
 fn to_view(s: Service, status: Option<CheckStatus>) -> ServiceView {
+    let mut secrets_set: Vec<String> = s
+        .secrets
+        .as_object()
+        .map(|m| m.keys().cloned().collect())
+        .unwrap_or_default();
+    secrets_set.sort();
     ServiceView {
+        secrets_set,
         id: s.id,
         host_id: s.host_id,
         name: s.name,
@@ -465,6 +665,7 @@ fn to_view(s: Service, status: Option<CheckStatus>) -> ServiceView {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn record(
     conn: &mut sqlx::PgConnection,
     actor: &Actor,
@@ -473,8 +674,10 @@ async fn record(
     action: ChangeAction,
     before: Option<&ServiceView>,
     after: Option<&ServiceView>,
+    secrets: &SecretChanges,
 ) -> Result<(), ServiceError> {
     // The latest result is not configuration: keep it out of the history.
+    // Secrets: only which fields were set or removed, never a value.
     let clean = |v: &ServiceView| {
         let mut j = json!(v);
         if let Some(o) = j.as_object_mut() {
@@ -482,6 +685,19 @@ async fn record(
         }
         j
     };
+    let changed: Vec<Value> = secrets
+        .iter()
+        .map(|(k, v)| json!({"field": k, "change": if v.is_some() { "set" } else { "removed" }}))
+        .collect();
+    let after = after.map(|v| {
+        let mut j = clean(v);
+        if !changed.is_empty()
+            && let Some(o) = j.as_object_mut()
+        {
+            o.insert("secrets_changed".to_owned(), Value::Array(changed.clone()));
+        }
+        j
+    });
     audit::record_change(
         conn,
         actor,
@@ -491,7 +707,7 @@ async fn record(
             object_id: &id.to_string(),
             action,
             before: before.map(clean),
-            after: after.map(clean),
+            after,
         },
     )
     .await?;
@@ -506,6 +722,16 @@ mod tests {
     fn names_and_settings_are_checked() {
         let mut e = ParamErrors::new();
         assert_eq!(check_name("  SSH  ", &mut e), "SSH");
+        assert_eq!(
+            merged_names(
+                &json!({"password": "x", "token": "y"}),
+                &SecretChanges::from([
+                    ("password".to_owned(), None),
+                    ("client_key".to_owned(), Some("k".to_owned()))
+                ])
+            ),
+            vec!["client_key", "token"]
+        );
         check_name("", &mut e);
         check_settings(ServiceKind::Tcp, &json!({"port": 70000, "colour": "red"}), &mut e);
         check_settings(ServiceKind::Push, &json!([]), &mut e);

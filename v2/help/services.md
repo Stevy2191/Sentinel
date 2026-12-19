@@ -20,6 +20,11 @@ On the host, add a service and pick:
 Settings are checked when you save: a wrong value is pointed out field by
 field, and nothing is saved until all are right.
 
+Some checks also hold **secrets**, such as the password a website check
+signs in with. Secrets are encrypted when you save them and never shown
+again: the service only says which ones are set. See
+[Website checks](website-checks.md#signing-in).
+
 A new service shows as **Pending** until its first check, which runs within
 seconds and then on the host's schedule (see
 [How checks are scheduled](check-scheduling.md)).
