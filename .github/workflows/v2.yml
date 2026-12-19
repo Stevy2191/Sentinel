@@ -1,6 +1,7 @@
 name: v2 (Rust)
 
-# Sentinel 2 workspace: formatting, clippy with warnings as errors, tests.
+# Sentinel 2 workspace: formatting, clippy with warnings as errors, tests,
+# dependency checks.
 on:
   pull_request:
     paths: ["v2/**", ".github/workflows/v2.yml"]
@@ -116,6 +117,22 @@ jobs:
           exit 1
       - run: sqlx migrate run --source migrations
       - run: cargo sqlx prepare --workspace --check -- --all-targets
+
+  deps:
+    # Dependency checks: licenses, sources and duplicates (deny.toml) and
+    # RustSec advisories. Exceptions go in deny.toml with a reason.
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: v2
+    steps:
+      - uses: actions/checkout@v4
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-deny@0.22.3,cargo-audit@0.23.0
+      - run: cargo deny --locked check
+      - run: cargo audit
 
   web:
     runs-on: ubuntu-latest
