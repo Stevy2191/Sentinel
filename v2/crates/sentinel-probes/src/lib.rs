@@ -4,6 +4,7 @@
 //! (thresholds, output text) is the server's job (`sentinel_server::probes`).
 //! Developer notes: `v2/docs/dev/probes.md`.
 
+pub mod cert;
 pub mod http;
 pub mod icmp;
 pub mod tcp;

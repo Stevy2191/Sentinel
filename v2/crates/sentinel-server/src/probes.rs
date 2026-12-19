@@ -1,14 +1,16 @@
 //! The probes this server runs, as scheduler [`Probe`]s: they read the
 //! service's `params`, run a `sentinel_probes` check, and turn the report
 //! into a state, an output line and measured values. Task D5: ICMP and TCP;
-//! D6a: HTTP(S).
+//! D6a: HTTP(S); D6b: TLS certificates.
 //! Developer notes: `v2/docs/dev/probes.md`; user-facing:
-//! `v2/help/ping-and-port-checks.md`, `v2/help/website-checks.md`.
+//! `v2/help/ping-and-port-checks.md`, `v2/help/website-checks.md`,
+//! `v2/help/certificate-checks.md`.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Duration;
 
+use sentinel_probes::cert::{self, CertOptions, CertReport, Trust};
 use sentinel_probes::http::{self, HttpClient, HttpError, HttpReport, HttpRequest};
 use sentinel_probes::icmp::{PingOptions, PingReport, Pinger};
 use sentinel_probes::tcp::{self, TcpOptions, TcpReport};
@@ -24,7 +26,8 @@ pub fn all() -> Probes {
     let mut p = Probes::default();
     p.register(ProbeKind::Icmp, Arc::new(Icmp::default()))
         .register(ProbeKind::Tcp, Arc::new(Tcp))
-        .register(ProbeKind::Http, Arc::new(Http::default()));
+        .register(ProbeKind::Http, Arc::new(Http::default()))
+        .register(ProbeKind::Tls, Arc::new(Tls));
     p
 }
 
@@ -885,6 +888,172 @@ impl Probe for Http {
     }
 }
 
+// ---------------------------------------------------------------------------
+// TLS certificate
+
+/// Certificate settings (`services.params` of a `tls` service).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TlsParams {
+    /// Port (default 443).
+    pub port: u16,
+    /// Name to check, if not the host's DNS name.
+    pub server_name: Option<String>,
+    /// Days left for WARNING (default 30).
+    pub warn_days: u64,
+    /// Days left for CRITICAL (default 14).
+    pub crit_days: u64,
+    /// A certificate that is not trusted or not for the name is CRITICAL
+    /// (default on). Off for self-signed devices: expiry is still watched.
+    pub check_chain: bool,
+}
+
+impl TlsParams {
+    /// Reads and checks the settings.
+    pub fn parse(params: &Value) -> Result<Self, ParamErrors> {
+        let mut e = ParamErrors::new();
+        unknown_keys(
+            params,
+            &["port", "server_name", "warn_days", "crit_days", "check_chain"],
+            &mut e,
+        );
+        let p = Self {
+            port: u16::try_from(int(params, "port", 1, 65535, 443, &mut e)).unwrap_or(443),
+            server_name: text(params, "server_name", 253, &mut e),
+            warn_days: int(params, "warn_days", 1, 365, 30, &mut e),
+            crit_days: int(params, "crit_days", 0, 365, 14, &mut e),
+            check_chain: flag(params, "check_chain", true, &mut e),
+        };
+        if p.warn_days < p.crit_days {
+            e.insert(
+                "warn_days".to_owned(),
+                "Must not be below the critical days.".to_owned(),
+            );
+        }
+        if e.is_empty() { Ok(p) } else { Err(e) }
+    }
+
+    fn options(&self, limit: Duration) -> CertOptions {
+        CertOptions {
+            port: self.port,
+            server_name: self.server_name.clone(),
+            timeout: limit
+                .saturating_sub(Duration::from_millis(200))
+                .max(Duration::from_millis(500)),
+            trust: Trust::Platform,
+        }
+    }
+
+    /// Judges a report at `now` (Unix seconds).
+    pub fn judge(&self, r: &CertReport, now: i64) -> ProbeOutput {
+        let days = r.days_left(now);
+        #[allow(clippy::cast_precision_loss)]
+        let values = vec![
+            Measured {
+                unit: "d".to_owned(),
+                value: Some(days as f64),
+                ..named("days_left", ms(0.0))
+            },
+            named("handshake_time", ms(r.handshake_ms as f64)),
+        ];
+        let name = tcp::printable(r.name.as_bytes(), 253);
+        let issuer = tcp::printable(r.issuer.as_bytes(), 100);
+        let date = tcp::printable(r.expires_on.as_bytes(), 10);
+        let out = |state: ServiceState, text: String| ProbeOutput {
+            state,
+            output: format!("{}: {text}.", word(state)),
+            values: values.clone(),
+        };
+        if days < 0 {
+            return out(
+                ServiceState::Critical,
+                format!("The certificate for {name} expired on {date} ({})", ago(-days)),
+            );
+        }
+        let when = match days {
+            0 => "today".to_owned(),
+            1 => "in 1 day".to_owned(),
+            n => format!("in {n} days"),
+        };
+        let said = format!(
+            "Certificate for {name} expires {when} ({date}), issued by {issuer}, {}",
+            r.protocol
+        );
+        if let Some(why) = &r.chain_error
+            && self.check_chain
+        {
+            return out(ServiceState::Critical, format!("{said}, but {why}"));
+        }
+        let unchecked = if r.chain_error.is_some() {
+            " (trust not checked)"
+        } else {
+            ""
+        };
+        let d = days.unsigned_abs();
+        if d < self.crit_days {
+            return out(
+                ServiceState::Critical,
+                format!("{said}{unchecked} (limit {} days)", self.crit_days),
+            );
+        }
+        if d < self.warn_days {
+            return out(
+                ServiceState::Warning,
+                format!("{said}{unchecked} (limit {} days)", self.warn_days),
+            );
+        }
+        if !r.weak.is_empty() {
+            return out(
+                ServiceState::Warning,
+                format!("{said}{unchecked}, but it uses {}", r.weak.join(" and ")),
+            );
+        }
+        out(ServiceState::Ok, format!("{said}{unchecked}"))
+    }
+}
+
+fn ago(days: i64) -> String {
+    match days {
+        1 => "1 day ago".to_owned(),
+        n => format!("{n} days ago"),
+    }
+}
+
+/// The TLS certificate probe.
+#[derive(Debug, Default)]
+pub struct Tls;
+
+impl Probe for Tls {
+    fn run(&self, spec: &CheckSpec, timeout: Duration) -> ProbeFuture {
+        let spec = spec.clone();
+        Box::pin(async move {
+            let params = match TlsParams::parse(&spec.params) {
+                Ok(p) => p,
+                Err(e) => return bad_params(&e),
+            };
+            let Some(target) = spec.target.as_deref() else {
+                return unknown("The host has no address or DNS name to connect to.");
+            };
+            let address = match sentinel_probes::resolve(target, Duration::from_secs(5).min(timeout)).await {
+                Ok(a) => a,
+                Err(e) => return ProbeOutput::new(ServiceState::Critical, format!("CRITICAL: {e}.")),
+            };
+            let name = target.parse::<std::net::IpAddr>().is_err().then_some(target);
+            match cert::check(address, name, &params.options(timeout)).await {
+                Ok(r) => params.judge(&r, unix_now()),
+                Err(e @ cert::CertError::Name(_)) => unknown(e.to_string()),
+                Err(e) => ProbeOutput::new(ServiceState::Critical, format!("CRITICAL: {e}")),
+            }
+        })
+    }
+}
+
+fn unix_now() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX))
+        .unwrap_or(0)
+}
+
 /// Checks a service's params for its kind; the errors are per field. Kinds
 /// whose probe is not built yet accept any object.
 pub fn check_params(kind: ProbeKind, params: &Value) -> Result<(), ParamErrors> {
@@ -892,6 +1061,7 @@ pub fn check_params(kind: ProbeKind, params: &Value) -> Result<(), ParamErrors> 
         ProbeKind::Icmp => PingParams::parse(params).map(|_| ()),
         ProbeKind::Tcp => TcpParams::parse(params).map(|_| ()),
         ProbeKind::Http => HttpParams::parse(params).map(|_| ()),
+        ProbeKind::Tls => TlsParams::parse(params).map(|_| ()),
         _ if params.is_object() => Ok(()),
         _ => Err(ParamErrors::from([(
             String::new(),
@@ -1180,5 +1350,98 @@ mod tests {
         );
         assert_eq!(size(2048, false), "2.0 KB");
         assert_eq!(size(1024 * 1024, true), "1.0 MB+");
+    }
+
+    fn certificate(days: i64) -> CertReport {
+        let now = 1_800_000_000;
+        CertReport {
+            address: std::net::SocketAddr::from(([10, 20, 0, 10], 443)),
+            name: "www.example.org".to_owned(),
+            handshake_ms: 12,
+            protocol: "TLS 1.3".to_owned(),
+            chain_error: None,
+            chain_len: 2,
+            not_before: now - 86_400 * 60,
+            not_after: now + 86_400 * days + 3600,
+            expires_on: "2027-03-18".to_owned(),
+            subject: "www.example.org".to_owned(),
+            issuer: "R11".to_owned(),
+            names: vec!["www.example.org".to_owned()],
+            key: "EC 256".to_owned(),
+            signature: "ecdsa-with-SHA256".to_owned(),
+            weak: Vec::new(),
+            self_signed: false,
+        }
+    }
+
+    #[test]
+    fn certificate_settings_and_verdicts() {
+        let now = 1_800_000_000;
+        let p = TlsParams::parse(&json!({})).unwrap_or_else(|e| panic!("{e:?}"));
+        assert_eq!(
+            (p.port, p.warn_days, p.crit_days, p.check_chain),
+            (443, 30, 14, true)
+        );
+        let e = TlsParams::parse(&json!({"warn_days": 5, "crit_days": 10, "port": 0, "x": 1}))
+            .err()
+            .unwrap_or_default();
+        for k in ["warn_days", "port", "x"] {
+            assert!(e.contains_key(k), "{k}: {e:?}");
+        }
+
+        let ok = p.judge(&certificate(89), now);
+        assert_eq!(
+            (ok.state, ok.output.as_str()),
+            (
+                ServiceState::Ok,
+                "OK: Certificate for www.example.org expires in 89 days (2027-03-18), issued by R11, TLS 1.3."
+            )
+        );
+        assert_eq!(ok.values[0].value, Some(89.0));
+        let soon = p.judge(&certificate(20), now);
+        assert_eq!(soon.state, ServiceState::Warning);
+        assert!(
+            soon.output.ends_with("TLS 1.3 (limit 30 days)."),
+            "{}",
+            soon.output
+        );
+        assert_eq!(p.judge(&certificate(13), now).state, ServiceState::Critical);
+        assert!(
+            p.judge(&certificate(1), now)
+                .output
+                .contains("expires in 1 day (")
+        );
+        assert!(p.judge(&certificate(0), now).output.contains("expires today ("));
+        let gone = p.judge(&certificate(-3), now);
+        assert_eq!(
+            gone.output,
+            "CRITICAL: The certificate for www.example.org expired on 2027-03-18 (3 days ago)."
+        );
+
+        let untrusted = CertReport {
+            chain_error: Some("the certificate is not for www.example.org".to_owned()),
+            ..certificate(200)
+        };
+        let bad = p.judge(&untrusted, now);
+        assert_eq!(bad.state, ServiceState::Critical);
+        assert!(
+            bad.output
+                .ends_with(", but the certificate is not for www.example.org.")
+        );
+        let relaxed = TlsParams::parse(&json!({"check_chain": false})).unwrap_or_else(|e| panic!("{e:?}"));
+        let r = relaxed.judge(&untrusted, now);
+        assert_eq!(r.state, ServiceState::Ok);
+        assert!(r.output.ends_with("TLS 1.3 (trust not checked)."), "{}", r.output);
+
+        let weak = CertReport {
+            weak: vec!["an RSA key of 1024 bits (2048 or more is safe)".to_owned()],
+            ..certificate(200)
+        };
+        let w = p.judge(&weak, now);
+        assert_eq!(w.state, ServiceState::Warning);
+        assert!(
+            w.output
+                .ends_with("but it uses an RSA key of 1024 bits (2048 or more is safe).")
+        );
     }
 }

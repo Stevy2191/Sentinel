@@ -67,7 +67,8 @@ authorities of the Sentinel server, so a page with an expired, untrusted
 or wrong-name certificate is critical. For a device with a self-signed
 certificate you can turn **Check the certificate** (`tls_verify`) off.
 That means Sentinel cannot tell the real device from an impostor, so do
-it only on trusted networks. Certificate expiry has its own check.
+it only on trusted networks. To be warned before a certificate expires,
+add a [certificate check](certificate-checks.md).
 
 ## Passwords and tokens
 
