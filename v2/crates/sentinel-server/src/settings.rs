@@ -71,6 +71,15 @@ fn yes() -> Value {
 fn idle_minutes() -> Value {
     json!(480)
 }
+fn raw_days() -> Value {
+    json!(30)
+}
+fn five_minute_days() -> Value {
+    json!(365)
+}
+fn hourly_days() -> Value {
+    json!(1825)
+}
 fn server_name() -> Value {
     json!("Sentinel")
 }
@@ -152,6 +161,27 @@ pub static REGISTRY: &[SettingDef] = &[
         env: Some("SENTINEL_BREACHED_PASSWORD_CHECK_ONLINE"),
         kind: Kind::Bool,
         default: yes,
+        secret: false,
+    },
+    SettingDef {
+        key: "retention.metrics_raw_days",
+        env: Some("SENTINEL_RETENTION_METRICS_RAW_DAYS"),
+        kind: Kind::Int { min: 3, max: 3650 },
+        default: raw_days,
+        secret: false,
+    },
+    SettingDef {
+        key: "retention.metrics_5m_days",
+        env: Some("SENTINEL_RETENTION_METRICS_5M_DAYS"),
+        kind: Kind::Int { min: 8, max: 3650 },
+        default: five_minute_days,
+        secret: false,
+    },
+    SettingDef {
+        key: "retention.metrics_1h_days",
+        env: Some("SENTINEL_RETENTION_METRICS_1H_DAYS"),
+        kind: Kind::Int { min: 91, max: 7300 },
+        default: hourly_days,
         secret: false,
     },
 ];

@@ -1,0 +1,40 @@
+//! Keeps the database's retention policies in line with the `retention.*`
+//! settings (task D2; #26, #36, #43). Run at start and every hour, so a
+//! changed setting takes effect within the hour. Developer notes:
+//! `v2/docs/dev/metrics.md`; user-facing: `v2/help/data-retention.md`.
+
+use sentinel_store::Store;
+use sentinel_store::metrics::{self, Retained};
+
+use crate::settings::{SettingDef, Settings, SettingsError};
+
+/// Each retained table and the setting that says how many days it keeps.
+pub const POLICIES: &[(Retained, &str)] = &[
+    (Retained::Raw, "retention.metrics_raw_days"),
+    (Retained::FiveMinutes, "retention.metrics_5m_days"),
+    (Retained::Hour, "retention.metrics_1h_days"),
+];
+
+/// Applies the settings; returns the tables whose policy changed, with
+/// their new number of days.
+pub async fn apply(store: &Store, settings: &Settings) -> Result<Vec<(&'static str, i32)>, SettingsError> {
+    let mut changed = Vec::new();
+    let mut conn = store
+        .pool()
+        .acquire()
+        .await
+        .map_err(sentinel_store::StoreError::from)?;
+    for &(table, key) in POLICIES {
+        let def = SettingDef::find(key).ok_or(SettingsError::Misuse(key))?;
+        let days = settings
+            .get(def)
+            .await?
+            .as_i64()
+            .and_then(|d| i32::try_from(d).ok())
+            .ok_or(SettingsError::Misuse(key))?;
+        if metrics::set_retention(&mut conn, table, days).await? {
+            changed.push((table.table(), days));
+        }
+    }
+    Ok(changed)
+}

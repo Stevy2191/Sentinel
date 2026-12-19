@@ -47,6 +47,9 @@ over the variable.)
 | `SENTINEL_SMTP_FROM` | `smtp.from` | Sender address, e.g. `sentinel@example.org` |
 | `SENTINEL_SESSION_IDLE_MINUTES` | `security.session_idle_minutes` | Sign people out after this many minutes without using Sentinel (default 480, 8 hours; 0 = only the 30-day limit). See [Signing in](signing-in.md) |
 | `SENTINEL_BREACHED_PASSWORD_CHECK_ONLINE` | `security.breached_password_check_online` | Check new passwords against the online breach list (default `true`). Set `false` on servers without internet access. See [Local accounts and passwords](local-accounts.md) |
+| `SENTINEL_RETENTION_METRICS_RAW_DAYS` | `retention.metrics_raw_days` | Days to keep every measurement as taken (default 30). See [How long data is kept](data-retention.md) |
+| `SENTINEL_RETENTION_METRICS_5M_DAYS` | `retention.metrics_5m_days` | Days to keep 5-minute averages (default 365) |
+| `SENTINEL_RETENTION_METRICS_1H_DAYS` | `retention.metrics_1h_days` | Days to keep hourly averages (default 1825, five years). Daily averages are kept forever |
 
 ## The secret key
 

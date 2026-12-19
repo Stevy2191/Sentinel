@@ -1,0 +1,33 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO series (host_id, service, metric, instance, kind, unit)\n           VALUES ($1, $2, $3, $4, $5, $6)\n           ON CONFLICT (host_id, service, metric, instance) DO UPDATE SET host_id = EXCLUDED.host_id\n           RETURNING id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "series",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "47cfdb81668937f78b0db21ddd798d08c7a553ff31bb00d42794fc41fe7c1894"
+}

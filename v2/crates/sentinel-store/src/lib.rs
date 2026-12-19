@@ -16,6 +16,7 @@ pub mod host_groups;
 pub mod hosts;
 pub mod labels;
 pub mod links;
+pub mod metrics;
 pub mod mfa;
 pub mod passkeys;
 pub mod roles;
