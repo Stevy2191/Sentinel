@@ -6,6 +6,7 @@
 
 pub mod cert;
 pub mod dns;
+pub mod domain;
 pub mod http;
 pub mod icmp;
 pub mod tcp;

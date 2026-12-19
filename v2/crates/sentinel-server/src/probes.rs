@@ -1,10 +1,12 @@
 //! The probes this server runs, as scheduler [`Probe`]s: they read the
 //! service's `params`, run a `sentinel_probes` check, and turn the report
 //! into a state, an output line and measured values. Task D5: ICMP and TCP;
-//! D6a: HTTP(S); D6b: TLS certificates; D6c: sign-in for HTTP(S); D7a: DNS.
+//! D6a: HTTP(S); D6b: TLS certificates; D6c: sign-in for HTTP(S); D7a: DNS;
+//! D7b: domain expiry.
 //! Developer notes: `v2/docs/dev/probes.md`; user-facing:
 //! `v2/help/ping-and-port-checks.md`, `v2/help/website-checks.md`,
-//! `v2/help/certificate-checks.md`.
+//! `v2/help/certificate-checks.md`, `v2/help/dns-checks.md`,
+//! `v2/help/domain-expiry.md`.
 
 use std::collections::BTreeMap;
 use std::net::SocketAddr;
@@ -14,6 +16,7 @@ use std::time::Duration;
 use secrecy::ExposeSecret;
 use sentinel_probes::cert::{self, CertOptions, CertReport, Trust};
 use sentinel_probes::dns::{self, DnsQuery, DnsReport, ServerSerial};
+use sentinel_probes::domain::{self, DomainClient, DomainReport};
 use sentinel_probes::http::{self, ClientIdentity, HttpAuth, HttpClient, HttpError, HttpReport, HttpRequest};
 use sentinel_probes::icmp::{PingOptions, PingReport, Pinger};
 use sentinel_probes::tcp::{self, TcpOptions, TcpReport};
@@ -33,7 +36,8 @@ pub fn all(keys: Arc<KeyRing>) -> Probes {
         .register(ProbeKind::Tcp, Arc::new(Tcp))
         .register(ProbeKind::Http, Arc::new(Http::new(keys)))
         .register(ProbeKind::Tls, Arc::new(Tls))
-        .register(ProbeKind::Dns, Arc::new(Dns));
+        .register(ProbeKind::Dns, Arc::new(Dns))
+        .register(ProbeKind::Domain, Arc::new(Domain::new()));
     p
 }
 
@@ -1521,8 +1525,166 @@ impl Probe for Dns {
     }
 }
 
-/// Checks a service's params for its kind; the errors are per field. Kinds
-/// whose probe is not built yet accept any object.
+// ---------------------------------------------------------------------------
+// Domain expiry
+
+/// Domain expiry settings (`services.params` of a `domain` service).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DomainParams {
+    /// The registered domain (default: the last two labels of the host's
+    /// DNS name; set it for names under `co.uk` and the like).
+    pub domain: Option<String>,
+    /// Days left for WARNING (default 30).
+    pub warn_days: u64,
+    /// Days left for CRITICAL (default 7).
+    pub crit_days: u64,
+}
+
+impl DomainParams {
+    /// Reads and checks the settings.
+    pub fn parse(params: &Value) -> Result<Self, ParamErrors> {
+        let mut e = ParamErrors::new();
+        unknown_keys(params, &["domain", "warn_days", "crit_days"], &mut e);
+        let p = Self {
+            domain: text(params, "domain", 253, &mut e),
+            warn_days: int(params, "warn_days", 1, 365, 30, &mut e),
+            crit_days: int(params, "crit_days", 0, 365, 7, &mut e),
+        };
+        if let Some(d) = &p.domain
+            && domain::check_domain(d).is_err()
+        {
+            e.insert(
+                "domain".to_owned(),
+                "Enter a registered domain such as example.org.".to_owned(),
+            );
+        }
+        if p.warn_days < p.crit_days {
+            e.insert(
+                "warn_days".to_owned(),
+                "Must not be below the critical days.".to_owned(),
+            );
+        }
+        if e.is_empty() { Ok(p) } else { Err(e) }
+    }
+
+    /// The domain to look up for `target` (the host's DNS name or
+    /// address); `None` when there is no setting and the target is an
+    /// address or a single label.
+    pub fn domain_for(&self, target: Option<&str>) -> Option<String> {
+        if let Some(d) = &self.domain {
+            return Some(d.clone());
+        }
+        let t = target?.trim().trim_end_matches('.');
+        if t.parse::<std::net::IpAddr>().is_ok() || t.starts_with('[') {
+            return None;
+        }
+        let labels: Vec<&str> = t.split('.').collect();
+        (labels.len() >= 2).then(|| labels[labels.len() - 2..].join(".").to_ascii_lowercase())
+    }
+
+    /// Judges a report at `now` (Unix seconds).
+    pub fn judge(&self, r: &DomainReport, now: i64) -> ProbeOutput {
+        let days = r.days_left(now);
+        #[allow(clippy::cast_precision_loss)]
+        let values = vec![Measured {
+            unit: "d".to_owned(),
+            value: Some(days as f64),
+            ..named("days_left", ms(0.0))
+        }];
+        let name = tcp::printable(r.domain.as_bytes(), 253);
+        let date = tcp::printable(r.expires_on.as_bytes(), 10);
+        let by = r
+            .registrar
+            .as_deref()
+            .map(|g| format!(", registrar {}", tcp::printable(g.as_bytes(), 100)))
+            .unwrap_or_default();
+        let out = |state: ServiceState, text: String| ProbeOutput {
+            state,
+            output: format!("{}: {text}.", word(state)),
+            values: values.clone(),
+        };
+        if days < 0 {
+            return out(
+                ServiceState::Critical,
+                format!("The domain {name} expired on {date} ({}){by}", ago(-days)),
+            );
+        }
+        let when = match days {
+            0 => "today".to_owned(),
+            1 => "in 1 day".to_owned(),
+            n => format!("in {n} days"),
+        };
+        let said = format!("Domain {name} expires {when} ({date}){by} (from {})", r.source);
+        let d = days.unsigned_abs();
+        if d < self.crit_days {
+            return out(
+                ServiceState::Critical,
+                format!("{said}, limit {} days", self.crit_days),
+            );
+        }
+        if d < self.warn_days {
+            return out(
+                ServiceState::Warning,
+                format!("{said}, limit {} days", self.warn_days),
+            );
+        }
+        out(ServiceState::Ok, said)
+    }
+}
+
+/// The domain expiry probe. A failed lookup is UNKNOWN, never CRITICAL:
+/// registries go quiet or rate-limit, and that says nothing about the
+/// domain.
+#[derive(Debug)]
+pub struct Domain {
+    client: Option<Arc<DomainClient>>,
+}
+
+impl Domain {
+    /// Uses IANA's RDAP bootstrap and WHOIS.
+    pub fn new() -> Self {
+        Self {
+            client: DomainClient::new().ok().map(Arc::new),
+        }
+    }
+}
+
+impl Default for Domain {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Probe for Domain {
+    fn run(&self, spec: &CheckSpec, timeout: Duration) -> ProbeFuture {
+        let spec = spec.clone();
+        let client = self.client.clone();
+        Box::pin(async move {
+            let params = match DomainParams::parse(&spec.params) {
+                Ok(p) => p,
+                Err(e) => return bad_params(&e),
+            };
+            let Some(client) = client else {
+                return unknown("The domain lookup client could not start.");
+            };
+            let Some(name) = params.domain_for(spec.target.as_deref()) else {
+                return unknown("Enter the domain to watch: the host has no DNS name.");
+            };
+            match client
+                .expiry(&name, timeout.saturating_sub(Duration::from_millis(500)))
+                .await
+            {
+                Ok(r) => params.judge(&r, unix_now()),
+                Err(e) => unknown(format!(
+                    "{}.",
+                    capitalize(&tcp::printable(e.to_string().as_bytes(), 300))
+                )),
+            }
+        })
+    }
+}
+
+/// Checks a service's params for its kind; the errors are per field.
 pub fn check_params(kind: ProbeKind, params: &Value) -> Result<(), ParamErrors> {
     match kind {
         ProbeKind::Icmp => PingParams::parse(params).map(|_| ()),
@@ -1530,11 +1692,7 @@ pub fn check_params(kind: ProbeKind, params: &Value) -> Result<(), ParamErrors> 
         ProbeKind::Http => HttpParams::parse(params).map(|_| ()),
         ProbeKind::Tls => TlsParams::parse(params).map(|_| ()),
         ProbeKind::Dns => DnsParams::parse(params).map(|_| ()),
-        _ if params.is_object() => Ok(()),
-        _ => Err(ParamErrors::from([(
-            String::new(),
-            "Settings must be an object.".to_owned(),
-        )])),
+        ProbeKind::Domain => DomainParams::parse(params).map(|_| ()),
     }
 }
 
@@ -1668,7 +1826,8 @@ mod tests {
             "CRITICAL: Port 25 answered in 3.1 ms, but \"ESMTP\" was not in the answer (it said \"554 go away\")."
         );
         assert!(check_params(ProbeKind::Http, &json!({"url": "https://example.org"})).is_ok());
-        assert!(check_params(ProbeKind::Domain, &json!({"anything": 1})).is_ok());
+        assert!(check_params(ProbeKind::Domain, &json!({"anything": 1})).is_err());
+        assert!(check_params(ProbeKind::Domain, &json!({"domain": "example.org"})).is_ok());
         assert!(check_params(ProbeKind::Tcp, &json!({"port": 0})).is_err());
     }
 
@@ -2045,6 +2204,101 @@ mod tests {
                 .ends_with("disagree on the serial (ns1.example.org 5, ns2.example.org 4)."),
             "{}",
             d.output
+        );
+    }
+    fn domain_report(expires: i64, registrar: Option<&str>) -> DomainReport {
+        DomainReport {
+            domain: "example.org".to_owned(),
+            expires,
+            expires_on: "2027-08-13".to_owned(),
+            registrar: registrar.map(str::to_owned),
+            source: "RDAP",
+        }
+    }
+
+    #[test]
+    fn domain_settings_and_names() {
+        let p = DomainParams::parse(&json!({})).unwrap_or_else(|e| panic!("{e:?}"));
+        assert_eq!((p.warn_days, p.crit_days, p.domain.as_deref()), (30, 7, None));
+        assert_eq!(
+            p.domain_for(Some("www.shop.Example.org.")),
+            Some("example.org".to_owned())
+        );
+        assert_eq!(p.domain_for(Some("10.20.0.10")), None);
+        assert_eq!(p.domain_for(Some("core-sw-01")), None);
+        assert_eq!(p.domain_for(None), None);
+        let uk = DomainParams::parse(&json!({"domain": "example.co.uk"})).unwrap_or_else(|e| panic!("{e:?}"));
+        assert_eq!(
+            uk.domain_for(Some("www.example.co.uk")),
+            Some("example.co.uk".to_owned())
+        );
+        let e = DomainParams::parse(&json!({"domain": "bad name", "warn_days": 3, "crit_days": 10, "x": 1}))
+            .err()
+            .unwrap_or_default();
+        assert!(
+            e.contains_key("domain") && e.contains_key("warn_days") && e.contains_key("x"),
+            "{e:?}"
+        );
+    }
+
+    #[test]
+    fn domain_judging() {
+        let p = DomainParams::parse(&json!({})).unwrap_or_else(|e| panic!("{e:?}"));
+        let now = 1_800_000_000;
+        let day = 86_400;
+        let ok = p.judge(
+            &domain_report(now + 90 * day + 60, Some("Example Registrar\u{7}")),
+            now,
+        );
+        assert_eq!(ok.state, ServiceState::Ok);
+        assert!(
+            ok.output.starts_with(
+                "OK: Domain example.org expires in 90 days (2027-08-13), registrar Example Registrar"
+            ),
+            "{}",
+            ok.output
+        );
+        assert!(!ok.output.contains('\u{7}'));
+        assert_eq!(ok.values[0].metric, "days_left");
+        assert_eq!(ok.values[0].value, Some(90.0));
+        assert_eq!(
+            p.judge(&domain_report(now + 20 * day + 60, None), now).state,
+            ServiceState::Warning
+        );
+        let crit = p.judge(&domain_report(now + 3 * day + 60, None), now);
+        assert_eq!(crit.state, ServiceState::Critical);
+        assert!(crit.output.ends_with("limit 7 days."), "{}", crit.output);
+        let gone = p.judge(&domain_report(now - 2 * day, None), now);
+        assert_eq!(gone.state, ServiceState::Critical);
+        assert!(
+            gone.output.contains("expired on 2027-08-13 (2 days ago)"),
+            "{}",
+            gone.output
+        );
+    }
+
+    #[tokio::test]
+    async fn domain_lookup_failure_is_unknown() {
+        let probe = Domain::new();
+        let mut spec = CheckSpec {
+            id: CheckId::Service(1),
+            host_id: 1,
+            service: "Domain".to_owned(),
+            kind: ProbeKind::Domain,
+            target: Some("10.20.0.10".to_owned()),
+            params: json!({}),
+            secrets: json!({}),
+            interval: 43_200,
+            retry_interval: 3_600,
+            max_attempts: 3,
+        };
+        let out = probe.run(&spec, Duration::from_secs(5)).await;
+        assert_eq!(out.state, ServiceState::Unknown);
+        assert!(out.output.contains("Enter the domain"), "{}", out.output);
+        spec.params = json!({"domain": "nope"});
+        assert_eq!(
+            probe.run(&spec, Duration::from_secs(5)).await.state,
+            ServiceState::Unknown
         );
     }
 }

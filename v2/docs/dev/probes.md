@@ -4,11 +4,11 @@ Two layers:
 
 | Layer | Where | What |
 | --- | --- | --- |
-| Measurement | `crates/sentinel-probes` | Plain async checks that measure and report, no states: `resolve`, `icmp::Pinger::ping` -> `PingReport`, `tcp::check` -> `TcpReport`, `http::HttpClient::send` -> `HttpReport`, `cert::check` -> `CertReport`, `dns::lookup` -> `DnsReport`, `dns::serials` |
-| Judgment | `crates/sentinel-server/src/probes.rs` | Scheduler `Probe` adapters: parse `services.params` (`PingParams`, `TcpParams`, `HttpParams`, `TlsParams`, `DnsParams`), run the check within the scheduler's timeout, and turn the report into a state, an output line and `Measured` values. `probes::all()` is registered in `main.rs`. `check_params(kind, params)` validates params per field (for the service API) |
+| Measurement | `crates/sentinel-probes` | Plain async checks that measure and report, no states: `resolve`, `icmp::Pinger::ping` -> `PingReport`, `tcp::check` -> `TcpReport`, `http::HttpClient::send` -> `HttpReport`, `cert::check` -> `CertReport`, `dns::lookup` -> `DnsReport`, `dns::serials`, `domain::DomainClient::expiry` -> `DomainReport` |
+| Judgment | `crates/sentinel-server/src/probes.rs` | Scheduler `Probe` adapters: parse `services.params` (`PingParams`, `TcpParams`, `HttpParams`, `TlsParams`, `DnsParams`, `DomainParams`), run the check within the scheduler's timeout, and turn the report into a state, an output line and `Measured` values. `probes::all()` is registered in `main.rs`. `check_params(kind, params)` validates params per field (for the service API) |
 
 User-facing: `help/ping-and-port-checks.md`, `help/website-checks.md`,
-`help/certificate-checks.md`, `help/dns-checks.md`.
+`help/certificate-checks.md`, `help/dns-checks.md`, `help/domain-expiry.md`.
 Tests: unit tests in both files, and `the_real_tcp_probe_checks_a_local_port`
 `the_real_http_probe_checks_a_local_site` and
 `the_real_certificate_probe_reads_a_local_certificate`,
@@ -131,6 +131,26 @@ with recursion off. Port 53 in production; tests run two tiny servers on
 responder built on hickory-proto). Different serials or a server that
 does not answer is WARNING, never CRITICAL (secondaries lag briefly after
 a change).
+
+## Domain expiry (D7b)
+
+`domain::DomainClient` (one per server, in the `Domain` probe) keeps
+IANA's RDAP bootstrap file (`data.iana.org/rdap/dns.json`) for 24 h and
+picks the service of the longest matching TLD suffix. RDAP: GET
+`{base}domain/{name}`, expiry from the `expiration` event, registrar from
+the `registrar` entity's vCard `fn`. 404 = `NotFound`; no event = `NoDate`
+(neither falls back). No RDAP service, or any other RDAP failure: WHOIS
+over TCP 43, asking `whois.iana.org` for the `refer:` server, then that
+server; the date comes from the first of `EXPIRY_KEYS`, "not found"
+phrases give `NotFound`. Answers are capped at 256 KiB; `parse_date`
+takes RFC 3339 and common Y-M-D / D-Mon-Y forms (midnight UTC).
+
+`DomainParams::domain_for` defaults to the last two labels of the host's
+name (no public suffix list: `co.uk` style domains need `domain` set).
+Every lookup error is UNKNOWN, never CRITICAL. `ProbeKind::min_timing`
+floors the interval at 12 h and the retry at 1 h, applied in
+`scheduler::specs`. Tests use local HTTP and WHOIS servers through
+`DomainClient::with`.
 
 ## Deployment note (G2)
 
