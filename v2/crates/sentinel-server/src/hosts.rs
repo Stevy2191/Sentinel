@@ -15,6 +15,7 @@ use ipnet::IpNet;
 use sentinel_store::audit::{self, Actor, Change, ChangeAction, Origin};
 use sentinel_store::folders;
 use sentinel_store::hosts::{self, Host, HostFields, NAME_TAKEN};
+use sentinel_store::problems;
 use sentinel_store::{Store, StoreError};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -835,9 +836,10 @@ impl Hosts {
     /// Pausing starts a paused period and leaving `paused` ends it; asking
     /// for the state the host is already in only updates the note.
     ///
-    /// Pausing must also close the host's open problems with a note
-    /// (#30); the problems table arrives with D3, which adds that here, in
-    /// the same transaction.
+    /// Pausing or disabling also closes the host's open problems, with a
+    /// note saying why, and drops its stored check results, in the same
+    /// transaction (#30): nothing stays red for a host nobody watches, and
+    /// checks start fresh (PENDING) when it is enabled again.
     pub async fn set_state(
         &self,
         scope: &Scope,
@@ -863,6 +865,16 @@ impl Hosts {
             hosts::set_state_note(&mut tx, id, &note).await?;
         } else {
             hosts::set_state(&mut tx, id, state.as_str(), &note).await?;
+            if state != HostState::Enabled {
+                let why = match (state, note.is_empty()) {
+                    (HostState::Paused, true) => "Host paused".to_owned(),
+                    (HostState::Paused, false) => format!("Host paused: {note}"),
+                    (_, true) => "Host disabled".to_owned(),
+                    (_, false) => format!("Host disabled: {note}"),
+                };
+                problems::close_host(&mut tx, id, &why).await?;
+                problems::clear_status(&mut tx, id).await?;
+            }
         }
         let after = self.view(&mut tx, id).await?;
         record(

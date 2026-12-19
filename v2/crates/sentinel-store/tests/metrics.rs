@@ -197,6 +197,10 @@ const NO_RETENTION: &[(&str, &str)] = &[
     ("user_scopes", "configuration"),
     ("first_run", "one row"),
     ("series", "one row per measured thing; deleted with its host"),
+    (
+        "check_status",
+        "one row per check; deleted with its host or on pause",
+    ),
     // Accounts: as big as the number of people.
     ("users", "accounts"),
     ("password_history", "last 5 per account"),
@@ -213,6 +217,10 @@ const NO_RETENTION: &[(&str, &str)] = &[
     // Kept forever by decision (plan: retention table).
     ("audit_log", "kept forever (tamper-evident; plan)"),
     ("config_changes", "kept forever (plan)"),
+    (
+        "problems",
+        "kept forever (plan: problem history feeds reports and SLA)",
+    ),
     (
         "host_pauses",
         "availability history; a few rows per host per year",

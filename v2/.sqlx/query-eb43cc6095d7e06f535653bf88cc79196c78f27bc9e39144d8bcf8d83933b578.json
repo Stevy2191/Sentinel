@@ -1,0 +1,157 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT id, host_id, service, trigger, severity, output,\n                  extract(epoch FROM opened_at)::BIGINT AS \"opened_at!\",\n                  extract(epoch FROM last_change_at)::BIGINT AS \"last_change_at!\",\n                  times_fired, announced, held,\n                  extract(epoch FROM closed_at)::BIGINT AS closed_at, close_note\n           FROM problems WHERE closed_at IS NULL AND ($1::BIGINT IS NULL OR host_id = $1)\n           ORDER BY opened_at DESC, id DESC",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "problems",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "host_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "problems",
+            "name": "host_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "service",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "problems",
+            "name": "service"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "trigger",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "problems",
+            "name": "trigger"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "severity",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "problems",
+            "name": "severity"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "output",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "problems",
+            "name": "output"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "opened_at!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 7,
+        "name": "last_change_at!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 8,
+        "name": "times_fired",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "problems",
+            "name": "times_fired"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "announced",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "problems",
+            "name": "announced"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "held",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "problems",
+            "name": "held"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "closed_at",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 12,
+        "name": "close_note",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "problems",
+            "name": "close_note"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      null,
+      null,
+      false,
+      false,
+      false,
+      null,
+      false
+    ]
+  },
+  "hash": "eb43cc6095d7e06f535653bf88cc79196c78f27bc9e39144d8bcf8d83933b578"
+}

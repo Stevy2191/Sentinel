@@ -42,9 +42,11 @@ per host, by a partial unique index): entering `paused` opens one, leaving
 it closes it. Availability reports leave these periods out (#30).
 Setting the state a host is already in only changes the note.
 
-**D3 must add:** pausing closes the host's open problems with a note, in
-the same transaction as `Hosts::set_state`. The scheduler (D4) skips
-disabled and paused hosts.
+Pausing or disabling closes the host's open problems with a note ("Host
+paused: <note>") and deletes its `check_status` rows, in the same
+transaction as `Hosts::set_state` (#30); re-enabled checks start at
+PENDING. The ingest pipeline drops results for hosts that are not enabled
+(see `ingest.md`). The scheduler (D4) skips disabled and paused hosts.
 
 ## Settings
 

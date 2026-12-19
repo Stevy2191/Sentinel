@@ -10,6 +10,7 @@ pub mod config;
 pub mod folders;
 pub mod host_groups;
 pub mod hosts;
+pub mod ingest;
 pub mod labels;
 pub mod mail;
 pub mod markdown;

@@ -21,8 +21,8 @@ call it on a plain connection).
 ## Reading and writing
 
 - `metrics::series` gets or creates a series id (D3 caches it).
-- `metrics::insert` writes a batch with one `UNNEST` insert; D3's
-  pipeline uses `COPY` for big batches.
+- `metrics::insert` writes a batch with one `UNNEST` insert; the ingest
+  pipeline (`ingest.md`) writes with `COPY` instead.
 - `metrics::read(series, from, to, resolution)` gives buckets, oldest
   first; `Resolution::for_span` picks raw up to 6 h, 5-minute up to 7 days,
   hourly up to 90 days, daily beyond. Text points are left out.

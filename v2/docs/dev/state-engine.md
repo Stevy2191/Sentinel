@@ -46,7 +46,13 @@ Tests: unit tests in each module, issue tests in `tests/issues.rs`.
 6. **Reset** (pause, disable, check changed): back to PENDING, the open
    problem closed with `notify: false` (#30).
 
-## What D3 must do with it
+## How D3 uses it
+
+Done in `crate::ingest` (see `ingest.md`). Pausing does not call `reset`:
+`Hosts::set_state` closes the problems and deletes the stored status
+directly, which has the same effect (PENDING next time, nobody told).
+
+The original brief:
 
 - Keep `Status` in its own table, one row per service or host check,
   written only by the engine (#33). Before each step, set
