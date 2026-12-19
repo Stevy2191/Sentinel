@@ -20,6 +20,7 @@ pub mod roles;
 pub mod rules;
 pub mod scheduler;
 pub mod secrets;
+pub mod services;
 pub mod settings;
 pub mod setup;
 pub mod tags;

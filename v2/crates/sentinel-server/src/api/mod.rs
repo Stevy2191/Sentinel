@@ -18,6 +18,7 @@ pub mod passkeys;
 pub mod request;
 pub mod rules;
 pub mod security;
+pub mod services;
 pub mod setup;
 pub mod tags;
 pub mod tokens;
@@ -119,6 +120,12 @@ pub struct AppState {
         hosts::bulk_preview,
         hosts::bulk_apply,
         hosts::clone_host,
+        services::list,
+        services::create,
+        services::read,
+        services::update,
+        services::set_state,
+        services::remove,
         setup::status,
         setup::account,
         setup::basics,
@@ -201,6 +208,11 @@ pub struct AppState {
         hosts::HostSettingRequest,
         hosts::BulkApplyRequest,
         hosts::CloneRequest,
+        crate::services::ServiceView,
+        crate::services::ServiceInput,
+        crate::services::ServiceUpdate,
+        crate::services::ServiceKind,
+        crate::services::CheckStatus,
         crate::bulk::BulkEdit,
         crate::bulk::BulkResult,
         crate::bulk::HostChanges,
@@ -283,6 +295,7 @@ pub struct AppState {
         (name = "auth", description = "Signing in and out, sessions and passwords"),
         (name = "folders", description = "Folders, sites and inherited settings"),
         (name = "hosts", description = "Hosts, their state and settings overridden on a host"),
+        (name = "services", description = "The checks on a host: add, edit, pause and remove"),
         (name = "setup", description = "First-run setup"),
         (name = "users", description = "Users, roles, site scopes and invitations"),
         (name = "tokens", description = "API tokens for scripts"),
@@ -307,7 +320,8 @@ pub fn routes() -> Router<AppState> {
         .route("/openapi.json", get(openapi_json))
         .nest("/auth", auth::routes())
         .nest("/folders", folders::routes())
-        .nest("/hosts", hosts::routes())
+        .nest("/hosts", hosts::routes().merge(services::host_routes()))
+        .nest("/services", services::routes())
         .nest("/setup", setup::routes())
         .nest("/users", users::user_routes())
         .nest("/roles", users::role_routes())

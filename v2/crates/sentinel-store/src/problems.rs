@@ -166,6 +166,42 @@ pub async fn close_host(conn: &mut PgConnection, host_id: i64, note: &str) -> Re
     Ok(done.rows_affected())
 }
 
+/// Closes one service's open problems with a note (pause, disable,
+/// removal). Returns how many closed.
+pub async fn close_service(
+    conn: &mut PgConnection,
+    host_id: i64,
+    service: &str,
+    note: &str,
+) -> Result<u64, StoreError> {
+    let done = sqlx::query!(
+        "UPDATE problems SET closed_at = now(), close_note = $3
+         WHERE host_id = $1 AND service = $2 AND closed_at IS NULL",
+        host_id,
+        service,
+        note
+    )
+    .execute(&mut *conn)
+    .await?;
+    Ok(done.rows_affected())
+}
+
+/// Drops one service's stored result, so it starts at PENDING.
+pub async fn clear_service_status(
+    conn: &mut PgConnection,
+    host_id: i64,
+    service: &str,
+) -> Result<u64, StoreError> {
+    let done = sqlx::query!(
+        "DELETE FROM check_status WHERE host_id = $1 AND service = $2",
+        host_id,
+        service
+    )
+    .execute(&mut *conn)
+    .await?;
+    Ok(done.rows_affected())
+}
+
 /// Open problems, newest first; one host's with `Some`.
 pub async fn list_open(conn: &mut PgConnection, host_id: Option<i64>) -> Result<Vec<Problem>, StoreError> {
     Ok(sqlx::query_as!(

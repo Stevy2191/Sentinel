@@ -25,6 +25,8 @@ pub struct Service {
     pub params: Value,
     /// `enabled`, `disabled` or `paused`.
     pub state: String,
+    /// Why it was disabled or paused.
+    pub state_note: String,
 }
 
 /// Adds a service. A duplicate name is a unique violation on [`NAME_TAKEN`].
@@ -50,11 +52,120 @@ pub async fn insert(
 pub async fn for_host(conn: &mut PgConnection, host_id: i64) -> Result<Vec<Service>, StoreError> {
     Ok(sqlx::query_as!(
         Service,
-        "SELECT id, host_id, name, kind, params, state FROM services WHERE host_id = $1 ORDER BY lower(name)",
+        "SELECT id, host_id, name, kind, params, state, state_note FROM services
+         WHERE host_id = $1 ORDER BY lower(name)",
         host_id
     )
     .fetch_all(&mut *conn)
     .await?)
+}
+
+/// One service; `lock` takes a row lock until the transaction ends.
+pub async fn get(conn: &mut PgConnection, id: i64, lock: bool) -> Result<Option<Service>, StoreError> {
+    let row = if lock {
+        sqlx::query_as!(
+            Service,
+            "SELECT id, host_id, name, kind, params, state, state_note FROM services WHERE id = $1 FOR UPDATE",
+            id
+        )
+        .fetch_optional(&mut *conn)
+        .await?
+    } else {
+        sqlx::query_as!(
+            Service,
+            "SELECT id, host_id, name, kind, params, state, state_note FROM services WHERE id = $1",
+            id
+        )
+        .fetch_optional(&mut *conn)
+        .await?
+    };
+    Ok(row)
+}
+
+/// Renames a service and changes its probe settings. A duplicate name is
+/// a unique violation on [`NAME_TAKEN`].
+pub async fn update(
+    conn: &mut PgConnection,
+    id: i64,
+    name: &str,
+    params: &Value,
+) -> Result<bool, StoreError> {
+    let done = sqlx::query!(
+        "UPDATE services SET name = $2, params = $3, updated_at = now() WHERE id = $1",
+        id,
+        name,
+        params
+    )
+    .execute(&mut *conn)
+    .await?;
+    Ok(done.rows_affected() == 1)
+}
+
+/// Moves a service's results, problems and measured values to its new
+/// name (they are keyed by name).
+pub async fn rename_history(
+    conn: &mut PgConnection,
+    host_id: i64,
+    from: &str,
+    to: &str,
+) -> Result<(), StoreError> {
+    sqlx::query!(
+        "UPDATE check_status SET service = $3 WHERE host_id = $1 AND service = $2",
+        host_id,
+        from,
+        to
+    )
+    .execute(&mut *conn)
+    .await?;
+    sqlx::query!(
+        "UPDATE problems SET service = $3 WHERE host_id = $1 AND service = $2",
+        host_id,
+        from,
+        to
+    )
+    .execute(&mut *conn)
+    .await?;
+    sqlx::query!(
+        "UPDATE series SET service = $3 WHERE host_id = $1 AND service = $2",
+        host_id,
+        from,
+        to
+    )
+    .execute(&mut *conn)
+    .await?;
+    Ok(())
+}
+
+/// Drops a removed service's measured values (its points age out; the
+/// series rows go now so a new service of the same name starts clean).
+pub async fn forget_series(conn: &mut PgConnection, host_id: i64, name: &str) -> Result<u64, StoreError> {
+    let done = sqlx::query!(
+        "DELETE FROM series WHERE host_id = $1 AND service = $2",
+        host_id,
+        name
+    )
+    .execute(&mut *conn)
+    .await?;
+    Ok(done.rows_affected())
+}
+
+/// The latest result of each check on a host: (service, state, state
+/// type, output, last check as RFC 3339). The host check is `""`.
+pub async fn statuses(
+    conn: &mut PgConnection,
+    host_id: i64,
+) -> Result<Vec<(String, String, String, String, Option<String>)>, StoreError> {
+    Ok(sqlx::query!(
+        r#"SELECT service, state, state_type, output,
+                  to_char(last_check AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS last_check
+           FROM check_status WHERE host_id = $1"#,
+        host_id
+    )
+    .fetch_all(&mut *conn)
+    .await?
+    .into_iter()
+    .map(|r| (r.service, r.state, r.state_type, r.output, r.last_check))
+    .collect())
 }
 
 /// Changes a service's probe settings.
