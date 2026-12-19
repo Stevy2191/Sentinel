@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT status FROM check_status WHERE host_id = $1 AND service = $2 FOR UPDATE",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "status",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "check_status",
+            "name": "status"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "6154c6f43c47c14311608dc749d8c2d23c5751512a18dbd49ca8abdd33b11887"
+}

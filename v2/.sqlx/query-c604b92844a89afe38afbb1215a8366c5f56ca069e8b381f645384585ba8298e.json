@@ -1,0 +1,20 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO check_status (host_id, service, state, state_type, output, last_check, status)\n         VALUES ($1, $2, $3, $4, $5, to_timestamp($6::BIGINT), $7)\n         ON CONFLICT (host_id, service) DO UPDATE SET state = $3, state_type = $4, output = $5,\n             last_check = to_timestamp($6::BIGINT), status = $7, updated_at = now()",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Int8",
+        "Jsonb"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "c604b92844a89afe38afbb1215a8366c5f56ca069e8b381f645384585ba8298e"
+}

@@ -1,0 +1,21 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE problems SET severity = $4, output = $5, last_change_at = to_timestamp($6::BIGINT),\n                announced = $7, held = $8\n         WHERE host_id = $1 AND service = $2 AND trigger = $3 AND closed_at IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Int8",
+        "Bool",
+        "Bool"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "3330ebefa065f310de38188e0e6ca9b8d6c8831624474f5a29e0769ef7bd2777"
+}

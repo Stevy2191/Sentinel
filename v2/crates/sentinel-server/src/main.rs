@@ -111,6 +111,15 @@ async fn main() -> anyhow::Result<()> {
             }
         }
     });
+    // Check results: the ingest pipeline (batches metrics, runs the state
+    // engine, opens and closes problems) and the sweep that marks quiet
+    // checks UNKNOWN. The scheduler (D4) and agents submit to `_ingest`;
+    // keep it alive for as long as the server runs.
+    let _ingest = sentinel_server::ingest::Ingest::start(
+        store.clone(),
+        sentinel_server::ingest::IngestConfig::default(),
+    );
+    sentinel_server::ingest::spawn_stale_sweep(store.clone());
     let state = AppState {
         accounts,
         store,

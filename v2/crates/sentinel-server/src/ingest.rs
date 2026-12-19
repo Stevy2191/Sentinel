@@ -1,0 +1,740 @@
+//! The ingest pipeline (task D3): every check result goes through here.
+//!
+//! Probes, the scheduler (D4), push checks (D8) and later agents submit
+//! [`CheckResult`]s to a bounded channel. One worker:
+//!
+//! 1. judges the state at once, in its own transaction: the host row and
+//!    the check's status row are locked, the open problem is read from the
+//!    problems table (the truth, #23), [`sentinel_state::step`] runs, and
+//!    its events open, update or close the problem (one open problem per
+//!    key, #24) and save the status (its own table, #33);
+//! 2. keeps the latest value of every series in memory;
+//! 3. buffers the measured values and writes them with `COPY` at most every
+//!    second or every 5,000 rows.
+//!
+//! Results for paused or disabled hosts are dropped (#30). A full channel
+//! refuses [`Ingest::submit`] (counted) or makes [`Ingest::submit_wait`]
+//! wait: that is the back-pressure. Developer notes: `v2/docs/dev/ingest.md`.
+
+use std::collections::HashMap;
+use std::fmt::Write as _;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, RwLock};
+use std::time::{Duration, Instant};
+
+use sentinel_state::machine::{Problem as EngineProblem, stale};
+use sentinel_state::state::Kind as StateKind;
+use sentinel_state::{Config, Event, HostState, Input, ServiceState, Severity, StateType, Status, step};
+use sentinel_store::metrics::{self, Kind, SeriesKey};
+use sentinel_store::problems::{self, ProblemKey, StatusRow};
+use sentinel_store::{Store, StoreError, hosts};
+use serde::Serialize;
+use serde::de::DeserializeOwned;
+use sqlx::PgConnection;
+use tokio::sync::{mpsc, oneshot};
+use utoipa::ToSchema;
+
+use crate::rules::Evaluator;
+
+/// What a check found.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Verdict {
+    /// A host check (service `""`).
+    Host(HostState),
+    /// A service check.
+    Service(ServiceState),
+}
+
+/// One measured value of a result.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Measured {
+    /// Metric name (`rtt_avg`).
+    pub metric: String,
+    /// Which one (an interface); `""` when there is one.
+    pub instance: String,
+    /// Gauge, counter or text.
+    pub kind: Kind,
+    /// Unit.
+    pub unit: String,
+    /// A number, or ...
+    pub value: Option<f64>,
+    /// ... text.
+    pub text: Option<String>,
+}
+
+/// A check result.
+#[derive(Debug, Clone, PartialEq)]
+pub struct CheckResult {
+    /// The host.
+    pub host_id: i64,
+    /// The service; `""` for the host check.
+    pub service: String,
+    /// When it ran (seconds since the epoch).
+    pub at: i64,
+    /// What it found.
+    pub verdict: Verdict,
+    /// What it said.
+    pub output: String,
+    /// What it measured.
+    pub values: Vec<Measured>,
+}
+
+/// The latest value of a series.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Latest {
+    /// When (seconds).
+    pub at: i64,
+    /// Number.
+    pub value: Option<f64>,
+    /// Text.
+    pub text: Option<String>,
+}
+
+/// Pipeline counters, for System health (D10).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, ToSchema)]
+pub struct IngestStats {
+    /// Results waiting in the channel.
+    pub queued: u64,
+    /// Channel size.
+    pub capacity: u64,
+    /// Results accepted.
+    pub accepted: u64,
+    /// Results refused because the channel was full.
+    pub refused: u64,
+    /// Results judged.
+    pub judged: u64,
+    /// Values written.
+    pub points_written: u64,
+    /// Batches written.
+    pub flushes: u64,
+    /// Rows in the last batch.
+    pub last_flush_rows: u64,
+    /// How long the last batch took (ms).
+    pub last_flush_ms: u64,
+    /// Failures (judging or writing).
+    pub errors: u64,
+}
+
+/// Pipeline sizes.
+#[derive(Debug, Clone, Copy)]
+pub struct IngestConfig {
+    /// Results the channel holds.
+    pub capacity: usize,
+    /// Write a batch at this many values ...
+    pub batch_rows: usize,
+    /// ... or this long after the first one was buffered.
+    pub batch_wait: Duration,
+    /// Re-read rules and settings this often.
+    pub settings_ttl: Duration,
+}
+
+impl Default for IngestConfig {
+    fn default() -> Self {
+        Self {
+            capacity: 10_000,
+            batch_rows: 5_000,
+            batch_wait: Duration::from_secs(1),
+            settings_ttl: Duration::from_secs(5),
+        }
+    }
+}
+
+/// The channel is full; try again later.
+#[derive(Debug, thiserror::Error)]
+#[error("The ingest queue is full.")]
+pub struct Full;
+
+enum Msg {
+    Result(Box<CheckResult>),
+    Flush(oneshot::Sender<()>),
+}
+
+#[derive(Default)]
+struct Counters {
+    accepted: AtomicU64,
+    refused: AtomicU64,
+    judged: AtomicU64,
+    points: AtomicU64,
+    flushes: AtomicU64,
+    last_rows: AtomicU64,
+    last_ms: AtomicU64,
+    errors: AtomicU64,
+}
+
+struct Shared {
+    latest: RwLock<HashMap<i64, Latest>>,
+    counters: Counters,
+    capacity: usize,
+}
+
+/// A handle to the pipeline; cheap to clone.
+#[derive(Clone)]
+pub struct Ingest {
+    tx: mpsc::Sender<Msg>,
+    shared: Arc<Shared>,
+}
+
+impl std::fmt::Debug for Ingest {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Ingest").field("stats", &self.stats()).finish()
+    }
+}
+
+impl Ingest {
+    /// Starts the worker.
+    pub fn start(store: Store, config: IngestConfig) -> Self {
+        let (tx, rx) = mpsc::channel(config.capacity.max(1));
+        let shared = Arc::new(Shared {
+            latest: RwLock::new(HashMap::new()),
+            counters: Counters::default(),
+            capacity: config.capacity.max(1),
+        });
+        let worker = Worker {
+            store,
+            config,
+            shared: shared.clone(),
+            judge: Judge::default(),
+            series: HashMap::new(),
+            buffer: Vec::new(),
+            first_buffered: None,
+        };
+        tokio::spawn(worker.run(rx));
+        Self { tx, shared }
+    }
+
+    /// Hands a result over; refused when the channel is full.
+    pub fn submit(&self, result: CheckResult) -> Result<(), Full> {
+        match self.tx.try_send(Msg::Result(Box::new(result))) {
+            Ok(()) => {
+                self.shared.counters.accepted.fetch_add(1, Ordering::Relaxed);
+                Ok(())
+            }
+            Err(_) => {
+                self.shared.counters.refused.fetch_add(1, Ordering::Relaxed);
+                Err(Full)
+            }
+        }
+    }
+
+    /// Hands a result over, waiting while the channel is full.
+    pub async fn submit_wait(&self, result: CheckResult) -> Result<(), Full> {
+        self.tx
+            .send(Msg::Result(Box::new(result)))
+            .await
+            .map_err(|_| Full)?;
+        self.shared.counters.accepted.fetch_add(1, Ordering::Relaxed);
+        Ok(())
+    }
+
+    /// Waits until everything submitted so far is judged and written.
+    pub async fn flush(&self) {
+        let (done, wait) = oneshot::channel();
+        if self.tx.send(Msg::Flush(done)).await.is_ok() {
+            let _ = wait.await;
+        }
+    }
+
+    /// The latest value of a series written through this pipeline.
+    pub fn latest(&self, series_id: i64) -> Option<Latest> {
+        self.shared
+            .latest
+            .read()
+            .ok()
+            .and_then(|l| l.get(&series_id).cloned())
+    }
+
+    /// The counters.
+    pub fn stats(&self) -> IngestStats {
+        let c = &self.shared.counters;
+        let capacity = self.shared.capacity as u64;
+        IngestStats {
+            queued: capacity.saturating_sub(self.tx.capacity() as u64),
+            capacity,
+            accepted: c.accepted.load(Ordering::Relaxed),
+            refused: c.refused.load(Ordering::Relaxed),
+            judged: c.judged.load(Ordering::Relaxed),
+            points_written: c.points.load(Ordering::Relaxed),
+            flushes: c.flushes.load(Ordering::Relaxed),
+            last_flush_rows: c.last_rows.load(Ordering::Relaxed),
+            last_flush_ms: c.last_ms.load(Ordering::Relaxed),
+            errors: c.errors.load(Ordering::Relaxed),
+        }
+    }
+}
+
+/// Judges results; holds the rules evaluator for a few seconds at a time.
+#[derive(Default)]
+pub struct Judge {
+    eval: Option<(Instant, Arc<Evaluator>)>,
+    ttl: Option<Duration>,
+}
+
+/// Why a result was not judged.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Skipped {
+    /// No such host.
+    NoHost,
+    /// The host is paused or disabled (#30).
+    NotEnabled,
+    /// A host verdict for a service, or the other way round.
+    Mismatch,
+}
+
+impl Judge {
+    async fn evaluator(&mut self, conn: &mut PgConnection) -> Result<Arc<Evaluator>, StoreError> {
+        let ttl = self.ttl.unwrap_or(Duration::from_secs(5));
+        match &self.eval {
+            Some((at, e)) if at.elapsed() < ttl => Ok(e.clone()),
+            _ => {
+                let e = Arc::new(Evaluator::load(conn).await?);
+                self.eval = Some((Instant::now(), e.clone()));
+                Ok(e)
+            }
+        }
+    }
+
+    /// The engine settings for a host, from its inherited settings.
+    async fn config(&mut self, conn: &mut PgConnection, host_id: i64) -> Result<Config, StoreError> {
+        let eval = self.evaluator(conn).await?;
+        let int = |key: &str, default: u32| {
+            eval.value(host_id, key)
+                .and_then(|v| v.as_u64())
+                .and_then(|v| u32::try_from(v).ok())
+                .unwrap_or(default)
+        };
+        Ok(Config {
+            max_attempts: u8::try_from(int("check.max_attempts", 3)).unwrap_or(3),
+            check_interval: int("check.interval_seconds", 60),
+            retry_interval: int("check.retry_interval_seconds", 60),
+            ..Config::default()
+        })
+    }
+
+    /// Judges one result in its own transaction. Returns the engine's
+    /// events as text (for logs and tests), or why it was skipped.
+    pub async fn result(
+        &mut self,
+        store: &Store,
+        r: &CheckResult,
+    ) -> Result<Result<Vec<String>, Skipped>, StoreError> {
+        let mut tx = store.pool().begin().await?;
+        let Some(host) = hosts::get(&mut tx, r.host_id, true).await? else {
+            return Ok(Err(Skipped::NoHost));
+        };
+        if host.state != "enabled" {
+            return Ok(Err(Skipped::NotEnabled));
+        }
+        let cfg = self.config(&mut tx, r.host_id).await?;
+        let events = match (r.verdict, r.service.is_empty()) {
+            (Verdict::Host(s), true) => {
+                judge(
+                    &mut tx,
+                    &cfg,
+                    r.host_id,
+                    "",
+                    Input::new(ts(r.at), s, r.output.clone()),
+                )
+                .await?
+            }
+            (Verdict::Service(s), false) => {
+                judge(
+                    &mut tx,
+                    &cfg,
+                    r.host_id,
+                    &r.service,
+                    Input::new(ts(r.at), s, r.output.clone()),
+                )
+                .await?
+            }
+            _ => return Ok(Err(Skipped::Mismatch)),
+        };
+        tx.commit().await?;
+        Ok(Ok(events))
+    }
+
+    /// Feeds stale verdicts for checks that have gone quiet: UNKNOWN for
+    /// services, DOWN for an agent heartbeat host check. Other host checks
+    /// are run by the scheduler, whose own lag is watched instead (D10).
+    /// Returns how many checks were judged stale.
+    pub async fn sweep_stale(&mut self, store: &Store, now: i64) -> Result<usize, StoreError> {
+        let mut conn = store.pool().acquire().await?;
+        let rows = problems::all_status(&mut conn).await?;
+        drop(conn);
+        let mut n = 0;
+        for (host_id, service, _) in rows {
+            let mut tx = store.pool().begin().await?;
+            let Some(host) = hosts::get(&mut tx, host_id, true).await? else {
+                continue;
+            };
+            if host.state != "enabled" {
+                continue;
+            }
+            let cfg = self.config(&mut tx, host_id).await?;
+            let Some(stored) = problems::status(&mut tx, host_id, &service).await? else {
+                continue;
+            };
+            let judged = if service.is_empty() {
+                if host.check_mode != "agent" {
+                    continue;
+                }
+                let status: Status<HostState> = serde_json::from_value(stored).unwrap_or_default();
+                match stale(&cfg, &status, ts(now), HostState::Down) {
+                    Some(input) => {
+                        judge(&mut tx, &cfg, host_id, "", input).await?;
+                        true
+                    }
+                    None => false,
+                }
+            } else {
+                let status: Status<ServiceState> = serde_json::from_value(stored).unwrap_or_default();
+                match stale(&cfg, &status, ts(now), ServiceState::Unknown) {
+                    Some(input) => {
+                        judge(&mut tx, &cfg, host_id, &service, input).await?;
+                        true
+                    }
+                    None => false,
+                }
+            };
+            tx.commit().await?;
+            n += usize::from(judged);
+        }
+        Ok(n)
+    }
+}
+
+fn ts(at: i64) -> sentinel_state::Timestamp {
+    sentinel_state::Timestamp(at)
+}
+
+fn word<T: Serialize>(v: &T) -> String {
+    match serde_json::to_value(v) {
+        Ok(serde_json::Value::String(s)) => s,
+        _ => String::new(),
+    }
+}
+
+fn parse_severity(s: &str) -> Severity {
+    serde_json::from_value(serde_json::Value::String(s.to_owned())).unwrap_or(Severity::High)
+}
+
+/// One step of the engine against the stored status and the problems
+/// table, inside the caller's transaction.
+async fn judge<S>(
+    tx: &mut PgConnection,
+    cfg: &Config,
+    host_id: i64,
+    service: &str,
+    input: Input<S>,
+) -> Result<Vec<String>, StoreError>
+where
+    S: StateKind + Serialize + DeserializeOwned,
+{
+    let key = ProblemKey {
+        host_id,
+        service,
+        trigger: "",
+    };
+    let mut status: Status<S> = problems::status(tx, host_id, service)
+        .await?
+        .and_then(|v| serde_json::from_value(v).ok())
+        .unwrap_or_default();
+    // Open problems are the truth.
+    status.problem = problems::open_for(tx, &key).await?.map(|p| EngineProblem {
+        severity: parse_severity(&p.severity),
+        opened_at: ts(p.opened_at),
+        announced: p.announced,
+        held: p.held,
+    });
+    let at = input.at.0;
+    let outcome = step(cfg, &status, input);
+    let after = outcome.status.problem;
+    let mut told = Vec::with_capacity(outcome.events.len());
+    for e in &outcome.events {
+        match e {
+            Event::ProblemOpened { severity, output, .. } => {
+                let p = after.unwrap_or(EngineProblem {
+                    severity: *severity,
+                    opened_at: ts(at),
+                    announced: false,
+                    held: false,
+                });
+                problems::open(tx, &key, &word(severity), output, at, p.announced, p.held).await?;
+            }
+            Event::ProblemUpdated { severity, output, .. } => {
+                if let Some(p) = after {
+                    problems::update(tx, &key, &word(severity), output, at, p.announced, p.held).await?;
+                }
+            }
+            Event::Notify { severity, output } => {
+                problems::update(tx, &key, &word(severity), output, at, true, false).await?;
+            }
+            Event::ProblemClosed { output, .. } => {
+                problems::close(tx, &key, at, output).await?;
+            }
+            _ => {}
+        }
+        told.push(event_text(e));
+    }
+    let s = &outcome.status;
+    let state_type = if s.state_type == StateType::Soft {
+        "soft"
+    } else {
+        "hard"
+    };
+    let json =
+        serde_json::to_value(s).map_err(|e| StoreError::Query(sqlx::Error::Protocol(e.to_string())))?;
+    problems::save_status(
+        tx,
+        host_id,
+        service,
+        &StatusRow {
+            state: &word(&s.state),
+            state_type,
+            output: &s.output,
+            last_check: s.last_check.map(|t| t.0),
+            status: &json,
+        },
+    )
+    .await?;
+    Ok(told)
+}
+
+fn event_text<S: Serialize>(e: &Event<S>) -> String {
+    match serde_json::to_value(e) {
+        Ok(v) => v
+            .get("event")
+            .and_then(|x| x.as_str())
+            .unwrap_or_default()
+            .to_owned(),
+        Err(_) => String::new(),
+    }
+}
+
+struct Worker {
+    store: Store,
+    config: IngestConfig,
+    shared: Arc<Shared>,
+    judge: Judge,
+    series: HashMap<(i64, String, String, String), i64>,
+    buffer: Vec<metrics::Point>,
+    first_buffered: Option<Instant>,
+}
+
+impl Worker {
+    async fn run(mut self, mut rx: mpsc::Receiver<Msg>) {
+        self.judge.ttl = Some(self.config.settings_ttl);
+        loop {
+            let wait = match self.first_buffered {
+                Some(t) => self.config.batch_wait.saturating_sub(t.elapsed()),
+                None => Duration::from_secs(3600),
+            };
+            match tokio::time::timeout(wait, rx.recv()).await {
+                Ok(Some(Msg::Result(r))) => {
+                    self.take(&r).await;
+                    if self.buffer.len() >= self.config.batch_rows {
+                        self.write().await;
+                    }
+                }
+                Ok(Some(Msg::Flush(done))) => {
+                    self.write().await;
+                    let _ = done.send(());
+                }
+                Ok(None) => {
+                    self.write().await;
+                    return;
+                }
+                Err(_) => self.write().await,
+            }
+        }
+    }
+
+    fn error(&self, what: &str, e: &dyn std::fmt::Display) {
+        self.shared.counters.errors.fetch_add(1, Ordering::Relaxed);
+        tracing::warn!(error = %e, "{what}");
+    }
+
+    async fn take(&mut self, r: &CheckResult) {
+        match self.judge.result(&self.store, r).await {
+            Ok(Ok(_)) => {
+                self.shared.counters.judged.fetch_add(1, Ordering::Relaxed);
+            }
+            Ok(Err(Skipped::NotEnabled)) => return,
+            Ok(Err(why)) => {
+                tracing::debug!(host_id = r.host_id, ?why, "check result skipped");
+                return;
+            }
+            Err(e) => self.error("judging a check result failed", &e),
+        }
+        for m in &r.values {
+            let key = (r.host_id, r.service.clone(), m.metric.clone(), m.instance.clone());
+            let id = match self.series.get(&key) {
+                Some(id) => *id,
+                None => {
+                    let found = async {
+                        let mut conn = self.store.pool().acquire().await?;
+                        metrics::series(
+                            &mut conn,
+                            &SeriesKey {
+                                host_id: r.host_id,
+                                service: &r.service,
+                                metric: &m.metric,
+                                instance: &m.instance,
+                                kind: m.kind,
+                                unit: &m.unit,
+                            },
+                        )
+                        .await
+                    }
+                    .await;
+                    match found {
+                        Ok(id) => {
+                            self.series.insert(key, id);
+                            id
+                        }
+                        Err(e) => {
+                            self.error("creating a series failed", &e);
+                            continue;
+                        }
+                    }
+                }
+            };
+            if let Ok(mut latest) = self.shared.latest.write() {
+                latest.insert(
+                    id,
+                    Latest {
+                        at: r.at,
+                        value: m.value,
+                        text: m.text.clone(),
+                    },
+                );
+            }
+            self.buffer.push(metrics::Point {
+                series_id: id,
+                at: r.at,
+                value: m.value,
+                text: m.text.clone(),
+            });
+            self.first_buffered.get_or_insert_with(Instant::now);
+        }
+    }
+
+    async fn write(&mut self) {
+        self.first_buffered = None;
+        if self.buffer.is_empty() {
+            return;
+        }
+        let points = std::mem::take(&mut self.buffer);
+        let started = Instant::now();
+        match copy(&self.store, &points).await {
+            Ok(()) => {
+                let c = &self.shared.counters;
+                let rows = points.len() as u64;
+                c.points.fetch_add(rows, Ordering::Relaxed);
+                c.flushes.fetch_add(1, Ordering::Relaxed);
+                c.last_rows.store(rows, Ordering::Relaxed);
+                c.last_ms.store(
+                    u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX),
+                    Ordering::Relaxed,
+                );
+            }
+            Err(e) => {
+                // A series deleted with its host makes no row fail (no
+                // foreign key); anything else is logged and the batch is
+                // dropped rather than retried forever.
+                self.error("writing measured values failed", &e);
+                self.series.clear();
+            }
+        }
+    }
+}
+
+/// Writes points with `COPY ... FROM STDIN (FORMAT csv)`.
+async fn copy(store: &Store, points: &[metrics::Point]) -> Result<(), StoreError> {
+    let mut csv = String::with_capacity(points.len() * 48);
+    for p in points {
+        let _ = write!(csv, "{},{},", p.series_id, utc(p.at));
+        if let Some(v) = p.value.filter(|v| v.is_finite()) {
+            let _ = write!(csv, "{v}");
+        }
+        csv.push(',');
+        if let Some(t) = &p.text {
+            csv.push('"');
+            csv.push_str(&t.replace('"', "\"\""));
+            csv.push('"');
+        }
+        csv.push('\n');
+    }
+    let mut conn = store.pool().acquire().await?;
+    let mut copy = conn
+        .copy_in_raw("COPY metrics (series_id, at, value, text) FROM STDIN WITH (FORMAT csv)")
+        .await?;
+    if let Err(e) = copy.send(csv.into_bytes()).await {
+        let _ = copy.abort("send failed").await;
+        return Err(e.into());
+    }
+    copy.finish().await?;
+    Ok(())
+}
+
+/// `YYYY-MM-DD HH:MM:SS+00` for seconds since the epoch (UTC).
+pub fn utc(at: i64) -> String {
+    let days = at.div_euclid(86_400);
+    let secs = at.rem_euclid(86_400);
+    // Civil date from days since 1970-01-01 (Howard Hinnant's algorithm).
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z.rem_euclid(146_097);
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let y = yoe + era * 400 + i64::from(m <= 2);
+    format!(
+        "{y:04}-{m:02}-{d:02} {:02}:{:02}:{:02}+00",
+        secs / 3600,
+        secs % 3600 / 60,
+        secs % 60
+    )
+}
+
+/// Runs the stale sweep every minute.
+pub fn spawn_stale_sweep(store: Store) {
+    tokio::spawn(async move {
+        let mut judge = Judge::default();
+        let mut every = tokio::time::interval(Duration::from_secs(60));
+        loop {
+            every.tick().await;
+            let now = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX))
+                .unwrap_or_default();
+            match judge.sweep_stale(&store, now).await {
+                Ok(0) => {}
+                Ok(n) => tracing::info!(checks = n, "checks gone quiet"),
+                Err(e) => tracing::warn!(error = %e, "stale sweep failed"),
+            }
+        }
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn utc_dates() {
+        assert_eq!(utc(0), "1970-01-01 00:00:00+00");
+        assert_eq!(utc(951_782_400), "2000-02-29 00:00:00+00");
+        assert_eq!(utc(1_797_638_399), "2026-12-18 23:59:59+00");
+        assert_eq!(utc(-1), "1969-12-31 23:59:59+00");
+    }
+
+    #[test]
+    fn words() {
+        assert_eq!(word(&ServiceState::Critical), "CRITICAL");
+        assert_eq!(word(&HostState::Down), "DOWN");
+        assert_eq!(word(&Severity::High), "high");
+        assert_eq!(parse_severity("disaster"), Severity::Disaster);
+    }
+}

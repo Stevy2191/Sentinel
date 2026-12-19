@@ -1,0 +1,260 @@
+//! Check status and problems (migration 0019). The ingest pipeline is the
+//! only writer of `check_status` (#33) and opens and closes problems from
+//! the state engine's events; one open problem per (host, service,
+//! trigger) (#24). Developer notes: `v2/docs/dev/ingest.md`.
+
+use serde_json::Value;
+use sqlx::PgConnection;
+
+use crate::StoreError;
+
+/// What a problem is about.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct ProblemKey<'a> {
+    /// The host.
+    pub host_id: i64,
+    /// The service; `""` for the host check.
+    pub service: &'a str,
+    /// The trigger; `""` for the check's own state.
+    pub trigger: &'a str,
+}
+
+/// A problem row.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Problem {
+    /// Id.
+    pub id: i64,
+    /// Host.
+    pub host_id: i64,
+    /// Service (`""` = host check).
+    pub service: String,
+    /// Trigger (`""` = the check's state).
+    pub trigger: String,
+    /// `information` to `disaster`.
+    pub severity: String,
+    /// Latest output.
+    pub output: String,
+    /// Opened (seconds since the epoch).
+    pub opened_at: i64,
+    /// Last severity or output change.
+    pub last_change_at: i64,
+    /// Times raised while open.
+    pub times_fired: i32,
+    /// People were told.
+    pub announced: bool,
+    /// Latest state not told yet.
+    pub held: bool,
+    /// Closed (seconds), if closed.
+    pub closed_at: Option<i64>,
+    /// Why it closed.
+    pub close_note: String,
+}
+
+/// The open problem for a key, if any, locked for update.
+pub async fn open_for(conn: &mut PgConnection, key: &ProblemKey<'_>) -> Result<Option<Problem>, StoreError> {
+    Ok(sqlx::query_as!(
+        Problem,
+        r#"SELECT id, host_id, service, trigger, severity, output,
+                  extract(epoch FROM opened_at)::BIGINT AS "opened_at!",
+                  extract(epoch FROM last_change_at)::BIGINT AS "last_change_at!",
+                  times_fired, announced, held,
+                  extract(epoch FROM closed_at)::BIGINT AS closed_at, close_note
+           FROM problems WHERE host_id = $1 AND service = $2 AND trigger = $3 AND closed_at IS NULL
+           FOR UPDATE"#,
+        key.host_id,
+        key.service,
+        key.trigger
+    )
+    .fetch_optional(&mut *conn)
+    .await?)
+}
+
+/// Opens a problem. If one is already open for the key, it is updated and
+/// its `times_fired` goes up instead (#24). Returns (id, newly opened).
+pub async fn open(
+    conn: &mut PgConnection,
+    key: &ProblemKey<'_>,
+    severity: &str,
+    output: &str,
+    at: i64,
+    announced: bool,
+    held: bool,
+) -> Result<(i64, bool), StoreError> {
+    let row = sqlx::query!(
+        r#"INSERT INTO problems (host_id, service, trigger, severity, output, opened_at, last_change_at,
+                                 announced, held)
+           VALUES ($1, $2, $3, $4, $5, to_timestamp($6::BIGINT), to_timestamp($6::BIGINT), $7, $8)
+           ON CONFLICT (host_id, service, trigger) WHERE closed_at IS NULL
+           DO UPDATE SET times_fired = problems.times_fired + 1, severity = EXCLUDED.severity,
+                         output = EXCLUDED.output, last_change_at = EXCLUDED.last_change_at,
+                         announced = problems.announced OR EXCLUDED.announced, held = EXCLUDED.held
+           RETURNING id, (xmax = 0) AS "inserted!""#,
+        key.host_id,
+        key.service,
+        key.trigger,
+        severity,
+        output,
+        at,
+        announced,
+        held
+    )
+    .fetch_one(&mut *conn)
+    .await?;
+    Ok((row.id, row.inserted))
+}
+
+/// Changes the open problem's severity, output and notice flags. False if
+/// none is open.
+pub async fn update(
+    conn: &mut PgConnection,
+    key: &ProblemKey<'_>,
+    severity: &str,
+    output: &str,
+    at: i64,
+    announced: bool,
+    held: bool,
+) -> Result<bool, StoreError> {
+    let done = sqlx::query!(
+        "UPDATE problems SET severity = $4, output = $5, last_change_at = to_timestamp($6::BIGINT),
+                announced = $7, held = $8
+         WHERE host_id = $1 AND service = $2 AND trigger = $3 AND closed_at IS NULL",
+        key.host_id,
+        key.service,
+        key.trigger,
+        severity,
+        output,
+        at,
+        announced,
+        held
+    )
+    .execute(&mut *conn)
+    .await?;
+    Ok(done.rows_affected() == 1)
+}
+
+/// Closes the open problem for a key. False if none was open.
+pub async fn close(
+    conn: &mut PgConnection,
+    key: &ProblemKey<'_>,
+    at: i64,
+    note: &str,
+) -> Result<bool, StoreError> {
+    let done = sqlx::query!(
+        "UPDATE problems SET closed_at = to_timestamp($4::BIGINT), close_note = $5
+         WHERE host_id = $1 AND service = $2 AND trigger = $3 AND closed_at IS NULL",
+        key.host_id,
+        key.service,
+        key.trigger,
+        at,
+        note
+    )
+    .execute(&mut *conn)
+    .await?;
+    Ok(done.rows_affected() == 1)
+}
+
+/// Closes every open problem of a host with a note (pause, disable; #30).
+/// Returns how many.
+pub async fn close_host(conn: &mut PgConnection, host_id: i64, note: &str) -> Result<u64, StoreError> {
+    let done = sqlx::query!(
+        "UPDATE problems SET closed_at = now(), close_note = $2 WHERE host_id = $1 AND closed_at IS NULL",
+        host_id,
+        note
+    )
+    .execute(&mut *conn)
+    .await?;
+    Ok(done.rows_affected())
+}
+
+/// Open problems, newest first; one host's with `Some`.
+pub async fn list_open(conn: &mut PgConnection, host_id: Option<i64>) -> Result<Vec<Problem>, StoreError> {
+    Ok(sqlx::query_as!(
+        Problem,
+        r#"SELECT id, host_id, service, trigger, severity, output,
+                  extract(epoch FROM opened_at)::BIGINT AS "opened_at!",
+                  extract(epoch FROM last_change_at)::BIGINT AS "last_change_at!",
+                  times_fired, announced, held,
+                  extract(epoch FROM closed_at)::BIGINT AS closed_at, close_note
+           FROM problems WHERE closed_at IS NULL AND ($1::BIGINT IS NULL OR host_id = $1)
+           ORDER BY opened_at DESC, id DESC"#,
+        host_id
+    )
+    .fetch_all(&mut *conn)
+    .await?)
+}
+
+/// A check's stored engine status (JSON), locked for update.
+pub async fn status(
+    conn: &mut PgConnection,
+    host_id: i64,
+    service: &str,
+) -> Result<Option<Value>, StoreError> {
+    Ok(sqlx::query_scalar!(
+        "SELECT status FROM check_status WHERE host_id = $1 AND service = $2 FOR UPDATE",
+        host_id,
+        service
+    )
+    .fetch_optional(&mut *conn)
+    .await?)
+}
+
+/// What is stored for a check.
+#[derive(Debug, Clone, Copy)]
+pub struct StatusRow<'a> {
+    /// State word (`OK`, `DOWN` ...).
+    pub state: &'a str,
+    /// `soft` or `hard`.
+    pub state_type: &'a str,
+    /// Output.
+    pub output: &'a str,
+    /// Last result (seconds).
+    pub last_check: Option<i64>,
+    /// The engine's whole status.
+    pub status: &'a Value,
+}
+
+/// Saves a check's status.
+pub async fn save_status(
+    conn: &mut PgConnection,
+    host_id: i64,
+    service: &str,
+    row: &StatusRow<'_>,
+) -> Result<(), StoreError> {
+    sqlx::query!(
+        "INSERT INTO check_status (host_id, service, state, state_type, output, last_check, status)
+         VALUES ($1, $2, $3, $4, $5, to_timestamp($6::BIGINT), $7)
+         ON CONFLICT (host_id, service) DO UPDATE SET state = $3, state_type = $4, output = $5,
+             last_check = to_timestamp($6::BIGINT), status = $7, updated_at = now()",
+        host_id,
+        service,
+        row.state,
+        row.state_type,
+        row.output,
+        row.last_check,
+        row.status
+    )
+    .execute(&mut *conn)
+    .await?;
+    Ok(())
+}
+
+/// Forgets a host's check status (paused, disabled: it starts PENDING
+/// when enabled again).
+pub async fn clear_status(conn: &mut PgConnection, host_id: i64) -> Result<u64, StoreError> {
+    let done = sqlx::query!("DELETE FROM check_status WHERE host_id = $1", host_id)
+        .execute(&mut *conn)
+        .await?;
+    Ok(done.rows_affected())
+}
+
+/// Every stored check: (host, service, status JSON), for the stale sweep.
+pub async fn all_status(conn: &mut PgConnection) -> Result<Vec<(i64, String, Value)>, StoreError> {
+    Ok(
+        sqlx::query!("SELECT host_id, service, status FROM check_status ORDER BY host_id, service")
+            .fetch_all(&mut *conn)
+            .await?
+            .into_iter()
+            .map(|r| (r.host_id, r.service, r.status))
+            .collect(),
+    )
+}
