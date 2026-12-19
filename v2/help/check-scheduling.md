@@ -30,6 +30,8 @@ failed check. A single blip that recovers on the retry never becomes one.
   interval counts from the last run, so it takes effect right away.
 - **Check now** on a host runs its own check and all its services at once.
   It needs the **Work on problems** permission for that host.
+- [Domain expiry](domain-expiry.md) checks run at most every 12 hours
+  and retry at most hourly, whatever the intervals above say.
 - A check gets at most its interval (and never more than 60 seconds) to
   finish. One that takes longer counts as failed, with "The check did not
   finish within N seconds."

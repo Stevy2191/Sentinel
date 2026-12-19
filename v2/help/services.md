@@ -16,8 +16,8 @@ On the host, add a service and pick:
   defaults. Each kind's settings are explained in its own article, for
   example [Ping and port checks](ping-and-port-checks.md),
   [Website checks](website-checks.md),
-  [Certificate checks](certificate-checks.md) and
-  [DNS checks](dns-checks.md).
+  [Certificate checks](certificate-checks.md),
+  [DNS checks](dns-checks.md) and [Domain expiry](domain-expiry.md).
 
 Settings are checked when you save: a wrong value is pointed out field by
 field, and nothing is saved until all are right.

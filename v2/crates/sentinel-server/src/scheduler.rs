@@ -103,6 +103,17 @@ impl ProbeKind {
             Self::Dns | Self::Domain => Pool::Dns,
         }
     }
+
+    /// The shortest interval and retry interval (seconds) the kind may run
+    /// at, whatever the settings say. Domain expiry is asked of public
+    /// registries that rate-limit, and the date changes rarely: at most
+    /// every 12 hours, retries at most hourly.
+    pub fn min_timing(self) -> (u32, u32) {
+        match self {
+            Self::Domain => (43_200, 3_600),
+            _ => (1, 1),
+        }
+    }
 }
 
 /// A concurrency limit shared by some probe kinds.
@@ -473,10 +484,11 @@ pub fn specs(hosts: Vec<HostCheck>, services: Vec<ServiceCheck>, eval: &Evaluato
             .and_then(|v| u32::try_from(v).ok())
             .unwrap_or(default)
     };
-    let timing = |host: i64| {
+    let timing = |host: i64, kind: ProbeKind| {
+        let (min_interval, min_retry) = kind.min_timing();
         (
-            int(host, "check.interval_seconds", 60).max(1),
-            int(host, "check.retry_interval_seconds", 60).max(1),
+            int(host, "check.interval_seconds", 60).max(min_interval),
+            int(host, "check.retry_interval_seconds", 60).max(min_retry),
             u8::try_from(int(host, "check.max_attempts", 3))
                 .unwrap_or(3)
                 .max(1),
@@ -487,7 +499,7 @@ pub fn specs(hosts: Vec<HostCheck>, services: Vec<ServiceCheck>, eval: &Evaluato
         let Some(kind) = ProbeKind::parse(&h.check_mode) else {
             continue; // agent heartbeat (stale sweep) or none
         };
-        let (interval, retry_interval, max_attempts) = timing(h.host_id);
+        let (interval, retry_interval, max_attempts) = timing(h.host_id, kind);
         let params = match h.check_port {
             Some(port) => serde_json::json!({ "port": port }),
             None => serde_json::json!({}),
@@ -509,7 +521,7 @@ pub fn specs(hosts: Vec<HostCheck>, services: Vec<ServiceCheck>, eval: &Evaluato
         let Some(kind) = ProbeKind::parse(&s.kind) else {
             continue; // push: reports in (D8)
         };
-        let (interval, retry_interval, max_attempts) = timing(s.host_id);
+        let (interval, retry_interval, max_attempts) = timing(s.host_id, kind);
         out.push(CheckSpec {
             id: CheckId::Service(s.id),
             host_id: s.host_id,
@@ -1085,5 +1097,7 @@ mod tests {
         }
         assert_eq!(timeout_for(10), Duration::from_secs(10));
         assert_eq!(timeout_for(3600), MAX_TIMEOUT);
+        assert_eq!(ProbeKind::Domain.min_timing(), (43_200, 3_600));
+        assert_eq!(ProbeKind::Http.min_timing(), (1, 1));
     }
 }
