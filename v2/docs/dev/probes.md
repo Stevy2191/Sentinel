@@ -4,14 +4,15 @@ Two layers:
 
 | Layer | Where | What |
 | --- | --- | --- |
-| Measurement | `crates/sentinel-probes` | Plain async checks that measure and report, no states: `resolve`, `icmp::Pinger::ping` -> `PingReport`, `tcp::check` -> `TcpReport`, `http::HttpClient::send` -> `HttpReport`, `cert::check` -> `CertReport` |
-| Judgment | `crates/sentinel-server/src/probes.rs` | Scheduler `Probe` adapters: parse `services.params` (`PingParams`, `TcpParams`, `HttpParams`, `TlsParams`), run the check within the scheduler's timeout, and turn the report into a state, an output line and `Measured` values. `probes::all()` is registered in `main.rs`. `check_params(kind, params)` validates params per field (for the service API) |
+| Measurement | `crates/sentinel-probes` | Plain async checks that measure and report, no states: `resolve`, `icmp::Pinger::ping` -> `PingReport`, `tcp::check` -> `TcpReport`, `http::HttpClient::send` -> `HttpReport`, `cert::check` -> `CertReport`, `dns::lookup` -> `DnsReport`, `dns::serials` |
+| Judgment | `crates/sentinel-server/src/probes.rs` | Scheduler `Probe` adapters: parse `services.params` (`PingParams`, `TcpParams`, `HttpParams`, `TlsParams`, `DnsParams`), run the check within the scheduler's timeout, and turn the report into a state, an output line and `Measured` values. `probes::all()` is registered in `main.rs`. `check_params(kind, params)` validates params per field (for the service API) |
 
 User-facing: `help/ping-and-port-checks.md`, `help/website-checks.md`,
-`help/certificate-checks.md`.
+`help/certificate-checks.md`, `help/dns-checks.md`.
 Tests: unit tests in both files, and `the_real_tcp_probe_checks_a_local_port`
 `the_real_http_probe_checks_a_local_site` and
-`the_real_certificate_probe_reads_a_local_certificate` in
+`the_real_certificate_probe_reads_a_local_certificate`,
+`the_real_dns_probe_asks_a_chosen_server` in
 `crates/sentinel-server/tests/scheduler.rs`.
 
 ## Adding a probe (D7, later)
@@ -105,6 +106,31 @@ in Help); detecting them would need another TLS stack.
 -> WARNING. Days left are whole days, floored. The verdict depends only on
 the certificate seen now, so a renewal clears the problem and the next
 expiry warns again (#27). Values: `days_left` (d), `handshake_time` (ms).
+
+## DNS (D7a)
+
+hickory-resolver 0.26 (tokio, system config; no DNS-over-TLS features).
+A resolver is built per check with `cache_size = 0`, one attempt, the
+hosts file ignored, and either the system's servers or the chosen
+`server` (UDP then TCP). Names are sent absolute (a final dot), so search
+domains never apply; for PTR an IP becomes its reverse name.
+
+Answers are filtered to the asked type (a CNAME chain's intermediate
+records are dropped) and written as text by `dns::text`: names without
+the final dot, MX `pref exchange`, SRV `prio weight port target`, SOA
+`mname rname serial`. `DnsParams::judge` compares expected values with
+`dns_norm` (lowercase, no final dot, single spaces).
+
+Errors: NXDOMAIN and "no records" (NODATA) are CRITICAL with their own
+words; timeouts and server failures CRITICAL; an invalid name UNKNOWN.
+
+`dns::serials(query, ns_port)`: NS of the zone through the chosen or
+system resolver, A of each NS (first 8), then SOA from each NS directly
+with recursion off. Port 53 in production; tests run two tiny servers on
+127.0.0.1 and 127.0.0.2 with one port (`dns::testing::serve`, a UDP
+responder built on hickory-proto). Different serials or a server that
+does not answer is WARNING, never CRITICAL (secondaries lag briefly after
+a change).
 
 ## Deployment note (G2)
 

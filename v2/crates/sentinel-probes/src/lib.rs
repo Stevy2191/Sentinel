@@ -5,6 +5,7 @@
 //! Developer notes: `v2/docs/dev/probes.md`.
 
 pub mod cert;
+pub mod dns;
 pub mod http;
 pub mod icmp;
 pub mod tcp;
