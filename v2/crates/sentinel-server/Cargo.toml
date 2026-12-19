@@ -11,6 +11,7 @@ rust-version.workspace = true
 sentinel-core = { workspace = true, features = ["openapi"] }
 sentinel-store.workspace = true
 sentinel-state.workspace = true
+sentinel-probes.workspace = true
 aes-gcm.workspace = true
 ammonia.workspace = true
 argon2.workspace = true

@@ -84,6 +84,7 @@ Never run npm as root. Simulator for SNMP work: `deploy/snmpsim` (`SNMPSIM_VERSI
 | --- | --- |
 | `crates/sentinel-core` | Wire types shared by server and agent |
 | `crates/sentinel-server` | Central server (axum) |
+| `crates/sentinel-probes` | Network checks that measure (ICMP, TCP; HTTP, TLS, DNS next); states are judged in `sentinel-server/src/probes.rs` (see `docs/dev/probes.md`) |
 | `crates/sentinel-state` | State engine: states, thresholds, soft/hard, flapping, stale (pure; see `docs/dev/state-engine.md`) |
 | `crates/sentinel-store` | Database: sqlx pool, migration runner, queries (see `docs/dev/database.md`) |
 | `migrations/` | SQL migrations `NNNN_name.sql`; never edit one already on `v2` |

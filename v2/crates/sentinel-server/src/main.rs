@@ -114,7 +114,7 @@ async fn main() -> anyhow::Result<()> {
     // Check results: the ingest pipeline (batches metrics, runs the state
     // engine, opens and closes problems), the sweep that marks quiet
     // checks UNKNOWN, and the scheduler that runs checks and feeds ingest.
-    // Probes register here as they arrive (D5 to D7).
+    // Probes: ICMP and TCP (D5); HTTP and TLS (D6) and DNS (D7) to come.
     let ingest = sentinel_server::ingest::Ingest::start(
         store.clone(),
         sentinel_server::ingest::IngestConfig::default(),
@@ -124,7 +124,7 @@ async fn main() -> anyhow::Result<()> {
         store.clone(),
         settings.clone(),
         ingest,
-        sentinel_server::scheduler::Probes::default(),
+        sentinel_server::probes::all(),
         sentinel_server::scheduler::SchedulerConfig::default(),
     );
     let state = AppState {

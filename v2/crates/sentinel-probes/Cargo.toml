@@ -1,0 +1,23 @@
+[package]
+name = "sentinel-probes"
+description = "Sentinel 2 network checks: ICMP, TCP (more in D6 and D7)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+tokio = { workspace = true, features = ["io-util"] }
+thiserror.workspace = true
+tracing.workspace = true
+surge-ping = "0.9"
+rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["aws_lc_rs", "tls12"] }
+rustls-platform-verifier = "0.7"
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+rcgen = "0.14"
