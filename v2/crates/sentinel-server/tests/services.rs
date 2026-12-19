@@ -384,3 +384,163 @@ async fn viewers_read_but_do_not_change_services() -> Result<()> {
     db.drop_db().await?;
     Ok(())
 }
+
+#[tokio::test]
+async fn website_sign_in_secrets_are_sealed_and_never_shown() -> Result<()> {
+    let Some(db) = TestDb::migrated().await? else {
+        return Ok(());
+    };
+    let mut c = Client::new(&db).await?;
+    let h = c
+        .host(json!({"folder_id": 1, "name": "web-01", "address": "10.20.1.80"}))
+        .await?;
+    let path = format!("/api/v2/hosts/{h}/services");
+    let basic = json!({"url": "https://portal.example.org/", "auth": "basic", "username": "monitor"});
+    let fields = |r: &Reply| {
+        r.body["error"]["fields"]
+            .as_object()
+            .map(|f| f.keys().cloned().collect::<Vec<_>>())
+            .unwrap_or_default()
+    };
+
+    // Basic sign-in needs the password.
+    let r = c
+        .send(
+            "POST",
+            &path,
+            Some(json!({"name": "Portal", "kind": "http", "params": basic})),
+        )
+        .await?;
+    assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", r.body);
+    assert_eq!(fields(&r), vec!["secrets.password"]);
+    // Not over http://, not for other kinds, only known fields.
+    let r = c
+        .send(
+            "POST",
+            &path,
+            Some(json!({"name": "Plain", "kind": "http",
+                "params": {"url": "http://portal.example.org/", "auth": "bearer"},
+                "secrets": {"token": "t", "pin": "1"}})),
+        )
+        .await?;
+    assert_eq!(fields(&r), vec!["params.url", "secrets.pin"], "{}", r.body);
+    let r = c
+        .send(
+            "POST",
+            &path,
+            Some(json!({"name": "SSH", "kind": "tcp", "params": {"port": 22}, "secrets": {"password": "x"}})),
+        )
+        .await?;
+    assert_eq!(fields(&r), vec!["secrets"], "{}", r.body);
+
+    let svc = c
+        .ok(
+            "POST",
+            &path,
+            Some(json!({"name": "Portal", "kind": "http", "params": basic,
+                "secrets": {"password": "s3cret-pw"}})),
+        )
+        .await?;
+    let id = svc["id"].as_i64().ok_or_else(|| anyhow!("no id"))?;
+    assert_eq!(svc["secrets_set"], json!(["password"]));
+    assert!(!svc.to_string().contains("s3cret-pw"));
+
+    // Stored sealed, for this service's password only.
+    let stored: (Value,) = sqlx::query_as("SELECT secrets FROM services WHERE id = $1")
+        .bind(id)
+        .fetch_one(c.state.store.pool())
+        .await?;
+    let sealed = stored.0["password"].as_str().unwrap_or_default().to_owned();
+    assert!(!sealed.is_empty() && !sealed.contains("s3cret"));
+    let keys = c.state.settings.key_ring();
+    use secrecy::ExposeSecret;
+    let opened = keys.open_str(&sentinel_server::probes::secret_context(id, "password"), &sealed)?;
+    assert_eq!(opened.expose_secret(), "s3cret-pw");
+    assert!(
+        keys.open_str(
+            &sentinel_server::probes::secret_context(id + 1, "password"),
+            &sealed
+        )
+        .is_err(),
+        "a sealed value copied to another service does not open"
+    );
+    assert!(
+        keys.open_str(&sentinel_server::probes::secret_context(id, "token"), &sealed)
+            .is_err()
+    );
+
+    // Reading never shows it; the history says it was set, not what.
+    let read = c.ok("GET", &format!("/api/v2/services/{id}"), None).await?;
+    assert_eq!(read["secrets_set"], json!(["password"]));
+    let history: Vec<(Option<Value>,)> =
+        sqlx::query_as("SELECT after FROM config_changes WHERE object_type = 'service' AND object_id = $1")
+            .bind(id.to_string())
+            .fetch_all(c.state.store.pool())
+            .await?;
+    let all = format!("{history:?}");
+    assert!(!all.contains("s3cret") && !all.contains(&sealed), "{all}");
+    assert!(all.contains("secrets_changed"), "{all}");
+
+    // Editing without mentioning secrets keeps them.
+    let kept = c
+        .ok(
+            "PUT",
+            &format!("/api/v2/services/{id}"),
+            Some(json!({"name": "Portal (HTTPS)", "params": basic})),
+        )
+        .await?;
+    assert_eq!(kept["secrets_set"], json!(["password"]));
+    // Switching to a token needs one; null removes the password.
+    let bearer = json!({"url": "https://portal.example.org/", "auth": "bearer"});
+    let r = c
+        .send(
+            "PUT",
+            &format!("/api/v2/services/{id}"),
+            Some(json!({"name": "Portal (HTTPS)", "params": bearer})),
+        )
+        .await?;
+    assert_eq!(fields(&r), vec!["secrets.token"], "{}", r.body);
+    let switched = c
+        .ok(
+            "PUT",
+            &format!("/api/v2/services/{id}"),
+            Some(json!({"name": "Portal (HTTPS)", "params": bearer,
+                "secrets": {"token": "tok-123", "password": null}})),
+        )
+        .await?;
+    assert_eq!(switched["secrets_set"], json!(["token"]));
+
+    // A client certificate needs its own key.
+    let key = rcgen::KeyPair::generate()?;
+    let cert = rcgen::CertificateParams::new(vec!["sentinel.example.org".to_owned()])?.self_signed(&key)?;
+    let other = rcgen::KeyPair::generate()?;
+    let mtls = json!({"url": "https://portal.example.org/", "client_cert": cert.pem()});
+    let r = c
+        .send(
+            "PUT",
+            &format!("/api/v2/services/{id}"),
+            Some(json!({"name": "Portal (HTTPS)", "params": mtls, "secrets": {"client_key": other.serialize_pem()}})),
+        )
+        .await?;
+    assert_eq!(fields(&r), vec!["secrets.client_key"], "{}", r.body);
+    let done = c
+        .ok(
+            "PUT",
+            &format!("/api/v2/services/{id}"),
+            Some(json!({"name": "Portal (HTTPS)", "params": mtls, "secrets": {"client_key": key.serialize_pem()}})),
+        )
+        .await?;
+    assert_eq!(done["secrets_set"], json!(["client_key", "token"]));
+    // The stored key is checked again when only the certificate changes.
+    let cert2 = rcgen::CertificateParams::new(vec!["x.example.org".to_owned()])?.self_signed(&other)?;
+    let r = c
+        .send(
+            "PUT",
+            &format!("/api/v2/services/{id}"),
+            Some(json!({"name": "Portal (HTTPS)", "params": {"url": "https://portal.example.org/", "client_cert": cert2.pem()}})),
+        )
+        .await?;
+    assert_eq!(fields(&r), vec!["secrets.client_key"], "{}", r.body);
+    db.drop_db().await?;
+    Ok(())
+}

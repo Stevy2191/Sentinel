@@ -354,6 +354,11 @@ impl Settings {
         &self.keys
     }
 
+    /// The key ring, shared (for services that seal their own secrets).
+    pub fn key_ring(&self) -> Arc<KeyRing> {
+        self.keys.clone()
+    }
+
     /// A settings service over the store, sealing secrets with `keys`.
     pub fn new(store: Store, keys: Arc<KeyRing>) -> Self {
         Self { store, keys }

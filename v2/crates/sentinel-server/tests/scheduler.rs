@@ -335,7 +335,7 @@ async fn the_real_tcp_probe_checks_a_local_port() -> Result<()> {
         h
     };
     let settings = settings(&db)?;
-    let (_ingest, checks) = start(&db, &settings, sentinel_server::probes::all());
+    let (_ingest, checks) = start(&db, &settings, sentinel_server::probes::all(settings.key_ring()));
     checks.reload().await;
     assert_eq!(checks.check_now(id).await, 2);
     until("both stored", || async {
@@ -432,7 +432,7 @@ async fn the_real_http_probe_checks_a_local_site() -> Result<()> {
         h
     };
     let settings = settings(&db)?;
-    let (_ingest, checks) = start(&db, &settings, sentinel_server::probes::all());
+    let (_ingest, checks) = start(&db, &settings, sentinel_server::probes::all(settings.key_ring()));
     checks.reload().await;
     assert_eq!(checks.check_now(id).await, 2);
     until("both stored", || async {
@@ -528,7 +528,7 @@ async fn the_real_certificate_probe_reads_a_local_certificate() -> Result<()> {
         h
     };
     let settings = settings(&db)?;
-    let (_ingest, checks) = start(&db, &settings, sentinel_server::probes::all());
+    let (_ingest, checks) = start(&db, &settings, sentinel_server::probes::all(settings.key_ring()));
     checks.reload().await;
     assert_eq!(checks.check_now(id).await, 2);
     until("both stored", || async {
@@ -556,6 +556,116 @@ async fn the_real_certificate_probe_reads_a_local_certificate() -> Result<()> {
             .is_some_and(|o| o.starts_with("OK: Certificate for 127.0.0.1 expires in")
                 && o.ends_with("(trust not checked).")),
         "{relaxed}"
+    );
+    db.drop_db().await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn website_checks_sign_in_with_sealed_secrets() -> Result<()> {
+    let Some(db) = TestDb::migrated().await? else {
+        return Ok(());
+    };
+    // HTTPS (self-signed) that wants "monitor" / "s3cret-pw".
+    let cert = rcgen::generate_simple_self_signed(vec!["127.0.0.1".to_owned()])?;
+    let der = rustls::pki_types::CertificateDer::from(cert.cert.der().to_vec());
+    let key = rustls::pki_types::PrivateKeyDer::try_from(cert.signing_key.serialize_der())
+        .map_err(|e| anyhow!(e))?;
+    let config =
+        rustls::ServerConfig::builder_with_provider(Arc::new(rustls::crypto::aws_lc_rs::default_provider()))
+            .with_safe_default_protocol_versions()?
+            .with_no_client_auth()
+            .with_single_cert(vec![der], key)?;
+    let acceptor = tokio_rustls::TlsAcceptor::from(Arc::new(config));
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+    let port = listener.local_addr()?.port();
+    tokio::spawn(async move {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        while let Ok((s, _)) = listener.accept().await {
+            let acceptor = acceptor.clone();
+            tokio::spawn(async move {
+                let Ok(mut tls) = acceptor.accept(s).await else {
+                    return;
+                };
+                let mut buf = [0_u8; 4096];
+                let n = tls.read(&mut buf).await.unwrap_or(0);
+                let req = String::from_utf8_lossy(&buf[..n]).to_string();
+                // base64("monitor:s3cret-pw")
+                let reply = if req.contains("authorization: Basic bW9uaXRvcjpzM2NyZXQtcHc=") {
+                    "HTTP/1.1 200 OK\r\ncontent-length: 7\r\nconnection: close\r\n\r\nWelcome"
+                } else {
+                    "HTTP/1.1 401 Unauthorized\r\ncontent-length: 0\r\nconnection: close\r\n\r\n"
+                };
+                let _ = tls.write_all(reply.as_bytes()).await;
+                let _ = tls.shutdown().await;
+            });
+        }
+    });
+    let settings = settings(&db)?;
+    let keys = settings.key_ring();
+    let params = json!({"url": format!("https://127.0.0.1:{port}/"), "tls_verify": false,
+        "auth": "basic", "username": "monitor"});
+    let id = {
+        let mut conn = db.store.pool().acquire().await?;
+        let links = json!([]);
+        let h = hosts::insert(
+            &mut conn,
+            1,
+            &HostFields {
+                name: "portal-01",
+                dns_name: None,
+                address: Some("127.0.0.1/32".parse()?),
+                addresses: &[],
+                check_mode: "none",
+                check_port: None,
+                check_target: "address",
+                notes: "",
+                links: &links,
+            },
+        )
+        .await?;
+        for (name, password) in [("Portal", "s3cret-pw"), ("Portal (old password)", "wrong")] {
+            let s = services::insert(&mut conn, h, name, "http", &params).await?;
+            let sealed = keys.seal_str(&sentinel_server::probes::secret_context(s, "password"), password)?;
+            services::set_secrets(&mut conn, s, &json!({"password": sealed})).await?;
+        }
+        // Sealed for another service: does not open here.
+        let s = services::insert(&mut conn, h, "Portal (copied secret)", "http", &params).await?;
+        let sealed = keys.seal_str(
+            &sentinel_server::probes::secret_context(s + 100, "password"),
+            "s3cret-pw",
+        )?;
+        services::set_secrets(&mut conn, s, &json!({"password": sealed})).await?;
+        h
+    };
+    let (_ingest, checks) = start(&db, &settings, sentinel_server::probes::all(settings.key_ring()));
+    checks.reload().await;
+    assert_eq!(checks.check_now(id).await, 3);
+    until("all stored", || async {
+        Ok(stored(&db, id, "Portal").await?.is_some()
+            && stored(&db, id, "Portal (old password)").await?.is_some()
+            && stored(&db, id, "Portal (copied secret)").await?.is_some())
+    })
+    .await?;
+    let ok = stored(&db, id, "Portal").await?.ok_or_else(|| anyhow!("none"))?;
+    assert_eq!(ok["state"], "OK", "{ok}");
+    let wrong = stored(&db, id, "Portal (old password)")
+        .await?
+        .ok_or_else(|| anyhow!("none"))?;
+    assert_eq!(wrong["state"], "CRITICAL", "{wrong}");
+    assert!(
+        wrong["output"]
+            .as_str()
+            .is_some_and(|o| o.starts_with("CRITICAL: HTTP 401")),
+        "{wrong}"
+    );
+    let copied = stored(&db, id, "Portal (copied secret)")
+        .await?
+        .ok_or_else(|| anyhow!("none"))?;
+    assert_eq!(copied["state"], "UNKNOWN", "{copied}");
+    assert_eq!(
+        copied["output"],
+        "UNKNOWN: The password could not be opened: enter it again."
     );
     db.drop_db().await?;
     Ok(())
