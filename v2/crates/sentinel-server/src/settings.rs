@@ -71,6 +71,18 @@ fn yes() -> Value {
 fn idle_minutes() -> Value {
     json!(480)
 }
+fn concurrency_icmp() -> Value {
+    json!(64)
+}
+fn concurrency_tcp() -> Value {
+    json!(128)
+}
+fn concurrency_http() -> Value {
+    json!(128)
+}
+fn concurrency_dns() -> Value {
+    json!(32)
+}
 fn raw_days() -> Value {
     json!(30)
 }
@@ -182,6 +194,34 @@ pub static REGISTRY: &[SettingDef] = &[
         env: Some("SENTINEL_RETENTION_METRICS_1H_DAYS"),
         kind: Kind::Int { min: 91, max: 7300 },
         default: hourly_days,
+        secret: false,
+    },
+    SettingDef {
+        key: "scheduler.concurrency_icmp",
+        env: Some("SENTINEL_CONCURRENCY_ICMP"),
+        kind: Kind::Int { min: 1, max: 1024 },
+        default: concurrency_icmp,
+        secret: false,
+    },
+    SettingDef {
+        key: "scheduler.concurrency_tcp",
+        env: Some("SENTINEL_CONCURRENCY_TCP"),
+        kind: Kind::Int { min: 1, max: 2048 },
+        default: concurrency_tcp,
+        secret: false,
+    },
+    SettingDef {
+        key: "scheduler.concurrency_http",
+        env: Some("SENTINEL_CONCURRENCY_HTTP"),
+        kind: Kind::Int { min: 1, max: 2048 },
+        default: concurrency_http,
+        secret: false,
+    },
+    SettingDef {
+        key: "scheduler.concurrency_dns",
+        env: Some("SENTINEL_CONCURRENCY_DNS"),
+        kind: Kind::Int { min: 1, max: 1024 },
+        default: concurrency_dns,
         secret: false,
     },
 ];

@@ -8,7 +8,7 @@ use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::routing::{get, post, put};
 use axum::{Json, Router};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use utoipa::{IntoParams, ToSchema};
 
@@ -32,6 +32,7 @@ pub fn routes() -> Router<AppState> {
         .route("/{id}/clone", post(clone_host))
         .route("/{id}/move", post(move_host))
         .route("/{id}/state", post(set_state))
+        .route("/{id}/check-now", post(check_now))
         .route("/{id}/pauses", get(pauses))
         .route("/{id}/settings", get(settings))
         .route("/{id}/settings/{key}", put(set_setting).delete(unset_setting))
@@ -357,6 +358,40 @@ pub async fn set_state(
             .await
             .map_err(host_error)?,
     ))
+}
+
+/// How many checks Check now queued.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct CheckNowReply {
+    /// Checks queued (the host check and its services). Checks already
+    /// running, and hosts that are paused or disabled, add nothing.
+    pub queued: usize,
+}
+
+/// Runs a host's checks now (its own check and its services').
+#[utoipa::path(
+    post, path = "/api/v2/hosts/{id}/check-now", tag = "hosts",
+    params(("id" = i64, Path, description = "Host id")),
+    responses(
+        (status = 202, description = "Checks queued", body = CheckNowReply),
+        (status = 404, description = "No such host", body = super::ErrorBody),
+        (status = 503, description = "The scheduler is not running", body = super::ErrorBody),
+    )
+)]
+pub async fn check_now(
+    State(state): State<AppState>,
+    user: Caller,
+    Path(id): Path<i64>,
+) -> Result<(StatusCode, Json<CheckNowReply>), ApiError> {
+    user.require_on_host(&state.store, Permission::ProblemsAct, id)
+        .await?;
+    let Some(checks) = &state.checks else {
+        return Err(ApiError::Unavailable(
+            "Checks are not running on this server.".to_owned(),
+        ));
+    };
+    let queued = checks.check_now(id).await;
+    Ok((StatusCode::ACCEPTED, Json(CheckNowReply { queued })))
 }
 
 /// A host's paused periods, newest first.

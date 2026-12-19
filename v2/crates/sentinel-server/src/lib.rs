@@ -17,6 +17,7 @@ pub mod markdown;
 pub mod retention;
 pub mod roles;
 pub mod rules;
+pub mod scheduler;
 pub mod secrets;
 pub mod settings;
 pub mod setup;

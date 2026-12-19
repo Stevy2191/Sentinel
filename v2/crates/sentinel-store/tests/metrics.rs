@@ -176,6 +176,7 @@ const NO_RETENTION: &[(&str, &str)] = &[
     ("folder_settings", "configuration"),
     ("hosts", "configuration"),
     ("host_settings", "configuration"),
+    ("services", "configuration"),
     ("tag_groups", "configuration"),
     ("tag_choices", "configuration"),
     ("folder_tags", "configuration"),

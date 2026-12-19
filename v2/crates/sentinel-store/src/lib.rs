@@ -22,6 +22,7 @@ pub mod passkeys;
 pub mod problems;
 pub mod roles;
 pub mod rules;
+pub mod services;
 pub mod sessions;
 pub mod settings;
 pub mod tags;

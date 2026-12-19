@@ -1,0 +1,110 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT s.id, s.host_id, s.name, s.kind, s.params, h.check_target,\n                  h.address AS \"address: IpNet\", h.dns_name\n           FROM services s JOIN hosts h ON h.id = s.host_id\n           WHERE s.state = 'enabled' AND h.state = 'enabled'\n           ORDER BY s.id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "services",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "host_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "services",
+            "name": "host_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "services",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "kind",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "services",
+            "name": "kind"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "params",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "services",
+            "name": "params"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "check_target",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "hosts",
+            "name": "check_target"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "address: IpNet",
+        "type_info": "Inet",
+        "origin": {
+          "Table": {
+            "table": "hosts",
+            "name": "address"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "dns_name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "hosts",
+            "name": "dns_name"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      true
+    ]
+  },
+  "hash": "32d9510b67e9dcb7c4bdb23bd9082349f6a4ce293f5e255da6eed9f0a312ff40"
+}

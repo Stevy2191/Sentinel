@@ -56,6 +56,9 @@ pub struct AppState {
     pub trusted_proxies: Arc<[IpNet]>,
     /// Accounts and passwords.
     pub accounts: Accounts,
+    /// The check scheduler, for Check now; `None` where it is not running
+    /// (tests, commands).
+    pub checks: Option<crate::scheduler::Scheduler>,
 }
 
 /// The OpenAPI document. Add every new handler to `paths(...)`.
@@ -108,6 +111,7 @@ pub struct AppState {
         hosts::remove,
         hosts::move_host,
         hosts::set_state,
+        hosts::check_now,
         hosts::pauses,
         hosts::settings,
         hosts::set_setting,
@@ -193,6 +197,7 @@ pub struct AppState {
         hosts::NewHostRequest,
         hosts::MoveHostRequest,
         hosts::StateRequest,
+        hosts::CheckNowReply,
         hosts::HostSettingRequest,
         hosts::BulkApplyRequest,
         hosts::CloneRequest,

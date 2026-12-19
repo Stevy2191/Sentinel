@@ -77,6 +77,7 @@ async fn setup(db: &TestDb, external_url: bool) -> Result<(AppState, Outbox)> {
         accounts,
         web_dir: None,
         trusted_proxies: default_trusted_proxies().into(),
+        checks: None,
     };
     Ok((state, outbox))
 }

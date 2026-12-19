@@ -43,6 +43,7 @@ fn state(db: &TestDb) -> Result<AppState> {
         accounts,
         web_dir: None,
         trusted_proxies: default_trusted_proxies().into(),
+        checks: None,
     })
 }
 

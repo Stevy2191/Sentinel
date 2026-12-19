@@ -58,4 +58,5 @@ host checks are run by the scheduler, whose lag is watched instead.
 ## Not here yet
 
 Notifications for `Notify`/`notify: true` events (phase 2), triggers on
-metrics (D9 / phase 2), the agent endpoint (D8), the scheduler (D4).
+metrics (D9 / phase 2), the agent endpoint (D8). The scheduler (D4,
+`scheduler.md`) submits with `submit_wait`.

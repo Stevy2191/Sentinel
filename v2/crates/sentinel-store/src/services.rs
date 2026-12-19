@@ -1,0 +1,173 @@
+//! Services: the checks on a host (migration 0020), and what the scheduler
+//! loads to know what to run. Developer notes: `v2/docs/dev/scheduler.md`.
+
+use ipnet::IpNet;
+use serde_json::Value;
+use sqlx::PgConnection;
+
+use crate::StoreError;
+
+/// The unique index behind "this host already has a service by that name".
+pub const NAME_TAKEN: &str = "services_host_name";
+
+/// A service row.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Service {
+    /// Id.
+    pub id: i64,
+    /// Host.
+    pub host_id: i64,
+    /// Name, unique on the host (any case).
+    pub name: String,
+    /// Probe kind (`icmp`, `tcp`, `http`, `tls`, `dns`, `domain`, `push`).
+    pub kind: String,
+    /// Probe settings.
+    pub params: Value,
+    /// `enabled`, `disabled` or `paused`.
+    pub state: String,
+}
+
+/// Adds a service. A duplicate name is a unique violation on [`NAME_TAKEN`].
+pub async fn insert(
+    conn: &mut PgConnection,
+    host_id: i64,
+    name: &str,
+    kind: &str,
+    params: &Value,
+) -> Result<i64, StoreError> {
+    Ok(sqlx::query_scalar!(
+        "INSERT INTO services (host_id, name, kind, params) VALUES ($1, $2, $3, $4) RETURNING id",
+        host_id,
+        name,
+        kind,
+        params
+    )
+    .fetch_one(&mut *conn)
+    .await?)
+}
+
+/// A host's services, by name.
+pub async fn for_host(conn: &mut PgConnection, host_id: i64) -> Result<Vec<Service>, StoreError> {
+    Ok(sqlx::query_as!(
+        Service,
+        "SELECT id, host_id, name, kind, params, state FROM services WHERE host_id = $1 ORDER BY lower(name)",
+        host_id
+    )
+    .fetch_all(&mut *conn)
+    .await?)
+}
+
+/// Changes a service's probe settings.
+pub async fn set_params(conn: &mut PgConnection, id: i64, params: &Value) -> Result<bool, StoreError> {
+    let done = sqlx::query!(
+        "UPDATE services SET params = $2, updated_at = now() WHERE id = $1",
+        id,
+        params
+    )
+    .execute(&mut *conn)
+    .await?;
+    Ok(done.rows_affected() == 1)
+}
+
+/// Enables, disables or pauses a service.
+pub async fn set_state(
+    conn: &mut PgConnection,
+    id: i64,
+    state: &str,
+    note: &str,
+) -> Result<bool, StoreError> {
+    let done = sqlx::query!(
+        "UPDATE services SET state = $2, state_note = $3, updated_at = now() WHERE id = $1",
+        id,
+        state,
+        note
+    )
+    .execute(&mut *conn)
+    .await?;
+    Ok(done.rows_affected() == 1)
+}
+
+/// Removes a service.
+pub async fn delete(conn: &mut PgConnection, id: i64) -> Result<bool, StoreError> {
+    let done = sqlx::query!("DELETE FROM services WHERE id = $1", id)
+        .execute(&mut *conn)
+        .await?;
+    Ok(done.rows_affected() == 1)
+}
+
+/// An enabled host's own check, for the scheduler.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HostCheck {
+    /// Host.
+    pub host_id: i64,
+    /// `icmp`, `tcp`, `agent` or `none`.
+    pub check_mode: String,
+    /// TCP port.
+    pub check_port: Option<i32>,
+    /// What to reach: the address or the DNS name, per `check_target`.
+    pub target: Option<String>,
+}
+
+/// An enabled service on an enabled host, for the scheduler.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ServiceCheck {
+    /// Service.
+    pub id: i64,
+    /// Host.
+    pub host_id: i64,
+    /// Name.
+    pub name: String,
+    /// Probe kind.
+    pub kind: String,
+    /// Probe settings.
+    pub params: Value,
+    /// The host's address or DNS name, per its `check_target`.
+    pub target: Option<String>,
+}
+
+fn target(check_target: &str, address: Option<IpNet>, dns_name: Option<String>) -> Option<String> {
+    if check_target == "dns_name" {
+        dns_name
+    } else {
+        address.map(|a| a.addr().to_string())
+    }
+}
+
+/// Everything there is to check: enabled hosts' own checks, and enabled
+/// services on enabled hosts.
+pub async fn schedule(conn: &mut PgConnection) -> Result<(Vec<HostCheck>, Vec<ServiceCheck>), StoreError> {
+    let hosts = sqlx::query!(
+        r#"SELECT id, check_mode, check_port, check_target, address AS "address: IpNet", dns_name
+           FROM hosts WHERE state = 'enabled' ORDER BY id"#
+    )
+    .fetch_all(&mut *conn)
+    .await?
+    .into_iter()
+    .map(|r| HostCheck {
+        host_id: r.id,
+        check_mode: r.check_mode,
+        check_port: r.check_port,
+        target: target(&r.check_target, r.address, r.dns_name),
+    })
+    .collect();
+    let services = sqlx::query!(
+        r#"SELECT s.id, s.host_id, s.name, s.kind, s.params, h.check_target,
+                  h.address AS "address: IpNet", h.dns_name
+           FROM services s JOIN hosts h ON h.id = s.host_id
+           WHERE s.state = 'enabled' AND h.state = 'enabled'
+           ORDER BY s.id"#
+    )
+    .fetch_all(&mut *conn)
+    .await?
+    .into_iter()
+    .map(|r| ServiceCheck {
+        id: r.id,
+        host_id: r.host_id,
+        name: r.name,
+        kind: r.kind,
+        params: r.params,
+        target: target(&r.check_target, r.address, r.dns_name),
+    })
+    .collect();
+    Ok((hosts, services))
+}
