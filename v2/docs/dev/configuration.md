@@ -42,8 +42,8 @@ Admin-facing reference: `v2/help/configuration.md`. Code:
   (`SettingsError::Misuse`). The UI shows "set" via `is_secret_set`.
 - A test fails if a registry key or env var is missing from
   `help/configuration.md`.
-- `set` does not yet write `audit_log`/`config_changes`; task A4's helper
-  will wrap it.
+- `set`, `set_secret` and `reset` take the `Actor` and `Origin` and record
+  the change (see `audit-log.md`).
 
 ## Secrets at rest
 

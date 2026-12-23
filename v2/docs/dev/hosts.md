@@ -24,8 +24,9 @@ Schema: `migrations/0009_hosts.sql`. Tests:
 - **Check mode** (`icmp` default, `agent`, `tcp` with `check_port`, `none`)
   and **check target** (`address` or `dns_name`; by default the address if
   there is one). ICMP and TCP need the chosen target; the database checks
-  this too (`hosts_check_target`, `hosts_tcp_port`). The probes (D5) and
-  agent (phase 5) read these columns; nothing checks hosts yet.
+  this too (`hosts_check_target`, `hosts_tcp_port`). The scheduler reads these
+  columns ([scheduler.md](scheduler.md)); `agent` hosts wait for the
+  agent (phase 5).
 - **Notes and links:** notes are Markdown up to 20,000 characters, shown
   through `markdown::render` (raw HTML becomes text, then `ammonia`; links
   only http, https and mailto). Views carry both `notes` and `notes_html`;
