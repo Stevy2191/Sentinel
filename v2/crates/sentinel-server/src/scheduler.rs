@@ -593,6 +593,10 @@ pub struct SchedulerStats {
     pub lag_max_ms: u64,
     /// Reloads that failed (database errors).
     pub reload_errors: u64,
+    /// Reloads done (changes and the periodic one).
+    pub reloads: u64,
+    /// How long the last reload took (ms).
+    pub last_reload_ms: u64,
 }
 
 enum Cmd {
@@ -607,6 +611,8 @@ struct Counters {
     timed_out: AtomicU64,
     no_probe: AtomicU64,
     reload_errors: AtomicU64,
+    reloads: AtomicU64,
+    last_reload_ms: AtomicU64,
     checks: AtomicU64,
     running: AtomicU64,
     overlaps: AtomicU64,
@@ -763,6 +769,8 @@ impl Scheduler {
             lag_p99_ms: pick(99),
             lag_max_ms: lags.last().copied().unwrap_or(0),
             reload_errors: c.reload_errors.load(Ordering::Relaxed),
+            reloads: c.reloads.load(Ordering::Relaxed),
+            last_reload_ms: c.last_reload_ms.load(Ordering::Relaxed),
         }
     }
 }
@@ -790,6 +798,8 @@ impl Runner {
     }
 
     async fn reload(&mut self) {
+        let began = Instant::now();
+        self.shared.counters.reloads.fetch_add(1, Ordering::Relaxed);
         match load(&self.store).await {
             Ok(specs) => {
                 let now = self.now();
@@ -801,6 +811,8 @@ impl Runner {
             }
         }
         self.limits.apply(&self.settings).await;
+        let took = u64::try_from(began.elapsed().as_millis()).unwrap_or(u64::MAX);
+        self.shared.counters.last_reload_ms.store(took, Ordering::Relaxed);
     }
 
     async fn run(mut self, mut rx: mpsc::UnboundedReceiver<Cmd>) {
@@ -814,19 +826,27 @@ impl Runner {
             tokio::select! {
                 cmd = rx.recv() => match cmd {
                     Some(Cmd::Reload(done)) => {
+                        // Many changes at once (a bulk add, a script) ask
+                        // for many reloads: answer all that are waiting
+                        // with one, or a 20,000-check plan reloads for
+                        // every service added.
+                        let mut waiting = vec![done];
+                        let mut rest = Vec::new();
+                        while let Ok(more) = rx.try_recv() {
+                            match more {
+                                Cmd::Reload(d) => waiting.push(d),
+                                other => rest.push(other),
+                            }
+                        }
                         self.reload().await;
-                        let _ = done.send(());
+                        for d in waiting {
+                            let _ = d.send(());
+                        }
+                        for other in rest {
+                            self.handle(other);
+                        }
                     }
-                    Some(Cmd::CheckNow(host, done)) => {
-                        let now = self.now();
-                        let ids = self.plan.of_host(host);
-                        let n = ids.into_iter().filter(|id| self.plan.check_now(*id, now)).count();
-                        let _ = done.send(n);
-                    }
-                    Some(Cmd::Done(id, ok)) => {
-                        let now = self.now();
-                        self.plan.finished(id, ok, now);
-                    }
+                    Some(other) => self.handle(other),
                     None => return,
                 },
                 () = tokio::time::sleep_until(wake) => {}
@@ -845,6 +865,25 @@ impl Runner {
             c.running.store(self.plan.running() as u64, Ordering::Relaxed);
             c.overlaps.store(counts.overlaps, Ordering::Relaxed);
             c.missed.store(counts.missed, Ordering::Relaxed);
+        }
+    }
+
+    /// Check now and finished runs (reloads are handled in `run`).
+    fn handle(&mut self, cmd: Cmd) {
+        match cmd {
+            Cmd::Reload(done) => {
+                let _ = done.send(());
+            }
+            Cmd::CheckNow(host, done) => {
+                let now = self.now();
+                let ids = self.plan.of_host(host);
+                let n = ids.into_iter().filter(|id| self.plan.check_now(*id, now)).count();
+                let _ = done.send(n);
+            }
+            Cmd::Done(id, ok) => {
+                let now = self.now();
+                self.plan.finished(id, ok, now);
+            }
         }
     }
 

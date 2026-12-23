@@ -29,7 +29,7 @@ Sentinel load test harness (run against a test server only)
   sentinel-loadtest targets [--bind 127.0.0.1] [--http-port 20999] [--tcp-base 21000] [--tcp-ports 100]
   sentinel-loadtest seed    --url URL --token TOKEN [--hosts 300] [--services 20000]
                             [--address 127.0.0.1] [--http-port 20999] [--tcp-base 21000] [--tcp-ports 100]
-                            [--push-share 5] [--http-share 30] [--push-period 300] [--pushes pushes.txt]
+                            [--push-share 5] [--http-share 30] [--push-period 300] [--pushes pushes.txt] [--first 0]
   sentinel-loadtest push    --url URL [--pushes pushes.txt] [--period 300]
   sentinel-loadtest report  --url URL --token TOKEN [--minutes 4320] [--every 60] [--pid PID] [--csv report.csv]
   sentinel-loadtest cleanup --url URL --token TOKEN
@@ -247,13 +247,16 @@ async fn seed(o: &Opts) -> Result<()> {
         bail!("--push-share plus --http-share must be 100 or less");
     }
     let pushes_file = o.str("pushes", "pushes.txt");
+    // Resume an interrupted seed: skip hosts before this number (push URLs
+    // are appended to the file).
+    let first = o.num("first", 0)?;
     let per_host = total.div_ceil(hosts.max(1));
     println!("seed: {hosts} hosts x {per_host} services at {}", plan.address);
     let started = Instant::now();
     let sem = Arc::new(Semaphore::new(16));
     let plan = Arc::new(plan);
     let mut tasks = Vec::new();
-    for h in 0..hosts {
+    for h in first..hosts {
         let api = api.clone();
         let sem = sem.clone();
         let plan = plan.clone();
@@ -295,7 +298,14 @@ async fn seed(o: &Opts) -> Result<()> {
     for p in &paths {
         writeln!(text, "{p}")?;
     }
-    tokio::fs::write(&pushes_file, text).await?;
+    let mut f = tokio::fs::OpenOptions::new()
+        .create(true)
+        .append(first > 0)
+        .write(true)
+        .truncate(first == 0)
+        .open(&pushes_file)
+        .await?;
+    f.write_all(text.as_bytes()).await?;
     println!(
         "seed: done in {:.0} s; {} push URLs written to {pushes_file} (they contain secrets: delete the file after the test)",
         started.elapsed().as_secs_f64(),

@@ -197,10 +197,11 @@ pub fn scheduler_component(s: Option<&SchedulerStats>) -> Component {
         ),
         Some(s) => {
             let lag = format!(
-                "{} checks, {} running, poll lag p95 {}",
+                "{} checks, {} running, poll lag p95 {}, reload {}",
                 thousands(s.checks),
                 s.running,
-                ms(s.lag_p95_ms)
+                ms(s.lag_p95_ms),
+                ms(s.last_reload_ms)
             );
             let state = if s.lag_p95_ms > LAG_SLOW_MS { "slow" } else { "ok" };
             component("Scheduler", state, lag)
@@ -617,6 +618,8 @@ mod tests {
             lag_p99_ms: lag,
             lag_max_ms: lag,
             reload_errors: 0,
+            reloads: 0,
+            last_reload_ms: 0,
         }
     }
 
@@ -624,7 +627,7 @@ mod tests {
     fn components() {
         let ok = scheduler_component(Some(&sched(400)));
         assert_eq!(ok.state, "ok");
-        assert_eq!(ok.detail, "31,200 checks, 4 running, poll lag p95 400 ms");
+        assert_eq!(ok.detail, "31,200 checks, 4 running, poll lag p95 400 ms, reload 0 ms");
         assert_eq!(scheduler_component(Some(&sched(12_500))).state, "slow");
         assert!(
             scheduler_component(Some(&sched(12_500)))
