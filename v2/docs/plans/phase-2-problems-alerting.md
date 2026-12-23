@@ -68,7 +68,7 @@ Statuses: `todo`, `in progress (PR #n)`, `done`, `dropped (reason)`.
   and Disaster problem by their own media and hours, and the first to
   acknowledge claims it. On-call stays optional and off by default.
 - **Secrets.** Channel tokens, SMTP passwords, the Entra client secret and
-  the PRISM token are sealed with the existing secret key and never
+  the Zoho Desk OAuth tokens are sealed with the existing secret key and never
   returned by the API. They show as "set" or "not set".
 - **Outbound webhooks** never follow a redirect to another host and have a
   10 s timeout. A response body is read only up to 64 KiB, for the
@@ -124,7 +124,7 @@ Statuses: `todo`, `in progress (PR #n)`, `done`, `dropped (reason)`.
 | D10 | Acknowledge from the message: a signed, one-use, expiring ack link in email, Teams and Slack (with MFA if the session is old); Webex "ack" reply | D5, D8 | todo |
 | D11 | Webhooks out: problem and change events to any URL, signed with HMAC, with retries and the delivery log | D1 | todo |
 | D12 | Self-monitoring alert: Sentinel pings an outside dead-man's switch (a URL you choose, such as healthchecks.io or your own) so someone notices when Sentinel itself goes down | D1 | todo |
-| D13 | Ticketing connector layer, with PRISM as the first connector (contract in `docs/dev/prism-connector.md`): open, update, close and reopen; PRISM's assign, comment and close come back to Sentinel | D5 | todo |
+| D13 | Ticketing connector layer (vendor-neutral, ticket ids kept per problem), with Zoho Desk as the first connector (Zoho Desk API with OAuth): open one ticket per problem, route it to a department and assignee from host tags, update, close and reopen; assign, comment and close in Zoho Desk come back by webhook. PRISM follows in phase 8 on the same layer (owner, 2026-12-23) | D5 | todo |
 
 ### E. Pages
 
@@ -163,7 +163,7 @@ Statuses: `todo`, `in progress (PR #n)`, `done`, `dropped (reason)`.
 | ID | Task | Needs | Status |
 | --- | --- | --- | --- |
 | H1 | Exit test: a synthetic core switch with 40 children; pulling its uplink sends exactly one alert listing the suppressed hosts; an unacknowledged problem escalates at 10 minutes; the alert storm guard holds at 500 problems in one minute | D6, C4 | todo |
-| H2 | Phase security review: update the threat model (channels, webhooks, ack links, Entra, PRISM, script operations), `npm audit`, review sealed secrets | all | todo |
+| H2 | Phase security review: update the threat model (channels, webhooks, ack links, Entra, Zoho Desk, script operations), `npm audit`, review sealed secrets | all | todo |
 | H3 | Owner sign-off: walk through every phase 2 page in the homelab; update the "Phases" line in `v2/CLAUDE.md` | H1, H2 | todo |
 
 ## Order and parallel work
@@ -221,8 +221,10 @@ but they can slip to phase 3 without blocking the exit test.
    registration in an Entra tenant. Options: a free Microsoft 365 developer
    tenant for the homelab first, then your work tenant, or the work tenant
    straight away. Suggestion: the developer tenant first.
-5. **PRISM.** Is PRISM's side of the connector ready to test against, and
-   should it be phase 2 Must as written, or follow the exit test?
+5. **Zoho Desk.** Answered 2026-12-23: Zoho Desk is the first connector
+   (it is the desk in use today); PRISM moves to phase 8. Still open: a
+   Zoho Desk test portal or department to point Sentinel at while building,
+   and which department and assignee each tag routes to.
 6. **"Run a script" operations.** Running a script on the server when a
    problem opens is powerful, and it is risky on a tier-0 system.
    Suggestion: admins only, scripts only from one folder on the server
