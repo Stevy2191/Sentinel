@@ -165,6 +165,8 @@ pub struct HostStatus {
     pub is_sentinel: bool,
     /// In downtime now.
     pub in_downtime: bool,
+    /// People are told about its problems.
+    pub alerts: bool,
     /// Labels as `key:value`.
     pub labels: Vec<String>,
     /// How many match in its group, when grouped.
@@ -261,7 +263,7 @@ pub async fn hosts(
     // Only fixed text goes into the statement; values are bound.
     let sql = format!(
         "WITH {PLACES}, rows AS (
-            SELECT h.id, h.name, h.check_mode = 'self' AS is_sentinel, h.address AS inet, host(h.address) AS address, h.dns_name, h.folder_id,
+            SELECT h.id, h.name, h.check_mode = 'self' AS is_sentinel, h.alerts, h.address AS inet, host(h.address) AS address, h.dns_name, h.folder_id,
                    p.site_id, p.site,
                    CASE WHEN h.state <> 'enabled' THEN h.state
                         WHEN h.check_mode = 'none' THEN 'none'
@@ -305,7 +307,7 @@ pub async fn hosts(
                to_char(to_timestamp(since_s) AT TIME ZONE 'UTC', {TIME}) AS since,
                to_char(last_check AT TIME ZONE 'UTC', {TIME}) AS last_check, output,
                services, critical, warning, unknown, pending, is_sentinel,
-               downtime_at(id, '', now()) IS NOT NULL AS in_downtime,
+               downtime_at(id, '', now()) IS NOT NULL AS in_downtime, alerts,
                ARRAY(SELECT l.key || ':' || l.value FROM host_labels l
                      WHERE l.host_id = counted.id ORDER BY l.key) AS labels,
                {group_total} AS group_total, count(*) OVER () AS total

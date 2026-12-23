@@ -97,6 +97,10 @@ and problems change as usual. Only the `notify` flag on the events is off
 - A recovery is announced only if the opening was, and never while quiet.
   Nobody hears "recovered" about something they were not told of.
 
+The server passes every result as `suppressed`: `telling::settle` knows more
+(downtime, causes, parents) and is the one that lets problems go. See
+[one-outage-one-alert.md](one-outage-one-alert.md).
+
 ### 5. Silence is a result too
 
 `stale` returns an `Input` when nothing has come for
@@ -192,8 +196,8 @@ default).
 
 ## Not here yet
 
-- Nothing in the server gives UNREACHABLE (host parents, phases 2 and 6) or
-  uses `Thresholds`: today's probes compare with their own limits.
+- Nothing in the server uses `Thresholds`: today's probes compare with their
+  own limits.
 - Events with `notify: true` are not sent anywhere until alerting (phase
   2).
 - Trigger expressions and the tester (D9); forecasts (phase 3 and later).

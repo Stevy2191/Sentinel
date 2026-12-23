@@ -1,0 +1,49 @@
+# One outage, one alert
+
+When a switch dies, everything behind it stops answering. Sentinel tells you
+about the **switch**, not about the forty things behind it.
+
+## A host that is down
+
+When a host is down, problems with its services are **symptoms** of that.
+Nobody is told about them, and the problem of the host lists them. You do not
+have to set anything up for this.
+
+## Hosts behind other hosts
+
+Tell Sentinel what a host is reached through: its **parents**. For a server
+that is usually its switch, for a switch the core switch, for a branch office
+the router there.
+
+- When **all** its parents are down, the host is **Unreachable** instead of
+  down. It gets no problem of its own.
+- With two parents, such as two core switches, one that is up is enough: a
+  host that then does not answer is down itself.
+- A parent that is paused, disabled or has no check of its own is left out.
+
+You need the **Edit inventory** permission on a host to set its parents.
+A host cannot be behind itself.
+
+## Services that need other services
+
+A website may need a database on another server. Say so on the website's
+service (**depends on**), and while the database is **critical** nobody is
+told about the website.
+
+## Hosts you do not want to hear about
+
+Turn **alerts off** for a host, such as one in a lab. It is checked and
+counted as always, and can be a parent, but nobody is told about its
+problems. Turn alerts on again and you are told what is broken at that time.
+
+## What comes first?
+
+Checks run at different times, so a server is often found down before its
+switch. Sentinel then checks the switch **at once** and waits for the answer
+before it tells anyone. That takes seconds; after 5 minutes without an answer
+you are told anyway.
+
+When the switch is back, everything behind it is checked again first. Only
+what is **still broken then** is told.
+
+See also [Downtime](downtime.md), for work you planned.

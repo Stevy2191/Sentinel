@@ -411,40 +411,6 @@ pub async fn places(
     .await?)
 }
 
-/// Whether a host (`service` empty) or a service is in downtime at a time.
-pub async fn covered(
-    conn: &mut PgConnection,
-    host_id: i64,
-    service: &str,
-    at: i64,
-) -> Result<bool, StoreError> {
-    Ok(sqlx::query_scalar!(
-        r#"SELECT downtime_at($1, $2, to_timestamp($3::BIGINT)) IS NOT NULL AS "in!""#,
-        host_id,
-        service,
-        at
-    )
-    .fetch_one(&mut *conn)
-    .await?)
-}
-
-/// Open problems that were held back, whose downtime is over and that do not
-/// flap, are due to be told now (#23). Returns them.
-pub async fn release(conn: &mut PgConnection, now: i64) -> Result<Vec<i64>, StoreError> {
-    Ok(sqlx::query_scalar!(
-        "UPDATE problems p SET announced = true, held = false
-         WHERE p.closed_at IS NULL AND p.held
-           AND downtime_at(p.host_id, p.service, to_timestamp($1::BIGINT)) IS NULL
-           AND NOT EXISTS (SELECT 1 FROM check_status c
-                           WHERE p.trigger = '' AND c.host_id = p.host_id AND c.service = p.service
-                             AND (c.status->>'flapping')::bool)
-         RETURNING p.id",
-        now
-    )
-    .fetch_all(&mut *conn)
-    .await?)
-}
-
 /// Tells open pages of hosts whose downtime began or ended in `(since, now]`
 /// by the clock alone.
 pub async fn announce(conn: &mut PgConnection, since: i64, now: i64) -> Result<(), StoreError> {

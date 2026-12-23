@@ -1,0 +1,168 @@
+//! Host parents (migration 0033): the hosts a host is reached through.
+//! Developer notes: `v2/docs/dev/one-outage-one-alert.md`.
+
+use sqlx::PgConnection;
+
+use crate::StoreError;
+
+/// A host next to another.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Relative {
+    /// Id.
+    pub id: i64,
+    /// Name.
+    pub name: String,
+    /// Its folder.
+    pub folder_id: i64,
+    /// The state of its own check (`up`, `down`, `unreachable`, `pending`),
+    /// if it has one.
+    pub state: Option<String>,
+}
+
+/// Only one change at a time, so that two together cannot make a loop.
+pub async fn lock(conn: &mut PgConnection) -> Result<(), StoreError> {
+    sqlx::query!("SELECT pg_advisory_xact_lock(7333)")
+        .execute(&mut *conn)
+        .await?;
+    Ok(())
+}
+
+/// A host's parents, by name.
+pub async fn parents(conn: &mut PgConnection, host: i64) -> Result<Vec<Relative>, StoreError> {
+    Ok(sqlx::query_as!(
+        Relative,
+        r#"SELECT h.id, h.name, h.folder_id, lower(cs.state) AS state
+           FROM host_parents hp JOIN hosts h ON h.id = hp.parent_id
+           LEFT JOIN check_status cs ON cs.host_id = h.id AND cs.service = ''
+           WHERE hp.host_id = $1 ORDER BY lower(h.name)"#,
+        host
+    )
+    .fetch_all(&mut *conn)
+    .await?)
+}
+
+/// The hosts right behind a host, by name.
+pub async fn children(conn: &mut PgConnection, host: i64) -> Result<Vec<Relative>, StoreError> {
+    Ok(sqlx::query_as!(
+        Relative,
+        r#"SELECT h.id, h.name, h.folder_id, lower(cs.state) AS state
+           FROM host_parents hp JOIN hosts h ON h.id = hp.host_id
+           LEFT JOIN check_status cs ON cs.host_id = h.id AND cs.service = ''
+           WHERE hp.parent_id = $1 ORDER BY lower(h.name)"#,
+        host
+    )
+    .fetch_all(&mut *conn)
+    .await?)
+}
+
+/// Adds a parent.
+pub async fn add(conn: &mut PgConnection, host: i64, parent: i64) -> Result<(), StoreError> {
+    sqlx::query!(
+        "INSERT INTO host_parents (host_id, parent_id) VALUES ($1, $2) ON CONFLICT DO NOTHING",
+        host,
+        parent
+    )
+    .execute(&mut *conn)
+    .await?;
+    Ok(())
+}
+
+/// Takes one away.
+pub async fn remove(conn: &mut PgConnection, host: i64, parent: i64) -> Result<(), StoreError> {
+    sqlx::query!(
+        "DELETE FROM host_parents WHERE host_id = $1 AND parent_id = $2",
+        host,
+        parent
+    )
+    .execute(&mut *conn)
+    .await?;
+    Ok(())
+}
+
+/// Whether `parent` is the host itself or somewhere behind it, so that it
+/// cannot be its parent.
+pub async fn is_behind(conn: &mut PgConnection, parent: i64, host: i64) -> Result<bool, StoreError> {
+    Ok(sqlx::query_scalar!(
+        r#"WITH RECURSIVE down (id) AS (
+               SELECT $2::bigint
+               UNION
+               SELECT hp.host_id FROM down JOIN host_parents hp ON hp.parent_id = down.id
+           )
+           SELECT EXISTS (SELECT 1 FROM down WHERE id = $1) AS "x!""#,
+        parent,
+        host
+    )
+    .fetch_one(&mut *conn)
+    .await?)
+}
+
+/// Whether every parent of the host that says something is down.
+pub async fn cut_off(conn: &mut PgConnection, host: i64) -> Result<bool, StoreError> {
+    Ok(sqlx::query_scalar!(r#"SELECT host_cut_off($1) AS "x!""#, host)
+        .fetch_one(&mut *conn)
+        .await?)
+}
+
+/// A problem caused by another.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Symptom {
+    /// The problem.
+    pub id: i64,
+    /// Its host.
+    pub host_id: i64,
+    /// The host's name.
+    pub host: String,
+    /// Service; `""` for the host.
+    pub service: String,
+    /// Trigger; `""` for the check's own state.
+    pub trigger: String,
+    /// Severity.
+    pub severity: String,
+}
+
+/// The open problems a problem causes, in these folders, worst first.
+pub async fn symptoms(
+    conn: &mut PgConnection,
+    problem: i64,
+    scope: Option<&[i64]>,
+    limit: i64,
+) -> Result<Vec<Symptom>, StoreError> {
+    Ok(sqlx::query_as!(
+        Symptom,
+        r#"SELECT p.id, p.host_id, h.name AS host, p.service, p.trigger, p.shown_severity AS severity
+           FROM problems p JOIN hosts h ON h.id = p.host_id
+           WHERE p.root_id = $1 AND p.closed_at IS NULL AND ($2::bigint[] IS NULL OR h.folder_id = ANY($2))
+           ORDER BY array_position(ARRAY['disaster', 'high', 'average', 'warning', 'information'], p.shown_severity),
+                    lower(h.name), p.service, p.trigger LIMIT $3"#,
+        problem,
+        scope,
+        limit
+    )
+    .fetch_all(&mut *conn)
+    .await?)
+}
+
+/// The hosts that cannot be reached because of a host's open problem, in
+/// these folders, by name.
+pub async fn unreachable(
+    conn: &mut PgConnection,
+    problem: i64,
+    scope: Option<&[i64]>,
+    limit: i64,
+) -> Result<Vec<(i64, String)>, StoreError> {
+    Ok(sqlx::query!(
+        r#"SELECT h.id, h.name FROM problems p
+           CROSS JOIN LATERAL hosts_cut_off_by(p.host_id) AS c(id) JOIN hosts h ON h.id = c.id
+           WHERE p.id = $1 AND p.service = '' AND p.trigger = '' AND p.closed_at IS NULL
+             AND ($2::bigint[] IS NULL OR h.folder_id = ANY($2))
+           ORDER BY lower(h.name) LIMIT $3"#,
+        problem,
+        scope,
+        limit
+    )
+    .fetch_all(&mut *conn)
+    .await?
+    .into_iter()
+    .map(|r| (r.id, r.name))
+    .collect())
+}

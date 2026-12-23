@@ -150,6 +150,8 @@ pub struct HostStatusView {
     pub is_sentinel: bool,
     /// In downtime now: checks go on, nobody is told.
     pub in_downtime: bool,
+    /// People are told about its problems; `false`: it is only checked.
+    pub alerts: bool,
     /// Labels as `key:value`.
     pub labels: Vec<String>,
     /// The device's own web page.
@@ -196,6 +198,7 @@ impl From<HostStatus> for HostStatusView {
             },
             is_sentinel: h.is_sentinel,
             in_downtime: h.in_downtime,
+            alerts: h.alerts,
             labels: h.labels,
             web_link: None,
             group_total: h.group_total,

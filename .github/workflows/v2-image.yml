@@ -17,7 +17,10 @@ permissions:
 
 concurrency:
   group: v2-image-${{ github.ref }}
-  cancel-in-progress: true
+  # On v2 a build that has begun is finished and published, or merges in quick
+  # succession would keep new images from ever coming out; of those waiting
+  # only the newest runs.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   image:

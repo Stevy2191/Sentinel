@@ -33,6 +33,8 @@ pub struct Filter<'a> {
     /// Only those in downtime (closed ones: that opened in one), or only the
     /// others.
     pub in_downtime: Option<bool>,
+    /// Only symptoms of other problems, or without them.
+    pub symptoms: Option<bool>,
     /// Only those open at some time in the last this many hours.
     pub hours: Option<i32>,
     /// Only this one.
@@ -114,6 +116,16 @@ pub struct Row {
     pub downtime_id: Option<i64>,
     /// Until when.
     pub downtime_until: Option<String>,
+    /// The problem that causes this one.
+    pub root_id: Option<i64>,
+    /// That one's host.
+    pub root_host_id: Option<i64>,
+    /// The host's name.
+    pub root_host: Option<String>,
+    /// Open problems this one causes.
+    pub symptoms: i64,
+    /// Hosts that cannot be reached because of it.
+    pub hosts_cut_off: i64,
     /// It opened in downtime.
     pub opened_in_downtime: bool,
     /// Ticket at the service desk.
@@ -126,7 +138,7 @@ pub struct Row {
 
 // $1 scope, $2 folder, $3 text, $4 open, $5 hosts, $6 service, $7 acked,
 // $8 suppressed, $9 hours, $10 id,
-// $11 in downtime.
+// $11 in downtime, $12 symptoms.
 const WHERE: &str = "($1::bigint[] IS NULL OR h.folder_id = ANY($1))
       AND ($2::bigint IS NULL OR h.folder_id IN (SELECT id FROM below))
       AND ($3::text IS NULL OR h.name ILIKE $3 OR p.service ILIKE $3 OR p.trigger ILIKE $3
@@ -140,7 +152,8 @@ const WHERE: &str = "($1::bigint[] IS NULL OR h.folder_id = ANY($1))
       AND ($10::bigint IS NULL OR p.id = $10)
       AND ($11::bool IS NULL OR (CASE WHEN p.closed_at IS NULL
                                       THEN downtime_at(p.host_id, p.service, now())
-                                      ELSE p.downtime_id END IS NOT NULL) = $11)";
+                                      ELSE p.downtime_id END IS NOT NULL) = $11)
+      AND ($12::bool IS NULL OR (p.root_id IS NOT NULL) = $12)";
 
 const FROM: &str = "problems p
      JOIN hosts h ON h.id = p.host_id
@@ -164,6 +177,7 @@ macro_rules! bound {
             .bind($f.hours)
             .bind($f.id)
             .bind($f.in_downtime)
+            .bind($f.symptoms)
     };
 }
 
@@ -190,8 +204,8 @@ pub async fn page(
         "WITH {PLACES}, page AS (
             SELECT row_number() OVER (ORDER BY {order}) AS n, p.id, p.host_id, h.name AS host,
                    pl.site_id, pl.site, s.id AS service_id, greatest({seconds}, 0)::bigint AS seconds
-            FROM {FROM} WHERE {WHERE} AND ($12::text[] IS NULL OR p.shown_severity = ANY($12))
-            ORDER BY {order} LIMIT $13 OFFSET $14
+            FROM {FROM} WHERE {WHERE} AND ($13::text[] IS NULL OR p.shown_severity = ANY($13))
+            ORDER BY {order} LIMIT $14 OFFSET $15
         )
         SELECT page.id, page.host_id, page.host, page.site_id, page.site, page.service_id, page.seconds,
                p.service, p.trigger, t.id AS trigger_id, coalesce(t.manual_close, false) AS manual_close,
@@ -208,11 +222,16 @@ pub async fn page(
                CASE WHEN p.suppressed_until > now()
                     THEN to_char(p.suppressed_until AT TIME ZONE 'UTC', {TIME}) END AS suppressed_until,
                dt.id AS downtime_id, to_char(dt.ends_at AT TIME ZONE 'UTC', {TIME}) AS downtime_until,
+               p.root_id, rh.id AS root_host_id, rh.name AS root_host,
+               (SELECT count(*) FROM problems y WHERE y.root_id = p.id AND y.closed_at IS NULL) AS symptoms,
+               CASE WHEN p.closed_at IS NULL AND p.service = '' AND p.trigger = ''
+                    THEN (SELECT count(*) FROM hosts_cut_off_by(p.host_id)) ELSE 0 END AS hosts_cut_off,
                p.downtime_id IS NOT NULL AS opened_in_downtime, p.ticket, p.ticket_url,
                (SELECT count(*) FROM problem_events e WHERE e.problem_id = p.id AND e.kind = 'comment') AS comments
         FROM page JOIN problems p ON p.id = page.id
         LEFT JOIN triggers t ON p.trigger <> '' AND t.host_id = p.host_id AND t.name = p.trigger
         LEFT JOIN check_status cs ON cs.host_id = p.host_id AND cs.service = p.service
+        LEFT JOIN problems r ON r.id = p.root_id LEFT JOIN hosts rh ON rh.id = r.host_id
         LEFT JOIN downtimes dt ON p.closed_at IS NULL AND dt.id = downtime_at(p.host_id, p.service, now())
         ORDER BY page.n"
     );

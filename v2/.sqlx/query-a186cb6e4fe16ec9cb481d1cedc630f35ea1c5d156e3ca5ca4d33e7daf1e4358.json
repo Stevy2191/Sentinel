@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO host_parents (host_id, parent_id)\n         SELECT $2, parent_id FROM host_parents WHERE host_id = $1 ON CONFLICT DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "a186cb6e4fe16ec9cb481d1cedc630f35ea1c5d156e3ca5ca4d33e7daf1e4358"
+}

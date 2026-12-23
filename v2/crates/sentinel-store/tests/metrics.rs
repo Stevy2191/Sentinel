@@ -192,6 +192,8 @@ const NO_RETENTION: &[(&str, &str)] = &[
     ("downtimes", "as big as what people plan"),
     ("downtime_targets", "as big as what people plan"),
     ("downtime_hosts", "one per downtime and host; reports need them"),
+    ("host_parents", "configuration"),
+    ("service_dependencies", "configuration"),
     ("host_groups", "configuration"),
     ("host_group_conditions", "configuration"),
     ("host_group_hosts", "configuration"),
