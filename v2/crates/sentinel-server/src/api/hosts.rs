@@ -21,6 +21,7 @@ use crate::hosts::{
     CheckMode, CheckTarget, CloneInput, HostError, HostFilter, HostInput, HostState, HostView, Hosts, Link,
     PauseView,
 };
+use crate::services::{ServiceInput, ServiceView, Services};
 
 /// The `/api/v2/hosts` routes.
 pub fn routes() -> Router<AppState> {
@@ -47,6 +48,8 @@ fn host_error(e: HostError) -> ApiError {
         HostError::Invalid(field, msg) => field_error(field, &msg),
         HostError::NameTaken => ApiError::Conflict(e.to_string()),
         HostError::NotYours => ApiError::Forbidden,
+        HostError::Services(fields) => ApiError::Validation(fields),
+        HostError::Service(why) => ApiError::internal(why),
         HostError::Store(e) => ApiError::internal(e),
     }
 }
@@ -123,6 +126,20 @@ pub struct NewHostRequest {
     /// Its fields.
     #[serde(flatten)]
     pub host: HostRequest,
+    /// Services to add with it, at most 50. All or nothing: when one is
+    /// wrong, `services.<n>.<field>` says what, and nothing is added.
+    #[serde(default)]
+    pub services: Vec<ServiceInput>,
+}
+
+/// A new host with its services.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct NewHostView {
+    /// The host.
+    #[serde(flatten)]
+    pub host: HostView,
+    /// The services added with it. A push check's address is only here.
+    pub services: Vec<ServiceView>,
 }
 
 fn root() -> i64 {
@@ -190,7 +207,7 @@ pub async fn list(
     post, path = "/api/v2/hosts", tag = "hosts",
     request_body = NewHostRequest,
     responses(
-        (status = 201, description = "Created", body = HostView),
+        (status = 201, description = "Created, with its services", body = NewHostView),
         (status = 409, description = "Name taken", body = super::ErrorBody),
         (status = 422, description = "A field is wrong", body = super::ErrorBody),
     )
@@ -199,19 +216,23 @@ pub async fn create(
     State(state): State<AppState>,
     user: Caller,
     ApiJson(body): ApiJson<NewHostRequest>,
-) -> Result<(StatusCode, Json<HostView>), ApiError> {
+) -> Result<(StatusCode, Json<NewHostView>), ApiError> {
     user.require(Permission::InventoryEdit)?;
-    let view = Hosts::new(state.store)
-        .create(
+    let maker = Services::new(state.store.clone(), state.settings.key_ring());
+    let (host, services) = Hosts::new(state.store.clone())
+        .create_with_services(
             &user.access,
             body.folder_id,
             &body.host.into(),
+            (&maker, &body.services),
             &user.actor(),
             &user.origin(),
         )
         .await
         .map_err(host_error)?;
-    Ok((StatusCode::CREATED, Json(view)))
+    // Its first results should not wait for the next reload.
+    super::services::nudge(&state).await;
+    Ok((StatusCode::CREATED, Json(NewHostView { host, services })))
 }
 
 /// One host.
