@@ -8,6 +8,7 @@
 //!   `/api/v2/openapi.json` describes the whole API. A test checks that
 //!   every documented path is served.
 
+pub mod audit;
 pub mod auth;
 pub mod error;
 pub mod folders;
@@ -164,6 +165,9 @@ pub struct AppState {
         services::remove,
         services::new_push_token,
         system::read,
+        audit::list,
+        audit::export,
+        audit::verify,
         settings::list,
         settings::change,
         settings::test_mail,
@@ -315,6 +319,8 @@ pub struct AppState {
         crate::accounts::passkeys::PasskeyInfo,
         crate::accounts::mfa::MfaStatus,
         crate::accounts::mfa::TotpSetup,
+        audit::AuditView,
+        audit::VerifyView,
         settings::SettingView,
         settings::SettingsChange,
         settings::TestMailRequest,
@@ -376,6 +382,7 @@ pub struct AppState {
         (name = "hosts", description = "Hosts, their state and settings overridden on a host"),
         (name = "services", description = "The checks on a host: add, edit, pause and remove"),
         (name = "system", description = "Sentinel's own health"),
+        (name = "audit", description = "The audit log"),
         (name = "settings", description = "Server settings"),
         (name = "triggers", description = "Expressions over metrics that open and close problems"),
         (name = "push", description = "Pings from cron jobs, backups and scripts to their push checks (no sign-in: the URL token is the credential)"),
@@ -414,6 +421,7 @@ pub fn routes() -> Router<AppState> {
         .nest("/services", services::routes())
         .nest("/triggers", triggers::routes())
         .nest("/system", system::routes())
+        .nest("/audit", audit::routes())
         .nest("/settings", settings::routes())
         .nest("/push", push::routes())
         .nest("/setup", setup::routes())

@@ -359,6 +359,100 @@ pub async fn record_change(
     })
 }
 
+/// Which audit entries.
+#[derive(Debug, Clone, Default)]
+pub struct AuditFilter {
+    /// Text in the actor, action, object or address (any case).
+    pub search: Option<String>,
+    /// First parts of the action, e.g. `auth` for every sign-in event.
+    pub kinds: Option<Vec<String>>,
+    /// Only `failure` and `denied`.
+    pub refused: bool,
+    /// From this moment on (RFC 3339).
+    pub since: Option<String>,
+    /// Only entries before this position (for the next page).
+    pub before: Option<i64>,
+}
+
+/// An audit entry for people to read.
+#[derive(Debug, Clone, PartialEq)]
+pub struct AuditEntry {
+    /// Position in the chain; higher is newer.
+    pub seq: i64,
+    /// When (RFC 3339, UTC).
+    pub at: String,
+    /// `user`, `token`, `system` or another actor kind.
+    pub actor_kind: String,
+    /// Who, by the name they had then.
+    pub actor: String,
+    /// What, e.g. `host.update`.
+    pub action: String,
+    /// `success`, `failure` or `denied`.
+    pub outcome: String,
+    /// Kind of object.
+    pub target_type: Option<String>,
+    /// Its id.
+    pub target_id: Option<String>,
+    /// Its name then, where the change recorded one.
+    pub target_name: Option<String>,
+    /// Address it came from.
+    pub source_ip: Option<String>,
+    /// More about it.
+    pub detail: Value,
+    /// Fields changed: `[{path, before, after}]`; empty for other events.
+    pub diff: Value,
+}
+
+/// Audit entries, newest first.
+pub async fn list(
+    conn: &mut PgConnection,
+    filter: &AuditFilter,
+    limit: i64,
+) -> Result<Vec<AuditEntry>, StoreError> {
+    let search = filter.search.as_deref().map(str::trim).filter(|s| !s.is_empty());
+    let rows = sqlx::query_as!(
+        AuditEntry,
+        r#"SELECT a.chain_seq AS seq,
+                  to_char(a.at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS "at!",
+                  a.actor_kind::text AS "actor_kind!", a.actor_name AS actor, a.action, a.outcome,
+                  a.target_type, a.target_id, nullif(n.name, '') AS target_name,
+                  host(a.source_ip) AS source_ip, a.detail, coalesce(c.diff, '[]') AS "diff!"
+           FROM audit_log a
+           LEFT JOIN config_changes c
+             ON c.id = CASE WHEN jsonb_typeof(a.detail->'change_id') = 'number'
+                            THEN (a.detail->>'change_id')::bigint END
+           LEFT JOIN users u ON a.target_type IN ('user', 'user_access') AND u.id::text = a.target_id
+           LEFT JOIN hosts th ON a.target_type = 'host' AND th.id::text = a.target_id
+           LEFT JOIN folders tf ON a.target_type = 'folder' AND tf.id::text = a.target_id
+           LEFT JOIN hosts h ON a.target_type IN ('service', 'host_setting')
+                            AND h.id::text = coalesce(c.after, c.before)->>'host_id'
+           CROSS JOIN LATERAL (
+               SELECT concat_ws(' on ', coalesce(c.after->>'name', c.before->>'name',
+                                                 c.after->>'key', c.before->>'key',
+                                                 c.after->>'username', a.detail->>'host',
+                                                 a.detail->>'name', u.username, th.name, tf.name),
+                                h.name) AS name) n
+           WHERE ($1::bigint IS NULL OR a.chain_seq < $1)
+             AND ($2::text[] IS NULL OR split_part(a.action, '.', 1) = ANY($2))
+             AND (NOT $3 OR a.outcome <> 'success')
+             AND ($4::text IS NULL OR a.at >= $4::text::timestamptz)
+             AND ($5::text IS NULL
+                  OR strpos(lower(concat_ws(' ', a.actor_name, a.action, a.target_type, a.target_id,
+                                            n.name, host(a.source_ip))), lower($5)) > 0)
+           ORDER BY a.chain_seq DESC
+           LIMIT $6"#,
+        filter.before,
+        filter.kinds.as_deref(),
+        filter.refused,
+        filter.since,
+        search,
+        limit,
+    )
+    .fetch_all(&mut *conn)
+    .await?;
+    Ok(rows)
+}
+
 /// A break in the audit chain.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ChainBreak {

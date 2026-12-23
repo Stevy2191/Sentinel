@@ -916,3 +916,112 @@ async fn settings_are_changed_together_and_secrets_stay_secret() -> Result<()> {
     assert_eq!(r.status, StatusCode::FORBIDDEN, "{}", r.body);
     Ok(())
 }
+
+/// The audit log: names, filters, pages, export and who may read it.
+#[tokio::test]
+async fn the_audit_log_can_be_read_and_checked() -> Result<()> {
+    let Some(db) = TestDb::migrated().await? else {
+        return Ok(());
+    };
+    let (state, _) = state(&db).await?;
+    let (_, mut noc) = admin(&state).await?;
+    let (hq, annex, hq_host, _) = sites(&mut noc).await?;
+    let r = noc
+        .send(
+            "PUT",
+            &format!("/api/v2/hosts/{hq_host}"),
+            Some(json!({"name": "core-sw-01b", "address": "10.20.0.2"})),
+        )
+        .await?;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+
+    let r = noc.send("GET", "/api/v2/audit", None).await?;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    let first = &r.body[0];
+    assert_eq!(first["action"], "host.update");
+    assert_eq!(first["actor"], "noc");
+    assert_eq!(first["target_name"], "core-sw-01b");
+    assert_eq!(first["source_ip"], "10.20.1.50");
+    let renamed = first["diff"].as_array().is_some_and(|d| {
+        d.iter()
+            .any(|c| c["path"] == "name" && c["before"] == "core-sw-01")
+    });
+    assert!(renamed, "{first}");
+    let all = r.body.as_array().map_or(0, Vec::len);
+
+    // Pages follow each other without gaps.
+    let mut seen = 0;
+    let mut before = String::new();
+    loop {
+        let r = noc
+            .send("GET", &format!("/api/v2/audit?limit=4{before}"), None)
+            .await?;
+        let rows = r.body.as_array().cloned().unwrap_or_default();
+        let Some(last) = rows.last() else { break };
+        seen += rows.len();
+        before = format!("&before={}", last["seq"]);
+    }
+    assert_eq!(seen, all);
+
+    for (query, some) in [
+        ("kind=sign_in", true),
+        ("kind=organizing&search=annex", true),
+        ("kind=hosts&search=annex-only", false),
+        ("search=10.20.1.50", true),
+        ("search=100%25", false),
+        ("refused=true", false),
+        ("hours=1", true),
+    ] {
+        let r = noc.send("GET", &format!("/api/v2/audit?{query}"), None).await?;
+        assert_eq!(r.status, StatusCode::OK, "{query}: {}", r.body);
+        assert_eq!(
+            r.body.as_array().is_some_and(|a| !a.is_empty()),
+            some,
+            "{query}: {}",
+            r.body
+        );
+    }
+    let r = noc.send("GET", "/api/v2/audit?kind=nope", None).await?;
+    assert_eq!(r.status, StatusCode::BAD_REQUEST, "{}", r.body);
+
+    // A download is an event itself.
+    let r = noc.send("GET", "/api/v2/audit/export.csv", None).await?;
+    assert_eq!(r.status, StatusCode::OK);
+    let r = noc.send("GET", "/api/v2/audit?limit=1", None).await?;
+    assert_eq!(r.body[0]["action"], "audit.export");
+
+    let r = noc.send("POST", "/api/v2/audit/verify", None).await?;
+    assert_eq!(r.body["intact"], true, "{}", r.body);
+    assert_eq!(r.body["entries"].as_i64(), i64::try_from(all + 1).ok());
+
+    // It takes the permission, everywhere: the log is about all sites.
+    let role = noc
+        .id(
+            "POST",
+            "/api/v2/roles",
+            json!({"name": "Auditor", "permissions": ["audit.view"]}),
+        )
+        .await?;
+    let id = account(&state, "auditor").await?;
+    for (body, status) in [
+        (json!({"role_id": 3}), StatusCode::FORBIDDEN),
+        (json!({"role_id": role, "scope": [annex]}), StatusCode::FORBIDDEN),
+        (json!({"role_id": role}), StatusCode::OK),
+    ] {
+        let r = noc
+            .send("PUT", &format!("/api/v2/users/{id}/access"), Some(body.clone()))
+            .await?;
+        assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+        let mut a = sign_in(&state, "auditor").await?;
+        for (method, path) in [
+            ("GET", "/api/v2/audit"),
+            ("GET", "/api/v2/audit/export.csv"),
+            ("POST", "/api/v2/audit/verify"),
+        ] {
+            let r = a.send(method, path, None).await?;
+            assert_eq!(r.status, status, "{body} {path}: {}", r.body);
+        }
+    }
+    let _ = hq;
+    Ok(())
+}
