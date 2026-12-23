@@ -1,0 +1,45 @@
+import { createContext, useContext } from 'react'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { api } from '../api/client'
+import type { Me, Permission } from '../api/types'
+
+export const MeContext = createContext<Me | null>(null)
+
+/** The signed-in user. Only inside the session gate. */
+export function useMe(): Me {
+  const me = useContext(MeContext)
+  if (!me) throw new Error('useMe must be used inside <SessionGate>')
+  return me
+}
+
+/** Whether the user holds a permission anywhere. Only decides what is shown:
+ * the server checks every request itself. */
+export function can(me: Me, permission: Permission): boolean {
+  return me.access.admin || me.access.permissions.includes(permission)
+}
+
+/** Signs out and forgets everything this browser tab had loaded. */
+export function useSignOut() {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: () => api<void>('POST', '/auth/sign-out'),
+    onSuccess: () => {
+      // A full page load: nothing of the old session stays in memory.
+      client.clear()
+      window.location.assign('/login')
+    },
+  })
+}
+
+/** Where to go after signing in: a path on this site, never another one. */
+export function safeNext(next: string | null): string {
+  if (!next || !next.startsWith('/')) return '/'
+  try {
+    const url = new URL(next, 'http://sentinel.invalid')
+    if (url.origin !== 'http://sentinel.invalid') return '/'
+    const path = url.pathname + url.search + url.hash
+    return path.startsWith('//') || url.pathname === '/login' ? '/' : path
+  } catch {
+    return '/'
+  }
+}
