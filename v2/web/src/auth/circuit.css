@@ -1,0 +1,53 @@
+/* Taller than the window, so its middle is the card's: the logo above the
+   card pushes that about 60px below the window's middle. */
+.circuit-drawing {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: calc(100% + 120px);
+}
+
+.circuit-lines {
+  stroke: rgb(var(--brand) / 0.2);
+  stroke-width: 1.25;
+}
+.circuit-lines circle { fill: rgb(var(--bg)); }
+
+.circuit-ghost {
+  position: absolute;
+  inset-inline: 0;
+  bottom: -0.2em;
+  text-align: center;
+  white-space: nowrap;
+  font-size: 23vw;
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: -0.04em;
+  color: rgb(var(--brand) / 0.06);
+}
+
+/* A signal is a short dash moved along its line. Lines count as 1000 long
+   whatever their real length, so one animation fits all of them. */
+.circuit-signals {
+  display: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+}
+.circuit-tail { stroke-width: 1.5; stroke-dasharray: 110 2000; stroke-opacity: 0.35; }
+.circuit-head { stroke-width: 2.25; stroke-dasharray: 22 2000; stroke-opacity: 0.9; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .circuit-signals { display: block; will-change: transform; }
+  .circuit-tail { animation: circuit-tail 16s linear infinite both; }
+  .circuit-head { animation: circuit-head 16s linear infinite both; }
+}
+
+/* Both fronts travel together: offset = dash length - distance. */
+@keyframes circuit-tail {
+  from { stroke-dashoffset: 111; }
+  30%, to { stroke-dashoffset: -1001; }
+}
+@keyframes circuit-head {
+  from { stroke-dashoffset: 23; }
+  30%, to { stroke-dashoffset: -1089; }
+}

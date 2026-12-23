@@ -32,6 +32,14 @@ test.describe('signing in', () => {
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Hosts')
   })
 
+  test('the background moves, and stands still for less motion', async ({ page }) => {
+    const moving = () => page.getByTestId('circuit').evaluate((el) => el.getAnimations({ subtree: true }).length)
+    await page.goto('/login')
+    await expect.poll(moving).toBeGreaterThan(0)
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    await expect.poll(moving).toBe(0)
+  })
+
   test('says only that it failed', async ({ page }) => {
     await page.goto('/login')
     await page.getByLabel('Username').fill('nobody')

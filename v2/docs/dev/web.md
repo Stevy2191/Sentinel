@@ -56,6 +56,11 @@ without changing the address, because the half-signed-in session is only
 good for the second step. An unfinished setup (`GET /setup` says
 `continue`) resumes at step 2 after the admin signs in.
 
+- `AuthLayout` draws `CircuitBackground` behind the card: faint lines that
+  carry signals to it, and the name as a ghost. The lines are data in
+  `circuit.ts`, the motion is CSS only (`circuit.css`, no timers), and it
+  stands still under `prefers-reduced-motion`. First-run setup keeps a plain
+  background.
 - Tokens in emailed links are after the `#`, so they never reach a server
   log; `useLinkToken` reads one and removes it from the address.
 - The QR code is drawn in the page (`uqr`, SVG): the secret never leaves it.

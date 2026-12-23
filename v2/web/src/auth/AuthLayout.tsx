@@ -2,6 +2,7 @@ import type { ReactNode } from 'react'
 import { Logo } from '../app/Logo'
 import { usePageTitle } from '../app/page-title'
 import { cx } from '../ui'
+import { CircuitBackground } from './CircuitBackground'
 
 export interface AuthLayoutProps {
   /** Tab title, and the heading unless `heading` is given. */
@@ -17,10 +18,11 @@ export interface AuthLayoutProps {
 export function AuthLayout({ title, heading = title, children, footer, wide }: AuthLayoutProps) {
   usePageTitle(title)
   return (
-    <div className="h-full overflow-y-auto">
+    <div className="isolate h-full overflow-y-auto">
+      <CircuitBackground />
       <main className={cx('mx-auto flex min-h-full flex-col justify-center gap-6 px-4 py-10', wide ? 'max-w-3xl' : 'max-w-sm')}>
         <div className="flex justify-center">
-          <Logo size={72} />
+          <Logo size={104} stacked />
         </div>
         <section className="rounded-xl border border-line bg-surface p-6">
           <h1 className={heading === null ? 'sr-only' : 'mb-4 text-lg font-semibold'}>{heading ?? title}</h1>
