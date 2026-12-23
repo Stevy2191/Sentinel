@@ -1,0 +1,203 @@
+import { readFileSync } from 'node:fs'
+import type { Page } from '@playwright/test'
+import { expect, test } from './test'
+import { sql } from './seed'
+
+const rows = (page: Page, name: string) => page.getByRole('table', { name }).locator('tbody tr:not(:has(th))')
+
+test.describe('hosts', () => {
+  test('lists the worst first, fills the page and counts all', async ({ page }) => {
+    const errors: string[] = []
+    page.on('console', (m) => m.type() === 'error' && errors.push(m.text()))
+    await page.goto('/hosts')
+    const first = rows(page, 'Hosts').first()
+    await expect(first).toContainText('DOWN')
+    await expect(first).toContainText('annex-dist-01')
+    await expect(first).toContainText('2 CRIT')
+    await expect(page.getByText('1–16 of 16 hosts')).toBeVisible()
+    const gap = await page.evaluate(() => {
+      const main = document.querySelector('main')
+      const footer = main?.querySelector('footer')
+      return main && footer ? main.getBoundingClientRect().bottom - footer.getBoundingClientRect().bottom : -1
+    })
+    expect(gap).toBeGreaterThanOrEqual(0)
+    expect(gap).toBeLessThan(40)
+    expect(errors).toEqual([])
+  })
+
+  test('keeps filters and sorting in the address', async ({ page }) => {
+    await page.goto('/hosts')
+    await page.getByRole('searchbox').fill('annex')
+    await expect(page).toHaveURL('/hosts?q=annex')
+    await page.getByLabel('State', { exact: true }).selectOption({ label: 'State: unreachable' })
+    await expect(rows(page, 'Hosts')).toHaveCount(2)
+    await page.getByRole('button', { name: 'Host', exact: true }).click()
+    await page.getByRole('button', { name: 'Host', exact: true }).click()
+    await expect(page).toHaveURL('/hosts?q=annex&state=unreachable&sort=name&dir=desc')
+    await expect(rows(page, 'Hosts').first()).toContainText('annex-fs-01')
+    await page.reload()
+    await expect(rows(page, 'Hosts').first()).toContainText('annex-fs-01')
+    await page.getByRole('link', { name: 'annex-fs-01' }).click()
+    await expect(rows(page, 'Services')).toHaveCount(2)
+    await page.goBack()
+    await expect(page.getByRole('searchbox')).toHaveValue('annex')
+  })
+
+  test('groups by site, the one in trouble first', async ({ page }) => {
+    await page.goto('/hosts')
+    const heads = page.getByRole('table', { name: 'Hosts' }).locator('tbody th')
+    await expect(heads).toHaveText(['Annex3', 'Data center5', 'HQ8'])
+    await page.getByLabel('Group by').selectOption({ label: 'Group by: nothing' })
+    await expect(heads).toHaveCount(0)
+    await expect(page).toHaveURL('/hosts?group=none')
+  })
+
+  test('filters by tag and downloads what matches', async ({ page }) => {
+    await page.goto('/hosts')
+    await page.getByRole('button', { name: 'Tags: any' }).click()
+    await page.getByRole('dialog', { name: 'Filter by tag' }).getByLabel('Environment').selectOption({ index: 2 })
+    await expect(page.getByRole('heading', { name: 'No host matches' })).toBeVisible()
+    await page.goto('/hosts?q=annex')
+    await expect(rows(page, 'Hosts')).toHaveCount(3)
+    const download = page.waitForEvent('download')
+    await page.getByRole('link', { name: 'Export CSV' }).click()
+    const file = await download
+    expect(file.suggestedFilename()).toBe('hosts.csv')
+    expect(readFileSync(await file.path(), 'utf8').trim().split('\r\n')).toHaveLength(4)
+  })
+
+  test('changes many hosts after a preview', async ({ page }) => {
+    await page.goto('/hosts?q=ahv')
+    await page.getByRole('checkbox', { name: 'Select ahv-01' }).check()
+    await expect(page.getByText('1 selected')).toBeVisible()
+    await page.getByRole('checkbox', { name: 'Select every row on this page' }).check()
+    await page.getByRole('button', { name: 'Bulk edit' }).click()
+    const dialog = page.getByRole('dialog', { name: 'Change 2 hosts' })
+    await expect(dialog.getByRole('button', { name: 'Preview' })).toBeDisabled()
+    await dialog.getByLabel('Set labels').fill('cluster')
+    await expect(dialog.getByText('is not a label')).toBeVisible()
+    const cluster = `c${Date.now()}`
+    await dialog.getByLabel('Set labels').fill(`cluster:${cluster}`)
+    await dialog.getByLabel('Setting', { exact: true }).selectOption({ label: 'Check every' })
+    await dialog.getByLabel('Seconds').fill('5')
+    await dialog.getByRole('button', { name: 'Preview' }).click()
+    await dialog.getByLabel('Seconds').fill('120')
+    await dialog.getByRole('button', { name: 'Preview' }).click()
+    const check = page.getByRole('dialog', { name: 'Check what changes' })
+    await expect(check.getByText(cluster)).toHaveCount(2)
+    await check.getByRole('button', { name: 'Apply' }).click()
+    await expect(page.getByText('2 hosts changed')).toBeVisible()
+    await expect(rows(page, 'Hosts').first()).toContainText(`cluster:${cluster}`)
+  })
+
+  test('says so when nothing matches', async ({ page }) => {
+    await page.goto('/hosts?q=nothing-like-this')
+    await expect(page.getByRole('heading', { name: 'No host matches' })).toBeVisible()
+    await page.getByRole('button', { name: 'Show all hosts' }).click()
+    await expect(rows(page, 'Hosts')).toHaveCount(16)
+    await expect(page.getByRole('searchbox')).toHaveValue('')
+  })
+
+  test('hides a column and remembers it', async ({ page }) => {
+    await page.goto('/hosts?group=none')
+    await page.getByRole('button', { name: 'Columns' }).click()
+    await page.getByRole('checkbox', { name: 'Site' }).uncheck()
+    await page.keyboard.press('Escape')
+    await page.reload()
+    await expect(rows(page, 'Hosts')).toHaveCount(16)
+    await expect(page.getByRole('columnheader', { name: 'Site' })).toHaveCount(0)
+  })
+
+  test('shows cards on a phone', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 })
+    await page.goto('/hosts')
+    await expect(page.getByRole('list', { name: 'Hosts' }).getByRole('listitem').first()).toContainText('annex-dist-01')
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0)
+  })
+})
+
+test.describe('services', () => {
+  test('shows a graph of the last day at a service', async ({ page }) => {
+    await page.goto('/services?q=web-01')
+    await page.getByRole('button', { name: 'Website' }).hover()
+    const graph = page.getByRole('tooltip')
+    await expect(graph.getByRole('img', { name: /Response time: .* ms at the end/ })).toBeVisible()
+    await page.mouse.move(0, 0)
+    await expect(graph).toBeHidden()
+    await page.getByRole('button', { name: 'Ping' }).focus()
+    await expect(graph.getByRole('img')).toHaveCount(2)
+    await page.keyboard.press('Escape')
+    await expect(graph).toBeHidden()
+  })
+
+  test('saves, opens and deletes a view', async ({ page }) => {
+    await page.goto('/services?state=critical&sort=host')
+    await expect(rows(page, 'Services').first()).toContainText('CRIT')
+    await page.getByRole('button', { name: /^View:/ }).click()
+    await page.getByLabel('Save what you see as').fill('Broken things')
+    await page.getByRole('button', { name: 'Save view' }).click()
+    await expect(page.getByRole('button', { name: 'View: Broken things' })).toBeVisible()
+    await page.getByRole('button', { name: 'Default', exact: true }).click()
+    await expect(page).toHaveURL('/services')
+    await page.getByRole('button', { name: 'View: Default' }).click()
+    await page.getByRole('button', { name: 'Broken things', exact: true }).click()
+    await expect(page).toHaveURL('/services?state=critical&sort=host')
+    await page.getByRole('button', { name: /^View:/ }).click()
+    await page.getByRole('button', { name: 'Delete the view Broken things' }).click()
+    await expect(page.getByRole('button', { name: 'View: Unsaved' })).toBeVisible()
+  })
+
+  test('shows a change without reloading', async ({ page }) => {
+    const set = (state: string) =>
+      sql(`UPDATE check_status SET state = '${state}', output = '${state}: said the test.'
+           WHERE service = 'SSH' AND host_id = (SELECT id FROM hosts WHERE name = 'backup-01')`)
+    set('OK')
+    await page.goto('/services?q=backup-01')
+    const row = rows(page, 'Services').filter({ hasText: 'SSH' })
+    await expect(row).toContainText('OK')
+    await expect(page.getByText('Live', { exact: true })).toBeVisible()
+    set('CRITICAL')
+    await expect(row).toContainText('CRITICAL: said the test.', { timeout: 10_000 })
+    set('OK')
+    await expect(row).toContainText('OK: said the test.', { timeout: 10_000 })
+  })
+
+  test('pauses in a hidden tab and catches up', async ({ page }) => {
+    let streams = 0
+    let loads = 0
+    page.on('request', (r) => {
+      if (r.url().endsWith('/api/v2/live')) streams++
+      if (r.url().includes('/status/services?')) loads++
+    })
+    const setHidden = (hidden: boolean) =>
+      page.evaluate((h) => {
+        Object.defineProperty(document, 'hidden', { configurable: true, get: () => h })
+        document.dispatchEvent(new Event('visibilitychange'))
+      }, hidden)
+    await page.goto('/services?q=fs-02')
+    await expect(page.getByText('Live', { exact: true })).toBeVisible()
+    const closed = page.waitForEvent('requestfailed', (r) => r.url().endsWith('/api/v2/live'))
+    await setHidden(true)
+    await closed
+    const [before, loaded] = [streams, loads]
+    await setHidden(false)
+    await expect.poll(() => streams).toBe(before + 1)
+    await expect.poll(() => loads).toBeGreaterThan(loaded)
+  })
+
+  test('says why a list did not load and tries again', async ({ page }) => {
+    let broken = false
+
+    await page.route('**/api/v2/status/services*', (route) =>
+      broken ? route.fulfill({ status: 500, json: { error: { code: 'internal', message: 'Something broke.' } } }) : route.fallback(),
+    )
+    await page.goto('/services?q=core')
+    await expect(rows(page, 'Services')).toHaveCount(4)
+    broken = true
+    await page.getByRole('searchbox').fill('core-sw-01')
+    await expect(page.getByRole('alert')).toContainText('Something broke.')
+    broken = false
+    await page.getByRole('button', { name: 'Try again' }).click()
+    await expect(rows(page, 'Services')).toHaveCount(2)
+  })
+})

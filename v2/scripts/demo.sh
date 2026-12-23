@@ -44,6 +44,15 @@ if [ -z "$url" ]; then
   url="postgres://sentinel:demo@127.0.0.1:$(docker port "$container" 5432/tcp | head -1 | awk -F: '{print $NF}')/sentinel?sslmode=disable"
 fi
 
+# How the demo data's states get in (web/e2e/seed.ts): no check ever runs here.
+if [ -n "$container" ]; then
+  sql="docker exec -i $container psql -U sentinel -d sentinel"
+else
+  sql="psql $(printf %q "$url")"
+fi
+printf '#!/bin/sh\nexec %s -qv ON_ERROR_STOP=1\n' "$sql" >"$state/psql"
+chmod 700 "$state/psql"
+
 NO_COLOR=1 SENTINEL_DATABASE_URL="$url" SENTINEL_LISTEN="127.0.0.1:$port" SENTINEL_CHECKS=off \
   SENTINEL_SECRETS_DIR="$state/secrets" SENTINEL_WEB_DIR="$PWD/web/dist" \
   "${CARGO_TARGET_DIR:-target}/debug/sentinel-server" >"$state/server.log" 2>&1 &

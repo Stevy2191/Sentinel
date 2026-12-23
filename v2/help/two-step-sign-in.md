@@ -29,8 +29,14 @@ match; set the phone to set its time automatically.
 
 If you do not have your phone, enter a recovery code instead of the app
 code. Each recovery code works once. To get a fresh set (the old ones stop
-working), use **Profile > Two-step sign-in > New recovery codes**; Sentinel
-asks for a code first.
+working), choose **New codes** in [Your profile](your-profile.md); Sentinel may
+ask for a code first.
+
+## New phone
+
+In [Your profile](your-profile.md), choose **Replace** next to
+**Authenticator app** and scan the new QR code. The old app keeps working
+until you enter a code from the new one.
 
 ## Lockout
 
@@ -39,8 +45,8 @@ After **5 wrong codes in a row**, the account is locked for **15 minutes**
 
 ## Confirming it is you
 
-Some actions (making new recovery codes now; network changes and other
-sensitive actions later) ask for a code again if you have not entered one
+Some actions (new recovery codes, another authenticator app, adding or removing a
+passkey; network changes later) ask for a code again if you have not entered one
 in the last 5 minutes.
 
 ## Lost phone and no recovery codes

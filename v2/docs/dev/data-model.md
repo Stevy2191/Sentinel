@@ -89,11 +89,12 @@ every host.
 
 | Table | Holds | Worth knowing |
 | --- | --- | --- |
-| `users` | Accounts | Raising `token_version` ends all of a user's sessions. There is no `is_admin`: an administrator has role 1 |
+| `saved_views` | A person's saved list filters | `query` is the page's query string; at most 50 per page |
+| `users` | Accounts | Raising `token_version` ends all of a user's sessions. There is no `is_admin`: an administrator has role 1. `preferences` is JSON checked by `accounts/preferences.rs`; only the web UI reads it |
 | `password_history` | Last five password hashes | |
 | `breached_passwords` | Optional offline list | Loaded by an admin |
 | `sessions` | Signed-in browsers | Only the token's SHA-256 is stored |
-| `mfa_totp`, `mfa_recovery_codes` | Second steps | The authenticator secret is sealed; recovery codes are hashed |
+| `mfa_totp`, `mfa_recovery_codes` | Second steps | The authenticator secret is sealed, and so is one waiting to replace it; recovery codes are hashed |
 | `passkeys`, `passkey_ceremonies` | Passkeys, and challenges in progress | |
 | `invitations`, `password_resets` | One-time email links | Hashed like sessions |
 | `api_tokens` | Tokens for scripts | Hashed; never more access than the owner has |

@@ -1,26 +1,46 @@
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, type ReactNode } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
+import { api } from '../api/client'
+import { ME_KEY } from '../api/query-client'
+import type { Me, StoredPrefs } from '../api/types'
 import { applyTheme } from '../theme/theme'
-import { PrefsContext, loadPrefs, savePrefs, type Prefs } from './prefs'
+import { useToast } from '../ui'
+import { PrefsContext, fromStored, toStored, type Prefs } from './prefs'
 
-/** Holds the signed-in user's preferences and applies their theme. Mount
- * with the user's id; a different user gets their own. */
-export function PrefsProvider({ userId, children }: { userId: number; children: ReactNode }) {
-  const [state, setState] = useState(() => ({ userId, prefs: loadPrefs(userId) }))
-  if (state.userId !== userId) setState({ userId, prefs: loadPrefs(userId) })
-  const { prefs } = state
-
+/** The signed-in user's preferences: they come with `/auth/me` and are kept
+ * on the server, so they are the same in every browser. */
+export function PrefsProvider({ stored, children }: { stored: StoredPrefs; children: ReactNode }) {
+  const client = useQueryClient()
+  const toast = useToast()
+  const prefs = useMemo(() => fromStored(stored), [stored])
   useEffect(() => applyTheme(prefs.theme), [prefs.theme])
 
+  const show = useCallback(
+    (change: Partial<StoredPrefs>) => client.setQueryData<Me>(ME_KEY, (me) => me && { ...me, preferences: { ...me.preferences, ...change } }),
+    [client],
+  )
+  const save = useCallback(
+    async (change: Partial<Prefs>) => {
+      const body = toStored(change)
+      await api('PATCH', '/auth/preferences', body)
+      show(body)
+    },
+    [show],
+  )
   const update = useCallback(
     (change: Partial<Prefs>) => {
-      // Read back first: another tab may have changed something else.
-      const next = { ...loadPrefs(userId), ...change }
-      savePrefs(userId, next)
-      setState({ userId, prefs: next })
+      const body = toStored(change)
+      // An answer already on its way would bring the old values back.
+      void client.cancelQueries({ queryKey: ME_KEY })
+      show(body)
+      api('PATCH', '/auth/preferences', body).catch((e: Error) => {
+        toast.push({ kind: 'error', title: 'Your choice was not saved', detail: e.message })
+        void client.invalidateQueries({ queryKey: ME_KEY })
+      })
     },
-    [userId],
+    [client, show, toast],
   )
 
-  const value = useMemo(() => ({ prefs, update }), [prefs, update])
+  const value = useMemo(() => ({ prefs, update, save }), [prefs, update, save])
   return <PrefsContext.Provider value={value}>{children}</PrefsContext.Provider>
 }
