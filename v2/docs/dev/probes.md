@@ -9,24 +9,15 @@ Two layers:
 
 User-facing: `help/ping-and-port-checks.md`, `help/website-checks.md`,
 `help/certificate-checks.md`, `help/dns-checks.md`, `help/domain-expiry.md`.
-Tests: unit tests in both files, and `the_real_tcp_probe_checks_a_local_port`
+Tests: unit tests in both files, and `the_real_tcp_probe_checks_a_local_port`,
 `the_real_http_probe_checks_a_local_site` and
 `the_real_certificate_probe_reads_a_local_certificate`,
 `the_real_dns_probe_asks_a_chosen_server` in
 `crates/sentinel-server/tests/scheduler.rs`.
 
-## Adding a probe (D7, later)
+## Adding a probe
 
-1. Measurement in `sentinel-probes` (new module), with tests against local
-   servers (no internet in tests).
-2. A `XxxParams` with `parse` (unknown keys are errors; defaults for unset
-   keys) and `judge` in `probes.rs`, then a `Probe` impl, then register it
-   in `all()` and add the kind to `check_params`.
-3. Output: `STATE: <why, if not OK> <stats>.` in plain words. Device text is
-   untrusted: pass it through `tcp::printable` (control characters out, at
-   most 200 characters).
-4. Values: metric names in snake case with units (`ms`, `%`).
-5. Help article for the check.
+See [adding-a-probe.md](adding-a-probe.md): a worked example with a checklist.
 
 ## ICMP
 

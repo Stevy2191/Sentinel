@@ -1,0 +1,164 @@
+# Data model (developer notes)
+
+Every table in the database as of migration 0021, and how they relate.
+Rules for writing SQL and migrations are in [database.md](database.md); each
+subject's own notes explain its behavior. The plan's "Data model" section
+lists the tables of later phases.
+
+The migrations are the truth. To look at a real database:
+`psql "$SENTINEL_DATABASE_URL" -c '\d+ services'`.
+
+## The core idea
+
+Everything watched is a **host**. A host has **services**, one per check. A
+check has a **state** and may measure values, each stored as a **series**.
+A state that stays bad opens a **problem**. Switches, servers and websites
+all use the same tables.
+
+```mermaid
+erDiagram
+    folders ||--o{ folders : "parent of"
+    folders ||--o{ hosts : holds
+    hosts ||--o{ services : has
+    hosts ||--o{ check_status : "state of each check"
+    hosts ||--o{ problems : has
+    hosts ||--o{ series : "measured on"
+    hosts ||--o{ host_pauses : "was paused"
+    series ||--o{ metrics : "points (no foreign key)"
+```
+
+## Checks are keyed by name
+
+`check_status`, `problems` and `series` do not point at `services.id`. They
+use `(host_id, service)`, where `service` is the service's **name**, and
+**`''` is the host's own up/down check**, which has no row in `services`
+(it comes from `hosts.check_mode`).
+
+So a host check and a service check go through the same code and tables. The
+price: a rename must move the rows in all three tables, and a delete must
+clean them up. `crate::services` does both in one transaction. Never write
+`services.name` anywhere else.
+
+## Tables
+
+### Inventory
+
+| Table | Holds | Worth knowing |
+| --- | --- | --- |
+| `folders` | The folder tree. A site is a folder with `is_site` | Root is id 1, "All hosts", the only one with no parent. Names are unique among siblings |
+| `folder_settings` | Inherited settings set on a folder: key and JSON value | One row per folder and key |
+| `hosts` | One row per monitored thing: name, addresses, `check_mode`, notes, `state` (`enabled`, `disabled`, `paused`) | `state` is what people chose, not UP or DOWN. Names are unique in any case |
+| `host_settings` | Inherited settings overridden on a host | |
+| `host_pauses` | Every paused period, for availability (#30) | At most one open period per host |
+| `services` | One row per check: `kind`, `params`, sealed `secrets`, `state` | Names are unique per host in any case. Same meaning of `state` as on hosts |
+
+### Tags, groups and rules
+
+| Table | Holds | Worth knowing |
+| --- | --- | --- |
+| `tag_groups`, `tag_choices` | Fixed lists such as Role and Criticality | Match by `built_in` key, never by name: people rename them |
+| `folder_tags`, `host_tags` | The choice per group on a folder or host | `host_tags.source` is `manual` or `auto`. The Site tag is not stored: it is the host's site folder |
+| `tag_suggestions` | Guesses waiting in "Needs a look" | Dismissed guesses stay, so they are not made again |
+| `host_labels` | Free `key:value` pairs | One value per key |
+| `host_groups`, `host_group_conditions`, `host_group_hosts` | Named sets of hosts, by condition or picked by hand | Membership is computed when asked, never stored |
+| `rules`, `rule_conditions` | "Thresholds and settings" | Rule sets are code (`rules::RULE_SETS`), not rows |
+
+A folder, tag group or host group that a rule, group, role grant or
+someone's scope uses cannot be deleted (`ON DELETE RESTRICT`, or a check in
+the service). Otherwise deleting a folder could quietly make a rule match
+every host.
+
+### State and problems
+
+| Table | Holds | Worth knowing |
+| --- | --- | --- |
+| `check_status` | What the state engine knows about each check. Key `(host_id, service)` | `status` is the engine's whole memory as JSON; `state`, `state_type`, `output` and `last_check` are copies to query. No row means PENDING. Only the ingest pipeline writes results here; pausing, disabling, renaming and deleting move or clear rows |
+| `problems` | One row per problem, open or closed | Open means `closed_at IS NULL`. A partial unique index allows one open problem per `(host_id, service, trigger)` (#24). `trigger` is `''` for the check's own state |
+
+### Metrics
+
+| Table | Holds | Worth knowing |
+| --- | --- | --- |
+| `series` | What is measured: `(host_id, service, metric, instance)`, with its kind and unit | |
+| `metrics` | The points, a number or a text each. Hypertable, one chunk per day | No foreign key to `series`: points of a deleted series age out |
+| `metrics_5m`, `metrics_1h`, `metrics_1d` | Averages, minimums and maximums. Continuous aggregates, not tables | Read through `metrics::read`, which picks the right one with `Resolution::for_span` |
+
+### Accounts and access
+
+| Table | Holds | Worth knowing |
+| --- | --- | --- |
+| `users` | Accounts | Raising `token_version` ends all of a user's sessions. There is no `is_admin`: an administrator has role 1 |
+| `password_history` | Last five password hashes | |
+| `breached_passwords` | Optional offline list | Loaded by an admin |
+| `sessions` | Signed-in browsers | Only the token's SHA-256 is stored |
+| `mfa_totp`, `mfa_recovery_codes` | Second steps | The authenticator secret is sealed; recovery codes are hashed |
+| `passkeys`, `passkey_ceremonies` | Passkeys, and challenges in progress | |
+| `invitations`, `password_resets` | One-time email links | Hashed like sessions |
+| `api_tokens` | Tokens for scripts | Hashed; never more access than the owner has |
+| `roles`, `role_grants`, `role_grant_groups` | What a role may do, everywhere or on host groups | Roles 1 to 3 are built in |
+| `user_roles`, `user_scopes` | Who has which roles, and which folders they are limited to | No scope rows means everywhere |
+
+### Platform
+
+| Table | Holds | Worth knowing |
+| --- | --- | --- |
+| `settings` | Server settings, key and JSON value | Read through `Settings`, never directly: secret values are sealed |
+| `first_run` | One row: how far first-run setup got | |
+| `config_changes` | Before and after of every configuration change | Written by `record_change` |
+| `audit_log` | Who did what, as a hash chain | The database refuses UPDATE, DELETE and TRUNCATE |
+
+sqlx also keeps `_sqlx_migrations`: which migrations were applied.
+
+## What goes when a host is deleted
+
+| Goes with the host (`CASCADE`) | Stays |
+| --- | --- |
+| Services, settings, tags, labels, suggestions, hand-picked group places, pauses, `check_status`, **`problems`**, `series` | `metrics` points until retention drops them; `config_changes` and `audit_log` forever |
+
+A host's problem history goes with it. To stop checking a host but keep its
+history, disable it.
+
+## Conventions
+
+- **Keys:** `BIGINT GENERATED ALWAYS AS IDENTITY`, or the natural key where
+  there is one (`(host_id, key)`).
+- **Times** are `TIMESTAMPTZ`; a test refuses anything else. Rust code
+  passes seconds since the epoch.
+- **Words, not numbers,** for states and kinds (`'paused'`, `'http'`), each
+  with a CHECK. A new word needs a migration.
+- **The database repeats the rules that matter** (CHECKs, unique indexes,
+  foreign keys), so a bug in the server cannot store nonsense. The server
+  checks first, to give a readable message.
+- **JSON** holds what the database never needs to look inside: `params`,
+  `settings.value`, `check_status.status`. What is filtered or joined on
+  gets a column.
+- **Secrets** are sealed (when they must be read back) or hashed (when they
+  only need comparing), never plain.
+- **People in history are snapshots** (`actor_kind`, `actor_id`,
+  `actor_name`), so history outlives the account.
+
+## Growth and retention
+
+A table either stays small or has something that empties it (#26). The test
+`every_growing_table_has_retention` fails for a new table until it has a
+retention policy, or a line with a reason in `NO_RETENTION`
+(`crates/sentinel-store/tests/metrics.rs`).
+
+| Data | Kept (default) | Removed by |
+| --- | --- | --- |
+| `metrics` | 30 days; compressed after 2 | TimescaleDB, `retention.metrics_raw_days` |
+| `metrics_5m` | 1 year | TimescaleDB, `retention.metrics_5m_days` |
+| `metrics_1h` | 5 years | TimescaleDB, `retention.metrics_1h_days` |
+| `metrics_1d` | Forever | |
+| Ended sessions and passkey challenges | Up to an hour after they end | `Store::purge_sessions`, hourly |
+| Password reset links; invitations nobody accepted | 1 day; 30 days after they expire | The same |
+| Problems, pauses, change history, audit log | Forever, by decision (plan, "Retention") | |
+
+## Changing it
+
+1. Write the next migration; never edit one that is on `v2`
+   ([database.md](database.md)).
+2. Give a new table retention or a reason (above).
+3. If a query changed, run `./scripts/test-db.sh --prepare` and commit
+   `.sqlx/`.
+4. Update this page and the subject's own notes in the same PR.

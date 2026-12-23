@@ -144,7 +144,7 @@ states, and a Playwright smoke test against the seeded demo database (E1).
 | ID | Task | Needs | Status |
 | --- | --- | --- | --- |
 | F1 | Help wiki engine: Markdown articles in `v2/help/`, built into the web app; Help page and article page; "?" side panel; search with typo tolerance; a build check that fails when a page points to a missing article | E1 | todo |
-| F2 | Developer docs: `v2/docs/dev/` with architecture, data model, state engine rules and "how to add a probe" | D6 | todo |
+| F2 | Developer docs: `v2/docs/dev/` with architecture, data model, state engine rules and "how to add a probe" | D6 | done |
 
 ### G. Load test, security review and sign-off
 
@@ -266,3 +266,4 @@ license check (needed before phase 3).
 - D7b: domain expiry is `DomainParams` + `Domain` in `probes.rs` over `sentinel_probes::domain::DomainClient` (IANA RDAP bootstrap cached 24 h, WHOIS fallback via whois.iana.org referral). Any lookup error is UNKNOWN. `ProbeKind::min_timing` floors domain checks at 12 h / 1 h retry in `scheduler::specs`; other kinds needing a floor can use it. Default domain = last two labels of the host name (no public suffix list). Help: `help/domain-expiry.md`.
 - D8: push checks are `crate::push` + `api/push.rs` (`/api/v2/push/{token}`, no sign-in; token `sntp_...` shown once, SHA-256 stored, migration 0022). Pings go to ingest with `CheckResult.passive = true` (HARD at once). `PushIntake` (in `AppState.push`) holds the ingest handle and in-memory rate limits; tests use `PushIntake::default()`. Late = `push_last_at` + period + grace in `sweep_stale`. Also fixed here: stale verdicts are HARD at once (plan: 3 quiet intervals = UNKNOWN), and the sweep uses `ProbeKind::min_timing` (domain checks were going UNKNOWN after 3 min). G1 push senders call the URL directly. Help: `help/push-checks.md`; notes `docs/dev/push.md`.
 - G3a: cargo-deny and cargo-audit run in CI (deny.toml); G3 still owes the threat model, npm audit and the auth/session review.
+- F2: `docs/dev/README.md` is the index of the developer notes. A PR that adds a table updates `data-model.md`; one that adds a crate, a background task or a step in the result path updates `architecture.md`; a new notes file gets a line in the index. A new check kind follows `adding-a-probe.md`. After adding a migration, `touch crates/sentinel-store/src/lib.rs` if a test runs without it (cargo does not see new `.sql` files).

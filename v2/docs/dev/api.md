@@ -14,6 +14,12 @@ User-facing article: `v2/help/api.md`.
 | `/api/v2/auth/*` | Sign-in, sign-out, password change, MFA, passkeys, password reset and invitation links (see `sessions.md`, `mfa.md`, `passkeys.md`, `invitations.md`) |
 | `/api/v2/folders` | Folders, sites and inherited settings (see `folders.md`) |
 | `/api/v2/hosts` | Hosts, their state and host overrides (see `hosts.md`) |
+| `/api/v2/services` | One service; a host's services are under `/hosts/{id}/services` (see `services.md`) |
+| `/api/v2/tags`, `/api/v2/labels` | Tag groups, Needs a look, label keys (see `tags.md`) |
+| `/api/v2/host-groups` | Host groups (see `host-groups.md`) |
+| `/api/v2/rule-sets`, `/api/v2/rules` | Thresholds and settings (see `rules.md`) |
+| `/api/v2/users`, `/api/v2/roles`, `/api/v2/permissions` | Users, roles and invitations (see `roles.md`) |
+| `/api/v2/tokens` | API tokens (see `api-tokens.md`) |
 | `/api/v2/setup` | First-run setup (see `first-run-setup.md`) |
 | `/api/v2/*` (anything else) | JSON `not_found` / `method_not_allowed` errors, never HTML |
 | everything else | The web UI (see below) |
