@@ -1,29 +1,47 @@
-import { Link, useMatches } from 'react-router'
-import type { PageHandle } from './pages'
+import { Link } from 'react-router'
+import { pageAt, useCurrentPage } from './current-page'
 import { UserMenu } from './UserMenu'
 
+export interface TopBarProps {
+  /** What a detail page shows, such as a host's name. */
+  crumb: string | null
+  helpOpen: boolean
+  onMenu: () => void
+  onHelp: () => void
+}
+
 /** On every page: where you are, help for this page, and your menu. */
-export function TopBar({ onMenu }: { onMenu: () => void }) {
-  const page = useMatches()
-    .map((m) => (m.handle as PageHandle | undefined)?.page)
-    .filter(Boolean)
-    .pop()
+export function TopBar({ crumb, helpOpen, onMenu, onHelp }: TopBarProps) {
+  const page = useCurrentPage()
+  const parent = pageAt(page?.parent)
+  const group = parent?.group ?? page?.group
   return (
     <header className="flex h-14 shrink-0 items-center gap-3 border-b border-line px-4 lg:px-7">
       <button type="button" onClick={onMenu} aria-label="Open the page list" className="h-9 w-9 rounded-md text-lg hover:bg-raised lg:hidden">
         <span aria-hidden>☰</span>
       </button>
       <nav aria-label="Where you are" className="min-w-0 flex-1 truncate text-sm text-muted">
-        {page && (page.group ? `${page.group} / ${page.title}` : page.title)}
+        {group && `${group} / `}
+        {parent && (
+          <>
+            <Link to={parent.path} className="hover:text-fg hover:underline">
+              {parent.title}
+            </Link>
+            {' / '}
+          </>
+        )}
+        {crumb ?? page?.title}
       </nav>
-      <Link
-        to={page ? `/help/${page.help}` : '/help'}
+      <button
+        type="button"
+        onClick={onHelp}
         aria-label="Help for this page"
+        aria-expanded={helpOpen}
         title="Help for this page"
         className="flex h-8 w-8 items-center justify-center rounded-full border border-line text-sm font-semibold hover:bg-raised"
       >
         ?
-      </Link>
+      </button>
       <UserMenu />
     </header>
   )

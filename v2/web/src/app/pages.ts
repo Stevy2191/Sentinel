@@ -6,6 +6,8 @@ export interface PageDef {
   title: string
   /** Sidebar group; pages without one are reached some other way. */
   group?: NavGroup
+  /** Path of the page this is a detail of, for the "where you are" line. */
+  parent?: string
   /** Help article (a file name in v2/help without .md) the "?" opens. */
   help: string
   /** Shown only to people who hold this. */
@@ -33,7 +35,8 @@ export const PAGES: PageDef[] = [
   { path: '/admin/audit', title: 'Audit log', group: 'Admin', help: 'audit-log', permission: 'audit.view' },
   { path: '/admin/system', title: 'System health', group: 'Admin', help: 'check-scheduling', permission: 'settings.manage' },
   { path: '/admin/settings', title: 'Settings', group: 'Admin', help: 'configuration', permission: 'settings.manage' },
-  { path: '/help', title: 'Help wiki', group: 'Help', help: 'getting-around' },
+  { path: '/help', title: 'Help wiki', group: 'Help', help: 'getting-around', load: async () => (await import('../pages/HelpHome')).HelpHome },
+  { path: '/help/:article', title: 'Article', parent: '/help', help: 'getting-around', load: async () => (await import('../pages/HelpArticlePage')).HelpArticlePage },
   { path: '/profile', title: 'Your profile', help: 'signing-in' },
 ]
 

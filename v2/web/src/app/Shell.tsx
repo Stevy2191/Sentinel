@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
-import { Outlet, useLocation, useMatches, useNavigation } from 'react-router'
+import { Outlet, useLocation, useNavigation } from 'react-router'
 import { ApiError } from '../api/client'
 import { can, useMe } from '../auth/session'
 import { ErrorState } from '../feedback/ErrorState'
-import type { PageHandle } from './pages'
+import { HelpPanel } from '../help/HelpPanel'
+import { CrumbContext } from './crumb'
+import { useCurrentPage } from './current-page'
 import { Sidebar } from './Sidebar'
 import { TopBar } from './TopBar'
 
@@ -12,12 +14,12 @@ export function Shell() {
   const [drawer, setDrawer] = useState(false)
   const dialog = useRef<HTMLDialogElement>(null)
   const main = useRef<HTMLElement>(null)
-  const { pathname } = useLocation()
+  const { pathname, hash } = useLocation()
   const me = useMe()
-  const denied = useMatches().some((m) => {
-    const needs = (m.handle as PageHandle | undefined)?.page.permission
-    return needs !== undefined && !can(me, needs)
-  })
+  const page = useCurrentPage()
+  const denied = page?.permission !== undefined && !can(me, page.permission)
+  const [crumb, setCrumb] = useState<string | null>(null)
+  const [help, setHelp] = useState(false)
   const loading = useNavigation().state === 'loading'
   const first = useRef(true)
 
@@ -34,8 +36,13 @@ export function Shell() {
       first.current = false
       return
     }
-    main.current?.scrollTo(0, 0)
-    main.current?.focus({ preventScroll: true })
+    const el = main.current
+    if (!el) return
+    if (!hash) el.scrollTo(0, 0)
+    // A page may have put the cursor in a field already.
+    if (!el.contains(document.activeElement)) el.focus({ preventScroll: true })
+    // Only for a new page: moving to a heading must not scroll back up.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pathname])
 
   return (
@@ -59,15 +66,18 @@ export function Shell() {
       </dialog>
       <div className="relative flex min-w-0 flex-1 flex-col">
         {loading && <div className="absolute inset-x-0 top-0 h-0.5 animate-pulse bg-brand" role="progressbar" aria-label="Loading the page" />}
-        <TopBar onMenu={() => setDrawer(true)} />
+        <TopBar crumb={crumb} helpOpen={help} onMenu={() => setDrawer(true)} onHelp={() => setHelp((h) => !h)} />
         <main id="main" ref={main} tabIndex={-1} className="min-h-0 flex-1 overflow-y-auto p-4 outline-none focus-visible:ring-0 focus-visible:ring-offset-0 lg:p-7">
           {denied ? (
             <ErrorState error={new ApiError(403, 'forbidden', 'Ask an administrator if you need it.')} what="this page" />
           ) : (
-            <Outlet />
+            <CrumbContext.Provider value={setCrumb}>
+              <Outlet />
+            </CrumbContext.Provider>
           )}
         </main>
       </div>
+      {help && <HelpPanel article={page?.help ?? 'getting-around'} onClose={() => setHelp(false)} />}
     </div>
   )
 }

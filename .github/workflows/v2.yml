@@ -149,7 +149,7 @@ jobs:
           cache-dependency-path: v2/web/package-lock.json
       - run: npm ci --no-audit --no-fund
       - run: npx tsc --noEmit
-      - run: npx eslint src e2e --max-warnings 0
+      - run: npx eslint src build e2e --max-warnings 0
       - run: npx vitest run
       - run: npx vite build --logLevel error
 
