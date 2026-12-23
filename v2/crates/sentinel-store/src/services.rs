@@ -155,12 +155,27 @@ pub async fn rename_history(
     )
     .execute(&mut *conn)
     .await?;
+    sqlx::query!(
+        "UPDATE state_changes SET service = $3 WHERE host_id = $1 AND service = $2",
+        host_id,
+        from,
+        to
+    )
+    .execute(&mut *conn)
+    .await?;
     Ok(())
 }
 
-/// Drops a removed service's measured values (its points age out; the
-/// series rows go now so a new service of the same name starts clean).
+/// Drops a removed service's measured values and state history (points age
+/// out; the rest goes now so a new service of the same name starts clean).
 pub async fn forget_series(conn: &mut PgConnection, host_id: i64, name: &str) -> Result<u64, StoreError> {
+    sqlx::query!(
+        "DELETE FROM state_changes WHERE host_id = $1 AND service = $2",
+        host_id,
+        name
+    )
+    .execute(&mut *conn)
+    .await?;
     let done = sqlx::query!(
         "DELETE FROM series WHERE host_id = $1 AND service = $2",
         host_id,

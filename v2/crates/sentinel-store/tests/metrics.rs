@@ -214,6 +214,7 @@ const NO_RETENTION: &[(&str, &str)] = &[
     ("api_tokens", "a few per account"),
     ("breached_passwords", "offline list an admin loads"),
     // Purged every hour by `Store::purge_sessions`.
+    ("state_changes", "purged hourly (`retention.state_history_days`)"),
     ("sessions", "purged hourly"),
     ("passkey_ceremonies", "purged hourly"),
     ("invitations", "purged hourly"),

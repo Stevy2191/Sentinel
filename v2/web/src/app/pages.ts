@@ -24,6 +24,7 @@ export const NAV_GROUPS: NavGroup[] = ['Monitor', 'Configure', 'Admin', 'Help']
 export const PAGES: PageDef[] = [
   { path: '/', title: 'Overview', group: 'Monitor', help: 'getting-around' },
   { path: '/hosts', title: 'Hosts', group: 'Monitor', help: 'lists-and-live-updates', load: async () => (await import('../pages/Hosts')).Hosts },
+  { path: '/hosts/:id', title: 'Host', parent: '/hosts', help: 'host-page', load: async () => (await import('../pages/HostDetail')).HostDetail },
   { path: '/services', title: 'Services', group: 'Monitor', help: 'lists-and-live-updates', load: async () => (await import('../pages/Services')).Services },
   { path: '/config/hosts/new', title: 'Add device', group: 'Configure', help: 'hosts', permission: 'inventory.edit' },
   { path: '/config/folders', title: 'Folders and sites', group: 'Configure', help: 'folders-and-sites' },

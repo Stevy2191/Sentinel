@@ -70,8 +70,10 @@ pub struct StatusParams {
     pub group: Option<Group>,
     /// Services only: this kind, e.g. `http`.
     pub kind: Option<String>,
-    /// Services only: this host's.
+    /// Only this host; for services, only its services.
     pub host_id: Option<i64>,
+    /// Services only: this one.
+    pub service_id: Option<i64>,
     /// Column. Hosts: `state` (default), `name`, `address`, `site`,
     /// `since`. Services: `state` (default), `host`, `name`, `kind`,
     /// `since`, `last_check`.
@@ -316,6 +318,7 @@ impl StatusParams {
             search: self.q.as_deref(),
             kind: self.kind.as_deref().filter(|k| !k.is_empty()),
             host_id: self.host_id,
+            service_id: self.service_id,
             group: self.group,
             desc: self.dir == Some(Direction::Desc),
             limit,

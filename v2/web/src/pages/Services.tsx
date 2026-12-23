@@ -47,7 +47,7 @@ const COLUMNS: DataColumn<ServiceStatus>[] = [
     sortable: true,
     fixed: true,
     render: (s) => (
-      <Link to={`/services?host_id=${s.host.id}`} className="font-medium text-brand hover:underline">
+      <Link to={`/hosts/${s.host.id}`} className="font-medium text-brand hover:underline">
         {s.host.name}
       </Link>
     ),

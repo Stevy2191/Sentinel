@@ -1,0 +1,126 @@
+import { useState } from 'react'
+import { useMutation } from '@tanstack/react-query'
+import { api } from '../api/client'
+import { can, useMe } from '../auth/session'
+import { Time } from '../time/Time'
+import { Button, Card, buttonClass, useToast } from '../ui'
+import { copyText } from '../ui/copy'
+import { rdpFile, reachBy, sshLink, type Host } from './host'
+
+interface Ping {
+  address: string
+  sent: number
+  received: number
+  loss_pct: number
+  min_ms: number | null
+  avg_ms: number | null
+  max_ms: number | null
+}
+
+interface Trace {
+  address: string
+  reached: boolean
+  hops: Array<{ number: number; address: string | null; times_ms: number[] }>
+}
+
+interface Result {
+  title: string
+  at: number
+  lines: string[]
+}
+
+const ms = (v: number | null | undefined) => (v === null || v === undefined ? '?' : v < 10 ? v.toFixed(1) : String(Math.round(v)))
+const wide = (text: string, width: number) => text.padEnd(width)
+
+const pingLines = (p: Ping) => [
+  `${p.sent} sent, ${p.received} received, ${Math.round(p.loss_pct)}% loss`,
+  ...(p.received > 0 ? [`round trip min/avg/max ${ms(p.min_ms)}/${ms(p.avg_ms)}/${ms(p.max_ms)} ms`] : ['Nothing came back. A firewall may drop pings even when the host is up.']),
+]
+
+const traceLines = (t: Trace) => [
+  ...t.hops.map((h) => `${String(h.number).padStart(2)}  ${wide(h.address ?? '*', 16)} ${h.times_ms.map((v) => `${ms(v)} ms`).join('  ')}`.trimEnd()),
+  ...(t.reached ? [] : [`${t.address} did not answer. Firewalls often drop these packets, so the path may go on.`]),
+]
+
+/** Run something against the host now, and see what came of it. */
+export function QuickActions({ host }: { host: Host }) {
+  const me = useMe()
+  const toast = useToast()
+  const [result, setResult] = useState<Result | null>(null)
+  const run = useMutation({
+    mutationFn: async (what: 'check' | 'ping' | 'traceroute'): Promise<Result> => {
+      const at = Date.now() / 1000
+      if (what === 'check') {
+        const { queued } = await api<{ queued: number }>('POST', `/hosts/${host.id}/check-now`)
+        return { title: 'Check now', at, lines: [queued === 1 ? '1 check is running. Its result shows on this page.' : `${queued} checks are running. Their results show on this page.`] }
+      }
+      if (what === 'ping') {
+        const p = await api<Ping>('POST', `/hosts/${host.id}/tools/ping`)
+        return { title: `Ping ${p.address}`, at, lines: pingLines(p) }
+      }
+      const t = await api<Trace>('POST', `/hosts/${host.id}/tools/traceroute`)
+      return { title: `Traceroute to ${t.address}`, at, lines: traceLines(t) }
+    },
+    onMutate: () => setResult(null),
+    onSuccess: setResult,
+  })
+  const target = reachBy(host)
+  const busy = (what: string) => run.isPending && run.variables === what
+  const off = run.isPending || !target
+  const command = `ssh ${target}`
+  return (
+    <Card title="Quick actions" detail="from the Sentinel server; the result shows below">
+      <div className="flex flex-wrap gap-2">
+        {can(me, 'problems.act') && (
+          <Button variant="primary" busy={busy('check')} disabled={run.isPending} onClick={() => run.mutate('check')}>
+            Check now
+          </Button>
+        )}
+        {can(me, 'tools.use') && (
+          <>
+            <Button busy={busy('ping')} disabled={off} onClick={() => run.mutate('ping')}>
+              Ping
+            </Button>
+            <Button busy={busy('traceroute')} disabled={off} onClick={() => run.mutate('traceroute')}>
+              Traceroute
+            </Button>
+          </>
+        )}
+        {target && (
+          <>
+            <Button
+              onClick={() =>
+                void copyText(command).then((done) =>
+                  toast.push(done ? { kind: 'success', title: 'Copied', detail: command } : { kind: 'info', title: 'Type this in a terminal', detail: command }),
+                )
+              }
+            >
+              Copy SSH command
+            </Button>
+            <a href={`data:application/x-rdp;charset=utf-8,${encodeURIComponent(rdpFile(target))}`} download={`${host.name}.rdp`} className={buttonClass()}>
+              Remote Desktop file
+            </a>
+            <a href={sshLink(target)} className={buttonClass()} title="Opens the SSH app of your computer, if it has one">
+              Open SSH
+            </a>
+          </>
+        )}
+      </div>
+      <div aria-live="polite">
+        {run.isPending && <p className="mt-3 text-sm text-muted">{run.variables === 'traceroute' ? 'Following the path. This can take ten seconds.' : 'Working…'}</p>}
+        {run.isError && <p className="mt-3 rounded-md border border-crit/40 bg-crit/10 px-3 py-2 text-sm">{run.error.message}</p>}
+        {result && (
+          <div className="mt-3 rounded-md border border-line bg-bg px-4 py-3">
+            <p className="flex items-baseline justify-between gap-3 text-sm">
+              <strong className="font-semibold">{result.title}</strong>
+              <span className="text-xs text-muted">
+                <Time at={result.at} style="clock" />
+              </span>
+            </p>
+            <pre className="mt-1 overflow-x-auto whitespace-pre-wrap font-mono text-xs">{result.lines.join('\n')}</pre>
+          </div>
+        )}
+      </div>
+    </Card>
+  )
+}

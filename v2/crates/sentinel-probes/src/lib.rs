@@ -10,6 +10,7 @@ pub mod domain;
 pub mod http;
 pub mod icmp;
 pub mod tcp;
+pub mod trace;
 
 use std::net::IpAddr;
 use std::time::Duration;

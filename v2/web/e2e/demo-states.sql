@@ -50,3 +50,31 @@ SELECT s.id, now() - n * interval '5 minutes',
 FROM series s CROSS JOIN generate_series(0, 287) n
 -- The annex has said nothing since its switch went down.
 WHERE NOT (n < 9 AND s.host_id IN (SELECT id FROM hosts WHERE name LIKE 'annex-%'));
+
+-- When it all happened: the states above, and two bad mornings before.
+UPDATE state_changes c SET at = to_timestamp((k.status ->> 'last_change')::bigint)
+FROM check_status k WHERE k.host_id = c.host_id AND k.service = c.service;
+
+INSERT INTO state_changes (host_id, service, at, old_state, state, state_type, output)
+SELECT h.id, 'SSH', now() - make_interval(hours => v.hours, mins => v.mins), v.old, v.new, v.type, v.output
+FROM hosts h CROSS JOIN (VALUES
+    (1, 74, 12, 'OK', 'CRITICAL', 'soft', 'CRITICAL: port 22: no answer within 5 s.'),
+    (2, 74, 11, 'CRITICAL', 'CRITICAL', 'hard', 'CRITICAL: port 22: no answer within 5 s.'),
+    (3, 73, 40, 'CRITICAL', 'OK', 'hard', 'OK: connected in 1.6 ms.'),
+    (4, 26, 5, 'OK', 'CRITICAL', 'hard', 'CRITICAL: port 22: connection refused.'),
+    (5, 25, 58, 'CRITICAL', 'OK', 'hard', 'OK: connected in 1.3 ms.')
+) v (n, hours, mins, old, new, type, output)
+WHERE h.name = 'core-sw-01' ORDER BY v.n;
+
+INSERT INTO problems (host_id, service, severity, output, opened_at, last_change_at, closed_at, times_fired)
+SELECT host_id, service, CASE state WHEN 'WARNING' THEN 'warning' WHEN 'DOWN' THEN 'disaster' ELSE 'high' END,
+       output, at, at, NULL, 1
+FROM (SELECT DISTINCT ON (host_id, service) * FROM state_changes ORDER BY host_id, service, at DESC) latest
+WHERE state IN ('WARNING', 'CRITICAL', 'DOWN')
+UNION ALL
+SELECT h.id, 'SSH', 'high', v.output, now() - v.ago, now() - v.ago, now() - v.ago + v.took, v.times
+FROM hosts h CROSS JOIN (VALUES
+    (interval '74 hours 11 min', interval '31 min', 1, 'CRITICAL: port 22: no answer within 5 s.'),
+    (interval '26 hours 5 min', interval '7 min', 2, 'CRITICAL: port 22: connection refused.')
+) v (ago, took, times, output)
+WHERE h.name = 'core-sw-01';

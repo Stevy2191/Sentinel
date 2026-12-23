@@ -1,0 +1,66 @@
+import { SeverityBadge } from '../status/SeverityBadge'
+import { Time } from '../time/Time'
+import type { PastProblem } from './host'
+
+const what = (p: PastProblem) => [p.service || 'Host check', p.trigger].filter(Boolean).join(': ')
+
+/** What is wrong right now; nothing when nothing is. */
+export function OpenProblems({ problems }: { problems: PastProblem[] }) {
+  const open = problems.filter((p) => !p.closed_at)
+  if (open.length === 0) return null
+  return (
+    <section aria-label="Open problems" className="rounded-xl border border-crit/50 bg-surface">
+      <ul className="max-h-64 divide-y divide-line/60 overflow-y-auto">
+        {open.map((p) => (
+          <li key={p.id} className="flex flex-wrap items-baseline gap-x-3 gap-y-1 px-5 py-3 text-sm">
+            <SeverityBadge severity={p.severity} />
+            <strong className="font-semibold">{what(p)}</strong>
+            <span className="min-w-0 flex-1 basis-64 break-words">{p.output}</span>
+            <span className="text-muted">
+              Started <Time at={p.opened_at} style="relative" />
+            </span>
+          </li>
+        ))}
+      </ul>
+    </section>
+  )
+}
+
+/** Problems of the past, and those still open, as a table. */
+export function ProblemTable({ problems }: { problems: PastProblem[] }) {
+  if (problems.length === 0) return <p className="text-sm text-muted">No problems so far.</p>
+  return (
+    <div className="overflow-x-auto">
+      <table className="w-full text-sm" aria-label="Problems">
+        <thead className="text-left text-xs text-muted">
+          <tr className="border-b border-line">
+            <th className="py-2 pr-3 font-medium">Started</th>
+            <th className="py-2 pr-3 font-medium">Ended</th>
+            <th className="py-2 pr-3 font-medium">Severity</th>
+            <th className="py-2 pr-3 font-medium">Problem</th>
+            <th className="py-2 pr-3 font-medium">Times fired</th>
+          </tr>
+        </thead>
+        <tbody>
+          {problems.map((p) => (
+            <tr key={p.id} className="border-b border-line/60 last:border-0">
+              <td className="py-2 pr-3 align-top text-muted">
+                <Time at={p.opened_at} />
+              </td>
+              <td className="py-2 pr-3 align-top">{p.closed_at ? <Time at={p.closed_at} /> : <strong className="font-semibold">Still open</strong>}</td>
+              <td className="py-2 pr-3 align-top">
+                <SeverityBadge severity={p.severity} />
+              </td>
+              <td className="py-2 pr-3 align-top">
+                {what(p)}
+                <span className="line-clamp-2 break-words text-muted">{p.output}</span>
+                {p.close_note && <span className="block text-xs text-muted">{p.close_note}</span>}
+              </td>
+              <td className="py-2 pr-3 align-top tabular-nums">{p.times_fired}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  )
+}

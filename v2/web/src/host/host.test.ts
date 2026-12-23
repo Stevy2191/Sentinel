@@ -1,0 +1,62 @@
+import { describe, expect, it } from 'vitest'
+import { changeLines, hostCheckText, rdpFile, sshLink, type ConfigChange, type Host } from './host'
+import { EMPTY_HOST, fromDraft, toDraft } from './host-draft'
+import { sourceText, type RuleSetExplain } from './settings-source'
+
+const HOST = {
+  id: 7,
+  name: 'core-sw-01',
+  address: '10.20.0.2',
+  dns_name: 'core-sw-01.example.org',
+  addresses: ['10.20.1.2', '2001:db8::2'],
+  check_mode: 'tcp',
+  check_port: 22,
+  check_target: 'dns_name',
+  notes: 'In rack A1',
+  links: [{ title: 'Vendor case', url: 'https://support.example.org/case/12' }],
+} as Host
+
+describe('host form', () => {
+  it('sends back what it was given', () => {
+    const { name, address, dns_name, addresses, check_mode, check_port, check_target, notes, links } = HOST
+    expect(fromDraft(toDraft(HOST))).toEqual({ name, address, dns_name, addresses, check_mode, check_port, check_target, notes, links })
+  })
+
+  it('leaves out what does not apply', () => {
+    const sent = fromDraft({ ...EMPTY_HOST, name: ' www ', dns_name: 'www.example.org', check_port: '99999', check_target: 'dns_name', links: '\nhttps://example.org\n' })
+    expect(sent).toMatchObject({ name: 'www', address: null, check_port: null, check_target: null, links: [{ url: 'https://example.org', title: '' }] })
+    expect(fromDraft({ ...EMPTY_HOST, check_mode: 'tcp', check_port: '99999' }).check_port).toBeNull()
+  })
+})
+
+describe('host texts', () => {
+  it('says what the host check does', () => {
+    expect(hostCheckText(HOST)).toBe('Port 22 on core-sw-01.example.org')
+    expect(hostCheckText({ ...HOST, check_mode: 'icmp', check_target: 'address' })).toBe('Ping 10.20.0.2')
+  })
+
+  it('makes links other programs open', () => {
+    expect(sshLink('10.20.0.2')).toBe('ssh://10.20.0.2')
+    expect(sshLink('2001:db8::2')).toBe('ssh://[2001:db8::2]')
+    expect(rdpFile('10.20.0.2')).toContain('full address:s:10.20.0.2\r\n')
+  })
+
+  it('lists changes a person made', () => {
+    const change = {
+      action: 'update',
+      diff: [
+        { path: 'address', before: '10.20.0.2', after: null },
+        { path: 'notes_html', before: '<p>a</p>', after: '<p>b</p>' },
+        { path: 'params.port', before: 22, after: 2222 },
+      ],
+    } as ConfigChange
+    expect(changeLines(change)).toEqual(['address: 10.20.0.2 → nothing', 'check settings port: 22 → 2222'])
+    expect(changeLines({ ...change, action: 'create' })).toEqual([])
+  })
+
+  it('names where a setting comes from', () => {
+    const sets = [{ rule_set: 'x', title: 'Check timing', rules: [{ rule_id: 9, position: 1, matched: true, reason: null, gives: [] }], settings: [] }] as RuleSetExplain[]
+    expect(sourceText({ kind: 'rule', rule_id: 9 }, sets)).toBe('Rule 2 of Check timing')
+    expect(sourceText({ kind: 'folder', folder_id: 1, folder_name: 'HQ' })).toBe('Folder HQ')
+  })
+})
