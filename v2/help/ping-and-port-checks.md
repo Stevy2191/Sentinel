@@ -60,5 +60,14 @@ Connects to a port and records how long that took. Optionally it can:
 A refused connection, no answer in time, or a failed TLS handshake is
 critical. A name that cannot be looked up is critical too.
 
+## Names
+
+A name with a dot in it, such as `www.example.org`, is looked up exactly as
+you typed it, also for website and certificate checks. A short name such as
+`nas` gets the Sentinel server's search domain added, as on any other
+computer. So `nas` works where a search domain is set up, but for a partial
+name with a dot, such as `nas.hq`, enter the full name:
+`nas.hq.example.org`.
+
 How often checks run and how many failures it takes before a problem opens
 are explained in [How checks are scheduled](check-scheduling.md).
