@@ -32,6 +32,7 @@ test('rules are added, put in order, found, turned off and deleted', async ({ pa
 
   await page.getByRole('button', { name: 'Move rule 2 up' }).click()
   await expect(table.getByRole('row', { name: /^1 / })).toContainText('^core-')
+  await expect(dialog).toBeHidden()
   await page.getByLabel('Find a rule or setting').fill('noise')
   await expect(table.getByRole('row')).toHaveCount(2)
   await page.getByLabel('Find a rule or setting').fill('')

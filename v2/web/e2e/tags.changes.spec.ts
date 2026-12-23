@@ -20,6 +20,8 @@ test('a group is added, changed and deleted, and guesses are answered', async ({
   await dialog.getByRole('button', { name: 'Add group' }).click()
   await expect(groups.getByRole('row', { name: /^Department/ })).toContainText('Finance · Courts · Library')
 
+  // The page takes no typing until the dialog is gone.
+  await expect(dialog).toBeHidden()
   await page.getByLabel('Search groups or choices').fill('courts')
   await expect(groups.getByRole('row')).toHaveCount(2)
   await page.getByRole('button', { name: 'Edit Department' }).click()
@@ -30,6 +32,7 @@ test('a group is added, changed and deleted, and guesses are answered', async ({
   await dialog.getByRole('button', { name: 'Delete…' }).click()
   await dialog.getByRole('button', { name: 'Delete group' }).click()
   await expect(page.getByText('No group or choice matches “courts”.')).toBeVisible()
+  await expect(dialog).toBeHidden()
   await page.getByLabel('Search groups or choices').fill('')
 
   // A built-in group is renamed and put back.
