@@ -1,8 +1,11 @@
 //! The check scheduler (task D4; #25): runs every enabled host check and
-//! service on its own interval, spread over the interval so they do not all
-//! start at once, with a concurrency limit per protocol, and hands results
+//! service on its own interval, spread out so they do not all start at once,
+//! with a concurrency limit per protocol, and hands results
 //! to the ingest pipeline.
 //!
+//! - **First runs are soon.** A check with no result yet runs within
+//!   [`FIRST_RUN_WITHIN`], whatever its interval. After a restart a check
+//!   continues from its last stored result.
 //! - **No pile-ups.** The next run is due one interval after the previous
 //!   *due time*, not after the check finished, so slow checks do not drift.
 //!   A check still running when it is due again is skipped (counted), and
@@ -253,7 +256,11 @@ pub fn timeout_for(interval: u32) -> Duration {
 struct Entry {
     spec: CheckSpec,
     due: u64,
-    last_start: Option<u64>,
+    /// When it last ran; negative if that was before the scheduler started.
+    last_start: Option<i64>,
+    /// Its first run was squeezed into [`FIRST_RUN_WITHIN`]: the run after
+    /// it moves to the check's own place in the interval.
+    settle: bool,
     running: bool,
     failures: u8,
 }
@@ -304,6 +311,54 @@ fn ms(seconds: u32) -> u64 {
     u64::from(seconds.max(1)) * 1000
 }
 
+fn signed(ms: u64) -> i64 {
+    i64::try_from(ms).unwrap_or(i64::MAX)
+}
+
+/// A check with no result yet, or overdue when the scheduler starts, runs
+/// within this time (or its interval, if shorter).
+pub const FIRST_RUN_WITHIN: Duration = Duration::from_secs(60);
+
+const FIRST_RUN_MS: u64 = FIRST_RUN_WITHIN.as_secs() * 1000;
+
+/// A check's last stored result, for checks new to the plan.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LastRun {
+    /// How long ago it ran (ms).
+    pub ago: u64,
+    /// It failed and is still being confirmed (soft), so the retry interval
+    /// applies.
+    pub retrying: bool,
+}
+
+/// When a check new to the plan runs first, and whether it was squeezed
+/// into the first minute (see [`Entry::settle`]).
+fn first_due(spec: &CheckSpec, last: Option<LastRun>, now: u64) -> (u64, bool) {
+    if let Some(last) = last {
+        let wait = if last.retrying {
+            ms(spec.interval).min(ms(spec.retry_interval))
+        } else {
+            ms(spec.interval)
+        };
+        if last.ago < wait {
+            return (now + wait - last.ago, false);
+        }
+    }
+    (now + jitter(spec.id, ms(spec.interval).min(FIRST_RUN_MS)), true)
+}
+
+/// From a squeezed first run to the next one: somewhere in the rest of the
+/// interval, so checks added (or overdue) together do not stay bunched in
+/// the same minute. Never sooner than the kind allows.
+fn settle_gap(spec: &CheckSpec) -> u64 {
+    let interval = ms(spec.interval);
+    let least = ms(spec.kind.min_timing().0).max(FIRST_RUN_MS);
+    match interval.checked_sub(least) {
+        Some(room) if room > 0 => least + jitter(spec.id, room),
+        _ => interval,
+    }
+}
+
 impl Plan {
     /// How many checks are planned.
     pub fn len(&self) -> usize {
@@ -334,10 +389,25 @@ impl Plan {
         self.heap.push(Reverse((due, id)));
     }
 
-    /// Makes the plan match `specs`: new checks start at their spread
-    /// offset, removed ones are dropped, and a changed interval applies
-    /// from the last start (so a shorter interval takes effect at once).
-    pub fn sync(&mut self, specs: Vec<CheckSpec>, now: u64) {
+    /// The hosts with checks in `specs` that are not planned yet: `sync`
+    /// wants to know when those last ran.
+    pub fn new_hosts(&self, specs: &[CheckSpec]) -> Vec<i64> {
+        let mut hosts: Vec<i64> = specs
+            .iter()
+            .filter(|s| !self.entries.contains_key(&s.id))
+            .map(|s| s.host_id)
+            .collect();
+        hosts.sort_unstable();
+        hosts.dedup();
+        hosts
+    }
+
+    /// Makes the plan match `specs`. A new check continues from its last
+    /// stored result if `last` has one, else it runs within
+    /// [`FIRST_RUN_WITHIN`]. Removed ones are dropped, and a changed
+    /// interval applies from the last start (so a shorter interval takes
+    /// effect at once).
+    pub fn sync(&mut self, specs: Vec<CheckSpec>, last: &HashMap<CheckId, LastRun>, now: u64) {
         let mut keep: HashMap<CheckId, ()> = HashMap::with_capacity(specs.len());
         for spec in specs {
             let id = spec.id;
@@ -347,8 +417,9 @@ impl Plan {
                     let changed = e.spec.interval != spec.interval;
                     e.spec = spec;
                     if changed {
-                        let from = e.last_start.unwrap_or(now);
-                        let due = e.due.min(from + ms(e.spec.interval)).max(now);
+                        let from = e.last_start.unwrap_or(signed(now));
+                        let next = from.saturating_add(signed(ms(e.spec.interval)));
+                        let due = e.due.min(u64::try_from(next).unwrap_or(0)).max(now);
                         if due != e.due {
                             e.due = due;
                             self.heap.push(Reverse((due, id)));
@@ -356,13 +427,15 @@ impl Plan {
                     }
                 }
                 None => {
-                    let due = now + jitter(id, ms(spec.interval));
+                    let last = last.get(&id).copied();
+                    let (due, settle) = first_due(&spec, last, now);
                     self.entries.insert(
                         id,
                         Entry {
                             spec,
                             due,
-                            last_start: None,
+                            last_start: last.map(|l| signed(now).saturating_sub(signed(l.ago))),
+                            settle,
                             running: false,
                             failures: 0,
                         },
@@ -409,7 +482,10 @@ impl Plan {
             // The next slot strictly after now, on this check's grid.
             let behind = (now - due) / interval;
             self.counts.missed += behind;
-            let next = due + (behind + 1) * interval;
+            let mut next = due + (behind + 1) * interval;
+            if std::mem::take(&mut e.settle) {
+                next = next.min(now + settle_gap(&e.spec));
+            }
             e.due = next;
             self.heap.push(Reverse((next, id)));
             if e.running {
@@ -417,7 +493,7 @@ impl Plan {
                 continue;
             }
             e.running = true;
-            e.last_start = Some(now);
+            e.last_start = Some(signed(now));
             out.push(Start {
                 spec: e.spec.clone(),
                 due,
@@ -538,11 +614,28 @@ pub fn specs(hosts: Vec<HostCheck>, services: Vec<ServiceCheck>, eval: &Evaluato
     out
 }
 
-async fn load(store: &Store) -> Result<Vec<CheckSpec>, StoreError> {
+/// What to check, and when the checks `plan` does not know yet last ran.
+async fn load(store: &Store, plan: &Plan) -> Result<(Vec<CheckSpec>, HashMap<CheckId, LastRun>), StoreError> {
     let mut conn = store.pool().acquire().await?;
     let (hosts, services) = services::schedule(&mut conn).await?;
     let eval = Evaluator::load(&mut conn).await?;
-    Ok(specs(hosts, services, &eval))
+    let specs = specs(hosts, services, &eval);
+    let new = plan.new_hosts(&specs);
+    let mut last = HashMap::new();
+    if !new.is_empty() {
+        for r in services::last_results(&mut conn, &new).await? {
+            let id = r.service_id.map_or(CheckId::Host(r.host_id), CheckId::Service);
+            last.insert(
+                id,
+                LastRun {
+                    // Below zero if the clock was set back.
+                    ago: u64::try_from(r.ago_ms).unwrap_or(0),
+                    retrying: r.retrying,
+                },
+            );
+        }
+    }
+    Ok((specs, last))
 }
 
 // ---------------------------------------------------------------------------
@@ -800,10 +893,10 @@ impl Runner {
     async fn reload(&mut self) {
         let began = Instant::now();
         self.shared.counters.reloads.fetch_add(1, Ordering::Relaxed);
-        match load(&self.store).await {
-            Ok(specs) => {
+        match load(&self.store, &self.plan).await {
+            Ok((specs, last)) => {
                 let now = self.now();
-                self.plan.sync(specs, now);
+                self.plan.sync(specs, &last, now);
             }
             Err(e) => {
                 self.shared.counters.reload_errors.fetch_add(1, Ordering::Relaxed);
@@ -981,7 +1074,7 @@ mod tests {
     fn new_checks_are_spread_over_their_interval() {
         let mut plan = Plan::default();
         let specs: Vec<_> = (1..=1000).map(|n| spec(CheckId::Service(n), 60)).collect();
-        plan.sync(specs, 0);
+        plan.sync(specs, &HashMap::new(), 0);
         let mut per_ten_seconds = [0u32; 6];
         for n in 1..=1000 {
             let due = plan.due_at(CheckId::Service(n)).unwrap_or(u64::MAX);
@@ -995,17 +1088,119 @@ mod tests {
         );
         // The same after a restart.
         let mut again = Plan::default();
-        again.sync(vec![spec(CheckId::Service(7), 60)], 0);
+        again.sync(vec![spec(CheckId::Service(7), 60)], &HashMap::new(), 0);
         assert_eq!(
             again.due_at(CheckId::Service(7)),
             plan.due_at(CheckId::Service(7))
         );
     }
 
+    fn last(ago_seconds: u64, retrying: bool) -> LastRun {
+        LastRun {
+            ago: ago_seconds * 1000,
+            retrying,
+        }
+    }
+
+    fn domain(id: CheckId) -> CheckSpec {
+        CheckSpec {
+            kind: ProbeKind::Domain,
+            retry_interval: 3_600,
+            ..spec(id, 43_200)
+        }
+    }
+
+    #[test]
+    fn a_check_with_no_result_runs_within_a_minute() {
+        let mut plan = Plan::default();
+        let specs: Vec<_> = (1..=1000).map(|n| domain(CheckId::Service(n))).collect();
+        plan.sync(specs, &HashMap::new(), 5_000);
+        let mut per_ten_seconds = [0u32; 6];
+        for n in 1..=1000 {
+            let id = CheckId::Service(n);
+            let due = plan.due_at(id).unwrap_or(u64::MAX);
+            assert!((5_000..65_000).contains(&due));
+            per_ten_seconds[usize::try_from((due - 5_000) / 10_000).unwrap_or(0)] += 1;
+        }
+        assert!(
+            per_ten_seconds.iter().all(|&n| (100..250).contains(&n)),
+            "still spread: {per_ten_seconds:?}"
+        );
+        // Registries: never asked again before 12 hours.
+        let started = plan.due(65_000);
+        assert_eq!(started.len(), 1000);
+        for s in started {
+            assert!(plan.due_at(s.spec.id) >= Some(s.due + 43_200_000));
+        }
+    }
+
+    #[test]
+    fn checks_added_together_do_not_stay_bunched() {
+        let mut plan = Plan::default();
+        let specs: Vec<_> = (1..=1000).map(|n| spec(CheckId::Service(n), 3600)).collect();
+        plan.sync(specs, &HashMap::new(), 0);
+        for now in 0..=60 {
+            for s in plan.due(now * 1000) {
+                plan.finished(s.spec.id, true, now * 1000);
+            }
+        }
+        let mut per_ten_minutes = [0u32; 6];
+        for n in 1..=1000 {
+            let due = plan.due_at(CheckId::Service(n)).unwrap_or(u64::MAX);
+            assert!((60_000..=3_660_000).contains(&due), "{due}");
+            per_ten_minutes[usize::try_from(due / 600_000).unwrap_or(0).min(5)] += 1;
+        }
+        assert!(
+            per_ten_minutes.iter().all(|&n| (100..250).contains(&n)),
+            "{per_ten_minutes:?}"
+        );
+    }
+
+    #[test]
+    fn a_restart_continues_from_the_last_result() {
+        let mut plan = Plan::default();
+        let [recent, overdue, retry, new] = [1, 2, 3, 4].map(CheckId::Service);
+        let ran = HashMap::from([
+            (recent, last(3_600, false)),
+            (overdue, last(50_000, false)),
+            (retry, last(600, true)),
+        ]);
+        plan.sync([recent, overdue, retry, new].map(domain).to_vec(), &ran, 1_000);
+        assert_eq!(
+            plan.due_at(recent),
+            Some(1_000 + 39_600_000),
+            "12 hours after the last result, not after the restart"
+        );
+        assert!(plan.due_at(overdue) < Some(61_000), "overdue: soon");
+        assert_eq!(
+            plan.due_at(retry),
+            Some(1_000 + 3_000_000),
+            "an hour after the failure"
+        );
+        assert!(plan.due_at(new) < Some(61_000));
+        assert_eq!(plan.new_hosts(&[domain(new)]), Vec::<i64>::new());
+        assert_eq!(plan.new_hosts(&[domain(CheckId::Service(5))]), vec![1]);
+    }
+
+    #[test]
+    fn a_new_interval_counts_from_a_run_before_the_restart() {
+        let mut plan = Plan::default();
+        let id = CheckId::Service(1);
+        let ran = HashMap::from([(id, last(600, false))]);
+        plan.sync(vec![spec(id, 3600)], &ran, 0);
+        assert_eq!(plan.due_at(id), Some(3_000_000));
+        plan.sync(vec![spec(id, 900)], &ran, 0);
+        assert_eq!(plan.due_at(id), Some(300_000));
+    }
+
     #[test]
     fn each_check_keeps_its_own_interval_without_drift() {
         let mut plan = Plan::default();
-        plan.sync(vec![spec(CheckId::Host(1), 30), spec(CheckId::Host(2), 90)], 0);
+        plan.sync(
+            vec![spec(CheckId::Host(1), 30), spec(CheckId::Host(2), 90)],
+            &HashMap::new(),
+            0,
+        );
         let first = plan.due_at(CheckId::Host(1)).unwrap_or_default();
         let mut starts = Vec::new();
         let mut now = 0;
@@ -1031,7 +1226,7 @@ mod tests {
         // #25: no pile-up.
         let mut plan = Plan::default();
         let id = CheckId::Service(1);
-        plan.sync(vec![spec(id, 10)], 0);
+        plan.sync(vec![spec(id, 10)], &HashMap::new(), 0);
         let due = plan.due_at(id).unwrap_or_default();
         assert_eq!(plan.due(due).len(), 1);
         assert_eq!(plan.due(due + 10_000).len(), 0, "still running");
@@ -1044,7 +1239,7 @@ mod tests {
     fn missed_ticks_are_skipped_not_caught_up() {
         let mut plan = Plan::default();
         let id = CheckId::Service(1);
-        plan.sync(vec![spec(id, 10)], 0);
+        plan.sync(vec![spec(id, 10)], &HashMap::new(), 0);
         let due = plan.due_at(id).unwrap_or_default();
         // The server stalls for 55 seconds.
         let started = plan.due(due + 55_000);
@@ -1063,6 +1258,7 @@ mod tests {
                 max_attempts: 3,
                 ..spec(id, 60)
             }],
+            &HashMap::new(),
             0,
         );
         let due = plan.due_at(id).unwrap_or_default();
@@ -1094,19 +1290,25 @@ mod tests {
     fn config_changes_apply_from_the_last_run() {
         let mut plan = Plan::default();
         let id = CheckId::Service(1);
-        plan.sync(vec![spec(id, 3600)], 0);
+        plan.sync(vec![spec(id, 3600)], &HashMap::new(), 0);
         let due = plan.due_at(id).unwrap_or_default();
         plan.due(due);
         plan.finished(id, true, due + 100);
-        assert_eq!(plan.due_at(id), Some(due + 3_600_000));
+        // The run after the first moves to the check's own place in the hour.
+        let second = plan.due_at(id).unwrap_or_default();
+        assert!(second > due + 60_000 && second <= due + 3_600_000);
+        plan.due(second);
+        plan.finished(id, true, second + 100);
+        assert_eq!(plan.due_at(id), Some(second + 3_600_000));
+        let due = second;
         // An hour -> a minute: runs a minute after the last start.
-        plan.sync(vec![spec(id, 60)], due + 5_000);
+        plan.sync(vec![spec(id, 60)], &HashMap::new(), due + 5_000);
         assert_eq!(plan.due_at(id), Some(due + 60_000));
         // Already overdue under the new interval: now.
-        plan.sync(vec![spec(id, 10)], due + 30_000);
+        plan.sync(vec![spec(id, 10)], &HashMap::new(), due + 30_000);
         assert_eq!(plan.due_at(id), Some(due + 30_000));
         // Removed: gone.
-        plan.sync(vec![], due + 31_000);
+        plan.sync(vec![], &HashMap::new(), due + 31_000);
         assert!(plan.is_empty());
         assert_eq!(plan.next_due(), None);
     }
@@ -1116,6 +1318,7 @@ mod tests {
         let mut plan = Plan::default();
         plan.sync(
             vec![spec(CheckId::Host(1), 300), spec(CheckId::Service(9), 300)],
+            &HashMap::new(),
             0,
         );
         assert!(plan.check_now(CheckId::Service(9), 1_000));

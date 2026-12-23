@@ -29,7 +29,7 @@ again: the service only says which ones are set. See
 [Website checks](website-checks.md#signing-in).
 
 A new service shows as **Pending** until its first check, which runs within
-seconds and then on the host's schedule (see
+about a minute and then on the host's schedule (see
 [How checks are scheduled](check-scheduling.md)).
 
 ## Renaming and changing settings

@@ -790,8 +790,10 @@ pub fn spawn_stale_sweep(store: Store) {
     tokio::spawn(async move {
         let mut judge = Judge::default();
         let mut every = tokio::time::interval(Duration::from_secs(60));
-        // Not at once: after a restart every check looks quiet until it has
-        // had a chance to run.
+        // Not in the first two minutes: after a restart every check looks
+        // quiet until it has had a chance to run, and the scheduler takes
+        // the first minute to run the overdue ones.
+        every.tick().await;
         every.tick().await;
         loop {
             every.tick().await;
