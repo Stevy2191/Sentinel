@@ -34,9 +34,17 @@ export interface TagGroup {
   id: number
   built_in: string | null
   name: string
+  /** What it is for. */
+  description: string
+  filled_by: string
   hidden: boolean
+  /** Its choices are managed elsewhere (Site: Folders and sites). */
   read_only: boolean
-  choices: Array<{ id: number; name: string; is_default: boolean }>
+  choices: Array<{ id: number; name: string; built_in: string | null; is_default: boolean }>
+  hosts: number
+  unset: number
+  /** Guesses waiting in "Needs a look". */
+  to_check: number
 }
 
 /** Every tag group, hidden ones and Site too. */

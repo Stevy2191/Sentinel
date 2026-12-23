@@ -96,3 +96,11 @@ Detection (phases 3 and 5) calls `sentinel_store::labels::set_auto`, which
 replaces a manual label with the same key. `labels::AUTOMATIC` lists the
 known automatic keys and the "Set when" text. Labels are on hosts only;
 host groups (C4) and rules (C5) match on them.
+
+## The page
+
+`web/src/pages/Tags.tsx` with `web/src/tags/`: `choices.ts` (the choice
+list being edited; unit tested), `GroupDialogs`, `NeedsALook`,
+`LabelsCard`. `useEveryTagGroup` (all groups) and `useTagGroups` (what
+pickers offer) share one query. Browser tests: `e2e/config.spec.ts`,
+`e2e/tags.changes.spec.ts`.
