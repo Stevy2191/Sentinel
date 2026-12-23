@@ -4,6 +4,7 @@
 //! whois.iana.org). Judging (days left) is the server's job; any failure to
 //! find the date is reported as such, never as an expired domain.
 
+use std::net::SocketAddr;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
@@ -94,6 +95,7 @@ impl DomainClient {
         let http = reqwest::Client::builder()
             .user_agent(concat!("Sentinel/", env!("CARGO_PKG_VERSION"), " (monitoring)"))
             .no_proxy()
+            .dns_resolver(crate::names::ExactNames)
             .redirect(reqwest::redirect::Policy::limited(3))
             .build()
             .map_err(|e| DomainError::Lookup(e.to_string()))?;
@@ -423,9 +425,21 @@ pub fn parse_date(s: &str) -> Option<i64> {
 /// Sends `query` to a WHOIS server and reads the answer.
 async fn whois_query(server: &str, query: &str, timeout: Duration) -> Result<String, DomainError> {
     let run = async {
-        let mut s = TcpStream::connect(server)
+        let unreachable =
+            |e: &dyn std::fmt::Display| DomainError::Lookup(format!("could not reach {server}: {e}"));
+        let (name, port) = server
+            .rsplit_once(':')
+            .and_then(|(n, p)| Some((n, p.parse::<u16>().ok()?)))
+            .ok_or_else(|| unreachable(&"no port"))?;
+        let addrs: Vec<SocketAddr> = crate::names::lookup(name)
             .await
-            .map_err(|e| DomainError::Lookup(format!("could not reach {server}: {e}")))?;
+            .map_err(|e| unreachable(&e))?
+            .into_iter()
+            .map(|ip| SocketAddr::new(ip, port))
+            .collect();
+        let mut s = TcpStream::connect(addrs.as_slice())
+            .await
+            .map_err(|e| unreachable(&e))?;
         s.write_all(format!("{query}\r\n").as_bytes())
             .await
             .map_err(|e| DomainError::Lookup(e.to_string()))?;

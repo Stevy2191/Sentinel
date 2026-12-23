@@ -19,6 +19,19 @@ Tests: unit tests in both files, and `the_real_tcp_probe_checks_a_local_port`,
 
 See [adding-a-probe.md](adding-a-probe.md): a worked example with a checklist.
 
+## Name lookups
+
+Everything that connects goes through `names::lookup` (ping, port and
+certificate checks and the host tools through `resolve`; the website and
+domain expiry clients through the `ExactNames` reqwest resolver, which
+covers redirects too). A name with a dot is looked up with a final dot, so
+the server's search domains never apply: with a wildcard record in the
+search domain, `example.org` without an address would otherwise become
+`example.org.example.org` and look up. Short names (`nas`) still get the
+search domains. glibc does not find a name with a final dot in the hosts
+file, so `/etc/hosts` is read first. New probes must use `resolve` or
+`ExactNames`, never `lookup_host` or `TcpStream::connect` with a name.
+
 ## ICMP
 
 surge-ping, one shared socket per IP version (opened on first use). It
