@@ -50,6 +50,9 @@ find out who has an account.
 - Accounts that sign in through Active Directory or Microsoft change their
   password there, not in Sentinel. Disabled accounts get no link.
 
+- *"This Sentinel cannot send email yet"*: no mail server is set up (see
+  above). An administrator has to help you.
+
 If you did not ask for a reset email, ignore it: nothing changes until
 someone opens the link and chooses a password. Every request is in the
 audit log.

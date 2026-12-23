@@ -14,6 +14,10 @@ export const ADMIN_STATE = join(STATE, 'admin.json')
 /** The demo admin's sign-in details, for tests and people. */
 export const DEMO_FILE = join(STATE, 'demo.json')
 
+/** The empty server that the first-run setup test sets up. */
+export const SETUP_PORT = 3198
+export const SETUP_STATE = '.state-setup'
+
 export interface Demo {
   username: string
   password: string
@@ -93,8 +97,9 @@ const HOSTS: Array<{ site: string; name: string; address?: string; dns_name?: st
   { site: 'Data center', name: 'backup-01', address: '10.20.63.5', services: [PING, SSH] },
 ]
 
-function setupCode(): string {
-  const log = readFileSync(join(STATE, 'server.log'), 'utf8')
+/** The setup code from a new server's log. */
+export function setupCode(state = STATE): string {
+  const log = readFileSync(join(state, 'server.log'), 'utf8')
   const code = /setup_code=([A-Z0-9]{4}-[A-Z0-9]{4})/.exec(log)?.[1]
   if (!code) throw new Error('no setup code in the server log; is the demo database empty?')
   return code

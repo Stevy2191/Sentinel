@@ -19,9 +19,9 @@ name.
 
 ## Setting one up
 
-- **At your first sign-in:** after your password, choose **Use a passkey**
-  instead of an authenticator app, follow your device's prompt, and give
-  the passkey a name such as "Work laptop". Save the 10 recovery codes
+- **At your first sign-in:** after your password, choose **Passkey** instead
+  of **Authenticator app**, then **Create a passkey**, and follow your
+  device's prompt. Sentinel names it after the device. Save the 10 recovery codes
   Sentinel shows; they are shown only once.
 - **Later:** in **Profile > Two-step sign-in > Passkeys**, choose **Add a
   passkey**. Sentinel may ask you to confirm it is you first.
