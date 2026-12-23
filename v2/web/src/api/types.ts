@@ -28,6 +28,8 @@ export interface Access {
   grants: Array<{ permissions: Permission[]; everywhere: boolean; host_groups: number[] }>
   /** Folders and sites they are limited to; empty means everywhere. */
   scope: number[]
+  /** Whether they may have API tokens: their roles let them change something. */
+  tokens: boolean
 }
 
 export interface Me {

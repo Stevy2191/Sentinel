@@ -50,6 +50,12 @@ used. **Sign out** ends one of them; **Sign out others** ends all but this
 one. Do that if you left yourself signed in somewhere or do not recognize
 one, and then change your password.
 
+## API tokens
+
+Keys that let your scripts use Sentinel as you. Make, check and revoke your
+own here; see [API tokens](api-tokens.md). This part is not there if your
+role only lets you look.
+
 ## Confirm it's you
 
 Changing how you sign in is sensitive, so Sentinel asks for your second

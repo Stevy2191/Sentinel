@@ -366,12 +366,12 @@ async fn a_token_never_does_more_than_its_owner() -> Result<()> {
         StatusCode::CREATED
     );
 
-    // Ann becomes a Viewer limited to the Annex: the token follows at once.
+    // Ann becomes an Operator limited to the Annex: the token follows at once.
     let r = noc
         .send(
             "PUT",
             &format!("/api/v2/users/{ann}/access"),
-            Some(json!({"role_id": 3, "scope": [annex]})),
+            Some(json!({"role_id": 2, "scope": [annex]})),
         )
         .await?;
     assert_eq!(r.status, StatusCode::OK, "{}", r.body);
@@ -391,6 +391,21 @@ async fn a_token_never_does_more_than_its_owner() -> Result<()> {
         s.send("GET", "/api/v2/users", None).await?.status,
         StatusCode::FORBIDDEN
     );
+
+    // A Viewer can only look: the token waits, reading included, until
+    // Ann's role lets her change something again.
+    for (role, status) in [(3, StatusCode::FORBIDDEN), (2, StatusCode::OK)] {
+        let r = noc
+            .send(
+                "PUT",
+                &format!("/api/v2/users/{ann}/access"),
+                Some(json!({"role_id": role, "scope": [annex]})),
+            )
+            .await?;
+        assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+        let r = s.send("GET", "/api/v2/hosts", None).await?;
+        assert_eq!(r.status, status, "role {role}: {}", r.body);
+    }
 
     // Must change password: refused until they do.
     sqlx::query("UPDATE users SET must_change_password = true WHERE id = $1")
@@ -514,25 +529,29 @@ async fn people_manage_their_own_tokens_and_admins_everyones() -> Result<()> {
     let (state, _) = state(&db).await?;
     let (_, mut noc) = admin(&state).await?;
     let (noc_token, _) = token(&mut noc, "noc's", "read").await?;
-    account(&state, "viewer").await?;
-    let mut v = sign_in(&state, "viewer").await?;
-    let (v_token, _) = token(&mut v, "viewer's", "admin").await?;
+    let op = account(&state, "operator").await?;
+    sqlx::query("UPDATE user_roles SET role_id = 2 WHERE user_id = $1")
+        .bind(op)
+        .execute(state.store.pool())
+        .await?;
+    let mut o = sign_in(&state, "operator").await?;
+    let (o_token, _) = token(&mut o, "operator's", "admin").await?;
 
-    assert_eq!(v.send("GET", "/api/v2/tokens", None).await?.ids(), vec![v_token]);
+    assert_eq!(o.send("GET", "/api/v2/tokens", None).await?.ids(), vec![o_token]);
     assert_eq!(
-        v.send("GET", "/api/v2/tokens?all=true", None).await?.status,
+        o.send("GET", "/api/v2/tokens?all=true", None).await?.status,
         StatusCode::FORBIDDEN
     );
-    let r = v
+    let r = o
         .send("DELETE", &format!("/api/v2/tokens/{noc_token}"), None)
         .await?;
     assert_eq!(r.status, StatusCode::NOT_FOUND, "{}", r.body);
 
     let all = noc.send("GET", "/api/v2/tokens?all=true", None).await?;
-    assert_eq!(all.ids(), vec![v_token, noc_token]);
-    assert_eq!(all.body[0]["username"], "viewer");
+    assert_eq!(all.ids(), vec![o_token, noc_token]);
+    assert_eq!(all.body[0]["username"], "operator");
     let r = noc
-        .send("DELETE", &format!("/api/v2/tokens/{v_token}"), None)
+        .send("DELETE", &format!("/api/v2/tokens/{o_token}"), None)
         .await?;
     assert_eq!(r.status, StatusCode::NO_CONTENT, "{}", r.body);
 
@@ -544,5 +563,47 @@ async fn people_manage_their_own_tokens_and_admins_everyones() -> Result<()> {
         .send("POST", "/api/v2/tokens", Some(json!({"name": "one too many"})))
         .await?;
     assert_eq!(r.status, StatusCode::CONFLICT, "{}", r.body);
+    Ok(())
+}
+
+#[tokio::test]
+async fn people_who_can_only_look_have_no_tokens() -> Result<()> {
+    let Some(db) = TestDb::migrated().await? else {
+        return Ok(());
+    };
+    let (state, _) = state(&db).await?;
+    let (_, mut noc) = admin(&state).await?;
+    let me = noc.send("GET", "/api/v2/auth/me", None).await?;
+    assert_eq!(me.body["access"]["tokens"], true, "{}", me.body);
+
+    // A Viewer, and someone who may also ping and read the audit log.
+    let auditor = noc
+        .id(
+            "POST",
+            "/api/v2/roles",
+            json!({"name": "Auditor", "permissions": ["tools.use", "audit.view"]}),
+        )
+        .await?;
+    account(&state, "viewer").await?;
+    let id = account(&state, "auditor").await?;
+    sqlx::query("UPDATE user_roles SET role_id = $2 WHERE user_id = $1")
+        .bind(id)
+        .bind(auditor)
+        .execute(state.store.pool())
+        .await?;
+    for name in ["viewer", "auditor"] {
+        let mut c = sign_in(&state, name).await?;
+        let me = c.send("GET", "/api/v2/auth/me", None).await?;
+        assert_eq!(me.body["access"]["tokens"], false, "{}", me.body);
+        let r = c
+            .send("POST", "/api/v2/tokens", Some(json!({"name": "mine"})))
+            .await?;
+        assert_eq!(r.status, StatusCode::FORBIDDEN, "{name}: {}", r.body);
+        assert_eq!(r.body["error"]["code"], "forbidden", "{name}");
+    }
+    let made: i64 = sqlx::query_scalar("SELECT count(*) FROM api_tokens")
+        .fetch_one(state.store.pool())
+        .await?;
+    assert_eq!(made, 0);
     Ok(())
 }

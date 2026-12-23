@@ -2,7 +2,8 @@
 //! user, acts as that user and is narrowed by its scope (read, write or
 //! admin; see [`crate::access::TokenScope`]). Its access is the owner's
 //! current access, worked out on every request, so a token never does
-//! more than its owner can do now. Only the SHA-256 is stored; the token
+//! more than its owner can do now, and does nothing while its owner can
+//! only look. Only the SHA-256 is stored; the token
 //! is shown once. Developer notes: `v2/docs/dev/api-tokens.md`;
 //! user-facing: `v2/help/api-tokens.md`.
 

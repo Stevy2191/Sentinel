@@ -12,6 +12,9 @@ it('finds pages by name and by other words', () => {
 
 it('leaves out pages the person may not open', () => {
   expect(findPages('audit', me([]))).toEqual([])
+  // Everyone's tokens are for administrators, whatever else someone may do.
+  expect(findPages('token', me(['settings.manage', 'users.manage']))).toEqual([])
+  expect(findPages('token', { access: { admin: true, permissions: [] } } as unknown as Me).map((h) => h.to)).toEqual(['/admin/tokens'])
 })
 
 it('finds folders, with where they are', () => {

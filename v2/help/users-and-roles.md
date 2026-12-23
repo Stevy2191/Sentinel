@@ -16,7 +16,8 @@ allows. An optional **scope** limits which sites they see at all.
 | **Operator** | Work on problems and use network tools, everywhere |
 | **Viewer** (default) | Read everything in scope |
 
-Built-in roles cannot be changed. New accounts are Viewers unless the
+Viewers have no **Admin** pages and cannot make
+[API tokens](api-tokens.md). Built-in roles cannot be changed. New accounts are Viewers unless the
 invitation says otherwise; the account made during first-run setup is an
 Administrator.
 
@@ -109,7 +110,10 @@ audit log still says who did what. Turn it back on the same way.
 
 - There is always at least one Administrator: the last one cannot lose
   the role or be turned off. Nobody can turn off their own account.
-- Changing someone's roles or scope signs them out everywhere.
+- Changing someone's roles or scope signs them out everywhere. If they can
+  then only look, their API tokens stop working too, until a role lets them
+  change something again. Revoke them in **Admin > API tokens** to end them
+  for good.
 - Changes to users and roles ask you to confirm with your second step if
   you have not used it in the last few minutes.
 - People who manage users without being Administrators can only give

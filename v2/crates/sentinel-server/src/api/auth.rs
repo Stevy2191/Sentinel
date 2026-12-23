@@ -442,8 +442,13 @@ where
                 super::tokens::authenticate(&app, token, &parts.method, &client(&parts.extensions)).await?;
             let access = Access::load(&app.store, found.user.id)
                 .await
-                .map_err(ApiError::internal)?
-                .limit_to(found.scope);
+                .map_err(ApiError::internal)?;
+            // Someone who can only look has no use for tokens; ones from
+            // before their role changed wait until it changes back.
+            if !access.may_have_tokens() {
+                return Err(ApiError::Forbidden);
+            }
+            let access = access.limit_to(found.scope);
             return Ok(Self {
                 user: found.user,
                 via: Via::Token {
@@ -745,6 +750,9 @@ pub struct AccessView {
     pub grants: Vec<GrantView>,
     /// Folders and sites they are limited to; empty means everywhere.
     pub scope: Vec<i64>,
+    /// Whether they may have API tokens (their roles let them change
+    /// something).
+    pub tokens: bool,
 }
 
 impl From<&Access> for AccessView {
@@ -758,6 +766,7 @@ impl From<&Access> for AccessView {
                 Scope::All => Vec::new(),
                 Scope::Folders { roots, .. } => roots.clone(),
             },
+            tokens: a.may_have_tokens(),
         }
     }
 }

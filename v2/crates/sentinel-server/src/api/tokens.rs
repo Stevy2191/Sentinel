@@ -1,6 +1,7 @@
-//! `/api/v2/tokens`: API tokens for scripts (task B8). Any signed-in
-//! person manages their own; administrators also see and revoke
-//! everyone's. Tokens are made only from a browser session after a recent
+//! `/api/v2/tokens`: API tokens for scripts (task B8). People
+//! whose roles let them change something manage their own; administrators
+//! also see and revoke everyone's. For people who can only look, making and
+//! using a token is refused. Tokens are made only from a browser session after a recent
 //! second step, so a token can never make another token. Using a token:
 //! `Authorization: Bearer sntl_...` on any endpoint that takes
 //! [`Caller`]. Developer notes: `v2/docs/dev/api-tokens.md`.
@@ -39,7 +40,8 @@ fn token_error(e: TokenError) -> ApiError {
 /// Checks a bearer token for [`Caller`]: unknown, expired or revoked
 /// tokens and disabled owners are 401; an owner who must change their
 /// password is 403 `password_change_required`; a `read` token may only
-/// read (403 otherwise).
+/// read (403 otherwise). [`Caller`] then refuses (403) tokens of owners who
+/// can only look.
 pub(super) async fn authenticate(
     state: &AppState,
     token: &str,
@@ -122,7 +124,8 @@ pub async fn list(
 }
 
 /// Makes a token for yourself. Needs a browser session with a recent
-/// second step (tokens cannot make tokens).
+/// second step (tokens cannot make tokens) and a role that lets you change
+/// something.
 #[utoipa::path(post, path = "/api/v2/tokens", tag = "tokens", request_body = TokenRequest,
     responses((status = 201, body = NewTokenView), (status = 403, body = super::ErrorBody),
               (status = 409, body = super::ErrorBody), (status = 422, body = super::ErrorBody)))]
@@ -131,6 +134,10 @@ pub async fn create(
     caller: Caller,
     ApiJson(body): ApiJson<TokenRequest>,
 ) -> Result<(StatusCode, Json<NewTokenView>), ApiError> {
+    // First, so nobody is asked for a second step in vain.
+    if !caller.access.may_have_tokens() {
+        return Err(ApiError::Forbidden);
+    }
     caller.require_recent_mfa()?;
     let (token, details) = ApiTokens::new(state.store)
         .create(
