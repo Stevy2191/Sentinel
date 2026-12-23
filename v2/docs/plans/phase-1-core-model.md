@@ -144,7 +144,7 @@ states, and a Playwright smoke test against the seeded demo database (E1).
 | ID | Task | Needs | Status |
 | --- | --- | --- | --- |
 | F1 | Help wiki engine: Markdown articles in `v2/help/`, built into the web app; Help page and article page; "?" side panel; search with typo tolerance; a build check that fails when a page points to a missing article | E1 | todo |
-| F2 | Developer docs: `v2/docs/dev/` with architecture, data model, state engine rules and "how to add a probe" | D6 | todo |
+| F2 | Developer docs: `v2/docs/dev/` with architecture, data model, state engine rules and "how to add a probe" | D6 | done |
 
 ### G. Load test, security review and sign-off
 
@@ -265,3 +265,4 @@ license check (needed before phase 3).
 - D7a: DNS checks are `DnsParams` + `Dns` in `probes.rs` over `sentinel_probes::dns` (hickory-resolver 0.26, no cache, absolute names, hosts file ignored). `dns::testing::serve` is a tiny UDP DNS server for tests (cfg(test) in the probes crate; server tests hand-build one A answer instead). D7b domain expiry should reuse `days_left`/`warn_days`/`crit_days` from `TlsParams` and keep lookup failures UNKNOWN. Help: `help/dns-checks.md`.
 - D7b: domain expiry is `DomainParams` + `Domain` in `probes.rs` over `sentinel_probes::domain::DomainClient` (IANA RDAP bootstrap cached 24 h, WHOIS fallback via whois.iana.org referral). Any lookup error is UNKNOWN. `ProbeKind::min_timing` floors domain checks at 12 h / 1 h retry in `scheduler::specs`; other kinds needing a floor can use it. Default domain = last two labels of the host name (no public suffix list). Help: `help/domain-expiry.md`.
 - G3a: cargo-deny and cargo-audit run in CI (deny.toml); G3 still owes the threat model, npm audit and the auth/session review.
+- F2: `docs/dev/README.md` is the index of the developer notes. A PR that adds a table updates `data-model.md`; one that adds a crate, a background task or a step in the result path updates `architecture.md`; a new notes file gets a line in the index. A new check kind follows `adding-a-probe.md`. After adding a migration, `touch crates/sentinel-store/src/lib.rs` if a test runs without it (cargo does not see new `.sql` files).

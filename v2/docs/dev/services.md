@@ -19,8 +19,7 @@ User-facing: `help/services.md`.
 
 Params are validated by `probes::check_params` for the kind; errors come
 back as 422 with fields `params.<key>` (or `params` when not an object).
-Kinds without a probe yet (`http`, `tls`, `dns`, `domain`, `push`) accept
-any object until their task adds a parser: D6/D7/D8 must tighten that.
+`push` has no probe yet and accepts any object until D8 adds its settings.
 
 After every change the handler calls `Scheduler::reload` (when running),
 so the scheduler sees it at once instead of within 5 s.

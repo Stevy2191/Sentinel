@@ -43,9 +43,9 @@ rule (most specific first) > folder (nearest first) > device profile
 default > global default**, with a `Source` saying where it came from
 (`{"kind": "folder", "folder_id", "folder_name"}`, `{"kind": "global"}`,
 ...). `Folders::effective_settings` fills the folder and global layers
-from `folders::chain_settings` (one recursive query, nearest first). Hosts fill
-the host layer (`Hosts::effective_settings`, see `hosts.md`); C5 adds
-rules and phase 3 device profiles. The global default is the registry's default for now;
+from `folders::chain_settings` (one recursive query, nearest first). For
+hosts, `rules::Evaluator` fills the host, rule and folder layers (see
+`rules.md`); phase 3 adds device profiles. The global default is the registry's default for now;
 when a global settings page exists (E-tasks) read it there.
 
 ## API
