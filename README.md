@@ -105,7 +105,7 @@ The real app, running with made-up sites, devices and people.
   </tr>
   <tr>
     <td width="50%"><a href="v2/docs/screenshots/service-detail.png"><img src="v2/docs/screenshots/service-detail.png" alt="A ping check with graphs of round trip and packet loss"></a><br><sub>Service detail with graphs</sub></td>
-    <td width="50%"><a href="v2/docs/screenshots/add-device.png"><img src="v2/docs/screenshots/add-device.png" alt="Adding a device and picking what to watch"></a><br><sub>Add a device and pick what to watch</sub></td>
+    <td width="50%"><a href="v2/docs/screenshots/add-host.png"><img src="v2/docs/screenshots/add-host.png" alt="Choosing what to monitor"></a><br><sub>Choose what to monitor, then fill in a short form</sub></td>
   </tr>
   <tr>
     <td width="50%"><a href="v2/docs/screenshots/folders.png"><img src="v2/docs/screenshots/folders.png" alt="Folders and sites with the settings their hosts take from them"></a><br><sub>Folders and sites</sub></td>

@@ -15,6 +15,7 @@ async fn host(db: &TestDb) -> Result<i64> {
         &mut conn,
         1,
         &HostFields {
+            kind: "device",
             name: "core-sw-01",
             dns_name: None,
             address: Some("10.20.0.2/32".parse()?),

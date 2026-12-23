@@ -27,6 +27,7 @@ async fn host(db: &TestDb, name: &str, check_mode: &str) -> Result<i64> {
         &mut conn,
         1,
         &HostFields {
+            kind: "device",
             name,
             dns_name: None,
             address: Some("10.20.0.10/32".parse()?),
@@ -353,6 +354,7 @@ async fn editing_a_host_does_not_reset_its_checks() -> Result<()> {
         &mut conn,
         h,
         &HostFields {
+            kind: "device",
             name: "app-01",
             dns_name: Some("app-01.example.org"),
             address: Some("10.20.0.11/32".parse()?),

@@ -190,14 +190,41 @@ async fn hosts_live_in_folders() -> Result<()> {
     assert!(html.contains("<strong>Stack of two.</strong>"), "{html}");
     assert!(!html.contains("<script"), "{html}");
 
+    assert_eq!(h["kind"], "device", "unless it says otherwise");
+
     // A website: no host check, only a DNS name.
-    c.host(json!({
-        "folder_id": annex,
-        "name": "www",
-        "dns_name": "www.example.org",
-        "check_mode": "none"
-    }))
-    .await?;
+    let www = c
+        .host(json!({
+            "folder_id": annex,
+            "name": "www",
+            "kind": "website",
+            "dns_name": "www.example.org",
+            "check_mode": "none"
+        }))
+        .await?;
+    let path = format!("/api/v2/hosts/{www}");
+    assert_eq!(c.ok("GET", &path, None).await?["kind"], "website");
+    // A change that does not mention the kind keeps it; a clone has it too.
+    let mut body = json!({"name": "www", "dns_name": "www.example.org", "check_mode": "none"});
+    assert_eq!(c.ok("PUT", &path, Some(body.clone())).await?["kind"], "website");
+    body["kind"] = json!("domain");
+    assert_eq!(c.ok("PUT", &path, Some(body.clone())).await?["kind"], "domain");
+    let copy = c
+        .send(
+            "POST",
+            &format!("{path}/clone"),
+            Some(json!({"name": "www-2", "dns_name": "www2.example.org"})),
+        )
+        .await?;
+    assert_eq!(copy.body["kind"], "domain", "{}", copy.body);
+    let copy = format!("/api/v2/hosts/{}", copy.body["id"]);
+    assert_eq!(
+        c.send("DELETE", &copy, None).await?.status,
+        StatusCode::NO_CONTENT
+    );
+    body["kind"] = json!("toaster");
+    let r = c.send("PUT", &path, Some(body)).await?;
+    assert!(r.status.is_client_error(), "{}", r.body);
     c.host(json!({
         "folder_id": hq,
         "name": "db-01",

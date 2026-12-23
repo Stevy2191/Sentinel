@@ -79,7 +79,7 @@ type DemoService = [name: string, kind: string, params?: object]
 const PING: DemoService = ['Ping', 'icmp']
 const SSH: DemoService = ['SSH', 'tcp', { port: 22 }]
 
-const HOSTS: Array<{ site: string; name: string; address?: string; dns_name?: string; labels?: string[]; services: DemoService[] }> = [
+const HOSTS: Array<{ site: string; name: string; kind?: string; address?: string; dns_name?: string; labels?: string[]; services: DemoService[] }> = [
   { site: 'HQ', name: 'core-sw-01', address: '10.20.0.2', labels: ['rack:A1', 'vendor-support:gold'], services: [PING, SSH] },
   { site: 'HQ', name: 'core-sw-02', address: '10.20.0.3', labels: ['rack:A2'], services: [PING, SSH] },
   { site: 'HQ', name: 'fw-hq-01', address: '10.20.0.1', services: [PING, ['Web admin', 'tcp', { port: 443, tls: true }]] },
@@ -87,7 +87,7 @@ const HOSTS: Array<{ site: string; name: string; address?: string; dns_name?: st
   { site: 'HQ', name: 'fs-02', address: '10.20.10.22', services: [PING, ['File sharing', 'tcp', { port: 445 }]] },
   { site: 'HQ', name: 'dc01', address: '10.20.10.5', services: [PING, ['LDAP', 'tcp', { port: 389 }], ['DNS', 'dns', { name: 'example.org', type: 'A' }]] },
   { site: 'HQ', name: 'print-hq-01', address: '10.20.12.40', services: [PING] },
-  { site: 'HQ', name: 'www.example.org', dns_name: 'www.example.org', services: [['Website', 'http', { url: 'https://www.example.org/' }], ['Certificate', 'tls'], ['Domain', 'domain', { domain: 'example.org' }]] },
+  { site: 'HQ', name: 'www.example.org', kind: 'website', dns_name: 'www.example.org', services: [['Website', 'http', { url: 'https://www.example.org/' }], ['Certificate', 'tls'], ['Domain', 'domain', { domain: 'example.org' }]] },
   { site: 'Annex', name: 'annex-dist-01', address: '10.20.40.2', services: [PING, SSH] },
   { site: 'Annex', name: 'annex-acc-01', address: '10.20.40.11', services: [PING] },
   { site: 'Annex', name: 'annex-fs-01', address: '10.20.41.5', services: [PING, ['File sharing', 'tcp', { port: 445 }]] },

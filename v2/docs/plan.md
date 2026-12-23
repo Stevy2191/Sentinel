@@ -245,7 +245,7 @@ Every page has a mockup, and the owner reviewed and locked them all on 2026-12-1
 | Tools | Find a device | `/tools/find` | Search by name, IP, MAC or vendor; where it is plugged in |
 | Tools | Network tools | `/tools/net` | Ping, traceroute, DNS, port check, SNMP get/walk, from the server or an agent |
 | Tools | MIB browser | `/tools/mibs` | Now "Custom SNMP checks" under Configure: upload a MIB, see what devices answer, turn values into checks; tree browser under Advanced |
-| Configure | Add device | `/config/hosts/new` | Nagios-style: address, detect, check what to monitor, save |
+| Configure | Add host | `/config/hosts/new` | What do you want to monitor? Then a form for that. A device is Nagios-style: address, detect, check what to monitor, save |
 | Configure | Discovery | `/config/discovery` | Subnet scans and schedules, detection policies, results to accept, new-device alerts |
 | Configure | Folders and sites | `/config/folders` | Folder tree with inherited settings |
 | Configure | Rules | `/config/rules`, `/:set` | Page named "Thresholds and settings": rule sets by topic with matching rules |

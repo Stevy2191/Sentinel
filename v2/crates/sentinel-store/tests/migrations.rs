@@ -153,3 +153,83 @@ async fn an_edited_migration_is_refused() -> Result<()> {
 
     Ok(db.drop_db().await?)
 }
+
+/// Migration 0028 guesses what the hosts from before are, only where it is
+/// plain.
+#[tokio::test]
+async fn existing_hosts_get_a_kind() -> Result<()> {
+    let Some(db) = TestDb::new().await? else {
+        return Ok(());
+    };
+    db.store.migrate().await?;
+    let pool = db.store.pool();
+    // Name, address, DNS name, kinds of its services, what it is.
+    type Before = (
+        &'static str,
+        Option<&'static str>,
+        Option<&'static str>,
+        &'static [&'static str],
+        &'static str,
+    );
+    let hosts: [Before; 9] = [
+        ("core-sw-01", Some("10.20.0.2"), None, &["icmp", "http"], "device"),
+        (
+            "both",
+            Some("10.20.0.3"),
+            Some("example.net"),
+            &["domain"],
+            "device",
+        ),
+        (
+            "nas-01",
+            None,
+            Some("nas-01.example.org"),
+            &["icmp", "http", "domain"],
+            "device",
+        ),
+        ("vps", None, Some("example.com"), &["domain", "tcp"], "device"),
+        ("bare", None, Some("example.edu"), &[], "device"),
+        (
+            "domain",
+            None,
+            Some("example.org"),
+            &["dns", "domain", "icmp", "tls"],
+            "domain",
+        ),
+        ("site", None, Some("www.example.org"), &["http", "tls"], "website"),
+        ("backup", None, None, &["push"], "job"),
+        ("empty", None, None, &[], "device"),
+    ];
+    for (name, address, dns, services, _) in hosts {
+        let id: i64 = sqlx::query_scalar(
+            "INSERT INTO hosts (folder_id, name, address, dns_name, check_mode)
+             VALUES (1, $1, $2::inet, $3, 'none') RETURNING id",
+        )
+        .bind(name)
+        .bind(address)
+        .bind(dns)
+        .fetch_one(pool)
+        .await?;
+        for kind in services {
+            sqlx::query("INSERT INTO services (host_id, name, kind) VALUES ($1, $2, $2)")
+                .bind(id)
+                .bind(kind)
+                .execute(pool)
+                .await?;
+        }
+    }
+    let (_, guess) = include_str!("../../../migrations/0028_host_kind.sql")
+        .split_once("-- Hosts from before")
+        .expect("the migration's second part");
+    sqlx::raw_sql(sqlx::AssertSqlSafe(format!("-- {guess}")))
+        .execute(pool)
+        .await?;
+    for (name, .., kind) in hosts {
+        let found: String = sqlx::query_scalar("SELECT kind FROM hosts WHERE name = $1")
+            .bind(name)
+            .fetch_one(pool)
+            .await?;
+        assert_eq!(found, kind, "{name}");
+    }
+    Ok(db.drop_db().await?)
+}

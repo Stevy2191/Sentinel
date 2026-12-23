@@ -204,7 +204,7 @@ where a design and the feature list disagree, ask the owner.
 | Host detail | [host-detail.png](../mockups/phase-1/host-detail.png) (phase 1 shows only its own tabs) |
 | Service detail | [service-detail.png](../mockups/phase-1/service-detail.png) |
 | Services | [services.png](../mockups/phase-1/services.png) |
-| Add device | [add-device.png](../mockups/phase-1/add-device.png) (phase 1 version: no SNMP detection yet) |
+| Add device | [add-device.png](../mockups/phase-1/add-device.png) (phase 1 version: no SNMP detection yet; since then it asks what to monitor first, see the E7b note) |
 | Folders and sites | [folders.png](../mockups/phase-1/folders.png) |
 | Thresholds and settings | [rules.png](../mockups/phase-1/rules.png) |
 | Tags and labels | [tags.png](../mockups/phase-1/tags.png) |
@@ -312,7 +312,8 @@ license check (needed before phase 3).
   now gives `hosts` per folder, with those below. Shared for E8b, E8c and
   E9: `canEverywhere`, `inventory/SettingDialog` (`SettingField`).
 - E10: `/` is `web/src/pages/Overview.tsx`, a small version of the approved Overview (verdict, hosts not up, services in trouble); phase 2 puts the problems, charts and server health in. Getting started steps are in `web/src/overview/steps.ts`: phase 2 adds "Set up alerts". Search is `web/src/search/`; a page with a name people may not guess gets other words in `ALSO` in `search.ts`. Preference `getting_started` needs no migration.
-- E7: `/config/hosts/new` is `web/src/pages/AddDevice.tsx` with `web/src/add/`. The checks it offers are `OFFERED` in `add/picks.ts`; phase 3's SNMP detection adds its finds there. `POST /hosts` takes `services`, all or nothing. `?folder=<id>` picks the folder.
+- E7b (after the walk-through began): Add device became **Add host**. It asks what to monitor first, then shows a form for that (`web/src/pages/AddHost.tsx`, choices in `web/src/add/whats.ts`) and keeps the answer as `hosts.kind` (migration 0028), so the host's page shows only the quick actions and settings that fit (`web/src/host/host-kinds.ts`); phases 3 and 5 add SNMP devices and servers with an agent there. Services have Edit and Delete in their row. This replaces the layout in `add-device.png`.
+- E7: `/config/hosts/new` was `web/src/pages/AddDevice.tsx` with `web/src/add/`. The checks it offers are `OFFERED` in `add/picks.ts`; phase 3's SNMP detection adds its finds there. `POST /hosts` takes `services`, all or nothing. `?folder=<id>` picks the folder.
 - E6b: triggers are `web/src/host/TriggersTab.tsx` and `TriggerDialog.tsx`, also on a service's page for the triggers under it. `GET /hosts/{id}/metrics` lists the names an expression can use.
 - E5: `/hosts/:id` is `web/src/pages/HostDetail.tsx` with its parts in `web/src/host/`; see `docs/dev/host-pages.md`. E6 reuses `StateChanges`, `ProblemTable`, `OpenProblems` and `OnOffDialog` (they take a service too); E7 reuses `HostFields` with `host-draft.ts`. State changes are logged by a trigger on `check_status` (migration 0026). `/status/hosts` and `/status/services` take `host_id` and `service_id` for one row. Browser tests that add hosts go in `e2e/*.changes.spec.ts`. Downtime, acknowledge and saved results wait for phase 2.
 - E6a: `/services/:id` is `web/src/pages/ServiceDetail.tsx`. Every kind of check and its settings are described in `web/src/service/kinds.ts`, which drives the form, the thresholds table and the lines on graphs: a new probe kind or setting needs an entry there. E7 can use `ServiceFields` for the checks it offers. `status/Graph.tsx` is the large graph with axes.

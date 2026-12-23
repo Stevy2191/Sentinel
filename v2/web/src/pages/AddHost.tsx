@@ -2,8 +2,9 @@ import { useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate, useSearchParams } from 'react-router'
-import { OFFERED, chosen, errorOf, extraPick, nameFrom, parseTarget, toService, type Pick } from '../add/picks'
+import { errorOf, titleOf, toService, withCheck, type Pick } from '../add/picks'
 import { PickRow } from '../add/PickRow'
+import { WHATS, fitting, mainOf, proposedName, targetOf, type What } from '../add/whats'
 import { api, ApiError } from '../api/client'
 import { fieldError } from '../api/field-error'
 import { PageHeader } from '../app/PageHeader'
@@ -11,15 +12,58 @@ import { FormError } from '../feedback/FormError'
 import { UnsavedGuard } from '../feedback/UnsavedGuard'
 import type { CheckMode, Host } from '../host/host'
 import { folderPath, useFolders, useTagGroups } from '../inventory/queries'
-import { KINDS } from '../service/kinds'
+import { KINDS, kindDef } from '../service/kinds'
 import { PushUrl } from '../service/PushUrl'
+import { ServiceFields } from '../service/ServiceFields'
 import type { Service } from '../service/service'
-import { Button, Card, Modal, Popover, Select, TextInput, useToast } from '../ui'
+import { Button, Card, Modal, Popover, Select, TextInput, buttonClass, cx, useToast } from '../ui'
 
 type Made = Host & { services: Service[] }
 
-/** An address, what to watch there, and where it goes. */
-export function AddDevice() {
+/** First what to monitor, then a form for just that. */
+export function AddHost() {
+  const [params] = useSearchParams()
+  const what = WHATS.find((w) => w.id === params.get('what'))
+  return what ? <AddForm key={what.id} what={what} /> : <Choose />
+}
+
+/** This page with another answer (or none yet), in the same folder. */
+function hrefOf(params: URLSearchParams, what?: What): string {
+  const next = new URLSearchParams(params)
+  if (what) next.set('what', what.id)
+  else next.delete('what')
+  return `/config/hosts/new${next.size ? `?${next}` : ''}`
+}
+
+function Choose() {
+  const [params] = useSearchParams()
+  return (
+    <div className="grid gap-5">
+      <PageHeader title="Add host" detail="A host is anything Sentinel watches." />
+      <Card title="What do you want to monitor?">
+        <ul aria-label="What to monitor" className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+          {WHATS.map((w) => (
+            <li key={w.id}>
+              <Link to={hrefOf(params, w)} className="block h-full rounded-lg border border-line px-4 py-3 hover:border-brand hover:bg-raised">
+                <span className="block font-medium">{w.title}</span>
+                <span className="mt-1 block text-sm text-muted">{w.about}</span>
+              </Link>
+            </li>
+          ))}
+        </ul>
+      </Card>
+      <p className="text-sm text-muted">
+        Is it on something Sentinel already watches? Open that under{' '}
+        <Link to="/hosts" className="text-brand hover:underline">
+          Hosts
+        </Link>{' '}
+        and add a service there. To copy a host, open it and choose More, then Clone.
+      </p>
+    </div>
+  )
+}
+
+function AddForm({ what }: { what: What }) {
   const client = useQueryClient()
   const navigate = useNavigate()
   const toast = useToast()
@@ -29,17 +73,22 @@ export function AddDevice() {
   const form = useRef<HTMLFormElement>(null)
   const [target, setTarget] = useState('')
   const [name, setName] = useState<string | null>(null)
-  const [mode, setMode] = useState<CheckMode>('icmp')
+  const [mode, setMode] = useState<CheckMode>(what.main ? 'none' : 'icmp')
   const [port, setPort] = useState('')
-  const [picks, setPicks] = useState(OFFERED)
+  const [main, setMain] = useState(what.main)
+  const [picks, setPicks] = useState(what.picks)
   const [folder, setFolder] = useState(params.get('folder') ?? '')
   const [tags, setTags] = useState<Record<number, string>>({})
   const [made, setMade] = useState<{ host: Made; again: boolean } | null>(null)
   const [saved, setSaved] = useState(false)
 
-  const { address, dns_name } = parseTarget(target)
-  const shownName = name ?? nameFrom(target)
-  const going = chosen(picks, dns_name !== null)
+  const { address, dns_name } = targetOf(what, target)
+  const shownName = name ?? proposedName(what, target)
+  const filled = main && mainOf(what, main, target)
+  const mainDef = main && kindDef(main.kind)
+  const offered = fitting(what, picks, target)
+  // The main check goes first: refusals name a check by its place.
+  const going = [...(filled ? [filled] : []), ...offered.filter((p) => p.on)]
   const change = (id: string, part: Partial<Pick>) => setPicks((all) => all.map((p) => (p.id === id ? { ...p, ...part } : p)))
 
   const save = useMutation({
@@ -48,6 +97,7 @@ export function AddDevice() {
       const host = await api<Made>('POST', '/hosts', {
         folder_id: folder ? Number(folder) : (folders.data?.[0]?.id ?? undefined),
         name: shownName.trim(),
+        kind: what.id,
         address,
         dns_name,
         check_mode: mode,
@@ -75,6 +125,7 @@ export function AddDevice() {
       setTarget('')
       setName(null)
       setPicks((all) => all.map((p) => ({ ...p, secrets: {}, open: false })))
+      setMain((m) => m && { ...m, secrets: {} })
       save.reset()
       form.current?.querySelector('input')?.focus()
       return
@@ -83,34 +134,29 @@ export function AddDevice() {
     await navigate(`/hosts/${host.id}`)
   }
 
-  const taken = save.error instanceof ApiError && save.error.status === 409 ? save.error.message : undefined
+  const taken = save.error instanceof ApiError && save.error.status === 409 ? `${save.error.message} Choose another, or add a service to that host instead.` : undefined
   const shown = save.error instanceof ApiError ? Object.keys(save.error.fields).filter((f) => ['name', 'address', 'dns_name', 'check_mode', 'check_port', 'folder_id'].includes(f) || f.startsWith('services.')) : []
   const wrong = going.filter((_, n) => errorOf(save.error, n))
-  return (
-    <form
-      ref={form}
-      className="grid gap-5"
-      onSubmit={(e) => {
-        e.preventDefault()
-        save.mutate(false)
-      }}
-    >
-      <PageHeader title="Add device" detail="Type an address, check what to watch, save." />
-      <UnsavedGuard dirty={!saved && !made && (target !== '' || !!name)} />
-      <Card title="Device">
-        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-[2fr_2fr_1fr_auto]">
+  const mainError = main ? errorOf(save.error, 0) : null
+  const about = (
+    <Card title={what.title}>
+      <div className={cx('grid gap-4 sm:grid-cols-2', !main && 'xl:grid-cols-[2fr_2fr_1fr_auto]')}>
+        {what.target && (
           <TextInput
-            label="Address or DNS name"
+            label={what.target.label}
             required
             autoFocus
             autoCapitalize="none"
             spellCheck={false}
             value={target}
             onChange={(e) => setTarget(e.target.value)}
-            placeholder="10.20.0.2"
-            error={fieldError(save.error, 'address') ?? fieldError(save.error, 'dns_name')}
+            placeholder={what.target.example}
+            help={what.target.hint}
+            error={(what.into && fieldError(mainError, `params.${what.into}`)) || (fieldError(save.error, 'address') ?? fieldError(save.error, 'dns_name'))}
           />
-          <TextInput label="Name" required value={shownName} onChange={(e) => setName(e.target.value || null)} placeholder="core-sw-01" error={fieldError(save.error, 'name') ?? taken} />
+        )}
+        <TextInput label="Name" required autoFocus={!what.target} value={shownName} onChange={(e) => setName(e.target.value || null)} placeholder={what.nameExample} error={fieldError(save.error, 'name') ?? taken} />
+        {!main && (
           <Select
             label="It is up when"
             value={mode}
@@ -122,43 +168,79 @@ export function AddDevice() {
             ]}
             error={fieldError(save.error, 'check_mode')}
           />
-          {mode === 'tcp' && <TextInput label="Port to try" required inputMode="numeric" value={port} onChange={(e) => setPort(e.target.value)} placeholder="22" error={fieldError(save.error, 'check_port')} />}
+        )}
+        {mode === 'tcp' && <TextInput label="Port to try" required inputMode="numeric" value={port} onChange={(e) => setPort(e.target.value)} placeholder="22" error={fieldError(save.error, 'check_port')} />}
+      </div>
+      {main && mainDef && (
+        <div className="mt-4 space-y-4">
+          <ServiceFields
+            def={{ ...mainDef, fields: mainDef.fields.filter((f) => f.key !== what.into) }}
+            value={main.params}
+            onChange={(v) => setMain({ ...main, params: v })}
+            secrets={main.secrets}
+            onSecrets={(v) => setMain({ ...main, secrets: v })}
+            error={mainError}
+          />
         </div>
-      </Card>
+      )}
+    </Card>
+  )
+  return (
+    <form
+      ref={form}
+      className="grid gap-5"
+      onSubmit={(e) => {
+        e.preventDefault()
+        save.mutate(false)
+      }}
+    >
+      <PageHeader
+        title={what.add}
+        actions={
+          <Link to={hrefOf(params)} className={buttonClass('secondary')}>
+            Monitor something else
+          </Link>
+        }
+      />
+      <UnsavedGuard query dirty={!saved && !made && (target !== '' || !!name)} />
+      {!main && about}
       <div className="grid items-start gap-5 xl:grid-cols-[3fr_2fr]">
-        <Card title="What should Sentinel watch?" detail="the recommended one is checked">
-          <ul aria-label="Checks">
-            {picks
-              .filter((p) => dns_name !== null || !p.named)
-              .map((p) => (
-                <PickRow key={p.id} pick={p} onChange={(part) => change(p.id, part)} onRemove={() => setPicks(picks.filter((x) => x.id !== p.id))} error={errorOf(save.error, going.indexOf(p))} />
-              ))}
-          </ul>
-          <div className="mt-3">
-            <Popover label="Add another check" title="Another check" align="left">
-              {(shut) => (
-                <ul>
-                  {KINDS.map((k) => (
-                    <li key={k.kind}>
-                      <button
-                        type="button"
-                        className="w-full rounded-md px-3 py-2 text-left text-sm hover:bg-raised"
-                        onClick={() => {
-                          shut()
-                          setPicks([...picks, extraPick(k.kind, picks)])
-                        }}
-                      >
-                        <span className="block font-medium">{k.name}</span>
-                        <span className="block text-xs text-muted">{k.about}</span>
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </Popover>
-          </div>
-        </Card>
-        <Card title="Where and what">
+        <div className="grid gap-5">
+          {main && about}
+          {what.id !== 'job' && (
+            <Card title={main ? 'Also watch' : 'What should Sentinel watch?'} detail={main ? (what.also ?? 'if you like') : 'the recommended one is checked'}>
+              <ul aria-label="Checks">
+                {offered.map((p) => (
+                  <PickRow key={p.id} pick={p} onChange={(part) => change(p.id, part)} onRemove={() => setPicks(picks.filter((x) => x.id !== p.id))} error={errorOf(save.error, going.indexOf(p))} />
+                ))}
+              </ul>
+              <div className="mt-3">
+                <Popover label="Add another check" title="Another check" align="left">
+                  {(shut) => (
+                    <ul>
+                      {KINDS.map((k) => (
+                        <li key={k.kind}>
+                          <button
+                            type="button"
+                            className="w-full rounded-md px-3 py-2 text-left text-sm hover:bg-raised"
+                            onClick={() => {
+                              shut()
+                              setPicks(withCheck(k.kind, picks, filled ? [filled.name] : []))
+                            }}
+                          >
+                            <span className="block font-medium">{k.name}</span>
+                            <span className="block text-xs text-muted">{k.about}</span>
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </Popover>
+              </div>
+            </Card>
+          )}
+        </div>
+        <Card title="Where it goes">
           <div className="space-y-4">
             <Select
               label="Folder"
@@ -188,7 +270,7 @@ export function AddDevice() {
             {!taken && <FormError error={save.error} shown={shown} />}
             {wrong.length > 0 && (
               <p role="alert" className="text-sm text-crit">
-                Look at the settings of {wrong.map((p) => p.label).join(', ')}. Nothing was added yet.
+                Look at the settings of {wrong.map(titleOf).join(', ')}. Nothing was added yet.
               </p>
             )}
             <div className="flex flex-wrap justify-end gap-2">
@@ -196,19 +278,12 @@ export function AddDevice() {
                 Save and add another
               </Button>
               <Button variant="primary" type="submit" busy={save.isPending && !save.variables} disabled={save.isPending}>
-                Save device
+                Save
               </Button>
             </div>
           </div>
         </Card>
       </div>
-      <p className="text-sm text-muted">
-        One like a device you have? Open it under{' '}
-        <Link to="/hosts" className="text-brand hover:underline">
-          Hosts
-        </Link>{' '}
-        and choose More, then Clone.
-      </p>
       {made && (
         <Modal
           open

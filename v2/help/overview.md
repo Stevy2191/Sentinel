@@ -19,7 +19,7 @@ another page first when you sign in, change **Start page** in
 On a new install, a card at the top lists the first steps, each with a link
 to the page and to how it is done:
 
-1. [Add a device](add-a-device.md).
+1. [Add something to monitor](add-a-device.md).
 2. [Make folders](folders-and-sites.md) for your places, such as a site or
    a server room.
 3. [Invite your team](users-and-roles.md), if you manage users.
