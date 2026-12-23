@@ -18,6 +18,29 @@ test.describe('app shell', () => {
     expect(errors).toEqual([])
   })
 
+  // What the server refuses is tested there (crates/sentinel-server/tests).
+  for (const { who, access, tokens } of [
+    { who: 'a viewer', access: { permissions: [], grants: [] }, tokens: false },
+    { who: 'an operator', access: { permissions: ['problems.act'], grants: [{ permissions: ['problems.act'], everywhere: true, host_groups: [] }] }, tokens: true },
+  ]) {
+    test(`${who} has no Admin pages, and ${tokens ? 'their own' : 'no'} API tokens`, async ({ page }) => {
+      await page.route('**/api/v2/auth/me', async (route) => {
+        const res = await route.fetch()
+        const me = (await res.json()) as { access: object }
+        await route.fulfill({ response: res, json: { ...me, access: { ...me.access, ...access, admin: false, tokens } } })
+      })
+      await page.goto('/profile')
+      await expect(page.getByRole('heading', { name: 'Security' })).toBeVisible()
+      await expect(page.getByRole('heading', { name: 'API tokens' })).toHaveCount(tokens ? 1 : 0)
+      const nav = page.getByRole('navigation', { name: 'Pages', exact: true })
+      await expect(nav.getByRole('link', { name: 'Hosts', exact: true })).toBeVisible()
+      await expect(nav.getByRole('button', { name: 'Admin' })).toHaveCount(0)
+      await page.goto('/admin/tokens')
+      await expect(page.getByRole('alert')).toContainText('Ask an administrator')
+      await expect(page.getByRole('button', { name: '+ New token' })).toHaveCount(0)
+    })
+  }
+
   test('remembers a folded group', async ({ page }) => {
     await page.goto('/')
     const admin = page.getByRole('button', { name: 'Admin' })

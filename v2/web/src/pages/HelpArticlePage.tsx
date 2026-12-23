@@ -3,7 +3,7 @@ import { Link, useLocation, useNavigate, useParams } from 'react-router'
 import { useCrumb } from '../app/crumb'
 import { usePageTitle } from '../app/page-title'
 import { PAGES } from '../app/pages'
-import { can, useMe } from '../auth/session'
+import { mayOpen, useMe } from '../auth/session'
 import { EmptyState } from '../feedback/EmptyState'
 import { ErrorState } from '../feedback/ErrorState'
 import { Loading } from '../feedback/Loading'
@@ -41,7 +41,7 @@ export function HelpArticlePage() {
   }
   const headings = article.sections.filter((s) => s.id && s.level === 2)
   const related = article.links.map((l) => help.data.bySlug.get(l)).filter((a) => a !== undefined)
-  const about = PAGES.filter((p) => p.help === slug && p.group && p.group !== 'Help' && (!p.permission || can(me, p.permission)))
+  const about = PAGES.filter((p) => p.help === slug && p.group && p.group !== 'Help' && mayOpen(me, p))
 
   return (
     <div className="flex flex-col gap-6 lg:flex-row lg:items-start">

@@ -2,6 +2,7 @@ import { createContext, useContext } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { api } from '../api/client'
 import type { Me, Permission } from '../api/types'
+import type { PageDef } from '../app/pages'
 
 export const MeContext = createContext<Me | null>(null)
 
@@ -16,6 +17,11 @@ export function useMe(): Me {
  * the server checks every request itself. */
 export function can(me: Me, permission: Permission): boolean {
   return me.access.admin || me.access.permissions.includes(permission)
+}
+
+/** Whether a page is there for them, in the page list and at its address. */
+export function mayOpen(me: Me, page: Pick<PageDef, 'permission' | 'admin'>): boolean {
+  return (!page.admin || me.access.admin) && (!page.permission || can(me, page.permission))
 }
 
 /** Whether they hold it on every host they can see, not only on some host

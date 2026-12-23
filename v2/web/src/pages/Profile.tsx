@@ -2,7 +2,7 @@ import { useState, type ReactNode } from 'react'
 import { useMutation } from '@tanstack/react-query'
 import { PageHeader } from '../app/PageHeader'
 import { PAGES } from '../app/pages'
-import { can, useMe } from '../auth/session'
+import { mayOpen, useMe } from '../auth/session'
 import { FormError } from '../feedback/FormError'
 import { UnsavedGuard } from '../feedback/UnsavedGuard'
 import { usePrefs, type Prefs } from '../prefs/prefs'
@@ -11,6 +11,7 @@ import { useServerTimeZone } from '../time/useTimeZone'
 import { timeZones } from '../time/zones'
 import { Button, Checkbox, Select, useToast } from '../ui'
 import { ProfileSecurity } from './ProfileSecurity'
+import { ProfileTokens } from './ProfileTokens'
 
 type Choices = Pick<Prefs, 'timeZone' | 'startPage' | 'theme' | 'fun'>
 const SOURCES = { local: '', ad: ' (from Active Directory)', entra: ' (from Microsoft)' }
@@ -35,7 +36,7 @@ export function Profile() {
       toast.push({ kind: 'success', title: 'Profile saved' })
     },
   })
-  const pages = PAGES.filter((p) => p.group && (!p.permission || can(me, p.permission)))
+  const pages = PAGES.filter((p) => p.group && mayOpen(me, p))
   const { user, access } = me
 
   return (
@@ -107,6 +108,7 @@ export function Profile() {
         </section>
         <ProfileSecurity />
       </div>
+      {access.tokens && <ProfileTokens />}
       <UnsavedGuard dirty={dirty} />
     </div>
   )

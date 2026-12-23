@@ -261,7 +261,7 @@ Every page has a mockup, and the owner reviewed and locked them all on 2026-12-1
 | Alerting | Delivery log | `/alerting/log` | Every notification sent or failed |
 | Admin | Users and roles | `/admin/users` | Users, roles, site scopes; which AD groups or people are synced (Domain Admins blocked by default) |
 | Admin | Authentication | `/admin/auth` | Local account rules, Active Directory (optional), Sign in with Microsoft, passkeys, MFA policy |
-| Admin | API tokens | `/admin/tokens` | Tokens with scopes and last use |
+| Admin | API tokens | `/admin/tokens` | Everyone's tokens with scopes and last use (administrators); one's own are on the profile page |
 | Admin | Audit log | `/admin/audit` | Who changed what, with diffs; export to SIEM |
 | Admin | Backups | `/admin/backups` | Schedules, download, restore |
 | Admin | System health | `/admin/system` | Sentinel's own ingest rate, lag, DB size, flows per second, version |

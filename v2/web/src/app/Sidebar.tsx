@@ -1,5 +1,5 @@
 import { NavLink } from 'react-router'
-import { can, useMe } from '../auth/session'
+import { mayOpen, useMe } from '../auth/session'
 import { usePrefs } from '../prefs/prefs'
 import { cx } from '../ui'
 import { Logo } from './Logo'
@@ -26,7 +26,7 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
       </div>
       <nav aria-label="Pages" className="min-h-0 flex-1 overflow-y-auto px-2 pb-4">
         {NAV_GROUPS.map((group) => {
-          const pages = PAGES.filter((p) => p.group === group && (!p.permission || can(me, p.permission)))
+          const pages = PAGES.filter((p) => p.group === group && mayOpen(me, p))
           if (pages.length === 0) return null
           const open = !prefs.closedGroups.includes(group)
           const id = `nav-${group.toLowerCase()}`

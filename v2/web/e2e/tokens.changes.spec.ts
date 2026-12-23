@@ -1,7 +1,7 @@
 import { expect, test } from './test'
 
 test('a token is made, shown once, works, and is revoked', async ({ page, playwright, baseURL }) => {
-  await page.goto('/admin/tokens')
+  await page.goto('/profile')
   await expect(page.getByRole('heading', { name: 'No tokens yet' })).toBeVisible()
   await page.getByRole('button', { name: '+ New token' }).click()
   const dialog = page.getByRole('dialog')
@@ -18,7 +18,11 @@ test('a token is made, shown once, works, and is revoked', async ({ page, playwr
   expect((await script.post('/api/v2/folders', { data: { parent_id: 1, name: 'x' } })).status()).toBe(403)
 
   await page.reload()
+  await expect(page.getByRole('table', { name: 'Your API tokens' }).getByRole('row', { name: /^backup script/ })).toContainText('Read')
+  // Administrators find everyone's under Admin.
+  await page.goto('/admin/tokens')
   const row = page.getByRole('row', { name: /^backup script/ })
+  await expect(row).toContainText('alex')
   await expect(row).toContainText('Read')
   await expect(row).toContainText(/In [67] days/)
   await expect(row).toContainText('just now')

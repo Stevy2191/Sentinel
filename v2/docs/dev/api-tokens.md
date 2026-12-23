@@ -37,6 +37,25 @@ Endpoints that take `SignedIn` or `CurrentUser` (the `/auth/*` account
 endpoints: me, password, MFA, passkeys, sign-out) are **sessions only**;
 tokens get 401 there.
 
+Then `Caller` loads the owner's access and refuses (403 `forbidden`) unless
+`Access::may_have_tokens()`; see below.
+
+## Who may have tokens
+
+People with at least one permission that changes something, anywhere
+(`Permission::changes_things`, an exhaustive match: a new permission does
+not build until it is sorted there). *Use tools* and *Read the audit log*
+only look or measure, so they are not enough. For everyone else:
+
+- `POST /tokens` is 403 `forbidden`, before any second step is asked for.
+- Tokens they made under an earlier role are refused for everything,
+  reading included. They are not revoked: like a turned-off owner's, they
+  work again if the role comes back before they expire. An administrator
+  can revoke them.
+- They can still list and revoke their own through the API.
+
+`/auth/me` says it as `access.tokens`, so the page does not repeat the rule.
+
 ## Never more than the owner
 
 `Access::load(owner)` runs on every request, then
@@ -62,15 +81,16 @@ which Sentinel never allows.
 
 | Endpoint | Who | What |
 | --- | --- | --- |
-| `GET /tokens` | anyone signed in or a token | own tokens |
+| `GET /tokens` | anyone signed in, or a token | own tokens |
 | `GET /tokens?all=true` | administrators | everyone's (with `username`) |
-| `POST /tokens` | a session with a recent second step | `{name, scope, expires_in_days}` → 201 `{token, ...}` |
+| `POST /tokens` | someone who may have tokens, in a session with a recent second step | `{name, scope, expires_in_days}` → 201 `{token, ...}` |
 | `DELETE /tokens/{id}` | owner, administrators; a token only itself | 204; someone else's is 404 |
 
-## The page
+## The pages
 
-`web/src/pages/Tokens.tsx` with `web/src/tokens/`. Administrators get
-`?all=true`. The new token lives only in the dialog that shows it
+`web/src/pages/ProfileTokens.tsx` (one's own, on the profile page, when
+`access.tokens`) and `web/src/pages/Tokens.tsx` (`?all=true`, a page with
+`admin: true` in `pages.ts`), both with `web/src/tokens/`. The new token lives only in the dialog that shows it
 (`gcTime: 0`). Browser test: `e2e/tokens.changes.spec.ts`.
 
 ## Audit

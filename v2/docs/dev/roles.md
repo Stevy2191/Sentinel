@@ -71,7 +71,7 @@ pub async fn update(State(s): State<AppState>, user: Caller, ...) -> Result<...,
     403). A per-host check before a change is enough because a caller can
     only change hosts they control, and host groups have no negation.
   - Reads are not grants: anyone sees everything in scope.
-- `/auth/me` returns `access: {roles, admin, permissions, grants, scope}`
+- `/auth/me` returns `access: {roles, admin, permissions, grants, scope, tokens}`
   for the UI to hide what the user cannot do (the server still checks).
 
 ## Managing access (`users.manage`)

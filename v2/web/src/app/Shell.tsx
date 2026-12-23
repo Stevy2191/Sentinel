@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Outlet, useLocation, useNavigation } from 'react-router'
 import { ApiError } from '../api/client'
-import { can, useMe } from '../auth/session'
+import { mayOpen, useMe } from '../auth/session'
 import { ErrorState } from '../feedback/ErrorState'
 import { HelpPanel } from '../help/HelpPanel'
 import { CrumbContext, type Crumb } from './crumb'
@@ -17,7 +17,7 @@ export function Shell() {
   const { pathname, hash } = useLocation()
   const me = useMe()
   const page = useCurrentPage()
-  const denied = page?.permission !== undefined && !can(me, page.permission)
+  const denied = page !== undefined && !mayOpen(me, page)
   const [crumb, setCrumb] = useState<Crumb | null>(null)
   const [help, setHelp] = useState(false)
   const loading = useNavigation().state === 'loading'

@@ -41,11 +41,11 @@ sign in should use their own user or a recovery code.
 
 | Path | What |
 | --- | --- |
-| `src/app/pages.ts` | Every page: path, title, sidebar group, Help article, permission. Add a page here and give it `load: () => import(...)` |
+| `src/app/pages.ts` | Every page: path, title, sidebar group, Help article, permission (or `admin: true` for administrators only). Add a page here and give it `load: () => import(...)` |
 | `src/app/` | Shell, sidebar, top bar, user menu, `PageHeader` |
 | `src/api/client.ts` | `api(method, path, body)`; every failure is an `ApiError` with the server's reason |
 | `src/api/query-client.ts` | The query cache. A 401 anywhere re-checks the session, and `SessionGate` sends the user to sign in |
-| `src/auth/session.ts` | `useMe`, `can(me, permission)`, `useSignOut`, `safeNext` |
+| `src/auth/session.ts` | `useMe`, `can(me, permission)`, `mayOpen(me, page)`, `useSignOut`, `safeNext` |
 | `src/auth/` | Also the pieces of the pages without the sidebar: `AuthLayout`, `SecondStepSetup`, `RecoveryCodes`, `NewPassword`, `useLinkToken`, and `webauthn.ts` for passkeys |
 | `src/prefs/` | Per-user preferences (`usePrefs`), kept on the server and loaded with `/auth/me`. `update` shows a change at once; `save` is for forms |
 | `src/time/` | `<Time at=…>` and `useTimeZone` |
@@ -83,7 +83,7 @@ good for the second step. An unfinished setup (`GET /setup` says
   when there is nothing.
 - Every form has `<UnsavedGuard dirty={…} />`. Never `window.confirm`.
 - Show every time with `<Time>`; never format dates in a page.
-- `can()` only hides things. The server enforces permissions.
+- `can()` and `mayOpen()` only hide things. The server enforces permissions.
 - After sign-in, only follow `safeNext(next)`; it refuses other sites.
 - The CSP has no `'unsafe-inline'` and no `data:` fonts, which is why Vite
   inlines nothing (`assetsInlineLimit: 0`). A smoke test fails on any

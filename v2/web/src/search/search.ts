@@ -1,5 +1,5 @@
 import type { Me } from '../api/types'
-import { can } from '../auth/session'
+import { mayOpen } from '../auth/session'
 import { PAGES } from '../app/pages'
 import { folderPath, type Folder } from '../inventory/queries'
 
@@ -39,7 +39,7 @@ function matches(query: string, text: string): boolean {
 }
 
 export function findPages(query: string, me: Me): Hit[] {
-  return PAGES.filter((p) => !p.path.includes(':') && (!p.permission || can(me, p.permission)) && matches(query, `${p.title} ${ALSO[p.path] ?? ''}`)).map((p) => ({
+  return PAGES.filter((p) => !p.path.includes(':') && mayOpen(me, p) && matches(query, `${p.title} ${ALSO[p.path] ?? ''}`)).map((p) => ({
     group: 'Pages',
     key: p.path,
     to: p.path,
