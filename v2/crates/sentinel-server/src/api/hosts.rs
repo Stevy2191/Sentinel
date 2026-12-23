@@ -631,13 +631,14 @@ pub struct CloneRequest {
 }
 
 /// Clone host: a new host with this host's check mode, notes, links,
-/// settings overridden on it, and its own tags and labels.
+/// settings overridden on it, its own tags and labels, services and
+/// triggers. What named this host's address or name names the new one's.
 #[utoipa::path(
     post, path = "/api/v2/hosts/{id}/clone", tag = "hosts",
     params(("id" = i64, Path, description = "The host to copy")),
     request_body = CloneRequest,
     responses(
-        (status = 201, description = "The new host", body = HostView),
+        (status = 201, description = "The new host, with its services", body = NewHostView),
         (status = 404, description = "No such host", body = super::ErrorBody),
         (status = 409, description = "Name taken", body = super::ErrorBody),
         (status = 422, description = "A field is wrong", body = super::ErrorBody),
@@ -648,7 +649,7 @@ pub async fn clone_host(
     user: Caller,
     Path(id): Path<i64>,
     ApiJson(body): ApiJson<CloneRequest>,
-) -> Result<(StatusCode, Json<HostView>), ApiError> {
+) -> Result<(StatusCode, Json<NewHostView>), ApiError> {
     user.require(Permission::InventoryEdit)?;
     let clone = CloneInput {
         name: body.name,
@@ -656,9 +657,12 @@ pub async fn clone_host(
         dns_name: body.dns_name,
         folder_id: body.folder_id,
     };
-    let view = Hosts::new(state.store)
-        .clone_host(&user.access, id, &clone, &user.actor(), &user.origin())
+    let maker = Services::new(state.store.clone(), state.settings.key_ring());
+    let (host, services) = Hosts::new(state.store.clone())
+        .clone_host(&user.access, id, &clone, &maker, &user.actor(), &user.origin())
         .await
         .map_err(host_error)?;
-    Ok((StatusCode::CREATED, Json(view)))
+    // Its first results should not wait for the next reload.
+    super::services::nudge(&state).await;
+    Ok((StatusCode::CREATED, Json(NewHostView { host, services })))
 }

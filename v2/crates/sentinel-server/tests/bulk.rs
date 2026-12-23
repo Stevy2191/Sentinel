@@ -1,6 +1,7 @@
 //! HTTP tests for bulk edit with preview and Clone host (task C6),
 //! against a test database (they skip without one; see `scripts/test-db.sh`).
 
+use std::collections::BTreeMap;
 use std::net::SocketAddr;
 use std::sync::{Arc, Mutex};
 
@@ -558,6 +559,260 @@ async fn clone_copies_what_people_set() -> Result<()> {
     assert_eq!(r.status, StatusCode::CREATED, "{}", r.body);
     assert_eq!(r.body["folder_path"], json!(["HQ"]));
     assert_eq!(r.body["check_target"], "dns_name");
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_clone_gets_the_services_and_triggers() -> Result<()> {
+    let Some(db) = TestDb::migrated().await? else {
+        return Ok(());
+    };
+    let (state, _) = state(&db).await?;
+    let (_, mut noc) = admin(&state).await?;
+    let web = noc
+        .id(
+            "POST",
+            "/api/v2/hosts",
+            json!({
+                "folder_id": 1, "name": "web-01", "address": "10.20.0.80",
+                "links": [
+                    {"title": "Console", "url": "https://10.20.0.80:8006/"},
+                    {"title": "Runbook", "url": "https://example.org/runbooks/web"}],
+                "services": [
+                    {"name": "Console", "kind": "http", "secrets": {"password": "correct horse"},
+                     "params": {"url": "https://10.20.0.80:8006/", "auth": "basic", "username": "monitor", "warn_ms": 900}},
+                    {"name": "SSH", "kind": "tcp", "params": {"port": 22}},
+                    {"name": "Resolver", "kind": "dns", "params": {"name": "www.example.org", "server": "10.20.0.80"}},
+                    {"name": "Backup", "kind": "push", "params": {"period_seconds": 86400}},
+                    {"name": "Old", "kind": "icmp"}]
+            }),
+        )
+        .await?;
+    let services = |body: Value| -> BTreeMap<String, Value> {
+        body.as_array()
+            .into_iter()
+            .flatten()
+            .map(|s| (s["name"].as_str().unwrap_or_default().to_owned(), s.clone()))
+            .collect()
+    };
+    let path = format!("/api/v2/hosts/{web}/services");
+    let old = services(noc.send("GET", &path, None).await?.body);
+    let r = noc
+        .send(
+            "POST",
+            &format!("/api/v2/services/{}/state", old["Old"]["id"]),
+            Some(json!({"state": "disabled", "note": "not needed"})),
+        )
+        .await?;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    let r = noc
+        .send(
+            "PUT",
+            &format!("/api/v2/hosts/{web}/settings/web.link"),
+            Some(json!({"value": "https://10.20.0.80:8006"})),
+        )
+        .await?;
+    assert!(r.status.is_success(), "{}", r.body);
+    let r = noc
+        .send(
+            "POST",
+            &format!("/api/v2/hosts/{web}/triggers"),
+            Some(json!({
+                "service": "SSH", "name": "Slow", "severity": "high", "enabled": false,
+                "expression": "last(/web-01/connect_ms) > 50", "recovery": "last(connect_ms) < 20"})),
+        )
+        .await?;
+    assert_eq!(r.status, StatusCode::CREATED, "{}", r.body);
+
+    let clone = format!("/api/v2/hosts/{web}/clone");
+    // Something to reach, or its checks would all fail.
+    let r = noc.send("POST", &clone, Some(json!({"name": "web-02"}))).await?;
+    assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", r.body);
+
+    let r = noc
+        .send(
+            "POST",
+            &clone,
+            Some(json!({"name": "web-02", "address": "10.20.0.81"})),
+        )
+        .await?;
+    assert_eq!(r.status, StatusCode::CREATED, "{}", r.body);
+    let id = r.body["id"].as_i64().unwrap_or_default();
+    assert_eq!(r.body["web_link"], "https://10.20.0.81:8006/");
+    assert_eq!(r.body["links"][0]["url"], "https://10.20.0.81:8006/");
+    assert_eq!(r.body["links"][1]["url"], "https://example.org/runbooks/web");
+    assert!(!r.body.to_string().contains("correct horse"));
+    // The push check has its own address, shown now and not again.
+    let answered = services(r.body["services"].clone());
+    let backup = &answered["Backup"];
+    let token = backup["push"]["token"].as_str().unwrap_or_default();
+    let stored: Option<Vec<u8>> = sqlx::query_scalar("SELECT push_token_hash FROM services WHERE id = $1")
+        .bind(backup["id"].as_i64())
+        .fetch_one(state.store.pool())
+        .await?;
+    assert!(stored.is_some());
+    assert_eq!(
+        stored,
+        sentinel_server::push::token_hash(token).map(|h| h.to_vec())
+    );
+
+    let new = services(
+        noc.send("GET", &format!("/api/v2/hosts/{id}/services"), None)
+            .await?
+            .body,
+    );
+    assert_eq!(
+        new.keys().collect::<Vec<_>>(),
+        vec!["Backup", "Console", "Old", "Resolver", "SSH"]
+    );
+    let mut console = old["Console"]["params"].clone();
+    console["url"] = json!("https://10.20.0.81:8006/");
+    assert_eq!(new["Console"]["params"], console);
+    assert_eq!(new["Console"]["secrets_set"], json!(["password"]));
+    assert_eq!(new["SSH"]["params"], json!({"port": 22}));
+    assert_eq!(
+        new["Resolver"]["params"],
+        json!({"name": "www.example.org", "server": "10.20.0.81"})
+    );
+    assert_eq!(new["Backup"]["params"], old["Backup"]["params"]);
+    assert_eq!(new["Backup"]["push"]["token"], Value::Null);
+    assert_eq!(new["Old"]["state"], "disabled");
+    assert_eq!(new["Old"]["state_note"], "not needed");
+    for name in ["Backup", "Console", "Resolver", "SSH"] {
+        assert_eq!(new[name]["state"], "enabled", "{name}");
+    }
+    // The password was sealed again, for the copy.
+    let console = new["Console"]["id"].as_i64().unwrap_or_default();
+    let sealed: Value = sqlx::query_scalar("SELECT secrets FROM services WHERE id = $1")
+        .bind(console)
+        .fetch_one(state.store.pool())
+        .await?;
+    let opened = state.settings.key_ring().open_str(
+        &sentinel_server::probes::secret_context(console, "password"),
+        sealed["password"].as_str().unwrap_or_default(),
+    )?;
+    assert_eq!(secrecy::ExposeSecret::expose_secret(&opened), "correct horse");
+
+    let triggers = noc
+        .send("GET", &format!("/api/v2/hosts/{id}/triggers"), None)
+        .await?
+        .body;
+    let t = &triggers[0];
+    assert_eq!(triggers.as_array().map(Vec::len), Some(1));
+    assert_eq!(
+        json!([
+            t["service"],
+            t["name"],
+            t["severity"],
+            t["enabled"],
+            t["expression"],
+            t["recovery"]
+        ]),
+        json!([
+            "SSH",
+            "Slow",
+            "high",
+            false,
+            "last(connect_ms) > 50",
+            "last(connect_ms) < 20"
+        ])
+    );
+    let recorded: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM config_changes
+         WHERE object_type = 'service' AND action = 'create' AND (after->>'host_id')::bigint = $1",
+    )
+    .bind(id)
+    .fetch_one(state.store.pool())
+    .await?;
+    assert_eq!(recorded, 5);
+
+    // With only a DNS name there is no address to ask as a DNS server: it
+    // waits, instead of going on to ask the old host.
+    let r = noc
+        .send(
+            "POST",
+            &clone,
+            Some(json!({"name": "web-03", "dns_name": "web-03.example.org"})),
+        )
+        .await?;
+    assert_eq!(r.status, StatusCode::CREATED, "{}", r.body);
+    let third = services(r.body["services"].clone());
+    assert_eq!(third["Resolver"]["state"], "paused");
+    assert_eq!(
+        third["Resolver"]["state_note"],
+        "Copied from another host: set the DNS server to ask, then turn it on."
+    );
+    assert_eq!(
+        third["Console"]["params"]["url"],
+        "https://web-03.example.org:8006/"
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn secrets_stay_with_people_who_may_edit_the_source() -> Result<()> {
+    let Some(db) = TestDb::migrated().await? else {
+        return Ok(());
+    };
+    let (state, _) = state(&db).await?;
+    let (_, mut noc) = admin(&state).await?;
+    let (hq, annex, _, _) = sites(&mut noc).await?;
+    let web = noc
+        .id(
+            "POST",
+            "/api/v2/hosts",
+            json!({
+                "folder_id": hq, "name": "web-01", "address": "10.20.0.80",
+                "services": [{"name": "Portal", "kind": "http", "secrets": {"password": "correct horse"},
+                    "params": {"url": "/", "auth": "basic", "username": "monitor"}}]
+            }),
+        )
+        .await?;
+    let theirs = noc
+        .id(
+            "POST",
+            "/api/v2/host-groups",
+            json!({"name": "Annex hosts", "conditions": [{"kind": "folder", "folder_id": annex}]}),
+        )
+        .await?;
+    let role = noc
+        .id(
+            "POST",
+            "/api/v2/roles",
+            json!({"name": "Annex admin", "grants": [
+                {"permissions": ["inventory.edit"], "everywhere": false, "host_groups": [theirs]}]}),
+        )
+        .await?;
+    let user = account(&state, "annex").await?;
+    let r = noc
+        .send(
+            "PUT",
+            &format!("/api/v2/users/{user}/access"),
+            Some(json!({"role_ids": [role, 3]})),
+        )
+        .await?;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+
+    // Sent to an address of their choice, the password would be theirs.
+    let r = sign_in(&state, "annex")
+        .await?
+        .send(
+            "POST",
+            &format!("/api/v2/hosts/{web}/clone"),
+            Some(json!({"name": "web-02", "address": "10.20.0.81", "folder_id": annex})),
+        )
+        .await?;
+    assert_eq!(r.status, StatusCode::CREATED, "{}", r.body);
+    let s = &r.body["services"][0];
+    assert_eq!(
+        (&s["secrets_set"], &s["state"]),
+        (&json!([]), &json!("paused")),
+        "{s}"
+    );
+    assert_eq!(
+        s["state_note"],
+        "Copied from another host: enter its sign-in secrets, then turn it on."
+    );
     Ok(())
 }
 

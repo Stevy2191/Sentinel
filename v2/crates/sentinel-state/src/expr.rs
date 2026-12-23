@@ -494,8 +494,26 @@ fn num_text(v: f64) -> String {
 // ---------------------------------------------------------------------------
 // Parsing
 
+/// `src` with `/host/metric` written as plain `metric` wherever it names
+/// `host` (any case): the trigger's own host. For copying a trigger that
+/// names its own host to another one.
+pub fn without_host(src: &str, host: &str) -> Result<String, ExprError> {
+    let (_, p) = read(src)?;
+    let mut chars = p.chars;
+    for (span, name) in p.hosts.into_iter().rev() {
+        if name.eq_ignore_ascii_case(host) {
+            chars.drain(span);
+        }
+    }
+    Ok(chars.into_iter().collect())
+}
+
 /// Reads an expression.
 pub fn parse(src: &str) -> Result<Expr, ExprError> {
+    read(src).map(|(e, _)| e)
+}
+
+fn read(src: &str) -> Result<(Expr, Parser), ExprError> {
     if src.chars().count() > MAX_LEN {
         return Err(ExprError {
             at: MAX_LEN,
@@ -514,6 +532,7 @@ pub fn parse(src: &str) -> Result<Expr, ExprError> {
         depth: 0,
         calls: Vec::new(),
         metrics: Vec::new(),
+        hosts: Vec::new(),
     };
     let root = p.or()?;
     p.skip_space();
@@ -526,11 +545,12 @@ pub fn parse(src: &str) -> Result<Expr, ExprError> {
             message: "The expression reads no metric: use a function such as last(cpu_util).".to_owned(),
         });
     }
-    Ok(Expr {
+    let e = Expr {
         root,
-        calls: p.calls,
-        metrics: p.metrics,
-    })
+        calls: std::mem::take(&mut p.calls),
+        metrics: std::mem::take(&mut p.metrics),
+    };
+    Ok((e, p))
 }
 
 fn error_at(at: usize, message: &str) -> ExprError {
@@ -546,6 +566,8 @@ struct Parser {
     depth: usize,
     calls: Vec<Call>,
     metrics: Vec<MetricRef>,
+    /// Where each `/host/` is written, and the host it names.
+    hosts: Vec<(std::ops::Range<usize>, String)>,
 }
 
 impl Parser {
@@ -884,6 +906,7 @@ impl Parser {
                 return Err(self.error("Write another host's metric as /host-name/metric."));
             }
             self.pos += 1;
+            self.hosts.push((start - 1..self.pos, h.clone()));
             host = Some(h);
         }
         if !self.peek().is_some_and(|c| c.is_ascii_alphabetic() || c == '_') {
@@ -1099,6 +1122,17 @@ mod tests {
             "the last sample is not yet there"
         );
         assert_eq!(e.eval(&d, 0).truth(), None, "nothing yet");
+    }
+
+    #[test]
+    fn a_host_can_be_taken_out() {
+        let out = |s: &str| without_host(s, "Web-01").unwrap_or_default();
+        assert_eq!(
+            out("last(/web-01/load5) / avg(/db-01/load5, 5m) > 2 and last( /WEB-01/disk[/web-01/x]) > 1"),
+            "last(load5) / avg(/db-01/load5, 5m) > 2 and last( disk[/web-01/x]) > 1"
+        );
+        assert_eq!(out("last(load5) > 2"), "last(load5) > 2");
+        assert!(without_host("last(", "x").is_err());
     }
 
     #[test]

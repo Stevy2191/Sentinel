@@ -19,6 +19,7 @@ test('a host is cloned, changed, paused and deleted', async ({ page }) => {
   await dialog.getByLabel('Name', { exact: false }).first().fill('backup-99')
   await dialog.getByRole('button', { name: 'Clone' }).click()
   await expect(page.getByRole('heading', { name: 'backup-99', level: 1 })).toBeVisible()
+  await expect(page.getByRole('link', { name: 'SSH', exact: true })).toBeVisible()
 
   // Traceroute needs no privileges, so it works everywhere.
   await page.getByRole('button', { name: 'Traceroute' }).click()

@@ -23,7 +23,12 @@ use utoipa::ToSchema;
 
 use crate::access::Scope;
 use crate::folders::{EffectiveSetting, FolderError, FolderView};
+use crate::repoint::Repoint;
 use crate::services::{ServiceError, ServiceInput, ServiceView, Services};
+use crate::triggers::{TriggerError, Triggers};
+
+/// The setting with the host's own web page.
+const WEB_LINK: &str = "web.link";
 
 /// Most extra addresses on a host.
 pub const MAX_ADDRESSES: usize = 32;
@@ -443,6 +448,15 @@ impl Checked {
     }
 }
 
+/// What a new host starts with.
+enum With<'a> {
+    Nothing,
+    /// These services (Add host).
+    New(&'a Services, &'a [ServiceInput]),
+    /// All that another host has (Clone host).
+    Copy(&'a Services, &'a HostView, &'a Repoint),
+}
+
 /// Adds a new host's services; tries them all, so that every mistake is
 /// reported at once.
 async fn add_services(
@@ -753,7 +767,7 @@ impl Hosts {
         actor: &Actor,
         origin: &Origin,
     ) -> Result<HostView, HostError> {
-        self.create_from(access, folder_id, input, None, None, actor, origin)
+        self.create_from(access, folder_id, input, With::Nothing, actor, origin)
             .await
             .map(|(host, _)| host)
     }
@@ -769,23 +783,27 @@ impl Hosts {
         actor: &Actor,
         origin: &Origin,
     ) -> Result<(HostView, Vec<ServiceView>), HostError> {
-        self.create_from(access, folder_id, input, None, Some(services), actor, origin)
+        let with = With::New(services.0, services.1);
+        self.create_from(access, folder_id, input, with, actor, origin)
             .await
     }
 
     /// Clone host: a new host with another host's check mode, notes,
-    /// links, and what people set on it (settings overridden on the host,
-    /// its own tags and labels). The clone gets its own name and address,
-    /// no extra addresses, starts enabled, and lands in `folder_id` (the
-    /// source's folder when `None`). Checked like [`Hosts::create`].
+    /// links, what people set on it (settings overridden on the host, its
+    /// own tags and labels), services and triggers. The clone gets its own
+    /// name and address, no extra addresses, starts enabled, and lands in
+    /// `folder_id` (the source's folder when `None`). What named the source
+    /// names the clone. Checked like [`Hosts::create`]; returns the new
+    /// services too (a push check's address is only there).
     pub async fn clone_host(
         &self,
         access: &crate::access::Access,
         source_id: i64,
         clone: &CloneInput,
+        services: &Services,
         actor: &Actor,
         origin: &Origin,
-    ) -> Result<HostView, HostError> {
+    ) -> Result<(HostView, Vec<ServiceView>), HostError> {
         let source = self.get(&access.scope, source_id).await?;
         let address = clone.address.clone().filter(|a| !a.trim().is_empty());
         let dns_name = clone.dns_name.clone().filter(|d| !d.trim().is_empty());
@@ -795,6 +813,21 @@ impl Hosts {
             CheckTarget::DnsName if dns_name.is_some() => Some(CheckTarget::DnsName),
             _ => None,
         };
+        // Its checks would have nothing to reach.
+        if address.is_none() && dns_name.is_none() && (source.address.is_some() || source.dns_name.is_some())
+        {
+            return Err(invalid(
+                "address",
+                "Give an address or a DNS name, so that its checks have something to reach.",
+            ));
+        }
+        let repoint = Repoint::new(
+            &source.name,
+            source.address.iter().chain(&source.addresses).map(String::as_str),
+            source.dns_name.as_deref(),
+            address.as_deref(),
+            dns_name.as_deref(),
+        );
         let input = HostInput {
             name: clone.name.clone(),
             kind: Some(source.kind),
@@ -809,22 +842,27 @@ impl Hosts {
             check_port: source.check_port,
             check_target,
             notes: source.notes.clone(),
-            links: source.links.clone(),
+            links: source
+                .links
+                .iter()
+                .map(|l| Link {
+                    title: l.title.clone(),
+                    url: repoint.url(&l.url).unwrap_or_else(|| l.url.clone()),
+                })
+                .collect(),
         };
         let folder_id = clone.folder_id.unwrap_or(source.folder_id);
-        self.create_from(access, folder_id, &input, Some(&source), None, actor, origin)
+        let with = With::Copy(services, &source, &repoint);
+        self.create_from(access, folder_id, &input, with, actor, origin)
             .await
-            .map(|(host, _)| host)
     }
 
-    #[allow(clippy::too_many_arguments)]
     async fn create_from(
         &self,
         access: &crate::access::Access,
         folder_id: i64,
         input: &HostInput,
-        source: Option<&HostView>,
-        services: Option<(&Services, &[ServiceInput])>,
+        with: With<'_>,
         actor: &Actor,
         origin: &Origin,
     ) -> Result<(HostView, Vec<ServiceView>), HostError> {
@@ -842,12 +880,18 @@ impl Hosts {
         let id = hosts::insert(&mut tx, folder_id, &checked.fields())
             .await
             .map_err(name_taken)?;
-        if let Some(source) = source {
+        if let With::Copy(_, source, repoint) = &with {
             sentinel_store::tags::lock(&mut tx).await?;
             hosts::copy_config(&mut tx, source.id, id).await?;
+            let link = hosts::setting(&mut tx, id, WEB_LINK).await?;
+            if let Some(link) = link.as_ref().and_then(Value::as_str).and_then(|l| repoint.url(l)) {
+                hosts::set_setting(&mut tx, id, WEB_LINK, &json!(link)).await?;
+            }
         }
         // Name and folder drive automatic tags.
         crate::tags::autofill(&mut tx, id).await?;
+        // Whether they may edit the source: only then its secrets go along.
+        let mut with_secrets = true;
         if !access.can_everywhere(crate::access::Permission::InventoryEdit) {
             let members = crate::host_groups::HostGroups::membership(&mut tx)
                 .await
@@ -857,6 +901,10 @@ impl Hosts {
                 })?;
             if !access.allows_host(crate::access::Permission::InventoryEdit, id, &members) {
                 return Err(HostError::NotYours);
+            }
+            if let With::Copy(_, source, _) = &with {
+                with_secrets =
+                    access.allows_host(crate::access::Permission::InventoryEdit, source.id, &members);
             }
         }
         let after = self.view(&mut tx, id).await?;
@@ -870,7 +918,7 @@ impl Hosts {
             Some(&after),
         )
         .await?;
-        if let Some(source) = source {
+        if let With::Copy(_, source, _) = &with {
             audit::audit(
                 &mut tx,
                 actor,
@@ -884,9 +932,31 @@ impl Hosts {
             )
             .await?;
         }
-        let made = match services {
-            Some((maker, inputs)) => add_services(&mut tx, maker, id, inputs, actor, origin).await?,
-            None => Vec::new(),
+        let made = match with {
+            With::Nothing => Vec::new(),
+            With::New(maker, inputs) => add_services(&mut tx, maker, id, inputs, actor, origin).await?,
+            With::Copy(maker, source, repoint) => {
+                let made = maker
+                    .copy_in(&mut tx, source.id, id, repoint, with_secrets, actor, origin)
+                    .await
+                    .map_err(|e| match e {
+                        ServiceError::Store(e) => e.into(),
+                        e => HostError::Service(e.to_string()),
+                    })?;
+                // Sentinel's own host has triggers about Sentinel itself.
+                if source.check_mode == CheckMode::SelfCheck {
+                    tx.commit().await?;
+                    return Ok((after, made));
+                }
+                let names: Vec<&str> = made.iter().map(|s| s.name.as_str()).collect();
+                Triggers::copy_in(&mut tx, (source.id, &source.name), id, &names, actor, origin)
+                    .await
+                    .map_err(|e| match e {
+                        TriggerError::Store(e) => e.into(),
+                        e => HostError::Service(e.to_string()),
+                    })?;
+                made
+            }
         };
         tx.commit().await?;
         Ok((after, made))
