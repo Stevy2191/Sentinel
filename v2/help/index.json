@@ -35,6 +35,7 @@
   ],
   "Server": [
     ["configuration", "reference"],
+    ["system-health", "reference"],
     ["reverse-proxy", "how-to"],
     ["database", "reference"],
     ["data-retention", "reference"],

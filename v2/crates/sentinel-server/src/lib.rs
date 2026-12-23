@@ -9,6 +9,7 @@ pub mod bulk;
 pub mod config;
 pub mod csv;
 pub mod folders;
+pub mod health;
 pub mod host_groups;
 pub mod hosts;
 pub mod ingest;

@@ -14,6 +14,7 @@ async fn main() -> anyhow::Result<()> {
     tracing_subscriber::fmt()
         .with_env_filter(EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info")))
         .init();
+    sentinel_server::health::mark_start();
 
     // 1. Configuration: every problem is reported at once.
     let config = Config::from_env()?;
@@ -137,6 +138,9 @@ async fn main() -> anyhow::Result<()> {
         );
         None
     };
+    if let Some(s) = &checks {
+        sentinel_server::health::spawn_sampler(store.clone(), s.clone(), push.ingest.clone());
+    }
     let live = sentinel_server::live::Live::default();
     live.listen(&store);
     let state = AppState {
