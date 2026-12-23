@@ -748,6 +748,15 @@ async fn copy(store: &Store, points: &[metrics::Point]) -> Result<(), StoreError
     Ok(())
 }
 
+/// `2026-12-23T03:00:00Z` from Unix seconds.
+pub fn rfc3339(at: i64) -> String {
+    let u = utc(at);
+    match (u.get(..10), u.get(11..19)) {
+        (Some(d), Some(t)) => format!("{d}T{t}Z"),
+        _ => u,
+    }
+}
+
 /// `YYYY-MM-DD HH:MM:SS+00` for seconds since the epoch (UTC).
 pub fn utc(at: i64) -> String {
     let days = at.div_euclid(86_400);
@@ -800,6 +809,7 @@ mod tests {
         assert_eq!(utc(951_782_400), "2000-02-29 00:00:00+00");
         assert_eq!(utc(1_797_638_399), "2026-12-18 23:59:59+00");
         assert_eq!(utc(-1), "1969-12-31 23:59:59+00");
+        assert_eq!(rfc3339(951_782_400), "2000-02-29T00:00:00Z");
     }
 
     #[test]

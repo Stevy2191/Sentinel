@@ -714,6 +714,7 @@ impl Services {
         problems::close_service(&mut tx, host_id, &name, "Service removed").await?;
         problems::clear_service_status(&mut tx, host_id, &name).await?;
         services::forget_series(&mut tx, host_id, &name).await?;
+        sentinel_store::triggers::delete_for_service(&mut tx, host_id, &name).await?;
         services::delete(&mut tx, id).await?;
         record(
             &mut tx,

@@ -1,0 +1,20 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE triggers SET service = $2, name = $3, expression = $4, recovery = $5, severity = $6,\n                enabled = $7, updated_at = now()\n         WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Bool"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "ae7e7e3e1df26a08f132bc3fc6d20a36ce4064e564472776425d483cbef8cb2f"
+}

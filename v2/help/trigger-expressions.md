@@ -10,7 +10,8 @@ avg(cpu_util, 15m) > 90 and last(load5) > 8
 
 fires when the processor has averaged over 90 % for 15 minutes **and** the
 load is above 8 right now. Sentinel checks your expression as you type and
-points at the exact spot of a mistake.
+points at the exact spot of a mistake. To save one on a host so it opens
+and closes problems, see [Triggers](triggers.md).
 
 ## Metrics
 

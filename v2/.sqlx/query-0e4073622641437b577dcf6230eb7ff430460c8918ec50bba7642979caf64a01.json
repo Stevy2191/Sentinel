@@ -1,0 +1,37 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT extract(epoch FROM at)::BIGINT AS \"at!\", value AS \"value!\" FROM metrics\n           WHERE series_id = $1 AND value IS NOT NULL\n             AND at > to_timestamp($2::BIGINT) AND at <= to_timestamp($3::BIGINT)\n           ORDER BY at",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "at!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "value!",
+        "type_info": "Float8",
+        "origin": {
+          "Table": {
+            "table": "metrics",
+            "name": "value"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      null,
+      true
+    ]
+  },
+  "hash": "0e4073622641437b577dcf6230eb7ff430460c8918ec50bba7642979caf64a01"
+}

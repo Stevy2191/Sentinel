@@ -177,6 +177,8 @@ const NO_RETENTION: &[(&str, &str)] = &[
     ("hosts", "configuration"),
     ("host_settings", "configuration"),
     ("services", "configuration"),
+    ("triggers", "configuration"),
+    ("trigger_state", "one row per trigger"),
     ("tag_groups", "configuration"),
     ("tag_choices", "configuration"),
     ("folder_tags", "configuration"),

@@ -1,0 +1,871 @@
+//! Triggers (task D9b): a trigger expression on a host (optionally shown
+//! under one of its services) that opens a problem while it is true and
+//! closes it when its recovery expression (or, without one, the
+//! expression) says so. Adding, editing and removing them with checks and
+//! the audit log; and the evaluator that runs every
+//! [`EVALUATE_EVERY`]. Developer notes: `v2/docs/dev/triggers.md`;
+//! user-facing: `v2/help/triggers.md`.
+
+use std::collections::{BTreeSet, HashMap};
+use std::time::Duration;
+
+use sentinel_state::Severity;
+use sentinel_state::expr::{self, Expr, MetricRef, Sample, Source};
+use sentinel_store::audit::{self, Actor, Change, ChangeAction, Origin};
+use sentinel_store::problems::{self, ProblemKey};
+use sentinel_store::triggers::{self as store, NAME_TAKEN, SeriesName, Trigger, TriggerFields, TriggerState};
+use sentinel_store::{Store, StoreError, hosts};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use utoipa::ToSchema;
+
+use crate::access::Scope;
+use crate::probes::ParamErrors;
+
+/// How often every trigger is evaluated.
+pub const EVALUATE_EVERY: Duration = Duration::from_secs(30);
+
+/// A trigger as the API shows it.
+#[derive(Debug, Clone, PartialEq, Serialize, ToSchema)]
+pub struct TriggerView {
+    /// Id.
+    pub id: i64,
+    /// Host.
+    pub host_id: i64,
+    /// The service it is shown under; `""` = the host.
+    pub service: String,
+    /// Name, unique on the host.
+    pub name: String,
+    /// Opens a problem while true.
+    pub expression: String,
+    /// Closes the problem when true; `None` = when `expression` is false.
+    pub recovery: Option<String>,
+    /// `information`, `warning`, `average`, `high` or `disaster`.
+    pub severity: String,
+    /// Evaluated or not.
+    pub enabled: bool,
+    /// The last evaluation; `None` before the first.
+    pub status: Option<TriggerStatus>,
+}
+
+/// What the evaluator found last.
+#[derive(Debug, Clone, PartialEq, Serialize, ToSchema)]
+pub struct TriggerStatus {
+    /// Its problem is open.
+    pub firing: bool,
+    /// The last evaluation could not tell (no data).
+    pub unknown: bool,
+    /// Firing or not since (RFC 3339, UTC).
+    pub since: Option<String>,
+    /// Last evaluated (RFC 3339, UTC).
+    pub last_eval: String,
+    /// What it said.
+    pub output: String,
+    /// Each function call's value: `[{"call": "avg(cpu_util, 15m)", "value": 93.2}]`.
+    #[schema(value_type = Vec<Object>)]
+    pub calls: Value,
+}
+
+/// A new trigger, or all of a trigger's fields.
+#[derive(Debug, Clone, Deserialize, ToSchema)]
+pub struct TriggerInput {
+    /// The service to show it under (by name); `""` = the host.
+    #[serde(default)]
+    pub service: String,
+    /// Name (1 to 128 characters, unique on the host in any case).
+    pub name: String,
+    /// The trigger expression (see Help, "Trigger expressions").
+    pub expression: String,
+    /// Recovery expression (optional).
+    #[serde(default)]
+    pub recovery: Option<String>,
+    /// Severity (default `average`).
+    #[serde(default = "average")]
+    pub severity: String,
+    /// Evaluated (default true).
+    #[serde(default = "yes")]
+    pub enabled: bool,
+}
+
+fn average() -> String {
+    "average".to_owned()
+}
+
+fn yes() -> bool {
+    true
+}
+
+/// An expression to check while typing.
+#[derive(Debug, Clone, Deserialize, ToSchema)]
+pub struct CheckRequest {
+    /// The service the trigger would be shown under (`""` = the host).
+    #[serde(default)]
+    pub service: String,
+    /// The expression.
+    pub expression: String,
+}
+
+/// The answer to a check.
+#[derive(Debug, Clone, PartialEq, Serialize, ToSchema)]
+pub struct CheckAnswer {
+    /// It can be read.
+    pub ok: bool,
+    /// Where the mistake is (character, 0-based) and what it is.
+    pub error: Option<ExprProblem>,
+    /// Each metric it reads, and where it was found.
+    pub metrics: Vec<MetricFound>,
+}
+
+/// An expression mistake.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
+pub struct ExprProblem {
+    /// Character position, 0-based.
+    pub at: usize,
+    /// What is wrong.
+    pub message: String,
+}
+
+/// A metric an expression reads.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
+pub struct MetricFound {
+    /// As written (`/core-sw-01/if_in_bps[Gi1/0/1]`).
+    pub metric: String,
+    /// The service whose series it reads (`""` = the host check); `None`
+    /// when no such metric has been measured yet.
+    pub service: Option<String>,
+}
+
+/// Why a trigger change failed.
+#[derive(Debug, thiserror::Error)]
+pub enum TriggerError {
+    /// No such trigger or host (or not in the caller's scope).
+    #[error("The trigger was not found.")]
+    NotFound,
+    /// Fields are wrong.
+    #[error("Some fields need attention.")]
+    Invalid(ParamErrors),
+    /// The host already has a trigger by this name.
+    #[error("This host already has a trigger with this name.")]
+    NameTaken,
+    /// Database failure.
+    #[error(transparent)]
+    Store(#[from] StoreError),
+}
+
+impl From<sqlx::Error> for TriggerError {
+    fn from(e: sqlx::Error) -> Self {
+        Self::Store(e.into())
+    }
+}
+
+fn taken(e: StoreError) -> TriggerError {
+    if e.unique_violation() == Some(NAME_TAKEN) {
+        TriggerError::NameTaken
+    } else {
+        e.into()
+    }
+}
+
+fn expr_message(e: &expr::ExprError) -> String {
+    format!("{} (at character {}).", e.message.trim_end_matches('.'), e.at + 1)
+}
+
+/// The trigger operations.
+#[derive(Debug, Clone)]
+pub struct Triggers {
+    store: Store,
+}
+
+impl Triggers {
+    /// Over this database.
+    pub fn new(store: Store) -> Self {
+        Self { store }
+    }
+
+    async fn host_in_scope(
+        conn: &mut sqlx::PgConnection,
+        scope: &Scope,
+        host_id: i64,
+        lock: bool,
+    ) -> Result<(), TriggerError> {
+        hosts::get(conn, host_id, lock)
+            .await?
+            .filter(|h| scope.sees_folder(h.folder_id))
+            .map(|_| ())
+            .ok_or(TriggerError::NotFound)
+    }
+
+    async fn in_scope(
+        conn: &mut sqlx::PgConnection,
+        scope: &Scope,
+        id: i64,
+        lock: bool,
+    ) -> Result<Trigger, TriggerError> {
+        let t = store::get(conn, id, lock).await?.ok_or(TriggerError::NotFound)?;
+        Self::host_in_scope(conn, scope, t.host_id, false).await?;
+        Ok(t)
+    }
+
+    async fn view(conn: &mut sqlx::PgConnection, t: Trigger) -> Result<TriggerView, TriggerError> {
+        let status = store::state(conn, t.id).await?.map(|s| TriggerStatus {
+            firing: s.firing,
+            unknown: s.unknown,
+            since: s.since.map(crate::ingest::rfc3339),
+            last_eval: crate::ingest::rfc3339(s.last_eval),
+            output: s.output,
+            calls: s.calls,
+        });
+        Ok(TriggerView {
+            id: t.id,
+            host_id: t.host_id,
+            service: t.service,
+            name: t.name,
+            expression: t.expression,
+            recovery: t.recovery,
+            severity: t.severity,
+            enabled: t.enabled,
+            status,
+        })
+    }
+
+    /// The host that `id` belongs to (for permission checks).
+    pub async fn host_of(&self, id: i64) -> Result<i64, TriggerError> {
+        let mut conn = self.store.pool().acquire().await?;
+        Ok(store::get(&mut conn, id, false)
+            .await?
+            .ok_or(TriggerError::NotFound)?
+            .host_id)
+    }
+
+    /// A host's triggers, by name.
+    pub async fn list(&self, scope: &Scope, host_id: i64) -> Result<Vec<TriggerView>, TriggerError> {
+        let mut conn = self.store.pool().acquire().await?;
+        Self::host_in_scope(&mut conn, scope, host_id, false).await?;
+        let mut out = Vec::new();
+        for t in store::for_host(&mut conn, host_id).await? {
+            out.push(Self::view(&mut conn, t).await?);
+        }
+        Ok(out)
+    }
+
+    /// One trigger.
+    pub async fn get(&self, scope: &Scope, id: i64) -> Result<TriggerView, TriggerError> {
+        let mut conn = self.store.pool().acquire().await?;
+        let t = Self::in_scope(&mut conn, scope, id, false).await?;
+        Self::view(&mut conn, t).await
+    }
+
+    /// Checks the fields; returns the trimmed name and recovery.
+    async fn checked(
+        conn: &mut sqlx::PgConnection,
+        host_id: i64,
+        input: &TriggerInput,
+    ) -> Result<(String, Option<String>), TriggerError> {
+        let mut e = ParamErrors::new();
+        let name = input.name.trim().to_owned();
+        if name.is_empty() || name.chars().count() > 128 || name.chars().any(char::is_control) {
+            e.insert(
+                "name".to_owned(),
+                "Enter a name of 1 to 128 characters.".to_owned(),
+            );
+        }
+        if let Err(x) = expr::parse(&input.expression) {
+            e.insert("expression".to_owned(), expr_message(&x));
+        }
+        let recovery = input
+            .recovery
+            .as_deref()
+            .map(str::trim)
+            .filter(|r| !r.is_empty())
+            .map(str::to_owned);
+        if let Some(r) = &recovery
+            && let Err(x) = expr::parse(r)
+        {
+            e.insert("recovery".to_owned(), expr_message(&x));
+        }
+        if serde_json::from_value::<Severity>(Value::String(input.severity.clone())).is_err() {
+            e.insert(
+                "severity".to_owned(),
+                "Use information, warning, average, high or disaster.".to_owned(),
+            );
+        }
+        if !input.service.is_empty() {
+            let known = sentinel_store::services::for_host(conn, host_id)
+                .await?
+                .iter()
+                .any(|s| s.name == input.service);
+            if !known {
+                e.insert(
+                    "service".to_owned(),
+                    "This host has no service by that name.".to_owned(),
+                );
+            }
+        }
+        if e.is_empty() {
+            Ok((name, recovery))
+        } else {
+            Err(TriggerError::Invalid(e))
+        }
+    }
+
+    /// Adds a trigger to a host.
+    pub async fn create(
+        &self,
+        scope: &Scope,
+        host_id: i64,
+        input: &TriggerInput,
+        actor: &Actor,
+        origin: &Origin,
+    ) -> Result<TriggerView, TriggerError> {
+        let mut tx = self.store.pool().begin().await?;
+        Self::host_in_scope(&mut tx, scope, host_id, true).await?;
+        let (name, recovery) = Self::checked(&mut tx, host_id, input).await?;
+        let id = store::insert(&mut tx, host_id, &fields(input, &name, recovery.as_deref()))
+            .await
+            .map_err(taken)?;
+        let t = store::get(&mut tx, id, false)
+            .await?
+            .ok_or(TriggerError::NotFound)?;
+        let after = Self::view(&mut tx, t).await?;
+        record(
+            &mut tx,
+            actor,
+            origin,
+            id,
+            ChangeAction::Create,
+            None,
+            Some(&after),
+        )
+        .await?;
+        tx.commit().await?;
+        Ok(after)
+    }
+
+    /// Changes a trigger. A rename keeps its problem history. Any other
+    /// change (expression, service, turning it off) closes its open
+    /// problem ("Trigger changed") and evaluates it afresh.
+    pub async fn update(
+        &self,
+        scope: &Scope,
+        id: i64,
+        input: &TriggerInput,
+        actor: &Actor,
+        origin: &Origin,
+    ) -> Result<TriggerView, TriggerError> {
+        let mut tx = self.store.pool().begin().await?;
+        let old = Self::in_scope(&mut tx, scope, id, true).await?;
+        let (name, recovery) = Self::checked(&mut tx, old.host_id, input).await?;
+        let f = fields(input, &name, recovery.as_deref());
+        let before = Self::view(&mut tx, old.clone()).await?;
+        store::update(&mut tx, id, &f).await.map_err(taken)?;
+        if name != old.name {
+            store::rename_problems(&mut tx, old.host_id, &old.service, &old.name, &name).await?;
+        }
+        let reset = old.service != f.service
+            || old.expression != f.expression
+            || old.recovery.as_deref() != f.recovery
+            || old.enabled != f.enabled;
+        if reset {
+            let note = if f.enabled {
+                "Trigger changed"
+            } else {
+                "Trigger turned off"
+            };
+            close(&mut tx, old.host_id, &old.service, &name, note).await?;
+            store::clear_state(&mut tx, id).await?;
+        }
+        let t = store::get(&mut tx, id, false)
+            .await?
+            .ok_or(TriggerError::NotFound)?;
+        let after = Self::view(&mut tx, t).await?;
+        record(
+            &mut tx,
+            actor,
+            origin,
+            id,
+            ChangeAction::Update,
+            Some(&before),
+            Some(&after),
+        )
+        .await?;
+        tx.commit().await?;
+        Ok(after)
+    }
+
+    /// Removes a trigger; its open problem closes ("Trigger removed").
+    pub async fn delete(
+        &self,
+        scope: &Scope,
+        id: i64,
+        actor: &Actor,
+        origin: &Origin,
+    ) -> Result<(), TriggerError> {
+        let mut tx = self.store.pool().begin().await?;
+        let t = Self::in_scope(&mut tx, scope, id, true).await?;
+        close(&mut tx, t.host_id, &t.service, &t.name, "Trigger removed").await?;
+        let before = Self::view(&mut tx, t).await?;
+        store::delete(&mut tx, id).await?;
+        record(
+            &mut tx,
+            actor,
+            origin,
+            id,
+            ChangeAction::Delete,
+            Some(&before),
+            None,
+        )
+        .await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
+    /// Checks an expression as it is typed: where a mistake is, and where
+    /// each metric would be read from.
+    pub async fn check(
+        &self,
+        scope: &Scope,
+        host_id: i64,
+        req: &CheckRequest,
+    ) -> Result<CheckAnswer, TriggerError> {
+        let mut conn = self.store.pool().acquire().await?;
+        Self::host_in_scope(&mut conn, scope, host_id, false).await?;
+        let e = match expr::parse(&req.expression) {
+            Ok(e) => e,
+            Err(x) => {
+                return Ok(CheckAnswer {
+                    ok: false,
+                    error: Some(ExprProblem {
+                        at: x.at,
+                        message: x.message,
+                    }),
+                    metrics: Vec::new(),
+                });
+            }
+        };
+        let resolver = Resolver::load(&mut conn, host_id, std::slice::from_ref(&e)).await?;
+        let metrics = e
+            .metrics()
+            .iter()
+            .map(|m| MetricFound {
+                metric: m.to_string(),
+                service: resolver.find(host_id, &req.service, m).map(|s| s.service.clone()),
+            })
+            .collect();
+        Ok(CheckAnswer {
+            ok: true,
+            error: None,
+            metrics,
+        })
+    }
+}
+
+fn fields<'a>(input: &'a TriggerInput, name: &'a str, recovery: Option<&'a str>) -> TriggerFields<'a> {
+    TriggerFields {
+        service: &input.service,
+        name,
+        expression: &input.expression,
+        recovery,
+        severity: &input.severity,
+        enabled: input.enabled,
+    }
+}
+
+async fn close(
+    conn: &mut sqlx::PgConnection,
+    host_id: i64,
+    service: &str,
+    name: &str,
+    note: &str,
+) -> Result<(), StoreError> {
+    let key = ProblemKey {
+        host_id,
+        service,
+        trigger: name,
+    };
+    problems::close(conn, &key, now(), note).await?;
+    Ok(())
+}
+
+async fn record(
+    conn: &mut sqlx::PgConnection,
+    actor: &Actor,
+    origin: &Origin,
+    id: i64,
+    action: ChangeAction,
+    before: Option<&TriggerView>,
+    after: Option<&TriggerView>,
+) -> Result<(), TriggerError> {
+    // The last evaluation is not configuration.
+    let clean = |v: &TriggerView| {
+        let mut j = json!(v);
+        if let Some(o) = j.as_object_mut() {
+            o.remove("status");
+        }
+        j
+    };
+    audit::record_change(
+        conn,
+        actor,
+        origin,
+        &Change {
+            object_type: "trigger",
+            object_id: &id.to_string(),
+            action,
+            before: before.map(clean),
+            after: after.map(clean),
+        },
+    )
+    .await?;
+    Ok(())
+}
+
+fn now() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX))
+        .unwrap_or_default()
+}
+
+// ---------------------------------------------------------------------------
+// Finding metrics
+
+/// Finds the series behind the metrics of some expressions.
+#[derive(Debug, Default)]
+pub struct Resolver {
+    hosts: HashMap<String, i64>,
+    series: HashMap<(i64, String, String), Vec<SeriesName>>,
+}
+
+impl Resolver {
+    /// Loads the series of `host_id` and of every other host the
+    /// expressions name.
+    pub async fn load(
+        conn: &mut sqlx::PgConnection,
+        host_id: i64,
+        exprs: &[Expr],
+    ) -> Result<Self, StoreError> {
+        let names: BTreeSet<String> = exprs
+            .iter()
+            .flat_map(|e| e.metrics().iter().filter_map(|m| m.host.clone()))
+            .collect();
+        let names: Vec<String> = names.into_iter().collect();
+        let hosts: HashMap<String, i64> = store::host_ids(conn, &names).await?.into_iter().collect();
+        let mut ids: Vec<i64> = hosts.values().copied().collect();
+        ids.push(host_id);
+        Self::with(conn, hosts, &ids).await
+    }
+
+    async fn with(
+        conn: &mut sqlx::PgConnection,
+        hosts: HashMap<String, i64>,
+        ids: &[i64],
+    ) -> Result<Self, StoreError> {
+        let mut series: HashMap<(i64, String, String), Vec<SeriesName>> = HashMap::new();
+        for s in store::series_of(conn, ids).await? {
+            series
+                .entry((s.host_id, s.metric.clone(), s.instance.clone()))
+                .or_default()
+                .push(s);
+        }
+        Ok(Self { hosts, series })
+    }
+
+    /// The series a metric reads, for a trigger on `host_id` shown under
+    /// `service`: that service's own, else the host check's, else the only
+    /// service on the host that has it. `None` when there is none, or
+    /// several services have it and none is preferred.
+    pub fn find(&self, host_id: i64, service: &str, m: &MetricRef) -> Option<&SeriesName> {
+        let host = match &m.host {
+            Some(name) => *self.hosts.get(&name.to_lowercase())?,
+            None => host_id,
+        };
+        let list = self.series.get(&(host, m.metric.clone(), m.instance.clone()))?;
+        let own = m.host.is_none().then_some(service).filter(|s| !s.is_empty());
+        own.and_then(|s| list.iter().find(|x| x.service == s))
+            .or_else(|| list.iter().find(|x| x.service.is_empty()))
+            .or_else(|| (list.len() == 1).then(|| &list[0]))
+    }
+}
+
+/// Samples by metric, for evaluating.
+#[derive(Debug, Default)]
+pub struct Samples(pub HashMap<MetricRef, Vec<Sample>>);
+
+impl Source for Samples {
+    fn samples(&self, metric: &MetricRef) -> &[Sample] {
+        self.0.get(metric).map_or(&[], Vec::as_slice)
+    }
+}
+
+/// Loads what `exprs` need to be evaluated at `at`, plus `extra` seconds
+/// before (the tester replays a period).
+pub async fn load_samples(
+    conn: &mut sqlx::PgConnection,
+    resolver: &Resolver,
+    host_id: i64,
+    service: &str,
+    exprs: &[&Expr],
+    from: i64,
+    to: i64,
+) -> Result<Samples, StoreError> {
+    let mut need: HashMap<MetricRef, (i64, u32)> = HashMap::new();
+    for e in exprs {
+        for (i, secs, count) in e.needs() {
+            let entry = need.entry(e.metrics()[i].clone()).or_default();
+            entry.0 = entry.0.max(secs);
+            entry.1 = entry.1.max(count);
+        }
+    }
+    let mut out = Samples::default();
+    for (m, (secs, count)) in need {
+        let Some(s) = resolver.find(host_id, service, &m) else {
+            continue;
+        };
+        let rows = store::samples(conn, s.id, from - secs, to, i64::from(count)).await?;
+        out.0.insert(
+            m,
+            rows.into_iter().map(|(at, value)| Sample { at, value }).collect(),
+        );
+    }
+    Ok(out)
+}
+
+/// `avg(cpu_util, 15m) = 93.2; last(load5) = no data`.
+pub fn calls_text(calls: &[expr::CallValue]) -> String {
+    calls
+        .iter()
+        .map(|c| match c.value {
+            Some(v) => format!("{} = {}", c.call, short(v)),
+            None => format!("{} = no data", c.call),
+        })
+        .collect::<Vec<_>>()
+        .join("; ")
+}
+
+fn truncate(s: &str, max: usize) -> String {
+    if s.chars().count() <= max {
+        return s.to_owned();
+    }
+    let mut out: String = s.chars().take(max.saturating_sub(3)).collect();
+    out.push_str("...");
+    out
+}
+
+fn short(v: f64) -> String {
+    let s = format!("{:.3}", v);
+    let s = s.trim_end_matches('0').trim_end_matches('.');
+    if s == "-0" { "0".to_owned() } else { s.to_owned() }
+}
+
+// ---------------------------------------------------------------------------
+// The evaluator
+
+/// What one evaluation decided.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Decision {
+    /// Opened its problem.
+    Opened,
+    /// Closed its problem.
+    Closed,
+    /// No change.
+    Same,
+    /// Could not tell (no data); nothing changed.
+    Unknown,
+}
+
+/// Opens or closes for one trigger, given the evaluation results. Pure.
+/// `firing`: its problem is open now. `fires`: the expression's truth.
+/// `recovers`: the recovery expression's truth (when it has one).
+pub fn decide(firing: bool, fires: Option<bool>, recovers: Option<Option<bool>>) -> Decision {
+    if firing {
+        let clear = match recovers {
+            Some(r) => r,
+            None => fires.map(|f| !f),
+        };
+        match clear {
+            Some(true) => Decision::Closed,
+            Some(false) => Decision::Same,
+            None => Decision::Unknown,
+        }
+    } else {
+        match fires {
+            Some(true) => Decision::Opened,
+            Some(false) => Decision::Same,
+            None => Decision::Unknown,
+        }
+    }
+}
+
+/// Evaluates every enabled trigger at `at` (Unix seconds). Returns how
+/// many opened or closed a problem.
+pub async fn evaluate_all(store_: &Store, at: i64) -> Result<usize, StoreError> {
+    let mut conn = store_.pool().acquire().await?;
+    let due = store::due(&mut conn).await?;
+    drop(conn);
+    let mut changed = 0;
+    for d in due {
+        match evaluate_one(store_, &d.trigger, at).await {
+            Ok(Decision::Opened | Decision::Closed) => changed += 1,
+            Ok(_) => {}
+            Err(e) => tracing::warn!(trigger = d.trigger.id, error = %e, "evaluating a trigger failed"),
+        }
+    }
+    Ok(changed)
+}
+
+/// Evaluates one trigger at `at` and opens or closes its problem.
+pub async fn evaluate_one(store_: &Store, t: &Trigger, at: i64) -> Result<Decision, StoreError> {
+    let mut tx = store_.pool().begin().await?;
+    let key = ProblemKey {
+        host_id: t.host_id,
+        service: &t.service,
+        trigger: &t.name,
+    };
+    // Open problems are the truth (a pause may have closed it).
+    let firing = problems::open_for(&mut tx, &key).await?.is_some();
+    let old = store::state(&mut tx, t.id).await?;
+    let parsed = expr::parse(&t.expression);
+    let recovery = t.recovery.as_deref().map(expr::parse).transpose();
+    let (e, r) = match (parsed, recovery) {
+        (Ok(e), Ok(r)) => (e, r),
+        (Err(x), _) | (_, Err(x)) => {
+            let s = TriggerState {
+                firing,
+                unknown: true,
+                since: old.as_ref().and_then(|o| o.since),
+                last_eval: at,
+                output: format!("The expression cannot be read: {}", expr_message(&x)),
+                calls: json!([]),
+            };
+            store::save_state(&mut tx, t.id, &s).await?;
+            tx.commit().await?;
+            return Ok(Decision::Unknown);
+        }
+    };
+    let mut exprs = vec![e.clone()];
+    if let Some(r) = &r {
+        exprs.push(r.clone());
+    }
+    let resolver = Resolver::load(&mut tx, t.host_id, &exprs).await?;
+    let refs: Vec<&Expr> = exprs.iter().collect();
+    let data = load_samples(&mut tx, &resolver, t.host_id, &t.service, &refs, at, at).await?;
+    let fired = e.eval(&data, at);
+    let recovered = r.as_ref().map(|r| r.eval(&data, at));
+    let decision = decide(
+        firing,
+        fired.truth(),
+        recovered.as_ref().map(expr::Evaluation::truth),
+    );
+    let mut calls = fired.calls.clone();
+    if let Some(rv) = &recovered {
+        calls.extend(rv.calls.iter().cloned());
+    }
+    let said = format!("{}: {}", t.name, calls_text(&fired.calls));
+    let output = truncate(&said, 1_000);
+    match decision {
+        Decision::Opened => {
+            problems::open(&mut tx, &key, &t.severity, &output, at, true, false).await?;
+        }
+        Decision::Closed => {
+            let why = match &recovered {
+                Some(rv) => format!("Recovered: {}", calls_text(&rv.calls)),
+                None => format!("Recovered: {}", calls_text(&fired.calls)),
+            };
+            problems::close(&mut tx, &key, at, &truncate(&why, 1_000)).await?;
+        }
+        Decision::Same if firing => {
+            problems::update(&mut tx, &key, &t.severity, &output, at, true, false).await?;
+        }
+        Decision::Same | Decision::Unknown => {}
+    }
+    let now_firing = match decision {
+        Decision::Opened => true,
+        Decision::Closed => false,
+        _ => firing,
+    };
+    let since = match (&old, decision) {
+        (_, Decision::Opened | Decision::Closed) | (None, _) => Some(at),
+        (Some(o), _) if o.firing != now_firing => Some(at),
+        (Some(o), _) => o.since,
+    };
+    let s = TriggerState {
+        firing: now_firing,
+        unknown: decision == Decision::Unknown,
+        since,
+        last_eval: at,
+        output,
+        calls: Value::Array(
+            calls
+                .iter()
+                .map(|c| json!({"call": c.call, "value": c.value}))
+                .collect(),
+        ),
+    };
+    store::save_state(&mut tx, t.id, &s).await?;
+    tx.commit().await?;
+    Ok(decision)
+}
+
+/// Runs the evaluator every [`EVALUATE_EVERY`].
+pub fn spawn_evaluator(store_: Store) {
+    tokio::spawn(async move {
+        let mut every = tokio::time::interval(EVALUATE_EVERY);
+        loop {
+            every.tick().await;
+            match evaluate_all(&store_, now()).await {
+                Ok(0) => {}
+                Ok(n) => tracing::info!(triggers = n, "triggers opened or closed problems"),
+                Err(e) => tracing::warn!(error = %e, "evaluating triggers failed"),
+            }
+        }
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn decisions() {
+        assert_eq!(decide(false, Some(true), None), Decision::Opened);
+        assert_eq!(decide(false, Some(false), None), Decision::Same);
+        assert_eq!(decide(false, None, None), Decision::Unknown);
+        assert_eq!(decide(true, Some(false), None), Decision::Closed);
+        assert_eq!(decide(true, Some(true), None), Decision::Same);
+        assert_eq!(decide(true, None, None), Decision::Unknown);
+        // With a recovery expression only it closes (hysteresis).
+        assert_eq!(decide(true, Some(false), Some(Some(false))), Decision::Same);
+        assert_eq!(decide(true, Some(true), Some(Some(true))), Decision::Closed);
+        assert_eq!(decide(true, Some(false), Some(None)), Decision::Unknown);
+        assert_eq!(decide(false, Some(true), Some(Some(true))), Decision::Opened);
+    }
+
+    #[test]
+    fn texts() {
+        let calls = vec![
+            expr::CallValue {
+                call: "avg(cpu_util, 15m)".to_owned(),
+                value: Some(93.2_f64),
+            },
+            expr::CallValue {
+                call: "last(load5)".to_owned(),
+                value: None,
+            },
+        ];
+        assert_eq!(
+            calls_text(&calls),
+            "avg(cpu_util, 15m) = 93.2; last(load5) = no data"
+        );
+        assert_eq!(short(1.0 / 3.0), "0.333");
+        assert_eq!(short(100.0), "100");
+        assert_eq!(short(-0.0001), "0");
+        let e = expr::parse("avg(cpu, 5) > 1")
+            .err()
+            .unwrap_or_else(|| panic!("parsed"));
+        assert!(
+            expr_message(&e).ends_with("(at character 11)."),
+            "{}",
+            expr_message(&e)
+        );
+    }
+}

@@ -5,7 +5,7 @@ D9 is split in three PRs:
 | Part | What | Where |
 | --- | --- | --- |
 | D9a | The language: parser and evaluator, pure | `sentinel-state/src/expr.rs` |
-| D9b | Triggers stored per host or service, evaluated as results arrive, problems keyed by trigger | server (to come) |
+| D9b | Triggers stored per host (optionally shown under a service), evaluated every 30 s, problems keyed by trigger | `sentinel-store/src/triggers.rs`, `sentinel-server/src/triggers.rs`, `api/triggers.rs` |
 | D9c | Expression tester: replay the last 7 days from the metrics store | server (to come) |
 
 ## The language (`sentinel_state::expr`)
@@ -42,3 +42,52 @@ relative epsilon.
 
 Tests: `expr.rs` unit tests (functions, logic, time, metric syntax,
 explanations, every error message and its position).
+
+## Stored triggers (D9b)
+
+Tables (`0023_triggers.sql`): `triggers` (host, `service` it is shown
+under or `''`, `name` unique per host in any case, `expression`,
+`recovery` or NULL, `severity`, `enabled`) and `trigger_state` (the last
+evaluation: `firing`, `unknown`, `since`, `last_eval`, `output`, `calls`
+JSON). Both cascade with the host; removing a service removes the
+triggers shown under it; renaming a service moves them
+(`services::rename_history`).
+
+Problems use the existing key `(host_id, service, trigger)` with the
+trigger's name, so they sit beside the service's own state problem.
+**Open problems are the truth**: each evaluation reads `open_for(key)`
+rather than `trigger_state.firing`, so a problem closed elsewhere is not
+reopened or closed twice.
+
+Evaluation (`triggers::evaluate_one`, every `EVALUATE_EVERY` = 30 s from
+`spawn_evaluator`, started with the scheduler, so `SENTINEL_CHECKS=off`
+stops it too):
+
+1. `store::due`: enabled triggers on enabled hosts whose service (if any)
+   is enabled.
+2. `Resolver` finds each `MetricRef`'s series: the trigger's service,
+   then the host check (`''`), then the only service that has it; other
+   hosts are found by name. Text series are skipped.
+3. `load_samples` reads, per series, the larger of the time window and
+   the sample count that `Expr::needs()` asks for (both expressions).
+4. `decide(firing, fires, recovers)` (pure, unit tested): not firing →
+   open on true; firing → close when the recovery expression is true, or,
+   without one, when the expression is false. Unknown never changes
+   anything.
+5. The problem text is `name: call = value; ...` (1,000 characters max);
+   while firing, `problems::update` keeps it current. `trigger_state` is
+   saved in the same transaction.
+
+Edits (`Triggers::update`): a rename moves its problems
+(`rename_problems`); a change of expression, recovery, service or
+enabled closes the open problem ("Trigger changed" / "Trigger turned
+off") and clears `trigger_state`. Delete closes with "Trigger removed".
+Audit entries leave out `status`.
+
+API: `GET/POST /api/v2/hosts/{id}/triggers`,
+`POST /api/v2/hosts/{id}/triggers/check` (parse error position and where
+each metric resolves, for the editor), `GET/PUT/DELETE
+/api/v2/triggers/{id}`. Changes need `inventory.edit` on the host.
+
+Tests: `tests/triggers.rs` (validation, check, name clash, audit;
+open, hysteresis, close, unknown, rename, edit, delete).
