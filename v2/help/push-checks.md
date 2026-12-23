@@ -9,9 +9,12 @@ caught.
 
 ## Adding one
 
-Add a service to the host the job runs on, pick **Push**, and set how often
-the job runs. When you save, Sentinel shows the service's **push URL**
-once, such as:
+**Configure > Add host > Backup or scheduled job** adds a job on its own.
+To keep it with the server it runs on, add a service to that host, pick
+**Push**.
+
+Set how often the job runs. When you save, Sentinel shows the service's
+**push URL** once, such as:
 
 ```
 https://sentinel.example.org/api/v2/push/sntp_3q8...Xk

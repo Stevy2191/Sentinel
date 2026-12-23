@@ -11,6 +11,7 @@ import type { GraphData, ServiceStatus } from '../status/types'
 import { Time } from '../time/Time'
 import { Button, Card } from '../ui'
 import { changeLines, hostCheckText, type ConfigChange, type Host } from './host'
+import { hostKind } from './host-kinds'
 import { PastBox } from './PastBox'
 import { ProblemTable } from './Problems'
 import { QuickActions } from './QuickActions'
@@ -64,7 +65,7 @@ export function OverviewTab({ host, services, onTab, onAdd }: { host: Host; serv
         </Card>
       </div>
       <div className="grid min-w-0 gap-5">
-        <QuickActions host={host} />
+        <QuickActions host={host} services={services} />
         {host.check_mode !== 'none' && <HostGraph host={host.id} />}
         <AboutCard host={host} />
         <TagsCard host={host.id} />
@@ -98,11 +99,13 @@ function HostGraph({ host }: { host: number }) {
 
 function AboutCard({ host, onEdit }: { host: Host; onEdit?: () => void }) {
   const rows: Array<[string, string | null]> = [
+    ['Type', hostKind(host.kind).title],
     ['Address', host.address],
     ['DNS name', host.dns_name],
     ['More addresses', host.addresses.join(', ') || null],
     ['Folder', host.folder_path.join(' / ') || 'All hosts'],
-    ['Host check', hostCheckText(host)],
+    // Only news for a device.
+    ['Host check', host.kind !== 'device' && host.check_mode === 'none' ? null : hostCheckText(host)],
   ]
   return (
     <Card
@@ -224,7 +227,7 @@ export function SettingsTab({ host, onEdit }: { host: Host; onEdit: () => void }
         <AboutCard host={host} onEdit={mayEdit ? onEdit : undefined} />
         <TagsCard host={host.id} />
       </div>
-      <SettingsCard host={host.id} />
+      <SettingsCard host={host.id} kind={host.kind} />
       <p className="text-sm text-muted">
         To set something for many hosts, use{' '}
         <Link to="/config/rules" className="text-brand hover:underline">

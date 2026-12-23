@@ -2,6 +2,7 @@ import { fieldError } from '../api/field-error'
 import { Field, Select, TextInput, cx } from '../ui'
 import { CHECK_MODES, type CheckMode } from './host'
 import type { HostDraft } from './host-draft'
+import { HOST_KINDS, type HostKind } from './host-kinds'
 
 interface HostFieldsProps {
   value: HostDraft
@@ -15,11 +16,12 @@ interface HostFieldsProps {
 export function HostFields({ value, onChange, error }: HostFieldsProps) {
   const set = (part: Partial<HostDraft>) => onChange({ ...value, ...part })
   const linkError = fieldError(error, 'links')
+  // Anything else is made of its services: how to reach it is a detail.
+  const device = value.kind === 'device'
   // A wrong value in the fold must not hide.
-  const inFold = ['addresses', 'check_target', 'links', 'notes'].some((f) => fieldError(error, f))
-  return (
-    <div className="space-y-4">
-      <TextInput label="Name" required value={value.name} onChange={(e) => set({ name: e.target.value })} error={fieldError(error, 'name')} placeholder="core-sw-01" />
+  const inFold = ['addresses', 'check_target', 'links', 'notes', ...(device ? [] : ['address', 'dns_name', 'check_mode', 'check_port'])].some((f) => fieldError(error, f))
+  const reach = (
+    <>
       <div className="grid gap-4 sm:grid-cols-2">
         <TextInput label="IP address" value={value.address} onChange={(e) => set({ address: e.target.value })} error={fieldError(error, 'address')} placeholder="10.20.0.2" />
         <TextInput label="DNS name" value={value.dns_name} onChange={(e) => set({ dns_name: e.target.value })} error={fieldError(error, 'dns_name')} placeholder="core-sw-01.example.org" />
@@ -43,9 +45,24 @@ export function HostFields({ value, onChange, error }: HostFieldsProps) {
           <TextInput label="Port" required inputMode="numeric" value={value.check_port} onChange={(e) => set({ check_port: e.target.value })} error={fieldError(error, 'check_port')} placeholder="22" />
         )}
       </div>
+    </>
+  )
+  return (
+    <div className="space-y-4">
+      <TextInput label="Name" required value={value.name} onChange={(e) => set({ name: e.target.value })} error={fieldError(error, 'name')} placeholder="core-sw-01" />
+      <Select
+        label="Type"
+        value={value.kind}
+        onChange={(e) => set({ kind: e.target.value as HostKind })}
+        options={HOST_KINDS.map((k) => ({ value: k.kind, label: k.title }))}
+        help={device ? 'Its page shows what fits this.' : 'Its page shows what fits this. What is checked is set on its services.'}
+        error={fieldError(error, 'kind')}
+      />
+      {device && reach}
       <details open={inFold || undefined} className="rounded-lg border border-line px-4 py-3">
         <summary className="cursor-pointer text-sm font-medium">Advanced</summary>
         <div className="mt-4 space-y-4">
+          {!device && reach}
           {value.address.trim() && value.dns_name.trim() && value.check_mode !== 'none' && (
             <Select
               label="Check it by"

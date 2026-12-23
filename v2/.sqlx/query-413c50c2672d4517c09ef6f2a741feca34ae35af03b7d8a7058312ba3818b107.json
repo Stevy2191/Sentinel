@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT id, folder_id, name, dns_name, address,\n                  addresses AS \"addresses: Vec<IpNet>\", check_mode, check_port, check_target,\n                  notes, links, state, state_note,\n                  to_char(state_since AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS \"state_since!\"\n           FROM hosts ORDER BY lower(name)",
+  "query": "SELECT id, folder_id, name, kind, dns_name, address,\n                  addresses AS \"addresses: Vec<IpNet>\", check_mode, check_port, check_target,\n                  notes, links, state, state_note,\n                  to_char(state_since AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS \"state_since!\"\n           FROM hosts ORDER BY lower(name)",
   "describe": {
     "columns": [
       {
@@ -38,6 +38,17 @@
       },
       {
         "ordinal": 3,
+        "name": "kind",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "hosts",
+            "name": "kind"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
         "name": "dns_name",
         "type_info": "Text",
         "origin": {
@@ -48,7 +59,7 @@
         }
       },
       {
-        "ordinal": 4,
+        "ordinal": 5,
         "name": "address",
         "type_info": "Inet",
         "origin": {
@@ -59,7 +70,7 @@
         }
       },
       {
-        "ordinal": 5,
+        "ordinal": 6,
         "name": "addresses: Vec<IpNet>",
         "type_info": "InetArray",
         "origin": {
@@ -70,7 +81,7 @@
         }
       },
       {
-        "ordinal": 6,
+        "ordinal": 7,
         "name": "check_mode",
         "type_info": "Text",
         "origin": {
@@ -81,7 +92,7 @@
         }
       },
       {
-        "ordinal": 7,
+        "ordinal": 8,
         "name": "check_port",
         "type_info": "Int4",
         "origin": {
@@ -92,7 +103,7 @@
         }
       },
       {
-        "ordinal": 8,
+        "ordinal": 9,
         "name": "check_target",
         "type_info": "Text",
         "origin": {
@@ -103,7 +114,7 @@
         }
       },
       {
-        "ordinal": 9,
+        "ordinal": 10,
         "name": "notes",
         "type_info": "Text",
         "origin": {
@@ -114,7 +125,7 @@
         }
       },
       {
-        "ordinal": 10,
+        "ordinal": 11,
         "name": "links",
         "type_info": "Jsonb",
         "origin": {
@@ -125,7 +136,7 @@
         }
       },
       {
-        "ordinal": 11,
+        "ordinal": 12,
         "name": "state",
         "type_info": "Text",
         "origin": {
@@ -136,7 +147,7 @@
         }
       },
       {
-        "ordinal": 12,
+        "ordinal": 13,
         "name": "state_note",
         "type_info": "Text",
         "origin": {
@@ -147,7 +158,7 @@
         }
       },
       {
-        "ordinal": 13,
+        "ordinal": 14,
         "name": "state_since!",
         "type_info": "Text",
         "origin": "Expression"
@@ -157,6 +168,7 @@
       "Left": []
     },
     "nullable": [
+      false,
       false,
       false,
       false,
@@ -173,5 +185,5 @@
       null
     ]
   },
-  "hash": "b1bb2ae7aae065d6bad50ffcb7edb608c3f50d98faf28a0dae34e9502cdd3992"
+  "hash": "413c50c2672d4517c09ef6f2a741feca34ae35af03b7d8a7058312ba3818b107"
 }

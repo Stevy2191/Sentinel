@@ -62,7 +62,7 @@ export function EditHostDialog({ host, onClose }: DialogProps) {
           options={(folders.data ?? []).map((f) => ({ value: String(f.id), label: folderPath(f) }))}
           help="It takes its settings and tags from here."
         />
-        <FormError error={save.error} shown={['name', 'address', 'dns_name', 'addresses', 'check_mode', 'check_port', 'check_target', 'notes', 'links']} />
+        <FormError error={save.error} shown={['name', 'kind', 'address', 'dns_name', 'addresses', 'check_mode', 'check_port', 'check_target', 'notes', 'links']} />
       </form>
     </Modal>
   )

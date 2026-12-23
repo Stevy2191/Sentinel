@@ -20,6 +20,8 @@ pub struct Host {
     pub folder_id: i64,
     /// Name, unique (any case).
     pub name: String,
+    /// What it is: `device`, `website`, `domain`, ... (`hosts_kind`).
+    pub kind: String,
     /// DNS name (lower case).
     pub dns_name: Option<String>,
     /// Primary address.
@@ -49,6 +51,8 @@ pub struct Host {
 pub struct HostFields<'a> {
     /// Name.
     pub name: &'a str,
+    /// What it is.
+    pub kind: &'a str,
     /// DNS name.
     pub dns_name: Option<&'a str>,
     /// Primary address.
@@ -71,7 +75,7 @@ pub struct HostFields<'a> {
 pub async fn list(conn: &mut PgConnection) -> Result<Vec<Host>, StoreError> {
     let rows = sqlx::query_as!(
         Host,
-        r#"SELECT id, folder_id, name, dns_name, address,
+        r#"SELECT id, folder_id, name, kind, dns_name, address,
                   addresses AS "addresses: Vec<IpNet>", check_mode, check_port, check_target,
                   notes, links, state, state_note,
                   to_char(state_since AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS "state_since!"
@@ -87,7 +91,7 @@ pub async fn get(conn: &mut PgConnection, id: i64, lock: bool) -> Result<Option<
     let row = if lock {
         sqlx::query_as!(
             Host,
-            r#"SELECT id, folder_id, name, dns_name, address,
+            r#"SELECT id, folder_id, name, kind, dns_name, address,
                       addresses AS "addresses: Vec<IpNet>", check_mode, check_port, check_target,
                       notes, links, state, state_note,
                       to_char(state_since AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS "state_since!"
@@ -99,7 +103,7 @@ pub async fn get(conn: &mut PgConnection, id: i64, lock: bool) -> Result<Option<
     } else {
         sqlx::query_as!(
             Host,
-            r#"SELECT id, folder_id, name, dns_name, address,
+            r#"SELECT id, folder_id, name, kind, dns_name, address,
                       addresses AS "addresses: Vec<IpNet>", check_mode, check_port, check_target,
                       notes, links, state, state_note,
                       to_char(state_since AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS "state_since!"
@@ -117,8 +121,8 @@ pub async fn get(conn: &mut PgConnection, id: i64, lock: bool) -> Result<Option<
 pub async fn insert(conn: &mut PgConnection, folder_id: i64, f: &HostFields<'_>) -> Result<i64, StoreError> {
     let id = sqlx::query_scalar!(
         "INSERT INTO hosts (folder_id, name, dns_name, address, addresses, check_mode, check_port,
-                            check_target, notes, links)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+                            check_target, notes, links, kind)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
          RETURNING id",
         folder_id,
         f.name,
@@ -130,6 +134,7 @@ pub async fn insert(conn: &mut PgConnection, folder_id: i64, f: &HostFields<'_>)
         f.check_target,
         f.notes,
         f.links,
+        f.kind,
     )
     .fetch_one(&mut *conn)
     .await?;
@@ -140,7 +145,7 @@ pub async fn insert(conn: &mut PgConnection, folder_id: i64, f: &HostFields<'_>)
 pub async fn update(conn: &mut PgConnection, id: i64, f: &HostFields<'_>) -> Result<bool, StoreError> {
     let done = sqlx::query!(
         "UPDATE hosts SET name = $2, dns_name = $3, address = $4, addresses = $5, check_mode = $6,
-                check_port = $7, check_target = $8, notes = $9, links = $10, updated_at = now()
+                check_port = $7, check_target = $8, notes = $9, links = $10, kind = $11, updated_at = now()
          WHERE id = $1",
         id,
         f.name,
@@ -152,6 +157,7 @@ pub async fn update(conn: &mut PgConnection, id: i64, f: &HostFields<'_>) -> Res
         f.check_target,
         f.notes,
         f.links,
+        f.kind,
     )
     .execute(&mut *conn)
     .await?;

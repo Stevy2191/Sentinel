@@ -19,7 +19,7 @@ const ALSO: Record<string, string> = {
   '/': 'home dashboard start',
   '/hosts': 'devices servers switches',
   '/services': 'checks monitors',
-  '/config/hosts/new': 'new host create server switch',
+  '/config/hosts/new': 'new device create server switch website domain certificate port dns backup job monitor',
   '/config/folders': 'locations',
   '/config/rules': 'limits intervals',
   '/admin/users': 'people accounts permissions',

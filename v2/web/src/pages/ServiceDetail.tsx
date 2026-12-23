@@ -13,6 +13,7 @@ import { OnOffDialog } from '../host/OnOffDialog'
 import { OpenProblems, ProblemTable } from '../host/Problems'
 import { StateChanges } from '../host/StateChanges'
 import { TriggersTab } from '../host/TriggersTab'
+import { DeleteServiceDialog } from '../service/DeleteServiceDialog'
 import { kindDef } from '../service/kinds'
 import { LimitsCard } from '../service/LimitsCard'
 import { PushUrl } from '../service/PushUrl'
@@ -47,6 +48,7 @@ export function ServiceDetail() {
 function Detail({ service, host }: { service: Service; host: Host }) {
   const me = useMe()
   const client = useQueryClient()
+  const navigate = useNavigate()
   const toast = useToast()
   const [dialog, setDialog] = useState<Dialog | null>(null)
   const status = useServiceStatus(service.id).data
@@ -154,45 +156,9 @@ function Detail({ service, host }: { service: Service; host: Host }) {
       </Card>
       {dialog === 'edit' && <ServiceDialog host={service.host_id} service={service} onClose={close} />}
       {(dialog === 'paused' || dialog === 'disabled') && <OnOffDialog path={`/services/${service.id}`} name={service.name} to={dialog} onClose={close} />}
-      {dialog === 'delete' && <DeleteDialog service={service} host={host} onClose={close} />}
+      {dialog === 'delete' && <DeleteServiceDialog service={service} host={host.name} onClose={close} onDeleted={() => navigate(`/hosts/${host.id}?tab=services`)} />}
       {dialog === 'push' && <PushDialog service={service} onClose={close} />}
     </div>
-  )
-}
-
-function DeleteDialog({ service, host, onClose }: { service: Service; host: Host; onClose: () => void }) {
-  const client = useQueryClient()
-  const navigate = useNavigate()
-  const toast = useToast()
-  const remove = useMutation({
-    mutationFn: () => api('DELETE', `/services/${service.id}`),
-    onSuccess: async () => {
-      onClose()
-      await navigate(`/hosts/${host.id}?tab=services`)
-      client.removeQueries({ queryKey: ['service', service.id] })
-      await client.invalidateQueries()
-      toast.push({ kind: 'success', title: `${service.name} was deleted` })
-    },
-  })
-  return (
-    <Modal
-      open
-      onClose={onClose}
-      title={`Delete ${service.name} on ${host.name}?`}
-      footer={
-        <>
-          <Button onClick={onClose}>Cancel</Button>
-          <Button variant="danger" busy={remove.isPending} onClick={() => remove.mutate()}>
-            Delete service
-          </Button>
-        </>
-      }
-    >
-      <div className="space-y-3 text-sm">
-        <p>Its graphs and state changes go with it. Its past problems stay in the host’s history. It cannot be undone.</p>
-        <FormError error={remove.error} />
-      </div>
-    </Modal>
   )
 }
 

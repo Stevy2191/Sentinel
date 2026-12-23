@@ -37,8 +37,14 @@ export const SERVICE_STATES = {
 export type HostState = keyof typeof HOST_STATES
 export type ServiceState = keyof typeof SERVICE_STATES
 
-/** A host that is up but has services in trouble is not simply green. */
+/** A host that is up but has services in trouble is not simply green. One
+ * without a check of its own, such as a domain name, is as its services are. */
 export function hostLook(state: HostState, services?: ServiceCounts): StateLook {
+  if (state === 'none' && services && services.total > 0) {
+    const worst = (['critical', 'warning', 'unknown', 'pending'] as const).find((s) => services[s] > 0) ?? 'ok'
+    const look = SERVICE_STATES[worst]
+    return { ...look, name: `${look.name} (its services; it has no host check)` }
+  }
   if (state !== 'up' || !services) return HOST_STATES[state]
   const worst = (['critical', 'warning', 'unknown'] as const).find((s) => services[s] > 0)
   if (!worst) return HOST_STATES.up

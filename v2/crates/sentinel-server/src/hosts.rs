@@ -32,6 +32,55 @@ pub const MAX_NEW_SERVICES: usize = 50;
 /// Most links on a host.
 pub const MAX_LINKS: usize = 20;
 
+/// What a host is. It decides what its page offers, not what can be
+/// checked. Keep in step with `hosts_kind` in the migrations and with
+/// `web/src/host/kinds.ts`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum HostKind {
+    /// Anything on the network with an address (the default).
+    #[default]
+    Device,
+    /// A website.
+    Website,
+    /// A registered domain name.
+    Domain,
+    /// A TLS certificate.
+    Certificate,
+    /// A program on a TCP port.
+    Port,
+    /// A DNS record.
+    Dns,
+    /// A backup or scheduled job that reports in.
+    Job,
+}
+
+impl HostKind {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Device => "device",
+            Self::Website => "website",
+            Self::Domain => "domain",
+            Self::Certificate => "certificate",
+            Self::Port => "port",
+            Self::Dns => "dns",
+            Self::Job => "job",
+        }
+    }
+
+    fn parse(s: &str) -> Self {
+        match s {
+            "website" => Self::Website,
+            "domain" => Self::Domain,
+            "certificate" => Self::Certificate,
+            "port" => Self::Port,
+            "dns" => Self::Dns,
+            "job" => Self::Job,
+            _ => Self::Device,
+        }
+    }
+}
+
 /// How Sentinel decides a host is up.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "snake_case")]
@@ -210,6 +259,8 @@ fn not_sentinel() -> HostError {
 pub struct HostInput {
     /// Name (unique, any case).
     pub name: String,
+    /// What it is; `None` keeps what it was, or makes a device.
+    pub kind: Option<HostKind>,
     /// DNS name.
     pub dns_name: Option<String>,
     /// Primary address.
@@ -248,6 +299,8 @@ pub struct HostView {
     pub id: i64,
     /// Name.
     pub name: String,
+    /// What it is.
+    pub kind: HostKind,
     /// The folder it lives in.
     pub folder_id: i64,
     /// That folder's path, without "All hosts" (`["HQ", "Server room"]`).
@@ -317,6 +370,7 @@ fn view(h: &Host, folders: &HashMap<i64, FolderView>) -> HostView {
     HostView {
         id: h.id,
         name: h.name.clone(),
+        kind: HostKind::parse(&h.kind),
         folder_id: h.folder_id,
         folder_path: folder.map(|f| f.path.clone()).unwrap_or_default(),
         site_id: folder.and_then(|f| f.site_id),
@@ -361,6 +415,7 @@ async fn add_web_links(conn: &mut sqlx::PgConnection, views: &mut [HostView]) ->
 #[derive(Debug)]
 struct Checked {
     name: String,
+    kind: HostKind,
     dns_name: Option<String>,
     address: Option<IpNet>,
     addresses: Vec<IpNet>,
@@ -375,6 +430,7 @@ impl Checked {
     fn fields(&self) -> HostFields<'_> {
         HostFields {
             name: &self.name,
+            kind: self.kind.as_str(),
             dns_name: self.dns_name.as_deref(),
             address: self.address,
             addresses: &self.addresses,
@@ -561,6 +617,7 @@ fn check(input: &HostInput) -> Result<Checked, HostError> {
     let links = check_links(&input.links)?;
     Ok(Checked {
         name,
+        kind: input.kind.unwrap_or_default(),
         dns_name,
         address,
         addresses,
@@ -701,7 +758,7 @@ impl Hosts {
             .map(|(host, _)| host)
     }
 
-    /// [`Hosts::create`] with its services, all or nothing (Add device).
+    /// [`Hosts::create`] with its services, all or nothing (Add host).
     /// Every wrong service is reported at once.
     pub async fn create_with_services(
         &self,
@@ -740,6 +797,7 @@ impl Hosts {
         };
         let input = HostInput {
             name: clone.name.clone(),
+            kind: Some(source.kind),
             dns_name,
             address,
             addresses: Vec::new(),
@@ -843,10 +901,11 @@ impl Hosts {
         actor: &Actor,
         origin: &Origin,
     ) -> Result<HostView, HostError> {
-        let checked = check(input)?;
+        let mut checked = check(input)?;
         let mut tx = self.store.pool().begin().await?;
         in_scope(scope, hosts::get(&mut tx, id, true).await?)?;
         let before = self.view(&mut tx, id).await?;
+        checked.kind = input.kind.unwrap_or(before.kind);
         if checked.check_mode == CheckMode::SelfCheck
             && before.check_mode != CheckMode::SelfCheck
             && self.store.setting(crate::health::HOST_SETTING).await? != Some(json!(id))

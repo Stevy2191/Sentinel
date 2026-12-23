@@ -5,15 +5,16 @@ import { can, useMe } from '../auth/session'
 import { SettingDialog } from '../inventory/SettingDialog'
 import { SETTINGS, settingName, settingText } from '../inventory/settings'
 import { Button, Card } from '../ui'
+import { settingFits, type HostKind } from './host-kinds'
 import { sourceText, type RuleSetExplain } from './settings-source'
 
 /** Every setting the host takes from somewhere: its value, from where, and
- * why ("Rule explain"). */
-export function SettingsCard({ host }: { host: number }) {
+ * why ("Rule explain"). Only those that fit what the host is. */
+export function SettingsCard({ host, kind }: { host: number; kind: HostKind }) {
   const mayEdit = can(useMe(), 'inventory.edit')
   const [editing, setEditing] = useState<string | null>(null)
   const sets = useQuery({ queryKey: ['host', host, 'rules'], queryFn: ({ signal }) => api<RuleSetExplain[]>('GET', `/hosts/${host}/rules`, undefined, signal) })
-  const settings = sets.data?.flatMap((s) => s.settings) ?? []
+  const settings = sets.data?.flatMap((s) => s.settings).filter((s) => settingFits(kind, s.key)) ?? []
   const def = SETTINGS.find((s) => s.key === editing)
   const current = settings.find((s) => s.key === editing)
   return (

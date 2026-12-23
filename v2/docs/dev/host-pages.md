@@ -52,17 +52,34 @@ Secrets are never sent to the browser. The form says which are stored
 `status/Graph.tsx` draws one measurement with axes. A limit more than 1.6
 times above the highest value is left out, as it would press the line flat.
 
-## Add device
+## Add host
 
-`pages/AddDevice.tsx` sends the host and its checks in one
+`pages/AddHost.tsx` first asks what to monitor, then shows a form for that
+(`?what=<id>`, so Back works). The answers are `WHATS` in `add/whats.ts`:
+what to type, the one check it is about (`main`), the setting of that check
+that takes what was typed (`into`), and checks that go well with it
+(`picks`). A device has no `main`, only the list. Everything else is saved
+with host check `none`. A later phase adds an entry there, such as a switch
+over SNMP.
+
+It sends the host and its checks in one
 `POST /hosts` with `services`. The server adds all or nothing in one
 transaction, and reports every mistake at once as `services.<n>.<field>`;
 `errorOf` in `add/picks.ts` hands each row its own. Push addresses come
 back only in that answer. Tags are set afterwards, one by one: a failure
 there is only a message, as the host exists.
 
-The checks on offer are `OFFERED` in `add/picks.ts`. Those marked `named`
+The checks on offer for a device are `OFFERED` in `add/picks.ts`. Those marked `named`
 need a DNS name and are hidden without one.
+
+## What fits the host
+
+`host/host-kinds.ts` maps `host.kind` to quick actions, hides settings that
+only mean something for a device, and gives the address of **Open website**.
+The edit form shows address and host check for a device, and keeps them under
+Advanced for anything else. A host without a host check has the state of its
+services as its badge (`hostLook` in `status/states.ts`); the server still
+says `none`, so sorting and filters do not change.
 
 ## Triggers
 

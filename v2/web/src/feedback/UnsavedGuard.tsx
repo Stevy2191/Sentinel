@@ -5,10 +5,11 @@ import { Button, Modal } from '../ui'
 /**
  * Put one in a form and pass whether it has unsaved edits. Leaving the page
  * then asks first, in the page (#56). Closing the tab shows the browser's own
- * question, which is the only one it allows.
+ * question, which is the only one it allows. `query`: what is after the `?`
+ * picks the form, so changing that leaves it too.
  */
-export function UnsavedGuard({ dirty }: { dirty: boolean }) {
-  const blocker = useBlocker(({ currentLocation, nextLocation }) => dirty && currentLocation.pathname !== nextLocation.pathname)
+export function UnsavedGuard({ dirty, query = false }: { dirty: boolean; query?: boolean }) {
+  const blocker = useBlocker(({ currentLocation, nextLocation }) => dirty && (currentLocation.pathname !== nextLocation.pathname || (query && currentLocation.search !== nextLocation.search)))
 
   useEffect(() => {
     if (!dirty) return

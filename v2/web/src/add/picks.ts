@@ -1,12 +1,14 @@
 import { ApiError } from '../api/client'
 import { applies, draftToParams, kindDef, type Kind, type ParamDraft } from '../service/kinds'
 
-/** A check on the Add device page: offered, and maybe chosen. */
+/** A check on the Add host page: offered, and maybe chosen. */
 export interface Pick {
   id: string
   kind: Kind
   name: string
-  /** What the row says. */
+  /** The name it came with. */
+  given: string
+  /** What the row says, until the check gets another name. */
   label: string
   about: string
   on: boolean
@@ -20,10 +22,11 @@ export interface Pick {
   extra?: boolean
 }
 
-const offer = (id: string, kind: Kind, name: string, label: string, about: string, more: Partial<Pick> = {}): Pick => ({
+export const offer = (id: string, kind: Kind, name: string, label: string, about: string, more: Partial<Pick> = {}): Pick => ({
   id,
   kind,
   name,
+  given: name,
   label,
   about,
   on: false,
@@ -44,17 +47,25 @@ export const OFFERED: Pick[] = [
   offer('domain', 'domain', 'Domain expiry', 'Domain expiry', 'how long the domain is still registered', { named: true }),
 ]
 
-export function extraPick(kind: Kind, picks: Pick[]): Pick {
+/** The list with one more check of a kind, unfolded. One that is offered under
+ * the same name and not chosen yet is that check. `others` are names in use
+ * outside the list. */
+export function withCheck(kind: Kind, picks: Pick[], others: string[] = []): Pick[] {
   const def = kindDef(kind)
   const base = def?.name ?? kind
-  const taken = new Set(picks.map((p) => p.name.toLowerCase()))
+  const same = picks.find((p) => !p.on && p.kind === kind && p.given === base)
+  // Asked for by hand, it shows even before there is a DNS name.
+  if (same) return picks.map((p) => (p === same ? { ...p, on: true, open: true, named: false } : p))
+  const taken = new Set([...others, ...picks.filter((p) => p.on).map((p) => p.name)].map((n) => n.trim().toLowerCase()))
   let name = base
   for (let n = 2; taken.has(name.toLowerCase()); n++) name = `${base} ${n}`
-  return offer(`extra-${name}`, kind, name, name, def?.about ?? '', { on: true, open: true, extra: true })
+  let id = 1
+  while (picks.some((p) => p.id === `extra-${id}`)) id++
+  return [...picks, offer(`extra-${id}`, kind, name, name, def?.about ?? '', { on: true, open: true, extra: true })]
 }
 
-/** Checks that will be saved with this address. */
-export const chosen = (picks: Pick[], named: boolean) => picks.filter((p) => p.on && (named || !p.named))
+/** What a check's row is called. */
+export const titleOf = (p: Pick) => (p.name.trim() && p.name !== p.given ? p.name : p.label)
 
 /** What to send for a check. */
 export function toService(p: Pick) {

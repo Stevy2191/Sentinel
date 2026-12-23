@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "INSERT INTO hosts (folder_id, name, dns_name, address, addresses, check_mode, check_port,\n                            check_target, notes, links)\n         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)\n         RETURNING id",
+  "query": "INSERT INTO hosts (folder_id, name, dns_name, address, addresses, check_mode, check_port,\n                            check_target, notes, links, kind)\n         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)\n         RETURNING id",
   "describe": {
     "columns": [
       {
@@ -26,12 +26,13 @@
         "Int4",
         "Text",
         "Text",
-        "Jsonb"
+        "Jsonb",
+        "Text"
       ]
     },
     "nullable": [
       false
     ]
   },
-  "hash": "d8a2b9a3c156dd397f43e0f69a0e001a3c54a3a5225500a8cb7d09da51ddd0da"
+  "hash": "36578aa4faff84d907ca9228e94e162c6b511e6b8095dd0a49481426babcf280"
 }

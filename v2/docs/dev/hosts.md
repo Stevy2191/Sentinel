@@ -9,8 +9,12 @@ Schema: `migrations/0009_hosts.sql`. Tests:
 ## Model
 
 - **One host model** for switches, servers, UPSes, websites and so on.
-  What kind of device it is comes later from tags (C3) and device profiles
-  (phase 3), not from separate tables.
+  `hosts.kind` (migration 0028, `HostKind`) is the answer to "What do you
+  want to monitor?" in Add host. It only decides what the host's page offers
+  (`web/src/host/host-kinds.ts`), never what can be checked. `PUT` without
+  it keeps it. What kind of *device* it is comes from tags (C3) and device
+  profiles (phase 3). A new kind needs: a migration with a new `hosts_kind`
+  check, `HostKind`, `host-kinds.ts` and a form in `web/src/add/whats.ts`.
 - Every host lives in one folder (`hosts.folder_id`, `ON DELETE
   RESTRICT`). `Folders::delete` refuses a folder with hosts, and host
   create and move take `folders::lock_tree` so a folder cannot vanish

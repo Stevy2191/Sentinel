@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { ApiError } from '../api/client'
-import { OFFERED, chosen, errorOf, extraPick, nameFrom, parseTarget, toService } from './picks'
+import { OFFERED, errorOf, nameFrom, parseTarget, titleOf, toService, withCheck } from './picks'
 
 describe('parseTarget', () => {
   it('tells addresses from names', () => {
@@ -17,19 +17,36 @@ it('proposes a name', () => {
   expect(['core-sw-01.example.org', 'www.example.org', 'example.org', 'nas', '10.20.0.2'].map(nameFrom)).toEqual(['core-sw-01', 'www.example.org', 'example.org', 'nas', ''])
 })
 
-it('leaves out checks that need a name', () => {
-  const all = OFFERED.map((p) => ({ ...p, on: true }))
-  expect(chosen(all, true)).toHaveLength(OFFERED.length)
-  expect(chosen(all, false).some((p) => p.kind === 'domain')).toBe(false)
+describe('withCheck', () => {
+  it('chooses the one on offer instead of adding a second', () => {
+    const picks = withCheck('domain', OFFERED)
+    expect(picks).toHaveLength(OFFERED.length)
+    expect(picks.find((p) => p.id === 'domain')).toMatchObject({ on: true, open: true, name: 'Domain expiry', named: false })
+  })
+  it('numbers only names that are in use', () => {
+    expect(withCheck('icmp', OFFERED).at(-1)?.name).toBe('Ping 2')
+    expect(withCheck('push', OFFERED).at(-1)?.name).toBe('Push')
+    expect(withCheck('domain', [], ['Domain expiry']).at(-1)?.name).toBe('Domain expiry 2')
+  })
+  it('gives each its own id, also after one is renamed or removed', () => {
+    const two = withCheck('tcp', withCheck('tcp', []).map((p) => ({ ...p, name: 'Mail' })))
+    expect(two.map((p) => p.name)).toEqual(['Mail', 'Port'])
+    const again = withCheck('tcp', two.slice(1))
+    expect(new Set(again.map((p) => p.id)).size).toBe(2)
+  })
 })
 
-it('names a second check of a kind apart', () => {
-  expect(extraPick('icmp', OFFERED).name).toBe('Ping 2')
-  expect(extraPick('push', OFFERED).name).toBe('Push')
+it('calls a check what the person calls it', () => {
+  const [ping] = OFFERED
+  expect(ping && titleOf(ping)).toBe('Ping speed and loss')
+  expect(ping && titleOf({ ...ping, name: 'Line to HQ' })).toBe('Line to HQ')
+  expect(ping && titleOf({ ...ping, name: ' ' })).toBe('Ping speed and loss')
 })
 
 it('sends only secrets that apply', () => {
-  const p = { ...extraPick('http', []), params: { url: '/', auth: 'bearer' }, secrets: { token: 'example', password: 'left over' } }
+  const [http] = withCheck('http', [])
+  if (!http) throw new Error('nothing was added')
+  const p = { ...http, params: { url: '/', auth: 'bearer' }, secrets: { token: 'example', password: 'left over' } }
   expect(toService(p).secrets).toEqual({ token: 'example' })
 })
 
