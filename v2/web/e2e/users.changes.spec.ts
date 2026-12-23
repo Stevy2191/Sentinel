@@ -1,0 +1,72 @@
+import { expect, test } from './test'
+
+test('a person and a role are added, changed and taken away', async ({ page }) => {
+  await page.goto('/admin/users')
+  const dialog = page.getByRole('dialog')
+  const people = page.getByRole('table', { name: 'People' })
+  await expect(people.getByRole('row')).toHaveCount(2)
+
+  // A role of one's own.
+  await page.getByRole('tab', { name: /^Roles/ }).click()
+  const roles = page.getByRole('table', { name: 'Roles' })
+  await expect(roles.getByRole('row', { name: /^Administrator/ })).toContainText('Everything, everywhere')
+  await page.getByRole('button', { name: '+ Role' }).click()
+  await dialog.getByRole('textbox', { name: 'Name' }).fill('Site technician')
+  await dialog.getByLabel('Work on problems').check()
+  await dialog.getByRole('button', { name: 'Add role' }).click()
+  await expect(roles.getByRole('row', { name: /^Site technician/ })).toContainText('Work on problems everywhere')
+
+  // Someone who has it at one site.
+  await page.getByRole('tab', { name: /^People/ }).click()
+  await page.getByRole('button', { name: '+ Person' }).click()
+  await dialog.getByRole('textbox', { name: 'User name' }).fill('srivera')
+  await dialog.getByRole('textbox', { name: 'Full name' }).fill('Sam Rivera')
+  await dialog.getByRole('textbox', { name: 'First password' }).fill('a boat on a quiet lake')
+  await dialog.getByLabel('Viewer').uncheck()
+  await dialog.getByLabel('Only some sites or folders').check()
+  await dialog.getByRole('button', { name: 'Add person' }).click()
+  await expect(dialog.getByRole('alert')).toHaveText('Pick at least one role.')
+  await dialog.getByLabel('Site technician').check()
+  await expect(dialog.getByRole('alert')).toHaveText('Pick at least one site or folder.')
+  await dialog.getByRole('group', { name: 'Sites and folders' }).getByLabel('Annex', { exact: true }).check()
+  await dialog.getByRole('button', { name: 'Add person' }).click()
+  const sam = people.getByRole('row', { name: /^Sam Rivera/ })
+  await expect(sam).toContainText('Annex')
+  await expect(sam).toContainText('Not set up yet')
+
+  // A new password, then turned off.
+  await page.getByLabel('Search people').fill('RIVERA')
+  await expect(people.getByRole('row')).toHaveCount(2)
+  await page.getByRole('button', { name: 'Edit srivera' }).click()
+  await dialog.getByRole('button', { name: 'New password…' }).click()
+  await dialog.getByRole('textbox', { name: 'New password' }).fill('a boat on a quiet lake')
+  await dialog.getByRole('button', { name: 'Set password' }).click()
+  await expect(dialog.getByText('you have not used for this account recently')).toBeVisible()
+  await dialog.getByRole('textbox', { name: 'New password' }).fill('two boats on a quiet lake')
+  await dialog.getByRole('button', { name: 'Set password' }).click()
+  await expect(page.getByText('srivera has a new password')).toBeVisible()
+  await page.getByRole('button', { name: 'Edit srivera' }).click()
+  await dialog.getByLabel('Every site').check()
+  await dialog.getByLabel('Turned off').check()
+  await dialog.getByRole('button', { name: 'Save' }).click()
+  await expect(sam).toContainText('Turned off')
+  await expect(sam).toContainText('Every site')
+
+  // A role someone has cannot be deleted.
+  await page.getByRole('tab', { name: /^Roles/ }).click()
+  await page.getByRole('button', { name: 'Edit Site technician' }).click()
+  await dialog.getByRole('button', { name: 'Delete…' }).click()
+  await dialog.getByRole('button', { name: 'Delete role' }).click()
+  await expect(dialog.getByRole('alert')).toContainText('Someone still has this role')
+})
+
+test('an invitation needs mail', async ({ page }) => {
+  await page.goto('/admin/users')
+  await page.getByRole('button', { name: '+ Person' }).click()
+  const dialog = page.getByRole('dialog')
+  await dialog.getByLabel(/^Email them a link/).check()
+  await dialog.getByRole('textbox', { name: 'User name' }).fill('mchen')
+  await dialog.getByRole('textbox', { name: 'Email' }).fill('mei@example.org')
+  await dialog.getByRole('button', { name: 'Send invitation' }).click()
+  await expect(dialog.getByRole('alert')).toContainText(/mail|address/i)
+})

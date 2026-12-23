@@ -288,6 +288,18 @@ pub async fn reset_user(conn: &mut PgConnection, token_hash: &[u8; 32]) -> Resul
     Ok(row)
 }
 
+/// Ends a user's unused reset links.
+pub async fn end_resets(conn: &mut PgConnection, user_id: i64) -> Result<(), StoreError> {
+    sqlx::query!(
+        "UPDATE password_resets SET expires_at = least(expires_at, now())
+             WHERE user_id = $1 AND used_at IS NULL",
+        user_id
+    )
+    .execute(&mut *conn)
+    .await?;
+    Ok(())
+}
+
 /// Claims a reset link (marks it used) and ends the user's other unused
 /// links. Returns the user id, or `None` if it was used or expired
 /// meanwhile. Call in the transaction that sets the password.
@@ -301,13 +313,7 @@ pub async fn claim_reset(conn: &mut PgConnection, token_hash: &[u8; 32]) -> Resu
     .fetch_optional(&mut *conn)
     .await?;
     if let Some(user_id) = user_id {
-        sqlx::query!(
-            "UPDATE password_resets SET expires_at = least(expires_at, now())
-             WHERE user_id = $1 AND used_at IS NULL",
-            user_id
-        )
-        .execute(&mut *conn)
-        .await?;
+        end_resets(conn, user_id).await?;
     }
     Ok(user_id)
 }

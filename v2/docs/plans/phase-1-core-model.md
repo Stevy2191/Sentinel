@@ -146,7 +146,12 @@ states, and a Playwright smoke test against the seeded demo database (E1).
 | E8a | Folders and sites page | C5, E2 | done |
 | E8b | Thresholds and settings page | E8a | done |
 | E8c | Tags and labels page | E8a | done |
-| E9 | Admin pages: Users and roles (local users; AD section hidden until AD is set up), Authentication (local account rules, MFA policy, passkeys), API tokens, Audit log, System health, Settings (one page, no tabs) | B8, A4, D10, E2 | todo |
+| E9 | Admin pages: Users and roles (local users; AD section hidden until AD is set up), Authentication (local account rules, MFA policy, passkeys), API tokens, Audit log, System health, Settings (one page, no tabs) | B8, A4, D10, E2 | in progress (as E9a to E9e) |
+| E9a | Users and roles page, first passwords, resets, turning accounts off | B8, E8c | done |
+| E9b | Settings API, Authentication and Settings pages | E9a | todo |
+| E9c | API tokens page | E9a | todo |
+| E9d | Audit log API and page | E9a | todo |
+| E9e | System health page | E9a, D10 | todo |
 | E10 | Global search (`/` shortcut) over hosts, services, addresses, folders and pages; Getting started checklist on the home page; context links and breadcrumbs everywhere | E4 | done |
 
 ### F. Help and docs
@@ -285,6 +290,11 @@ license check (needed before phase 3).
 - G3a: cargo-deny and cargo-audit run in CI (deny.toml); G3 still owes the threat model, npm audit and the auth/session review.
 - F2: `docs/dev/README.md` is the index of the developer notes. A PR that adds a table updates `data-model.md`; one that adds a crate, a background task or a step in the result path updates `architecture.md`; a new notes file gets a line in the index. A new check kind follows `adding-a-probe.md`. After adding a migration, `touch crates/sentinel-store/src/lib.rs` if a test runs without it (cargo does not see new `.sql` files).
 - E4: the Hosts page groups by site by default; bulk edit, tag filter and CSV export are in. Shared inventory pieces (folders, tag groups, setting names, labels) are in `web/src/inventory/`; E7 and E8 should use them. Uptime and Model/OS columns from the mockup need phase 3 data.
+- E9a: `/admin/users` with parts in `web/src/users/`. New: `POST /users`,
+  `PUT /users/{id}`, `POST /users/{id}/password`,
+  `POST /users/{id}/second-step/reset`, all behind
+  `Roles::check_may_change`. When AD arrives, its section joins this page
+  and `source` starts to show.
 - E8c: `/config/tags` with parts in `web/src/tags/`. Showing which rules use
   a group waits until something other than rules uses tags.
 - E8b: `/config/rules` with parts in `web/src/rules/`. `time/zoned.ts`

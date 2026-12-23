@@ -170,3 +170,21 @@ pub async fn recovery_codes_left(conn: &mut PgConnection, user_id: i64) -> Resul
     .await?;
     Ok(n)
 }
+
+/// Removes every second step of a user: authenticator app, passkeys and
+/// recovery codes. Their next sign-in asks them to set one up.
+pub async fn remove_all(conn: &mut PgConnection, user_id: i64) -> Result<(), StoreError> {
+    sqlx::query!("DELETE FROM mfa_totp WHERE user_id = $1", user_id)
+        .execute(&mut *conn)
+        .await?;
+    sqlx::query!("DELETE FROM mfa_recovery_codes WHERE user_id = $1", user_id)
+        .execute(&mut *conn)
+        .await?;
+    sqlx::query!("DELETE FROM passkeys WHERE user_id = $1", user_id)
+        .execute(&mut *conn)
+        .await?;
+    sqlx::query!("DELETE FROM passkey_ceremonies WHERE user_id = $1", user_id)
+        .execute(&mut *conn)
+        .await?;
+    Ok(())
+}

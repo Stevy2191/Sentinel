@@ -1,0 +1,181 @@
+import { useState } from 'react'
+import { Link } from 'react-router'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { api } from '../api/client'
+import { fieldError } from '../api/field-error'
+import { NewPassword } from '../auth/NewPassword'
+import { longEnough } from '../auth/password'
+import { useMe } from '../auth/session'
+import { useStepUp } from '../auth/step-up'
+import { FormError } from '../feedback/FormError'
+import { useFolders } from '../inventory/queries'
+import { Button, Checkbox, Modal, TextInput, useToast } from '../ui'
+import { accessBody, accessProblem, sameIds, type AccessDraft, type Person, type Role } from './access'
+import { AccessFields } from './AccessFields'
+import { Confirm } from './Confirm'
+
+interface EditPersonProps {
+  person: Person
+  roles: Role[]
+  onClose: () => void
+  onPassword: () => void
+  onSecondStep: () => void
+}
+
+/** Someone's details, roles and sites, and help when they cannot sign in. */
+export function EditPerson({ person, roles, onClose, onPassword, onSecondStep }: EditPersonProps) {
+  const client = useQueryClient()
+  const guard = useStepUp()
+  const folders = useFolders()
+  const own = useMe().user.id === person.id
+  const local = person.source === 'local'
+  const [name, setName] = useState(person.display_name)
+  const [email, setEmail] = useState(person.email ?? '')
+  const [disabled, setDisabled] = useState(person.disabled)
+  const [access, setAccess] = useState<AccessDraft>({ roles: person.roles.map((r) => r.id), scope: person.scope.length > 0 ? person.scope.map((s) => s.id) : null })
+  const [tried, setTried] = useState(false)
+  const problem = accessProblem(access, roles)
+  const wanted = accessBody(access, roles, folders.data ?? [])
+  const newAccess =
+    !sameIds(
+      wanted.role_ids,
+      person.roles.map((r) => r.id),
+    ) ||
+    !sameIds(
+      wanted.scope,
+      person.scope.map((s) => s.id),
+    )
+  const save = useMutation({
+    mutationFn: async () => {
+      if (name !== person.display_name || email !== (person.email ?? '') || disabled !== person.disabled) await guard(() => api('PUT', `/users/${person.id}`, { display_name: name, email, disabled }))
+      if (newAccess) await guard(() => api('PUT', `/users/${person.id}/access`, wanted))
+    },
+    onSuccess: async () => {
+      // Changing one's own access ends one's session: the page then asks to sign in.
+      await client.invalidateQueries()
+      onClose()
+    },
+  })
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      title={`Edit ${person.display_name || person.username}`}
+      footer={
+        <>
+          <Button onClick={onClose}>Cancel</Button>
+          <Button variant="primary" type="submit" form="edit-person" busy={save.isPending} disabled={!folders.data}>
+            Save
+          </Button>
+        </>
+      }
+    >
+      <form
+        id="edit-person"
+        className="space-y-5"
+        onSubmit={(e) => {
+          e.preventDefault()
+          setTried(true)
+          if (!problem) save.mutate()
+        }}
+      >
+        <div className="grid gap-4 sm:grid-cols-2">
+          <TextInput label="Full name" disabled={!local} maxLength={128} value={name} onChange={(e) => setName(e.target.value)} error={fieldError(save.error, 'display_name')} />
+          <TextInput label="Email" type="email" disabled={!local} value={email} onChange={(e) => setEmail(e.target.value)} error={fieldError(save.error, 'email')} />
+        </div>
+        <AccessFields value={access} onChange={setAccess} roles={roles} problem={tried ? problem : undefined} />
+        {newAccess && <p className="text-sm text-muted">{own ? 'You' : 'They'} will have to sign in again.</p>}
+        <section aria-labelledby="signing-in" className="space-y-3 border-t border-line pt-4 text-sm">
+          <h3 id="signing-in" className="font-medium">
+            Signing in
+          </h3>
+          {own ? (
+            <p className="text-muted">
+              Change your own password and second step on <Link to="/profile" className="text-brand hover:underline">your profile</Link>.
+            </p>
+          ) : (
+            <>
+              {person.locked && <p>Too many wrong passwords or codes: locked for a few minutes. A new password ends it now.</p>}
+              <div className="flex flex-wrap gap-2">
+                {local && (
+                  <Button size="sm" onClick={onPassword}>
+                    New password…
+                  </Button>
+                )}
+                {person.mfa && (
+                  <Button size="sm" onClick={onSecondStep}>
+                    Lost their second step…
+                  </Button>
+                )}
+              </div>
+              <Checkbox label="Turned off" help="They are signed out and cannot sign in. Their history stays." checked={disabled} onChange={(e) => setDisabled(e.target.checked)} />
+            </>
+          )}
+        </section>
+        <FormError error={save.error} shown={['display_name', 'email']} />
+      </form>
+    </Modal>
+  )
+}
+
+/** A new first password for someone. */
+export function PasswordDialog({ person, onClose }: { person: Person; onClose: () => void }) {
+  const client = useQueryClient()
+  const guard = useStepUp()
+  const toast = useToast()
+  const [password, setPassword] = useState('')
+  const save = useMutation({
+    mutationFn: () => guard(() => api('POST', `/users/${person.id}/password`, { password })),
+    onSuccess: async () => {
+      await client.invalidateQueries({ queryKey: ['users'] })
+      onClose()
+      toast.push({ kind: 'success', title: `${person.username} has a new password` })
+    },
+  })
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      title={`New password for ${person.display_name || person.username}`}
+      description="They are signed out everywhere, and pick their own when they next sign in."
+      footer={
+        <>
+          <Button onClick={onClose}>Cancel</Button>
+          <Button variant="primary" type="submit" form="new-password" busy={save.isPending} disabled={!longEnough(password)}>
+            Set password
+          </Button>
+        </>
+      }
+    >
+      <form
+        id="new-password"
+        className="space-y-4"
+        onSubmit={(e) => {
+          e.preventDefault()
+          save.mutate()
+        }}
+      >
+        <NewPassword label="New password" required autoFocus value={password} onChange={setPassword} error={fieldError(save.error, 'password')} />
+        <FormError error={save.error} shown={['password']} />
+      </form>
+    </Modal>
+  )
+}
+
+export function SecondStepDialog({ person, onClose }: { person: Person; onClose: () => void }) {
+  const client = useQueryClient()
+  const guard = useStepUp()
+  const reset = useMutation({
+    mutationFn: () => guard(() => api('POST', `/users/${person.id}/second-step/reset`)),
+    onSuccess: async () => {
+      await client.invalidateQueries({ queryKey: ['users'] })
+      onClose()
+    },
+  })
+  return (
+    <Confirm title="Remove their second step?" action="Remove it" busy={reset.isPending} error={reset.error} onConfirm={() => reset.mutate()} onClose={onClose}>
+      {person.display_name || person.username} loses their authenticator app, passkeys and recovery codes, is signed out, and sets up a new second step at the next sign-in. Until then their password alone gets in, so make sure it is really them
+      asking.
+    </Confirm>
+  )
+}

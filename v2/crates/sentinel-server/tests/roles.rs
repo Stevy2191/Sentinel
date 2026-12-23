@@ -456,6 +456,199 @@ async fn user_managers_cannot_grant_more_than_they_have() -> Result<()> {
     Ok(())
 }
 
+/// Accounts are made with a first password, changed, disabled and unlocked
+/// by an administrator.
+#[tokio::test]
+async fn administrators_look_after_accounts() -> Result<()> {
+    let Some(db) = TestDb::migrated().await? else {
+        return Ok(());
+    };
+    let (state, _) = state(&db).await?;
+    let (noc_id, mut noc) = admin(&state).await?;
+    let (hq, ..) = sites(&mut noc).await?;
+    let new = |name: &str, password: &str, roles: Value| {
+        json!({"username": name, "display_name": "Sam Rivera", "email": "sam@example.org",
+               "password": password, "role_ids": roles, "scope": [hq]})
+    };
+
+    // Nothing is made when a field is wrong.
+    for (body, field) in [
+        (new("sam", "short", json!([3])), "password"),
+        (new("no spaces", PASSWORD, json!([3])), "username"),
+        (new("NOC", PASSWORD, json!([3])), "username"),
+        (new("sam", PASSWORD, json!([])), "role_ids"),
+    ] {
+        let r = noc.send("POST", "/api/v2/users", Some(body)).await?;
+        assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", r.body);
+        assert!(
+            r.body["error"]["fields"][field].is_string(),
+            "{field}: {}",
+            r.body
+        );
+    }
+    let r = noc
+        .send("POST", "/api/v2/users", Some(new("sam", PASSWORD, json!([3]))))
+        .await?;
+    assert_eq!(r.status, StatusCode::CREATED, "{}", r.body);
+    assert_eq!(r.body["roles"][0]["id"], 3);
+    assert_eq!(r.body["scope"][0]["id"], hq);
+    let sam = r.body["id"].as_i64().ok_or_else(|| anyhow!("no id"))?;
+    let path = format!("/api/v2/users/{sam}");
+
+    // Its owner must pick their own password.
+    let mut s = sign_in(&state, "sam").await?;
+    let r = s.send("GET", "/api/v2/hosts", None).await?;
+    assert_eq!(r.status, StatusCode::FORBIDDEN, "{}", r.body);
+
+    // A new password ends a lockout and their sessions.
+    sqlx::query("UPDATE users SET locked_until = now() + interval '10 minutes' WHERE id = $1")
+        .bind(sam)
+        .execute(state.store.pool())
+        .await?;
+    let users = noc.send("GET", "/api/v2/users", None).await?;
+    let locked = |r: &Reply| {
+        r.body
+            .as_array()
+            .and_then(|a| a.iter().find(|u| u["id"] == sam))
+            .map(|u| u["locked"].clone())
+    };
+    assert_eq!(locked(&users), Some(json!(true)));
+    let r = noc
+        .send(
+            "POST",
+            &format!("{path}/password"),
+            Some(json!({"password": "another long passphrase"})),
+        )
+        .await?;
+    assert_eq!(r.status, StatusCode::NO_CONTENT, "{}", r.body);
+    let users = noc.send("GET", "/api/v2/users", None).await?;
+    assert_eq!(locked(&users), Some(json!(false)));
+    let r = s.send("GET", "/api/v2/hosts", None).await?;
+    assert_eq!(r.status, StatusCode::UNAUTHORIZED, "{}", r.body);
+
+    // A lost phone: the second step is removed.
+    sqlx::query(
+        "INSERT INTO mfa_recovery_codes (user_id, code_hash) VALUES ($1, decode(repeat('00', 32), 'hex'))",
+    )
+    .bind(sam)
+    .execute(state.store.pool())
+    .await?;
+    let r = noc
+        .send("POST", &format!("{path}/second-step/reset"), None)
+        .await?;
+    assert_eq!(r.status, StatusCode::NO_CONTENT, "{}", r.body);
+    let left: i64 = sqlx::query_scalar("SELECT count(*) FROM mfa_recovery_codes WHERE user_id = $1")
+        .bind(sam)
+        .fetch_one(state.store.pool())
+        .await?;
+    assert_eq!(left, 0);
+
+    // Disabled, they cannot sign in.
+    let r = noc
+        .send(
+            "PUT",
+            &path,
+            Some(json!({"display_name": "Sam R.", "email": "", "disabled": true})),
+        )
+        .await?;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    assert_eq!(r.body["disabled"], true);
+    assert_eq!(r.body["display_name"], "Sam R.");
+    let r = s
+        .send(
+            "POST",
+            "/api/v2/auth/sign-in",
+            Some(json!({"username": "sam", "password": "another long passphrase"})),
+        )
+        .await?;
+    assert_eq!(r.status, StatusCode::FORBIDDEN, "{}", r.body);
+    assert_eq!(r.body["error"]["code"], "account_disabled");
+
+    // One's own account is changed on the profile page.
+    let me = format!("/api/v2/users/{noc_id}");
+    for (method, path, body) in [
+        ("PUT", me.clone(), Some(json!({"disabled": true}))),
+        (
+            "POST",
+            format!("{me}/password"),
+            Some(json!({"password": "another long passphrase"})),
+        ),
+        ("POST", format!("{me}/second-step/reset"), None),
+    ] {
+        let r = noc.send(method, &path, body).await?;
+        assert_eq!(r.status, StatusCode::CONFLICT, "{path}: {}", r.body);
+    }
+
+    // Every change is in the audit log.
+    let kinds: i64 = sqlx::query_scalar(
+        "SELECT count(DISTINCT action) FROM audit_log WHERE action IN ('user.password_set', 'user.mfa_reset')",
+    )
+    .fetch_one(state.store.pool())
+    .await?;
+    assert_eq!(kinds, 2);
+    Ok(())
+}
+
+/// A user manager for one site cannot take over someone above them.
+#[tokio::test]
+async fn user_managers_cannot_take_over_accounts() -> Result<()> {
+    let Some(db) = TestDb::migrated().await? else {
+        return Ok(());
+    };
+    let (state, _) = state(&db).await?;
+    let (noc_id, mut noc) = admin(&state).await?;
+    let (hq, annex, ..) = sites(&mut noc).await?;
+    let lead = noc
+        .id(
+            "POST",
+            "/api/v2/roles",
+            json!({"name": "Site lead", "permissions": ["users.manage", "inventory.edit"]}),
+        )
+        .await?;
+    let mut made = Vec::new();
+    for (name, role, scope) in [("lead", lead, annex), ("local", 3, annex), ("elsewhere", 3, hq)] {
+        let id = account(&state, name).await?;
+        let r = noc
+            .send(
+                "PUT",
+                &format!("/api/v2/users/{id}/access"),
+                Some(json!({"role_id": role, "scope": [scope]})),
+            )
+            .await?;
+        assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+        made.push(id);
+    }
+    let mut l = sign_in(&state, "lead").await?;
+    for (id, ok) in [(made[1], true), (made[2], false), (noc_id, false)] {
+        let user = format!("/api/v2/users/{id}");
+        for (method, path, body) in [
+            ("PUT", user.clone(), Some(json!({"display_name": "x"}))),
+            ("POST", format!("{user}/second-step/reset"), None),
+            (
+                "POST",
+                format!("{user}/password"),
+                Some(json!({"password": "another long passphrase"})),
+            ),
+        ] {
+            let r = l.send(method, &path, body).await?;
+            if ok {
+                assert!(r.status.is_success(), "{path}: {}", r.body);
+            } else {
+                assert_eq!(r.status, StatusCode::FORBIDDEN, "{path}: {}", r.body);
+            }
+        }
+    }
+    let r = l
+        .send(
+            "POST",
+            "/api/v2/users",
+            Some(json!({"username": "boss", "password": PASSWORD, "role_ids": [1]})),
+        )
+        .await?;
+    assert_eq!(r.status, StatusCode::FORBIDDEN, "{}", r.body);
+    Ok(())
+}
+
 #[tokio::test]
 async fn invitations_carry_a_role_and_scope() -> Result<()> {
     let Some(db) = TestDb::migrated().await? else {

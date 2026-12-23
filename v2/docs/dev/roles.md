@@ -81,6 +81,10 @@ pub async fn update(State(s): State<AppState>, user: Caller, ...) -> Result<...,
 | `GET /permissions` | the permission registry |
 | `GET`, `POST /roles`; `PUT`, `DELETE /roles/{id}` | built-ins: 409 on change |
 | `GET /users` | accounts with role, scope (with paths), MFA, last sign-in |
+| `POST /users` | a local account with a first password its owner must change (`{username, display_name, email, password, role_ids, scope}`) |
+| `PUT /users/{id}` | `{display_name, email, disabled}`; name and email only on local accounts |
+| `POST /users/{id}/password` | a new first password; ends sessions, lockout and open reset links |
+| `POST /users/{id}/second-step/reset` | deletes the authenticator app, passkeys and recovery codes; ends sessions |
 | `PUT /users/{id}/access` | `{role_ids, scope: [folder ids]}` (`role_id` accepted for one) |
 | `GET`, `POST /users/invitations`; `DELETE /users/invitations/{id}` | invite with `{username, display_name, email, role_ids, scope}` |
 
@@ -96,7 +100,11 @@ Rules (in `roles::Roles`):
   users whose current access they could have given (so never an
   administrator), may only edit or delete roles within their permissions,
   and may only revoke invitations they could have sent. Violations: 403.
-- **Last administrator:** `set_access` first locks every administrator's
+- The same check (`Roles::check_may_change`) guards every change to an
+  account, because whoever sets someone's password can sign in as them.
+- One's own password, second step and `disabled` are refused here (409):
+  the profile page asks for the current password.
+- **Last administrator:** `set_access` (and disabling) first locks every administrator's
   user row (`roles::lock_admins`, `FOR UPDATE`), so two demotions at once
   cannot both pass, then refuses (409) to demote the last enabled one.
 - Changing a user's access or a role bumps `users.token_version` for those
@@ -109,3 +117,13 @@ Rules (in `roles::Roles`):
 `users.is_admin` does not exist in v2: "administrator" is having role 1 in
 `user_roles`. Roles take `grants`; a `permissions` list is shorthand for one
 everywhere grant.
+
+## The page
+
+`web/src/pages/Users.tsx` with `web/src/users/`: `access.ts` (types,
+queries, the draft of roles and sites; unit tested), `PeopleTab`,
+`RolesTab`, `AddPerson`, `EditPerson`, `RoleDialogs`, `AccessFields`. The
+tab is in the address (`?tab=roles`). "Only some sites" with none picked is
+refused in the page, because an empty scope means everywhere. The Source
+column shows once someone is not local. Browser tests:
+`e2e/users.changes.spec.ts`.

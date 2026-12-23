@@ -115,7 +115,7 @@ pub fn valid_username(name: &str) -> bool {
         && chars.all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '@' | '-'))
 }
 
-fn valid_email(email: &str) -> bool {
+pub(crate) fn valid_email(email: &str) -> bool {
     email.len() <= 254
         && !email.chars().any(char::is_whitespace)
         && email
@@ -200,6 +200,18 @@ impl Accounts {
         actor: &Actor,
         origin: &Origin,
     ) -> Result<(User, BreachStatus), AccountError> {
+        self.create_with_access(new, None, actor, origin).await
+    }
+
+    /// Like [`Accounts::create_local`], with roles and a scope (folder ids)
+    /// given in the same step. The caller checked who may give them.
+    pub async fn create_with_access(
+        &self,
+        new: &NewAccount<'_>,
+        access: Option<(&[i64], &[i64])>,
+        actor: &Actor,
+        origin: &Origin,
+    ) -> Result<(User, BreachStatus), AccountError> {
         let username = new.username.trim();
         if !valid_username(username) {
             return Err(AccountError::InvalidUsername);
@@ -254,6 +266,22 @@ impl Accounts {
             },
         )
         .await?;
+        if let Some((roles, scope)) = access {
+            sentinel_store::roles::set_new_user_access(&mut tx, id, roles, scope).await?;
+            audit::record_change(
+                &mut tx,
+                actor,
+                origin,
+                &Change {
+                    object_type: "user_access",
+                    object_id: &id.to_string(),
+                    action: ChangeAction::Create,
+                    before: None,
+                    after: Some(json!({ "role_ids": roles, "scope": scope })),
+                },
+            )
+            .await?;
+        }
         tx.commit().await.map_err(StoreError::from)?;
         Ok((user, status))
     }
@@ -401,6 +429,8 @@ impl Accounts {
             return Err(AccountError::Password(problems));
         }
         users::set_password(&mut tx, user_id, &hash, must_change, PASSWORD_HISTORY).await?;
+        // A link mailed earlier must not undo this.
+        sentinel_store::links::end_resets(&mut tx, user_id).await?;
         audit::audit(
             &mut tx,
             actor,

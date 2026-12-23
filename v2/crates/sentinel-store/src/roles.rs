@@ -411,6 +411,8 @@ pub struct UserRow {
     pub source: String,
     /// Disabled.
     pub disabled: bool,
+    /// Locked now after too many failed sign-ins.
+    pub locked: bool,
     /// Role ids.
     pub roles: Vec<i64>,
     /// Scope roots.
@@ -426,6 +428,7 @@ pub async fn users(conn: &mut PgConnection) -> Result<Vec<UserRow>, StoreError> 
     let rows = sqlx::query_as!(
         UserRow,
         r#"SELECT u.id, u.username, u.display_name, u.email, u.source, u.disabled,
+                  coalesce(u.locked_until > now(), false) AS "locked!",
                   coalesce((SELECT array_agg(r.role_id ORDER BY r.role_id) FROM user_roles r
                             WHERE r.user_id = u.id), '{}') AS "roles!",
                   coalesce((SELECT array_agg(s.folder_id ORDER BY s.folder_id) FROM user_scopes s

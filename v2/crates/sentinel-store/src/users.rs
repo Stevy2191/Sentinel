@@ -216,6 +216,43 @@ pub async fn locked_for_seconds(conn: &mut PgConnection, id: i64) -> Result<Opti
     Ok(s)
 }
 
+/// Changes an account's name, email and whether it may sign in. Disabling
+/// it ends its sessions. A duplicate email fails with a unique violation on
+/// [`EMAIL_TAKEN`].
+pub async fn update_account(
+    conn: &mut PgConnection,
+    id: i64,
+    display_name: &str,
+    email: Option<&str>,
+    disabled: bool,
+) -> Result<(), StoreError> {
+    sqlx::query!(
+        "UPDATE users SET display_name = $2, email = $3, disabled = $4, updated_at = now(),
+                          token_version = token_version + CASE WHEN $4 AND NOT disabled THEN 1 ELSE 0 END
+         WHERE id = $1",
+        id,
+        display_name,
+        email,
+        disabled,
+    )
+    .execute(&mut *conn)
+    .await?;
+    Ok(())
+}
+
+/// Ends every session of a user, and any lockout.
+pub async fn sign_out_everywhere(conn: &mut PgConnection, id: i64) -> Result<(), StoreError> {
+    sqlx::query!(
+        "UPDATE users SET token_version = token_version + 1, failed_passwords = 0, failed_mfa = 0,
+                          locked_until = NULL, updated_at = now()
+         WHERE id = $1",
+        id
+    )
+    .execute(&mut *conn)
+    .await?;
+    Ok(())
+}
+
 /// Clears the second-step failure count after a success.
 pub async fn record_mfa_success(conn: &mut PgConnection, id: i64) -> Result<(), StoreError> {
     sqlx::query!("UPDATE users SET failed_mfa = 0 WHERE id = $1", id)
