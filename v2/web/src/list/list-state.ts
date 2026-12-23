@@ -57,7 +57,8 @@ export function useListState<F extends string>(filters: readonly F[], sorts: rea
 
   const change = useCallback(
     (edit: (s: ListState<F>) => ListState<F>, replace = false) =>
-      setParams((p) => writeList(edit(readList(p, filters, sorts)), true), { replace }),
+      // At once: a tick box would jump back until the address has changed.
+      setParams((p) => writeList(edit(readList(p, filters, sorts)), true), { replace, flushSync: true }),
     [setParams, filters, sorts],
   )
   /** Sets filters and goes back to the first page. */
