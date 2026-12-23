@@ -12,13 +12,14 @@ use super::auth::Caller;
 use super::hosts::StateRequest;
 use super::{ApiError, ApiJson, AppState};
 use crate::access::Permission;
-use crate::services::{ServiceError, ServiceInput, ServiceUpdate, ServiceView, Services};
+use crate::services::{PushToken, ServiceError, ServiceInput, ServiceUpdate, ServiceView, Services};
 
 /// The `/api/v2/services` routes.
 pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/{id}", get(read).put(update).delete(remove))
         .route("/{id}/state", post(set_state))
+        .route("/{id}/push-token", post(new_push_token))
 }
 
 /// The `/api/v2/hosts/{id}/services` routes (nested under hosts).
@@ -186,6 +187,33 @@ pub async fn set_state(
         .map_err(service_error)?;
     nudge(&state).await;
     Ok(Json(view))
+}
+
+/// Replaces a push check's URL token. The old URL stops working at once;
+/// the new token is shown only in this answer.
+#[utoipa::path(
+    post, path = "/api/v2/services/{id}/push-token", tag = "services",
+    params(("id" = i64, Path, description = "Service id")),
+    responses(
+        (status = 200, description = "The new token and path", body = PushToken),
+        (status = 404, description = "No such service", body = super::ErrorBody),
+        (status = 422, description = "Not a push check", body = super::ErrorBody),
+    )
+)]
+pub async fn new_push_token(
+    State(state): State<AppState>,
+    user: Caller,
+    Path(id): Path<i64>,
+) -> Result<Json<PushToken>, ApiError> {
+    let host = host_of(&state, id).await?;
+    user.require_on_host(&state.store, Permission::InventoryEdit, host)
+        .await?;
+    Ok(Json(
+        Services::new(state.store.clone(), state.settings.key_ring())
+            .new_push_token(&user.access.scope, id, &user.actor(), &user.origin())
+            .await
+            .map_err(service_error)?,
+    ))
 }
 
 /// Removes a service.

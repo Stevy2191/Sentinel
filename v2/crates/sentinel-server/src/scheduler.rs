@@ -908,6 +908,7 @@ async fn run_one(
         verdict,
         output: out.output,
         values: out.values,
+        passive: false,
     };
     if ingest.submit_wait(result).await.is_err() {
         tracing::warn!("the ingest pipeline has stopped; a check result was lost");

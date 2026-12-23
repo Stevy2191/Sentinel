@@ -27,7 +27,7 @@ use sentinel_state::state::Kind as StateKind;
 use sentinel_state::{Config, Event, HostState, Input, ServiceState, Severity, StateType, Status, step};
 use sentinel_store::metrics::{self, Kind, SeriesKey};
 use sentinel_store::problems::{self, ProblemKey, StatusRow};
-use sentinel_store::{Store, StoreError, hosts};
+use sentinel_store::{Store, StoreError, hosts, services};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use sqlx::PgConnection;
@@ -35,6 +35,7 @@ use tokio::sync::{mpsc, oneshot};
 use utoipa::ToSchema;
 
 use crate::rules::Evaluator;
+use crate::scheduler::ProbeKind;
 
 /// What a check found.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -77,6 +78,9 @@ pub struct CheckResult {
     pub output: String,
     /// What it measured.
     pub values: Vec<Measured>,
+    /// Reported in by itself (a push ping): a bad state is HARD at once,
+    /// there is no re-check to confirm it.
+    pub passive: bool,
 }
 
 /// The latest value of a series.
@@ -324,7 +328,10 @@ impl Judge {
         if host.state != "enabled" {
             return Ok(Err(Skipped::NotEnabled));
         }
-        let cfg = self.config(&mut tx, r.host_id).await?;
+        let mut cfg = self.config(&mut tx, r.host_id).await?;
+        if r.passive {
+            cfg.max_attempts = 1;
+        }
         let events = match (r.verdict, r.service.is_empty()) {
             (Verdict::Host(s), true) => {
                 judge(
@@ -353,15 +360,35 @@ impl Judge {
     }
 
     /// Feeds stale verdicts for checks that have gone quiet: UNKNOWN for
-    /// services, DOWN for an agent heartbeat host check. Other host checks
-    /// are run by the scheduler, whose own lag is watched instead (D10).
-    /// Returns how many checks were judged stale.
+    /// services, DOWN for an agent heartbeat host check, CRITICAL for a
+    /// push check whose ping is late. Other host checks are run by the
+    /// scheduler, whose own lag is watched instead (D10).
+    ///
+    /// The quiet time already is the confirmation (3 intervals, or a push
+    /// check's period plus grace), so these verdicts are HARD at once. A
+    /// kind with a longer floor (domain expiry: 12 h) is judged by that
+    /// interval, as the scheduler runs it. Returns how many checks were
+    /// judged stale.
     pub async fn sweep_stale(&mut self, store: &Store, now: i64) -> Result<usize, StoreError> {
         let mut conn = store.pool().acquire().await?;
         let rows = problems::all_status(&mut conn).await?;
+        let enabled: HashMap<(i64, String), services::SweepService> = services::sweep(&mut conn)
+            .await?
+            .into_iter()
+            .map(|w| ((w.host_id, w.name.clone()), w))
+            .collect();
         drop(conn);
         let mut n = 0;
         for (host_id, service, _) in rows {
+            let svc = if service.is_empty() {
+                None
+            } else {
+                // Gone, paused or disabled: nothing to watch.
+                let Some(svc) = enabled.get(&(host_id, service.clone())) else {
+                    continue;
+                };
+                Some(svc)
+            };
             let mut tx = store.pool().begin().await?;
             let Some(host) = hosts::get(&mut tx, host_id, true).await? else {
                 continue;
@@ -369,30 +396,41 @@ impl Judge {
             if host.state != "enabled" {
                 continue;
             }
-            let cfg = self.config(&mut tx, host_id).await?;
+            let cfg = Config {
+                max_attempts: 1,
+                ..self.config(&mut tx, host_id).await?
+            };
             let Some(stored) = problems::status(&mut tx, host_id, &service).await? else {
                 continue;
             };
-            let judged = if service.is_empty() {
-                if host.check_mode != "agent" {
-                    continue;
-                }
-                let status: Status<HostState> = serde_json::from_value(stored).unwrap_or_default();
-                match stale(&cfg, &status, ts(now), HostState::Down) {
-                    Some(input) => {
-                        judge(&mut tx, &cfg, host_id, "", input).await?;
-                        true
+            let judged = match svc {
+                None => {
+                    if host.check_mode != "agent" {
+                        continue;
                     }
-                    None => false,
-                }
-            } else {
-                let status: Status<ServiceState> = serde_json::from_value(stored).unwrap_or_default();
-                match stale(&cfg, &status, ts(now), ServiceState::Unknown) {
-                    Some(input) => {
-                        judge(&mut tx, &cfg, host_id, &service, input).await?;
-                        true
+                    let status: Status<HostState> = serde_json::from_value(stored).unwrap_or_default();
+                    match stale(&cfg, &status, ts(now), HostState::Down) {
+                        Some(input) => {
+                            judge(&mut tx, &cfg, host_id, "", input).await?;
+                            true
+                        }
+                        None => false,
                     }
-                    None => false,
+                }
+                Some(svc) => {
+                    let status: Status<ServiceState> = serde_json::from_value(stored).unwrap_or_default();
+                    let verdict = if svc.kind == "push" {
+                        push_late(svc, &status, now)
+                    } else {
+                        stale(&floored(cfg, &svc.kind), &status, ts(now), ServiceState::Unknown)
+                    };
+                    match verdict {
+                        Some(input) => {
+                            judge(&mut tx, &cfg, host_id, &service, input).await?;
+                            true
+                        }
+                        None => false,
+                    }
                 }
             };
             tx.commit().await?;
@@ -400,6 +438,40 @@ impl Judge {
         }
         Ok(n)
     }
+}
+
+/// The settings with the kind's interval floor, as the scheduler uses
+/// them (`ProbeKind::min_timing`).
+fn floored(cfg: Config, kind: &str) -> Config {
+    let (interval, retry) = ProbeKind::parse(kind).map_or((1, 1), ProbeKind::min_timing);
+    Config {
+        check_interval: cfg.check_interval.max(interval),
+        retry_interval: cfg.retry_interval.max(retry),
+        ..cfg
+    }
+}
+
+/// A push service whose ping is later than its period plus grace: a
+/// CRITICAL verdict, valid only while no ping arrives first. After one,
+/// the next comes a whole period plus grace later.
+fn push_late(
+    w: &services::SweepService,
+    status: &Status<ServiceState>,
+    now: i64,
+) -> Option<Input<ServiceState>> {
+    let p = crate::push::PushParams::parse(&w.params).ok()?;
+    let pinged = w.push_last_at?;
+    let last = status.last_check.map_or(pinged, |t| t.0.max(pinged));
+    if now - last < p.deadline() {
+        return None;
+    }
+    let mut input = Input::new(
+        ts(now),
+        ServiceState::Critical,
+        crate::push::late_output(now - pinged, &p),
+    );
+    input.based_on = Some(status.last_check);
+    Some(input)
 }
 
 fn ts(at: i64) -> sentinel_state::Timestamp {

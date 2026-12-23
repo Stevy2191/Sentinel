@@ -36,9 +36,12 @@ failed check. A single blip that recovers on the retry never becomes one.
   finish. One that takes longer counts as failed, with "The check did not
   finish within N seconds."
 
-Paused and disabled hosts are not checked. Services that report in by
-themselves (push) and agent hosts are never polled: they become UNKNOWN or
-DOWN when they go quiet for 3 intervals.
+Paused and disabled hosts are not checked. Agent hosts are never polled:
+they become DOWN when they go quiet for 3 intervals, and any service that
+has not reported for 3 of its intervals becomes UNKNOWN. That silence is
+already the confirmation, so the problem opens at once, without the retry
+attempts above. [Push checks](push-checks.md) report in by themselves and
+become CRITICAL when their ping is later than its period plus grace.
 
 ## How many checks run at once
 

@@ -42,7 +42,12 @@ Tests: unit tests in each module, issue tests in `tests/issues.rs`.
    for services, DOWN for a heartbeat host check) once nothing has come
    for `stale_after_intervals` (3) check intervals: "No data for 12 min
    (expected every 1 min)." It carries `based_on` = the status's last
-   check; `step` drops it if a result arrived since (#31).
+   check; `step` drops it if a result arrived since (#31). The sweep
+   (`Judge::sweep_stale`) feeds it with `max_attempts = 1`: the 3 quiet
+   intervals are the confirmation, so the state is HARD and the problem
+   opens at once. It uses the kind's interval floor
+   (`ProbeKind::min_timing`, domain expiry 12 h), as the scheduler does.
+   Push checks use their own period plus grace instead (`docs/dev/push.md`).
 6. **Reset** (pause, disable, check changed): back to PENDING, the open
    problem closed with `notify: false` (#30).
 

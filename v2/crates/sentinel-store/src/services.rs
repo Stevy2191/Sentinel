@@ -220,6 +220,112 @@ pub async fn delete(conn: &mut PgConnection, id: i64) -> Result<bool, StoreError
     Ok(done.rows_affected() == 1)
 }
 
+/// Stores the hash of a push service's token (replacing any old one).
+pub async fn set_push_token(conn: &mut PgConnection, id: i64, hash: &[u8]) -> Result<bool, StoreError> {
+    let done = sqlx::query!(
+        "UPDATE services SET push_token_hash = $2, updated_at = now() WHERE id = $1 AND kind = 'push'",
+        id,
+        hash
+    )
+    .execute(&mut *conn)
+    .await?;
+    Ok(done.rows_affected() == 1)
+}
+
+/// The service a push token belongs to.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PushTarget {
+    /// Service.
+    pub id: i64,
+    /// Host.
+    pub host_id: i64,
+    /// Name.
+    pub name: String,
+    /// Settings.
+    pub params: Value,
+    /// The service is enabled and so is its host.
+    pub enabled: bool,
+}
+
+/// Finds a push service by the hash of its token.
+pub async fn by_push_token(conn: &mut PgConnection, hash: &[u8]) -> Result<Option<PushTarget>, StoreError> {
+    Ok(sqlx::query!(
+        r#"SELECT s.id, s.host_id, s.name, s.params,
+                  (s.state = 'enabled' AND h.state = 'enabled') AS "enabled!"
+           FROM services s JOIN hosts h ON h.id = s.host_id
+           WHERE s.push_token_hash = $1 AND s.kind = 'push'"#,
+        hash
+    )
+    .fetch_optional(&mut *conn)
+    .await?
+    .map(|r| PushTarget {
+        id: r.id,
+        host_id: r.host_id,
+        name: r.name,
+        params: r.params,
+        enabled: r.enabled,
+    }))
+}
+
+/// Records that a ping arrived at `at` (Unix seconds).
+pub async fn push_seen(conn: &mut PgConnection, id: i64, at: i64) -> Result<(), StoreError> {
+    sqlx::query!(
+        "UPDATE services SET push_last_at = to_timestamp($2::BIGINT) WHERE id = $1",
+        id,
+        at
+    )
+    .execute(&mut *conn)
+    .await?;
+    Ok(())
+}
+
+/// When a push service last heard from its sender (RFC 3339, UTC).
+pub async fn push_last(conn: &mut PgConnection, id: i64) -> Result<Option<String>, StoreError> {
+    Ok(sqlx::query_scalar!(
+        r#"SELECT to_char(push_last_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') FROM services WHERE id = $1"#,
+        id
+    )
+    .fetch_optional(&mut *conn)
+    .await?
+    .flatten())
+}
+
+/// An enabled service on an enabled host, as the stale sweep sees it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SweepService {
+    /// Host.
+    pub host_id: i64,
+    /// Name.
+    pub name: String,
+    /// Probe kind.
+    pub kind: String,
+    /// Settings (a push check's period and grace).
+    pub params: Value,
+    /// Push checks: the last ping (Unix seconds).
+    pub push_last_at: Option<i64>,
+}
+
+/// The enabled services on enabled hosts, for the stale sweep.
+pub async fn sweep(conn: &mut PgConnection) -> Result<Vec<SweepService>, StoreError> {
+    Ok(sqlx::query!(
+        r#"SELECT s.host_id, s.name, s.kind, s.params,
+                  extract(epoch FROM s.push_last_at)::BIGINT AS push_last_at
+           FROM services s JOIN hosts h ON h.id = s.host_id
+           WHERE s.state = 'enabled' AND h.state = 'enabled'"#
+    )
+    .fetch_all(&mut *conn)
+    .await?
+    .into_iter()
+    .map(|r| SweepService {
+        host_id: r.host_id,
+        name: r.name,
+        kind: r.kind,
+        params: r.params,
+        push_last_at: r.push_last_at,
+    })
+    .collect())
+}
+
 /// An enabled host's own check, for the scheduler.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HostCheck {
