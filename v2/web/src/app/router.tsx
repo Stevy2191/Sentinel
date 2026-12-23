@@ -4,7 +4,6 @@ import { Loading } from '../feedback/Loading'
 import { ComingSoon } from '../pages/ComingSoon'
 import { NotFound } from '../pages/NotFound'
 import { RouteError } from '../pages/RouteError'
-import { SignedOut } from '../pages/SignedOut'
 import { PAGES, type PageHandle } from './pages'
 import { Shell } from './Shell'
 
@@ -20,11 +19,17 @@ export const router = createBrowserRouter([
     errorElement: <RouteError />,
     hydrateFallbackElement: <Loading full />,
     children: [
-      { path: '/login', element: <SignedOut /> },
-      { path: '/setup', element: <SignedOut /> },
+      { path: '/login', lazy: async () => ({ Component: (await import('../pages/SignIn')).SignIn }) },
+      { path: '/setup', lazy: async () => ({ Component: (await import('../pages/Setup')).Setup }) },
+      { path: '/forgot-password', lazy: async () => ({ Component: (await import('../pages/ForgotPassword')).ForgotPassword }) },
+      { path: '/reset-password', lazy: async () => ({ Component: (await import('../pages/ResetPassword')).ResetPassword }) },
+      { path: '/invite', lazy: async () => ({ Component: (await import('../pages/Invitation')).Invitation }) },
       {
         element: <SessionGate />,
-        children: [{ element: <Shell />, children: [...pages, { path: '*', element: <NotFound /> }] }],
+        children: [
+          { path: '/new-password', lazy: async () => ({ Component: (await import('../pages/RequiredPassword')).RequiredPassword }) },
+          { element: <Shell />, children: [...pages, { path: '*', element: <NotFound /> }] },
+        ],
       },
     ],
   },
