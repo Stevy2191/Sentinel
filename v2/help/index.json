@@ -20,6 +20,7 @@
     ["dns-checks", "reference"],
     ["domain-expiry", "reference"],
     ["push-checks", "how-to"],
+    ["one-outage-one-alert", "how-to"],
     ["downtime", "how-to"],
     ["triggers", "how-to"],
     ["trigger-expressions", "reference"],

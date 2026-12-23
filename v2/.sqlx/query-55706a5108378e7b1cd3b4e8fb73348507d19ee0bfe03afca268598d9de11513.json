@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH w AS (\n               SELECT host_id, service, service = '' AND trigger = '' AS own FROM problems_held\n               WHERE waits AND downtime_at(host_id, service, to_timestamp($1::BIGINT)) IS NULL\n           )\n           SELECT host_id AS \"id!\" FROM w\n           UNION\n           SELECT s.parent_id FROM w JOIN host_parent_states s ON w.own AND s.host_id = w.host_id\n           UNION\n           SELECT s.on_host_id FROM w JOIN service_dependency_states s\n             ON s.host_id = w.host_id AND s.service = w.service",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "55706a5108378e7b1cd3b4e8fb73348507d19ee0bfe03afca268598d9de11513"
+}

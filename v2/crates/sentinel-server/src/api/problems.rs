@@ -12,7 +12,7 @@ use axum::response::Response;
 use axum::routing::{delete, get, post};
 use axum::{Json, Router};
 use sentinel_store::problem_list::{self, Filter, Row, SEVERITIES, Sort};
-use sentinel_store::{comments, hosts, problems, services};
+use sentinel_store::{comments, host_parents, hosts, problems, services};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sqlx::PgConnection;
@@ -37,6 +37,7 @@ pub fn routes() -> Router<AppState> {
         .route("/actions", post(act))
         .route("/{id}", get(read))
         .route("/{id}/events", get(events))
+        .route("/{id}/symptoms", get(symptoms))
 }
 
 /// The file, beside the routes above.
@@ -83,6 +84,9 @@ pub struct ProblemParams {
     /// `true`: only those in downtime now (closed ones: that opened in one);
     /// `false`: without them.
     pub in_downtime: Option<bool>,
+    /// `true`: only symptoms of other problems (a service of a host that is
+    /// down, a host behind one that is); `false`: without them.
+    pub symptoms: Option<bool>,
     /// Closed ones only if they were open in the last this many hours.
     pub hours: Option<i32>,
     /// `severity` (default: open first, worst first, then the newest),
@@ -154,6 +158,13 @@ pub struct ProblemView {
     pub suppressed_until: Option<String>,
     /// Its host or service is in downtime now; null when not.
     pub downtime: Option<InDowntime>,
+    /// The problem that causes this one: nobody is told about a symptom.
+    /// Null for a problem of its own.
+    pub root: Option<RootProblem>,
+    /// Open problems this one causes (`/problems/{id}/symptoms`).
+    pub symptoms: i64,
+    /// Hosts that cannot be reached because of this one.
+    pub hosts_cut_off: i64,
     /// It opened in downtime, so it does not count in reports.
     pub opened_in_downtime: bool,
     /// Its ticket at the service desk.
@@ -177,6 +188,39 @@ pub struct Acknowledged {
     pub stops_escalation: bool,
     /// From the start to the acknowledgement (seconds).
     pub after_seconds: i64,
+}
+
+/// The problem behind a symptom.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct RootProblem {
+    /// Problem id.
+    pub id: i64,
+    /// Its host.
+    pub host: HostRef,
+}
+
+/// What a problem causes.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct Symptoms {
+    /// Open problems, worst first (at most 500).
+    pub problems: Vec<SymptomView>,
+    /// Hosts that cannot be reached, by name (at most 500).
+    pub hosts: Vec<HostRef>,
+}
+
+/// A problem caused by another.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct SymptomView {
+    /// Id.
+    pub id: i64,
+    /// Its host.
+    pub host: HostRef,
+    /// Service name; empty for the host itself.
+    pub service: String,
+    /// Trigger name; empty for the check's own state.
+    pub trigger: String,
+    /// Severity.
+    pub severity: String,
 }
 
 /// The downtime something is in.
@@ -233,6 +277,15 @@ impl From<Row> for ProblemView {
                 .downtime_id
                 .zip(r.downtime_until)
                 .map(|(id, until)| InDowntime { id, until }),
+            root: r
+                .root_id
+                .zip(r.root_host_id.zip(r.root_host))
+                .map(|(id, (host, name))| RootProblem {
+                    id,
+                    host: HostRef { id: host, name },
+                }),
+            symptoms: r.symptoms,
+            hosts_cut_off: r.hosts_cut_off,
             opened_in_downtime: r.opened_in_downtime,
             ticket: r.ticket.map(|number| Ticket {
                 number,
@@ -252,14 +305,16 @@ pub struct ProblemEvent {
     /// When (RFC 3339).
     pub at: String,
     /// `opened`, `severity`, `closed`, `acknowledged`, `unacknowledged`,
-    /// `comment`, `suppressed`, `unsuppressed` or `ticket`.
+    /// `comment`, `suppressed`, `unsuppressed`, `ticket`, `symptom` (another
+    /// problem causes it) or `cause_over`.
     pub kind: String,
     /// Who; null for Sentinel itself.
     pub by: Option<String>,
     /// What the check said or the person wrote (untrusted text).
     pub text: String,
     /// More, by kind: `{from, to}` for `severity`, `{until}` for
-    /// `suppressed`, `{ticket, url}` for `ticket`.
+    /// `suppressed`, `{ticket, url}` for `ticket`, `{problem, host}` for
+    /// `symptom` and `cause_over`.
     #[schema(value_type = Object)]
     pub detail: Value,
 }
@@ -368,6 +423,7 @@ async fn find(
         acked: p.acked,
         suppressed: p.suppressed,
         in_downtime: p.in_downtime,
+        symptoms: p.symptoms,
         hours: p.hours,
         id: None,
     };
@@ -525,6 +581,48 @@ pub async fn events(
             })
             .collect(),
     ))
+}
+
+/// What a problem causes: open problems on hosts that are down or cut off
+/// because of it, and hosts that cannot be reached.
+#[utoipa::path(
+    get, path = "/api/v2/problems/{id}/symptoms", tag = "problems",
+    params(("id" = i64, Path, description = "Problem id")),
+    responses(
+        (status = 200, description = "Symptoms", body = Symptoms),
+        (status = 404, description = "No such problem", body = super::ErrorBody),
+    )
+)]
+pub async fn symptoms(
+    State(state): State<AppState>,
+    caller: Caller,
+    Path(id): Path<i64>,
+) -> Result<Json<Symptoms>, ApiError> {
+    let mut conn = state.store.pool().acquire().await.map_err(ApiError::internal)?;
+    one(&mut conn, &caller, id).await?;
+    let scope = folders(&caller.access.scope);
+    let problems = host_parents::symptoms(&mut conn, id, scope.as_deref(), 500)
+        .await
+        .map_err(ApiError::internal)?;
+    let hosts = host_parents::unreachable(&mut conn, id, scope.as_deref(), 500)
+        .await
+        .map_err(ApiError::internal)?;
+    Ok(Json(Symptoms {
+        problems: problems
+            .into_iter()
+            .map(|s| SymptomView {
+                id: s.id,
+                host: HostRef {
+                    id: s.host_id,
+                    name: s.host,
+                },
+                service: s.service,
+                trigger: s.trigger,
+                severity: s.severity,
+            })
+            .collect(),
+        hosts: hosts.into_iter().map(|(id, name)| HostRef { id, name }).collect(),
+    }))
 }
 
 /// Does one thing to one or more problems: `acknowledge`,

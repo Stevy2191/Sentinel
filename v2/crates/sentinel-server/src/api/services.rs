@@ -12,6 +12,7 @@ use super::auth::Caller;
 use super::hosts::StateRequest;
 use super::{ApiError, ApiJson, AppState};
 use crate::access::Permission;
+use crate::dependencies::{DependenciesRequest, DependenciesView, DependencyError};
 use crate::services::{PushToken, ServiceError, ServiceInput, ServiceUpdate, ServiceView, Services};
 
 /// The `/api/v2/services` routes.
@@ -20,6 +21,7 @@ pub fn routes() -> Router<AppState> {
         .route("/{id}", get(read).put(update).delete(remove))
         .route("/{id}/state", post(set_state))
         .route("/{id}/push-token", post(new_push_token))
+        .route("/{id}/dependencies", get(dependencies).put(set_dependencies))
 }
 
 /// The `/api/v2/hosts/{id}/services` routes (nested under hosts).
@@ -35,6 +37,71 @@ fn service_error(e: ServiceError) -> ApiError {
         ServiceError::Sealing(_) => ApiError::internal(e),
         ServiceError::Store(e) => ApiError::internal(e),
     }
+}
+
+fn dependency_error(e: DependencyError) -> ApiError {
+    match e {
+        DependencyError::NotFound => ApiError::NotFound(e.to_string()),
+        DependencyError::Invalid(msg) => super::auth::field_error("depends_on", &msg),
+        DependencyError::Store(e) => ApiError::internal(e),
+    }
+}
+
+/// What a service depends on, and what depends on it.
+#[utoipa::path(
+    get, path = "/api/v2/services/{id}/dependencies", tag = "services",
+    params(("id" = i64, Path, description = "Service id")),
+    responses(
+        (status = 200, description = "Dependencies", body = DependenciesView),
+        (status = 404, description = "No such service", body = super::ErrorBody),
+    )
+)]
+pub async fn dependencies(
+    State(state): State<AppState>,
+    caller: Caller,
+    Path(id): Path<i64>,
+) -> Result<Json<DependenciesView>, ApiError> {
+    let mut conn = state.store.pool().acquire().await.map_err(ApiError::internal)?;
+    crate::dependencies::get(&mut conn, &caller.access.scope, id)
+        .await
+        .map(Json)
+        .map_err(dependency_error)
+}
+
+/// Sets what a service depends on. While one of those is CRITICAL, nobody
+/// is told about problems of this service.
+#[utoipa::path(
+    put, path = "/api/v2/services/{id}/dependencies", tag = "services",
+    params(("id" = i64, Path, description = "Service id")),
+    request_body = DependenciesRequest,
+    responses(
+        (status = 200, description = "Dependencies", body = DependenciesView),
+        (status = 403, description = "Needs inventory.edit on the service's host", body = super::ErrorBody),
+        (status = 404, description = "No such service", body = super::ErrorBody),
+        (status = 422, description = "A service was not found, or would depend on itself", body = super::ErrorBody),
+    )
+)]
+pub async fn set_dependencies(
+    State(state): State<AppState>,
+    caller: Caller,
+    Path(id): Path<i64>,
+    ApiJson(body): ApiJson<DependenciesRequest>,
+) -> Result<Json<DependenciesView>, ApiError> {
+    let host = host_of(&state, id).await?;
+    caller
+        .require_on_host(&state.store, Permission::InventoryEdit, host)
+        .await?;
+    crate::dependencies::set(
+        &state.store,
+        &caller.access.scope,
+        id,
+        &body.depends_on,
+        &caller.actor(),
+        &caller.origin(),
+    )
+    .await
+    .map(Json)
+    .map_err(dependency_error)
 }
 
 async fn host_of(state: &AppState, id: i64) -> Result<i64, ApiError> {

@@ -10,7 +10,7 @@ use std::time::Duration;
 use sentinel_store::audit::{self, Actor, AuditEvent, Origin, Outcome};
 use sentinel_store::downtimes::{self as store, Cover, Downtime, Filter, Target};
 use sentinel_store::host_groups::Condition;
-use sentinel_store::{Store, StoreError, folders, hosts, services};
+use sentinel_store::{Store, StoreError, folders, hosts, services, telling};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sqlx::PgConnection;
@@ -482,20 +482,21 @@ pub async fn refresh(conn: &mut PgConnection, now: i64) -> Result<(), StoreError
     Ok(())
 }
 
-/// Matches hosts again, and lets go of problems whose downtime is over: they
-/// are due to be told now (#23). `since` is the last time this ran. Returns
-/// how many were let go.
+/// Matches hosts again, and lets go of problems people should hear of now,
+/// such as those whose downtime is over (#23). `since` is the last time this
+/// ran. Returns how many were let go.
 pub async fn tick(store_: &Store, since: i64, now: i64) -> Result<usize, StoreError> {
     let mut tx = store_.pool().begin().await?;
     refresh(&mut tx, now).await?;
-    let released = store::release(&mut tx, now).await?;
+    let released = telling::settle(&mut tx, None, now).await?;
     store::announce(&mut tx, since, now).await?;
     tx.commit().await?;
     Ok(released.len())
 }
 
-/// Runs [`tick`] every 15 seconds.
-pub fn spawn(store_: Store) {
+/// Runs [`tick`] every 15 seconds, and checks at once what problems wait
+/// for.
+pub fn spawn(store_: Store, checks: crate::scheduler::Scheduler) {
     tokio::spawn(async move {
         let mut every = tokio::time::interval(TICK);
         let mut last = crate::health::now();
@@ -506,13 +507,30 @@ pub fn spawn(store_: Store) {
                 Ok(n) => {
                     last = now;
                     if n > 0 {
-                        tracing::info!(problems = n, "problems still open after a downtime or flapping");
+                        tracing::info!(problems = n, "problems held back are due to be told");
+                    }
+                    if let Err(e) = check_awaited(&store_, &checks, now).await {
+                        tracing::warn!(error = %e, "checking what problems wait for failed");
                     }
                 }
                 Err(e) => tracing::warn!(error = %e, "keeping downtimes up to date failed"),
             }
         }
     });
+}
+
+async fn check_awaited(
+    store_: &Store,
+    checks: &crate::scheduler::Scheduler,
+    now: i64,
+) -> Result<(), StoreError> {
+    let mut conn = store_.pool().acquire().await?;
+    let hosts = telling::waiting(&mut conn, now).await?;
+    drop(conn);
+    for h in hosts {
+        checks.check_now(h).await;
+    }
+    Ok(())
 }
 
 /// The downtimes service, for one person.
@@ -745,7 +763,7 @@ impl Downtimes<'_> {
         }
         store::update(&mut tx, id, when.0, when.1, &reason).await?;
         refresh(&mut tx, self.now).await?;
-        store::release(&mut tx, self.now).await?;
+        telling::settle(&mut tx, None, self.now).await?;
         record(&mut tx, actor, origin, "update", id, when, &reason, &targets).await?;
         tx.commit().await?;
         self.get(id).await
@@ -765,7 +783,7 @@ impl Downtimes<'_> {
         // limited to some sites still find it.
         store::move_covers(&mut tx, &covers, None, self.now.max(d.starts_at)).await?;
         store::end(&mut tx, id, self.now, &actor.name).await?;
-        store::release(&mut tx, self.now).await?;
+        telling::settle(&mut tx, None, self.now).await?;
         let when = (d.starts_at, d.ends_at);
         record(&mut tx, actor, origin, "end", id, when, &d.reason, &targets).await?;
         tx.commit().await?;

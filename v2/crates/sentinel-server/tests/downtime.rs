@@ -289,14 +289,15 @@ async fn nobody_is_told_until_it_ends() -> Result<()> {
     let h = c.ok("GET", "/api/v2/status/hosts?q=core-sw", None).await?;
     assert_eq!(h["items"][0]["in_downtime"], true, "{h}");
 
-    // Nothing changes while it goes on, and when it ends both are told.
+    // Nothing changes while it goes on, and when it ends people are told.
     triggers::evaluate_all(&db.store, t0 + 90).await?;
     assert_eq!(downtime::tick(&db.store, t0, t0 + 120).await?, 0);
     assert_eq!(told(&db, sw).await?, held);
-    assert_eq!(downtime::tick(&db.store, end - 5, end).await?, 2);
+    // Only the host: with it down, the trigger's problem is a symptom.
+    assert_eq!(downtime::tick(&db.store, end - 5, end).await?, 1);
     assert_eq!(
         told(&db, sw).await?,
-        vec![(String::new(), true, false), ("Quiet".to_owned(), true, false)]
+        vec![(String::new(), true, false), ("Quiet".to_owned(), false, true)]
     );
     assert_eq!(downtime::tick(&db.store, end, end + 15).await?, 0);
 

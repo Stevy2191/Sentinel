@@ -1,0 +1,90 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT p.id, p.host_id, h.name AS host, p.service, p.trigger, p.shown_severity AS severity\n           FROM problems p JOIN hosts h ON h.id = p.host_id\n           WHERE p.root_id = $1 AND p.closed_at IS NULL AND ($2::bigint[] IS NULL OR h.folder_id = ANY($2))\n           ORDER BY array_position(ARRAY['disaster', 'high', 'average', 'warning', 'information'], p.shown_severity),\n                    lower(h.name), p.service, p.trigger LIMIT $3",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "problems",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "host_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "problems",
+            "name": "host_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "host",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "hosts",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "service",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "problems",
+            "name": "service"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "trigger",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "problems",
+            "name": "trigger"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "severity",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "problems",
+            "name": "shown_severity"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8Array",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "d754a3121cf783ee0f78ca9afe9b72ebfba78547badb97aaa9d7838974163c9e"
+}

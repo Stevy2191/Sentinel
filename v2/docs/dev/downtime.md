@@ -23,19 +23,13 @@ service, time)`.
 
 ## Nobody is told
 
-- **Checks:** `ingest::judge` sets `Input::suppressed`, the only place that
-  does. The engine opens and closes problems as always, with `announced`
-  false and `held` true.
-- **Triggers** do not go through the engine; `evaluate_one` sets the same
-  two flags.
-- **Afterwards:** `downtimes::release` finds open problems that are still
-  `held` with no downtime (and no flapping) and marks them announced (#23).
-  It runs every 15 s and when a downtime is changed or ended, so it does not
-  wait for the next check, which can be 12 hours away.
+`telling::settle` ([one outage, one alert](one-outage-one-alert.md)) lets go
+of no problem whose host or service is in downtime, and does once that is
+over (#23). It runs every 15 s and when a downtime is changed or ended, so
+it does not wait for the next check, which can be 12 hours away.
 
-`announced` going from false to true is the moment to tell people. A problem
-that was announced before the downtime began stays so; alerts must look at
-`downtime_at` before repeating or escalating it (D5).
+A problem that was announced before the downtime began stays so; alerts must
+look at `downtime_at` before repeating or escalating it (D5).
 
 `problems.downtime_id` is the downtime a problem opened in. The database
 fills it in (`problems_downtime_mark`), and the timeline's `opened` entry
