@@ -13,6 +13,8 @@
     ["dns-checks", "reference"],
     ["domain-expiry", "reference"],
     ["push-checks", "how-to"],
+    ["triggers", "how-to"],
+    ["trigger-expressions", "reference"],
     ["check-scheduling", "reference"]
   ],
   "Organizing": [
