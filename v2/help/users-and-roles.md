@@ -3,7 +3,7 @@
 Everyone who signs in can **see** everything in their scope: every host,
 its details and its problems. Roles decide what a person may **change**,
 and where. Administrators and people with the **Manage users** permission
-set them on the **Users** page.
+set them in **Admin > Users and roles**.
 
 A person can have **several roles**; they may do whatever any of them
 allows. An optional **scope** limits which sites they see at all.
@@ -71,22 +71,50 @@ Roles apply inside the scope.
 - A folder anyone is limited to (or invited with) cannot be deleted.
   Change their scope first.
 
-## Inviting people
+## Adding people
 
-**Invite** sends an email with a one-use link (see
-[Invitations and password reset](invitations-and-password-reset.md)). Pick
-the roles and scope in the invitation; the account gets them when the
-link is used.
+Choose **+ Person**, then one of two ways:
+
+- **You set a first password and tell them.** Works without mail. They
+  must pick their own password when they first sign in, and set up a
+  second step.
+- **Email them a link.** They pick their password themselves. This needs
+  the mail settings and the server's address; see
+  [Invitations and password reset](invitations-and-password-reset.md).
+  Invitations nobody used yet are below the list; **Take back** ends one.
+
+Pick their roles, and leave **Every site** or choose the sites and
+folders they are limited to.
+
+## When someone cannot sign in
+
+**Edit** next to their name has what they need:
+
+- **New password** for a forgotten one. It also ends a lockout and signs
+  them out everywhere. They pick their own at the next sign-in.
+- **Lost their second step** removes their authenticator app, passkeys
+  and recovery codes. They set up a new one at the next sign-in. Until
+  then their password alone gets in, so be sure it is really them asking.
+
+You change your own password and second step in
+[Your profile](your-profile.md).
+
+## When someone leaves
+
+Turn on **Turned off** in **Edit**. They are signed out at once, their API
+tokens stop working, and they cannot sign in. The account stays, so the
+audit log still says who did what. Turn it back on the same way.
 
 ## Safety rules
 
 - There is always at least one Administrator: the last one cannot lose
-  the role.
+  the role or be turned off. Nobody can turn off their own account.
 - Changing someone's roles or scope signs them out everywhere.
 - Changes to users and roles ask you to confirm with your second step if
   you have not used it in the last few minutes.
 - People who manage users without being Administrators can only give
   grants they hold themselves, on the same host groups or fewer (never
   Administrator), only within their own sites, and cannot change an
-  Administrator or anyone with more access than they could give.
+  Administrator or anyone with more access than they could give; nor can
+  they reset those people's passwords or second steps.
 - Every change is in the [audit log](audit-log.md).

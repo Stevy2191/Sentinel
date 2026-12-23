@@ -14,18 +14,21 @@
 
 use std::collections::{BTreeSet, HashMap};
 
-use sentinel_store::audit::{self, Actor, Change, ChangeAction, Origin};
+use secrecy::SecretString;
+use sentinel_store::audit::{self, Actor, AuditEvent, Change, ChangeAction, Origin, Outcome};
 use sentinel_store::folders;
 use sentinel_store::links;
+use sentinel_store::mfa;
 use sentinel_store::roles::{self, ADMIN, Grant, NAME_TAKEN, Role};
+use sentinel_store::users;
 use sentinel_store::{Store, StoreError};
 use serde::Serialize;
 use serde_json::json;
 use utoipa::ToSchema;
 
 use crate::access::{Access, GrantView, PERMISSIONS, Permission, Reach, RoleRef, Scope};
-use crate::accounts::Accounts;
 use crate::accounts::links::{LinkError, NewInvite};
+use crate::accounts::{AccountError, Accounts, NewAccount};
 
 /// Why a change was refused. Messages are shown to people.
 #[derive(Debug, thiserror::Error)]
@@ -51,6 +54,13 @@ pub enum RoleError {
     /// The caller would grant more than they have.
     #[error("You can only give roles and sites that you have yourself.")]
     TooMuch,
+    /// People change their own account on their profile, which asks for
+    /// their current password.
+    #[error("Change your own account on your profile page.")]
+    Yourself,
+    /// Changing the account failed.
+    #[error(transparent)]
+    Account(#[from] AccountError),
     /// Sending the invitation failed.
     #[error(transparent)]
     Link(#[from] LinkError),
@@ -155,6 +165,8 @@ pub struct UserAccessView {
     pub source: String,
     /// Cannot sign in.
     pub disabled: bool,
+    /// Locked for now after too many failed sign-ins.
+    pub locked: bool,
     /// Roles.
     pub roles: Vec<RoleRef>,
     /// Folders and sites the account is limited to; empty: all sites.
@@ -204,6 +216,32 @@ pub struct AccessInput {
     pub role_ids: Vec<i64>,
     /// Folder or site ids; empty: everywhere.
     pub scope: Vec<i64>,
+}
+
+/// A new local account as given by a person.
+#[derive(Debug)]
+pub struct NewUserInput {
+    /// Sign-in name.
+    pub username: String,
+    /// Name shown.
+    pub display_name: String,
+    /// Email, if any.
+    pub email: Option<String>,
+    /// The first password.
+    pub password: SecretString,
+    /// Roles and scope.
+    pub access: AccessInput,
+}
+
+/// An account's details as given by a person.
+#[derive(Debug, Clone, Default)]
+pub struct UserInput {
+    /// Name shown.
+    pub display_name: String,
+    /// Email, if any.
+    pub email: Option<String>,
+    /// Cannot sign in.
+    pub disabled: bool,
 }
 
 /// An invitation as given by a person.
@@ -490,6 +528,7 @@ impl Roles {
                 email: u.email,
                 source: u.source,
                 disabled: u.disabled,
+                locked: u.locked,
                 roles: role_refs(&u.roles, &names),
                 scope: scope_view(&u.scope, &paths),
                 mfa: u.mfa,
@@ -565,25 +604,7 @@ impl Roles {
     ) -> Result<UserAccessView, RoleError> {
         let mut tx = self.store.pool().begin().await?;
         roles::lock_admins(&mut tx).await?;
-        let before = roles::user_access(&mut tx, user_id)
-            .await?
-            .ok_or(RoleError::NotFound("The user"))?;
-        if !caller.admin && before.admin() {
-            return Err(RoleError::TooMuch);
-        }
-        if !caller.admin {
-            // The current access must be one the caller could give, or
-            // they could take access from someone above them.
-            Self::check_grant(
-                &mut tx,
-                caller,
-                &AccessInput {
-                    role_ids: before.role_ids(),
-                    scope: before.scope.clone(),
-                },
-            )
-            .await?;
-        }
+        let before = Self::check_may_change(&mut tx, caller, user_id).await?;
         let (ids, scope) = Self::check_grant(&mut tx, caller, input).await?;
         if before.admin() && !ids.contains(&ADMIN) && roles::other_admins(&mut tx, user_id).await? == 0 {
             return Err(RoleError::LastAdmin);
@@ -610,11 +631,194 @@ impl Roles {
         )
         .await?;
         tx.commit().await?;
+        self.user(user_id).await
+    }
+
+    async fn user(&self, id: i64) -> Result<UserAccessView, RoleError> {
         self.users()
             .await?
             .into_iter()
-            .find(|u| u.id == user_id)
+            .find(|u| u.id == id)
             .ok_or(RoleError::NotFound("The user"))
+    }
+
+    /// Refuses unless the caller could have given this user the access they
+    /// have now; otherwise they could act on (or sign in as) someone above
+    /// them. Returns that access.
+    async fn check_may_change(
+        conn: &mut sqlx::PgConnection,
+        caller: &Access,
+        user_id: i64,
+    ) -> Result<roles::UserAccess, RoleError> {
+        let now = roles::user_access(conn, user_id)
+            .await?
+            .ok_or(RoleError::NotFound("The user"))?;
+        if !caller.admin {
+            if now.admin() {
+                return Err(RoleError::TooMuch);
+            }
+            let input = AccessInput {
+                role_ids: now.role_ids(),
+                scope: now.scope.clone(),
+            };
+            Self::check_grant(conn, caller, &input).await?;
+        }
+        Ok(now)
+    }
+
+    /// Makes a local account with a first password, which its owner must
+    /// change at the first sign-in.
+    pub async fn create_user(
+        &self,
+        accounts: &Accounts,
+        caller: &Access,
+        input: &NewUserInput,
+        actor: &Actor,
+        origin: &Origin,
+    ) -> Result<UserAccessView, RoleError> {
+        let (ids, scope) = {
+            let mut conn = self.store.pool().acquire().await?;
+            Self::check_grant(&mut conn, caller, &input.access).await?
+        };
+        let (user, _) = accounts
+            .create_with_access(
+                &NewAccount {
+                    username: &input.username,
+                    display_name: &input.display_name,
+                    email: input.email.as_deref(),
+                    password: &input.password,
+                    must_change_password: true,
+                },
+                Some((&ids, &scope)),
+                actor,
+                origin,
+            )
+            .await?;
+        self.user(user.id).await
+    }
+
+    /// Changes a user's name, email and whether they may sign in.
+    pub async fn update_user(
+        &self,
+        caller: &Access,
+        user_id: i64,
+        input: &UserInput,
+        actor: &Actor,
+        origin: &Origin,
+    ) -> Result<UserAccessView, RoleError> {
+        let display_name = input.display_name.trim();
+        if display_name.chars().count() > 128 {
+            return Err(AccountError::InvalidDisplayName.into());
+        }
+        let email = input.email.as_deref().map(str::trim).filter(|e| !e.is_empty());
+        if email.is_some_and(|e| !crate::accounts::valid_email(e)) {
+            return Err(AccountError::InvalidEmail.into());
+        }
+        let mut tx = self.store.pool().begin().await?;
+        roles::lock_admins(&mut tx).await?;
+        let access = Self::check_may_change(&mut tx, caller, user_id).await?;
+        users::lock(&mut tx, user_id).await?;
+        let before = users::get(&mut tx, user_id)
+            .await?
+            .ok_or(RoleError::NotFound("The user"))?;
+        // A directory's name and email come from the directory.
+        if before.source != "local"
+            && (before.display_name != display_name || before.email.as_deref() != email)
+        {
+            return Err(AccountError::NotLocal.into());
+        }
+        if input.disabled && !before.disabled {
+            if actor.id == Some(user_id) {
+                return Err(RoleError::Yourself);
+            }
+            if access.admin() && roles::other_admins(&mut tx, user_id).await? == 0 {
+                return Err(RoleError::LastAdmin);
+            }
+        }
+        users::update_account(&mut tx, user_id, display_name, email, input.disabled)
+            .await
+            .map_err(|e| match e.unique_violation() {
+                Some(users::EMAIL_TAKEN) => AccountError::EmailTaken.into(),
+                _ => RoleError::Store(e),
+            })?;
+        // Reset links went to the old address.
+        if before.email.as_deref() != email {
+            links::end_resets(&mut tx, user_id).await?;
+        }
+        let after = users::get(&mut tx, user_id)
+            .await?
+            .ok_or(RoleError::NotFound("The user"))?;
+        record(
+            &mut tx,
+            actor,
+            origin,
+            "user",
+            user_id,
+            ChangeAction::Update,
+            Some(json!(before)),
+            Some(json!(after)),
+        )
+        .await?;
+        tx.commit().await?;
+        self.user(user_id).await
+    }
+
+    /// Gives someone a new password, which they must change at the next
+    /// sign-in. Signs them out and ends a lockout.
+    pub async fn reset_password(
+        &self,
+        accounts: &Accounts,
+        caller: &Access,
+        user_id: i64,
+        password: &SecretString,
+        actor: &Actor,
+        origin: &Origin,
+    ) -> Result<(), RoleError> {
+        if actor.id == Some(user_id) {
+            return Err(RoleError::Yourself);
+        }
+        {
+            let mut conn = self.store.pool().acquire().await?;
+            Self::check_may_change(&mut conn, caller, user_id).await?;
+        }
+        accounts
+            .set_password(user_id, password, true, actor, origin)
+            .await?;
+        Ok(())
+    }
+
+    /// Removes someone's authenticator app, passkeys and recovery codes, for
+    /// when they lost them. Signs them out; the next sign-in sets up a new
+    /// second step.
+    pub async fn reset_second_step(
+        &self,
+        caller: &Access,
+        user_id: i64,
+        actor: &Actor,
+        origin: &Origin,
+    ) -> Result<(), RoleError> {
+        if actor.id == Some(user_id) {
+            return Err(RoleError::Yourself);
+        }
+        let mut tx = self.store.pool().begin().await?;
+        Self::check_may_change(&mut tx, caller, user_id).await?;
+        users::lock(&mut tx, user_id).await?;
+        mfa::remove_all(&mut tx, user_id).await?;
+        users::sign_out_everywhere(&mut tx, user_id).await?;
+        audit::audit(
+            &mut tx,
+            actor,
+            origin,
+            &AuditEvent {
+                action: "user.mfa_reset",
+                outcome: Outcome::Success,
+                target: Some(("user", &user_id.to_string())),
+                detail: json!({}),
+            },
+        )
+        .await?;
+        tx.commit().await?;
+        Ok(())
     }
 
     /// Open invitations.

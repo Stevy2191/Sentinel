@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE users SET display_name = $2, email = $3, disabled = $4, updated_at = now(),\n                          token_version = token_version + CASE WHEN $4 AND NOT disabled THEN 1 ELSE 0 END\n         WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text",
+        "Text",
+        "Bool"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "72d8a3373416c98ac0f59e800cdf98b6bce202e9b01773df29f7273018b344a0"
+}

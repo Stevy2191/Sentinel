@@ -51,8 +51,8 @@ After **10 wrong passwords in a row**, the account is locked for
 successful sign-in resets the count. Every attempt, failed or not, is in
 the audit log with the address it came from.
 
-To unlock an account early, an admin resets its password (the account
-page, once user management is available).
+To unlock an account early, an administrator gives it a new password in
+**Admin > Users and roles** (see [Users, roles and sites](users-and-roles.md)).
 
 ## Changing a password
 

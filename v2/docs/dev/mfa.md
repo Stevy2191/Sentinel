@@ -30,7 +30,7 @@ User-facing: `v2/help/two-step-sign-in.md`.
 - Setup: `begin_totp` stores an unconfirmed secret (replacing an
   unconfirmed one); `confirm_totp` needs a code and returns 10 recovery
   codes. A confirmed secret cannot be replaced through the API (admin
-  reset comes with user management).
+  reset is `POST /users/{id}/second-step/reset`, see `roles.md`).
 
 ## Recovery codes
 

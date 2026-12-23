@@ -51,8 +51,12 @@ in the last 5 minutes.
 
 ## Lost phone and no recovery codes
 
-An administrator must reset the account's authenticator. Until the user
-management page has a button for it, an administrator with database access
+An administrator chooses **Edit** next to the person in
+**Admin > Users and roles**, then **Lost their second step**. The person
+then sets up a new app or passkey at the next sign-in. See
+[Users, roles and sites](users-and-roles.md).
+
+If the only administrator lost theirs, someone with access to the database
 can run, for the account `jsmith`:
 
 ```sql
