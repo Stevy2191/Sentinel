@@ -83,6 +83,7 @@ pub async fn update(State(s): State<AppState>, user: Caller, ...) -> Result<...,
 | `GET /users` | accounts with role, scope (with paths), MFA, last sign-in |
 | `POST /users` | a local account with a first password its owner must change (`{username, display_name, email, password, role_ids, scope}`) |
 | `PUT /users/{id}` | `{display_name, email, disabled}`; name and email only on local accounts |
+| `DELETE /users/{id}` | 409 unless the account is disabled; 204 |
 | `POST /users/{id}/password` | a new first password; ends sessions, lockout and open reset links |
 | `POST /users/{id}/second-step/reset` | deletes the authenticator app, passkeys and recovery codes; ends sessions |
 | `PUT /users/{id}/access` | `{role_ids, scope: [folder ids]}` (`role_id` accepted for one) |
@@ -110,6 +111,12 @@ Rules (in `roles::Roles`):
 - Changing a user's access or a role bumps `users.token_version` for those
   users: their sessions end. API tokens follow at once: their access is
   the owner's, loaded per request (see `api-tokens.md`).
+- **Deleting an account** needs it disabled first, which already refuses
+  oneself and the last administrator. Foreign keys to `users` cascade (or
+  set null for `invited_by`); a new table that points at `users` must pick
+  one, never `RESTRICT`. The audit log has no foreign key: it keeps the
+  actor's name, and finds a deleted target's name in its `user.delete`
+  change.
 - Audit: `record_change` with object `role` (before/after `RoleView`) and
   `user_access` (`{roles, scope}`); invitations audit as in
   `invitations.md`.

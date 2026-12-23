@@ -11,7 +11,7 @@ import { Confirm } from '../feedback/Confirm'
 
 const SOURCE = { local: 'Local', ad: 'Active Directory', entra: 'Microsoft' }
 
-export function PeopleTab({ roles, onEdit }: { roles: Role[]; onEdit: (person: Person) => void }) {
+export function PeopleTab({ roles, onEdit, onDelete }: { roles: Role[]; onEdit: (person: Person) => void; onDelete: (person: Person) => void }) {
   const people = usePeople()
   const [query, setQuery] = useState('')
   const [role, setRole] = useState('')
@@ -62,7 +62,12 @@ export function PeopleTab({ roles, onEdit }: { roles: Role[]; onEdit: (person: P
                 <td className="px-3 py-2.5">{p.scope.map((s) => s.path).join(', ') || 'Every site'}</td>
                 <td className="px-3 py-2.5">{p.mfa ? <Chip kind="ok">On</Chip> : <Chip kind="warn">Not set up yet</Chip>}</td>
                 <td className="px-3 py-2.5">{p.last_sign_in_at ? <Time at={p.last_sign_in_at} style="relative" /> : <span className="text-muted">Never</span>}</td>
-                <td className="py-2 pr-5 text-right">
+                <td className="whitespace-nowrap py-2 pr-5 text-right">
+                  {p.disabled && (
+                    <Button size="sm" className="mr-2" aria-label={`Delete ${p.username}`} onClick={() => onDelete(p)}>
+                      Delete
+                    </Button>
+                  )}
                   <Button size="sm" aria-label={`Edit ${p.username}`} onClick={() => onEdit(p)}>
                     Edit
                   </Button>

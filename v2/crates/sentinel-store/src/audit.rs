@@ -550,12 +550,14 @@ pub async fn list(
            LEFT JOIN invitations i ON a.target_type = 'invitation' AND i.id::text = a.target_id
            -- What it was about, or what that was on, when it is gone now.
            LEFT JOIN LATERAL (
-               SELECT d.before->>'name' AS name
+               SELECT coalesce(d.before->>'name', d.before->>'username') AS name
                FROM config_changes d
                WHERE d.action = 'delete'
                  AND d.object_type = CASE WHEN a.target_type IN ('folder', 'folder_setting') THEN 'folder'
-                                          WHEN a.target_type IN ('host', 'host_setting', 'service') THEN 'host' END
-                 AND d.object_id = CASE WHEN a.target_type IN ('folder', 'host') THEN a.target_id
+                                          WHEN a.target_type IN ('host', 'host_setting', 'service') THEN 'host'
+                                          WHEN a.target_type IN ('user', 'user_access') THEN 'user' END
+                 AND d.object_id = CASE WHEN a.target_type IN ('folder', 'host', 'user', 'user_access')
+                                             THEN a.target_id
                                         ELSE coalesce(c.after->>'folder_id', c.before->>'folder_id',
                                                       c.after->>'host_id', c.before->>'host_id') END
                LIMIT 1) gone ON true
@@ -566,9 +568,11 @@ pub async fn list(
                                                  a.detail->>'name', a.detail->>'username',
                                                  c.after->>'rule_set', c.before->>'rule_set',
                                                  u.username, i.username, th.name, tf.name,
-                                                 CASE WHEN a.target_type IN ('folder', 'host') THEN gone.name END),
+                                                 CASE WHEN a.target_type IN ('folder', 'host', 'user', 'user_access')
+                                                      THEN gone.name END),
                                 coalesce(h.name, sf.name,
-                                         CASE WHEN a.target_type NOT IN ('folder', 'host') THEN gone.name END)) AS name) n
+                                         CASE WHEN a.target_type NOT IN ('folder', 'host', 'user', 'user_access')
+                                              THEN gone.name END)) AS name) n
            WHERE ($1::bigint IS NULL OR a.chain_seq < $1)
              AND ($2::text[] IS NULL OR split_part(a.action, '.', 1) = ANY($2))
              AND (NOT $3 OR a.outcome <> 'success')

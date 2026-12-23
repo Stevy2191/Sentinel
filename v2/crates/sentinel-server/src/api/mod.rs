@@ -191,6 +191,7 @@ pub struct AppState {
         users::list_users,
         users::create_user,
         users::update_user,
+        users::delete_user,
         users::reset_password,
         users::reset_second_step,
         users::set_access,

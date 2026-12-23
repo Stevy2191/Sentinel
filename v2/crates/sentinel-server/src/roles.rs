@@ -16,6 +16,7 @@ use std::collections::{BTreeSet, HashMap};
 
 use secrecy::SecretString;
 use sentinel_store::audit::{self, Actor, AuditEvent, Change, ChangeAction, Origin, Outcome};
+use sentinel_store::first_run;
 use sentinel_store::folders;
 use sentinel_store::links;
 use sentinel_store::mfa;
@@ -58,6 +59,9 @@ pub enum RoleError {
     /// their current password.
     #[error("Change your own account on your profile page.")]
     Yourself,
+    /// Only accounts that are turned off can be deleted.
+    #[error("Turn the account off before you delete it.")]
+    StillOn,
     /// Changing the account failed.
     #[error(transparent)]
     Account(#[from] AccountError),
@@ -761,6 +765,56 @@ impl Roles {
         .await?;
         tx.commit().await?;
         self.user(user_id).await
+    }
+
+    /// Deletes an account that is turned off, with its password, passkeys,
+    /// API tokens, roles and sites. Its username and email are free again.
+    /// The history keeps what it did, under its name.
+    pub async fn delete_user(
+        &self,
+        caller: &Access,
+        user_id: i64,
+        actor: &Actor,
+        origin: &Origin,
+    ) -> Result<(), RoleError> {
+        let mut tx = self.store.pool().begin().await?;
+        let access = Self::check_may_change(&mut tx, caller, user_id).await?;
+        users::lock(&mut tx, user_id).await?;
+        let user = users::get(&mut tx, user_id)
+            .await?
+            .ok_or(RoleError::NotFound("The user"))?;
+        // Turning it off already refused oneself and the last administrator.
+        if !user.disabled {
+            return Err(RoleError::StillOn);
+        }
+        let mut before = json!(user);
+        before["roles"] = json!(
+            access
+                .roles
+                .iter()
+                .map(|r| json!({ "id": r.id, "name": r.name }))
+                .collect::<Vec<_>>()
+        );
+        before["scope"] = json!(access.scope);
+        // Only the first administrator can finish setup; without them it
+        // would stay open for good.
+        if first_run::get(&mut tx, true).await?.admin_user_id == Some(user_id) {
+            first_run::complete(&mut tx).await?;
+        }
+        users::delete(&mut tx, user_id).await?;
+        record(
+            &mut tx,
+            actor,
+            origin,
+            "user",
+            user_id,
+            ChangeAction::Delete,
+            Some(before),
+            None,
+        )
+        .await?;
+        tx.commit().await?;
+        Ok(())
     }
 
     /// Gives someone a new password, which they must change at the next

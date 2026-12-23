@@ -240,6 +240,16 @@ pub async fn update_account(
     Ok(())
 }
 
+/// Deletes an account and everything that is only its own (sessions, second
+/// step, passkeys, API tokens, roles, scope, saved views): the foreign keys
+/// cascade. History keeps a snapshot of the name instead of a reference.
+pub async fn delete(conn: &mut PgConnection, id: i64) -> Result<(), StoreError> {
+    sqlx::query!("DELETE FROM users WHERE id = $1", id)
+        .execute(&mut *conn)
+        .await?;
+    Ok(())
+}
+
 /// Ends every session of a user, and any lockout.
 pub async fn sign_out_everywhere(conn: &mut PgConnection, id: i64) -> Result<(), StoreError> {
     sqlx::query!(

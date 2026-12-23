@@ -106,6 +106,13 @@ Turn on **Turned off** in **Edit**. They are signed out at once, their API
 tokens stop working, and they cannot sign in. The account stays, so the
 audit log still says who did what. Turn it back on the same way.
 
+To remove a turned-off account for good, press **Delete** next to it. Its
+passkeys, API tokens, saved views and access go with it, and someone else
+can have the user name. This cannot be undone. The
+[audit log](audit-log.md) still shows what they did, under the user name
+they had. If you give that name to someone new, the log shows the same name
+for both, so pick another one if you need to tell them apart.
+
 ## Safety rules
 
 - There is always at least one Administrator: the last one cannot lose

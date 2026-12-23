@@ -589,6 +589,86 @@ async fn administrators_look_after_accounts() -> Result<()> {
     Ok(())
 }
 
+/// Only accounts that are turned off can be deleted. Nothing of theirs is
+/// left but the history, and the username is free again.
+#[tokio::test]
+async fn turned_off_accounts_can_be_deleted() -> Result<()> {
+    let Some(db) = TestDb::migrated().await? else {
+        return Ok(());
+    };
+    let (state, _) = state(&db).await?;
+    let (_, mut noc) = admin(&state).await?;
+    let (hq, ..) = sites(&mut noc).await?;
+    let sam = account(&state, "sam").await?;
+    let path = format!("/api/v2/users/{sam}");
+    let r = noc
+        .send(
+            "PUT",
+            &format!("{path}/access"),
+            Some(json!({"role_ids": [2], "scope": [hq]})),
+        )
+        .await?;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    let mut s = sign_in(&state, "sam").await?;
+    s.id("POST", "/api/v2/tokens", json!({"name": "script"})).await?;
+
+    let r = noc.send("DELETE", &path, None).await?;
+    assert_eq!(r.status, StatusCode::CONFLICT, "{}", r.body);
+    let r = noc.send("PUT", &path, Some(json!({"disabled": true}))).await?;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    // As if they had made the first account and left setup halfway.
+    sqlx::query(
+        "INSERT INTO first_run (id, admin_user_id, account_created_at) VALUES (1, $1, now())
+         ON CONFLICT (id) DO UPDATE SET admin_user_id = $1, account_created_at = now(), completed_at = NULL",
+    )
+    .bind(sam)
+    .execute(state.store.pool())
+    .await?;
+    let r = noc.send("DELETE", &path, None).await?;
+    assert_eq!(r.status, StatusCode::NO_CONTENT, "{}", r.body);
+    let r = noc.send("GET", "/api/v2/setup", None).await?;
+    assert_eq!(r.body["step"], "done", "{}", r.body);
+
+    let users = noc.send("GET", "/api/v2/users", None).await?;
+    assert!(!users.ids().contains(&sam), "{}", users.body);
+    let r = noc.send("DELETE", &path, None).await?;
+    assert_eq!(r.status, StatusCode::NOT_FOUND, "{}", r.body);
+    let left: i64 = sqlx::query_scalar(
+        "SELECT (SELECT count(*) FROM api_tokens WHERE user_id = $1)
+              + (SELECT count(*) FROM sessions WHERE user_id = $1)
+              + (SELECT count(*) FROM user_roles WHERE user_id = $1)",
+    )
+    .bind(sam)
+    .fetch_one(state.store.pool())
+    .await?;
+    assert_eq!(left, 0);
+
+    // The log still names them, as who did something and as whom it was
+    // done to, and its chain is whole.
+    let r = noc.send("GET", "/api/v2/audit?kind=people", None).await?;
+    let rows = r.body.as_array().cloned().unwrap_or_default();
+    let named = |action: &str, key: &str| rows.iter().any(|e| e["action"] == action && e[key] == "sam");
+    assert!(named("api_token.create", "actor"), "{}", r.body);
+    assert!(named("user_access.update", "target_name"), "{}", r.body);
+    assert!(named("user.delete", "target_name"), "{}", r.body);
+    let r = noc.send("POST", "/api/v2/audit/verify", None).await?;
+    assert_eq!(r.body["intact"], true, "{}", r.body);
+
+    // Someone new can have the username, and has nothing of the old one.
+    let again = account(&state, "sam").await?;
+    assert_ne!(again, sam);
+    let r = noc.send("GET", "/api/v2/users", None).await?;
+    let new = r
+        .body
+        .as_array()
+        .and_then(|a| a.iter().find(|u| u["id"] == again))
+        .cloned()
+        .unwrap_or_default();
+    assert_eq!(new["roles"][0]["id"], 3, "{new}");
+    assert_eq!(new["scope"], json!([]), "{new}");
+    Ok(())
+}
+
 /// A user manager for one site cannot take over someone above them.
 #[tokio::test]
 async fn user_managers_cannot_take_over_accounts() -> Result<()> {
@@ -637,6 +717,18 @@ async fn user_managers_cannot_take_over_accounts() -> Result<()> {
                 assert_eq!(r.status, StatusCode::FORBIDDEN, "{path}: {}", r.body);
             }
         }
+    }
+    sqlx::query("UPDATE users SET disabled = true WHERE id = ANY($1)")
+        .bind(&made[1..])
+        .execute(state.store.pool())
+        .await?;
+    for (id, status) in [
+        (made[1], StatusCode::NO_CONTENT),
+        (made[2], StatusCode::FORBIDDEN),
+        (noc_id, StatusCode::FORBIDDEN),
+    ] {
+        let r = l.send("DELETE", &format!("/api/v2/users/{id}"), None).await?;
+        assert_eq!(r.status, status, "{id}: {}", r.body);
     }
     let r = l
         .send(
