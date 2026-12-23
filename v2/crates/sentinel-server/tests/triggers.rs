@@ -390,3 +390,52 @@ async fn triggers_open_and_close_problems() -> Result<()> {
     assert_eq!(last_close(&db, h, "CPU very busy").await?, "Trigger removed");
     Ok(())
 }
+
+#[tokio::test]
+async fn the_tester_replays_recorded_data() -> Result<()> {
+    let Some(db) = TestDb::migrated().await? else {
+        return Ok(());
+    };
+    let mut c = Client::new(&db).await?;
+    let h = c
+        .host(json!({"folder_id": 1, "name": "app-03", "address": "10.20.1.42"}))
+        .await?;
+    let now = i64::try_from(
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)?
+            .as_secs(),
+    )?;
+    // An hour ago: 10 minutes at 95 %, then 50 %.
+    let mut vals = vec![50.0; 10];
+    vals.extend([95.0; 10]);
+    vals.extend([50.0; 40]);
+    record(&db, h, "", "cpu_util", now - 60, &vals).await?;
+
+    let a = c
+        .ok(
+            "POST",
+            &format!("/api/v2/hosts/{h}/triggers/test"),
+            Some(
+                json!({"expression": "avg(cpu_util, 3m) > 90", "recovery": "last(cpu_util) < 60", "days": 1}),
+            ),
+        )
+        .await?;
+    assert_eq!(a["times_fired"], 1, "{a}");
+    assert!(a["periods"][0]["cleared"].is_string(), "{a}");
+    assert_eq!(a["periods"][0]["cleared_with"], "last(cpu_util) = 50", "{a}");
+    assert_eq!(a["metrics"][0]["service"], "", "{a}");
+    assert_eq!(a["metrics"].as_array().map(Vec::len), Some(1), "{a}");
+    assert!(a["unknown_seconds"].as_i64().unwrap_or_default() > 80_000, "{a}");
+
+    let bad = c
+        .send(
+            "POST",
+            &format!("/api/v2/hosts/{h}/triggers/test"),
+            Some(json!({"expression": "avg(cpu_util) > 1", "days": 30})),
+        )
+        .await?;
+    assert_eq!(bad.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", bad.body);
+    let text = bad.body.to_string();
+    assert!(text.contains("expression") && text.contains("days"), "{text}");
+    Ok(())
+}

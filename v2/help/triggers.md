@@ -23,6 +23,20 @@ As you type, Sentinel underlines a mistake and shows, for each metric,
 which check it will read. A metric marked **not found** has not been
 measured on this host yet: check the name, or wait for the first result.
 
+## Try it on the last 7 days
+
+Before you save, press **Test** to replay the expression (and recovery
+expression) over data already recorded on this host, up to 7 days back.
+Sentinel shows each time it would have fired, what it saw when it opened,
+when and why it cleared, how long it would have been firing, and how long
+it could not tell for lack of data. A trigger that would have fired fifty
+times last week will be noisy: raise the threshold, widen the window or
+add a recovery expression, and test again.
+
+The replay evaluates at each recorded value, at most once a minute,
+starting with no problem open, so it can differ a little from the live
+evaluator that runs every 30 seconds.
+
 ## How it runs
 
 Sentinel evaluates every enabled trigger every 30 seconds. A trigger on a

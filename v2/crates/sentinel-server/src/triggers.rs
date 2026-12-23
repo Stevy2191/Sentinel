@@ -597,8 +597,10 @@ impl Source for Samples {
     }
 }
 
-/// Loads what `exprs` need to be evaluated at `at`, plus `extra` seconds
-/// before (the tester replays a period).
+/// Loads what `exprs` need to be evaluated at any time from `from` to `to`
+/// (Unix seconds; the same for the live evaluator, a period for the
+/// tester): each metric's samples in `(from - window, to]`, plus at least
+/// the last `#count` up to `from`.
 pub async fn load_samples(
     conn: &mut sqlx::PgConnection,
     resolver: &Resolver,
@@ -621,7 +623,10 @@ pub async fn load_samples(
         let Some(s) = resolver.find(host_id, service, &m) else {
             continue;
         };
-        let rows = store::samples(conn, s.id, from - secs, to, i64::from(count)).await?;
+        let mut rows = store::samples(conn, s.id, from - secs, from, i64::from(count)).await?;
+        if to > from {
+            rows.extend(store::samples(conn, s.id, from, to, 0).await?);
+        }
         out.0.insert(
             m,
             rows.into_iter().map(|(at, value)| Sample { at, value }).collect(),
@@ -655,6 +660,226 @@ fn short(v: f64) -> String {
     let s = format!("{:.3}", v);
     let s = s.trim_end_matches('0').trim_end_matches('.');
     if s == "-0" { "0".to_owned() } else { s.to_owned() }
+}
+
+// ---------------------------------------------------------------------------
+// The expression tester (D9c)
+
+/// The most days the tester replays.
+pub const TEST_MAX_DAYS: u32 = 7;
+/// The most evaluations in one replay (one a minute for a week).
+pub const TEST_MAX_STEPS: usize = 10_080;
+/// The most firing periods listed.
+pub const TEST_MAX_PERIODS: usize = 200;
+
+/// A trigger to try against recorded data.
+#[derive(Debug, Clone, Deserialize, ToSchema)]
+pub struct TestRequest {
+    /// The service it would be shown under (`""` = the host).
+    #[serde(default)]
+    pub service: String,
+    /// The expression.
+    pub expression: String,
+    /// Recovery expression (optional).
+    #[serde(default)]
+    pub recovery: Option<String>,
+    /// How many days back, 1 to 7 (default 7).
+    #[serde(default = "seven")]
+    pub days: u32,
+}
+
+fn seven() -> u32 {
+    TEST_MAX_DAYS
+}
+
+/// When the trigger would have fired.
+#[derive(Debug, Clone, PartialEq, Serialize, ToSchema)]
+pub struct TestAnswer {
+    /// Start of the replay (RFC 3339, UTC).
+    pub from: String,
+    /// End of the replay (now).
+    pub to: String,
+    /// How many times it was evaluated (at each new sample, at most once
+    /// a minute).
+    pub evaluations: usize,
+    /// How many times a problem would have opened.
+    pub times_fired: usize,
+    /// Seconds it would have been firing.
+    pub firing_seconds: i64,
+    /// Seconds it could not tell (no data).
+    pub unknown_seconds: i64,
+    /// Each firing, oldest first (at most 200; `more` says there were more).
+    pub periods: Vec<FiredPeriod>,
+    /// More firings than listed.
+    pub more: bool,
+    /// Each metric, and where it was read from.
+    pub metrics: Vec<MetricFound>,
+}
+
+/// One time the trigger would have fired.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
+pub struct FiredPeriod {
+    /// Opened (RFC 3339, UTC).
+    pub opened: String,
+    /// What it saw then.
+    pub opened_with: String,
+    /// Cleared; `None` = still firing at the end.
+    pub cleared: Option<String>,
+    /// What cleared it.
+    pub cleared_with: Option<String>,
+}
+
+/// The evaluation times for a replay: `from`, each sample time in
+/// `(from, to]` at most one a minute, and `to`; at most
+/// [`TEST_MAX_STEPS`] in all (then evenly thinned, keeping `to`).
+pub fn replay_times(data: &Samples, from: i64, to: i64) -> Vec<i64> {
+    let mut times: Vec<i64> = data
+        .0
+        .values()
+        .flat_map(|v| v.iter().map(|s| s.at))
+        .filter(|t| *t > from && *t <= to)
+        .collect();
+    times.push(from);
+    times.push(to);
+    times.sort_unstable();
+    let mut out: Vec<i64> = Vec::with_capacity(times.len());
+    for t in times {
+        if out.last().is_none_or(|l| t - l >= 60) {
+            out.push(t);
+        }
+    }
+    if out.last() != Some(&to) {
+        out.push(to);
+    }
+    if out.len() > TEST_MAX_STEPS {
+        let step = out.len().div_ceil(TEST_MAX_STEPS);
+        let last = to;
+        out = out.into_iter().step_by(step).collect();
+        if out.last() != Some(&last) {
+            out.push(last);
+        }
+    }
+    out
+}
+
+/// Replays `e` (and `r`) over `data` at `times`, starting not firing.
+pub fn replay(e: &Expr, r: Option<&Expr>, data: &Samples, from: i64, times: &[i64]) -> TestAnswer {
+    let mut firing = false;
+    let mut out = TestAnswer {
+        from: crate::ingest::rfc3339(from),
+        to: crate::ingest::rfc3339(times.last().copied().unwrap_or(from)),
+        evaluations: times.len(),
+        times_fired: 0,
+        firing_seconds: 0,
+        unknown_seconds: 0,
+        periods: Vec::new(),
+        more: false,
+        metrics: Vec::new(),
+    };
+    let mut prev = from;
+    let mut prev_unknown = false;
+    for &at in times {
+        let span = at - prev;
+        if firing {
+            out.firing_seconds += span;
+        }
+        if prev_unknown {
+            out.unknown_seconds += span;
+        }
+        prev = at;
+        let fired = e.eval(data, at);
+        let rec = if firing { r.map(|r| r.eval(data, at)) } else { None };
+        let d = decide(
+            firing,
+            fired.truth(),
+            r.map(|_| rec.as_ref().and_then(expr::Evaluation::truth)),
+        );
+        prev_unknown = d == Decision::Unknown;
+        match d {
+            Decision::Opened => {
+                firing = true;
+                out.times_fired += 1;
+                if out.periods.len() < TEST_MAX_PERIODS {
+                    out.periods.push(FiredPeriod {
+                        opened: crate::ingest::rfc3339(at),
+                        opened_with: calls_text(&fired.calls),
+                        cleared: None,
+                        cleared_with: None,
+                    });
+                } else {
+                    out.more = true;
+                }
+            }
+            Decision::Closed => {
+                firing = false;
+                let why = rec.as_ref().map_or(&fired.calls, |x| &x.calls);
+                if !out.more
+                    && let Some(p) = out.periods.last_mut()
+                {
+                    p.cleared = Some(crate::ingest::rfc3339(at));
+                    p.cleared_with = Some(calls_text(why));
+                }
+            }
+            Decision::Same | Decision::Unknown => {}
+        }
+    }
+    out
+}
+
+impl Triggers {
+    /// Replays an expression (and recovery expression) over the last
+    /// `days` of recorded data on a host.
+    pub async fn test(
+        &self,
+        scope: &Scope,
+        host_id: i64,
+        req: &TestRequest,
+        now: i64,
+    ) -> Result<TestAnswer, TriggerError> {
+        let mut e = ParamErrors::new();
+        let parsed =
+            expr::parse(&req.expression).map_err(|x| e.insert("expression".to_owned(), expr_message(&x)));
+        let recovery = req
+            .recovery
+            .as_deref()
+            .map(str::trim)
+            .filter(|r| !r.is_empty())
+            .map(|r| expr::parse(r).map_err(|x| e.insert("recovery".to_owned(), expr_message(&x))))
+            .transpose();
+        if !(1..=TEST_MAX_DAYS).contains(&req.days) {
+            e.insert("days".to_owned(), format!("Use 1 to {TEST_MAX_DAYS} days."));
+        }
+        let (Ok(ex), Ok(rx)) = (parsed, recovery) else {
+            return Err(TriggerError::Invalid(e));
+        };
+        if !e.is_empty() {
+            return Err(TriggerError::Invalid(e));
+        }
+        let mut conn = self.store.pool().acquire().await?;
+        Self::host_in_scope(&mut conn, scope, host_id, false).await?;
+        let mut exprs = vec![ex.clone()];
+        if let Some(r) = &rx {
+            exprs.push(r.clone());
+        }
+        let resolver = Resolver::load(&mut conn, host_id, &exprs).await?;
+        let refs: Vec<&Expr> = exprs.iter().collect();
+        let from = now - i64::from(req.days) * 86_400;
+        let data = load_samples(&mut conn, &resolver, host_id, &req.service, &refs, from, now).await?;
+        let times = replay_times(&data, from, now);
+        let mut out = replay(&ex, rx.as_ref(), &data, from, &times);
+        let mut seen = BTreeSet::new();
+        for x in &exprs {
+            for m in x.metrics() {
+                if seen.insert(m.to_string()) {
+                    out.metrics.push(MetricFound {
+                        metric: m.to_string(),
+                        service: resolver.find(host_id, &req.service, m).map(|s| s.service.clone()),
+                    });
+                }
+            }
+        }
+        Ok(out)
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -838,6 +1063,62 @@ mod tests {
         assert_eq!(decide(true, Some(true), Some(Some(true))), Decision::Closed);
         assert_eq!(decide(true, Some(false), Some(None)), Decision::Unknown);
         assert_eq!(decide(false, Some(true), Some(Some(true))), Decision::Opened);
+    }
+
+    fn series(points: &[(i64, f64)]) -> Samples {
+        let mut s = Samples::default();
+        let m = expr::parse("last(cpu) > 0")
+            .unwrap_or_else(|e| panic!("{e:?}"))
+            .metrics()[0]
+            .clone();
+        s.0.insert(
+            m,
+            points.iter().map(|&(at, value)| Sample { at, value }).collect(),
+        );
+        s
+    }
+
+    #[test]
+    fn replays() {
+        // One sample a minute: 50, 95 x3, 80, 60, 95.
+        let vals = [50.0, 95.0, 95.0, 95.0, 80.0, 60.0, 95.0];
+        let pts: Vec<(i64, f64)> = vals
+            .iter()
+            .enumerate()
+            .map(|(i, v)| (1000 + 60 * i as i64, *v))
+            .collect();
+        let data = series(&pts);
+        let e = expr::parse("last(cpu) > 90").unwrap_or_else(|e| panic!("{e:?}"));
+        let r = expr::parse("last(cpu) < 70").unwrap_or_else(|e| panic!("{e:?}"));
+        let times = replay_times(&data, 900, 1360);
+        assert_eq!(times, vec![900, 1000, 1060, 1120, 1180, 1240, 1300, 1360]);
+        // Without recovery: fires at 1060, clears at 1240 (80), fires again at 1360.
+        let a = replay(&e, None, &data, 900, &times);
+        assert_eq!(a.times_fired, 2);
+        assert_eq!(a.periods[0].cleared, Some(crate::ingest::rfc3339(1240)));
+        assert_eq!(a.periods[0].cleared_with.as_deref(), Some("last(cpu) = 80"));
+        assert_eq!(a.periods[1].cleared, None);
+        assert_eq!(a.firing_seconds, 180);
+        assert_eq!(a.unknown_seconds, 100);
+        // With recovery below 70: 80 keeps it open, 60 clears it.
+        let b = replay(&e, Some(&r), &data, 900, &times);
+        assert_eq!(b.times_fired, 2);
+        assert_eq!(b.periods[0].cleared, Some(crate::ingest::rfc3339(1300)));
+        assert_eq!(b.periods[0].cleared_with.as_deref(), Some("last(cpu) = 60"));
+        // Before the first sample it cannot tell.
+        let c = replay(&e, None, &data, 0, &[500, 1000]);
+        assert_eq!(c.times_fired, 0);
+        assert_eq!(c.unknown_seconds, 500);
+    }
+
+    #[test]
+    fn replay_times_are_thinned() {
+        let pts: Vec<(i64, f64)> = (0..30_000).map(|i| (i * 30, 1.0)).collect();
+        let data = series(&pts);
+        let t = replay_times(&data, -1, 900_000);
+        assert!(t.len() <= TEST_MAX_STEPS + 1, "{}", t.len());
+        assert_eq!(t.last(), Some(&900_000));
+        assert!(t.windows(2).all(|w| w[1] > w[0]));
     }
 
     #[test]
