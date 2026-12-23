@@ -57,7 +57,26 @@ change kind here and a snapshot field.
 `host_labels`; auto-fill then fills automatic tags. A `hosts.clone` audit
 event names the source. Extra addresses, automatic tags and labels and the
 state are not copied. The source's check target is kept when the clone
-has that kind of target, else the usual default applies.
+has that kind of target, else the usual default applies. A clone of a host
+with an address or DNS name must have one too.
+
+**Services and triggers** are copied in the same transaction
+(`Services::copy_in`, then `Triggers::copy_in`), each with its own create
+record, and the answer lists the services as for `POST /hosts`.
+
+- `crate::repoint::Repoint` swaps the source's addresses, DNS name and name
+  for the clone's in settings that hold a host: website `url` and `Host`
+  header, `server_name`, DNS `name`, `server` and (for the host's own name)
+  `expect`, `domain`; also in the host's links and its `web.link`. Whole
+  values only. A new setting that can name the host must be added there.
+- Secrets are opened and sealed again for the new service id, but only when
+  the caller may edit the source: otherwise a clone with an address of
+  their choice would send them the password.
+- Push checks get a new token, returned once.
+- A service with something missing is copied `paused` with a note.
+- Service states are kept; `self` services and the triggers of Sentinel's
+  own host are skipped.
+- `expr::without_host` turns `/source/metric` into `metric` in triggers.
 
 Phase 3 adds device profiles and credentials, phase 5 the agent: decide
 then whether a clone copies them (credentials yes, an agent identity

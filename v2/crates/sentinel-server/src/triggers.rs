@@ -341,6 +341,51 @@ impl Triggers {
         Ok(after)
     }
 
+    /// Copies a host's triggers to a new host (Clone host), after its
+    /// services (`services`: their names). Expressions that name the old
+    /// host read the new one.
+    pub(crate) async fn copy_in(
+        tx: &mut sqlx::PgConnection,
+        from: (i64, &str),
+        to: i64,
+        services: &[&str],
+        actor: &Actor,
+        origin: &Origin,
+    ) -> Result<(), TriggerError> {
+        for t in store::for_host(&mut *tx, from.0).await? {
+            // Shown under a service that was not copied (Sentinel's parts).
+            if !t.service.is_empty() && !services.contains(&t.service.as_str()) {
+                continue;
+            }
+            let own = |e: &str| expr::without_host(e, from.1).unwrap_or_else(|_| e.to_owned());
+            let recovery = t.recovery.as_deref().map(own);
+            let f = TriggerFields {
+                service: &t.service,
+                name: &t.name,
+                expression: &own(&t.expression),
+                recovery: recovery.as_deref(),
+                severity: &t.severity,
+                enabled: t.enabled,
+            };
+            let id = store::insert(&mut *tx, to, &f).await.map_err(taken)?;
+            let copy = store::get(&mut *tx, id, false)
+                .await?
+                .ok_or(TriggerError::NotFound)?;
+            let after = Self::view(&mut *tx, copy).await?;
+            record(
+                &mut *tx,
+                actor,
+                origin,
+                id,
+                ChangeAction::Create,
+                None,
+                Some(&after),
+            )
+            .await?;
+        }
+        Ok(())
+    }
+
     /// Changes a trigger. A rename keeps its problem history. Any other
     /// change (expression, service, turning it off) closes its open
     /// problem ("Trigger changed") and evaluates it afresh.

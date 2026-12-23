@@ -9,6 +9,8 @@ import { Button, Modal, Select, TextInput, useToast } from '../ui'
 import type { Host } from './host'
 import { fromDraft, toDraft } from './host-draft'
 import { HostFields } from './HostFields'
+import { PushUrlsDialog } from '../service/PushUrlsDialog'
+import type { Service } from '../service/service'
 
 interface DialogProps {
   host: Host
@@ -68,7 +70,9 @@ export function EditHostDialog({ host, onClose }: DialogProps) {
   )
 }
 
-/** A new host with the same setup. */
+type Made = Host & { services: Service[] }
+
+/** A new host with the same setup, services included. */
 export function CloneHostDialog({ host, onClose }: DialogProps) {
   const client = useQueryClient()
   const navigate = useNavigate()
@@ -76,21 +80,33 @@ export function CloneHostDialog({ host, onClose }: DialogProps) {
   const [name, setName] = useState('')
   const [address, setAddress] = useState('')
   const [dns, setDns] = useState('')
+  const [made, setMade] = useState<Made | null>(null)
+  const finish = async (made: Made) => {
+    const paused = made.services.filter((s) => s.state === 'paused').length
+    toast.push({
+      kind: 'success',
+      title: `${made.name} was added`,
+      detail: paused ? `${paused === 1 ? 'One of its services is' : `${paused} of its services are`} paused: open it to see why.` : undefined,
+    })
+    onClose()
+    await navigate(`/hosts/${made.id}`)
+  }
   const clone = useMutation({
-    mutationFn: () => api<{ id: number; name: string }>('POST', `/hosts/${host.id}/clone`, { name: name.trim(), address: address.trim() || null, dns_name: dns.trim() || null }),
+    mutationFn: () => api<Made>('POST', `/hosts/${host.id}/clone`, { name: name.trim(), address: address.trim() || null, dns_name: dns.trim() || null }),
     onSuccess: async (made) => {
       await client.invalidateQueries()
-      toast.push({ kind: 'success', title: `${made.name} was added` })
-      onClose()
-      await navigate(`/hosts/${made.id}`)
+      // A push check's address shows this once.
+      if (made.services.some((s) => s.push?.path)) setMade(made)
+      else await finish(made)
     },
   })
+  if (made) return <PushUrlsDialog name={made.name} services={made.services} onDone={() => void finish(made)} />
   return (
     <Modal
       open
       onClose={onClose}
       title={`Clone ${host.name}`}
-      description="The new host gets the same folder, host check, notes, links, settings, tags and labels. Add its services afterwards."
+      description="The new host gets the same folder, services, triggers, settings, tags, notes and links. Checks that name this host’s address check the new one’s."
       footer={
         <>
           <Button onClick={onClose}>Cancel</Button>

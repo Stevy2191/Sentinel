@@ -611,6 +611,90 @@ impl Services {
         Ok(after)
     }
 
+    /// Copies a host's services to a new host (Clone host): settings,
+    /// secrets (when `with_secrets`: the caller may edit the source) and
+    /// state. Settings that name the old host name the new one. A push
+    /// check gets its own address, returned once as for a new one. A
+    /// service that cannot run like that is copied paused, with a note
+    /// saying what it needs. The caller has checked both hosts.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) async fn copy_in(
+        &self,
+        tx: &mut sqlx::PgConnection,
+        from: i64,
+        to: i64,
+        repoint: &crate::repoint::Repoint,
+        with_secrets: bool,
+        actor: &Actor,
+        origin: &Origin,
+    ) -> Result<Vec<ServiceView>, ServiceError> {
+        let mut out = Vec::new();
+        for s in services::for_host(&mut *tx, from).await? {
+            let kind = ServiceKind::parse(&s.kind).ok_or(ServiceError::NotFound)?;
+            // Sentinel's own parts are only on its own host.
+            if kind == ServiceKind::SelfCheck {
+                continue;
+            }
+            let mut params = s.params.clone();
+            let mut needs = repoint.params(kind, &mut params).err();
+            let id = services::insert(&mut *tx, to, &s.name, &s.kind, &params)
+                .await
+                .map_err(taken)?;
+            let mut secrets = serde_json::Map::new();
+            for (field, sealed) in s.secrets.as_object().into_iter().flatten() {
+                // Sealed for one service: open it and seal it for the copy.
+                let value = sealed
+                    .as_str()
+                    .filter(|_| with_secrets)
+                    .and_then(|b64| self.keys.open_str(&secret_context(s.id, field), b64).ok());
+                let Some(value) = value else {
+                    needs = Some("enter its sign-in secrets");
+                    continue;
+                };
+                let sealed = self
+                    .keys
+                    .seal_str(&secret_context(id, field), value.expose_secret())
+                    .map_err(|e| ServiceError::Sealing(e.to_string()))?;
+                secrets.insert(field.clone(), Value::String(sealed));
+            }
+            if !secrets.is_empty() {
+                services::set_secrets(&mut *tx, id, &Value::Object(secrets)).await?;
+            }
+            if s.state != "enabled" {
+                services::set_state(&mut *tx, id, &s.state, &s.state_note).await?;
+            } else if let Some(needs) = needs {
+                let note = format!("Copied from another host: {needs}, then turn it on.");
+                services::set_state(&mut *tx, id, "paused", &note).await?;
+            }
+            let made = if kind == ServiceKind::Push {
+                Some(Self::make_push_token(&mut *tx, id).await?)
+            } else {
+                None
+            };
+            let copy = services::get(&mut *tx, id, false)
+                .await?
+                .ok_or(ServiceError::NotFound)?;
+            let mut after = Self::view(&mut *tx, copy).await?;
+            record(
+                &mut *tx,
+                actor,
+                origin,
+                id,
+                ChangeAction::Create,
+                None,
+                Some(&after),
+                &SecretChanges::new(),
+            )
+            .await?;
+            if let (Some(made), Some(push)) = (made, after.push.as_mut()) {
+                push.token = Some(made.token);
+                push.path = Some(made.path);
+            }
+            out.push(after);
+        }
+        Ok(out)
+    }
+
     /// Renames a service or changes its settings. A rename keeps its
     /// results, problems and graphs.
     pub async fn update(

@@ -13,10 +13,10 @@ import { UnsavedGuard } from '../feedback/UnsavedGuard'
 import type { CheckMode, Host } from '../host/host'
 import { folderPath, useFolders, useTagGroups } from '../inventory/queries'
 import { KINDS, kindDef } from '../service/kinds'
-import { PushUrl } from '../service/PushUrl'
+import { PushUrlsDialog } from '../service/PushUrlsDialog'
 import { ServiceFields } from '../service/ServiceFields'
 import type { Service } from '../service/service'
-import { Button, Card, Modal, Popover, Select, TextInput, buttonClass, cx, useToast } from '../ui'
+import { Button, Card, Popover, Select, TextInput, buttonClass, cx, useToast } from '../ui'
 
 type Made = Host & { services: Service[] }
 
@@ -284,30 +284,7 @@ function AddForm({ what }: { what: What }) {
           </div>
         </Card>
       </div>
-      {made && (
-        <Modal
-          open
-          onClose={() => void finish(made.host, made.again)}
-          title={`${made.host.name} was added`}
-          footer={
-            <Button variant="primary" onClick={() => void finish(made.host, made.again)}>
-              Done
-            </Button>
-          }
-        >
-          <div className="space-y-5">
-            {made.host.services.map(
-              (s) =>
-                s.push?.path && (
-                  <section key={s.id} aria-label={s.name} className="space-y-2">
-                    <h3 className="text-sm font-semibold">{s.name}</h3>
-                    <PushUrl path={s.push.path} />
-                  </section>
-                ),
-            )}
-          </div>
-        </Modal>
-      )}
+      {made && <PushUrlsDialog name={made.host.name} services={made.host.services} onDone={() => void finish(made.host, made.again)} />}
     </form>
   )
 }

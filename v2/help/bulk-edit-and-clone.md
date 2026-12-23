@@ -41,12 +41,31 @@ On a host's page, choose **Clone** to add a similar device quickly. Give
 the new host its **name** and **address** or **DNS name**, and optionally a
 different folder. The clone copies:
 
+- its **services** with their settings and saved sign-ins, turned off or
+  paused if they were;
+- its **triggers**;
 - the check mode and port, notes and links;
 - settings overridden on the host;
 - tags and labels set by hand.
 
-It does not copy the extra addresses, automatic tags and labels (Sentinel
-fills those in again), or the enabled, disabled or paused state: a clone
-starts enabled.
+**Checks move to the new host.** Where a service, link or trigger names the
+old host's address, DNS name or name, the clone uses its own: a website
+check of `https://10.20.0.80:8006` becomes `https://10.20.0.81:8006`. Any
+other address, such as a shared website, stays as it was.
+
+**Push checks** get an address of their own, shown once after you press
+**Clone**. Put it in the new host's job.
+
+A service that cannot run yet is copied **paused**, and its note says what
+it needs. This happens when:
+
+- it needs an IP address or DNS name that you did not give the clone, for
+  example a DNS check that asks the host itself;
+- it signs in with a saved password and you may not edit the host you
+  copied: enter the password again.
+
+The clone does not get the old host's extra addresses, history, automatic
+tags and labels (Sentinel fills those in again), or its enabled, disabled
+or paused state: a clone starts enabled.
 
 Every bulk edit and clone is recorded in the audit log, host by host.

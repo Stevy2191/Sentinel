@@ -19,6 +19,7 @@ pub mod mail;
 pub mod markdown;
 pub mod probes;
 pub mod push;
+pub mod repoint;
 pub mod retention;
 pub mod roles;
 pub mod rules;
