@@ -4,8 +4,8 @@ Status: **building** (started 2026-12-23, after the owner tried phase 1).
 The owner's answers are under "The owner's choices". Source of truth for scope:
 `v2/docs/plan.md` (phase 2 row, D5, D7, D16, D17) and the phase 2 rows of
 `v2/docs/feature-list.md`. The approved page designs are on the owner's
-mockup canvas (pages named in "Page designs" below). Task A0 copies them into
-`v2/docs/mockups/phase-2/` the way phase 1's were.
+mockup canvas; copies are in `v2/docs/mockups/phase-2/` (see "Page designs"
+below).
 
 **Exit criteria (from the plan):** pulling a core uplink sends exactly one
 alert, and that alert lists the hosts it suppressed. An unacknowledged
@@ -84,7 +84,7 @@ Statuses: `todo`, `in progress (PR #n)`, `done`, `dropped (reason)`.
 
 | ID | Task | Needs | Status |
 | --- | --- | --- | --- |
-| A0 | Copy the phase 2 page designs from the canvas into `v2/docs/mockups/phase-2/`, with names scrubbed as in phase 1 | none | todo |
+| A0 | Copy the phase 2 page designs from the canvas into `v2/docs/mockups/phase-2/`, with names scrubbed as in phase 1 | none | done |
 | A1 | Per-address sign-in limit (threat model findings 4 and 5): failed sign-ins per client address per 10 minutes, then 429 with Retry-After, before any hashing | none | todo |
 | A2 | API access off by default: a new `api.use` permission; tokens of users without it are refused; existing admins keep it | none | todo |
 | A3 | Time periods: named periods (business hours, after hours, holidays) with weekly ranges, dates and a time zone; API, audit, `in_period(at)` helper; built-in "Always" and "Business hours" | none | todo |
@@ -178,21 +178,26 @@ That is enough to start a side-by-side run with Nagios early.
 
 ## Page designs for this phase
 
-All on the owner's mockup canvas, locked on 2026-12-09 and 2026-12-10.
+Locked by the owner on 2026-12-09 and 2026-12-10. Build to these. They also
+show things from later phases (situations, traps, flows, SNMP and agent
+actions, business services): leave those out until their phase, without
+leaving holes in the layout. Explanatory lines in a design are notes for the
+builder, not text for the page: the owner wants pages without filler.
 
-| Page | Canvas page | Help article |
+| Page | Design | Help article |
 | --- | --- | --- |
-| Overview | Overview (Main, option D) | overview.md (update) |
-| Problems | Problems | problems.md |
-| Problem detail | Problem detail (4 examples) | problem-detail.md |
-| Downtimes | Downtimes | downtime.md |
-| Actions | Actions | actions.md |
-| Alert channels | Integrations: Alerting, Alert channels editor | alert-channels.md |
-| Media, time periods, user groups | Profile, Users and roles | your-media.md, time-periods.md |
-| On-call (if chosen) | On-call | on-call.md |
-| Delivery log | Delivery log | delivery-log.md |
-| Surveillance dashboard | Dashboards: Surveillance (TV wall) | tv-wall.md |
-| Sign in with Microsoft | Authentication, Sign in | sign-in-with-microsoft.md |
+| Overview | [overview.png](../mockups/phase-2/overview.png) | overview.md (update) |
+| Problems | [problems.png](../mockups/phase-2/problems.png) | problems.md |
+| Problem detail | [switch down](../mockups/phase-2/problem-switch-down.png), [disk full](../mockups/phase-2/problem-disk-full.png), [uplink busy](../mockups/phase-2/problem-uplink-busy.png), [HA failover](../mockups/phase-2/problem-ha-failover.png) | problem-detail.md |
+| Downtimes | [downtimes.png](../mockups/phase-2/downtimes.png) | downtime.md |
+| Actions | [actions.png](../mockups/phase-2/actions.png) | actions.md |
+| Alert channels | [integrations.png](../mockups/phase-2/integrations.png), [alert-channel.png](../mockups/phase-2/alert-channel.png) | alert-channels.md |
+| Media, time periods, user groups | [users-and-media.png](../mockups/phase-2/users-and-media.png), [profile.png](../mockups/phase-2/profile.png), [users.png](../mockups/phase-2/users.png) | your-media.md, time-periods.md |
+| On-call (if chosen) | [on-call.png](../mockups/phase-2/on-call.png) | on-call.md |
+| Delivery log | [delivery-log.png](../mockups/phase-2/delivery-log.png) | delivery-log.md |
+| Surveillance dashboard | [surveillance.png](../mockups/phase-2/surveillance.png), [dashboards.png](../mockups/phase-2/dashboards.png) | tv-wall.md |
+| Sign in with Microsoft | [auth.png](../mockups/phase-2/auth.png), [login.png](../mockups/phase-2/login.png) | sign-in-with-microsoft.md |
+| First-run setup, step 4 | [setup.png](../mockups/phase-2/setup.png) | first-run-setup.md (update) |
 | Nagios import | Settings or Integrations (to be drawn, see choice 3) | moving-from-nagios.md |
 
 ## Should and Could items (after the Musts, if time allows)
