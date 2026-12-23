@@ -11,7 +11,20 @@ export interface SystemHealth {
   monitored: { hosts: number; services: number; triggers: number }
   components: Array<{ part: string; state: 'ok' | 'slow' | 'down' | 'off'; detail: string }>
   storage: { database_bytes: number; metrics_bytes: number; growth_per_day: number | null; cache_hit_pct: number | null }
+  /** The machine Sentinel runs on; null where it cannot be read. */
+  machine: { cpu_pct: number | null; cpus: number | null; load_1m: number | null; memory: Space | null; disk: Space | null }
 }
+
+interface Space {
+  total_bytes: number
+  free_bytes: number
+}
+
+/** 12.4 of 16 -> 77.5 */
+export const usedPct = (s: Space) => (s.total_bytes > 0 ? (100 * (s.total_bytes - s.free_bytes)) / s.total_bytes : 0)
+
+/** How full before it says so; the same limits as the server's triggers. */
+export const fullness = (pct: number, warn: number, crit = 101): 'ok' | 'warn' | 'crit' => (pct > crit ? 'crit' : pct > warn ? 'warn' : 'ok')
 
 export const STATE = {
   ok: { icon: '✓', name: 'OK', kind: 'ok' },

@@ -6,8 +6,9 @@ never only in a chat.
 
 - **Plan:** `v2/docs/plan.md` (decisions D1 to D20, phases, pages, security design).
 - **Features:** `v2/docs/feature-list.md` (every feature, source, phase, priority).
-- **Current phase:** `v2/docs/plans/phase-1-core-model.md` (task list; pick
-  the next `todo` task, one task per PR, follow its "How to work this plan").
+- **Current phase:** `v2/docs/plans/phase-2-problems-alerting.md` (task
+  list; pick the next `todo` task, one task per PR, follow its "How to work
+  this plan"). Phase 1 is in `phase-1-core-model.md`.
 - **Page designs:** `v2/docs/mockups/phase-N/` (renders of the locked mockups).
 - **Spikes:** `v2/spikes/README.md` (findings on async-snmp, mib-rs, netflow_parser).
 - v1 (Go) lives in `backend/` and `frontend/` and has its own `CLAUDE.md` at the repo root.

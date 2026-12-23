@@ -425,7 +425,7 @@ pub async fn check_series(
         CheckSeries,
         "SELECT id, metric, instance, unit FROM series
          WHERE host_id = $1 AND service = $2 AND kind = 'gauge'
-         ORDER BY array_position(ARRAY['rtt_avg', 'response_time', 'connect_time', 'days_left', 'loss'], metric), id
+         ORDER BY array_position(ARRAY['rtt_avg', 'response_time', 'connect_time', 'days_left', 'loss', 'cpu_pct', 'memory_pct'], metric), id
          LIMIT $3",
         host_id,
         service,

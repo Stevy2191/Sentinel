@@ -1,5 +1,5 @@
-//! System health: `GET /api/v2/system/health` (task D10), for the System
-//! health page. Needs `settings.manage`. Developer notes:
+//! System health: `GET /api/v2/system/health` (task D10) and its last 24
+//! hours, for the System health page. Needs `settings.manage`. Developer notes:
 //! `v2/docs/dev/self-monitoring.md`.
 
 use axum::extract::State;
@@ -7,13 +7,17 @@ use axum::routing::get;
 use axum::{Json, Router};
 
 use super::auth::Caller;
+use super::status::{GraphSeries, GraphView};
 use super::{ApiError, AppState};
 use crate::access::Permission;
 use crate::health::{self, SystemHealth};
+use sentinel_store::metrics::{self, Resolution};
 
 /// The `/api/v2/system` routes.
 pub fn routes() -> Router<AppState> {
-    Router::new().route("/health", get(read))
+    Router::new()
+        .route("/health", get(read))
+        .route("/health/history", get(history))
 }
 
 /// How Sentinel itself is doing: rates, each part's state and storage.
@@ -30,4 +34,44 @@ pub async fn read(State(state): State<AppState>, user: Caller) -> Result<Json<Sy
         .await
         .map_err(ApiError::internal)?;
     Ok(Json(h))
+}
+
+/// The machine's processor, memory and disk use over the last 24 hours, in
+/// 5-minute averages.
+#[utoipa::path(
+    get, path = "/api/v2/system/health/history", tag = "system",
+    responses(
+        (status = 200, description = "Recent measurements", body = GraphView),
+        (status = 403, description = "Needs Manage settings", body = super::ErrorBody),
+    )
+)]
+pub async fn history(State(state): State<AppState>, user: Caller) -> Result<Json<GraphView>, ApiError> {
+    user.require(Permission::SettingsManage)?;
+    let to = health::now();
+    let from = to - 86_400;
+    let mut series = Vec::new();
+    let host = state
+        .store
+        .setting(health::HOST_SETTING)
+        .await
+        .map_err(ApiError::internal)?;
+    if let Some(host) = host.and_then(|v| v.as_i64()) {
+        let mut conn = state.store.pool().acquire().await.map_err(ApiError::internal)?;
+        for name in health::DRAWN {
+            let found = sentinel_store::health::series_of(&mut conn, host, name)
+                .await
+                .map_err(ApiError::internal)?;
+            let Some((id, unit)) = found else { continue };
+            let points = metrics::read(&mut conn, id, from, to + 1, Resolution::FiveMinutes)
+                .await
+                .map_err(ApiError::internal)?;
+            series.push(GraphSeries {
+                metric: (*name).to_owned(),
+                instance: String::new(),
+                unit,
+                points: points.into_iter().map(|b| (b.at, b.avg)).collect(),
+            });
+        }
+    }
+    Ok(Json(GraphView { from, to, series }))
 }

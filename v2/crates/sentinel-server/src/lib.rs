@@ -15,6 +15,7 @@ pub mod hosts;
 pub mod ingest;
 pub mod labels;
 pub mod live;
+pub mod machine;
 pub mod mail;
 pub mod markdown;
 pub mod probes;

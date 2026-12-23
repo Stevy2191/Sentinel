@@ -8,7 +8,7 @@ numbers are metrics on a host, and triggers on that host open problems.
 `health::system_host` finds the host remembered in the setting
 `system.host_id`, or creates it on first run: name `sentinel` (or
 `sentinel-server` if taken), top folder, `check_mode = 'self'`, a service
-of kind `self` for each `Part`, plus the three `DEFAULT_TRIGGERS`.
+of kind `self` for each `Part`, plus the `DEFAULT_TRIGGERS`.
 Migration 0027 gave servers from before it the same. The creation is audited as the system actor.
 If someone removes the host, the setting stays and it is **not** brought
 back; deleting the setting brings it back at the next start.
@@ -47,6 +47,14 @@ through ingest, so a full queue cannot silence its own alarm):
 | `ingest_queue_pct` | `IngestStats.queued / capacity` |
 | `db_size_bytes` | `pg_database_size` |
 | `db_cache_hit_pct` | `pg_stat_database` blocks hit / (hit + read), since the statistics were reset |
+| `cpu_pct` | `/proc/stat` busy share since the last sample (iowait counts as idle) |
+| `load_1m` | `/proc/loadavg` |
+| `memory_pct` | `/proc/meminfo`, total minus available |
+| `disk_used_pct`, `disk_free_bytes` | `statvfs` of `/` and the secrets folder (`machine::watch_dir`), whichever is fuller; same percentage as `df` |
+
+The last four rows are `machine.rs`. `/proc` is the whole machine's, also in
+a container, and `/` in a container is on Docker's data disk, where the
+Compose file's database volume is too.
 
 The rates and the database growth (today's size against the sample about
 a day ago, once 20 h of history exist) are kept in memory for the page.
@@ -58,11 +66,21 @@ Default triggers (users can edit or remove them like any other):
 | Checks running late | `avg(poll_lag_p95_ms, 5m) > 30000` | `< 10000` | High |
 | Result queue filling up | `avg(ingest_queue_pct, 5m) > 80` | `< 50` | High |
 | Database short of memory | `avg(db_cache_hit_pct, 1h) < 90` | `> 95` | Warning |
+| Server disk filling up | `avg(disk_used_pct, 5m) > 80` | `< 78` | Warning |
+| Server disk almost full | `avg(disk_used_pct, 5m) > 90` | `< 88` | High |
+| Server disk full within a week | `trendline(disk_used_pct, 3d, 7d) > 100`, with 2 days of samples | `< 95` | High |
+| Server memory almost full | `avg(memory_pct, 10m) > 90` | `< 85` | Warning |
+
+Migration 0030 gave the last four to servers from before them; a test
+checks that it and `DEFAULT_TRIGGERS` agree.
 
 A unit test checks that each default parses and reads only metrics the
 sampler records.
 
 ## `GET /api/v2/system/health`
+
+`/history` beside it has `cpu_pct`, `memory_pct` and `disk_used_pct` for the
+last 24 hours, for the page's small lines.
 
 Needs `settings.manage`. `health::snapshot` returns version, uptime, the
 host id, rates, poll lag (p50, p95, p99, max), the result queue

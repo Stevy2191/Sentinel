@@ -1,8 +1,7 @@
 # Phase 2 build plan: problems and alerting
 
-Status: **draft for the owner's review** (written 2026-12-23). Building waits
-until the owner has tried phase 1 (task G4 of the phase 1 plan) and answered
-the questions under "Choices for the owner". Source of truth for scope:
+Status: **building** (started 2026-12-23, after the owner tried phase 1).
+The owner's answers are under "The owner's choices". Source of truth for scope:
 `v2/docs/plan.md` (phase 2 row, D5, D7, D16, D17) and the phase 2 rows of
 `v2/docs/feature-list.md`. The approved page designs are on the owner's
 mockup canvas (pages named in "Page designs" below). Task A0 copies them into
@@ -20,9 +19,11 @@ Same rules as phase 1 (`phase-1-core-model.md`, "How to work this plan").
 The differences:
 
 - Branches are `p2/<task-id>-<short-name>` and PR titles start `P2-XX:`.
-- The owner's standing auto-merge rule from phase 1 (merge when CI is green
-  and the PR is clean, then start the next task) carries over only if the
-  owner says so again for phase 2. Until then, ask before merging.
+- The owner's standing auto-merge rule from phase 1 carries over (confirmed
+  2026-12-23): merge when CI is green and the PR is clean, then start the
+  next task. Post only milestones and blockers.
+- Test installs run the `edge` image, rebuilt on every merge to `v2`: every
+  merge must work and upgrade safely by itself.
 - Migrations: run `ls v2/migrations | tail -1` and take the next free
   number. Two threads may build at once, so claim the number in the PR
   title or in the thread before writing it.
@@ -87,7 +88,7 @@ Statuses: `todo`, `in progress (PR #n)`, `done`, `dropped (reason)`.
 | A1 | Per-address sign-in limit (threat model findings 4 and 5): failed sign-ins per client address per 10 minutes, then 429 with Retry-After, before any hashing | none | todo |
 | A2 | API access off by default: a new `api.use` permission; tokens of users without it are refused; existing admins keep it | none | todo |
 | A3 | Time periods: named periods (business hours, after hours, holidays) with weekly ranges, dates and a time zone; API, audit, `in_period(at)` helper; built-in "Always" and "Business hours" | none | todo |
-| A5 | Sentinel server's own CPU, memory and disk (owner request, 2026-12-23): the self-monitoring sampler also reads the machine's CPU, memory, load and free disk (from `/proc` and the data folders, which works inside the container) and stores them as metrics on the "sentinel" host; System health gets CPU, Memory and Disk tiles with 24 h sparklines; the same numbers feed the Overview server health tiles (E3); default triggers warn at 80 % disk and are high at 90 % (and when the disk fills in under 7 days at the current rate), plus memory over 90 % for 10 minutes | none | todo |
+| A5 | Sentinel server's own CPU, memory and disk (owner request, 2026-12-23): the self-monitoring sampler also reads the machine's CPU, memory, load and free disk (from `/proc` and the data folders, which works inside the container) and stores them as metrics on the "sentinel" host; System health gets CPU, Memory and Disk tiles with 24 h sparklines; the same numbers feed the Overview server health tiles (E3); default triggers warn at 80 % disk and are high at 90 % (and when the disk fills in under 7 days at the current rate), plus memory over 90 % for 10 minutes | none | done |
 | A4 | User groups: groups of users (Network team, Server team, Management) that actions and on-call target; API, audit; shown under Admin > Users and roles | none | todo |
 
 ### B. Problems
@@ -201,36 +202,26 @@ message, keyboard shortcuts, pending changes and on-call rotations are
 **Should** rows. They are listed in the task table so they are not lost,
 but they can slip to phase 3 without blocking the exit test.
 
-## Choices for the owner
+## The owner's choices
 
-1. **Which alert channels ship in phase 2?** The feature list has 18.
-   Suggestion: email, Teams, Webex, ntfy, SMS by email gateway and webhook
-   first (D8). The rest (D9) come after the exit test, or in phase 3 if
-   time runs short.
-2. **Phone calls ("press 1 to acknowledge").** These need a paid voice
-   provider such as Twilio, with a monthly cost. Build them in phase 2, or
-   later? Suggestion: later.
-3. **Nagios side by side.** How should Sentinel learn what Nagios alerted?
-   Options: read Nagios's `nagios.log` alert lines (simplest, works with
-   any Nagios), Livestatus, or a copy of Nagios's emails. Separately,
-   imported Nagios plugin checks need the agent (phase 5). Until then they
-   would come in as "waiting for the agent", unless plugins may run on the
-   Sentinel server itself. Suggestion: read `nagios.log`, and park plugin
-   checks until the agent exists.
-4. **Sign in with Microsoft: where to test it?** It needs an app
-   registration in an Entra tenant. Options: a free Microsoft 365 developer
-   tenant for the homelab first, then your work tenant, or the work tenant
-   straight away. Suggestion: the developer tenant first.
-5. **PRISM.** Is PRISM's side of the connector ready to test against, and
-   should it be phase 2 Must as written, or follow the exit test?
-6. **"Run a script" operations.** Running a script on the server when a
-   problem opens is powerful, and it is risky on a tier-0 system.
-   Suggestion: admins only, scripts only from one folder on the server
-   (`/etc/sentinel/scripts`), off by default, and every run audited.
-7. **Default escalation.** "Tell the team" sends at once. Should it repeat
-   every 30 minutes until someone acknowledges? Suggestion: yes, for High
-   and Disaster only.
+Settled on 2026-12-23.
+
+1. **Alert channels:** email, Teams, Webex, ntfy, SMS by email gateway and
+   webhook first (D8). The rest (D9) come later.
+2. **Phone calls:** later; they need a paid voice provider.
+3. **Nagios side by side:** read Nagios's `nagios.log`. Imported plugin
+   checks wait for the agent (phase 5).
+4. **Sign in with Microsoft:** test in a free developer tenant first, then
+   the work tenant.
+5. **PRISM ticketing (D13):** last, once PRISM's side is ready to test.
+6. **"Run a script" operations:** administrators only, scripts only from one
+   folder on the server (`/etc/sentinel/scripts`), off by default, every run
+   audited.
+7. **Default escalation:** "Tell the team" repeats every 30 minutes until
+   someone acknowledges, for High and Disaster only.
 
 ## Notes for later tasks
 
-(One line per task as it merges.)
+- **A5:** migration 0030. `machine.rs` reads the machine; `GET
+  /system/health/history` gives the last 24 hours for tiles (E3 can use it,
+  but it needs Manage settings).

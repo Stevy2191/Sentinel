@@ -6,6 +6,11 @@ const NAMES: Record<string, string> = {
   loss: 'Packet loss',
   days_left: 'Days left',
   db_size_bytes: 'Database size',
+  cpu_pct: 'CPU',
+  memory_pct: 'Memory',
+  disk_used_pct: 'Disk used',
+  disk_free_bytes: 'Disk free',
+  load_1m: 'Load, 1 minute',
 }
 
 /** `response_time` -> "Response time". */

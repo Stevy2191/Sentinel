@@ -83,3 +83,19 @@ pub async fn value_at(
     .await?;
     Ok(row)
 }
+
+/// The id and unit of a host check's series, if it was ever measured.
+pub async fn series_of(
+    conn: &mut PgConnection,
+    host_id: i64,
+    metric: &str,
+) -> Result<Option<(i64, String)>, StoreError> {
+    Ok(sqlx::query_as(
+        "SELECT id, unit FROM series
+         WHERE host_id = $1 AND service = '' AND metric = $2 AND instance = ''",
+    )
+    .bind(host_id)
+    .bind(metric)
+    .fetch_optional(&mut *conn)
+    .await?)
+}
