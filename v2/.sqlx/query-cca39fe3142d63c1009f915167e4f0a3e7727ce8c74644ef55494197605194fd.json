@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT id, host_id, service, metric, instance FROM series\n         WHERE host_id = ANY($1) AND kind <> 'text' ORDER BY id",
+  "query": "SELECT s.id, s.host_id, s.service, s.metric, s.instance FROM series s\n         JOIN hosts h ON h.id = s.host_id\n         WHERE s.host_id = ANY($1) AND s.kind <> 'text'\n           AND NOT (s.service = '' AND h.check_mode = 'none')\n         ORDER BY s.id",
   "describe": {
     "columns": [
       {
@@ -72,5 +72,5 @@
       false
     ]
   },
-  "hash": "f117e5beabe08b031fe650f4c31fe28b80d239a5d9f549a1b47a5de9752485ea"
+  "hash": "cca39fe3142d63c1009f915167e4f0a3e7727ce8c74644ef55494197605194fd"
 }

@@ -15,7 +15,7 @@ use ipnet::IpNet;
 use sentinel_store::audit::{self, Actor, Change, ChangeAction, Origin};
 use sentinel_store::folders;
 use sentinel_store::hosts::{self, Host, HostFields, NAME_TAKEN};
-use sentinel_store::problems;
+use sentinel_store::problems::{self, ProblemKey};
 use sentinel_store::{Store, StoreError};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -893,6 +893,10 @@ impl Hosts {
     }
 
     /// Replaces a host's fields (not its folder or state).
+    ///
+    /// Taking the host check away closes the problems that came from it and
+    /// drops its last result, so the host does not keep an old error. Its
+    /// past (state changes, closed problems, measured values) stays.
     pub async fn update(
         &self,
         scope: &Scope,
@@ -912,9 +916,28 @@ impl Hosts {
         {
             return Err(not_sentinel());
         }
+        // Asked before the change, while triggers still find its values.
+        let firing = if checked.check_mode == CheckMode::None && before.check_mode != CheckMode::None {
+            crate::triggers::problems_of_host_check(&mut tx, id).await?
+        } else {
+            Vec::new()
+        };
         hosts::update(&mut tx, id, &checked.fields())
             .await
             .map_err(name_taken)?;
+        if checked.check_mode == CheckMode::None && before.check_mode != CheckMode::None {
+            // Nothing will ever close or replace these again.
+            let why = "Host check removed";
+            for (service, trigger) in firing {
+                let key = ProblemKey {
+                    host_id: id,
+                    service: &service,
+                    trigger: &trigger,
+                };
+                problems::close(&mut tx, &key, crate::triggers::now(), why).await?;
+            }
+            problems::clear_service_status(&mut tx, id, "").await?;
+        }
         // Name and folder drive automatic tags.
         crate::tags::autofill(&mut tx, id).await?;
         let after = self.view(&mut tx, id).await?;

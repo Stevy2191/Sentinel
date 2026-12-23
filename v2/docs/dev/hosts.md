@@ -30,7 +30,12 @@ Schema: `migrations/0009_hosts.sql`. Tests:
   there is one). ICMP and TCP need the chosen target; the database checks
   this too (`hosts_check_target`, `hosts_tcp_port`). The scheduler reads these
   columns ([scheduler.md](scheduler.md)); `agent` hosts wait for the
-  agent (phase 5).
+  agent (phase 5). Changing it to `none` (`Hosts::update`) closes the host
+  check's open problem and those of triggers that read its values
+  (`triggers::problems_of_host_check`) with "Host check removed", and
+  deletes its `check_status` row; state changes, closed problems and
+  measured values stay. Migration 0029 closed the own problem and deleted the row for
+  hosts changed before that.
 - **Notes and links:** notes are Markdown up to 20,000 characters, shown
   through `markdown::render` (raw HTML becomes text, then `ammonia`; links
   only http, https and mailto). Views carry both `notes` and `notes_html`;

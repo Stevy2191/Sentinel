@@ -285,8 +285,11 @@ pub struct SeriesName {
 pub async fn series_of(conn: &mut PgConnection, host_ids: &[i64]) -> Result<Vec<SeriesName>, StoreError> {
     Ok(sqlx::query_as!(
         SeriesName,
-        "SELECT id, host_id, service, metric, instance FROM series
-         WHERE host_id = ANY($1) AND kind <> 'text' ORDER BY id",
+        "SELECT s.id, s.host_id, s.service, s.metric, s.instance FROM series s
+         JOIN hosts h ON h.id = s.host_id
+         WHERE s.host_id = ANY($1) AND s.kind <> 'text'
+           AND NOT (s.service = '' AND h.check_mode = 'none')
+         ORDER BY s.id",
         host_ids
     )
     .fetch_all(&mut *conn)

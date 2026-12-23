@@ -233,3 +233,60 @@ async fn existing_hosts_get_a_kind() -> Result<()> {
     }
     Ok(db.drop_db().await?)
 }
+
+/// Migration 0029 clears what a host check left behind on hosts that no
+/// longer have one, and nothing else.
+#[tokio::test]
+async fn old_host_check_results_are_cleared() -> Result<()> {
+    let Some(db) = TestDb::new().await? else {
+        return Ok(());
+    };
+    db.store.migrate().await?;
+    let pool = db.store.pool();
+    for (name, mode) in [("www", "none"), ("core-sw-01", "icmp")] {
+        let id: i64 = sqlx::query_scalar(
+            "INSERT INTO hosts (folder_id, name, address, check_mode)
+             VALUES (1, $1, '10.20.0.2', $2) RETURNING id",
+        )
+        .bind(name)
+        .bind(mode)
+        .fetch_one(pool)
+        .await?;
+        for service in ["", "HTTP"] {
+            sqlx::query(
+                "INSERT INTO check_status (host_id, service, state, state_type, output, status)
+                 VALUES ($1, $2, 'CRITICAL', 'hard', 'old', '{}')",
+            )
+            .bind(id)
+            .bind(service)
+            .execute(pool)
+            .await?;
+            sqlx::query(
+                "INSERT INTO problems (host_id, service, severity, output, opened_at, last_change_at)
+                 VALUES ($1, $2, 'high', 'old', now(), now())",
+            )
+            .bind(id)
+            .bind(service)
+            .execute(pool)
+            .await?;
+        }
+    }
+    sqlx::raw_sql(include_str!(
+        "../../../migrations/0029_no_host_check_leftovers.sql"
+    ))
+    .execute(pool)
+    .await?;
+    for sql in [
+        "SELECT h.name || '/' || c.service FROM check_status c JOIN hosts h ON h.id = c.host_id ORDER BY 1",
+        "SELECT h.name || '/' || p.service FROM problems p JOIN hosts h ON h.id = p.host_id
+         WHERE p.closed_at IS NULL ORDER BY 1",
+    ] {
+        let left: Vec<String> = sqlx::query_scalar(sql).fetch_all(pool).await?;
+        assert_eq!(left, ["core-sw-01/", "core-sw-01/HTTP", "www/HTTP"]);
+    }
+    let changes: i64 = sqlx::query_scalar("SELECT count(*) FROM state_changes")
+        .fetch_one(pool)
+        .await?;
+    assert_eq!(changes, 4, "the past stays");
+    Ok(db.drop_db().await?)
+}

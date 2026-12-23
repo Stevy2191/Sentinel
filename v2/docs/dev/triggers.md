@@ -67,7 +67,9 @@ stops it too):
    is enabled.
 2. `Resolver` finds each `MetricRef`'s series: the trigger's service,
    then the host check (`''`), then the only service that has it; other
-   hosts are found by name. Text series are skipped.
+   hosts are found by name. Text series are skipped, and so are the host
+   check's series on a host whose check mode is `none`: they get no new
+   values.
 3. `load_samples` reads, per series, the larger of the time window and
    the sample count that `Expr::needs()` asks for (both expressions).
 4. `decide(firing, fires, recovers)` (pure, unit tested): not firing →

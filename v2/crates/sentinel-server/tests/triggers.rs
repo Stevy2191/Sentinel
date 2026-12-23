@@ -440,3 +440,55 @@ async fn the_tester_replays_recorded_data() -> Result<()> {
     assert!(text.contains("expression") && text.contains("days"), "{text}");
     Ok(())
 }
+
+#[tokio::test]
+async fn triggers_let_go_of_a_host_check_that_was_taken_away() -> Result<()> {
+    let Some(db) = TestDb::migrated().await? else {
+        return Ok(());
+    };
+    let mut c = Client::new(&db).await?;
+    let h = c
+        .host(json!({"folder_id": 1, "name": "www", "address": "10.20.1.42"}))
+        .await?;
+    let t0 = 1_800_000_000;
+    record(&db, h, "", "loss", t0, &[100.0]).await?;
+    record(&db, h, "Web", "response_time", t0, &[9.0]).await?;
+    let mut ids = Vec::new();
+    for (name, expression) in [
+        ("Losing replies", "last(loss) > 50"),
+        ("Slow", "last(response_time) > 5"),
+    ] {
+        let made = c
+            .ok(
+                "POST",
+                &format!("/api/v2/hosts/{h}/triggers"),
+                Some(json!({"name": name, "expression": expression, "severity": "high"})),
+            )
+            .await?;
+        let id = made["id"].as_i64().ok_or_else(|| anyhow!("no id"))?;
+        assert_eq!(
+            evaluate_one(&db.store, &trigger(&db, id).await?, t0).await?,
+            Decision::Opened,
+            "{name}"
+        );
+        ids.push(id);
+    }
+
+    c.ok(
+        "PUT",
+        &format!("/api/v2/hosts/{h}"),
+        Some(json!({"name": "www", "address": "10.20.1.42", "check_mode": "none"})),
+    )
+    .await?;
+    assert_eq!(open(&db, h, "Losing replies").await?, None);
+    assert_eq!(last_close(&db, h, "Losing replies").await?, "Host check removed");
+    assert!(open(&db, h, "Slow").await?.is_some(), "it reads a service");
+    // The old values do not open it again.
+    assert_eq!(
+        evaluate_one(&db.store, &trigger(&db, ids[0]).await?, t0 + 60).await?,
+        Decision::Unknown
+    );
+    assert_eq!(open(&db, h, "Losing replies").await?, None);
+    db.drop_db().await?;
+    Ok(())
+}

@@ -12,7 +12,8 @@
 //! 3. buffers the measured values and writes them with `COPY` at most every
 //!    second or every 5,000 rows.
 //!
-//! Results for paused or disabled hosts are dropped (#30). A full channel
+//! Results for paused or disabled hosts are dropped (#30), and so are host
+//! check results of hosts without a host check. A full channel
 //! refuses [`Ingest::submit`] (counted) or makes [`Ingest::submit_wait`]
 //! wait: that is the back-pressure. Developer notes: `v2/docs/dev/ingest.md`.
 
@@ -280,6 +281,8 @@ pub enum Skipped {
     NoHost,
     /// The host is paused or disabled (#30).
     NotEnabled,
+    /// A host verdict for a host that has no host check (any more).
+    NoHostCheck,
     /// A host verdict for a service, or the other way round.
     Mismatch,
 }
@@ -327,6 +330,10 @@ impl Judge {
         };
         if host.state != "enabled" {
             return Ok(Err(Skipped::NotEnabled));
+        }
+        // A check that was still running when the host check was taken away.
+        if r.service.is_empty() && host.check_mode == "none" {
+            return Ok(Err(Skipped::NoHostCheck));
         }
         let mut cfg = self.config(&mut tx, r.host_id).await?;
         if r.passive {

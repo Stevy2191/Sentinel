@@ -12,7 +12,7 @@ scheduler (D4) / agents (D8)
       ▼
 Ingest::submit ──► bounded channel (10,000) ──► one worker
                                                   ├─ Judge::result  (one transaction per result)
-                                                  │    lock host, skip if not enabled (#30)
+                                                  │    lock host, skip if not enabled (#30) or a host check it no longer has
                                                   │    load check_status + open problem
                                                   │    sentinel_state::step
                                                   │    events -> problems rows, save check_status
@@ -41,7 +41,7 @@ Ingest::submit ──► bounded channel (10,000) ──► one worker
 
 | Table | What |
 | --- | --- |
-| `check_status` | The engine's state per check: `(host_id, service)` key, `""` = host check. `state`, `state_type`, `output`, `last_check` for queries; `status` holds the whole serialized `Status`. Written only by the engine, never by config saves (#33). Deleted with the host, and on pause or disable |
+| `check_status` | The engine's state per check: `(host_id, service)` key, `""` = host check. `state`, `state_type`, `output`, `last_check` for queries; `status` holds the whole serialized `Status`. Written only by the engine, never by config saves (#33). Deleted with the host, on pause or disable, and (the host check's row) when the check mode becomes `none` |
 | `problems` | One row per problem, kept forever. `(host_id, service, trigger)`; `trigger = ''` is the check's own state (triggers arrive in phase 2). A partial unique index allows one open problem per key (#24); opening again bumps `times_fired`. `announced` = people were told, `held` = latest change not told yet. `closed_at` + `close_note` when closed |
 
 Open problems are the truth (#23): before each step the engine's
