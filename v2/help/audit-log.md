@@ -10,7 +10,7 @@ Sentinel keeps two records of what happens to it.
 
 Both are kept forever. Passwords and other secrets never appear in either:
 when a password changes, the history shows that it changed, with the
-values shown as `[redacted]`.
+values left out (`[redacted]` in an export).
 
 ## Reading it
 
@@ -26,9 +26,17 @@ whole of Sentinel, so an account limited to some sites cannot open it.
   someone was not allowed to do.
 - **When** starts at the last 7 days. Choose "everything" for the rest.
 
+**Detail** says what happened in a few words: a setting's new value, the
+folder a host moved to, or why a sign-in failed. "Password accepted, second
+step next" means the password was right and Sentinel then asked for the
+passkey or code; "Second step passed" follows when that was right too.
+Folders, roles and tags show the name they had at the time, even if they
+were renamed or deleted since.
+
 Click an action for the whole entry, with every field that changed, before
 and after. **Export CSV** downloads what the filters match (the newest
-100,000 entries at most); the download is recorded too.
+100,000 entries at most) exactly as recorded, with ids; the download is
+recorded too.
 
 A host's own changes are also on its page, under History.
 
