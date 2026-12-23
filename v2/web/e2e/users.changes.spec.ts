@@ -59,6 +59,16 @@ test('a person and a role are added, changed and taken away', async ({ page }) =
   await dialog.getByRole('button', { name: 'Delete…' }).click()
   await dialog.getByRole('button', { name: 'Delete role' }).click()
   await expect(dialog.getByRole('alert')).toContainText('Someone still has this role')
+  await dialog.getByRole('button', { name: 'Cancel' }).click()
+  await expect(dialog).toBeHidden()
+
+  // Turned off, they can be deleted. Nobody else can.
+  await page.getByRole('tab', { name: /^People/ }).click()
+  await expect(people.getByRole('button', { name: /^Delete/ })).toHaveCount(1)
+  await people.getByRole('button', { name: 'Delete srivera' }).click()
+  await dialog.getByRole('button', { name: 'Delete person' }).click()
+  await expect(page.getByText('srivera is deleted')).toBeVisible()
+  await expect(sam).toHaveCount(0)
 })
 
 test('an invitation needs mail', async ({ page }) => {

@@ -162,6 +162,25 @@ export function PasswordDialog({ person, onClose }: { person: Person; onClose: (
   )
 }
 
+export function DeletePerson({ person, onClose }: { person: Person; onClose: () => void }) {
+  const client = useQueryClient()
+  const guard = useStepUp()
+  const toast = useToast()
+  const remove = useMutation({
+    mutationFn: () => guard(() => api('DELETE', `/users/${person.id}`)),
+    onSuccess: async () => {
+      await Promise.all(['users', 'roles'].map((key) => client.invalidateQueries({ queryKey: [key] })))
+      onClose()
+      toast.push({ kind: 'success', title: `${person.username} is deleted` })
+    },
+  })
+  return (
+    <Confirm title={`Delete ${person.display_name || person.username}?`} action="Delete person" busy={remove.isPending} error={remove.error} onConfirm={() => remove.mutate()} onClose={onClose}>
+      Their account, passkeys, API tokens and access are removed, and someone else can have the user name {person.username}. The audit log still shows what they did. This cannot be undone.
+    </Confirm>
+  )
+}
+
 export function SecondStepDialog({ person, onClose }: { person: Person; onClose: () => void }) {
   const client = useQueryClient()
   const guard = useStepUp()

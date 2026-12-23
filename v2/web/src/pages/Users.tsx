@@ -5,12 +5,12 @@ import { ErrorState } from '../feedback/ErrorState'
 import { Button, Tabs } from '../ui'
 import { useHostGroups, usePeople, usePermissions, useRoles, type Person, type Role } from '../users/access'
 import { AddPerson } from '../users/AddPerson'
-import { EditPerson, PasswordDialog, SecondStepDialog } from '../users/EditPerson'
+import { DeletePerson, EditPerson, PasswordDialog, SecondStepDialog } from '../users/EditPerson'
 import { PeopleTab } from '../users/PeopleTab'
 import { DeleteRole, RoleDialog } from '../users/RoleDialogs'
 import { RolesTab } from '../users/RolesTab'
 
-type Dialog = { kind: 'add' | 'new-role' } | { kind: 'edit' | 'password' | 'second-step'; person: Person } | { kind: 'edit-role' | 'delete-role'; role: Role }
+type Dialog = { kind: 'add' | 'new-role' } | { kind: 'edit' | 'password' | 'second-step' | 'delete'; person: Person } | { kind: 'edit-role' | 'delete-role'; role: Role }
 
 /** Who can sign in, what they may do and where. */
 export function Users() {
@@ -58,7 +58,7 @@ export function Users() {
         ) : tab === 'roles' ? (
           <RolesTab roles={roles.data} permissions={permissions.data} groups={groups.data} onEdit={(role) => setDialog({ kind: 'edit-role', role })} />
         ) : (
-          <PeopleTab roles={roles.data} onEdit={(person) => setDialog({ kind: 'edit', person })} />
+          <PeopleTab roles={roles.data} onEdit={(person) => setDialog({ kind: 'edit', person })} onDelete={(person) => setDialog({ kind: 'delete', person })} />
         )}
       </Tabs>
       <section className="rounded-xl border border-line bg-surface p-5 text-sm">
@@ -80,6 +80,7 @@ export function Users() {
       )}
       {dialog?.kind === 'password' && <PasswordDialog person={dialog.person} onClose={close} />}
       {dialog?.kind === 'second-step' && <SecondStepDialog person={dialog.person} onClose={close} />}
+      {dialog?.kind === 'delete' && <DeletePerson person={dialog.person} onClose={close} />}
       {ready && dialog?.kind === 'new-role' && <RoleDialog permissions={permissions.data} groups={groups.data} onClose={close} onDelete={close} />}
       {ready && dialog?.kind === 'edit-role' && <RoleDialog role={dialog.role} permissions={permissions.data} groups={groups.data} onClose={close} onDelete={() => setDialog({ kind: 'delete-role', role: dialog.role })} />}
       {dialog?.kind === 'delete-role' && <DeleteRole role={dialog.role} onClose={close} />}

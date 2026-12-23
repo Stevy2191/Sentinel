@@ -422,6 +422,9 @@ pub async fn list(
              ON c.id = CASE WHEN jsonb_typeof(a.detail->'change_id') = 'number'
                             THEN (a.detail->>'change_id')::bigint END
            LEFT JOIN users u ON a.target_type IN ('user', 'user_access') AND u.id::text = a.target_id
+           LEFT JOIN config_changes du
+             ON a.target_type IN ('user', 'user_access') AND du.object_type = 'user'
+            AND du.object_id = a.target_id AND du.action = 'delete'
            LEFT JOIN hosts th ON a.target_type = 'host' AND th.id::text = a.target_id
            LEFT JOIN folders tf ON a.target_type = 'folder' AND tf.id::text = a.target_id
            LEFT JOIN hosts h ON a.target_type IN ('service', 'host_setting')
@@ -430,7 +433,8 @@ pub async fn list(
                SELECT concat_ws(' on ', coalesce(c.after->>'name', c.before->>'name',
                                                  c.after->>'key', c.before->>'key',
                                                  c.after->>'username', a.detail->>'host',
-                                                 a.detail->>'name', u.username, th.name, tf.name),
+                                                 a.detail->>'name', u.username,
+                                                 du.before->>'username', th.name, tf.name),
                                 h.name) AS name) n
            WHERE ($1::bigint IS NULL OR a.chain_seq < $1)
              AND ($2::text[] IS NULL OR split_part(a.action, '.', 1) = ANY($2))

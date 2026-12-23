@@ -26,7 +26,7 @@ use crate::roles::{
 pub fn user_routes() -> Router<AppState> {
     Router::new()
         .route("/", get(list_users).post(create_user))
-        .route("/{id}", put(update_user))
+        .route("/{id}", put(update_user).delete(delete_user))
         .route("/{id}/access", put(set_access))
         .route("/{id}/password", post(reset_password))
         .route("/{id}/second-step/reset", post(reset_second_step))
@@ -54,6 +54,7 @@ fn role_error(e: RoleError) -> ApiError {
         | RoleError::BuiltIn
         | RoleError::InUse
         | RoleError::LastAdmin
+        | RoleError::StillOn
         | RoleError::Yourself => ApiError::Conflict(e.to_string()),
         RoleError::Account(e) => account_error(e),
         RoleError::TooMuch => ApiError::Forbidden,
@@ -394,6 +395,25 @@ pub async fn update_user(
             .await
             .map_err(role_error)?,
     ))
+}
+
+/// Deletes an account that is turned off, with its passkeys, API tokens and
+/// access. Its username is free again; the audit log keeps what it did.
+#[utoipa::path(delete, path = "/api/v2/users/{id}", tag = "users",
+    params(("id" = i64, Path, description = "User id")),
+    responses((status = 204), (status = 403, body = super::ErrorBody),
+              (status = 404, body = super::ErrorBody), (status = 409, body = super::ErrorBody)))]
+pub async fn delete_user(
+    State(state): State<AppState>,
+    caller: Caller,
+    Path(id): Path<i64>,
+) -> Result<StatusCode, ApiError> {
+    may_change(&caller)?;
+    Roles::new(state.store)
+        .delete_user(&caller.access, id, &caller.actor(), &caller.origin())
+        .await
+        .map_err(role_error)?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 /// Gives someone else a new password, which they must change at the next
