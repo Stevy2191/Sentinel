@@ -44,6 +44,21 @@ pub struct ActiveSession {
     pub mfa_age_seconds: Option<i64>,
 }
 
+/// One of a user's sessions, for their list of signed-in browsers.
+#[derive(Debug, Clone)]
+pub struct SessionRow {
+    /// Session id.
+    pub id: i64,
+    /// Signed in at (UTC, RFC 3339).
+    pub created_at: String,
+    /// Last used (kept to the minute).
+    pub last_seen_at: String,
+    /// Address it was created from.
+    pub source_ip: Option<IpAddr>,
+    /// The browser's user agent.
+    pub user_agent: Option<String>,
+}
+
 /// Creates a session; returns its id.
 pub async fn insert(conn: &mut PgConnection, new: &NewSession<'_>) -> Result<i64, StoreError> {
     let ip = new.source_ip.map(ipnet::IpNet::from);
@@ -132,6 +147,77 @@ impl Store {
             .execute(self.pool())
             .await?;
         Ok(())
+    }
+
+    /// A user's sessions that are still valid and past the second step,
+    /// last used first.
+    pub async fn user_sessions(
+        &self,
+        user_id: i64,
+        idle_seconds: i64,
+    ) -> Result<Vec<SessionRow>, StoreError> {
+        let rows = sqlx::query!(
+            r#"SELECT s.id, s.source_ip, s.user_agent,
+                      to_char(s.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS "created_at!",
+                      to_char(s.last_seen_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS "last_seen_at!"
+               FROM sessions s JOIN users u ON u.id = s.user_id
+               WHERE s.user_id = $1
+                 AND NOT s.mfa_pending
+                 AND s.expires_at > now()
+                 AND ($2::bigint = 0 OR s.last_seen_at > now() - make_interval(secs => $2::bigint::double precision))
+                 AND s.token_version = u.token_version
+               ORDER BY s.last_seen_at DESC, s.id DESC
+               LIMIT 100"#,
+            user_id,
+            idle_seconds,
+        )
+        .fetch_all(self.pool())
+        .await?;
+        Ok(rows
+            .into_iter()
+            .map(|r| SessionRow {
+                id: r.id,
+                created_at: r.created_at,
+                last_seen_at: r.last_seen_at,
+                source_ip: r.source_ip.map(|n| n.addr()),
+                user_agent: r.user_agent,
+            })
+            .collect())
+    }
+
+    /// Whether a session could still be used, without counting as use.
+    pub async fn session_is_valid(&self, id: i64, idle_seconds: i64) -> Result<bool, StoreError> {
+        Ok(sqlx::query_scalar!(
+            r#"SELECT EXISTS (
+                   SELECT 1 FROM sessions s JOIN users u ON u.id = s.user_id
+                   WHERE s.id = $1 AND NOT s.mfa_pending AND s.expires_at > now()
+                     AND ($2::bigint = 0 OR s.last_seen_at > now() - make_interval(secs => $2::bigint::double precision))
+                     AND s.token_version = u.token_version AND NOT u.disabled) AS "valid!""#,
+            id,
+            idle_seconds,
+        )
+        .fetch_one(self.pool())
+        .await?)
+    }
+
+    /// Ends one session if it belongs to the user.
+    pub async fn delete_own_session(&self, user_id: i64, id: i64) -> Result<bool, StoreError> {
+        let done = sqlx::query!("DELETE FROM sessions WHERE id = $1 AND user_id = $2", id, user_id)
+            .execute(self.pool())
+            .await?;
+        Ok(done.rows_affected() == 1)
+    }
+
+    /// Ends every session of a user but one; returns how many.
+    pub async fn delete_other_sessions(&self, user_id: i64, keep: i64) -> Result<u64, StoreError> {
+        let done = sqlx::query!(
+            "DELETE FROM sessions WHERE user_id = $1 AND id <> $2",
+            user_id,
+            keep
+        )
+        .execute(self.pool())
+        .await?;
+        Ok(done.rows_affected())
     }
 
     /// Ends one session.

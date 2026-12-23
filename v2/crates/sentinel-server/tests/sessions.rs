@@ -45,6 +45,7 @@ fn state(db: &TestDb) -> Result<AppState> {
         trusted_proxies: default_trusted_proxies().into(),
         checks: None,
         push: sentinel_server::push::PushIntake::default(),
+        live: sentinel_server::live::Live::default(),
     })
 }
 
@@ -505,5 +506,129 @@ async fn changing_the_password_ends_other_sessions() -> Result<()> {
     let ok = sign_in(&state, "ops", "a brand new long password").await?;
     assert_eq!(ok.status, StatusCode::OK);
     db.drop_db().await?;
+    Ok(())
+}
+
+fn with_method(mut req: Request<Body>, method: &str) -> Result<Request<Body>> {
+    *req.method_mut() = method.parse()?;
+    Ok(req)
+}
+
+#[tokio::test]
+async fn own_sessions_are_listed_and_ended() -> Result<()> {
+    let Some(db) = TestDb::migrated().await? else {
+        return Ok(());
+    };
+    let state = state(&db)?;
+    add_user(&state, "noc", false).await?;
+    add_user(&state, "other", false).await?;
+    let mine = signed_in(&state, "noc").await?;
+    let laptop = signed_in(&state, "noc").await?;
+    let phone = signed_in(&state, "noc").await?;
+    let theirs = signed_in(&state, "other").await?;
+    // Waiting for the second step: not signed in yet, so not listed.
+    sign_in(&state, "noc", PASSWORD).await?;
+
+    let peer = "10.20.1.50:40000";
+    let list = async |cookie: &str| -> Result<Vec<Value>> {
+        let r = call(
+            app(state.clone()),
+            peer,
+            get_req("/api/v2/auth/sessions", Some(cookie))?,
+        )
+        .await?;
+        assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+        Ok(serde_json::from_value(r.body)?)
+    };
+    let all = list(&mine).await?;
+    assert_eq!(all.len(), 3, "{all:?}");
+    assert_eq!(all.iter().filter(|s| s["current"] == true).count(), 1);
+    assert_eq!(all[0]["user_agent"], "test browser");
+    assert_eq!(all[0]["source_ip"], "10.20.1.50");
+    let id_of = async |cookie: &str| -> Result<i64> {
+        let all = list(cookie).await?;
+        let own = all.iter().find(|s| s["current"] == true);
+        Ok(own.and_then(|s| s["id"].as_i64()).unwrap_or_default())
+    };
+
+    let end = async |id: i64| -> Result<StatusCode> {
+        let req = with_method(
+            get_req(&format!("/api/v2/auth/sessions/{id}"), Some(&mine))?,
+            "DELETE",
+        )?;
+        Ok(call(app(state.clone()), peer, req).await?.status)
+    };
+    assert_eq!(end(id_of(&laptop).await?).await?, StatusCode::NO_CONTENT);
+    assert_eq!(me(&state, &laptop).await?, StatusCode::UNAUTHORIZED);
+    // Someone else's session is "not found".
+    assert_eq!(end(id_of(&theirs).await?).await?, StatusCode::NOT_FOUND);
+
+    let r = call(
+        app(state.clone()),
+        peer,
+        post("/api/v2/auth/sign-out-others", Some(&mine), &json!({}))?,
+    )
+    .await?;
+    assert_eq!(r.status, StatusCode::NO_CONTENT);
+    assert_eq!(me(&state, &phone).await?, StatusCode::UNAUTHORIZED);
+    assert_eq!(me(&state, &mine).await?, StatusCode::OK);
+    assert_eq!(me(&state, &theirs).await?, StatusCode::OK);
+    Ok(())
+}
+
+#[tokio::test]
+async fn preferences_are_kept_per_user_and_checked() -> Result<()> {
+    let Some(db) = TestDb::migrated().await? else {
+        return Ok(());
+    };
+    let state = state(&db)?;
+    add_user(&state, "noc", false).await?;
+    add_user(&state, "other", false).await?;
+    let mine = signed_in(&state, "noc").await?;
+    let theirs = signed_in(&state, "other").await?;
+    let peer = "10.20.1.50:40000";
+    let change = async |body: Value| -> Result<Reply> {
+        let req = with_method(post("/api/v2/auth/preferences", Some(&mine), &body)?, "PATCH")?;
+        call(app(state.clone()), peer, req).await
+    };
+    let prefs = async |cookie: &str| -> Result<Value> {
+        let r = call(
+            app(state.clone()),
+            peer,
+            get_req("/api/v2/auth/me", Some(cookie))?,
+        )
+        .await?;
+        Ok(r.body["preferences"].clone())
+    };
+    assert_eq!(prefs(&mine).await?["theme"], Value::Null);
+
+    let r =
+        change(json!({"theme": "light", "time_zone": "America/Chicago", "closed_groups": ["Admin"]})).await?;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    // Only what was sent changes; null goes back to the default.
+    let r = change(json!({"time_zone": null, "start_page": "/problems", "fun": false})).await?;
+    assert_eq!(
+        r.body,
+        json!({"theme": "light", "time_zone": null, "start_page": "/problems", "fun": false, "closed_groups": ["Admin"]})
+    );
+    assert_eq!(prefs(&mine).await?, r.body);
+    assert_eq!(prefs(&theirs).await?["theme"], Value::Null);
+
+    for (bad, field) in [
+        (json!({"time_zone": "Mars/Olympus"}), "time_zone"),
+        (json!({"start_page": "https://evil.example"}), "start_page"),
+        (json!({"closed_groups": [""]}), "closed_groups"),
+    ] {
+        let r = change(bad).await?;
+        assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert!(r.body["error"]["fields"][field].is_string(), "{}", r.body);
+    }
+    assert!(change(json!({"theme": "pink"})).await?.status.is_client_error());
+
+    // Something a later version stored never locks anyone out.
+    sqlx::query("UPDATE users SET preferences = '{\"theme\": \"sepia\"}'")
+        .execute(state.store.pool())
+        .await?;
+    assert_eq!(prefs(&mine).await?["theme"], Value::Null);
     Ok(())
 }

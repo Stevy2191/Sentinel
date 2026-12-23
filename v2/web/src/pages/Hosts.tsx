@@ -1,0 +1,210 @@
+import { useMemo, useState } from 'react'
+import { keepPreviousData, useMutation, useQuery } from '@tanstack/react-query'
+import { Link } from 'react-router'
+import { api } from '../api/client'
+import { PageHeader } from '../app/PageHeader'
+import { can, useMe } from '../auth/session'
+import { EmptyState } from '../feedback/EmptyState'
+import { BulkEditDialog } from '../inventory/BulkEditDialog'
+import { useHiddenColumns } from '../list/columns'
+import { ColumnPicker, DataTable, type DataColumn } from '../list/DataTable'
+import { SearchFilter, SelectFilter, SiteFilter } from '../list/Filters'
+import { listQuery, useListState, writeList } from '../list/list-state'
+import { SavedViews } from '../list/SavedViews'
+import { TagFilter } from '../list/TagFilter'
+import { LIVE } from '../live/live'
+import { HoverGraph } from '../status/HoverGraph'
+import { ServiceCounts } from '../status/ServiceCounts'
+import { StateBadge } from '../status/StateBadge'
+import type { HostStatus, PageOf } from '../status/types'
+import { Time } from '../time/Time'
+import { Button, buttonClass, useToast } from '../ui'
+
+/** The most hosts one bulk edit takes. */
+const MAX_BULK = 1_000
+const FILTERS = ['q', 'state', 'folder_id', 'tag', 'group'] as const
+const SORTS = ['state', 'name', 'address', 'site', 'since']
+const STATES = [
+  { value: 'down,unreachable', label: 'not up' },
+  { value: 'down', label: 'down' },
+  { value: 'unreachable', label: 'unreachable' },
+  { value: 'up', label: 'up' },
+  { value: 'pending', label: 'pending' },
+  { value: 'none', label: 'no host check' },
+  { value: 'paused', label: 'paused' },
+  { value: 'disabled', label: 'disabled' },
+]
+
+const COLUMNS: DataColumn<HostStatus>[] = [
+  { key: 'state', header: 'State', sortable: true, fixed: true, className: 'w-32', render: (h) => <StateBadge of="host" state={h.state} soft={h.soft} services={h.services} /> },
+  {
+    key: 'name',
+    header: 'Host',
+    sortable: true,
+    fixed: true,
+    render: (h) => (
+      <HoverGraph of={{ host: h.id }}>
+        <Link to={`/services?host_id=${h.id}`} className="font-medium text-brand hover:underline">
+          {h.name}
+        </Link>
+      </HoverGraph>
+    ),
+  },
+  { key: 'address', header: 'Address', sortable: true, render: (h) => <Address host={h} /> },
+  { key: 'site', header: 'Site', sortable: true, render: (h) => h.site?.name ?? '—' },
+  { key: 'services', header: 'Services', render: (h) => <ServiceCounts of={h.services} /> },
+  { key: 'since', header: 'Since', sortable: true, render: (h) => (h.since ? <Time at={h.since} style="relative" /> : '—') },
+  { key: 'last_check', header: 'Checked', render: (h) => <span className="text-muted">{h.last_check ? <Time at={h.last_check} style="relative" /> : '—'}</span> },
+  { key: 'output', header: 'Output', className: 'min-w-64', render: (h) => <span className="line-clamp-2 break-words">{h.output || '—'}</span> },
+  {
+    key: 'labels',
+    header: 'Labels',
+    render: (h) => (
+      <span className="flex flex-wrap gap-1">
+        {h.labels.length === 0 && '—'}
+        {h.labels.map((l) => (
+          <span key={l} className="rounded-full bg-raised px-2 py-0.5 text-xs">
+            {l}
+          </span>
+        ))}
+      </span>
+    ),
+  },
+]
+
+/** The address, linked to the device's own web page if it has one. */
+function Address({ host }: { host: HostStatus }) {
+  const text = host.address ?? host.dns_name
+  if (!text) return '—'
+  if (!host.web_link) return <span className="font-mono text-xs">{text}</span>
+  return (
+    <a href={host.web_link} target="_blank" rel="noopener noreferrer" title={`Open ${host.web_link} in a new tab`} className="font-mono text-xs hover:text-brand hover:underline">
+      {text}
+      <span className="sr-only"> (opens the device’s web page in a new tab)</span>
+    </a>
+  )
+}
+
+export function Hosts() {
+  const { state, setFilters, setSort, setPage, setAll } = useListState(FILTERS, SORTS)
+  const { hidden, toggle } = useHiddenColumns('hosts', ['last_check', 'output'])
+  const toast = useToast()
+  const mayEdit = can(useMe(), 'inventory.edit')
+  const [selected, setSelected] = useState<ReadonlySet<number>>(new Set())
+  const [editing, setEditing] = useState(false)
+  // By site unless they say otherwise; the site with the worst host is first.
+  const grouped = state.filters.group !== 'none'
+  const query = listQuery({ ...state, filters: { ...state.filters, group: grouped ? 'site' : '' } })
+  const hosts = useQuery({
+    queryKey: ['status', 'hosts', query],
+    queryFn: ({ signal }) => api<PageOf<HostStatus>>('GET', `/status/hosts?${query}`, undefined, signal),
+    placeholderData: keepPreviousData,
+    meta: LIVE,
+  })
+  const current = useMemo(() => writeList(state).toString(), [state])
+  const filtered = Object.entries(state.filters).some(([k, v]) => k !== 'group' && v)
+  const total = hosts.data?.total ?? 0
+  const everything = useMutation({
+    mutationFn: async () => {
+      const ids: number[] = []
+      for (let offset = 0; offset < Math.min(total, MAX_BULK); offset += 500) {
+        const params = writeList(state)
+        params.delete('group')
+        const page = await api<PageOf<HostStatus>>('GET', `/status/hosts?${params}&limit=500&offset=${offset}`)
+        ids.push(...page.items.map((h) => h.id))
+      }
+      return ids
+    },
+    onSuccess: (ids) => setSelected(new Set(ids)),
+    onError: (e) => toast.push({ kind: 'error', title: 'Could not select all hosts', detail: e.message }),
+  })
+  return (
+    <div className="flex h-full flex-col gap-4">
+      <PageHeader title="Hosts" detail={hosts.data?.total.toLocaleString('en-US')} actions={
+          mayEdit && (
+            <Link to="/config/hosts/new" className={buttonClass('primary')}>
+              Add device
+            </Link>
+          )
+        }
+      />
+      <div className="flex flex-wrap items-center gap-2" role="search" aria-label="Filter the hosts">
+        <SearchFilter value={state.filters.q} onChange={(q) => setFilters({ q })} placeholder="Name, address or label" />
+        <SelectFilter label="State" value={state.filters.state} onChange={(v) => setFilters({ state: v })} options={STATES} />
+        <SiteFilter value={state.filters.folder_id} onChange={(v) => setFilters({ folder_id: v })} />
+        <TagFilter value={state.filters.tag} onChange={(v) => setFilters({ tag: v })} />
+        <div className="flex flex-wrap gap-2 sm:ml-auto">
+          <SelectFilter label="Group by" none="site" value={state.filters.group} onChange={(v) => setFilters({ group: v })} options={[{ value: 'none', label: 'nothing' }]} />
+          <ColumnPicker columns={COLUMNS} hidden={hidden} onToggle={toggle} />
+          <SavedViews page="hosts" current={current} onPick={setAll} />
+        </div>
+      </div>
+      <div className="min-h-72 flex-1">
+        <DataTable
+          label="Hosts"
+          noun="hosts"
+          columns={COLUMNS}
+          // The headings say it already.
+          hidden={grouped ? [...hidden, 'site'] : hidden}
+          rows={hosts.data?.items}
+          total={hosts.data?.total}
+          rowKey={(h) => h.id}
+          sort={state.sort}
+          onSort={setSort}
+          page={state.page}
+          onPage={setPage}
+          error={hosts.error}
+          onRetry={() => void hosts.refetch()}
+          stale={hosts.isPlaceholderData}
+          groupOf={grouped ? (h) => ({ key: h.site?.id ?? 0, name: h.site?.name ?? 'No site', total: h.group_total }) : undefined}
+          selection={mayEdit ? { selected, onChange: setSelected, nameOf: (id) => hosts.data?.items.find((h) => h.id === id)?.name ?? '' } : undefined}
+          actions={
+            <>
+              {selected.size > 0 && (
+                <>
+                  <span className="tabular-nums">{selected.size.toLocaleString('en-US')} selected</span>
+                  {selected.size < total && total <= MAX_BULK && (
+                    <Button size="sm" variant="ghost" busy={everything.isPending} onClick={() => everything.mutate()}>
+                      Select all {total.toLocaleString('en-US')}
+                    </Button>
+                  )}
+                  <Button size="sm" variant="ghost" onClick={() => setSelected(new Set())}>
+                    Clear
+                  </Button>
+                </>
+              )}
+              {mayEdit && (
+                <Button size="sm" disabled={selected.size === 0 || selected.size > MAX_BULK} title={selected.size === 0 ? 'Tick the hosts to change first' : undefined} onClick={() => setEditing(true)}>
+                  Bulk edit
+                </Button>
+              )}
+              <a href={`/api/v2/status/hosts.csv?${query}`} download className={buttonClass('secondary', 'sm')}>
+                Export CSV
+              </a>
+            </>
+          }
+          empty={
+            hosts.data && hosts.data.total > 0 ? (
+              <EmptyState title="This page is empty" action={<Button onClick={() => setPage(1)}>Go to the first page</Button>} />
+            ) : filtered ? (
+              <EmptyState title="No host matches" action={<Button onClick={() => setAll('')}>Show all hosts</Button>} />
+            ) : (
+              <EmptyState title="No hosts yet">Everything Sentinel watches is a host: a switch, a server, a website. Add the first one under Configure &gt; Add device.</EmptyState>
+            )
+          }
+        />
+      </div>
+      {editing && (
+        <BulkEditDialog
+          hosts={[...selected]}
+          onClose={() => setEditing(false)}
+          onDone={(n) => {
+            setEditing(false)
+            setSelected(new Set())
+            toast.push({ kind: 'success', title: `${n} ${n === 1 ? 'host' : 'hosts'} changed` })
+          }}
+        />
+      )}
+    </div>
+  )
+}

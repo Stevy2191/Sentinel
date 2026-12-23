@@ -10,6 +10,7 @@ pub mod links;
 pub mod mfa;
 pub mod passkeys;
 pub mod password;
+pub mod preferences;
 pub mod totp;
 
 use secrecy::{ExposeSecret, SecretString};

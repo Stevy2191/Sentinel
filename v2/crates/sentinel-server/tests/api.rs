@@ -34,6 +34,7 @@ fn state(web_dir: Option<std::path::PathBuf>) -> Result<AppState> {
         trusted_proxies: sentinel_server::api::security::default_trusted_proxies().into(),
         checks: None,
         push: sentinel_server::push::PushIntake::default(),
+        live: sentinel_server::live::Live::default(),
     })
 }
 

@@ -20,6 +20,7 @@ export default {
         warn: token('warn'),
         crit: token('crit'),
         info: token('info'),
+        unkn: token('unkn'),
         primary: token('primary'),
         'on-primary': token('on-primary'),
         'nav-active': token('nav-active'),

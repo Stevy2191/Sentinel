@@ -14,18 +14,22 @@ pub mod folders;
 pub mod host_groups;
 pub mod hosts;
 pub mod links;
+pub mod live;
 pub mod passkeys;
+pub mod profile;
 pub mod push;
 pub mod request;
 pub mod rules;
 pub mod security;
 pub mod services;
 pub mod setup;
+pub mod status;
 pub mod system;
 pub mod tags;
 pub mod tokens;
 pub mod triggers;
 pub mod users;
+pub mod views;
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -65,6 +69,8 @@ pub struct AppState {
     pub checks: Option<crate::scheduler::Scheduler>,
     /// Where push pings go (D8).
     pub push: crate::push::PushIntake,
+    /// Tells open browser tabs what changed.
+    pub live: crate::live::Live,
 }
 
 /// The OpenAPI document. Add every new handler to `paths(...)`.
@@ -88,6 +94,12 @@ pub struct AppState {
         auth::mfa_authenticator_confirm,
         auth::mfa_step_up,
         auth::mfa_recovery_codes,
+        profile::change_preferences,
+        profile::sessions,
+        profile::end_session,
+        profile::sign_out_others,
+        profile::authenticator_start,
+        profile::authenticator_confirm,
         passkeys::list,
         passkeys::remove,
         passkeys::register_start,
@@ -101,6 +113,16 @@ pub struct AppState {
         links::reset_finish,
         links::invitation_check,
         links::invitation_accept,
+        live::live,
+        status::hosts,
+        status::services,
+        status::hosts_csv,
+        status::services_csv,
+        status::host_graph,
+        status::service_graph,
+        views::list,
+        views::save,
+        views::remove,
         folders::list,
         folders::create,
         folders::read,
@@ -368,6 +390,9 @@ pub fn routes() -> Router<AppState> {
         .nest("/system", system::routes())
         .nest("/push", push::routes())
         .nest("/setup", setup::routes())
+        .nest("/live", live::routes())
+        .nest("/status", status::routes())
+        .nest("/views", views::routes())
         .nest("/users", users::user_routes())
         .nest("/roles", users::role_routes())
         .nest("/permissions", users::permission_routes())

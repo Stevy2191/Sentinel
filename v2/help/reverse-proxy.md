@@ -22,6 +22,15 @@ location / {
 }
 ```
 
+## Live updates
+
+The top bar says **Live** while the page gets changes as they happen. They
+come over one long answer (`/api/v2/live`, server-sent events). It needs no
+websockets. Sentinel tells nginx, and so Nginx Proxy Manager, not to buffer
+it. If the top bar keeps saying **Connecting…**, turn off response buffering
+for that path in your proxy, and allow an answer to last at least 30
+seconds without data.
+
 ## Tell Sentinel which proxies to trust
 
 Anyone can write an `X-Forwarded-For` header, so Sentinel believes these

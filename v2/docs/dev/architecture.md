@@ -126,6 +126,7 @@ check, first values for settings. The details are in
 | Hourly upkeep: retention policies; ended sessions, passkey challenges and email links | `main.rs` | At start, then hourly |
 | Ingest worker | `Ingest::start` | Always |
 | Stale sweep: checks that went quiet | `ingest::spawn_stale_sweep` | Every minute |
+| Live updates: listens for changes and tells open tabs | `live::Live::listen` | Always |
 | Scheduler | `Scheduler::start` | Always; reloads every 5 s |
 | Trigger evaluator | `triggers::spawn_evaluator` | Every 30 s |
 | Self-monitoring sampler: Sentinel's own metrics on host "sentinel" ([self-monitoring.md](self-monitoring.md)) | `health::spawn_sampler` | Every minute |

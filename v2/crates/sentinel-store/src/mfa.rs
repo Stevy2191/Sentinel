@@ -62,6 +62,53 @@ pub async fn confirm_totp(conn: &mut PgConnection, user_id: i64, step: i64) -> R
     Ok(done.rows_affected() == 1)
 }
 
+/// Keeps a new secret beside the confirmed one until a code from it is
+/// entered. Returns false if there is no confirmed one to replace.
+pub async fn begin_replacement(
+    conn: &mut PgConnection,
+    user_id: i64,
+    sealed: &[u8],
+) -> Result<bool, StoreError> {
+    let done = sqlx::query!(
+        "UPDATE mfa_totp SET replacement_sealed = $2
+         WHERE user_id = $1 AND confirmed_at IS NOT NULL",
+        user_id,
+        sealed
+    )
+    .execute(&mut *conn)
+    .await?;
+    Ok(done.rows_affected() == 1)
+}
+
+/// The secret waiting to replace the confirmed one, if any.
+pub async fn replacement(conn: &mut PgConnection, user_id: i64) -> Result<Option<Vec<u8>>, StoreError> {
+    let row = sqlx::query_scalar!(
+        "SELECT replacement_sealed FROM mfa_totp WHERE user_id = $1 AND confirmed_at IS NOT NULL",
+        user_id
+    )
+    .fetch_optional(&mut *conn)
+    .await?;
+    Ok(row.flatten())
+}
+
+/// Puts the waiting secret in use, recording the step of the code used.
+pub async fn confirm_replacement(
+    conn: &mut PgConnection,
+    user_id: i64,
+    step: i64,
+) -> Result<bool, StoreError> {
+    let done = sqlx::query!(
+        "UPDATE mfa_totp SET secret_sealed = replacement_sealed, replacement_sealed = NULL,
+                confirmed_at = now(), last_used_step = $2
+         WHERE user_id = $1 AND confirmed_at IS NOT NULL AND replacement_sealed IS NOT NULL",
+        user_id,
+        step
+    )
+    .execute(&mut *conn)
+    .await?;
+    Ok(done.rows_affected() == 1)
+}
+
 /// Accepts a code's time step if it is newer than every step used before
 /// (replay protection). Atomic: two requests with one code cannot both win.
 pub async fn use_totp_step(conn: &mut PgConnection, user_id: i64, step: i64) -> Result<bool, StoreError> {

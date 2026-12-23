@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT EXISTS (\n                   SELECT 1 FROM sessions s JOIN users u ON u.id = s.user_id\n                   WHERE s.id = $1 AND NOT s.mfa_pending AND s.expires_at > now()\n                     AND ($2::bigint = 0 OR s.last_seen_at > now() - make_interval(secs => $2::bigint::double precision))\n                     AND s.token_version = u.token_version AND NOT u.disabled) AS \"valid!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "valid!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "111e333d9e1690e95ce93000e497003d0562d09fe7394a423a627c6923af1f9b"
+}

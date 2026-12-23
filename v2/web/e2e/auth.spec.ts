@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { expect, test, type Page } from '@playwright/test'
-import { DEMO_FILE, SETUP_PORT, SETUP_STATE, setupCode, type Demo } from './seed'
+import { DEMO_FILE, SETUP_PORT, SETUP_STATE, setupCode, totp, type Demo } from './seed'
 
 test.use({ storageState: { cookies: [], origins: [] } })
 
@@ -85,6 +85,7 @@ test.describe('signing in', () => {
         json: {
           user: { id: 9, username: 'sam', display_name: 'Sam', email: null, source: 'local', must_change_password: !changed },
           access: { roles: [], admin: false, permissions: [], scope: [] },
+          preferences: { theme: null, time_zone: null, start_page: null, fun: null, closed_groups: null },
         },
       }),
     )
@@ -145,8 +146,9 @@ test.describe('links from email', () => {
   })
 })
 
-test('first-run setup, then signing in with a passkey', async ({ page, context }) => {
-  test.setTimeout(45_000)
+// One new server, one story: set it up, then use it as its only admin.
+test('first-run setup, passkeys and your profile', async ({ page, context, browser }) => {
+  test.setTimeout(60_000)
   // Passkeys need a host name; browsers accept localhost without HTTPS.
   const base = `http://localhost:${SETUP_PORT}`
   const cdp = await context.newCDPSession(page)
@@ -155,7 +157,7 @@ test('first-run setup, then signing in with a passkey', async ({ page, context }
     options: { protocol: 'ctap2', transport: 'internal', hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true },
   })
   const errors: string[] = []
-  page.on('console', (m) => m.type() === 'error' && !m.text().includes('401') && !m.text().includes('422') && errors.push(m.text()))
+  page.on('console', (m) => m.type() === 'error' && !m.text().includes('401') && !m.text().includes('422') && !m.text().includes('403') && errors.push(m.text()))
 
   await page.goto(base)
   await expect(page).toHaveURL(`${base}/setup`)
@@ -177,6 +179,7 @@ test('first-run setup, then signing in with a passkey', async ({ page, context }
   await page.getByRole('radio', { name: 'Passkey' }).click()
   await page.getByRole('button', { name: 'Create a passkey' }).click()
   await expect(page.getByRole('list', { name: 'Recovery codes' }).getByRole('listitem')).toHaveCount(10)
+  const codes = await page.getByRole('list', { name: 'Recovery codes' }).getByRole('listitem').allInnerTexts()
   await expect(page.getByRole('button', { name: 'Continue' })).toBeDisabled()
   await page.getByLabel('I saved these codes').check()
   await page.getByRole('button', { name: 'Continue' }).click()
@@ -211,5 +214,65 @@ test('first-run setup, then signing in with a passkey', async ({ page, context }
     }
     await expect(page.getByRole('navigation', { name: 'Pages', exact: true })).toBeVisible()
   }
+
+  // Your profile, on the real server: another browser sees the choices.
+  await page.goto(`${base}/profile`)
+  await expect(page.getByText('Administrator, all sites')).toBeVisible()
+  await page.getByLabel('Time zone').selectOption('Europe/Berlin')
+  await page.getByLabel('Start page').selectOption('/hosts')
+  await page.getByLabel('Theme').selectOption('light')
+  await page.getByRole('navigation', { name: 'Pages', exact: true }).getByRole('link', { name: 'Services' }).click()
+  await expect(page.getByRole('dialog', { name: 'Leave without saving?' })).toBeVisible()
+  await page.getByRole('button', { name: 'Keep editing' }).click()
+  await page.getByRole('button', { name: 'Save' }).click()
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'light')
+  await expect(page.getByRole('button', { name: 'Save' })).toBeDisabled()
+
+  const other = await browser.newContext({ storageState: { cookies: [], origins: [] } })
+  const laptop = await other.newPage()
+  await laptop.goto(`${base}/login`)
+  await signIn(laptop, 'quiet-otter-maps-the-harbor-42')
+  await laptop.getByRole('button', { name: 'Use a recovery code' }).click()
+  await laptop.getByLabel('Recovery code').fill(codes[0] ?? '')
+  await laptop.getByRole('button', { name: 'Continue' }).click()
+  await expect(laptop).toHaveURL(`${base}/hosts`)
+  await expect(laptop.locator('html')).toHaveAttribute('data-theme', 'light')
+
+  await page.reload()
+  const where = page.getByRole('list', { name: 'Where you are signed in' }).getByRole('listitem')
+  await expect(where).toHaveCount(2)
+  await page.getByRole('button', { name: 'Sign out others' }).click()
+  await expect(where).toHaveCount(1)
+  await laptop.reload()
+  await expect(laptop).toHaveURL(`${base}/login?next=%2Fhosts`)
+  await other.close()
+
+  // Adding an authenticator app next to the passkey.
+  await page.getByRole('button', { name: 'Set up' }).click()
+  await page.getByText('Can’t scan it?').click()
+  const secret = (await page.getByTestId('totp-secret').innerText()).replace(/\s/g, '')
+  await page.getByLabel('Code from your authenticator app').fill(totp(secret))
+  await page.getByRole('button', { name: 'Confirm' }).click()
+  await expect(page.getByRole('button', { name: 'Replace' })).toBeVisible()
+  await expect(page.getByText('9 left')).toBeVisible()
+
+  // Later on, Sentinel asks for the second step again first.
+  let asked = false
+  await page.route('**/api/v2/auth/mfa/recovery-codes', (r) => {
+    if (asked) return r.continue()
+    asked = true
+    return r.fulfill({ status: 403, json: { error: { code: 'mfa_step_up_required', message: 'Enter your code again.' } } })
+  })
+  await page.getByRole('button', { name: 'New codes' }).click()
+  const confirm = page.getByRole('dialog', { name: 'Confirm it’s you' })
+  await confirm.getByRole('button', { name: 'Use a passkey' }).click()
+  await expect(page.getByRole('dialog', { name: 'New recovery codes' }).getByRole('listitem')).toHaveCount(10)
+  await page.getByLabel('I saved these codes').check()
+  await page.getByRole('button', { name: 'Done' }).click()
+  await expect(page.getByText('10 left')).toBeVisible()
+
+  await page.getByRole('button', { name: /^Remove / }).click()
+  await page.getByRole('button', { name: 'Remove', exact: true }).click()
+  await expect(page.getByRole('list', { name: 'Your passkeys' }).getByRole('listitem')).toHaveCount(0)
   expect(errors).toEqual([])
 })

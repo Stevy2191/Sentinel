@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE mfa_totp SET replacement_sealed = $2\n         WHERE user_id = $1 AND confirmed_at IS NOT NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Bytea"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "5b15777ca808733c61bb1033af6f3772058bae321b3340d3157b47d090f6e270"
+}
