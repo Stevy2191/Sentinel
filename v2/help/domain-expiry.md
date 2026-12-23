@@ -23,8 +23,9 @@ needs no settings: it watches the last two parts of the host's name, so
 ## How often it runs
 
 Registries limit how often they can be asked, and an expiry date rarely
-changes, so a domain check runs **at most every 12 hours**, and after a
-failure tries again **at most every hour**. A shorter check interval in
+changes. A new domain check runs within about a minute, then **at most
+every 12 hours**, and after a failure tries again **at most every hour**.
+A shorter check interval in
 [Thresholds and settings](thresholds-and-settings.md) is raised to these
 for domain checks only; see [Check scheduling](check-scheduling.md).
 

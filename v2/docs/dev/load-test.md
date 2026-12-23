@@ -75,5 +75,6 @@ requirements is plenty for a few hundred.
 
 - Memory growth over 72 hours.
 - The first minute after adding thousands of checks fills the result
-  queue to about 90 %: spreading new checks' first runs over their
-  interval would avoid it (phase 2, with the scheduler's jitter).
+  queue to about 90 %. First runs are spread over a minute at most
+  ([scheduler.md](scheduler.md)); a longer spread would leave new checks
+  PENDING for longer.
