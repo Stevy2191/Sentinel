@@ -101,12 +101,46 @@ pub struct SystemHealth {
     pub checks_per_second: f64,
     /// Check results taken in per minute (last minute).
     pub results_per_minute: f64,
+    /// How late checks start (recent runs); `None` when checks are off.
+    pub poll_lag: Option<PollLag>,
+    /// The result queue; `None` when it is not running.
+    pub intake: Option<Intake>,
     /// Enabled hosts, services and triggers.
     pub monitored: Monitored,
     /// Each part and its state.
     pub components: Vec<Component>,
     /// Database sizes.
     pub storage: Storage,
+}
+
+/// Poll lag percentiles of recent runs (ms).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
+pub struct PollLag {
+    /// Median.
+    pub p50_ms: u64,
+    /// 95th percentile.
+    pub p95_ms: u64,
+    /// 99th percentile.
+    pub p99_ms: u64,
+    /// Worst.
+    pub max_ms: u64,
+}
+
+/// The result queue.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
+pub struct Intake {
+    /// Results waiting.
+    pub queued: u64,
+    /// Queue size.
+    pub capacity: u64,
+    /// Results taken in since start.
+    pub accepted: u64,
+    /// Results refused (queue full) since start.
+    pub refused: u64,
+    /// Values written since start.
+    pub points_written: u64,
+    /// Write errors since start.
+    pub errors: u64,
 }
 
 /// What is monitored.
@@ -163,10 +197,11 @@ pub fn scheduler_component(s: Option<&SchedulerStats>) -> Component {
         ),
         Some(s) => {
             let lag = format!(
-                "{} checks, {} running, poll lag p95 {}",
+                "{} checks, {} running, poll lag p95 {}, reload {}",
                 thousands(s.checks),
                 s.running,
-                ms(s.lag_p95_ms)
+                ms(s.lag_p95_ms),
+                ms(s.last_reload_ms)
             );
             let state = if s.lag_p95_ms > LAG_SLOW_MS { "slow" } else { "ok" };
             component("Scheduler", state, lag)
@@ -301,6 +336,20 @@ pub async fn snapshot(
         host_id,
         checks_per_second: r.checks_per_second,
         results_per_minute: r.results_per_minute,
+        poll_lag: sched.as_ref().map(|s| PollLag {
+            p50_ms: s.lag_p50_ms,
+            p95_ms: s.lag_p95_ms,
+            p99_ms: s.lag_p99_ms,
+            max_ms: s.lag_max_ms,
+        }),
+        intake: intake.as_ref().map(|s| Intake {
+            queued: s.queued,
+            capacity: s.capacity,
+            accepted: s.accepted,
+            refused: s.refused,
+            points_written: s.points_written,
+            errors: s.errors,
+        }),
         monitored: Monitored {
             hosts: hosts_n,
             services: services_n,
@@ -566,8 +615,11 @@ mod tests {
             no_probe: 0,
             lag_p50_ms: 10,
             lag_p95_ms: lag,
+            lag_p99_ms: lag,
             lag_max_ms: lag,
             reload_errors: 0,
+            reloads: 0,
+            last_reload_ms: 0,
         }
     }
 
@@ -575,12 +627,15 @@ mod tests {
     fn components() {
         let ok = scheduler_component(Some(&sched(400)));
         assert_eq!(ok.state, "ok");
-        assert_eq!(ok.detail, "31,200 checks, 4 running, poll lag p95 400 ms");
+        assert_eq!(
+            ok.detail,
+            "31,200 checks, 4 running, poll lag p95 400 ms, reload 0 ms"
+        );
         assert_eq!(scheduler_component(Some(&sched(12_500))).state, "slow");
         assert!(
             scheduler_component(Some(&sched(12_500)))
                 .detail
-                .ends_with("12.5 s")
+                .contains("poll lag p95 12.5 s")
         );
         assert_eq!(scheduler_component(None).state, "off");
         assert_eq!(

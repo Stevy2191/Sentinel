@@ -46,7 +46,8 @@ sampler records.
 ## `GET /api/v2/system/health`
 
 Needs `settings.manage`. `health::snapshot` returns version, uptime, the
-host id, rates, counts (enabled hosts, services, triggers), one
+host id, rates, poll lag (p50, p95, p99, max), the result queue
+(`intake`), counts (enabled hosts, services, triggers), one
 `Component` per part (`ok`, `slow`, `down`, `off`; the state functions are
 pure and unit tested) and storage (database and metrics sizes, growth per
 day, cache hit). Database numbers come from `sentinel_store::health`.

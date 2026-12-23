@@ -772,3 +772,42 @@ async fn the_real_dns_probe_asks_a_chosen_server() -> Result<()> {
     db.drop_db().await?;
     Ok(())
 }
+
+#[tokio::test]
+async fn many_changes_at_once_share_reloads() -> Result<()> {
+    let Some(db) = TestDb::migrated().await? else {
+        return Ok(());
+    };
+    for i in 0..20 {
+        host(&db, &format!("web-{i:02}"), "none").await?;
+    }
+    let settings = settings(&db)?;
+    let ingest = Ingest::start(db.store.clone(), IngestConfig::default());
+    // No periodic reload during the test.
+    let checks = Scheduler::start(
+        db.store.clone(),
+        settings,
+        ingest,
+        Probes::default(),
+        SchedulerConfig {
+            reload_every: Duration::from_secs(3600),
+            ..SchedulerConfig::default()
+        },
+    );
+    checks.reload().await;
+    let before = checks.stats().reloads;
+    // 50 changes asking at once (a script adding services) all get their
+    // answer, from far fewer than 50 reloads.
+    let waits: Vec<_> = (0..50)
+        .map(|_| {
+            let c = checks.clone();
+            tokio::spawn(async move { c.reload().await })
+        })
+        .collect();
+    for w in waits {
+        w.await?;
+    }
+    let used = checks.stats().reloads - before;
+    assert!((1..50).contains(&used), "{used} reloads for 50 changes");
+    Ok(())
+}

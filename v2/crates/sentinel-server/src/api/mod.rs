@@ -262,6 +262,8 @@ pub struct AppState {
         crate::services::PushToken,
         crate::health::SystemHealth,
         crate::health::Monitored,
+        crate::health::PollLag,
+        crate::health::Intake,
         crate::health::Component,
         crate::health::Storage,
         crate::triggers::TriggerView,
