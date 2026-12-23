@@ -15,6 +15,7 @@ pub mod host_groups;
 pub mod hosts;
 pub mod links;
 pub mod passkeys;
+pub mod push;
 pub mod request;
 pub mod rules;
 pub mod security;
@@ -60,6 +61,8 @@ pub struct AppState {
     /// The check scheduler, for Check now; `None` where it is not running
     /// (tests, commands).
     pub checks: Option<crate::scheduler::Scheduler>,
+    /// Where push pings go (D8).
+    pub push: crate::push::PushIntake,
 }
 
 /// The OpenAPI document. Add every new handler to `paths(...)`.
@@ -126,6 +129,8 @@ pub struct AppState {
         services::update,
         services::set_state,
         services::remove,
+        services::new_push_token,
+        push::ping,
         setup::status,
         setup::account,
         setup::basics,
@@ -213,6 +218,9 @@ pub struct AppState {
         crate::services::ServiceUpdate,
         crate::services::ServiceKind,
         crate::services::CheckStatus,
+        crate::services::PushInfo,
+        crate::services::PushToken,
+        push::PingAnswer,
         crate::bulk::BulkEdit,
         crate::bulk::BulkResult,
         crate::bulk::HostChanges,
@@ -296,6 +304,7 @@ pub struct AppState {
         (name = "folders", description = "Folders, sites and inherited settings"),
         (name = "hosts", description = "Hosts, their state and settings overridden on a host"),
         (name = "services", description = "The checks on a host: add, edit, pause and remove"),
+        (name = "push", description = "Pings from cron jobs, backups and scripts to their push checks (no sign-in: the URL token is the credential)"),
         (name = "setup", description = "First-run setup"),
         (name = "users", description = "Users, roles, site scopes and invitations"),
         (name = "tokens", description = "API tokens for scripts"),
@@ -322,6 +331,7 @@ pub fn routes() -> Router<AppState> {
         .nest("/folders", folders::routes())
         .nest("/hosts", hosts::routes().merge(services::host_routes()))
         .nest("/services", services::routes())
+        .nest("/push", push::routes())
         .nest("/setup", setup::routes())
         .nest("/users", users::user_routes())
         .nest("/roles", users::role_routes())

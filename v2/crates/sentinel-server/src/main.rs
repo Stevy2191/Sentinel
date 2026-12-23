@@ -114,12 +114,14 @@ async fn main() -> anyhow::Result<()> {
     // Check results: the ingest pipeline (batches metrics, runs the state
     // engine, opens and closes problems), the sweep that marks quiet
     // checks UNKNOWN, and the scheduler that runs checks and feeds ingest.
-    // Probes: ICMP and TCP (D5), HTTP and TLS (D6); DNS (D7) to come.
+    // Probes: ICMP and TCP (D5), HTTP and TLS (D6), DNS and domain expiry
+    // (D7); push pings (D8) go straight to ingest.
     let ingest = sentinel_server::ingest::Ingest::start(
         store.clone(),
         sentinel_server::ingest::IngestConfig::default(),
     );
     sentinel_server::ingest::spawn_stale_sweep(store.clone());
+    let push = sentinel_server::push::PushIntake::new(ingest.clone());
     let checks = sentinel_server::scheduler::Scheduler::start(
         store.clone(),
         settings.clone(),
@@ -134,6 +136,7 @@ async fn main() -> anyhow::Result<()> {
         web_dir: Some(config.web_dir.clone()),
         trusted_proxies: config.trusted_proxies.clone().into(),
         checks: Some(checks),
+        push,
     };
 
     // Loopback by default; a reverse proxy or an explicit address exposes it.

@@ -96,6 +96,34 @@ pub struct ServiceView {
     pub status: Option<CheckStatus>,
     /// Which secrets are stored (names only; values are never shown).
     pub secrets_set: Vec<String>,
+    /// Push checks: the last ping, and the URL token right after it was
+    /// made.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub push: Option<PushInfo>,
+}
+
+/// A push check's details.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
+pub struct PushInfo {
+    /// When the last ping arrived (RFC 3339, UTC); `None` before the first.
+    pub last_ping: Option<String>,
+    /// The token, shown only in the answer that made it (it is stored
+    /// hashed and cannot be shown again).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub token: Option<String>,
+    /// The path to call, with the token (`/api/v2/push/<token>`); only
+    /// with `token`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
+}
+
+/// A new push token.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
+pub struct PushToken {
+    /// The token. Shown once: it is stored hashed.
+    pub token: String,
+    /// The path to call (`/api/v2/push/<token>`).
+    pub path: String,
 }
 
 /// Secret changes: a value sets the field, `null` clears it, a field that
@@ -213,12 +241,7 @@ fn check_name(name: &str, errors: &mut ParamErrors) -> String {
 fn check_settings(kind: ServiceKind, params: &Value, errors: &mut ParamErrors) {
     let result = match ProbeKind::parse(kind.as_str()) {
         Some(probe) => check_params(probe, params),
-        // push: settings arrive with D8.
-        None if params.is_object() => Ok(()),
-        None => Err(ParamErrors::from([(
-            String::new(),
-            "Settings must be an object.".to_owned(),
-        )])),
+        None => crate::push::PushParams::parse(params).map(|_| ()),
     };
     if let Err(e) = result {
         for (k, v) in e {
@@ -408,7 +431,66 @@ impl Services {
                 output,
                 last_check,
             });
-        Ok(to_view(s, status))
+        let push = Self::push_info(conn, &s).await?;
+        Ok(to_view(s, status, push))
+    }
+
+    async fn push_info(conn: &mut sqlx::PgConnection, s: &Service) -> Result<Option<PushInfo>, ServiceError> {
+        if s.kind != ServiceKind::Push.as_str() {
+            return Ok(None);
+        }
+        Ok(Some(PushInfo {
+            last_ping: services::push_last(conn, s.id).await?,
+            token: None,
+            path: None,
+        }))
+    }
+
+    /// Makes a token and stores its hash; returns it.
+    async fn make_push_token(conn: &mut sqlx::PgConnection, id: i64) -> Result<PushToken, ServiceError> {
+        let token = crate::push::new_token().map_err(|e| ServiceError::Sealing(e.to_string()))?;
+        let hash =
+            crate::push::token_hash(&token).ok_or_else(|| ServiceError::Sealing("bad token".to_owned()))?;
+        services::set_push_token(conn, id, &hash).await?;
+        Ok(PushToken {
+            path: crate::push::path_for(&token),
+            token,
+        })
+    }
+
+    /// Replaces a push check's URL token: the old URL stops working at
+    /// once. The new token is shown only in this answer.
+    pub async fn new_push_token(
+        &self,
+        scope: &Scope,
+        id: i64,
+        actor: &Actor,
+        origin: &Origin,
+    ) -> Result<PushToken, ServiceError> {
+        let mut tx = self.store.pool().begin().await?;
+        let s = Self::service_in_scope(&mut tx, scope, id, true).await?;
+        if s.kind != ServiceKind::Push.as_str() {
+            return Err(ServiceError::Invalid(ParamErrors::from([(
+                "kind".to_owned(),
+                "Only push checks have a URL token.".to_owned(),
+            )])));
+        }
+        let made = Self::make_push_token(&mut tx, id).await?;
+        audit::record_change(
+            &mut tx,
+            actor,
+            origin,
+            &Change {
+                object_type: "service",
+                object_id: &id.to_string(),
+                action: ChangeAction::Update,
+                before: Some(json!({"name": s.name, "host_id": s.host_id, "push_url": "previous"})),
+                after: Some(json!({"name": s.name, "host_id": s.host_id, "push_url": "replaced"})),
+            },
+        )
+        .await?;
+        tx.commit().await?;
+        Ok(made)
     }
 
     /// A host's services, by name, with their latest results.
@@ -416,21 +498,20 @@ impl Services {
         let mut conn = self.store.pool().acquire().await?;
         Self::host_in_scope(&mut conn, scope, host_id, false).await?;
         let statuses = services::statuses(&mut conn, host_id).await?;
-        Ok(services::for_host(&mut conn, host_id)
-            .await?
-            .into_iter()
-            .map(|s| {
-                let status = statuses.iter().find(|(name, ..)| *name == s.name).map(
-                    |(_, state, state_type, output, last_check)| CheckStatus {
-                        state: state.clone(),
-                        state_type: state_type.clone(),
-                        output: output.clone(),
-                        last_check: last_check.clone(),
-                    },
-                );
-                to_view(s, status)
-            })
-            .collect())
+        let mut out = Vec::new();
+        for s in services::for_host(&mut conn, host_id).await? {
+            let status = statuses.iter().find(|(name, ..)| *name == s.name).map(
+                |(_, state, state_type, output, last_check)| CheckStatus {
+                    state: state.clone(),
+                    state_type: state_type.clone(),
+                    output: output.clone(),
+                    last_check: last_check.clone(),
+                },
+            );
+            let push = Self::push_info(&mut conn, &s).await?;
+            out.push(to_view(s, status, push));
+        }
+        Ok(out)
     }
 
     /// One service.
@@ -473,10 +554,15 @@ impl Services {
         if !input.secrets.is_empty() {
             services::set_secrets(&mut tx, id, &sealed).await?;
         }
+        let made = if input.kind == ServiceKind::Push {
+            Some(Self::make_push_token(&mut tx, id).await?)
+        } else {
+            None
+        };
         let s = services::get(&mut tx, id, false)
             .await?
             .ok_or(ServiceError::NotFound)?;
-        let after = Self::view(&mut tx, s).await?;
+        let mut after = Self::view(&mut tx, s).await?;
         record(
             &mut tx,
             actor,
@@ -489,6 +575,10 @@ impl Services {
         )
         .await?;
         tx.commit().await?;
+        if let (Some(made), Some(push)) = (made, after.push.as_mut()) {
+            push.token = Some(made.token);
+            push.path = Some(made.path);
+        }
         Ok(after)
     }
 
@@ -641,7 +731,7 @@ impl Services {
     }
 }
 
-fn to_view(s: Service, status: Option<CheckStatus>) -> ServiceView {
+fn to_view(s: Service, status: Option<CheckStatus>, push: Option<PushInfo>) -> ServiceView {
     let mut secrets_set: Vec<String> = s
         .secrets
         .as_object()
@@ -662,6 +752,7 @@ fn to_view(s: Service, status: Option<CheckStatus>) -> ServiceView {
         },
         state_note: s.state_note,
         status,
+        push,
     }
 }
 
@@ -682,6 +773,7 @@ async fn record(
         let mut j = json!(v);
         if let Some(o) = j.as_object_mut() {
             o.remove("status");
+            o.remove("push");
         }
         j
     };

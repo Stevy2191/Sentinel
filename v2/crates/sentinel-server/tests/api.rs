@@ -33,6 +33,7 @@ fn state(web_dir: Option<std::path::PathBuf>) -> Result<AppState> {
         web_dir,
         trusted_proxies: sentinel_server::api::security::default_trusted_proxies().into(),
         checks: None,
+        push: sentinel_server::push::PushIntake::default(),
     })
 }
 
@@ -153,7 +154,10 @@ async fn openapi_describes_the_api_and_every_documented_path_is_served() -> Resu
             let (status, _, body) = send(router()?, req).await?;
             let v: Value = serde_json::from_slice(&body).unwrap_or(Value::Null);
             assert!(
-                !(status == StatusCode::NOT_FOUND && v["error"]["code"] == "not_found")
+                // The router's own "no such endpoint", not a handler's
+                // "no such thing" (such as an unknown push token).
+                !(status == StatusCode::NOT_FOUND
+                    && v["error"]["message"] == "There is no such API endpoint.")
                     && status != StatusCode::METHOD_NOT_ALLOWED,
                 "{method} {path} is documented but not served"
             );

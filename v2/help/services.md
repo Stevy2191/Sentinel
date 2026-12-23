@@ -17,7 +17,8 @@ On the host, add a service and pick:
   example [Ping and port checks](ping-and-port-checks.md),
   [Website checks](website-checks.md),
   [Certificate checks](certificate-checks.md),
-  [DNS checks](dns-checks.md) and [Domain expiry](domain-expiry.md).
+  [DNS checks](dns-checks.md), [Domain expiry](domain-expiry.md) and
+  [Push checks](push-checks.md).
 
 Settings are checked when you save: a wrong value is pointed out field by
 field, and nothing is saved until all are right.

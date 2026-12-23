@@ -140,7 +140,8 @@ takes RFC 3339 and common Y-M-D / D-Mon-Y forms (midnight UTC).
 name (no public suffix list: `co.uk` style domains need `domain` set).
 Every lookup error is UNKNOWN, never CRITICAL. `ProbeKind::min_timing`
 floors the interval at 12 h and the retry at 1 h, applied in
-`scheduler::specs`. Tests use local HTTP and WHOIS servers through
+`scheduler::specs` and in the stale sweep (so a domain check is stale
+after 3 x 12 h, not 3 minutes). Tests use local HTTP and WHOIS servers through
 `DomainClient::with`.
 
 ## Deployment note (G2)

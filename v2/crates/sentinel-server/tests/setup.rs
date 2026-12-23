@@ -55,6 +55,7 @@ impl Client {
             web_dir: None,
             trusted_proxies: default_trusted_proxies().into(),
             checks: None,
+            push: sentinel_server::push::PushIntake::default(),
         };
         Ok(Self {
             state,

@@ -104,10 +104,15 @@ and problems change as usual. Only the `notify` flag on the events is off
 a host that reports by heartbeat. The output says "No data for 12 min
 (expected every 1 min)."
 
-- The verdict goes through `step` like any result, so rule 1 applies: with
-  3 attempts the first silent verdict is **soft**. The next verdict needs
-  another 3 intervals of silence, so the problem opens after about 9
-  intervals, not 3.
+- The verdict goes through `step` like any result, but the stale sweep
+  (`Judge::sweep_stale`) feeds it with `max_attempts = 1`: the 3 quiet
+  intervals already are the confirmation, so the state is **hard** and
+  the problem opens after 3 intervals (the plan's rule), not 9.
+- The interval is the kind's, with its floor (`ProbeKind::min_timing`:
+  domain expiry runs every 12 h, so it is stale after 36 h), as the
+  scheduler runs it.
+- Push checks are not judged by intervals: they turn CRITICAL once a ping
+  is later than their period plus grace ([push.md](push.md)).
 - It carries `based_on`, the time of the last result it knew of. If a real
   result lands first, `step` ignores the verdict (#31).
 - A check that has never run is PENDING, not stale.

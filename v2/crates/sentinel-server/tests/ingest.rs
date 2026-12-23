@@ -41,6 +41,11 @@ async fn host(db: &TestDb, name: &str, check_mode: &str) -> Result<i64> {
     .await?)
 }
 
+async fn add_service(db: &TestDb, host_id: i64, name: &str, kind: &str, params: Value) -> Result<i64> {
+    let mut conn = db.store.pool().acquire().await?;
+    Ok(sentinel_store::services::insert(&mut conn, host_id, name, kind, &params).await?)
+}
+
 fn service(host_id: i64, service: &str, at: i64, state: ServiceState, output: &str) -> CheckResult {
     CheckResult {
         host_id,
@@ -49,6 +54,7 @@ fn service(host_id: i64, service: &str, at: i64, state: ServiceState, output: &s
         verdict: Verdict::Service(state),
         output: output.to_owned(),
         values: vec![],
+        passive: false,
     }
 }
 
@@ -60,6 +66,7 @@ fn host_check(host_id: i64, at: i64, state: HostState) -> CheckResult {
         verdict: Verdict::Host(state),
         output: format!("{state:?}"),
         values: vec![],
+        passive: false,
     }
 }
 
@@ -402,26 +409,139 @@ async fn quiet_checks_go_unknown_and_agent_hosts_go_down() -> Result<()> {
     let agent = host(&db, "agent-01", "agent").await?;
     let mut j = Judge::default();
     for h in [pinged, agent] {
+        add_service(&db, h, "Load", "tcp", json!({"port": 22})).await?;
         judge(&mut j, &db, &host_check(h, T0, HostState::Up)).await?;
         judge(&mut j, &db, &service(h, "Load", T0, ServiceState::Ok, "0.4")).await?;
     }
+    // A result for a check that is not (or no longer) a service is left alone.
+    judge(&mut j, &db, &service(pinged, "Gone", T0, ServiceState::Ok, "")).await?;
     // Fresh: nothing to do.
     assert_eq!(j.sweep_stale(&db.store, T0 + 60).await?, 0);
     // Three intervals of silence: both services and the agent's heartbeat;
-    // the pinged host's own check is the scheduler's business.
+    // the pinged host's own check is the scheduler's business. The silence
+    // is the confirmation: HARD at once, with a problem.
     assert_eq!(j.sweep_stale(&db.store, T0 + 181).await?, 3);
     for h in [pinged, agent] {
         let s = status(&db, h, "Load").await?.ok_or_else(|| anyhow!("none"))?;
-        assert_eq!(s["state"], "UNKNOWN");
+        assert_eq!(
+            (s["state"].as_str(), s["state_type"].as_str()),
+            (Some("UNKNOWN"), Some("hard")),
+            "{s}"
+        );
     }
+    let agent_status = status(&db, agent, "").await?.ok_or_else(|| anyhow!("none"))?;
     assert_eq!(
-        status(&db, agent, "").await?.ok_or_else(|| anyhow!("none"))?["state"],
-        "DOWN"
+        (
+            agent_status["state"].as_str(),
+            agent_status["state_type"].as_str()
+        ),
+        (Some("DOWN"), Some("hard"))
     );
     assert_eq!(
         status(&db, pinged, "").await?.ok_or_else(|| anyhow!("none"))?["state"],
         "UP"
     );
+    assert_eq!(
+        open(&db, Some(agent)).await?.len(),
+        2,
+        "agent down and its Load unknown"
+    );
+    assert_eq!(
+        status(&db, pinged, "Gone")
+            .await?
+            .ok_or_else(|| anyhow!("none"))?["state"],
+        "OK"
+    );
+    db.drop_db().await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn domain_checks_go_stale_by_their_own_interval() -> Result<()> {
+    // A domain check runs at most every 12 h, so 3 minutes of quiet is
+    // normal; 3 x 12 h is not.
+    let Some(db) = TestDb::migrated().await? else {
+        return Ok(());
+    };
+    let h = host(&db, "web-01", "icmp").await?;
+    add_service(&db, h, "Domain", "domain", json!({"domain": "example.org"})).await?;
+    let mut j = Judge::default();
+    judge(&mut j, &db, &service(h, "Domain", T0, ServiceState::Ok, "OK")).await?;
+    assert_eq!(j.sweep_stale(&db.store, T0 + 181).await?, 0);
+    assert_eq!(j.sweep_stale(&db.store, T0 + 3 * 43_200 - 1).await?, 0);
+    assert!(open(&db, Some(h)).await?.is_empty());
+    assert_eq!(j.sweep_stale(&db.store, T0 + 3 * 43_200).await?, 1);
+    let s = status(&db, h, "Domain").await?.ok_or_else(|| anyhow!("none"))?;
+    assert_eq!(s["state"], "UNKNOWN");
+    db.drop_db().await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn late_pushes_go_critical_after_period_and_grace() -> Result<()> {
+    let Some(db) = TestDb::migrated().await? else {
+        return Ok(());
+    };
+    let h = host(&db, "backup-01", "icmp").await?;
+    let id = add_service(
+        &db,
+        h,
+        "Nightly backup",
+        "push",
+        json!({"period_seconds": 3600, "grace_seconds": 600}),
+    )
+    .await?;
+    let mut j = Judge::default();
+    // Never pinged: PENDING, not late.
+    assert_eq!(j.sweep_stale(&db.store, T0 + 100_000).await?, 0);
+    let mut conn = db.store.pool().acquire().await?;
+    sentinel_store::services::push_seen(&mut conn, id, T0).await?;
+    drop(conn);
+    let mut ping = service(h, "Nightly backup", T0, ServiceState::Ok, "OK: Ping received.");
+    ping.passive = true;
+    judge(&mut j, &db, &ping).await?;
+    // Past the period, inside the grace: fine. Past both: CRITICAL, hard.
+    assert_eq!(j.sweep_stale(&db.store, T0 + 4_000).await?, 0);
+    assert_eq!(j.sweep_stale(&db.store, T0 + 4_200).await?, 1);
+    let s = status(&db, h, "Nightly backup")
+        .await?
+        .ok_or_else(|| anyhow!("none"))?;
+    assert_eq!(
+        (s["state"].as_str(), s["state_type"].as_str()),
+        (Some("CRITICAL"), Some("hard")),
+        "{s}"
+    );
+    assert!(
+        s["output"]
+            .as_str()
+            .is_some_and(|o| o.starts_with("CRITICAL: No ping for 1 h 10 min")),
+        "{s}"
+    );
+    assert_eq!(open(&db, Some(h)).await?.len(), 1);
+    // Not again until another period and grace have passed.
+    assert_eq!(j.sweep_stale(&db.store, T0 + 4_300).await?, 0);
+    // A ping (even a bad one) is HARD at once and recovers on OK.
+    let mut bad = service(
+        h,
+        "Nightly backup",
+        T0 + 5_000,
+        ServiceState::Warning,
+        "WARNING: slow.",
+    );
+    bad.passive = true;
+    judge(&mut j, &db, &bad).await?;
+    let s = status(&db, h, "Nightly backup")
+        .await?
+        .ok_or_else(|| anyhow!("none"))?;
+    assert_eq!(
+        (s["state"].as_str(), s["state_type"].as_str()),
+        (Some("WARNING"), Some("hard")),
+        "{s}"
+    );
+    let mut good = service(h, "Nightly backup", T0 + 6_000, ServiceState::Ok, "OK.");
+    good.passive = true;
+    judge(&mut j, &db, &good).await?;
+    assert!(open(&db, Some(h)).await?.is_empty());
     db.drop_db().await?;
     Ok(())
 }
