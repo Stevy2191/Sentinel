@@ -570,11 +570,11 @@ pub async fn services_csv(
     Ok(csv.download("services.csv"))
 }
 
-/// How far back a small graph goes.
+/// How far back a graph goes.
 #[derive(Debug, Deserialize, IntoParams)]
 #[into_params(parameter_in = Query)]
 pub struct GraphParams {
-    /// Hours, 1 to 168 (default 24).
+    /// Hours, 1 to 720 (default 24).
     pub hours: Option<i64>,
 }
 
@@ -615,8 +615,8 @@ async fn graph(
 ) -> Result<Json<GraphView>, ApiError> {
     let Query(p) = params.map_err(|e| bad(e.body_text()))?;
     let hours = p.hours.unwrap_or(24);
-    if !(1..=168).contains(&hours) {
-        return Err(bad("hours must be 1 to 168.".to_owned()));
+    if !(1..=720).contains(&hours) {
+        return Err(bad("hours must be 1 to 720.".to_owned()));
     }
     let mut conn = state.store.pool().acquire().await.map_err(ApiError::internal)?;
     sentinel_store::hosts::get(&mut conn, host_id, false)

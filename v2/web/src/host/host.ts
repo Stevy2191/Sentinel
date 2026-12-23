@@ -74,8 +74,8 @@ export interface ConfigChange {
   diff: Array<{ path: string; before: unknown; after: unknown }>
 }
 
-export function useHost(id: number) {
-  return useQuery({ queryKey: ['host', id], queryFn: ({ signal }) => api<Host>('GET', `/hosts/${id}`, undefined, signal), meta: LIVE })
+export function useHost(id: number, enabled = true) {
+  return useQuery({ enabled, queryKey: ['host', id], queryFn: ({ signal }) => api<Host>('GET', `/hosts/${id}`, undefined, signal), meta: LIVE })
 }
 
 /** The host's row of the Hosts list: its state right now. */

@@ -1,4 +1,5 @@
 import { useInfiniteQuery } from '@tanstack/react-query'
+import { Link } from 'react-router'
 import { api } from '../api/client'
 import { ErrorState } from '../feedback/ErrorState'
 import { LIVE } from '../live/live'
@@ -61,7 +62,7 @@ export function StateChanges({ host, service, size = 50, short }: StateChangesPr
                 <td className="py-2 pr-3 align-top">
                   <Badge change={c} state={c.state} />
                 </td>
-                {service === undefined && <td className="py-2 pr-3 align-top">{c.service || 'Host check'}</td>}
+                {service === undefined && <td className="py-2 pr-3 align-top">{c.service_id ? <Link to={`/services/${c.service_id}`} className="hover:underline">{c.service}</Link> : c.service || 'Host check'}</td>}
                 <td className="py-2 align-top">
                   <span className="line-clamp-2 break-words text-muted">{c.output}</span>
                 </td>
