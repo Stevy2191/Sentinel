@@ -4,10 +4,9 @@ import { Link } from 'react-router'
 import { api } from '../api/client'
 import { PageHeader } from '../app/PageHeader'
 import { ErrorState } from '../feedback/ErrorState'
-import { bytes, checkRate, count, fullness, lag, rate, STATE, uptime, usedPct, type SystemHealth } from '../system/health'
-import { Sparkline } from '../status/Sparkline'
-import type { GraphData } from '../status/types'
-import { Card, cx } from '../ui'
+import { bytes, rate, STATE, uptime, type SystemHealth } from '../system/health'
+import { CheckTiles, DatabaseTile, MachineTiles, Tile } from '../system/Tiles'
+import { Card } from '../ui'
 import { Chip } from '../ui/Chip'
 
 /** How Sentinel itself is doing. */
@@ -26,40 +25,18 @@ export function System() {
 }
 
 function Health({ h }: { h: SystemHealth }) {
-  const checks = checkRate(h.checks_per_second)
-  const past = useQuery({ queryKey: ['system-health', 'history'], queryFn: ({ signal }) => api<GraphData>('GET', '/system/health/history', undefined, signal), refetchInterval: 300_000 })
-  const { cpu_pct: cpu, cpus, load_1m: load, memory, disk } = h.machine
-  const line = (metric: string, name: string) => {
-    const s = past.data?.series.find((x) => x.metric === metric)
-    return past.data && s && s.points.length > 1 ? <Sparkline points={s.points} from={past.data.from} to={past.data.to} name={`${name}, last 24 hours`} /> : null
-  }
   const refused = h.intake?.refused ?? 0
   return (
     <>
       <dl className="grid gap-4 md:grid-cols-3">
-        <Tile name="CPU" value={cpu === null ? '…' : `${Math.round(cpu)}%`} graph={line('cpu_pct', 'CPU')}>
-          {cpu === null ? 'Known after two minutes' : [cpus !== null && count(cpus, 'core'), load !== null && `load ${load.toFixed(2)}`].filter(Boolean).join(', ')}
-        </Tile>
-        <Tile name="Memory" value={memory ? `${Math.round(usedPct(memory))}%` : 'Not known'} level={memory ? fullness(usedPct(memory), 90) : 'ok'} graph={line('memory_pct', 'Memory')}>
-          {memory && `${bytes(memory.free_bytes)} free of ${bytes(memory.total_bytes)}`}
-        </Tile>
-        <Tile name="Disk" value={disk ? `${Math.round(usedPct(disk))}%` : 'Not known'} level={disk ? fullness(usedPct(disk), 80, 90) : 'ok'} graph={line('disk_used_pct', 'Disk')}>
-          {disk && `${bytes(disk.free_bytes)} free of ${bytes(disk.total_bytes)}`}
-        </Tile>
+        <MachineTiles h={h} />
       </dl>
       <dl className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <Tile name={checks.name} value={checks.value}>
-          {count(h.monitored.services, 'service')} on {count(h.monitored.hosts, 'host')}
-        </Tile>
-        <Tile name="Checks start late by" value={h.poll_lag ? lag(h.poll_lag.p95_ms) : 'Off'}>
-          {h.poll_lag ? `95 of 100 are quicker; the latest was ${lag(h.poll_lag.max_ms)}` : 'Checks are turned off'}
-        </Tile>
+        <CheckTiles h={h} />
         <Tile name="Results per minute" value={rate(h.results_per_minute)}>
           {refused === 0 ? 'None refused' : `▲ ${refused.toLocaleString('en-US')} refused since the start`}
         </Tile>
-        <Tile name="Database" value={bytes(h.storage.database_bytes)}>
-          {h.storage.growth_per_day === null ? 'Growth shows after a day' : `${h.storage.growth_per_day < 0 ? '' : '+'}${bytes(h.storage.growth_per_day)} in the last day`}
-        </Tile>
+        <DatabaseTile h={h} />
       </dl>
       <div className="grid items-start gap-4 xl:grid-cols-2">
         <section aria-labelledby="parts" className="min-w-0 rounded-xl border border-line bg-surface">
@@ -115,24 +92,6 @@ function Health({ h }: { h: SystemHealth }) {
         </p>
       )}
     </>
-  )
-}
-
-const LEVEL = { ok: '', warn: 'text-warn', crit: 'text-crit' }
-
-function Tile({ name, value, level = 'ok', graph, children }: { name: string; value: string; level?: keyof typeof LEVEL; graph?: ReactNode; children: ReactNode }) {
-  return (
-    <div className="rounded-xl border border-line bg-surface p-5">
-      <dt className="text-sm text-muted">{name}</dt>
-      <dd>
-        <span className={cx('block text-3xl font-semibold tabular-nums', LEVEL[level])}>
-          {level !== 'ok' && <span aria-hidden>▲ </span>}
-          {value}
-        </span>
-        <span className="text-sm text-muted">{children}</span>
-        {graph}
-      </dd>
-    </div>
   )
 }
 

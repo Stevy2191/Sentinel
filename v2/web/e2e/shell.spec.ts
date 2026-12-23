@@ -110,7 +110,7 @@ test.describe('app shell', () => {
     await expect(page.getByRole('alert')).toContainText('req-12345678')
     broken = false
     await page.getByRole('button', { name: 'Try again' }).click()
-    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Overview')
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText(/not up/)
   })
 })
 

@@ -461,3 +461,101 @@ async fn old_problems_get_a_timeline() -> Result<()> {
     drop(conn);
     Ok(db.drop_db().await?)
 }
+
+#[tokio::test]
+async fn the_overview_counts_what_the_caller_sees() -> Result<()> {
+    let Some(db) = TestDb::migrated().await? else {
+        return Ok(());
+    };
+    let mut c = Client::new(&db).await?;
+    let pool = db.store.pool().clone();
+    sqlx::query("INSERT INTO folders (parent_id, name, is_site) VALUES (1, 'Annex', true)")
+        .execute(&pool)
+        .await?;
+    let annex: i64 = sqlx::query_scalar("SELECT id FROM folders WHERE name = 'Annex'")
+        .fetch_one(&pool)
+        .await?;
+    let sw = host(&mut c, "annex-dist-01", annex).await?;
+    let nas = host(&mut c, "nas-01", 1).await?;
+    host(&mut c, "new-01", 1).await?;
+    // Both are checked and were added long ago; the switch was down for 6 of
+    // the last 24 hours, and for 6 more a week ago.
+    sqlx::query("UPDATE hosts SET check_mode = 'icmp', address = '10.20.0.2', created_at = now() - INTERVAL '90 days' WHERE id = ANY($1)")
+        .bind([sw, nas])
+        .execute(&pool)
+        .await?;
+    sqlx::query(
+        "INSERT INTO problems (host_id, service, trigger, severity, output, opened_at, last_change_at, closed_at, times_fired)
+         SELECT $1, s, '', sev, '', now() - o, now() - o, now() - c, n FROM (VALUES
+            ('', 'disaster', INTERVAL '8 hours', INTERVAL '2 hours', 1),
+            ('', 'disaster', INTERVAL '10 days', INTERVAL '9 days 18 hours', 1),
+            ('Ping', 'warning', INTERVAL '3 days', NULL, 4)) AS v(s, sev, o, c, n)",
+    )
+    .bind(sw)
+    .execute(&pool)
+    .await?;
+    let o = c.ok("GET", "/api/v2/overview", None).await?;
+    assert_eq!(o["hosts"], json!({"none": 1, "pending": 2}), "{o}");
+    let trend = o["trend"].as_array().cloned().unwrap_or_default();
+    assert_eq!(trend.len(), 24);
+    assert_eq!(trend[23]["problems"], json!({"warning": 1}), "{o}");
+    assert_eq!(trend[18]["problems"], json!({"disaster": 1, "warning": 1}), "{o}");
+    assert_eq!(o["noisiest"][0]["service"], "Ping", "{o}");
+    assert_eq!(o["noisiest"][0]["times"], 4, "{o}");
+    let sites = &o["availability"]["sites"];
+    assert_eq!(
+        (&sites[0]["name"], &sites[1]["name"]),
+        (&json!("Annex"), &Value::Null)
+    );
+    let pct = |v: &Value| v.as_f64().unwrap_or_default();
+    assert!((pct(&sites[0]["day_pct"]) - 75.0).abs() < 0.1, "{o}");
+    assert!((pct(&sites[0]["month_pct"]) - 98.33).abs() < 0.1, "{o}");
+    assert!((pct(&sites[1]["month_pct"]) - 100.0).abs() < 0.01, "{o}");
+
+    // Two of those hours were planned: they count neither way (4 of 22).
+    sqlx::query(
+        "WITH d AS (INSERT INTO downtimes (reason, starts_at, ends_at, author)
+                    VALUES ('Patching', now() - INTERVAL '4 hours', now() - INTERVAL '2 hours', 'noc') RETURNING id)
+         INSERT INTO downtime_hosts (downtime_id, host_id, starts_at, ends_at)
+         SELECT id, $1, now() - INTERVAL '4 hours', now() - INTERVAL '2 hours' FROM d",
+    )
+    .bind(sw)
+    .execute(&pool)
+    .await?;
+    let o = c.ok("GET", "/api/v2/overview", None).await?;
+    let day = pct(&o["availability"]["sites"][0]["day_pct"]);
+    assert!((day - 81.82).abs() < 0.1, "{o}");
+
+    let one = c
+        .ok(
+            "GET",
+            &format!("/api/v2/overview?folder_id={annex}&hours=720"),
+            None,
+        )
+        .await?;
+    assert_eq!(one["hosts"], json!({"pending": 1}), "{one}");
+    assert_eq!(one["trend"].as_array().map(Vec::len), Some(30));
+    let r = c.send("GET", "/api/v2/overview?hours=5", None).await?;
+    assert_eq!(r.status, StatusCode::BAD_REQUEST);
+
+    // Someone limited to a folder gets only its figures.
+    sqlx::query("UPDATE user_roles SET role_id = (SELECT id FROM roles WHERE name = 'Viewer')")
+        .execute(&pool)
+        .await?;
+    sqlx::query("INSERT INTO folders (parent_id, name) VALUES (1, 'Lab')")
+        .execute(&pool)
+        .await?;
+    sqlx::query(
+        "INSERT INTO user_scopes (user_id, folder_id)
+         SELECT u.id, f.id FROM users u, folders f WHERE f.name = 'Lab'",
+    )
+    .execute(&pool)
+    .await?;
+    let none = c.ok("GET", "/api/v2/overview", None).await?;
+    assert_eq!(
+        (&none["hosts"], &none["noisiest"]),
+        (&json!({}), &json!([])),
+        "{none}"
+    );
+    Ok(db.drop_db().await?)
+}

@@ -3,11 +3,23 @@
 The page Sentinel opens with. It answers one question: is everything all
 right?
 
-- **The top line** says how many hosts are not up and how many services are
-  in trouble.
-- **Hosts that are not up** and **Services in trouble** list the worst ones
-  first, with what the last check said and since when. Click a name to open
-  it, or **Show in the list** for all of them.
+- **The top line** says it in one sentence, with how many hosts and services
+  you have and in which state. Click a number to see those. **Site** narrows
+  the whole page to one site.
+- **Active problems** are the [problems](problems.md) nobody has
+  acknowledged, the worst first. Click one for everything about it, or press
+  **Ack** to say that you are on it.
+- **Open problems** shows how many there were at a time. The colors tell how
+  bad they were. Rest the pointer on a bar for the numbers.
+- **Noisiest** are the checks that raised the most problems in 7 days: fix
+  them, or give them other [thresholds](thresholds-and-settings.md).
+- **Availability** is how much of the time hosts were up, for each category
+  (see [Tags and labels](tags-and-labels.md)) or site.
+  [Scheduled downtime](downtime.md) does not count, and neither does the time
+  before a host was added.
+- **Sentinel server health** shows how the server itself is doing, to those
+  who may manage the settings. More is on
+  [System health](system-health.md).
 
 It updates by itself (see
 [Lists and live updates](lists-and-live-updates.md#live-updates)). To open

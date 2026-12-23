@@ -18,6 +18,7 @@ pub mod host_groups;
 pub mod hosts;
 pub mod links;
 pub mod live;
+pub mod overview;
 pub mod passkeys;
 pub mod problems;
 pub mod profile;
@@ -170,6 +171,7 @@ pub struct AppState {
         services::new_push_token,
         system::read,
         system::history,
+        overview::read,
         problems::list,
         problems::csv,
         problems::read,
@@ -326,6 +328,11 @@ pub struct AppState {
         crate::triggers::TestRequest,
         crate::triggers::TestAnswer,
         crate::triggers::FiredPeriod,
+        overview::OverviewView,
+        overview::TrendStep,
+        overview::NoisyCheck,
+        overview::Availability,
+        overview::AvailabilityOf,
         problems::ProblemPage,
         problems::ProblemView,
         problems::Acknowledged,
@@ -499,6 +506,7 @@ pub fn routes() -> Router<AppState> {
                 .merge(problems::host_routes()),
         )
         .merge(problems::csv_routes())
+        .route("/overview", get(overview::read))
         .nest("/problems", problems::routes())
         .nest("/time-periods", time_periods::routes())
         .nest("/user-groups", user_groups::routes())

@@ -66,6 +66,17 @@ lasted, and starts at the shortest span that shows the beginning
 (`graphHours`). Still to come: the alerts sent and the next escalation step
 (D5), hosts behind a parent (C3), the runbook (F4) and downtime (C1).
 
+## The Overview
+
+`GET /overview` (`store/overview.rs`, `api/overview.rs`) has every figure of
+the page except the list of problems, for the folders in scope. Availability
+is worked out per host with multiranges: watched is the last 30 days since
+the host was added, less its downtime; down is what its own problems cover
+of that. A host behind one that is down is not down. The groups are summed
+in Rust, because categories are inherited tags. Active problems
+leaves out symptoms and what is in downtime. Business services join the
+top line in phase 8.
+
 ## Closing by hand
 
 Only a trigger's problem, and only with `triggers.manual_close`: a check's
