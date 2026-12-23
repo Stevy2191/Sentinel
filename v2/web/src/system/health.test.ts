@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { bytes, checkRate, count, lag, rate, uptime } from './health'
+import { bytes, checkRate, count, lag, fullness, rate, uptime, usedPct } from './health'
 
 it('says sizes, times and rates in short', () => {
   expect(bytes(512)).toBe('512 bytes')
@@ -18,4 +18,13 @@ it('says sizes, times and rates in short', () => {
   expect(checkRate(12.4)).toEqual({ name: 'Checks per second', value: '12' })
   expect(count(1, 'service')).toBe('1 service')
   expect(count(1200, 'host')).toBe('1,200 hosts')
+})
+
+it('says how full something is', () => {
+  expect(usedPct({ total_bytes: 200, free_bytes: 50 })).toBe(75)
+  expect(usedPct({ total_bytes: 0, free_bytes: 0 })).toBe(0)
+  expect(fullness(80, 80, 90)).toBe('ok')
+  expect(fullness(85, 80, 90)).toBe('warn')
+  expect(fullness(95, 80, 90)).toBe('crit')
+  expect(fullness(95, 90)).toBe('warn')
 })

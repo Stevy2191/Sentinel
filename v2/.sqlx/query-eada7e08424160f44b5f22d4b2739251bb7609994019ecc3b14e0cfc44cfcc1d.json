@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT id, metric, instance, unit FROM series\n         WHERE host_id = $1 AND service = $2 AND kind = 'gauge'\n         ORDER BY array_position(ARRAY['rtt_avg', 'response_time', 'connect_time', 'days_left', 'loss'], metric), id\n         LIMIT $3",
+  "query": "SELECT id, metric, instance, unit FROM series\n         WHERE host_id = $1 AND service = $2 AND kind = 'gauge'\n         ORDER BY array_position(ARRAY['rtt_avg', 'response_time', 'connect_time', 'days_left', 'loss', 'cpu_pct', 'memory_pct'], metric), id\n         LIMIT $3",
   "describe": {
     "columns": [
       {
@@ -62,5 +62,5 @@
       false
     ]
   },
-  "hash": "4ba02ff7428dfe10931431980907482c57c21839b33c4db4f65bb11363ff1187"
+  "hash": "eada7e08424160f44b5f22d4b2739251bb7609994019ecc3b14e0cfc44cfcc1d"
 }

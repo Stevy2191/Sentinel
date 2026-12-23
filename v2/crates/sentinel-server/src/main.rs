@@ -38,6 +38,7 @@ async fn main() -> anyhow::Result<()> {
     }
 
     // 2. The secret key, before anything can need it.
+    sentinel_server::machine::watch_dir(&config.secrets_dir);
     let (key, source) = load_or_create_key(config.secret_key.as_ref(), &config.secrets_dir)?;
     let keys = Arc::new(KeyRing::new(key));
     match &source {

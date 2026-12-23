@@ -154,6 +154,27 @@ async fn sentinel_monitors_itself() -> Result<()> {
         "{triggers}"
     );
 
+    // A server from before the machine's own triggers gets the same ones.
+    let of_host = "SELECT name, expression, recovery, severity FROM triggers WHERE host_id = $1 ORDER BY id";
+    type Row = (String, String, String, String);
+    let fresh: Vec<Row> = sqlx::query_as(of_host)
+        .bind(id)
+        .fetch_all(db.store.pool())
+        .await?;
+    sqlx::query("DELETE FROM triggers WHERE name LIKE 'Server %'")
+        .execute(db.store.pool())
+        .await?;
+    for _ in 0..2 {
+        sqlx::raw_sql(include_str!("../../../migrations/0030_server_machine.sql"))
+            .execute(db.store.pool())
+            .await?;
+    }
+    let upgraded: Vec<Row> = sqlx::query_as(of_host)
+        .bind(id)
+        .fetch_all(db.store.pool())
+        .await?;
+    assert_eq!(upgraded, fresh);
+
     let ingest = sentinel_server::ingest::Ingest::start(
         db.store.clone(),
         sentinel_server::ingest::IngestConfig::default(),
@@ -176,6 +197,12 @@ async fn sentinel_monitors_itself() -> Result<()> {
         .map_or(0.0, |(_, v)| *v);
     assert!(size > 1_000_000.0, "{size}");
     health::sample(&db.store, id, None, Some(&ingest), &mut prev, now + 60).await?;
+
+    // The machine itself, on the systems the server runs on.
+    #[cfg(target_os = "linux")]
+    for want in ["load_1m", "memory_pct", "disk_used_pct", "disk_free_bytes"] {
+        assert!(names.contains(&want), "{names:?}");
+    }
 
     // The triggers can read what was recorded.
     let checked = c
@@ -292,7 +319,19 @@ async fn sentinel_monitors_itself() -> Result<()> {
     // System health: needs Manage settings (the test user is an admin).
     let h = c.ok("GET", "/api/v2/system/health", None).await?;
     assert_eq!(h["host_id"], id, "{h}");
-    assert_eq!(h["monitored"]["triggers"], 3, "{h}");
+    assert_eq!(h["monitored"]["triggers"], 7, "{h}");
+    #[cfg(target_os = "linux")]
+    assert!(h["machine"]["disk"]["total_bytes"].as_u64() > Some(0), "{h}");
+    let past = c.ok("GET", "/api/v2/system/health/history", None).await?;
+    let drawn: Vec<&str> = past["series"]
+        .as_array()
+        .map(|a| a.iter().filter_map(|s| s["metric"].as_str()).collect())
+        .unwrap_or_default();
+    #[cfg(target_os = "linux")]
+    assert!(
+        drawn.contains(&"memory_pct") && drawn.contains(&"disk_used_pct"),
+        "{past}"
+    );
     let parts: Vec<&str> = h["components"]
         .as_array()
         .map(|a| a.iter().filter_map(|x| x["part"].as_str()).collect())
@@ -316,8 +355,10 @@ async fn sentinel_monitors_itself() -> Result<()> {
     sqlx::query("UPDATE user_roles SET role_id = (SELECT id FROM roles WHERE name = 'Viewer')")
         .execute(db.store.pool())
         .await?;
-    let denied = c.send("GET", "/api/v2/system/health", None).await?;
-    assert_eq!(denied.status, StatusCode::FORBIDDEN, "{}", denied.body);
+    for path in ["/api/v2/system/health", "/api/v2/system/health/history"] {
+        let denied = c.send("GET", path, None).await?;
+        assert_eq!(denied.status, StatusCode::FORBIDDEN, "{}", denied.body);
+    }
 
     // Removed: not brought back.
     sqlx::query("DELETE FROM hosts WHERE id = $1")
