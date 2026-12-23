@@ -7,8 +7,8 @@ the same way, and every host lives in a folder (see
 
 ## Adding a host
 
-**Add device** in the sidebar takes an address and lets you pick what to
-watch: see [Add a device](add-a-device.md). A host has these fields. Give
+**Add host** in the sidebar asks what you want to monitor and shows a form
+for that: see [Add something to monitor](add-a-device.md). A host has these fields. Give
 it a **name** (unique; capitals do not count) and a **folder**, then
 how to reach it:
 

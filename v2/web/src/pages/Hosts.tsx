@@ -123,7 +123,7 @@ export function Hosts() {
       <PageHeader title="Hosts" detail={hosts.data?.total.toLocaleString('en-US')} actions={
           mayEdit && (
             <Link to="/config/hosts/new" className={buttonClass('primary')}>
-              Add device
+              Add host
             </Link>
           )
         }
@@ -189,7 +189,7 @@ export function Hosts() {
             ) : filtered ? (
               <EmptyState title="No host matches" action={<Button onClick={() => setAll('')}>Show all hosts</Button>} />
             ) : (
-              <EmptyState title="No hosts yet">Everything Sentinel watches is a host: a switch, a server, a website. Add the first one under Configure &gt; Add device.</EmptyState>
+              <EmptyState title="No hosts yet">Everything Sentinel watches is a host: a switch, a server, a website, a domain name. Add the first one under Configure &gt; Add host.</EmptyState>
             )
           }
         />

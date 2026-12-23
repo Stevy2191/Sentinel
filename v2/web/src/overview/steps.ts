@@ -21,8 +21,8 @@ const OWN = ['sentinel', 'sentinel-server']
 export function steps(found: Found): Step[] {
   return [
     {
-      title: 'Add a device',
-      about: 'Type its address and check what to watch.',
+      title: 'Add something to monitor',
+      about: 'A device, a website, a domain name: choose which, and fill in a short form.',
       to: '/config/hosts/new',
       about_in: 'add-a-device',
       done: found.hosts.some((h) => !OWN.includes(h)),
