@@ -41,6 +41,7 @@ export interface StoredPrefs {
   start_page: string | null
   fun: boolean | null
   closed_groups: string[] | null
+  getting_started: boolean | null
 }
 
 export interface SetupStatus {

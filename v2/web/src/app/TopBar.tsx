@@ -2,6 +2,7 @@ import { Link } from 'react-router'
 import { LiveDot } from '../live/LiveDot'
 import type { Crumb } from './crumb'
 import { pageAt, useCurrentPage } from './current-page'
+import { GlobalSearch } from '../search/GlobalSearch'
 import { UserMenu } from './UserMenu'
 
 export interface TopBarProps {
@@ -42,6 +43,7 @@ export function TopBar({ crumb, helpOpen, onMenu, onHelp }: TopBarProps) {
         )}
         {crumb?.label ?? page?.title}
       </nav>
+      <GlobalSearch />
       <LiveDot />
       <button
         type="button"

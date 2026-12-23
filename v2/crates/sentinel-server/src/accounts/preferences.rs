@@ -32,6 +32,8 @@ pub struct Preferences {
     pub fun: Option<bool>,
     /// Sidebar groups the person folded.
     pub closed_groups: Option<Vec<String>>,
+    /// The Getting started card on the Overview (shown unless `false`).
+    pub getting_started: Option<bool>,
 }
 
 /// Preferences to change. Leave one out to keep it; `null` goes back to
@@ -59,6 +61,10 @@ pub struct PreferencesChange {
     #[serde(deserialize_with = "given", skip_serializing_if = "Option::is_none")]
     #[schema(value_type = Option<Vec<String>>)]
     pub closed_groups: Option<Option<Vec<String>>>,
+    /// The Getting started card.
+    #[serde(deserialize_with = "given", skip_serializing_if = "Option::is_none")]
+    #[schema(value_type = Option<bool>)]
+    pub getting_started: Option<Option<bool>>,
 }
 
 /// Tells `null` (`Some(None)`) from a missing field (`None`).
@@ -134,7 +140,7 @@ impl Preferences {
                 ));
             }
         }
-        // Only options, strings and a flag: this cannot fail.
+        // Only options, strings and flags: this cannot fail.
         let json = serde_json::to_value(change).unwrap_or_default();
         let all = store.change_preferences(user_id, &json).await?;
         Ok(serde_json::from_value(all).unwrap_or_default())

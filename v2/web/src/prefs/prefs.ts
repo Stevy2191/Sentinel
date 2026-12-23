@@ -13,6 +13,8 @@ export interface Prefs {
   fun: boolean
   /** Sidebar groups the user folded; all are open by default. */
   closedGroups: string[]
+  /** The Getting started card, until it is hidden. */
+  gettingStarted: boolean
 }
 
 export interface PrefsApi {
@@ -44,6 +46,7 @@ export function fromStored(stored: StoredPrefs): Prefs {
     startPage: stored.start_page ?? '/',
     fun: stored.fun ?? true,
     closedGroups: stored.closed_groups ?? [],
+    gettingStarted: stored.getting_started ?? true,
   }
 }
 
@@ -55,5 +58,6 @@ export function toStored(change: Partial<Prefs>): Partial<StoredPrefs> {
   if (change.startPage !== undefined) out.start_page = change.startPage === '/' ? null : change.startPage
   if (change.fun !== undefined) out.fun = change.fun ? null : false
   if (change.closedGroups !== undefined) out.closed_groups = change.closedGroups.length > 0 ? change.closedGroups : null
+  if (change.gettingStarted !== undefined) out.getting_started = change.gettingStarted ? null : false
   return out
 }

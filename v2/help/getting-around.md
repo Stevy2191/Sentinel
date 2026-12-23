@@ -15,12 +15,29 @@ On a phone or a narrow window, open the page list with the **☰** button.
 
 ## The top bar
 
-- On the left: the group and page you are on.
+- On the left: the group and page you are on. The pages above it are links.
+- **Search**: see below.
 - **Live**: what you see keeps itself up to date (see
   [Lists and live updates](lists-and-live-updates.md#live-updates)).
 - **?** opens the help article for the page you are on, beside the page, so
   you can follow it while you work. Type in it to search all of Help.
 - Your name opens your menu: [your profile](your-profile.md), the theme, and **Sign out**.
+
+## Search
+
+Press **/** anywhere (or click the search box) and type part of a name, an
+IP address, a label such as `rack:A1`, or a question. Sentinel looks
+through:
+
+- **Hosts**, with their state, by name, DNS name, address or label.
+- **Services**, by their name or their host's.
+- **Folders**: opens the hosts in them.
+- **Pages**, also under other names: "home" finds the Overview.
+- **Help** articles, forgiving small typos.
+
+Choose with the arrow keys and **Enter**, or click. **Esc** closes it. You
+only find what you are allowed to see. **Ctrl K** (or **⌘ K**) works too,
+also while you are typing in a form.
 
 ## Finding help
 

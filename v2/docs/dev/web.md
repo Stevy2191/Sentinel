@@ -89,6 +89,14 @@ useMutation({ mutationFn: () => guard(() => api('DELETE', `/auth/passkeys/${id}`
 When the server answers `mfa_step_up_required`, it asks for the second step
 in a dialog and sends the request again.
 
+## Search
+
+`search/GlobalSearch.tsx` is the button in the top bar and the `/` and
+Ctrl K shortcuts; `SearchDialog.tsx` is a combobox over one flat list of
+hits. Hosts and services come from the status lists (`q`), so scopes and
+what matches are the server's. Folders, pages (`search.ts`) and Help are
+searched in the browser. Enter waits for the answer to what was typed.
+
 ## Help wiki
 
 Articles are the Markdown files in `v2/help/`, built into the app: a Vite
