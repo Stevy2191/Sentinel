@@ -12,6 +12,7 @@ import { useHost, useProblems, type Host } from '../host/host'
 import { OnOffDialog } from '../host/OnOffDialog'
 import { OpenProblems, ProblemTable } from '../host/Problems'
 import { StateChanges } from '../host/StateChanges'
+import { TriggersTab } from '../host/TriggersTab'
 import { kindDef } from '../service/kinds'
 import { LimitsCard } from '../service/LimitsCard'
 import { PushUrl } from '../service/PushUrl'
@@ -141,6 +142,7 @@ function Detail({ service, host }: { service: Service; host: Host }) {
         )}
       </Card>
       <ServiceGraphs service={service} />
+      <TriggersTab host={service.host_id} services={[service.name]} only={service.name} />
       <div className="grid items-start gap-5 xl:grid-cols-2">
         <LimitsCard service={service} />
         <Card title="State changes">

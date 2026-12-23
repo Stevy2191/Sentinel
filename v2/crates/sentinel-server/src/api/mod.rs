@@ -119,6 +119,7 @@ pub struct AppState {
         history::state_changes,
         history::problems,
         history::changes,
+        history::metrics,
         tools::ping,
         tools::traceroute,
         status::hosts,

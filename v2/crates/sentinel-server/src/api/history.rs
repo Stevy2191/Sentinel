@@ -22,6 +22,7 @@ pub fn host_routes() -> Router<AppState> {
         .route("/{id}/history", get(state_changes))
         .route("/{id}/problems", get(problems))
         .route("/{id}/changes", get(changes))
+        .route("/{id}/metrics", get(metrics))
 }
 
 /// Which rows.
@@ -256,6 +257,51 @@ pub async fn changes(
                 action: c.action,
                 name: c.name,
                 diff: c.diff,
+            })
+            .collect(),
+    ))
+}
+
+/// A metric a host's checks have measured.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct MetricView {
+    /// The service's name; empty for the host check.
+    pub service: String,
+    /// The name to use in a trigger expression.
+    pub metric: String,
+    /// Which one, when there are several; empty otherwise.
+    pub instance: String,
+    /// Unit.
+    pub unit: String,
+}
+
+/// What a host's checks have measured so far, at most 500: the names a
+/// trigger expression can use.
+#[utoipa::path(
+    get, path = "/api/v2/hosts/{id}/metrics", tag = "hosts",
+    params(("id" = i64, Path, description = "Host id")),
+    responses(
+        (status = 200, description = "Metrics by service", body = [MetricView]),
+        (status = 404, description = "No such host", body = super::ErrorBody),
+    )
+)]
+pub async fn metrics(
+    State(state): State<AppState>,
+    caller: Caller,
+    Path(id): Path<i64>,
+) -> Result<Json<Vec<MetricView>>, ApiError> {
+    let mut conn = state.store.pool().acquire().await.map_err(ApiError::internal)?;
+    visible(&mut conn, &caller.access.scope, id).await?;
+    let rows = history::metrics_of(&mut conn, id, 500)
+        .await
+        .map_err(ApiError::internal)?;
+    Ok(Json(
+        rows.into_iter()
+            .map(|m| MetricView {
+                service: m.service,
+                metric: m.metric,
+                instance: m.instance,
+                unit: m.unit,
             })
             .collect(),
     ))

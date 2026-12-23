@@ -770,6 +770,23 @@ async fn a_hosts_history_shows_states_problems_and_changes() -> Result<()> {
     assert_eq!(r[1]["diff"][0]["before"], "SSH");
     assert_eq!(r[0]["actor"], "noc");
 
+    // The names a trigger can use.
+    sqlx::query(
+        "INSERT INTO series (host_id, service, metric, kind, unit) VALUES ($1, '', 'rtt_avg', 'gauge', 'ms')",
+    )
+    .bind(core)
+    .execute(c.state.store.pool())
+    .await?;
+    let r = c
+        .ok("GET", &format!("/api/v2/hosts/{core}/metrics"), None)
+        .await?;
+    assert!(
+        r.as_array()
+            .context("list")?
+            .contains(&json!({"service": "", "metric": "rtt_avg", "instance": "", "unit": "ms"})),
+        "{r}"
+    );
+
     // Old rows go after a year.
     sqlx::query("UPDATE state_changes SET at = now() - interval '366 days' WHERE state = 'UP'")
         .execute(c.state.store.pool())

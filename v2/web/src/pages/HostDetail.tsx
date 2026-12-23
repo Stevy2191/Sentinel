@@ -12,12 +12,13 @@ import { CloneHostDialog, DeleteHostDialog, EditHostDialog } from '../host/HostD
 import { HistoryTab, OverviewTab, ServicesTab, SettingsTab } from '../host/HostTabs'
 import { OnOffDialog } from '../host/OnOffDialog'
 import { OpenProblems } from '../host/Problems'
+import { TriggersTab } from '../host/TriggersTab'
 import { ServiceDialog } from '../service/ServiceDialog'
 import { StateBadge } from '../status/StateBadge'
 import { Time } from '../time/Time'
 import { Button, Popover, Tabs, buttonClass, useToast } from '../ui'
 
-const TABS = ['overview', 'services', 'history', 'settings'] as const
+const TABS = ['overview', 'services', 'triggers', 'history', 'settings'] as const
 type Tab = (typeof TABS)[number]
 type Dialog = 'edit' | 'clone' | 'delete' | 'paused' | 'disabled' | 'service'
 
@@ -99,12 +100,14 @@ function Detail({ host }: { host: Host }) {
         items={[
           { key: 'overview', label: 'Overview' },
           { key: 'services', label: 'Services', count: list?.length },
+          { key: 'triggers', label: 'Triggers' },
           { key: 'history', label: 'History' },
           { key: 'settings', label: 'Settings' },
         ]}
       >
         {tab === 'overview' && <OverviewTab host={host} services={list} onTab={setTab} onAdd={onAdd} />}
         {tab === 'services' && <ServicesTab services={list} error={services.error} onRetry={() => void services.refetch()} onAdd={onAdd} />}
+        {tab === 'triggers' && <TriggersTab host={host.id} services={list?.map((s) => s.name) ?? []} />}
         {tab === 'history' && <HistoryTab host={host.id} problems={problems.data} />}
         {tab === 'settings' && <SettingsTab host={host} onEdit={() => setDialog('edit')} />}
       </Tabs>
