@@ -23,9 +23,12 @@ use utoipa::ToSchema;
 
 use crate::access::Scope;
 use crate::folders::{EffectiveSetting, FolderError, FolderView};
+use crate::services::{ServiceError, ServiceInput, ServiceView, Services};
 
 /// Most extra addresses on a host.
 pub const MAX_ADDRESSES: usize = 32;
+/// Most services added together with a host.
+pub const MAX_NEW_SERVICES: usize = 50;
 /// Most links on a host.
 pub const MAX_LINKS: usize = 20;
 
@@ -139,6 +142,12 @@ pub enum HostError {
     /// A field is wrong: (field, message).
     #[error("{1}")]
     Invalid(&'static str, String),
+    /// A new host's services are wrong (`services.<n>.<field>` -> message).
+    #[error("Some fields need attention.")]
+    Services(crate::probes::ParamErrors),
+    /// A service could not be added for another reason.
+    #[error("A service could not be added: {0}")]
+    Service(String),
     /// Another host has this name.
     #[error("Another host already has this name.")]
     NameTaken,
@@ -362,6 +371,50 @@ impl Checked {
             notes: &self.notes,
             links: &self.links,
         }
+    }
+}
+
+/// Adds a new host's services; tries them all, so that every mistake is
+/// reported at once.
+async fn add_services(
+    tx: &mut sqlx::PgConnection,
+    maker: &Services,
+    host_id: i64,
+    inputs: &[ServiceInput],
+    actor: &Actor,
+    origin: &Origin,
+) -> Result<Vec<ServiceView>, HostError> {
+    if inputs.len() > MAX_NEW_SERVICES {
+        return Err(invalid(
+            "services",
+            "At most 50 services can be added with a host.",
+        ));
+    }
+    let mut made = Vec::new();
+    let mut errors = crate::probes::ParamErrors::new();
+    let mut names = std::collections::HashSet::new();
+    for (n, input) in inputs.iter().enumerate() {
+        // Told apart here: a unique violation would end the transaction.
+        if !names.insert(input.name.trim().to_lowercase()) {
+            errors.insert(
+                format!("services.{n}.name"),
+                "Another service here has this name.".to_owned(),
+            );
+            continue;
+        }
+        match maker.create_in(&mut *tx, host_id, input, actor, origin).await {
+            Ok(view) => made.push(view),
+            Err(ServiceError::Invalid(fields)) => {
+                errors.extend(fields.into_iter().map(|(k, v)| (format!("services.{n}.{k}"), v)));
+            }
+            Err(ServiceError::Store(e)) => return Err(e.into()),
+            Err(e) => return Err(HostError::Service(e.to_string())),
+        }
+    }
+    if errors.is_empty() {
+        Ok(made)
+    } else {
+        Err(HostError::Services(errors))
     }
 }
 
@@ -630,7 +683,23 @@ impl Hosts {
         actor: &Actor,
         origin: &Origin,
     ) -> Result<HostView, HostError> {
-        self.create_from(access, folder_id, input, None, actor, origin)
+        self.create_from(access, folder_id, input, None, None, actor, origin)
+            .await
+            .map(|(host, _)| host)
+    }
+
+    /// [`Hosts::create`] with its services, all or nothing (Add device).
+    /// Every wrong service is reported at once.
+    pub async fn create_with_services(
+        &self,
+        access: &crate::access::Access,
+        folder_id: i64,
+        input: &HostInput,
+        services: (&Services, &[ServiceInput]),
+        actor: &Actor,
+        origin: &Origin,
+    ) -> Result<(HostView, Vec<ServiceView>), HostError> {
+        self.create_from(access, folder_id, input, None, Some(services), actor, origin)
             .await
     }
 
@@ -668,19 +737,22 @@ impl Hosts {
             links: source.links.clone(),
         };
         let folder_id = clone.folder_id.unwrap_or(source.folder_id);
-        self.create_from(access, folder_id, &input, Some(&source), actor, origin)
+        self.create_from(access, folder_id, &input, Some(&source), None, actor, origin)
             .await
+            .map(|(host, _)| host)
     }
 
+    #[allow(clippy::too_many_arguments)]
     async fn create_from(
         &self,
         access: &crate::access::Access,
         folder_id: i64,
         input: &HostInput,
         source: Option<&HostView>,
+        services: Option<(&Services, &[ServiceInput])>,
         actor: &Actor,
         origin: &Origin,
-    ) -> Result<HostView, HostError> {
+    ) -> Result<(HostView, Vec<ServiceView>), HostError> {
         let scope = &access.scope;
         let checked = check(input)?;
         let mut tx = self.store.pool().begin().await?;
@@ -734,8 +806,12 @@ impl Hosts {
             )
             .await?;
         }
+        let made = match services {
+            Some((maker, inputs)) => add_services(&mut tx, maker, id, inputs, actor, origin).await?,
+            None => Vec::new(),
+        };
         tx.commit().await?;
-        Ok(after)
+        Ok((after, made))
     }
 
     /// Replaces a host's fields (not its folder or state).

@@ -47,6 +47,18 @@ Secrets are never sent to the browser. The form says which are stored
 `status/Graph.tsx` draws one measurement with axes. A limit more than 1.6
 times above the highest value is left out, as it would press the line flat.
 
+## Add device
+
+`pages/AddDevice.tsx` sends the host and its checks in one
+`POST /hosts` with `services`. The server adds all or nothing in one
+transaction, and reports every mistake at once as `services.<n>.<field>`;
+`errorOf` in `add/picks.ts` hands each row its own. Push addresses come
+back only in that answer. Tags are set afterwards, one by one: a failure
+there is only a message, as the host exists.
+
+The checks on offer are `OFFERED` in `add/picks.ts`. Those marked `named`
+need a DNS name and are hidden without one.
+
 ## Triggers
 
 `host/TriggersTab.tsx` lists a host's triggers and `TriggerDialog.tsx` adds

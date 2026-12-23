@@ -546,3 +546,69 @@ async fn website_sign_in_secrets_are_sealed_and_never_shown() -> Result<()> {
     db.drop_db().await?;
     Ok(())
 }
+
+#[tokio::test]
+async fn a_host_and_its_services_are_added_together_or_not_at_all() -> Result<()> {
+    let Some(db) = TestDb::migrated().await? else {
+        return Ok(());
+    };
+    let mut c = Client::new(&db).await?;
+    let r = c
+        .send(
+            "POST",
+            "/api/v2/hosts",
+            Some(json!({
+                "name": "core-sw-01", "address": "10.20.0.2",
+                "services": [
+                    {"name": "SSH", "kind": "tcp", "params": {"port": 22}},
+                    {"name": "Port", "kind": "tcp", "params": {"port": 0}},
+                    {"name": "ssh", "kind": "icmp", "params": {}},
+                    {"name": "", "kind": "icmp", "params": {}},
+                ],
+            })),
+        )
+        .await?;
+    assert_eq!(r.status, 422, "{}", r.body);
+    let fields = &r.body["error"]["fields"];
+    assert!(fields["services.0.params.port"].is_null(), "{fields}");
+    for wrong in ["services.1.params.port", "services.2.name", "services.3.name"] {
+        assert!(fields[wrong].is_string(), "{wrong}: {fields}");
+    }
+    // The refused host is not there: its name is free.
+    let made = c
+        .ok(
+            "POST",
+            "/api/v2/hosts",
+            Some(json!({
+                "name": "core-sw-01", "address": "10.20.0.2",
+                "services": [
+                    {"name": "SSH", "kind": "tcp", "params": {"port": 22}},
+                    {"name": "Backup", "kind": "push", "params": {}},
+                ],
+            })),
+        )
+        .await?;
+    assert_eq!(made["name"], "core-sw-01");
+    assert_eq!(made["services"].as_array().map(Vec::len), Some(2));
+    assert!(made["services"][1]["push"]["path"].is_string(), "{made}");
+    let id = made["id"].as_i64().ok_or_else(|| anyhow!("no id"))?;
+    let list = c.ok("GET", &format!("/api/v2/hosts/{id}/services"), None).await?;
+    assert_eq!(list.as_array().map(Vec::len), Some(2));
+    // Both are in the change history, and the address is not.
+    let changes = c.ok("GET", &format!("/api/v2/hosts/{id}/changes"), None).await?;
+    assert_eq!(changes.as_array().map(Vec::len), Some(3), "{changes}");
+    assert!(!changes.to_string().contains("sntp_"));
+
+    let many: Vec<Value> = (0..51)
+        .map(|n| json!({"name": format!("Port {n}"), "kind": "tcp", "params": {"port": 22}}))
+        .collect();
+    let r = c
+        .send(
+            "POST",
+            "/api/v2/hosts",
+            Some(json!({"name": "ahv-01", "address": "10.20.0.3", "services": many})),
+        )
+        .await?;
+    assert_eq!(r.status, 422, "{}", r.body);
+    Ok(())
+}
