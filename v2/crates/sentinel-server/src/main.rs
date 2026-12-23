@@ -120,22 +120,27 @@ async fn main() -> anyhow::Result<()> {
         store.clone(),
         sentinel_server::ingest::IngestConfig::default(),
     );
-    sentinel_server::ingest::spawn_stale_sweep(store.clone());
     let push = sentinel_server::push::PushIntake::new(ingest.clone());
-    let checks = sentinel_server::scheduler::Scheduler::start(
-        store.clone(),
-        settings.clone(),
-        ingest,
-        sentinel_server::probes::all(settings.key_ring()),
-        sentinel_server::scheduler::SchedulerConfig::default(),
-    );
+    let checks = if config.checks {
+        sentinel_server::ingest::spawn_stale_sweep(store.clone());
+        Some(sentinel_server::scheduler::Scheduler::start(
+            store.clone(),
+            settings.clone(),
+            ingest,
+            sentinel_server::probes::all(settings.key_ring()),
+            sentinel_server::scheduler::SchedulerConfig::default(),
+        ))
+    } else {
+        tracing::warn!("SENTINEL_CHECKS is off: no checks run, and only push pings change states");
+        None
+    };
     let state = AppState {
         accounts,
         store,
         settings,
         web_dir: Some(config.web_dir.clone()),
         trusted_proxies: config.trusted_proxies.clone().into(),
-        checks: Some(checks),
+        checks,
         push,
     };
 

@@ -1,18 +1,26 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
+import { QueryClientProvider } from '@tanstack/react-query'
+import { RouterProvider } from 'react-router/dom'
+import '@fontsource-variable/inter'
+import '@fontsource-variable/jetbrains-mono'
 import './theme/theme.css'
-import { applyTheme, storedTheme } from './theme/theme'
+import { createQueryClient } from './api/query-client'
+import { router } from './app/router'
+import { applyTheme, storedTheme, watchSystemTheme } from './theme/theme'
 import { ToastProvider } from './ui'
-import { App } from './App'
 
 applyTheme(storedTheme())
+watchSystemTheme()
 
 const root = document.getElementById('root')
 if (!root) throw new Error('missing #root')
 createRoot(root).render(
   <StrictMode>
-    <ToastProvider>
-      <App />
-    </ToastProvider>
+    <QueryClientProvider client={createQueryClient()}>
+      <ToastProvider>
+        <RouterProvider router={router} />
+      </ToastProvider>
+    </QueryClientProvider>
   </StrictMode>,
 )

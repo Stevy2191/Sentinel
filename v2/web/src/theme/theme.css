@@ -19,6 +19,9 @@
   --warn: 251 191 36;    /* amber-400 */
   --crit: 248 113 113;   /* red-400 */
   --info: 34 211 238;    /* cyan-400 */
+  --primary: 37 99 235;  /* blue-600: main buttons */
+  --on-primary: 255 255 255;
+  --nav-active: 30 58 138; /* blue-900 */
 }
 
 [data-theme='light'] {
@@ -34,6 +37,9 @@
   --warn: 180 83 9;      /* amber-700 */
   --crit: 220 38 38;     /* red-600 */
   --info: 8 145 178;     /* cyan-600 */
+  --primary: 37 99 235;  /* blue-600 */
+  --on-primary: 255 255 255;
+  --nav-active: 191 219 254; /* blue-200 */
 }
 
 @layer base {
