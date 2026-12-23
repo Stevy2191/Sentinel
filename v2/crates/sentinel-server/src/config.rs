@@ -320,6 +320,14 @@ mod tests {
         assert!(c.secret_key.is_none());
         assert!(c.seeds.is_empty());
         assert!(c.unknown_vars.is_empty());
+        assert!(c.checks);
+        Ok(())
+    }
+
+    #[test]
+    fn checks_can_be_switched_off() -> anyhow::Result<()> {
+        assert!(!Config::from_vars(vars(&[URL, ("SENTINEL_CHECKS", "Off")]))?.checks);
+        assert!(Config::from_vars(vars(&[URL, ("SENTINEL_CHECKS", "on")]))?.checks);
         Ok(())
     }
 
@@ -346,7 +354,7 @@ mod tests {
         ] {
             assert!(msg.contains(needle), "missing {needle} in:\n{msg}");
         }
-        assert_eq!(err.0.len(), 6, "{msg}");
+        assert_eq!(err.0.len(), 7, "{msg}");
     }
 
     #[test]
