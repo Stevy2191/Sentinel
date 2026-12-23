@@ -19,7 +19,7 @@ pub struct Service {
     pub host_id: i64,
     /// Name, unique on the host (any case).
     pub name: String,
-    /// Probe kind (`icmp`, `tcp`, `http`, `tls`, `dns`, `domain`, `push`).
+    /// Probe kind (`icmp`, `tcp`, `http`, `tls`, `dns`, `domain`, `push`, `self`).
     pub kind: String,
     /// Probe settings.
     pub params: Value,
@@ -354,7 +354,7 @@ pub async fn sweep(conn: &mut PgConnection) -> Result<Vec<SweepService>, StoreEr
 pub struct HostCheck {
     /// Host.
     pub host_id: i64,
-    /// `icmp`, `tcp`, `agent` or `none`.
+    /// `icmp`, `tcp`, `agent`, `none` or `self`.
     pub check_mode: String,
     /// TCP port.
     pub check_port: Option<i32>,

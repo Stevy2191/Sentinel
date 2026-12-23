@@ -322,7 +322,12 @@ async fn codes_work_once_and_recovery_codes_too() -> Result<()> {
             .await
         }
     };
-    let replay = verify(pending.clone(), json!({"code": code(&secret, 0)})).await?;
+    // Read which one it was: by now the clock may have moved on to a new code.
+    let used: i64 = sqlx::query_scalar("SELECT last_used_step FROM mfa_totp")
+        .fetch_one(db.store.pool())
+        .await?;
+    let used = format!("{:06}", code_at(&secret, u64::try_from(used)?));
+    let replay = verify(pending.clone(), json!({"code": used})).await?;
     assert_eq!(replay.status, StatusCode::UNPROCESSABLE_ENTITY);
     assert!(replay.field("code").contains("already used"), "{}", replay.body);
 

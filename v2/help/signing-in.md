@@ -8,9 +8,9 @@ Sentinel says only that the sign-in failed, so nobody can find out which
 accounts exist. A lockout lasts 15 minutes. See
 [Local accounts and passwords](local-accounts.md).
 
-After the password, Sentinel asks for your second step: a code from your
-authenticator app, a recovery code (**Use a recovery code**) or a passkey
-(**Use a passkey**). You have 10 minutes; after that, start with the
+After the password, Sentinel asks for the second step you set up: a code
+from your authenticator app, or a passkey (**Use a passkey**). A recovery
+code (**Use a recovery code**) works too. You have 10 minutes; after that, start with the
 password again. The first time, Sentinel helps you set a second step up.
 See [Two-step sign-in](two-step-sign-in.md).
 
@@ -19,6 +19,9 @@ See [Two-step sign-in](two-step-sign-in.md).
 
 Afterwards you land on the page you asked for, or on the start page you
 picked in [Your profile](your-profile.md).
+
+The orbs behind the sign-in box do not move? See
+[Troubleshooting](troubleshooting.md#the-background-of-the-sign-in-page-is-not-moving).
 
 ## How long you stay signed in
 

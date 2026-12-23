@@ -55,11 +55,38 @@ test.describe('signing in', () => {
       r.fulfill({ status: 401, json: { error: { code: 'unauthorized', message: 'You are not signed in.' } } }),
     )
     await page.goto('/login')
+    // Password managers need fixed names, not only generated ids.
+    await expect(page.getByLabel('Username')).toHaveAttribute('name', 'username')
+    await expect(page.getByLabel('Password', { exact: true })).toHaveAttribute('name', 'password')
     await signIn(page, demo().password)
-    await page.getByLabel('Code from your authenticator app').fill('123 456')
+    const code = page.getByLabel('Code from your authenticator app')
+    await expect(code).toHaveAttribute('name', 'totp')
+    await expect(code).toHaveAttribute('autocomplete', 'one-time-code')
+    await expect(code).toBeFocused()
+    await code.fill('123 456')
     await page.getByRole('button', { name: 'Continue' }).click()
     await expect(page.getByRole('alert')).toHaveText('That took too long. Sign in again.')
     await expect(page.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible()
+  })
+
+  test('asks for the passkey when there is no authenticator app', async ({ page }) => {
+    await page.route('**/api/v2/auth/sign-in', (r) => r.fulfill({ json: { next: 'mfa', second_steps: { authenticator: false, passkey: true } } }))
+    await page.goto('/login')
+    await signIn(page, demo().password)
+    await expect(page.getByRole('button', { name: 'Use a passkey' })).toBeFocused()
+    await expect(page.getByLabel('Code from your authenticator app')).toHaveCount(0)
+    await page.getByRole('button', { name: 'Use a recovery code' }).click()
+    await expect(page.getByLabel('Recovery code')).toBeFocused()
+    await expect(page.getByRole('button', { name: 'Use a passkey' })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Use the authenticator app' })).toHaveCount(0)
+  })
+
+  test('does not offer a passkey that is not set up', async ({ page }) => {
+    await page.route('**/api/v2/auth/sign-in', (r) => r.fulfill({ json: { next: 'mfa', second_steps: { authenticator: true, passkey: false } } }))
+    await page.goto('/login')
+    await signIn(page, demo().password)
+    await expect(page.getByLabel('Code from your authenticator app')).toBeFocused()
+    await expect(page.getByRole('button', { name: 'Use a passkey' })).toHaveCount(0)
   })
 
   test('sets up an authenticator app at the first sign-in', async ({ page }) => {

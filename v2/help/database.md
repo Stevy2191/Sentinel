@@ -30,6 +30,15 @@ SENTINEL_DATABASE_URL=postgres://sentinel:PASSWORD@db.example.org:5432/sentinel
 
 Add `?sslmode=require` when the database is on another machine.
 
+A password with `/`, `@`, `:`, `#` or `%` in it would need escaping inside
+the URL. Leave it out of the URL instead and set it on its own; then any
+characters work:
+
+```
+SENTINEL_DATABASE_URL=postgres://sentinel@db.example.org:5432/sentinel
+SENTINEL_DATABASE_PASSWORD=your password here
+```
+
 On every start, Sentinel waits up to a minute for the database, brings its
 tables up to date, and only then accepts connections. The password in the
 URL is never written to the log.

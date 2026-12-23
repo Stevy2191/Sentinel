@@ -9,6 +9,7 @@ pub mod dns;
 pub mod domain;
 pub mod http;
 pub mod icmp;
+pub mod names;
 pub mod tcp;
 pub mod trace;
 
@@ -25,8 +26,8 @@ pub struct ResolveError {
     pub reason: String,
 }
 
-/// An address for `target` (an IP address or a DNS name). IPv4 is
-/// preferred when a name has both.
+/// An address for `target` (an IP address or a DNS name, looked up as
+/// [`names::lookup`] does). IPv4 is preferred when a name has both.
 pub async fn resolve(target: &str, timeout: Duration) -> Result<IpAddr, ResolveError> {
     let target = target.trim().trim_start_matches('[').trim_end_matches(']');
     if let Ok(ip) = target.parse::<IpAddr>() {
@@ -36,14 +37,14 @@ pub async fn resolve(target: &str, timeout: Duration) -> Result<IpAddr, ResolveE
         name: target.to_owned(),
         reason,
     };
-    let found = tokio::time::timeout(timeout, tokio::net::lookup_host((target, 0)))
+    let found = tokio::time::timeout(timeout, names::lookup(target))
         .await
         .map_err(|_| fail("no answer in time".to_owned()))?
         .map_err(|e| fail(e.to_string()))?;
-    let all: Vec<IpAddr> = found.map(|a| a.ip()).collect();
-    all.iter()
+    found
+        .iter()
         .find(|ip| ip.is_ipv4())
-        .or_else(|| all.first())
+        .or_else(|| found.first())
         .copied()
         .ok_or_else(|| fail("no addresses".to_owned()))
 }

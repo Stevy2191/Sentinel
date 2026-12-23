@@ -15,6 +15,9 @@ describe('help search (over the real articles)', () => {
     ['domain', 'domain-expiry'],
     ['api token', 'api-tokens'],
     ['clone host', 'bulk-edit-and-clone'],
+    ['login animation not working', 'troubleshooting'],
+    ['orbs', 'troubleshooting'],
+    ['background not moving', 'troubleshooting'],
   ])('%s finds %s first', (q, slug) => expect(top(q)).toBe(slug))
 
   it('shows the top of an article for its title', () => {

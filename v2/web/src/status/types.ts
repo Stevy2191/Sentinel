@@ -33,6 +33,8 @@ export interface HostStatus {
   last_check: string | null
   output: string
   services: ServiceCounts
+  /** It is the Sentinel server itself. */
+  is_sentinel: boolean
   labels: string[]
   /** The device's own web page. */
   web_link: string | null

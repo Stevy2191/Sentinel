@@ -68,9 +68,9 @@ export function Audit() {
       />
       <div className="flex flex-wrap items-center gap-2" role="search" aria-label="Filter the audit log">
         <SearchFilter value={params.get('q') ?? ''} onChange={search} placeholder="Who, what, object, IP" />
-        <SelectFilter wide label="About" none="everything" value={params.get('kind') ?? ''} onChange={(v) => set('kind', v)} options={KINDS} />
-        <SelectFilter wide label="Result" value={params.get('result') ?? ''} onChange={(v) => set('result', v)} options={[{ value: 'refused', label: 'failed or refused' }]} />
-        <SelectFilter wide label="When" none="last 7 days" value={period} onChange={(v) => set('period', v)} options={PERIODS} />
+        <SelectFilter label="About" none="everything" value={params.get('kind') ?? ''} onChange={(v) => set('kind', v)} options={KINDS} />
+        <SelectFilter label="Result" value={params.get('result') ?? ''} onChange={(v) => set('result', v)} options={[{ value: 'refused', label: 'failed or refused' }]} />
+        <SelectFilter label="When" none="last 7 days" value={period} onChange={(v) => set('period', v)} options={PERIODS} />
       </div>
       <div className={cx('min-h-72 flex-1 overflow-auto rounded-xl border border-line bg-surface', log.isPlaceholderData && 'opacity-60')} aria-busy={log.isFetching}>
         {log.isError && !rows ? (

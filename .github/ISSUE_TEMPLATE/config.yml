@@ -1,0 +1,7 @@
+# Shown when someone clicks "New issue". GitHub reads this from the default
+# branch only, so it takes effect once v2 is merged there.
+blank_issues_enabled: true
+contact_links:
+  - name: Check Troubleshooting first
+    url: https://github.com/Stevy2191/Sentinel/blob/HEAD/v2/help/troubleshooting.md
+    about: Things that look broken but have a simple cause, such as a sign-in page that does not move.

@@ -15,12 +15,20 @@ so the made-up hosts are never probed. Sign-in details are written to
 `web/e2e/.state/demo.json`. The demo data is `web/e2e/seed.ts`; it goes
 through the API, so it also exercises it. Add to it what a new page needs.
 
+The README's screenshots (`docs/screenshots`) are taken from this demo at
+1440 x 900, scale 2. Pages that are not built yet are design previews in
+`docs/screenshots/previews`; when one is built, take a real screenshot, move
+it to the README's Screenshots table and delete the preview.
+
 ## Checks
 
 ```
 cd web && npx tsc --noEmit && npx eslint src build e2e --max-warnings 0 && npx vitest run
 npx vite build && npx playwright test     # starts demo.sh itself
 ```
+
+`sign-in-motion.spec.ts` also runs in Firefox, so install both browsers:
+`npx playwright install chromium-headless-shell firefox`.
 
 Unit tests (`src/**/*.test.ts`) are for logic; each page gets a Playwright
 smoke test in `e2e/`. Tests start signed in as the demo admin; use
@@ -92,7 +100,7 @@ useMutation({ mutationFn: () => guard(() => api('DELETE', `/auth/passkeys/${id}`
 ```
 
 When the server answers `mfa_step_up_required`, it asks for the second step
-in a dialog and sends the request again.
+(whichever the account has set up) in a dialog and sends the request again.
 
 ## Search
 

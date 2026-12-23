@@ -12,7 +12,7 @@ leadership.
 ![Status: in development](https://img.shields.io/badge/status-in%20development-orange)
 ![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue)
 
-![The Overview: business service verdict, active problems, problem trends and Sentinel's own health](v2/docs/screenshots/overview.png)
+![The Overview: a one-line verdict, the hosts that are not up and the services in trouble](v2/docs/screenshots/overview.png)
 
 Sentinel 2 takes the best ideas from Zabbix, LibreNMS, Nagios, Checkmk and OpenNMS and
 keeps them simple: add a device, pick what to watch, and get sensible defaults without
@@ -21,8 +21,9 @@ each Linux or Windows server pushes its data in. It runs on your own hardware, a
 just as well for a homelab as for a multi-site organization.
 
 > **Sentinel 2 is being built now, on the [`v2`](https://github.com/Stevy2191/Sentinel/tree/v2)
-> branch.** The screenshots are design previews of the finished app, rendered from the
-> approved page designs with sample data. The current release is Sentinel 1 (Go) on
+> branch.** The core (phase 1) is built, and its screenshots here show the real app with
+> made-up sample data. Pages that arrive in later phases are shown as design previews and
+> labeled that way. The current release is Sentinel 1 (Go) on
 > `main`: see **[GETTING_STARTED.md](GETTING_STARTED.md)** and the
 > **[Sentinel 1 README](docs/README-v1.md)**.
 
@@ -90,43 +91,70 @@ install steps.
 The full list is in **[v2/docs/feature-list.md](v2/docs/feature-list.md)**, and the phases
 are in the **[plan](v2/docs/plan.md)**.
 
-<details>
-<summary>More screenshots</summary>
+## Screenshots
+
+The real app, running with made-up sites, devices and people.
 
 <table>
   <tr>
-    <td colspan="2"><a href="v2/docs/screenshots/network-map.png"><img src="v2/docs/screenshots/network-map.png" alt="Organization network map with every site and its links"></a><br><sub>Network map: the whole organization</sub></td>
+    <td colspan="2"><a href="v2/docs/screenshots/sign-in.png"><img src="v2/docs/screenshots/sign-in.png" alt="Sign-in page with the watchtower eye above the form and circuit lines behind it"></a><br><sub>Sign in, with a password or a passkey</sub></td>
   </tr>
   <tr>
-    <td width="50%"><a href="v2/docs/screenshots/problems.png"><img src="v2/docs/screenshots/problems.png" alt="Problems list"></a><br><sub>Problems</sub></td>
-    <td width="50%"><a href="v2/docs/screenshots/problem-detail.png"><img src="v2/docs/screenshots/problem-detail.png" alt="A problem with its evidence and quick actions"></a><br><sub>Problem detail with quick actions</sub></td>
+    <td width="50%"><a href="v2/docs/screenshots/hosts.png"><img src="v2/docs/screenshots/hosts.png" alt="Hosts list grouped by site, with states and labels"></a><br><sub>Hosts, grouped by site</sub></td>
+    <td width="50%"><a href="v2/docs/screenshots/host-detail.png"><img src="v2/docs/screenshots/host-detail.png" alt="One host with its services, quick actions and recent events"></a><br><sub>Host detail with quick actions</sub></td>
   </tr>
   <tr>
-    <td width="50%"><a href="v2/docs/screenshots/hosts.png"><img src="v2/docs/screenshots/hosts.png" alt="Hosts list"></a><br><sub>Hosts</sub></td>
-    <td width="50%"><a href="v2/docs/screenshots/host-detail.png"><img src="v2/docs/screenshots/host-detail.png" alt="One host with its services and recent events"></a><br><sub>Host detail</sub></td>
+    <td width="50%"><a href="v2/docs/screenshots/service-detail.png"><img src="v2/docs/screenshots/service-detail.png" alt="A ping check with graphs of round trip and packet loss"></a><br><sub>Service detail with graphs</sub></td>
+    <td width="50%"><a href="v2/docs/screenshots/add-device.png"><img src="v2/docs/screenshots/add-device.png" alt="Adding a device and picking what to watch"></a><br><sub>Add a device and pick what to watch</sub></td>
   </tr>
   <tr>
-    <td width="50%"><a href="v2/docs/screenshots/network-map-site.png"><img src="v2/docs/screenshots/network-map-site.png" alt="Site network map in tiers"></a><br><sub>Network map: one site</sub></td>
-    <td width="50%"><a href="v2/docs/screenshots/flows.png"><img src="v2/docs/screenshots/flows.png" alt="Traffic flows by application and talker"></a><br><sub>Traffic flows</sub></td>
+    <td width="50%"><a href="v2/docs/screenshots/folders.png"><img src="v2/docs/screenshots/folders.png" alt="Folders and sites with the settings their hosts take from them"></a><br><sub>Folders and sites</sub></td>
+    <td width="50%"><a href="v2/docs/screenshots/audit.png"><img src="v2/docs/screenshots/audit.png" alt="Audit log of who changed what, and from where"></a><br><sub>Audit log</sub></td>
   </tr>
   <tr>
-    <td width="50%"><a href="v2/docs/screenshots/add-device.png"><img src="v2/docs/screenshots/add-device.png" alt="Adding a device and picking what to monitor"></a><br><sub>Add a device and pick what to monitor</sub></td>
-    <td width="50%"><a href="v2/docs/screenshots/find-a-device.png"><img src="v2/docs/screenshots/find-a-device.png" alt="Finding a device: user, port, wall jack and history"></a><br><sub>Find a device</sub></td>
-  </tr>
-  <tr>
-    <td width="50%"><a href="v2/docs/screenshots/event-rules.png"><img src="v2/docs/screenshots/event-rules.png" alt="Event rule builder with a plain-words summary and test results"></a><br><sub>Event rules</sub></td>
-    <td width="50%"><a href="v2/docs/screenshots/incident-report.png"><img src="v2/docs/screenshots/incident-report.png" alt="Incident report ready for leadership"></a><br><sub>Incident report</sub></td>
-  </tr>
-  <tr>
-    <td width="50%"><a href="v2/docs/screenshots/tv-wall.png"><img src="v2/docs/screenshots/tv-wall.png" alt="TV wall dashboard with one row per site"></a><br><sub>TV wall dashboard</sub></td>
-    <td width="50%"><a href="v2/docs/screenshots/sign-in.png"><img src="v2/docs/screenshots/sign-in.png" alt="Sign-in page with passkey option"></a><br><sub>Sign in</sub></td>
+    <td colspan="2"><a href="v2/docs/screenshots/help.png"><img src="v2/docs/screenshots/help.png" alt="Help wiki home with search and articles by topic"></a><br><sub>Built-in Help wiki</sub></td>
   </tr>
 </table>
 
-<sub>Design previews rendered from the approved page designs, with sample sites,
-devices and people. The built app will follow them closely but may differ in detail.</sub>
+<details>
+<summary>Design previews of pages that are not built yet</summary>
+
+<table>
+  <tr>
+    <td colspan="2"><a href="v2/docs/screenshots/previews/network-map.png"><img src="v2/docs/screenshots/previews/network-map.png" alt="Design preview: organization network map with every site and its links"></a><br><sub>Design preview: network map, the whole organization (phase 4)</sub></td>
+  </tr>
+  <tr>
+    <td width="50%"><a href="v2/docs/screenshots/previews/overview.png"><img src="v2/docs/screenshots/previews/overview.png" alt="Design preview: Overview with business services, active problems and problem trends"></a><br><sub>Design preview: the full Overview (phase 2)</sub></td>
+    <td width="50%"><a href="v2/docs/screenshots/previews/problems.png"><img src="v2/docs/screenshots/previews/problems.png" alt="Design preview: problems list"></a><br><sub>Design preview: Problems (phase 2)</sub></td>
+  </tr>
+  <tr>
+    <td width="50%"><a href="v2/docs/screenshots/previews/problem-detail.png"><img src="v2/docs/screenshots/previews/problem-detail.png" alt="Design preview: a problem with its evidence and quick actions"></a><br><sub>Design preview: problem detail (phase 2)</sub></td>
+    <td width="50%"><a href="v2/docs/screenshots/previews/tv-wall.png"><img src="v2/docs/screenshots/previews/tv-wall.png" alt="Design preview: TV wall dashboard with one row per site"></a><br><sub>Design preview: TV wall dashboard (later phase)</sub></td>
+  </tr>
+  <tr>
+    <td width="50%"><a href="v2/docs/screenshots/previews/network-map-site.png"><img src="v2/docs/screenshots/previews/network-map-site.png" alt="Design preview: site network map in tiers"></a><br><sub>Design preview: network map, one site (phase 4)</sub></td>
+    <td width="50%"><a href="v2/docs/screenshots/previews/find-a-device.png"><img src="v2/docs/screenshots/previews/find-a-device.png" alt="Design preview: finding a device by user, port, wall jack and history"></a><br><sub>Design preview: Find a device (phase 4)</sub></td>
+  </tr>
+  <tr>
+    <td width="50%"><a href="v2/docs/screenshots/previews/flows.png"><img src="v2/docs/screenshots/previews/flows.png" alt="Design preview: traffic flows by application and talker"></a><br><sub>Design preview: traffic flows (phase 6)</sub></td>
+    <td width="50%"><a href="v2/docs/screenshots/previews/event-rules.png"><img src="v2/docs/screenshots/previews/event-rules.png" alt="Design preview: event rule builder with a plain-words summary and test results"></a><br><sub>Design preview: event rules (phase 7)</sub></td>
+  </tr>
+  <tr>
+    <td colspan="2"><a href="v2/docs/screenshots/previews/incident-report.png"><img src="v2/docs/screenshots/previews/incident-report.png" alt="Design preview: incident report ready for leadership"></a><br><sub>Design preview: incident report (later phase)</sub></td>
+  </tr>
+</table>
+
+<sub>Drawn from the approved page designs with sample data. The built pages will follow
+them closely but may differ in detail.</sub>
 
 </details>
+
+## Something not working?
+
+Check **[Troubleshooting](v2/help/troubleshooting.md)** first, for example when the
+sign-in page's animation does not move. It is also in Sentinel's own Help. If your
+problem is not there, [open an issue](https://github.com/Stevy2191/Sentinel/issues).
+Report security problems privately: see [SECURITY.md](SECURITY.md).
 
 ## Building from source
 

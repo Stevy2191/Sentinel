@@ -245,6 +245,7 @@ pub struct AppState {
         auth::ChangePasswordRequest,
         auth::SignInView,
         auth::NextStep,
+        auth::SecondSteps,
         auth::MfaCodeRequest,
         auth::RecoveryCodesView,
         passkeys::CeremonyView,

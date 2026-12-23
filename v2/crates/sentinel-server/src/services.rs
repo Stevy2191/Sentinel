@@ -39,6 +39,10 @@ pub enum ServiceKind {
     Domain,
     /// Reports in by itself (D8); never polled.
     Push,
+    /// A part of Sentinel, judged by the server itself
+    /// ([`crate::health`]). Only on Sentinel's own host; cannot be added.
+    #[serde(rename = "self")]
+    SelfCheck,
 }
 
 impl ServiceKind {
@@ -52,6 +56,7 @@ impl ServiceKind {
             Self::Dns => "dns",
             Self::Domain => "domain",
             Self::Push => "push",
+            Self::SelfCheck => "self",
         }
     }
 
@@ -239,6 +244,10 @@ fn check_name(name: &str, errors: &mut ParamErrors) -> String {
 }
 
 fn check_settings(kind: ServiceKind, params: &Value, errors: &mut ParamErrors) {
+    if kind == ServiceKind::SelfCheck {
+        // Only which part it is: `update` refuses to change it.
+        return;
+    }
     let result = match ProbeKind::parse(kind.as_str()) {
         Some(probe) => check_params(probe, params),
         None => crate::push::PushParams::parse(params).map(|_| ()),
@@ -549,6 +558,12 @@ impl Services {
     ) -> Result<ServiceView, ServiceError> {
         let mut errors = ParamErrors::new();
         let name = check_name(&input.name, &mut errors);
+        if input.kind == ServiceKind::SelfCheck {
+            errors.insert(
+                "kind".to_owned(),
+                "Sentinel adds these checks to its own host by itself.".to_owned(),
+            );
+        }
         check_settings(input.kind, &input.params, &mut errors);
         check_secrets(input.kind, &input.secrets, &mut errors);
         if !errors.is_empty() {
@@ -612,6 +627,12 @@ impl Services {
         let mut errors = ParamErrors::new();
         let name = check_name(&input.name, &mut errors);
         check_settings(kind, &input.params, &mut errors);
+        if kind == ServiceKind::SelfCheck && input.params != s.params {
+            errors.insert(
+                "params".to_owned(),
+                "The part of Sentinel this check watches cannot be changed.".to_owned(),
+            );
+        }
         check_secrets(kind, &input.secrets, &mut errors);
         if !errors.is_empty() {
             return Err(ServiceError::Invalid(errors));
@@ -854,6 +875,7 @@ mod tests {
             ServiceKind::Dns,
             ServiceKind::Domain,
             ServiceKind::Push,
+            ServiceKind::SelfCheck,
         ] {
             assert_eq!(ServiceKind::parse(k.as_str()), Some(k));
         }

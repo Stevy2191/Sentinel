@@ -29,7 +29,8 @@ export function HostFields({ value, onChange, error }: HostFieldsProps) {
           label="It is up when"
           value={value.check_mode}
           onChange={(e) => set({ check_mode: e.target.value as CheckMode })}
-          options={[
+          // Sentinel's own host has a check no other host can have.
+          options={value.check_mode === 'self' ? [{ value: 'self', label: 'Sentinel reports on itself' }] : [
             { value: 'icmp', label: 'it answers a ping' },
             { value: 'tcp', label: 'a port answers' },
             { value: 'none', label: 'no host check' },

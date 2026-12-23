@@ -63,6 +63,12 @@ export interface EffectiveSetting {
   value: unknown
 }
 
+/** What an account can use as its second step, besides recovery codes. */
+export interface SecondSteps {
+  authenticator: boolean
+  passkey: boolean
+}
+
 export interface MfaStatus {
   authenticator: boolean
   passkeys: number

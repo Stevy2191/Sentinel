@@ -2,7 +2,9 @@
 //! minute [`spawn_sampler`] records its own numbers (poll lag, checks per
 //! second, results per minute, queue use, database size, cache hit) as
 //! metrics on the host "sentinel", which ships with three triggers, so a
-//! struggling server raises a problem like anything else. [`snapshot`]
+//! struggling server raises a problem like anything else. With every sample
+//! [`report`] also judges each part (a service on that host) and the host
+//! itself, so its state shows in the lists. [`snapshot`]
 //! gathers the same numbers, and each part's state, for the System health
 //! page. Developer notes: `v2/docs/dev/self-monitoring.md`; user-facing:
 //! `v2/help/system-health.md`.
@@ -11,14 +13,15 @@ use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
+use sentinel_state::{HostState, ServiceState};
 use sentinel_store::audit::{Actor, Origin};
 use sentinel_store::metrics::{self, Kind, Point, SeriesKey};
-use sentinel_store::{Store, StoreError, hosts};
+use sentinel_store::{Store, StoreError, hosts, services};
 use serde::Serialize;
 use serde_json::{Value, json};
 use utoipa::ToSchema;
 
-use crate::ingest::{Ingest, IngestStats};
+use crate::ingest::{CheckResult, Ingest, IngestStats, Judge, Verdict};
 use crate::scheduler::{Scheduler, SchedulerStats};
 
 /// How often the sampler records.
@@ -31,6 +34,55 @@ pub const LAG_SLOW_MS: u64 = 10_000;
 pub const QUEUE_BUSY_PCT: f64 = 80.0;
 /// Cache hit below which the database is short of memory (percent).
 pub const CACHE_LOW_PCT: f64 = 90.0;
+
+/// The word for Sentinel's own check: `hosts.check_mode` of its host and
+/// `services.kind` of its parts (migration 0027).
+pub const SELF: &str = "self";
+
+/// A part of Sentinel with a check of its own.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Part {
+    /// Starts the checks.
+    Scheduler,
+    /// Takes in the results.
+    Intake,
+    /// Evaluates triggers.
+    Triggers,
+    /// PostgreSQL.
+    Database,
+}
+
+impl Part {
+    /// Every part, in the order the System health page shows them.
+    pub const ALL: [Self; 4] = [Self::Scheduler, Self::Intake, Self::Triggers, Self::Database];
+
+    /// What it is called: on the page, and its service at first.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Scheduler => "Scheduler",
+            Self::Intake => "Result intake",
+            Self::Triggers => "Trigger evaluator",
+            Self::Database => "Database",
+        }
+    }
+
+    /// Its word in the service's settings (`{"part": "scheduler"}`), which
+    /// stays when the service is renamed.
+    fn word(self) -> &'static str {
+        match self {
+            Self::Scheduler => "scheduler",
+            Self::Intake => "intake",
+            Self::Triggers => "triggers",
+            Self::Database => "database",
+        }
+    }
+
+    /// The part a service with these settings watches.
+    pub fn of(params: &Value) -> Option<Self> {
+        let word = params.get("part")?.as_str()?;
+        Self::ALL.into_iter().find(|p| p.word() == word)
+    }
+}
 
 /// The triggers the "sentinel" host ships with: name, expression,
 /// recovery, severity.
@@ -179,9 +231,9 @@ pub struct Storage {
     pub cache_hit_pct: Option<f64>,
 }
 
-fn component(part: &str, state: &str, detail: String) -> Component {
+fn component(part: Part, state: &str, detail: String) -> Component {
     Component {
-        part: part.to_owned(),
+        part: part.name().to_owned(),
         state: state.to_owned(),
         detail,
     }
@@ -191,7 +243,7 @@ fn component(part: &str, state: &str, detail: String) -> Component {
 pub fn scheduler_component(s: Option<&SchedulerStats>) -> Component {
     match s {
         None => component(
-            "Scheduler",
+            Part::Scheduler,
             "off",
             "Checks are turned off (SENTINEL_CHECKS=off).".to_owned(),
         ),
@@ -204,7 +256,7 @@ pub fn scheduler_component(s: Option<&SchedulerStats>) -> Component {
                 ms(s.last_reload_ms)
             );
             let state = if s.lag_p95_ms > LAG_SLOW_MS { "slow" } else { "ok" };
-            component("Scheduler", state, lag)
+            component(Part::Scheduler, state, lag)
         }
     }
 }
@@ -212,7 +264,7 @@ pub fn scheduler_component(s: Option<&SchedulerStats>) -> Component {
 /// The result intake's line. Pure.
 pub fn ingest_component(s: Option<&IngestStats>, refused_per_minute: f64) -> Component {
     let Some(s) = s else {
-        return component("Result intake", "off", "Not running.".to_owned());
+        return component(Part::Intake, "off", "Not running.".to_owned());
     };
     let pct = queue_pct(s);
     let state = if refused_per_minute > 0.0 || pct >= QUEUE_BUSY_PCT {
@@ -231,17 +283,17 @@ pub fn ingest_component(s: Option<&IngestStats>, refused_per_minute: f64) -> Com
     if s.errors > 0 {
         detail.push_str(&format!(", {} write errors since start", thousands(s.errors)));
     }
-    component("Result intake", state, detail)
+    component(Part::Intake, state, detail)
 }
 
 /// The trigger evaluator's line. Pure.
 pub fn triggers_component(checks_on: bool, last_run: i64, now: i64, count: i64) -> Component {
     if !checks_on {
-        return component("Trigger evaluator", "off", "Off with the checks.".to_owned());
+        return component(Part::Triggers, "off", "Off with the checks.".to_owned());
     }
     if last_run == 0 {
         return component(
-            "Trigger evaluator",
+            Part::Triggers,
             "ok",
             format!("{count} triggers, first run pending"),
         );
@@ -249,7 +301,7 @@ pub fn triggers_component(checks_on: bool, last_run: i64, now: i64, count: i64) 
     let age = now - last_run;
     let state = if age > 3 * 30 { "slow" } else { "ok" };
     component(
-        "Trigger evaluator",
+        Part::Triggers,
         state,
         format!("{count} triggers, last run {age} s ago"),
     )
@@ -259,7 +311,7 @@ pub fn triggers_component(checks_on: bool, last_run: i64, now: i64, count: i64) 
 pub fn db_component(db: Option<&sentinel_store::health::DbStats>) -> Component {
     let Some(db) = db else {
         return component(
-            "Database",
+            Part::Database,
             "down",
             "Sentinel cannot read from the database.".to_owned(),
         );
@@ -277,7 +329,7 @@ pub fn db_component(db: Option<&sentinel_store::health::DbStats>) -> Component {
     } else {
         "ok"
     };
-    component("Database", state, detail)
+    component(Part::Database, state, detail)
 }
 
 fn queue_pct(s: &IngestStats) -> f64 {
@@ -313,6 +365,28 @@ fn now() -> i64 {
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX))
         .unwrap_or_default()
+}
+
+/// Every part's line, in the order of [`Part::ALL`].
+fn components(
+    sched: Option<&SchedulerStats>,
+    intake: Option<&IngestStats>,
+    refused_per_minute: f64,
+    triggers: i64,
+    db: Option<&sentinel_store::health::DbStats>,
+    now: i64,
+) -> Vec<Component> {
+    vec![
+        scheduler_component(sched),
+        ingest_component(intake, refused_per_minute),
+        triggers_component(
+            sched.is_some(),
+            TRIGGERS_LAST_RUN.load(Ordering::Relaxed),
+            now,
+            triggers,
+        ),
+        db_component(db),
+    ]
 }
 
 /// Gathers System health now.
@@ -355,17 +429,14 @@ pub async fn snapshot(
             services: services_n,
             triggers: triggers_n,
         },
-        components: vec![
-            scheduler_component(sched.as_ref()),
-            ingest_component(intake.as_ref(), r.refused_per_minute),
-            triggers_component(
-                checks.is_some(),
-                TRIGGERS_LAST_RUN.load(Ordering::Relaxed),
-                now,
-                triggers_n,
-            ),
-            db_component(db.as_ref()),
-        ],
+        components: components(
+            sched.as_ref(),
+            intake.as_ref(),
+            r.refused_per_minute,
+            triggers_n,
+            db.as_ref(),
+            now,
+        ),
         storage: Storage {
             database_bytes: db.as_ref().map_or(0, |d| d.size_bytes),
             metrics_bytes: db.as_ref().map_or(0, |d| d.metrics_bytes),
@@ -380,7 +451,7 @@ pub async fn snapshot(
 
 /// The host that is Sentinel itself: the one remembered in
 /// [`HOST_SETTING`], or a new one named `sentinel` (or `sentinel-server`
-/// when that name is taken) in the top folder with the default triggers.
+/// when that name is taken) in the top folder with the default triggers and a service for each part.
 /// `None` when it was removed: the sampler then records nothing, and
 /// clearing the setting brings it back.
 pub async fn system_host(store: &Store) -> Result<Option<i64>, StoreError> {
@@ -400,7 +471,7 @@ pub async fn system_host(store: &Store) -> Result<Option<i64>, StoreError> {
             dns_name: None,
             address: None,
             addresses: &[],
-            check_mode: "none",
+            check_mode: SELF,
             check_port: None,
             check_target: "address",
             notes: "Sentinel itself: its own health, recorded every minute (see Help, System health).",
@@ -435,6 +506,9 @@ pub async fn system_host(store: &Store) -> Result<Option<i64>, StoreError> {
             },
         )
         .await?;
+    }
+    for part in Part::ALL {
+        services::insert(&mut tx, id, part.name(), SELF, &json!({"part": part.word()})).await?;
     }
     sentinel_store::settings::upsert(&mut tx, HOST_SETTING, &Value::from(id), "system").await?;
     sentinel_store::audit::record_change(
@@ -571,12 +645,86 @@ pub async fn sample(
     Ok(values)
 }
 
+fn verdict(state: &str) -> ServiceState {
+    match state {
+        "ok" => ServiceState::Ok,
+        "slow" => ServiceState::Warning,
+        "down" => ServiceState::Critical,
+        _ => ServiceState::Unknown,
+    }
+}
+
+/// What the host check says. Pure.
+fn summary(parts: &[Component]) -> String {
+    let bad: Vec<String> = parts
+        .iter()
+        .filter(|c| c.state != "ok")
+        .map(|c| format!("{} is {}", c.part, c.state))
+        .collect();
+    let version = env!("CARGO_PKG_VERSION");
+    if bad.is_empty() {
+        format!("Sentinel {version} is running and all its parts are OK.")
+    } else {
+        format!("Sentinel {version} is running, but: {}.", bad.join(", "))
+    }
+}
+
+/// Judges Sentinel's own host and the services for its parts at `at`, like
+/// any other check result. Not through the ingest queue, so a full queue
+/// cannot hide that it is full. Parts whose service was removed, paused or
+/// disabled are left out. A host given another host check keeps that one.
+pub async fn report(
+    store: &Store,
+    host_id: i64,
+    checks: Option<&Scheduler>,
+    ingest: Option<&Ingest>,
+    judge: &mut Judge,
+    at: i64,
+) -> Result<(), StoreError> {
+    let r = rates().lock().map(|r| *r).unwrap_or_default();
+    let mut conn = store.pool().acquire().await?;
+    let db = sentinel_store::health::db_stats(&mut conn).await.ok();
+    let (_, _, triggers) = sentinel_store::health::counts(&mut conn).await?;
+    let host = hosts::get(&mut conn, host_id, false).await?;
+    let own = services::for_host(&mut conn, host_id).await?;
+    drop(conn);
+    let parts = components(
+        checks.map(Scheduler::stats).as_ref(),
+        ingest.map(Ingest::stats).as_ref(),
+        r.refused_per_minute,
+        triggers,
+        db.as_ref(),
+        at,
+    );
+    let result = |service: &str, verdict: Verdict, output: String| CheckResult {
+        host_id,
+        service: service.to_owned(),
+        at,
+        verdict,
+        output,
+        values: Vec::new(),
+        passive: false,
+    };
+    if host.is_some_and(|h| h.check_mode == SELF) {
+        let up = result("", Verdict::Host(HostState::Up), summary(&parts));
+        let _ = judge.result(store, &up).await?;
+    }
+    for s in own.iter().filter(|s| s.kind == SELF && s.state == "enabled") {
+        let found = Part::of(&s.params).and_then(|p| parts.iter().find(|c| c.part == p.name()));
+        let Some(c) = found else { continue };
+        let r = result(&s.name, Verdict::Service(verdict(&c.state)), c.detail.clone());
+        let _ = judge.result(store, &r).await?;
+    }
+    Ok(())
+}
+
 /// Records Sentinel's own health every [`SAMPLE_EVERY`] (started with the
 /// checks).
 pub fn spawn_sampler(store: Store, checks: Scheduler, ingest: Option<Ingest>) {
     tokio::spawn(async move {
         let mut every = tokio::time::interval(SAMPLE_EVERY);
         let mut prev = Previous::default();
+        let mut judge = Judge::default();
         let mut host = None;
         loop {
             every.tick().await;
@@ -595,6 +743,9 @@ pub fn spawn_sampler(store: Store, checks: Scheduler, ingest: Option<Ingest>) {
                 tracing::warn!(error = %e, "recording Sentinel's own health failed");
                 // The host may have been removed; look again next time.
                 host = None;
+            }
+            if let Err(e) = report(&store, id, Some(&checks), ingest.as_ref(), &mut judge, now()).await {
+                tracing::warn!(error = %e, "judging Sentinel's own health failed");
             }
         }
     });
@@ -656,6 +807,24 @@ mod tests {
         assert_eq!(c.detail, "PostgreSQL 16.6, TimescaleDB 2.17.2, cache hit 85.0 %");
         assert_eq!(thousands(1_234_567), "1,234,567");
         assert_eq!(thousands(999), "999");
+    }
+
+    #[test]
+    fn parts_become_verdicts() {
+        for p in Part::ALL {
+            assert_eq!(Part::of(&json!({"part": p.word()})), Some(p));
+        }
+        assert_eq!(Part::of(&json!({})), None);
+        assert_eq!(verdict("slow"), ServiceState::Warning);
+        assert_eq!(verdict("down"), ServiceState::Critical);
+        assert_eq!(verdict("off"), ServiceState::Unknown);
+        let mut parts = vec![
+            component(Part::Scheduler, "ok", String::new()),
+            component(Part::Database, "ok", String::new()),
+        ];
+        assert!(summary(&parts).ends_with("is running and all its parts are OK."));
+        parts[1].state = "slow".to_owned();
+        assert!(summary(&parts).ends_with("is running, but: Database is slow."));
     }
 
     #[test]
