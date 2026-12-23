@@ -46,15 +46,16 @@ them. See [Two-step sign-in](two-step-sign-in.md).
 
 ## 3. First devices (optional)
 
-Add a device by hand (see [Hosts](hosts.md)). Scanning a subnet comes in a
-later version.
+Give a device a name and its IP address or DNS name; Sentinel starts by
+pinging it. Add as many as you like, and more checks later on each one's
+page (see [Hosts](hosts.md)). Scanning a subnet comes in a later version.
 
 ## 4. Alerts (optional)
 
 How you want to hear about problems (email, Teams, ntfy, ...) arrives with
 alerting in a later version.
 
-**Finish** (or **Skip**) ends setup. You can change everything later in
+**Finish** (or **Skip the rest and open Sentinel**) ends setup. You can change everything later in
 **Configure**.
 
 ## If something goes wrong
@@ -66,4 +67,4 @@ alerting in a later version.
   [Two-step sign-in](two-step-sign-in.md).
 - You created the account but closed the browser before setting up the
   second step: sign in with the user name and password; Sentinel asks for
-  the second step first, then you can finish setup.
+  the second step first, then takes you back to the rest of setup.

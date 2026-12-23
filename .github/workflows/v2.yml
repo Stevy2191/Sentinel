@@ -188,4 +188,5 @@ jobs:
           path: |
             v2/web/playwright-report
             v2/web/e2e/.state/server.log
+            v2/web/e2e/.state-setup/server.log
           retention-days: 7

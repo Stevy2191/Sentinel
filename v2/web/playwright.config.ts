@@ -1,5 +1,5 @@
 import { defineConfig, devices } from '@playwright/test'
-import { ADMIN_STATE, BASE_URL } from './e2e/seed'
+import { ADMIN_STATE, BASE_URL, SETUP_PORT, SETUP_STATE } from './e2e/seed'
 
 // Smoke tests of every page against the demo server (scripts/demo.sh).
 // Build the web app first: the server serves web/dist.
@@ -20,11 +20,22 @@ export default defineConfig({
     launchOptions: { executablePath: process.env.SENTINEL_E2E_CHROMIUM || undefined },
   },
   projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 } } }],
-  webServer: {
-    command: '../scripts/demo.sh --no-seed',
-    url: `${BASE_URL}/health`,
-    timeout: 15 * 60_000,
-    reuseExistingServer: !process.env.CI,
-    gracefulShutdown: { signal: 'SIGTERM', timeout: 15_000 },
-  },
+  webServer: [
+    {
+      command: '../scripts/demo.sh --no-seed',
+      url: `${BASE_URL}/health`,
+      timeout: 15 * 60_000,
+      reuseExistingServer: !process.env.CI,
+      gracefulShutdown: { signal: 'SIGTERM', timeout: 15_000 },
+    },
+    // An empty one for first-run setup, which works only once per database.
+    {
+      command: '../scripts/demo.sh --no-seed',
+      env: { SENTINEL_DEMO_PORT: String(SETUP_PORT), SENTINEL_DEMO_STATE: SETUP_STATE },
+      url: `http://127.0.0.1:${SETUP_PORT}/health`,
+      timeout: 15 * 60_000,
+      reuseExistingServer: false,
+      gracefulShutdown: { signal: 'SIGTERM', timeout: 15_000 },
+    },
+  ],
 })

@@ -33,6 +33,7 @@ export function SessionGate() {
     return <Loading full />
   }
   if (me.data) {
+    if (me.data.user.must_change_password && location.pathname !== '/new-password') return <Navigate to="/new-password" replace />
     return (
       <MeContext.Provider value={me.data}>
         <PrefsProvider userId={me.data.user.id}>

@@ -37,11 +37,28 @@ sign in should use their own user or a recovery code.
 | `src/api/client.ts` | `api(method, path, body)`; every failure is an `ApiError` with the server's reason |
 | `src/api/query-client.ts` | The query cache. A 401 anywhere re-checks the session, and `SessionGate` sends the user to sign in |
 | `src/auth/session.ts` | `useMe`, `can(me, permission)`, `useSignOut`, `safeNext` |
+| `src/auth/` | Also the pieces of the pages without the sidebar: `AuthLayout`, `SecondStepSetup`, `RecoveryCodes`, `NewPassword`, `useLinkToken`, and `webauthn.ts` for passkeys |
 | `src/prefs/` | Per-user preferences (`usePrefs`) |
 | `src/time/` | `<Time at=…>` and `useTimeZone` |
-| `src/feedback/` | `Loading`, `ErrorState`, `EmptyState`, `UnsavedGuard`, the jokes |
+| `src/feedback/` | `FormError` (what the server refused, minus reasons shown at a field; use with `fieldError`), `Loading`, `ErrorState`, `EmptyState`, `UnsavedGuard`, the jokes |
 | `src/help/`, `build/help*.ts` | The Help wiki (below) |
 | `src/ui/` | The kit: buttons, fields, table, tabs, modal, toasts |
+
+## Signing in and setup
+
+`/login`, `/setup`, `/invite`, `/reset-password` and `/forgot-password` sit
+outside `SessionGate`; `/new-password` is inside it, and the gate sends
+anyone with `must_change_password` there. `/login` moves through its steps
+without changing the address, because the half-signed-in session is only
+good for the second step. An unfinished setup (`GET /setup` says
+`continue`) resumes at step 2 after the admin signs in.
+
+- Tokens in emailed links are after the `#`, so they never reach a server
+  log; `useLinkToken` reads one and removes it from the address.
+- The QR code is drawn in the page (`uqr`, SVG): the secret never leaves it.
+- Passkey tests use Chromium's virtual authenticator, at `localhost`
+  (passkeys do not work at an IP address). First-run setup works once per
+  database, so Playwright starts a second, empty server on port 3198.
 
 ## Rules
 

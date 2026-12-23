@@ -1,0 +1,215 @@
+import { readFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { expect, test, type Page } from '@playwright/test'
+import { DEMO_FILE, SETUP_PORT, SETUP_STATE, setupCode, type Demo } from './seed'
+
+test.use({ storageState: { cookies: [], origins: [] } })
+
+const demo = () => JSON.parse(readFileSync(DEMO_FILE, 'utf8')) as Demo
+
+async function signIn(page: Page, password: string) {
+  await page.getByLabel('Username').fill('alex')
+  await page.getByLabel('Password', { exact: true }).fill(password)
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click()
+}
+
+test.describe('signing in', () => {
+  test('goes back to the page that was asked for', async ({ page }) => {
+    await page.goto('/hosts?q=core')
+    await expect(page).toHaveURL('/login?next=%2Fhosts%3Fq%3Dcore')
+    await expect(page).toHaveTitle('Sign in · Sentinel')
+    await expect(page.getByLabel('Username')).toBeFocused()
+    await signIn(page, demo().password)
+    await expect(page.getByRole('heading', { name: 'Second step' })).toBeVisible()
+    await page.getByRole('button', { name: 'Use a recovery code' }).click()
+    await page.getByLabel('Recovery code').fill('aaaa-bbbb-cccc-dddd')
+    await page.getByRole('button', { name: 'Continue' }).click()
+    await expect(page.getByLabel('Recovery code')).toHaveAttribute('aria-invalid', 'true')
+    await page.getByLabel('Recovery code').fill(demo().recoveryCodes[0] ?? '')
+    await page.getByRole('button', { name: 'Continue' }).click()
+    await expect(page).toHaveURL('/hosts?q=core')
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Hosts')
+  })
+
+  test('says only that it failed', async ({ page }) => {
+    await page.goto('/login')
+    await page.getByLabel('Username').fill('nobody')
+    await page.getByLabel('Password', { exact: true }).fill('a wrong password, long')
+    await page.getByRole('button', { name: 'Sign in', exact: true }).click()
+    await expect(page.getByRole('alert')).toBeVisible()
+    await expect(page.getByLabel('Password', { exact: true })).toHaveValue('')
+    await expect(page.getByLabel('Username')).toHaveValue('nobody')
+  })
+
+  test('starts over when the second step took too long', async ({ page }) => {
+    await page.route('**/api/v2/auth/mfa/verify', (r) =>
+      r.fulfill({ status: 401, json: { error: { code: 'unauthorized', message: 'You are not signed in.' } } }),
+    )
+    await page.goto('/login')
+    await signIn(page, demo().password)
+    await page.getByLabel('Code from your authenticator app').fill('123 456')
+    await page.getByRole('button', { name: 'Continue' }).click()
+    await expect(page.getByRole('alert')).toHaveText('That took too long. Sign in again.')
+    await expect(page.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible()
+  })
+
+  test('sets up an authenticator app at the first sign-in', async ({ page }) => {
+    const secret = 'JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP'
+    const codes = Array.from({ length: 10 }, (_, i) => `aaaa-bbbb-cccc-ddd${i}`)
+    let sent: unknown
+    await page.route('**/api/v2/auth/sign-in', (r) => r.fulfill({ json: { next: 'mfa_setup' } }))
+    await page.route('**/api/v2/auth/mfa/authenticator', (r) => r.fulfill({ json: { secret, otpauth_uri: `otpauth://totp/Sentinel:sam?secret=${secret}` } }))
+    await page.route('**/api/v2/auth/mfa/authenticator/confirm', (r) => {
+      sent = r.request().postDataJSON()
+      return r.fulfill({ json: { recovery_codes: codes } })
+    })
+    await page.goto('/login')
+    await signIn(page, demo().password)
+    await expect(page.getByRole('img', { name: 'QR code for your authenticator app' })).toBeVisible()
+    await page.getByText('Can’t scan it?').click()
+    await expect(page.getByTestId('totp-secret')).toHaveText('JBSW Y3DP EHPK 3PXP JBSW Y3DP EHPK 3PXP')
+    await page.getByLabel('Code from your authenticator app').fill('123 456')
+    await page.getByRole('button', { name: 'Confirm' }).click()
+    await expect(page.getByRole('list', { name: 'Recovery codes' }).getByRole('listitem')).toHaveText(codes)
+    await expect(page.getByRole('button', { name: 'Continue' })).toBeDisabled()
+    await page.getByLabel('I saved these codes').check()
+    await expect(page.getByRole('button', { name: 'Continue' })).toBeEnabled()
+    expect(sent).toEqual({ code: '123456' })
+  })
+
+  test('asks for a new password after an admin reset', async ({ page }) => {
+    let changed = false
+    await page.route('**/api/v2/auth/me', (r) =>
+      r.fulfill({
+        json: {
+          user: { id: 9, username: 'sam', display_name: 'Sam', email: null, source: 'local', must_change_password: !changed },
+          access: { roles: [], admin: false, permissions: [], scope: [] },
+        },
+      }),
+    )
+    await page.route('**/api/v2/auth/password', (r) => {
+      changed = true
+      return r.fulfill({ status: 204 })
+    })
+    await page.goto('/hosts')
+    await expect(page).toHaveURL('/new-password')
+    await page.getByLabel('Current password').fill('temporary')
+    await page.getByLabel('New password').fill('too short')
+    await expect(page.getByText('5 more characters to go.')).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Change the password' })).toBeDisabled()
+    await page.getByLabel('New password').fill('a much longer password')
+    await page.getByRole('button', { name: 'Change the password' }).click()
+    await expect(page).toHaveURL('/')
+  })
+})
+
+test.describe('links from email', () => {
+  test('forgot password does not say who has an account', async ({ page }) => {
+    await page.route('**/api/v2/auth/password-reset', (r) => r.fulfill({ status: 202 }))
+    await page.goto('/login')
+    await page.getByRole('link', { name: 'Forgot your password?' }).click()
+    await page.getByLabel('Username or email').fill('nobody@example.org')
+    await page.getByRole('button', { name: 'Email me a link' }).click()
+    await expect(page.getByRole('heading', { name: 'Check your email' })).toBeVisible()
+  })
+
+  test('forgot password without email set up says whom to ask', async ({ page }) => {
+    await page.goto('/forgot-password')
+    await page.getByLabel('Username or email').fill('alex')
+    await page.getByRole('button', { name: 'Email me a link' }).click()
+    await expect(page.getByRole('alert')).toContainText('Ask an administrator')
+  })
+
+  test('a bad reset link offers a new one', async ({ page }) => {
+    await page.goto('/reset-password#token=not-a-real-one')
+    await expect(page.getByRole('heading', { name: 'This link does not work' })).toBeVisible()
+    await expect(page).toHaveURL('/reset-password')
+    await page.getByRole('link', { name: 'Get a new link' }).click()
+    await expect(page).toHaveURL('/forgot-password')
+  })
+
+  test('an invitation makes an account', async ({ page }) => {
+    await page.route('**/api/v2/auth/invitation/check', (r) => r.fulfill({ json: { username: 'sam', display_name: 'Sam Lee', email: 'sam@example.org' } }))
+    let sent: unknown
+    await page.route('**/api/v2/auth/invitation/accept', (r) => {
+      sent = r.request().postDataJSON()
+      return r.fulfill({ status: 201, json: {} })
+    })
+    await page.goto('/invite#token=abc')
+    await expect(page.getByRole('heading', { name: 'Welcome, Sam Lee' })).toBeVisible()
+    await page.getByLabel('Choose a password').fill('green-boats-at-dawn')
+    await page.getByRole('button', { name: 'Create my account' }).click()
+    await expect(page).toHaveURL('/login')
+    expect(sent).toEqual({ token: 'abc', password: 'green-boats-at-dawn' })
+  })
+})
+
+test('first-run setup, then signing in with a passkey', async ({ page, context }) => {
+  test.setTimeout(45_000)
+  // Passkeys need a host name; browsers accept localhost without HTTPS.
+  const base = `http://localhost:${SETUP_PORT}`
+  const cdp = await context.newCDPSession(page)
+  await cdp.send('WebAuthn.enable')
+  await cdp.send('WebAuthn.addVirtualAuthenticator', {
+    options: { protocol: 'ctap2', transport: 'internal', hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true },
+  })
+  const errors: string[] = []
+  page.on('console', (m) => m.type() === 'error' && !m.text().includes('401') && !m.text().includes('422') && errors.push(m.text()))
+
+  await page.goto(base)
+  await expect(page).toHaveURL(`${base}/setup`)
+  await page.getByLabel('Setup code').fill('AAAA-AAAA')
+  await page.getByLabel('Your name').fill('Alex Morgan')
+  await page.getByLabel('Username').fill('alex')
+  await page.getByLabel(/^Password/).fill('quiet-otter-maps-the-harbor-42')
+  await page.getByLabel('Email').fill('alex@example.org')
+  await page.getByRole('button', { name: 'Next' }).click()
+  await expect(page.getByLabel('Setup code')).toHaveAttribute('aria-invalid', 'true')
+  await page.getByLabel('Setup code').fill(setupCode(join(dirname(fileURLToPath(import.meta.url)), SETUP_STATE)).toLowerCase())
+  await page.getByRole('button', { name: 'Next' }).click()
+
+  // Leaving halfway: signing in continues where it stopped.
+  await expect(page.getByRole('img', { name: 'QR code for your authenticator app' })).toBeVisible()
+  await page.goto(base)
+  await signIn(page, 'quiet-otter-maps-the-harbor-42')
+  await expect(page.getByRole('heading', { name: 'Set up your second step' })).toBeVisible()
+  await page.getByRole('radio', { name: 'Passkey' }).click()
+  await page.getByRole('button', { name: 'Create a passkey' }).click()
+  await expect(page.getByRole('list', { name: 'Recovery codes' }).getByRole('listitem')).toHaveCount(10)
+  await expect(page.getByRole('button', { name: 'Continue' })).toBeDisabled()
+  await page.getByLabel('I saved these codes').check()
+  await page.getByRole('button', { name: 'Continue' }).click()
+
+  await expect(page).toHaveURL(`${base}/setup`)
+  await expect(page.getByRole('heading', { name: 'Server basics' })).toBeVisible()
+  await expect(page.getByLabel('Address')).toHaveValue(base)
+  await page.getByLabel('Time zone').selectOption('America/Chicago')
+  await page.getByRole('button', { name: 'Next' }).click()
+  await expect(page.getByRole('heading', { name: 'Add your first devices' })).toBeVisible()
+  await page.getByLabel(/^Name/).fill('core-sw-01')
+  await page.getByLabel('IP address or DNS name').fill('10.20.0.2')
+  await page.getByRole('button', { name: 'Add device' }).click()
+  await expect(page.getByRole('list', { name: 'Added devices' })).toContainText('core-sw-01')
+  await page.getByRole('button', { name: 'Next' }).click()
+  await page.getByRole('button', { name: 'Finish' }).click()
+  await expect(page).toHaveURL(`${base}/`)
+  await expect(page.getByRole('navigation', { name: 'Pages', exact: true })).toBeVisible()
+  await page.goto(`${base}/setup`)
+  await expect(page).toHaveURL(`${base}/`)
+
+  // Alone, a passkey is enough; after a password it is the second step.
+  for (const withPassword of [false, true]) {
+    await page.getByRole('button', { name: /Your menu/ }).click()
+    await page.getByRole('menuitem', { name: 'Sign out', exact: true }).click()
+    await expect(page).toHaveURL(`${base}/login`)
+    if (withPassword) {
+      await signIn(page, 'quiet-otter-maps-the-harbor-42')
+      await page.getByRole('button', { name: 'Use a passkey' }).click()
+    } else {
+      await page.getByRole('button', { name: 'Sign in with a passkey' }).click()
+    }
+    await expect(page.getByRole('navigation', { name: 'Pages', exact: true })).toBeVisible()
+  }
+  expect(errors).toEqual([])
+})

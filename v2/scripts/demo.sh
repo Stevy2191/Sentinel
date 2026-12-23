@@ -7,20 +7,21 @@
 #   ./scripts/demo.sh --no-seed   # an empty server (the browser tests seed it themselves)
 #
 # Needs Docker, unless SENTINEL_DEMO_DATABASE_URL points at an EMPTY
-# TimescaleDB database. Needs Node 22.18 or newer for the demo data.
+# TimescaleDB database. SENTINEL_DEMO_PORT and SENTINEL_DEMO_STATE (a folder
+# name in web/e2e) let a second one run beside it. Needs Node 22.18 or newer for the demo data.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
 port="${SENTINEL_DEMO_PORT:-3199}"
-state="$PWD/web/e2e/.state"
+state="$PWD/web/e2e/${SENTINEL_DEMO_STATE:-.state}"
 rm -rf "$state"
 mkdir -p "$state/secrets"
 container=""
 server=""
 cleanup() {
-  [ -n "$server" ] && kill "$server" 2>/dev/null && wait "$server" 2>/dev/null
-  [ -n "$container" ] && docker stop "$container" >/dev/null 2>&1
-  true
+  # `|| true`: a stopped server's exit code would end the script here.
+  [ -n "$server" ] && { kill "$server" && wait "$server"; } 2>/dev/null || true
+  [ -n "$container" ] && docker stop "$container" >/dev/null 2>&1 || true
 }
 trap cleanup EXIT
 trap 'exit 0' INT TERM
