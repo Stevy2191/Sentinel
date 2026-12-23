@@ -1,0 +1,132 @@
+// Fills an empty Sentinel (scripts/demo.sh) with made-up sites, hosts and
+// services through the API, the way a person would. Run directly by
+// demo.sh, or by the browser tests' global setup.
+import { createHmac } from 'node:crypto'
+import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+const HERE = dirname(fileURLToPath(import.meta.url))
+export const STATE = join(HERE, '.state')
+export const BASE_URL = `http://127.0.0.1:${process.env.SENTINEL_DEMO_PORT ?? 3199}`
+/** Playwright storage state of the signed-in demo admin. */
+export const ADMIN_STATE = join(STATE, 'admin.json')
+/** The demo admin's sign-in details, for tests and people. */
+export const DEMO_FILE = join(STATE, 'demo.json')
+
+export interface Demo {
+  username: string
+  password: string
+  totpSecret: string
+  recoveryCodes: string[]
+}
+
+export const DEMO_USER = { username: 'alex', display_name: 'Alex Morgan', email: 'alex@example.org', password: 'quiet-otter-maps-the-harbor-42' }
+
+/** RFC 6238 code for a base32 secret, as an authenticator app shows it. */
+export function totp(secret: string, at = Date.now()): string {
+  const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'
+  const bits = [...secret.replace(/=+$/, '')].map((c) => alphabet.indexOf(c).toString(2).padStart(5, '0')).join('')
+  const key = Buffer.from((bits.match(/.{8}/g) ?? []).map((b) => parseInt(b, 2)))
+  const counter = Buffer.alloc(8)
+  counter.writeBigUInt64BE(BigInt(Math.floor(at / 30_000)))
+  const mac = createHmac('sha1', key).update(counter).digest()
+  const offset = (mac[mac.length - 1] ?? 0) & 15
+  return String((mac.readUInt32BE(offset) & 0x7fffffff) % 1_000_000).padStart(6, '0')
+}
+
+/** A small API client that keeps the session cookie. */
+export class Client {
+  cookie = ''
+
+  async call<T>(method: string, path: string, body?: unknown): Promise<T> {
+    const res = await fetch(`${BASE_URL}/api/v2${path}`, {
+      method,
+      headers: { ...(this.cookie && { Cookie: this.cookie }), ...(body !== undefined && { 'Content-Type': 'application/json' }) },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    })
+    const text = await res.text()
+    if (!res.ok) throw new Error(`${method} ${path}: ${res.status} ${text}`)
+    for (const c of res.headers.getSetCookie()) {
+      const pair = c.split(';')[0]
+      if (pair?.startsWith('sentinel_session=')) this.cookie = pair
+    }
+    return (text ? JSON.parse(text) : undefined) as T
+  }
+
+  /** What a browser would hold after signing in as this client. */
+  storageState() {
+    const [name = '', value = ''] = this.cookie.split('=')
+    return {
+      cookies: [{ name, value, domain: '127.0.0.1', path: '/', expires: -1, httpOnly: true, secure: false, sameSite: 'Strict' as const }],
+      origins: [],
+    }
+  }
+}
+
+const SITES = [
+  { name: 'HQ', address: '100 Main Street', networks: ['10.20.0.0/19'] },
+  { name: 'Annex', address: '12 Mill Road', networks: ['10.20.40.0/22'] },
+  { name: 'Data center', address: '4 Cable Lane', networks: ['10.20.60.0/22'] },
+]
+
+type DemoService = [name: string, kind: string, params?: object]
+const PING: DemoService = ['Ping', 'icmp']
+const SSH: DemoService = ['SSH', 'tcp', { port: 22 }]
+
+const HOSTS: Array<{ site: string; name: string; address?: string; dns_name?: string; labels?: object[]; services: DemoService[] }> = [
+  { site: 'HQ', name: 'core-sw-01', address: '10.20.0.2', services: [PING, SSH] },
+  { site: 'HQ', name: 'core-sw-02', address: '10.20.0.3', services: [PING, SSH] },
+  { site: 'HQ', name: 'fw-hq-01', address: '10.20.0.1', services: [PING, ['Web admin', 'tcp', { port: 443, tls: true }]] },
+  { site: 'HQ', name: 'ups-hq-b', address: '10.20.0.31', services: [PING] },
+  { site: 'HQ', name: 'fs-02', address: '10.20.10.22', services: [PING, ['File sharing', 'tcp', { port: 445 }]] },
+  { site: 'HQ', name: 'dc01', address: '10.20.10.5', services: [PING, ['LDAP', 'tcp', { port: 389 }], ['DNS', 'dns', { name: 'example.org', type: 'A' }]] },
+  { site: 'HQ', name: 'print-hq-01', address: '10.20.12.40', services: [PING] },
+  { site: 'HQ', name: 'www.example.org', dns_name: 'www.example.org', services: [['Website', 'http', { url: 'https://www.example.org/' }], ['Certificate', 'tls'], ['Domain', 'domain', { domain: 'example.org' }]] },
+  { site: 'Annex', name: 'annex-dist-01', address: '10.20.40.2', services: [PING, SSH] },
+  { site: 'Annex', name: 'annex-acc-01', address: '10.20.40.11', services: [PING] },
+  { site: 'Annex', name: 'annex-fs-01', address: '10.20.41.5', services: [PING, ['File sharing', 'tcp', { port: 445 }]] },
+  { site: 'Data center', name: 'ahv-01', address: '10.20.60.11', services: [PING, SSH] },
+  { site: 'Data center', name: 'ahv-04', address: '10.20.60.14', services: [PING, SSH] },
+  { site: 'Data center', name: 'sql-01', address: '10.20.61.21', services: [PING, ['SQL', 'tcp', { port: 1433 }]] },
+  { site: 'Data center', name: 'web-01', address: '10.20.62.10', services: [PING, SSH, ['Website', 'http', { url: 'http://10.20.62.10/' }]] },
+  { site: 'Data center', name: 'backup-01', address: '10.20.63.5', services: [PING, SSH] },
+]
+
+function setupCode(): string {
+  const log = readFileSync(join(STATE, 'server.log'), 'utf8')
+  const code = /setup_code=([A-Z0-9]{4}-[A-Z0-9]{4})/.exec(log)?.[1]
+  if (!code) throw new Error('no setup code in the server log; is the demo database empty?')
+  return code
+}
+
+/** Adds the demo data once; later calls do nothing. */
+export async function seed(): Promise<void> {
+  if (existsSync(DEMO_FILE)) return
+  const c = new Client()
+  await c.call('POST', '/setup/account', { code: setupCode(), ...DEMO_USER })
+  const { secret } = await c.call<{ secret: string }>('POST', '/auth/mfa/authenticator')
+  const { recovery_codes } = await c.call<{ recovery_codes: string[] }>('POST', '/auth/mfa/authenticator/confirm', { code: totp(secret) })
+  await c.call('POST', '/setup/basics', { server_name: 'Sentinel demo', time_zone: 'America/Chicago' })
+  await c.call('POST', '/setup/finish')
+
+  const folder = new Map<string, number>()
+  for (const { name, ...site } of SITES) {
+    folder.set(name, (await c.call<{ id: number }>('POST', '/folders', { parent_id: 1, name, site })).id)
+  }
+  for (const { site, services, ...host } of HOSTS) {
+    const { id } = await c.call<{ id: number }>('POST', '/hosts', { folder_id: folder.get(site), ...host })
+    for (const [name, kind, params] of services) {
+      await c.call('POST', `/hosts/${id}/services`, { name, kind, params: params ?? {} })
+    }
+  }
+
+  const demo: Demo = { username: DEMO_USER.username, password: DEMO_USER.password, totpSecret: secret, recoveryCodes: recovery_codes }
+  writeFileSync(ADMIN_STATE, JSON.stringify(c.storageState()))
+  writeFileSync(DEMO_FILE, JSON.stringify(demo, null, 2))
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  await seed()
+  console.log(`Demo data added. Sign in as ${DEMO_USER.username}; password, authenticator secret and recovery codes: ${DEMO_FILE}`)
+}

@@ -20,6 +20,9 @@ export default {
         warn: token('warn'),
         crit: token('crit'),
         info: token('info'),
+        primary: token('primary'),
+        'on-primary': token('on-primary'),
+        'nav-active': token('nav-active'),
       },
       fontFamily: {
         sans: ['Inter Variable', 'Inter', 'system-ui', 'Segoe UI', 'Roboto', 'sans-serif'],

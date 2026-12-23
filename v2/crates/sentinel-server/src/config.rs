@@ -40,6 +40,7 @@ const VARS: &[&str] = &[
     "SENTINEL_SECRET_KEY_FILE",
     "SENTINEL_WEB_DIR",
     "SENTINEL_TRUSTED_PROXIES",
+    "SENTINEL_CHECKS",
 ];
 
 /// A setting's first value, taken from its environment variable.
@@ -87,6 +88,9 @@ pub struct Config {
     /// `SENTINEL_TRUSTED_PROXIES`: proxies whose `X-Forwarded-*` headers
     /// are believed. Default: this machine only (loopback).
     pub trusted_proxies: Vec<ipnet::IpNet>,
+    /// `SENTINEL_CHECKS`, default `on`. `off` serves the UI and API without
+    /// running any check (the demo database, a restored copy).
+    pub checks: bool,
     /// `SENTINEL_SECRET_KEY`; when set, no key file is used.
     pub secret_key: Option<SecretString>,
     /// First values for settings, from their environment variables.
@@ -190,6 +194,15 @@ impl Config {
             }),
         };
 
+        let checks = match get("SENTINEL_CHECKS").map(str::to_ascii_lowercase).as_deref() {
+            None | Some("on") => true,
+            Some("off") => false,
+            Some(v) => {
+                errors.push(format!("SENTINEL_CHECKS is {v:?}; it must be on or off"));
+                true
+            }
+        };
+
         let mut seeds = Vec::new();
         for def in REGISTRY {
             let Some(env) = def.env else { continue };
@@ -225,6 +238,7 @@ impl Config {
             secrets_dir,
             web_dir,
             trusted_proxies,
+            checks,
             secret_key,
             seeds,
             unknown_vars,
@@ -306,6 +320,14 @@ mod tests {
         assert!(c.secret_key.is_none());
         assert!(c.seeds.is_empty());
         assert!(c.unknown_vars.is_empty());
+        assert!(c.checks);
+        Ok(())
+    }
+
+    #[test]
+    fn checks_can_be_switched_off() -> anyhow::Result<()> {
+        assert!(!Config::from_vars(vars(&[URL, ("SENTINEL_CHECKS", "Off")]))?.checks);
+        assert!(Config::from_vars(vars(&[URL, ("SENTINEL_CHECKS", "on")]))?.checks);
         Ok(())
     }
 
@@ -313,6 +335,7 @@ mod tests {
     fn every_problem_is_reported_at_once() {
         let err = Config::from_vars(vars(&[
             ("SENTINEL_LISTEN", "everywhere"),
+            ("SENTINEL_CHECKS", "maybe"),
             ("SENTINEL_DATABASE_MAX_CONNECTIONS", "0"),
             ("SENTINEL_DATABASE_WAIT_SECONDS", "soon"),
             ("SENTINEL_SECRETS_DIR", "relative/path"),
@@ -323,6 +346,7 @@ mod tests {
         for needle in [
             "SENTINEL_DATABASE_URL is not set",
             "SENTINEL_LISTEN",
+            "SENTINEL_CHECKS",
             "SENTINEL_DATABASE_MAX_CONNECTIONS",
             "SENTINEL_DATABASE_WAIT_SECONDS",
             "SENTINEL_SECRETS_DIR",
@@ -330,7 +354,7 @@ mod tests {
         ] {
             assert!(msg.contains(needle), "missing {needle} in:\n{msg}");
         }
-        assert_eq!(err.0.len(), 6, "{msg}");
+        assert_eq!(err.0.len(), 7, "{msg}");
     }
 
     #[test]

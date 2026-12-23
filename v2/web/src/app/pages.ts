@@ -1,0 +1,43 @@
+import type { ComponentType } from 'react'
+import type { Permission } from '../api/types'
+
+export interface PageDef {
+  path: string
+  title: string
+  /** Sidebar group; pages without one are reached some other way. */
+  group?: NavGroup
+  /** Help article (a file name in v2/help without .md) the "?" opens. */
+  help: string
+  /** Shown only to people who hold this. */
+  permission?: Permission
+  /** The page itself; until it is built, a short "being built" note shows. */
+  load?: () => Promise<ComponentType>
+}
+
+export type NavGroup = 'Monitor' | 'Configure' | 'Admin' | 'Help'
+export const NAV_GROUPS: NavGroup[] = ['Monitor', 'Configure', 'Admin', 'Help']
+
+/** Every page with a place in the shell. Later phases add their own here;
+ * don't list a page before its phase. */
+export const PAGES: PageDef[] = [
+  { path: '/', title: 'Overview', group: 'Monitor', help: 'getting-around' },
+  { path: '/hosts', title: 'Hosts', group: 'Monitor', help: 'hosts' },
+  { path: '/services', title: 'Services', group: 'Monitor', help: 'services' },
+  { path: '/config/hosts/new', title: 'Add device', group: 'Configure', help: 'hosts', permission: 'inventory.edit' },
+  { path: '/config/folders', title: 'Folders and sites', group: 'Configure', help: 'folders-and-sites' },
+  { path: '/config/rules', title: 'Thresholds and settings', group: 'Configure', help: 'thresholds-and-settings' },
+  { path: '/config/tags', title: 'Tags and labels', group: 'Configure', help: 'tags-and-labels' },
+  { path: '/admin/users', title: 'Users and roles', group: 'Admin', help: 'users-and-roles', permission: 'users.manage' },
+  { path: '/admin/auth', title: 'Authentication', group: 'Admin', help: 'local-accounts', permission: 'settings.manage' },
+  { path: '/admin/tokens', title: 'API tokens', group: 'Admin', help: 'api-tokens' },
+  { path: '/admin/audit', title: 'Audit log', group: 'Admin', help: 'audit-log', permission: 'audit.view' },
+  { path: '/admin/system', title: 'System health', group: 'Admin', help: 'check-scheduling', permission: 'settings.manage' },
+  { path: '/admin/settings', title: 'Settings', group: 'Admin', help: 'configuration', permission: 'settings.manage' },
+  { path: '/help', title: 'Help wiki', group: 'Help', help: 'getting-around' },
+  { path: '/profile', title: 'Your profile', help: 'signing-in' },
+]
+
+/** What the shell knows about the current route (react-router `handle`). */
+export interface PageHandle {
+  page: PageDef
+}

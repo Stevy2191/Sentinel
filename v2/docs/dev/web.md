@@ -1,0 +1,57 @@
+# Web app (developer notes)
+
+Code: `v2/web`. React 18, TypeScript, Vite, Tailwind, react-router 7,
+TanStack Query. User-facing: `v2/help/getting-around.md`.
+
+## Running it
+
+```
+./scripts/demo.sh                         # server + demo data on http://127.0.0.1:3199
+cd web && SENTINEL_DEV_SERVER=http://127.0.0.1:3199 npm run dev
+```
+
+`demo.sh` uses a throwaway TimescaleDB container and `SENTINEL_CHECKS=off`,
+so the made-up hosts are never probed. Sign-in details are written to
+`web/e2e/.state/demo.json`. The demo data is `web/e2e/seed.ts`; it goes
+through the API, so it also exercises it. Add to it what a new page needs.
+
+## Checks
+
+```
+cd web && npx tsc --noEmit && npx eslint src e2e --max-warnings 0 && npx vitest run
+npx vite build && npx playwright test     # starts demo.sh itself
+```
+
+Unit tests (`src/**/*.test.ts`) are for logic; each page gets a Playwright
+smoke test in `e2e/`. Tests start signed in as the demo admin; use
+`test.use({ storageState: { cookies: [], origins: [] } })` to start signed
+out. An authenticator code works only once per 30 seconds, so tests that
+sign in should use their own user or a recovery code.
+
+## Where things are
+
+| Path | What |
+| --- | --- |
+| `src/app/pages.ts` | Every page: path, title, sidebar group, Help article, permission. Add a page here and give it `load: () => import(...)` |
+| `src/app/` | Shell, sidebar, top bar, user menu, `PageHeader` |
+| `src/api/client.ts` | `api(method, path, body)`; every failure is an `ApiError` with the server's reason |
+| `src/api/query-client.ts` | The query cache. A 401 anywhere re-checks the session, and `SessionGate` sends the user to sign in |
+| `src/auth/session.ts` | `useMe`, `can(me, permission)`, `useSignOut`, `safeNext` |
+| `src/prefs/` | Per-user preferences (`usePrefs`) |
+| `src/time/` | `<Time at=…>` and `useTimeZone` |
+| `src/feedback/` | `Loading`, `ErrorState`, `EmptyState`, `UnsavedGuard`, the jokes |
+| `src/ui/` | The kit: buttons, fields, table, tabs, modal, toasts |
+
+## Rules
+
+- Load data with `useQuery` and pass its `signal` on. Show `ErrorState`
+  with `onRetry` on failure (404 and 403 offer no retry) and `EmptyState`
+  when there is nothing.
+- Every form has `<UnsavedGuard dirty={…} />`. Never `window.confirm`.
+- Show every time with `<Time>`; never format dates in a page.
+- `can()` only hides things. The server enforces permissions.
+- After sign-in, only follow `safeNext(next)`; it refuses other sites.
+- The CSP has no `'unsafe-inline'` and no `data:` fonts, which is why Vite
+  inlines nothing (`assetsInlineLimit: 0`). A smoke test fails on any
+  console error, CSP violations included.
+- Jokes go in `src/feedback/fun.ts` and respect `useFun()`.
