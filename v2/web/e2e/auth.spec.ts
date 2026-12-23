@@ -69,6 +69,26 @@ test.describe('signing in', () => {
     await expect(page.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible()
   })
 
+  test('asks for the passkey when there is no authenticator app', async ({ page }) => {
+    await page.route('**/api/v2/auth/sign-in', (r) => r.fulfill({ json: { next: 'mfa', second_steps: { authenticator: false, passkey: true } } }))
+    await page.goto('/login')
+    await signIn(page, demo().password)
+    await expect(page.getByRole('button', { name: 'Use a passkey' })).toBeFocused()
+    await expect(page.getByLabel('Code from your authenticator app')).toHaveCount(0)
+    await page.getByRole('button', { name: 'Use a recovery code' }).click()
+    await expect(page.getByLabel('Recovery code')).toBeFocused()
+    await expect(page.getByRole('button', { name: 'Use a passkey' })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Use the authenticator app' })).toHaveCount(0)
+  })
+
+  test('does not offer a passkey that is not set up', async ({ page }) => {
+    await page.route('**/api/v2/auth/sign-in', (r) => r.fulfill({ json: { next: 'mfa', second_steps: { authenticator: true, passkey: false } } }))
+    await page.goto('/login')
+    await signIn(page, demo().password)
+    await expect(page.getByLabel('Code from your authenticator app')).toBeFocused()
+    await expect(page.getByRole('button', { name: 'Use a passkey' })).toHaveCount(0)
+  })
+
   test('sets up an authenticator app at the first sign-in', async ({ page }) => {
     const secret = 'JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP'
     const codes = Array.from({ length: 10 }, (_, i) => `aaaa-bbbb-cccc-ddd${i}`)

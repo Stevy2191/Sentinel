@@ -52,7 +52,7 @@ hourly task in `main.rs` deletes expired and revoked sessions.
 
 | Route | What |
 | --- | --- |
-| `POST /api/v2/auth/sign-in` | `{username, password}`; starts a session waiting for the second step (`next`: `mfa` or `mfa_setup`); 401 `invalid_credentials` for wrong, unknown or locked (one message), 403 `account_disabled` only after a right password |
+| `POST /api/v2/auth/sign-in` | `{username, password}`; starts a session waiting for the second step (`next`: `mfa` or `mfa_setup`; `second_steps`: `{authenticator, passkey}`); 401 `invalid_credentials` for wrong, unknown or locked (one message), 403 `account_disabled` only after a right password |
 | `POST /api/v2/auth/sign-out` | Ends this session (pending ones too); always 204 and clears the cookie |
 | `/api/v2/auth/mfa/*` | The second step, authenticator setup, step-up, recovery codes (see `mfa.md`) |
 | `POST /api/v2/auth/sign-out-everywhere` | Deletes all of the user's sessions (API tokens are kept) |

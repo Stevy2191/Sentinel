@@ -3,7 +3,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate, useSearchParams } from 'react-router'
 import { ApiError, api } from '../api/client'
 import { ME_KEY } from '../api/query-client'
-import type { Me, SetupStatus } from '../api/types'
+import type { Me, SecondSteps, SetupStatus } from '../api/types'
 import { AuthLayout } from '../auth/AuthLayout'
 import { RecoveryCodes } from '../auth/RecoveryCodes'
 import { SecondStepForm } from '../auth/SecondStepForm'
@@ -13,7 +13,8 @@ import { checkPasskey, passkeysSupported } from '../auth/webauthn'
 import { FormError } from '../feedback/FormError'
 import { Button, PasswordInput, TextInput } from '../ui'
 
-type Stage = { at: 'password' } | { at: 'second' } | { at: 'setup' } | { at: 'codes'; codes: string[] }
+type SignInAnswer = { next: 'mfa' | 'mfa_setup'; second_steps: SecondSteps }
+type Stage = { at: 'password' } | { at: 'second'; steps: SecondSteps } | { at: 'setup' } | { at: 'codes'; codes: string[] }
 
 /** Signing in: password, then the second step; or a passkey alone. */
 export function SignIn() {
@@ -42,9 +43,9 @@ export function SignIn() {
 
   switch (stage.at) {
     case 'password':
-      return <Password notice={notice} onNext={(next) => setStage({ at: next === 'mfa' ? 'second' : 'setup' })} onDone={() => void done()} />
+      return <Password notice={notice} onNext={(r) => setStage(r.next === 'mfa' ? { at: 'second', steps: r.second_steps } : { at: 'setup' })} onDone={() => void done()} />
     case 'second':
-      return <SecondStep onDone={() => void done()} onRestart={restart} />
+      return <SecondStep steps={stage.steps} onDone={() => void done()} onRestart={restart} />
     case 'setup':
       return (
         <AuthLayout title="Set up your second step">
@@ -60,12 +61,12 @@ export function SignIn() {
   }
 }
 
-function Password({ notice, onNext, onDone }: { notice: string | null; onNext: (next: 'mfa' | 'mfa_setup') => void; onDone: () => void }) {
+function Password({ notice, onNext, onDone }: { notice: string | null; onNext: (answer: SignInAnswer) => void; onDone: () => void }) {
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
   const signIn = useMutation({
-    mutationFn: () => api<{ next: 'mfa' | 'mfa_setup' }>('POST', '/auth/sign-in', { username: username.trim(), password }),
-    onSuccess: (r) => onNext(r.next),
+    mutationFn: () => api<SignInAnswer>('POST', '/auth/sign-in', { username: username.trim(), password }),
+    onSuccess: onNext,
     onError: () => setPassword(''),
   })
   const passkey = useMutation({ mutationFn: () => checkPasskey('/auth/passkey/sign-in'), onSuccess: onDone })
@@ -113,7 +114,7 @@ function Password({ notice, onNext, onDone }: { notice: string | null; onNext: (
   )
 }
 
-function SecondStep({ onDone, onRestart }: { onDone: () => void; onRestart: (why?: string) => void }) {
+function SecondStep({ steps, onDone, onRestart }: { steps: SecondSteps; onDone: () => void; onRestart: (why?: string) => void }) {
   return (
     <AuthLayout
       title="Second step"
@@ -125,6 +126,7 @@ function SecondStep({ onDone, onRestart }: { onDone: () => void; onRestart: (why
     >
       <SecondStepForm
         path="/auth/mfa/verify"
+        steps={steps}
         onDone={onDone}
         onError={(e) => {
           // The wait for the second step ends after 10 minutes, or after too

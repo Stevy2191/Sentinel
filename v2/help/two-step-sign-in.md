@@ -19,7 +19,9 @@ passkey instead):
 
 ## Signing in
 
-After your password, enter the current code from the app. Each code works
+After your password, Sentinel asks for what you have set up: a code if you
+have an authenticator app, your passkey if you have only that. You can always
+use a recovery code instead. Each app code works
 once: if a sign-in fails right after another, wait for the next code.
 
 If your phone's clock is more than about a minute off, codes will not

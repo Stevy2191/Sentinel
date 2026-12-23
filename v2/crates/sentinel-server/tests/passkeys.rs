@@ -276,6 +276,10 @@ async fn a_passkey_can_be_the_second_step() -> Result<()> {
     // would skip it, so that is refused.
     let (r, pending) = sign_in(&state).await?;
     assert_eq!(r.body["next"], "mfa");
+    assert_eq!(
+        r.body["second_steps"],
+        json!({"authenticator": false, "passkey": true})
+    );
     for path in [
         "/api/v2/auth/mfa/authenticator",
         "/api/v2/auth/passkeys/register/start",

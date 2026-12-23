@@ -1,5 +1,9 @@
 import { useCallback, useState, type ReactNode } from 'react'
-import { ApiError } from '../api/client'
+import { useQuery } from '@tanstack/react-query'
+import { ApiError, api } from '../api/client'
+import type { MfaStatus } from '../api/types'
+import { ErrorState } from '../feedback/ErrorState'
+import { Loading } from '../feedback/Loading'
 import { Modal } from '../ui'
 import { SecondStepForm } from './SecondStepForm'
 import { StepUpContext, type StepUp } from './step-up'
@@ -39,8 +43,7 @@ export function StepUpProvider({ children }: { children: ReactNode }) {
         description="This is a sensitive change, so Sentinel asks for your second step again."
         size="sm"
       >
-        <SecondStepForm
-          path="/auth/mfa/step-up"
+        <ConfirmForm
           onDone={() => {
             waiting?.confirmed()
             setWaiting(null)
@@ -49,4 +52,14 @@ export function StepUpProvider({ children }: { children: ReactNode }) {
       </Modal>
     </StepUpContext.Provider>
   )
+}
+
+/** Asks for a second step this account has. */
+function ConfirmForm({ onDone }: { onDone: () => void }) {
+  const mfa = useQuery({ queryKey: ['step-up', 'mfa'], queryFn: ({ signal }) => api<MfaStatus>('GET', '/auth/mfa', undefined, signal), gcTime: 0 })
+  if (mfa.data) {
+    return <SecondStepForm path="/auth/mfa/step-up" steps={{ authenticator: mfa.data.authenticator, passkey: mfa.data.passkeys > 0 }} onDone={onDone} />
+  }
+  if (mfa.error) return <ErrorState error={mfa.error} what="your second steps" onRetry={() => void mfa.refetch()} />
+  return <Loading />
 }

@@ -572,6 +572,15 @@ pub enum NextStep {
     MfaSetup,
 }
 
+/// The second steps an account has set up. Said only after a right password.
+#[derive(Debug, Clone, Copy, Serialize, ToSchema)]
+pub struct SecondSteps {
+    /// An authenticator app.
+    pub authenticator: bool,
+    /// At least one passkey.
+    pub passkey: bool,
+}
+
 /// The password was right; the second step comes next.
 #[derive(Debug, Serialize, ToSchema)]
 pub struct SignInView {
@@ -579,6 +588,8 @@ pub struct SignInView {
     pub user: UserView,
     /// What to do next.
     pub next: NextStep,
+    /// What the account can use for `mfa` (a recovery code always works too).
+    pub second_steps: SecondSteps,
 }
 
 /// Checks the user name and password and sets a session cookie that only
@@ -614,7 +625,11 @@ pub async fn sign_in(
         .mfa_status(user.id)
         .await
         .map_err(ApiError::internal)?;
-    let next = if status.authenticator || status.passkeys > 0 {
+    let second_steps = SecondSteps {
+        authenticator: status.authenticator,
+        passkey: status.passkeys > 0,
+    };
+    let next = if second_steps.authenticator || second_steps.passkey {
         NextStep::Mfa
     } else {
         NextStep::MfaSetup
@@ -624,6 +639,7 @@ pub async fn sign_in(
     let mut res = Json(SignInView {
         user: (&user).into(),
         next,
+        second_steps,
     })
     .into_response();
     res.headers_mut().append(SET_COOKIE, cookie);
