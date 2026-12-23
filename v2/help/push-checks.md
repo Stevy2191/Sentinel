@@ -90,3 +90,6 @@ recorded.
 - Pings come in through the same address as the web interface. If
   Sentinel is behind a reverse proxy, the proxy must pass
   `/api/v2/push/` through, see [Reverse proxy](reverse-proxy.md).
+- Sentinel's own log shows push URLs as `/api/v2/push/…`, without the
+  token. A reverse proxy's access log has the whole URL, so keep those
+  logs as private as the URLs themselves.

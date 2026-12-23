@@ -296,6 +296,9 @@ impl Accounts {
         let user = record.user;
         let actor = Actor::user(user.id, &user.username);
         if let Some(seconds) = record.locked_for_seconds {
+            // Same time as a wrong password, so a lockout does not show
+            // that the name exists.
+            self.hasher.verify_dummy(password).await?;
             self.audit_sign_in(&actor, origin, Outcome::Denied, "locked", json!({}))
                 .await?;
             return Ok(PasswordSignIn::Locked(seconds));

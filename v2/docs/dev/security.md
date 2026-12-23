@@ -59,3 +59,5 @@ not depend on them.
 - A new route that must accept cross-site posts (push and heartbeat URLs,
   task D8) is still under `csrf_layer`: senders there are scripts without
   `Origin`, which pass. Do not add exceptions by path.
+
+See also the [threat model](threat-model.md) for what these layers defend against.
