@@ -188,6 +188,24 @@ async fn folders_form_a_tree_with_sites() -> Result<()> {
     assert_eq!(list.body.as_array().map(Vec::len), Some(4));
     assert_eq!(list.body[0]["name"], "All hosts");
 
+    // Counts include the folders below.
+    for (name, folder) in [("core-sw-01", hq), ("ahv-01", rack)] {
+        let host = json!({"name": name, "folder_id": folder, "check_mode": "none"});
+        let made = c.send("POST", "/api/v2/hosts", Some(host)).await?;
+        assert_eq!(made.status, StatusCode::CREATED);
+    }
+    let list = c.send("GET", "/api/v2/folders", None).await?;
+    for (folder, hosts) in [(1, 2), (hq, 2), (room, 1), (rack, 1)] {
+        let row = list
+            .body
+            .as_array()
+            .and_then(|l| l.iter().find(|f| f["id"] == folder));
+        assert_eq!(row.map(|f| &f["hosts"]), Some(&json!(hosts)), "folder {folder}");
+    }
+    sqlx::query("DELETE FROM hosts")
+        .execute(c.state.store.pool())
+        .await?;
+
     // Names are unique among siblings, in any case.
     let dup = c
         .send(

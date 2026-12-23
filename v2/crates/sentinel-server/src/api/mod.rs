@@ -241,6 +241,7 @@ pub struct AppState {
         folders::NewFolderRequest,
         folders::MoveRequest,
         folders::SettingValueRequest,
+        crate::folders::FolderListing,
         crate::folders::FolderView,
         crate::folders::SiteView,
         crate::folders::EffectiveSetting,

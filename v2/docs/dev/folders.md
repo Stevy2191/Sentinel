@@ -52,7 +52,7 @@ when a global settings page exists (E-tasks) read it there.
 
 | Endpoint | |
 | --- | --- |
-| `GET /folders` | every folder with `path` and `site_id` (flat; the UI builds the tree) |
+| `GET /folders` | every folder with `path`, `site_id` and `hosts` (in it and below it), as `FolderListing` (flat; the UI builds the tree) |
 | `POST /folders` | `{parent_id, name, notes, site?}`; `site` present makes a site |
 | `GET`, `PUT`, `DELETE /folders/{id}` | `PUT` replaces name, notes and site details |
 | `POST /folders/{id}/move` | `{parent_id}` |
@@ -63,3 +63,16 @@ All take `Caller`; changes need `inventory.edit`. Every `Folders` method
 takes the caller's `Scope`: out-of-scope folders are 404, scope roots cannot
 be moved or deleted by that user, and folders in anyone's scope cannot be
 deleted (409). See `roles.md`.
+
+## The page
+
+`web/src/pages/Folders.tsx` with its parts in `web/src/folders/`:
+`tree.ts` (tree, chain, where a folder may move, tags from the chain; unit
+tested), `FolderTree`, `FolderCard`, `FolderDialogs`. The picked folder is
+in the address (`?folder=2`). Someone limited to some sites sees those at
+the top of the tree. Tags are read per folder of the chain and combined in
+the browser. `inventory/SettingDialog` sets one setting on a host or a
+folder; `SettingField` in it is the control for one setting's value.
+Buttons that change folders, rules or tags show with `canEverywhere`, which
+mirrors `require_everywhere` on the server. Browser tests:
+`e2e/config.spec.ts`, `e2e/folders.changes.spec.ts`.

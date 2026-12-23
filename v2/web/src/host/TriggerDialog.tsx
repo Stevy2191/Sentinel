@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from 'react-router'
 import { api, ApiError } from '../api/client'
@@ -50,11 +51,10 @@ export function TriggerDialog({ host, services, trigger, onClose }: TriggerDialo
   const insert = (text: string) => {
     const el = box.current
     const [from, to] = el ? [el.selectionStart, el.selectionEnd] : [t.expression.length, t.expression.length]
-    set({ expression: t.expression.slice(0, from) + text + t.expression.slice(to) })
-    requestAnimationFrame(() => {
-      el?.focus()
-      el?.setSelectionRange(from + text.length, from + text.length)
-    })
+    // Now, not a frame later: the cursor must not jump under someone typing.
+    flushSync(() => set({ expression: t.expression.slice(0, from) + text + t.expression.slice(to) }))
+    el?.focus()
+    el?.setSelectionRange(from + text.length, from + text.length)
   }
 
   return (
