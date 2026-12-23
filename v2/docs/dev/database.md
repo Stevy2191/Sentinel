@@ -7,6 +7,10 @@ TimescaleDB extension. All access goes through the `sentinel-store` crate
 ## How the server starts
 
 1. `SENTINEL_DATABASE_URL` is read. The server refuses to start without it.
+   `SENTINEL_DATABASE_PASSWORD`, when set, replaces the URL's password
+   (`DbConfig::password`, applied to `PgConnectOptions`), so a password
+   needs no URL escaping. `deploy/compose.yaml` uses it. Test:
+   `crates/sentinel-store/tests/connect.rs`.
 2. `Store::connect` opens the pool. It retries for up to 60 seconds, so the
    server can start before the database (as Docker Compose often does).
    The URL can hold a password: it is never logged; messages show only

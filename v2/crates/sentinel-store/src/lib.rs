@@ -47,6 +47,10 @@ pub struct DbConfig {
     /// A `postgres://` URL. It can hold a password, so it is never logged
     /// or shown; use [`DbConfig::describe`] for messages.
     pub url: String,
+    /// A password that replaces any password in [`DbConfig::url`]. It is
+    /// passed as is, so it may hold characters a URL would need escaped
+    /// (`/`, `@`, `:`, `#`, `%`).
+    pub password: Option<String>,
     /// Largest number of pooled connections.
     pub max_connections: u32,
     /// How long [`Store::connect`] keeps retrying before it gives up, so the
@@ -59,6 +63,7 @@ impl DbConfig {
     pub fn new(url: impl Into<String>) -> Self {
         Self {
             url: url.into(),
+            password: None,
             max_connections: 20,
             wait: Duration::from_secs(60),
         }
@@ -171,10 +176,13 @@ pub struct Store {
 impl Store {
     /// Opens the pool, retrying until [`DbConfig::wait`] runs out.
     pub async fn connect(config: &DbConfig) -> Result<Self, StoreError> {
-        let options = PgConnectOptions::from_str(&config.url)
+        let mut options = PgConnectOptions::from_str(&config.url)
             // sqlx's parse errors can quote the URL; keep only the kind.
             .map_err(|e| StoreError::BadUrl(url_error_kind(&e)))?
             .application_name("sentinel");
+        if let Some(password) = &config.password {
+            options = options.password(password);
+        }
         let target = config.describe();
         let started = Instant::now();
         let mut last_log = None::<Instant>;

@@ -56,6 +56,10 @@ async fn main() -> anyhow::Result<()> {
     // 3. The database: migrations run before the server listens (#62).
     let db = DbConfig {
         url: config.database_url.expose_secret().to_owned(),
+        password: config
+            .database_password
+            .as_ref()
+            .map(|p| p.expose_secret().to_owned()),
         max_connections: config.database_max_connections,
         wait: config.database_wait,
     };
@@ -215,6 +219,10 @@ async fn load_breached_passwords(config: &Config, file: Option<&str>) -> anyhow:
 async fn connect_for_command(config: &Config) -> anyhow::Result<Store> {
     let db = DbConfig {
         url: config.database_url.expose_secret().to_owned(),
+        password: config
+            .database_password
+            .as_ref()
+            .map(|p| p.expose_secret().to_owned()),
         max_connections: 2,
         wait: config.database_wait,
     };
