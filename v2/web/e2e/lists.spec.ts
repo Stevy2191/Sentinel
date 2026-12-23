@@ -52,6 +52,28 @@ test.describe('hosts', () => {
     await expect(page).toHaveURL('/hosts?group=none')
   })
 
+  test('no filter cuts off its choice', async ({ page }) => {
+    for (const path of ['/hosts', '/hosts?state=none', '/services', '/services?kind=domain']) {
+      await page.goto(path)
+      const filters = page.getByRole('search').getByRole('combobox')
+      await expect(filters.first()).toBeVisible()
+      // The width the shown choice needs, next to what the box gives it beside its arrow.
+      const cut = await filters.evaluateAll((all) =>
+        all.flatMap((el) => {
+          const select = el as HTMLSelectElement
+          const style = getComputedStyle(select)
+          const pen = document.createElement('canvas').getContext('2d')
+          if (!pen) throw new Error('no canvas')
+          pen.font = style.font
+          const text = select.selectedOptions[0]?.text ?? ''
+          const room = select.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight) - 16
+          return pen.measureText(text).width > room ? [text] : []
+        }),
+      )
+      expect(cut, path).toEqual([])
+    }
+  })
+
   test('filters by tag and downloads what matches', async ({ page }) => {
     await page.goto('/hosts')
     await page.getByRole('button', { name: 'Tags: any' }).click()
