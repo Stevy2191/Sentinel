@@ -74,8 +74,7 @@ export const QUIET: Trace[] = [
 export const toPath = (points: readonly Point[]) => points.map(([x, y], i) => `${i ? 'L' : 'M'}${x.toFixed(1)} ${y.toFixed(1)}`).join('')
 
 /** Which lines carry a signal, and when: seconds into the cycle, so only a few move at once. */
-export const SIGNALS: { trace: Trace; delay: number; ember: boolean }[] = [0, 8, 13, 5, 15, 10, 2, 12, 7, 17].map((line, i) => ({
+export const SIGNALS: { trace: Trace; delay: number }[] = [0, 8, 13, 5, 15, 10, 2, 12, 7, 17].map((line, i) => ({
   trace: LIVE[line] as Trace,
   delay: i * 1.6,
-  ember: i % 5 === 3,
 }))

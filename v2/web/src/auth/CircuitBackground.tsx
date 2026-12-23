@@ -31,22 +31,19 @@ export function CircuitBackground() {
       </svg>
       {/* A layer of its own, so moving signals never repaint the lines. */}
       <svg {...DRAWING} className={cx(DRAWING.className, 'circuit-signals')} fill="none">
-        <defs>
-          {['text-brand', 'text-warn'].map((color) => (
-            <radialGradient key={color} id={`orb-${color}`} className={color}>
-              <stop offset="0" stopColor="white" />
-              <stop offset="0.14" stopColor="white" />
-              <stop offset="0.26" stopColor="currentColor" stopOpacity="0.95" />
-              <stop offset="0.45" stopColor="currentColor" stopOpacity="0.35" />
-              <stop offset="1" stopColor="currentColor" stopOpacity="0" />
-            </radialGradient>
-          ))}
-        </defs>
-        {SIGNALS.map(({ trace, delay, ember }) => {
-          const color = ember ? 'text-warn' : 'text-brand'
+        {SIGNALS.map(({ trace, delay }, i) => {
           const animationDelay = `${delay}s`
           return (
-            <g key={delay} className={color}>
+            // Starting far apart in the palette, so orbs on screen together differ.
+            <g key={delay} className="circuit-colors" style={{ animationDelay: `${i * -5}s` }}>
+              {/* Inside the group, because a gradient takes currentColor from where it is defined. */}
+              <radialGradient id={`orb-${i}`}>
+                <stop offset="0" stopColor="white" />
+                <stop offset="0.14" stopColor="white" />
+                <stop offset="0.26" stopColor="currentColor" stopOpacity="0.95" />
+                <stop offset="0.45" stopColor="currentColor" stopOpacity="0.35" />
+                <stop offset="1" stopColor="currentColor" stopOpacity="0" />
+              </radialGradient>
               {TRAIL.map((length) => (
                 <path
                   key={length}
@@ -57,7 +54,7 @@ export function CircuitBackground() {
                 />
               ))}
               <g className="circuit-orb" style={{ animationDelay, offsetPath: `path("${toPath(trace.points)}")` }}>
-                <circle className="circuit-shimmer" r={15} fill={`url(#orb-${color})`} />
+                <circle className="circuit-shimmer" r={15} fill={`url(#orb-${i})`} />
                 <path className="circuit-glint" d="M0-11L1.1-1.1L11 0L1.1 1.1L0 11L-1.1 1.1L-11 0L-1.1-1.1Z" />
               </g>
             </g>
