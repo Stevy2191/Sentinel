@@ -26,28 +26,48 @@
   color: rgb(var(--brand) / 0.06);
 }
 
-/* A signal is a short dash moved along its line. Lines count as 1000 long
-   whatever their real length, so one animation fits all of them. */
-.circuit-signals {
-  display: none;
+/* A signal is an orb with a trail of dashes behind it. Lines count as 1000
+   long whatever their real length, so one animation fits all of them. */
+.circuit-signals { display: none; }
+.circuit-trail {
   stroke: currentColor;
-  stroke-linecap: round;
+  stroke-width: 2;
+  stroke-opacity: 0.17;
+  stroke-dasharray: var(--length) 3000px;
 }
-.circuit-tail { stroke-width: 1.5; stroke-dasharray: 110 2000; stroke-opacity: 0.35; }
-.circuit-head { stroke-width: 2.25; stroke-dasharray: 22 2000; stroke-opacity: 0.9; }
+.circuit-orb { offset-rotate: 0deg; }
+.circuit-glint { fill: white; }
 
 @media (prefers-reduced-motion: no-preference) {
   .circuit-signals { display: block; will-change: transform; }
-  .circuit-tail { animation: circuit-tail 16s linear infinite both; }
-  .circuit-head { animation: circuit-head 16s linear infinite both; }
+  .circuit-trail { animation: circuit-trail 16s linear infinite both; }
+  .circuit-orb { animation: circuit-orb 16s linear infinite both, circuit-orb-shown 16s linear infinite both; }
+  .circuit-shimmer { animation: circuit-shimmer 1.1s ease-in-out infinite; }
+  .circuit-glint { animation: circuit-glint 1.7s ease-in-out infinite; }
 }
 
-/* Both fronts travel together: offset = dash length - distance. */
-@keyframes circuit-tail {
-  from { stroke-dashoffset: 111; }
-  30%, to { stroke-dashoffset: -1001; }
+/* The trail runs 200 past the end so that all of it leaves; the orb covers
+   the 1000 at the same speed (1000 / 25% = 1200 / 30%) and is then hidden. */
+@keyframes circuit-trail {
+  from { stroke-dashoffset: var(--length); }
+  30%, to { stroke-dashoffset: calc(var(--length) - 1200px); }
 }
-@keyframes circuit-head {
-  from { stroke-dashoffset: 23; }
-  30%, to { stroke-dashoffset: -1089; }
+@keyframes circuit-orb {
+  from { offset-distance: 0%; }
+  25%, to { offset-distance: 100%; }
+}
+@keyframes circuit-orb-shown {
+  from { opacity: 0; }
+  1%, 24.9% { opacity: 1; }
+  25%, to { opacity: 0; }
+}
+@keyframes circuit-shimmer {
+  0%, to { transform: scale(0.8); opacity: 0.8; }
+  35% { transform: scale(1.15); opacity: 1; }
+  60% { transform: scale(0.9); opacity: 0.85; }
+  80% { transform: scale(1.05); opacity: 1; }
+}
+@keyframes circuit-glint {
+  0%, to { transform: rotate(0deg) scale(0.35); opacity: 0.2; }
+  50% { transform: rotate(45deg) scale(0.75); opacity: 0.55; }
 }

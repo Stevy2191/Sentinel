@@ -1,12 +1,16 @@
+import type { CSSProperties } from 'react'
 import { cx } from '../ui'
 import { HEIGHT, LIVE, QUIET, SIGNALS, WIDTH, toPath } from './circuit'
 import './circuit.css'
 
 const DRAWING = { viewBox: `0 0 ${WIDTH} ${HEIGHT}`, preserveAspectRatio: 'xMidYMid slice', className: 'circuit-drawing' }
 
+/** Stretches laid over each other, all ending at the orb: together they fade out behind it. */
+const TRAIL = [180, 145, 112, 82, 56, 34, 16]
+
 /**
  * Behind the pages without the sidebar: faint circuit lines that carry
- * signals to the card, and the name as a ghost. Decoration only; it stands
+ * shimmering orbs to the card, and the name as a ghost. Decoration only; it stands
  * still for people who ask for less motion.
  */
 export function CircuitBackground() {
@@ -27,12 +31,38 @@ export function CircuitBackground() {
       </svg>
       {/* A layer of its own, so moving signals never repaint the lines. */}
       <svg {...DRAWING} className={cx(DRAWING.className, 'circuit-signals')} fill="none">
-        {SIGNALS.map(({ trace, delay, ember }) => (
-          <g key={delay} className={ember ? 'text-warn' : 'text-brand'}>
-            <path className="circuit-tail" pathLength={1000} d={toPath(trace.points)} style={{ animationDelay: `${delay}s` }} />
-            <path className="circuit-head" pathLength={1000} d={toPath(trace.points)} style={{ animationDelay: `${delay}s` }} />
-          </g>
-        ))}
+        <defs>
+          {['text-brand', 'text-warn'].map((color) => (
+            <radialGradient key={color} id={`orb-${color}`} className={color}>
+              <stop offset="0" stopColor="white" />
+              <stop offset="0.14" stopColor="white" />
+              <stop offset="0.26" stopColor="currentColor" stopOpacity="0.95" />
+              <stop offset="0.45" stopColor="currentColor" stopOpacity="0.35" />
+              <stop offset="1" stopColor="currentColor" stopOpacity="0" />
+            </radialGradient>
+          ))}
+        </defs>
+        {SIGNALS.map(({ trace, delay, ember }) => {
+          const color = ember ? 'text-warn' : 'text-brand'
+          const animationDelay = `${delay}s`
+          return (
+            <g key={delay} className={color}>
+              {TRAIL.map((length) => (
+                <path
+                  key={length}
+                  className="circuit-trail"
+                  pathLength={1000}
+                  d={toPath(trace.points)}
+                  style={{ animationDelay, '--length': `${length}px` } as CSSProperties}
+                />
+              ))}
+              <g className="circuit-orb" style={{ animationDelay, offsetPath: `path("${toPath(trace.points)}")` }}>
+                <circle className="circuit-shimmer" r={15} fill={`url(#orb-${color})`} />
+                <path className="circuit-glint" d="M0-11L1.1-1.1L11 0L1.1 1.1L0 11L-1.1 1.1L-11 0L-1.1-1.1Z" />
+              </g>
+            </g>
+          )
+        })}
       </svg>
     </div>
   )

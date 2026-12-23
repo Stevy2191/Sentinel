@@ -57,7 +57,7 @@ good for the second step. An unfinished setup (`GET /setup` says
 `continue`) resumes at step 2 after the admin signs in.
 
 - `AuthLayout` draws `CircuitBackground` behind the card: faint lines that
-  carry signals to it, and the name as a ghost. The lines are data in
+  carry shimmering orbs to it, and the name as a ghost. The lines are data in
   `circuit.ts`, the motion is CSS only (`circuit.css`, no timers), and it
   stands still under `prefers-reduced-motion`. First-run setup keeps a plain
   background.
