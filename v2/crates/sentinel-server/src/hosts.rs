@@ -46,6 +46,10 @@ pub enum CheckMode {
     /// No host check: the host is only a holder for services, such as a
     /// website.
     None,
+    /// Sentinel's own host: the server reports on itself
+    /// ([`crate::health`]). Cannot be chosen for another host.
+    #[serde(rename = "self")]
+    SelfCheck,
 }
 
 impl CheckMode {
@@ -55,6 +59,7 @@ impl CheckMode {
             Self::Agent => "agent",
             Self::Tcp => "tcp",
             Self::None => "none",
+            Self::SelfCheck => "self",
         }
     }
 
@@ -63,6 +68,7 @@ impl CheckMode {
             "agent" => Self::Agent,
             "tcp" => Self::Tcp,
             "none" => Self::None,
+            "self" => Self::SelfCheck,
             _ => Self::Icmp,
         }
     }
@@ -190,6 +196,13 @@ impl From<FolderError> for HostError {
 
 fn invalid(field: &'static str, msg: &str) -> HostError {
     HostError::Invalid(field, msg.to_owned())
+}
+
+fn not_sentinel() -> HostError {
+    invalid(
+        "check_mode",
+        "Only Sentinel's own host can use this check. Choose another one.",
+    )
 }
 
 /// A host as given by a person (create or update).
@@ -730,7 +743,11 @@ impl Hosts {
             dns_name,
             address,
             addresses: Vec::new(),
-            check_mode: source.check_mode,
+            // A copy of Sentinel's own host is not Sentinel.
+            check_mode: match source.check_mode {
+                CheckMode::SelfCheck => CheckMode::None,
+                mode => mode,
+            },
             check_port: source.check_port,
             check_target,
             notes: source.notes.clone(),
@@ -755,6 +772,9 @@ impl Hosts {
     ) -> Result<(HostView, Vec<ServiceView>), HostError> {
         let scope = &access.scope;
         let checked = check(input)?;
+        if checked.check_mode == CheckMode::SelfCheck {
+            return Err(not_sentinel());
+        }
         let mut tx = self.store.pool().begin().await?;
         // Holds off folder deletes until this host is in place.
         folders::lock_tree(&mut tx).await?;
@@ -827,6 +847,12 @@ impl Hosts {
         let mut tx = self.store.pool().begin().await?;
         in_scope(scope, hosts::get(&mut tx, id, true).await?)?;
         let before = self.view(&mut tx, id).await?;
+        if checked.check_mode == CheckMode::SelfCheck
+            && before.check_mode != CheckMode::SelfCheck
+            && self.store.setting(crate::health::HOST_SETTING).await? != Some(json!(id))
+        {
+            return Err(not_sentinel());
+        }
         hosts::update(&mut tx, id, &checked.fields())
             .await
             .map_err(name_taken)?;

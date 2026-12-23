@@ -443,7 +443,13 @@ impl Judge {
 /// The settings with the kind's interval floor, as the scheduler uses
 /// them (`ProbeKind::min_timing`).
 fn floored(cfg: Config, kind: &str) -> Config {
-    let (interval, retry) = ProbeKind::parse(kind).map_or((1, 1), ProbeKind::min_timing);
+    let (interval, retry) = if kind == "self" {
+        // Sentinel's own parts are judged with every sample.
+        let every = u32::try_from(crate::health::SAMPLE_EVERY.as_secs()).unwrap_or(60);
+        (every, every)
+    } else {
+        ProbeKind::parse(kind).map_or((1, 1), ProbeKind::min_timing)
+    };
     Config {
         check_interval: cfg.check_interval.max(interval),
         retry_interval: cfg.retry_interval.max(retry),
@@ -784,6 +790,9 @@ pub fn spawn_stale_sweep(store: Store) {
     tokio::spawn(async move {
         let mut judge = Judge::default();
         let mut every = tokio::time::interval(Duration::from_secs(60));
+        // Not at once: after a restart every check looks quiet until it has
+        // had a chance to run.
+        every.tick().await;
         loop {
             every.tick().await;
             let now = std::time::SystemTime::now()

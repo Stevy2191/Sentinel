@@ -65,13 +65,16 @@ export function QuickActions({ host }: { host: Host }) {
     onSuccess: setResult,
   })
   const target = reachBy(host)
+  // Sentinel reports on itself every minute: nothing to run.
+  const itself = host.check_mode === 'self'
   const busy = (what: string) => run.isPending && run.variables === what
   const off = run.isPending || !target
   const command = `ssh ${target}`
+  if (itself && !target) return null
   return (
     <Card title="Quick actions" detail="from the Sentinel server; the result shows below">
       <div className="flex flex-wrap gap-2">
-        {can(me, 'problems.act') && (
+        {can(me, 'problems.act') && !itself && (
           <Button variant="primary" busy={busy('check')} disabled={run.isPending} onClick={() => run.mutate('check')}>
             Check now
           </Button>

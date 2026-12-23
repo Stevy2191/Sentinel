@@ -47,4 +47,9 @@ export function uptime(seconds: number): string {
 /** 420 -> "0.4 s", 12 -> "12 ms". */
 export const lag = (ms: number) => (ms >= 100 ? `${(ms / 1000).toFixed(1)} s` : `${Math.round(ms)} ms`)
 
+/** Few checks run less than once a second: per minute says more than "0". */
+export const checkRate = (perSecond: number) => (perSecond < 1 ? { name: 'Checks per minute', value: rate(perSecond * 60) } : { name: 'Checks per second', value: rate(perSecond) })
+
+export const count = (n: number, one: string) => `${n.toLocaleString('en-US')} ${one}${n === 1 ? '' : 's'}`
+
 export const rate = (n: number) => n.toLocaleString('en-US', { maximumFractionDigits: n < 10 ? 1 : 0 })
