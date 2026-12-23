@@ -11,11 +11,14 @@
 //! - [`threshold`]: values to states with upper and lower levels,
 //!   absolute, percent or rate, "for N minutes", recovery levels
 //!   (hysteresis) and a human check output.
+//! - [`expr`]: trigger expressions over metrics (`avg(cpu_util, 15m) > 90`)
+//!   and their evaluation against samples (live and the expression tester).
 //! - [`machine`]: soft and hard states with `max_attempts`, flapping,
 //!   stale detection, suppression (downtime) and problem open/close.
 //!
 //! Developer notes: `v2/docs/dev/state-engine.md`.
 
+pub mod expr;
 pub mod machine;
 pub mod state;
 pub mod threshold;
