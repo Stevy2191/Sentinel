@@ -79,9 +79,9 @@ type DemoService = [name: string, kind: string, params?: object]
 const PING: DemoService = ['Ping', 'icmp']
 const SSH: DemoService = ['SSH', 'tcp', { port: 22 }]
 
-const HOSTS: Array<{ site: string; name: string; address?: string; dns_name?: string; labels?: object[]; services: DemoService[] }> = [
-  { site: 'HQ', name: 'core-sw-01', address: '10.20.0.2', services: [PING, SSH] },
-  { site: 'HQ', name: 'core-sw-02', address: '10.20.0.3', services: [PING, SSH] },
+const HOSTS: Array<{ site: string; name: string; address?: string; dns_name?: string; labels?: string[]; services: DemoService[] }> = [
+  { site: 'HQ', name: 'core-sw-01', address: '10.20.0.2', labels: ['rack:A1', 'vendor-support:gold'], services: [PING, SSH] },
+  { site: 'HQ', name: 'core-sw-02', address: '10.20.0.3', labels: ['rack:A2'], services: [PING, SSH] },
   { site: 'HQ', name: 'fw-hq-01', address: '10.20.0.1', services: [PING, ['Web admin', 'tcp', { port: 443, tls: true }]] },
   { site: 'HQ', name: 'ups-hq-b', address: '10.20.0.31', services: [PING] },
   { site: 'HQ', name: 'fs-02', address: '10.20.10.22', services: [PING, ['File sharing', 'tcp', { port: 445 }]] },
@@ -93,7 +93,7 @@ const HOSTS: Array<{ site: string; name: string; address?: string; dns_name?: st
   { site: 'Annex', name: 'annex-fs-01', address: '10.20.41.5', services: [PING, ['File sharing', 'tcp', { port: 445 }]] },
   { site: 'Data center', name: 'ahv-01', address: '10.20.60.11', services: [PING, SSH] },
   { site: 'Data center', name: 'ahv-04', address: '10.20.60.14', services: [PING, SSH] },
-  { site: 'Data center', name: 'sql-01', address: '10.20.61.21', services: [PING, ['SQL', 'tcp', { port: 1433 }]] },
+  { site: 'Data center', name: 'sql-01', address: '10.20.61.21', labels: ['app:payroll'], services: [PING, ['SQL', 'tcp', { port: 1433 }]] },
   { site: 'Data center', name: 'web-01', address: '10.20.62.10', services: [PING, SSH, ['Website', 'http', { url: 'http://10.20.62.10/' }]] },
   { site: 'Data center', name: 'backup-01', address: '10.20.63.5', services: [PING, SSH] },
 ]
@@ -126,8 +126,11 @@ export async function seed(): Promise<void> {
   for (const { name, ...site } of SITES) {
     folder.set(name, (await c.call<{ id: number }>('POST', '/folders', { parent_id: 1, name, site })).id)
   }
-  for (const { site, services, ...host } of HOSTS) {
+  for (const { site, services, labels = [], ...host } of HOSTS) {
     const { id } = await c.call<{ id: number }>('POST', '/hosts', { folder_id: folder.get(site), ...host })
+    if (labels.length > 0) {
+      await c.call('PUT', `/hosts/${id}/labels`, { labels: labels.map((l) => ({ key: l.split(':')[0], value: l.split(':')[1] })) })
+    }
     for (const [name, kind, params] of services) {
       await c.call('POST', `/hosts/${id}/services`, { name, kind, params: params ?? {} })
     }

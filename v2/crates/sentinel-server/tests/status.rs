@@ -385,6 +385,114 @@ async fn people_limited_to_a_site_see_only_its_hosts() -> Result<()> {
     Ok(())
 }
 
+#[tokio::test]
+async fn lists_are_grouped_and_filtered_by_tag() -> Result<()> {
+    let Some(db) = TestDb::migrated().await? else {
+        return Ok(());
+    };
+    let mut c = Client::new(&db).await?;
+    let (core, core2, _) = inventory(&mut c).await?;
+
+    // Annex first: it has the worst host. Its one host, then HQ's two.
+    let r = c.ok("GET", "/api/v2/status/hosts?group=site", None).await?;
+    assert_eq!(names(&r), ["annex_01", "core-sw-01", "core-sw-02"]);
+    assert_eq!(r["items"][0]["group_total"], 1);
+    assert_eq!(r["items"][1]["group_total"], 2);
+    // By name, groups are in the order of their names.
+    let r = c
+        .ok(
+            "GET",
+            "/api/v2/status/hosts?group=site&sort=name&dir=desc&limit=2",
+            None,
+        )
+        .await?;
+    assert_eq!(names(&r), ["annex_01", "core-sw-02"]);
+    assert_eq!(r["items"][1]["group_total"], 2);
+    let r = c.ok("GET", "/api/v2/status/services?group=host", None).await?;
+    let hosts: Vec<_> = r["items"]
+        .as_array()
+        .context("no items")?
+        .iter()
+        .filter_map(|s| s["host"]["name"].as_str())
+        .collect();
+    assert_eq!(hosts[..2], ["annex_01", "annex_01"]);
+    assert_eq!(r["items"][0]["group_total"], 2);
+    assert!(r["items"][0].get("web_link").is_none());
+
+    let groups = c.ok("GET", "/api/v2/tags/groups", None).await?;
+    let choice = |group: &str, n: usize| {
+        let g = groups.as_array()?.iter().find(|g| g["built_in"] == group)?;
+        Some((g["id"].as_i64()?, g["choices"][n]["id"].as_i64()?))
+    };
+    let (role, first) = choice("role", 0).context("no role")?;
+    let (_, second) = choice("role", 1).context("no role")?;
+    let (critical, high) = choice("criticality", 0).context("no criticality")?;
+    for (host, group, choice) in [(core, role, first), (core2, role, second), (core, critical, high)] {
+        c.ok(
+            "PUT",
+            &format!("/api/v2/hosts/{host}/tags/{group}"),
+            Some(json!({"choice_id": choice})),
+        )
+        .await?;
+    }
+    for (tag, want) in [
+        (format!("{first}"), vec!["core-sw-01"]),
+        (format!("{first},{second}"), vec!["core-sw-01", "core-sw-02"]),
+        (format!("{second},{high}"), vec![]),
+        ("999999".to_owned(), vec![]),
+    ] {
+        let r = c
+            .ok("GET", &format!("/api/v2/status/hosts?tag={tag}"), None)
+            .await?;
+        assert_eq!(names(&r), want, "{tag}");
+    }
+    let r = c
+        .ok("GET", &format!("/api/v2/status/services?tag={first}"), None)
+        .await?;
+    assert_eq!(r["total"], 2);
+    let r = c.send("GET", "/api/v2/status/hosts?tag=core", None).await?;
+    assert_eq!(r.status, StatusCode::BAD_REQUEST);
+
+    let r = c.ok("GET", "/api/v2/status/hosts?q=core-sw-01", None).await?;
+    assert_eq!(r["items"][0]["web_link"], "https://10.20.0.2/");
+    Ok(())
+}
+
+#[tokio::test]
+async fn everything_that_matches_is_downloaded() -> Result<()> {
+    let Some(db) = TestDb::migrated().await? else {
+        return Ok(());
+    };
+    let mut c = Client::new(&db).await?;
+    let (_, _, annex) = inventory(&mut c).await?;
+    let text = |c: &Client, path: &'static str| {
+        let req = Request::get(path)
+            .header(header::HOST, "monitor.example.org")
+            .header(header::COOKIE, &c.cookie)
+            .body(Body::empty());
+        let state = c.state.clone();
+        async move {
+            let mut req = req?;
+            let addr: SocketAddr = "10.20.1.50:40000".parse()?;
+            req.extensions_mut().insert(ConnectInfo(addr));
+            let res = app(state).oneshot(req).await?;
+            anyhow::ensure!(
+                res.headers()[header::CONTENT_DISPOSITION] == "attachment; filename=\"services.csv\""
+            );
+            Ok::<_, anyhow::Error>(String::from_utf8(
+                res.into_body().collect().await?.to_bytes().to_vec(),
+            )?)
+        }
+    };
+    let csv = text(&c, "/api/v2/status/services.csv?sort=name&limit=1").await?;
+    assert_eq!(csv.lines().count(), 7);
+    assert!(csv.contains("\r\ncore-sw-01,SSH,critical,tcp,HQ,"), "{csv}");
+    limit_to(&c, annex).await?;
+    let csv = text(&c, "/api/v2/status/services.csv").await?;
+    assert_eq!(csv.lines().count(), 3);
+    Ok(())
+}
+
 /// Makes the user a Viewer of one folder.
 async fn limit_to(c: &Client, folder: i64) -> Result<()> {
     sqlx::query("UPDATE user_roles SET role_id = 3")

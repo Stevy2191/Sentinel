@@ -9,14 +9,15 @@ import { ColumnPicker, DataTable, type DataColumn } from '../list/DataTable'
 import { SearchFilter, SelectFilter, SiteFilter } from '../list/Filters'
 import { listQuery, useListState, writeList } from '../list/list-state'
 import { SavedViews } from '../list/SavedViews'
+import { TagFilter } from '../list/TagFilter'
 import { LIVE } from '../live/live'
 import { HoverGraph } from '../status/HoverGraph'
 import { StateBadge } from '../status/StateBadge'
 import type { PageOf, ServiceStatus } from '../status/types'
 import { Time } from '../time/Time'
-import { Button } from '../ui'
+import { Button, buttonClass } from '../ui'
 
-const FILTERS = ['q', 'state', 'kind', 'folder_id', 'host_id'] as const
+const FILTERS = ['q', 'state', 'kind', 'folder_id', 'tag', 'group', 'host_id'] as const
 const SORTS = ['state', 'host', 'name', 'kind', 'since', 'last_check']
 const STATES = [
   { value: 'critical,warning,unknown', label: 'not OK' },
@@ -88,7 +89,8 @@ export function Services() {
     enabled: /^\d+$/.test(host),
   })
   const current = useMemo(() => writeList(state).toString(), [state])
-  const filtered = Object.values(state.filters).some(Boolean)
+  const filtered = Object.entries(state.filters).some(([k, v]) => k !== 'group' && v)
+  const group = state.filters.group
   return (
     <div className="flex h-full flex-col gap-4">
       <PageHeader title="Services" detail={services.data?.total.toLocaleString('en-US')} />
@@ -97,6 +99,7 @@ export function Services() {
         <SelectFilter label="State" value={state.filters.state} onChange={(v) => setFilters({ state: v })} options={STATES} />
         <SelectFilter label="Kind" value={state.filters.kind} onChange={(v) => setFilters({ kind: v })} options={KINDS} />
         <SiteFilter value={state.filters.folder_id} onChange={(v) => setFilters({ folder_id: v })} />
+        <TagFilter value={state.filters.tag} onChange={(v) => setFilters({ tag: v })} />
         {host && (
           <button
             type="button"
@@ -108,7 +111,17 @@ export function Services() {
             <span aria-hidden>✕</span>
           </button>
         )}
-        <div className="flex gap-2 sm:ml-auto">
+        <div className="flex flex-wrap gap-2 sm:ml-auto">
+          <SelectFilter
+            label="Group by"
+            none="nothing"
+            value={state.filters.group}
+            onChange={(v) => setFilters({ group: v })}
+            options={[
+              { value: 'host', label: 'host' },
+              { value: 'site', label: 'site' },
+            ]}
+          />
           <ColumnPicker columns={COLUMNS} hidden={hidden} onToggle={toggle} />
           <SavedViews page="services" current={current} onPick={setAll} />
         </div>
@@ -118,7 +131,8 @@ export function Services() {
           label="Services"
           noun="services"
           columns={COLUMNS}
-          hidden={hidden}
+          // The headings say it already.
+          hidden={group === 'site' ? [...hidden, 'site'] : hidden}
           rows={services.data?.items}
           total={services.data?.total}
           rowKey={(s) => s.id}
@@ -129,6 +143,18 @@ export function Services() {
           error={services.error}
           onRetry={() => void services.refetch()}
           stale={services.isPlaceholderData}
+          groupOf={
+            group === 'host'
+              ? (s) => ({ key: s.host.id, name: s.host.name, total: s.group_total })
+              : group === 'site'
+                ? (s) => ({ key: s.site?.id ?? 0, name: s.site?.name ?? 'No site', total: s.group_total })
+                : undefined
+          }
+          actions={
+            <a href={`/api/v2/status/services.csv?${query}`} download className={buttonClass('secondary', 'sm')}>
+              Export CSV
+            </a>
+          }
           empty={
             services.data && services.data.total > 0 ? (
               <EmptyState title="This page is empty" action={<Button onClick={() => setPage(1)}>Go to the first page</Button>} />

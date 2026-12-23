@@ -20,12 +20,57 @@ pub struct Page<'a> {
     pub kind: Option<&'a str>,
     /// Only this host's (services).
     pub host_id: Option<i64>,
+    /// Only these hosts (what a tag filter comes down to).
+    pub hosts: Option<&'a [i64]>,
+    /// Keep rows that belong together next to each other.
+    pub group: Option<Group>,
     /// Descending.
     pub desc: bool,
     /// At most this many rows.
     pub limit: i64,
     /// Skip this many.
     pub offset: i64,
+}
+
+/// What rows can be grouped by. Groups come in the list's order: with the
+/// worst row first, the group it is in is first.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Group {
+    /// Site.
+    Site,
+    /// Host (services).
+    Host,
+}
+
+impl Group {
+    /// (what makes a group, what names it).
+    fn columns(self) -> (&'static str, &'static str) {
+        match self {
+            Self::Site => ("site_id", "site"),
+            Self::Host => ("host_id", "host"),
+        }
+    }
+
+    /// What goes before the list's own order.
+    fn order(this: Option<Self>, worst_first: bool) -> String {
+        let Some((id, name)) = this.map(Self::columns) else {
+            return String::new();
+        };
+        let worst = if worst_first {
+            format!("min(rank) OVER (PARTITION BY {id}), ")
+        } else {
+            String::new()
+        };
+        format!("{worst}lower({name}) NULLS LAST, {id}, ")
+    }
+
+    fn total(this: Option<Self>) -> String {
+        this.map_or_else(
+            || "NULL::bigint".to_owned(),
+            |g| format!("count(*) OVER (PARTITION BY {})", g.columns().0),
+        )
+    }
 }
 
 /// What a host's `state` can be, worst first.
@@ -116,6 +161,8 @@ pub struct HostStatus {
     pub pending: i64,
     /// Labels as `key:value`.
     pub labels: Vec<String>,
+    /// How many match in its group, when grouped.
+    pub group_total: Option<i64>,
     total: i64,
 }
 
@@ -146,6 +193,8 @@ pub struct ServiceStatus {
     pub last_check: Option<String>,
     /// Last check's output.
     pub output: String,
+    /// How many match in its group, when grouped.
+    pub group_total: Option<i64>,
     total: i64,
 }
 
@@ -197,6 +246,10 @@ pub async fn hosts(
         HostSort::Site => format!("lower(site) {dir} NULLS LAST, lower(name), id"),
         HostSort::Since => format!("since_s {dir} NULLS LAST, lower(name), id"),
     };
+    // Hosts are never grouped by host.
+    let group = page.group.filter(|g| *g == Group::Site);
+    let order = Group::order(group, sort == HostSort::State && !page.desc) + &order;
+    let group_total = Group::total(group);
     // Only fixed text goes into the statement; values are bound.
     let sql = format!(
         "WITH {PLACES}, rows AS (
@@ -219,6 +272,7 @@ pub async fn hosts(
                    OR EXISTS (SELECT 1 FROM unnest(h.addresses) a WHERE host(a) LIKE $3)
                    OR EXISTS (SELECT 1 FROM host_labels l
                               WHERE l.host_id = h.id AND l.key || ':' || l.value ILIKE $3))
+              AND ($7::bigint[] IS NULL OR h.id = ANY($7))
         ), counted AS (
             SELECT rows.*, c.*,
                    CASE state WHEN 'down' THEN 0 WHEN 'unreachable' THEN 1 WHEN 'paused' THEN 8
@@ -244,7 +298,7 @@ pub async fn hosts(
                services, critical, warning, unknown, pending,
                ARRAY(SELECT l.key || ':' || l.value FROM host_labels l
                      WHERE l.host_id = counted.id ORDER BY l.key) AS labels,
-               count(*) OVER () AS total
+               {group_total} AS group_total, count(*) OVER () AS total
         FROM counted ORDER BY {order} LIMIT $5 OFFSET $6"
     );
     let rows: Vec<HostStatus> = sqlx::query_as(AssertSqlSafe(sql))
@@ -254,6 +308,7 @@ pub async fn hosts(
         .bind(page.states)
         .bind(page.limit)
         .bind(page.offset)
+        .bind(page.hosts)
         .fetch_all(&mut *conn)
         .await?;
     let total = rows.first().map_or(0, |r| r.total);
@@ -277,6 +332,8 @@ pub async fn services(
         ServiceSort::Since => format!("since_s {dir} NULLS LAST, id"),
         ServiceSort::LastCheck => format!("last_check {dir} NULLS LAST, id"),
     };
+    let order = Group::order(page.group, sort == ServiceSort::State && !page.desc) + &order;
+    let group_total = Group::total(page.group);
     let sql = format!(
         "WITH {PLACES}, rows AS (
             SELECT s.id, s.name, s.kind, s.host_id, h.name AS host, p.site_id, p.site,
@@ -296,6 +353,7 @@ pub async fn services(
               AND ($3::text IS NULL OR s.name ILIKE $3 OR h.name ILIKE $3 OR host(h.address) LIKE $3)
               AND ($7::text IS NULL OR s.kind = $7)
               AND ($8::bigint IS NULL OR s.host_id = $8)
+              AND ($9::bigint[] IS NULL OR s.host_id = ANY($9))
         ), ranked AS (
             SELECT rows.*, array_position(ARRAY['critical', 'warning', 'unknown', 'pending', 'ok',
                                                 'paused', 'disabled'], state) AS rank
@@ -304,7 +362,7 @@ pub async fn services(
         SELECT id, name, kind, host_id, host, site_id, site, state, soft,
                to_char(to_timestamp(since_s) AT TIME ZONE 'UTC', {TIME}) AS since,
                to_char(last_check AT TIME ZONE 'UTC', {TIME}) AS last_check, output,
-               count(*) OVER () AS total
+               {group_total} AS group_total, count(*) OVER () AS total
         FROM ranked ORDER BY {order} LIMIT $5 OFFSET $6"
     );
     let rows: Vec<ServiceStatus> = sqlx::query_as(AssertSqlSafe(sql))
@@ -316,6 +374,7 @@ pub async fn services(
         .bind(page.offset)
         .bind(page.kind)
         .bind(page.host_id)
+        .bind(page.hosts)
         .fetch_all(&mut *conn)
         .await?;
     let total = rows.first().map_or(0, |r| r.total);

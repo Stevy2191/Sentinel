@@ -2,20 +2,25 @@
 //! at a time, and the small graphs. Developer notes:
 //! `v2/docs/dev/live-and-lists.md`.
 
+use std::collections::BTreeMap;
+
 use axum::extract::rejection::QueryRejection;
 use axum::extract::{Path, Query, State};
+use axum::response::Response;
 use axum::routing::get;
 use axum::{Json, Router};
 use sentinel_store::metrics::{self, Resolution};
 use sentinel_store::status::{
-    self, HOST_STATES, HostSort, HostStatus, Page, SERVICE_STATES, ServiceSort, ServiceStatus,
+    self, Group, HOST_STATES, HostSort, HostStatus, Page, SERVICE_STATES, ServiceSort, ServiceStatus,
 };
 use serde::{Deserialize, Serialize};
+use sqlx::PgConnection;
 use utoipa::{IntoParams, ToSchema};
 
 use super::auth::Caller;
 use super::{ApiError, AppState};
 use crate::access::Scope;
+use crate::csv::Csv;
 
 const DEFAULT_LIMIT: i64 = 100;
 const MAX_LIMIT: i64 = 500;
@@ -26,6 +31,8 @@ const MAX_SERIES: i64 = 2;
 pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/hosts", get(hosts))
+        .route("/hosts.csv", get(hosts_csv))
+        .route("/services.csv", get(services_csv))
         .route("/services", get(services))
         .route("/hosts/{id}/graph", get(host_graph))
         .route("/services/{id}/graph", get(service_graph))
@@ -54,6 +61,13 @@ pub struct StatusParams {
     pub state: Option<String>,
     /// Only this folder or site and everything below it.
     pub folder_id: Option<i64>,
+    /// Only hosts with these tags: ids of tag choices, comma-separated.
+    /// Choices of the same group are alternatives; different groups must
+    /// all match.
+    pub tag: Option<String>,
+    /// Keep rows together by `site`, or services also by `host`.
+    #[param(value_type = Option<String>)]
+    pub group: Option<Group>,
     /// Services only: this kind, e.g. `http`.
     pub kind: Option<String>,
     /// Services only: this host's.
@@ -132,6 +146,10 @@ pub struct HostStatusView {
     pub services: ServiceCounts,
     /// Labels as `key:value`.
     pub labels: Vec<String>,
+    /// The device's own web page.
+    pub web_link: Option<String>,
+    /// With `group`: how many match in this row's group.
+    pub group_total: Option<i64>,
 }
 
 /// Services by state.
@@ -171,6 +189,8 @@ impl From<HostStatus> for HostStatusView {
                 pending: h.pending,
             },
             labels: h.labels,
+            web_link: None,
+            group_total: h.group_total,
         }
     }
 }
@@ -199,6 +219,8 @@ pub struct ServiceStatusView {
     pub last_check: Option<String>,
     /// What the last check said.
     pub output: String,
+    /// With `group`: how many match in this row's group.
+    pub group_total: Option<i64>,
 }
 
 /// A host, briefly.
@@ -226,6 +248,7 @@ impl From<ServiceStatus> for ServiceStatusView {
             since: s.since,
             last_check: s.last_check,
             output: s.output,
+            group_total: s.group_total,
         }
     }
 }
@@ -262,11 +285,20 @@ impl StatusParams {
         }
     }
 
-    fn page<'a>(
-        &'a self,
-        scope: Option<&'a [i64]>,
-        states: Option<&'a [String]>,
-    ) -> Result<Page<'a>, ApiError> {
+    /// The ids in `tag`.
+    fn tags(&self) -> Result<Vec<i64>, ApiError> {
+        let ids: Option<Vec<i64>> = self
+            .tag
+            .iter()
+            .flat_map(|t| t.split(','))
+            .filter(|t| !t.is_empty())
+            .map(|t| t.trim().parse().ok())
+            .collect();
+        ids.filter(|v| v.len() <= 100)
+            .ok_or_else(|| bad("tag must be ids of tag choices.".to_owned()))
+    }
+
+    fn limits(&self) -> Result<(i64, i64), ApiError> {
         let limit = self.limit.unwrap_or(DEFAULT_LIMIT);
         let offset = self.offset.unwrap_or(0);
         if !(1..=MAX_LIMIT).contains(&limit) {
@@ -275,18 +307,101 @@ impl StatusParams {
         if offset < 0 {
             return Err(bad("offset cannot be negative.".to_owned()));
         }
-        Ok(Page {
-            scope,
+        Ok((limit, offset))
+    }
+
+    fn page(&self, (limit, offset): (i64, i64)) -> Page<'_> {
+        Page {
             folder_id: self.folder_id,
             search: self.q.as_deref(),
-            states,
             kind: self.kind.as_deref().filter(|k| !k.is_empty()),
             host_id: self.host_id,
+            group: self.group,
             desc: self.dir == Some(Direction::Desc),
             limit,
             offset,
-        })
+            ..Page::default()
+        }
     }
+}
+
+/// The hosts `tag` comes down to.
+async fn tagged(conn: &mut PgConnection, p: &StatusParams) -> Result<Option<Vec<i64>>, ApiError> {
+    let choices = p.tags()?;
+    if choices.is_empty() {
+        return Ok(None);
+    }
+    crate::tags::hosts_with(conn, &choices)
+        .await
+        .map(Some)
+        .map_err(ApiError::internal)
+}
+
+async fn find_hosts(
+    conn: &mut PgConnection,
+    caller: &Caller,
+    p: &StatusParams,
+    limits: (i64, i64),
+) -> Result<(Vec<HostStatus>, i64), ApiError> {
+    let scope = folders(&caller.access.scope);
+    let states = p.states(HOST_STATES)?;
+    let sort = p.sort(HostSort::State, "state, name, address, site, since")?;
+    let tagged = tagged(conn, p).await?;
+    let page = Page {
+        scope: scope.as_deref(),
+        states: states.as_deref(),
+        hosts: tagged.as_deref(),
+        ..p.page(limits)
+    };
+    let (rows, total) = status::hosts(conn, &page, sort)
+        .await
+        .map_err(ApiError::internal)?;
+    if rows.is_empty() && page.offset > 0 {
+        // Past the end, no row carries the total.
+        let first = Page {
+            offset: 0,
+            limit: 1,
+            ..page
+        };
+        let (_, total) = status::hosts(conn, &first, sort)
+            .await
+            .map_err(ApiError::internal)?;
+        return Ok((rows, total));
+    }
+    Ok((rows, total))
+}
+
+async fn find_services(
+    conn: &mut PgConnection,
+    caller: &Caller,
+    p: &StatusParams,
+    limits: (i64, i64),
+) -> Result<(Vec<ServiceStatus>, i64), ApiError> {
+    let scope = folders(&caller.access.scope);
+    let states = p.states(SERVICE_STATES)?;
+    let sort = p.sort(ServiceSort::State, "state, host, name, kind, since, last_check")?;
+    let tagged = tagged(conn, p).await?;
+    let page = Page {
+        scope: scope.as_deref(),
+        states: states.as_deref(),
+        hosts: tagged.as_deref(),
+        ..p.page(limits)
+    };
+    let (rows, total) = status::services(conn, &page, sort)
+        .await
+        .map_err(ApiError::internal)?;
+    if rows.is_empty() && page.offset > 0 {
+        let first = Page {
+            offset: 0,
+            limit: 1,
+            ..page
+        };
+        let (_, total) = status::services(conn, &first, sort)
+            .await
+            .map_err(ApiError::internal)?;
+        return Ok((rows, total));
+    }
+    Ok((rows, total))
 }
 
 /// Hosts with their state and their services' states. Always says how many
@@ -306,30 +421,25 @@ pub async fn hosts(
     params: Result<Query<StatusParams>, QueryRejection>,
 ) -> Result<Json<HostPage>, ApiError> {
     let Query(p) = params.map_err(|e| bad(e.body_text()))?;
-    let scope = folders(&caller.access.scope);
-    let states = p.states(HOST_STATES)?;
-    let sort = p.sort(HostSort::State, "state, name, address, site, since")?;
-    let page = p.page(scope.as_deref(), states.as_deref())?;
     let mut conn = state.store.pool().acquire().await.map_err(ApiError::internal)?;
-    let (rows, mut total) = status::hosts(&mut conn, &page, sort)
-        .await
-        .map_err(ApiError::internal)?;
-    if rows.is_empty() && page.offset > 0 {
-        // Past the end, no row carries the total.
-        let first = Page {
-            offset: 0,
-            limit: 1,
-            ..page
-        };
-        total = status::hosts(&mut conn, &first, sort)
+    let (rows, total) = find_hosts(&mut conn, &caller, &p, p.limits()?).await?;
+    let hosts: Vec<_> = rows
+        .iter()
+        .map(|h| (h.id, h.address.clone(), h.dns_name.clone()))
+        .collect();
+    let mut links = if hosts.is_empty() {
+        BTreeMap::default()
+    } else {
+        let eval = crate::rules::Evaluator::load(&mut conn)
             .await
-            .map_err(ApiError::internal)?
-            .1;
+            .map_err(ApiError::internal)?;
+        crate::rules::web_links(&eval, &hosts)
+    };
+    let mut items: Vec<HostStatusView> = rows.into_iter().map(Into::into).collect();
+    for h in &mut items {
+        h.web_link = links.remove(&h.id);
     }
-    Ok(Json(HostPage {
-        items: rows.into_iter().map(Into::into).collect(),
-        total,
-    }))
+    Ok(Json(HostPage { items, total }))
 }
 
 /// Services with their state, across all hosts or of one.
@@ -348,30 +458,113 @@ pub async fn services(
     params: Result<Query<StatusParams>, QueryRejection>,
 ) -> Result<Json<ServicePage>, ApiError> {
     let Query(p) = params.map_err(|e| bad(e.body_text()))?;
-    let scope = folders(&caller.access.scope);
-    let states = p.states(SERVICE_STATES)?;
-    let sort = p.sort(ServiceSort::State, "state, host, name, kind, since, last_check")?;
-    let page = p.page(scope.as_deref(), states.as_deref())?;
     let mut conn = state.store.pool().acquire().await.map_err(ApiError::internal)?;
-    let (rows, mut total) = status::services(&mut conn, &page, sort)
-        .await
-        .map_err(ApiError::internal)?;
-    if rows.is_empty() && page.offset > 0 {
-        // Past the end, no row carries the total.
-        let first = Page {
-            offset: 0,
-            limit: 1,
-            ..page
-        };
-        total = status::services(&mut conn, &first, sort)
-            .await
-            .map_err(ApiError::internal)?
-            .1;
-    }
+    let (rows, total) = find_services(&mut conn, &caller, &p, p.limits()?).await?;
     Ok(Json(ServicePage {
         items: rows.into_iter().map(Into::into).collect(),
         total,
     }))
+}
+
+/// The most rows in one download.
+const MAX_EXPORT: i64 = 100_000;
+
+/// All matching hosts as a CSV file, not only one page.
+#[utoipa::path(
+    get, path = "/api/v2/status/hosts.csv", tag = "status",
+    params(StatusParams),
+    responses(
+        (status = 200, description = "A CSV file (UTF-8, with a header line)", body = String, content_type = "text/csv"),
+        (status = 400, description = "A parameter is wrong", body = super::ErrorBody),
+        (status = 401, description = "Not signed in", body = super::ErrorBody),
+    )
+)]
+pub async fn hosts_csv(
+    State(state): State<AppState>,
+    caller: Caller,
+    params: Result<Query<StatusParams>, QueryRejection>,
+) -> Result<Response, ApiError> {
+    let Query(p) = params.map_err(|e| bad(e.body_text()))?;
+    let mut conn = state.store.pool().acquire().await.map_err(ApiError::internal)?;
+    let (rows, _) = find_hosts(&mut conn, &caller, &p, (MAX_EXPORT, 0)).await?;
+    let mut csv = Csv::new(&[
+        "Host",
+        "State",
+        "Address",
+        "DNS name",
+        "Site",
+        "Services",
+        "Critical",
+        "Warning",
+        "Unknown",
+        "Pending",
+        "Since",
+        "Last check",
+        "Output",
+        "Labels",
+    ]);
+    for h in &rows {
+        csv.row(&[
+            &h.name,
+            &h.state,
+            h.address.as_deref().unwrap_or_default(),
+            h.dns_name.as_deref().unwrap_or_default(),
+            h.site.as_deref().unwrap_or_default(),
+            &h.services.to_string(),
+            &h.critical.to_string(),
+            &h.warning.to_string(),
+            &h.unknown.to_string(),
+            &h.pending.to_string(),
+            h.since.as_deref().unwrap_or_default(),
+            h.last_check.as_deref().unwrap_or_default(),
+            &h.output,
+            &h.labels.join(" "),
+        ]);
+    }
+    Ok(csv.download("hosts.csv"))
+}
+
+/// All matching services as a CSV file, not only one page.
+#[utoipa::path(
+    get, path = "/api/v2/status/services.csv", tag = "status",
+    params(StatusParams),
+    responses(
+        (status = 200, description = "A CSV file (UTF-8, with a header line)", body = String, content_type = "text/csv"),
+        (status = 400, description = "A parameter is wrong", body = super::ErrorBody),
+        (status = 401, description = "Not signed in", body = super::ErrorBody),
+    )
+)]
+pub async fn services_csv(
+    State(state): State<AppState>,
+    caller: Caller,
+    params: Result<Query<StatusParams>, QueryRejection>,
+) -> Result<Response, ApiError> {
+    let Query(p) = params.map_err(|e| bad(e.body_text()))?;
+    let mut conn = state.store.pool().acquire().await.map_err(ApiError::internal)?;
+    let (rows, _) = find_services(&mut conn, &caller, &p, (MAX_EXPORT, 0)).await?;
+    let mut csv = Csv::new(&[
+        "Host",
+        "Service",
+        "State",
+        "Kind",
+        "Site",
+        "Since",
+        "Last check",
+        "Output",
+    ]);
+    for s in &rows {
+        csv.row(&[
+            &s.host,
+            &s.name,
+            &s.state,
+            &s.kind,
+            s.site.as_deref().unwrap_or_default(),
+            s.since.as_deref().unwrap_or_default(),
+            s.last_check.as_deref().unwrap_or_default(),
+            &s.output,
+        ]);
+    }
+    Ok(csv.download("services.csv"))
 }
 
 /// How far back a small graph goes.
