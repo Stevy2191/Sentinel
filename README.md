@@ -149,6 +149,13 @@ them closely but may differ in detail.</sub>
 
 </details>
 
+## Something not working?
+
+Check **[Troubleshooting](v2/help/troubleshooting.md)** first, for example when the
+sign-in page's animation does not move. It is also in Sentinel's own Help. If your
+problem is not there, [open an issue](https://github.com/Stevy2191/Sentinel/issues).
+Report security problems privately: see [SECURITY.md](SECURITY.md).
+
 ## Building from source
 
 ```sh

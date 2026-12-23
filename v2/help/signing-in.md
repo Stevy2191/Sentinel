@@ -20,6 +20,9 @@ See [Two-step sign-in](two-step-sign-in.md).
 Afterwards you land on the page you asked for, or on the start page you
 picked in [Your profile](your-profile.md).
 
+The orbs behind the sign-in box do not move? See
+[Troubleshooting](troubleshooting.md#the-background-of-the-sign-in-page-is-not-moving).
+
 ## How long you stay signed in
 
 - **Sliding 30 days.** Each time you use Sentinel, your sign-in on that
