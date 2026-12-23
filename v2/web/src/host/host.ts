@@ -99,12 +99,14 @@ export function useHostServices(id: number) {
   })
 }
 
-/** Problems of the host, or of one service (0: the host check). */
+/** The latest problems of the host, or of one service (0: the host check),
+ * open ones first. */
 export function useProblems(host: number, service?: number) {
   const only = service === undefined ? '' : `&service_id=${service}`
   return useQuery({
-    queryKey: ['host', host, 'problems', service ?? 'all'],
-    queryFn: ({ signal }) => api<PastProblem[]>('GET', `/hosts/${host}/problems?limit=100${only}`, undefined, signal),
+    queryKey: ['host', host, 'problems', 'latest', service ?? 'all'],
+    queryFn: ({ signal }) => api<PageOf<PastProblem>>('GET', `/hosts/${host}/problems?limit=100${only}`, undefined, signal),
+    select: (p) => p.items,
     meta: LIVE,
   })
 }

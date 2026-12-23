@@ -18,7 +18,7 @@ own and loaded again on live changes (`meta: LIVE`):
 | Its state now | `/status/hosts?host_id=` (the row the list shows, so they never disagree) |
 | Services | `/status/services?host_id=` |
 | Problems, open first | `/hosts/{id}/problems` |
-| State changes | `/hosts/{id}/history?service_id=&hard=&before=` |
+| State changes | `/hosts/{id}/history?service_id=&hard=&limit=&offset=` |
 | Who changed what | `/hosts/{id}/changes` (needs `inventory.edit` on the host) |
 | Settings and Rule explain | `/hosts/{id}/rules` |
 
@@ -28,6 +28,11 @@ key to `TABS` and its component; nothing else changes.
 `HostFields` with `host-draft.ts` is the one form for a host's own fields:
 the draft is all text, the server checks it, and its messages show at the
 fields.
+
+These three lists grow over time, so they go in `host/PastBox.tsx`: 50 rows a
+page (`limit` and `offset`; the answer is `{items, total}`), in a `ScrollBox`
+that scrolls inside its card, with a `Pager` below it. A table in a
+`ScrollBox` gives its head `STICKY_HEAD`.
 
 ## A service's page and form
 

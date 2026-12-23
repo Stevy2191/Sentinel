@@ -381,6 +381,37 @@ pub struct ServiceCheck {
     pub target: Option<String>,
 }
 
+/// When a check last ran, for the scheduler.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LastResult {
+    /// Host.
+    pub host_id: i64,
+    /// Service; `None` for the host's own check.
+    pub service_id: Option<i64>,
+    /// Milliseconds since its last result.
+    pub ago_ms: i64,
+    /// The last result was a failure that is not confirmed yet (soft).
+    pub retrying: bool,
+}
+
+/// The last result of each check on these hosts. Checks with no result yet
+/// are left out.
+pub async fn last_results(conn: &mut PgConnection, host_ids: &[i64]) -> Result<Vec<LastResult>, StoreError> {
+    Ok(sqlx::query_as!(
+        LastResult,
+        r#"SELECT c.host_id AS "host_id!", s.id AS "service_id?",
+                  (extract(epoch FROM clock_timestamp() - c.last_check) * 1000)::BIGINT AS "ago_ms!",
+                  (c.state_type = 'soft' AND c.state NOT IN ('OK', 'UP')) AS "retrying!"
+           FROM check_status c
+           LEFT JOIN services s ON s.host_id = c.host_id AND s.name = c.service
+           WHERE c.host_id = ANY($1) AND c.last_check IS NOT NULL
+             AND (c.service = '' OR s.id IS NOT NULL)"#,
+        host_ids
+    )
+    .fetch_all(&mut *conn)
+    .await?)
+}
+
 fn target(check_target: &str, address: Option<IpNet>, dns_name: Option<String>) -> Option<String> {
     if check_target == "dns_name" {
         dns_name

@@ -596,7 +596,7 @@ async fn a_host_and_its_services_are_added_together_or_not_at_all() -> Result<()
     assert_eq!(list.as_array().map(Vec::len), Some(2));
     // Both are in the change history, and the address is not.
     let changes = c.ok("GET", &format!("/api/v2/hosts/{id}/changes"), None).await?;
-    assert_eq!(changes.as_array().map(Vec::len), Some(3), "{changes}");
+    assert_eq!(changes["total"], 3, "{changes}");
     assert!(!changes.to_string().contains("sntp_"));
 
     let many: Vec<Value> = (0..51)

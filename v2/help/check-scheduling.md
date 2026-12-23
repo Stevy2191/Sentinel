@@ -17,14 +17,20 @@ failed check. A single blip that recovers on the retry never becomes one.
 
 ## What you can count on
 
+- **New checks run right away.** A new check runs for the first time within
+  about a minute, however long its interval is, and then settles into its
+  normal rhythm. The second run can come sooner than a full interval.
 - **Checks are spread out.** Checks with the same interval start at
-  different moments across it, not all at once, and keep the same rhythm
-  after a restart.
+  different moments across it, not all at once, even when you add many
+  hosts together.
+- **A restart does not start the wait over.** Each check continues from its
+  last result. Checks that came due while the server was off run within
+  about a minute, spread out too.
 - **A slow check never holds up the others.** Each runs on its own. If a
   check is still running when it is due again, that run is skipped rather
   than piling up a second copy.
-- **No catch-up storms.** If the server was busy or stopped, missed runs
-  are skipped and each check picks up its normal rhythm.
+- **No catch-up storms.** If the server was busy or stopped, a check that
+  missed several runs runs once, not once for each.
 - **Changes apply within seconds.** A new host or service, a paused host,
   or a new interval reaches the scheduler within 5 seconds. A shorter
   interval counts from the last run, so it takes effect right away.

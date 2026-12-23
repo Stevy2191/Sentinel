@@ -10,13 +10,14 @@ import { MiniGraph } from '../status/MiniGraph'
 import type { GraphData, ServiceStatus } from '../status/types'
 import { Time } from '../time/Time'
 import { Button, Card } from '../ui'
-import { changeLines, hostCheckText, type ConfigChange, type Host, type PastProblem } from './host'
+import { changeLines, hostCheckText, type ConfigChange, type Host } from './host'
 import { hostKind } from './host-kinds'
+import { PastBox } from './PastBox'
 import { ProblemTable } from './Problems'
 import { QuickActions } from './QuickActions'
 import { ServiceTable } from './ServiceTable'
 import { SettingsCard } from './SettingsCard'
-import { StateChanges } from './StateChanges'
+import { RecentEvents, StateChanges } from './StateChanges'
 import { TagsCard } from './TagsCard'
 
 /** Services shown on the Overview, the worst first. */
@@ -60,7 +61,7 @@ export function OverviewTab({ host, services, onTab, onAdd }: { host: Host; serv
             </button>
           }
         >
-          <StateChanges host={host.id} size={8} short />
+          <RecentEvents host={host.id} />
         </Card>
       </div>
       <div className="grid min-w-0 gap-5">
@@ -172,12 +173,12 @@ export function ServicesTab({ services, error, onRetry, onAdd }: ServicesTabProp
   )
 }
 
-export function HistoryTab({ host, problems }: { host: number; problems: PastProblem[] | undefined }) {
+export function HistoryTab({ host }: { host: number }) {
   const mayEdit = can(useMe(), 'inventory.edit')
   return (
     <div className="grid gap-5">
       <Card title="Problems" detail="open ones first">
-        {problems ? <ProblemTable problems={problems} /> : <div className="h-16 animate-pulse rounded bg-raised" />}
+        <ProblemTable host={host} />
       </Card>
       <Card title="State changes">
         <StateChanges host={host} />
@@ -190,33 +191,30 @@ export function HistoryTab({ host, problems }: { host: number; problems: PastPro
 const DID = { create: 'added', update: 'changed', delete: 'deleted' }
 
 function ChangesCard({ host }: { host: number }) {
-  const changes = useQuery({ queryKey: ['host', host, 'changes'], queryFn: ({ signal }) => api<ConfigChange[]>('GET', `/hosts/${host}/changes?limit=100`, undefined, signal) })
   const what = (c: ConfigChange) => (c.object_type === 'host' ? 'the host' : c.object_type === 'service' ? `service ${c.name}` : `setting ${settingName(c.name)}`)
   return (
     <Card title="Changes" detail="who changed what">
-      {changes.isPending ? (
-        <div className="h-16 animate-pulse rounded bg-raised" />
-      ) : changes.isError ? (
-        <p className="text-sm text-muted">They could not be loaded: {changes.error.message}</p>
-      ) : (
-        <ul className="divide-y divide-line/60 text-sm" aria-label="Changes">
-          {changes.data.map((c) => (
-            <li key={c.id} className="flex flex-wrap gap-x-4 gap-y-0.5 py-2">
-              <span className="text-muted">
-                <Time at={c.at} />
-              </span>
-              <span className="min-w-0 flex-1 basis-64">
-                <strong className="font-semibold">{c.actor}</strong> {DID[c.action]} {what(c)}
-                {changeLines(c).map((l) => (
-                  <span key={l} className="block break-words text-muted">
-                    {l}
-                  </span>
-                ))}
-              </span>
-            </li>
-          ))}
-        </ul>
-      )}
+      <PastBox<ConfigChange> host={host} what="changes" name="changes" empty="Nobody has changed anything yet.">
+        {(rows) => (
+          <ul className="divide-y divide-line/60 text-sm" aria-label="Changes">
+            {rows.map((c) => (
+              <li key={c.id} className="flex flex-wrap gap-x-4 gap-y-0.5 py-2">
+                <span className="text-muted">
+                  <Time at={c.at} />
+                </span>
+                <span className="min-w-0 flex-1 basis-64">
+                  <strong className="font-semibold">{c.actor}</strong> {DID[c.action]} {what(c)}
+                  {changeLines(c).map((l) => (
+                    <span key={l} className="block break-words text-muted">
+                      {l}
+                    </span>
+                  ))}
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </PastBox>
     </Card>
   )
 }

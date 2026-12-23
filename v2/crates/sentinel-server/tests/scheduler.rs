@@ -12,7 +12,7 @@ use sentinel_server::access::Scope;
 use sentinel_server::hosts::{HostState as Watch, Hosts};
 use sentinel_server::ingest::{Ingest, IngestConfig};
 use sentinel_server::scheduler::{
-    CheckSpec, Probe, ProbeFuture, ProbeKind, ProbeOutput, Probes, Scheduler, SchedulerConfig,
+    CheckId, CheckSpec, Probe, ProbeFuture, ProbeKind, ProbeOutput, Probes, Scheduler, SchedulerConfig,
 };
 use sentinel_server::secrets::{KeyRing, SecretKey};
 use sentinel_server::settings::{SettingDef, Settings};
@@ -258,6 +258,65 @@ async fn changes_reach_the_scheduler_within_seconds() -> Result<()> {
         .await?;
     until("paused", || async { Ok(checks.stats().checks == 0) }).await?;
     assert_eq!(checks.check_now(web).await, 0);
+    db.drop_db().await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_restart_continues_from_stored_results() -> Result<()> {
+    let Some(db) = TestDb::migrated().await? else {
+        return Ok(());
+    };
+    // Domain checks run every 12 hours. These last ran 12 hours ago, bar
+    // two seconds, so they are due two seconds after the start...
+    let web = host(&db, "web-01", "icmp").await?;
+    let mut due = Vec::new();
+    for n in 0..5 {
+        due.push(service(&db, web, &format!("Domain {n}"), "domain").await?);
+    }
+    // ...this one an hour ago, and this one failed an hour ago, so its
+    // hourly retry is due.
+    service(&db, web, "Fresh", "domain").await?;
+    due.push(service(&db, web, "Retry", "domain").await?);
+    service(&db, web, "New", "domain").await?;
+    sqlx::query(
+        "INSERT INTO check_status (host_id, service, state, state_type, output, last_check, status)
+         SELECT host_id, name,
+                CASE name WHEN 'Retry' THEN 'UNKNOWN' ELSE 'OK' END,
+                CASE name WHEN 'Retry' THEN 'soft' ELSE 'hard' END, '',
+                now() - CASE WHEN name IN ('Fresh', 'Retry') THEN interval '3598 seconds'
+                             ELSE interval '43198 seconds' END, '{}'::jsonb
+         FROM services WHERE host_id = $1 AND name <> 'New'
+         UNION ALL SELECT id, '', 'UP', 'hard', '', now() - interval '20 seconds', '{}'::jsonb
+         FROM hosts WHERE id = $1",
+    )
+    .bind(web)
+    .execute(db.store.pool())
+    .await?;
+    let mut conn = db.store.pool().acquire().await?;
+    let last = services::last_results(&mut conn, &[web]).await?;
+    drop(conn);
+    assert_eq!(last.len(), 8, "all but the new one, and the host check");
+    let own = last
+        .iter()
+        .find(|r| r.service_id.is_none())
+        .ok_or_else(|| anyhow!("no host check"))?;
+    assert!((20_000..30_000).contains(&own.ago_ms), "{own:?}");
+    assert_eq!(last.iter().filter(|r| r.retrying).count(), 1);
+
+    let probe = Fake::new(ServiceState::Ok, Duration::ZERO);
+    let mut probes = Probes::default();
+    probes.register(ProbeKind::Domain, Arc::new(Handle(probe.clone())));
+    let settings = settings(&db)?;
+    let (_ingest, _checks) = start(&db, &settings, probes);
+    until("the due ones", || async {
+        let ran = probe.seen();
+        Ok(due
+            .iter()
+            .all(|id| ran.iter().any(|s| s.id == CheckId::Service(*id))))
+    })
+    .await?;
+    assert!(probe.seen().iter().all(|s| s.service != "Fresh"));
     db.drop_db().await?;
     Ok(())
 }

@@ -53,6 +53,10 @@ Firewalls often drop the packets it uses. Try Ping as well.
 
 ## History
 
+Each list shows 50 rows at a time and scrolls inside its own box, so the page
+stays short however much has happened. The newest is on page 1; use the page
+buttons below a list to go further back.
+
 - **Problems**: what went wrong, when it started and ended, and how often it
   was raised.
 - **State changes**: every change of state, with what the check said. A

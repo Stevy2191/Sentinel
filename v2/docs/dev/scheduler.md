@@ -19,9 +19,19 @@ User-facing: `help/check-scheduling.md`.
 
 ## Timing rules (#25)
 
-- **Spread:** a new check's first run is `now + jitter(id) % interval`
-  (splitmix64 of the id), so equal intervals spread evenly and keep their
-  phase after a restart.
+- **First run:** a check with no stored result runs at
+  `now + jitter(id) % min(interval, 60 s)` (`FIRST_RUN_WITHIN`; splitmix64
+  of the id): soon, but spread, so a bulk add is no burst.
+- **Settling:** the run after such a first run comes `jitter(id)` into the
+  rest of the interval instead of a full interval later, so checks added
+  together do not stay bunched in one minute. Never sooner than 60 s or the
+  kind's `min_timing` (12 hours for domain expiry).
+- **Restart:** a check that has a result (`check_status.last_check`)
+  continues from it: due at `last + interval`, or `last + retry_interval`
+  while a failure is still soft. Overdue ones run like first runs, within
+  60 s. So a restart never starts a long wait over and never asks a
+  registry early. Last results are only read for checks new to the plan
+  (`Plan::new_hosts`, `services::last_results`).
 - **Grid:** when a check starts, its next run is planned at
   `due + k × interval`, the first slot after now. Finishing late does not
   move it (no drift); missed slots are skipped and counted (`missed`).

@@ -662,6 +662,8 @@ async fn a_hosts_history_shows_states_problems_and_changes() -> Result<()> {
 
     let path = format!("/api/v2/hosts/{core}/history");
     let all = c.ok("GET", &path, None).await?;
+    assert_eq!(all["total"], 4);
+    let all = &all["items"];
     let seen: Vec<(&str, Option<&str>, &str)> = all
         .as_array()
         .context("list")?
@@ -685,17 +687,18 @@ async fn a_hosts_history_shows_states_problems_and_changes() -> Result<()> {
         ]
     );
     let host_check = c.ok("GET", &format!("{path}?service_id=0"), None).await?;
-    assert_eq!(host_check.as_array().map(Vec::len), Some(1));
+    assert_eq!(host_check["total"], 1);
+    assert_eq!(host_check["items"].as_array().map(Vec::len), Some(1));
     let ssh = all[1]["service_id"].as_i64().context("id")?;
     let page = c
-        .ok(
-            "GET",
-            &format!("{path}?service_id={ssh}&limit=1&before={}", all[1]["id"]),
-            None,
-        )
+        .ok("GET", &format!("{path}?service_id={ssh}&limit=1&offset=1"), None)
         .await?;
-    assert_eq!(page[0]["state"], "CRITICAL");
-    assert_eq!(page.as_array().map(Vec::len), Some(1));
+    assert_eq!(page["total"], 3);
+    assert_eq!(page["items"][0]["state"], "CRITICAL");
+    assert_eq!(page["items"].as_array().map(Vec::len), Some(1));
+    // Past the end there are no rows, but still the total.
+    let page = c.ok("GET", &format!("{path}?offset=50"), None).await?;
+    assert_eq!(page, json!({"items": [], "total": 4}));
     // Another host's service is not found here.
     let r = c
         .send(
@@ -715,7 +718,7 @@ async fn a_hosts_history_shows_states_problems_and_changes() -> Result<()> {
     )
     .await?;
     let r = c.ok("GET", &format!("{path}?service_id={ssh}"), None).await?;
-    assert_eq!(r.as_array().map(Vec::len), Some(3));
+    assert_eq!(r["items"].as_array().map(Vec::len), Some(3));
 
     for (closed, output) in [(true, "old"), (false, "open"), (true, "newer")] {
         sqlx::query(
@@ -732,6 +735,8 @@ async fn a_hosts_history_shows_states_problems_and_changes() -> Result<()> {
     let r = c
         .ok("GET", &format!("/api/v2/hosts/{core}/problems"), None)
         .await?;
+    assert_eq!(r["total"], 3);
+    let r = &r["items"];
     let outputs: Vec<&str> = r
         .as_array()
         .context("list")?
@@ -741,6 +746,15 @@ async fn a_hosts_history_shows_states_problems_and_changes() -> Result<()> {
     assert_eq!(outputs, ["open", "newer", "old"]);
     assert_eq!(r[0]["service_id"], ssh);
     assert_eq!(r[0]["closed_at"], Value::Null);
+    let page = c
+        .ok(
+            "GET",
+            &format!("/api/v2/hosts/{core}/problems?limit=1&offset=2"),
+            None,
+        )
+        .await?;
+    assert_eq!(page["total"], 3);
+    assert_eq!(page["items"][0]["output"], "old");
 
     c.ok(
         "PUT",
@@ -751,6 +765,8 @@ async fn a_hosts_history_shows_states_problems_and_changes() -> Result<()> {
     let r = c
         .ok("GET", &format!("/api/v2/hosts/{core}/changes"), None)
         .await?;
+    assert_eq!(r["total"], 5);
+    let r = &r["items"];
     let what: Vec<String> = r
         .as_array()
         .context("list")?
@@ -769,6 +785,16 @@ async fn a_hosts_history_shows_states_problems_and_changes() -> Result<()> {
     );
     assert_eq!(r[1]["diff"][0]["before"], "SSH");
     assert_eq!(r[0]["actor"], "noc");
+    let page = c
+        .ok(
+            "GET",
+            &format!("/api/v2/hosts/{core}/changes?limit=2&offset=4"),
+            None,
+        )
+        .await?;
+    assert_eq!(page["total"], 5);
+    assert_eq!(page["items"][0]["name"], "core-sw-01");
+    assert_eq!(page["items"].as_array().map(Vec::len), Some(1));
 
     // The names a trigger can use.
     sqlx::query(
@@ -793,9 +819,9 @@ async fn a_hosts_history_shows_states_problems_and_changes() -> Result<()> {
         .await?;
     sentinel_server::retention::apply(&c.state.store, &c.state.settings).await?;
     let r = c.ok("GET", &format!("{path}?service_id=0"), None).await?;
-    assert_eq!(r, json!([]));
+    assert_eq!(r, json!({"items": [], "total": 0}));
     c.ok("DELETE", &format!("/api/v2/services/{ssh}"), None).await?;
-    assert_eq!(c.ok("GET", &path, None).await?, json!([]));
+    assert_eq!(c.ok("GET", &path, None).await?, json!({"items": [], "total": 0}));
 
     // Viewers see what happened, not who changed what.
     sqlx::query("UPDATE user_roles SET role_id = (SELECT id FROM roles WHERE name = 'Viewer')")

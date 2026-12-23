@@ -50,8 +50,9 @@ hand (phase 2) or by a pause is not resurrected from stale JSON.
 
 ## Stale sweep
 
-`spawn_stale_sweep` runs `Judge::sweep_stale` every minute, first a minute
-after the start: right after a restart every check looks quiet. A check with
+`spawn_stale_sweep` runs `Judge::sweep_stale` every minute, first two
+minutes after the start: right after a restart every check looks quiet, and
+the scheduler spreads the overdue ones over the first minute. A check with
 no result for 3 intervals (the kind's floor applied, `ProbeKind::min_timing`)
 gets a stale verdict through `step`, HARD at once (`max_attempts = 1`):
 UNKNOWN for services, DOWN for the host check of `agent` hosts (their
