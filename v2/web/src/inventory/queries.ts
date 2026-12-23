@@ -5,9 +5,21 @@ export interface Folder {
   id: number
   parent_id: number | null
   name: string
+  /** Names from the top, without "All hosts". */
   path: string[]
-  site: object | null
+  notes: string
+  notes_html: string
+  site: Site | null
   site_id: number | null
+  /** Hosts in it and in the folders below. */
+  hosts: number
+}
+
+export interface Site {
+  address: string | null
+  latitude: number | null
+  longitude: number | null
+  networks: string[]
 }
 
 /** Every folder the person can see, "All hosts" first. */
@@ -16,7 +28,7 @@ export function useFolders() {
 }
 
 /** "HQ / Floor 2"; the top folder by its own name. */
-export const folderPath = (f: Folder) => f.path.slice(1).join(' / ') || (f.path[0] ?? f.name)
+export const folderPath = (f: Folder) => f.path.join(' / ') || f.name
 
 export interface TagGroup {
   id: number
@@ -25,6 +37,11 @@ export interface TagGroup {
   hidden: boolean
   read_only: boolean
   choices: Array<{ id: number; name: string; is_default: boolean }>
+}
+
+/** Every tag group, hidden ones and Site too. */
+export function useEveryTagGroup() {
+  return useQuery({ queryKey: ['tag-groups'], queryFn: ({ signal }) => api<TagGroup[]>('GET', '/tags/groups', undefined, signal), staleTime: 60_000 })
 }
 
 /** Tag groups people can pick from. Site is not one: it follows the folder. */

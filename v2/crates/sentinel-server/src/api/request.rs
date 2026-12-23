@@ -8,7 +8,8 @@
 //!
 //! The log line for a request has the client address (after trusted-proxy
 //! handling), the method, the path **without** the query string (queries
-//! can hold tokens), the status and the time taken.
+//! can hold tokens), the status and the time taken. Push URLs carry their
+//! token in the path, so that part is logged as `…` (see [`log_path`]).
 
 use std::time::Instant;
 
@@ -68,7 +69,7 @@ pub async fn middleware(mut req: Request, next: Next) -> Response {
     req.extensions_mut().insert(RequestId(id.clone()));
 
     let method = req.method().clone();
-    let path = req.uri().path().to_owned();
+    let path = log_path(req.uri().path());
     let client = req
         .extensions()
         .get::<super::security::ClientInfo>()
@@ -97,9 +98,30 @@ pub async fn middleware(mut req: Request, next: Next) -> Response {
     res
 }
 
+/// The path as logged: a push URL's token (`/api/v2/push/{token}`) is a
+/// credential, so it is replaced with `…`.
+fn log_path(path: &str) -> String {
+    const PUSH: &str = "/api/v2/push/";
+    match path.strip_prefix(PUSH) {
+        Some(rest) if !rest.is_empty() => {
+            let tail = rest.find('/').map_or("", |i| &rest[i..]);
+            format!("{PUSH}\u{2026}{tail}")
+        }
+        _ => path.to_owned(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn push_tokens_stay_out_of_the_log() {
+        assert_eq!(log_path("/api/v2/push/AbC123secret"), "/api/v2/push/\u{2026}");
+        assert_eq!(log_path("/api/v2/push/AbC123secret/x"), "/api/v2/push/\u{2026}/x");
+        assert_eq!(log_path("/api/v2/push/"), "/api/v2/push/");
+        assert_eq!(log_path("/api/v2/hosts/7"), "/api/v2/hosts/7");
+    }
 
     #[test]
     fn only_plain_incoming_ids_are_kept() {

@@ -1,10 +1,10 @@
 import { useState } from 'react'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useQuery } from '@tanstack/react-query'
 import { api } from '../api/client'
 import { can, useMe } from '../auth/session'
-import { FormError } from '../feedback/FormError'
-import { SETTINGS, parseSetting, settingName, settingText, type SettingDef } from '../inventory/settings'
-import { Button, Card, Modal, TextInput } from '../ui'
+import { SettingDialog } from '../inventory/SettingDialog'
+import { SETTINGS, settingName, settingText } from '../inventory/settings'
+import { Button, Card } from '../ui'
 import { sourceText, type RuleSetExplain } from './settings-source'
 
 /** Every setting the host takes from somewhere: its value, from where, and
@@ -57,7 +57,16 @@ export function SettingsCard({ host }: { host: number }) {
           <RulesChecked sets={sets.data} />
         </>
       )}
-      {def && current && <SettingDialog host={host} def={def} value={current.value} here={current.source.kind === 'host'} onClose={() => setEditing(null)} />}
+      {def && current && (
+        <SettingDialog
+          of={`/hosts/${host}`}
+          description="For this host only. Rules and folders set it for many at once."
+          def={def}
+          value={current.value}
+          here={current.source.kind === 'host'}
+          onClose={() => setEditing(null)}
+        />
+      )}
     </Card>
   )
 }
@@ -99,57 +108,5 @@ function RulesChecked({ sets }: { sets: RuleSetExplain[] }) {
         ))}
       </div>
     </details>
-  )
-}
-
-function SettingDialog({ host, def, value, here, onClose }: { host: number; def: SettingDef; value: unknown; here: boolean; onClose: () => void }) {
-  const client = useQueryClient()
-  const [text, setText] = useState(String(value ?? ''))
-  const path = `/hosts/${host}/settings/${def.key}`
-  const save = useMutation({
-    mutationFn: (inherit: boolean) => (inherit ? api('DELETE', path) : api('PUT', path, { value: parseSetting(def, text) })),
-    onSuccess: async () => {
-      await client.invalidateQueries()
-      onClose()
-    },
-  })
-  return (
-    <Modal
-      open
-      onClose={onClose}
-      title={def.name}
-      description="For this host only. Rules and folders set it for many at once."
-      footer={
-        <>
-          {here && (
-            <Button className="mr-auto" disabled={save.isPending} onClick={() => save.mutate(true)}>
-              Use the inherited value
-            </Button>
-          )}
-          <Button onClick={onClose}>Cancel</Button>
-          <Button variant="primary" type="submit" form="host-setting" busy={save.isPending}>
-            Save
-          </Button>
-        </>
-      }
-    >
-      <form
-        id="host-setting"
-        className="space-y-4"
-        onSubmit={(e) => {
-          e.preventDefault()
-          save.mutate(false)
-        }}
-      >
-        <TextInput
-          label={def.kind === 'seconds' ? `${def.name} (seconds)` : def.name}
-          value={text}
-          onChange={(e) => setText(e.target.value)}
-          inputMode={def.kind === 'seconds' || def.kind === 'count' ? 'numeric' : undefined}
-          help={def.about}
-        />
-        <FormError error={save.error} />
-      </form>
-    </Modal>
   )
 }

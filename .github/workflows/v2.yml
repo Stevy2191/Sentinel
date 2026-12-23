@@ -148,6 +148,10 @@ jobs:
           cache: npm
           cache-dependency-path: v2/web/package-lock.json
       - run: npm ci --no-audit --no-fund
+      # Advisories: none allowed in what the browser loads, high or
+      # critical blocks in the build tools too (threat-model.md).
+      - run: npm audit --omit=dev
+      - run: npm audit --audit-level=high
       - run: npx tsc --noEmit
       - run: npx eslint src build e2e --max-warnings 0
       - run: npx vitest run

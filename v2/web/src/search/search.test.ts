@@ -15,7 +15,7 @@ it('leaves out pages the person may not open', () => {
 })
 
 it('finds folders, with where they are', () => {
-  const f = { id: 3, parent_id: 2, name: 'Server room', path: ['All hosts', 'HQ', 'Server room'], site: null, site_id: 2 }
+  const f = { id: 3, parent_id: 2, name: 'Server room', path: ['HQ', 'Server room'], notes: '', notes_html: '', site: null, site_id: 2, hosts: 1 }
   expect(findFolders('room', [f])).toMatchObject([{ to: '/hosts?folder_id=3', detail: 'HQ / Server room' }])
   expect(findFolders('hq', [f])).toEqual([])
 })

@@ -13,7 +13,9 @@ use utoipa::ToSchema;
 use super::auth::{Caller, field_error};
 use super::{ApiError, ApiJson, AppState};
 use crate::access::Permission;
-use crate::folders::{EffectiveSetting, FolderError, FolderInput, FolderView, Folders, SiteInput};
+use crate::folders::{
+    EffectiveSetting, FolderError, FolderInput, FolderListing, FolderView, Folders, SiteInput,
+};
 
 /// The `/api/v2/folders` routes.
 pub fn routes() -> Router<AppState> {
@@ -116,15 +118,18 @@ pub struct SettingValueRequest {
     pub value: Value,
 }
 
-/// Every folder, with its path and site.
+/// Every folder, with its path, site and number of hosts.
 #[utoipa::path(
     get, path = "/api/v2/folders", tag = "folders",
     responses(
-        (status = 200, description = "All folders, \"All hosts\" first", body = [FolderView]),
+        (status = 200, description = "All folders, \"All hosts\" first", body = [FolderListing]),
         (status = 401, description = "Not signed in", body = super::ErrorBody),
     )
 )]
-pub async fn list(State(state): State<AppState>, caller: Caller) -> Result<Json<Vec<FolderView>>, ApiError> {
+pub async fn list(
+    State(state): State<AppState>,
+    caller: Caller,
+) -> Result<Json<Vec<FolderListing>>, ApiError> {
     Ok(Json(
         Folders::new(state.store)
             .list(&caller.access.scope)

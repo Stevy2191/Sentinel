@@ -52,7 +52,7 @@ export function findFolders(query: string, folders: Folder[]): Hit[] {
   return folders
     .filter((f) => matches(query, f.name))
     .slice(0, 4)
-    .map((f) => ({ group: 'Folders', key: `f${f.id}`, to: `/hosts?folder_id=${f.id}`, title: f.name, detail: f.path.length > 2 ? folderPath(f) : f.site ? 'Site' : undefined }))
+    .map((f) => ({ group: 'Folders', key: `f${f.id}`, to: `/hosts?folder_id=${f.id}`, title: f.name, detail: f.path.length > 1 ? folderPath(f) : f.site ? 'Site' : undefined }))
 }
 
 /** The arrow keys go around. */
