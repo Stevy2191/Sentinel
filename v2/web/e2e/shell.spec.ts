@@ -14,7 +14,7 @@ test.describe('app shell', () => {
     await expect(page).toHaveURL('/config/rules')
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Thresholds and settings')
     await expect(page.getByRole('navigation', { name: 'Where you are' })).toHaveText('Configure / Thresholds and settings / Intervals and attempts')
-    await expect(page).toHaveTitle('Thresholds and settings · Sentinel')
+    await expect(page).toHaveTitle('Thresholds and settings · Sentinel demo')
     expect(errors).toEqual([])
   })
 

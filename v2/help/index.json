@@ -39,6 +39,7 @@
     ["invitations-and-password-reset", "how-to"]
   ],
   "Server": [
+    ["settings", "how-to"],
     ["configuration", "reference"],
     ["system-health", "reference"],
     ["reverse-proxy", "how-to"],

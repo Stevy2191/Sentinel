@@ -1,6 +1,6 @@
 import { createContext, useContext } from 'react'
-import type { StoredPrefs } from '../api/types'
-import { storedTheme, type ThemeChoice } from '../theme/theme'
+import type { ServerLook, StoredPrefs } from '../api/types'
+import type { ThemeChoice } from '../theme/theme'
 
 /** What each person can choose for themselves, with defaults filled in. */
 export interface Prefs {
@@ -38,25 +38,25 @@ export function useFun(): boolean {
   return useContext(PrefsContext)?.prefs.fun ?? true
 }
 
-export function fromStored(stored: StoredPrefs): Prefs {
+export function fromStored(stored: StoredPrefs, server: ServerLook): Prefs {
   return {
-    // This browser's last theme until the user picks one for everywhere.
-    theme: stored.theme ?? storedTheme(),
+    theme: stored.theme ?? server.theme,
     timeZone: stored.time_zone,
     startPage: stored.start_page ?? '/',
-    fun: stored.fun ?? true,
+    fun: stored.fun ?? server.fun,
     closedGroups: stored.closed_groups ?? [],
     gettingStarted: stored.getting_started ?? true,
   }
 }
 
-/** The change as the server wants it; a default is stored as "not picked". */
+/** The change as the server wants it; a default is stored as "not picked",
+ * but where an administrator sets the default, the choice itself. */
 export function toStored(change: Partial<Prefs>): Partial<StoredPrefs> {
   const out: Partial<StoredPrefs> = {}
   if (change.theme !== undefined) out.theme = change.theme
   if (change.timeZone !== undefined) out.time_zone = change.timeZone
   if (change.startPage !== undefined) out.start_page = change.startPage === '/' ? null : change.startPage
-  if (change.fun !== undefined) out.fun = change.fun ? null : false
+  if (change.fun !== undefined) out.fun = change.fun
   if (change.closedGroups !== undefined) out.closed_groups = change.closedGroups.length > 0 ? change.closedGroups : null
   if (change.gettingStarted !== undefined) out.getting_started = change.gettingStarted ? null : false
   return out

@@ -38,7 +38,7 @@ export function SessionGate() {
     if (me.data.user.must_change_password && location.pathname !== '/new-password') return <Navigate to="/new-password" replace />
     return (
       <MeContext.Provider value={me.data}>
-        <PrefsProvider stored={me.data.preferences}>
+        <PrefsProvider stored={me.data.preferences} server={me.data.server}>
           <StepUpProvider>
             <LiveProvider>
               <Outlet />

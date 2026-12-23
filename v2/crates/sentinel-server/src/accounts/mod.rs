@@ -19,7 +19,7 @@ use sentinel_store::users::{self, EMAIL_TAKEN, NewLocalUser, USERNAME_TAKEN, Use
 use sentinel_store::{Store, StoreError};
 use serde_json::json;
 
-use crate::mail::Mailer;
+use crate::mail::{Email, MailError, Mailer};
 use crate::settings::{SettingDef, Settings};
 use breach::{BreachChecker, BreachStatus};
 use password::{HashError, Hasher, PasswordProblem, local_problems};
@@ -148,6 +148,11 @@ impl Accounts {
             breach,
             mailer: Mailer::default(),
         }
+    }
+
+    /// Sends one email with the saved mail settings.
+    pub async fn send_mail(&self, email: Email) -> Result<(), MailError> {
+        self.mailer.send(&self.settings, email).await
     }
 
     /// The same service sending email through `mailer` (tests capture it).

@@ -5,6 +5,11 @@ for teams without Active Directory. They keep working when the directory
 is down. Active Directory and Microsoft sign-in are optional and are set
 up later in Configure > Integrations.
 
+**Admin > Authentication** shows the rules below in short, and has the two
+things you can choose: whether new passwords are checked online, and how
+long people stay signed in without doing anything (see
+[Signing in](signing-in.md)).
+
 ## Password rules
 
 - **At least 14 characters.** There are no rules about digits or symbols:
@@ -29,8 +34,8 @@ the full hash, never leave the server.
 Sentinel uses its offline list instead. If no offline list is loaded
 either, the password is accepted and Sentinel says it could not be
 checked. To stop Sentinel from trying the service at all, set
-**Check new passwords online** (`security.breached_password_check_online`)
-to off.
+**Check new passwords online** in **Admin > Authentication**
+(`security.breached_password_check_online`) to off.
 
 **Loading an offline list.** Download a list of SHA-1 hashes (one per
 line, `HASH` or `HASH:count`, as Have I Been Pwned publishes them; the

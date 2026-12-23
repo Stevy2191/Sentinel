@@ -34,6 +34,14 @@ export interface Me {
   user: User
   access: Access
   preferences: StoredPrefs
+  server: ServerLook
+}
+
+/** The server's name, and the look for who picked nothing. */
+export interface ServerLook {
+  name: string
+  theme: 'dark' | 'light' | 'system'
+  fun: boolean
 }
 
 /** What the user picked for themselves; null is the default. */

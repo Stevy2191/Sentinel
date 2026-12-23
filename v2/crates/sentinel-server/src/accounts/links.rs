@@ -122,12 +122,7 @@ impl Accounts {
     pub async fn links_available(&self) -> Result<(), LinkError> {
         self.link_base().await?;
         if !self.mailer.is_configured(&self.settings).await? {
-            return Err(MailError::NotConfigured(
-                "Email is not set up. Set the mail server (smtp.host) and the sender (smtp.from) in \
-                 the settings."
-                    .to_owned(),
-            )
-            .into());
+            return Err(MailError::NotConfigured(crate::mail::NOT_SET_UP.to_owned()).into());
         }
         Ok(())
     }

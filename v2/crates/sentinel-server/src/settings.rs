@@ -98,6 +98,9 @@ fn state_history_days() -> Value {
 fn server_name() -> Value {
     json!("Sentinel")
 }
+fn dark() -> Value {
+    json!("dark")
+}
 fn smtp_port() -> Value {
     json!(587)
 }
@@ -120,6 +123,20 @@ pub static REGISTRY: &[SettingDef] = &[
         env: Some("SENTINEL_SERVER_NAME"),
         kind: Kind::Text(64),
         default: server_name,
+        secret: false,
+    },
+    SettingDef {
+        key: "look.theme",
+        env: None,
+        kind: Kind::Choice(&["dark", "light", "system"]),
+        default: dark,
+        secret: false,
+    },
+    SettingDef {
+        key: "look.fun",
+        env: None,
+        kind: Kind::Bool,
+        default: yes,
         secret: false,
     },
     SettingDef {
@@ -311,6 +328,14 @@ impl SettingDef {
         }
     }
 
+    /// Only an Administrator may change it, even though others may hold
+    /// *Manage settings*: password reset links are built from the address
+    /// and sent through the mail server, so whoever sets those could
+    /// collect the links.
+    pub fn admin_only(&self) -> bool {
+        self.key == "general.external_url" || self.key.starts_with("smtp.")
+    }
+
     fn context(&self) -> String {
         format!("setting:{}", self.key)
     }
@@ -333,6 +358,9 @@ pub enum SettingsError {
         /// What is wrong.
         why: String,
     },
+    /// Some of the values do not fit: (setting, why).
+    #[error("some settings do not fit")]
+    Several(Vec<(&'static str, String)>),
     /// A secret setting was read as plain, or the other way round.
     #[error("{0} is used the wrong way (secret settings go through get_secret and set_secret)")]
     Misuse(&'static str),
@@ -530,6 +558,64 @@ impl Settings {
         self.write(def, Some(value), actor, origin).await
     }
 
+    /// Stores several settings, secret ones too, or none of them if one does
+    /// not fit. `null` or empty text goes back to the default. (The default
+    /// is stored rather than the row removed: a missing row would take the
+    /// environment variable again at the next start.) A value that stays
+    /// the same is not recorded as a change.
+    pub async fn set_many(
+        &self,
+        changes: &[(&'static SettingDef, Value)],
+        actor: &Actor,
+        origin: &Origin,
+    ) -> Result<(), SettingsError> {
+        let mut wrong = Vec::new();
+        let mut ready = Vec::new();
+        for (def, value) in changes {
+            if value.is_null() || value.as_str().is_some_and(|s| s.trim().is_empty()) {
+                ready.push((*def, (def.default)()));
+                continue;
+            }
+            match (def.validate(value), value.as_str()) {
+                (Err(why), _) => wrong.push((def.key, why)),
+                (Ok(_), Some(plain)) if def.secret => ready.push((*def, self.sealed(def, plain)?)),
+                (Ok(v), _) if def.key == "smtp.from" && !crate::mail::is_address(&v) => {
+                    wrong.push((def.key, "This is not an email address.".to_owned()));
+                }
+                (Ok(v), _) => ready.push((*def, v)),
+            }
+        }
+        // A saved password goes only to the server it was typed for.
+        let given = |key: &str| changes.iter().any(|(d, _)| d.key == key);
+        if let Some(password) = SettingDef::find("smtp.password")
+            && !given(password.key)
+            && self.is_secret_set(password).await?
+        {
+            for (def, value) in &ready {
+                let new_server = def.key == "smtp.host" && !value.is_null();
+                let in_the_clear = def.key == "smtp.security" && *value == json!("none");
+                if (new_server || in_the_clear) && self.get(def).await? != *value {
+                    wrong.push((
+                        password.key,
+                        "Type the password again for the new mail server settings.".to_owned(),
+                    ));
+                    break;
+                }
+            }
+        }
+        if !wrong.is_empty() {
+            return Err(SettingsError::Several(wrong));
+        }
+        let mut tx = self.store.pool().begin().await.map_err(StoreError::from)?;
+        // In one order, so two saves at once cannot block each other.
+        ready.sort_by_key(|(d, _)| d.key);
+        for (def, value) in ready {
+            Self::write_in(&mut tx, def, Some(value), actor, origin).await?;
+        }
+        tx.commit().await.map_err(StoreError::from)?;
+        Ok(())
+    }
+
     /// Removes a setting's stored value, so its default applies again.
     pub async fn reset(
         &self,
@@ -549,21 +635,35 @@ impl Settings {
         origin: &Origin,
     ) -> Result<(), SettingsError> {
         let mut tx = self.store.pool().begin().await.map_err(StoreError::from)?;
-        let before = store_settings::get_for_update(&mut tx, def.key).await?;
+        Self::write_in(&mut tx, def, value, actor, origin).await?;
+        tx.commit().await.map_err(StoreError::from)?;
+        Ok(())
+    }
+
+    async fn write_in(
+        tx: &mut sqlx::PgConnection,
+        def: &'static SettingDef,
+        value: Option<Value>,
+        actor: &Actor,
+        origin: &Origin,
+    ) -> Result<(), SettingsError> {
+        let before = store_settings::get_for_update(tx, def.key).await?;
         let action = match (&before, &value) {
             (None, None) => return Ok(()),
+            (Some(b), Some(v)) if b == v => return Ok(()),
+            (None, Some(v)) if *v == (def.default)() => return Ok(()),
             (None, Some(_)) => ChangeAction::Create,
             (Some(_), Some(_)) => ChangeAction::Update,
             (Some(_), None) => ChangeAction::Delete,
         };
         match &value {
-            Some(v) => store_settings::upsert(&mut tx, def.key, v, &actor.name).await?,
+            Some(v) => store_settings::upsert(tx, def.key, v, &actor.name).await?,
             None => {
-                store_settings::delete(&mut tx, def.key).await?;
+                store_settings::delete(tx, def.key).await?;
             }
         }
         record_change(
-            &mut tx,
+            tx,
             actor,
             origin,
             &Change {
@@ -575,7 +675,6 @@ impl Settings {
             },
         )
         .await?;
-        tx.commit().await.map_err(StoreError::from)?;
         Ok(())
     }
 
