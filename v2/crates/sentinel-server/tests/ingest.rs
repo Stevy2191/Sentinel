@@ -8,7 +8,7 @@
 
 use anyhow::{Result, anyhow};
 use sentinel_server::access::Scope;
-use sentinel_server::hosts::{HostState as Watch, Hosts};
+use sentinel_server::hosts::{CheckMode, HostInput, HostState as Watch, Hosts};
 use sentinel_server::ingest::{CheckResult, Ingest, IngestConfig, Judge, Measured, Skipped, Verdict};
 use sentinel_state::{HostState, ServiceState};
 use sentinel_store::audit::{Actor, Origin};
@@ -655,6 +655,80 @@ async fn a_full_queue_refuses_and_counts() -> Result<()> {
     assert_eq!((stats.accepted, stats.refused, stats.queued), (1, 1, 1));
     ingest.flush().await;
     assert_eq!(ingest.stats().judged, 1);
+    db.drop_db().await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn taking_the_host_check_away_leaves_no_old_error() -> Result<()> {
+    let Some(db) = TestDb::migrated().await? else {
+        return Ok(());
+    };
+    let h = host(&db, "www", "icmp").await?;
+    let mut j = Judge::default();
+    judge(&mut j, &db, &host_check(h, T0, HostState::Up)).await?;
+    for n in 1..=3 {
+        judge(&mut j, &db, &host_check(h, T0 + 60 * n, HostState::Down)).await?;
+        judge(
+            &mut j,
+            &db,
+            &service(h, "HTTP", T0 + 60 * n, ServiceState::Critical, "refused"),
+        )
+        .await?;
+    }
+    assert_eq!(open(&db, Some(h)).await?.len(), 2);
+    let changes = "SELECT count(*) FROM state_changes WHERE host_id = $1 AND service = ''";
+    let past: i64 = sqlx::query_scalar(changes)
+        .bind(h)
+        .fetch_one(db.store.pool())
+        .await?;
+    assert!(past > 0);
+
+    let hosts = Hosts::new(db.store.clone());
+    let set = async |mode: CheckMode| -> Result<()> {
+        let input = HostInput {
+            name: "www".to_owned(),
+            address: Some("10.20.0.10".to_owned()),
+            check_mode: mode,
+            ..HostInput::default()
+        };
+        hosts
+            .update(&Scope::All, h, &input, &actor(), &Origin::default())
+            .await?;
+        Ok(())
+    };
+    set(CheckMode::None).await?;
+    assert!(status(&db, h, "").await?.is_none());
+    assert!(status(&db, h, "HTTP").await?.is_some(), "services keep theirs");
+    let left = open(&db, Some(h)).await?;
+    assert_eq!(left.len(), 1);
+    assert_eq!(left[0].service, "HTTP");
+    let note: String =
+        sqlx::query_scalar("SELECT close_note FROM problems WHERE host_id = $1 AND service = ''")
+            .bind(h)
+            .fetch_one(db.store.pool())
+            .await?;
+    assert_eq!(note, "Host check removed");
+    let kept: i64 = sqlx::query_scalar(changes)
+        .bind(h)
+        .fetch_one(db.store.pool())
+        .await?;
+    assert_eq!(kept, past, "the past stays");
+
+    // A check that was still running does not bring it back.
+    let late = j
+        .result(&db.store, &host_check(h, T0 + 240, HostState::Down))
+        .await?;
+    assert_eq!(late, Err(Skipped::NoHostCheck));
+    assert!(status(&db, h, "").await?.is_none());
+
+    // With a host check again it starts fresh.
+    set(CheckMode::Icmp).await?;
+    judge(&mut j, &db, &host_check(h, T0 + 300, HostState::Up)).await?;
+    assert_eq!(
+        status(&db, h, "").await?.ok_or_else(|| anyhow!("none"))?["state"],
+        "UP"
+    );
     db.drop_db().await?;
     Ok(())
 }

@@ -519,7 +519,7 @@ async fn record(
     Ok(())
 }
 
-fn now() -> i64 {
+pub(crate) fn now() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX))
@@ -585,6 +585,40 @@ impl Resolver {
             .or_else(|| list.iter().find(|x| x.service.is_empty()))
             .or_else(|| (list.len() == 1).then(|| &list[0]))
     }
+}
+
+/// A host's open problems that only its host check can close: the check's
+/// own, and those of triggers that read its values. As (service, trigger).
+pub async fn problems_of_host_check(
+    conn: &mut sqlx::PgConnection,
+    host_id: i64,
+) -> Result<Vec<(String, String)>, StoreError> {
+    let mut out = vec![(String::new(), String::new())];
+    for t in store::for_host(conn, host_id).await? {
+        let key = ProblemKey {
+            host_id,
+            service: &t.service,
+            trigger: &t.name,
+        };
+        if problems::open_for(conn, &key).await?.is_none() {
+            continue;
+        }
+        let exprs: Vec<Expr> = [Some(t.expression.as_str()), t.recovery.as_deref()]
+            .into_iter()
+            .flatten()
+            .filter_map(|e| expr::parse(e).ok())
+            .collect();
+        let resolver = Resolver::load(conn, host_id, &exprs).await?;
+        let reads_it = exprs.iter().flat_map(|e| e.metrics()).any(|m| {
+            resolver
+                .find(host_id, &t.service, m)
+                .is_some_and(|s| s.host_id == host_id && s.service.is_empty())
+        });
+        if reads_it {
+            out.push((t.service, t.name));
+        }
+    }
+    Ok(out)
 }
 
 /// Samples by metric, for evaluating.

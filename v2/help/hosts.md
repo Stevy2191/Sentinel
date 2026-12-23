@@ -30,6 +30,9 @@ how to reach it:
 Ping and TCP checks use the address, or the DNS name if you choose
 **Check the DNS name** (the default when a host has only a DNS name).
 
+Changing the host check to **None** closes the problems that came from it
+("Host check removed") and clears its last result. The history stays.
+
 ## Notes and links
 
 **Notes** are Markdown: headings, lists, tables, links. Anything that
