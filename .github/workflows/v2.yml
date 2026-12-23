@@ -183,7 +183,7 @@ jobs:
           key: v2-e2e-${{ runner.os }}-${{ hashFiles('v2/Cargo.lock') }}
       - run: npm ci --no-audit --no-fund
       - run: npx vite build --logLevel error
-      - run: npx playwright install --with-deps chromium-headless-shell
+      - run: npx playwright install --with-deps chromium-headless-shell firefox
       - run: npx playwright test
       - uses: actions/upload-artifact@v4
         if: failure()

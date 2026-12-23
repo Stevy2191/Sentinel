@@ -23,6 +23,12 @@ export default defineConfig({
   },
   projects: [
     { name: 'chromium', testIgnore: '**/*.changes.spec.ts', use: BROWSER },
+    // The sign-in page draws its background in ways browsers differ on.
+    {
+      name: 'firefox',
+      testMatch: '**/sign-in-motion.spec.ts',
+      use: { ...devices['Desktop Firefox'], launchOptions: {} },
+    },
     // Tests that add hosts or services go last: others count them.
     { name: 'changes', testMatch: '**/*.changes.spec.ts', dependencies: ['chromium'], use: BROWSER },
   ],

@@ -10,7 +10,8 @@
     ["host-page", "how-to"],
     ["services", "how-to"],
     ["service-page", "how-to"],
-    ["signing-in", "how-to"]
+    ["signing-in", "how-to"],
+    ["troubleshooting", "how-to"]
   ],
   "Checks": [
     ["ping-and-port-checks", "reference"],
