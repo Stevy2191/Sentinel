@@ -38,6 +38,9 @@ Sorting, saved views, the CSV file and live updates work as in
 
 ## Working on problems
 
+Click a problem to open [its own page](problem-page.md), with its graph and
+everything that happened to it. Or work from the list:
+
 Tick one or more problems. **Acknowledge selected** tells everyone that you
 are on it; the list then shows your name. **More** has the rest:
 

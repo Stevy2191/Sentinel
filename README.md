@@ -103,6 +103,9 @@ The real app, running with made-up sites, devices and people.
     <td colspan="2"><a href="v2/docs/screenshots/problems.png"><img src="v2/docs/screenshots/problems.png" alt="Problems list, the worst first, with who is working on what"></a><br><sub>Problems, the worst first</sub></td>
   </tr>
   <tr>
+    <td colspan="2"><a href="v2/docs/screenshots/problem.png"><img src="v2/docs/screenshots/problem.png" alt="A switch that is down: what happened, quick actions and a graph with the start marked"></a><br><sub>One problem, with everything known about it</sub></td>
+  </tr>
+  <tr>
     <td width="50%"><a href="v2/docs/screenshots/hosts.png"><img src="v2/docs/screenshots/hosts.png" alt="Hosts list grouped by site, with states and labels"></a><br><sub>Hosts, grouped by site</sub></td>
     <td width="50%"><a href="v2/docs/screenshots/host-detail.png"><img src="v2/docs/screenshots/host-detail.png" alt="One host with its services, quick actions and recent events"></a><br><sub>Host detail with quick actions</sub></td>
   </tr>
@@ -127,8 +130,7 @@ The real app, running with made-up sites, devices and people.
     <td colspan="2"><a href="v2/docs/screenshots/previews/network-map.png"><img src="v2/docs/screenshots/previews/network-map.png" alt="Design preview: organization network map with every site and its links"></a><br><sub>Design preview: network map, the whole organization (phase 4)</sub></td>
   </tr>
   <tr>
-    <td width="50%"><a href="v2/docs/screenshots/previews/overview.png"><img src="v2/docs/screenshots/previews/overview.png" alt="Design preview: Overview with business services, active problems and problem trends"></a><br><sub>Design preview: the full Overview (phase 2)</sub></td>
-    <td width="50%"><a href="v2/docs/screenshots/previews/problem-detail.png"><img src="v2/docs/screenshots/previews/problem-detail.png" alt="Design preview: a problem with its evidence and quick actions"></a><br><sub>Design preview: problem detail (phase 2)</sub></td>
+    <td colspan="2"><a href="v2/docs/screenshots/previews/overview.png"><img src="v2/docs/screenshots/previews/overview.png" alt="Design preview: Overview with business services, active problems and problem trends"></a><br><sub>Design preview: the full Overview (phase 2)</sub></td>
   </tr>
   <tr>
     <td colspan="2"><a href="v2/docs/screenshots/previews/tv-wall.png"><img src="v2/docs/screenshots/previews/tv-wall.png" alt="Design preview: TV wall dashboard with one row per site"></a><br><sub>Design preview: TV wall dashboard (later phase)</sub></td>

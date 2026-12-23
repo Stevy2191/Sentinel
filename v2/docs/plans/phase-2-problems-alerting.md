@@ -132,7 +132,7 @@ Statuses: `todo`, `in progress (PR #n)`, `done`, `dropped (reason)`.
 | ID | Task | Design | Needs | Status |
 | --- | --- | --- | --- | --- |
 | E1 | Problems page: fills the page height; columns include "Started" and "Times fired"; filters, saved views, bulk actions, live | Problems | B4 | done |
-| E2 | Problem detail: one layout with a type-specific chart and evidence, timeline, actions run, suppressed dependents, ack and comments, Quick actions (Check now, Ping, Traceroute), runbook link | Problem detail (switch down, disk full, uplink busy, HA failover) | E1, C3 | todo |
+| E2 | Problem detail: one layout with a type-specific chart and evidence, timeline, actions run, suppressed dependents, ack and comments, Quick actions (Check now, Ping, Traceroute), runbook link | Problem detail (switch down, disk full, uplink busy, HA failover) | E1, C3 | done but for alerts sent (D5), suppressed dependents (C3) and the runbook link (F4), each added with its task |
 | E3 | Overview, approved version: verdict banner with totals, full-width Active problems (capped, scrolls), Problems in the last 24 h, Noisiest in the last 7 days, Sentinel server health tiles (CPU, memory and disk from A5); Availability by category | Overview (Main) | E1, A5 | todo |
 | E4 | Downtimes page: active, scheduled and recurring; calendar of past and upcoming downtime (also covers the "Change and maintenance calendar" Should row) | Downtimes | C2 | todo |
 | E5 | Actions page: list, editor with conditions, steps and operations, plain-words summary, test and replay | Actions | D5, D7 | todo |

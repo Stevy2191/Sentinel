@@ -18,8 +18,8 @@ export interface Service {
   push?: { last_ping: string | null; token?: string; path?: string }
 }
 
-export function useService(id: number) {
-  return useQuery({ queryKey: ['service', id], queryFn: ({ signal }) => api<Service>('GET', `/services/${id}`, undefined, signal), meta: LIVE })
+export function useService(id: number, enabled = true) {
+  return useQuery({ enabled, queryKey: ['service', id], queryFn: ({ signal }) => api<Service>('GET', `/services/${id}`, undefined, signal), meta: LIVE })
 }
 
 /** The service's row of the Services list: its state right now. */

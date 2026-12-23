@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { api } from '../api/client'
 import type { Severity } from '../host/host'
+import { SEVERITIES } from '../host/triggers'
 import { listQuery, type ListState } from '../list/list-state'
 import { LIVE } from '../live/live'
 import type { PageOf, SiteRef } from '../status/types'
@@ -43,13 +44,7 @@ export interface ProblemPage extends PageOf<Problem> {
 }
 
 /** Worst first. */
-export const SEVERITIES: Array<{ value: Severity; label: string }> = [
-  { value: 'disaster', label: 'Disaster' },
-  { value: 'high', label: 'High' },
-  { value: 'average', label: 'Average' },
-  { value: 'warning', label: 'Warning' },
-  { value: 'information', label: 'Information' },
-]
+export const WORST_FIRST = [...SEVERITIES].reverse()
 
 /** What is wrong, in a few words; the host is named beside it. */
 export function problemTitle(p: Pick<Problem, 'service' | 'trigger'>): string {
@@ -60,6 +55,11 @@ export function problemTitle(p: Pick<Problem, 'service' | 'trigger'>): string {
 export const PROBLEM_FILTERS = ['q', 'severity', 'folder_id', 'tag', 'state', 'acked', 'suppressed', 'host_id'] as const
 export const PROBLEM_SORTS = ['severity', 'opened', 'host', 'duration']
 export type ProblemFilter = (typeof PROBLEM_FILTERS)[number]
+
+/** The same with the host in it, for a page of its own. */
+export function fullTitle(p: Pick<Problem, 'service' | 'trigger'>, host: string): string {
+  return p.trigger || p.service ? `${host}: ${problemTitle(p)}` : `${host} is down`
+}
 
 /** The API's query for what the page shows. In the address, `state` is empty
  * (open), `recent` (the last 24 hours) or `closed`; `acked=no` leaves out
@@ -115,3 +115,50 @@ export const QUIET_FOR = [
 
 /** The moment `hours` from now, for the API. */
 export const hoursFrom = (now: number, hours: string) => new Date(now + Number(hours) * HOUR).toISOString()
+
+/** An entry of a problem's timeline. */
+export interface ProblemEvent {
+  id: number
+  at: string
+  kind: string
+  /** Null for Sentinel itself. */
+  by: string | null
+  text: string
+  detail: Record<string, unknown>
+}
+
+const word = (severity: unknown) => SEVERITIES.find((s) => s.value === severity)?.label ?? String(severity)
+
+/** What happened, in a few words; `text` is what the check or person said. */
+export function eventTitle(e: ProblemEvent): string {
+  const by = e.by ? ` by ${e.by}` : ''
+  switch (e.kind) {
+    case 'opened':
+      return 'Problem opened'
+    case 'closed':
+      return `Problem closed${by}`
+    case 'severity':
+      return `Severity from ${word(e.detail.from)} to ${word(e.detail.to)}${by}`
+    case 'acknowledged':
+      return `Acknowledged${by}`
+    case 'unacknowledged':
+      return e.by ? `Acknowledgement taken back${by}` : 'Acknowledgement ended: the state changed'
+    case 'comment':
+      return `Comment${by}`
+    case 'suppressed':
+      return `Suppressed${by}`
+    case 'unsuppressed':
+      return `No longer suppressed${by && `, ${by.trim()}`}`
+    case 'ticket':
+      return e.detail.ticket ? `Ticket ${String(e.detail.ticket)}${by}` : `Ticket removed${by}`
+    default:
+      return `${e.kind.charAt(0).toUpperCase()}${e.kind.slice(1).replaceAll('_', ' ')}${by}`
+  }
+}
+
+/** How far back a graph goes to show how it began; null when that is longer
+ * ago than graphs reach. */
+export function graphHours(opened: string, now: number): number | null {
+  const ago = (now - Date.parse(opened)) / HOUR
+  return [6, 24, 168, 720].find((h) => ago < h * 0.9) ?? null
+}

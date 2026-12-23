@@ -1,9 +1,9 @@
 import { Link } from 'react-router'
 import { TONES } from '../status/states'
 import { cx } from '../ui'
-import { SEVERITIES, useOpenCounts } from './problems'
+import { WORST_FIRST, useOpenCounts } from './problems'
 
-const SHOWN = SEVERITIES.filter((s) => s.value !== 'information')
+const SHOWN = WORST_FIRST.filter((s) => s.value !== 'information')
 const isBad = (severity: string) => severity === 'disaster' || severity === 'high'
 
 /** In the top bar: how many problems are open, by severity. Not there when

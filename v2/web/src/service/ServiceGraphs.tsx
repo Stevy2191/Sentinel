@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { api } from '../api/client'
 import { LIVE } from '../live/live'
-import { Graph } from '../status/Graph'
+import { Graph, type Trouble } from '../status/Graph'
 import type { GraphData } from '../status/types'
 import { Card, cx } from '../ui'
 import { limitsOf } from './kinds'
@@ -10,15 +10,29 @@ import type { Service } from './service'
 
 const SPANS = [
   { hours: 1, label: '1 h', name: 'last hour' },
+  { hours: 6, label: '6 h', name: 'last 6 hours' },
   { hours: 24, label: '24 h', name: 'last 24 hours' },
   { hours: 168, label: '7 d', name: 'last 7 days' },
   { hours: 720, label: '30 d', name: 'last 30 days' },
 ]
 
-/** What the check measured, one graph for each measurement. */
-export function ServiceGraphs({ service }: { service: Service }) {
-  const [hours, setHours] = useState(24)
-  const path = `/status/services/${service.id}/graph?hours=${hours}`
+/** What a service measured. */
+export const ServiceGraphs = ({ service }: { service: Service }) => <CheckGraphs of={`services/${service.id}`} service={service} />
+
+interface CheckGraphsProps {
+  /** `services/12`, or `hosts/7` for a host's own check. */
+  of: string
+  service?: Service
+  /** How far back it starts out. */
+  start?: number
+  /** Marks when something was wrong; without measurements there is no card. */
+  trouble?: Trouble
+}
+
+/** What a check measured, one graph for each measurement. */
+export function CheckGraphs({ of, service, start = 24, trouble }: CheckGraphsProps) {
+  const [hours, setHours] = useState(start)
+  const path = `/status/${of}/graph?hours=${hours}`
   const graph = useQuery({
     queryKey: ['graph', path],
     queryFn: ({ signal }) => api<GraphData>('GET', path, undefined, signal),
@@ -27,6 +41,7 @@ export function ServiceGraphs({ service }: { service: Service }) {
     meta: LIVE,
   })
   const drawn = graph.data?.series.filter((s) => s.points.length > 0) ?? []
+  if (trouble && hours === start && graph.data && !graph.isPlaceholderData && drawn.length === 0) return null
   return (
     <Card
       title="Graphs"
@@ -57,7 +72,7 @@ export function ServiceGraphs({ service }: { service: Service }) {
       ) : (
         <div className={cx('grid gap-6', graph.isPlaceholderData && 'opacity-60')}>
           {drawn.map((s) => (
-            <Graph key={s.metric + s.instance} series={s} from={graph.data.from} to={graph.data.to} limits={limitsOf(service.kind, service.params, s.metric)} />
+            <Graph key={s.metric + s.instance} series={s} from={graph.data.from} to={graph.data.to} limits={service && limitsOf(service.kind, service.params, s.metric)} trouble={trouble} />
           ))}
         </div>
       )}
