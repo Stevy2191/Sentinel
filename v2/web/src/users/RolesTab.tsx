@@ -1,6 +1,6 @@
 import { Button } from '../ui'
 import { grantLines, type HostGroup, type Permission, type Role } from './access'
-import { Chip } from './Chip'
+import { Chip } from '../ui/Chip'
 
 interface RolesTabProps {
   roles: Role[]

@@ -6,7 +6,7 @@ import { useStepUp } from '../auth/step-up'
 import { FormError } from '../feedback/FormError'
 import { Button, Modal, TextInput } from '../ui'
 import type { Grant, HostGroup, Permission, Role } from './access'
-import { Confirm } from './Confirm'
+import { Confirm } from '../feedback/Confirm'
 
 interface RoleDialogProps {
   role?: Role

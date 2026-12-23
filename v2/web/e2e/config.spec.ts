@@ -30,6 +30,15 @@ test('a label leads to its hosts', async ({ page }) => {
   await expect(page.getByText('1–2 of 2 hosts')).toBeVisible()
 })
 
+test('System health shows every part', async ({ page }) => {
+  await page.goto('/admin/system')
+  const parts = page.getByRole('table', { name: 'Parts' })
+  for (const part of ['Scheduler', 'Result intake', 'Trigger evaluator', 'Database']) {
+    await expect(parts.getByRole('row', { name: new RegExp(`^${part}`) })).toBeVisible()
+  }
+  await expect(page.getByText('services on')).toBeVisible()
+})
+
 test('a sensitive change asks for the second step again, then goes on', async ({ page }) => {
   let confirmed = false
   let made = 0
