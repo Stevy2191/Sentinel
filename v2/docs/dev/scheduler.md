@@ -47,14 +47,22 @@ the same timeout and should stop a little earlier with a better message.
 ## Counters (`Scheduler::stats`, for D10)
 
 `checks`, `running`, `started`, `timed_out`, `overlaps`, `missed`,
-`no_probe`, `reload_errors`, and poll lag p50, p95 and max (ms) over the
+`no_probe`, `reload_errors`, `reloads`, `last_reload_ms`, and poll lag p50, p95, p99 and max (ms) over the
 last 4,096 runs. Lag is measured when the run gets its slot, so waiting
 for a concurrency slot counts.
 
 ## Load
 
 Each reload reads every enabled host and service plus the rules
-evaluator. At the phase 1 target (300 hosts, 20,000 services) that is one
-indexed scan every 5 s; G1's load test measures it. If it is too heavy,
-reload on change notifications instead (a `LISTEN` channel bumped by
-writes to hosts, services, rules and settings).
+evaluator. G1 measured it at about 60 ms for 13,000 checks and 100 ms for
+20,000 (release build), every 5 s.
+
+Every change through the API asks for a reload and waits for it
+(`Scheduler::reload`). The runner answers **all** reload requests waiting
+in its channel with one reload, so a script adding thousands of services
+16 at a time costs one reload per batch, not one per service. Before this
+(found by G1), adding 20,000 services stalled after about 12,000: each
+reload got slower as the plan grew and they ran back to back, keeping
+the runner (and so every check) busy. `tests/scheduler.rs`
+`many_changes_at_once_share_reloads` guards it. See
+[load-test.md](load-test.md).

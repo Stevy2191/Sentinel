@@ -1,0 +1,19 @@
+[package]
+name = "sentinel-loadtest"
+description = "Sentinel 2 load test harness: synthetic targets, seeding, push senders and a report (task G1)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+anyhow.workspace = true
+serde_json.workspace = true
+tokio = { workspace = true, features = ["io-util", "fs"] }
+axum.workspace = true
+reqwest.workspace = true
+
+[lints]
+workspace = true

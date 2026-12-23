@@ -52,6 +52,7 @@ flowchart TD
 | `sentinel-store` | The pool, the migrations and the SQL ([database.md](database.md)) | Decide things. Checks and permissions belong to the server |
 | `sentinel-server` | Everything else: API, accounts, inventory, scheduler, ingest, judging | |
 | `sentinel-agent` | A stub that prints its version. Phase 5 builds it | |
+| `sentinel-loadtest` | Load test tool for test servers ([load-test.md](load-test.md)) | Ship in a release image or point at production |
 
 The library crates do not depend on each other. A module of
 `sentinel-server` becomes a crate only when it has grown enough to earn it
