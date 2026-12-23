@@ -29,17 +29,25 @@ pub struct StateChange {
     pub output: String,
 }
 
-/// A host's state changes, newest first. `service`: only this check
-/// (`""` = the host check). `before`: only rows older than this id.
+/// Which rows of a list: skip `offset`, then at most `limit`.
+#[derive(Debug, Clone, Copy)]
+pub struct Rows {
+    /// Rows to return.
+    pub limit: i64,
+    /// Rows to skip.
+    pub offset: i64,
+}
+
+/// A host's state changes, newest first, and how many there are in all.
+/// `service`: only this check (`""` = the host check).
 pub async fn state_changes(
     conn: &mut PgConnection,
     host_id: i64,
     service: Option<&str>,
     hard_only: bool,
-    before: Option<i64>,
-    limit: i64,
-) -> Result<Vec<StateChange>, StoreError> {
-    Ok(sqlx::query_as!(
+    page: Rows,
+) -> Result<(Vec<StateChange>, i64), StoreError> {
+    let rows = sqlx::query_as!(
         StateChange,
         r#"SELECT c.id, to_char(c.at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS "at!",
                   c.service, s.id AS "service_id?", c.old_state, c.state, c.state_type, c.output
@@ -48,16 +56,27 @@ pub async fn state_changes(
            WHERE c.host_id = $1
              AND ($2::TEXT IS NULL OR c.service = $2)
              AND (NOT $3 OR c.state_type = 'hard')
-             AND ($4::BIGINT IS NULL OR c.id < $4)
-           ORDER BY c.id DESC LIMIT $5"#,
+           ORDER BY c.id DESC LIMIT $4 OFFSET $5"#,
         host_id,
         service,
         hard_only,
-        before,
-        limit
+        page.limit,
+        page.offset
     )
     .fetch_all(&mut *conn)
-    .await?)
+    .await?;
+    let total = sqlx::query_scalar!(
+        r#"SELECT count(*) AS "n!" FROM state_changes
+           WHERE host_id = $1
+             AND ($2::TEXT IS NULL OR service = $2)
+             AND (NOT $3 OR state_type = 'hard')"#,
+        host_id,
+        service,
+        hard_only
+    )
+    .fetch_one(&mut *conn)
+    .await?;
+    Ok((rows, total))
 }
 
 /// Removes state changes older than `days`.
@@ -96,14 +115,15 @@ pub struct PastProblem {
     pub times_fired: i32,
 }
 
-/// A host's problems: open ones first, then closed ones, newest first.
+/// A host's problems: open ones first, then closed ones, newest first; and
+/// how many there are in all.
 pub async fn problems(
     conn: &mut PgConnection,
     host_id: i64,
     service: Option<&str>,
-    limit: i64,
-) -> Result<Vec<PastProblem>, StoreError> {
-    Ok(sqlx::query_as!(
+    page: Rows,
+) -> Result<(Vec<PastProblem>, i64), StoreError> {
+    let rows = sqlx::query_as!(
         PastProblem,
         r#"SELECT p.id, p.service, s.id AS "service_id?", p.trigger, p.severity, p.output,
                   to_char(p.opened_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS "opened_at!",
@@ -112,13 +132,24 @@ pub async fn problems(
            FROM problems p
            LEFT JOIN services s ON s.host_id = p.host_id AND s.name = p.service
            WHERE p.host_id = $1 AND ($2::TEXT IS NULL OR p.service = $2)
-           ORDER BY (p.closed_at IS NULL) DESC, p.opened_at DESC, p.id DESC LIMIT $3"#,
+           ORDER BY (p.closed_at IS NULL) DESC, p.opened_at DESC, p.id DESC
+           LIMIT $3 OFFSET $4"#,
         host_id,
         service,
-        limit
+        page.limit,
+        page.offset
     )
     .fetch_all(&mut *conn)
-    .await?)
+    .await?;
+    let total = sqlx::query_scalar!(
+        r#"SELECT count(*) AS "n!" FROM problems
+           WHERE host_id = $1 AND ($2::TEXT IS NULL OR service = $2)"#,
+        host_id,
+        service
+    )
+    .fetch_one(&mut *conn)
+    .await?;
+    Ok((rows, total))
 }
 
 /// A configuration change.
@@ -140,14 +171,14 @@ pub struct ConfigChange {
     pub diff: Value,
 }
 
-/// Changes to a host, its own settings and its services, newest first.
+/// Changes to a host, its own settings and its services, newest first; and
+/// how many there are in all.
 pub async fn config_changes(
     conn: &mut PgConnection,
     host_id: i64,
-    before: Option<i64>,
-    limit: i64,
-) -> Result<Vec<ConfigChange>, StoreError> {
-    Ok(sqlx::query_as!(
+    page: Rows,
+) -> Result<(Vec<ConfigChange>, i64), StoreError> {
+    let rows = sqlx::query_as!(
         ConfigChange,
         r#"SELECT c.id, to_char(c.at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS "at!",
                   c.actor_name AS actor, c.object_type, c.action,
@@ -158,14 +189,23 @@ pub async fn config_changes(
            WHERE ((c.object_type = 'host' AND c.object_id = $1::BIGINT::TEXT)
                OR (c.object_type IN ('host_setting', 'service')
                    AND COALESCE(c.after, c.before) ->> 'host_id' = $1::BIGINT::TEXT))
-             AND ($2::BIGINT IS NULL OR c.id < $2)
-           ORDER BY c.id DESC LIMIT $3"#,
+           ORDER BY c.id DESC LIMIT $2 OFFSET $3"#,
         host_id,
-        before,
-        limit
+        page.limit,
+        page.offset
     )
     .fetch_all(&mut *conn)
-    .await?)
+    .await?;
+    let total = sqlx::query_scalar!(
+        r#"SELECT count(*) AS "n!" FROM config_changes c
+           WHERE ((c.object_type = 'host' AND c.object_id = $1::BIGINT::TEXT)
+               OR (c.object_type IN ('host_setting', 'service')
+                   AND COALESCE(c.after, c.before) ->> 'host_id' = $1::BIGINT::TEXT))"#,
+        host_id
+    )
+    .fetch_one(&mut *conn)
+    .await?;
+    Ok((rows, total))
 }
 
 /// Something a host's checks have measured, for writing trigger

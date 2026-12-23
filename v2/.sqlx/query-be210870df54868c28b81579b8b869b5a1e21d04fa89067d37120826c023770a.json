@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT count(*) AS \"n!\" FROM config_changes c\n           WHERE ((c.object_type = 'host' AND c.object_id = $1::BIGINT::TEXT)\n               OR (c.object_type IN ('host_setting', 'service')\n                   AND COALESCE(c.after, c.before) ->> 'host_id' = $1::BIGINT::TEXT))",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "n!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "be210870df54868c28b81579b8b869b5a1e21d04fa89067d37120826c023770a"
+}

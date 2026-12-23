@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT c.id, to_char(c.at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS \"at!\",\n                  c.service, s.id AS \"service_id?\", c.old_state, c.state, c.state_type, c.output\n           FROM state_changes c\n           LEFT JOIN services s ON s.host_id = c.host_id AND s.name = c.service\n           WHERE c.host_id = $1\n             AND ($2::TEXT IS NULL OR c.service = $2)\n             AND (NOT $3 OR c.state_type = 'hard')\n             AND ($4::BIGINT IS NULL OR c.id < $4)\n           ORDER BY c.id DESC LIMIT $5",
+  "query": "SELECT c.id, to_char(c.at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS \"at!\",\n                  c.service, s.id AS \"service_id?\", c.old_state, c.state, c.state_type, c.output\n           FROM state_changes c\n           LEFT JOIN services s ON s.host_id = c.host_id AND s.name = c.service\n           WHERE c.host_id = $1\n             AND ($2::TEXT IS NULL OR c.service = $2)\n             AND (NOT $3 OR c.state_type = 'hard')\n           ORDER BY c.id DESC LIMIT $4 OFFSET $5",
   "describe": {
     "columns": [
       {
@@ -107,5 +107,5 @@
       false
     ]
   },
-  "hash": "5ec59101afc8563a27cd660e3325956cac8deabcc40bff639c7f7e2fdb4ddfda"
+  "hash": "00ea0a09f706a4a31e649fca3cbe293b72c045ebeea94bfb64bd6120038ed7d1"
 }

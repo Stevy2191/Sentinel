@@ -146,11 +146,11 @@ function Detail({ service, host }: { service: Service; host: Host }) {
       <div className="grid items-start gap-5 xl:grid-cols-2">
         <LimitsCard service={service} />
         <Card title="State changes">
-          <StateChanges host={service.host_id} service={service.id} size={15} />
+          <StateChanges host={service.host_id} service={service.id} />
         </Card>
       </div>
       <Card title="Problems" detail="open ones first">
-        {problems.data ? <ProblemTable problems={problems.data} /> : <div className="h-16 animate-pulse rounded bg-raised" />}
+        <ProblemTable host={service.host_id} service={service.id} />
       </Card>
       {dialog === 'edit' && <ServiceDialog host={service.host_id} service={service} onClose={close} />}
       {(dialog === 'paused' || dialog === 'disabled') && <OnOffDialog path={`/services/${service.id}`} name={service.name} to={dialog} onClose={close} />}

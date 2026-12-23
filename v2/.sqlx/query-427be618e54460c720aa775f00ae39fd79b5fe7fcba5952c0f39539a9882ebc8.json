@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT p.id, p.service, s.id AS \"service_id?\", p.trigger, p.severity, p.output,\n                  to_char(p.opened_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS \"opened_at!\",\n                  to_char(p.closed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS closed_at,\n                  p.close_note, p.times_fired\n           FROM problems p\n           LEFT JOIN services s ON s.host_id = p.host_id AND s.name = p.service\n           WHERE p.host_id = $1 AND ($2::TEXT IS NULL OR p.service = $2)\n           ORDER BY (p.closed_at IS NULL) DESC, p.opened_at DESC, p.id DESC LIMIT $3",
+  "query": "SELECT p.id, p.service, s.id AS \"service_id?\", p.trigger, p.severity, p.output,\n                  to_char(p.opened_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS \"opened_at!\",\n                  to_char(p.closed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS closed_at,\n                  p.close_note, p.times_fired\n           FROM problems p\n           LEFT JOIN services s ON s.host_id = p.host_id AND s.name = p.service\n           WHERE p.host_id = $1 AND ($2::TEXT IS NULL OR p.service = $2)\n           ORDER BY (p.closed_at IS NULL) DESC, p.opened_at DESC, p.id DESC\n           LIMIT $3 OFFSET $4",
   "describe": {
     "columns": [
       {
@@ -108,6 +108,7 @@
       "Left": [
         "Int8",
         "Text",
+        "Int8",
         "Int8"
       ]
     },
@@ -124,5 +125,5 @@
       false
     ]
   },
-  "hash": "11b949a5f787d512262c7621e1f1299083fa02df9e62ebd4d7bb491f15be80d9"
+  "hash": "427be618e54460c720aa775f00ae39fd79b5fe7fcba5952c0f39539a9882ebc8"
 }

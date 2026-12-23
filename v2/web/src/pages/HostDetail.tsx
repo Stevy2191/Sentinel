@@ -111,7 +111,7 @@ function Detail({ host }: { host: Host }) {
         {tab === 'overview' && <OverviewTab host={host} services={list} onTab={setTab} onAdd={onAdd} />}
         {tab === 'services' && <ServicesTab services={list} error={services.error} onRetry={() => void services.refetch()} onAdd={onAdd} />}
         {tab === 'triggers' && <TriggersTab host={host.id} services={list?.map((s) => s.name) ?? []} />}
-        {tab === 'history' && <HistoryTab host={host.id} problems={problems.data} />}
+        {tab === 'history' && <HistoryTab host={host.id} />}
         {tab === 'settings' && <SettingsTab host={host} onEdit={() => setDialog('edit')} />}
       </Tabs>
       {dialog === 'service' && <ServiceDialog host={host.id} onClose={close} />}
