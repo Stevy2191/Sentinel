@@ -29,6 +29,7 @@ use super::security::ClientInfo;
 use super::{ApiError, ApiJson, AppState};
 use crate::access::{Access, GrantView, Permission, RoleRef, Scope, TokenScope};
 use crate::accounts::mfa::{MfaCheck, MfaStatus, SecondStep, TotpSetup};
+use crate::accounts::preferences::Preferences;
 use crate::accounts::{AccountError, PasswordSignIn};
 use crate::settings::SettingDef;
 
@@ -59,6 +60,7 @@ pub fn routes() -> Router<AppState> {
         .route("/mfa/step-up", post(mfa_step_up))
         .route("/mfa/recovery-codes", post(mfa_recovery_codes))
         .merge(super::passkeys::routes())
+        .merge(super::profile::routes())
         .merge(super::links::routes())
 }
 
@@ -170,6 +172,15 @@ impl SignedIn {
     }
 }
 
+/// How long a session may go unused, in seconds (0: no limit).
+pub(super) async fn idle_seconds(state: &AppState) -> Result<i64, ApiError> {
+    let Some(def) = SettingDef::find("security.session_idle_minutes") else {
+        return Ok(0);
+    };
+    let minutes = state.settings.get(def).await.map_err(ApiError::internal)?;
+    Ok(minutes.as_i64().unwrap_or(0) * 60)
+}
+
 /// Any valid session, full or waiting for the second step.
 pub(super) async fn load_session(
     headers: &HeaderMap,
@@ -177,19 +188,9 @@ pub(super) async fn load_session(
     state: &AppState,
 ) -> Result<(ActiveSession, ClientInfo), ApiError> {
     let token = cookie_token(headers).ok_or(ApiError::Unauthorized)?;
-    let idle_minutes = match SettingDef::find("security.session_idle_minutes") {
-        Some(def) => state
-            .settings
-            .get(def)
-            .await
-            .map_err(ApiError::internal)?
-            .as_i64()
-            .unwrap_or(0),
-        None => 0,
-    };
     let session = state
         .store
-        .active_session(&token_hash(&token), idle_minutes * 60)
+        .active_session(&token_hash(&token), idle_seconds(state).await?)
         .await
         .map_err(ApiError::internal)?
         .ok_or(ApiError::Unauthorized)?;
@@ -702,6 +703,9 @@ pub async fn me(State(state): State<AppState>, session: SignedIn) -> Result<Json
     Ok(Json(MeView {
         user: (&session.user).into(),
         access: AccessView::from(&access),
+        preferences: Preferences::load(&state.store, session.user.id)
+            .await
+            .map_err(ApiError::internal)?,
     }))
 }
 
@@ -744,6 +748,8 @@ pub struct MeView {
     pub user: UserView,
     /// Role, permissions and scope.
     pub access: AccessView,
+    /// What they picked for themselves.
+    pub preferences: Preferences,
 }
 
 /// A password change.

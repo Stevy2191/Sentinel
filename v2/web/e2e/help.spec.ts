@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test'
+import { expect, test } from './test'
 
 test('searches Help with a typo and lands on the right heading', async ({ page }) => {
   await page.goto('/help')

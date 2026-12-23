@@ -1,11 +1,14 @@
 import { createContext, useContext } from 'react'
+import type { StoredPrefs } from '../api/types'
 import { storedTheme, type ThemeChoice } from '../theme/theme'
 
-/** What each person can choose for themselves. */
+/** What each person can choose for themselves, with defaults filled in. */
 export interface Prefs {
   theme: ThemeChoice
   /** IANA name, or null for the server's time zone. */
   timeZone: string | null
+  /** The page to open after signing in. */
+  startPage: string
   /** Jokes in loading messages and the 404 page. */
   fun: boolean
   /** Sidebar groups the user folded; all are open by default. */
@@ -14,7 +17,10 @@ export interface Prefs {
 
 export interface PrefsApi {
   prefs: Prefs
+  /** Shows a change at once and saves it; says so if saving fails. */
   update: (change: Partial<Prefs>) => void
+  /** Saves a change first, then shows it. For forms with a Save button. */
+  save: (change: Partial<Prefs>) => Promise<void>
 }
 
 export const PrefsContext = createContext<PrefsApi | null>(null)
@@ -30,23 +36,24 @@ export function useFun(): boolean {
   return useContext(PrefsContext)?.prefs.fun ?? true
 }
 
-const key = (userId: number) => `sentinel.prefs.${userId}`
-
-export function loadPrefs(userId: number): Prefs {
-  const defaults: Prefs = { theme: storedTheme(), timeZone: null, fun: true, closedGroups: [] }
-  try {
-    const raw = JSON.parse(localStorage.getItem(key(userId)) ?? '{}') as Partial<Prefs>
-    return {
-      theme: raw.theme === 'dark' || raw.theme === 'light' || raw.theme === 'system' ? raw.theme : defaults.theme,
-      timeZone: typeof raw.timeZone === 'string' ? raw.timeZone : null,
-      fun: raw.fun !== false,
-      closedGroups: Array.isArray(raw.closedGroups) ? raw.closedGroups.filter((g) => typeof g === 'string') : [],
-    }
-  } catch {
-    return defaults
+export function fromStored(stored: StoredPrefs): Prefs {
+  return {
+    // This browser's last theme until the user picks one for everywhere.
+    theme: stored.theme ?? storedTheme(),
+    timeZone: stored.time_zone,
+    startPage: stored.start_page ?? '/',
+    fun: stored.fun ?? true,
+    closedGroups: stored.closed_groups ?? [],
   }
 }
 
-export function savePrefs(userId: number, prefs: Prefs): void {
-  localStorage.setItem(key(userId), JSON.stringify(prefs))
+/** The change as the server wants it; a default is stored as "not picked". */
+export function toStored(change: Partial<Prefs>): Partial<StoredPrefs> {
+  const out: Partial<StoredPrefs> = {}
+  if (change.theme !== undefined) out.theme = change.theme
+  if (change.timeZone !== undefined) out.time_zone = change.timeZone
+  if (change.startPage !== undefined) out.start_page = change.startPage === '/' ? null : change.startPage
+  if (change.fun !== undefined) out.fun = change.fun ? null : false
+  if (change.closedGroups !== undefined) out.closed_groups = change.closedGroups.length > 0 ? change.closedGroups : null
+  return out
 }

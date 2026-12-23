@@ -53,8 +53,17 @@ step within `STEP_UP_SECONDS` (5 minutes), else 403
 Use `RecentMfa` for every write feature that the plan says needs "MFA
 again before this action".
 
+## Changing the authenticator app
+
+`POST /auth/authenticator` and `.../confirm` (`api/profile.rs`, both
+`RecentMfa`) add an app to an account that has only passkeys, or replace
+the one in use. A replacement waits in `mfa_totp.replacement_sealed`; the
+current secret works until a code from the new one is confirmed. Recovery
+codes are not touched. `/auth/mfa/authenticator` is only for the first
+second step, during sign-in.
+
 ## Audit actions
 
 `auth.mfa` (success, failure, denied; `detail.method` authenticator or
-recovery_code), `auth.mfa_enrolled`, `auth.recovery_codes_regenerated`,
+recovery_code), `auth.mfa_enrolled` (`detail.replaced`), `auth.recovery_codes_regenerated`,
 `auth.lockout` (`detail.step = "mfa"`).

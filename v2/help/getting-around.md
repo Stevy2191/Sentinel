@@ -18,7 +18,7 @@ On a phone or a narrow window, open the page list with the **☰** button.
 - On the left: the group and page you are on.
 - **?** opens the help article for the page you are on, beside the page, so
   you can follow it while you work. Type in it to search all of Help.
-- Your name opens your menu: your profile, the theme, and **Sign out**.
+- Your name opens your menu: [your profile](your-profile.md), the theme, and **Sign out**.
 
 ## Finding help
 

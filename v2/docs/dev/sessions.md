@@ -56,7 +56,9 @@ hourly task in `main.rs` deletes expired and revoked sessions.
 | `POST /api/v2/auth/sign-out` | Ends this session (pending ones too); always 204 and clears the cookie |
 | `/api/v2/auth/mfa/*` | The second step, authenticator setup, step-up, recovery codes (see `mfa.md`) |
 | `POST /api/v2/auth/sign-out-everywhere` | Deletes all of the user's sessions (API tokens are kept) |
-| `GET /api/v2/auth/me` | The signed-in user (works while a password change is pending) |
+| `GET /api/v2/auth/sessions`, `DELETE .../{id}`, `POST /api/v2/auth/sign-out-others` | The user's own signed-in browsers (`api/profile.rs`). Never includes sessions waiting for the second step; someone else's id is 404 |
+| `GET /api/v2/auth/me` | The signed-in user, their access and preferences (works while a password change is pending) |
+| `PATCH /api/v2/auth/preferences` | Changes the preferences sent; `null` goes back to the default (`accounts/preferences.rs`) |
 | `POST /api/v2/auth/password` | `{current_password, new_password}`; 422 with `fields`; ends every other session and sets a new cookie here |
 
 ## The second step (B3)

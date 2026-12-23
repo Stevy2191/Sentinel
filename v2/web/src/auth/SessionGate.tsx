@@ -7,6 +7,7 @@ import { ErrorState } from '../feedback/ErrorState'
 import { Loading } from '../feedback/Loading'
 import { PrefsProvider } from '../prefs/PrefsProvider'
 import { MeContext } from './session'
+import { StepUpProvider } from './StepUpProvider'
 
 /** Lets signed-in users through; everyone else goes to sign-in, or to
  * first-run setup on a new server. */
@@ -36,8 +37,10 @@ export function SessionGate() {
     if (me.data.user.must_change_password && location.pathname !== '/new-password') return <Navigate to="/new-password" replace />
     return (
       <MeContext.Provider value={me.data}>
-        <PrefsProvider userId={me.data.user.id}>
-          <Outlet />
+        <PrefsProvider stored={me.data.preferences}>
+          <StepUpProvider>
+            <Outlet />
+          </StepUpProvider>
         </PrefsProvider>
       </MeContext.Provider>
     )

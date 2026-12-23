@@ -15,6 +15,7 @@ pub mod host_groups;
 pub mod hosts;
 pub mod links;
 pub mod passkeys;
+pub mod profile;
 pub mod push;
 pub mod request;
 pub mod rules;
@@ -87,6 +88,12 @@ pub struct AppState {
         auth::mfa_authenticator_confirm,
         auth::mfa_step_up,
         auth::mfa_recovery_codes,
+        profile::change_preferences,
+        profile::sessions,
+        profile::end_session,
+        profile::sign_out_others,
+        profile::authenticator_start,
+        profile::authenticator_confirm,
         passkeys::list,
         passkeys::remove,
         passkeys::register_start,
