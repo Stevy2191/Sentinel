@@ -43,11 +43,18 @@ const COLUMNS: DataColumn<HostStatus>[] = [
     sortable: true,
     fixed: true,
     render: (h) => (
-      <HoverGraph of={{ host: h.id }}>
-        <Link to={`/hosts/${h.id}`} className="font-medium text-brand hover:underline">
-          {h.name}
-        </Link>
-      </HoverGraph>
+      <>
+        <HoverGraph of={{ host: h.id }}>
+          <Link to={`/hosts/${h.id}`} className="font-medium text-brand hover:underline">
+            {h.name}
+          </Link>
+        </HoverGraph>
+        {h.is_sentinel && (
+          <span className="ml-2 text-xs text-muted" title="Sentinel watches its own health here">
+            This Sentinel server
+          </span>
+        )}
+      </>
     ),
   },
   { key: 'address', header: 'Address', sortable: true, render: (h) => <Address host={h} /> },

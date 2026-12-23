@@ -161,6 +161,8 @@ pub struct HostStatus {
     pub unknown: i64,
     /// Not checked yet.
     pub pending: i64,
+    /// It is the Sentinel server itself.
+    pub is_sentinel: bool,
     /// Labels as `key:value`.
     pub labels: Vec<String>,
     /// How many match in its group, when grouped.
@@ -255,7 +257,7 @@ pub async fn hosts(
     // Only fixed text goes into the statement; values are bound.
     let sql = format!(
         "WITH {PLACES}, rows AS (
-            SELECT h.id, h.name, h.address AS inet, host(h.address) AS address, h.dns_name, h.folder_id,
+            SELECT h.id, h.name, h.check_mode = 'self' AS is_sentinel, h.address AS inet, host(h.address) AS address, h.dns_name, h.folder_id,
                    p.site_id, p.site,
                    CASE WHEN h.state <> 'enabled' THEN h.state
                         WHEN h.check_mode = 'none' THEN 'none'
@@ -298,7 +300,7 @@ pub async fn hosts(
         SELECT id, name, address, dns_name, folder_id, site_id, site, state, soft,
                to_char(to_timestamp(since_s) AT TIME ZONE 'UTC', {TIME}) AS since,
                to_char(last_check AT TIME ZONE 'UTC', {TIME}) AS last_check, output,
-               services, critical, warning, unknown, pending,
+               services, critical, warning, unknown, pending, is_sentinel,
                ARRAY(SELECT l.key || ':' || l.value FROM host_labels l
                      WHERE l.host_id = counted.id ORDER BY l.key) AS labels,
                {group_total} AS group_total, count(*) OVER () AS total

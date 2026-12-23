@@ -4,7 +4,7 @@ import { Link } from 'react-router'
 import { api } from '../api/client'
 import { PageHeader } from '../app/PageHeader'
 import { ErrorState } from '../feedback/ErrorState'
-import { bytes, lag, rate, STATE, uptime, type SystemHealth } from '../system/health'
+import { bytes, checkRate, count, lag, rate, STATE, uptime, type SystemHealth } from '../system/health'
 import { Card } from '../ui'
 import { Chip } from '../ui/Chip'
 
@@ -24,12 +24,13 @@ export function System() {
 }
 
 function Health({ h }: { h: SystemHealth }) {
+  const checks = checkRate(h.checks_per_second)
   const refused = h.intake?.refused ?? 0
   return (
     <>
       <dl className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <Tile name="Checks per second" value={rate(h.checks_per_second)}>
-          {h.monitored.services.toLocaleString('en-US')} services on {h.monitored.hosts.toLocaleString('en-US')} hosts
+        <Tile name={checks.name} value={checks.value}>
+          {count(h.monitored.services, 'service')} on {count(h.monitored.hosts, 'host')}
         </Tile>
         <Tile name="Checks start late by" value={h.poll_lag ? lag(h.poll_lag.p95_ms) : 'Off'}>
           {h.poll_lag ? `95 of 100 are quicker; the latest was ${lag(h.poll_lag.max_ms)}` : 'Checks are turned off'}
@@ -87,11 +88,11 @@ function Health({ h }: { h: SystemHealth }) {
       </div>
       {h.host_id !== null && (
         <p className="text-sm text-muted">
-          Sentinel watches itself: these numbers are also on{' '}
+          Sentinel watches itself: each part is also a service on{' '}
           <Link to={`/hosts/${h.host_id}`} className="text-brand hover:underline">
             its own host
           </Link>
-          , with triggers that open a problem when it struggles.
+          , which opens a problem when one struggles.
         </p>
       )}
     </>

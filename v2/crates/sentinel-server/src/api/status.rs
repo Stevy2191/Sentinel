@@ -146,6 +146,8 @@ pub struct HostStatusView {
     pub output: String,
     /// Its services that are being checked.
     pub services: ServiceCounts,
+    /// It is the Sentinel server itself.
+    pub is_sentinel: bool,
     /// Labels as `key:value`.
     pub labels: Vec<String>,
     /// The device's own web page.
@@ -190,6 +192,7 @@ impl From<HostStatus> for HostStatusView {
                 unknown: h.unknown,
                 pending: h.pending,
             },
+            is_sentinel: h.is_sentinel,
             labels: h.labels,
             web_link: None,
             group_total: h.group_total,

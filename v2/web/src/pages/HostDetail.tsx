@@ -67,6 +67,7 @@ function Detail({ host }: { host: Host }) {
               target
             ))}
           {target && ' · '}
+          {status?.is_sentinel && 'This Sentinel server · '}
           <Link to={`/hosts?folder_id=${host.folder_id}`} title="Hosts in this folder" className="hover:text-fg hover:underline">
             {host.folder_path.join(' / ') || 'All hosts'}
           </Link>

@@ -70,12 +70,14 @@ export function QuickActions({ host, services }: { host: Host; services: Service
     onSuccess: setResult,
   })
   const target = reachBy(host)
+  // Sentinel reports on itself every minute: nothing to run.
+  const itself = host.check_mode === 'self'
   const busy = (what: string) => run.isPending && run.variables === what
   const off = run.isPending || !target
   const command = `ssh ${target}`
   const fits = actionsOf(host, services)
-  const check = fits.includes('check') && can(me, 'problems.act')
-  const tools = fits.includes('ping') && can(me, 'tools.use')
+  const check = fits.includes('check') && can(me, 'problems.act') && !itself
+  const tools = fits.includes('ping') && can(me, 'tools.use') && (!!target || !itself)
   const site = fits.includes('site')
   const remote = fits.includes('remote') && target
   if (!check && !tools && !site && !remote) return null

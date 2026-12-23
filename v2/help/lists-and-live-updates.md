@@ -15,6 +15,9 @@ watches, with its state right now. Whatever is wrong is at the top.
 | – **NO CHECK** | It has no host check, and no services yet |
 | ⏸ **PAUSED**, ⊘ **DISABLED** | Someone stopped its checks (see [Hosts](hosts.md)) |
 
+The host marked **This Sentinel server** is Sentinel watching itself: see
+[System health](system-health.md#sentinel-monitors-itself).
+
 | Service | Meaning |
 | --- | --- |
 | ✕ **CRIT** | Broken, or past its critical limit |

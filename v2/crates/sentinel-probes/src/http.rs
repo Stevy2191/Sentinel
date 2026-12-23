@@ -11,6 +11,7 @@ use serde_json::Value;
 use zeroize::Zeroizing;
 
 use crate::millis;
+use crate::names::ExactNames;
 
 /// Most bytes of an answer kept.
 pub const BODY_LIMIT: usize = 1024 * 1024;
@@ -250,6 +251,7 @@ impl HttpClient {
         Client::builder()
             .user_agent(concat!("Sentinel/", env!("CARGO_PKG_VERSION"), " (monitoring)"))
             .no_proxy()
+            .dns_resolver(ExactNames)
             .tls_danger_accept_invalid_certs(!verify)
             .redirect(if follow {
                 redirect::Policy::limited(MAX_REDIRECTS)

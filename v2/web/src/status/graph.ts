@@ -1,9 +1,11 @@
+import { bytes } from '../system/health'
 import type { GraphSeries } from './types'
 
 const NAMES: Record<string, string> = {
   rtt_avg: 'Round trip',
   loss: 'Packet loss',
   days_left: 'Days left',
+  db_size_bytes: 'Database size',
 }
 
 /** `response_time` -> "Response time". */
@@ -19,6 +21,7 @@ export function formatValue(v: number, unit: string): string {
 
 /** A number as it is, such as a step of an axis. */
 export function withUnit(n: number, unit: string): string {
+  if (unit === 'B') return bytes(n)
   const text = n.toLocaleString('en-US')
   return unit === '%' ? `${text}%` : unit ? `${text} ${unit}` : text
 }

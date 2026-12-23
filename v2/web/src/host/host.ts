@@ -4,7 +4,7 @@ import { LIVE } from '../live/live'
 import type { HostKind } from './host-kinds'
 import type { HostStatus, PageOf, ServiceStatus } from '../status/types'
 
-export type CheckMode = 'icmp' | 'tcp' | 'agent' | 'none'
+export type CheckMode = 'icmp' | 'tcp' | 'agent' | 'none' | 'self'
 export type OnOff = 'enabled' | 'disabled' | 'paused'
 
 export interface HostLink {
@@ -130,6 +130,8 @@ export function hostCheckText(h: Host): string {
       return 'The Sentinel agent reports in'
     case 'none':
       return 'None: only its services are checked'
+    case 'self':
+      return 'Sentinel checks itself every minute'
   }
 }
 

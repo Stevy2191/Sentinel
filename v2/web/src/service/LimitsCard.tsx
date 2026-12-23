@@ -21,7 +21,7 @@ export function LimitsCard({ service }: { service: Service }) {
   const draft = def ? paramsToDraft(def, service.params) : {}
   // Limits always; other settings when they were set, or the check needs them.
   const own = def?.fields.filter((f) => applies(def, draft, f.when) && (f.limit || f.required || !f.advanced || service.params[f.key] !== undefined)) ?? []
-  const timing = sets.data?.flatMap((s) => s.settings).filter((s) => TIMING.includes(s.key)) ?? []
+  const timing = sets.data?.flatMap((s) => s.settings).filter((s) => (service.kind === 'self' ? s.key === 'check.max_attempts' : TIMING.includes(s.key))) ?? []
   const row = (key: string, label: string, value: string, from: string) => (
     <tr key={key} className="border-b border-line/60 last:border-0">
       <th scope="row" className="py-2 pr-3 text-left align-top font-normal text-muted">
