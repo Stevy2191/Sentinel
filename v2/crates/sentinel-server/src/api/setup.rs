@@ -13,7 +13,7 @@ use secrecy::SecretString;
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
-use super::auth::{CurrentUser, NextStep, SignInView, Stage, field_error, start_session};
+use super::auth::{CurrentUser, NextStep, SecondSteps, SignInView, Stage, field_error, start_session};
 use super::security::ClientInfo;
 use super::{ApiError, ApiJson, AppState};
 use crate::accounts::AccountError;
@@ -137,6 +137,10 @@ pub async fn account(
         Json(SignInView {
             user: (&user).into(),
             next: NextStep::MfaSetup,
+            second_steps: SecondSteps {
+                authenticator: false,
+                passkey: false,
+            },
         }),
     )
         .into_response();

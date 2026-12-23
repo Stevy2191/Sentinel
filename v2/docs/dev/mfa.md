@@ -10,7 +10,9 @@ User-facing: `v2/help/two-step-sign-in.md`.
 1. `POST /auth/sign-in` checks the password and starts a session with
    `mfa_pending = true` (10-minute lifetime). The answer says
    `next: "mfa"` (an authenticator or a passkey is set up) or
-   `next: "mfa_setup"`.
+   `next: "mfa_setup"`, and `second_steps` says which of the two the
+   account has, so the UI asks only for those. It is sent only after a
+   right password. The step-up dialog reads the same from `GET /auth/mfa`.
 2. A pending session is accepted only by the `MfaPending` extractor
    (`/auth/mfa/verify`, `/auth/mfa/authenticator`, `.../confirm`, and
    sign-out) and the passkey endpoints (`passkeys.md`). `SignedIn`/`CurrentUser` answer 401 `mfa_required`.
