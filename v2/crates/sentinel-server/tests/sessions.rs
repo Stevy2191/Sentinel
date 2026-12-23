@@ -606,10 +606,12 @@ async fn preferences_are_kept_per_user_and_checked() -> Result<()> {
         change(json!({"theme": "light", "time_zone": "America/Chicago", "closed_groups": ["Admin"]})).await?;
     assert_eq!(r.status, StatusCode::OK, "{}", r.body);
     // Only what was sent changes; null goes back to the default.
-    let r = change(json!({"time_zone": null, "start_page": "/problems", "fun": false})).await?;
+    let r =
+        change(json!({"time_zone": null, "start_page": "/problems", "fun": false, "getting_started": false}))
+            .await?;
     assert_eq!(
         r.body,
-        json!({"theme": "light", "time_zone": null, "start_page": "/problems", "fun": false, "closed_groups": ["Admin"]})
+        json!({"theme": "light", "time_zone": null, "start_page": "/problems", "fun": false, "closed_groups": ["Admin"], "getting_started": false})
     );
     assert_eq!(prefs(&mine).await?, r.body);
     assert_eq!(prefs(&theirs).await?["theme"], Value::Null);
