@@ -5,6 +5,7 @@ import { ME_KEY } from '../api/query-client'
 import type { Me, SetupStatus } from '../api/types'
 import { ErrorState } from '../feedback/ErrorState'
 import { Loading } from '../feedback/Loading'
+import { LiveProvider } from '../live/LiveProvider'
 import { PrefsProvider } from '../prefs/PrefsProvider'
 import { MeContext } from './session'
 import { StepUpProvider } from './StepUpProvider'
@@ -39,7 +40,9 @@ export function SessionGate() {
       <MeContext.Provider value={me.data}>
         <PrefsProvider stored={me.data.preferences}>
           <StepUpProvider>
-            <Outlet />
+            <LiveProvider>
+              <Outlet />
+            </LiveProvider>
           </StepUpProvider>
         </PrefsProvider>
       </MeContext.Provider>

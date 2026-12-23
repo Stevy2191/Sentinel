@@ -58,6 +58,7 @@ impl Client {
             trusted_proxies: default_trusted_proxies().into(),
             checks: None,
             push,
+            live: sentinel_server::live::Live::default(),
         };
         let pw = SecretString::from(PASSWORD);
         state

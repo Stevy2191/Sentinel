@@ -1,6 +1,7 @@
 // Fills an empty Sentinel (scripts/demo.sh) with made-up sites, hosts and
 // services through the API, the way a person would. Run directly by
 // demo.sh, or by the browser tests' global setup.
+import { execFileSync } from 'node:child_process'
 import { createHmac } from 'node:crypto'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
@@ -105,6 +106,12 @@ export function setupCode(state = STATE): string {
   return code
 }
 
+/** Runs SQL in the demo database. Checks are off there, so nothing else
+ * gives hosts a state. */
+export function sql(text: string): void {
+  execFileSync(join(STATE, 'psql'), { input: text })
+}
+
 /** Adds the demo data once; later calls do nothing. */
 export async function seed(): Promise<void> {
   if (existsSync(DEMO_FILE)) return
@@ -125,6 +132,7 @@ export async function seed(): Promise<void> {
       await c.call('POST', `/hosts/${id}/services`, { name, kind, params: params ?? {} })
     }
   }
+  sql(readFileSync(join(HERE, 'demo-states.sql'), 'utf8'))
 
   const demo: Demo = { username: DEMO_USER.username, password: DEMO_USER.password, totpSecret: secret, recoveryCodes: recovery_codes }
   writeFileSync(ADMIN_STATE, JSON.stringify(c.storageState()))

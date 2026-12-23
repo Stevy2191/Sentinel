@@ -185,6 +185,21 @@ impl Store {
             .collect())
     }
 
+    /// Whether a session could still be used, without counting as use.
+    pub async fn session_is_valid(&self, id: i64, idle_seconds: i64) -> Result<bool, StoreError> {
+        Ok(sqlx::query_scalar!(
+            r#"SELECT EXISTS (
+                   SELECT 1 FROM sessions s JOIN users u ON u.id = s.user_id
+                   WHERE s.id = $1 AND NOT s.mfa_pending AND s.expires_at > now()
+                     AND ($2::bigint = 0 OR s.last_seen_at > now() - make_interval(secs => $2::bigint::double precision))
+                     AND s.token_version = u.token_version AND NOT u.disabled) AS "valid!""#,
+            id,
+            idle_seconds,
+        )
+        .fetch_one(self.pool())
+        .await?)
+    }
+
     /// Ends one session if it belongs to the user.
     pub async fn delete_own_session(&self, user_id: i64, id: i64) -> Result<bool, StoreError> {
         let done = sqlx::query!("DELETE FROM sessions WHERE id = $1 AND user_id = $2", id, user_id)

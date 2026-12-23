@@ -1,0 +1,77 @@
+# Live updates and lists (developer notes)
+
+Code: `crates/sentinel-server/src/live.rs`, `api/{live,status,views}.rs`,
+`crates/sentinel-store/src/{status,views}.rs`, migration 0025, and in
+`v2/web/src`: `live/`, `list/`, `status/`. User-facing:
+`v2/help/lists-and-live-updates.md`.
+
+## Live updates
+
+```
+row changes -> trigger -> NOTIFY sentinel_live '<host id>'
+            -> Live::listen gathers 1 s -> GET /api/v2/live (SSE) -> tab
+            -> queries with `meta: LIVE` load again
+```
+
+- **Triggers announce, not code.** `sentinel_live_host()` runs on
+  `check_status` (only when the state, soft/hard or service changed),
+  `hosts` and `services`, so no writer can forget it. A table whose changes
+  a live page shows gets the same trigger, passing the host's id.
+- **A change carries host ids, no data.** The page asks for what it shows
+  with its usual request, so permissions, paging and filters have one
+  implementation. More than 500 hosts in a second, a lost database
+  connection or a stream that fell behind becomes "all": reload.
+- **One stream per tab** (#57), closed while the tab is hidden. Queries
+  load at most every 2 s, never twice at once (`paced`). Without a stream
+  they load every 30 s.
+- **Scope.** People limited to sites hear only about hosts there. Session
+  and scope are checked again every 60 s; the stream ends when the session
+  does. At most 20 streams per user, 1,000 in all (429).
+- On shutdown `Change::Closing` ends the streams; without it graceful
+  shutdown would wait for them.
+
+To make a page live, give its query the meta:
+
+```tsx
+useQuery({ queryKey: [...], queryFn, placeholderData: keepPreviousData, meta: LIVE })
+```
+
+## Lists
+
+`GET /status/hosts` and `/status/services` filter, sort and page in the
+database and always return `total` (#51). The SQL is put together from fixed
+pieces chosen by enums (`HostSort`, `ServiceSort`); every value is a bound
+parameter. Column names from the request never reach it.
+
+"State" combines three things into one word: disabled or paused (of the
+host, then of the service), then `check_status`, else pending. The order in
+`HOST_STATES` and `SERVICE_STATES` is worst first and is what `sort=state`
+uses.
+
+In the web app:
+
+| Piece | What |
+| --- | --- |
+| `useListState(filters, sorts)` | Filters, sort and page, kept in the address. The names are the API's parameter names |
+| `listQuery(state)` | The same as the API's query string |
+| `DataTable` | Fills its height, skeleton, errors, count, paging; cards on phones. Short lists that are all in the page use `ui/Table` |
+| `ColumnPicker`, `useHiddenColumns` | Hidden columns, per browser |
+| `SearchFilter`, `SelectFilter`, `SiteFilter` | The filter row |
+| `SavedViews` | A view is the address's query string under a name. A new list page adds its name to `PAGES` in `api/views.rs` |
+| `StateBadge`, `ServiceCounts` | States as icon, word and color (`status/states.ts`) |
+| `HoverGraph` | The last 24 hours of a check beside whatever it wraps. One line per graph, so no series needs its own color |
+
+The small graph's data is `GET /status/{hosts,services}/{id}/graph`: up to
+two gauges, the ones people look at first (`check_series`).
+
+## Demo states
+
+No check runs in the demo server, so `web/e2e/demo-states.sql` writes states
+and a day of measurements. `sql()` in `web/e2e/seed.ts` runs more SQL, which
+is how the browser tests make a host go down.
+
+## Not here yet
+
+Grouping, bulk edit, CSV export and the device web page link come with E4;
+host and service pages (where names will lead) with E5. Views are personal;
+sharing one is sending its address.

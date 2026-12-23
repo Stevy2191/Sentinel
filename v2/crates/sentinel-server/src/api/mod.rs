@@ -14,6 +14,7 @@ pub mod folders;
 pub mod host_groups;
 pub mod hosts;
 pub mod links;
+pub mod live;
 pub mod passkeys;
 pub mod profile;
 pub mod push;
@@ -22,10 +23,12 @@ pub mod rules;
 pub mod security;
 pub mod services;
 pub mod setup;
+pub mod status;
 pub mod tags;
 pub mod tokens;
 pub mod triggers;
 pub mod users;
+pub mod views;
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -65,6 +68,8 @@ pub struct AppState {
     pub checks: Option<crate::scheduler::Scheduler>,
     /// Where push pings go (D8).
     pub push: crate::push::PushIntake,
+    /// Tells open browser tabs what changed.
+    pub live: crate::live::Live,
 }
 
 /// The OpenAPI document. Add every new handler to `paths(...)`.
@@ -107,6 +112,14 @@ pub struct AppState {
         links::reset_finish,
         links::invitation_check,
         links::invitation_accept,
+        live::live,
+        status::hosts,
+        status::services,
+        status::host_graph,
+        status::service_graph,
+        views::list,
+        views::save,
+        views::remove,
         folders::list,
         folders::create,
         folders::read,
@@ -365,6 +378,9 @@ pub fn routes() -> Router<AppState> {
         .nest("/triggers", triggers::routes())
         .nest("/push", push::routes())
         .nest("/setup", setup::routes())
+        .nest("/live", live::routes())
+        .nest("/status", status::routes())
+        .nest("/views", views::routes())
         .nest("/users", users::user_routes())
         .nest("/roles", users::role_routes())
         .nest("/permissions", users::permission_routes())

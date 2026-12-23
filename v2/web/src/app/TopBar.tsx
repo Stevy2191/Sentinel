@@ -1,4 +1,5 @@
 import { Link } from 'react-router'
+import { LiveDot } from '../live/LiveDot'
 import { pageAt, useCurrentPage } from './current-page'
 import { UserMenu } from './UserMenu'
 
@@ -32,6 +33,7 @@ export function TopBar({ crumb, helpOpen, onMenu, onHelp }: TopBarProps) {
         )}
         {crumb ?? page?.title}
       </nav>
+      <LiveDot />
       <button
         type="button"
         onClick={onHelp}
