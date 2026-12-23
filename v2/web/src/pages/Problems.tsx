@@ -67,13 +67,9 @@ const COLUMNS: DataColumn<Problem>[] = [
 function What({ problem: p }: { problem: Problem }) {
   return (
     <>
-      {p.service_id ? (
-        <Link to={`/services/${p.service_id}`} className="font-medium text-brand hover:underline">
-          {problemTitle(p)}
-        </Link>
-      ) : (
-        <span className="font-medium">{problemTitle(p)}</span>
-      )}
+      <Link to={`/problems/${p.id}`} className="font-medium text-brand hover:underline">
+        {problemTitle(p)}
+      </Link>
       {/* From the device: always plain text. */}
       <span className="line-clamp-2 break-words text-muted">{p.output}</span>
       {p.suppressed_until && (

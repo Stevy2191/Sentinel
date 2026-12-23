@@ -60,12 +60,3 @@ export function relative(at: Date, now: Date): string {
 export function timeTitle(at: Date, now: Date): string {
   return `${formatTime(at, 'UTC', 'full')} UTC · ${relative(at, now)}`
 }
-
-/** "12 min", "3 h 10 min", "1 d 3 h": the two largest parts. */
-export function lasted(ms: number): string {
-  const min = Math.max(0, Math.floor(ms / 60_000))
-  if (min < 1) return 'under 1 min'
-  const [d, h, m] = [Math.floor(min / 1440), Math.floor((min % 1440) / 60), min % 60]
-  const parts = d > 0 ? [`${d} d`, h > 0 && `${h} h`] : [h > 0 && `${h} h`, m > 0 && `${m} min`]
-  return parts.filter(Boolean).join(' ')
-}

@@ -6,7 +6,7 @@ import { FormError } from '../feedback/FormError'
 import { fromZoned } from '../time/zoned'
 import { useTimeZone } from '../time/useTimeZone'
 import { Button, Checkbox, Field, Modal, Select, TextInput, cx, useToast } from '../ui'
-import { hoursFrom, QUIET_FOR, SEVERITIES, skippedText, type ActionResult, type Problem, type ProblemAction } from './problems'
+import { hoursFrom, QUIET_FOR, WORST_FIRST, skippedText, type ActionResult, type Problem, type ProblemAction } from './problems'
 
 const TEXTS: Record<ProblemAction, { title: string; about?: string; button: string; done: string; note: string }> = {
   acknowledge: { title: 'Acknowledge', about: 'Tells everyone that somebody is on it.', button: 'Acknowledge', done: 'acknowledged', note: 'Note' },
@@ -99,7 +99,7 @@ export function ActionDialog({ action, ids, problem, name, onClose, onDone }: Ac
           save.mutate()
         }}
       >
-        {action === 'severity' && <Select label="Severity" value={severity} onChange={(e) => setSeverity(e.target.value)} options={SEVERITIES} error={error('severity')} />}
+        {action === 'severity' && <Select label="Severity" value={severity} onChange={(e) => setSeverity(e.target.value)} options={WORST_FIRST} error={error('severity')} />}
         {action === 'suppress' && (
           <>
             <Select label="For how long" value={quiet} onChange={(e) => setQuiet(e.target.value)} options={QUIET_FOR} error={quiet === 'until' ? undefined : error('until')} />

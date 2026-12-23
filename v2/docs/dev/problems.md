@@ -59,6 +59,13 @@ on the host.
 suppressed problems until asked. The acknowledge dialog does not offer
 `stop_escalation` yet: there is no escalation before D5.
 
+`ProblemDetail.tsx` is one layout for every problem. `eventTitle` words the
+timeline; a kind it does not know shows its own name, so a new kind works
+before the page knows it. `CheckGraphs` takes `trouble` to color the time it
+lasted, and starts at the shortest span that shows the beginning
+(`graphHours`). Still to come: the alerts sent and the next escalation step
+(D5), hosts behind a parent (C3), the runbook (F4) and downtime (C1).
+
 ## Closing by hand
 
 Only a trigger's problem, and only with `triggers.manual_close`: a check's
