@@ -105,7 +105,10 @@ Never run npm as root. Simulator for SNMP work: `deploy/snmpsim` (`SNMPSIM_VERSI
   default, light is the second theme. No raw hex in components.
 - Component files export components only; hooks and helpers go in `.ts` files.
 - Status is never color alone: icon or word as well.
-- Logo: the "network eye" (blue `#60a5fa` eye, green `#34d399` nodes).
+- Logo: the "watchtower eye", a flaming eye with a small network in its pupil,
+  between two flared spires. `web/public/logo.svg` is the simple version (32 px
+  and under, browser tab), `web/public/logo-large.webp` the detailed one; the
+  master is `docs/assets/sentinel-logo.svg`. Keep it our own drawing: no film art.
 
 ## Phases (short)
 

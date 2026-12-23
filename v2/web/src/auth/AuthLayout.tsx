@@ -20,7 +20,7 @@ export function AuthLayout({ title, heading = title, children, footer, wide }: A
     <div className="h-full overflow-y-auto">
       <main className={cx('mx-auto flex min-h-full flex-col justify-center gap-6 px-4 py-10', wide ? 'max-w-3xl' : 'max-w-sm')}>
         <div className="flex justify-center">
-          <Logo size={44} />
+          <Logo size={72} />
         </div>
         <section className="rounded-xl border border-line bg-surface p-6">
           <h1 className={heading === null ? 'sr-only' : 'mb-4 text-lg font-semibold'}>{heading ?? title}</h1>

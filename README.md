@@ -1,4 +1,4 @@
-<p><img src="v2/docs/assets/sentinel-logo.svg" alt="Sentinel logo" width="96" height="96"></p>
+<p><img src="v2/docs/assets/sentinel-logo.png" alt="Sentinel logo: a watchful eye of fire on a tower" width="160" height="160"></p>
 
 # Sentinel
 
