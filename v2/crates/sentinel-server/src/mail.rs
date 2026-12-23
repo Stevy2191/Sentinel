@@ -97,6 +97,11 @@ impl Mailer {
     }
 }
 
+/// Whether a value is a sender address, such as `Sentinel <a@example.org>`.
+pub(crate) fn is_address(value: &Value) -> bool {
+    value.as_str().is_some_and(|s| s.parse::<Mailbox>().is_ok())
+}
+
 async fn text(settings: &Settings, key: &str) -> Result<Option<String>, MailError> {
     let def = SettingDef::find(key).ok_or_else(|| MailError::Settings(format!("{key} is not registered")))?;
     let v = settings
@@ -110,8 +115,9 @@ async fn text(settings: &Settings, key: &str) -> Result<Option<String>, MailErro
     })
 }
 
-const NOT_SET_UP: &str = "Email is not set up. Set the mail server (smtp.host) and the sender \
-                          (smtp.from) in the settings.";
+/// What to do before email works.
+pub(crate) const NOT_SET_UP: &str = "Email is not set up. Set the mail server and the sender in \
+                          Admin > Settings.";
 
 async fn send_smtp(settings: &Settings, to: Mailbox, email: &Email) -> Result<(), MailError> {
     let host = text(settings, "smtp.host")

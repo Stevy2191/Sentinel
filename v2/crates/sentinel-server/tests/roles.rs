@@ -768,3 +768,151 @@ async fn only_user_managers_manage_users() -> Result<()> {
     }
     Ok(())
 }
+
+/// The settings pages: values, secrets, all or nothing, and who may change
+/// what.
+#[tokio::test]
+async fn settings_are_changed_together_and_secrets_stay_secret() -> Result<()> {
+    let Some(db) = TestDb::migrated().await? else {
+        return Ok(());
+    };
+    let (state, outbox) = state(&db).await?;
+    let (_, mut noc) = admin(&state).await?;
+    let path = "/api/v2/settings";
+    let find = |r: &Reply, key: &str| {
+        r.body
+            .as_array()
+            .and_then(|a| a.iter().find(|s| s["key"] == key).cloned())
+            .unwrap_or_default()
+    };
+
+    let r = noc.send("GET", path, None).await?;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    assert_eq!(find(&r, "smtp.port")["value"], 587);
+    assert_eq!(find(&r, "smtp.port")["max"], 65_535);
+    assert_eq!(find(&r, "smtp.password")["set"], false);
+
+    // One wrong value: nothing is saved, and every reason is given.
+    let r = noc
+        .send(
+            "PUT",
+            path,
+            Some(json!({"changes": {
+                "general.server_name": "HQ monitor", "smtp.from": "nobody", "smtp.port": 0,
+            }})),
+        )
+        .await?;
+    assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", r.body);
+    let fields = r.body["error"]["fields"].as_object().map(serde_json::Map::len);
+    assert_eq!(fields, Some(2), "{}", r.body);
+    let r = noc.send("GET", path, None).await?;
+    assert_eq!(find(&r, "general.server_name")["value"], "Sentinel");
+
+    let r = noc
+        .send(
+            "PUT",
+            path,
+            Some(json!({"changes": {
+                "general.server_name": "HQ monitor", "smtp.host": "mail.example.org",
+                "smtp.from": "Sentinel <sentinel@example.org>", "smtp.password": "mail secret 123",
+                "look.theme": "light",
+            }})),
+        )
+        .await?;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    assert_eq!(find(&r, "smtp.password")["set"], true);
+    assert!(!r.body.to_string().contains("mail secret"), "{}", r.body);
+    let me = noc.send("GET", "/api/v2/auth/me", None).await?;
+    assert_eq!(
+        me.body["server"],
+        json!({"name": "HQ monitor", "theme": "light", "fun": true})
+    );
+
+    // The saved password is not sent to another server, or in the clear.
+    for change in [
+        json!({"smtp.host": "mail.example.net"}),
+        json!({"smtp.security": "none"}),
+    ] {
+        let r = noc.send("PUT", path, Some(json!({"changes": change}))).await?;
+        assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", r.body);
+        assert!(r.body["error"]["fields"]["smtp.password"].is_string());
+    }
+    // Saving the same host again is no change, and none is recorded.
+    let count = "SELECT count(*) FROM config_changes WHERE object_type = 'setting'";
+    let before: i64 = sqlx::query_scalar(count).fetch_one(state.store.pool()).await?;
+    let r = noc
+        .send(
+            "PUT",
+            path,
+            Some(json!({"changes": {"smtp.host": "mail.example.org"}})),
+        )
+        .await?;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    let after: i64 = sqlx::query_scalar(count).fetch_one(state.store.pool()).await?;
+    assert_eq!(before, after);
+    // Empty goes back to the default.
+    let r = noc
+        .send(
+            "PUT",
+            path,
+            Some(json!({"changes": {"smtp.host": "", "smtp.password": null, "general.server_name": " "}})),
+        )
+        .await?;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    assert_eq!(find(&r, "smtp.host")["value"], Value::Null);
+    assert_eq!(find(&r, "smtp.password")["set"], false);
+    assert_eq!(find(&r, "general.server_name")["value"], "Sentinel");
+
+    let r = noc
+        .send(
+            "POST",
+            "/api/v2/settings/test-mail",
+            Some(json!({"to": "noc@example.org"})),
+        )
+        .await?;
+    assert_eq!(r.status, StatusCode::NO_CONTENT, "{}", r.body);
+    assert_eq!(outbox.lock().map(|o| o.len()).unwrap_or_default(), 1);
+
+    // Someone who only manages settings cannot redirect reset links.
+    let role = noc
+        .id(
+            "POST",
+            "/api/v2/roles",
+            json!({"name": "Settings", "permissions": ["settings.manage"]}),
+        )
+        .await?;
+    let id = account(&state, "helper").await?;
+    let r = noc
+        .send(
+            "PUT",
+            &format!("/api/v2/users/{id}/access"),
+            Some(json!({"role_id": role})),
+        )
+        .await?;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    let mut h = sign_in(&state, "helper").await?;
+    let r = h.send("GET", path, None).await?;
+    assert_eq!(find(&r, "smtp.host")["editable"], false);
+    assert_eq!(find(&r, "retention.metrics_raw_days")["editable"], true);
+    for (change, status) in [
+        (json!({"smtp.host": "mail.example.net"}), StatusCode::FORBIDDEN),
+        (
+            json!({"general.external_url": "https://other.example.net"}),
+            StatusCode::FORBIDDEN,
+        ),
+        (json!({"retention.metrics_raw_days": 14}), StatusCode::OK),
+        (json!({"no.such": 1}), StatusCode::UNPROCESSABLE_ENTITY),
+    ] {
+        let r = h.send("PUT", path, Some(json!({"changes": change}))).await?;
+        assert_eq!(r.status, status, "{change}: {}", r.body);
+    }
+    let r = h
+        .send(
+            "POST",
+            "/api/v2/settings/test-mail",
+            Some(json!({"to": "a@example.org"})),
+        )
+        .await?;
+    assert_eq!(r.status, StatusCode::FORBIDDEN, "{}", r.body);
+    Ok(())
+}

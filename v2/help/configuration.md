@@ -57,6 +57,9 @@ over the variable.)
 | `SENTINEL_CONCURRENCY_HTTP` | `scheduler.concurrency_http` | Most website and certificate checks running at once (default 128) |
 | `SENTINEL_CONCURRENCY_DNS` | `scheduler.concurrency_dns` | Most DNS and domain expiry checks running at once (default 32) |
 
+Two more have no variable: `look.theme` (`dark`, `light` or `system`) and
+`look.fun` (jokes), under **Look** in [Settings](settings.md).
+
 ## The secret key
 
 Sentinel encrypts every password it stores (device logins, the mail

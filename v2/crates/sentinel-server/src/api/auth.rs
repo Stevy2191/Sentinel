@@ -706,6 +706,11 @@ pub async fn me(State(state): State<AppState>, session: SignedIn) -> Result<Json
         preferences: Preferences::load(&state.store, session.user.id)
             .await
             .map_err(ApiError::internal)?,
+        server: ServerLook {
+            name: setting(&state, "general.server_name").await?,
+            theme: setting(&state, "look.theme").await?,
+            fun: setting(&state, "look.fun").await?,
+        },
     }))
 }
 
@@ -750,6 +755,25 @@ pub struct MeView {
     pub access: AccessView,
     /// What they picked for themselves.
     pub preferences: Preferences,
+    /// The server's name, and the look for who picked nothing.
+    pub server: ServerLook,
+}
+
+/// What every signed-in page needs from the settings.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct ServerLook {
+    /// The server's name.
+    pub name: String,
+    /// Theme for people who picked none: `dark`, `light` or `system`.
+    pub theme: String,
+    /// Jokes, for people who did not choose.
+    pub fun: bool,
+}
+
+async fn setting<T: serde::de::DeserializeOwned>(state: &AppState, key: &str) -> Result<T, ApiError> {
+    let def = SettingDef::find(key).ok_or_else(|| ApiError::internal(format!("{key} is not registered")))?;
+    let value = state.settings.get(def).await.map_err(ApiError::internal)?;
+    serde_json::from_value(value).map_err(ApiError::internal)
 }
 
 /// A password change.

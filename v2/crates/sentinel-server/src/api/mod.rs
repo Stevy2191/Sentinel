@@ -23,6 +23,7 @@ pub mod request;
 pub mod rules;
 pub mod security;
 pub mod services;
+pub mod settings;
 pub mod setup;
 pub mod status;
 pub mod system;
@@ -163,6 +164,9 @@ pub struct AppState {
         services::remove,
         services::new_push_token,
         system::read,
+        settings::list,
+        settings::change,
+        settings::test_mail,
         triggers::list,
         triggers::create,
         triggers::check,
@@ -311,6 +315,9 @@ pub struct AppState {
         crate::accounts::passkeys::PasskeyInfo,
         crate::accounts::mfa::MfaStatus,
         crate::accounts::mfa::TotpSetup,
+        settings::SettingView,
+        settings::SettingsChange,
+        settings::TestMailRequest,
         users::PermissionView,
         users::RoleRequest,
         users::AccessRequest,
@@ -369,6 +376,7 @@ pub struct AppState {
         (name = "hosts", description = "Hosts, their state and settings overridden on a host"),
         (name = "services", description = "The checks on a host: add, edit, pause and remove"),
         (name = "system", description = "Sentinel's own health"),
+        (name = "settings", description = "Server settings"),
         (name = "triggers", description = "Expressions over metrics that open and close problems"),
         (name = "push", description = "Pings from cron jobs, backups and scripts to their push checks (no sign-in: the URL token is the credential)"),
         (name = "setup", description = "First-run setup"),
@@ -406,6 +414,7 @@ pub fn routes() -> Router<AppState> {
         .nest("/services", services::routes())
         .nest("/triggers", triggers::routes())
         .nest("/system", system::routes())
+        .nest("/settings", settings::routes())
         .nest("/push", push::routes())
         .nest("/setup", setup::routes())
         .nest("/live", live::routes())

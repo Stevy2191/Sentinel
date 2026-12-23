@@ -1,0 +1,153 @@
+import { useState } from 'react'
+import { useQuery } from '@tanstack/react-query'
+import { Link } from 'react-router'
+import { api } from '../api/client'
+import type { EffectiveSetting } from '../api/types'
+import { settingName, settingText } from '../inventory/settings'
+import { SettingCheck, SettingNumber, SettingSecret, SettingSelect, SettingText } from '../settings/fields'
+import type { SettingsForm } from '../settings/form'
+import { SettingsPage } from '../settings/SettingsPage'
+import { TestMail } from '../settings/TestMail'
+import { Button, Card } from '../ui'
+
+const RETENTION = [
+  ['retention.metrics_raw_days', 'Every measurement'],
+  ['retention.metrics_5m_days', '5-minute averages'],
+  ['retention.metrics_1h_days', 'Hourly averages'],
+  ['retention.state_history_days', 'State changes'],
+] as const
+const CONCURRENCY = [
+  ['scheduler.concurrency_icmp', 'Pings'],
+  ['scheduler.concurrency_tcp', 'Port checks'],
+  ['scheduler.concurrency_http', 'Website and certificate checks'],
+  ['scheduler.concurrency_dns', 'DNS and domain checks'],
+] as const
+const MAIL = ['smtp.host', 'smtp.port', 'smtp.security', 'smtp.username', 'smtp.password', 'smtp.from']
+const KEYS = ['general.server_name', 'general.external_url', 'look.theme', 'look.fun', ...MAIL, ...RETENTION.map(([k]) => k), ...CONCURRENCY.map(([k]) => k)]
+
+/** Everything about the server itself, on one page. */
+export function Settings() {
+  return (
+    <SettingsPage title="Settings" detail="Everything about this server, on one page." keys={KEYS}>
+      {(form) => (
+        <>
+          <div className="grid items-start gap-4 xl:grid-cols-2">
+            <div className="space-y-4">
+              <Card title="General">
+                <div className="space-y-4">
+                  <SettingText form={form} of="general.server_name" label="Server name" help="In the browser tab and in messages." />
+                  <SettingText
+                    form={form}
+                    of="general.external_url"
+                    type="url"
+                    label="Address people use"
+                    placeholder="https://monitor.example.org"
+                    help="For links in emails. Passkeys belong to the name in it: after a change, people add theirs again."
+                  />
+                </div>
+              </Card>
+              <Mail form={form} />
+            </div>
+            <div className="space-y-4">
+              <Card title="How long data is kept" detail="In days">
+                <div className="grid gap-4 sm:grid-cols-2">
+                  {RETENTION.map(([key, label]) => (
+                    <SettingNumber key={key} form={form} of={key} label={label} />
+                  ))}
+                </div>
+                <p className="mt-3 text-sm text-muted">Daily averages, problems and the audit log are kept for good.</p>
+              </Card>
+              <Card title="Look">
+                <div className="space-y-4">
+                  <SettingSelect
+                    form={form}
+                    of="look.theme"
+                    label="Theme for everyone"
+                    help="People can pick their own in Your profile."
+                    options={[
+                      { value: 'dark', label: 'Dark' },
+                      { value: 'light', label: 'Light' },
+                      { value: 'system', label: 'Follow each computer' },
+                    ]}
+                  />
+                  <SettingCheck form={form} of="look.fun" label="Jokes" help="In loading messages and other harmless places. Never in problems, alerts or reports. People can pick for themselves." />
+                </div>
+              </Card>
+              <Defaults />
+            </div>
+          </div>
+          <details className="rounded-xl border border-line bg-surface p-5">
+            <summary className="cursor-pointer font-semibold">Advanced</summary>
+            <h3 className="mt-4 text-sm font-medium">Most checks running at once</h3>
+            <p className="mb-3 mt-1 text-sm text-muted">Raise one only when System health shows checks running late.</p>
+            <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+              {CONCURRENCY.map(([key, label]) => (
+                <SettingNumber key={key} form={form} of={key} label={label} />
+              ))}
+            </div>
+          </details>
+        </>
+      )}
+    </SettingsPage>
+  )
+}
+
+function Mail({ form }: { form: SettingsForm }) {
+  const [testing, setTesting] = useState(false)
+  const mayTest = form.setting('smtp.host')?.editable
+  return (
+    <Card title="Mail" detail="For invitations and forgotten passwords" actions={mayTest && form.setting('smtp.host')?.value ? <Button size="sm" onClick={() => setTesting(true)}>Send a test…</Button> : undefined}>
+      <div className="space-y-4">
+        <div className="grid gap-4 sm:grid-cols-[1fr_7rem]">
+          <SettingText form={form} of="smtp.host" label="Mail server" placeholder="mail.example.org" />
+          <SettingNumber form={form} of="smtp.port" label="Port" />
+        </div>
+        <SettingSelect
+          form={form}
+          of="smtp.security"
+          label="Encryption"
+          options={[
+            { value: 'starttls', label: 'STARTTLS (usually port 587)' },
+            { value: 'tls', label: 'TLS from the start (usually port 465)' },
+            { value: 'none', label: 'None (only for a relay on your own network)' },
+          ]}
+        />
+        <SettingText form={form} of="smtp.from" label="Sender" placeholder="Sentinel <sentinel@example.org>" />
+        <div className="grid gap-4 sm:grid-cols-2">
+          <SettingText form={form} of="smtp.username" label="User name" help="If the server wants one." />
+          <SettingSecret form={form} of="smtp.password" label="Password" />
+        </div>
+        {!mayTest && <p className="text-sm text-muted">Only an Administrator can change the mail server and the address people use, because password reset links go through them.</p>}
+      </div>
+      {testing && <TestMail onClose={() => setTesting(false)} />}
+    </Card>
+  )
+}
+
+/** What every host starts from. Shown here, changed on the folder. */
+function Defaults() {
+  const settings = useQuery({ queryKey: ['folders', 1, 'settings'], queryFn: ({ signal }) => api<EffectiveSetting[]>('GET', '/folders/1/settings', undefined, signal), staleTime: 60_000 })
+  if (!settings.data) return null
+  return (
+    <Card
+      title="What every host starts from"
+      actions={
+        <Link to="/config/folders" className="text-brand hover:underline">
+          Change on All hosts
+        </Link>
+      }
+    >
+      <dl className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-4 gap-y-2 text-sm">
+        {settings.data
+          .filter((s) => s.key !== 'web.link')
+          .map((s) => (
+            <div key={s.key} className="contents">
+              <dt className="text-muted">{settingName(s.key)}</dt>
+              <dd>{settingText(s.key, s.value).replaceAll('_', ' ')}</dd>
+            </div>
+          ))}
+      </dl>
+      <p className="mt-3 text-sm text-muted">Folders, rules and single hosts can differ.</p>
+    </Card>
+  )
+}

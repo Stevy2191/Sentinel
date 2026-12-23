@@ -40,10 +40,31 @@ Admin-facing reference: `v2/help/configuration.md`. Code:
 - Secret settings are stored as `{"sealed": "<base64>"}` and only read via
   `get_secret` / written via `set_secret`; `get`/`set` refuse them
   (`SettingsError::Misuse`). The UI shows "set" via `is_secret_set`.
+- `set_many` (the API's way) saves several or none, collects every wrong
+  value (`SettingsError::Several`), skips values that stay the same, and
+  stores the default for `null` or empty text. It refuses a new
+  `smtp.host`, or `smtp.security = none`, without the password in the same
+  request: a saved password goes only to the server it was typed for.
+- `SettingDef::admin_only`: `general.external_url` and `smtp.*`. Reset links
+  go through them, so *Manage settings* alone is not enough.
 - A test fails if a registry key or env var is missing from
   `help/configuration.md`.
 - `set`, `set_secret` and `reset` take the `Actor` and `Origin` and record
   the change (see `audit-log.md`).
+
+### API and pages
+
+`GET`/`PUT /api/v2/settings` and `POST /settings/test-mail`
+(`src/api/settings.rs`). Reads need `settings.manage`; changes a recent
+second step too. A secret's `value` is always null, `set` says whether it
+has one. `GET /auth/me` gives every signed-in page the server's name and
+default look (`server`).
+
+`web/src/settings/`: `form.ts` (`useSettingsForm`, one Save per page, sends
+only changes; unit tested), `fields.tsx` (a control per kind),
+`SettingsPage` (the frame). A new setting needs a `SettingDef`, a line in
+the help and a field on `pages/Settings.tsx` or `pages/Authentication.tsx`.
+Browser tests: `e2e/settings.changes.spec.ts`.
 
 ## Secrets at rest
 
