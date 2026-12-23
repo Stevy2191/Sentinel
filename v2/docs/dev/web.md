@@ -15,6 +15,11 @@ so the made-up hosts are never probed. Sign-in details are written to
 `web/e2e/.state/demo.json`. The demo data is `web/e2e/seed.ts`; it goes
 through the API, so it also exercises it. Add to it what a new page needs.
 
+The README's screenshots (`docs/screenshots`) are taken from this demo at
+1440 x 900, scale 2. Pages that are not built yet are design previews in
+`docs/screenshots/previews`; when one is built, take a real screenshot, move
+it to the README's Screenshots table and delete the preview.
+
 ## Checks
 
 ```
