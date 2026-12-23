@@ -48,6 +48,13 @@ host, then of the service), then `check_status`, else pending. The order in
 `HOST_STATES` and `SERVICE_STATES` is worst first and is what `sort=state`
 uses.
 
+`tag` is resolved in Rust (`tags::hosts_with`), because a tag can come from
+a folder; the SQL gets the host ids. `group` puts a group's rows together
+and adds `group_total` to each row; with the usual order the group with the
+worst row comes first. `/status/hosts.csv` and `services.csv` take the same
+parameters, without paging. `crate::csv` quotes cells and defuses formulas:
+outputs and names come from devices.
+
 In the web app:
 
 | Piece | What |
@@ -56,7 +63,9 @@ In the web app:
 | `listQuery(state)` | The same as the API's query string |
 | `DataTable` | Fills its height, skeleton, errors, count, paging; cards on phones. Short lists that are all in the page use `ui/Table` |
 | `ColumnPicker`, `useHiddenColumns` | Hidden columns, per browser |
-| `SearchFilter`, `SelectFilter`, `SiteFilter` | The filter row |
+| `SearchFilter`, `SelectFilter`, `SiteFilter`, `TagFilter` | The filter row |
+| `DataTable`'s `groupOf`, `selection`, `actions` | Headings between rows, tick boxes, footer buttons |
+| `web/src/inventory/` | `useFolders`, `useTagGroups`, `SETTINGS` (names of inherited settings), `parseLabels`, `BulkEditDialog` |
 | `SavedViews` | A view is the address's query string under a name. A new list page adds its name to `PAGES` in `api/views.rs` |
 | `StateBadge`, `ServiceCounts` | States as icon, word and color (`status/states.ts`) |
 | `HoverGraph` | The last 24 hours of a check beside whatever it wraps. One line per graph, so no series needs its own color |
@@ -72,6 +81,5 @@ is how the browser tests make a host go down.
 
 ## Not here yet
 
-Grouping, bulk edit, CSV export and the device web page link come with E4;
-host and service pages (where names will lead) with E5. Views are personal;
+Host and service pages (where names will lead) come with E5 and E6. Views are personal;
 sharing one is sending its address.

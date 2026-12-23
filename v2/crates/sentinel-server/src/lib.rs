@@ -7,6 +7,7 @@ pub mod api;
 pub mod api_tokens;
 pub mod bulk;
 pub mod config;
+pub mod csv;
 pub mod folders;
 pub mod host_groups;
 pub mod hosts;

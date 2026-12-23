@@ -256,6 +256,36 @@ pub async fn resolved(conn: &mut PgConnection) -> Result<HashMap<(i64, i64), i64
     Ok(out)
 }
 
+/// The hosts that have one of these choices in every tag group the choices
+/// are from: "server or hypervisor, and critical". An unknown choice matches
+/// nothing.
+pub async fn hosts_with(conn: &mut PgConnection, choices: &[i64]) -> Result<Vec<i64>, TagError> {
+    let snap = Snapshot::load(conn, None).await?;
+    let mut wanted: HashMap<i64, Vec<i64>> = HashMap::new();
+    for id in choices {
+        let Some(c) = snap.choice(*id) else {
+            return Ok(Vec::new());
+        };
+        wanted.entry(c.group_id).or_default().push(*id);
+    }
+    let groups: Vec<_> = snap
+        .groups
+        .iter()
+        .filter_map(|g| Some((g, wanted.get(&g.id)?)))
+        .collect();
+    Ok(hosts::list(conn)
+        .await?
+        .into_iter()
+        .filter(|h| {
+            groups.iter().all(|(g, ids)| {
+                snap.resolve(h.id, h.folder_id, g)
+                    .is_some_and(|(choice, _)| ids.contains(&choice))
+            })
+        })
+        .map(|h| h.id)
+        .collect())
+}
+
 /// Resolved tags of several hosts, `(host id, folder id)`, in every group
 /// (bulk edit's preview). Groups without a value are left out.
 pub(crate) async fn resolved_views(

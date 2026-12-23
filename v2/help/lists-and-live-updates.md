@@ -36,6 +36,10 @@ last looked at. Click a host's name to see its services.
 - **Search** looks at names and addresses; on Hosts also at labels.
 - **State**, **Kind** and **Site** narrow the list. A site includes
   everything in the folders below it.
+- **Tags** shows hosts with certain [tags](tags-and-labels.md), such as
+  every switch in the test environment.
+- **Group by** puts rows under headings. Hosts are grouped by site, the site
+  with the worst problem first; services can be grouped by host or site.
 - Click a column's name to sort by it, again to turn the order around, and
   once more to go back to "worst first".
 - **Columns** picks what the list shows, in this browser.
@@ -45,6 +49,18 @@ a time; use **Next** for more.
 
 The filters are in the page's address. Bookmark it, or send it to a
 colleague; they see the same list, limited to the sites they have access to.
+
+## Doing something with the list
+
+- Click a host's **address** to open the device's own web page in a new
+  tab. Where it leads is the **Device web page** setting (see
+  [Thresholds and settings](thresholds-and-settings.md)).
+- **Bulk edit** changes the hosts you tick: folder, tags, labels and
+  settings, after a preview. Tick the box at the top for the whole page,
+  then **Select all** for everything that matches. See
+  [Bulk edit and Clone host](bulk-edit-and-clone.md).
+- **Export CSV** downloads everything that matches, on all pages, for a
+  spreadsheet. Times in the file are in UTC.
 
 ## Saved views
 

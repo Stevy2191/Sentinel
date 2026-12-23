@@ -34,6 +34,10 @@ export interface HostStatus {
   output: string
   services: ServiceCounts
   labels: string[]
+  /** The device's own web page. */
+  web_link: string | null
+  /** Rows in its group on all pages, when grouped. */
+  group_total: number | null
 }
 
 export interface ServiceStatus {
@@ -47,6 +51,7 @@ export interface ServiceStatus {
   since: string | null
   last_check: string | null
   output: string
+  group_total: number | null
 }
 
 export interface GraphData {

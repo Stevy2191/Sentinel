@@ -1,4 +1,5 @@
 export { Button, type ButtonProps } from './Button'
+export { buttonClass, type ButtonVariant } from './button-class'
 export { Popover, type PopoverProps } from './Popover'
 export { Modal, type ModalProps } from './Modal'
 export { Tabs, type TabItem, type TabsProps } from './Tabs'

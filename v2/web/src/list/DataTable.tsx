@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import { Fragment, type ReactNode } from 'react'
 import { ErrorState } from '../feedback/ErrorState'
 import { Button, Checkbox, Popover, cx, type SortState } from '../ui'
 import { PAGE_SIZE } from './list-state'
@@ -14,6 +14,20 @@ export interface DataColumn<T> {
   fixed?: boolean
   /** Tailwind classes for the cells, such as a width. */
   className?: string
+}
+
+export interface RowGroup {
+  key: number | string
+  name: ReactNode
+  /** Rows in it, on all pages. */
+  total: number | null
+}
+
+export interface Selection {
+  selected: ReadonlySet<number>
+  onChange: (selected: ReadonlySet<number>) => void
+  /** Names a row's box for screen readers. */
+  nameOf: (key: number) => string
 }
 
 export interface DataTableProps<T> {
@@ -34,6 +48,12 @@ export interface DataTableProps<T> {
   onRetry: () => void
   /** The rows on screen belong to the filters before these. */
   stale?: boolean
+  /** Rows under headings: which one a row belongs to. The server keeps them together. */
+  groupOf?: (row: T) => RowGroup
+  /** Lets people tick rows. */
+  selection?: Selection
+  /** Buttons at the right of the footer. */
+  actions?: ReactNode
   /** Nothing matches: say why, and what to do. */
   empty: ReactNode
 }
@@ -44,7 +64,7 @@ export interface DataTableProps<T> {
  * cards on a phone. For short lists that are all in the page, use `Table`.
  */
 export function DataTable<T>(props: DataTableProps<T>) {
-  const { columns, hidden, rows, total, page, onPage, error, onRetry, stale, empty, label, noun } = props
+  const { columns, hidden, rows, total, page, onPage, error, onRetry, stale, empty, label, noun, actions } = props
   const narrow = useNarrow()
   const shown = columns.filter((c) => c.fixed || !hidden.includes(c.key))
   // Rows already on screen stay there when an update fails; the note in the
@@ -94,17 +114,43 @@ export function DataTable<T>(props: DataTableProps<T>) {
               </Button>
             </nav>
           )}
+          {actions}
         </div>
       </footer>
     </div>
   )
 }
 
-function Rows<T>({ columns, rows, rowKey, label, sort, onSort }: DataTableProps<T>) {
+function Rows<T>({ columns, rows, rowKey, label, sort, onSort, groupOf, selection }: DataTableProps<T>) {
+  const keys = rows?.map(rowKey) ?? []
+  const all = keys.length > 0 && keys.every((k) => selection?.selected.has(k))
+  const some = keys.some((k) => selection?.selected.has(k))
+  const pick = (which: number[], on: boolean) => {
+    const next = new Set(selection?.selected)
+    for (const k of which) {
+      if (on) next.add(k)
+      else next.delete(k)
+    }
+    selection?.onChange(next)
+  }
   return (
     <table className="w-full border-collapse text-sm" aria-label={label}>
       <thead className="sticky top-0 z-10 bg-raised">
         <tr>
+          {selection && (
+            <th scope="col" className="w-10 border-b border-line pl-4">
+              <input
+                type="checkbox"
+                aria-label="Select every row on this page"
+                checked={all}
+                ref={(el) => {
+                  if (el) el.indeterminate = some && !all
+                }}
+                onChange={() => pick(keys, !all)}
+                className="h-4 w-4 align-middle accent-brand"
+              />
+            </th>
+          )}
           {columns.map((c) => {
             const active = sort?.key === c.key
             return (
@@ -131,14 +177,28 @@ function Rows<T>({ columns, rows, rowKey, label, sort, onSort }: DataTableProps<
       </thead>
       <tbody>
         {rows
-          ? rows.map((row) => (
-              <tr key={rowKey(row)} className="border-b border-line/60 hover:bg-raised/40">
+          ? rows.map((row, i) => (
+              <Fragment key={rowKey(row)}>
+              {groupOf && <GroupRow group={groupOf(row)} above={i > 0 ? groupOf(rows[i - 1]!) : undefined} span={columns.length + (selection ? 1 : 0)} />}
+              <tr className={cx('border-b border-line/60 hover:bg-raised/40', selection?.selected.has(rowKey(row)) && 'bg-nav-active/30')}>
+                {selection && (
+                  <td className="pl-4">
+                    <input
+                      type="checkbox"
+                      aria-label={`Select ${selection.nameOf(rowKey(row))}`}
+                      checked={selection.selected.has(rowKey(row))}
+                      onChange={(e) => pick([rowKey(row)], e.target.checked)}
+                      className="h-4 w-4 align-middle accent-brand"
+                    />
+                  </td>
+                )}
                 {columns.map((c) => (
                   <td key={c.key} className={cx('px-4 py-2', c.className)}>
                     {c.render(row)}
                   </td>
                 ))}
               </tr>
+              </Fragment>
             ))
           : Array.from({ length: 12 }, (_, i) => (
               <tr key={i} className="border-b border-line/60">
@@ -151,6 +211,19 @@ function Rows<T>({ columns, rows, rowKey, label, sort, onSort }: DataTableProps<
             ))}
       </tbody>
     </table>
+  )
+}
+
+/** The heading above a group's first row (and at the top of each page). */
+function GroupRow({ group, above, span }: { group: RowGroup; above: RowGroup | undefined; span: number }) {
+  if (group.key === above?.key) return null
+  return (
+    <tr className="border-b border-line/60 bg-raised/30">
+      <th scope="colgroup" colSpan={span} className="px-4 py-2 text-left font-semibold">
+        {group.name}
+        {group.total !== null && <span className="ml-3 font-normal tabular-nums text-muted">{group.total.toLocaleString('en-US')}</span>}
+      </th>
+    </tr>
   )
 }
 

@@ -115,6 +115,8 @@ pub struct AppState {
         live::live,
         status::hosts,
         status::services,
+        status::hosts_csv,
+        status::services_csv,
         status::host_graph,
         status::service_graph,
         views::list,
