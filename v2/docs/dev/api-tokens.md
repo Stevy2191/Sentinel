@@ -67,6 +67,12 @@ which Sentinel never allows.
 | `POST /tokens` | a session with a recent second step | `{name, scope, expires_in_days}` → 201 `{token, ...}` |
 | `DELETE /tokens/{id}` | owner, administrators; a token only itself | 204; someone else's is 404 |
 
+## The page
+
+`web/src/pages/Tokens.tsx` with `web/src/tokens/`. Administrators get
+`?all=true`. The new token lives only in the dialog that shows it
+(`gcTime: 0`). Browser test: `e2e/tokens.changes.spec.ts`.
+
 ## Audit
 
 `api_token.create` (name, scope, days, owner) and `api_token.revoke`.

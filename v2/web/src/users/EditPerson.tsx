@@ -12,7 +12,7 @@ import { useFolders } from '../inventory/queries'
 import { Button, Checkbox, Modal, TextInput, useToast } from '../ui'
 import { accessBody, accessProblem, sameIds, type AccessDraft, type Person, type Role } from './access'
 import { AccessFields } from './AccessFields'
-import { Confirm } from './Confirm'
+import { Confirm } from '../feedback/Confirm'
 
 interface EditPersonProps {
   person: Person

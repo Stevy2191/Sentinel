@@ -6,8 +6,8 @@ import { ErrorState } from '../feedback/ErrorState'
 import { Time } from '../time/Time'
 import { Button, Select } from '../ui'
 import { personMatches, useInvitations, usePeople, type Invitation, type Person, type Role } from './access'
-import { Chip } from './Chip'
-import { Confirm } from './Confirm'
+import { Chip } from '../ui/Chip'
+import { Confirm } from '../feedback/Confirm'
 
 const SOURCE = { local: 'Local', ad: 'Active Directory', entra: 'Microsoft' }
 

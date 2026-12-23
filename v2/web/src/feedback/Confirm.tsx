@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { FormError } from '../feedback/FormError'
+import { FormError } from './FormError'
 import { Button, Modal } from '../ui'
 
 interface ConfirmProps {

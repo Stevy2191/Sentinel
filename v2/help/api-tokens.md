@@ -6,12 +6,13 @@ without breaking the others.
 
 ## Making a token
 
-On your **API tokens** page, choose **New token**, then:
+In **Admin > API tokens**, choose **+ New token**, then:
 
 - **Name:** what it is for, such as `backup script`.
-- **Scope:** what it may do (below).
-- **Expires in:** 1 to 365 days (90 if you do not choose). Every token
-  expires; make a new one before then.
+- **What it may do** (below).
+- **Works for:** 7 days to a year (90 days if you do not choose). Every
+  token expires; make a new one before then. The list says so when one has
+  two weeks or less left.
 
 Sentinel asks you to confirm with your second step first, then shows the
 token **once**. Copy it into your script's secret store right away:
@@ -21,13 +22,13 @@ somewhere it should not be.
 
 You can have up to 25 working tokens.
 
-## Scopes
+## What a token may do
 
-| Scope | The token can |
+| Choice | The token can |
 | --- | --- |
-| **Read** (default) | Read what you can read. No changes of any kind |
-| **Write** | Do what you can do, except managing users, changing server settings and reading the audit log |
-| **Admin** | Do everything you can do |
+| **Read** (`read`, default) | Read what you can read. No changes of any kind |
+| **Read and change** (`write`) | Do what you can do, except managing users, changing server settings and reading the audit log |
+| **Everything** (`admin`) | Do everything you can do |
 
 A token **never does more than you can do now**. It works only in the
 sites you can see, and if your role changes, your tokens change with it at

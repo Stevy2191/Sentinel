@@ -5,9 +5,11 @@
 
 ## What it shows
 
-- **Checks per second** and **results per minute** over the last minute.
-- **Monitored:** how many hosts, services and triggers are switched on.
-- **Components:** each part of Sentinel with a state and one line of
+- **Checks per second** and **results per minute** over the last minute,
+  and how many hosts and services are switched on.
+- **Checks start late by:** 95 of 100 checks start with less delay than
+  this. Under 10 seconds is fine.
+- **Parts:** each part of Sentinel with a state and one line of
   detail.
 
   | Part | What "Slow" means |
