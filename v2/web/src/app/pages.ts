@@ -37,7 +37,7 @@ export const PAGES: PageDef[] = [
   { path: '/admin/settings', title: 'Settings', group: 'Admin', help: 'configuration', permission: 'settings.manage' },
   { path: '/help', title: 'Help wiki', group: 'Help', help: 'getting-around', load: async () => (await import('../pages/HelpHome')).HelpHome },
   { path: '/help/:article', title: 'Article', parent: '/help', help: 'getting-around', load: async () => (await import('../pages/HelpArticlePage')).HelpArticlePage },
-  { path: '/profile', title: 'Your profile', help: 'signing-in' },
+  { path: '/profile', title: 'Your profile', help: 'your-profile', load: async () => (await import('../pages/Profile')).Profile },
 ]
 
 /** What the shell knows about the current route (react-router `handle`). */

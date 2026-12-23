@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test'
+import { expect, test } from './test'
 
 test.describe('app shell', () => {
   test('lists the pages, opens one, and says where you are', async ({ page }) => {

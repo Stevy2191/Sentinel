@@ -343,6 +343,32 @@ pub async fn add_breached(conn: &mut PgConnection, hashes: &[[u8; 20]]) -> Resul
 }
 
 impl Store {
+    /// What the user picked for themselves (a JSON object).
+    pub async fn preferences(&self, user_id: i64) -> Result<serde_json::Value, StoreError> {
+        let row = sqlx::query_scalar!("SELECT preferences FROM users WHERE id = $1", user_id)
+            .fetch_optional(self.pool())
+            .await?;
+        Ok(row.unwrap_or_else(|| serde_json::json!({})))
+    }
+
+    /// Merges `change` into the user's preferences; returns all of them.
+    /// Keys set to null are removed.
+    pub async fn change_preferences(
+        &self,
+        user_id: i64,
+        change: &serde_json::Value,
+    ) -> Result<serde_json::Value, StoreError> {
+        let row = sqlx::query_scalar!(
+            r#"UPDATE users SET preferences = jsonb_strip_nulls(preferences || $2)
+               WHERE id = $1 RETURNING preferences"#,
+            user_id,
+            change
+        )
+        .fetch_optional(self.pool())
+        .await?;
+        Ok(row.unwrap_or_else(|| serde_json::json!({})))
+    }
+
     /// Whether the offline list has this SHA-1.
     pub async fn is_breached_offline(&self, sha1: &[u8; 20]) -> Result<bool, StoreError> {
         let found = sqlx::query_scalar!(

@@ -1,0 +1,56 @@
+# Your profile
+
+Open it from your name at the top right. It has what you can choose for
+yourself, how you sign in, and where you are signed in. Your choices are
+kept on the server, so they follow you to every browser.
+
+## What you can choose
+
+- **Time zone**: every time in Sentinel shows in it. Leave it on **Use the
+  server's** unless you work somewhere else.
+- **Start page**: opens after you sign in. If you followed a link to a
+  page, you get that page instead.
+- **Theme**: dark, light, or whatever your computer uses. It is also in
+  the menu under your name.
+- **Jokes**: small ones in loading messages and other harmless places.
+  They never appear in problems, alerts or reports.
+
+Choose **Save** when you are done. If you leave the page with unsaved
+changes, Sentinel asks first.
+
+Your name, email and role are changed by an administrator (see
+[Users, roles and sites](users-and-roles.md)).
+
+## Password
+
+**Change** asks for your current password. You stay signed in here and are
+signed out everywhere else. Accounts from Active Directory or Microsoft
+change their password there. See
+[Local accounts and passwords](local-accounts.md).
+
+## Authenticator app and recovery codes
+
+- **Replace** (a new phone, for example) shows a new QR code. The app you
+  use now keeps working until you enter a code from the new one, so you
+  cannot lock yourself out halfway. Your recovery codes stay the same.
+- **New codes** makes 10 new recovery codes; the old ones stop working.
+  Do this when only a few are left.
+
+See [Two-step sign-in](two-step-sign-in.md).
+
+## Passkeys
+
+**Add** a passkey for each device you use, and **Remove** the ones you no
+longer have. See [Passkeys](passkeys.md).
+
+## Signed in on
+
+Every browser you are signed in on, with its address and when it was last
+used. **Sign out** ends one of them; **Sign out others** ends all but this
+one. Do that if you left yourself signed in somewhere or do not recognize
+one, and then change your password.
+
+## Confirm it's you
+
+Changing how you sign in is sensitive, so Sentinel asks for your second
+step again if you last used it more than 5 minutes ago.

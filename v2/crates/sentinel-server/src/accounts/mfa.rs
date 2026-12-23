@@ -151,6 +151,77 @@ impl Accounts {
         Ok(Some(codes))
     }
 
+    /// Starts adding or replacing the authenticator app of a signed-in user
+    /// (the caller asks for a recent second step first). The current app
+    /// keeps working until [`Self::confirm_authenticator_change`].
+    pub async fn begin_authenticator_change(&self, user: &User) -> Result<TotpSetup, AccountError> {
+        let secret = Zeroizing::new(totp::new_secret().map_err(|e| AccountError::Random(e.to_string()))?);
+        let sealed = self
+            .settings
+            .keys()
+            .seal(&context(user.id), secret.as_slice())
+            .map_err(|e| AccountError::Random(e.to_string()))?;
+        let mut tx = self.store.pool().begin().await.map_err(StoreError::from)?;
+        users::lock(&mut tx, user.id).await?;
+        if !mfa::begin_replacement(&mut tx, user.id, &sealed).await? {
+            mfa::begin_totp(&mut tx, user.id, &sealed).await?;
+        }
+        tx.commit().await.map_err(StoreError::from)?;
+        let b32 = totp::base32(secret.as_slice());
+        Ok(TotpSetup {
+            otpauth_uri: totp::otpauth_uri("Sentinel", &user.username, &b32),
+            secret: b32,
+        })
+    }
+
+    /// Puts the new authenticator app in use, given a code from it. False
+    /// if the code is wrong or none was started. Recovery codes stay.
+    pub async fn confirm_authenticator_change(
+        &self,
+        user: &User,
+        code: &str,
+        origin: &Origin,
+    ) -> Result<bool, AccountError> {
+        let mut tx = self.store.pool().begin().await.map_err(StoreError::from)?;
+        users::lock(&mut tx, user.id).await?;
+        let replacement = mfa::replacement(&mut tx, user.id).await?;
+        let replaced = replacement.is_some();
+        let sealed = match replacement {
+            Some(sealed) => sealed,
+            None => match mfa::totp(&mut tx, user.id).await?.filter(|t| !t.confirmed) {
+                Some(record) => record.secret_sealed,
+                None => return Ok(false),
+            },
+        };
+        let secret = self.open_secret(user.id, &sealed)?;
+        let Some(step) = totp::matching_step(&secret, code, totp::now_unix()) else {
+            return Ok(false);
+        };
+        let step = i64::try_from(step).unwrap_or(i64::MAX);
+        let done = if replaced {
+            mfa::confirm_replacement(&mut tx, user.id, step).await?
+        } else {
+            mfa::confirm_totp(&mut tx, user.id, step).await?
+        };
+        if !done {
+            return Ok(false);
+        }
+        audit::audit(
+            &mut tx,
+            &Actor::user(user.id, &user.username),
+            origin,
+            &AuditEvent {
+                action: "auth.mfa_enrolled",
+                outcome: Outcome::Success,
+                target: Some(("user", &user.id.to_string())),
+                detail: json!({ "method": "authenticator", "replaced": replaced }),
+            },
+        )
+        .await?;
+        tx.commit().await.map_err(StoreError::from)?;
+        Ok(true)
+    }
+
     /// Checks a second step. Wrong codes count toward a lockout of
     /// [`LOCK_SECONDS`] after [`LOCK_AFTER_MFA_FAILURES`] in a row; a code
     /// that was already used is refused. Every outcome is audited.

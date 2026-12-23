@@ -2,12 +2,11 @@ import { useState, type FormEvent } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate, useSearchParams } from 'react-router'
 import { ApiError, api } from '../api/client'
-import { fieldError } from '../api/field-error'
 import { ME_KEY } from '../api/query-client'
-import type { SetupStatus } from '../api/types'
+import type { Me, SetupStatus } from '../api/types'
 import { AuthLayout } from '../auth/AuthLayout'
-import { CodeInput } from '../auth/CodeInput'
 import { RecoveryCodes } from '../auth/RecoveryCodes'
+import { SecondStepForm } from '../auth/SecondStepForm'
 import { SecondStepSetup } from '../auth/SecondStepSetup'
 import { safeNext } from '../auth/session'
 import { checkPasskey, passkeysSupported } from '../auth/webauthn'
@@ -26,9 +25,15 @@ export function SignIn() {
 
   const done = async () => {
     await client.resetQueries({ queryKey: ME_KEY })
+    await navigate(await landing(), { replace: true })
+  }
+  const landing = async () => {
     // The first admin who left halfway goes back to the rest of setup.
     const setup = await api<SetupStatus>('GET', '/setup').catch(() => null)
-    await navigate(setup?.step === 'continue' ? '/setup' : safeNext(params.get('next')), { replace: true })
+    if (setup?.step === 'continue') return '/setup'
+    if (params.has('next')) return safeNext(params.get('next'))
+    const me = await client.fetchQuery({ queryKey: ME_KEY, queryFn: () => api<Me>('GET', '/auth/me') }).catch(() => null)
+    return safeNext(me?.preferences.start_page ?? null)
   }
   const restart = (why?: string) => {
     setNotice(why ?? null)
@@ -108,22 +113,6 @@ function Password({ notice, onNext, onDone }: { notice: string | null; onNext: (
 }
 
 function SecondStep({ onDone, onRestart }: { onDone: () => void; onRestart: (why?: string) => void }) {
-  const [recovery, setRecovery] = useState(false)
-  const [code, setCode] = useState('')
-  // The wait for the second step ends after 10 minutes, or after too many
-  // wrong codes: then it starts over with the password.
-  const failed = (e: Error) => {
-    if (e instanceof ApiError && e.status === 401 && e.code === 'unauthorized') onRestart('That took too long. Sign in again.')
-    setCode('')
-  }
-  const verify = useMutation({
-    mutationFn: (value: string) => api('POST', '/auth/mfa/verify', recovery ? { recovery_code: value } : { code: value }),
-    onSuccess: onDone,
-    onError: failed,
-  })
-  const passkey = useMutation({ mutationFn: () => checkPasskey('/auth/mfa/passkey'), onSuccess: onDone, onError: failed })
-  const error = fieldError(verify.error, 'code')
-
   return (
     <AuthLayout
       title="Second step"
@@ -133,55 +122,15 @@ function SecondStep({ onDone, onRestart }: { onDone: () => void; onRestart: (why
         </button>
       }
     >
-      <form
-        onSubmit={(e) => {
-          e.preventDefault()
-          passkey.reset()
-          verify.mutate(code)
+      <SecondStepForm
+        path="/auth/mfa/verify"
+        onDone={onDone}
+        onError={(e) => {
+          // The wait for the second step ends after 10 minutes, or after too
+          // many wrong codes: then it starts over with the password.
+          if (e instanceof ApiError && e.status === 401 && e.code === 'unauthorized') onRestart('That took too long. Sign in again.')
         }}
-        className="space-y-4"
-      >
-        {recovery ? (
-          <TextInput
-            key="recovery"
-            label="Recovery code"
-            autoFocus
-            autoComplete="off"
-            autoCapitalize="none"
-            spellCheck={false}
-            placeholder="xxxx-xxxx-xxxx-xxxx"
-            className="font-mono"
-            value={code}
-            onChange={(e) => setCode(e.target.value)}
-            error={error}
-            help="One of the codes you saved when you set up your second step. Each works once."
-          />
-        ) : (
-          <CodeInput key="app" autoFocus value={code} onChange={setCode} error={error} />
-        )}
-        <FormError error={verify.error ?? passkey.error} shown={['code']} />
-        <Button type="submit" variant="primary" className="w-full" busy={verify.isPending} disabled={recovery ? !code.trim() : code.length !== 6}>
-          Continue
-        </Button>
-        {passkeysSupported() && (
-          <Button className="w-full" busy={passkey.isPending} onClick={() => passkey.mutate()}>
-            Use a passkey
-          </Button>
-        )}
-        <p className="text-center text-sm">
-          <button
-            type="button"
-            onClick={() => {
-              setRecovery((r) => !r)
-              setCode('')
-              verify.reset()
-            }}
-            className="text-brand hover:underline"
-          >
-            {recovery ? 'Use the authenticator app' : 'Use a recovery code'}
-          </button>
-        </p>
-      </form>
+      />
     </AuthLayout>
   )
 }

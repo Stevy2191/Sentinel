@@ -484,3 +484,82 @@ async fn sensitive_actions_ask_for_a_recent_second_step() -> Result<()> {
     db.drop_db().await?;
     Ok(())
 }
+
+#[tokio::test]
+async fn the_authenticator_can_be_replaced_from_the_profile() -> Result<()> {
+    let Some(db) = TestDb::migrated().await? else {
+        return Ok(());
+    };
+    let state = setup(&db).await?;
+    let (old, recovery, full) = enroll(&state).await?;
+    let post = async |path: &str, cookie: &str, body: Option<Value>| {
+        api(&state, "POST", path, Some(cookie), body).await
+    };
+    const START: &str = "/api/v2/auth/authenticator";
+    const CONFIRM: &str = "/api/v2/auth/authenticator/confirm";
+
+    // Nothing was started yet.
+    let r = post(CONFIRM, &full, Some(json!({"code": code(&old, 1)}))).await?;
+    assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY);
+    let r = post(START, &full, None).await?;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    let new = base32_decode(r.body["secret"].as_str().unwrap_or_default());
+    assert_ne!(new, old);
+
+    // The old app works until the new one is confirmed.
+    let (_, pending) = sign_in(&state).await?;
+    let r = post(
+        "/api/v2/auth/mfa/verify",
+        &pending,
+        Some(json!({"code": code(&new, 0)})),
+    )
+    .await?;
+    assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY);
+    let r = post(
+        "/api/v2/auth/mfa/verify",
+        &pending,
+        Some(json!({"code": code(&old, 1)})),
+    )
+    .await?;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+
+    let r = post(CONFIRM, &full, Some(json!({"code": code(&old, 1)}))).await?;
+    assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY);
+    let r = post(CONFIRM, &full, Some(json!({"code": code(&new, 0)}))).await?;
+    assert_eq!(r.status, StatusCode::NO_CONTENT, "{}", r.body);
+    let (_, pending) = sign_in(&state).await?;
+    let r = post(
+        "/api/v2/auth/mfa/verify",
+        &pending,
+        Some(json!({"code": code(&old, 1)})),
+    )
+    .await?;
+    assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY);
+    let r = post(
+        "/api/v2/auth/mfa/verify",
+        &pending,
+        Some(json!({"code": code(&new, 1)})),
+    )
+    .await?;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    // Recovery codes were not replaced.
+    let (_, pending) = sign_in(&state).await?;
+    let r = post(
+        "/api/v2/auth/mfa/verify",
+        &pending,
+        Some(json!({"recovery_code": recovery[0]})),
+    )
+    .await?;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+
+    // Needs a recent second step.
+    sqlx::query("UPDATE sessions SET mfa_at = now() - interval '10 minutes'")
+        .execute(db.store.pool())
+        .await?;
+    let r = post(START, &full, None).await?;
+    assert_eq!(
+        (r.status, r.code()),
+        (StatusCode::FORBIDDEN, "mfa_step_up_required")
+    );
+    Ok(())
+}

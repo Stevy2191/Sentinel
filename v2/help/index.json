@@ -25,6 +25,7 @@
     ["bulk-edit-and-clone", "how-to"]
   ],
   "Accounts": [
+    ["your-profile", "how-to"],
     ["users-and-roles", "how-to"],
     ["local-accounts", "reference"],
     ["two-step-sign-in", "how-to"],

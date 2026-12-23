@@ -31,6 +31,16 @@ export interface Access {
 export interface Me {
   user: User
   access: Access
+  preferences: StoredPrefs
+}
+
+/** What the user picked for themselves; null is the default. */
+export interface StoredPrefs {
+  theme: 'dark' | 'light' | 'system' | null
+  time_zone: string | null
+  start_page: string | null
+  fun: boolean | null
+  closed_groups: string[] | null
 }
 
 export interface SetupStatus {
@@ -40,4 +50,27 @@ export interface SetupStatus {
 export interface EffectiveSetting {
   key: string
   value: unknown
+}
+
+export interface MfaStatus {
+  authenticator: boolean
+  passkeys: number
+  recovery_codes_left: number
+}
+
+export interface Passkey {
+  id: number
+  name: string
+  created_at: string
+  last_used_at: string | null
+}
+
+/** A browser the user is signed in on. */
+export interface Session {
+  id: number
+  current: boolean
+  created_at: string
+  last_seen_at: string
+  source_ip: string | null
+  user_agent: string | null
 }

@@ -25,7 +25,8 @@ npx vite build && npx playwright test     # starts demo.sh itself
 Unit tests (`src/**/*.test.ts`) are for logic; each page gets a Playwright
 smoke test in `e2e/`. Tests start signed in as the demo admin; use
 `test.use({ storageState: { cookies: [], origins: [] } })` to start signed
-out. An authenticator code works only once per 30 seconds, so tests that
+out. Import `test` from `e2e/test.ts`: tests share one user, and it keeps
+each test's preferences to itself. An authenticator code works only once per 30 seconds, so tests that
 sign in should use their own user or a recovery code.
 
 ## Where things are
@@ -38,7 +39,7 @@ sign in should use their own user or a recovery code.
 | `src/api/query-client.ts` | The query cache. A 401 anywhere re-checks the session, and `SessionGate` sends the user to sign in |
 | `src/auth/session.ts` | `useMe`, `can(me, permission)`, `useSignOut`, `safeNext` |
 | `src/auth/` | Also the pieces of the pages without the sidebar: `AuthLayout`, `SecondStepSetup`, `RecoveryCodes`, `NewPassword`, `useLinkToken`, and `webauthn.ts` for passkeys |
-| `src/prefs/` | Per-user preferences (`usePrefs`) |
+| `src/prefs/` | Per-user preferences (`usePrefs`), kept on the server and loaded with `/auth/me`. `update` shows a change at once; `save` is for forms |
 | `src/time/` | `<Time at=…>` and `useTimeZone` |
 | `src/feedback/` | `FormError` (what the server refused, minus reasons shown at a field; use with `fieldError`), `Loading`, `ErrorState`, `EmptyState`, `UnsavedGuard`, the jokes |
 | `src/help/`, `build/help*.ts` | The Help wiki (below) |
@@ -73,6 +74,18 @@ good for the second step. An unfinished setup (`GET /setup` says
   inlines nothing (`assetsInlineLimit: 0`). A smoke test fails on any
   console error, CSP violations included.
 - Jokes go in `src/feedback/fun.ts` and respect `useFun()`.
+
+## Sensitive actions
+
+A request to an endpoint that takes `RecentMfa` goes through `useStepUp()`:
+
+```tsx
+const guard = useStepUp()
+useMutation({ mutationFn: () => guard(() => api('DELETE', `/auth/passkeys/${id}`)) })
+```
+
+When the server answers `mfa_step_up_required`, it asks for the second step
+in a dialog and sends the request again.
 
 ## Help wiki
 

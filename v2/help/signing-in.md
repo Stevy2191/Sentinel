@@ -17,7 +17,8 @@ See [Two-step sign-in](two-step-sign-in.md).
 **Sign in with a passkey** skips the password altogether; see
 [Passkeys](passkeys.md). The passkey buttons show only over HTTPS.
 
-Afterwards you land on the page you asked for.
+Afterwards you land on the page you asked for, or on the start page you
+picked in [Your profile](your-profile.md).
 
 ## How long you stay signed in
 
@@ -33,8 +34,8 @@ You are also signed out everywhere, at once, when:
 - your password is changed (by you or an admin), except in the browser
   where you changed it yourself;
 - an admin disables or deletes your account, or changes your role;
-- you choose **Sign out everywhere** (for example after using a shared
-  computer or losing a laptop).
+- you choose **Sign out others** in [Your profile](your-profile.md), for
+  example after losing a laptop. This browser stays signed in.
 
 ## Choosing a new password
 
