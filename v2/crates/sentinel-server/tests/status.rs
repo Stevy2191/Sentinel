@@ -1,0 +1,528 @@
+//! HTTP tests for the list pages' data: status, live changes and saved
+//! views (task E2), against a test database (they skip without one; see
+//! `scripts/test-db.sh`).
+
+use std::net::SocketAddr;
+use std::sync::Arc;
+
+use anyhow::{Context, Result};
+use axum::body::Body;
+use axum::extract::ConnectInfo;
+use axum::http::{Request, StatusCode, header};
+use http_body_util::BodyExt;
+use secrecy::SecretString;
+use sentinel_server::accounts::breach::BreachChecker;
+use sentinel_server::accounts::password::Hasher;
+use sentinel_server::accounts::{Accounts, NewAccount};
+use sentinel_server::api::security::default_trusted_proxies;
+use sentinel_server::live::Change;
+use sentinel_server::secrets::{KeyRing, SecretKey};
+use sentinel_server::settings::Settings;
+use sentinel_server::{AppState, app};
+use sentinel_store::audit::{Actor, Origin};
+use sentinel_store::testing::TestDb;
+use serde_json::{Value, json};
+use tower::ServiceExt;
+
+const PASSWORD: &str = "correct horse battery staple";
+
+struct Reply {
+    status: StatusCode,
+    body: Value,
+}
+
+/// A signed-in client.
+struct Client {
+    state: AppState,
+    cookie: String,
+}
+
+impl Client {
+    async fn new(db: &TestDb) -> Result<Self> {
+        let store = db.store.clone();
+        let settings = Settings::new(store.clone(), Arc::new(KeyRing::new(SecretKey::generate()?)));
+        let accounts = Accounts::with(
+            store.clone(),
+            settings.clone(),
+            Hasher::with_params(1024, 1)?,
+            BreachChecker::with_api("http://127.0.0.1:1"),
+        );
+        let state = AppState {
+            store,
+            settings,
+            accounts,
+            web_dir: None,
+            trusted_proxies: default_trusted_proxies().into(),
+            checks: None,
+            push: sentinel_server::push::PushIntake::default(),
+            live: sentinel_server::live::Live::default(),
+        };
+        let pw = SecretString::from(PASSWORD);
+        state
+            .accounts
+            .create_local(
+                &NewAccount {
+                    username: "noc",
+                    display_name: "",
+                    email: None,
+                    password: &pw,
+                    must_change_password: false,
+                },
+                &Actor::system("test"),
+                &Origin::default(),
+            )
+            .await?;
+        // New accounts are Viewers; these tests change things.
+        sqlx::query("UPDATE user_roles SET role_id = 1")
+            .execute(state.store.pool())
+            .await?;
+        let mut client = Self {
+            state,
+            cookie: String::new(),
+        };
+        let r = client
+            .send(
+                "POST",
+                "/api/v2/auth/sign-in",
+                Some(json!({"username": "noc", "password": PASSWORD})),
+            )
+            .await?;
+        assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+        sqlx::query("UPDATE sessions SET mfa_pending = false, mfa_at = now() WHERE mfa_pending")
+            .execute(client.state.store.pool())
+            .await?;
+        Ok(client)
+    }
+
+    async fn send(&mut self, method: &str, path: &str, body: Option<Value>) -> Result<Reply> {
+        let mut b = Request::builder()
+            .method(method)
+            .uri(path)
+            .header(header::HOST, "monitor.example.org");
+        if !self.cookie.is_empty() {
+            b = b.header(header::COOKIE, &self.cookie);
+        }
+        let mut req = match body {
+            Some(v) => b
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(v.to_string()))?,
+            None => b.body(Body::empty())?,
+        };
+        let addr: SocketAddr = "10.20.1.50:40000".parse()?;
+        req.extensions_mut().insert(ConnectInfo(addr));
+        let res = app(self.state.clone()).oneshot(req).await?;
+        let status = res.status();
+        if let Some(c) = res
+            .headers()
+            .get(header::SET_COOKIE)
+            .and_then(|v| v.to_str().ok())
+            .and_then(|v| v.split(';').next())
+        {
+            c.clone_into(&mut self.cookie);
+        }
+        let bytes = res.into_body().collect().await?.to_bytes();
+        let body = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
+        Ok(Reply { status, body })
+    }
+
+    async fn ok(&mut self, method: &str, path: &str, body: Option<Value>) -> Result<Value> {
+        let r = self.send(method, path, body).await?;
+        assert!(r.status.is_success(), "{method} {path}: {} {}", r.status, r.body);
+        Ok(r.body)
+    }
+}
+
+/// What the state engine would have stored.
+async fn set_state(c: &Client, host: i64, service: &str, state: &str, ago: i64) -> Result<()> {
+    sqlx::query(
+        "INSERT INTO check_status (host_id, service, state, state_type, output, last_check, status)
+         VALUES ($1, $2, $3, 'hard', $3 || ' output', now(),
+                 jsonb_build_object('last_change', extract(epoch FROM now())::bigint - $4))
+         ON CONFLICT (host_id, service) DO UPDATE SET state = $3, output = $3 || ' output', last_check = now()",
+    )
+    .bind(host)
+    .bind(service)
+    .bind(state)
+    .bind(ago)
+    .execute(c.state.store.pool())
+    .await?;
+    Ok(())
+}
+
+fn names(page: &Value) -> Vec<&str> {
+    page["items"]
+        .as_array()
+        .map(|a| a.iter().filter_map(|i| i["name"].as_str()).collect())
+        .unwrap_or_default()
+}
+
+/// Two sites; core-sw-01 is up with a critical service, annex-01 is down.
+async fn inventory(c: &mut Client) -> Result<(i64, i64, i64)> {
+    let id = |v: Value| v["id"].as_i64().context("no id");
+    let hq = id(c
+        .ok(
+            "POST",
+            "/api/v2/folders",
+            Some(json!({"parent_id": 1, "name": "HQ", "site": {}})),
+        )
+        .await?)?;
+    let floor = id(c
+        .ok(
+            "POST",
+            "/api/v2/folders",
+            Some(json!({"parent_id": hq, "name": "Floor 2"})),
+        )
+        .await?)?;
+    let annex = id(c
+        .ok(
+            "POST",
+            "/api/v2/folders",
+            Some(json!({"parent_id": 1, "name": "Annex", "site": {}})),
+        )
+        .await?)?;
+    let mut ids = Vec::new();
+    for (folder, name, address) in [
+        (floor, "core-sw-01", "10.20.0.2"),
+        (hq, "core-sw-02", "10.20.0.10"),
+        (annex, "annex_01", "10.20.40.2"),
+    ] {
+        let host = id(c
+            .ok(
+                "POST",
+                "/api/v2/hosts",
+                Some(json!({"folder_id": folder, "name": name, "address": address})),
+            )
+            .await?)?;
+        for (service, kind, params) in [("Ping", "icmp", json!({})), ("SSH", "tcp", json!({"port": 22}))] {
+            c.ok(
+                "POST",
+                &format!("/api/v2/hosts/{host}/services"),
+                Some(json!({"name": service, "kind": kind, "params": params})),
+            )
+            .await?;
+        }
+        ids.push(host);
+    }
+    set_state(c, ids[0], "", "UP", 600).await?;
+    set_state(c, ids[0], "SSH", "CRITICAL", 300).await?;
+    set_state(c, ids[0], "Ping", "OK", 600).await?;
+    set_state(c, ids[1], "", "UP", 600).await?;
+    set_state(c, ids[2], "", "DOWN", 60).await?;
+    set_state(c, ids[2], "Ping", "CRITICAL", 60).await?;
+    Ok((ids[0], ids[1], annex))
+}
+
+#[tokio::test]
+async fn hosts_come_worst_first_one_page_at_a_time() -> Result<()> {
+    let Some(db) = TestDb::migrated().await? else {
+        return Ok(());
+    };
+    let mut c = Client::new(&db).await?;
+    let (core, _, annex) = inventory(&mut c).await?;
+
+    let all = c.ok("GET", "/api/v2/status/hosts", None).await?;
+    assert_eq!(names(&all), ["annex_01", "core-sw-01", "core-sw-02"]);
+    let first = &all["items"][1];
+    assert_eq!(first["state"], "up");
+    assert_eq!(first["output"], "UP output");
+    // The nearest site above its folder.
+    assert_eq!(first["site"]["name"], "HQ");
+    assert_eq!(
+        first["services"],
+        json!({"total": 2, "critical": 1, "warning": 0, "unknown": 0, "pending": 0})
+    );
+    assert!(first["since"].as_str().is_some_and(|s| s.ends_with('Z')));
+    assert_eq!(all["items"][2]["services"]["pending"], 2);
+
+    // A page says how many there are in all (#51).
+    let page = c
+        .ok("GET", "/api/v2/status/hosts?limit=1&offset=1&sort=address", None)
+        .await?;
+    assert_eq!((names(&page), &page["total"]), (vec!["core-sw-02"], &json!(3)));
+    let past = c.ok("GET", "/api/v2/status/hosts?offset=100", None).await?;
+    assert_eq!((names(&past), &past["total"]), (vec![], &json!(3)));
+    for (query, want) in [
+        ("sort=name&dir=desc", vec!["core-sw-02", "core-sw-01", "annex_01"]),
+        ("state=down", vec!["annex_01"]),
+        ("state=down,up&q=CORE&sort=name", vec!["core-sw-01", "core-sw-02"]),
+        ("q=10.20.40", vec!["annex_01"]),
+        // Typed wildcards mean themselves.
+        ("q=_01", vec!["annex_01"]),
+        ("q=%25", vec![]),
+    ] {
+        let r = c
+            .ok("GET", &format!("/api/v2/status/hosts?{query}"), None)
+            .await?;
+        assert_eq!(names(&r), want, "{query}");
+    }
+    let r = c
+        .ok("GET", &format!("/api/v2/status/hosts?folder_id={annex}"), None)
+        .await?;
+    assert_eq!(names(&r), ["annex_01"]);
+
+    c.ok(
+        "POST",
+        &format!("/api/v2/hosts/{core}/state"),
+        Some(json!({"state": "paused", "note": "Moving racks"})),
+    )
+    .await?;
+    let r = c.ok("GET", "/api/v2/status/hosts?state=paused", None).await?;
+    assert_eq!(names(&r), ["core-sw-01"]);
+    assert_eq!(r["items"][0]["output"], "Moving racks");
+    let r = c
+        .ok("GET", &format!("/api/v2/status/services?host_id={core}"), None)
+        .await?;
+    assert_eq!(r["items"][0]["state"], "paused");
+
+    for bad in [
+        "state=broken",
+        "sort=password",
+        "limit=0",
+        "limit=501",
+        "offset=-1",
+        "dir=up",
+    ] {
+        let r = c
+            .send("GET", &format!("/api/v2/status/hosts?{bad}"), None)
+            .await?;
+        assert_eq!(r.status, StatusCode::BAD_REQUEST, "{bad}");
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn services_come_worst_and_newest_first() -> Result<()> {
+    let Some(db) = TestDb::migrated().await? else {
+        return Ok(());
+    };
+    let mut c = Client::new(&db).await?;
+    let (core, _, _) = inventory(&mut c).await?;
+    let all = c.ok("GET", "/api/v2/status/services", None).await?;
+    assert_eq!(all["total"], 6);
+    let first: Vec<_> = all["items"]
+        .as_array()
+        .context("no items")?
+        .iter()
+        .take(2)
+        .map(|s| (s["host"]["name"].as_str(), s["state"].as_str()))
+        .collect();
+    assert_eq!(
+        first,
+        [
+            (Some("annex_01"), Some("critical")),
+            (Some("core-sw-01"), Some("critical"))
+        ]
+    );
+    let r = c
+        .ok("GET", "/api/v2/status/services?state=critical&kind=tcp", None)
+        .await?;
+    assert_eq!((names(&r), &r["total"]), (vec!["SSH"], &json!(1)));
+    for sort in ["host", "name", "kind", "since", "last_check"] {
+        for dir in ["asc", "desc"] {
+            let r = c
+                .ok(
+                    "GET",
+                    &format!("/api/v2/status/services?sort={sort}&dir={dir}"),
+                    None,
+                )
+                .await?;
+            assert_eq!(r["total"], 6);
+        }
+    }
+
+    // The small graph has the check's gauges.
+    let id = r["items"][0]["id"].as_i64().context("no id")?;
+    let mut conn = db.store.pool().acquire().await?;
+    let series = sqlx::query_scalar::<_, i64>(
+        "INSERT INTO series (host_id, service, metric, kind, unit) VALUES ($1, 'SSH', 'tcp.connect_ms', 'gauge', 'ms')
+         RETURNING id",
+    )
+    .bind(core)
+    .fetch_one(&mut *conn)
+    .await?;
+    sqlx::query(
+        "INSERT INTO metrics (series_id, at, value) SELECT $1, now() - n * interval '1 minute', n
+         FROM generate_series(1, 30) n",
+    )
+    .bind(series)
+    .execute(&mut *conn)
+    .await?;
+    drop(conn);
+    let g = c
+        .ok(
+            "GET",
+            &format!("/api/v2/status/services/{id}/graph?hours=1"),
+            None,
+        )
+        .await?;
+    assert_eq!(g["series"][0]["unit"], "ms");
+    assert_eq!(g["series"][0]["points"].as_array().map(Vec::len), Some(30));
+    let g = c
+        .ok("GET", &format!("/api/v2/status/hosts/{core}/graph"), None)
+        .await?;
+    assert_eq!(g["series"], json!([]));
+    let r = c.send("GET", "/api/v2/status/services/999/graph", None).await?;
+    assert_eq!(r.status, StatusCode::NOT_FOUND);
+    Ok(())
+}
+
+#[tokio::test]
+async fn people_limited_to_a_site_see_only_its_hosts() -> Result<()> {
+    let Some(db) = TestDb::migrated().await? else {
+        return Ok(());
+    };
+    let mut c = Client::new(&db).await?;
+    let (core, _, annex) = inventory(&mut c).await?;
+    limit_to(&c, annex).await?;
+    let r = c.ok("GET", "/api/v2/status/hosts", None).await?;
+    assert_eq!((names(&r), &r["total"]), (vec!["annex_01"], &json!(1)));
+    let r = c.ok("GET", "/api/v2/status/services", None).await?;
+    assert_eq!(r["total"], 2);
+    let r = c
+        .send("GET", &format!("/api/v2/status/hosts/{core}/graph"), None)
+        .await?;
+    assert_eq!(r.status, StatusCode::NOT_FOUND);
+    Ok(())
+}
+
+/// Makes the user a Viewer of one folder.
+async fn limit_to(c: &Client, folder: i64) -> Result<()> {
+    sqlx::query("UPDATE user_roles SET role_id = 3")
+        .execute(c.state.store.pool())
+        .await?;
+    sqlx::query("INSERT INTO user_scopes (user_id, folder_id) SELECT id, $1 FROM users")
+        .bind(folder)
+        .execute(c.state.store.pool())
+        .await?;
+    Ok(())
+}
+
+/// Reads events from an open stream.
+struct Events(Body);
+
+impl Events {
+    async fn open(c: &Client) -> Result<(StatusCode, Self)> {
+        let mut req = Request::get("/api/v2/live")
+            .header(header::HOST, "monitor.example.org")
+            .header(header::COOKIE, &c.cookie)
+            .body(Body::empty())?;
+        let addr: SocketAddr = "10.20.1.50:40000".parse()?;
+        req.extensions_mut().insert(ConnectInfo(addr));
+        let res = app(c.state.clone()).oneshot(req).await?;
+        Ok((res.status(), Self(res.into_body())))
+    }
+
+    /// The next event's text; `None` when the stream ended.
+    async fn next(&mut self) -> Result<Option<String>> {
+        let frame = tokio::time::timeout(std::time::Duration::from_secs(5), self.0.frame()).await?;
+        Ok(match frame {
+            Some(f) => f?
+                .into_data()
+                .ok()
+                .map(|b| String::from_utf8_lossy(&b).into_owned()),
+            None => None,
+        })
+    }
+}
+
+#[tokio::test]
+async fn open_tabs_hear_which_hosts_changed() -> Result<()> {
+    let Some(db) = TestDb::migrated().await? else {
+        return Ok(());
+    };
+    let mut c = Client::new(&db).await?;
+    let (core, core2, annex) = inventory(&mut c).await?;
+    let mut all = c.state.live.subscribe(0).context("no stream")?;
+    c.state.live.listen(&db.store);
+    // Listening has started once this arrives.
+    assert_eq!(all.changes.recv().await?, Change::All);
+
+    let (status, mut events) = Events::open(&c).await?;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        events.next().await?.as_deref(),
+        Some("event: ready\ndata: {}\n\n")
+    );
+
+    // The same state again is no news; a new one is, once per host.
+    set_state(&c, core2, "", "UP", 0).await?;
+    set_state(&c, core, "SSH", "OK", 0).await?;
+    set_state(&c, core, "Ping", "WARNING", 0).await?;
+    let e = events.next().await?.unwrap_or_default();
+    assert_eq!(
+        e,
+        format!("event: change\ndata: {{\"hosts\":[{core}],\"all\":false}}\n\n")
+    );
+    c.ok("DELETE", &format!("/api/v2/hosts/{core2}"), None).await?;
+    let e = events.next().await?.unwrap_or_default();
+    assert!(e.contains(&format!("[{core2}]")), "{e}");
+
+    // Someone limited to a site hears only about its hosts.
+    limit_to(&c, annex).await?;
+    let (_, mut theirs) = Events::open(&c).await?;
+    theirs.next().await?;
+    set_state(&c, core, "SSH", "CRITICAL", 0).await?;
+    events.next().await?;
+    c.state.live.send(Change::All);
+    let e = theirs.next().await?.unwrap_or_default();
+    assert!(e.contains("\"all\":true"), "{e}");
+
+    c.state.live.send(Change::Closing);
+    while events.next().await?.is_some() {}
+    assert_eq!(theirs.next().await?, None);
+    let mut stranger = c;
+    stranger.cookie.clear();
+    assert_eq!(Events::open(&stranger).await?.0, StatusCode::UNAUTHORIZED);
+    Ok(())
+}
+
+#[tokio::test]
+async fn views_are_saved_per_person_and_page() -> Result<()> {
+    let Some(db) = TestDb::migrated().await? else {
+        return Ok(());
+    };
+    let mut c = Client::new(&db).await?;
+    let save = |name: &str, query: &str| json!({"page": "services", "name": name, "query": query});
+    c.ok(
+        "PUT",
+        "/api/v2/views",
+        Some(save(" All critical ", "state=critical")),
+    )
+    .await?;
+    let v = c
+        .ok(
+            "PUT",
+            "/api/v2/views",
+            Some(save("all CRITICAL", "state=critical&sort=since")),
+        )
+        .await?;
+    let r = c.ok("GET", "/api/v2/views?page=services", None).await?;
+    assert_eq!(
+        r,
+        json!([{"id": v["id"], "name": "all CRITICAL", "query": "state=critical&sort=since"}])
+    );
+    assert_eq!(c.ok("GET", "/api/v2/views?page=hosts", None).await?, json!([]));
+
+    let r = c.send("PUT", "/api/v2/views", Some(save("  ", ""))).await?;
+    assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(
+        c.send("GET", "/api/v2/views?page=secrets", None).await?.status,
+        StatusCode::BAD_REQUEST
+    );
+    for i in 1..50 {
+        c.ok("PUT", "/api/v2/views", Some(save(&format!("View {i}"), "")))
+            .await?;
+    }
+    let r = c.send("PUT", "/api/v2/views", Some(save("One more", ""))).await?;
+    assert_eq!(r.status, StatusCode::CONFLICT);
+    // Replacing one still works when full.
+    c.ok("PUT", "/api/v2/views", Some(save("View 1", "q=x"))).await?;
+
+    let path = format!("/api/v2/views/{}", v["id"]);
+    assert_eq!(
+        c.send("DELETE", &path, None).await?.status,
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(c.send("DELETE", &path, None).await?.status, StatusCode::NOT_FOUND);
+    Ok(())
+}

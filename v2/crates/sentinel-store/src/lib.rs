@@ -25,11 +25,13 @@ pub mod rules;
 pub mod services;
 pub mod sessions;
 pub mod settings;
+pub mod status;
 pub mod tags;
 #[doc(hidden)]
 pub mod testing;
 pub mod triggers;
 pub mod users;
+pub mod views;
 
 use sqlx::migrate::{MigrateError, Migrator};
 use sqlx::postgres::{PgConnectOptions, PgPool, PgPoolOptions};

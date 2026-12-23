@@ -12,6 +12,7 @@ pub mod host_groups;
 pub mod hosts;
 pub mod ingest;
 pub mod labels;
+pub mod live;
 pub mod mail;
 pub mod markdown;
 pub mod probes;

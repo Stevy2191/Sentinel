@@ -45,7 +45,7 @@ test('? opens the article for the page beside it, and follows along', async ({ p
 test('Escape closes the panel', async ({ page }) => {
   await page.goto('/hosts')
   await page.getByRole('button', { name: 'Help for this page' }).click()
-  await expect(page.getByRole('searchbox')).toBeFocused()
+  await expect(page.getByRole('searchbox', { name: 'Search help' })).toBeFocused()
   await page.keyboard.press('Escape')
   await expect(page.getByRole('complementary', { name: 'Help' })).toBeHidden()
 })

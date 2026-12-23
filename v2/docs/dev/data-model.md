@@ -89,6 +89,7 @@ every host.
 
 | Table | Holds | Worth knowing |
 | --- | --- | --- |
+| `saved_views` | A person's saved list filters | `query` is the page's query string; at most 50 per page |
 | `users` | Accounts | Raising `token_version` ends all of a user's sessions. There is no `is_admin`: an administrator has role 1. `preferences` is JSON checked by `accounts/preferences.rs`; only the web UI reads it |
 | `password_history` | Last five password hashes | |
 | `breached_passwords` | Optional offline list | Loaded by an admin |

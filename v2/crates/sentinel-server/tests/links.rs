@@ -79,6 +79,7 @@ async fn setup(db: &TestDb, external_url: bool) -> Result<(AppState, Outbox)> {
         trusted_proxies: default_trusted_proxies().into(),
         checks: None,
         push: sentinel_server::push::PushIntake::default(),
+        live: sentinel_server::live::Live::default(),
     };
     Ok((state, outbox))
 }

@@ -1,0 +1,145 @@
+import { useMemo } from 'react'
+import { keepPreviousData, useQuery } from '@tanstack/react-query'
+import { Link } from 'react-router'
+import { api } from '../api/client'
+import { PageHeader } from '../app/PageHeader'
+import { EmptyState } from '../feedback/EmptyState'
+import { useHiddenColumns } from '../list/columns'
+import { ColumnPicker, DataTable, type DataColumn } from '../list/DataTable'
+import { SearchFilter, SelectFilter, SiteFilter } from '../list/Filters'
+import { listQuery, useListState, writeList } from '../list/list-state'
+import { SavedViews } from '../list/SavedViews'
+import { LIVE } from '../live/live'
+import { HoverGraph } from '../status/HoverGraph'
+import { StateBadge } from '../status/StateBadge'
+import type { PageOf, ServiceStatus } from '../status/types'
+import { Time } from '../time/Time'
+import { Button } from '../ui'
+
+const FILTERS = ['q', 'state', 'kind', 'folder_id', 'host_id'] as const
+const SORTS = ['state', 'host', 'name', 'kind', 'since', 'last_check']
+const STATES = [
+  { value: 'critical,warning,unknown', label: 'not OK' },
+  { value: 'critical', label: 'critical' },
+  { value: 'warning', label: 'warning' },
+  { value: 'unknown', label: 'unknown' },
+  { value: 'ok', label: 'OK' },
+  { value: 'pending', label: 'pending' },
+  { value: 'paused', label: 'paused' },
+  { value: 'disabled', label: 'disabled' },
+]
+const KINDS = [
+  { value: 'icmp', label: 'Ping' },
+  { value: 'tcp', label: 'Port' },
+  { value: 'http', label: 'Website' },
+  { value: 'tls', label: 'Certificate' },
+  { value: 'dns', label: 'DNS' },
+  { value: 'domain', label: 'Domain expiry' },
+  { value: 'push', label: 'Push' },
+]
+
+const COLUMNS: DataColumn<ServiceStatus>[] = [
+  { key: 'state', header: 'State', sortable: true, fixed: true, className: 'w-32', render: (s) => <StateBadge of="service" state={s.state} soft={s.soft} /> },
+  {
+    key: 'host',
+    header: 'Host',
+    sortable: true,
+    fixed: true,
+    render: (s) => (
+      <Link to={`/services?host_id=${s.host.id}`} className="font-medium text-brand hover:underline">
+        {s.host.name}
+      </Link>
+    ),
+  },
+  {
+    key: 'name',
+    header: 'Service',
+    sortable: true,
+    fixed: true,
+    render: (s) => (
+      <HoverGraph of={{ service: s.id }}>
+        <button type="button" className="text-left underline decoration-muted/50 decoration-dotted underline-offset-4">
+          {s.name}
+        </button>
+      </HoverGraph>
+    ),
+  },
+  { key: 'kind', header: 'Kind', sortable: true, render: (s) => KINDS.find((k) => k.value === s.kind)?.label ?? s.kind },
+  { key: 'site', header: 'Site', render: (s) => s.site?.name ?? '—' },
+  { key: 'output', header: 'Output', className: 'min-w-64', render: (s) => <span className="line-clamp-2 break-words">{s.output || '—'}</span> },
+  { key: 'since', header: 'Since', sortable: true, render: (s) => (s.since ? <Time at={s.since} style="relative" /> : '—') },
+  { key: 'last_check', header: 'Checked', sortable: true, render: (s) => <span className="text-muted">{s.last_check ? <Time at={s.last_check} style="relative" /> : '—'}</span> },
+]
+
+export function Services() {
+  const { state, setFilters, setSort, setPage, setAll } = useListState(FILTERS, SORTS)
+  const { hidden, toggle } = useHiddenColumns('services', ['kind', 'site'])
+  const query = listQuery(state)
+  const services = useQuery({
+    queryKey: ['status', 'services', query],
+    queryFn: ({ signal }) => api<PageOf<ServiceStatus>>('GET', `/status/services?${query}`, undefined, signal),
+    placeholderData: keepPreviousData,
+    meta: LIVE,
+  })
+  const host = state.filters.host_id
+  const hostName = useQuery({
+    queryKey: ['hosts', host],
+    queryFn: ({ signal }) => api<{ name: string }>('GET', `/hosts/${host}`, undefined, signal),
+    enabled: /^\d+$/.test(host),
+  })
+  const current = useMemo(() => writeList(state).toString(), [state])
+  const filtered = Object.values(state.filters).some(Boolean)
+  return (
+    <div className="flex h-full flex-col gap-4">
+      <PageHeader title="Services" detail={services.data?.total.toLocaleString('en-US')} />
+      <div className="flex flex-wrap items-center gap-2" role="search" aria-label="Filter the services">
+        <SearchFilter value={state.filters.q} onChange={(q) => setFilters({ q })} placeholder="Service or host" />
+        <SelectFilter label="State" value={state.filters.state} onChange={(v) => setFilters({ state: v })} options={STATES} />
+        <SelectFilter label="Kind" value={state.filters.kind} onChange={(v) => setFilters({ kind: v })} options={KINDS} />
+        <SiteFilter value={state.filters.folder_id} onChange={(v) => setFilters({ folder_id: v })} />
+        {host && (
+          <button
+            type="button"
+            onClick={() => setFilters({ host_id: '' })}
+            aria-label="Show the services of all hosts"
+            className="flex h-10 items-center gap-2 rounded-md bg-nav-active px-3 text-sm hover:bg-nav-active/80"
+          >
+            Host: {hostName.data?.name ?? '…'}
+            <span aria-hidden>✕</span>
+          </button>
+        )}
+        <div className="flex gap-2 sm:ml-auto">
+          <ColumnPicker columns={COLUMNS} hidden={hidden} onToggle={toggle} />
+          <SavedViews page="services" current={current} onPick={setAll} />
+        </div>
+      </div>
+      <div className="min-h-72 flex-1">
+        <DataTable
+          label="Services"
+          noun="services"
+          columns={COLUMNS}
+          hidden={hidden}
+          rows={services.data?.items}
+          total={services.data?.total}
+          rowKey={(s) => s.id}
+          sort={state.sort}
+          onSort={setSort}
+          page={state.page}
+          onPage={setPage}
+          error={services.error}
+          onRetry={() => void services.refetch()}
+          stale={services.isPlaceholderData}
+          empty={
+            services.data && services.data.total > 0 ? (
+              <EmptyState title="This page is empty" action={<Button onClick={() => setPage(1)}>Go to the first page</Button>} />
+            ) : filtered ? (
+              <EmptyState title="No service matches" action={<Button onClick={() => setAll('')}>Show all services</Button>} />
+            ) : (
+              <EmptyState title="No services yet">A service is one thing checked on a host, such as a website or a port. Add services to a host to see them here.</EmptyState>
+            )
+          }
+        />
+      </div>
+    </div>
+  )
+}

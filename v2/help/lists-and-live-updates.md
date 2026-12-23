@@ -1,0 +1,73 @@
+# Lists and live updates
+
+**Monitor > Hosts** and **Monitor > Services** list everything Sentinel
+watches, with its state right now. Whatever is wrong is at the top.
+
+## What the states mean
+
+| Host | Meaning |
+| --- | --- |
+| ▼ **DOWN** | It does not answer |
+| ? **UNREACH** | It cannot be judged, because something in front of it is down |
+| … **PENDING** | Not checked yet |
+| ✓ **UP** | It answers |
+| ▲ **UP** | It answers, but a service on it is in trouble; the color says how bad |
+| – **NO CHECK** | It has no host check, only services |
+| ⏸ **PAUSED**, ⊘ **DISABLED** | Someone stopped its checks (see [Hosts](hosts.md)) |
+
+| Service | Meaning |
+| --- | --- |
+| ✕ **CRIT** | Broken, or past its critical limit |
+| ▲ **WARN** | Past its warning limit |
+| ? **UNKN** | The check could not find out |
+| … **PENDING** | Not checked yet |
+| ✓ **OK** | Fine |
+| ⏸ **PAUSED**, ⊘ **DISABLED** | Someone stopped the check (see [Services](services.md)) |
+
+A badge with a dashed edge is not confirmed yet: Sentinel checks again
+before it calls something a problem (see
+[How checks are scheduled](check-scheduling.md)).
+
+**Since** is how long it has been in this state, **Checked** when it was
+last looked at. Click a host's name to see its services.
+
+## Finding something
+
+- **Search** looks at names and addresses; on Hosts also at labels.
+- **State**, **Kind** and **Site** narrow the list. A site includes
+  everything in the folders below it.
+- Click a column's name to sort by it, again to turn the order around, and
+  once more to go back to "worst first".
+- **Columns** picks what the list shows, in this browser.
+
+The line under the list says how many there are in all. A list shows 100 at
+a time; use **Next** for more.
+
+The filters are in the page's address. Bookmark it, or send it to a
+colleague; they see the same list, limited to the sites they have access to.
+
+## Saved views
+
+Filter and sort the list, open **View**, type a name such as "Critical at
+HQ" and press **Save view**. It is then in that menu, for you alone. Saving
+under the same name replaces it; **✕** deletes it. **Default** shows
+everything again.
+
+## The last 24 hours at a glance
+
+Rest the pointer on a host or service, or move to it with the Tab key, for a
+small graph of its last day: response time, packet loss, or whatever the
+check measures. Point at the line to read a value. A break in the line means
+nothing was measured then. On a phone, tap a service's name.
+
+## Live updates
+
+**Live** in the top bar means the list keeps itself up to date: when
+something goes down, you see it within a few seconds without reloading.
+While the browser tab is in the background, updates pause; they catch up
+when you come back.
+
+**Connecting…** means the connection for live updates was lost. Lists then
+load again every 30 seconds, and the connection comes back by itself. If it
+always says that, a proxy between you and Sentinel may be holding the
+stream back: see [Reverse proxy](reverse-proxy.md#live-updates).

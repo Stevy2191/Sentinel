@@ -137,6 +137,8 @@ async fn main() -> anyhow::Result<()> {
         );
         None
     };
+    let live = sentinel_server::live::Live::default();
+    live.listen(&store);
     let state = AppState {
         accounts,
         store,
@@ -145,6 +147,7 @@ async fn main() -> anyhow::Result<()> {
         trusted_proxies: config.trusted_proxies.clone().into(),
         checks,
         push,
+        live: live.clone(),
     };
 
     // Loopback by default; a reverse proxy or an explicit address exposes it.
@@ -157,8 +160,10 @@ async fn main() -> anyhow::Result<()> {
         listener,
         app(state).into_make_service_with_connect_info::<std::net::SocketAddr>(),
     )
-    .with_graceful_shutdown(async {
-        let _ = tokio::signal::ctrl_c().await;
+    .with_graceful_shutdown(async move {
+        stop_requested().await;
+        // Open streams would keep the server from stopping.
+        live.send(sentinel_server::live::Change::Closing);
     })
     .await
     .context("serving")
@@ -235,4 +240,18 @@ async fn verify_audit_log(config: &Config) -> anyhow::Result<()> {
             anyhow::bail!("audit log BROKEN at entry {}: {why}", b.chain_seq)
         }
     }
+}
+
+/// Ctrl C, or SIGTERM from systemd and Docker.
+async fn stop_requested() {
+    let interrupt = tokio::signal::ctrl_c();
+    #[cfg(unix)]
+    if let Ok(mut term) = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()) {
+        tokio::select! {
+            _ = interrupt => {}
+            _ = term.recv() => {}
+        }
+        return;
+    }
+    let _ = interrupt.await;
 }
