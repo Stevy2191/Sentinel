@@ -1,18 +1,20 @@
 import { Time } from '../time/Time'
 import { Button, Modal } from '../ui'
-import { actionText, changes, notes, objectText, OUTCOMES, valueText, type AuditEntry } from './audit'
+import { actionText, objectText, OUTCOMES, type AuditEntry } from './audit'
+import { changes, notes } from './details'
 
 /** Everything about one entry, with each field that changed. */
 export function EntryDialog({ entry, onClose }: { entry: AuditEntry; onClose: () => void }) {
   const failed = OUTCOMES[entry.outcome]
   const changed = changes(entry)
+  const noted = notes(entry)
   const facts: Array<[string, React.ReactNode]> = [
     ['When', <Time key="at" at={entry.at} style="full" />],
     ['Who', entry.actor_kind === 'api_token' ? `${entry.actor} (API token)` : entry.actor],
     ['Object', objectText(entry)],
     ['From', entry.source_ip ?? '—'],
     ['Result', failed ?? 'Done'],
-    ...notes(entry).map((n): [string, React.ReactNode] => [n.name.charAt(0).toUpperCase() + n.name.slice(1), n.value]),
+    ...(noted.length > 0 ? [['Detail', noted.join(' · ')] as [string, React.ReactNode]] : []),
     ['Entry', `${entry.seq} (${entry.action})`],
   ]
   return (
@@ -37,10 +39,10 @@ export function EntryDialog({ entry, onClose }: { entry: AuditEntry; onClose: ()
             </thead>
             <tbody>
               {changed.map((d) => (
-                <tr key={d.path} className="border-b border-line/60 align-top last:border-0">
-                  <td className="px-3 py-1.5">{d.path.replaceAll('_', ' ')}</td>
-                  <td className="px-3 [overflow-wrap:anywhere] py-1.5 text-muted">{valueText(d.before)}</td>
-                  <td className="px-3 [overflow-wrap:anywhere] py-1.5">{valueText(d.after)}</td>
+                <tr key={d.name} className="border-b border-line/60 align-top last:border-0">
+                  <td className="px-3 py-1.5">{d.name}</td>
+                  <td className="px-3 [overflow-wrap:anywhere] py-1.5 text-muted">{d.before}</td>
+                  <td className="px-3 [overflow-wrap:anywhere] py-1.5">{d.secret && d.before !== 'nothing' && d.after !== 'nothing' ? 'a new one' : d.after}</td>
                 </tr>
               ))}
             </tbody>

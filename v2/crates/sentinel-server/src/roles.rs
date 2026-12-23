@@ -787,15 +787,15 @@ impl Roles {
         if !user.disabled {
             return Err(RoleError::StillOn);
         }
-        let paths = folder_paths(&mut tx).await?;
         let mut before = json!(user);
-        before["roles"] = json!(access.roles.iter().map(|r| &r.name).collect::<Vec<_>>());
-        before["scope"] = json!(
-            scope_view(&access.scope, &paths)
-                .into_iter()
-                .map(|f| f.path)
+        before["roles"] = json!(
+            access
+                .roles
+                .iter()
+                .map(|r| json!({ "id": r.id, "name": r.name }))
                 .collect::<Vec<_>>()
         );
+        before["scope"] = json!(access.scope);
         // Only the first administrator can finish setup; without them it
         // would stay open for good.
         if first_run::get(&mut tx, true).await?.admin_user_id == Some(user_id) {

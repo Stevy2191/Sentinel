@@ -143,10 +143,11 @@ export const rdpFile = (target: string) => `full address:s:${target}\r\nprompt f
 /** An IPv6 address in a link needs brackets. */
 export const sshLink = (target: string) => `ssh://${target.includes(':') ? `[${target}]` : target}`
 
-const PATHS: Record<string, string> = {
+export const FIELDS: Record<string, string> = {
   name: 'name',
   kind: 'type',
   folder_id: 'folder',
+  folder_path: 'folder',
   dns_name: 'DNS name',
   address: 'address',
   addresses: 'more addresses',
@@ -163,15 +164,20 @@ const PATHS: Record<string, string> = {
 const text = (v: unknown): string =>
   v === null || v === undefined || v === '' ? 'nothing' : typeof v === 'object' ? JSON.stringify(v) : String(v)
 
+const folderText = (v: unknown) => (Array.isArray(v) && v.length > 0 ? v.join(' / ') : 'All hosts')
+
 /** What changed, as short lines: "address: 10.20.0.2 → 10.20.0.3". */
 export function changeLines(c: ConfigChange): string[] {
   if (c.action !== 'update') return []
-  const skip = new Set(['notes_html', 'folder_path', 'state_since', 'site_id', 'web_link'])
+  const skip = new Set(['notes_html', 'state_since', 'site_id', 'web_link'])
+  // The path says which folder in names.
+  if (c.diff.some((d) => d.path === 'folder_path')) skip.add('folder_id')
   return c.diff
     .filter((d) => !skip.has(d.path))
     .map((d) => {
       const [first = '', ...rest] = d.path.split('.')
-      const name = [PATHS[first] ?? first, ...rest].join(' ')
-      return `${name}: ${text(d.before)} → ${text(d.after)}`
+      const name = [FIELDS[first] ?? first, ...rest].join(' ')
+      const say = d.path === 'folder_path' ? folderText : text
+      return `${name}: ${say(d.before)} → ${say(d.after)}`
     })
 }

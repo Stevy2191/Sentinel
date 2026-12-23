@@ -4,7 +4,7 @@
 use std::net::SocketAddr;
 use std::sync::{Arc, Mutex};
 
-use anyhow::{Result, anyhow};
+use anyhow::{Context, Result, anyhow};
 use axum::body::Body;
 use axum::extract::ConnectInfo;
 use axum::http::{Request, StatusCode, header};
@@ -1039,6 +1039,65 @@ async fn the_audit_log_can_be_read_and_checked() -> Result<()> {
             .any(|c| c["path"] == "name" && c["before"] == "core-sw-01")
     });
     assert!(renamed, "{first}");
+
+    // Ids come with the names they had then, also after a rename or once
+    // they are gone; a folder's setting says which folder.
+    let made = noc
+        .send(
+            "POST",
+            "/api/v2/folders",
+            Some(json!({"name": "Closet", "parent_id": hq})),
+        )
+        .await?;
+    let closet = made.body["id"].as_i64().context("folder id")?;
+    let folder = format!("/api/v2/folders/{closet}");
+    let setting = format!("{folder}/settings/check.max_attempts");
+    let r = noc.send("PUT", &setting, Some(json!({"value": 2}))).await?;
+    assert!(r.status.is_success(), "{}", r.body);
+    let cond =
+        json!([{"kind": "folder", "folder_id": closet}, {"kind": "tag", "group_id": 4, "choice_id": hq}]);
+    let r = noc
+        .send(
+            "POST",
+            "/api/v2/rule-sets/checking.intervals/rules",
+            Some(json!({"conditions": cond, "settings": {"check.max_attempts": 4}})),
+        )
+        .await?;
+    assert!(r.status.is_success(), "{}", r.body);
+    let rule = r.body["id"].as_i64().context("rule id")?;
+    for (method, path, body) in [
+        ("DELETE", format!("/api/v2/rules/{rule}"), None),
+        (
+            "PUT",
+            folder.clone(),
+            Some(json!({"name": "Attic", "parent_id": hq})),
+        ),
+        ("DELETE", folder.clone(), None),
+    ] {
+        let r = noc.send(method, &path, body).await?;
+        assert!(r.status.is_success(), "{method} {path}: {}", r.body);
+    }
+    let r = noc.send("GET", "/api/v2/audit?kind=organizing", None).await?;
+    let entry = |action: &str| {
+        r.body
+            .as_array()
+            .and_then(|a| a.iter().find(|e| e["action"] == action))
+            .cloned()
+            .unwrap_or_default()
+    };
+    let created = entry("rule.create");
+    assert_eq!(
+        created["names"][format!("folder:{closet}")],
+        "Closet",
+        "{created}"
+    );
+    assert_eq!(created["names"]["tag_group:4"], "Site", "{created}");
+    assert_eq!(created["names"][format!("tag_choice:4:{hq}")], "HQ", "{created}");
+    assert_eq!(created["target_name"], "checking.intervals");
+    let set = entry("folder_setting.create");
+    assert_eq!(set["target_name"], "check.max_attempts on Attic", "{set}");
+
+    let r = noc.send("GET", "/api/v2/audit", None).await?;
     let all = r.body.as_array().map_or(0, Vec::len);
 
     // Pages follow each other without gaps.

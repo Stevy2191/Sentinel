@@ -1,4 +1,4 @@
-import { settingName } from '../inventory/settings'
+import { anySettingName, settingKey } from './details'
 
 /** `GET /audit`. */
 export interface AuditEntry {
@@ -14,6 +14,8 @@ export interface AuditEntry {
   source_ip?: string | null
   detail: Record<string, unknown> | null
   diff: Array<{ path: string; before: unknown; after: unknown }>
+  /** Names of the ids in `detail` and `diff`, as they were then: "folder:6". */
+  names?: Record<string, string>
 }
 
 /** `POST /audit/verify`. */
@@ -57,8 +59,8 @@ const words = (s: string) => OBJECTS[s] ?? s.replaceAll('_', ' ')
 const VERBS: Record<string, string> = { create: 'Added', update: 'Changed', delete: 'Deleted', revoke: 'Revoked' }
 
 const ACTIONS: Record<string, string> = {
-  'auth.password': 'Password',
-  'auth.mfa': 'Second step',
+  'auth.password': 'Password accepted',
+  'auth.mfa': 'Second step passed',
   'auth.passkey_sign_in': 'Signed in with a passkey',
   'auth.sign_out': 'Signed out',
   'auth.sign_out_everywhere': 'Signed out everywhere',
@@ -80,15 +82,19 @@ const ACTIONS: Record<string, string> = {
   'hosts.bulk_edit': 'Changed several hosts',
   'host_bulk_edit.update': 'Changed several hosts',
   'labels.host.set': 'Set labels',
-  'tags.host.set': 'Set a tag',
-  'tags.folder.set': 'Set a tag',
+  'tags.host.set': 'Changed a tag',
+  'tags.folder.set': 'Changed a tag',
   'tags.host.dismiss': 'Dismissed a tag guess',
   'tags.group.create': 'Added tag group',
   'tags.group.update': 'Changed tag group',
   'tags.group.delete': 'Deleted tag group',
   'tags.reset': 'Reset the built-in tags',
+  'tools.ping': 'Pinged',
   'tools.traceroute': 'Ran a traceroute',
   'setup.admin_create': 'Made the first administrator',
+  // A server setting always has a value; the first change stores one.
+  'setting.create': 'Changed setting',
+  'setting.delete': 'Reset setting',
   'setup.finish': 'Finished setup',
   'secrets.key_registered': 'Registered the secrets key',
   'secrets.key_mismatch': 'Wrong secrets key',
@@ -96,9 +102,17 @@ const ACTIONS: Record<string, string> = {
   'audit.export': 'Downloaded the audit log',
 }
 
-/** "Changed host", "Failed: Password". */
-export function actionText(e: Pick<AuditEntry, 'action'>): string {
-  const known = ACTIONS[e.action]
+/** What was tried, for what did not work out. */
+const TRIED: Record<string, string> = {
+  'auth.password': 'Password',
+  'auth.mfa': 'Second step',
+  'auth.passkey_sign_in': 'Sign-in with a passkey',
+  'setup.admin_create': 'First administrator',
+}
+
+/** "Changed host", "Password accepted". */
+export function actionText(e: Pick<AuditEntry, 'action'> & Partial<Pick<AuditEntry, 'outcome'>>): string {
+  const known = ((e.outcome ?? 'success') === 'success' ? undefined : TRIED[e.action]) ?? ACTIONS[e.action]
   if (known) return known
   const parts = e.action.split('.')
   const verb = VERBS[parts.at(-1) ?? '']
@@ -107,62 +121,30 @@ export function actionText(e: Pick<AuditEntry, 'action'>): string {
 
 export const OUTCOMES = { success: null, failure: 'Failed', denied: 'Refused' } as const
 
+/** The kinds of rules, as the Thresholds and settings page calls them. */
+const RULE_SETS: Record<string, string> = {
+  'checking.intervals': 'Intervals and attempts',
+  'checking.agent': 'Agent reporting',
+  'general.time_zone': 'Time zone',
+  'access.web_link': 'Device web page',
+}
+
 export function objectText(e: AuditEntry): string {
-  if (e.target_type === 'setting') return settingName(e.target_id ?? '')
-  if (e.target_name) return e.target_type?.endsWith('_setting') ? settingName(e.target_name) : e.target_name
+  if (e.target_type === 'setting') return anySettingName(e.target_id ?? '')
+  if (e.target_type?.endsWith('_setting')) {
+    const key = settingKey(e)
+    // "check.max_attempts on Servers"
+    const on = e.target_name?.startsWith(`${key} on `) ? e.target_name.slice(key.length) : ''
+    return anySettingName(key) + on
+  }
+  if (e.target_type === 'rule' || e.target_type === 'rule_set') {
+    const key = e.target_type === 'rule' ? (e.target_name ?? '') : (e.target_id ?? '')
+    return RULE_SETS[key] ?? (key || `rule ${e.target_id ?? ''}`)
+  }
+  if (e.target_id === 'built-ins') return 'Built-in tags'
+  if (e.target_name) return e.target_name
   if (!e.target_type) return '—'
   return e.target_id ? `${words(e.target_type)} ${e.target_id}` : words(e.target_type)
-}
-
-export function valueText(v: unknown): string {
-  if (v === null || v === undefined || v === '') return 'nothing'
-  if (v === true) return 'yes'
-  if (v === false) return 'no'
-  if (Array.isArray(v) && v.every((x) => typeof x !== 'object')) return v.length ? v.join(', ') : 'nothing'
-  return typeof v === 'object' ? JSON.stringify(v) : String(v)
-}
-
-type Change = AuditEntry['diff'][number]
-
-const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
-
-// Worked out from other fields, which are shown.
-const DERIVED = new Set(['notes_html', 'folder_path', 'state_since', 'site_id', 'web_link'])
-
-/** The fields that changed. For something added or deleted, all it had. */
-export function changes(e: AuditEntry): Change[] {
-  const [first] = e.diff
-  if (e.diff.length === 1 && first?.path === '') {
-    const before = isObject(first.before) ? first.before : {}
-    const after = isObject(first.after) ? first.after : {}
-    return [...new Set([...Object.keys(before), ...Object.keys(after)])]
-      .map((path) => ({ path, before: before[path], after: after[path] }))
-      .filter((c) => !DERIVED.has(c.path) && valueText(c.before) !== valueText(c.after))
-  }
-  // Labels note both lists instead of a change.
-  if (e.diff.length === 0 && e.detail && 'before' in e.detail && 'after' in e.detail) return [{ path: 'labels', before: e.detail.before, after: e.detail.after }]
-  return e.diff.filter((c) => !DERIVED.has(c.path))
-}
-
-const REASONS: Record<string, string> = {
-  unknown_user: 'no such user',
-  wrong_password: 'wrong password',
-  wrong_code: 'wrong code',
-}
-
-/** What the entry noted besides its change. */
-export function notes(e: AuditEntry): Array<{ name: string; value: string }> {
-  return Object.entries(e.detail ?? {})
-    .filter(([k, v]) => !['change_id', 'before', 'after', 'host'].includes(k) && v !== null && !(k === 'reason' && v === 'ok'))
-    .map(([k, v]) => ({ name: k.replaceAll('_', ' '), value: k === 'reason' ? (REASONS[String(v)] ?? valueText(v).replaceAll('_', ' ')) : valueText(v) }))
-}
-
-/** One line for the table. */
-export function detailText(e: AuditEntry): string {
-  if (/\.(create|delete)$/.test(e.action) && e.diff.length > 0) return ''
-  const changed = changes(e)
-  const lines = changed.length > 0 ? changed.map((d) => `${d.path.replaceAll('_', ' ')}: ${valueText(d.before)} → ${valueText(d.after)}`) : notes(e).map((n) => `${n.name}: ${n.value}`)
-  return lines.slice(0, 2).join(' · ') + (lines.length > 2 ? ` · ${lines.length - 2} more` : '')
 }
 
 export const PROBLEMS: Record<string, string> = {

@@ -64,12 +64,22 @@ first; `before` = the last `seq` for the next page), `GET .../export.csv`
 (recorded as `audit.export`) and `POST .../verify`. All need `audit.view`
 **without a site limit**: entries are not tied to folders, so they cannot be
 filtered to a scope. The page is `web/src/pages/Audit.tsx`, with the wording
-in `web/src/audit/audit.ts`.
+in `web/src/audit/audit.ts` (actions and objects) and `details.ts` (what
+changed or was noted).
+
+Entries cannot be rewritten, so wording is only ever improved when they are
+shown. For ids in an entry, the list adds `names` (`{"folder:6": "Services"}`)
+with the name the object had at that time: from `config_changes`, else its
+name now. `audit::names` finds the ids by their key (`folder_id`, `scope`,
+`role_ids`...); add new keys to `mentioned_in`. Better still, record the name
+in `detail` or a view with names, as `folder_path` does. The CSV export has
+the raw entry.
 
 **A new kind of action** (the part before the first dot) must be added to
 `actions()` in `api/audit.rs`, or the page's "About" filter misses it; a
 unit test reads the source and fails when one is missing. Give it words in
-`ACTIONS` or `OBJECTS` in `audit.ts`; without them it shows as its raw name.
+`ACTIONS` or `OBJECTS` in `audit.ts`, and its detail a case in `notes()` in
+`details.ts`; without them it shows its raw names.
 
 ## The hash chain (tamper evidence)
 
