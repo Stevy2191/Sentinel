@@ -77,7 +77,7 @@ function Password({ notice, onNext, onDone }: { notice: string | null; onNext: (
     signIn.mutate()
   }
   return (
-    <AuthLayout title="Sign in" heading={null} footer="With a password, you’ll be asked for your second step next.">
+    <AuthLayout title="Sign in" heading={null}>
       <form onSubmit={submit} className="space-y-4">
         {notice && !signIn.error && (
           <p role="alert" className="rounded-md border border-warn/40 bg-warn/10 px-3 py-2 text-sm">
