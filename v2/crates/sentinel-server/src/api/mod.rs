@@ -302,6 +302,7 @@ pub struct AppState {
         crate::hosts::PauseView,
         crate::hosts::Link,
         crate::hosts::CheckMode,
+        crate::hosts::HostKind,
         crate::hosts::CheckTarget,
         crate::hosts::HostState,
         setup::SetupView,

@@ -397,6 +397,7 @@ pub async fn system_host(store: &Store) -> Result<Option<i64>, StoreError> {
     for name in ["sentinel", "sentinel-server"] {
         let fields = hosts::HostFields {
             name,
+            kind: "device",
             dns_name: None,
             address: None,
             addresses: &[],

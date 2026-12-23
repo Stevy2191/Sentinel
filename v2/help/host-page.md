@@ -9,7 +9,9 @@ Problems that are open right now are listed above the tabs.
 ## Overview
 
 - **What's monitored**: its services, the worst first, with what the last
-  check said. Rest the pointer on a name to see its last 24 hours.
+  check said. Rest the pointer on a name to see its last 24 hours. **Edit**
+  and **Delete** beside a service change or remove that check; **Add
+  service** adds one.
 - **Recent events**: when something changed state.
 - **Quick actions**: see below.
 - **About**, **Tags and labels**: what you know about it.
@@ -18,12 +20,25 @@ The page updates by itself; there is no need to reload it.
 
 ## Quick actions
 
-The Sentinel server does these, not your computer. The answer shows below
-the buttons.
+Only what fits the host is shown: a domain name has no SSH. What a host is
+was chosen when it was added; change it with **Edit**, under **Type**. A host
+from before Sentinel asked is a device unless it was plainly something else.
+
+| Type | Buttons |
+| --- | --- |
+| Device on the network | Check now, Ping, Traceroute, Copy SSH command, Remote Desktop file, Open SSH |
+| Website | Check now, Open website, Ping, Traceroute |
+| Certificate, Port | Check now, Ping, Traceroute |
+| Domain name, DNS record | Check now |
+| Backup or scheduled job | None: the job reports in by itself |
+
+The Sentinel server does the checks, not your computer. The answer shows
+below the buttons.
 
 | Button | What it does |
 | --- | --- |
 | Check now | Runs all of the host's checks right away. Needs the **Work on problems** permission. |
+| Open website | Opens the page that is checked, in a new tab. |
 | Ping | Sends 5 pings and shows how many came back and how fast. |
 | Traceroute | Shows each router on the way to the host, with its answer times. A `*` is a router that did not answer, which is common and harmless. |
 | Copy SSH command | Copies `ssh` and the address, for your terminal. |
@@ -59,7 +74,7 @@ did not match. See [Thresholds and settings](thresholds-and-settings.md).
 
 ## Edit, clone, pause, delete
 
-- **Edit** changes the name, address, folder, host check, notes and links.
+- **Edit** changes the name, type, address, folder, host check, notes and links.
 - **Clone** makes a new host with the same setup; see
   [Bulk edit and Clone host](bulk-edit-and-clone.md).
 - **Pause** stops the checks for a while, **Disable** for good. You can say

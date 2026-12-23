@@ -27,7 +27,7 @@ test('a host is cloned, changed, paused and deleted', async ({ page }) => {
   await page.getByRole('button', { name: 'Check now' }).click()
   await expect(page.getByText('Checks are not running on this server.')).toBeVisible()
 
-  await page.getByRole('button', { name: 'Edit' }).click()
+  await page.getByRole('button', { name: 'Edit', exact: true }).click()
   await dialog.getByLabel('IP address').fill('not an address')
   await dialog.getByRole('button', { name: 'Save' }).click()
   await expect(dialog.getByLabel('IP address')).toHaveAttribute('aria-invalid', 'true')
@@ -73,5 +73,7 @@ test('a host is cloned, changed, paused and deleted', async ({ page }) => {
   await page.getByRole('button', { name: 'Delete…' }).click()
   await dialog.getByRole('button', { name: 'Delete host' }).click()
   await expect(page).toHaveURL('/hosts')
-  await expect(page.getByText('16 of 16 hosts')).toBeVisible()
+  // Not a count: other tests add hosts at the same time.
+  await expect(page.getByRole('link', { name: 'backup-01', exact: true })).toBeVisible()
+  await expect(page.getByRole('link', { name: 'backup-99', exact: true })).toHaveCount(0)
 })

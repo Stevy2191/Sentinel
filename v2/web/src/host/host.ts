@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { api } from '../api/client'
 import { LIVE } from '../live/live'
+import type { HostKind } from './host-kinds'
 import type { HostStatus, PageOf, ServiceStatus } from '../status/types'
 
 export type CheckMode = 'icmp' | 'tcp' | 'agent' | 'none'
@@ -14,6 +15,7 @@ export interface HostLink {
 /** What a person sets on a host. */
 export interface HostFields {
   name: string
+  kind: HostKind
   dns_name: string | null
   address: string | null
   addresses: string[]
@@ -139,6 +141,7 @@ export const sshLink = (target: string) => `ssh://${target.includes(':') ? `[${t
 
 const PATHS: Record<string, string> = {
   name: 'name',
+  kind: 'type',
   folder_id: 'folder',
   dns_name: 'DNS name',
   address: 'address',

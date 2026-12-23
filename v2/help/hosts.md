@@ -12,6 +12,8 @@ for that: see [Add something to monitor](add-a-device.md). A host has these fiel
 it a **name** (unique; capitals do not count) and a **folder**, then
 how to reach it:
 
+- **Type:** what it is, such as a device, a website or a domain name. Its
+  page shows what fits that.
 - **Address:** the main IP address, such as `10.20.1.2`.
 - **More addresses:** other interfaces or IPv6 addresses, up to 32.
 - **DNS name:** such as `core-sw-01.example.org`.

@@ -6,6 +6,7 @@ import { sourceText, type RuleSetExplain } from './settings-source'
 const HOST = {
   id: 7,
   name: 'core-sw-01',
+  kind: 'port',
   address: '10.20.0.2',
   dns_name: 'core-sw-01.example.org',
   addresses: ['10.20.1.2', '2001:db8::2'],
@@ -18,8 +19,8 @@ const HOST = {
 
 describe('host form', () => {
   it('sends back what it was given', () => {
-    const { name, address, dns_name, addresses, check_mode, check_port, check_target, notes, links } = HOST
-    expect(fromDraft(toDraft(HOST))).toEqual({ name, address, dns_name, addresses, check_mode, check_port, check_target, notes, links })
+    const { name, kind, address, dns_name, addresses, check_mode, check_port, check_target, notes, links } = HOST
+    expect(fromDraft(toDraft(HOST))).toEqual({ name, kind, address, dns_name, addresses, check_mode, check_port, check_target, notes, links })
   })
 
   it('leaves out what does not apply', () => {

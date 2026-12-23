@@ -30,7 +30,13 @@ server? Open that host and use **Add service** instead: see
 3. **The settings** below are for this check only. Empty boxes show the
    value they take, so you can leave them.
 4. **Also watch** offers checks that go well with it, such as the
-   certificate of a website. **Add another check** has every kind.
+   certificate of a website. **Add another check** has every kind. What is
+   right for most is chosen already, so when in doubt leave them.
+
+A domain needs no website or address record (A record) to be watched: its
+end date comes from the registry. Leave **Web page**, **Certificate** and
+**DNS name** unchecked for a domain that leads nowhere, or they will report
+a problem.
 
 Every setting is explained with its kind of check:
 [Website checks](website-checks.md), [Domain expiry](domain-expiry.md),
@@ -38,8 +44,9 @@ Every setting is explained with its kind of check:
 [Ping and port checks](ping-and-port-checks.md),
 [DNS checks](dns-checks.md) and [Push checks](push-checks.md) (for jobs).
 
-In the Hosts list these say **No check**. That is right: a domain is not a
-device that is up or down. Its service shows how it is doing.
+A domain is not a device that is up or down, so in the Hosts list these
+show how their services are, such as **OK** or **WARN**. Their page offers
+only what fits; see [A host's page](host-page.md#quick-actions).
 
 For a job, saving shows the address the job must call, **once**. Copy it.
 

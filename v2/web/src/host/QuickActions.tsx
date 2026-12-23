@@ -1,11 +1,15 @@
 import { useState } from 'react'
-import { useMutation } from '@tanstack/react-query'
+import { useMutation, useQuery } from '@tanstack/react-query'
 import { api } from '../api/client'
 import { can, useMe } from '../auth/session'
 import { Time } from '../time/Time'
 import { Button, Card, buttonClass, useToast } from '../ui'
 import { copyText } from '../ui/copy'
+import type { Service } from '../service/service'
+import { LIVE } from '../live/live'
+import type { ServiceStatus } from '../status/types'
 import { rdpFile, reachBy, sshLink, type Host } from './host'
+import { actionsOf, siteUrl } from './host-kinds'
 
 interface Ping {
   address: string
@@ -42,8 +46,9 @@ const traceLines = (t: Trace) => [
   ...(t.reached ? [] : [`${t.address} did not answer. Firewalls often drop these packets, so the path may go on.`]),
 ]
 
-/** Run something against the host now, and see what came of it. */
-export function QuickActions({ host }: { host: Host }) {
+/** Run something against the host now, and see what came of it. Only what
+ * fits the host is offered. */
+export function QuickActions({ host, services }: { host: Host; services: ServiceStatus[] | undefined }) {
   const me = useMe()
   const toast = useToast()
   const [result, setResult] = useState<Result | null>(null)
@@ -68,15 +73,22 @@ export function QuickActions({ host }: { host: Host }) {
   const busy = (what: string) => run.isPending && run.variables === what
   const off = run.isPending || !target
   const command = `ssh ${target}`
+  const fits = actionsOf(host, services)
+  const check = fits.includes('check') && can(me, 'problems.act')
+  const tools = fits.includes('ping') && can(me, 'tools.use')
+  const site = fits.includes('site')
+  const remote = fits.includes('remote') && target
+  if (!check && !tools && !site && !remote) return null
   return (
     <Card title="Quick actions" detail="from the Sentinel server; the result shows below">
       <div className="flex flex-wrap gap-2">
-        {can(me, 'problems.act') && (
+        {check && (
           <Button variant="primary" busy={busy('check')} disabled={run.isPending} onClick={() => run.mutate('check')}>
             Check now
           </Button>
         )}
-        {can(me, 'tools.use') && (
+        {site && <OpenSite host={host} />}
+        {tools && (
           <>
             <Button busy={busy('ping')} disabled={off} onClick={() => run.mutate('ping')}>
               Ping
@@ -86,7 +98,7 @@ export function QuickActions({ host }: { host: Host }) {
             </Button>
           </>
         )}
-        {target && (
+        {remote && (
           <>
             <Button
               onClick={() =>
@@ -97,10 +109,10 @@ export function QuickActions({ host }: { host: Host }) {
             >
               Copy SSH command
             </Button>
-            <a href={`data:application/x-rdp;charset=utf-8,${encodeURIComponent(rdpFile(target))}`} download={`${host.name}.rdp`} className={buttonClass()}>
+            <a href={`data:application/x-rdp;charset=utf-8,${encodeURIComponent(rdpFile(remote))}`} download={`${host.name}.rdp`} className={buttonClass()}>
               Remote Desktop file
             </a>
-            <a href={sshLink(target)} className={buttonClass()} title="Opens the SSH app of your computer, if it has one">
+            <a href={sshLink(remote)} className={buttonClass()} title="Opens the SSH app of your computer, if it has one">
               Open SSH
             </a>
           </>
@@ -122,5 +134,16 @@ export function QuickActions({ host }: { host: Host }) {
         )}
       </div>
     </Card>
+  )
+}
+
+function OpenSite({ host }: { host: Host }) {
+  const services = useQuery({ queryKey: ['host', host.id, 'services'], queryFn: ({ signal }) => api<Service[]>('GET', `/hosts/${host.id}/services`, undefined, signal), meta: LIVE })
+  const url = services.data && siteUrl(host, services.data)
+  if (!url) return null
+  return (
+    <a href={url} target="_blank" rel="noopener noreferrer" className={buttonClass()}>
+      Open website <span aria-hidden>↗</span>
+    </a>
   )
 }

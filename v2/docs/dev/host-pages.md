@@ -67,6 +67,15 @@ there is only a message, as the host exists.
 The checks on offer for a device are `OFFERED` in `add/picks.ts`. Those marked `named`
 need a DNS name and are hidden without one.
 
+## What fits the host
+
+`host/host-kinds.ts` maps `host.kind` to quick actions, hides settings that
+only mean something for a device, and gives the address of **Open website**.
+The edit form shows address and host check for a device, and keeps them under
+Advanced for anything else. A host without a host check has the state of its
+services as its badge (`hostLook` in `status/states.ts`); the server still
+says `none`, so sorting and filters do not change.
+
 ## Triggers
 
 `host/TriggersTab.tsx` lists a host's triggers and `TriggerDialog.tsx` adds

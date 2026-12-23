@@ -75,6 +75,7 @@ async fn host(db: &TestDb, name: &str, check_mode: &str) -> Result<i64> {
         &mut conn,
         1,
         &HostFields {
+            kind: "device",
             name,
             dns_name: Some(&format!("{name}.example.org")),
             address: Some("10.20.0.10/32".parse()?),
@@ -311,6 +312,7 @@ async fn the_real_tcp_probe_checks_a_local_port() -> Result<()> {
             &mut conn,
             1,
             &HostFields {
+                kind: "device",
                 name: "lab-01",
                 dns_name: None,
                 address: Some("127.0.0.1/32".parse()?),
@@ -401,6 +403,7 @@ async fn the_real_http_probe_checks_a_local_site() -> Result<()> {
             &mut conn,
             1,
             &HostFields {
+                kind: "device",
                 name: "web-01",
                 dns_name: None,
                 address: Some("127.0.0.1/32".parse()?),
@@ -504,6 +507,7 @@ async fn the_real_certificate_probe_reads_a_local_certificate() -> Result<()> {
             &mut conn,
             1,
             &HostFields {
+                kind: "device",
                 name: "ups-01",
                 dns_name: None,
                 address: Some("127.0.0.1/32".parse()?),
@@ -612,6 +616,7 @@ async fn website_checks_sign_in_with_sealed_secrets() -> Result<()> {
             &mut conn,
             1,
             &HostFields {
+                kind: "device",
                 name: "portal-01",
                 dns_name: None,
                 address: Some("127.0.0.1/32".parse()?),
@@ -713,6 +718,7 @@ async fn the_real_dns_probe_asks_a_chosen_server() -> Result<()> {
             &mut conn,
             1,
             &HostFields {
+                kind: "device",
                 name: "dns-01",
                 dns_name: Some("www.example.org"),
                 address: Some("10.20.0.2/32".parse()?),

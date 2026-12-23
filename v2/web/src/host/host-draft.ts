@@ -1,8 +1,10 @@
 import type { CheckMode, HostFields, HostLink } from './host'
+import type { HostKind } from './host-kinds'
 
 /** A host as typed into the form: everything is text. */
 export interface HostDraft {
   name: string
+  kind: HostKind
   address: string
   dns_name: string
   addresses: string
@@ -15,6 +17,7 @@ export interface HostDraft {
 
 export const EMPTY_HOST: HostDraft = {
   name: '',
+  kind: 'device',
   address: '',
   dns_name: '',
   addresses: '',
@@ -28,6 +31,7 @@ export const EMPTY_HOST: HostDraft = {
 export function toDraft(h: HostFields): HostDraft {
   return {
     name: h.name,
+    kind: h.kind,
     address: h.address ?? '',
     dns_name: h.dns_name ?? '',
     addresses: h.addresses.join(', '),
@@ -46,6 +50,7 @@ export function fromDraft(d: HostDraft): HostFields {
   const port = Number(d.check_port)
   return {
     name: d.name.trim(),
+    kind: d.kind,
     address,
     dns_name,
     addresses: d.addresses.split(/[\s,]+/).filter(Boolean),

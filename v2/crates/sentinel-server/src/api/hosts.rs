@@ -18,8 +18,8 @@ use crate::access::Permission;
 use crate::bulk::{BulkEdit, BulkEdits, BulkError, BulkResult};
 use crate::folders::EffectiveSetting;
 use crate::hosts::{
-    CheckMode, CheckTarget, CloneInput, HostError, HostFilter, HostInput, HostState, HostView, Hosts, Link,
-    PauseView,
+    CheckMode, CheckTarget, CloneInput, HostError, HostFilter, HostInput, HostKind, HostState, HostView,
+    Hosts, Link, PauseView,
 };
 use crate::services::{ServiceInput, ServiceView, Services};
 
@@ -74,6 +74,10 @@ pub struct ListParams {
 pub struct HostRequest {
     /// Name (1 to 128 characters; unique, any case).
     pub name: String,
+    /// What it is; its page shows what fits. Left out: `device` for a new
+    /// host, unchanged for an existing one.
+    #[serde(default)]
+    pub kind: Option<HostKind>,
     /// DNS name, such as `core-sw-01.example.org`.
     #[serde(default)]
     pub dns_name: Option<String>,
@@ -105,6 +109,7 @@ impl From<HostRequest> for HostInput {
     fn from(r: HostRequest) -> Self {
         Self {
             name: r.name,
+            kind: r.kind,
             dns_name: r.dns_name,
             address: r.address,
             addresses: r.addresses,

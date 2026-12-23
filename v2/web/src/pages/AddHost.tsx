@@ -97,6 +97,7 @@ function AddForm({ what }: { what: What }) {
       const host = await api<Made>('POST', '/hosts', {
         folder_id: folder ? Number(folder) : (folders.data?.[0]?.id ?? undefined),
         name: shownName.trim(),
+        kind: what.id,
         address,
         dns_name,
         check_mode: mode,
@@ -207,7 +208,7 @@ function AddForm({ what }: { what: What }) {
         <div className="grid gap-5">
           {main && about}
           {what.id !== 'job' && (
-            <Card title={main ? 'Also watch' : 'What should Sentinel watch?'} detail={main ? 'if you like' : 'the recommended one is checked'}>
+            <Card title={main ? 'Also watch' : 'What should Sentinel watch?'} detail={main ? (what.also ?? 'if you like') : 'the recommended one is checked'}>
               <ul aria-label="Checks">
                 {offered.map((p) => (
                   <PickRow key={p.id} pick={p} onChange={(part) => change(p.id, part)} onRemove={() => setPicks(picks.filter((x) => x.id !== p.id))} error={errorOf(save.error, going.indexOf(p))} />

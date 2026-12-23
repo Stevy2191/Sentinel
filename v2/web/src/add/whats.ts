@@ -1,8 +1,10 @@
+import { hostKind, type HostKind } from '../host/host-kinds'
 import { OFFERED, offer, parseTarget, nameFrom, type Pick } from './picks'
 
 /** One answer to "What do you want to monitor?", and the form it leads to. */
 export interface What {
-  id: string
+  /** Saved as what the host is. */
+  id: HostKind
   title: string
   /** Heads its form: "Add a website". */
   add: string
@@ -15,6 +17,8 @@ export interface What {
   main?: Pick
   /** The setting of the main check that takes what was typed. */
   into?: string
+  /** When to choose from those below. */
+  also?: string
   /** Other checks that go well with it. */
   picks: Pick[]
 }
@@ -23,10 +27,9 @@ const pick = (id: string, more: Partial<Pick> = {}): Pick[] => OFFERED.filter((p
 
 /** In the order they are shown. Later phases add theirs here, such as a
  * switch over SNMP or a server with the agent. */
-export const WHATS: What[] = [
+const FORMS: Array<Omit<What, 'title'>> = [
   {
     id: 'device',
-    title: 'Device on the network',
     add: 'Add a device',
     about: 'A switch, server, printer, camera or anything else with an address. Pick one or more checks.',
     target: { label: 'Address or DNS name', example: '10.20.0.2' },
@@ -35,7 +38,6 @@ export const WHATS: What[] = [
   },
   {
     id: 'website',
-    title: 'Website',
     add: 'Add a website',
     about: 'A page loads, fast enough and with the right content.',
     target: { label: 'Web address', example: 'www.example.org', hint: 'Uses https:// unless you type http://.' },
@@ -46,18 +48,17 @@ export const WHATS: What[] = [
   },
   {
     id: 'domain',
-    title: 'Domain name',
     add: 'Add a domain name',
     about: 'Warns you before its registration runs out.',
     target: { label: 'Domain', example: 'example.org', hint: 'Without www or anything else in front.' },
     nameExample: 'example.org',
     main: offer('main', 'domain', 'Domain expiry', 'Domain expiry', ''),
     into: 'domain',
+    also: 'only if the domain itself leads to a website',
     picks: [...pick('web'), ...pick('cert'), ...pick('dns')],
   },
   {
     id: 'certificate',
-    title: 'Certificate',
     add: 'Add a certificate',
     about: 'Warns you before a TLS (SSL) certificate ends or stops being valid.',
     target: { label: 'Address or DNS name', example: 'mail.example.org' },
@@ -67,7 +68,6 @@ export const WHATS: What[] = [
   },
   {
     id: 'port',
-    title: 'Port',
     add: 'Add a port',
     about: 'A program, such as a mail server or a database, answers on its TCP port.',
     target: { label: 'Address or DNS name', example: '10.20.0.20' },
@@ -77,7 +77,6 @@ export const WHATS: What[] = [
   },
   {
     id: 'dns',
-    title: 'DNS record',
     add: 'Add a DNS record',
     about: 'A name still leads to the right address or value.',
     target: { label: 'Name to look up', example: 'www.example.org' },
@@ -88,7 +87,6 @@ export const WHATS: What[] = [
   },
   {
     id: 'job',
-    title: 'Backup or scheduled job',
     add: 'Add a scheduled job',
     about: 'The job calls Sentinel when it is done. If it stays quiet, you see it.',
     nameExample: 'Nightly backup',
@@ -96,6 +94,8 @@ export const WHATS: What[] = [
     picks: [],
   },
 ]
+
+export const WHATS: What[] = FORMS.map((f) => ({ ...f, title: hostKind(f.id).title }))
 
 /** A web address as typed, complete. */
 export function webUrl(text: string): string {

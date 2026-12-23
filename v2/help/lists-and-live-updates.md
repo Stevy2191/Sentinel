@@ -12,7 +12,7 @@ watches, with its state right now. Whatever is wrong is at the top.
 | … **PENDING** | Not checked yet |
 | ✓ **UP** | It answers |
 | ▲ **UP** | It answers, but a service on it is in trouble; the color says how bad |
-| – **NO CHECK** | It has no host check, only services |
+| – **NO CHECK** | It has no host check, and no services yet |
 | ⏸ **PAUSED**, ⊘ **DISABLED** | Someone stopped its checks (see [Hosts](hosts.md)) |
 
 | Service | Meaning |
