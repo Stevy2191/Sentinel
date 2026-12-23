@@ -3,7 +3,8 @@
 Code: `crates/sentinel-server/src/api/{history,tools}.rs`,
 `crates/sentinel-store/src/history.rs`, `crates/sentinel-probes/src/trace.rs`,
 migration 0026, and `v2/web/src/pages/HostDetail.tsx` with its parts in
-`v2/web/src/host/`. User-facing: `v2/help/host-page.md`.
+`v2/web/src/host/`. User-facing: `v2/help/host-page.md`
+and `v2/help/service-page.md`.
 
 ## The page
 
@@ -27,6 +28,24 @@ key to `TABS` and its component; nothing else changes.
 `HostFields` with `host-draft.ts` is the one form for a host's own fields:
 the draft is all text, the server checks it, and its messages show at the
 fields.
+
+## A service's page and form
+
+`/services/:id` (`pages/ServiceDetail.tsx`, parts in `web/src/service/`).
+
+`service/kinds.ts` describes every kind of check: its settings, their
+defaults, which ones apply when, which are secrets, and which are limits on
+which measurement. The form, the table of thresholds and the dashed lines
+on the graphs all come from it, so a new kind or setting is one entry
+there. The server stays the judge: its messages come back as
+`params.<key>` and `secrets.<key>` and show at the fields. Defaults in
+`kinds.ts` are only shown, never sent.
+
+Secrets are never sent to the browser. The form says which are stored
+(`secrets_set`); an empty box keeps them.
+
+`status/Graph.tsx` draws one measurement with axes. A limit more than 1.6
+times above the highest value is left out, as it would press the line flat.
 
 ## State history
 

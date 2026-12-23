@@ -12,13 +12,14 @@ import { CloneHostDialog, DeleteHostDialog, EditHostDialog } from '../host/HostD
 import { HistoryTab, OverviewTab, ServicesTab, SettingsTab } from '../host/HostTabs'
 import { OnOffDialog } from '../host/OnOffDialog'
 import { OpenProblems } from '../host/Problems'
+import { ServiceDialog } from '../service/ServiceDialog'
 import { StateBadge } from '../status/StateBadge'
 import { Time } from '../time/Time'
 import { Button, Popover, Tabs, buttonClass, useToast } from '../ui'
 
 const TABS = ['overview', 'services', 'history', 'settings'] as const
 type Tab = (typeof TABS)[number]
-type Dialog = 'edit' | 'clone' | 'delete' | 'paused' | 'disabled'
+type Dialog = 'edit' | 'clone' | 'delete' | 'paused' | 'disabled' | 'service'
 
 export function HostDetail() {
   const { id = '' } = useParams()
@@ -49,6 +50,7 @@ function Detail({ host }: { host: Host }) {
   const list = services.data?.items
   const target = reachBy(host)
   const close = () => setDialog(null)
+  const onAdd = mayEdit ? () => setDialog('service') : undefined
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
@@ -101,11 +103,12 @@ function Detail({ host }: { host: Host }) {
           { key: 'settings', label: 'Settings' },
         ]}
       >
-        {tab === 'overview' && <OverviewTab host={host} services={list} onTab={setTab} />}
-        {tab === 'services' && <ServicesTab services={list} error={services.error} onRetry={() => void services.refetch()} />}
+        {tab === 'overview' && <OverviewTab host={host} services={list} onTab={setTab} onAdd={onAdd} />}
+        {tab === 'services' && <ServicesTab services={list} error={services.error} onRetry={() => void services.refetch()} onAdd={onAdd} />}
         {tab === 'history' && <HistoryTab host={host.id} problems={problems.data} />}
         {tab === 'settings' && <SettingsTab host={host} onEdit={() => setDialog('edit')} />}
       </Tabs>
+      {dialog === 'service' && <ServiceDialog host={host.id} onClose={close} />}
       {dialog === 'edit' && <EditHostDialog host={host} onClose={close} />}
       {dialog === 'clone' && <CloneHostDialog host={host} onClose={close} />}
       {dialog === 'delete' && <DeleteHostDialog host={host} services={list?.length ?? 0} onClose={close} />}

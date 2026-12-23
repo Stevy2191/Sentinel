@@ -1,3 +1,4 @@
+import { Link } from 'react-router'
 import { SeverityBadge } from '../status/SeverityBadge'
 import { Time } from '../time/Time'
 import type { PastProblem } from './host'
@@ -14,7 +15,7 @@ export function OpenProblems({ problems }: { problems: PastProblem[] }) {
         {open.map((p) => (
           <li key={p.id} className="flex flex-wrap items-baseline gap-x-3 gap-y-1 px-5 py-3 text-sm">
             <SeverityBadge severity={p.severity} />
-            <strong className="font-semibold">{what(p)}</strong>
+            <strong className="font-semibold">{p.service_id ? <Link to={`/services/${p.service_id}`} className="hover:underline">{what(p)}</Link> : what(p)}</strong>
             <span className="min-w-0 flex-1 basis-64 break-words">{p.output}</span>
             <span className="text-muted">
               Started <Time at={p.opened_at} style="relative" />

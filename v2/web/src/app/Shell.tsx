@@ -4,7 +4,7 @@ import { ApiError } from '../api/client'
 import { can, useMe } from '../auth/session'
 import { ErrorState } from '../feedback/ErrorState'
 import { HelpPanel } from '../help/HelpPanel'
-import { CrumbContext } from './crumb'
+import { CrumbContext, type Crumb } from './crumb'
 import { useCurrentPage } from './current-page'
 import { Sidebar } from './Sidebar'
 import { TopBar } from './TopBar'
@@ -18,7 +18,7 @@ export function Shell() {
   const me = useMe()
   const page = useCurrentPage()
   const denied = page?.permission !== undefined && !can(me, page.permission)
-  const [crumb, setCrumb] = useState<string | null>(null)
+  const [crumb, setCrumb] = useState<Crumb | null>(null)
   const [help, setHelp] = useState(false)
   const loading = useNavigation().state === 'loading'
   const first = useRef(true)

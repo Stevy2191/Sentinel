@@ -1,3 +1,4 @@
+import { Link } from 'react-router'
 import { HoverGraph } from '../status/HoverGraph'
 import { StateBadge } from '../status/StateBadge'
 import type { ServiceStatus } from '../status/types'
@@ -31,9 +32,9 @@ export function ServiceTable({ services, times }: ServiceTableProps) {
               </td>
               <td className="py-2.5 pr-3 align-top">
                 <HoverGraph of={{ service: s.id }}>
-                  <button type="button" className="text-left underline decoration-muted/50 decoration-dotted underline-offset-4">
+                  <Link to={`/services/${s.id}`} className="font-medium text-brand hover:underline">
                     {s.name}
-                  </button>
+                  </Link>
                 </HoverGraph>
               </td>
               <td className="py-2.5 pr-3 align-top">

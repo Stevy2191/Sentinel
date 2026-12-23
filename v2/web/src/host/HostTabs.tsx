@@ -21,7 +21,7 @@ import { TagsCard } from './TagsCard'
 /** Services shown on the Overview, the worst first. */
 const FEW = 12
 
-export function OverviewTab({ host, services, onTab }: { host: Host; services: ServiceStatus[] | undefined; onTab: (tab: string) => void }) {
+export function OverviewTab({ host, services, onTab, onAdd }: { host: Host; services: ServiceStatus[] | undefined; onTab: (tab: string) => void; onAdd?: () => void }) {
   return (
     <div className="grid items-start gap-5 xl:grid-cols-2">
       <div className="grid min-w-0 gap-5">
@@ -29,12 +29,18 @@ export function OverviewTab({ host, services, onTab }: { host: Host; services: S
           title="What’s monitored"
           detail={services && `${services.length} ${services.length === 1 ? 'service' : 'services'}`}
           actions={
-            services &&
-            services.length > FEW && (
-              <button type="button" className="text-brand hover:underline" onClick={() => onTab('services')}>
-                Show all
-              </button>
-            )
+            <>
+              {services && services.length > FEW && (
+                <button type="button" className="text-brand hover:underline" onClick={() => onTab('services')}>
+                  Show all
+                </button>
+              )}
+              {onAdd && (
+                <button type="button" className="text-brand hover:underline" onClick={onAdd}>
+                  Add service
+                </button>
+              )}
+            </>
           }
         >
           {!services ? (
@@ -135,12 +141,29 @@ function AboutCard({ host, onEdit }: { host: Host; onEdit?: () => void }) {
   )
 }
 
-export function ServicesTab({ services, error, onRetry }: { services: ServiceStatus[] | undefined; error: unknown; onRetry: () => void }) {
+interface ServicesTabProps {
+  services: ServiceStatus[] | undefined
+  error: unknown
+  onRetry: () => void
+  onAdd?: () => void
+}
+
+export function ServicesTab({ services, error, onRetry, onAdd }: ServicesTabProps) {
   if (!services && error) return <ErrorState error={error} what="the services" onRetry={onRetry} />
   if (!services) return <div className="h-40 animate-pulse rounded-xl bg-raised" />
-  if (services.length === 0) return <EmptyState title="No services yet">A service is one thing checked on this host, such as a port or a website.</EmptyState>
+  const add = onAdd && (
+    <Button variant="primary" onClick={onAdd}>
+      Add service
+    </Button>
+  )
+  if (services.length === 0)
+    return (
+      <EmptyState title="No services yet" action={add}>
+        A service is one thing checked on this host, such as a port or a website.
+      </EmptyState>
+    )
   return (
-    <Card title="Services" detail="the worst first">
+    <Card title="Services" detail="the worst first" actions={add}>
       <ServiceTable services={services} times />
     </Card>
   )

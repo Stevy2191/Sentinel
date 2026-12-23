@@ -119,12 +119,12 @@ test.describe('hosts', () => {
 test.describe('services', () => {
   test('shows a graph of the last day at a service', async ({ page }) => {
     await page.goto('/services?q=web-01')
-    await page.getByRole('button', { name: 'Website' }).hover()
+    await page.getByRole('link', { name: 'Website' }).hover()
     const graph = page.getByRole('tooltip')
     await expect(graph.getByRole('img', { name: /Response time: .* ms at the end/ })).toBeVisible()
     await page.mouse.move(0, 0)
     await expect(graph).toBeHidden()
-    await page.getByRole('button', { name: 'Ping' }).focus()
+    await page.getByRole('link', { name: 'Ping' }).focus()
     await expect(graph.getByRole('img')).toHaveCount(2)
     await page.keyboard.press('Escape')
     await expect(graph).toBeHidden()

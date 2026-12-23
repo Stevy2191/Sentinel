@@ -14,7 +14,11 @@ export function metricName(s: Pick<GraphSeries, 'metric' | 'instance'>): string 
 }
 
 export function formatValue(v: number, unit: string): string {
-  const n = Math.abs(v) >= 100 ? Math.round(v) : Math.round(v * 10) / 10
+  return withUnit(Math.abs(v) >= 100 ? Math.round(v) : Math.round(v * 10) / 10, unit)
+}
+
+/** A number as it is, such as a step of an axis. */
+export function withUnit(n: number, unit: string): string {
   const text = n.toLocaleString('en-US')
   return unit === '%' ? `${text}%` : unit ? `${text} ${unit}` : text
 }
@@ -30,15 +34,15 @@ export interface Plot {
 }
 
 /** Fits points into a box. The y axis starts at zero, so a small wobble does
- * not look like an outage. */
-export function plot(points: Array<[number, number]>, from: number, to: number, width: number, height: number): Plot | null {
+ * not look like an outage; `range` gives the axis instead. */
+export function plot(points: Array<[number, number]>, from: number, to: number, width: number, height: number, range?: [low: number, high: number]): Plot | null {
   const last = points[points.length - 1]
   if (!last || to <= from) return null
   const values = points.map((p) => p[1])
   const high = Math.max(...values)
   const low = Math.min(...values)
-  const floor = Math.min(0, low)
-  const span = high - floor || 1
+  const [floor, ceiling] = range ?? [Math.min(0, low), high]
+  const span = ceiling - floor || 1
   const xy = points.map(([at, v]): [number, number] => [
     round(((at - from) / (to - from)) * width),
     round(height - ((v - floor) / span) * height),
