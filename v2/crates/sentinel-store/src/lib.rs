@@ -37,7 +37,9 @@ pub mod tags;
 pub mod telling;
 #[doc(hidden)]
 pub mod testing;
+pub mod time_periods;
 pub mod triggers;
+pub mod user_groups;
 pub mod users;
 pub mod views;
 
@@ -160,6 +162,12 @@ impl StoreError {
             }
             _ => None,
         }
+    }
+
+    /// Whether something else still refers to the row (or it refers to one
+    /// that is not there).
+    pub fn foreign_key_violation(&self) -> bool {
+        matches!(self, Self::Query(sqlx::Error::Database(e)) if e.is_foreign_key_violation())
     }
 }
 

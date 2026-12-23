@@ -63,6 +63,7 @@ clean them up. `crate::services` does both in one transaction. Never write
 | `tag_suggestions` | Guesses waiting in "Needs a look" | Dismissed guesses stay, so they are not made again |
 | `host_labels` | Free `key:value` pairs | One value per key |
 | `host_groups`, `host_group_conditions`, `host_group_hosts` | Named sets of hosts, by condition or picked by hand | Membership is computed when asked, never stored |
+| `time_periods` | Named hours, such as business hours ([time-periods-and-groups.md](time-periods-and-groups.md)) | Ask through `in_time_period(id, time)` |
 | `rules`, `rule_conditions` | "Thresholds and settings" | Rule sets are code (`rules::RULE_SETS`), not rows |
 
 A folder, tag group or host group that a rule, group, role grant or
@@ -96,6 +97,7 @@ every host.
 | Table | Holds | Worth knowing |
 | --- | --- | --- |
 | `saved_views` | A person's saved list filters | `query` is the page's query string; at most 50 per page |
+| `user_groups`, `user_group_members` | People that alerts go to together ([time-periods-and-groups.md](time-periods-and-groups.md)) | They give no access |
 | `users` | Accounts | Raising `token_version` ends all of a user's sessions. There is no `is_admin`: an administrator has role 1. `preferences` is JSON checked by `accounts/preferences.rs`; only the web UI reads it |
 | `password_history` | Last five password hashes | |
 | `breached_passwords` | Optional offline list | Loaded by an admin |
