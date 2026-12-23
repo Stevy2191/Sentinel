@@ -3,8 +3,8 @@
 @tailwind utilities;
 
 /* Two themes: dark (default) and light. Values are RGB triplets so Tailwind
-   opacity modifiers work (bg-surface/60). Brand blue and ok green match the
-   network-eye logo (#60a5fa, #34d399). */
+   opacity modifiers work (bg-surface/60). The logo keeps its own fire
+   colors in both themes. */
 :root,
 [data-theme='dark'] {
   color-scheme: dark;
