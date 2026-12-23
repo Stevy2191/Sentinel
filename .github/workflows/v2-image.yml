@@ -1,0 +1,49 @@
+name: v2 (image)
+
+# Builds the Sentinel 2 server image (v2/Dockerfile) and checks that it
+# starts with deploy/compose.yaml and answers its health check.
+on:
+  pull_request:
+    paths: ["v2/Dockerfile", "v2/.dockerignore", "v2/deploy/**", "v2/Cargo.lock", ".github/workflows/v2-image.yml"]
+  push:
+    branches: [v2]
+    paths: ["v2/**", ".github/workflows/v2-image.yml"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: v2-image-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - name: Build
+        uses: docker/build-push-action@v6
+        with:
+          context: v2
+          load: true
+          tags: sentinel:ci
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - name: Start with Compose
+        working-directory: v2/deploy
+        run: |
+          printf 'POSTGRES_PASSWORD=%s\nSENTINEL_IMAGE=sentinel:ci\n' "$(openssl rand -hex 24)" > .env
+          docker compose up -d --no-build
+          for _ in $(seq 1 60); do
+            [ "$(docker inspect -f '{{.State.Health.Status}}' sentinel-sentinel-1)" = healthy ] && break
+            sleep 5
+          done
+          docker compose ps
+          docker compose logs sentinel | grep -q setup_code
+          curl -fsS http://127.0.0.1:3101/health
+      - name: Logs
+        if: failure()
+        working-directory: v2/deploy
+        run: docker compose logs

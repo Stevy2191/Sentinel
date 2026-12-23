@@ -1,5 +1,6 @@
 {
   "Getting started": [
+    ["install-with-docker-compose", "how-to"],
     ["first-run-setup", "how-to"],
     ["getting-around", "how-to"],
     ["overview", "how-to"],

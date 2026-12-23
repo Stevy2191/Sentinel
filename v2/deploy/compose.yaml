@@ -1,0 +1,69 @@
+# Sentinel 2 with Docker Compose: the server and its database.
+# Guide: help/install-with-docker-compose.md (also in Sentinel's Help).
+#
+#   cp example.env .env      # then set POSTGRES_PASSWORD
+#   docker compose up -d
+#   docker compose logs sentinel | grep setup_code
+#
+# Back up BOTH volumes: sentinel-secrets holds the key that unlocks stored
+# passwords; without it a database backup cannot be fully restored.
+
+name: sentinel
+
+services:
+  db:
+    image: timescale/timescaledb:2.30.1-pg16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: sentinel
+      POSTGRES_DB: sentinel
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      # TimescaleDB tunes memory to this container's limit at first start.
+      TS_TUNE_MEMORY: ${DB_MEMORY:-2GB}
+    volumes:
+      - sentinel-db:/var/lib/postgresql/data
+    shm_size: 256m
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U sentinel -d sentinel"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+    security_opt:
+      - no-new-privileges:true
+    # No ports: only Sentinel talks to the database.
+
+  sentinel:
+    image: ${SENTINEL_IMAGE:-ghcr.io/stevy2191/sentinel:edge}
+    build:
+      context: ..
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      SENTINEL_DATABASE_URL: postgres://sentinel:${POSTGRES_PASSWORD}@db:5432/sentinel
+      # The reverse proxy in front of Sentinel (Nginx Proxy Manager, Caddy,
+      # Traefik...): its address, so Sentinel believes X-Forwarded-For.
+      SENTINEL_TRUSTED_PROXIES: ${TRUSTED_PROXIES:-127.0.0.0/8, ::1}
+      RUST_LOG: ${LOG_LEVEL:-info}
+      NO_COLOR: "1"
+    ports:
+      # Only this machine by default. If the proxy runs on another machine,
+      # set SENTINEL_PORT=3101 (all addresses) in .env and firewall it.
+      - "${SENTINEL_PORT:-127.0.0.1:3101}:3101"
+    volumes:
+      - sentinel-secrets:/var/lib/sentinel/secrets
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    # Ping checks without root: allow unprivileged ICMP sockets.
+    sysctls:
+      net.ipv4.ping_group_range: "0 2147483647"
+
+volumes:
+  sentinel-db:
+  sentinel-secrets:
