@@ -40,6 +40,9 @@ Startup is refused, with a message an administrator can act on, when:
 - `col IN (...)` is NULL, not false, when `col` is NULL: add `NOT NULL` or
   `col IS NOT NULL` to CHECKs.
 
+Cargo does not notice a new `.sql` file by itself. If a test runs without
+your migration, `touch crates/sentinel-store/src/lib.rs` and build again.
+
 To add one: `ls v2/migrations | tail -1`, take the next number, write the
 SQL, add a test in `crates/sentinel-store/tests/`, run `./scripts/test-db.sh`.
 

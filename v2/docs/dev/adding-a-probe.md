@@ -82,7 +82,9 @@ The same word, `ssh`, goes in four places:
        CHECK (kind IS NOT NULL AND kind IN ('icmp', 'tcp', 'http', 'tls', 'dns', 'domain', 'push', 'ssh'));
    ```
 
-   Start from the list as the newest migration left it.
+   Start from the list as the newest migration left it. If a test still
+   says `violates check constraint`, cargo has not noticed the new file:
+   `touch crates/sentinel-store/src/lib.rs`.
 4. The test `kinds_and_pools` in `scheduler.rs`.
 
 The compiler finds the places in 1 and 2 that you miss, except
