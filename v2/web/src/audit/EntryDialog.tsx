@@ -23,12 +23,12 @@ export function EntryDialog({ entry, onClose }: { entry: AuditEntry; onClose: ()
         {facts.map(([name, value]) => (
           <div key={name} className="contents">
             <dt className="text-muted">{name}</dt>
-            <dd className="min-w-0 break-words">{value}</dd>
+            <dd className="min-w-0 [overflow-wrap:anywhere]">{value}</dd>
           </div>
         ))}
       </dl>
       {changed.length > 0 && (
-        <div className="mt-4 max-h-96 overflow-auto rounded-lg border border-line">
+        <div className="mt-4 rounded-lg border border-line">
           <table className="w-full text-sm" aria-label="What changed">
             <thead className="text-left text-xs text-muted">
               <tr className="border-b border-line">
@@ -40,7 +40,7 @@ export function EntryDialog({ entry, onClose }: { entry: AuditEntry; onClose: ()
             <tbody>
               {changed.map((d) => (
                 <tr key={d.name} className="border-b border-line/60 align-top last:border-0">
-                  <td className="px-3 py-1.5">{d.name}</td>
+                  <td className="w-1/4 px-3 py-1.5 [overflow-wrap:anywhere]">{d.name}</td>
                   <td className="px-3 [overflow-wrap:anywhere] py-1.5 text-muted">{d.before}</td>
                   <td className="px-3 [overflow-wrap:anywhere] py-1.5">{d.secret && d.before !== 'nothing' && d.after !== 'nothing' ? 'a new one' : d.after}</td>
                 </tr>

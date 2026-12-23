@@ -33,8 +33,10 @@ passkey or code; "Second step passed" follows when that was right too.
 Folders, roles and tags show the name they had at the time, even if they
 were renamed or deleted since.
 
-Click an action for the whole entry, with every field that changed, before
-and after. **Export CSV** downloads what the filters match (the newest
+The table shows up to three lines of a long detail. Click an action for the
+whole entry, with every field that changed, before and after. In a narrow
+window, who and from where are under the time, and the detail is under the
+object. **Export CSV** downloads what the filters match (the newest
 100,000 entries at most) exactly as recorded, with ids; the download is
 recorded too.
 

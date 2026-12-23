@@ -13,9 +13,16 @@ import { SearchFilter, SelectFilter } from '../list/Filters'
 import { Time } from '../time/Time'
 import { Button, buttonClass, cx } from '../ui'
 import { Chip } from '../ui/Chip'
+import { STICKY_HEAD } from '../ui/sticky-head'
 
 const PAGE = 100
 const WEEK = '168'
+
+// The table never scrolls sideways. Its columns share the width of its box
+// (not of the window: the help panel takes some); in a narrow box, Who and
+// From move under When, and Detail under Object.
+const WIDE = 'hidden [@container(min-width:56rem)]:table-cell'
+const NARROW = '[@container(min-width:56rem)]:hidden'
 
 /** Who did what, when and from where. */
 export function Audit() {
@@ -73,7 +80,7 @@ export function Audit() {
         <SelectFilter label="Result" value={params.get('result') ?? ''} onChange={(v) => set('result', v)} options={[{ value: 'refused', label: 'failed or refused' }]} />
         <SelectFilter label="When" none="last 7 days" value={period} onChange={(v) => set('period', v)} options={PERIODS} />
       </div>
-      <div className={cx('min-h-72 flex-1 overflow-auto rounded-xl border border-line bg-surface', log.isPlaceholderData && 'opacity-60')} aria-busy={log.isFetching}>
+      <div className={cx('min-h-72 flex-1 overflow-y-auto overflow-x-hidden rounded-xl [container-type:inline-size] border border-line bg-surface', log.isPlaceholderData && 'opacity-60')} aria-busy={log.isFetching}>
         {log.isError && !rows ? (
           <ErrorState error={log.error} what="the audit log" onRetry={() => void log.refetch()} />
         ) : !rows ? (
@@ -84,40 +91,53 @@ export function Audit() {
           </EmptyState>
         ) : (
           <>
-            <table className="w-full text-sm" aria-label="Audit log">
-              <thead className="sticky top-0 bg-surface text-left text-xs text-muted">
-                <tr className="border-b border-line">
-                  <th className="py-2 pl-5 pr-3 font-medium">When</th>
-                  <th className="px-3 py-2 font-medium">Who</th>
-                  <th className="px-3 py-2 font-medium">Action</th>
-                  <th className="px-3 py-2 font-medium">Object</th>
-                  <th className="px-3 py-2 font-medium">Detail</th>
-                  <th className="py-2 pl-3 pr-5 font-medium">From</th>
+            <table className="w-full table-fixed text-sm [overflow-wrap:anywhere]" aria-label="Audit log">
+              <thead className={STICKY_HEAD}>
+                <tr>
+                  <th className="w-36 py-2 pl-5 pr-3 font-medium">When</th>
+                  <th className={cx(WIDE, 'w-[12%] px-3 py-2 font-medium')}>Who</th>
+                  <th className="w-[32%] px-3 py-2 font-medium [@container(min-width:56rem)]:w-[19%]">Action</th>
+                  <th className="px-3 py-2 font-medium [@container(min-width:56rem)]:w-[19%]">Object</th>
+                  <th className={cx(WIDE, 'px-3 py-2 font-medium')}>Detail</th>
+                  <th className={cx(WIDE, 'w-40 py-2 pl-3 pr-5 font-medium')}>From</th>
                 </tr>
               </thead>
               <tbody>
                 {rows.map((e) => {
                   const failed = OUTCOMES[e.outcome]
+                  const detail = detailText(e)
+                  const who = (
+                    <>
+                      {e.actor}
+                      {e.actor_kind === 'api_token' && <span className="text-muted"> (token)</span>}
+                    </>
+                  )
                   return (
                     <tr key={e.seq} className="border-b border-line/60 last:border-0 hover:bg-raised/50">
-                      <td className="whitespace-nowrap py-2 pl-5 pr-3">
+                      <td className="py-2 pl-5 pr-3">
                         <Time at={e.at} />
+                        <div className={NARROW}>{who}</div>
+                        {e.source_ip && <div className={cx(NARROW, 'font-mono text-xs text-muted')}>{e.source_ip}</div>}
                       </td>
-                      <td className="px-3 py-2">
-                        {e.actor}
-                        {e.actor_kind === 'api_token' && <span className="text-muted"> (token)</span>}
-                      </td>
+                      <td className={cx(WIDE, 'px-3 py-2')}>{who}</td>
                       <td className="px-3 py-2">
                         <button type="button" onClick={() => setShown(e)} className="text-left text-brand hover:underline">
                           {actionText(e)}
                         </button>{' '}
                         {failed && <Chip kind="crit">{failed}</Chip>}
                       </td>
-                      <td className="max-w-64 break-words px-3 py-2">{objectText(e)}</td>
-                      <td className="min-w-48 px-3 py-2 text-muted">
-                        <span className="line-clamp-2 break-words">{detailText(e) || '—'}</span>
+                      <td className="px-3 py-2">
+                        {objectText(e)}
+                        {detail && (
+                          <div className={cx(NARROW, 'text-muted')}>
+                            <span className="line-clamp-3">{detail}</span>
+                          </div>
+                        )}
                       </td>
-                      <td className="whitespace-nowrap py-2 pl-3 pr-5 font-mono text-xs">{e.source_ip ?? '—'}</td>
+                      <td className={cx(WIDE, 'px-3 py-2 text-muted')}>
+                        <span className="line-clamp-3">{detail || '—'}</span>
+                      </td>
+                      <td className={cx(WIDE, 'py-2 pl-3 pr-5 font-mono text-xs')}>{e.source_ip ?? '—'}</td>
                     </tr>
                   )
                 })}
