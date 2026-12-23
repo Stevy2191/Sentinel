@@ -227,6 +227,8 @@ const NO_RETENTION: &[(&str, &str)] = &[
         "problems",
         "kept forever (plan: problem history feeds reports and SLA)",
     ),
+    ("problem_events", "part of the problem"),
+    ("comments", "notes people write; deleted with their host"),
     (
         "host_pauses",
         "availability history; a few rows per host per year",

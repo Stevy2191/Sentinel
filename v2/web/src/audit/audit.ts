@@ -91,6 +91,14 @@ const ACTIONS: Record<string, string> = {
   'tags.reset': 'Reset the built-in tags',
   'tools.ping': 'Pinged',
   'tools.traceroute': 'Ran a traceroute',
+  'problem.acknowledge': 'Acknowledged',
+  'problem.unacknowledge': 'Gave back',
+  'problem.comment': 'Commented on',
+  'problem.close': 'Closed by hand',
+  'problem.severity': 'Changed the severity of',
+  'problem.suppress': 'Suppressed',
+  'problem.unsuppress': 'Ended the suppression of',
+  'problem.ticket': 'Changed the ticket of',
   'setup.admin_create': 'Made the first administrator',
   // A server setting always has a value; the first change stores one.
   'setting.create': 'Changed setting',
@@ -140,6 +148,10 @@ export function objectText(e: AuditEntry): string {
   if (e.target_type === 'rule' || e.target_type === 'rule_set') {
     const key = e.target_type === 'rule' ? (e.target_name ?? '') : (e.target_id ?? '')
     return RULE_SETS[key] ?? (key || `rule ${e.target_id ?? ''}`)
+  }
+  if (e.action.startsWith('problem.')) {
+    const n = Array.isArray(e.detail?.problems) ? e.detail.problems.length : 0
+    return e.detail?.about ? String(e.detail.about) : `${n} problems`
   }
   if (e.target_id === 'built-ins') return 'Built-in tags'
   if (e.target_name) return e.target_name

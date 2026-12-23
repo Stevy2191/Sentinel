@@ -17,6 +17,7 @@ Open the host, then **Triggers**, then **Add trigger**:
 | Problem while this is true | The expression. Opens the problem while true |
 | Problem ends when this is true | The recovery expression, optional. Without one, the problem closes when the expression is false |
 | Severity | Information, Warning, Average (default), High or Disaster |
+| Its problem can be closed by hand | Off by default. Turn it on for events that never end by themselves. A problem closed by hand while the expression is still true stays closed until the expression has been false once |
 | Turned on | Off stops the trigger without removing it |
 
 Below the first expression are the names of everything measured on this

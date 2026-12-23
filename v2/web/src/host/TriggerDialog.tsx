@@ -17,7 +17,7 @@ interface TriggerDialogProps {
   onClose: () => void
 }
 
-const NEW: TriggerFields = { service: '', name: '', expression: '', recovery: '', severity: 'average', enabled: true }
+const NEW: TriggerFields = { service: '', name: '', expression: '', recovery: '', severity: 'average', enabled: true, manual_close: false }
 
 /** Adds or changes a trigger: checks it while typing, and tries it on the
  * last 7 days. */
@@ -34,7 +34,7 @@ export function TriggerDialog({ host, services, trigger, onClose }: TriggerDialo
   }
   const save = useMutation({
     mutationFn: () => {
-      const body: TriggerFields = { service: t.service, name: t.name.trim(), expression: t.expression.trim(), recovery, severity: t.severity, enabled: t.enabled }
+      const body: TriggerFields = { service: t.service, name: t.name.trim(), expression: t.expression.trim(), recovery, severity: t.severity, enabled: t.enabled, manual_close: t.manual_close }
       return trigger ? api('PUT', `/triggers/${trigger.id}`, body) : api('POST', `/hosts/${host}/triggers`, body)
     },
     onSuccess: done,
@@ -127,6 +127,7 @@ export function TriggerDialog({ host, services, trigger, onClose }: TriggerDialo
           onChange={(v) => set({ recovery: v })}
           placeholder="avg(rtt_avg, 15m) < 60"
         />
+        <Checkbox label="Its problem can be closed by hand" checked={t.manual_close} onChange={(e) => set({ manual_close: e.target.checked })} />
         <Checkbox label="Turned on" checked={t.enabled} onChange={(e) => set({ enabled: e.target.checked })} />
         <div className="rounded-lg border border-line px-4 py-3 text-sm">
           <div className="flex flex-wrap items-center gap-3">

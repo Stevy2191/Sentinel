@@ -289,6 +289,20 @@ export function notes(e: AuditEntry): string[] {
     case 'tools.ping':
     case 'tools.traceroute':
       return d.to ? [`To ${String(d.to)}`] : []
+    case 'problem.acknowledge':
+    case 'problem.unacknowledge':
+    case 'problem.comment':
+    case 'problem.close':
+    case 'problem.severity':
+    case 'problem.suppress':
+    case 'problem.unsuppress':
+    case 'problem.ticket':
+      return [
+        ...(d.severity ? [`Now ${String(d.severity)}`] : []),
+        ...(d.until ? [`Until ${String(d.until)}`] : []),
+        ...(d.ticket ? [`Ticket ${String(d.ticket)}`] : []),
+        ...(d.note ? [String(d.note)] : []),
+      ]
     case 'audit.export':
       return [count(d.entries, 'entry', 'entries')]
     case 'security.breached_list_loaded':

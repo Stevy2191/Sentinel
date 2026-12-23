@@ -263,7 +263,7 @@ fn bad(message: String) -> ApiError {
 }
 
 /// The scope as the store wants it: `None` is everything.
-fn folders(scope: &Scope) -> Option<Vec<i64>> {
+pub(super) fn folders(scope: &Scope) -> Option<Vec<i64>> {
     match scope {
         Scope::All => None,
         Scope::Folders { visible, .. } => Some(visible.iter().copied().collect()),
@@ -288,19 +288,6 @@ impl StatusParams {
             Some(s) => serde_json::from_value(serde_json::Value::String(s.clone()))
                 .map_err(|_| bad(format!("sort must be one of {known}."))),
         }
-    }
-
-    /// The ids in `tag`.
-    fn tags(&self) -> Result<Vec<i64>, ApiError> {
-        let ids: Option<Vec<i64>> = self
-            .tag
-            .iter()
-            .flat_map(|t| t.split(','))
-            .filter(|t| !t.is_empty())
-            .map(|t| t.trim().parse().ok())
-            .collect();
-        ids.filter(|v| v.len() <= 100)
-            .ok_or_else(|| bad("tag must be ids of tag choices.".to_owned()))
     }
 
     fn limits(&self) -> Result<(i64, i64), ApiError> {
@@ -331,9 +318,21 @@ impl StatusParams {
     }
 }
 
+/// The ids in a `tag` parameter.
+pub(super) fn ids(tag: Option<&str>) -> Result<Vec<i64>, ApiError> {
+    let ids: Option<Vec<i64>> = tag
+        .iter()
+        .flat_map(|t| t.split(','))
+        .filter(|t| !t.is_empty())
+        .map(|t| t.trim().parse().ok())
+        .collect();
+    ids.filter(|v| v.len() <= 100)
+        .ok_or_else(|| bad("tag must be ids of tag choices.".to_owned()))
+}
+
 /// The hosts `tag` comes down to.
 async fn tagged(conn: &mut PgConnection, p: &StatusParams) -> Result<Option<Vec<i64>>, ApiError> {
-    let choices = p.tags()?;
+    let choices = ids(p.tag.as_deref())?;
     if choices.is_empty() {
         return Ok(None);
     }

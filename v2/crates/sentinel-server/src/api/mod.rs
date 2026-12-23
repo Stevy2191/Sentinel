@@ -18,6 +18,7 @@ pub mod hosts;
 pub mod links;
 pub mod live;
 pub mod passkeys;
+pub mod problems;
 pub mod profile;
 pub mod push;
 pub mod request;
@@ -166,6 +167,14 @@ pub struct AppState {
         services::new_push_token,
         system::read,
         system::history,
+        problems::list,
+        problems::csv,
+        problems::read,
+        problems::events,
+        problems::act,
+        problems::list_comments,
+        problems::add_comment,
+        problems::remove_comment,
         audit::list,
         audit::export,
         audit::verify,
@@ -294,6 +303,17 @@ pub struct AppState {
         crate::triggers::TestRequest,
         crate::triggers::TestAnswer,
         crate::triggers::FiredPeriod,
+        problems::ProblemPage,
+        problems::ProblemView,
+        problems::Acknowledged,
+        problems::Ticket,
+        problems::ProblemEvent,
+        problems::CommentView,
+        problems::CommentRequest,
+        crate::problems::ActionRequest,
+        crate::problems::Action,
+        crate::problems::ActionResult,
+        crate::problems::Skipped,
         push::PingAnswer,
         crate::bulk::BulkEdit,
         crate::bulk::BulkResult,
@@ -391,6 +411,7 @@ pub struct AppState {
         (name = "audit", description = "The audit log"),
         (name = "settings", description = "Server settings"),
         (name = "triggers", description = "Expressions over metrics that open and close problems"),
+        (name = "problems", description = "Problems across hosts: find them, follow them, work on them"),
         (name = "push", description = "Pings from cron jobs, backups and scripts to their push checks (no sign-in: the URL token is the credential)"),
         (name = "setup", description = "First-run setup"),
         (name = "users", description = "Users, roles, site scopes and invitations"),
@@ -422,8 +443,12 @@ pub fn routes() -> Router<AppState> {
                 .merge(services::host_routes())
                 .merge(triggers::host_routes())
                 .merge(history::host_routes())
-                .merge(tools::host_routes()),
+                .merge(tools::host_routes())
+                .merge(problems::host_routes()),
         )
+        .merge(problems::csv_routes())
+        .nest("/problems", problems::routes())
+        .nest("/comments", problems::comment_routes())
         .nest("/services", services::routes())
         .nest("/triggers", triggers::routes())
         .nest("/system", system::routes())

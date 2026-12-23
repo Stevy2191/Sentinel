@@ -44,6 +44,8 @@ pub struct TriggerView {
     pub severity: String,
     /// Evaluated or not.
     pub enabled: bool,
+    /// Its problem may be closed by hand.
+    pub manual_close: bool,
     /// The last evaluation; `None` before the first.
     pub status: Option<TriggerStatus>,
 }
@@ -85,6 +87,9 @@ pub struct TriggerInput {
     /// Evaluated (default true).
     #[serde(default = "yes")]
     pub enabled: bool,
+    /// Its problem may be closed by hand (default false).
+    #[serde(default)]
+    pub manual_close: bool,
 }
 
 fn average() -> String {
@@ -224,6 +229,7 @@ impl Triggers {
             recovery: t.recovery,
             severity: t.severity,
             enabled: t.enabled,
+            manual_close: t.manual_close,
             status,
         })
     }
@@ -366,6 +372,7 @@ impl Triggers {
                 recovery: recovery.as_deref(),
                 severity: &t.severity,
                 enabled: t.enabled,
+                manual_close: t.manual_close,
             };
             let id = store::insert(&mut *tx, to, &f).await.map_err(taken)?;
             let copy = store::get(&mut *tx, id, false)
@@ -512,6 +519,7 @@ fn fields<'a>(input: &'a TriggerInput, name: &'a str, recovery: Option<&'a str>)
         recovery,
         severity: &input.severity,
         enabled: input.enabled,
+        manual_close: input.manual_close,
     }
 }
 
@@ -1040,6 +1048,7 @@ pub async fn evaluate_one(store_: &Store, t: &Trigger, at: i64) -> Result<Decisi
                 last_eval: at,
                 output: format!("The expression cannot be read: {}", expr_message(&x)),
                 calls: json!([]),
+                dismissed: old.as_ref().is_some_and(|o| o.dismissed),
             };
             store::save_state(&mut tx, t.id, &s).await?;
             tx.commit().await?;
@@ -1055,11 +1064,17 @@ pub async fn evaluate_one(store_: &Store, t: &Trigger, at: i64) -> Result<Decisi
     let data = load_samples(&mut tx, &resolver, t.host_id, &t.service, &refs, at, at).await?;
     let fired = e.eval(&data, at);
     let recovered = r.as_ref().map(|r| r.eval(&data, at));
-    let decision = decide(
+    let was_dismissed = !firing && old.as_ref().is_some_and(|o| o.dismissed);
+    let mut decision = decide(
         firing,
         fired.truth(),
         recovered.as_ref().map(expr::Evaluation::truth),
     );
+    // Closed by hand and still true: that problem is dealt with.
+    if was_dismissed && decision == Decision::Opened {
+        decision = Decision::Same;
+    }
+    let dismissed = was_dismissed && fired.truth() != Some(false);
     let mut calls = fired.calls.clone();
     if let Some(rv) = &recovered {
         calls.extend(rv.calls.iter().cloned());
@@ -1104,6 +1119,7 @@ pub async fn evaluate_one(store_: &Store, t: &Trigger, at: i64) -> Result<Decisi
                 .map(|c| json!({"call": c.call, "value": c.value}))
                 .collect(),
         ),
+        dismissed,
     };
     store::save_state(&mut tx, t.id, &s).await?;
     tx.commit().await?;

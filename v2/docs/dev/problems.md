@@ -1,0 +1,61 @@
+# Problems and what people do with them (developer notes, phase 2 B)
+
+Code: `migrations/0031_problem_timeline.sql`,
+`crates/sentinel-store/src/{problems,problem_list,comments}.rs`,
+`crates/sentinel-server/src/problems.rs`, `api/problems.rs`. Tests:
+`crates/sentinel-server/tests/problems.rs`. How problems open and close by
+themselves is in [ingest.md](ingest.md) and [triggers.md](triggers.md).
+
+## Two owners of one row
+
+The check (or trigger) owns `severity`, `output`, `last_change_at` and
+whether the problem is open. People own the rest, in columns the engine
+never writes:
+
+| Column | Meaning |
+| --- | --- |
+| `own_severity` | Severity set by hand. `shown_severity` (generated) is it, or else the check's; lists and alerts use `shown_severity` |
+| `acked_*`, `ack_sticky`, `ack_stops_escalation` | Who has it. Sticky lasts until it closes |
+| `suppressed_until` | Nobody is told until then |
+| `ticket`, `ticket_url` | The service desk's |
+| `closed_by*` | Closed by hand by; NULL = recovered |
+
+`problems::state_changed` runs after `update` when the check's state (not
+only its text) changed: it ends a non-sticky acknowledgement and
+`own_severity`, so a problem someone called minor cannot get worse
+unnoticed.
+
+## The timeline
+
+`problem_events`: `kind`, `actor` (NULL = Sentinel), `text` and `detail`.
+**The database writes `opened`, `severity` and `closed`** (trigger
+`problems_log`), so no code path can forget them; the server writes what
+people did, in the same transaction. A new kind needs a migration for the
+CHECK. An event also announces the host on `sentinel_live`: everything
+worth showing at once is an event, while a trigger's text, which changes
+every 30 seconds, is not.
+
+## The API
+
+- `GET /problems`: filters, `sort`, paging, `total`, and `severities`
+  (matches per severity without the severity filter). `problems.csv` takes
+  the same. The page is cut first (`WITH page`), then the per-row counts
+  are made for its rows only.
+- `GET /problems/{id}` and `/events`.
+- `POST /problems/actions` `{ids, action, note, ...}`: one action on up to
+  500 problems. What does not apply is in `skipped` with a reason; 404 or
+  403 only when nothing could be done for that reason. One audit entry
+  (`problem.<action>`) per request; who did what to each problem is its
+  timeline.
+- `GET/POST /hosts/{id}/comments`, `DELETE /comments/{id}`: notes on a host
+  or service.
+
+Everyone who sees the host sees its problems. Acting needs `problems.act`
+on the host.
+
+## Closing by hand
+
+Only a trigger's problem, and only with `triggers.manual_close`: a check's
+problem would open again at its next result. Closing sets
+`trigger_state.dismissed`; the evaluator then opens nothing until the
+expression was false once.

@@ -19,6 +19,7 @@ pub mod machine;
 pub mod mail;
 pub mod markdown;
 pub mod probes;
+pub mod problems;
 pub mod push;
 pub mod repoint;
 pub mod retention;
