@@ -35,12 +35,14 @@ export interface SelectFilterProps {
   options: Array<{ value: string; label: string }>
   /** What the empty choice says; "any" unless given. */
   none?: string
+  /** Room for long choices. */
+  wide?: boolean
 }
 
-export function SelectFilter({ label, value, onChange, options, none = 'any' }: SelectFilterProps) {
+export function SelectFilter({ label, value, onChange, options, none = 'any', wide }: SelectFilterProps) {
   const known = !value || options.some((o) => o.value === value)
   return (
-    <select aria-label={label} value={value} onChange={(e) => onChange(e.target.value)} className={`${CONTROL} max-w-36`}>
+    <select aria-label={label} value={value} onChange={(e) => onChange(e.target.value)} className={`${CONTROL} ${wide ? 'max-w-64' : 'max-w-36'}`}>
       <option value="">{label}: {none}</option>
       {options.map((o) => (
         <option key={o.value} value={o.value}>

@@ -3,7 +3,7 @@
 Sentinel keeps two records of what happens to it.
 
 - **Change history:** every change to Sentinel's own configuration (a
-  setting, and later hosts, folders, rules, users) with who made it, when,
+  setting, host, folder, rule, user and so on) with who made it, when,
   from where, and what changed: the old and new value of each field.
 - **Audit log:** every change, plus sign-ins (successful and failed),
   refused actions, use of stored secrets and actions on devices.
@@ -12,7 +12,25 @@ Both are kept forever. Passwords and other secrets never appear in either:
 when a password changes, the history shows that it changed, with the
 values shown as `[redacted]`.
 
-The Audit log page arrives with a later update (Admin > Audit log).
+## Reading it
+
+**Admin > Audit log** shows both together, newest first. It takes the
+permission "Audit log: view", held at every site: the log is about the
+whole of Sentinel, so an account limited to some sites cannot open it.
+
+- **Search** finds names, actions, objects and addresses, such as
+  `core-sw-01` or `10.20.4.17`.
+- **About** narrows it to sign-ins, users and roles, hosts and services,
+  folders, rules and tags, or Sentinel itself.
+- **Result: failed or refused** shows wrong passwords, lockouts and actions
+  someone was not allowed to do.
+- **When** starts at the last 7 days. Choose "everything" for the rest.
+
+Click an action for the whole entry, with every field that changed, before
+and after. **Export CSV** downloads what the filters match (the newest
+100,000 entries at most); the download is recorded too.
+
+A host's own changes are also on its page, under History.
 
 ## Tamper evidence
 
@@ -22,8 +40,10 @@ every entry carries a fingerprint (a SHA-256 hash) of itself and of the
 entry before it, like links in a chain. Changing, removing or slipping in
 an entry breaks the chain at that point.
 
-To check the chain, run on the Sentinel server (with the same environment
-variables as the server, e.g. `docker compose exec sentinel ...`):
+**Check the log** on the Audit log page goes through the whole chain and
+says whether it is intact. The same check runs from the command line, for
+example from a scheduled job (with the same environment variables as the
+server, e.g. `docker compose exec sentinel ...`):
 
 ```
 sentinel-server verify-audit-log

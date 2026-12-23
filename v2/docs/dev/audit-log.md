@@ -57,6 +57,20 @@ tx.commit().await?;
 missing keys as `null`. Stored in `config_changes.diff` for the History
 views.
 
+## Reading it: the API and the page
+
+`crates/sentinel-server/src/api/audit.rs`: `GET /api/v2/audit` (newest
+first; `before` = the last `seq` for the next page), `GET .../export.csv`
+(recorded as `audit.export`) and `POST .../verify`. All need `audit.view`
+**without a site limit**: entries are not tied to folders, so they cannot be
+filtered to a scope. The page is `web/src/pages/Audit.tsx`, with the wording
+in `web/src/audit/audit.ts`.
+
+**A new kind of action** (the part before the first dot) must be added to
+`actions()` in `api/audit.rs`, or the page's "About" filter misses it; a
+unit test reads the source and fails when one is missing. Give it words in
+`ACTIONS` or `OBJECTS` in `audit.ts`; without them it shows as its raw name.
+
 ## The hash chain (tamper evidence)
 
 - A `BEFORE INSERT` trigger on `audit_log` (migration 0002) takes an
