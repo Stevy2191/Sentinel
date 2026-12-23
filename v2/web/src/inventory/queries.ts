@@ -39,6 +39,11 @@ export interface TagGroup {
   choices: Array<{ id: number; name: string; is_default: boolean }>
 }
 
+/** Every tag group, hidden ones and Site too. */
+export function useEveryTagGroup() {
+  return useQuery({ queryKey: ['tag-groups'], queryFn: ({ signal }) => api<TagGroup[]>('GET', '/tags/groups', undefined, signal), staleTime: 60_000 })
+}
+
 /** Tag groups people can pick from. Site is not one: it follows the folder. */
 export function useTagGroups() {
   return useQuery({

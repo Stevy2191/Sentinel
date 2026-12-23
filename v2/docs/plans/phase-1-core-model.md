@@ -144,7 +144,7 @@ states, and a Playwright smoke test against the seeded demo database (E1).
 | E7 | Add device, phase 1 version: address, host check mode, pick checks from the probes above, save. SNMP detection and "Add several" arrive in phases 3 and 4 | E5 | done |
 | E8 | Folders and sites, Thresholds and settings, Tags and labels pages | C5, C6, E2 | in progress (split into E8a, E8b, E8c) |
 | E8a | Folders and sites page | C5, E2 | done |
-| E8b | Thresholds and settings page | E8a | todo |
+| E8b | Thresholds and settings page | E8a | done |
 | E8c | Tags and labels page | E8a | todo |
 | E9 | Admin pages: Users and roles (local users; AD section hidden until AD is set up), Authentication (local account rules, MFA policy, passkeys), API tokens, Audit log, System health, Settings (one page, no tabs) | B8, A4, D10, E2 | todo |
 | E10 | Global search (`/` shortcut) over hosts, services, addresses, folders and pages; Getting started checklist on the home page; context links and breadcrumbs everywhere | E4 | done |
@@ -283,6 +283,8 @@ license check (needed before phase 3).
 - G3a: cargo-deny and cargo-audit run in CI (deny.toml); G3 still owes the threat model, npm audit and the auth/session review.
 - F2: `docs/dev/README.md` is the index of the developer notes. A PR that adds a table updates `data-model.md`; one that adds a crate, a background task or a step in the result path updates `architecture.md`; a new notes file gets a line in the index. A new check kind follows `adding-a-probe.md`. After adding a migration, `touch crates/sentinel-store/src/lib.rs` if a test runs without it (cargo does not see new `.sql` files).
 - E4: the Hosts page groups by site by default; bulk edit, tag filter and CSV export are in. Shared inventory pieces (folders, tag groups, setting names, labels) are in `web/src/inventory/`; E7 and E8 should use them. Uptime and Model/OS columns from the mockup need phase 3 data.
+- E8b: `/config/rules` with parts in `web/src/rules/`. `time/zoned.ts`
+  turns `datetime-local` text to and from moments in the shown time zone.
 - E8a: `/config/folders` with parts in `web/src/folders/`. `GET /folders`
   now gives `hosts` per folder, with those below. Shared for E8b, E8c and
   E9: `canEverywhere`, `inventory/SettingDialog` (`SettingField`).
