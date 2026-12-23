@@ -1,11 +1,12 @@
 // Every time in the UI goes through here, in one time zone (#48).
 
-export type TimeStyle = 'short' | 'full' | 'date' | 'clock'
+export type TimeStyle = 'short' | 'full' | 'date' | 'monthday' | 'clock'
 
 const OPTIONS: Record<TimeStyle, Intl.DateTimeFormatOptions> = {
   short: { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' },
   full: { year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' },
   date: { year: 'numeric', month: 'short', day: 'numeric' },
+  monthday: { month: 'short', day: 'numeric' },
   clock: { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' },
 }
 
@@ -40,6 +41,9 @@ export function formatTime(at: Date, zone: string, style: TimeStyle = 'short'): 
   return formatter(style, zone).format(at)
 }
 
+/** Today's times need no date; older ones need no time. */
+export const dayStyle = (at: Date, now: Date, zone: string): TimeStyle => (formatTime(at, zone, 'date') === formatTime(now, zone, 'date') ? 'clock' : at.getTime() > now.getTime() - 300 * 86_400_000 ? 'monthday' : 'date')
+
 /** "12 min ago", "in 3 h", "just now". */
 export function relative(at: Date, now: Date): string {
   const s = Math.round((now.getTime() - at.getTime()) / 1000)
@@ -55,4 +59,13 @@ export function relative(at: Date, now: Date): string {
 /** The hover text: UTC and how long ago. */
 export function timeTitle(at: Date, now: Date): string {
   return `${formatTime(at, 'UTC', 'full')} UTC · ${relative(at, now)}`
+}
+
+/** "12 min", "3 h 10 min", "1 d 3 h": the two largest parts. */
+export function lasted(ms: number): string {
+  const min = Math.max(0, Math.floor(ms / 60_000))
+  if (min < 1) return 'under 1 min'
+  const [d, h, m] = [Math.floor(min / 1440), Math.floor((min % 1440) / 60), min % 60]
+  const parts = d > 0 ? [`${d} d`, h > 0 && `${h} h`] : [h > 0 && `${h} h`, m > 0 && `${m} min`]
+  return parts.filter(Boolean).join(' ')
 }

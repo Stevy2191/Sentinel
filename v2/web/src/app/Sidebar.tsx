@@ -1,5 +1,6 @@
 import { NavLink } from 'react-router'
 import { mayOpen, useMe } from '../auth/session'
+import { OpenBadge } from '../problems/OpenCounts'
 import { usePrefs } from '../prefs/prefs'
 import { cx } from '../ui'
 import { Logo } from './Logo'
@@ -51,12 +52,13 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
                       onClick={onNavigate}
                       className={({ isActive }) =>
                         cx(
-                          'block rounded-md px-3 py-1.5 text-sm transition-colors',
+                          'flex items-center justify-between rounded-md px-3 py-1.5 text-sm transition-colors',
                           isActive ? 'bg-nav-active font-medium text-fg' : 'text-fg/90 hover:bg-raised',
                         )
                       }
                     >
                       {p.title}
+                      {p.path === '/problems' && <OpenBadge />}
                     </NavLink>
                   </li>
                 ))}

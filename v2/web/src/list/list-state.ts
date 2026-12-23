@@ -2,8 +2,8 @@ import { useCallback, useMemo } from 'react'
 import { useSearchParams } from 'react-router'
 import type { SortState } from '../ui'
 
-/** Rows per page. More than fills a tall screen; the rest scrolls. */
-export const PAGE_SIZE = 100
+/** Rows per page, on every list; they scroll inside its box. */
+export const PAGE_SIZE = 50
 
 /** What a list shows. It lives in the address, so a list can be bookmarked,
  * shared, saved as a view, and is still there after going back. */
@@ -57,7 +57,8 @@ export function useListState<F extends string>(filters: readonly F[], sorts: rea
 
   const change = useCallback(
     (edit: (s: ListState<F>) => ListState<F>, replace = false) =>
-      setParams((p) => writeList(edit(readList(p, filters, sorts)), true), { replace }),
+      // At once: a tick box would jump back until the address has changed.
+      setParams((p) => writeList(edit(readList(p, filters, sorts)), true), { replace, flushSync: true }),
     [setParams, filters, sorts],
   )
   /** Sets filters and goes back to the first page. */

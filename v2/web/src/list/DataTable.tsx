@@ -158,7 +158,7 @@ function Rows<T>({ columns, rows, rowKey, label, sort, onSort, groupOf, selectio
                 key={c.key}
                 scope="col"
                 aria-sort={active ? (sort.dir === 'asc' ? 'ascending' : 'descending') : undefined}
-                className={cx('whitespace-nowrap border-b border-line px-4 py-2.5 text-left font-medium text-muted', c.className)}
+                className={cx('whitespace-nowrap border-b border-line px-3 py-2.5 xl:px-4 text-left font-medium text-muted', c.className)}
               >
                 {c.sortable ? (
                   <button type="button" onClick={() => onSort(c.key)} className="inline-flex items-center gap-1 hover:text-fg">
@@ -193,7 +193,7 @@ function Rows<T>({ columns, rows, rowKey, label, sort, onSort, groupOf, selectio
                   </td>
                 )}
                 {columns.map((c) => (
-                  <td key={c.key} className={cx('px-4 py-2', c.className)}>
+                  <td key={c.key} className={cx('px-3 py-2 xl:px-4', c.className)}>
                     {c.render(row)}
                   </td>
                 ))}
@@ -203,7 +203,7 @@ function Rows<T>({ columns, rows, rowKey, label, sort, onSort, groupOf, selectio
           : Array.from({ length: 12 }, (_, i) => (
               <tr key={i} className="border-b border-line/60">
                 {columns.map((c) => (
-                  <td key={c.key} className="px-4 py-3">
+                  <td key={c.key} className="px-3 py-3 xl:px-4">
                     <div className="h-3 w-3/4 animate-pulse rounded bg-raised" />
                   </td>
                 ))}

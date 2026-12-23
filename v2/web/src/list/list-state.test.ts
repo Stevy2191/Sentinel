@@ -14,8 +14,8 @@ describe('list state in the address', () => {
     expect(read('page=1.5').page).toBe(1)
   })
   it('asks the server for one page', () => {
-    expect(listQuery(read('state=up'))).toBe('state=up&limit=100')
-    expect(listQuery(read('page=3'))).toBe('limit=100&offset=200')
+    expect(listQuery(read('state=up'))).toBe('state=up&limit=50')
+    expect(listQuery(read('page=3'))).toBe('limit=50&offset=100')
   })
   it('sorts up, down, then as before', () => {
     const up = nextSort(null, 'name')
