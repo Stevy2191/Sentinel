@@ -6,7 +6,7 @@ D9 is split in three PRs:
 | --- | --- | --- |
 | D9a | The language: parser and evaluator, pure | `sentinel-state/src/expr.rs` |
 | D9b | Triggers stored per host (optionally shown under a service), evaluated every 30 s, problems keyed by trigger | `sentinel-store/src/triggers.rs`, `sentinel-server/src/triggers.rs`, `api/triggers.rs` |
-| D9c | Expression tester: replay the last 7 days from the metrics store | server (to come) |
+| D9c | Expression tester: replay the last 7 days from the metrics store | `sentinel-server/src/triggers.rs` (`replay`), `POST /hosts/{id}/triggers/test` |
 
 ## The language (`sentinel_state::expr`)
 
@@ -91,3 +91,24 @@ each metric resolves, for the editor), `GET/PUT/DELETE
 
 Tests: `tests/triggers.rs` (validation, check, name clash, audit;
 open, hysteresis, close, unknown, rename, edit, delete).
+
+## Expression tester (D9c)
+
+`POST /api/v2/hosts/{id}/triggers/test` with `{service, expression,
+recovery?, days (1-7)}` replays over recorded data (read access to the
+host is enough; it changes nothing):
+
+1. `load_samples(.., from = now - days, to = now)` reads each series once
+   for the whole period plus each metric's window (and `#count`) before
+   `from`.
+2. `replay_times`: `from`, every sample time at most once a minute, and
+   `now`; thinned evenly to `TEST_MAX_STEPS` (10,080).
+3. `replay` (pure, unit tested) walks those times with the live
+   evaluator's `decide`, starting not firing, and returns the firings
+   (`periods`, at most 200, `more` past that) with the values that opened
+   and cleared each, `times_fired`, `firing_seconds` and
+   `unknown_seconds` (time between evaluations that could not tell).
+
+`Expr::eval` binary-searches each metric's samples up to `now`, so a
+week is loaded once. Each step costs the window's samples, so a 31-day
+`avg` at every minute is the worst case; the step cap bounds it.

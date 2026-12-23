@@ -11,7 +11,9 @@ use axum::{Json, Router};
 use super::auth::Caller;
 use super::{ApiError, ApiJson, AppState};
 use crate::access::Permission;
-use crate::triggers::{CheckAnswer, CheckRequest, TriggerError, TriggerInput, TriggerView, Triggers};
+use crate::triggers::{
+    CheckAnswer, CheckRequest, TestAnswer, TestRequest, TriggerError, TriggerInput, TriggerView, Triggers,
+};
 
 /// The `/api/v2/triggers` routes.
 pub fn routes() -> Router<AppState> {
@@ -23,6 +25,7 @@ pub fn host_routes() -> Router<AppState> {
     Router::new()
         .route("/{id}/triggers", get(list).post(create))
         .route("/{id}/triggers/check", post(check))
+        .route("/{id}/triggers/test", post(test))
 }
 
 fn trigger_error(e: TriggerError) -> ApiError {
@@ -107,6 +110,36 @@ pub async fn check(
     Ok(Json(
         triggers(&state)
             .check(&user.access.scope, id, &body)
+            .await
+            .map_err(trigger_error)?,
+    ))
+}
+
+/// Replays an expression over the last days of recorded data (the
+/// expression tester): when it would have fired and cleared.
+#[utoipa::path(
+    post, path = "/api/v2/hosts/{id}/triggers/test", tag = "triggers",
+    params(("id" = i64, Path, description = "Host id")),
+    request_body = TestRequest,
+    responses(
+        (status = 200, description = "When it would have fired", body = TestAnswer),
+        (status = 404, description = "No such host", body = super::ErrorBody),
+        (status = 422, description = "The expression or days need attention", body = super::ErrorBody),
+    )
+)]
+pub async fn test(
+    State(state): State<AppState>,
+    user: Caller,
+    Path(id): Path<i64>,
+    ApiJson(body): ApiJson<TestRequest>,
+) -> Result<Json<TestAnswer>, ApiError> {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX))
+        .unwrap_or_default();
+    Ok(Json(
+        triggers(&state)
+            .test(&user.access.scope, id, &body, now)
             .await
             .map_err(trigger_error)?,
     ))
