@@ -18,8 +18,10 @@ pub struct Page<'a> {
     pub states: Option<&'a [String]>,
     /// Only this kind (services).
     pub kind: Option<&'a str>,
-    /// Only this host's (services).
+    /// Only this host (services: only its services).
     pub host_id: Option<i64>,
+    /// Only this service (services).
+    pub service_id: Option<i64>,
     /// Only these hosts (what a tag filter comes down to).
     pub hosts: Option<&'a [i64]>,
     /// Keep rows that belong together next to each other.
@@ -273,6 +275,7 @@ pub async fn hosts(
                    OR EXISTS (SELECT 1 FROM host_labels l
                               WHERE l.host_id = h.id AND l.key || ':' || l.value ILIKE $3))
               AND ($7::bigint[] IS NULL OR h.id = ANY($7))
+              AND ($8::bigint IS NULL OR h.id = $8)
         ), counted AS (
             SELECT rows.*, c.*,
                    CASE state WHEN 'down' THEN 0 WHEN 'unreachable' THEN 1 WHEN 'paused' THEN 8
@@ -309,6 +312,7 @@ pub async fn hosts(
         .bind(page.limit)
         .bind(page.offset)
         .bind(page.hosts)
+        .bind(page.host_id)
         .fetch_all(&mut *conn)
         .await?;
     let total = rows.first().map_or(0, |r| r.total);
@@ -354,6 +358,7 @@ pub async fn services(
               AND ($7::text IS NULL OR s.kind = $7)
               AND ($8::bigint IS NULL OR s.host_id = $8)
               AND ($9::bigint[] IS NULL OR s.host_id = ANY($9))
+              AND ($10::bigint IS NULL OR s.id = $10)
         ), ranked AS (
             SELECT rows.*, array_position(ARRAY['critical', 'warning', 'unknown', 'pending', 'ok',
                                                 'paused', 'disabled'], state) AS rank
@@ -375,6 +380,7 @@ pub async fn services(
         .bind(page.kind)
         .bind(page.host_id)
         .bind(page.hosts)
+        .bind(page.service_id)
         .fetch_all(&mut *conn)
         .await?;
     let total = rows.first().map_or(0, |r| r.total);

@@ -1,0 +1,70 @@
+# A host's page
+
+Click a host's name in any list to open its page. The top line shows its
+state, address and folder. If the device has a web page of its own, the
+address links to it.
+
+Problems that are open right now are listed above the tabs.
+
+## Overview
+
+- **What's monitored**: its services, the worst first, with what the last
+  check said. Rest the pointer on a name to see its last 24 hours.
+- **Recent events**: when something changed state.
+- **Quick actions**: see below.
+- **About**, **Tags and labels**: what you know about it.
+
+The page updates by itself; there is no need to reload it.
+
+## Quick actions
+
+The Sentinel server does these, not your computer. The answer shows below
+the buttons.
+
+| Button | What it does |
+| --- | --- |
+| Check now | Runs all of the host's checks right away. Needs the **Work on problems** permission. |
+| Ping | Sends 5 pings and shows how many came back and how fast. |
+| Traceroute | Shows each router on the way to the host, with its answer times. A `*` is a router that did not answer, which is common and harmless. |
+| Copy SSH command | Copies `ssh` and the address, for your terminal. |
+| Remote Desktop file | Downloads a small `.rdp` file that opens Remote Desktop to the host. |
+| Open SSH | Opens the SSH app of your computer, if it has one for `ssh://` links. |
+
+Ping and Traceroute need the **Use tools** permission, and are written to
+the audit log. They only go to the address stored on the host.
+
+If a traceroute stops before the host, that does not mean the host is down.
+Firewalls often drop the packets it uses. Try Ping as well.
+
+## History
+
+- **Problems**: what went wrong, when it started and ended, and how often it
+  was raised.
+- **State changes**: every change of state, with what the check said. A
+  dashed state was not confirmed yet: Sentinel was checking again to be sure.
+- **Changes**: who changed the host, its settings or its services. Only
+  people who may edit the host see this.
+
+State changes are kept for a year; see [How long data is kept](data-retention.md).
+
+## Settings
+
+How often to check, how many tries before it is a problem, and so on. Each
+value says where it comes from: the host itself, a rule, a folder, or the
+default. **Change** sets a value for this host only; **Use the inherited
+value** takes it away again.
+
+**Why these values?** lists every rule that was looked at, and why it did or
+did not match. See [Thresholds and settings](thresholds-and-settings.md).
+
+## Edit, clone, pause, delete
+
+- **Edit** changes the name, address, folder, host check, notes and links.
+- **Clone** makes a new host with the same setup; see
+  [Bulk edit and Clone host](bulk-edit-and-clone.md).
+- **Pause** stops the checks for a while, **Disable** for good. You can say
+  why, and everyone who opens the host reads it. **Turn on** starts them again.
+- **Delete** also removes its services, graphs and history. It cannot be
+  undone.
+
+See also [Hosts](hosts.md).

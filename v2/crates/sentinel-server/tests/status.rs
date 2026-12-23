@@ -634,3 +634,207 @@ async fn views_are_saved_per_person_and_page() -> Result<()> {
     assert_eq!(c.send("DELETE", &path, None).await?.status, StatusCode::NOT_FOUND);
     Ok(())
 }
+
+#[tokio::test]
+async fn a_hosts_history_shows_states_problems_and_changes() -> Result<()> {
+    let Some(db) = TestDb::migrated().await? else {
+        return Ok(());
+    };
+    let mut c = Client::new(&db).await?;
+    let (core, annex, _) = inventory(&mut c).await?;
+    sqlx::query("DELETE FROM check_status")
+        .execute(c.state.store.pool())
+        .await?;
+    sqlx::query("DELETE FROM state_changes")
+        .execute(c.state.store.pool())
+        .await?;
+    for (state, ago) in [("OK", 60), ("OK", 40), ("CRITICAL", 20), ("OK", 0)] {
+        set_state(&c, core, "SSH", state, ago).await?;
+    }
+    set_state(&c, core, "", "UP", 60).await?;
+    set_state(&c, annex, "", "DOWN", 60).await?;
+
+    // One host's row, for its page.
+    let one = c
+        .ok("GET", &format!("/api/v2/status/hosts?host_id={core}"), None)
+        .await?;
+    assert_eq!(names(&one), ["core-sw-01"]);
+
+    let path = format!("/api/v2/hosts/{core}/history");
+    let all = c.ok("GET", &path, None).await?;
+    let seen: Vec<(&str, Option<&str>, &str)> = all
+        .as_array()
+        .context("list")?
+        .iter()
+        .map(|r| {
+            (
+                r["service"].as_str().unwrap_or_default(),
+                r["old_state"].as_str(),
+                r["state"].as_str().unwrap_or_default(),
+            )
+        })
+        .collect();
+    // The second OK changed nothing.
+    assert_eq!(
+        seen,
+        [
+            ("", None, "UP"),
+            ("SSH", Some("CRITICAL"), "OK"),
+            ("SSH", Some("OK"), "CRITICAL"),
+            ("SSH", None, "OK"),
+        ]
+    );
+    let host_check = c.ok("GET", &format!("{path}?service_id=0"), None).await?;
+    assert_eq!(host_check.as_array().map(Vec::len), Some(1));
+    let ssh = all[1]["service_id"].as_i64().context("id")?;
+    let page = c
+        .ok(
+            "GET",
+            &format!("{path}?service_id={ssh}&limit=1&before={}", all[1]["id"]),
+            None,
+        )
+        .await?;
+    assert_eq!(page[0]["state"], "CRITICAL");
+    assert_eq!(page.as_array().map(Vec::len), Some(1));
+    // Another host's service is not found here.
+    let r = c
+        .send(
+            "GET",
+            &format!("/api/v2/hosts/{annex}/history?service_id={ssh}"),
+            None,
+        )
+        .await?;
+    assert_eq!(r.status, StatusCode::NOT_FOUND);
+
+    // A renamed service keeps its history; a removed one takes it along.
+    let service = c.ok("GET", &format!("/api/v2/services/{ssh}"), None).await?;
+    c.ok(
+        "PUT",
+        &format!("/api/v2/services/{ssh}"),
+        Some(json!({"name": "Secure shell", "kind": "tcp", "params": service["params"]})),
+    )
+    .await?;
+    let r = c.ok("GET", &format!("{path}?service_id={ssh}"), None).await?;
+    assert_eq!(r.as_array().map(Vec::len), Some(3));
+
+    for (closed, output) in [(true, "old"), (false, "open"), (true, "newer")] {
+        sqlx::query(
+            "INSERT INTO problems (host_id, service, severity, output, opened_at, last_change_at, closed_at)
+             VALUES ($1, 'Secure shell', 'high', $2, clock_timestamp(), clock_timestamp(),
+                     CASE WHEN $3 THEN clock_timestamp() END)",
+        )
+        .bind(core)
+        .bind(output)
+        .bind(closed)
+        .execute(c.state.store.pool())
+        .await?;
+    }
+    let r = c
+        .ok("GET", &format!("/api/v2/hosts/{core}/problems"), None)
+        .await?;
+    let outputs: Vec<&str> = r
+        .as_array()
+        .context("list")?
+        .iter()
+        .filter_map(|p| p["output"].as_str())
+        .collect();
+    assert_eq!(outputs, ["open", "newer", "old"]);
+    assert_eq!(r[0]["service_id"], ssh);
+    assert_eq!(r[0]["closed_at"], Value::Null);
+
+    c.ok(
+        "PUT",
+        &format!("/api/v2/hosts/{core}/settings/check.interval_seconds"),
+        Some(json!({"value": 120})),
+    )
+    .await?;
+    let r = c
+        .ok("GET", &format!("/api/v2/hosts/{core}/changes"), None)
+        .await?;
+    let what: Vec<String> = r
+        .as_array()
+        .context("list")?
+        .iter()
+        .map(|p| format!("{} {} {}", p["action"], p["object_type"], p["name"]).replace('"', ""))
+        .collect();
+    assert_eq!(
+        what,
+        [
+            "create host_setting check.interval_seconds",
+            "update service Secure shell",
+            "create service SSH",
+            "create service Ping",
+            "create host core-sw-01",
+        ]
+    );
+    assert_eq!(r[1]["diff"][0]["before"], "SSH");
+    assert_eq!(r[0]["actor"], "noc");
+
+    // Old rows go after a year.
+    sqlx::query("UPDATE state_changes SET at = now() - interval '366 days' WHERE state = 'UP'")
+        .execute(c.state.store.pool())
+        .await?;
+    sentinel_server::retention::apply(&c.state.store, &c.state.settings).await?;
+    let r = c.ok("GET", &format!("{path}?service_id=0"), None).await?;
+    assert_eq!(r, json!([]));
+    c.ok("DELETE", &format!("/api/v2/services/{ssh}"), None).await?;
+    assert_eq!(c.ok("GET", &path, None).await?, json!([]));
+
+    // Viewers see what happened, not who changed what.
+    sqlx::query("UPDATE user_roles SET role_id = (SELECT id FROM roles WHERE name = 'Viewer')")
+        .execute(c.state.store.pool())
+        .await?;
+    c.ok("GET", &path, None).await?;
+    for (method, path) in [
+        ("GET", format!("/api/v2/hosts/{core}/changes")),
+        ("POST", format!("/api/v2/hosts/{core}/tools/ping")),
+        ("POST", format!("/api/v2/hosts/{core}/tools/traceroute")),
+    ] {
+        let r = c.send(method, &path, None).await?;
+        assert_eq!(r.status, StatusCode::FORBIDDEN, "{path}");
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn tools_reach_only_the_stored_address_and_are_audited() -> Result<()> {
+    let Some(db) = TestDb::migrated().await? else {
+        return Ok(());
+    };
+    let mut c = Client::new(&db).await?;
+    let me = c
+        .ok(
+            "POST",
+            "/api/v2/hosts",
+            Some(json!({"folder_id": 1, "name": "monitor", "address": "127.0.0.1"})),
+        )
+        .await?;
+    let r = c
+        .ok(
+            "POST",
+            &format!("/api/v2/hosts/{}/tools/traceroute", me["id"]),
+            None,
+        )
+        .await?;
+    assert_eq!(r["reached"], true, "{r}");
+    assert_eq!(r["hops"][0]["address"], "127.0.0.1");
+    let audited: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM audit_log WHERE action = 'tools.traceroute' AND target_type = 'host'",
+    )
+    .fetch_one(c.state.store.pool())
+    .await?;
+    assert_eq!(audited, 1);
+
+    let bare = c
+        .ok(
+            "POST",
+            "/api/v2/hosts",
+            Some(json!({"folder_id": 1, "name": "no-address", "check_mode": "none"})),
+        )
+        .await?;
+    let r = c
+        .send("POST", &format!("/api/v2/hosts/{}/tools/ping", bare["id"]), None)
+        .await?;
+    assert_eq!(r.status, StatusCode::CONFLICT);
+    Ok(())
+}

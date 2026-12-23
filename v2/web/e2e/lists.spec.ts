@@ -38,7 +38,7 @@ test.describe('hosts', () => {
     await page.reload()
     await expect(rows(page, 'Hosts').first()).toContainText('annex-fs-01')
     await page.getByRole('link', { name: 'annex-fs-01' }).click()
-    await expect(rows(page, 'Services')).toHaveCount(2)
+    await expect(page.getByRole('heading', { name: 'annex-fs-01', level: 1 })).toBeVisible()
     await page.goBack()
     await expect(page.getByRole('searchbox')).toHaveValue('annex')
   })

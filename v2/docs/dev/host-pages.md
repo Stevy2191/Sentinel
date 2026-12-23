@@ -1,0 +1,59 @@
+# Host and service pages (developer notes)
+
+Code: `crates/sentinel-server/src/api/{history,tools}.rs`,
+`crates/sentinel-store/src/history.rs`, `crates/sentinel-probes/src/trace.rs`,
+migration 0026, and `v2/web/src/pages/HostDetail.tsx` with its parts in
+`v2/web/src/host/`. User-facing: `v2/help/host-page.md`.
+
+## The page
+
+`/hosts/:id?tab=services|history|settings`. The tab is in the address, so it
+can be linked to. Its data comes from separate requests, each cached on its
+own and loaded again on live changes (`meta: LIVE`):
+
+| What | Request |
+| --- | --- |
+| The host | `/hosts/{id}` |
+| Its state now | `/status/hosts?host_id=` (the row the list shows, so they never disagree) |
+| Services | `/status/services?host_id=` |
+| Problems, open first | `/hosts/{id}/problems` |
+| State changes | `/hosts/{id}/history?service_id=&hard=&before=` |
+| Who changed what | `/hosts/{id}/changes` (needs `inventory.edit` on the host) |
+| Settings and Rule explain | `/hosts/{id}/rules` |
+
+`service_id=0` means the host check itself. A tab of a later phase adds a
+key to `TABS` and its component; nothing else changes.
+
+`HostFields` with `host-draft.ts` is the one form for a host's own fields:
+the draft is all text, the server checks it, and its messages show at the
+fields.
+
+## State history
+
+`log_state_change()` runs on `check_status` and adds a row to
+`state_changes` when the state or soft/hard changes, so no writer can
+forget it. The first result has no `old_state`. Rows go by service name,
+like problems and series: renaming a service renames them
+(`services::rename_history`), deleting it removes them
+(`services::forget_series`). `retention::apply` removes rows older than
+`retention.state_history_days` every hour.
+
+## Ping and traceroute
+
+`POST /hosts/{id}/tools/{ping,traceroute}`:
+
+- need `tools.use` on the host, and write `tools.ping` or
+  `tools.traceroute` to the audit log before anything is sent;
+- go only to the address or DNS name stored on the host. The request
+  carries no target, so the tools cannot be used to scan;
+- run four at a time for everyone together (503 beyond that).
+
+`trace()` sends UDP packets with a growing hop limit and reads the ICMP
+answers from each socket's error queue (`IP_RECVERR`), through `nix`. That
+needs no privileges, unlike raw ICMP. Six hops are asked at once; it stops
+at the host, at 30 hops, or when 12 hops in a row say nothing.
+
+## Browser tests that change the inventory
+
+Tests that add or remove hosts or services go in `e2e/*.changes.spec.ts`.
+They run after all others, which count hosts.

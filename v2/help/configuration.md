@@ -51,6 +51,7 @@ over the variable.)
 | `SENTINEL_RETENTION_METRICS_RAW_DAYS` | `retention.metrics_raw_days` | Days to keep every measurement as taken (default 30). See [How long data is kept](data-retention.md) |
 | `SENTINEL_RETENTION_METRICS_5M_DAYS` | `retention.metrics_5m_days` | Days to keep 5-minute averages (default 365) |
 | `SENTINEL_RETENTION_METRICS_1H_DAYS` | `retention.metrics_1h_days` | Days to keep hourly averages (default 1825, five years). Daily averages are kept forever |
+| `SENTINEL_RETENTION_STATE_HISTORY_DAYS` | `retention.state_history_days` | Days to keep the state changes of hosts and services (default 365) |
 | `SENTINEL_CONCURRENCY_ICMP` | `scheduler.concurrency_icmp` | Most ping checks running at once (default 64). See [How checks are scheduled](check-scheduling.md) |
 | `SENTINEL_CONCURRENCY_TCP` | `scheduler.concurrency_tcp` | Most TCP port checks running at once (default 128) |
 | `SENTINEL_CONCURRENCY_HTTP` | `scheduler.concurrency_http` | Most website and certificate checks running at once (default 128) |

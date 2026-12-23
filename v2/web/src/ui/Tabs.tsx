@@ -40,7 +40,7 @@ export function Tabs<K extends string>({ items, value, onChange, children, label
 
   return (
     <div>
-      <div role="tablist" aria-label={label} className="flex gap-1 border-b border-line">
+      <div role="tablist" aria-label={label} className="flex gap-1 overflow-x-auto border-b border-line">
         {items.map((t, i) => {
           const selected = t.key === value
           return (
@@ -57,7 +57,7 @@ export function Tabs<K extends string>({ items, value, onChange, children, label
               onClick={() => onChange(t.key)}
               onKeyDown={(e) => onKey(e, i)}
               className={cx(
-                '-mb-px border-b-2 px-4 py-2 text-sm font-medium transition-colors',
+                'whitespace-nowrap border-b-2 px-4 py-2 text-sm font-medium transition-colors',
                 selected ? 'border-brand text-fg' : 'border-transparent text-muted hover:text-fg',
               )}
             >

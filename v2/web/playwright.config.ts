@@ -1,6 +1,8 @@
 import { defineConfig, devices } from '@playwright/test'
 import { ADMIN_STATE, BASE_URL, SETUP_PORT, SETUP_STATE } from './e2e/seed'
 
+const BROWSER = { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 } }
+
 // Smoke tests of every page against the demo server (scripts/demo.sh).
 // Build the web app first: the server serves web/dist.
 export default defineConfig({
@@ -19,7 +21,11 @@ export default defineConfig({
     trace: 'retain-on-failure',
     launchOptions: { executablePath: process.env.SENTINEL_E2E_CHROMIUM || undefined },
   },
-  projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 } } }],
+  projects: [
+    { name: 'chromium', testIgnore: '**/*.changes.spec.ts', use: BROWSER },
+    // Tests that add hosts or services go last: others count them.
+    { name: 'changes', testMatch: '**/*.changes.spec.ts', dependencies: ['chromium'], use: BROWSER },
+  ],
   webServer: [
     {
       command: '../scripts/demo.sh --no-seed',

@@ -1,0 +1,39 @@
+export type Source =
+  | { kind: 'host' }
+  | { kind: 'rule'; rule_id: number }
+  | { kind: 'folder'; folder_id: number; folder_name: string }
+  | { kind: 'profile'; profile_id: number }
+  | { kind: 'global' }
+
+export interface EffectiveSetting {
+  key: string
+  value: unknown
+  source: Source
+  set_here: boolean
+}
+
+export interface RuleSetExplain {
+  rule_set: string
+  title: string
+  rules: Array<{ rule_id: number; position: number; matched: boolean; reason: string | null; gives: string[] }>
+  settings: EffectiveSetting[]
+}
+
+/** Where a setting's value comes from, in words. */
+export function sourceText(source: Source, sets: RuleSetExplain[] = []): string {
+  switch (source.kind) {
+    case 'host':
+      return 'Set on this host'
+    case 'rule': {
+      const set = sets.find((s) => s.rules.some((r) => r.rule_id === source.rule_id))
+      const rule = set?.rules.find((r) => r.rule_id === source.rule_id)
+      return set && rule ? `Rule ${rule.position + 1} of ${set.title}` : 'A rule'
+    }
+    case 'folder':
+      return `Folder ${source.folder_name}`
+    case 'profile':
+      return 'Its device profile'
+    case 'global':
+      return 'Default for everything'
+  }
+}

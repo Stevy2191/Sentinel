@@ -11,6 +11,7 @@
 pub mod auth;
 pub mod error;
 pub mod folders;
+pub mod history;
 pub mod host_groups;
 pub mod hosts;
 pub mod links;
@@ -27,6 +28,7 @@ pub mod status;
 pub mod system;
 pub mod tags;
 pub mod tokens;
+pub mod tools;
 pub mod triggers;
 pub mod users;
 pub mod views;
@@ -114,6 +116,11 @@ pub struct AppState {
         links::invitation_check,
         links::invitation_accept,
         live::live,
+        history::state_changes,
+        history::problems,
+        history::changes,
+        tools::ping,
+        tools::traceroute,
         status::hosts,
         status::services,
         status::hosts_csv,
@@ -381,7 +388,9 @@ pub fn routes() -> Router<AppState> {
             "/hosts",
             hosts::routes()
                 .merge(services::host_routes())
-                .merge(triggers::host_routes()),
+                .merge(triggers::host_routes())
+                .merge(history::host_routes())
+                .merge(tools::host_routes()),
         )
         .nest("/services", services::routes())
         .nest("/triggers", triggers::routes())

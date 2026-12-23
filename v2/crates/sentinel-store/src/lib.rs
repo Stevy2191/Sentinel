@@ -13,6 +13,7 @@ pub mod audit;
 pub mod first_run;
 pub mod folders;
 pub mod health;
+pub mod history;
 pub mod host_groups;
 pub mod hosts;
 pub mod labels;
