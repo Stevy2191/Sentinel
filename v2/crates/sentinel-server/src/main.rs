@@ -29,9 +29,10 @@ async fn main() -> anyhow::Result<()> {
             return load_breached_passwords(&config, args.get(1).map(String::as_str)).await;
         }
         Some("setup-code") => return setup_code(&config).await,
+        Some("healthcheck") => return healthcheck(&config).await,
         Some(other) => anyhow::bail!(
             "unknown command {other:?}; commands: verify-audit-log, load-breached-passwords FILE, \
-             setup-code"
+             setup-code, healthcheck"
         ),
         None => {}
     }
@@ -244,6 +245,39 @@ async fn verify_audit_log(config: &Config) -> anyhow::Result<()> {
             anyhow::bail!("audit log BROKEN at entry {}: {why}", b.chain_seq)
         }
     }
+}
+
+/// `sentinel-server healthcheck`: asks the running server's `/health`
+/// (for the container health check; the image has no curl). Exits
+/// non-zero unless it answers 200 within 5 s.
+async fn healthcheck(config: &Config) -> anyhow::Result<()> {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let mut addr = config.listen;
+    if addr.ip().is_unspecified() {
+        addr.set_ip(if addr.is_ipv4() {
+            std::net::Ipv4Addr::LOCALHOST.into()
+        } else {
+            std::net::Ipv6Addr::LOCALHOST.into()
+        });
+    }
+    let ask = async {
+        let mut s = tokio::net::TcpStream::connect(addr).await?;
+        s.write_all(b"GET /health HTTP/1.0\r\nHost: localhost\r\n\r\n")
+            .await?;
+        let mut head = [0_u8; 64];
+        let n = s.read(&mut head).await?;
+        anyhow::Ok(String::from_utf8_lossy(&head[..n]).into_owned())
+    };
+    let head = tokio::time::timeout(std::time::Duration::from_secs(5), ask)
+        .await
+        .context("no answer within 5 s")??;
+    let status = head.lines().next().unwrap_or_default();
+    anyhow::ensure!(
+        status.split_whitespace().nth(1) == Some("200"),
+        "unhealthy: {status}"
+    );
+    println!("healthy");
+    Ok(())
 }
 
 /// Ctrl C, or SIGTERM from systemd and Docker.
