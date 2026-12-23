@@ -148,10 +148,8 @@ states, and a Playwright smoke test against the seeded demo database (E1).
 
 | ID | Task | Needs | Status |
 | --- | --- | --- | --- |
-| F1 | Help wiki engine: Markdown articles in `v2/help/`, built into the web app; Help page and article page; "?" side panel; search with typo tolerance; a build check that fails when a page points to a missing article | E1 | todo |
-| F2 | Developer docs: `v2/docs/dev/` with architecture, data model, state engine rules and "how to add a probe" | D6 | done |
 | F1 | Help wiki engine: Markdown articles in `v2/help/`, built into the web app; Help page and article page; "?" side panel; search with typo tolerance; a build check that fails when a page points to a missing article | E1 | done |
-| F2 | Developer docs: `v2/docs/dev/` with architecture, data model, state engine rules and "how to add a probe" | D6 | todo |
+| F2 | Developer docs: `v2/docs/dev/` with architecture, data model, state engine rules and "how to add a probe" | D6 | done |
 
 ### G. Load test, security review and sign-off
 
