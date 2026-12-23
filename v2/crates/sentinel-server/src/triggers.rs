@@ -1037,7 +1037,10 @@ pub fn spawn_evaluator(store_: Store) {
         let mut every = tokio::time::interval(EVALUATE_EVERY);
         loop {
             every.tick().await;
-            match evaluate_all(&store_, now()).await {
+            let at = now();
+            let result = evaluate_all(&store_, at).await;
+            crate::health::triggers_ran(at);
+            match result {
                 Ok(0) => {}
                 Ok(n) => tracing::info!(triggers = n, "triggers opened or closed problems"),
                 Err(e) => tracing::warn!(error = %e, "evaluating triggers failed"),

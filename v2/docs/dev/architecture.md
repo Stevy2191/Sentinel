@@ -127,6 +127,8 @@ check, first values for settings. The details are in
 | Ingest worker | `Ingest::start` | Always |
 | Stale sweep: checks that went quiet | `ingest::spawn_stale_sweep` | Every minute |
 | Scheduler | `Scheduler::start` | Always; reloads every 5 s |
+| Trigger evaluator | `triggers::spawn_evaluator` | Every 30 s |
+| Self-monitoring sampler: Sentinel's own metrics on host "sentinel" ([self-monitoring.md](self-monitoring.md)) | `health::spawn_sampler` | Every minute |
 | One task per running check | The scheduler | As due |
 
 TimescaleDB runs its own jobs in the database: compression, aggregate

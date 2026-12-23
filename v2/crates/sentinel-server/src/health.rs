@@ -1,0 +1,622 @@
+//! Self-monitoring (task D10). Sentinel is a host like any other: once a
+//! minute [`spawn_sampler`] records its own numbers (poll lag, checks per
+//! second, results per minute, queue use, database size, cache hit) as
+//! metrics on the host "sentinel", which ships with three triggers, so a
+//! struggling server raises a problem like anything else. [`snapshot`]
+//! gathers the same numbers, and each part's state, for the System health
+//! page. Developer notes: `v2/docs/dev/self-monitoring.md`; user-facing:
+//! `v2/help/system-health.md`.
+
+use std::sync::atomic::{AtomicI64, Ordering};
+use std::sync::{Mutex, OnceLock};
+use std::time::{Duration, Instant};
+
+use sentinel_store::audit::{Actor, Origin};
+use sentinel_store::metrics::{self, Kind, Point, SeriesKey};
+use sentinel_store::{Store, StoreError, hosts};
+use serde::Serialize;
+use serde_json::{Value, json};
+use utoipa::ToSchema;
+
+use crate::ingest::{Ingest, IngestStats};
+use crate::scheduler::{Scheduler, SchedulerStats};
+
+/// How often the sampler records.
+pub const SAMPLE_EVERY: Duration = Duration::from_secs(60);
+/// The setting that remembers which host is Sentinel itself.
+pub const HOST_SETTING: &str = "system.host_id";
+/// Poll lag (95th percentile) above which the scheduler is behind (ms).
+pub const LAG_SLOW_MS: u64 = 10_000;
+/// Queue use above which ingest is busy (percent).
+pub const QUEUE_BUSY_PCT: f64 = 80.0;
+/// Cache hit below which the database is short of memory (percent).
+pub const CACHE_LOW_PCT: f64 = 90.0;
+
+/// The triggers the "sentinel" host ships with: name, expression,
+/// recovery, severity.
+pub const DEFAULT_TRIGGERS: &[(&str, &str, &str, &str)] = &[
+    (
+        "Checks running late",
+        "avg(poll_lag_p95_ms, 5m) > 30000",
+        "avg(poll_lag_p95_ms, 5m) < 10000",
+        "high",
+    ),
+    (
+        "Result queue filling up",
+        "avg(ingest_queue_pct, 5m) > 80",
+        "avg(ingest_queue_pct, 5m) < 50",
+        "high",
+    ),
+    (
+        "Database short of memory",
+        "avg(db_cache_hit_pct, 1h) < 90",
+        "avg(db_cache_hit_pct, 1h) > 95",
+        "warning",
+    ),
+];
+
+fn started() -> &'static Instant {
+    static STARTED: OnceLock<Instant> = OnceLock::new();
+    STARTED.get_or_init(Instant::now)
+}
+
+/// Marks the server's start (call early in `main`; otherwise the first use).
+pub fn mark_start() {
+    started();
+}
+
+static TRIGGERS_LAST_RUN: AtomicI64 = AtomicI64::new(0);
+
+/// The trigger evaluator finished a run at `at` (Unix seconds).
+pub fn triggers_ran(at: i64) {
+    TRIGGERS_LAST_RUN.store(at, Ordering::Relaxed);
+}
+
+/// The rates the sampler worked out last.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+struct Rates {
+    at: i64,
+    checks_per_second: f64,
+    results_per_minute: f64,
+    refused_per_minute: f64,
+    db_growth_per_day: Option<f64>,
+}
+
+fn rates() -> &'static Mutex<Rates> {
+    static RATES: OnceLock<Mutex<Rates>> = OnceLock::new();
+    RATES.get_or_init(|| Mutex::new(Rates::default()))
+}
+
+/// System health for the page.
+#[derive(Debug, Clone, PartialEq, Serialize, ToSchema)]
+pub struct SystemHealth {
+    /// Sentinel version.
+    pub version: String,
+    /// Seconds since the server started.
+    pub uptime_seconds: u64,
+    /// The host that is Sentinel itself (its metrics and triggers);
+    /// `None` until the sampler first runs or when checks are off.
+    pub host_id: Option<i64>,
+    /// Checks started per second (last minute).
+    pub checks_per_second: f64,
+    /// Check results taken in per minute (last minute).
+    pub results_per_minute: f64,
+    /// Enabled hosts, services and triggers.
+    pub monitored: Monitored,
+    /// Each part and its state.
+    pub components: Vec<Component>,
+    /// Database sizes.
+    pub storage: Storage,
+}
+
+/// What is monitored.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
+pub struct Monitored {
+    /// Hosts (enabled).
+    pub hosts: i64,
+    /// Services (enabled, on enabled hosts).
+    pub services: i64,
+    /// Triggers (enabled, on enabled hosts).
+    pub triggers: i64,
+}
+
+/// One part of Sentinel.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
+pub struct Component {
+    /// `Scheduler`, `Result intake`, `Trigger evaluator`, `Database`.
+    pub part: String,
+    /// `ok`, `slow`, `down` or `off`.
+    pub state: String,
+    /// One line on how it is doing.
+    pub detail: String,
+}
+
+/// Database sizes.
+#[derive(Debug, Clone, PartialEq, Serialize, ToSchema)]
+pub struct Storage {
+    /// The whole database (bytes).
+    pub database_bytes: i64,
+    /// Metrics (bytes).
+    pub metrics_bytes: i64,
+    /// Growth over the last day (bytes per day); `None` until a day of
+    /// samples exists.
+    pub growth_per_day: Option<f64>,
+    /// Share of reads served from memory (percent).
+    pub cache_hit_pct: Option<f64>,
+}
+
+fn component(part: &str, state: &str, detail: String) -> Component {
+    Component {
+        part: part.to_owned(),
+        state: state.to_owned(),
+        detail,
+    }
+}
+
+/// The scheduler's line. Pure.
+pub fn scheduler_component(s: Option<&SchedulerStats>) -> Component {
+    match s {
+        None => component(
+            "Scheduler",
+            "off",
+            "Checks are turned off (SENTINEL_CHECKS=off).".to_owned(),
+        ),
+        Some(s) => {
+            let lag = format!(
+                "{} checks, {} running, poll lag p95 {}",
+                thousands(s.checks),
+                s.running,
+                ms(s.lag_p95_ms)
+            );
+            let state = if s.lag_p95_ms > LAG_SLOW_MS { "slow" } else { "ok" };
+            component("Scheduler", state, lag)
+        }
+    }
+}
+
+/// The result intake's line. Pure.
+pub fn ingest_component(s: Option<&IngestStats>, refused_per_minute: f64) -> Component {
+    let Some(s) = s else {
+        return component("Result intake", "off", "Not running.".to_owned());
+    };
+    let pct = queue_pct(s);
+    let state = if refused_per_minute > 0.0 || pct >= QUEUE_BUSY_PCT {
+        "slow"
+    } else {
+        "ok"
+    };
+    let mut detail = format!(
+        "queue {} of {} ({pct:.0} %)",
+        thousands(s.queued),
+        thousands(s.capacity)
+    );
+    if refused_per_minute > 0.0 {
+        detail.push_str(&format!(", {refused_per_minute:.0} refused a minute"));
+    }
+    if s.errors > 0 {
+        detail.push_str(&format!(", {} write errors since start", thousands(s.errors)));
+    }
+    component("Result intake", state, detail)
+}
+
+/// The trigger evaluator's line. Pure.
+pub fn triggers_component(checks_on: bool, last_run: i64, now: i64, count: i64) -> Component {
+    if !checks_on {
+        return component("Trigger evaluator", "off", "Off with the checks.".to_owned());
+    }
+    if last_run == 0 {
+        return component(
+            "Trigger evaluator",
+            "ok",
+            format!("{count} triggers, first run pending"),
+        );
+    }
+    let age = now - last_run;
+    let state = if age > 3 * 30 { "slow" } else { "ok" };
+    component(
+        "Trigger evaluator",
+        state,
+        format!("{count} triggers, last run {age} s ago"),
+    )
+}
+
+/// The database's line. Pure.
+pub fn db_component(db: Option<&sentinel_store::health::DbStats>) -> Component {
+    let Some(db) = db else {
+        return component(
+            "Database",
+            "down",
+            "Sentinel cannot read from the database.".to_owned(),
+        );
+    };
+    let mut detail = format!("PostgreSQL {}", db.postgres);
+    if !db.timescale.is_empty() {
+        detail.push_str(&format!(", TimescaleDB {}", db.timescale));
+    }
+    let hit = db.cache_hit.map(|h| h * 100.0);
+    if let Some(h) = hit {
+        detail.push_str(&format!(", cache hit {h:.1} %"));
+    }
+    let state = if hit.is_some_and(|h| h < CACHE_LOW_PCT) {
+        "slow"
+    } else {
+        "ok"
+    };
+    component("Database", state, detail)
+}
+
+fn queue_pct(s: &IngestStats) -> f64 {
+    if s.capacity == 0 {
+        0.0
+    } else {
+        s.queued as f64 * 100.0 / s.capacity as f64
+    }
+}
+
+fn ms(v: u64) -> String {
+    if v < 1000 {
+        format!("{v} ms")
+    } else {
+        format!("{:.1} s", v as f64 / 1000.0)
+    }
+}
+
+fn thousands(v: u64) -> String {
+    let s = v.to_string();
+    let mut out = String::new();
+    for (i, c) in s.chars().enumerate() {
+        if i > 0 && (s.len() - i).is_multiple_of(3) {
+            out.push(',');
+        }
+        out.push(c);
+    }
+    out
+}
+
+fn now() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX))
+        .unwrap_or_default()
+}
+
+/// Gathers System health now.
+pub async fn snapshot(
+    store: &Store,
+    checks: Option<&Scheduler>,
+    ingest: Option<&Ingest>,
+) -> Result<SystemHealth, StoreError> {
+    let sched = checks.map(Scheduler::stats);
+    let intake = ingest.map(Ingest::stats);
+    let r = rates().lock().map(|r| *r).unwrap_or_default();
+    let mut conn = store.pool().acquire().await?;
+    let db = sentinel_store::health::db_stats(&mut conn).await.ok();
+    let (hosts_n, services_n, triggers_n) = sentinel_store::health::counts(&mut conn).await?;
+    drop(conn);
+    let host_id = store.setting(HOST_SETTING).await?.and_then(|v| v.as_i64());
+    let now = now();
+    Ok(SystemHealth {
+        version: env!("CARGO_PKG_VERSION").to_owned(),
+        uptime_seconds: started().elapsed().as_secs(),
+        host_id,
+        checks_per_second: r.checks_per_second,
+        results_per_minute: r.results_per_minute,
+        monitored: Monitored {
+            hosts: hosts_n,
+            services: services_n,
+            triggers: triggers_n,
+        },
+        components: vec![
+            scheduler_component(sched.as_ref()),
+            ingest_component(intake.as_ref(), r.refused_per_minute),
+            triggers_component(
+                checks.is_some(),
+                TRIGGERS_LAST_RUN.load(Ordering::Relaxed),
+                now,
+                triggers_n,
+            ),
+            db_component(db.as_ref()),
+        ],
+        storage: Storage {
+            database_bytes: db.as_ref().map_or(0, |d| d.size_bytes),
+            metrics_bytes: db.as_ref().map_or(0, |d| d.metrics_bytes),
+            growth_per_day: r.db_growth_per_day,
+            cache_hit_pct: db.as_ref().and_then(|d| d.cache_hit).map(|h| h * 100.0),
+        },
+    })
+}
+
+// ---------------------------------------------------------------------------
+// The "sentinel" host
+
+/// The host that is Sentinel itself: the one remembered in
+/// [`HOST_SETTING`], or a new one named `sentinel` (or `sentinel-server`
+/// when that name is taken) in the top folder with the default triggers.
+/// `None` when it was removed: the sampler then records nothing, and
+/// clearing the setting brings it back.
+pub async fn system_host(store: &Store) -> Result<Option<i64>, StoreError> {
+    if let Some(v) = store.setting(HOST_SETTING).await? {
+        let Some(id) = v.as_i64() else {
+            return Ok(None);
+        };
+        let mut conn = store.pool().acquire().await?;
+        return Ok(hosts::get(&mut conn, id, false).await?.map(|h| h.id));
+    }
+    let mut tx = store.pool().begin().await?;
+    let links = json!([]);
+    let mut id = None;
+    for name in ["sentinel", "sentinel-server"] {
+        let fields = hosts::HostFields {
+            name,
+            dns_name: None,
+            address: None,
+            addresses: &[],
+            check_mode: "none",
+            check_port: None,
+            check_target: "address",
+            notes: "Sentinel itself: its own health, recorded every minute (see Help, System health).",
+            links: &links,
+        };
+        let mut sp = sqlx::Acquire::begin(&mut *tx).await?;
+        match hosts::insert(&mut sp, 1, &fields).await {
+            Ok(h) => {
+                sp.commit().await?;
+                id = Some(h);
+                break;
+            }
+            Err(e) if e.unique_violation() == Some(hosts::NAME_TAKEN) => sp.rollback().await?,
+            Err(e) => return Err(e),
+        }
+    }
+    let Some(id) = id else {
+        tracing::warn!("both host names for Sentinel itself are taken; self-monitoring is off");
+        return Ok(None);
+    };
+    for (name, expression, recovery, severity) in DEFAULT_TRIGGERS {
+        sentinel_store::triggers::insert(
+            &mut tx,
+            id,
+            &sentinel_store::triggers::TriggerFields {
+                service: "",
+                name,
+                expression,
+                recovery: Some(recovery),
+                severity,
+                enabled: true,
+            },
+        )
+        .await?;
+    }
+    sentinel_store::settings::upsert(&mut tx, HOST_SETTING, &Value::from(id), "system").await?;
+    sentinel_store::audit::record_change(
+        &mut tx,
+        &Actor::system("self-monitoring"),
+        &Origin::default(),
+        &sentinel_store::audit::Change {
+            object_type: "host",
+            object_id: &id.to_string(),
+            action: sentinel_store::audit::ChangeAction::Create,
+            before: None,
+            after: Some(json!({"name": "sentinel", "why": "self-monitoring"})),
+        },
+    )
+    .await?;
+    tx.commit().await?;
+    tracing::info!(host = id, "added the host for Sentinel itself");
+    Ok(Some(id))
+}
+
+/// The metrics recorded on the "sentinel" host (all gauges).
+pub const METRICS: &[(&str, &str)] = &[
+    ("checks_per_second", "/s"),
+    ("poll_lag_p95_ms", "ms"),
+    ("results_per_minute", "/min"),
+    ("ingest_queue_pct", "%"),
+    ("db_size_bytes", "B"),
+    ("db_cache_hit_pct", "%"),
+];
+
+/// Counters from the previous sample, for rates.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Previous {
+    at: i64,
+    started: u64,
+    accepted: u64,
+    refused: u64,
+}
+
+/// Records one sample at `at` and updates the rates; returns the values
+/// recorded by metric name.
+pub async fn sample(
+    store: &Store,
+    host_id: i64,
+    checks: Option<&Scheduler>,
+    ingest: Option<&Ingest>,
+    prev: &mut Previous,
+    at: i64,
+) -> Result<Vec<(&'static str, f64)>, StoreError> {
+    let sched = checks.map(Scheduler::stats);
+    let intake = ingest.map(Ingest::stats);
+    let span = (at - prev.at).max(1) as f64;
+    let first = prev.at == 0;
+    let started_n = sched.as_ref().map_or(0, |s| s.started);
+    let accepted = intake.as_ref().map_or(0, |s| s.accepted);
+    let refused = intake.as_ref().map_or(0, |s| s.refused);
+    let per = |now: u64, then: u64, unit: f64| -> f64 {
+        if first {
+            0.0
+        } else {
+            now.saturating_sub(then) as f64 * unit / span
+        }
+    };
+    let cps = per(started_n, prev.started, 1.0);
+    let rpm = per(accepted, prev.accepted, 60.0);
+    let refused_pm = per(refused, prev.refused, 60.0);
+    *prev = Previous {
+        at,
+        started: started_n,
+        accepted,
+        refused,
+    };
+    let mut conn = store.pool().acquire().await?;
+    let db = sentinel_store::health::db_stats(&mut conn).await?;
+    let mut values: Vec<(&'static str, f64)> = vec![
+        ("results_per_minute", rpm),
+        ("db_size_bytes", db.size_bytes as f64),
+    ];
+    if !first && sched.is_some() {
+        values.push(("checks_per_second", cps));
+    }
+    if let Some(s) = &sched {
+        values.push(("poll_lag_p95_ms", s.lag_p95_ms as f64));
+    }
+    if let Some(s) = &intake {
+        values.push(("ingest_queue_pct", queue_pct(s)));
+    }
+    if let Some(h) = db.cache_hit {
+        values.push(("db_cache_hit_pct", h * 100.0));
+    }
+    let mut points = Vec::with_capacity(values.len());
+    let mut size_series = None;
+    for (name, value) in &values {
+        let unit = METRICS.iter().find(|(n, _)| n == name).map_or("", |(_, u)| *u);
+        let id = metrics::series(
+            &mut conn,
+            &SeriesKey {
+                host_id,
+                service: "",
+                metric: name,
+                instance: "",
+                kind: Kind::Gauge,
+                unit,
+            },
+        )
+        .await?;
+        if *name == "db_size_bytes" {
+            size_series = Some(id);
+        }
+        points.push(Point {
+            series_id: id,
+            at,
+            value: Some(*value),
+            text: None,
+        });
+    }
+    metrics::insert(&mut conn, &points).await?;
+    let growth = match size_series {
+        Some(id) => sentinel_store::health::value_at(&mut conn, id, at - 86_400)
+            .await?
+            .filter(|(then, _)| at - then >= 20 * 3600)
+            .map(|(then, v)| (db.size_bytes as f64 - v) * 86_400.0 / (at - then) as f64),
+        None => None,
+    };
+    if let Ok(mut r) = rates().lock() {
+        *r = Rates {
+            at,
+            checks_per_second: cps,
+            results_per_minute: rpm,
+            refused_per_minute: refused_pm,
+            db_growth_per_day: growth,
+        };
+    }
+    Ok(values)
+}
+
+/// Records Sentinel's own health every [`SAMPLE_EVERY`] (started with the
+/// checks).
+pub fn spawn_sampler(store: Store, checks: Scheduler, ingest: Option<Ingest>) {
+    tokio::spawn(async move {
+        let mut every = tokio::time::interval(SAMPLE_EVERY);
+        let mut prev = Previous::default();
+        let mut host = None;
+        loop {
+            every.tick().await;
+            if host.is_none() {
+                match system_host(&store).await {
+                    Ok(Some(id)) => host = Some(id),
+                    Ok(None) => continue,
+                    Err(e) => {
+                        tracing::warn!(error = %e, "adding the host for Sentinel itself failed");
+                        continue;
+                    }
+                }
+            }
+            let Some(id) = host else { continue };
+            if let Err(e) = sample(&store, id, Some(&checks), ingest.as_ref(), &mut prev, now()).await {
+                tracing::warn!(error = %e, "recording Sentinel's own health failed");
+                // The host may have been removed; look again next time.
+                host = None;
+            }
+        }
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sched(lag: u64) -> SchedulerStats {
+        SchedulerStats {
+            checks: 31_200,
+            running: 4,
+            started: 0,
+            timed_out: 0,
+            overlaps: 0,
+            missed: 0,
+            no_probe: 0,
+            lag_p50_ms: 10,
+            lag_p95_ms: lag,
+            lag_max_ms: lag,
+            reload_errors: 0,
+        }
+    }
+
+    #[test]
+    fn components() {
+        let ok = scheduler_component(Some(&sched(400)));
+        assert_eq!(ok.state, "ok");
+        assert_eq!(ok.detail, "31,200 checks, 4 running, poll lag p95 400 ms");
+        assert_eq!(scheduler_component(Some(&sched(12_500))).state, "slow");
+        assert!(
+            scheduler_component(Some(&sched(12_500)))
+                .detail
+                .ends_with("12.5 s")
+        );
+        assert_eq!(scheduler_component(None).state, "off");
+        assert_eq!(
+            triggers_component(true, 1000, 1030, 3).detail,
+            "3 triggers, last run 30 s ago"
+        );
+        assert_eq!(triggers_component(true, 1000, 1200, 3).state, "slow");
+        assert_eq!(triggers_component(false, 0, 0, 0).state, "off");
+        assert_eq!(db_component(None).state, "down");
+        let db = sentinel_store::health::DbStats {
+            postgres: "16.6".to_owned(),
+            timescale: "2.17.2".to_owned(),
+            cache_hit: Some(0.85),
+            ..Default::default()
+        };
+        let c = db_component(Some(&db));
+        assert_eq!(c.state, "slow");
+        assert_eq!(c.detail, "PostgreSQL 16.6, TimescaleDB 2.17.2, cache hit 85.0 %");
+        assert_eq!(thousands(1_234_567), "1,234,567");
+        assert_eq!(thousands(999), "999");
+    }
+
+    #[test]
+    fn default_triggers_parse_and_read_recorded_metrics() {
+        for (name, e, r, sev) in DEFAULT_TRIGGERS {
+            for text in [e, r] {
+                let x = sentinel_state::expr::parse(text).unwrap_or_else(|err| panic!("{name}: {err:?}"));
+                for m in x.metrics() {
+                    assert!(
+                        METRICS.iter().any(|(n, _)| *n == m.metric),
+                        "{name}: {}",
+                        m.metric
+                    );
+                }
+            }
+            assert!(["warning", "high"].contains(sev));
+        }
+    }
+}
