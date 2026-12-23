@@ -16,8 +16,14 @@ On a phone or a narrow window, open the page list with the **☰** button.
 ## The top bar
 
 - On the left: the group and page you are on.
-- **?** opens the help article for the page you are on.
+- **?** opens the help article for the page you are on, beside the page, so
+  you can follow it while you work. Type in it to search all of Help.
 - Your name opens your menu: your profile, the theme, and **Sign out**.
+
+## Finding help
+
+**Help > Help wiki** has every article, with search. Ask in your own words
+("pause a host"); small typos are fine.
 
 ## Dark or light
 

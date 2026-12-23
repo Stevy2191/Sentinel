@@ -1,0 +1,19 @@
+/* The text of Help articles (HTML built from v2/help). */
+.help-text {
+  @apply space-y-3 text-sm leading-relaxed text-fg/90;
+}
+.help-text h2 { @apply scroll-mt-4 pt-3 text-base font-semibold text-fg; }
+.help-text h3,
+.help-text h4 { @apply scroll-mt-4 pt-1 text-sm font-semibold text-fg; }
+.help-text a { @apply text-brand underline-offset-2 hover:underline; }
+.help-text strong { @apply font-semibold text-fg; }
+.help-text ul { @apply list-disc space-y-1 pl-5; }
+.help-text ol { @apply list-decimal space-y-1 pl-5; }
+.help-text code { @apply break-words rounded bg-raised px-1 py-0.5 font-mono text-[0.85em]; }
+.help-text pre { @apply overflow-x-auto rounded-lg border border-line bg-bg p-3; }
+.help-text pre code { @apply break-normal bg-transparent p-0; }
+.help-text blockquote { @apply rounded-lg border border-brand/40 bg-brand/10 px-4 py-3; }
+.help-text .help-table { @apply overflow-x-auto; }
+.help-text table { @apply w-full border-collapse text-left; }
+.help-text th { @apply border-b border-line py-2 pr-4 font-medium text-muted; }
+.help-text td { @apply border-b border-line/60 py-2 pr-4 align-top; }

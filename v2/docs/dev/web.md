@@ -18,7 +18,7 @@ through the API, so it also exercises it. Add to it what a new page needs.
 ## Checks
 
 ```
-cd web && npx tsc --noEmit && npx eslint src e2e --max-warnings 0 && npx vitest run
+cd web && npx tsc --noEmit && npx eslint src build e2e --max-warnings 0 && npx vitest run
 npx vite build && npx playwright test     # starts demo.sh itself
 ```
 
@@ -40,6 +40,7 @@ sign in should use their own user or a recovery code.
 | `src/prefs/` | Per-user preferences (`usePrefs`) |
 | `src/time/` | `<Time at=…>` and `useTimeZone` |
 | `src/feedback/` | `Loading`, `ErrorState`, `EmptyState`, `UnsavedGuard`, the jokes |
+| `src/help/`, `build/help*.ts` | The Help wiki (below) |
 | `src/ui/` | The kit: buttons, fields, table, tabs, modal, toasts |
 
 ## Rules
@@ -55,3 +56,26 @@ sign in should use their own user or a recovery code.
   inlines nothing (`assetsInlineLimit: 0`). A smoke test fails on any
   console error, CSP violations included.
 - Jokes go in `src/feedback/fun.ts` and respect `useFun()`.
+
+## Help wiki
+
+Articles are the Markdown files in `v2/help/`, built into the app: a Vite
+plugin (`build/help-plugin.ts`) parses them into `virtual:help`, which loads
+the first time someone opens Help. No server or internet is involved.
+
+To add an article: write `v2/help/<name>.md` (starting with `# Title`; the
+first paragraph becomes its summary) and list it in `v2/help/index.json`
+under a group as `how-to` or `reference`. Link to other articles as
+`[text](name.md#heading)`; the ids are GitHub's, so links work there too.
+Raw HTML is shown as text.
+
+The build stops, listing every problem, when
+
+- an article is missing from `index.json`, or listed without a file;
+- a link points to an article or heading that does not exist;
+- a page's `help:` (or an `article="..."` prop) names a missing article.
+
+`?` opens `HelpPanel` with the page's article beside the page. Search
+(`src/help/search.ts`, MiniSearch) ranks title, heading, then text, allows
+typos, and has a short list of synonyms (`ALSO`) for words people use that
+the articles do not. Its tests run over the real articles.

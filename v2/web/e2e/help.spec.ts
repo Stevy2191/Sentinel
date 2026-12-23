@@ -1,0 +1,51 @@
+import { expect, test } from '@playwright/test'
+
+test('searches Help with a typo and lands on the right heading', async ({ page }) => {
+  await page.goto('/help')
+  const box = page.getByRole('searchbox', { name: 'Search help' })
+  await expect(box).toBeFocused()
+  await box.fill('puase a host')
+  await expect(page).toHaveURL('/help?q=puase+a+host')
+  const results = page.getByRole('region', { name: 'Search results' })
+  await results.getByRole('link', { name: 'Hosts › Enable, disable, pause' }).click()
+  await expect(page).toHaveURL('/help/hosts#enable-disable-pause')
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Hosts')
+  await expect(page.getByRole('heading', { name: 'Enable, disable, pause' })).toBeInViewport()
+  await expect(page.getByRole('navigation', { name: 'Where you are' })).toHaveText('Help / Help wiki / Hosts')
+  await page.goBack()
+  await expect(box).toHaveValue('puase a host')
+})
+
+test('an article links to its headings, related articles and pages', async ({ page }) => {
+  await page.goto('/help/folders-and-sites')
+  await page.getByRole('region', { name: 'Go there' }).getByRole('link', { name: 'Folders and sites' }).click()
+  await expect(page).toHaveURL('/config/folders')
+  await page.goto('/help/hosts')
+  await page.getByRole('article').getByRole('link', { name: 'Folders and sites' }).first().click()
+  await expect(page).toHaveURL('/help/folders-and-sites')
+  await page.goto('/help/nothing-here')
+  await expect(page.getByRole('heading', { name: 'No such article' })).toBeVisible()
+})
+
+test('? opens the article for the page beside it, and follows along', async ({ page }) => {
+  await page.goto('/config/tags')
+  const panel = page.getByRole('complementary', { name: 'Help' })
+  await page.getByRole('button', { name: 'Help for this page' }).click()
+  await expect(panel.getByRole('heading', { level: 2 }).first()).toHaveText('Tags and labels')
+  await page.getByRole('link', { name: 'Audit log', exact: true }).click()
+  await expect(panel.getByRole('heading', { level: 2 }).first()).toHaveText('The audit log and change history')
+  await panel.getByRole('searchbox').fill('passkey')
+  await panel.getByRole('link', { name: 'Passkeys', exact: true }).click()
+  await expect(panel.getByRole('heading', { level: 2 }).first()).toHaveText('Passkeys')
+  await expect(page).toHaveURL('/admin/audit')
+  await panel.getByRole('button', { name: '← Help for this page' }).click()
+  await expect(panel.getByRole('heading', { level: 2 }).first()).toHaveText('The audit log and change history')
+})
+
+test('Escape closes the panel', async ({ page }) => {
+  await page.goto('/hosts')
+  await page.getByRole('button', { name: 'Help for this page' }).click()
+  await expect(page.getByRole('searchbox')).toBeFocused()
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('complementary', { name: 'Help' })).toBeHidden()
+})

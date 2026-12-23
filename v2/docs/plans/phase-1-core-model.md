@@ -148,6 +148,8 @@ states, and a Playwright smoke test against the seeded demo database (E1).
 | --- | --- | --- | --- |
 | F1 | Help wiki engine: Markdown articles in `v2/help/`, built into the web app; Help page and article page; "?" side panel; search with typo tolerance; a build check that fails when a page points to a missing article | E1 | todo |
 | F2 | Developer docs: `v2/docs/dev/` with architecture, data model, state engine rules and "how to add a probe" | D6 | done |
+| F1 | Help wiki engine: Markdown articles in `v2/help/`, built into the web app; Help page and article page; "?" side panel; search with typo tolerance; a build check that fails when a page points to a missing article | E1 | done |
+| F2 | Developer docs: `v2/docs/dev/` with architecture, data model, state engine rules and "how to add a probe" | D6 | todo |
 
 ### G. Load test, security review and sign-off
 
@@ -273,3 +275,4 @@ license check (needed before phase 3).
 - G3a: cargo-deny and cargo-audit run in CI (deny.toml); G3 still owes the threat model, npm audit and the auth/session review.
 - F2: `docs/dev/README.md` is the index of the developer notes. A PR that adds a table updates `data-model.md`; one that adds a crate, a background task or a step in the result path updates `architecture.md`; a new notes file gets a line in the index. A new check kind follows `adding-a-probe.md`. After adding a migration, `touch crates/sentinel-store/src/lib.rs` if a test runs without it (cargo does not see new `.sql` files).
 - E1: the web app's shell, API client, session gate, preferences and time display are described in `docs/dev/web.md`. Add a page by giving its entry in `web/src/app/pages.ts` a `load`. Preferences are per browser (keyed by user) until E3 stores them on the server. `SENTINEL_CHECKS=off` starts the server without the scheduler and stale sweep; `scripts/demo.sh` uses it for the demo database that Playwright and screenshots run against. The CI `web` job uses Node 22.
+- F1: every article in `v2/help/` must be listed in `v2/help/index.json` (its group and how-to or reference), and every link to an article or heading must exist, or the web build and its tests fail. Pages name their article with `help:` in `pages.ts`. A new page is `load`ed there; a detail page sets `parent` and calls `useCrumb(name)`. Search synonyms are in `web/src/help/search.ts`. Notes: "Help wiki" in `docs/dev/web.md`.
