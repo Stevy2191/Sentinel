@@ -188,6 +188,107 @@ async fn sentinel_monitors_itself() -> Result<()> {
     assert_eq!(checked["metrics"][0]["service"], "", "{checked}");
     assert_eq!(checked["metrics"][1]["service"], "", "{checked}");
 
+    // Each part is a service on the host, judged with every sample.
+    let mut judge = sentinel_server::ingest::Judge::default();
+    health::report(&db.store, id, None, Some(&ingest), &mut judge, now).await?;
+    let row = c
+        .ok("GET", &format!("/api/v2/status/hosts?host_id={id}"), None)
+        .await?;
+    let row = &row["items"][0];
+    assert_eq!(row["state"], "up", "{row}");
+    assert_eq!(row["is_sentinel"], true, "{row}");
+    assert_eq!(row["services"]["total"], 4, "{row}");
+    // No scheduler in this test: "off", which is not a clean bill of health.
+    assert!(
+        row["output"]
+            .as_str()
+            .is_some_and(|o| o.contains("Scheduler is off")),
+        "{row}"
+    );
+    let own = c.ok("GET", &format!("/api/v2/hosts/{id}/services"), None).await?;
+    let part = |name: &str| -> Value {
+        own.as_array()
+            .and_then(|a| a.iter().find(|s| s["name"] == name))
+            .cloned()
+            .unwrap_or_default()
+    };
+    assert_eq!(part("Result intake")["status"]["state"], "OK", "{own}");
+    assert_eq!(part("Scheduler")["status"]["state"], "UNKNOWN", "{own}");
+    // One bad result is not a problem yet, three are.
+    assert_eq!(part("Scheduler")["status"]["state_type"], "soft", "{own}");
+    for n in 1..3 {
+        health::report(&db.store, id, None, Some(&ingest), &mut judge, now + n * 60).await?;
+    }
+    let open: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM problems WHERE service = 'Scheduler' AND closed_at IS NULL")
+            .fetch_one(db.store.pool())
+            .await?;
+    assert_eq!(open, 1);
+
+    // When the reports stop, the services say so.
+    let quiet = now + 120 + 181;
+    assert!(judge.sweep_stale(&db.store, quiet).await? >= 4);
+
+    // A paused part is left alone, and a renamed one keeps reporting.
+    let paused = part("Database")["id"].clone();
+    c.ok(
+        "POST",
+        &format!("/api/v2/services/{paused}/state"),
+        Some(json!({"state": "paused"})),
+    )
+    .await?;
+    let intake = part("Result intake");
+    let path = format!("/api/v2/services/{}", intake["id"]);
+    c.ok(
+        "PUT",
+        &path,
+        Some(json!({"name": "Queue", "params": intake["params"]})),
+    )
+    .await?;
+    let r = c
+        .send(
+            "PUT",
+            &path,
+            Some(json!({"name": "Queue", "params": {"part": "database"}})),
+        )
+        .await?;
+    assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", r.body);
+    health::report(&db.store, id, None, Some(&ingest), &mut judge, quiet + 60).await?;
+    let own = c.ok("GET", &format!("/api/v2/hosts/{id}/services"), None).await?;
+    for s in own.as_array().into_iter().flatten() {
+        match s["name"].as_str() {
+            Some("Queue") => assert_eq!(s["status"]["state"], "OK", "{own}"),
+            Some("Database") => assert_eq!(s["status"], Value::Null, "{own}"),
+            _ => {}
+        }
+    }
+
+    // Only Sentinel's own host has these checks.
+    let r = c
+        .send(
+            "POST",
+            "/api/v2/hosts",
+            Some(json!({"folder_id": 1, "name": "other", "check_mode": "self"})),
+        )
+        .await?;
+    assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", r.body);
+    let r = c
+        .send(
+            "POST",
+            &format!("/api/v2/hosts/{id}/services"),
+            Some(json!({"name": "More", "kind": "self", "params": {"part": "database"}})),
+        )
+        .await?;
+    assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", r.body);
+    let copy = c
+        .ok(
+            "POST",
+            &format!("/api/v2/hosts/{id}/clone"),
+            Some(json!({"name": "copy"})),
+        )
+        .await?;
+    assert_eq!(copy["check_mode"], "none", "{copy}");
+
     // System health: needs Manage settings (the test user is an admin).
     let h = c.ok("GET", "/api/v2/system/health", None).await?;
     assert_eq!(h["host_id"], id, "{h}");

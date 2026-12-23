@@ -37,6 +37,7 @@ const KINDS = [
   { value: 'dns', label: 'DNS' },
   { value: 'domain', label: 'Domain expiry' },
   { value: 'push', label: 'Push' },
+  { value: 'self', label: 'Part of Sentinel' },
 ]
 
 const COLUMNS: DataColumn<ServiceStatus>[] = [

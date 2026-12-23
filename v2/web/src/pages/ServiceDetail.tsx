@@ -90,7 +90,7 @@ function Detail({ service, host }: { service: Service; host: Host }) {
           )}
         </p>
         <div className="ml-auto flex gap-2">
-          {can(me, 'problems.act') && service.kind !== 'push' && !off && (
+          {can(me, 'problems.act') && !['push', 'self'].includes(service.kind) && !off && (
             <Button busy={check.isPending} onClick={() => check.mutate()} title="Runs all checks of the host">
               Check now
             </Button>
@@ -141,7 +141,7 @@ function Detail({ service, host }: { service: Service; host: Host }) {
           <p className="mt-2 text-sm text-muted">{service.push?.last_ping ? <>Last report: <Time at={service.push.last_ping} /></> : 'The job has not reported yet.'}</p>
         )}
       </Card>
-      <ServiceGraphs service={service} />
+      {service.kind !== 'self' && <ServiceGraphs service={service} />}
       <TriggersTab host={service.host_id} services={[service.name]} only={service.name} />
       <div className="grid items-start gap-5 xl:grid-cols-2">
         <LimitsCard service={service} />

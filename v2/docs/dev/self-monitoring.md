@@ -7,11 +7,30 @@ numbers are metrics on a host, and triggers on that host open problems.
 
 `health::system_host` finds the host remembered in the setting
 `system.host_id`, or creates it on first run: name `sentinel` (or
-`sentinel-server` if taken), top folder, `check_mode = 'none'` (no up/down
-check: if Sentinel is down, nothing would report it anyway), plus the
-three `DEFAULT_TRIGGERS`. The creation is audited as the system actor.
+`sentinel-server` if taken), top folder, `check_mode = 'self'`, a service
+of kind `self` for each `Part`, plus the three `DEFAULT_TRIGGERS`.
+Migration 0027 gave servers from before it the same. The creation is audited as the system actor.
 If someone removes the host, the setting stays and it is **not** brought
 back; deleting the setting brings it back at the next start.
+
+## Its state
+
+With every sample, `health::report` judges the host (`UP`: it is running)
+and each part's service from the same `Component` the System health page
+shows: `ok` is OK, `slow` WARNING, `down` CRITICAL, `off` UNKNOWN. It calls
+`Judge::result` itself instead of going through ingest, so a full queue
+cannot hide that it is full. States confirm over `check.max_attempts`
+samples and open problems like any check.
+
+- A service's `params.part` says which part it is, so it can be renamed.
+  Removed, paused and disabled ones are skipped; removed ones stay removed.
+- `self` is refused on any other host and for new services
+  (`hosts.rs`, `services.rs`); a clone of the host gets `none`.
+- If the reports stop, the stale sweep turns the services UNKNOWN after 3
+  minutes (`ingest::floored` holds the interval at `SAMPLE_EVERY` or more).
+- `HostStatus.is_sentinel` marks the row in the lists.
+- A new part: add it to `Part`, `components`, and a migration that inserts
+  its service.
 
 ## The sampler
 
@@ -63,6 +82,6 @@ The page (E9) also shows parts that arrive later (SNMP poller pool, trap
 and syslog receiver, flow collector, notification sender): add a
 `Component` for each in its phase.
 
-Tests: `health.rs` unit tests; `tests/health.rs` (host and triggers made
-once, samples recorded and readable by triggers, the endpoint, permission,
+Tests: `health.rs` unit tests; `tests/health.rs` (host, services and
+triggers made once, states judged, gone quiet, paused and renamed parts, samples recorded and readable by triggers, the endpoint, permission,
 a removed host stays removed).
