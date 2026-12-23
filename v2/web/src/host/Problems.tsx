@@ -1,7 +1,9 @@
 import { Link } from 'react-router'
 import { SeverityBadge } from '../status/SeverityBadge'
 import { Time } from '../time/Time'
+import { STICKY_HEAD } from '../ui'
 import type { PastProblem } from './host'
+import { PastBox } from './PastBox'
 
 const what = (p: PastProblem) => [p.service || 'Host check', p.trigger].filter(Boolean).join(': ')
 
@@ -28,40 +30,41 @@ export function OpenProblems({ problems }: { problems: PastProblem[] }) {
 }
 
 /** Problems of the past, and those still open, as a table. */
-export function ProblemTable({ problems }: { problems: PastProblem[] }) {
-  if (problems.length === 0) return <p className="text-sm text-muted">No problems so far.</p>
+export function ProblemTable({ host, service }: { host: number; service?: number }) {
   return (
-    <div className="overflow-x-auto">
-      <table className="w-full text-sm" aria-label="Problems">
-        <thead className="text-left text-xs text-muted">
-          <tr className="border-b border-line">
-            <th className="py-2 pr-3 font-medium">Started</th>
-            <th className="py-2 pr-3 font-medium">Ended</th>
-            <th className="py-2 pr-3 font-medium">Severity</th>
-            <th className="py-2 pr-3 font-medium">Problem</th>
-            <th className="py-2 pr-3 font-medium">Times fired</th>
-          </tr>
-        </thead>
-        <tbody>
-          {problems.map((p) => (
-            <tr key={p.id} className="border-b border-line/60 last:border-0">
-              <td className="py-2 pr-3 align-top text-muted">
-                <Time at={p.opened_at} />
-              </td>
-              <td className="py-2 pr-3 align-top">{p.closed_at ? <Time at={p.closed_at} /> : <strong className="font-semibold">Still open</strong>}</td>
-              <td className="py-2 pr-3 align-top">
-                <SeverityBadge severity={p.severity} />
-              </td>
-              <td className="py-2 pr-3 align-top">
-                {what(p)}
-                <span className="line-clamp-2 break-words text-muted">{p.output}</span>
-                {p.close_note && <span className="block text-xs text-muted">{p.close_note}</span>}
-              </td>
-              <td className="py-2 pr-3 align-top tabular-nums">{p.times_fired}</td>
+    <PastBox<PastProblem> host={host} what="problems" service={service} name="problems" empty="No problems so far.">
+      {(rows) => (
+        <table className="w-full text-sm" aria-label="Problems">
+          <thead className={STICKY_HEAD}>
+            <tr>
+              <th className="py-2 pr-3 font-medium">Started</th>
+              <th className="py-2 pr-3 font-medium">Ended</th>
+              <th className="py-2 pr-3 font-medium">Severity</th>
+              <th className="py-2 pr-3 font-medium">Problem</th>
+              <th className="py-2 pr-3 font-medium">Times fired</th>
             </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
+          </thead>
+          <tbody>
+            {rows.map((p) => (
+              <tr key={p.id} className="border-b border-line/60 last:border-0">
+                <td className="py-2 pr-3 align-top text-muted">
+                  <Time at={p.opened_at} />
+                </td>
+                <td className="py-2 pr-3 align-top">{p.closed_at ? <Time at={p.closed_at} /> : <strong className="font-semibold">Still open</strong>}</td>
+                <td className="py-2 pr-3 align-top">
+                  <SeverityBadge severity={p.severity} />
+                </td>
+                <td className="py-2 pr-3 align-top">
+                  {what(p)}
+                  <span className="line-clamp-2 break-words text-muted">{p.output}</span>
+                  {p.close_note && <span className="block text-xs text-muted">{p.close_note}</span>}
+                </td>
+                <td className="py-2 pr-3 align-top tabular-nums">{p.times_fired}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </PastBox>
   )
 }

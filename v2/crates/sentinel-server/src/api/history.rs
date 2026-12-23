@@ -33,16 +33,46 @@ pub struct HistoryParams {
     pub service_id: Option<i64>,
     /// Leave out states that were still being retried (default false).
     pub hard: Option<bool>,
-    /// Only rows older than this id (for the next page).
-    pub before: Option<i64>,
-    /// Rows, 1 to 200 (default 50).
+    /// Rows to return, 1 to 200 (default 50).
     pub limit: Option<i64>,
+    /// Rows to skip.
+    pub offset: Option<i64>,
 }
 
 impl HistoryParams {
-    fn limit(&self) -> i64 {
-        self.limit.unwrap_or(50).clamp(1, 200)
+    fn rows(&self) -> history::Rows {
+        history::Rows {
+            limit: self.limit.unwrap_or(50).clamp(1, 200),
+            offset: self.offset.unwrap_or(0).max(0),
+        }
     }
+}
+
+/// One page of state changes.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct StateChangePage {
+    /// The page's rows.
+    pub items: Vec<StateChangeView>,
+    /// How many there are in all.
+    pub total: i64,
+}
+
+/// One page of problems.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct PastProblemPage {
+    /// The page's rows.
+    pub items: Vec<PastProblemView>,
+    /// How many there are in all.
+    pub total: i64,
+}
+
+/// One page of configuration changes.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct ConfigChangePage {
+    /// The page's rows.
+    pub items: Vec<ConfigChangeView>,
+    /// How many there are in all.
+    pub total: i64,
 }
 
 /// A check changed state.
@@ -145,7 +175,7 @@ async fn service_name(
     get, path = "/api/v2/hosts/{id}/history", tag = "hosts",
     params(("id" = i64, Path, description = "Host id"), HistoryParams),
     responses(
-        (status = 200, description = "State changes", body = [StateChangeView]),
+        (status = 200, description = "State changes", body = StateChangePage),
         (status = 404, description = "No such host or service", body = super::ErrorBody),
     )
 )]
@@ -154,22 +184,22 @@ pub async fn state_changes(
     caller: Caller,
     Path(id): Path<i64>,
     Query(p): Query<HistoryParams>,
-) -> Result<Json<Vec<StateChangeView>>, ApiError> {
+) -> Result<Json<StateChangePage>, ApiError> {
     let mut conn = state.store.pool().acquire().await.map_err(ApiError::internal)?;
     visible(&mut conn, &caller.access.scope, id).await?;
     let service = service_name(&mut conn, id, p.service_id).await?;
-    let rows = history::state_changes(
+    let (rows, total) = history::state_changes(
         &mut conn,
         id,
         service.as_deref(),
         p.hard.unwrap_or(false),
-        p.before,
-        p.limit(),
+        p.rows(),
     )
     .await
     .map_err(ApiError::internal)?;
-    Ok(Json(
-        rows.into_iter()
+    Ok(Json(StateChangePage {
+        items: rows
+            .into_iter()
             .map(|c| StateChangeView {
                 id: c.id,
                 at: c.at,
@@ -181,7 +211,8 @@ pub async fn state_changes(
                 output: c.output,
             })
             .collect(),
-    ))
+        total,
+    }))
 }
 
 /// Problems of a host and its services: open ones first, then closed ones,
@@ -190,7 +221,7 @@ pub async fn state_changes(
     get, path = "/api/v2/hosts/{id}/problems", tag = "hosts",
     params(("id" = i64, Path, description = "Host id"), HistoryParams),
     responses(
-        (status = 200, description = "Problems", body = [PastProblemView]),
+        (status = 200, description = "Problems", body = PastProblemPage),
         (status = 404, description = "No such host or service", body = super::ErrorBody),
     )
 )]
@@ -199,15 +230,16 @@ pub async fn problems(
     caller: Caller,
     Path(id): Path<i64>,
     Query(p): Query<HistoryParams>,
-) -> Result<Json<Vec<PastProblemView>>, ApiError> {
+) -> Result<Json<PastProblemPage>, ApiError> {
     let mut conn = state.store.pool().acquire().await.map_err(ApiError::internal)?;
     visible(&mut conn, &caller.access.scope, id).await?;
     let service = service_name(&mut conn, id, p.service_id).await?;
-    let rows = history::problems(&mut conn, id, service.as_deref(), p.limit())
+    let (rows, total) = history::problems(&mut conn, id, service.as_deref(), p.rows())
         .await
         .map_err(ApiError::internal)?;
-    Ok(Json(
-        rows.into_iter()
+    Ok(Json(PastProblemPage {
+        items: rows
+            .into_iter()
             .map(|p| PastProblemView {
                 id: p.id,
                 service: p.service,
@@ -221,7 +253,8 @@ pub async fn problems(
                 times_fired: p.times_fired,
             })
             .collect(),
-    ))
+        total,
+    }))
 }
 
 /// Who changed the host, its own settings or its services, newest first.
@@ -229,7 +262,7 @@ pub async fn problems(
     get, path = "/api/v2/hosts/{id}/changes", tag = "hosts",
     params(("id" = i64, Path, description = "Host id"), HistoryParams),
     responses(
-        (status = 200, description = "Changes", body = [ConfigChangeView]),
+        (status = 200, description = "Changes", body = ConfigChangePage),
         (status = 403, description = "Needs inventory.edit", body = super::ErrorBody),
         (status = 404, description = "No such host", body = super::ErrorBody),
     )
@@ -239,16 +272,17 @@ pub async fn changes(
     caller: Caller,
     Path(id): Path<i64>,
     Query(p): Query<HistoryParams>,
-) -> Result<Json<Vec<ConfigChangeView>>, ApiError> {
+) -> Result<Json<ConfigChangePage>, ApiError> {
     caller
         .require_on_host(&state.store, Permission::InventoryEdit, id)
         .await?;
     let mut conn = state.store.pool().acquire().await.map_err(ApiError::internal)?;
-    let rows = history::config_changes(&mut conn, id, p.before, p.limit())
+    let (rows, total) = history::config_changes(&mut conn, id, p.rows())
         .await
         .map_err(ApiError::internal)?;
-    Ok(Json(
-        rows.into_iter()
+    Ok(Json(ConfigChangePage {
+        items: rows
+            .into_iter()
             .map(|c| ConfigChangeView {
                 id: c.id,
                 at: c.at,
@@ -259,7 +293,8 @@ pub async fn changes(
                 diff: c.diff,
             })
             .collect(),
-    ))
+        total,
+    }))
 }
 
 /// A metric a host's checks have measured.

@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT c.id, to_char(c.at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS \"at!\",\n                  c.actor_name AS actor, c.object_type, c.action,\n                  COALESCE(c.after ->> 'name', c.before ->> 'name',\n                           c.after ->> 'key', c.before ->> 'key', '') AS \"name!\",\n                  c.diff\n           FROM config_changes c\n           WHERE ((c.object_type = 'host' AND c.object_id = $1::BIGINT::TEXT)\n               OR (c.object_type IN ('host_setting', 'service')\n                   AND COALESCE(c.after, c.before) ->> 'host_id' = $1::BIGINT::TEXT))\n             AND ($2::BIGINT IS NULL OR c.id < $2)\n           ORDER BY c.id DESC LIMIT $3",
+  "query": "SELECT c.id, to_char(c.at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS \"at!\",\n                  c.actor_name AS actor, c.object_type, c.action,\n                  COALESCE(c.after ->> 'name', c.before ->> 'name',\n                           c.after ->> 'key', c.before ->> 'key', '') AS \"name!\",\n                  c.diff\n           FROM config_changes c\n           WHERE ((c.object_type = 'host' AND c.object_id = $1::BIGINT::TEXT)\n               OR (c.object_type IN ('host_setting', 'service')\n                   AND COALESCE(c.after, c.before) ->> 'host_id' = $1::BIGINT::TEXT))\n           ORDER BY c.id DESC LIMIT $2 OFFSET $3",
   "describe": {
     "columns": [
       {
@@ -88,5 +88,5 @@
       false
     ]
   },
-  "hash": "55c0138495de132486c8c8c6352201d405ae872cd51818f98c0c0a6924be949a"
+  "hash": "d7a1d17be6a7d91110f5349fb5939c6efff948d02d7187a7fa90c29b5c66b16f"
 }
