@@ -75,6 +75,17 @@ folder and Site names outside scope are `null`). Writes:
 | `GET`, `PUT`, `DELETE /rules/{id}` | one rule (`PUT` keeps set and position) |
 | `GET /hosts/{id}/rules` | Rule explain |
 
+## The page
+
+`web/src/pages/Rules.tsx` with `web/src/rules/`: `rules.ts` (types, what a
+rule says in words, the form's draft, order, search; unit tested),
+`RuleDialog`, `ConditionRow`. The picked set is in the address
+(`?set=checking.agent`). It loads every set's rules at once so the search
+covers them all. Settings show with the names in `inventory/settings.ts`;
+one that is missing there is kept when a rule is saved. The expiry is
+typed in the time zone the pages show (`time/zoned.ts`). Browser tests:
+`e2e/config.spec.ts`, `e2e/rules.changes.spec.ts`.
+
 ## Not yet
 
 - Service name patterns arrive with services (D tasks): add a

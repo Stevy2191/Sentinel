@@ -3,7 +3,21 @@
 **Configure > Thresholds and settings** changes settings for many hosts at
 once, by folder, tag, label, host group or name, without editing each
 host. Each topic (for example **Intervals and attempts**) is a **rule
-set**: a list of rules, tried from the top.
+set**: a list of rules, tried from the top. Rule sets are on the left,
+the chosen one's rules on the right. **Find a rule or setting** looks
+through all of them.
+
+## Add a rule
+
+1. Choose the rule set and then **+ Rule**.
+2. Under **Applies to**, choose **+ Condition** for each folder, tag or
+   label it should match. Without one, the rule matches every host.
+3. Under **Gives them**, fill in the settings it changes. A setting left
+   empty is one the rule says nothing about.
+4. Write a **note** that says why, and choose **Add rule**. The list then
+   shows how many hosts it matches.
+
+New rules go at the end. Use the arrows on a rule to move it up or down.
 
 ## How a value is chosen
 
@@ -13,7 +27,7 @@ A setting comes from the first of these that has it:
 
 Within a rule set, for each setting **the first matching rule that sets it
 wins**. A rule lower down can still give a setting the rules above it
-leave out. Drag rules to change the order.
+leave out.
 
 The host page's **Rule explain** shows, for every rule set, whether each
 rule matched the host and why not ("Tag Site does not match", "Turned
@@ -26,8 +40,8 @@ off", "Expired"), what each rule gave it, and where every value came from.
 | **Folder** | Hosts in the folder, with or without its subfolders |
 | **Tag** | Hosts whose tag (such as *Role* or *Site*) is that choice |
 | **Label** | Hosts with the label, or with that label value |
-| **Host group** | Hosts in the [host group](host-groups.md) |
-| **Host name** | Hosts whose name matches a pattern (a regular expression, any case), such as `^core-sw-` |
+| **Host group** | Hosts in the [host group](host-groups.md) (offered once there is one) |
+| **Host name** (under Advanced) | Hosts whose name matches a pattern (a regular expression, any case), such as `^core-sw-` |
 
 As with host groups, conditions on the same thing are alternatives (folder
 HQ *or* folder Annex), and different things must all match (folder HQ
@@ -35,18 +49,19 @@ HQ *or* folder Annex), and different things must all match (folder HQ
 
 ## Turning rules off and expiring them
 
-- **Turn off** a rule to keep it without it applying.
-- Give a rule an **expiry** for a temporary change (for example a looser
+Both are under **Advanced** when you edit a rule.
+
+- Turn a rule **off** to keep it without it applying.
+- Fill in **Stops applying** for a temporary change (for example a looser
   setting while a bad cable waits for a fix). After that time it stops
   applying and is shown as expired; delete it or move the date.
-- A **note** says why the rule exists; the list shows it.
 
 ## Rule sets so far
 
 | Rule set | Settings |
 | --- | --- |
-| Intervals and attempts | Check interval, retry interval, attempts before alerting |
-| Agent reporting | Agent report interval |
+| Intervals and attempts | Check every, check again after, tries before it is a problem |
+| Agent reporting | Agent reports every |
 | Time zone | Time zone |
 | Device web page | The link to a device's own web page (see [Folders and sites](folders-and-sites.md#device-web-page)) |
 
