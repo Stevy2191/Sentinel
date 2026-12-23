@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE downtime_hosts SET ends_at = to_timestamp($2::BIGINT) WHERE id = ANY($1)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8Array",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "fb8008bedf967e47948d68b624277330d5f404fd17313bc61870dea570eadfe3"
+}

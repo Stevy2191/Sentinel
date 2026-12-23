@@ -8,6 +8,7 @@ pub mod api_tokens;
 pub mod bulk;
 pub mod config;
 pub mod csv;
+pub mod downtime;
 pub mod folders;
 pub mod health;
 pub mod host_groups;

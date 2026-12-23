@@ -148,6 +148,8 @@ pub struct HostStatusView {
     pub services: ServiceCounts,
     /// It is the Sentinel server itself.
     pub is_sentinel: bool,
+    /// In downtime now: checks go on, nobody is told.
+    pub in_downtime: bool,
     /// Labels as `key:value`.
     pub labels: Vec<String>,
     /// The device's own web page.
@@ -193,6 +195,7 @@ impl From<HostStatus> for HostStatusView {
                 pending: h.pending,
             },
             is_sentinel: h.is_sentinel,
+            in_downtime: h.in_downtime,
             labels: h.labels,
             web_link: None,
             group_total: h.group_total,
@@ -224,6 +227,8 @@ pub struct ServiceStatusView {
     pub last_check: Option<String>,
     /// What the last check said.
     pub output: String,
+    /// It or its host is in downtime now: checks go on, nobody is told.
+    pub in_downtime: bool,
     /// With `group`: how many match in this row's group.
     pub group_total: Option<i64>,
 }
@@ -253,6 +258,7 @@ impl From<ServiceStatus> for ServiceStatusView {
             since: s.since,
             last_check: s.last_check,
             output: s.output,
+            in_downtime: s.in_downtime,
             group_total: s.group_total,
         }
     }

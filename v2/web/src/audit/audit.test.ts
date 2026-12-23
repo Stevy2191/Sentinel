@@ -17,6 +17,7 @@ describe('audit entries in words', () => {
     expect(objectText(entry({ target_type: 'api_token', target_id: '7' }))).toBe('API token 7')
     expect(objectText(entry({ action: 'problem.close', target_type: 'problem', target_id: '7', detail: { problems: [7], about: 'nas-01 / Disk full' } }))).toBe('nas-01 / Disk full')
     expect(objectText(entry({ action: 'problem.acknowledge', detail: { problems: [7, 8] } }))).toBe('2 problems')
+    expect(objectText(entry({ action: 'downtime.create', target_type: 'downtime', target_id: '3', detail: { about: ['core-sw-01', 'Annex'] } }))).toBe('core-sw-01, Annex')
     expect(objectText(entry({}))).toBe('—')
   })
   it('opens up what was added, without empty and worked-out fields', () => {

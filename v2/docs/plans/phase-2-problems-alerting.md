@@ -104,7 +104,7 @@ Statuses: `todo`, `in progress (PR #n)`, `done`, `dropped (reason)`.
 
 | ID | Task | Needs | Status |
 | --- | --- | --- | --- |
-| C1 | Scheduled downtime on hosts, services, folders, tags or host groups (start, end, reason, author); sets `suppressed` in the state engine; problems opened in downtime are marked and left out of SLA; a problem still open when downtime ends alerts then (#23) | B1 | todo |
+| C1 | Scheduled downtime on hosts, services, folders, tags or host groups (start, end, reason, author); sets `suppressed` in the state engine; problems opened in downtime are marked and left out of SLA; a problem still open when downtime ends alerts then (#23) | B1 | done |
 | C2 | Recurring downtime: daily, weekly, or monthly by weekday ("2nd Tuesday 22:00 to 02:00") in a chosen time zone, across daylight saving changes (#77) | C1 | todo |
 | C3 | Host parents (hand-set, several allowed, no loops): all parents DOWN makes the host UNREACHABLE and quiet; the problem links to the root problem as a symptom | B1 | todo |
 | C4 | Service dependencies ("if A is CRITICAL, don't alert for B", #73), and alerts-off hosts (checked, counted for SLA, can be a parent, never notify) | C3 | todo |
@@ -232,5 +232,8 @@ Settled on 2026-12-23.
   but it needs Manage settings).
 - **B1 to B4:** migration 0031, `docs/dev/problems.md`. All actions are
   `POST /problems/actions`. `shown_severity` is what alerts must use;
-  `suppressed_until` and `acked_at` decide who is told (D5). The "in
-  downtime" filter comes with C1.
+  `suppressed_until` and `acked_at` decide who is told (D5).
+- **C1:** migration 0032, `docs/dev/downtime.md`. `downtime_at(host,
+  service, time)` answers every question about downtime, also for SLA.
+  `problems.announced` turning true is the moment to tell people (D5); a
+  recurring downtime (C2) should make ordinary `downtimes` rows ahead.

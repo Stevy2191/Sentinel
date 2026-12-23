@@ -54,6 +54,7 @@ fn actions(kind: &str) -> Option<&'static [&'static str]> {
             "labels",
             "tools",
             "problem",
+            "downtime",
         ],
         "organizing" => &[
             "folder",

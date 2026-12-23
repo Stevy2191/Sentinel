@@ -28,7 +28,7 @@ use sentinel_state::state::Kind as StateKind;
 use sentinel_state::{Config, Event, HostState, Input, ServiceState, Severity, StateType, Status, step};
 use sentinel_store::metrics::{self, Kind, SeriesKey};
 use sentinel_store::problems::{self, ProblemKey, StatusRow};
-use sentinel_store::{Store, StoreError, hosts, services};
+use sentinel_store::{Store, StoreError, downtimes, hosts, services};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use sqlx::PgConnection;
@@ -509,7 +509,7 @@ async fn judge<S>(
     cfg: &Config,
     host_id: i64,
     service: &str,
-    input: Input<S>,
+    mut input: Input<S>,
 ) -> Result<Vec<String>, StoreError>
 where
     S: StateKind + Serialize + DeserializeOwned,
@@ -531,6 +531,7 @@ where
         held: p.held,
     });
     let at = input.at.0;
+    input.suppressed = downtimes::covered(tx, host_id, service, at).await?;
     let outcome = step(cfg, &status, input);
     let after = outcome.status.problem;
     let mut told = Vec::with_capacity(outcome.events.len());

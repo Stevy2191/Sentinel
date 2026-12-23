@@ -1,6 +1,6 @@
 # Data model (developer notes)
 
-Every table in the database as of migration 0031, and how they relate.
+Every table in the database as of migration 0032, and how they relate.
 Rules for writing SQL and migrations are in [database.md](database.md); each
 subject's own notes explain its behavior. The plan's "Data model" section
 lists the tables of later phases.
@@ -78,6 +78,8 @@ every host.
 | `problems` | One row per problem, open or closed | Open means `closed_at IS NULL`. A partial unique index allows one open problem per `(host_id, service, trigger)` (#24). `trigger` is `''` for the check's own state |
 | `problem_events` | A problem's timeline ([problems.md](problems.md)) | The database itself writes `opened`, `severity` and `closed` |
 | `comments` | Notes on a host (`service_id` NULL) or a service | |
+| `downtimes`, `downtime_targets` | Planned downtime and what people picked for it ([downtime.md](downtime.md)) | Targets have no foreign key: history survives a deletion |
+| `downtime_hosts` | What that comes down to, per host or service, with the times it held | Ask through `downtime_at(host, service, time)` |
 
 ### Metrics
 

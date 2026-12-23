@@ -14,7 +14,7 @@ use sentinel_state::expr::{self, Expr, MetricRef, Sample, Source};
 use sentinel_store::audit::{self, Actor, Change, ChangeAction, Origin};
 use sentinel_store::problems::{self, ProblemKey};
 use sentinel_store::triggers::{self as store, NAME_TAKEN, SeriesName, Trigger, TriggerFields, TriggerState};
-use sentinel_store::{Store, StoreError, hosts};
+use sentinel_store::{Store, StoreError, downtimes, hosts};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use utoipa::ToSchema;
@@ -1034,7 +1034,9 @@ pub async fn evaluate_one(store_: &Store, t: &Trigger, at: i64) -> Result<Decisi
         trigger: &t.name,
     };
     // Open problems are the truth (a pause may have closed it).
-    let firing = problems::open_for(&mut tx, &key).await?.is_some();
+    let problem = problems::open_for(&mut tx, &key).await?;
+    let firing = problem.is_some();
+    let quiet = downtimes::covered(&mut tx, t.host_id, &t.service, at).await?;
     let old = store::state(&mut tx, t.id).await?;
     let parsed = expr::parse(&t.expression);
     let recovery = t.recovery.as_deref().map(expr::parse).transpose();
@@ -1083,7 +1085,7 @@ pub async fn evaluate_one(store_: &Store, t: &Trigger, at: i64) -> Result<Decisi
     let output = truncate(&said, 1_000);
     match decision {
         Decision::Opened => {
-            problems::open(&mut tx, &key, &t.severity, &output, at, true, false).await?;
+            problems::open(&mut tx, &key, &t.severity, &output, at, !quiet, quiet).await?;
         }
         Decision::Closed => {
             let why = match &recovered {
@@ -1093,7 +1095,13 @@ pub async fn evaluate_one(store_: &Store, t: &Trigger, at: i64) -> Result<Decisi
             problems::close(&mut tx, &key, at, &truncate(&why, 1_000)).await?;
         }
         Decision::Same if firing => {
-            problems::update(&mut tx, &key, &t.severity, &output, at, true, false).await?;
+            // In downtime nobody is told; once it is over they are (#23).
+            let told = problem.as_ref().is_some_and(|p| p.announced) || !quiet;
+            let held = quiet
+                && problem
+                    .as_ref()
+                    .is_some_and(|p| p.held || p.severity != t.severity);
+            problems::update(&mut tx, &key, &t.severity, &output, at, told, held).await?;
         }
         Decision::Same | Decision::Unknown => {}
     }
