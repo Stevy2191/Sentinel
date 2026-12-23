@@ -587,6 +587,8 @@ pub struct SchedulerStats {
     pub lag_p50_ms: u64,
     /// Poll lag, 95th percentile (ms).
     pub lag_p95_ms: u64,
+    /// Poll lag, 99th percentile (ms).
+    pub lag_p99_ms: u64,
     /// Poll lag, worst recent run (ms).
     pub lag_max_ms: u64,
     /// Reloads that failed (database errors).
@@ -758,6 +760,7 @@ impl Scheduler {
             no_probe: c.no_probe.load(Ordering::Relaxed),
             lag_p50_ms: pick(50),
             lag_p95_ms: pick(95),
+            lag_p99_ms: pick(99),
             lag_max_ms: lags.last().copied().unwrap_or(0),
             reload_errors: c.reload_errors.load(Ordering::Relaxed),
         }
