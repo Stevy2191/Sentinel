@@ -82,10 +82,10 @@ step, or with an SSH tunnel: `ssh -L 3101:127.0.0.1:3101 you@the-vm`,
 then `http://localhost:3101`). Enter the setup code and follow
 [First-run setup](first-run-setup.md) to make your admin account.
 
-## 4. HTTPS through a reverse proxy
+## 4. Turn on HTTPS
 
-Sentinel serves plain HTTP on port 3101 and leaves HTTPS to a reverse
-proxy. [Running behind a reverse proxy](reverse-proxy.md) has the details
+Sentinel serves plain HTTP on port 3101 and leaves HTTPS to a proxy in
+front of it. [Running behind a reverse proxy](reverse-proxy.md) has the details
 for nginx, Caddy and Traefik.
 
 **Nginx Proxy Manager:** add a **Proxy Host**:
