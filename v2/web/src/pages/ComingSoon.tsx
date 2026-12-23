@@ -1,14 +1,11 @@
-import { Link, useMatches } from 'react-router'
+import { Link } from 'react-router'
+import { useCurrentPage } from '../app/current-page'
 import { PageHeader } from '../app/PageHeader'
-import type { PageHandle } from '../app/pages'
 import { EmptyState } from '../feedback/EmptyState'
 
 /** Holds a page's place in the shell until it is built. */
 export function ComingSoon() {
-  const page = useMatches()
-    .map((m) => (m.handle as PageHandle | undefined)?.page)
-    .filter(Boolean)
-    .pop()
+  const page = useCurrentPage()
   return (
     <>
       <PageHeader title={page?.title ?? 'Sentinel'} />

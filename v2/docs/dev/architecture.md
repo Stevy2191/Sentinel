@@ -174,8 +174,8 @@ No restart and no "activate changes" step:
 
 ## Not here yet
 
-- **Phase 1:** trigger expressions (D9),
-  the System health data (D10), the web app's pages (E1 to E10; `web/`
-  holds only the UI kit).
+- **Phase 1:** trigger expressions (D9), the System health data (D10),
+  most of the web app's pages (E2 to E10; the shell and Help are in
+  [web.md](web.md)).
 - **Later phases:** alerting (2), SNMP (3), discovery and maps (4), the
   agent (5), flows (6), syslog and traps (7).

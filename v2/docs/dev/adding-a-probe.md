@@ -225,6 +225,8 @@ Then the full checks from `v2/CLAUDE.md`. A new crate must also pass
 
 ## 7. Document
 
+- The article listed in `v2/help/index.json` under **Checks**, or the web
+  build fails.
 - A Help article in `v2/help/` for the check: what it does, each setting
   with its default, example output, what to do when it fails.
 - A section in [probes.md](probes.md) for what the next developer would
