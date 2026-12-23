@@ -23,3 +23,9 @@ test('a setting is found among the rule sets', async ({ page }) => {
   await page.getByLabel('Find a rule or setting').fill('nothing like it')
   await expect(page.getByText('Nothing matches “nothing like it”.')).toBeVisible()
 })
+
+test('a label leads to its hosts', async ({ page }) => {
+  await page.goto('/config/tags')
+  await page.getByRole('link', { name: '2 with rack' }).click()
+  await expect(page.getByText('1–2 of 2 hosts')).toBeVisible()
+})

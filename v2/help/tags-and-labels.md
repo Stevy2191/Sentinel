@@ -4,7 +4,7 @@
 alerts, dashboards, maps and reports use them. Sentinel ships with seven
 groups and fills most of them in for you. **Labels** are free `key:value`
 pairs, such as `app:dns` or `rack:B2`, for anything the groups do not
-cover.
+cover. **Configure > Tags and labels** shows both.
 
 ## The built-in groups
 
@@ -18,16 +18,18 @@ cover.
 | **Owner team** | IT, Facilities, Public safety (examples) | You, per folder or per host | Who gets the alert, on-call, ticket queue |
 | **Patch group** | Group A (Tue night), Group B (Sat), Never automatic | You; servers and hypervisors start in Group A | Recurring downtimes while patching |
 
-You can rename built-in groups and choices, add choices, and hide a group
+Choose **Edit** beside a group to change it. You can rename built-in groups
+and choices, put them in another order, add choices, and hide a group
 you do not use. Built-ins cannot be deleted, because rules use them.
 **Reset built-ins to defaults** puts their names, order and choices back
 and shows hidden ones again; choices you added and your own groups stay.
 
 ## Your own groups
 
-**Your own group** adds a group with any choices, such as Department:
+**+ Your own group** adds a group with any choices, such as Department:
 Finance, Courts, Library. A choice that is still set on hosts or folders
-cannot be removed; change those first. Names cannot start with `~`. Making
+cannot be removed; change those first. **Edit** and then **Delete** removes
+a whole group of yours, with its tags. Names cannot start with `~`. Making
 and changing groups needs the **Manage settings** permission.
 
 ## Where a host's tag comes from
@@ -60,6 +62,9 @@ it again. Accepting and dismissing need the **Edit inventory** permission.
 People limited to some sites see only their hosts' guesses.
 
 ## Labels
+
+The **Labels** list shows every key in use with its values and how many
+hosts have it; choose the number to see those hosts.
 
 Set labels on a host's page. A key is letters, digits, `_`, `.` or `-` (it
 is saved in lowercase); a value is up to 128 characters. A host has one

@@ -30,7 +30,7 @@ export const PAGES: PageDef[] = [
   { path: '/config/hosts/new', title: 'Add device', group: 'Configure', help: 'add-a-device', permission: 'inventory.edit', load: async () => (await import('../pages/AddDevice')).AddDevice },
   { path: '/config/folders', title: 'Folders and sites', group: 'Configure', help: 'folders-and-sites', load: async () => (await import('../pages/Folders')).Folders },
   { path: '/config/rules', title: 'Thresholds and settings', group: 'Configure', help: 'thresholds-and-settings', load: async () => (await import('../pages/Rules')).Rules },
-  { path: '/config/tags', title: 'Tags and labels', group: 'Configure', help: 'tags-and-labels' },
+  { path: '/config/tags', title: 'Tags and labels', group: 'Configure', help: 'tags-and-labels', load: async () => (await import('../pages/Tags')).Tags },
   { path: '/admin/users', title: 'Users and roles', group: 'Admin', help: 'users-and-roles', permission: 'users.manage' },
   { path: '/admin/auth', title: 'Authentication', group: 'Admin', help: 'local-accounts', permission: 'settings.manage' },
   { path: '/admin/tokens', title: 'API tokens', group: 'Admin', help: 'api-tokens' },
