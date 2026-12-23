@@ -28,7 +28,7 @@ export const PAGES: PageDef[] = [
   { path: '/services', title: 'Services', group: 'Monitor', help: 'lists-and-live-updates', load: async () => (await import('../pages/Services')).Services },
   { path: '/services/:id', title: 'Service', parent: '/hosts', help: 'service-page', load: async () => (await import('../pages/ServiceDetail')).ServiceDetail },
   { path: '/config/hosts/new', title: 'Add device', group: 'Configure', help: 'add-a-device', permission: 'inventory.edit', load: async () => (await import('../pages/AddDevice')).AddDevice },
-  { path: '/config/folders', title: 'Folders and sites', group: 'Configure', help: 'folders-and-sites' },
+  { path: '/config/folders', title: 'Folders and sites', group: 'Configure', help: 'folders-and-sites', load: async () => (await import('../pages/Folders')).Folders },
   { path: '/config/rules', title: 'Thresholds and settings', group: 'Configure', help: 'thresholds-and-settings' },
   { path: '/config/tags', title: 'Tags and labels', group: 'Configure', help: 'tags-and-labels' },
   { path: '/admin/users', title: 'Users and roles', group: 'Admin', help: 'users-and-roles', permission: 'users.manage' },

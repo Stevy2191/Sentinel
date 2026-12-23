@@ -5,9 +5,21 @@ export interface Folder {
   id: number
   parent_id: number | null
   name: string
+  /** Names from the top, without "All hosts". */
   path: string[]
-  site: object | null
+  notes: string
+  notes_html: string
+  site: Site | null
   site_id: number | null
+  /** Hosts in it and in the folders below. */
+  hosts: number
+}
+
+export interface Site {
+  address: string | null
+  latitude: number | null
+  longitude: number | null
+  networks: string[]
 }
 
 /** Every folder the person can see, "All hosts" first. */
@@ -16,7 +28,7 @@ export function useFolders() {
 }
 
 /** "HQ / Floor 2"; the top folder by its own name. */
-export const folderPath = (f: Folder) => f.path.slice(1).join(' / ') || (f.path[0] ?? f.name)
+export const folderPath = (f: Folder) => f.path.join(' / ') || f.name
 
 export interface TagGroup {
   id: number

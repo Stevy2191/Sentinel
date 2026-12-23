@@ -134,6 +134,16 @@ pub struct FolderView {
     pub site_id: Option<i64>,
 }
 
+/// A folder in the list of all of them.
+#[derive(Debug, Clone, PartialEq, Serialize, utoipa::ToSchema)]
+pub struct FolderListing {
+    /// The folder.
+    #[serde(flatten)]
+    pub folder: FolderView,
+    /// Hosts in it, with those in the folders below it.
+    pub hosts: i64,
+}
+
 /// A setting's value at a folder.
 #[derive(Debug, Clone, PartialEq, Serialize, utoipa::ToSchema)]
 pub struct EffectiveSetting {
@@ -189,6 +199,22 @@ pub(crate) fn views(all: &[Folder]) -> Vec<FolderView> {
             }
         })
         .collect()
+}
+
+/// Hosts in each folder and below it, from the hosts directly in each.
+fn hosts_below(all: &[Folder], direct: &[(i64, i64)]) -> HashMap<i64, i64> {
+    let parents: HashMap<i64, Option<i64>> = all.iter().map(|f| (f.id, f.parent_id)).collect();
+    let mut sums = HashMap::new();
+    for (folder, hosts) in direct {
+        let mut cur = Some(*folder);
+        // Bounded, like the paths above.
+        for _ in 0..=all.len() {
+            let Some(id) = cur else { break };
+            *sums.entry(id).or_insert(0) += hosts;
+            cur = parents.get(&id).copied().flatten();
+        }
+    }
+    sums
 }
 
 fn invalid(field: &'static str, msg: &str) -> FolderError {
@@ -323,12 +349,18 @@ impl Folders {
         Self { store }
     }
 
-    /// Every folder in scope, with paths.
-    pub async fn list(&self, scope: &Scope) -> Result<Vec<FolderView>, FolderError> {
+    /// Every folder in scope, with paths and host counts.
+    pub async fn list(&self, scope: &Scope) -> Result<Vec<FolderListing>, FolderError> {
         let mut conn = self.store.pool().acquire().await?;
-        Ok(views(&folders::list(&mut conn).await?)
+        let all = folders::list(&mut conn).await?;
+        let hosts = hosts_below(&all, &sentinel_store::hosts::count_by_folder(&mut conn).await?);
+        Ok(views(&all)
             .into_iter()
             .filter(|v| scope.sees_folder(v.id))
+            .map(|folder| FolderListing {
+                hosts: hosts.get(&folder.id).copied().unwrap_or(0),
+                folder,
+            })
             .collect())
     }
 

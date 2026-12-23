@@ -18,6 +18,12 @@ export function can(me: Me, permission: Permission): boolean {
   return me.access.admin || me.access.permissions.includes(permission)
 }
 
+/** Whether they hold it on every host they can see, not only on some host
+ * groups. Folders, rules and tags reach any host, so those take this. */
+export function canEverywhere(me: Me, permission: Permission): boolean {
+  return me.access.admin || me.access.grants.some((g) => g.everywhere && g.permissions.includes(permission))
+}
+
 /** Signs out and forgets everything this browser tab had loaded. */
 export function useSignOut() {
   const client = useQueryClient()

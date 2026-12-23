@@ -24,6 +24,8 @@ export interface Access {
   roles: Array<{ id: number; name: string }>
   admin: boolean
   permissions: Permission[]
+  /** Where they hold them: everywhere, or on the hosts of some groups. */
+  grants: Array<{ permissions: Permission[]; everywhere: boolean; host_groups: number[] }>
   /** Folders and sites they are limited to; empty means everywhere. */
   scope: number[]
 }
