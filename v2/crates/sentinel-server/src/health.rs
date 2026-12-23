@@ -535,6 +535,7 @@ pub async fn system_host(store: &Store) -> Result<Option<i64>, StoreError> {
                 recovery: Some(recovery),
                 severity,
                 enabled: true,
+                manual_close: false,
             },
         )
         .await?;

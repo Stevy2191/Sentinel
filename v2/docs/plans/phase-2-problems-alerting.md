@@ -95,10 +95,10 @@ Statuses: `todo`, `in progress (PR #n)`, `done`, `dropped (reason)`.
 
 | ID | Task | Needs | Status |
 | --- | --- | --- | --- |
-| B1 | Problem timeline: a `problem_events` table (opened, value or severity change, notification sent or failed, ack, unack, comment, escalation step, closed); existing problems get an "opened" event; API `GET /problems/{id}/events` | none | todo |
-| B2 | Acknowledge and unacknowledge with a comment: sticky (until OK) or until the next state change, optional "stop escalation", who and when; comments on problems, hosts and services | B1 | todo |
-| B3 | Manual close (only where the trigger allows it), change severity with a reason, suppress until a time, ticket number with link | B1 | todo |
-| B4 | Problems API: list with filters (state, severity, site, folder, tag, host group, acked, in downtime, text) and paging, live updates, bulk acknowledge, comment and close, durations (time to acknowledge and to resolve) | B2, B3 | todo |
+| B1 | Problem timeline: a `problem_events` table (opened, value or severity change, notification sent or failed, ack, unack, comment, escalation step, closed); existing problems get an "opened" event; API `GET /problems/{id}/events` | none | done |
+| B2 | Acknowledge and unacknowledge with a comment: sticky (until OK) or until the next state change, optional "stop escalation", who and when; comments on problems, hosts and services | B1 | done |
+| B3 | Manual close (only where the trigger allows it), change severity with a reason, suppress until a time, ticket number with link | B1 | done |
+| B4 | Problems API: list with filters (state, severity, site, folder, tag, host group, acked, in downtime, text) and paging, live updates, bulk acknowledge, comment and close, durations (time to acknowledge and to resolve) | B2, B3 | done |
 
 ### C. Downtime and dependencies
 
@@ -225,3 +225,7 @@ Settled on 2026-12-23.
 - **A5:** migration 0030. `machine.rs` reads the machine; `GET
   /system/health/history` gives the last 24 hours for tiles (E3 can use it,
   but it needs Manage settings).
+- **B1 to B4:** migration 0031, `docs/dev/problems.md`. All actions are
+  `POST /problems/actions`. `shown_severity` is what alerts must use;
+  `suppressed_until` and `acked_at` decide who is told (D5). The "in
+  downtime" filter comes with C1.

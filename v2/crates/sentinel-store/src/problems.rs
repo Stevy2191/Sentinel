@@ -3,10 +3,11 @@
 //! the state engine's events; one open problem per (host, service,
 //! trigger) (#24). Developer notes: `v2/docs/dev/ingest.md`.
 
-use serde_json::Value;
+use serde_json::{Value, json};
 use sqlx::PgConnection;
 
 use crate::StoreError;
+use crate::audit::Actor;
 
 /// What a problem is about.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -293,4 +294,234 @@ pub async fn all_status(conn: &mut PgConnection) -> Result<Vec<(i64, String, Val
             .map(|r| (r.host_id, r.service, r.status))
             .collect(),
     )
+}
+
+/// The check's state changed (not only its output) while its problem is
+/// open: an acknowledgement meant to last until then ends, and so does a
+/// severity set by hand.
+pub async fn state_changed(conn: &mut PgConnection, key: &ProblemKey<'_>) -> Result<(), StoreError> {
+    let ended = sqlx::query_scalar!(
+        "UPDATE problems SET acked_at = NULL, acked_by = NULL, acked_by_id = NULL
+         WHERE host_id = $1 AND service = $2 AND trigger = $3 AND closed_at IS NULL
+           AND acked_at IS NOT NULL AND NOT ack_sticky RETURNING id",
+        key.host_id,
+        key.service,
+        key.trigger
+    )
+    .fetch_optional(&mut *conn)
+    .await?;
+    if let Some(id) = ended {
+        add_event(conn, id, "unacknowledged", None, "The state changed", &json!({})).await?;
+    }
+    sqlx::query!(
+        "UPDATE problems SET own_severity = NULL
+         WHERE host_id = $1 AND service = $2 AND trigger = $3 AND closed_at IS NULL
+           AND own_severity IS NOT NULL",
+        key.host_id,
+        key.service,
+        key.trigger
+    )
+    .execute(&mut *conn)
+    .await?;
+    Ok(())
+}
+
+// ---------------------------------------------------------------------------
+// What people do with a problem
+
+/// Adds to a problem's timeline. `None` is Sentinel itself.
+pub async fn add_event(
+    conn: &mut PgConnection,
+    problem_id: i64,
+    kind: &str,
+    actor: Option<&Actor>,
+    text: &str,
+    detail: &Value,
+) -> Result<(), StoreError> {
+    sqlx::query!(
+        "INSERT INTO problem_events (problem_id, kind, actor_id, actor, text, detail)
+         VALUES ($1, $2, $3, $4, $5, $6)",
+        problem_id,
+        kind,
+        actor.and_then(|a| a.id),
+        actor.map(|a| a.name.as_str()),
+        text,
+        detail
+    )
+    .execute(&mut *conn)
+    .await?;
+    Ok(())
+}
+
+/// An entry of a problem's timeline.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Event {
+    /// Id; higher is newer.
+    pub id: i64,
+    /// When (UTC, RFC 3339).
+    pub at: String,
+    /// What happened (`opened`, `acknowledged`...).
+    pub kind: String,
+    /// Who; `None` is Sentinel itself.
+    pub actor: Option<String>,
+    /// What was said.
+    pub text: String,
+    /// More, by kind.
+    pub detail: Value,
+}
+
+/// A problem's timeline, oldest first.
+pub async fn events(conn: &mut PgConnection, problem_id: i64) -> Result<Vec<Event>, StoreError> {
+    Ok(sqlx::query_as!(
+        Event,
+        r#"SELECT id, to_char(at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS "at!",
+                  kind, actor, text, detail
+           FROM problem_events WHERE problem_id = $1 ORDER BY at, id LIMIT 1000"#,
+        problem_id
+    )
+    .fetch_all(&mut *conn)
+    .await?)
+}
+
+/// What decides whether something may be done with a problem.
+#[derive(Debug, Clone)]
+pub struct Target {
+    /// Id.
+    pub id: i64,
+    /// Host.
+    pub host_id: i64,
+    /// The host's name.
+    pub host: String,
+    /// The host's folder.
+    pub folder_id: i64,
+    /// Service (`""` = host check).
+    pub service: String,
+    /// Trigger (`""` = the check's own state).
+    pub trigger: String,
+    /// It is open.
+    pub open: bool,
+    /// Somebody has it.
+    pub acked: bool,
+    /// Severity as shown.
+    pub severity: String,
+    /// Nobody is told for now.
+    pub suppressed: bool,
+    /// Its trigger, if that still exists.
+    pub trigger_id: Option<i64>,
+    /// That trigger lets people close its problem.
+    pub manual_close: bool,
+}
+
+/// These problems, locked, by id.
+pub async fn targets(conn: &mut PgConnection, ids: &[i64]) -> Result<Vec<Target>, StoreError> {
+    Ok(sqlx::query_as!(
+        Target,
+        r#"SELECT p.id, p.host_id, h.name AS host, h.folder_id, p.service, p.trigger,
+                  p.closed_at IS NULL AS "open!", p.acked_at IS NOT NULL AS "acked!",
+                  p.shown_severity AS severity,
+                  coalesce(p.suppressed_until > now(), false) AS "suppressed!",
+                  t.id AS "trigger_id?", coalesce(t.manual_close, false) AS "manual_close!"
+           FROM problems p
+           JOIN hosts h ON h.id = p.host_id
+           LEFT JOIN triggers t ON p.trigger <> '' AND t.host_id = p.host_id AND t.name = p.trigger
+           WHERE p.id = ANY($1) ORDER BY p.id FOR UPDATE OF p"#,
+        ids
+    )
+    .fetch_all(&mut *conn)
+    .await?)
+}
+
+/// Marks a problem as somebody's.
+pub async fn acknowledge(
+    conn: &mut PgConnection,
+    id: i64,
+    actor: &Actor,
+    sticky: bool,
+    stops_escalation: bool,
+) -> Result<(), StoreError> {
+    sqlx::query!(
+        "UPDATE problems SET acked_at = now(), acked_by_id = $2, acked_by = $3, ack_sticky = $4,
+                ack_stops_escalation = $5 WHERE id = $1",
+        id,
+        actor.id,
+        actor.name,
+        sticky,
+        stops_escalation
+    )
+    .execute(&mut *conn)
+    .await?;
+    Ok(())
+}
+
+/// Nobody's again.
+pub async fn unacknowledge(conn: &mut PgConnection, id: i64) -> Result<(), StoreError> {
+    sqlx::query!(
+        "UPDATE problems SET acked_at = NULL, acked_by_id = NULL, acked_by = NULL WHERE id = $1",
+        id
+    )
+    .execute(&mut *conn)
+    .await?;
+    Ok(())
+}
+
+/// A severity set by hand.
+pub async fn set_severity(conn: &mut PgConnection, id: i64, severity: &str) -> Result<(), StoreError> {
+    sqlx::query!(
+        "UPDATE problems SET own_severity = $2 WHERE id = $1",
+        id,
+        severity
+    )
+    .execute(&mut *conn)
+    .await?;
+    Ok(())
+}
+
+/// Tells nobody until then (Unix seconds); `None` ends that.
+pub async fn suppress(conn: &mut PgConnection, id: i64, until: Option<i64>) -> Result<(), StoreError> {
+    sqlx::query!(
+        "UPDATE problems SET suppressed_until = to_timestamp($2::BIGINT) WHERE id = $1",
+        id,
+        until
+    )
+    .execute(&mut *conn)
+    .await?;
+    Ok(())
+}
+
+/// Its ticket at the service desk; `None` removes it.
+pub async fn set_ticket(
+    conn: &mut PgConnection,
+    id: i64,
+    ticket: Option<&str>,
+    url: Option<&str>,
+) -> Result<(), StoreError> {
+    sqlx::query!(
+        "UPDATE problems SET ticket = $2, ticket_url = $3 WHERE id = $1",
+        id,
+        ticket,
+        url
+    )
+    .execute(&mut *conn)
+    .await?;
+    Ok(())
+}
+
+/// Closes an open problem by hand (the timeline entry comes with it).
+pub async fn close_by_hand(
+    conn: &mut PgConnection,
+    id: i64,
+    actor: &Actor,
+    note: &str,
+) -> Result<(), StoreError> {
+    sqlx::query!(
+        "UPDATE problems SET closed_at = now(), close_note = $2, closed_by_id = $3, closed_by = $4
+         WHERE id = $1 AND closed_at IS NULL",
+        id,
+        note,
+        actor.id,
+        actor.name
+    )
+    .execute(&mut *conn)
+    .await?;
+    Ok(())
 }

@@ -10,6 +10,7 @@ use std::time::{Duration, Instant};
 
 pub mod api_tokens;
 pub mod audit;
+pub mod comments;
 pub mod first_run;
 pub mod folders;
 pub mod health;
@@ -21,6 +22,7 @@ pub mod links;
 pub mod metrics;
 pub mod mfa;
 pub mod passkeys;
+pub mod problem_list;
 pub mod problems;
 pub mod roles;
 pub mod rules;

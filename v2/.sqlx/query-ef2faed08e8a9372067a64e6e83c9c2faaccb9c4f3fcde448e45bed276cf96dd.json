@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT firing, unknown, extract(epoch FROM since)::BIGINT AS since,\n                  extract(epoch FROM last_eval)::BIGINT AS \"last_eval!\", output, calls\n           FROM trigger_state WHERE trigger_id = $1",
+  "query": "SELECT firing, unknown, extract(epoch FROM since)::BIGINT AS since,\n                  extract(epoch FROM last_eval)::BIGINT AS \"last_eval!\", output, calls, dismissed\n           FROM trigger_state WHERE trigger_id = $1",
   "describe": {
     "columns": [
       {
@@ -58,6 +58,17 @@
             "name": "calls"
           }
         }
+      },
+      {
+        "ordinal": 6,
+        "name": "dismissed",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "trigger_state",
+            "name": "dismissed"
+          }
+        }
       }
     ],
     "parameters": {
@@ -71,8 +82,9 @@
       null,
       null,
       false,
+      false,
       false
     ]
   },
-  "hash": "10563f40bec74d60d01ffc8627bf920de8660b277c04f8f9ad22a677e64279dc"
+  "hash": "ef2faed08e8a9372067a64e6e83c9c2faaccb9c4f3fcde448e45bed276cf96dd"
 }

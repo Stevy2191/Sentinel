@@ -203,7 +203,7 @@ pub struct ServiceStatus {
 }
 
 // Each folder with the nearest site at or above it.
-const PLACES: &str = "RECURSIVE places AS (
+pub(crate) const PLACES: &str = "RECURSIVE places AS (
     SELECT id, NULL::bigint AS site_id, NULL::text AS site FROM folders WHERE parent_id IS NULL
     UNION ALL
     SELECT f.id, CASE WHEN f.is_site THEN f.id ELSE p.site_id END,
@@ -215,14 +215,14 @@ const PLACES: &str = "RECURSIVE places AS (
     SELECT f.id FROM folders f JOIN below b ON f.parent_id = b.id
 )";
 
-const TIME: &str = r#"'YYYY-MM-DD"T"HH24:MI:SS"Z"'"#;
+pub(crate) const TIME: &str = r#"'YYYY-MM-DD"T"HH24:MI:SS"Z"'"#;
 
-fn direction(desc: bool) -> &'static str {
+pub(crate) fn direction(desc: bool) -> &'static str {
     if desc { "DESC" } else { "ASC" }
 }
 
 /// `%` and `_` in what people type mean themselves.
-fn like(search: Option<&str>) -> Option<String> {
+pub(crate) fn like(search: Option<&str>) -> Option<String> {
     let text = search.map(str::trim).filter(|s| !s.is_empty())?;
     let mut out = String::with_capacity(text.len() + 2);
     out.push('%');

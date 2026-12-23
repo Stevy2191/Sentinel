@@ -548,6 +548,7 @@ where
             Event::ProblemUpdated { severity, output, .. } => {
                 if let Some(p) = after {
                     problems::update(tx, &key, &word(severity), output, at, p.announced, p.held).await?;
+                    problems::state_changed(tx, &key).await?;
                 }
             }
             Event::Notify { severity, output } => {
