@@ -14,6 +14,7 @@
 //! Values in `before`/`after` pass through [`redact`] first, so a secret can
 //! never land in the history. Developer notes: `v2/docs/dev/audit-log.md`.
 
+use std::collections::{BTreeMap, HashMap};
 use std::net::IpAddr;
 
 use serde::Serialize;
@@ -403,6 +404,124 @@ pub struct AuditEntry {
     pub diff: Value,
 }
 
+/// The most objects one entry gets names for ([`names`]).
+const MAX_NAMES: usize = 50;
+
+/// The objects an entry's detail and changes point at by id, as (kind, id).
+fn mentioned(entry: &AuditEntry) -> Vec<(&'static str, String)> {
+    let mut out = Vec::new();
+    mentioned_in("", &entry.detail, &mut out);
+    for change in entry.diff.as_array().into_iter().flatten() {
+        let path = change["path"].as_str().unwrap_or_default();
+        let key = path.rsplit('.').next().unwrap_or_default();
+        mentioned_in(key, &change["before"], &mut out);
+        mentioned_in(key, &change["after"], &mut out);
+    }
+    out.sort_unstable();
+    out.dedup();
+    out.truncate(MAX_NAMES);
+    out
+}
+
+fn mentioned_in(key: &str, value: &Value, out: &mut Vec<(&'static str, String)>) {
+    match value {
+        Value::Object(map) => {
+            // A choice's id says what it is only with its group: for Site it
+            // is the site's folder.
+            if let (Some(group), Some(choice)) = (
+                map.get("group_id").and_then(Value::as_i64),
+                map.get("choice_id").and_then(Value::as_i64),
+            ) {
+                out.push(("tag_choice", format!("{group}:{choice}")));
+            }
+            for (k, v) in map {
+                mentioned_in(k, v, out);
+            }
+        }
+        Value::Array(items) => {
+            for v in items {
+                mentioned_in(key, v, out);
+            }
+        }
+        Value::Number(id) => {
+            let kind = match key {
+                "folder_id" | "parent_id" | "scope" => "folder",
+                "hosts" => "host",
+                "role_ids" => "role",
+                "host_groups" | "host_group_id" => "host_group",
+                "group_id" => "tag_group",
+                _ => return,
+            };
+            if id.is_i64() {
+                out.push((kind, id.to_string()));
+            }
+        }
+        _ => {}
+    }
+}
+
+/// Names for the ids in each entry's detail and changes, keyed `folder:6`
+/// (kinds: `folder`, `host`, `role`, `host_group`, `tag_group`, and
+/// `tag_choice:<group>:<choice>`). The name is the one the object had when
+/// the entry was written, where the change history knows it, so later
+/// renames and deletions do not alter what an old entry says. An id nobody
+/// can name is left out.
+pub async fn names(
+    conn: &mut PgConnection,
+    entries: &[AuditEntry],
+) -> Result<HashMap<i64, BTreeMap<String, String>>, StoreError> {
+    let (mut seqs, mut kinds, mut ids) = (Vec::new(), Vec::new(), Vec::new());
+    for e in entries {
+        for (kind, id) in mentioned(e) {
+            seqs.push(e.seq);
+            kinds.push(kind.to_owned());
+            ids.push(id);
+        }
+    }
+    let mut out: HashMap<i64, BTreeMap<String, String>> = HashMap::new();
+    if seqs.is_empty() {
+        return Ok(out);
+    }
+    let rows = sqlx::query!(
+        r#"SELECT r.seq AS "seq!", r.kind AS "kind!", r.id AS "id!",
+                  coalesce(
+                      (SELECT coalesce(c.after->>'name', c.before->>'name')
+                       FROM config_changes c
+                       WHERE c.object_type = r.kind AND c.object_id = r.id AND c.at <= a.at
+                       ORDER BY c.at DESC, c.id DESC LIMIT 1),
+                      CASE r.kind
+                          WHEN 'folder' THEN (SELECT f.name FROM folders f WHERE f.id = r.id::bigint)
+                          WHEN 'host' THEN (SELECT h.name FROM hosts h WHERE h.id = r.id::bigint)
+                          WHEN 'role' THEN (SELECT o.name FROM roles o WHERE o.id = r.id::bigint)
+                          WHEN 'host_group' THEN (SELECT g.name FROM host_groups g WHERE g.id = r.id::bigint)
+                          WHEN 'tag_group' THEN (SELECT t.name FROM tag_groups t WHERE t.id = r.id::bigint)
+                          WHEN 'tag_choice' THEN (
+                              SELECT CASE WHEN t.built_in = 'site'
+                                          THEN (SELECT f.name FROM folders f
+                                                WHERE f.id = split_part(r.id, ':', 2)::bigint)
+                                          ELSE (SELECT o.name FROM tag_choices o
+                                                WHERE o.group_id = t.id
+                                                  AND o.id = split_part(r.id, ':', 2)::bigint) END
+                              FROM tag_groups t WHERE t.id = split_part(r.id, ':', 1)::bigint)
+                      END) AS name
+           FROM unnest($1::bigint[], $2::text[], $3::text[]) AS r(seq, kind, id)
+           JOIN audit_log a ON a.chain_seq = r.seq"#,
+        &seqs,
+        &kinds,
+        &ids,
+    )
+    .fetch_all(&mut *conn)
+    .await?;
+    for r in rows {
+        if let Some(name) = r.name {
+            out.entry(r.seq)
+                .or_default()
+                .insert(format!("{}:{}", r.kind, r.id), name);
+        }
+    }
+    Ok(out)
+}
+
 /// Audit entries, newest first.
 pub async fn list(
     conn: &mut PgConnection,
@@ -426,12 +545,30 @@ pub async fn list(
            LEFT JOIN folders tf ON a.target_type = 'folder' AND tf.id::text = a.target_id
            LEFT JOIN hosts h ON a.target_type IN ('service', 'host_setting')
                             AND h.id::text = coalesce(c.after, c.before)->>'host_id'
+           LEFT JOIN folders sf ON a.target_type = 'folder_setting'
+                               AND sf.id::text = coalesce(c.after, c.before)->>'folder_id'
+           LEFT JOIN invitations i ON a.target_type = 'invitation' AND i.id::text = a.target_id
+           -- What it was about, or what that was on, when it is gone now.
+           LEFT JOIN LATERAL (
+               SELECT d.before->>'name' AS name
+               FROM config_changes d
+               WHERE d.action = 'delete'
+                 AND d.object_type = CASE WHEN a.target_type IN ('folder', 'folder_setting') THEN 'folder'
+                                          WHEN a.target_type IN ('host', 'host_setting', 'service') THEN 'host' END
+                 AND d.object_id = CASE WHEN a.target_type IN ('folder', 'host') THEN a.target_id
+                                        ELSE coalesce(c.after->>'folder_id', c.before->>'folder_id',
+                                                      c.after->>'host_id', c.before->>'host_id') END
+               LIMIT 1) gone ON true
            CROSS JOIN LATERAL (
                SELECT concat_ws(' on ', coalesce(c.after->>'name', c.before->>'name',
                                                  c.after->>'key', c.before->>'key',
                                                  c.after->>'username', a.detail->>'host',
-                                                 a.detail->>'name', u.username, th.name, tf.name),
-                                h.name) AS name) n
+                                                 a.detail->>'name', a.detail->>'username',
+                                                 c.after->>'rule_set', c.before->>'rule_set',
+                                                 u.username, i.username, th.name, tf.name,
+                                                 CASE WHEN a.target_type IN ('folder', 'host') THEN gone.name END),
+                                coalesce(h.name, sf.name,
+                                         CASE WHEN a.target_type NOT IN ('folder', 'host') THEN gone.name END)) AS name) n
            WHERE ($1::bigint IS NULL OR a.chain_seq < $1)
              AND ($2::text[] IS NULL OR split_part(a.action, '.', 1) = ANY($2))
              AND (NOT $3 OR a.outcome <> 'success')

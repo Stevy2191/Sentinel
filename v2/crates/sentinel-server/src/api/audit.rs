@@ -2,6 +2,8 @@
 //! `audit.view`, and an account that is not limited to sites: the log is
 //! about the whole server. Developer notes: `v2/docs/dev/audit-log.md`.
 
+use std::collections::BTreeMap;
+
 use axum::extract::rejection::QueryRejection;
 use axum::extract::{Query, State};
 use axum::response::Response;
@@ -141,6 +143,9 @@ pub struct AuditView {
     /// What changed: `[{"path", "before", "after"}]`.
     #[schema(value_type = Vec<Object>)]
     pub diff: Value,
+    /// Names for the ids in `detail` and `diff`, as they were then, e.g.
+    /// `{"folder:6": "Services"}`. Ids without a known name are left out.
+    pub names: BTreeMap<String, String>,
 }
 
 impl From<AuditEntry> for AuditView {
@@ -158,6 +163,7 @@ impl From<AuditEntry> for AuditView {
             source_ip: e.source_ip,
             detail: e.detail,
             diff: e.diff,
+            names: BTreeMap::new(),
         }
     }
 }
@@ -201,7 +207,15 @@ pub async fn list(
     let rows = audit::list(&mut conn, &p.filter()?, p.limit.unwrap_or(100).clamp(1, 200))
         .await
         .map_err(ApiError::internal)?;
-    Ok(Json(rows.into_iter().map(Into::into).collect()))
+    let mut names = audit::names(&mut conn, &rows).await.map_err(ApiError::internal)?;
+    Ok(Json(
+        rows.into_iter()
+            .map(|e| AuditView {
+                names: names.remove(&e.seq).unwrap_or_default(),
+                ..e.into()
+            })
+            .collect(),
+    ))
 }
 
 /// The matching entries as a CSV file. The download itself is recorded.

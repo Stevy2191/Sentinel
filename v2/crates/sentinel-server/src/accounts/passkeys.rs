@@ -263,6 +263,12 @@ impl Accounts {
         // Lock the user row so two removals cannot both pass the check.
         users::lock(&mut tx, user.id).await?;
         let has_totp = mfa::totp(&mut tx, user.id).await?.is_some_and(|t| t.confirmed);
+        // The audit log says which one it was: afterwards nothing can.
+        let name = store::list(&mut tx, user.id)
+            .await?
+            .into_iter()
+            .find(|p| p.id == id)
+            .map(|p| p.name);
         if !has_totp && store::count(&mut tx, user.id).await? <= 1 {
             return Err(PasskeyError::LastFactor);
         }
@@ -277,7 +283,7 @@ impl Accounts {
                 action: "auth.passkey_removed",
                 outcome: Outcome::Success,
                 target: Some(("user", &user.id.to_string())),
-                detail: json!({ "passkey_id": id }),
+                detail: json!({ "passkey_id": id, "name": name }),
             },
         )
         .await?;

@@ -18,6 +18,12 @@ test('the audit log is searched, opened, checked and exported', async ({ page })
   await page.getByRole('button', { name: 'Clear the filters' }).click()
   await expect(table.getByRole('row').nth(1)).toBeVisible()
 
+  // No raw keys, ids or codes in the table.
+  await page.getByLabel('About').selectOption({ label: 'About: Folders, rules and tags' })
+  await expect(table.getByRole('row', { name: /Added folder setting Time zone on All hosts America\/Chicago/ }).first()).toBeVisible()
+  await page.getByLabel('About').selectOption({ label: 'About: everything' })
+  await expect(table.getByText(/redacted|_id|\bid:/)).toHaveCount(0)
+
   await page.getByRole('button', { name: 'Check the log' }).click()
   await expect(dialog.getByText('The log is intact.')).toBeVisible()
   await dialog.getByRole('button', { name: 'Close' }).click()

@@ -49,9 +49,11 @@ describe('host texts', () => {
         { path: 'address', before: '10.20.0.2', after: null },
         { path: 'notes_html', before: '<p>a</p>', after: '<p>b</p>' },
         { path: 'params.port', before: 22, after: 2222 },
+        { path: 'folder_id', before: 1, after: 6 },
+        { path: 'folder_path', before: [], after: ['HQ', 'Services'] },
       ],
     } as ConfigChange
-    expect(changeLines(change)).toEqual(['address: 10.20.0.2 → nothing', 'check settings port: 22 → 2222'])
+    expect(changeLines(change)).toEqual(['address: 10.20.0.2 → nothing', 'check settings port: 22 → 2222', 'folder: All hosts → HQ / Services'])
     expect(changeLines({ ...change, action: 'create' })).toEqual([])
   })
 
