@@ -66,6 +66,7 @@ In the web app:
 | `SearchFilter`, `SelectFilter`, `SiteFilter`, `TagFilter` | The filter row |
 | `DataTable`'s `groupOf`, `selection`, `actions` | Headings between rows, tick boxes, footer buttons |
 | `web/src/inventory/` | `useFolders`, `useTagGroups`, `SETTINGS` (names of inherited settings), `parseLabels`, `BulkEditDialog` |
+| `pages/Problems.tsx`, `problems/` | The Problems list; its filters do not map one to one to the API's, see `problemQuery`. `ActionDialog` does every action, for one problem or many. `OpenCounts` is the count in the top bar and the page list |
 | `SavedViews` | A view is the address's query string under a name. A new list page adds its name to `PAGES` in `api/views.rs` |
 | `StateBadge`, `ServiceCounts` | States as icon, word and color (`status/states.ts`) |
 | `HoverGraph` | The last 24 hours of a check beside whatever it wraps. One line per graph, so no series needs its own color |

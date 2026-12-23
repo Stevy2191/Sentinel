@@ -136,6 +136,8 @@ export async function seed(): Promise<void> {
     }
   }
   sql(readFileSync(join(HERE, 'demo-states.sql'), 'utf8'))
+  const { items } = await c.call<{ items: Array<{ id: number; service: string }> }>('GET', '/problems?q=certificate')
+  await c.call('POST', '/problems/actions', { ids: items.map((p) => p.id), action: 'acknowledge', note: 'New certificate ordered.' })
 
   const demo: Demo = { username: DEMO_USER.username, password: DEMO_USER.password, totpSecret: secret, recoveryCodes: recovery_codes }
   writeFileSync(ADMIN_STATE, JSON.stringify(c.storageState()))

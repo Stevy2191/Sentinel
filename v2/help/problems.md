@@ -1,0 +1,64 @@
+# Problems
+
+**Monitor > Problems** lists everything that is wrong right now, on every
+host you can see: the worst first, then the newest. The top bar and the page
+list show how many there are.
+
+A problem opens when a host stops answering, when a service is **CRIT** or
+**WARN**, or when a [trigger](triggers.md) fires. It closes by itself when
+that is over.
+
+## What the list says
+
+| Column | Meaning |
+| --- | --- |
+| Severity | How bad it is, from **Information** to **Disaster** |
+| Started | When it began: the time if that was today, else the date. Rest the pointer on it for both |
+| Host | Where it is |
+| Problem | What is wrong, and what the check said |
+| Times fired | How often it was raised while open. A high number means it comes and goes |
+| Ack | Who is working on it |
+| Duration | How long it has lasted |
+
+**Columns** also offers the site and the ticket.
+
+## Finding a problem
+
+- **Search** looks in the host, the problem, what the check said and the
+  ticket.
+- **Severity** leaves out the lesser ones.
+- **Show** switches between open problems, everything of the last 24 hours,
+  and history.
+- **Show acknowledged** and **Show suppressed** decide whether those are in
+  the list.
+  Suppressed problems are left out unless you tick the box.
+
+Sorting, saved views, the CSV file and live updates work as in
+[every list](lists-and-live-updates.md).
+
+## Working on problems
+
+Tick one or more problems. **Acknowledge selected** tells everyone that you
+are on it; the list then shows your name. **More** has the rest:
+
+| | What it does |
+| --- | --- |
+| Comment | Adds a note |
+| Change severity | Gives it another severity, with a reason, until the check's own state changes |
+| Suppress | Hides it, and tells nobody, until the time you choose |
+| Stop suppressing | Shows it again |
+| Take back acknowledgement | Nobody is on it any more |
+| Close | Only for triggers that allow closing by hand. Other problems close when the check is OK again |
+
+An acknowledgement lasts until the problem is over. Untick **Until the
+problem is over** if you want it to end as soon as the state changes, such
+as from warning to critical.
+
+You can do this to many problems at once. Those it does not fit are left
+alone, and Sentinel says why.
+
+## Who can do what
+
+Everyone who can see a host sees its problems. Working on them needs the
+**Work on problems** permission for that host. Everything people do is kept
+with the problem and in the [audit log](audit-log.md).

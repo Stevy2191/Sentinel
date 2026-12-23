@@ -1,12 +1,13 @@
 import { useEffect, useState } from 'react'
-import { formatTime, relative, timeTitle, type TimeStyle } from './format'
+import { dayStyle, formatTime, relative, timeTitle, type TimeStyle } from './format'
 import { useTimeZone } from './useTimeZone'
 
 export interface TimeProps {
   /** ISO text from the API, or epoch seconds. */
   at: string | number
-  /** `relative` shows "12 min ago" and the time on hover. */
-  style?: TimeStyle | 'relative'
+  /** `relative` shows "12 min ago" and the time on hover; `day` the time if
+  * it is today, else the date. */
+  style?: TimeStyle | 'relative' | 'day'
 }
 
 /** A moment in the user's time zone; hover shows UTC and how long ago. */
@@ -25,11 +26,11 @@ export function Time({ at, style = 'short' }: TimeProps) {
   return (
     <time
       dateTime={date.toISOString()}
-      title={style === 'relative' ? `${local} · ${formatTime(date, 'UTC', 'full')} UTC` : timeTitle(date, now)}
+      title={style === 'relative' || style === 'day' ? `${local} · ${formatTime(date, 'UTC', 'full')} UTC` : timeTitle(date, now)}
       onMouseEnter={() => setNow(new Date())}
       className="whitespace-nowrap tabular-nums"
     >
-      {style === 'relative' ? relative(date, now) : formatTime(date, zone, style)}
+      {style === 'relative' ? relative(date, now) : formatTime(date, zone, style === 'day' ? dayStyle(date, now, zone) : style)}
     </time>
   )
 }

@@ -53,6 +53,12 @@ every 30 seconds, is not.
 Everyone who sees the host sees its problems. Acting needs `problems.act`
 on the host.
 
+## The pages
+
+`web/src/pages/Problems.tsx` and `web/src/problems/`. The list hides
+suppressed problems until asked. The acknowledge dialog does not offer
+`stop_escalation` yet: there is no escalation before D5.
+
 ## Closing by hand
 
 Only a trigger's problem, and only with `triggers.manual_close`: a check's
