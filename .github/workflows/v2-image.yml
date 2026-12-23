@@ -1,7 +1,9 @@
 name: v2 (image)
 
 # Builds the Sentinel 2 server image (v2/Dockerfile) and checks that it
-# starts with deploy/compose.yaml and answers its health check.
+# starts with deploy/compose.yaml and answers its health check. On a push
+# to v2 the tested image is then published to GitHub Packages as
+# ghcr.io/stevy2191/sentinel:edge (and :sha-<commit>).
 on:
   pull_request:
     paths: ["v2/Dockerfile", "v2/.dockerignore", "v2/deploy/**", "v2/Cargo.lock", ".github/workflows/v2-image.yml"]
@@ -11,6 +13,7 @@ on:
 
 permissions:
   contents: read
+  packages: write
 
 concurrency:
   group: v2-image-${{ github.ref }}
@@ -47,3 +50,21 @@ jobs:
         if: failure()
         working-directory: v2/deploy
         run: docker compose logs
+      - name: Sign in to GitHub Packages
+        if: github.event_name == 'push' && github.ref == 'refs/heads/v2'
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Publish
+        if: github.event_name == 'push' && github.ref == 'refs/heads/v2'
+        uses: docker/build-push-action@v6
+        with:
+          context: v2
+          push: true
+          tags: |
+            ghcr.io/stevy2191/sentinel:edge
+            ghcr.io/stevy2191/sentinel:sha-${{ github.sha }}
+          labels: org.opencontainers.image.source=https://github.com/${{ github.repository }}
+          cache-from: type=gha
