@@ -55,8 +55,15 @@ test.describe('signing in', () => {
       r.fulfill({ status: 401, json: { error: { code: 'unauthorized', message: 'You are not signed in.' } } }),
     )
     await page.goto('/login')
+    // Password managers need fixed names, not only generated ids.
+    await expect(page.getByLabel('Username')).toHaveAttribute('name', 'username')
+    await expect(page.getByLabel('Password', { exact: true })).toHaveAttribute('name', 'password')
     await signIn(page, demo().password)
-    await page.getByLabel('Code from your authenticator app').fill('123 456')
+    const code = page.getByLabel('Code from your authenticator app')
+    await expect(code).toHaveAttribute('name', 'totp')
+    await expect(code).toHaveAttribute('autocomplete', 'one-time-code')
+    await expect(code).toBeFocused()
+    await code.fill('123 456')
     await page.getByRole('button', { name: 'Continue' }).click()
     await expect(page.getByRole('alert')).toHaveText('That took too long. Sign in again.')
     await expect(page.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible()

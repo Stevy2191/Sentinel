@@ -25,6 +25,27 @@ once: if a sign-in fails right after another, wait for the next code.
 If your phone's clock is more than about a minute off, codes will not
 match; set the phone to set its time automatically.
 
+## Letting your password manager fill in the code
+
+Your password manager can offer the code the way it offers your password, if
+it also holds the authenticator key. 1Password and Bitwarden can do this
+(Bitwarden needs a paid plan to make codes).
+
+1. In [Your profile](your-profile.md), choose **Set up** or **Replace** next to
+   **Authenticator app**.
+2. Under the QR code, choose **Can't scan it?** and copy the key.
+3. In your password manager, edit your saved Sentinel login, paste the key
+   into its one-time password (or authenticator key) field, and save.
+4. Enter the code it now shows, and choose **Confirm**.
+
+At the next sign-in, click the code box and pick the code. In Bitwarden, turn
+on **Show autofill suggestions on form fields** under **Settings > Autofill**
+first.
+
+If your codes live only in an app on your phone, such as Microsoft
+Authenticator or Google Authenticator, the browser cannot see them and has
+nothing to offer. A [passkey](passkeys.md) skips the code altogether.
+
 ## Recovery codes
 
 If you do not have your phone, enter a recovery code instead of the app

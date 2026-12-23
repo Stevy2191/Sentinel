@@ -85,6 +85,7 @@ function Password({ notice, onNext, onDone }: { notice: string | null; onNext: (
         )}
         <TextInput
           label="Username"
+          name="username"
           autoComplete="username"
           autoCapitalize="none"
           spellCheck={false}
@@ -92,7 +93,7 @@ function Password({ notice, onNext, onDone }: { notice: string | null; onNext: (
           value={username}
           onChange={(e) => setUsername(e.target.value)}
         />
-        <PasswordInput label="Password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} />
+        <PasswordInput label="Password" name="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} />
         <FormError error={signIn.error ?? passkey.error} />
         <Button type="submit" variant="primary" className="w-full" busy={signIn.isPending}>
           Sign in
