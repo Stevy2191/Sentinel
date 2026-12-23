@@ -141,7 +141,7 @@ test('a job, a port, a certificate and a DNS record are added', async ({ page })
 
   await page.goto('/config/hosts/new?what=dns')
   await page.getByLabel('Name to look up').fill('_dmarc.example.org')
-  await page.getByLabel('Record').selectOption('TXT')
+  await page.getByLabel('Record', { exact: true }).selectOption('TXT')
   await save.click()
   await expect(page.getByRole('heading', { name: '_dmarc.example.org', level: 1 })).toBeVisible()
 
