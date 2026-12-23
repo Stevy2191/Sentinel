@@ -530,6 +530,23 @@ impl Services {
         actor: &Actor,
         origin: &Origin,
     ) -> Result<ServiceView, ServiceError> {
+        let mut tx = self.store.pool().begin().await?;
+        Self::host_in_scope(&mut tx, scope, host_id, true).await?;
+        let view = self.create_in(&mut tx, host_id, input, actor, origin).await?;
+        tx.commit().await?;
+        Ok(view)
+    }
+
+    /// [`Services::create`] inside a transaction; the caller has checked
+    /// that the host may be changed, and locked it.
+    pub(crate) async fn create_in(
+        &self,
+        tx: &mut sqlx::PgConnection,
+        host_id: i64,
+        input: &ServiceInput,
+        actor: &Actor,
+        origin: &Origin,
+    ) -> Result<ServiceView, ServiceError> {
         let mut errors = ParamErrors::new();
         let name = check_name(&input.name, &mut errors);
         check_settings(input.kind, &input.params, &mut errors);
@@ -537,9 +554,7 @@ impl Services {
         if !errors.is_empty() {
             return Err(ServiceError::Invalid(errors));
         }
-        let mut tx = self.store.pool().begin().await?;
-        Self::host_in_scope(&mut tx, scope, host_id, true).await?;
-        let id = services::insert(&mut tx, host_id, &name, input.kind.as_str(), &input.params)
+        let id = services::insert(&mut *tx, host_id, &name, input.kind.as_str(), &input.params)
             .await
             .map_err(taken)?;
         // Sealing needs the id (it is part of the context).
@@ -552,19 +567,19 @@ impl Services {
             &mut errors,
         )?;
         if !input.secrets.is_empty() {
-            services::set_secrets(&mut tx, id, &sealed).await?;
+            services::set_secrets(&mut *tx, id, &sealed).await?;
         }
         let made = if input.kind == ServiceKind::Push {
-            Some(Self::make_push_token(&mut tx, id).await?)
+            Some(Self::make_push_token(&mut *tx, id).await?)
         } else {
             None
         };
-        let s = services::get(&mut tx, id, false)
+        let s = services::get(&mut *tx, id, false)
             .await?
             .ok_or(ServiceError::NotFound)?;
-        let mut after = Self::view(&mut tx, s).await?;
+        let mut after = Self::view(&mut *tx, s).await?;
         record(
-            &mut tx,
+            &mut *tx,
             actor,
             origin,
             id,
@@ -574,7 +589,6 @@ impl Services {
             &input.secrets,
         )
         .await?;
-        tx.commit().await?;
         if let (Some(made), Some(push)) = (made, after.push.as_mut()) {
             push.token = Some(made.token);
             push.path = Some(made.path);

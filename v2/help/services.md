@@ -7,7 +7,7 @@ up/down check (its **Host check** setting) is separate and always there.
 
 ## Adding a service
 
-On the host, add a service and pick:
+On the host’s page press **Add service** and pick:
 
 - a **name**, unique on that host (for example `SMTP` or `Web (HTTPS)`);
 - a **kind** (ping, port, ...), which cannot be changed later: add a new

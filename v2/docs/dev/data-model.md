@@ -155,6 +155,7 @@ retention policy, or a line with a reason in `NO_RETENTION`
 | `metrics_1d` | Forever | |
 | Ended sessions and passkey challenges | Up to an hour after they end | `Store::purge_sessions`, hourly |
 | Password reset links; invitations nobody accepted | 1 day; 30 days after they expire | The same |
+| `state_changes` | 1 year | `retention::apply`, hourly, `retention.state_history_days` |
 | Problems, pauses, change history, audit log | Forever, by decision (plan, "Retention") | |
 
 ## Changing it

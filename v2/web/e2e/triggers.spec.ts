@@ -1,0 +1,43 @@
+import { expect, test } from './test'
+
+test('a trigger is checked while typing, tried, added, changed and deleted', async ({ page }) => {
+  await page.goto('/hosts?q=core-sw-01')
+  await page.getByRole('link', { name: 'core-sw-01', exact: true }).click()
+  await page.getByRole('tab', { name: 'Triggers' }).click()
+  await page.getByRole('button', { name: 'Add trigger' }).first().click()
+  const dialog = page.getByRole('dialog')
+  const expression = dialog.getByLabel('Problem while this is true')
+  await dialog.getByLabel('Name').first().fill('Slow for a while')
+
+  await expression.fill('avg(rtt_avg, 15q) > 80')
+  await expect(expression).toHaveAttribute('aria-invalid', 'true')
+  await expression.fill('last(no_such_thing) > 1')
+  await expect(dialog).toContainText('Not measured here yet: no_such_thing')
+  await expression.fill('')
+  await dialog.getByRole('button', { name: 'rtt_avg', exact: true }).first().click()
+  await expect(expression).toHaveValue('rtt_avg')
+  await expression.fill('avg(rtt_avg, 15m) > 0')
+  await expect(dialog).toContainText(/Reads rtt_avg \(/)
+
+  await dialog.getByRole('button', { name: 'Test on the last 7 days' }).click()
+  await expect(dialog).toContainText(/It would have fired/)
+  await expect(dialog.getByRole('list', { name: 'When it would have fired' }).getByRole('listitem').first()).toBeVisible()
+  await expression.fill('avg(rtt_avg, 15m) > 100000')
+  await expect(dialog).not.toContainText(/It would have fired/)
+  await dialog.getByRole('button', { name: 'Test on the last 7 days' }).click()
+  await expect(dialog).toContainText('It would not have fired.')
+
+  await dialog.getByRole('button', { name: 'Add trigger' }).click()
+  await expect(dialog).toBeHidden()
+  const list = page.getByRole('list', { name: 'Triggers' })
+  await expect(list).toContainText('avg(rtt_avg, 15m) > 100000')
+
+  await page.getByRole('button', { name: 'Change Slow for a while' }).click()
+  await dialog.getByText('Turned on').click()
+  await dialog.getByRole('button', { name: 'Save' }).click()
+  await expect(list).toContainText('OFF')
+  await page.getByRole('button', { name: 'Change Slow for a while' }).click()
+  await dialog.getByRole('button', { name: 'Delete' }).click()
+  await dialog.getByRole('button', { name: 'Yes, delete it' }).click()
+  await expect(page.getByText('No triggers yet')).toBeVisible()
+})

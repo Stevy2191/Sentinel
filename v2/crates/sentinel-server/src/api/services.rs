@@ -47,7 +47,7 @@ async fn host_of(state: &AppState, id: i64) -> Result<i64, ApiError> {
 }
 
 /// Pick up the change now rather than at the next reload.
-async fn nudge(state: &AppState) {
+pub(super) async fn nudge(state: &AppState) {
     if let Some(checks) = &state.checks {
         checks.reload().await;
     }

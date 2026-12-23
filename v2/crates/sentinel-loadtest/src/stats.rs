@@ -101,7 +101,12 @@ pub fn summary(rows: &[Row]) -> String {
         return "report: no samples".to_owned();
     };
     let hours = last.uptime.saturating_sub(first.uptime) as f64 / 3600.0;
-    let _ = writeln!(s, "report: {} samples over {hours:.1} h, {} services", rows.len(), last.services);
+    let _ = writeln!(
+        s,
+        "report: {} samples over {hours:.1} h, {} services",
+        rows.len(),
+        last.services
+    );
     for (name, f) in [
         ("poll lag p50", (|r: &Row| r.lag_p50 as f64) as fn(&Row) -> f64),
         ("poll lag p95", |r: &Row| r.lag_p95 as f64),
@@ -159,7 +164,8 @@ pub fn summary(rows: &[Row]) -> String {
 
 /// CPU seconds used and resident bytes of a process (Linux `/proc`).
 pub fn proc_usage(pid: u32) -> Result<(f64, u64)> {
-    let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).with_context(|| format!("reading /proc/{pid}/stat"))?;
+    let stat = std::fs::read_to_string(format!("/proc/{pid}/stat"))
+        .with_context(|| format!("reading /proc/{pid}/stat"))?;
     let (ticks, rss_pages) = parse_stat(&stat).context("unexpected /proc stat format")?;
     // USER_HZ is 100 on Linux; the page size 4 KiB on the platforms we ship.
     Ok((ticks as f64 / 100.0, rss_pages * 4096))
@@ -201,7 +207,10 @@ mod tests {
         });
         let a = Row::from_health(&h, None, Some(200 * 1_048_576));
         assert_eq!(a.lag_p99, 400);
-        assert!(a.csv().starts_with("3600,335.50,20100.0,12,80,400,900,3,0,0,20100,1048576000,524288000,,"));
+        assert!(
+            a.csv()
+                .starts_with("3600,335.50,20100.0,12,80,400,900,3,0,0,20100,1048576000,524288000,,")
+        );
         let mut b = a.clone();
         b.uptime = 7200;
         b.db_bytes += 104_857_600;

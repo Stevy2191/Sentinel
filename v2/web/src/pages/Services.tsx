@@ -47,7 +47,7 @@ const COLUMNS: DataColumn<ServiceStatus>[] = [
     sortable: true,
     fixed: true,
     render: (s) => (
-      <Link to={`/services?host_id=${s.host.id}`} className="font-medium text-brand hover:underline">
+      <Link to={`/hosts/${s.host.id}`} className="font-medium text-brand hover:underline">
         {s.host.name}
       </Link>
     ),
@@ -59,9 +59,9 @@ const COLUMNS: DataColumn<ServiceStatus>[] = [
     fixed: true,
     render: (s) => (
       <HoverGraph of={{ service: s.id }}>
-        <button type="button" className="text-left underline decoration-muted/50 decoration-dotted underline-offset-4">
+        <Link to={`/services/${s.id}`} className="font-medium text-brand hover:underline">
           {s.name}
-        </button>
+        </Link>
       </HoverGraph>
     ),
   },

@@ -41,6 +41,7 @@ sign in should use their own user or a recovery code.
 | `src/auth/` | Also the pieces of the pages without the sidebar: `AuthLayout`, `SecondStepSetup`, `RecoveryCodes`, `NewPassword`, `useLinkToken`, and `webauthn.ts` for passkeys |
 | `src/prefs/` | Per-user preferences (`usePrefs`), kept on the server and loaded with `/auth/me`. `update` shows a change at once; `save` is for forms |
 | `src/time/` | `<Time at=…>` and `useTimeZone` |
+| `src/host/` | A host's and a service's page: tabs, dialogs, quick actions, history: see [host-pages.md](host-pages.md) |
 | `src/live/`, `src/list/`, `src/status/` | Live updates, server-paged lists, state badges and small graphs: see [live-and-lists.md](live-and-lists.md) |
 | `src/feedback/` | `FormError` (what the server refused, minus reasons shown at a field; use with `fieldError`), `Loading`, `ErrorState`, `EmptyState`, `UnsavedGuard`, the jokes |
 | `src/help/`, `build/help*.ts` | The Help wiki (below) |
@@ -87,6 +88,14 @@ useMutation({ mutationFn: () => guard(() => api('DELETE', `/auth/passkeys/${id}`
 
 When the server answers `mfa_step_up_required`, it asks for the second step
 in a dialog and sends the request again.
+
+## Search
+
+`search/GlobalSearch.tsx` is the button in the top bar and the `/` and
+Ctrl K shortcuts; `SearchDialog.tsx` is a combobox over one flat list of
+hits. Hosts and services come from the status lists (`q`), so scopes and
+what matches are the server's. Folders, pages (`search.ts`) and Help are
+searched in the browser. Enter waits for the answer to what was typed.
 
 ## Help wiki
 

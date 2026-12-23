@@ -2,9 +2,13 @@
   "Getting started": [
     ["first-run-setup", "how-to"],
     ["getting-around", "how-to"],
+    ["overview", "how-to"],
     ["lists-and-live-updates", "how-to"],
+    ["add-a-device", "how-to"],
     ["hosts", "how-to"],
+    ["host-page", "how-to"],
     ["services", "how-to"],
+    ["service-page", "how-to"],
     ["signing-in", "how-to"]
   ],
   "Checks": [

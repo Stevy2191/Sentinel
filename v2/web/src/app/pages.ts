@@ -22,10 +22,12 @@ export const NAV_GROUPS: NavGroup[] = ['Monitor', 'Configure', 'Admin', 'Help']
 /** Every page with a place in the shell. Later phases add their own here;
  * don't list a page before its phase. */
 export const PAGES: PageDef[] = [
-  { path: '/', title: 'Overview', group: 'Monitor', help: 'getting-around' },
+  { path: '/', title: 'Overview', group: 'Monitor', help: 'overview', load: async () => (await import('../pages/Overview')).Overview },
   { path: '/hosts', title: 'Hosts', group: 'Monitor', help: 'lists-and-live-updates', load: async () => (await import('../pages/Hosts')).Hosts },
+  { path: '/hosts/:id', title: 'Host', parent: '/hosts', help: 'host-page', load: async () => (await import('../pages/HostDetail')).HostDetail },
   { path: '/services', title: 'Services', group: 'Monitor', help: 'lists-and-live-updates', load: async () => (await import('../pages/Services')).Services },
-  { path: '/config/hosts/new', title: 'Add device', group: 'Configure', help: 'hosts', permission: 'inventory.edit' },
+  { path: '/services/:id', title: 'Service', parent: '/hosts', help: 'service-page', load: async () => (await import('../pages/ServiceDetail')).ServiceDetail },
+  { path: '/config/hosts/new', title: 'Add device', group: 'Configure', help: 'add-a-device', permission: 'inventory.edit', load: async () => (await import('../pages/AddDevice')).AddDevice },
   { path: '/config/folders', title: 'Folders and sites', group: 'Configure', help: 'folders-and-sites' },
   { path: '/config/rules', title: 'Thresholds and settings', group: 'Configure', help: 'thresholds-and-settings' },
   { path: '/config/tags', title: 'Tags and labels', group: 'Configure', help: 'tags-and-labels' },

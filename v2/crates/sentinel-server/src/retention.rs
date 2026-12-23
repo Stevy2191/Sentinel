@@ -15,7 +15,7 @@ pub const POLICIES: &[(Retained, &str)] = &[
     (Retained::Hour, "retention.metrics_1h_days"),
 ];
 
-/// Applies the settings; returns the tables whose policy changed, with
+/// Applies the settings and removes old state changes; returns the tables whose policy changed, with
 /// their new number of days.
 pub async fn apply(store: &Store, settings: &Settings) -> Result<Vec<(&'static str, i32)>, SettingsError> {
     let mut changed = Vec::new();
@@ -25,16 +25,25 @@ pub async fn apply(store: &Store, settings: &Settings) -> Result<Vec<(&'static s
         .await
         .map_err(sentinel_store::StoreError::from)?;
     for &(table, key) in POLICIES {
-        let def = SettingDef::find(key).ok_or(SettingsError::Misuse(key))?;
-        let days = settings
-            .get(def)
-            .await?
-            .as_i64()
-            .and_then(|d| i32::try_from(d).ok())
-            .ok_or(SettingsError::Misuse(key))?;
+        let days = days(settings, key).await?;
         if metrics::set_retention(&mut conn, table, days).await? {
             changed.push((table.table(), days));
         }
     }
+    let days = days(settings, STATE_HISTORY).await?;
+    sentinel_store::history::purge_state_changes(&mut conn, days).await?;
     Ok(changed)
+}
+
+/// How long state changes are kept; removed here, hour by hour.
+const STATE_HISTORY: &str = "retention.state_history_days";
+
+async fn days(settings: &Settings, key: &'static str) -> Result<i32, SettingsError> {
+    let def = SettingDef::find(key).ok_or(SettingsError::Misuse(key))?;
+    settings
+        .get(def)
+        .await?
+        .as_i64()
+        .and_then(|d| i32::try_from(d).ok())
+        .ok_or(SettingsError::Misuse(key))
 }

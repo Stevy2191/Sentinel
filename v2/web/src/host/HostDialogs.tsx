@@ -1,0 +1,158 @@
+import { useState } from 'react'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useNavigate } from 'react-router'
+import { api } from '../api/client'
+import { fieldError } from '../api/field-error'
+import { FormError } from '../feedback/FormError'
+import { folderPath, useFolders } from '../inventory/queries'
+import { Button, Modal, Select, TextInput, useToast } from '../ui'
+import type { Host } from './host'
+import { fromDraft, toDraft } from './host-draft'
+import { HostFields } from './HostFields'
+
+interface DialogProps {
+  host: Host
+  onClose: () => void
+}
+
+/** Name, address, folder, host check, notes and links. */
+export function EditHostDialog({ host, onClose }: DialogProps) {
+  const client = useQueryClient()
+  const folders = useFolders()
+  const [draft, setDraft] = useState(() => toDraft(host))
+  const [folder, setFolder] = useState(String(host.folder_id))
+  const save = useMutation({
+    mutationFn: async () => {
+      await api('PUT', `/hosts/${host.id}`, fromDraft(draft))
+      if (Number(folder) !== host.folder_id) await api('POST', `/hosts/${host.id}/move`, { folder_id: Number(folder) })
+    },
+    onSuccess: async () => {
+      await client.invalidateQueries()
+      onClose()
+    },
+  })
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      title={`Edit ${host.name}`}
+      size="lg"
+      footer={
+        <>
+          <Button onClick={onClose}>Cancel</Button>
+          <Button variant="primary" type="submit" form="edit-host" busy={save.isPending}>
+            Save
+          </Button>
+        </>
+      }
+    >
+      <form
+        id="edit-host"
+        className="space-y-4"
+        onSubmit={(e) => {
+          e.preventDefault()
+          save.mutate()
+        }}
+      >
+        <HostFields value={draft} onChange={setDraft} error={save.error} />
+        <Select
+          label="Folder"
+          value={folder}
+          onChange={(e) => setFolder(e.target.value)}
+          options={(folders.data ?? []).map((f) => ({ value: String(f.id), label: folderPath(f) }))}
+          help="It takes its settings and tags from here."
+        />
+        <FormError error={save.error} shown={['name', 'address', 'dns_name', 'addresses', 'check_mode', 'check_port', 'check_target', 'notes', 'links']} />
+      </form>
+    </Modal>
+  )
+}
+
+/** A new host with the same setup. */
+export function CloneHostDialog({ host, onClose }: DialogProps) {
+  const client = useQueryClient()
+  const navigate = useNavigate()
+  const toast = useToast()
+  const [name, setName] = useState('')
+  const [address, setAddress] = useState('')
+  const [dns, setDns] = useState('')
+  const clone = useMutation({
+    mutationFn: () => api<{ id: number; name: string }>('POST', `/hosts/${host.id}/clone`, { name: name.trim(), address: address.trim() || null, dns_name: dns.trim() || null }),
+    onSuccess: async (made) => {
+      await client.invalidateQueries()
+      toast.push({ kind: 'success', title: `${made.name} was added` })
+      onClose()
+      await navigate(`/hosts/${made.id}`)
+    },
+  })
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      title={`Clone ${host.name}`}
+      description="The new host gets the same folder, host check, notes, links, settings, tags and labels. Add its services afterwards."
+      footer={
+        <>
+          <Button onClick={onClose}>Cancel</Button>
+          <Button variant="primary" type="submit" form="clone-host" busy={clone.isPending}>
+            Clone
+          </Button>
+        </>
+      }
+    >
+      <form
+        id="clone-host"
+        className="space-y-4"
+        onSubmit={(e) => {
+          e.preventDefault()
+          clone.mutate()
+        }}
+      >
+        <TextInput label="Name" required value={name} onChange={(e) => setName(e.target.value)} error={fieldError(clone.error, 'name')} />
+        <TextInput label="IP address" value={address} onChange={(e) => setAddress(e.target.value)} error={fieldError(clone.error, 'address')} />
+        <TextInput label="DNS name" value={dns} onChange={(e) => setDns(e.target.value)} error={fieldError(clone.error, 'dns_name')} />
+        <FormError error={clone.error} shown={['name', 'address', 'dns_name']} />
+      </form>
+    </Modal>
+  )
+}
+
+/** Deleting takes the host's services, graphs and history along. */
+export function DeleteHostDialog({ host, services, onClose }: DialogProps & { services: number }) {
+  const client = useQueryClient()
+  const navigate = useNavigate()
+  const toast = useToast()
+  const remove = useMutation({
+    mutationFn: () => api('DELETE', `/hosts/${host.id}`),
+    onSuccess: async () => {
+      onClose()
+      await navigate('/hosts')
+      client.removeQueries({ queryKey: ['host', host.id] })
+      await client.invalidateQueries()
+      toast.push({ kind: 'success', title: `${host.name} was deleted` })
+    },
+  })
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      title={`Delete ${host.name}?`}
+      footer={
+        <>
+          <Button onClick={onClose}>Cancel</Button>
+          <Button variant="danger" busy={remove.isPending} onClick={() => remove.mutate()}>
+            Delete host
+          </Button>
+        </>
+      }
+    >
+      <div className="space-y-3 text-sm">
+        <p>
+          This also deletes {services === 0 ? 'its' : services === 1 ? 'its service, and the' : `its ${services} services, and their`} graphs, problems and history. It cannot be undone.
+        </p>
+        <p className="text-muted">To stop checking it for a while, pause or disable it instead.</p>
+        <FormError error={remove.error} />
+      </div>
+    </Modal>
+  )
+}

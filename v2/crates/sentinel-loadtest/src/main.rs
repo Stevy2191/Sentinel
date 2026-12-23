@@ -79,7 +79,10 @@ impl Opts {
     }
 
     fn need(&self, k: &str) -> Result<String> {
-        self.0.get(k).cloned().ok_or_else(|| anyhow!("--{k} is required\n\n{USAGE}"))
+        self.0
+            .get(k)
+            .cloned()
+            .ok_or_else(|| anyhow!("--{k} is required\n\n{USAGE}"))
     }
 
     fn num(&self, k: &str, default: u64) -> Result<u64> {
@@ -159,7 +162,9 @@ struct Api {
 impl Api {
     fn new(url: &str, token: &str) -> Result<Self> {
         Ok(Self {
-            http: reqwest::Client::builder().timeout(Duration::from_secs(30)).build()?,
+            http: reqwest::Client::builder()
+                .timeout(Duration::from_secs(30))
+                .build()?,
             base: url.trim_end_matches('/').to_owned(),
             token: token.to_owned(),
         })
@@ -291,7 +296,11 @@ async fn seed(o: &Opts) -> Result<()> {
     for (i, t) in tasks.into_iter().enumerate() {
         paths.extend(t.await??);
         if (i + 1) % 25 == 0 {
-            println!("seed: {} hosts done ({:.0} s)", i + 1, started.elapsed().as_secs_f64());
+            println!(
+                "seed: {} hosts done ({:.0} s)",
+                i + 1,
+                started.elapsed().as_secs_f64()
+            );
         }
     }
     let mut text = String::new();
@@ -332,11 +341,17 @@ async fn push(o: &Opts) -> Result<()> {
     if paths.is_empty() {
         bail!("no push URLs in {file}");
     }
-    let http = reqwest::Client::builder().timeout(Duration::from_secs(10)).build()?;
+    let http = reqwest::Client::builder()
+        .timeout(Duration::from_secs(10))
+        .build()?;
     // Spread the pings over the period, one ping per URL per period, and
     // keep under the server's 30 pings a minute per URL.
     let gap = Duration::from_secs_f64(period as f64 / paths.len() as f64);
-    println!("push: {} URLs, every {period} s (one ping every {:.0} ms)", paths.len(), gap.as_secs_f64() * 1000.0);
+    println!(
+        "push: {} URLs, every {period} s (one ping every {:.0} ms)",
+        paths.len(),
+        gap.as_secs_f64() * 1000.0
+    );
     let failed = Arc::new(AtomicU64::new(0));
     let sent = Arc::new(AtomicU64::new(0));
     let mut every = tokio::time::interval(gap);
@@ -370,7 +385,11 @@ async fn report(o: &Opts) -> Result<()> {
     let api = Api::new(&o.need("url")?, &o.need("token")?)?;
     let minutes = o.num("minutes", 72 * 60)?;
     let every = o.num("every", 60)?.max(5);
-    let pid = o.0.get("pid").map(|p| p.parse::<u32>()).transpose().context("--pid")?;
+    let pid =
+        o.0.get("pid")
+            .map(|p| p.parse::<u32>())
+            .transpose()
+            .context("--pid")?;
     let csv = o.str("csv", "report.csv");
     let mut f = tokio::fs::File::create(&csv).await?;
     f.write_all(stats::Row::HEADER.as_bytes()).await?;
@@ -392,7 +411,8 @@ async fn report(o: &Opts) -> Result<()> {
             Some(p) => {
                 let (secs, rss) = stats::proc_usage(p)?;
                 let now = Instant::now();
-                let cpu = proc_prev.map(|(prev, at)| (secs - prev) * 100.0 / now.duration_since(at).as_secs_f64());
+                let cpu =
+                    proc_prev.map(|(prev, at)| (secs - prev) * 100.0 / now.duration_since(at).as_secs_f64());
                 proc_prev = Some((secs, now));
                 (cpu, Some(rss))
             }
@@ -423,7 +443,8 @@ async fn cleanup(o: &Opts) -> Result<()> {
         })
         .unwrap_or_default();
     for id in &ids {
-        api.ok(reqwest::Method::DELETE, &format!("/api/v2/hosts/{id}"), None).await?;
+        api.ok(reqwest::Method::DELETE, &format!("/api/v2/hosts/{id}"), None)
+            .await?;
     }
     println!("cleanup: removed {} hosts", ids.len());
     Ok(())
@@ -449,9 +470,13 @@ mod tests {
         assert_eq!(all.len(), 20_100);
         assert!((900..1110).contains(&count("push")), "{}", count("push"));
         assert!((5900..6200).contains(&count("http")), "{}", count("http"));
-        let names: std::collections::HashSet<_> = services_for(7, 67, &plan).into_iter().map(|s| s.0).collect();
+        let names: std::collections::HashSet<_> =
+            services_for(7, 67, &plan).into_iter().map(|s| s.0).collect();
         assert_eq!(names.len(), 67, "names are unique per host");
-        assert!(all.iter().all(|s| s.2["port"].as_u64().is_none_or(|p| (21_000..21_100).contains(&p))));
+        assert!(
+            all.iter()
+                .all(|s| s.2["port"].as_u64().is_none_or(|p| (21_000..21_100).contains(&p)))
+        );
     }
 
     #[test]

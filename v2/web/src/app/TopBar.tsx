@@ -1,11 +1,13 @@
 import { Link } from 'react-router'
 import { LiveDot } from '../live/LiveDot'
+import type { Crumb } from './crumb'
 import { pageAt, useCurrentPage } from './current-page'
+import { GlobalSearch } from '../search/GlobalSearch'
 import { UserMenu } from './UserMenu'
 
 export interface TopBarProps {
   /** What a detail page shows, such as a host's name. */
-  crumb: string | null
+  crumb: Crumb | null
   helpOpen: boolean
   onMenu: () => void
   onHelp: () => void
@@ -31,8 +33,17 @@ export function TopBar({ crumb, helpOpen, onMenu, onHelp }: TopBarProps) {
             {' / '}
           </>
         )}
-        {crumb ?? page?.title}
+        {crumb?.parent && (
+          <>
+            <Link to={crumb.parent.to} className="hover:text-fg hover:underline">
+              {crumb.parent.label}
+            </Link>
+            {' / '}
+          </>
+        )}
+        {crumb?.label ?? page?.title}
       </nav>
+      <GlobalSearch />
       <LiveDot />
       <button
         type="button"

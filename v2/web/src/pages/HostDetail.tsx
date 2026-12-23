@@ -1,0 +1,169 @@
+import { useState } from 'react'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { Link, useParams, useSearchParams } from 'react-router'
+import { api } from '../api/client'
+import { useCrumb } from '../app/crumb'
+import { usePageTitle } from '../app/page-title'
+import { can, useMe } from '../auth/session'
+import { ErrorState } from '../feedback/ErrorState'
+import { Loading } from '../feedback/Loading'
+import { reachBy, useHost, useHostServices, useHostStatus, useProblems, type Host } from '../host/host'
+import { CloneHostDialog, DeleteHostDialog, EditHostDialog } from '../host/HostDialogs'
+import { HistoryTab, OverviewTab, ServicesTab, SettingsTab } from '../host/HostTabs'
+import { OnOffDialog } from '../host/OnOffDialog'
+import { OpenProblems } from '../host/Problems'
+import { TriggersTab } from '../host/TriggersTab'
+import { ServiceDialog } from '../service/ServiceDialog'
+import { StateBadge } from '../status/StateBadge'
+import { Time } from '../time/Time'
+import { Button, Popover, Tabs, buttonClass, useToast } from '../ui'
+
+const TABS = ['overview', 'services', 'triggers', 'history', 'settings'] as const
+type Tab = (typeof TABS)[number]
+type Dialog = 'edit' | 'clone' | 'delete' | 'paused' | 'disabled' | 'service'
+
+export function HostDetail() {
+  const { id = '' } = useParams()
+  const host = useHost(/^\d+$/.test(id) ? Number(id) : 0)
+  useCrumb(host.data?.name)
+  usePageTitle(host.data?.name ?? 'Host')
+  if (host.data) return <Detail key={host.data.id} host={host.data} />
+  if (host.isError)
+    return (
+      <ErrorState error={host.error} what="the host" onRetry={() => void host.refetch()} full>
+        <Link to="/hosts" className={buttonClass()}>
+          All hosts
+        </Link>
+      </ErrorState>
+    )
+  return <Loading full />
+}
+
+function Detail({ host }: { host: Host }) {
+  const [params, setParams] = useSearchParams()
+  const [dialog, setDialog] = useState<Dialog | null>(null)
+  const mayEdit = can(useMe(), 'inventory.edit')
+  const status = useHostStatus(host.id).data
+  const services = useHostServices(host.id)
+  const problems = useProblems(host.id)
+  const tab = TABS.find((t) => t === params.get('tab')) ?? 'overview'
+  const setTab = (t: string) => setParams(t === 'overview' ? {} : { tab: t }, { replace: true })
+  const list = services.data?.items
+  const target = reachBy(host)
+  const close = () => setDialog(null)
+  const onAdd = mayEdit ? () => setDialog('service') : undefined
+  return (
+    <div className="flex flex-col gap-4">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+        {status && <StateBadge of="host" state={status.state} soft={status.soft} services={status.services} />}
+        <h1 className="break-all text-2xl font-semibold">{host.name}</h1>
+        <p className="text-sm text-muted">
+          {target &&
+            (host.web_link ? (
+              <a href={host.web_link} target="_blank" rel="noopener noreferrer" title="Open its own web page" className="text-brand hover:underline">
+                {target} <span aria-hidden>↗</span>
+              </a>
+            ) : (
+              target
+            ))}
+          {target && ' · '}
+          <Link to={`/hosts?folder_id=${host.folder_id}`} title="Hosts in this folder" className="hover:text-fg hover:underline">
+            {host.folder_path.join(' / ') || 'All hosts'}
+          </Link>
+          {status?.last_check && (
+            <>
+              {' · checked '}
+              <Time at={status.last_check} style="relative" />
+            </>
+          )}
+        </p>
+        {mayEdit && (
+          <div className="ml-auto flex gap-2">
+            {host.state !== 'enabled' && <TurnOn host={host} />}
+            <Button onClick={() => setDialog('edit')}>Edit</Button>
+            <HostMenu host={host} onPick={setDialog} />
+          </div>
+        )}
+      </div>
+      {host.state !== 'enabled' && (
+        <p className="rounded-xl border border-line bg-surface px-5 py-3 text-sm">
+          <strong className="font-semibold">{host.state === 'paused' ? 'Paused' : 'Disabled'}</strong> since <Time at={host.state_since} />
+          {host.state_note && `: ${host.state_note}`}. Nothing is checked meanwhile.
+        </p>
+      )}
+      {host.state === 'enabled' && status && ['down', 'unreachable'].includes(status.state) && !problems.data?.some((p) => !p.closed_at && p.service === '') && (
+        <p className="rounded-xl border border-crit/50 bg-surface px-5 py-3 text-sm">{status.output}</p>
+      )}
+      {problems.data && tab !== 'history' && <OpenProblems problems={problems.data} />}
+      <Tabs<Tab>
+        label="About this host"
+        value={tab}
+        onChange={setTab}
+        items={[
+          { key: 'overview', label: 'Overview' },
+          { key: 'services', label: 'Services', count: list?.length },
+          { key: 'triggers', label: 'Triggers' },
+          { key: 'history', label: 'History' },
+          { key: 'settings', label: 'Settings' },
+        ]}
+      >
+        {tab === 'overview' && <OverviewTab host={host} services={list} onTab={setTab} onAdd={onAdd} />}
+        {tab === 'services' && <ServicesTab services={list} error={services.error} onRetry={() => void services.refetch()} onAdd={onAdd} />}
+        {tab === 'triggers' && <TriggersTab host={host.id} services={list?.map((s) => s.name) ?? []} />}
+        {tab === 'history' && <HistoryTab host={host.id} problems={problems.data} />}
+        {tab === 'settings' && <SettingsTab host={host} onEdit={() => setDialog('edit')} />}
+      </Tabs>
+      {dialog === 'service' && <ServiceDialog host={host.id} onClose={close} />}
+      {dialog === 'edit' && <EditHostDialog host={host} onClose={close} />}
+      {dialog === 'clone' && <CloneHostDialog host={host} onClose={close} />}
+      {dialog === 'delete' && <DeleteHostDialog host={host} services={list?.length ?? 0} onClose={close} />}
+      {(dialog === 'paused' || dialog === 'disabled') && <OnOffDialog path={`/hosts/${host.id}`} name={host.name} to={dialog} onClose={close} />}
+    </div>
+  )
+}
+
+function HostMenu({ host, onPick }: { host: Host; onPick: (d: Dialog) => void }) {
+  const items: Array<{ key: Dialog; label: string }> = [
+    { key: 'clone', label: 'Clone…' },
+    ...(host.state !== 'paused' ? [{ key: 'paused' as const, label: 'Pause…' }] : []),
+    ...(host.state !== 'disabled' ? [{ key: 'disabled' as const, label: 'Disable…' }] : []),
+    { key: 'delete', label: 'Delete…' },
+  ]
+  return (
+    <Popover label="More" title="More actions">
+      {(close) => (
+        <ul>
+          {items.map((i) => (
+            <li key={i.key}>
+              <button
+                type="button"
+                className="w-full rounded-md px-3 py-2 text-left text-sm hover:bg-raised"
+                onClick={() => {
+                  close()
+                  onPick(i.key)
+                }}
+              >
+                {i.label}
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Popover>
+  )
+}
+
+function TurnOn({ host }: { host: Host }) {
+  const client = useQueryClient()
+  const toast = useToast()
+  const on = useMutation({
+    mutationFn: () => api('POST', `/hosts/${host.id}/state`, { state: 'enabled' }),
+    onSuccess: () => client.invalidateQueries(),
+    onError: (e) => toast.push({ kind: 'error', title: 'Could not turn it on', detail: e.message }),
+  })
+  return (
+    <Button variant="primary" busy={on.isPending} onClick={() => on.mutate()}>
+      Turn on
+    </Button>
+  )
+}

@@ -1,0 +1,239 @@
+import { useQuery } from '@tanstack/react-query'
+import { Link } from 'react-router'
+import { api } from '../api/client'
+import { can, useMe } from '../auth/session'
+import { EmptyState } from '../feedback/EmptyState'
+import { ErrorState } from '../feedback/ErrorState'
+import { LIVE } from '../live/live'
+import { settingName } from '../inventory/settings'
+import { MiniGraph } from '../status/MiniGraph'
+import type { GraphData, ServiceStatus } from '../status/types'
+import { Time } from '../time/Time'
+import { Button, Card } from '../ui'
+import { changeLines, hostCheckText, type ConfigChange, type Host, type PastProblem } from './host'
+import { ProblemTable } from './Problems'
+import { QuickActions } from './QuickActions'
+import { ServiceTable } from './ServiceTable'
+import { SettingsCard } from './SettingsCard'
+import { StateChanges } from './StateChanges'
+import { TagsCard } from './TagsCard'
+
+/** Services shown on the Overview, the worst first. */
+const FEW = 12
+
+export function OverviewTab({ host, services, onTab, onAdd }: { host: Host; services: ServiceStatus[] | undefined; onTab: (tab: string) => void; onAdd?: () => void }) {
+  return (
+    <div className="grid items-start gap-5 xl:grid-cols-2">
+      <div className="grid min-w-0 gap-5">
+        <Card
+          title="What’s monitored"
+          detail={services && `${services.length} ${services.length === 1 ? 'service' : 'services'}`}
+          actions={
+            <>
+              {services && services.length > FEW && (
+                <button type="button" className="text-brand hover:underline" onClick={() => onTab('services')}>
+                  Show all
+                </button>
+              )}
+              {onAdd && (
+                <button type="button" className="text-brand hover:underline" onClick={onAdd}>
+                  Add service
+                </button>
+              )}
+            </>
+          }
+        >
+          {!services ? (
+            <div className="h-24 animate-pulse rounded bg-raised" />
+          ) : services.length === 0 ? (
+            <p className="text-sm text-muted">Nothing but the host check so far.</p>
+          ) : (
+            <ServiceTable services={services.slice(0, FEW)} />
+          )}
+        </Card>
+        <Card
+          title="Recent events"
+          actions={
+            <button type="button" className="text-brand hover:underline" onClick={() => onTab('history')}>
+              All history
+            </button>
+          }
+        >
+          <StateChanges host={host.id} size={8} short />
+        </Card>
+      </div>
+      <div className="grid min-w-0 gap-5">
+        <QuickActions host={host} />
+        {host.check_mode !== 'none' && <HostGraph host={host.id} />}
+        <AboutCard host={host} />
+        <TagsCard host={host.id} />
+      </div>
+    </div>
+  )
+}
+
+function HostGraph({ host }: { host: number }) {
+  const path = `/status/hosts/${host}/graph`
+  const graph = useQuery({ queryKey: ['graph', path], queryFn: ({ signal }) => api<GraphData>('GET', path, undefined, signal), staleTime: 60_000, meta: LIVE })
+  const drawn = graph.data?.series.filter((s) => s.points.length > 0) ?? []
+  return (
+    <Card title="Host check, last 24 hours">
+      {graph.isPending ? (
+        <div className="h-20 animate-pulse rounded bg-raised" />
+      ) : graph.isError ? (
+        <p className="text-sm text-muted">The graph could not be loaded: {graph.error.message}</p>
+      ) : drawn.length === 0 ? (
+        <p className="text-sm text-muted">Nothing measured yet.</p>
+      ) : (
+        <div className="grid gap-5 sm:grid-cols-2">
+          {drawn.map((s) => (
+            <MiniGraph key={s.metric + s.instance} series={s} from={graph.data.from} to={graph.data.to} />
+          ))}
+        </div>
+      )}
+    </Card>
+  )
+}
+
+function AboutCard({ host, onEdit }: { host: Host; onEdit?: () => void }) {
+  const rows: Array<[string, string | null]> = [
+    ['Address', host.address],
+    ['DNS name', host.dns_name],
+    ['More addresses', host.addresses.join(', ') || null],
+    ['Folder', host.folder_path.join(' / ') || 'All hosts'],
+    ['Host check', hostCheckText(host)],
+  ]
+  return (
+    <Card
+      title="About"
+      actions={
+        onEdit && (
+          <Button size="sm" onClick={onEdit}>
+            Change
+          </Button>
+        )
+      }
+    >
+      <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-1.5 text-sm">
+        {rows
+          .filter(([, v]) => v)
+          .map(([k, v]) => (
+            <div key={k} className="contents">
+              <dt className="text-muted">{k}</dt>
+              <dd className="break-words">{v}</dd>
+            </div>
+          ))}
+      </dl>
+      {host.links.length > 0 && (
+        <ul className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-sm" aria-label="Links">
+          {host.links.map((l) => (
+            <li key={l.url + l.title}>
+              <a href={l.url} target="_blank" rel="noopener noreferrer" className="text-brand hover:underline">
+                {l.title || l.url} <span aria-hidden>↗</span>
+              </a>
+            </li>
+          ))}
+        </ul>
+      )}
+      {/* Markdown the server turned into safe HTML. */}
+      {host.notes_html && <div className="help-text mt-4 border-t border-line pt-3 text-sm" dangerouslySetInnerHTML={{ __html: host.notes_html }} />}
+    </Card>
+  )
+}
+
+interface ServicesTabProps {
+  services: ServiceStatus[] | undefined
+  error: unknown
+  onRetry: () => void
+  onAdd?: () => void
+}
+
+export function ServicesTab({ services, error, onRetry, onAdd }: ServicesTabProps) {
+  if (!services && error) return <ErrorState error={error} what="the services" onRetry={onRetry} />
+  if (!services) return <div className="h-40 animate-pulse rounded-xl bg-raised" />
+  const add = onAdd && (
+    <Button variant="primary" onClick={onAdd}>
+      Add service
+    </Button>
+  )
+  if (services.length === 0)
+    return (
+      <EmptyState title="No services yet" action={add}>
+        A service is one thing checked on this host, such as a port or a website.
+      </EmptyState>
+    )
+  return (
+    <Card title="Services" detail="the worst first" actions={add}>
+      <ServiceTable services={services} times />
+    </Card>
+  )
+}
+
+export function HistoryTab({ host, problems }: { host: number; problems: PastProblem[] | undefined }) {
+  const mayEdit = can(useMe(), 'inventory.edit')
+  return (
+    <div className="grid gap-5">
+      <Card title="Problems" detail="open ones first">
+        {problems ? <ProblemTable problems={problems} /> : <div className="h-16 animate-pulse rounded bg-raised" />}
+      </Card>
+      <Card title="State changes">
+        <StateChanges host={host} />
+      </Card>
+      {mayEdit && <ChangesCard host={host} />}
+    </div>
+  )
+}
+
+const DID = { create: 'added', update: 'changed', delete: 'deleted' }
+
+function ChangesCard({ host }: { host: number }) {
+  const changes = useQuery({ queryKey: ['host', host, 'changes'], queryFn: ({ signal }) => api<ConfigChange[]>('GET', `/hosts/${host}/changes?limit=100`, undefined, signal) })
+  const what = (c: ConfigChange) => (c.object_type === 'host' ? 'the host' : c.object_type === 'service' ? `service ${c.name}` : `setting ${settingName(c.name)}`)
+  return (
+    <Card title="Changes" detail="who changed what">
+      {changes.isPending ? (
+        <div className="h-16 animate-pulse rounded bg-raised" />
+      ) : changes.isError ? (
+        <p className="text-sm text-muted">They could not be loaded: {changes.error.message}</p>
+      ) : (
+        <ul className="divide-y divide-line/60 text-sm" aria-label="Changes">
+          {changes.data.map((c) => (
+            <li key={c.id} className="flex flex-wrap gap-x-4 gap-y-0.5 py-2">
+              <span className="text-muted">
+                <Time at={c.at} />
+              </span>
+              <span className="min-w-0 flex-1 basis-64">
+                <strong className="font-semibold">{c.actor}</strong> {DID[c.action]} {what(c)}
+                {changeLines(c).map((l) => (
+                  <span key={l} className="block break-words text-muted">
+                    {l}
+                  </span>
+                ))}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Card>
+  )
+}
+
+export function SettingsTab({ host, onEdit }: { host: Host; onEdit: () => void }) {
+  const mayEdit = can(useMe(), 'inventory.edit')
+  return (
+    <div className="grid gap-5">
+      <div className="grid items-start gap-5 xl:grid-cols-2">
+        <AboutCard host={host} onEdit={mayEdit ? onEdit : undefined} />
+        <TagsCard host={host.id} />
+      </div>
+      <SettingsCard host={host.id} />
+      <p className="text-sm text-muted">
+        To set something for many hosts, use{' '}
+        <Link to="/config/rules" className="text-brand hover:underline">
+          Thresholds and settings
+        </Link>
+        .
+      </p>
+    </div>
+  )
+}

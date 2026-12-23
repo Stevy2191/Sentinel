@@ -627,12 +627,15 @@ mod tests {
     fn components() {
         let ok = scheduler_component(Some(&sched(400)));
         assert_eq!(ok.state, "ok");
-        assert_eq!(ok.detail, "31,200 checks, 4 running, poll lag p95 400 ms, reload 0 ms");
+        assert_eq!(
+            ok.detail,
+            "31,200 checks, 4 running, poll lag p95 400 ms, reload 0 ms"
+        );
         assert_eq!(scheduler_component(Some(&sched(12_500))).state, "slow");
         assert!(
             scheduler_component(Some(&sched(12_500)))
                 .detail
-                .ends_with("12.5 s")
+                .contains("poll lag p95 12.5 s")
         );
         assert_eq!(scheduler_component(None).state, "off");
         assert_eq!(

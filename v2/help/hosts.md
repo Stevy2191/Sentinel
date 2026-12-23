@@ -7,7 +7,9 @@ the same way, and every host lives in a folder (see
 
 ## Adding a host
 
-Give it a **name** (unique; capitals do not count) and a **folder**, then
+**Add device** in the sidebar takes an address and lets you pick what to
+watch: see [Add a device](add-a-device.md). A host has these fields. Give
+it a **name** (unique; capitals do not count) and a **folder**, then
 how to reach it:
 
 - **Address:** the main IP address, such as `10.20.1.2`.

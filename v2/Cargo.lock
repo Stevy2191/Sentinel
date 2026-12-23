@@ -3339,6 +3339,7 @@ name = "sentinel-probes"
 version = "0.1.0"
 dependencies = [
  "hickory-resolver",
+ "nix",
  "rcgen",
  "reqwest",
  "rustls",

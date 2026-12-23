@@ -9,9 +9,14 @@ export const test = base.extend({
   page: async ({ page }, run) => {
     let prefs: Record<string, unknown> = {}
     await page.route('**/api/v2/auth/me', async (route) => {
-      const res = await route.fetch()
-      const me = (await res.json()) as { preferences?: object }
-      await route.fulfill({ response: res, json: res.ok() ? { ...me, preferences: { ...me.preferences, ...prefs } } : me })
+      try {
+        const res = await route.fetch()
+        const me = (await res.json()) as { preferences?: object }
+        await route.fulfill({ response: res, json: res.ok() ? { ...me, preferences: { ...me.preferences, ...prefs } } : me })
+      } catch {
+        // The page went elsewhere meanwhile: nobody waits for the answer.
+        await route.abort().catch(() => undefined)
+      }
     })
     await page.route('**/api/v2/auth/preferences', async (route) => {
       prefs = { ...prefs, ...(route.request().postDataJSON() as object) }

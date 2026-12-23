@@ -44,7 +44,7 @@ const COLUMNS: DataColumn<HostStatus>[] = [
     fixed: true,
     render: (h) => (
       <HoverGraph of={{ host: h.id }}>
-        <Link to={`/services?host_id=${h.id}`} className="font-medium text-brand hover:underline">
+        <Link to={`/hosts/${h.id}`} className="font-medium text-brand hover:underline">
           {h.name}
         </Link>
       </HoverGraph>
