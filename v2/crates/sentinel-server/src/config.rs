@@ -32,6 +32,8 @@ pub const DEFAULT_WEB_DIR: &str = "/usr/share/sentinel/web";
 const VARS: &[&str] = &[
     "SENTINEL_DATABASE_URL",
     "SENTINEL_DATABASE_URL_FILE",
+    "SENTINEL_DATABASE_PASSWORD",
+    "SENTINEL_DATABASE_PASSWORD_FILE",
     "SENTINEL_DATABASE_MAX_CONNECTIONS",
     "SENTINEL_DATABASE_WAIT_SECONDS",
     "SENTINEL_LISTEN",
@@ -75,6 +77,9 @@ impl std::fmt::Debug for SeedValue {
 pub struct Config {
     /// `SENTINEL_DATABASE_URL`. Holds a password; never print it.
     pub database_url: SecretString,
+    /// `SENTINEL_DATABASE_PASSWORD`: the database password on its own, used
+    /// in place of one in the URL. Any characters work, with no URL escaping.
+    pub database_password: Option<SecretString>,
     /// `SENTINEL_DATABASE_MAX_CONNECTIONS`, default 20.
     pub database_max_connections: u32,
     /// `SENTINEL_DATABASE_WAIT_SECONDS`, default 60.
@@ -144,6 +149,8 @@ impl Config {
                 errors.push("SENTINEL_DATABASE_URL must start with postgres:// or postgresql://".to_owned());
             }
         }
+
+        let database_password = secret_var(&vars, "SENTINEL_DATABASE_PASSWORD", &mut errors);
 
         let database_max_connections = number(
             get("SENTINEL_DATABASE_MAX_CONNECTIONS"),
@@ -232,6 +239,7 @@ impl Config {
         }
         Ok(Self {
             database_url: database_url.unwrap_or_else(|| SecretString::from(String::new())),
+            database_password,
             database_max_connections,
             database_wait: Duration::from_secs(wait.into()),
             listen,
@@ -358,6 +366,20 @@ mod tests {
     }
 
     #[test]
+    fn the_database_password_can_be_given_on_its_own() -> anyhow::Result<()> {
+        let c = Config::from_vars(vars(&[
+            ("SENTINEL_DATABASE_URL", "postgres://sentinel@db:5432/sentinel"),
+            ("SENTINEL_DATABASE_PASSWORD", "a/b@c:d#e"),
+        ]))?;
+        assert_eq!(
+            c.database_password.as_ref().map(|p| p.expose_secret().to_owned()),
+            Some("a/b@c:d#e".to_owned())
+        );
+        assert!(Config::from_vars(vars(&[URL]))?.database_password.is_none());
+        Ok(())
+    }
+
+    #[test]
     fn secrets_are_never_printed() -> anyhow::Result<()> {
         let c = Config::from_vars(vars(&[
             (
@@ -365,6 +387,7 @@ mod tests {
                 "postgres://sentinel:hunter2-db@db/sentinel",
             ),
             ("SENTINEL_SECRET_KEY", "hunter2-key"),
+            ("SENTINEL_DATABASE_PASSWORD", "hunter2-dbpw"),
             ("SENTINEL_SMTP_PASSWORD", "hunter2-smtp"),
         ]))?;
         let debug = format!("{c:?}");

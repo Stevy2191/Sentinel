@@ -53,8 +53,11 @@ Open `.env` in an editor (`nano .env`) and set at least the database
 password. To make a good one:
 
 ```
-openssl rand -base64 32
+openssl rand -hex 32
 ```
+
+You can also pick your own. Any characters work; if it has a `$`, put the
+whole password in single quotes in `.env`.
 
 | Setting | What to put |
 | --- | --- |

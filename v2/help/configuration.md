@@ -12,6 +12,7 @@ problem at once, each naming its variable.
 | Variable | Default | What |
 | --- | --- | --- |
 | `SENTINEL_DATABASE_URL` | (required) | The database, e.g. `postgres://sentinel:PASSWORD@db:5432/sentinel`. See [Database requirements](database.md) |
+| `SENTINEL_DATABASE_PASSWORD` | (none) | The database password on its own, used in place of one in the URL. Any characters work, with no URL escaping |
 | `SENTINEL_DATABASE_MAX_CONNECTIONS` | `20` | Largest number of database connections (1 to 1000) |
 | `SENTINEL_DATABASE_WAIT_SECONDS` | `60` | How long to wait for the database at start (0 to 3600) |
 | `SENTINEL_LISTEN` | `127.0.0.1:3101` | Address and port the server listens on. Use `0.0.0.0:3101` in a container |
@@ -21,9 +22,10 @@ problem at once, each naming its variable.
 | `SENTINEL_CHECKS` | `on` | Set to `off` to open Sentinel without running any check or trigger, for example to look around in a restored copy |
 | `SENTINEL_SECRET_KEY` | (none) | The secret key itself, instead of the key file. See below |
 
-`SENTINEL_DATABASE_URL` and `SENTINEL_SECRET_KEY` can also be read from a
-file, for Docker or Kubernetes secrets: set `SENTINEL_DATABASE_URL_FILE` or
-`SENTINEL_SECRET_KEY_FILE` to its path (not both forms at once).
+`SENTINEL_DATABASE_URL`, `SENTINEL_DATABASE_PASSWORD` and
+`SENTINEL_SECRET_KEY` can also be read from a file, for Docker or
+Kubernetes secrets: add `_FILE` to the name and set it to the file's path
+(not both forms at once).
 
 Passwords in these variables are never written to the log. A variable
 that starts with `SENTINEL_` but is not one Sentinel knows gets a warning
