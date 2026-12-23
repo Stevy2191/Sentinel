@@ -174,7 +174,7 @@ No restart and no "activate changes" step:
 
 ## Not here yet
 
-- **Phase 1:** push and heartbeat checks (D8), trigger expressions (D9),
+- **Phase 1:** trigger expressions (D9),
   the System health data (D10), the web app's pages (E1 to E10; `web/`
   holds only the UI kit).
 - **Later phases:** alerting (2), SNMP (3), discovery and maps (4), the

@@ -50,7 +50,7 @@ clean them up. `crate::services` does both in one transaction. Never write
 | `hosts` | One row per monitored thing: name, addresses, `check_mode`, notes, `state` (`enabled`, `disabled`, `paused`) | `state` is what people chose, not UP or DOWN. Names are unique in any case |
 | `host_settings` | Inherited settings overridden on a host | |
 | `host_pauses` | Every paused period, for availability (#30) | At most one open period per host |
-| `services` | One row per check: `kind`, `params`, sealed `secrets`, `state` | Names are unique per host in any case. Same meaning of `state` as on hosts |
+| `services` | One row per check: `kind`, `params`, sealed `secrets`, `state`; push checks also `push_token_hash` (SHA-256 of the URL token) and `push_last_at` ([push.md](push.md)) | Names are unique per host in any case. Same meaning of `state` as on hosts |
 
 ### Tags, groups and rules
 
