@@ -1,0 +1,43 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT c.downtime_id, count(DISTINCT c.host_id) FILTER (WHERE c.service = '') AS \"hosts!\",\n                  count(DISTINCT (c.host_id, c.service)) FILTER (WHERE c.service <> '') AS \"services!\"\n           FROM downtime_hosts c JOIN hosts h ON h.id = c.host_id\n           WHERE c.downtime_id = ANY($1) AND ($2::bigint[] IS NULL OR h.folder_id = ANY($2))\n           GROUP BY c.downtime_id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "downtime_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "downtime_hosts",
+            "name": "downtime_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "hosts!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "services!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8Array",
+        "Int8Array"
+      ]
+    },
+    "nullable": [
+      false,
+      null,
+      null
+    ]
+  },
+  "hash": "3921219dac54b90b32626aede763118acdc9f44d67ae3321a792635068a593e2"
+}

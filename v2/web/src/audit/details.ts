@@ -303,6 +303,11 @@ export function notes(e: AuditEntry): string[] {
         ...(d.ticket ? [`Ticket ${String(d.ticket)}`] : []),
         ...(d.note ? [String(d.note)] : []),
       ]
+    case 'downtime.create':
+    case 'downtime.update':
+      return [`From ${String(d.from)}`, `Until ${String(d.until)}`, String(d.reason)]
+    case 'downtime.end':
+      return [String(d.reason)]
     case 'audit.export':
       return [count(d.entries, 'entry', 'entries')]
     case 'security.breached_list_loaded':

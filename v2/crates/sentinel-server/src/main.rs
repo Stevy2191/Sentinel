@@ -131,6 +131,7 @@ async fn main() -> anyhow::Result<()> {
     let checks = if config.checks {
         sentinel_server::ingest::spawn_stale_sweep(store.clone());
         sentinel_server::triggers::spawn_evaluator(store.clone());
+        sentinel_server::downtime::spawn(store.clone());
         Some(sentinel_server::scheduler::Scheduler::start(
             store.clone(),
             settings.clone(),

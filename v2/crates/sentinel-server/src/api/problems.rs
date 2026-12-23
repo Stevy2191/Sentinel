@@ -80,6 +80,9 @@ pub struct ProblemParams {
     pub acked: Option<bool>,
     /// `true`: only suppressed ones; `false`: without them.
     pub suppressed: Option<bool>,
+    /// `true`: only those in downtime now (closed ones: that opened in one);
+    /// `false`: without them.
+    pub in_downtime: Option<bool>,
     /// Closed ones only if they were open in the last this many hours.
     pub hours: Option<i32>,
     /// `severity` (default: open first, worst first, then the newest),
@@ -149,6 +152,10 @@ pub struct ProblemView {
     pub acknowledged: Option<Acknowledged>,
     /// Nobody is told until then.
     pub suppressed_until: Option<String>,
+    /// Its host or service is in downtime now; null when not.
+    pub downtime: Option<InDowntime>,
+    /// It opened in downtime, so it does not count in reports.
+    pub opened_in_downtime: bool,
     /// Its ticket at the service desk.
     pub ticket: Option<Ticket>,
     /// Comments people left.
@@ -170,6 +177,15 @@ pub struct Acknowledged {
     pub stops_escalation: bool,
     /// From the start to the acknowledgement (seconds).
     pub after_seconds: i64,
+}
+
+/// The downtime something is in.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct InDowntime {
+    /// Downtime id.
+    pub id: i64,
+    /// Until (RFC 3339).
+    pub until: String,
 }
 
 /// A ticket.
@@ -213,6 +229,11 @@ impl From<Row> for ProblemView {
                 after_seconds: r.ack_seconds.unwrap_or_default(),
             }),
             suppressed_until: r.suppressed_until,
+            downtime: r
+                .downtime_id
+                .zip(r.downtime_until)
+                .map(|(id, until)| InDowntime { id, until }),
+            opened_in_downtime: r.opened_in_downtime,
             ticket: r.ticket.map(|number| Ticket {
                 number,
                 url: r.ticket_url,
@@ -346,6 +367,7 @@ async fn find(
         service_id: p.service_id,
         acked: p.acked,
         suppressed: p.suppressed,
+        in_downtime: p.in_downtime,
         hours: p.hours,
         id: None,
     };

@@ -10,6 +10,7 @@
 
 pub mod audit;
 pub mod auth;
+pub mod downtimes;
 pub mod error;
 pub mod folders;
 pub mod history;
@@ -172,6 +173,12 @@ pub struct AppState {
         problems::read,
         problems::events,
         problems::act,
+        downtimes::list,
+        downtimes::read,
+        downtimes::places,
+        downtimes::create,
+        downtimes::update,
+        downtimes::end,
         problems::list_comments,
         problems::add_comment,
         problems::remove_comment,
@@ -314,6 +321,14 @@ pub struct AppState {
         crate::problems::Action,
         crate::problems::ActionResult,
         crate::problems::Skipped,
+        downtimes::DowntimePage,
+        downtimes::DowntimePlace,
+        crate::downtime::DowntimeView,
+        crate::downtime::TargetView,
+        crate::downtime::TargetInput,
+        crate::downtime::DowntimeRequest,
+        crate::downtime::DowntimePatch,
+        problems::InDowntime,
         push::PingAnswer,
         crate::bulk::BulkEdit,
         crate::bulk::BulkResult,
@@ -412,6 +427,7 @@ pub struct AppState {
         (name = "settings", description = "Server settings"),
         (name = "triggers", description = "Expressions over metrics that open and close problems"),
         (name = "problems", description = "Problems across hosts: find them, follow them, work on them"),
+        (name = "downtimes", description = "Scheduled downtime: checks go on, nobody is told"),
         (name = "push", description = "Pings from cron jobs, backups and scripts to their push checks (no sign-in: the URL token is the credential)"),
         (name = "setup", description = "First-run setup"),
         (name = "users", description = "Users, roles, site scopes and invitations"),
@@ -448,6 +464,7 @@ pub fn routes() -> Router<AppState> {
         )
         .merge(problems::csv_routes())
         .nest("/problems", problems::routes())
+        .nest("/downtimes", downtimes::routes())
         .nest("/comments", problems::comment_routes())
         .nest("/services", services::routes())
         .nest("/triggers", triggers::routes())

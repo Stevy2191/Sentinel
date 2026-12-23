@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE downtimes SET starts_at = to_timestamp($2::BIGINT), ends_at = to_timestamp($3::BIGINT),\n                reason = $4 WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8",
+        "Int8",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "0cd53d3ad9ed2c8b0c0db141132517b15a02378160707824c6058b984d6e0e9f"
+}

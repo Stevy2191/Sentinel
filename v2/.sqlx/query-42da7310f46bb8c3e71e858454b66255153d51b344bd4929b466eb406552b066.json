@@ -1,0 +1,106 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH d AS (\n               SELECT d.*, coalesce(ended_at, ends_at) AS until,\n                      CASE WHEN ended_at IS NOT NULL OR ends_at <= to_timestamp($6::BIGINT) THEN 'ended'\n                           WHEN starts_at <= to_timestamp($6::BIGINT) THEN 'active'\n                           ELSE 'upcoming' END AS state\n               FROM downtimes d\n           )\n           SELECT id, extract(epoch FROM starts_at)::BIGINT AS \"starts_at!\",\n                  extract(epoch FROM ends_at)::BIGINT AS \"ends_at!\", reason, author,\n                  extract(epoch FROM created_at)::BIGINT AS \"created_at!\",\n                  extract(epoch FROM ended_at)::BIGINT AS ended_at, ended_by, count(*) OVER () AS \"total!\"\n           FROM d\n           WHERE ($1::bigint[] IS NULL OR EXISTS (\n                     SELECT 1 FROM downtime_hosts c JOIN hosts h ON h.id = c.host_id\n                     WHERE c.downtime_id = d.id AND h.folder_id = ANY($1))\n                  OR EXISTS (\n                     SELECT 1 FROM downtime_targets t\n                     WHERE t.downtime_id = d.id AND t.kind = 'folder' AND t.ref_id = ANY($1)))\n             AND ($2::text[] IS NULL OR state = ANY($2))\n             AND ($3::bigint IS NULL OR EXISTS (\n                     SELECT 1 FROM downtime_hosts c WHERE c.downtime_id = d.id AND c.host_id = $3))\n             AND ($4::text IS NULL OR reason ILIKE $4 OR author ILIKE $4 OR EXISTS (\n                     SELECT 1 FROM downtime_targets t WHERE t.downtime_id = d.id AND t.name ILIKE $4))\n             AND ($5::bigint IS NULL OR id = $5)\n           ORDER BY array_position(ARRAY['active', 'upcoming', 'ended'], state),\n                    CASE WHEN state = 'upcoming' THEN starts_at END,\n                    CASE WHEN state = 'active' THEN until END, until DESC, id DESC\n           LIMIT $7 OFFSET $8",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "downtimes",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "starts_at!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "ends_at!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "reason",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "downtimes",
+            "name": "reason"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "author",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "downtimes",
+            "name": "author"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "created_at!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 6,
+        "name": "ended_at",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 7,
+        "name": "ended_by",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "downtimes",
+            "name": "ended_by"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "total!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8Array",
+        "TextArray",
+        "Int8",
+        "Text",
+        "Int8",
+        "Int8",
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      null,
+      null,
+      false,
+      false,
+      null,
+      null,
+      true,
+      null
+    ]
+  },
+  "hash": "42da7310f46bb8c3e71e858454b66255153d51b344bd4929b466eb406552b066"
+}

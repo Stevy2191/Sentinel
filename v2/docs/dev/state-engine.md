@@ -192,9 +192,8 @@ default).
 
 ## Not here yet
 
-- Nothing in the server sets `suppressed` (downtime, phase 2), gives
-  UNREACHABLE (host parents, phases 2 and 6) or uses `Thresholds`: today's probes
-  compare with their own limits.
+- Nothing in the server gives UNREACHABLE (host parents, phases 2 and 6) or
+  uses `Thresholds`: today's probes compare with their own limits.
 - Events with `notify: true` are not sent anywhere until alerting (phase
   2).
 - Trigger expressions and the tester (D9); forecasts (phase 3 and later).

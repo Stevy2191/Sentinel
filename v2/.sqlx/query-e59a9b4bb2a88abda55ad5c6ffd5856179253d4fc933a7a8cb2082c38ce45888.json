@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE problems p SET announced = true, held = false\n         WHERE p.closed_at IS NULL AND p.held\n           AND downtime_at(p.host_id, p.service, to_timestamp($1::BIGINT)) IS NULL\n           AND NOT EXISTS (SELECT 1 FROM check_status c\n                           WHERE p.trigger = '' AND c.host_id = p.host_id AND c.service = p.service\n                             AND (c.status->>'flapping')::bool)\n         RETURNING p.id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "problems",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "e59a9b4bb2a88abda55ad5c6ffd5856179253d4fc933a7a8cb2082c38ce45888"
+}

@@ -99,6 +99,9 @@ const ACTIONS: Record<string, string> = {
   'problem.suppress': 'Suppressed',
   'problem.unsuppress': 'Ended the suppression of',
   'problem.ticket': 'Changed the ticket of',
+  'downtime.create': 'Planned downtime for',
+  'downtime.update': 'Changed the downtime of',
+  'downtime.end': 'Ended the downtime of',
   'setup.admin_create': 'Made the first administrator',
   // A server setting always has a value; the first change stores one.
   'setting.create': 'Changed setting',
@@ -149,6 +152,7 @@ export function objectText(e: AuditEntry): string {
     const key = e.target_type === 'rule' ? (e.target_name ?? '') : (e.target_id ?? '')
     return RULE_SETS[key] ?? (key || `rule ${e.target_id ?? ''}`)
   }
+  if (e.action.startsWith('downtime.') && Array.isArray(e.detail?.about)) return e.detail.about.join(', ')
   if (e.action.startsWith('problem.')) {
     const n = Array.isArray(e.detail?.problems) ? e.detail.problems.length : 0
     return e.detail?.about ? String(e.detail.about) : `${n} problems`

@@ -163,6 +163,8 @@ pub struct HostStatus {
     pub pending: i64,
     /// It is the Sentinel server itself.
     pub is_sentinel: bool,
+    /// In downtime now.
+    pub in_downtime: bool,
     /// Labels as `key:value`.
     pub labels: Vec<String>,
     /// How many match in its group, when grouped.
@@ -197,6 +199,8 @@ pub struct ServiceStatus {
     pub last_check: Option<String>,
     /// Last check's output.
     pub output: String,
+    /// It or its host is in downtime now.
+    pub in_downtime: bool,
     /// How many match in its group, when grouped.
     pub group_total: Option<i64>,
     total: i64,
@@ -301,6 +305,7 @@ pub async fn hosts(
                to_char(to_timestamp(since_s) AT TIME ZONE 'UTC', {TIME}) AS since,
                to_char(last_check AT TIME ZONE 'UTC', {TIME}) AS last_check, output,
                services, critical, warning, unknown, pending, is_sentinel,
+               downtime_at(id, '', now()) IS NOT NULL AS in_downtime,
                ARRAY(SELECT l.key || ':' || l.value FROM host_labels l
                      WHERE l.host_id = counted.id ORDER BY l.key) AS labels,
                {group_total} AS group_total, count(*) OVER () AS total
@@ -369,6 +374,7 @@ pub async fn services(
         SELECT id, name, kind, host_id, host, site_id, site, state, soft,
                to_char(to_timestamp(since_s) AT TIME ZONE 'UTC', {TIME}) AS since,
                to_char(last_check AT TIME ZONE 'UTC', {TIME}) AS last_check, output,
+               downtime_at(host_id, name, now()) IS NOT NULL AS in_downtime,
                {group_total} AS group_total, count(*) OVER () AS total
         FROM ranked ORDER BY {order} LIMIT $5 OFFSET $6"
     );

@@ -30,6 +30,9 @@ pub struct Filter<'a> {
     pub acked: Option<bool>,
     /// Only those nobody is told about for now, or without them.
     pub suppressed: Option<bool>,
+    /// Only those in downtime (closed ones: that opened in one), or only the
+    /// others.
+    pub in_downtime: Option<bool>,
     /// Only those open at some time in the last this many hours.
     pub hours: Option<i32>,
     /// Only this one.
@@ -107,6 +110,12 @@ pub struct Row {
     pub ack_seconds: Option<i64>,
     /// Nobody is told until then, when that is still to come.
     pub suppressed_until: Option<String>,
+    /// The downtime its host or service is in now, for an open one.
+    pub downtime_id: Option<i64>,
+    /// Until when.
+    pub downtime_until: Option<String>,
+    /// It opened in downtime.
+    pub opened_in_downtime: bool,
     /// Ticket at the service desk.
     pub ticket: Option<String>,
     /// Its address.
@@ -116,7 +125,8 @@ pub struct Row {
 }
 
 // $1 scope, $2 folder, $3 text, $4 open, $5 hosts, $6 service, $7 acked,
-// $8 suppressed, $9 hours, $10 id.
+// $8 suppressed, $9 hours, $10 id,
+// $11 in downtime.
 const WHERE: &str = "($1::bigint[] IS NULL OR h.folder_id = ANY($1))
       AND ($2::bigint IS NULL OR h.folder_id IN (SELECT id FROM below))
       AND ($3::text IS NULL OR h.name ILIKE $3 OR p.service ILIKE $3 OR p.trigger ILIKE $3
@@ -127,7 +137,10 @@ const WHERE: &str = "($1::bigint[] IS NULL OR h.folder_id = ANY($1))
       AND ($7::bool IS NULL OR (p.acked_at IS NOT NULL) = $7)
       AND ($8::bool IS NULL OR coalesce(p.suppressed_until > now(), false) = $8)
       AND ($9::int IS NULL OR p.closed_at IS NULL OR p.closed_at > now() - make_interval(hours => $9))
-      AND ($10::bigint IS NULL OR p.id = $10)";
+      AND ($10::bigint IS NULL OR p.id = $10)
+      AND ($11::bool IS NULL OR (CASE WHEN p.closed_at IS NULL
+                                      THEN downtime_at(p.host_id, p.service, now())
+                                      ELSE p.downtime_id END IS NOT NULL) = $11)";
 
 const FROM: &str = "problems p
      JOIN hosts h ON h.id = p.host_id
@@ -150,6 +163,7 @@ macro_rules! bound {
             .bind($f.suppressed)
             .bind($f.hours)
             .bind($f.id)
+            .bind($f.in_downtime)
     };
 }
 
@@ -176,8 +190,8 @@ pub async fn page(
         "WITH {PLACES}, page AS (
             SELECT row_number() OVER (ORDER BY {order}) AS n, p.id, p.host_id, h.name AS host,
                    pl.site_id, pl.site, s.id AS service_id, greatest({seconds}, 0)::bigint AS seconds
-            FROM {FROM} WHERE {WHERE} AND ($11::text[] IS NULL OR p.shown_severity = ANY($11))
-            ORDER BY {order} LIMIT $12 OFFSET $13
+            FROM {FROM} WHERE {WHERE} AND ($12::text[] IS NULL OR p.shown_severity = ANY($12))
+            ORDER BY {order} LIMIT $13 OFFSET $14
         )
         SELECT page.id, page.host_id, page.host, page.site_id, page.site, page.service_id, page.seconds,
                p.service, p.trigger, t.id AS trigger_id, coalesce(t.manual_close, false) AS manual_close,
@@ -193,11 +207,13 @@ pub async fn page(
                p.ack_stops_escalation, greatest(extract(epoch FROM p.acked_at - p.opened_at), 0)::bigint AS ack_seconds,
                CASE WHEN p.suppressed_until > now()
                     THEN to_char(p.suppressed_until AT TIME ZONE 'UTC', {TIME}) END AS suppressed_until,
-               p.ticket, p.ticket_url,
+               dt.id AS downtime_id, to_char(dt.ends_at AT TIME ZONE 'UTC', {TIME}) AS downtime_until,
+               p.downtime_id IS NOT NULL AS opened_in_downtime, p.ticket, p.ticket_url,
                (SELECT count(*) FROM problem_events e WHERE e.problem_id = p.id AND e.kind = 'comment') AS comments
         FROM page JOIN problems p ON p.id = page.id
         LEFT JOIN triggers t ON p.trigger <> '' AND t.host_id = p.host_id AND t.name = p.trigger
         LEFT JOIN check_status cs ON cs.host_id = p.host_id AND cs.service = p.service
+        LEFT JOIN downtimes dt ON p.closed_at IS NULL AND dt.id = downtime_at(p.host_id, p.service, now())
         ORDER BY page.n"
     );
     Ok(bound!(sqlx::query_as(AssertSqlSafe(sql)), f)
