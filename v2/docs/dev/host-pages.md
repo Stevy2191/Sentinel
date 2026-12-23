@@ -47,6 +47,15 @@ Secrets are never sent to the browser. The form says which are stored
 `status/Graph.tsx` draws one measurement with axes. A limit more than 1.6
 times above the highest value is left out, as it would press the line flat.
 
+## Triggers
+
+`host/TriggersTab.tsx` lists a host's triggers and `TriggerDialog.tsx` adds
+and changes one. While typing, each expression goes to
+`POST /hosts/{id}/triggers/check` after 400 ms; an answer is shown only
+while the text is still the one it was asked about. The same goes for a
+test. `GET /hosts/{id}/metrics` (at most 500) offers the names. Positions
+of mistakes count characters, not UTF-16 units: use `splitAt`.
+
 ## State history
 
 `log_state_change()` runs on `check_status` and adds a row to

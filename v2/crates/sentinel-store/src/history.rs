@@ -167,3 +167,34 @@ pub async fn config_changes(
     .fetch_all(&mut *conn)
     .await?)
 }
+
+/// Something a host's checks have measured, for writing trigger
+/// expressions.
+#[derive(Debug, Clone)]
+pub struct MeasuredMetric {
+    /// The service's name; `""` for the host check.
+    pub service: String,
+    /// Metric, e.g. `rtt_avg`.
+    pub metric: String,
+    /// Which one, when there are several; often `""`.
+    pub instance: String,
+    /// Unit.
+    pub unit: String,
+}
+
+/// What a host's checks measure, by service and name (at most `limit`).
+pub async fn metrics_of(
+    conn: &mut PgConnection,
+    host_id: i64,
+    limit: i64,
+) -> Result<Vec<MeasuredMetric>, StoreError> {
+    Ok(sqlx::query_as!(
+        MeasuredMetric,
+        "SELECT service, metric, instance, unit FROM series
+         WHERE host_id = $1 ORDER BY service, metric, instance LIMIT $2",
+        host_id,
+        limit
+    )
+    .fetch_all(&mut *conn)
+    .await?)
+}

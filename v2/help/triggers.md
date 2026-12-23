@@ -14,19 +14,22 @@ Open the host, then **Triggers**, then **Add trigger**:
 | --- | --- |
 | Name | Shown on the problem, for example `CPU busy`. Unique on the host |
 | Show under | The host itself, or one of its services. The problem is listed there, and a metric name without a host is looked up in that service first |
-| Expression | Opens the problem while true |
-| Recovery expression | Optional. Closes the problem when true. Without one, the problem closes when the expression is false |
+| Problem while this is true | The expression. Opens the problem while true |
+| Problem ends when this is true | The recovery expression, optional. Without one, the problem closes when the expression is false |
 | Severity | Information, Warning, Average (default), High or Disaster |
-| Enabled | Off stops the trigger without removing it |
+| Turned on | Off stops the trigger without removing it |
+
+Below the first expression are the names of everything measured on this
+host so far: click one to put it in the expression.
 
 As you type, Sentinel underlines a mistake and shows, for each metric,
-which check it will read. A metric marked **not found** has not been
-measured on this host yet: check the name, or wait for the first result.
+which check it will read. A metric listed under **Not measured here yet**
+may be misspelled, or its first result has not come in.
 
 ## Try it on the last 7 days
 
-Before you save, press **Test** to replay the expression (and recovery
-expression) over data already recorded on this host, up to 7 days back.
+Before you save, press **Test on the last 7 days** to replay the expression (and recovery
+expression) over data already recorded on this host.
 Sentinel shows each time it would have fired, what it saw when it opened,
 when and why it cleared, how long it would have been firing, and how long
 it could not tell for lack of data. A trigger that would have fired fifty
@@ -65,6 +68,11 @@ The problem opens above 90 % and stays open until the average drops
 below 70 %.
 
 ## Changing or removing a trigger
+
+The host's **Triggers** tab lists its triggers with what each one last saw:
+**Firing** (its problem is open), **Quiet**, **Unknown** (no data), **Off**,
+or **Pending** (not evaluated yet). Press **Change** to edit one or delete
+it. A service's page shows the triggers under that service too.
 
 - **Renaming** keeps the open problem and its history under the new name.
 - **Changing** the expression, the recovery expression or where it is
