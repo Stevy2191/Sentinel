@@ -51,6 +51,8 @@ clean them up. `crate::services` does both in one transaction. Never write
 | `host_settings` | Inherited settings overridden on a host | |
 | `host_pauses` | Every paused period, for availability (#30) | At most one open period per host |
 | `services` | One row per check: `kind`, `params`, sealed `secrets`, `state`; push checks also `push_token_hash` (SHA-256 of the URL token) and `push_last_at` ([push.md](push.md)) | Names are unique per host in any case. Same meaning of `state` as on hosts |
+| `triggers` | A trigger expression on a host: `service` it is shown under (`''` = the host), `name`, `expression`, optional `recovery`, `severity`, `enabled` ([triggers.md](triggers.md)) | Names unique per host in any case; removed with the host or the service it is shown under |
+| `trigger_state` | The last evaluation of each trigger: `firing`, `unknown`, `since`, `last_eval`, `output`, per-call `calls` (JSON) | Not configuration: cleared when the trigger changes |
 
 ### Tags, groups and rules
 

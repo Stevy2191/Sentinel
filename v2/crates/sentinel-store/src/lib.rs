@@ -28,6 +28,7 @@ pub mod settings;
 pub mod tags;
 #[doc(hidden)]
 pub mod testing;
+pub mod triggers;
 pub mod users;
 
 use sqlx::migrate::{MigrateError, Migrator};

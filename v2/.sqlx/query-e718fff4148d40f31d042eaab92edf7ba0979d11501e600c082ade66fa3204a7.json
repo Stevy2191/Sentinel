@@ -1,0 +1,20 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO trigger_state (trigger_id, firing, unknown, since, last_eval, output, calls)\n         VALUES ($1, $2, $3, to_timestamp($4::BIGINT), to_timestamp($5::BIGINT), $6, $7)\n         ON CONFLICT (trigger_id) DO UPDATE SET firing = EXCLUDED.firing, unknown = EXCLUDED.unknown,\n             since = EXCLUDED.since, last_eval = EXCLUDED.last_eval, output = EXCLUDED.output,\n             calls = EXCLUDED.calls",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Bool",
+        "Bool",
+        "Int8",
+        "Int8",
+        "Text",
+        "Jsonb"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "e718fff4148d40f31d042eaab92edf7ba0979d11501e600c082ade66fa3204a7"
+}

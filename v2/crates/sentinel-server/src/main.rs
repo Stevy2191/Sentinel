@@ -123,6 +123,7 @@ async fn main() -> anyhow::Result<()> {
     let push = sentinel_server::push::PushIntake::new(ingest.clone());
     let checks = if config.checks {
         sentinel_server::ingest::spawn_stale_sweep(store.clone());
+        sentinel_server::triggers::spawn_evaluator(store.clone());
         Some(sentinel_server::scheduler::Scheduler::start(
             store.clone(),
             settings.clone(),
@@ -131,7 +132,9 @@ async fn main() -> anyhow::Result<()> {
             sentinel_server::scheduler::SchedulerConfig::default(),
         ))
     } else {
-        tracing::warn!("SENTINEL_CHECKS is off: no checks run, and only push pings change states");
+        tracing::warn!(
+            "SENTINEL_CHECKS is off: no checks or triggers run, and only push pings change states"
+        );
         None
     };
     let state = AppState {

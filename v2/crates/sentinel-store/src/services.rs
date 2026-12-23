@@ -147,6 +147,14 @@ pub async fn rename_history(
     )
     .execute(&mut *conn)
     .await?;
+    sqlx::query!(
+        "UPDATE triggers SET service = $3 WHERE host_id = $1 AND service = $2",
+        host_id,
+        from,
+        to
+    )
+    .execute(&mut *conn)
+    .await?;
     Ok(())
 }
 

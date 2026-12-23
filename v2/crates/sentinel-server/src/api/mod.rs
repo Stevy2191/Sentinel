@@ -23,6 +23,7 @@ pub mod services;
 pub mod setup;
 pub mod tags;
 pub mod tokens;
+pub mod triggers;
 pub mod users;
 
 use std::path::PathBuf;
@@ -130,6 +131,12 @@ pub struct AppState {
         services::set_state,
         services::remove,
         services::new_push_token,
+        triggers::list,
+        triggers::create,
+        triggers::check,
+        triggers::read,
+        triggers::update,
+        triggers::remove,
         push::ping,
         setup::status,
         setup::account,
@@ -220,6 +227,13 @@ pub struct AppState {
         crate::services::CheckStatus,
         crate::services::PushInfo,
         crate::services::PushToken,
+        crate::triggers::TriggerView,
+        crate::triggers::TriggerStatus,
+        crate::triggers::TriggerInput,
+        crate::triggers::CheckRequest,
+        crate::triggers::CheckAnswer,
+        crate::triggers::ExprProblem,
+        crate::triggers::MetricFound,
         push::PingAnswer,
         crate::bulk::BulkEdit,
         crate::bulk::BulkResult,
@@ -304,6 +318,7 @@ pub struct AppState {
         (name = "folders", description = "Folders, sites and inherited settings"),
         (name = "hosts", description = "Hosts, their state and settings overridden on a host"),
         (name = "services", description = "The checks on a host: add, edit, pause and remove"),
+        (name = "triggers", description = "Expressions over metrics that open and close problems"),
         (name = "push", description = "Pings from cron jobs, backups and scripts to their push checks (no sign-in: the URL token is the credential)"),
         (name = "setup", description = "First-run setup"),
         (name = "users", description = "Users, roles, site scopes and invitations"),
@@ -329,8 +344,14 @@ pub fn routes() -> Router<AppState> {
         .route("/openapi.json", get(openapi_json))
         .nest("/auth", auth::routes())
         .nest("/folders", folders::routes())
-        .nest("/hosts", hosts::routes().merge(services::host_routes()))
+        .nest(
+            "/hosts",
+            hosts::routes()
+                .merge(services::host_routes())
+                .merge(triggers::host_routes()),
+        )
         .nest("/services", services::routes())
+        .nest("/triggers", triggers::routes())
         .nest("/push", push::routes())
         .nest("/setup", setup::routes())
         .nest("/users", users::user_routes())

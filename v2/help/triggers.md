@@ -1,0 +1,67 @@
+# Triggers
+
+A **trigger** is a [trigger expression](trigger-expressions.md) saved on a
+host. While the expression is true, the trigger has a problem open; when
+it stops being true, the problem closes. Use one when a threshold on a
+single check is not enough, for example "CPU averaged over 90 % for
+15 minutes".
+
+## Add a trigger
+
+Open the host, then **Triggers**, then **Add trigger**:
+
+| Field | What it does |
+| --- | --- |
+| Name | Shown on the problem, for example `CPU busy`. Unique on the host |
+| Show under | The host itself, or one of its services. The problem is listed there, and a metric name without a host is looked up in that service first |
+| Expression | Opens the problem while true |
+| Recovery expression | Optional. Closes the problem when true. Without one, the problem closes when the expression is false |
+| Severity | Information, Warning, Average (default), High or Disaster |
+| Enabled | Off stops the trigger without removing it |
+
+As you type, Sentinel underlines a mistake and shows, for each metric,
+which check it will read. A metric marked **not found** has not been
+measured on this host yet: check the name, or wait for the first result.
+
+## How it runs
+
+Sentinel evaluates every enabled trigger every 30 seconds. A trigger on a
+paused host or a paused service does not run.
+
+- **Fires:** a problem opens with the trigger's severity. Its text shows
+  each function's value, for example
+  `CPU busy: avg(cpu_util, 15m) = 93.2`.
+- **Still firing:** the problem's text keeps up with the values.
+- **Recovers:** the problem closes with the values that cleared it.
+- **No data:** nothing changes. The trigger shows **Unknown** until data
+  comes back, so a gap in data never opens or closes a problem by itself.
+  To alert on missing data, use `nodata()` in the expression.
+
+## Stop it flapping
+
+A value that hovers around the threshold opens and closes a problem over
+and over. Give the trigger a recovery expression with a lower threshold:
+
+```
+Expression:           avg(cpu_util, 5m) > 90
+Recovery expression:  avg(cpu_util, 5m) < 70
+```
+
+The problem opens above 90 % and stays open until the average drops
+below 70 %.
+
+## Changing or removing a trigger
+
+- **Renaming** keeps the open problem and its history under the new name.
+- **Changing** the expression, the recovery expression or where it is
+  shown, or turning it off, closes the open problem ("Trigger changed" or
+  "Trigger turned off"). The trigger is evaluated afresh on the next run.
+- **Removing** it closes the open problem ("Trigger removed").
+
+Every change is in the [audit log](audit-log.md).
+
+## Who can change triggers
+
+Anyone can see the triggers of the hosts they can see. Adding, changing
+and removing them needs the **Edit inventory** permission on the host
+(see [Users and roles](users-and-roles.md)).
