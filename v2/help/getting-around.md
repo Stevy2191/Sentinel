@@ -5,10 +5,12 @@ the top.
 
 ## The page list
 
-Pages are in groups: **Monitor** (what is happening), **Configure** (what
-Sentinel watches and how), **Admin** (people and the server) and **Help**.
-All groups are open. Click a group's name to fold it; Sentinel remembers
-that for you. You only see pages you are allowed to use; an administrator
+Pages are in groups: **Monitor** (what is happening), **Visualize**
+(dashboards), **Configure** (what Sentinel watches and how), **Alerting**
+(who hears about it), **Admin** (people and the server) and **Help**. A
+group's name is large, with an icon; its pages are indented under it. The
+icon of the group you are in is blue. All groups are open. Click a group's
+name to fold it; Sentinel remembers that for you. You only see pages you are allowed to use; an administrator
 can change your roles (see [Users and roles](users-and-roles.md)).
 
 On a phone or a narrow window, open the page list with the **☰** button.
