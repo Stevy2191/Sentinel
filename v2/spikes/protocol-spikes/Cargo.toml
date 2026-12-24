@@ -11,9 +11,10 @@ publish = false
 [dependencies]
 anyhow.workspace = true
 tokio.workspace = true
-async-snmp = "0.19"
+async-snmp.workspace = true
 mib-rs = "0.10"
 netflow_parser = "1"
+sentinel-simdevice.workspace = true
 
 [lints]
 workspace = true

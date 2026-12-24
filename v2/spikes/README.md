@@ -35,6 +35,51 @@ Notes for the build:
   `GetEach` workaround for Tripp Lite), and engine-ID discovery against
   real Cisco and FortiGate gear. Both belong in the phase 2 device tests.
 
+## async-snmp 0.20.0, second look (phase 3, A1): go
+
+Run date 2026-12-24, against `crates/sentinel-simdevice` and Net-SNMP 5.9.4's
+`snmpd`.
+
+```
+cargo run --release -p protocol-spikes --bin snmp_devices
+cargo run --release -p protocol-spikes --bin snmp_devices 127.0.0.1:11161   # and a real agent
+```
+
+The real agent needs these lines in `snmpd.conf` (made-up passwords):
+
+```
+agentAddress udp:127.0.0.1:11161
+createUser aes128 SHA-256 "authpass123" AES "privpass123"
+createUser aes256 SHA-512 "authpass123" AES-256 "privpass123"
+createUser aes256c SHA-512 "authpass123" AES-256-C "privpass123"
+rouser aes128 priv
+rouser aes256 priv
+rouser aes256c priv
+```
+
+| Check | Result |
+| --- | --- |
+| Agent that refuses a whole GET over one value | the request fails with `badValue at index 2`; asked one at a time, the rest answers |
+| Dead device, closed port, silent device | exactly timeout x (retries + 1): 1.0 s with no retry, 2.0 s with one. A closed port is not noticed sooner |
+| Wrong community | the same as no answer; nothing can tell the two apart |
+| SNMPv3, right sign-in | 4 to 7 ms including engine discovery, with SHA-512 and both kinds of AES-256 |
+| SNMPv3, unknown user or wrong password | times out, but the error says why ("unknown user name", "wrong digest") |
+| SNMPv3, wrong privacy password | times out with no hint |
+| SNMPv3, device wants privacy and gets none | `authorizationError` at once |
+| Restarted device, engine known from before | the first request after the restart works |
+| Contexts (`vlan-10`) | answered from that context |
+| 500 switches with 52 ports each, one UDP socket | 520,000 values, none lost, 0.31 s with 64 devices at once, 0.43 s with all 500 |
+
+Notes for the build:
+- Set the timeout and retries ourselves: `Retry::none()` or `fixed`.
+- Fall back to one value at a time when an answer has an error status, and
+  count any error status as "the device answers".
+- Say "wrong user or password" only when the timeout carries a rejection;
+  for v1 and v2c say "no answer, or a wrong community".
+- Share one socket and one engine cache between all devices; ask for a 4 MB
+  receive buffer.
+- Still to do: the same run against real gear.
+
 ## mib-rs 0.10.0: go
 
 | Check | Result |

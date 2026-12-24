@@ -102,6 +102,7 @@ Never run npm as root. Simulator for SNMP work: `deploy/snmpsim` (`SNMPSIM_VERSI
 | `.sqlx/` | Cached query metadata so builds need no database; commit it |
 | `scripts/` | `test-db.sh` (tests against a throwaway TimescaleDB), `demo.sh` (server with demo data) |
 | `help/` | Help articles (Markdown) for administrators and users; list each one in `help/index.json` or the web build fails |
+| `crates/sentinel-simdevice` | Simulated SNMP devices for tests, and the tool that records a real device without its private data (see `docs/dev/simulated-devices.md`) |
 | `crates/sentinel-loadtest` | Load test tool: synthetic targets, seeding, push senders, report (test servers only; see `docs/dev/load-test.md`) |
 | `crates/sentinel-agent` | Linux and Windows agent; footprint budget under 2 % CPU, 64 MB, ~10 MB binary |
 | `web/` | React UI (see `docs/dev/web.md`); pages listed in `web/src/app/pages.ts`, kit in `web/src/ui` |

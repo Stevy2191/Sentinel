@@ -165,8 +165,8 @@ article, loading, empty and error states, and a browser test.
 | ID | Task | Needs | Status |
 | --- | --- | --- | --- |
 | A0 | Copy the page designs from the canvas into `v2/docs/mockups/phase-3/`, names scrubbed; draw the ones that do not exist yet (see "Page designs") and show those to the owner before they are built | none | todo |
-| A1 | Second SNMP spike, on the current `async-snmp`: agents that refuse a whole GET over one value, engine-ID discovery and time window errors, contexts, a dead device's true timeout, 500 devices at once from one socket pool; then against the owner's homelab gear | none | todo |
-| A2 | Test devices: the simulator in CI, v1's recordings carried over, and a tool that records a real device and scrubs it (names, addresses, MACs, serials, descriptions, communities) with a check in CI that refuses private data | none | todo |
+| A1 | Second SNMP spike, on the current `async-snmp`: agents that refuse a whole GET over one value, engine-ID discovery and time window errors, contexts, a dead device's true timeout, 500 devices at once from one socket pool; then against the owner's homelab gear | none | done; the run on real gear is left |
+| A2 | Test devices: the simulator in CI, v1's recordings carried over, and a tool that records a real device and scrubs it (names, addresses, MACs, serials, descriptions, communities) with a check in CI that refuses private data | none | done |
 | A3 | LibreNMS device definitions: write down the license finding (see "LibreNMS definitions" below), then a one-time converter from their YAML to our profile format for the vendors we ship | C1 | todo |
 
 ### B. Engine
@@ -367,3 +367,10 @@ Work follows the suggested answer unless the owner says otherwise.
   check's status, as B3 assumes. `Layers::profile` in `folders/resolve.rs`
   waits for C1. The permission `devices.configure` says "from phase 3" in the
   app; writing to devices is phase 8, so B1 corrects the text.
+- **A1 (2026-12-24):** results in `spikes/README.md`. SNMPv3 can tell a wrong
+  user or password from no answer; a wrong community or privacy password
+  cannot be told apart from it. One socket is enough for 500 devices.
+- **A2 (2026-12-24):** simulated devices are `sentinel-simdevice`, plain Rust
+  in the test itself, so CI needs no container. A text column stays in a
+  recording only when it is listed (`scrub.rs`); give a vendor's own columns
+  with `--keep` after looking at them.

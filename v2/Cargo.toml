@@ -17,7 +17,10 @@ sentinel-probes = { path = "crates/sentinel-probes" }
 sentinel-notify = { path = "crates/sentinel-notify" }
 sentinel-tickets = { path = "crates/sentinel-tickets" }
 sentinel-nagios = { path = "crates/sentinel-nagios" }
+sentinel-simdevice = { path = "crates/sentinel-simdevice" }
 anyhow = "1"
+# Before 1.0 every minor version breaks something: pinned, and upgraded on purpose.
+async-snmp = "=0.20.0"
 thiserror = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
