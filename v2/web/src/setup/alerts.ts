@@ -33,6 +33,6 @@ export async function connect(kind: string, values: Record<string, string>, addr
 async function tellToo(id: number) {
   const action = (await api<Action[]>('GET', '/alert-actions')).find((a) => a.built_in)
   const [first, ...rest] = action?.steps ?? []
-  if (!action || !first || first.to.some((r) => r.kind === 'channel' && r.id === id)) return
+  if (!action || !first || first.kind !== 'send' || first.to.some((r) => r.kind === 'channel' && r.id === id)) return
   await api('PUT', `/alert-actions/${action.id}`, { ...inputOf(action), steps: [{ ...first, to: [...first.to, { kind: 'channel', id }] }, ...rest] })
 }

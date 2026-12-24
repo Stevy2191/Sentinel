@@ -29,6 +29,7 @@ import { kindDef, paramText } from '../service/kinds'
 import { useService, type Service } from '../service/service'
 import { CheckGraphs } from '../service/ServiceGraphs'
 import { SeverityBadge } from '../status/SeverityBadge'
+import { ticketText, useTicketState } from '../tickets/desk'
 import { Lasted } from '../time/Lasted'
 import { Time } from '../time/Time'
 import { Button, Card, buttonClass } from '../ui'
@@ -63,6 +64,7 @@ function Detail({ problem: p, title }: { problem: Problem; title: string }) {
   const services = useHostServices(p.host.id).data?.items
   const service = useService(p.service_id ?? 0, p.service_id !== null).data
   const open = !p.closed_at
+  const ticket = useTicketState(p.id).data
   useKeys(
     mayAct
       ? {
@@ -97,6 +99,7 @@ function Detail({ problem: p, title }: { problem: Problem; title: string }) {
               {p.suppressed_until ? <Button onClick={() => setAction('unsuppress')}>Stop suppressing</Button> : <Button onClick={() => setAction('suppress')}>Suppress</Button>}
             </>
           )}
+          {ticket?.can_open && <Button onClick={() => setAction('open_ticket')}>Open ticket</Button>}
           <Button onClick={() => setAction('ticket')}>{p.ticket ? 'Edit ticket' : 'Add ticket'}</Button>
           {open && <Button onClick={() => setAction('downtime')}>Plan downtime</Button>}
           {open && p.manual_close && <Button onClick={() => setAction('close')}>Close</Button>}
@@ -200,6 +203,7 @@ function WhatHappened({ problem: p, host, service }: { problem: Problem; host: H
 
 function Status({ problem: p }: { problem: Problem }) {
   const events = useEvents(p.id).data
+  const desk = useTicketState(p.id).data?.ticket
   const alerts = useProblemAlerts(p.id).data
   const mayLog = canEverywhere(useMe(), 'settings.manage')
   const said = p.acknowledged && events?.filter((e) => e.kind === 'acknowledged').at(-1)?.text
@@ -259,14 +263,21 @@ function Status({ problem: p }: { problem: Problem }) {
           ['Severity', p.check_severity && <>Set by hand; the check says <SeverityBadge severity={p.check_severity} /></>],
           [
             'Ticket',
-            p.ticket &&
-              (p.ticket.url ? (
-                <a href={p.ticket.url} target="_blank" rel="noopener noreferrer" className="text-brand hover:underline">
-                  {p.ticket.number} <span aria-hidden>↗</span>
-                </a>
-              ) : (
-                p.ticket.number
-              )),
+            p.ticket ? (
+              <>
+                {p.ticket.url ? (
+                  <a href={p.ticket.url} target="_blank" rel="noopener noreferrer" className="text-brand hover:underline">
+                    {p.ticket.number} <span aria-hidden>↗</span>
+                  </a>
+                ) : (
+                  p.ticket.number
+                )}
+                {desk && ` · ${ticketText(desk)}`}
+                {desk?.waits_for_fix && <span className="block text-muted">Waits for a comment with “This fixed it”</span>}
+              </>
+            ) : (
+              desk?.state === 'new' && 'Being opened…'
+            ),
           ],
           ['Times fired', p.times_fired],
           ['Last 7 days', p.fired_7d > 1 && `Happened ${p.fired_7d} times`],

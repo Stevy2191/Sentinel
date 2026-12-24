@@ -132,19 +132,51 @@ pub struct Send {
     pub when_acknowledged: bool,
 }
 
+/// Opens a ticket at the service desk, unless the problem has one. The
+/// ticket hears of everything else by itself.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct OpenTicket {
+    /// This long after people should first hear of the problem.
+    #[serde(default)]
+    pub after_minutes: u32,
+    /// Also while the problem is acknowledged.
+    #[serde(default = "yes")]
+    pub when_acknowledged: bool,
+}
+
 /// What is done, and when.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Step {
     /// Sends a message.
     Send(Send),
+    /// Opens a ticket.
+    Ticket(OpenTicket),
 }
 
 impl Step {
-    /// What it sends.
-    pub fn send(&self) -> &Send {
-        let Self::Send(s) = self;
-        s
+    /// What it sends, if it does.
+    pub fn send(&self) -> Option<&Send> {
+        match self {
+            Self::Send(s) => Some(s),
+            Self::Ticket(_) => None,
+        }
+    }
+
+    /// This long after people should first hear of the problem.
+    pub fn after_minutes(&self) -> u32 {
+        match self {
+            Self::Send(s) => s.after_minutes,
+            Self::Ticket(t) => t.after_minutes,
+        }
+    }
+
+    /// Also while the problem is acknowledged.
+    pub fn when_acknowledged(&self) -> bool {
+        match self {
+            Self::Send(s) => s.when_acknowledged,
+            Self::Ticket(t) => t.when_acknowledged,
+        }
     }
 }
 
@@ -280,7 +312,7 @@ fn glob(pattern: &str, text: &str) -> bool {
 }
 
 impl Condition {
-    fn holds(&self, s: &Subject<'_>) -> bool {
+    pub(super) fn holds(&self, s: &Subject<'_>) -> bool {
         let is = match &self.is {
             ConditionKind::Severity { at_least } => rank(s.severity) >= rank(at_least),
             ConditionKind::Folder { ids } => {
@@ -306,7 +338,7 @@ impl Condition {
         is != self.not
     }
 
-    fn needs_facts(&self) -> bool {
+    pub(super) fn needs_facts(&self) -> bool {
         matches!(
             self.is,
             ConditionKind::Folder { .. } | ConditionKind::HostGroup { .. } | ConditionKind::Tag { .. }
@@ -494,7 +526,13 @@ impl Known {
     }
 
     /// What is wrong with a step. `people`: accounts that exist.
-    fn step(&self, s: &Send, people: &BTreeSet<i64>) -> Result<(), &'static str> {
+    fn step(&self, s: &Step, people: &BTreeSet<i64>) -> Result<(), &'static str> {
+        if s.after_minutes() > YEAR {
+            return Err("Start within a year.");
+        }
+        let Some(s) = s.send() else {
+            return Ok(());
+        };
         if s.to.is_empty() || s.to.len() > MAX_IDS {
             return Err("Choose who is told.");
         }
@@ -517,9 +555,6 @@ impl Known {
         if !s.channel_ids.iter().all(|c| self.channels.contains(c)) {
             return Err("A channel was not found.");
         }
-        if s.after_minutes > YEAR {
-            return Err("Start within a year.");
-        }
         match (s.repeat_minutes, s.repeat_times) {
             (None, Some(_)) => Err("Say after how many minutes it is repeated."),
             (Some(m), _) if !(MIN_REPEAT..=YEAR).contains(&m) => Err("Repeat after 5 minutes or more."),
@@ -527,6 +562,14 @@ impl Known {
             _ => Ok(()),
         }
     }
+}
+
+/// Tidies one condition; what is wrong with it otherwise.
+pub(crate) async fn check_condition(
+    conn: &mut PgConnection,
+    c: &mut Condition,
+) -> Result<Result<(), &'static str>, StoreError> {
+    Ok(Known::load(conn).await?.condition(c))
 }
 
 /// Trims and checks; a map of what is wrong otherwise.
@@ -569,7 +612,7 @@ pub(super) async fn check(conn: &mut PgConnection, input: &ActionInput) -> Resul
     }
     let mut people = BTreeSet::new();
     for s in a.steps.iter().take(MAX) {
-        for to in &s.send().to {
+        for to in s.send().iter().flat_map(|s| &s.to) {
             if let Recipient::User { id } = to
                 && users::get(conn, *id).await?.is_some()
             {
@@ -578,7 +621,7 @@ pub(super) async fn check(conn: &mut PgConnection, input: &ActionInput) -> Resul
         }
     }
     for s in a.steps.iter().take(MAX) {
-        if let Err(why) = known.step(s.send(), &people) {
+        if let Err(why) = known.step(s, &people) {
             e.insert("steps".to_owned(), why.to_owned());
         }
     }
@@ -817,8 +860,20 @@ pub enum Uses {
     OnlyBy(i64),
 }
 
-/// For the audit log: everything in words, with the names of today.
-async fn recorded(conn: &mut PgConnection, a: &ActionInput) -> Result<Value, StoreError> {
+/// Names for ids.
+fn names(map: &HashMap<i64, String>, ids: &[i64]) -> String {
+    ids.iter()
+        .map(|i| {
+            map.get(i)
+                .cloned()
+                .unwrap_or_else(|| "something deleted".to_owned())
+        })
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+/// Conditions in words, with the names of today.
+pub(crate) async fn in_words(conn: &mut PgConnection, all: &[Condition]) -> Result<Vec<String>, StoreError> {
     let folders: HashMap<i64, String> = folders::list(conn)
         .await?
         .into_iter()
@@ -839,29 +894,9 @@ async fn recorded(conn: &mut PgConnection, a: &ActionInput) -> Result<Value, Sto
         .into_iter()
         .map(|x| (x.id, x.name))
         .collect();
-    let teams: HashMap<i64, String> = user_groups::list(conn)
-        .await?
-        .into_iter()
-        .map(|x| (x.id, x.name))
-        .collect();
-    let channels: HashMap<i64, String> = store::channels(conn)
-        .await?
-        .into_iter()
-        .map(|x| (x.id, x.name))
-        .collect();
     let catalog = Catalog::load(conn).await?;
-    let names = |map: &HashMap<i64, String>, ids: &[i64]| {
-        ids.iter()
-            .map(|i| {
-                map.get(i)
-                    .cloned()
-                    .unwrap_or_else(|| "something deleted".to_owned())
-            })
-            .collect::<Vec<_>>()
-            .join(", ")
-    };
     let mut conditions = Vec::new();
-    for c in &a.conditions {
+    for c in all {
         let text = match &c.is {
             ConditionKind::Severity { at_least } => format!("severity at least {at_least}"),
             ConditionKind::Folder { ids } => format!("in {}", names(&folders, ids)),
@@ -880,8 +915,33 @@ async fn recorded(conn: &mut PgConnection, a: &ActionInput) -> Result<Value, Sto
         };
         conditions.push(if c.not { format!("not {text}") } else { text });
     }
+    Ok(conditions)
+}
+
+/// For the audit log: everything in words, with the names of today.
+async fn recorded(conn: &mut PgConnection, a: &ActionInput) -> Result<Value, StoreError> {
+    let teams: HashMap<i64, String> = user_groups::list(conn)
+        .await?
+        .into_iter()
+        .map(|x| (x.id, x.name))
+        .collect();
+    let channels: HashMap<i64, String> = store::channels(conn)
+        .await?
+        .into_iter()
+        .map(|x| (x.id, x.name))
+        .collect();
+    let conditions = in_words(conn, &a.conditions).await?;
     let mut steps = Vec::new();
-    for s in a.steps.iter().map(Step::send) {
+    for step in &a.steps {
+        let Some(s) = step.send() else {
+            let also = if step.when_acknowledged() {
+                ""
+            } else {
+                ", unless acknowledged"
+            };
+            steps.push(format!("after {} min open a ticket{also}", step.after_minutes()));
+            continue;
+        };
         let mut to = Vec::new();
         for r in &s.to {
             to.push(match r {

@@ -20,12 +20,14 @@ started more than 27 days ago.
 ## Working on it
 
 The buttons at the top do the same as [in the list](problems.md): take the
-problem, change its severity, suppress it, or note its ticket. **Close** is
-there only for triggers that allow closing by hand.
+problem, change its severity, suppress it, or note its ticket. **Open
+ticket** is there when Sentinel can open one in [Zoho Desk](zoho-desk.md).
+**Close** is there only for triggers that allow closing by hand.
 
 Write what you find under the timeline and press **Post**. You can still add
 comments and a ticket after the problem is over, so the next person sees how
-it was solved.
+it was solved. Tick **This fixed it** when it did: the ticket's report quotes
+it.
 
 You need the **Work on problems** permission for the host. Without it you
 can read the page, but the buttons are not there.

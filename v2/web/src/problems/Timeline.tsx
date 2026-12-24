@@ -4,7 +4,7 @@ import { api } from '../api/client'
 import { ErrorState } from '../feedback/ErrorState'
 import { FormError } from '../feedback/FormError'
 import { Time } from '../time/Time'
-import { Button, Card, Pager, ScrollBox, cx } from '../ui'
+import { Button, Card, Checkbox, Pager, ScrollBox, cx } from '../ui'
 import { eventTitle, type ActionResult, type ProblemEvent } from './problems'
 import { useEvents } from './events'
 
@@ -73,10 +73,12 @@ function Event({ event: e }: { event: ProblemEvent }) {
 function CommentBox({ problem, input }: { problem: number; input: RefObject<HTMLInputElement> }) {
   const client = useQueryClient()
   const [note, setNote] = useState('')
+  const [fixed, setFixed] = useState(false)
   const post = useMutation({
-    mutationFn: () => api<ActionResult>('POST', '/problems/actions', { ids: [problem], action: 'comment', note: note.trim() }),
+    mutationFn: () => api<ActionResult>('POST', '/problems/actions', { ids: [problem], action: 'comment', note: note.trim(), fixed }),
     onSuccess: () => {
       setNote('')
+      setFixed(false)
       return client.invalidateQueries({ queryKey: ['problems'] })
     },
   })
@@ -102,6 +104,7 @@ function CommentBox({ problem, input }: { problem: number; input: RefObject<HTML
           Post
         </Button>
       </div>
+      <Checkbox label="This fixed it" checked={fixed} onChange={(e) => setFixed(e.target.checked)} />
       <FormError error={post.error} />
     </form>
   )

@@ -49,6 +49,9 @@ describe('problems', () => {
     expect(event('unacknowledged')).toBe('Acknowledgement ended: the state changed')
     expect(event('unsuppressed', 'alex')).toBe('No longer suppressed, by alex')
     expect(event('ticket', 'alex', { ticket: null })).toBe('Ticket removed by alex')
+    expect(event('ticket', null, { ticket: '101', closed: true })).toBe('Ticket 101 was closed at the service desk')
+    expect(event('ticket', null, { ticket: null, failed: true })).toBe('A ticket could not be opened')
+    expect(event('comment', 'alex', { fixed: true })).toBe('What fixed it, by alex')
     expect(event('symptom', null, { problem: 3, host: 'core-sw-01' })).toBe('Caused by a problem on core-sw-01')
     const alex = { name: 'Alex', channels: ['Email', 'Teams'] }
     expect(event('alert', null, { action: 'Tell the team', step: 1, times: 3, people: [alex] })).toBe('Tell the team told Alex (Email, Teams), 3 times')

@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE tickets SET subject = $2, department = $3,\n                tried_from = CASE WHEN $4 THEN now() END WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text",
+        "Text",
+        "Bool"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "e623e9d9d93821261fc2cb44abd05b535cd9268b9ba79edb20761c849b84ec4f"
+}

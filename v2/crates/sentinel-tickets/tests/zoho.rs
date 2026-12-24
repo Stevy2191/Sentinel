@@ -165,6 +165,7 @@ fn new_ticket() -> NewTicket {
         route: Route {
             department: "11".to_owned(),
             assignee: Some("55".to_owned()),
+            category: Some("Network".to_owned()),
         },
     }
 }
@@ -231,7 +232,7 @@ async fn a_ticket_from_open_to_closed() -> Fallible {
         json!({
             "subject": "[Sentinel test] core-sw-01 is down",
             "description": "Since 14:05<br>Name: &lt;b&gt;uplink&lt;/b&gt;<br><br><a href=\"https://sentinel.example.org/problems/1\">https://sentinel.example.org/problems/1</a>",
-            "departmentId": "11", "assigneeId": "55", "priority": "High", "status": "Open",
+            "departmentId": "11", "assigneeId": "55", "category": "Network", "priority": "High", "status": "Open",
             "contact": { "lastName": "Sentinel", "email": "sentinel@example.org" },
         })
     );
@@ -264,9 +265,9 @@ async fn an_expired_token_is_replaced_once() -> Fallible {
         fake.lines()?,
         [
             TOKEN,
-            "GET /api/v1/tickets/9001",
+            "GET /api/v1/tickets/9001?include=assignee",
             TOKEN,
-            "GET /api/v1/tickets/9001"
+            "GET /api/v1/tickets/9001?include=assignee"
         ]
     );
     assert!(seen[3].head.contains("access-1-token"));
@@ -403,7 +404,7 @@ async fn refusals_are_explained_and_ids_checked() -> Fallible {
             "422 No",
             r#"{"errorCode":"INVALID_DATA","message":"The data is invalid","errors":[{"fieldName":"/departmentId","errorType":"invalid"}]}"#.to_owned(),
         ),
-        "GET /api/v1/tickets/1" => ("403 No", r#"{"errorCode":"SCOPE_MISMATCH","message":"x"}"#.to_owned()),
+        "GET /api/v1/tickets/1?include=assignee" => ("403 No", r#"{"errorCode":"SCOPE_MISMATCH","message":"x"}"#.to_owned()),
         _ => ("429 Slow", r#"{"errorCode":"THRESHOLD_EXCEEDED","message":"Too many"}"#.to_owned()),
     })
     .await?;
@@ -420,5 +421,31 @@ async fn refusals_are_explained_and_ids_checked() -> Fallible {
     let e = error(desk.get("1/../../agents").await)?;
     assert_eq!(e.retry, Retry::No);
     assert_eq!(fake.seen()?.len(), before);
+    Ok(())
+}
+
+#[tokio::test]
+async fn comments_come_oldest_first_as_plain_text() -> Fallible {
+    let fake = Fake::start(|r, n| match r.line.as_str() {
+        TOKEN => token(n),
+        "GET /api/v1/tickets/9001/comments?sortBy=-commentedTime&include=plainText&limit=100" => (
+            "200 OK",
+            json!({ "data": [
+                { "id": "2", "content": "<div>New <b>power</b> supply</div>", "contentType": "html",
+                  "commenter": { "firstName": "Dana", "lastName": "Lee" } },
+                { "id": "1", "content": "On my way", "contentType": "plainText",
+                  "commenter": { "firstName": "Alex", "lastName": "Morgan" } },
+            ] })
+            .to_string(),
+        ),
+        _ => ("404 No", String::new()),
+    })
+    .await?;
+    let all = fake.desk()?.comments("9001").await?;
+    let texts: Vec<_> = all.iter().map(|c| (c.author.as_str(), c.text.as_str())).collect();
+    assert_eq!(
+        texts,
+        [("Alex Morgan", "On my way"), ("Dana Lee", "New power supply")]
+    );
     Ok(())
 }

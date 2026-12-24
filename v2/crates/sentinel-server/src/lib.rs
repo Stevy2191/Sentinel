@@ -39,6 +39,7 @@ pub mod services;
 pub mod settings;
 pub mod setup;
 pub mod tags;
+pub mod tickets;
 pub mod time_periods;
 pub mod triggers;
 pub mod user_groups;

@@ -36,6 +36,7 @@ use crate::host_groups::{HostFacts, HostGroups};
 use crate::ingest::rfc3339;
 use crate::mail::Mailer;
 use crate::settings::{SettingDef, Settings};
+use crate::tickets::{self, DeskSettings, Place, Started};
 
 /// How often [`tick`] and [`deliver::send_due`] run.
 const TICK: Duration = Duration::from_secs(5);
@@ -410,10 +411,7 @@ async fn one(conn: &mut PgConnection, w: &mut World, id: i64, now: i64) -> Resul
                 .action
                 .steps
                 .iter()
-                .map(|s| {
-                    let s = s.send();
-                    (now + i64::from(s.after_minutes) * 60, s.when_acknowledged)
-                })
+                .map(|s| (now + i64::from(s.after_minutes()) * 60, s.when_acknowledged()))
                 .collect();
             store::start(conn, id, a.id, now, &steps).await?;
         }
@@ -438,7 +436,6 @@ async fn one(conn: &mut PgConnection, w: &mut World, id: i64, now: i64) -> Resul
         let Some(s) = usize::try_from(step.step)
             .ok()
             .and_then(|i| a.action.steps.get(i))
-            .map(actions::Step::send)
         else {
             // The action has fewer steps now.
             store::step_done(conn, step.escalation_id, step.step, None).await?;
@@ -448,6 +445,13 @@ async fn one(conn: &mut PgConnection, w: &mut World, id: i64, now: i64) -> Resul
         if !w.matches(&a, &p) {
             continue;
         }
+        let Some(s) = s.send() else {
+            if due {
+                open_ticket(conn, &p, &a, step.step).await?;
+                store::step_done(conn, step.escalation_id, step.step, None).await?;
+            }
+            continue;
+        };
         let (mut to, why) = w.reached(conn, s, &p).await?;
         if catch_up {
             to.retain(|m| !told.contains(&m.id));
@@ -490,6 +494,55 @@ async fn one(conn: &mut PgConnection, w: &mut World, id: i64, now: i64) -> Resul
         store::step_done(conn, step.escalation_id, step.step, next).await?;
     }
     Ok(out.queued)
+}
+
+/// The step that opens a ticket. The timeline hears of the ticket when it is
+/// there; here only why there will be none.
+async fn open_ticket(conn: &mut PgConnection, p: &Problem, a: &Ready, step: i32) -> Result<(), StoreError> {
+    if let Started::NotReady(why) = tickets::start(conn, p.id).await? {
+        let detail = json!({"action": a.action.name, "step": step + 1, "times": 1, "people": [],
+                            "ticket": true, "reason": why});
+        problems::add_event(conn, p.id, "alert", None, "", &detail).await?;
+    }
+    Ok(())
+}
+
+/// The hosts a problem cuts off, whoever may see them.
+pub(crate) async fn cut_off_by(conn: &mut PgConnection, p: &Problem) -> Result<Vec<String>, StoreError> {
+    if p.closed_at.is_some() || !p.service.is_empty() || !p.trigger.is_empty() {
+        return Ok(Vec::new());
+    }
+    let links = host_parents::links(conn).await?;
+    Ok(behind::cut_off(&links, p.host_id, p.opened_at)
+        .into_iter()
+        .filter_map(|i| links.get(i).map(|l| l.host.clone()))
+        .collect())
+}
+
+/// Where the ticket of a problem goes.
+pub(crate) async fn where_to(
+    conn: &mut PgConnection,
+    p: &Problem,
+    set: &DeskSettings,
+) -> Result<Option<Place>, StoreError> {
+    let facts = if set.routes.iter().any(|r| r.when.needs_facts()) {
+        HostGroups::facts(conn)
+            .await
+            .map_err(|e| StoreError::Query(sqlx::Error::Protocol(e.to_string())))?
+    } else {
+        HashMap::new()
+    };
+    let subject = Subject {
+        host_id: p.host_id,
+        service: &p.service,
+        trigger: &p.trigger,
+        severity: &p.severity,
+        output: &p.output,
+        facts: facts.get(&p.host_id),
+        periods: &BTreeSet::new(),
+    };
+    let route = set.routes.iter().find(|r| r.when.holds(&subject));
+    Ok(route.map(|r| r.to.clone()).or_else(|| set.otherwise.clone()))
 }
 
 /// Whether an update says that the problem got worse. Pure.

@@ -3405,6 +3405,7 @@ dependencies = [
  "sentinel-probes",
  "sentinel-state",
  "sentinel-store",
+ "sentinel-tickets",
  "serde",
  "serde_json",
  "sha1",
