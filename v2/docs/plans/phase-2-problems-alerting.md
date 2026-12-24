@@ -141,7 +141,7 @@ Statuses: `todo`, `in progress (PR #n)`, `done`, `dropped (reason)`.
 | E8 | Delivery log page: every send with action, step, channel, recipient, outcome and error | Delivery log | D1 | todo |
 | E9 | Getting started: the "Set up alerts" step, and first-run setup step 4 (alerts) | First-run setup | D4, E6 | todo |
 | E10 | Surveillance (TV wall) dashboard, built in: sites or groups by category (Network, Servers, Power, Websites), worst state per cell; TV mode | Dashboards: Surveillance | E3 | todo |
-| E11 | Keyboard: `a` acknowledge, `d` downtime, `c` comment, `j`/`k` to move in lists (Should) | none | E2 | todo |
+| E11 | Keyboard: `a` acknowledge, `d` downtime, `c` comment, `j`/`k` to move in lists (Should) | none | E2 | done |
 
 ### F. Sign-in, configuration safety, Help
 

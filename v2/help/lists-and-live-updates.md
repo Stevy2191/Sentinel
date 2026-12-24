@@ -54,6 +54,16 @@ a time; use **Next** for more.
 The filters are in the page's address. Bookmark it, or send it to a
 colleague; they see the same list, limited to the sites they have access to.
 
+## With the keyboard
+
+| Key | Does |
+| --- | --- |
+| **j**, **k** | Next and previous row |
+| **Enter** | Opens the row |
+| **Space** | Selects it |
+| **a**, **c**, **d** | In [Problems](problems.md) and on a problem: acknowledge, comment, plan downtime |
+| **/** | Search |
+
 ## Doing something with the list
 
 - Click a host's **address** to open the device's own web page in a new

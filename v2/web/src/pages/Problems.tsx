@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react'
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router'
 import { api } from '../api/client'
+import { focusedRow, useKeys } from '../app/keys'
 import { PageHeader } from '../app/PageHeader'
 import { can, useMe } from '../auth/session'
 import { MOST, problemTargets } from '../downtime/downtime'
@@ -59,7 +60,7 @@ const COLUMNS: DataColumn<Problem>[] = [
     ),
   },
   { key: 'site', header: 'Site', render: (p) => p.site?.name ?? '—' },
-  { key: 'problem', header: 'Problem', fixed: true, className: 'w-full', render: (p) => <What problem={p} /> },
+  { key: 'problem', header: 'Problem', opens: true, fixed: true, className: 'w-full', render: (p) => <What problem={p} /> },
   { key: 'times_fired', header: 'Times fired', render: (p) => <span className="tabular-nums">{p.times_fired.toLocaleString('en-US')}</span> },
   { key: 'ack', header: 'Ack', render: (p) => <Ack of={p} /> },
   { key: 'duration', header: 'Duration', sortable: true, render: (p) => <Lasted from={p.opened_at} to={p.closed_at} /> },
@@ -143,6 +144,14 @@ export function Problems() {
   })
   const f = state.filters
   const onPage = problems.data?.items.filter((p) => selected.has(p.id)) ?? []
+  /** On the selected problems, or else the row the keyboard is on. */
+  const act = (what: ProblemAction | 'downtime') => () => {
+    const row = focusedRow()
+    if (nothing && row === null) return
+    if (nothing && row !== null) setSelected(new Set([row]))
+    if (!tooMany && (what !== 'downtime' || nothing || canPlan)) setAction(what)
+  }
+  useKeys(mayAct ? { a: act('acknowledge'), c: act('comment'), d: act('downtime') } : {})
   const canPlan = onPage.length === selected.size && onPage.length <= MOST
   const current = useMemo(() => writeList(state).toString(), [state])
   const filtered = Object.values(f).some(Boolean)

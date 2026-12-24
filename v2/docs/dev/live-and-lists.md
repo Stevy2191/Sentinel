@@ -84,3 +84,9 @@ is how the browser tests make a host go down.
 
 Host and service pages (where names will lead) come with E5 and E6. Views are personal;
 sharing one is sending its address.
+
+## Keyboard
+
+`useKeys` (`app/keys.ts`) runs single-letter shortcuts, never while someone
+types or a dialog is open. `DataTable` moves the focus between rows with
+`j` and `k`; `focusedRow()` tells a page which one it is.

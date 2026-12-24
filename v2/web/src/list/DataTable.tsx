@@ -1,4 +1,5 @@
-import { Fragment, type ReactNode } from 'react'
+import { Fragment, useRef, type ReactNode } from 'react'
+import { useKeys } from '../app/keys'
 import { ErrorState } from '../feedback/ErrorState'
 import { Button, Checkbox, Popover, cx, type SortState } from '../ui'
 import { PAGE_SIZE } from './list-state'
@@ -12,6 +13,8 @@ export interface DataColumn<T> {
   sortable?: boolean
   /** Always shown. */
   fixed?: boolean
+  /** Its link is what Enter opens; else the row's first link. */
+  opens?: boolean
   /** Tailwind classes for the cells, such as a width. */
   className?: string
 }
@@ -133,6 +136,17 @@ function Rows<T>({ columns, rows, rowKey, label, sort, onSort, groupOf, selectio
     }
     selection?.onChange(next)
   }
+  const body = useRef<HTMLTableSectionElement>(null)
+  const move = (by: 1 | -1) => {
+    const all = [...(body.current?.querySelectorAll<HTMLElement>('tr[data-row]') ?? [])]
+    const at = all.findIndex((r) => r.contains(document.activeElement))
+    const next = all[at < 0 ? 0 : Math.max(0, Math.min(all.length - 1, at + by))]
+    next?.focus()
+  }
+  useKeys({
+    j: () => move(1),
+    k: () => move(-1),
+  })
   return (
     <table className="w-full border-collapse text-sm" aria-label={label}>
       <thead className="sticky top-0 z-10 bg-raised">
@@ -175,12 +189,24 @@ function Rows<T>({ columns, rows, rowKey, label, sort, onSort, groupOf, selectio
           })}
         </tr>
       </thead>
-      <tbody>
+      <tbody ref={body}>
         {rows
           ? rows.map((row, i) => (
               <Fragment key={rowKey(row)}>
               {groupOf && <GroupRow group={groupOf(row)} above={i > 0 ? groupOf(rows[i - 1]!) : undefined} span={columns.length + (selection ? 1 : 0)} />}
-              <tr className={cx('border-b border-line/60 hover:bg-raised/40', selection?.selected.has(rowKey(row)) && 'bg-nav-active/30')}>
+              <tr
+                data-row={rowKey(row)}
+                tabIndex={-1}
+                onKeyDown={(e) => {
+                  if (e.target !== e.currentTarget) return
+                  if (e.key === 'Enter') (e.currentTarget.querySelector<HTMLElement>('[data-open] a') ?? e.currentTarget.querySelector<HTMLElement>('a'))?.click()
+                  if (e.key === ' ' && selection) {
+                    e.preventDefault()
+                    pick([rowKey(row)], !selection.selected.has(rowKey(row)))
+                  }
+                }}
+                className={cx('scroll-mt-12 border-b border-line/60 hover:bg-raised/40 focus:outline-2 focus:-outline-offset-2 focus:outline-brand', selection?.selected.has(rowKey(row)) && 'bg-nav-active/30')}
+              >
                 {selection && (
                   <td className="pl-4">
                     <input
@@ -193,7 +219,7 @@ function Rows<T>({ columns, rows, rowKey, label, sort, onSort, groupOf, selectio
                   </td>
                 )}
                 {columns.map((c) => (
-                  <td key={c.key} className={cx('px-3 py-2 xl:px-4', c.className)}>
+                  <td key={c.key} data-open={c.opens || undefined} className={cx('px-3 py-2 xl:px-4', c.className)}>
                     {c.render(row)}
                   </td>
                 ))}

@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query'
 import { Link, useParams } from 'react-router'
 import { api } from '../api/client'
 import { useCrumb } from '../app/crumb'
+import { useKeys } from '../app/keys'
 import { usePageTitle } from '../app/page-title'
 import { can, useMe } from '../auth/session'
 import { problemTargets } from '../downtime/downtime'
@@ -58,6 +59,15 @@ function Detail({ problem: p, title }: { problem: Problem; title: string }) {
   const services = useHostServices(p.host.id).data?.items
   const service = useService(p.service_id ?? 0, p.service_id !== null).data
   const open = !p.closed_at
+  useKeys(
+    mayAct
+      ? {
+          a: open && !p.acknowledged ? () => setAction('acknowledge') : undefined,
+          c: () => comment.current?.focus(),
+          d: open ? () => setAction('downtime') : undefined,
+        }
+      : {},
+  )
   const trouble = { from: Date.parse(p.opened_at) / 1000, to: p.closed_at ? Date.parse(p.closed_at) / 1000 : undefined }
   return (
     <div className="grid gap-5">
