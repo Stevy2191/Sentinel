@@ -21,6 +21,11 @@ changes, Sentinel asks first.
 Your name, email and role are changed by an administrator (see
 [Users, roles and sites](users-and-roles.md)).
 
+## How you get alerted
+
+Where alerts reach you, for which severities and when; see
+[Alerts](alerts.md#how-you-are-reached). **Test** sends a message there.
+
 ## Password
 
 **Change** asks for your current password. You stay signed in here and are
