@@ -2,7 +2,8 @@
 //!
 //! - Redirects are never followed. A followed redirect can carry a token to
 //!   another host, and turns a POST into a GET that looks like success.
-//! - 10 seconds from start to finish, at most 64 KiB of the answer read.
+//! - 10 seconds from start to finish, at most 64 KiB of the answer read
+//!   (more for systems that answer with long lists).
 //! - Tokens only go over https (or to this same machine).
 //! - Secrets, and the address itself (for Teams it *is* the secret), are
 //!   taken out of answers and errors, since both end up in the delivery log.
@@ -82,7 +83,7 @@ impl SendError {
 pub struct Answer {
     /// HTTP status.
     pub status: u16,
-    /// The body, up to [`BODY_LIMIT`]. Not cleaned: may hold secrets.
+    /// The body, up to the limit. Not cleaned: may hold secrets.
     pub body: Vec<u8>,
     /// The start of the body, safe to log.
     pub log: String,
@@ -158,6 +159,7 @@ pub(crate) fn basic(user: &str, password: &str) -> Result<HeaderValue, Invalid> 
 #[derive(Debug, Clone)]
 pub struct Outbound {
     client: Client,
+    body_limit: usize,
 }
 
 impl Outbound {
@@ -174,7 +176,17 @@ impl Outbound {
             .pool_idle_timeout(Duration::from_secs(30))
             .build()
             .map_err(|e| SendError::not_sent(format!("Setting up HTTP failed: {e}.")))?;
-        Ok(Self { client })
+        Ok(Self {
+            client,
+            body_limit: BODY_LIMIT,
+        })
+    }
+
+    /// The same, but it reads longer answers.
+    #[must_use]
+    pub fn with_body_limit(mut self, bytes: usize) -> Self {
+        self.body_limit = bytes;
+        self
     }
 
     /// Sends a request. Anything but a 2xx answer is an error.
@@ -220,9 +232,9 @@ impl Outbound {
         loop {
             match res.chunk().await {
                 Ok(Some(chunk)) => {
-                    let room = BODY_LIMIT - body.len();
+                    let room = self.body_limit - body.len();
                     body.extend_from_slice(&chunk[..chunk.len().min(room)]);
-                    if body.len() == BODY_LIMIT {
+                    if body.len() == self.body_limit {
                         break;
                     }
                 }

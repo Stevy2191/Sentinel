@@ -5,6 +5,7 @@
 //! a refresh token, which stays valid until someone revokes it.
 //! [`ZohoDesk`] gets hour-long access tokens with it as needed.
 
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::time::{Duration, Instant};
 
 use reqwest::header::{AUTHORIZATION, HeaderMap, HeaderValue};
@@ -16,7 +17,7 @@ use serde::Deserialize;
 use serde_json::{Map, Value, json};
 use tokio::sync::Mutex;
 
-use crate::{Choice, Comment, NewTicket, State, Ticket};
+use crate::{Choice, Comment, NewTicket, State, Ticket, UsedFields};
 
 const NAME: &str = "Zoho Desk";
 /// What the Self Client's code must allow.
@@ -29,6 +30,24 @@ const COMMENT_LIMIT: usize = 32_000;
 /// Most departments or people listed.
 const PAGE: usize = 200;
 const MAX_PAGES: usize = 10;
+/// Most bytes of an answer read: a hundred tickets come with their texts.
+const ANSWER_LIMIT: usize = 8 * 1024 * 1024;
+/// Zoho's own fields that sort tickets, and their names.
+const SORTING: [(&str, &str); 3] = [
+    ("category", "Category"),
+    ("subCategory", "Sub Category"),
+    ("classification", "Classification"),
+];
+/// Tickets asked for at once when looking which fields people fill in, and
+/// how often.
+const LOOK_AT: usize = 100;
+const LOOKS: usize = 5;
+/// Most fields Zoho gives when asked for by name.
+const MAX_NAMED: usize = 30;
+/// Most combinations of values given.
+const MAX_USED: usize = 500;
+/// Longest value of a field.
+pub const VALUE_LIMIT: usize = 100;
 /// Zoho gives out ten access tokens per ten minutes, then none for ten.
 const TOKEN_PAUSE: Duration = Duration::from_secs(600);
 /// Get a new access token this long before the old one ends.
@@ -305,7 +324,7 @@ impl ZohoDesk {
     /// A connection to other servers, for tests.
     pub fn with_servers(out: Outbound, settings: Settings, servers: Servers) -> Self {
         Self {
-            out,
+            out: out.with_body_limit(ANSWER_LIMIT),
             servers,
             settings,
             access: Mutex::new(None),
@@ -350,13 +369,68 @@ impl ZohoDesk {
             .collect())
     }
 
+    /// The fields that people fill in on the tickets of a department, and
+    /// with what, from its newest tickets.
+    ///
+    /// Zoho has lists of fields too, but they need another scope and leave
+    /// out which values go together.
+    pub async fn used_fields(&self, department: &str) -> Result<UsedFields, SendError> {
+        id("department", department)?;
+        // Whole tickets first: only they have the names people see.
+        let first = self.newest(department, 0, None).await?;
+        let layout = usual_layout(&first);
+        let of_layout = |all: Vec<Value>| -> Vec<Value> {
+            all.into_iter()
+                .filter(|t| t.get("layoutId") == layout.as_ref())
+                .collect()
+        };
+        let more = first.len() == LOOK_AT;
+        let mut all = of_layout(first);
+        let names = field_names(&all);
+        if more && !names.is_empty() {
+            let mut wanted: Vec<&str> = names.keys().map(String::as_str).take(MAX_NAMED).collect();
+            wanted.push("layoutId");
+            wanted.extend(SORTING.map(|(id, _)| id));
+            let wanted = wanted.join(",");
+            for look in 1..LOOKS {
+                let found = self.newest(department, look * LOOK_AT, Some(&wanted)).await?;
+                let last = found.len() < LOOK_AT;
+                all.extend(of_layout(found));
+                if last {
+                    break;
+                }
+            }
+        }
+        Ok(used_fields(&all, &names))
+    }
+
+    async fn newest(
+        &self,
+        department: &str,
+        from: usize,
+        fields: Option<&str>,
+    ) -> Result<Vec<Value>, SendError> {
+        let (from, limit) = (from.to_string(), LOOK_AT.to_string());
+        let mut query = vec![
+            ("departmentId", department),
+            ("sortBy", "-createdTime"),
+            ("from", &from),
+            ("limit", &limit),
+        ];
+        query.extend(fields.map(|f| ("fields", f)));
+        let v = self
+            .request(Method::GET, &["tickets", "search"], &query, None)
+            .await?;
+        Ok(rows(&v).cloned().collect())
+    }
+
     /// Opens a ticket. After an error with `maybe_done`, look with
     /// [`ZohoDesk::opened_since`] before trying again.
     pub async fn open(&self, new: &NewTicket) -> Result<Ticket, SendError> {
         id("department", &new.route.department)?;
         let mut body = json!({
             "subject": subject(&new.subject),
-            "description": html(&new.text, new.link.as_deref()),
+            "description": html(&new.text, new.link.as_deref(), TEXT_LIMIT),
             "departmentId": new.route.department,
             "contact": { "lastName": "Sentinel", "email": self.settings.contact_email.trim() },
             "priority": priority(new.severity),
@@ -366,8 +440,18 @@ impl ZohoDesk {
             id("assignee", a)?;
             body["assigneeId"] = json!(a);
         }
-        if let Some(c) = &new.route.category {
-            body["category"] = json!(c);
+        for f in &new.route.fields {
+            if !is_field(&f.id) {
+                return Err(SendError::not_sent(format!(
+                    "{:?} is not a field of a Zoho Desk ticket.",
+                    f.id
+                )));
+            }
+            if f.id.starts_with("cf_") {
+                body["cf"][&f.id] = json!(f.value);
+            } else {
+                body[&f.id] = json!(f.value);
+            }
         }
         let v = self.request(Method::POST, &["tickets"], &[], Some(&body)).await?;
         ticket(&v).ok_or_else(|| SendError {
@@ -447,12 +531,14 @@ impl ZohoDesk {
         Ok(all)
     }
 
-    /// Adds an internal comment, which the contact doesn't see.
-    pub async fn comment(&self, ticket_id: &str, text: &str) -> Result<(), SendError> {
+    /// Adds an internal comment, which the contact doesn't see. The link
+    /// goes below it.
+    pub async fn comment(&self, ticket_id: &str, text: &str, link: Option<&str>) -> Result<(), SendError> {
         id("ticket", ticket_id)?;
         let body = json!({
-            "content": shorten(text, COMMENT_LIMIT),
-            "contentType": "plainText",
+            // Zoho shows a plain-text comment with `&quot;` for quotes.
+            "content": html(text, link, COMMENT_LIMIT),
+            "contentType": "html",
             "isPublic": false,
         });
         self.request(
@@ -477,7 +563,7 @@ impl ZohoDesk {
             body.insert("assigneeId".to_owned(), json!(a));
         }
         if let Some(r) = &change.resolution {
-            body.insert("resolution".to_owned(), json!(html(r, None)));
+            body.insert("resolution".to_owned(), json!(html(r, None, TEXT_LIMIT)));
         }
         if let Some(s) = change.state {
             let name = match s {
@@ -544,7 +630,16 @@ impl ZohoDesk {
         }
         .map_err(explain)?;
         // "Nothing found" is an empty 204.
-        Ok(serde_json::from_slice(&answer.body).unwrap_or_default())
+        if answer.body.is_empty() {
+            return Ok(Value::Null);
+        }
+        match serde_json::from_slice(&answer.body) {
+            Ok(v) => Ok(v),
+            // Cut off, or not from Zoho: not the same as "nothing found".
+            Err(_) if method == Method::GET => Err(unexpected()),
+            // It was done, whatever the answer says.
+            Err(_) => Ok(Value::Null),
+        }
     }
 
     async fn once(
@@ -627,14 +722,7 @@ fn explain(mut e: SendError) -> SendError {
             e.message = "The Zoho sign-in belongs to another organization.".to_owned();
         }
         "INVALID_DATA" | "UNPROCESSABLE_ENTITY" => {
-            let fields: Vec<&str> = v
-                .get("errors")
-                .and_then(Value::as_array)
-                .into_iter()
-                .flatten()
-                .filter_map(|x| x.get("fieldName")?.as_str())
-                .map(|f| f.trim_start_matches('/'))
-                .collect();
+            let fields = field_errors(&v);
             if !fields.is_empty() {
                 e.message = format!("Zoho Desk did not accept: {}.", fields.join(", "));
             }
@@ -645,6 +733,147 @@ fn explain(mut e: SendError) -> SendError {
         _ => {}
     }
     e
+}
+
+fn field_errors(v: &Value) -> Vec<&str> {
+    v.get("errors")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|x| x.get("fieldName")?.as_str())
+        .map(|f| f.trim_start_matches('/'))
+        .collect()
+}
+
+/// The fields Zoho named when it refused a ticket (`assigneeId`,
+/// `cf_type`); none when it named none.
+pub fn refused_fields(e: &SendError) -> Vec<String> {
+    let v: Value = serde_json::from_str(&e.answer).unwrap_or_default();
+    field_errors(&v)
+        .into_iter()
+        .filter_map(|f| f.rsplit('/').next())
+        .map(str::to_owned)
+        .collect()
+}
+
+/// Whether this is a field of a ticket that Sentinel may fill in.
+pub fn is_field(id: &str) -> bool {
+    SORTING.iter().any(|(k, _)| *k == id)
+        || (id.len() <= 100
+            && id
+                .strip_prefix("cf_")
+                .is_some_and(|x| !x.is_empty() && x.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')))
+}
+
+/// The layout most tickets have. Others have other fields and values.
+fn usual_layout(tickets: &[Value]) -> Option<Value> {
+    let mut count: BTreeMap<String, (usize, &Value)> = BTreeMap::new();
+    for l in tickets.iter().filter_map(|t| t.get("layoutId")) {
+        count.entry(l.to_string()).or_insert((0, l)).0 += 1;
+    }
+    count
+        .into_values()
+        .max_by_key(|(n, _)| *n)
+        .map(|(_, l)| l.clone())
+}
+
+/// What a ticket has in a field, if it is something to choose again.
+fn value_of<'a>(ticket: &'a Value, field: &str) -> Option<&'a str> {
+    let v = if field.starts_with("cf_") {
+        ticket.get("cf")?.get(field)?
+    } else {
+        ticket.get(field)?
+    };
+    let text = v.as_str()?.trim();
+    let b = text.as_bytes();
+    let is_date = b.len() >= 10 && b[..4].iter().all(u8::is_ascii_digit) && b[4] == b'-' && b[7] == b'-';
+    let fits = text.chars().count() <= VALUE_LIMIT && !text.contains(char::is_control);
+    (!text.is_empty() && fits && !is_date).then_some(text)
+}
+
+/// The custom fields in use, and the names people see. A ticket has its
+/// values once by id and once by name, so the two that always hold the same
+/// belong together.
+fn field_names(tickets: &[Value]) -> BTreeMap<String, String> {
+    let keys = |part: &str| -> BTreeSet<&str> {
+        tickets
+            .iter()
+            .filter_map(|t| t.get(part)?.as_object())
+            .flat_map(|o| o.keys().map(String::as_str))
+            .collect()
+    };
+    let column = |part: &str, key: &str| -> Vec<&Value> {
+        tickets
+            .iter()
+            .map(|t| t.get(part).and_then(|o| o.get(key)).unwrap_or(&Value::Null))
+            .collect()
+    };
+    let named: Vec<(&str, Vec<&Value>)> = keys("customFields")
+        .into_iter()
+        .map(|k| (k, column("customFields", k)))
+        .collect();
+    keys("cf")
+        .into_iter()
+        .filter(|id| is_field(id) && tickets.iter().any(|t| value_of(t, id).is_some()))
+        .map(|id| {
+            let values = column("cf", id);
+            let mut same = named.iter().filter(|(_, v)| *v == values).map(|(k, _)| *k);
+            let name = match (same.next(), same.next()) {
+                (Some(one), None) => one.to_owned(),
+                _ => id.trim_start_matches("cf_").replace('_', " "),
+            };
+            (id.to_owned(), name)
+        })
+        .collect()
+}
+
+fn used_fields(tickets: &[Value], names: &BTreeMap<String, String>) -> UsedFields {
+    let filled = |id: &str| tickets.iter().filter(|t| value_of(t, id).is_some()).count();
+    // Texts that never come twice are notes, not something to choose from.
+    let repeats = |id: &str| {
+        let mut seen = BTreeSet::new();
+        tickets
+            .iter()
+            .filter_map(|t| value_of(t, id))
+            .any(|v| !seen.insert(v))
+    };
+    let mut fields: Vec<(usize, Choice)> = names
+        .iter()
+        .filter(|(id, _)| repeats(id))
+        .map(|(id, name)| (id.as_str(), name.as_str()))
+        .chain(
+            SORTING
+                .into_iter()
+                // The first is there on every desk, used or not.
+                .filter(|(id, _)| *id == SORTING[0].0 || filled(id) > 0),
+        )
+        .map(|(id, name)| {
+            let choice = Choice {
+                id: id.to_owned(),
+                name: name.to_owned(),
+            };
+            (filled(id), choice)
+        })
+        .collect();
+    fields.sort_by_key(|(n, _)| std::cmp::Reverse(*n));
+    let fields: Vec<Choice> = fields.into_iter().map(|(_, c)| c).collect();
+    let mut count: HashMap<Vec<String>, usize> = HashMap::new();
+    for t in tickets {
+        let row: Vec<String> = fields
+            .iter()
+            .map(|f| value_of(t, &f.id).unwrap_or_default().to_owned())
+            .collect();
+        if row.iter().any(|v| !v.is_empty()) {
+            *count.entry(row).or_default() += 1;
+        }
+    }
+    let mut used: Vec<(Vec<String>, usize)> = count.into_iter().collect();
+    used.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+    used.truncate(MAX_USED);
+    UsedFields {
+        fields,
+        used: used.into_iter().map(|(row, _)| row).collect(),
+    }
 }
 
 /// `base` plus path parts, each escaped.
@@ -802,12 +1031,12 @@ fn shorten(text: &str, max: usize) -> String {
 
 /// Plain text as the HTML Zoho keeps, with nothing in it but line breaks and
 /// the link to the problem.
-fn html(text: &str, link: Option<&str>) -> String {
+fn html(text: &str, link: Option<&str>, limit: usize) -> String {
     let link = link.map_or_else(String::new, |l| {
-        let l = escape(l);
+        let l = escape(l).replace('"', "&quot;");
         format!(r#"<br><br><a href="{l}">{l}</a>"#)
     });
-    let room = TEXT_LIMIT - link.len().min(TEXT_LIMIT);
+    let room = limit - link.len().min(limit);
     let mut take = text.len().min(room);
     loop {
         let body = escape(&shorten(text, take.max(3)))
@@ -821,12 +1050,12 @@ fn html(text: &str, link: Option<&str>) -> String {
     }
 }
 
+/// For text between tags. Quotes stay: they do no harm there, and Zoho has
+/// shown `&quot;` as it is.
 fn escape(text: &str) -> String {
     text.replace('&', "&amp;")
         .replace('<', "&lt;")
         .replace('>', "&gt;")
-        .replace('"', "&quot;")
-        .replace('\'', "&#39;")
 }
 
 #[cfg(test)]
@@ -838,13 +1067,18 @@ mod tests {
         assert_eq!(
             html(
                 "a <script>\n\"b\" & c",
-                Some("https://sentinel.example.org/p/1?a=1&b=2")
+                Some("https://sentinel.example.org/p/1?a=1&b=2"),
+                TEXT_LIMIT
             ),
-            "a &lt;script&gt;<br>&quot;b&quot; &amp; c<br><br>\
+            "a &lt;script&gt;<br>\"b\" &amp; c<br><br>\
              <a href=\"https://sentinel.example.org/p/1?a=1&amp;b=2\">\
              https://sentinel.example.org/p/1?a=1&amp;b=2</a>"
         );
-        let long = html(&"<é".repeat(60_000), Some("https://sentinel.example.org/p/1"));
+        let long = html(
+            &"<é".repeat(60_000),
+            Some("https://sentinel.example.org/p/1"),
+            TEXT_LIMIT,
+        );
         assert!(
             long.len() <= TEXT_LIMIT && long.ends_with("</a>"),
             "{}",

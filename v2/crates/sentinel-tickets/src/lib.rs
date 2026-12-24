@@ -31,8 +31,27 @@ pub struct Route {
     pub department: String,
     /// Id of the person, if one is chosen.
     pub assignee: Option<String>,
-    /// The desk's category, if one is chosen.
-    pub category: Option<String>,
+    /// Other fields to fill in, such as the desk's categories.
+    pub fields: Vec<Field>,
+}
+
+/// A field of a ticket and what it holds.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Field {
+    /// Id for the desk's API.
+    pub id: String,
+    /// The value, as the desk spells it.
+    pub value: String,
+}
+
+/// The fields that people fill in on tickets, and with what.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct UsedFields {
+    /// The fields, the most used first.
+    pub fields: Vec<Choice>,
+    /// What tickets had in them, in the same order; empty: nothing. Each
+    /// combination once, the most common first.
+    pub used: Vec<Vec<String>>,
 }
 
 /// What a ticket's status means, whatever the desk calls it.

@@ -1,5 +1,6 @@
 import type { Choice, Place } from './desk'
 import { useDeskList } from './desk'
+import { TicketFields } from './TicketFields'
 
 const CONTROL = 'h-10 min-w-0 rounded-md border border-line bg-bg px-3 text-sm'
 
@@ -8,22 +9,22 @@ interface Props {
   onChange: (value: Place) => void
 }
 
-/** Where a ticket goes: department, person and category. */
+/** Where a ticket goes: department, person and what is filled in. */
 export function PlaceFields({ value: p, onChange }: Props) {
   const departments = useDeskList('departments')
   const people = useDeskList(`departments/${p.department.id}/people`, p.department.id !== '')
   const failed = departments.error ?? people.error
   return (
-    <span className="flex min-w-0 flex-wrap items-center gap-2">
+    <div className="flex min-w-0 flex-wrap items-center gap-2">
       <Pick label="Department" none="Choose a department" required value={p.department.id ? p.department : null} rows={departments.data} onChange={(department) => onChange({ ...p, department: department ?? { id: '', name: '' }, assignee: null })} />
       <Pick label="Person" none="Nobody yet" value={p.assignee} rows={people.data} onChange={(assignee) => onChange({ ...p, assignee })} />
-      <input aria-label="Category" placeholder="Category" maxLength={100} value={p.category ?? ''} onChange={(e) => onChange({ ...p, category: e.target.value || null })} className={`${CONTROL} w-36`} />
+      <TicketFields department={p.department.id} value={p.fields} onChange={(fields) => onChange({ ...p, fields })} none="Fill in fields" />
       {failed && (
         <span role="alert" className="text-crit">
           {failed.message}
         </span>
       )}
-    </span>
+    </div>
   )
 }
 

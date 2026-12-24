@@ -14,8 +14,8 @@ use sentinel_notify::{Outbound, SendError};
 use sentinel_store::audit::{self, Actor, Change, ChangeAction, Origin};
 use sentinel_store::tickets::{self as store, Desk};
 use sentinel_store::{Store, StoreError};
-use sentinel_tickets::Route;
 use sentinel_tickets::zoho::{self, Client, DataCenter, Servers, ZohoDesk};
+use sentinel_tickets::{Field, Route};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sqlx::PgConnection;
@@ -28,6 +28,8 @@ use crate::settings::Settings;
 pub(crate) const ZOHO: &str = "zoho";
 /// Most routes.
 const MAX_ROUTES: usize = 50;
+/// Most fields filled in on one ticket.
+const MAX_FIELDS: usize = 20;
 /// A month.
 const MAX_REUSE_HOURS: u32 = 31 * 24;
 const SECRETS: &str = "desk:zoho";
@@ -53,7 +55,30 @@ impl From<sentinel_tickets::Choice> for Choice {
     }
 }
 
-/// Where a ticket goes.
+/// A field of a ticket and what goes into it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct FieldValue {
+    /// Id at the desk.
+    pub id: String,
+    /// Its name there.
+    #[serde(default)]
+    pub name: String,
+    /// The value, as the desk spells it.
+    pub value: String,
+}
+
+/// The fields people fill in on tickets, and with what.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
+pub struct UsedFields {
+    /// The fields, the most used first.
+    pub fields: Vec<Choice>,
+    /// What tickets had in them, in the same order; empty: nothing. Each
+    /// combination once, the most common first.
+    pub used: Vec<Vec<String>>,
+}
+
+/// Where a ticket goes and what it is filed as.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Place {
@@ -62,17 +87,44 @@ pub struct Place {
     /// Person; null: nobody yet.
     #[serde(default)]
     pub assignee: Option<Choice>,
-    /// Category, as the desk spells it.
+    /// Fields to fill in, such as categories.
     #[serde(default)]
+    pub fields: Vec<FieldValue>,
+    /// The category, from before there were `fields`. Still understood.
+    #[serde(default, skip_serializing)]
     pub category: Option<String>,
 }
 
 impl Place {
-    fn route(&self) -> Route {
+    /// The way to the desk, with the fields that every ticket has. A field
+    /// of the place itself goes before one of those.
+    fn route(&self, every: &[FieldValue]) -> Route {
+        let own = |f: &&FieldValue| self.fields.iter().all(|x| x.id != f.id);
         Route {
             department: self.department.id.clone(),
             assignee: self.assignee.as_ref().map(|a| a.id.clone()),
-            category: self.category.clone(),
+            fields: every
+                .iter()
+                .filter(own)
+                .chain(&self.fields)
+                .map(|f| Field {
+                    id: f.id.clone(),
+                    value: f.value.clone(),
+                })
+                .collect(),
+        }
+    }
+
+    /// Moves a category from before there were fields to them.
+    fn renew(&mut self) {
+        if let Some(value) = self.category.take().filter(|c| !c.trim().is_empty())
+            && self.fields.iter().all(|f| f.id != "category")
+        {
+            self.fields.push(FieldValue {
+                id: "category".to_owned(),
+                name: "Category".to_owned(),
+                value,
+            });
         }
     }
 }
@@ -110,6 +162,9 @@ pub struct DeskSettings {
     pub routes: Vec<Routing>,
     /// Where everything else goes.
     pub otherwise: Option<Place>,
+    /// Fields to fill in on every ticket, unless its route fills in the
+    /// same field.
+    pub fields: Vec<FieldValue>,
 }
 
 impl Default for DeskSettings {
@@ -123,6 +178,7 @@ impl Default for DeskSettings {
             reuse_hours: 24,
             routes: Vec::new(),
             otherwise: None,
+            fields: Vec::new(),
         }
     }
 }
@@ -303,8 +359,14 @@ pub struct Tickets {
 fn settings_of(d: Option<&Desk>) -> DeskSettings {
     // One that this version cannot read (after going back to an older one)
     // starts afresh, and is not ready until someone looks at it.
-    d.and_then(|d| serde_json::from_value(d.settings.clone()).ok())
-        .unwrap_or_default()
+    let mut s: DeskSettings = d
+        .and_then(|d| serde_json::from_value(d.settings.clone()).ok())
+        .unwrap_or_default();
+    s.routes.iter_mut().for_each(|r| r.to.renew());
+    if let Some(p) = &mut s.otherwise {
+        p.renew();
+    }
+    s
 }
 
 fn missing(d: Option<&Desk>, s: &DeskSettings) -> Option<String> {
@@ -559,13 +621,17 @@ impl Tickets {
         let mut about = async |d: &Desk| -> Result<Value, StoreError> {
             let v = self.view(Some(d));
             let s = &v.settings;
+            let fields = |all: &[FieldValue]| {
+                let all: Vec<String> = all.iter().map(|f| format!("{}: {}", f.name, f.value)).collect();
+                all.join(", ")
+            };
             let place = |p: &Place| {
                 let mut out = p.department.name.clone();
                 if let Some(a) = &p.assignee {
                     out += &format!(", {}", a.name);
                 }
-                if let Some(c) = &p.category {
-                    out += &format!(", category {c}");
+                if !p.fields.is_empty() {
+                    out += &format!(" ({})", fields(&p.fields));
                 }
                 out
             };
@@ -587,6 +653,7 @@ impl Tickets {
                 "reuse_hours": s.reuse_hours,
                 "routes": routes,
                 "otherwise": s.otherwise.as_ref().map(place),
+                "fields": fields(&s.fields),
             }))
         };
         let before = match was {
@@ -684,6 +751,15 @@ impl Tickets {
         Ok(all.into_iter().map(Choice::from).collect())
     }
 
+    /// The fields people fill in on tickets of a department.
+    pub async fn fields(&self, department: &str) -> Result<UsedFields, DeskError> {
+        let found = self.saved().await?.0.used_fields(department).await?;
+        Ok(UsedFields {
+            fields: found.fields.into_iter().map(Choice::from).collect(),
+            used: found.used,
+        })
+    }
+
     /// Opens a ticket whose title begins with "[Sentinel test]", comments on
     /// it, and closes it with a resolution.
     pub async fn test(&self, input: &TestInput, actor: &Actor) -> Result<TestTicket, DeskError> {
@@ -693,13 +769,16 @@ impl Tickets {
                 "Enter the contact's email address first.".to_owned(),
             ));
         }
-        let to = input
-            .to
-            .as_ref()
-            .or(s.otherwise.as_ref())
-            .ok_or_else(|| DeskError::NotNow("Choose where tickets go first.".to_owned()))?;
-        let t = desk.open(&text::test_ticket(&actor.name, to.route())).await?;
-        desk.comment(&t.id, &text::says("this is what an update looks like."))
+        let to = match &input.to {
+            Some(p) => check_place(p).map_err(|why| DeskError::NotNow(why.to_owned()))?,
+            None => s
+                .otherwise
+                .ok_or_else(|| DeskError::NotNow("Choose where tickets go first.".to_owned()))?,
+        };
+        let t = desk
+            .open(&text::test_ticket(&actor.name, to.route(&s.fields)))
+            .await?;
+        desk.comment(&t.id, &text::says("this is what an update looks like."), None)
             .await?;
         if !input.keep_open {
             let change = zoho::Change {
@@ -725,7 +804,33 @@ fn clean(text: &str, max: usize) -> Option<String> {
     (text.chars().count() <= max && !text.contains(char::is_control)).then(|| text.to_owned())
 }
 
+fn check_fields(all: &[FieldValue]) -> Result<Vec<FieldValue>, &'static str> {
+    if all.len() > MAX_FIELDS {
+        return Err("Fill in at most 20 fields.");
+    }
+    let mut out: Vec<FieldValue> = Vec::new();
+    for f in all {
+        let name = clean(&f.name, 200).filter(|_| zoho::is_field(&f.id));
+        let name = name.ok_or("Choose a field that Zoho Desk has.")?;
+        let value = clean(&f.value, zoho::VALUE_LIMIT).ok_or("Keep the values under 100 characters.")?;
+        if value.is_empty() {
+            continue;
+        }
+        if out.iter().any(|x| x.id == f.id) {
+            return Err("Fill in each field once.");
+        }
+        out.push(FieldValue {
+            name: if name.is_empty() { f.id.clone() } else { name },
+            id: f.id.clone(),
+            value,
+        });
+    }
+    Ok(out)
+}
+
 fn check_place(p: &Place) -> Result<Place, &'static str> {
+    let mut p = p.clone();
+    p.renew();
     let choice = |c: &Choice| {
         clean(&c.name, 200).filter(|_| is_id(&c.id)).map(|name| Choice {
             id: c.id.clone(),
@@ -738,11 +843,8 @@ fn check_place(p: &Place) -> Result<Place, &'static str> {
             Some(a) => Some(choice(a).ok_or("Choose a person.")?),
             None => None,
         },
-        category: match &p.category {
-            Some(c) => Some(clean(c, 100).ok_or("Keep the category under 100 characters.")?)
-                .filter(|c| !c.is_empty()),
-            None => None,
-        },
+        fields: check_fields(&p.fields)?,
+        category: None,
     })
 }
 
@@ -799,6 +901,10 @@ async fn check(conn: &mut PgConnection, input: &DeskSettings) -> Result<DeskSett
         Some(Err(why)) => bad("otherwise", why),
         None => bad("otherwise", "Choose a department."),
     }
+    match check_fields(&s.fields) {
+        Ok(all) => s.fields = all,
+        Err(why) => bad("fields", why),
+    }
     if e.is_empty() {
         Ok(s)
     } else {
@@ -827,10 +933,54 @@ mod tests {
                 name: " IT ".to_owned(),
             },
             assignee: None,
+            fields: Vec::new(),
             category: Some(" ".to_owned()),
         };
         let p = check_place(&place("11")).unwrap_or_else(|e| panic!("{e}"));
-        assert_eq!((p.department.name.as_str(), p.category), ("IT", None));
+        assert_eq!((p.department.name.as_str(), p.fields), ("IT", Vec::new()));
         assert!(check_place(&place("../11")).is_err());
+    }
+
+    fn field(id: &str, value: &str) -> FieldValue {
+        FieldValue {
+            id: id.to_owned(),
+            name: String::new(),
+            value: value.to_owned(),
+        }
+    }
+
+    #[test]
+    fn fields_are_the_desks_own_and_there_once() {
+        let ok = check_fields(&[field("cf_type", " Incident "), field("cf_area", "")]);
+        let ok = ok.unwrap_or_else(|e| panic!("{e}"));
+        assert_eq!(ok.len(), 1, "empty ones are left out");
+        assert_eq!(
+            (ok[0].name.as_str(), ok[0].value.as_str()),
+            ("cf_type", "Incident")
+        );
+        assert!(check_fields(&[field("status", "Closed")]).is_err());
+        assert!(check_fields(&[field("cf_a", "1"), field("cf_a", "2")]).is_err());
+    }
+
+    #[test]
+    fn a_place_goes_before_what_every_ticket_has() {
+        let mut p: Place = serde_json::from_value(json!({"department": {"id": "11"}, "category": "Network",
+                                          "fields": [{"id": "cf_type", "value": "Request"}]}))
+        .unwrap_or_else(|e| panic!("{e}"));
+        p.renew();
+        let r = p.route(&[field("cf_type", "Incident"), field("cf_impact", "Low")]);
+        let all: Vec<(&str, &str)> = r
+            .fields
+            .iter()
+            .map(|f| (f.id.as_str(), f.value.as_str()))
+            .collect();
+        assert_eq!(
+            all,
+            [
+                ("cf_impact", "Low"),
+                ("cf_type", "Request"),
+                ("category", "Network")
+            ]
+        );
     }
 }

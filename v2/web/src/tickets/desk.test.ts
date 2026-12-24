@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { deskInput, deskState, ticketText, type Desk } from './desk'
+import { choices, deskInput, deskState, fieldsText, ticketText, withField, type Desk } from './desk'
 
 const desk: Desk = {
   connected: true,
@@ -18,6 +18,7 @@ const desk: Desk = {
   reuse_hours: 24,
   routes: [],
   otherwise: null,
+  fields: [],
 }
 
 describe('the service desk', () => {
@@ -32,6 +33,34 @@ describe('the service desk', () => {
   it('sends only what people set', () => {
     expect(Object.keys(deskInput(desk))).not.toContain('client_id')
     expect(deskInput(desk).wait_from).toBe('high')
+  })
+
+  it('offers first what tickets had together', () => {
+    const used = {
+      fields: [
+        { id: 'cf_area', name: 'Area' },
+        { id: 'cf_kind', name: 'Kind' },
+      ],
+      used: [
+        ['Network', 'Wired'],
+        ['Network', 'Wireless'],
+        ['Hardware', 'Printer'],
+        ['Hardware', ''],
+      ],
+    }
+    const area = { id: 'cf_area', name: 'Area', value: 'Network' }
+    expect(choices(used, [area], 'cf_kind')).toEqual({ together: ['Wired', 'Wireless'], others: ['Printer'] })
+    // Its own value does not narrow it, so it can be changed.
+    expect(choices(used, [area], 'cf_area')).toEqual({ together: ['Hardware', 'Network'], others: [] })
+    expect(choices(used, [area], 'cf_gone')).toEqual({ together: [], others: [] })
+  })
+
+  it('fills in fields', () => {
+    const area = { id: 'cf_area', name: 'Area', value: 'Network' }
+    const both = withField([area], { id: 'cf_kind', name: '', value: 'Wired' })
+    expect(fieldsText(both)).toBe('Area: Network, cf_kind: Wired')
+    expect(withField(both, { ...area, value: 'Hardware' })[0]?.value).toBe('Hardware')
+    expect(withField(both, { ...area, value: '' })).toHaveLength(1)
   })
 
   it('describes a ticket', () => {

@@ -25,6 +25,7 @@ others.
 | Call | Does |
 | --- | --- |
 | `organizations`, `departments`, `agents` | Lists for the settings page |
+| `used_fields` | The fields people fill in on tickets, and with what, for the settings page |
 | `open` | Opens a ticket, filed under one contact (`contact_email`) |
 | `get`, `read` | Reads it: status, who has it, how many comments; `read` also gives the resolution |
 | `comments` | The newest 100 comments as plain text, oldest first |
@@ -41,11 +42,25 @@ others.
   behind) and leave out tickets that belong to other problems, before
   trying again. The other calls are safe to repeat, except that `comment`
   can then show twice.
+- **Fields and their values are learned from tickets** (`used_fields`): the
+  newest 100 whole, then up to 400 more with only the fields in use. Zoho has
+  lists of fields, layouts and dependencies too, but they need another scope
+  (so everyone would have to connect again) and Zoho's documentation is
+  unclear about which. Tickets have custom fields twice, by id in `cf` and by
+  name in `customFields`; the two that always hold the same belong together.
+  Only the layout most tickets have counts.
+- Custom fields go into `cf` when a ticket is opened, `category`,
+  `subCategory` and `classification` beside it. Nothing else can be set
+  (`is_field`). Zoho takes some values that its lists do not have.
+- Zoho's answers can be long (tickets come with their texts), so up to 8 MiB
+  is read. One that is cut off is an error, never an empty list.
 - `statusType` says what a renamed status means. The names Sentinel sets
   are in the settings (`open_status`, `closed_status`).
 - Descriptions and resolutions are HTML at Zoho. The text comes partly
   from devices, so the module escapes everything and adds only line breaks
-  and the link to the problem. Comments are sent as plain text.
+  and the link to the problem. Comments are HTML too: Zoho shows a plain-text
+  comment with `&quot;` for quotation marks. A link goes on its own line,
+  or Zoho takes what follows it into the address.
 
 ## The server side
 
@@ -73,7 +88,8 @@ each ticket. Pauses and the day after which it gives up are those of
 **Opening once.** Before each try the row gets `tried_from`. After a lost
 answer or a 5xx, the next try waits 2 minutes and searches the department for
 the subject first, leaving out tickets that Sentinel knows.
-When Zoho refuses the person or category (422), it is tried without them.
+When Zoho refuses the person or a field (422), it is tried without what Zoho
+named, or without all of them when it named none.
 
 **When the problem is over** (`Round::over`): the ticket closes with a report
 unless its worst severity is at least `wait_from` and no comment has
@@ -96,11 +112,10 @@ in `sentinel-tickets`, and an enum where `work.rs` uses `ZohoDesk`.
 
 ## Tests
 
-`tests/zoho.rs` plays Zoho's servers locally. The request and field names come
-from Zoho's documentation; they have not been checked against a real desk yet.
-In particular check the scopes, `agents?departmentIds=` and that a contact is
-made from `contact` when none exists, `plainText` in comments, and that the
-resolution can be written before the ticket closes.
+`tests/zoho.rs` plays Zoho's servers locally. Against a real desk (December
+2026) connecting, opening, assigning, commenting and closing work. Still to be
+checked there: `cf` when a ticket is opened, comments in HTML, and what Zoho
+answers when it refuses a value of a field.
 
 `crates/sentinel-server/tests/tickets.rs` runs the whole way against the same
 kind of stand-in: routing, waiting for the fix, failing again, lost answers

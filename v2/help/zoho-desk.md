@@ -40,13 +40,33 @@ A person can open one too: **Open ticket** on the
 ## Who gets it
 
 Rules are looked at from top to bottom, and the first that fits decides the
-department, person and category. Tags work well: `Category` is `Network` to
-the network admin, `Category` is `Servers` to the systems admin, and
-everything else to the help desk.
+department, the person and the fields. Tags work well: `Category` is
+`Network` to the network admin, `Category` is `Servers` to the systems admin,
+and everything else to the help desk.
 
-If Zoho does not accept the person or category any more, for example because
-someone left, the ticket is opened without them and the problem's timeline
-says so.
+## Fill in your categories
+
+Sentinel can fill in the fields your team uses to sort tickets, such as a
+type and categories.
+
+- **Filled in on every ticket** is for what is always the same, such as a
+  type *Incident*.
+- **Fill in fields** in a rule is for what depends on the problem. For
+  switches, add a rule with the tag `Role` and the choices `core`,
+  `distribution` and `access`, and choose the categories that you use for a switch that is down. If a rule fills in a field that
+  every ticket has, the rule wins.
+
+The lists show what your department's recent tickets have. Once you choose a
+category, the values that were used with it come first in the other lists. If
+one is missing because no recent ticket has it, choose **Type another** and
+spell it exactly as at Zoho.
+
+**Send a test ticket** can fill in the ticket like one of your rules, so you
+can check it at Zoho.
+
+If Zoho does not accept a person or a value any more, for example because
+someone left, the ticket is opened without it and the problem's timeline says
+so. Tickets that are open already are not changed.
 
 ## What a ticket says
 
