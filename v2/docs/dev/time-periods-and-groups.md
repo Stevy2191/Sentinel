@@ -39,3 +39,10 @@ skip them.
 Tables that point at a period or a group use `ON DELETE RESTRICT`; deleting
 one that is in use then answers 409 by itself
 (`StoreError::foreign_key_violation`).
+
+## In the web app
+
+`settings/TimePeriods.tsx` (a card on Settings) and `PeriodDialog.tsx`;
+`users/UserGroupsTab.tsx` (a tab of Users and roles). The dialog of a card
+on Settings goes through a portal and stops its submit event, or it would
+save the page.

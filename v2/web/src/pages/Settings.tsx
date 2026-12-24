@@ -8,6 +8,7 @@ import { SettingCheck, SettingNumber, SettingSecret, SettingSelect, SettingText 
 import type { SettingsForm } from '../settings/form'
 import { SettingsPage } from '../settings/SettingsPage'
 import { TestMail } from '../settings/TestMail'
+import { TimePeriods } from '../settings/TimePeriods'
 import { Button, Card } from '../ui'
 
 const RETENTION = [
@@ -73,6 +74,7 @@ export function Settings() {
                   <SettingCheck form={form} of="look.fun" label="Jokes" help="In loading messages and other harmless places. Never in problems, alerts or reports. People can pick for themselves." />
                 </div>
               </Card>
+              <TimePeriods />
               <Defaults />
             </div>
           </div>

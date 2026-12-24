@@ -4,6 +4,8 @@ A **user group** is a set of people that alerts go to together, such as
 "Network team". Alert rules name the group, so when someone joins or
 leaves the team you change the group, not every rule.
 
+Open **Users and roles**, then **User groups**.
+
 - Someone can be in several groups.
 - A group gives **no permissions**. What people may do comes from their
   [roles](users-and-roles.md).
