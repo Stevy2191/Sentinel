@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { api } from '../api/client'
 import { can, useMe } from '../auth/session'
+import type { Detected } from '../devices/devices'
 import { Time } from '../time/Time'
 import { Button, Card, buttonClass, useToast } from '../ui'
 import { copyText } from '../ui/copy'
@@ -46,6 +47,12 @@ const traceLines = (t: Trace) => [
   ...(t.reached ? [] : [`${t.address} did not answer. Firewalls often drop these packets, so the path may go on.`]),
 ]
 
+const snmpLines = (d: Detected) => [
+  d.message + (d.credential ? ` It accepts ${d.credential.name}.` : ''),
+  ...d.tried.map((t) => `${t.name}: ${t.error}`),
+  ...(d.description ? [d.description] : []),
+]
+
 /** Run something against the host now, and see what came of it. Only what
  * fits the host is offered. */
 export function QuickActions({ host, services }: { host: Host; services: ServiceStatus[] | undefined }) {
@@ -53,7 +60,7 @@ export function QuickActions({ host, services }: { host: Host; services: Service
   const toast = useToast()
   const [result, setResult] = useState<Result | null>(null)
   const run = useMutation({
-    mutationFn: async (what: 'check' | 'ping' | 'traceroute'): Promise<Result> => {
+    mutationFn: async (what: 'check' | 'ping' | 'traceroute' | 'snmp'): Promise<Result> => {
       const at = Date.now() / 1000
       if (what === 'check') {
         const { queued } = await api<{ queued: number }>('POST', `/hosts/${host.id}/check-now`)
@@ -62,6 +69,10 @@ export function QuickActions({ host, services }: { host: Host; services: Service
       if (what === 'ping') {
         const p = await api<Ping>('POST', `/hosts/${host.id}/tools/ping`)
         return { title: `Ping ${p.address}`, at, lines: pingLines(p) }
+      }
+      if (what === 'snmp') {
+        const d = await api<Detected>('POST', '/devices/detect', { address: target, folder_id: host.folder_id })
+        return { title: `SNMP test of ${d.address}`, at, lines: snmpLines(d) }
       }
       const t = await api<Trace>('POST', `/hosts/${host.id}/tools/traceroute`)
       return { title: `Traceroute to ${t.address}`, at, lines: traceLines(t) }
@@ -79,8 +90,9 @@ export function QuickActions({ host, services }: { host: Host; services: Service
   const check = fits.includes('check') && can(me, 'problems.act') && !itself
   const tools = fits.includes('ping') && can(me, 'tools.use') && (!!target || !itself)
   const site = fits.includes('site')
+  const snmp = !!target && !!services?.some((s) => s.kind === 'snmp') && can(me, 'inventory.edit')
   const remote = fits.includes('remote') && target
-  if (!check && !tools && !site && !remote) return null
+  if (!check && !tools && !snmp && !site && !remote) return null
   return (
     <Card title="Quick actions" detail="from the Sentinel server; the result shows below">
       <div className="flex flex-wrap gap-2">
@@ -99,6 +111,11 @@ export function QuickActions({ host, services }: { host: Host; services: Service
               Traceroute
             </Button>
           </>
+        )}
+        {snmp && (
+          <Button busy={busy('snmp')} disabled={off} onClick={() => run.mutate('snmp')}>
+            SNMP test
+          </Button>
         )}
         {remote && (
           <>

@@ -250,7 +250,11 @@ pub struct NewHostRequest {
     /// Its fields.
     #[serde(flatten)]
     pub host: HostRequest,
-    /// Services to add with it, at most 50. All or nothing: when one is
+    /// The credential that its device accepts, as `/devices/detect` found it.
+    /// Kept as a setting of the host, unless its folder tries it anyway.
+    #[serde(default)]
+    pub credential_id: Option<i64>,
+    /// Services to add with it, at most 200. All or nothing: when one is
     /// wrong, `services.<n>.<field>` says what, and nothing is added.
     #[serde(default)]
     pub services: Vec<ServiceInput>,
@@ -348,7 +352,7 @@ pub async fn create(
             &user.access,
             body.folder_id,
             &body.host.into(),
-            (&maker, &body.services),
+            ((&maker, &body.services), body.credential_id),
             &user.actor(),
             &user.origin(),
         )

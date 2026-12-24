@@ -21,10 +21,12 @@ interface Props {
   credential?: Credential
   onSaved: (id: number) => void
   onGone: () => void
+  /** The dialog has the title, and a device to try it on. */
+  inDialog?: boolean
 }
 
 /** A credential, or a new one. Its secrets go in and never come out. */
-export function CredentialEditor({ credential, onSaved, onGone }: Props) {
+export function CredentialEditor({ credential, onSaved, onGone, inDialog }: Props) {
   const client = useQueryClient()
   const guard = useStepUp()
   const toast = useToast()
@@ -75,14 +77,14 @@ export function CredentialEditor({ credential, onSaved, onGone }: Props) {
   return (
     <form
       aria-label={credential ? credential.name : 'New credential'}
-      className="max-w-4xl space-y-4 rounded-xl border border-line bg-surface p-5"
+      className={inDialog ? 'space-y-4' : 'max-w-4xl space-y-4 rounded-xl border border-line bg-surface p-5'}
       onSubmit={(e) => {
         e.preventDefault()
         save.mutate()
       }}
     >
       <div className="flex flex-wrap items-center gap-2">
-        <h2 className="min-w-0 flex-1 break-words text-lg font-semibold">{credential ? credential.name : 'New credential'}</h2>
+        {inDialog ? <span className="flex-1" /> : <h2 className="min-w-0 flex-1 break-words text-lg font-semibold">{credential ? credential.name : 'New credential'}</h2>}
         {credential && <Button onClick={() => setDeleting(true)}>Delete…</Button>}
         <Button disabled={save.isPending} onClick={onGone}>
           Close
@@ -118,12 +120,14 @@ export function CredentialEditor({ credential, onSaved, onGone }: Props) {
         )}
       </div>
       <Places draft={draft} onChange={set} error={error('folders') ?? error('host_groups')} />
-      <fieldset className="border-t border-line pt-4">
-        <legend className="float-left mb-2 w-full text-sm font-medium">Test on a host</legend>
-        <div className="clear-both">
-          <TestCredential saved={credential} input={dirty || !credential ? input : undefined} />
-        </div>
-      </fieldset>
+      {!inDialog && (
+        <fieldset className="border-t border-line pt-4">
+          <legend className="float-left mb-2 w-full text-sm font-medium">Test on a host</legend>
+          <div className="clear-both">
+            <TestCredential saved={credential} input={dirty || !credential ? input : undefined} />
+          </div>
+        </fieldset>
+      )}
       {deleting && (
         <Confirm title={`Delete ${credential?.name}?`} action="Delete" busy={remove.isPending} error={remove.error} onConfirm={() => remove.mutate()} onClose={() => setDeleting(false)}>
           Its secrets are gone for good.

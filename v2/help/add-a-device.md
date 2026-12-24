@@ -7,7 +7,10 @@ list, and what Sentinel checks about it are its **services**.
 
 | Choose | For | You type |
 | --- | --- | --- |
-| Device on the network | A switch, server, printer, camera: anything with an address | Its address, then pick the checks |
+| Network device | A switch, router, firewall or access point, read over SNMP | Its address, then pick what to watch |
+| UPS | A battery backup with a network card, read over SNMP | The same |
+| Printer | A printer or copier, read over SNMP | The same |
+| Device on the network | A server, camera, phone: anything else with an address | Its address, then pick the checks |
 | Website | A page loads, in time and with the right content | Its web address |
 | Domain name | Its registration is about to run out | The domain |
 | Certificate | A TLS (SSL) certificate is about to end or is not valid | Where it is |
@@ -20,6 +23,44 @@ server? Open that host and use **Add service** instead: see
 [The host page](host-page.md).
 
 **Monitor something else** goes back to the question.
+
+## A network device, UPS or printer
+
+These are read over SNMP, a way for devices to tell how they are. Sentinel
+only reads; it never changes anything on them.
+
+**First, on the device:** turn on SNMP, on its own web page or command line.
+Choose version 3 with a user and two passwords when it has that, or else
+version 2c with a community that is not `public`. If it has a list of
+addresses that may ask, add the Sentinel server.
+
+**Then, in Sentinel:**
+
+1. Type its **address** and choose the **folder** it goes in.
+2. The first time, **Add a credential** with what you set on the device. It is
+   kept for all devices that share it. See [Credentials](credentials.md).
+3. **Find out what it is.** Sentinel asks the device and shows its maker,
+   model, version and serial number. The name fills itself in.
+4. **Choose what to watch.** What most people want is checked. The line under
+   each shows how it is right now. **SNMP answers** always comes along: when
+   the device goes quiet you get one problem, not one for each check.
+5. **Save.**
+
+The state, traffic and errors of every port are kept without choosing them.
+They show on the host's page under **Interfaces**, the traffic after about ten
+minutes.
+
+If it does not answer:
+
+- Is SNMP turned on, and did you save that on the device?
+- May this Sentinel server ask it? Look for an access list, and for a
+  firewall between them (UDP port 161).
+- Is the community or password right? Most devices say nothing at all when it
+  is wrong.
+- Does it use another port? Set **SNMP port** on the folder.
+
+You can save it anyway. It is then watched by ping, and **Read over SNMP** on
+its page does the rest later.
 
 ## A website, domain, certificate, port, DNS record or job
 

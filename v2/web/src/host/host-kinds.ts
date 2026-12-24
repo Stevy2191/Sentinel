@@ -17,10 +17,10 @@ export interface HostKindDef {
 
 /** In the order they are offered. */
 export const HOST_KINDS: HostKindDef[] = [
-  { kind: 'device', title: 'Device on the network', actions: ['check', 'ping', 'traceroute', 'remote'] },
   { kind: 'network', title: 'Network device', actions: ['check', 'ping', 'traceroute', 'remote'] },
   { kind: 'ups', title: 'UPS', actions: ['check', 'ping', 'traceroute', 'remote'] },
   { kind: 'printer', title: 'Printer', actions: ['check', 'ping', 'traceroute'] },
+  { kind: 'device', title: 'Device on the network', actions: ['check', 'ping', 'traceroute', 'remote'] },
   { kind: 'website', title: 'Website', actions: ['check', 'site', 'ping', 'traceroute'] },
   { kind: 'domain', title: 'Domain name', actions: ['check'] },
   { kind: 'certificate', title: 'Certificate', actions: ['check', 'ping', 'traceroute'] },
@@ -29,7 +29,7 @@ export const HOST_KINDS: HostKindDef[] = [
   { kind: 'job', title: 'Backup or scheduled job', actions: ['check'] },
 ]
 
-const DEVICE = HOST_KINDS[0] as HostKindDef
+const DEVICE = HOST_KINDS.find((k) => k.kind === 'device') as HostKindDef
 
 /** A kind this page does not know yet is treated as a device. */
 export const hostKind = (kind: string): HostKindDef => HOST_KINDS.find((k) => k.kind === kind) ?? DEVICE
@@ -46,6 +46,9 @@ const DEVICE_SETTINGS = ['agent.report_interval_seconds', 'web.link', 'snmp.cred
 
 /** Something with an address of its own, and not only a service. */
 export const isDevice = (kind: HostKind) => kind === 'device' || kind === 'network' || kind === 'ups' || kind === 'printer'
+
+/** Those that are asked over SNMP what they are when they are added. */
+export const readsSnmp = (kind: HostKind) => isDevice(kind) && kind !== 'device'
 
 export const settingFits = (kind: HostKind, key: string) => isDevice(kind) || !DEVICE_SETTINGS.includes(key)
 

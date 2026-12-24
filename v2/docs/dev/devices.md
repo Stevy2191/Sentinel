@@ -126,6 +126,22 @@ kept as graphs, since they follow from the others.
 
 ### Pages
 
+`web/src/devices/`: `DetectPanel` asks a device what it is and `OfferList` lets
+people choose; Add host uses both, and `SnmpDialog` does the same for a host that
+is there already. `DeviceTiles`, `BusiestPorts` and `InterfacesTab` are the parts
+of the host's page; none shows what the device does not say. An offer and a check
+are the same when part, metric and instance are (`offerKey`).
+
+`POST /hosts` takes `credential_id`, the one that worked: the new host gets it as
+its own setting unless its folder or a rule tries it already. Without that, a
+host whose folder says nothing would try none.
+
+The browser tests have no device: `network-device.changes.spec.ts` makes up what
+detect answers, and `demo-states.sql` has a switch that was read (core-sw-02). To
+try the real thing, start `sentinel-simdevice serve 127.0.0.2:1161 ...` and a
+demo server with checks on, and set the folder's SNMP port to 1161.
+
+
 `GET /api/v2/hosts/{id}/ports`, `/ports/{port}/graph?hours=` and `/values` (All
 data).
 
@@ -194,4 +210,3 @@ told from its parts: a power supply's model is never taken for the switch's.
 
 - Checks of ports come with D5, levels from rules with B5. The offers of a
   device have its health, not its ports.
-- `snmp` checks can be made with the API only. The pages come with H2 and H3.

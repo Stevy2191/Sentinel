@@ -1,4 +1,4 @@
-import { hostKind, type HostKind } from '../host/host-kinds'
+import { hostKind, isDevice, type HostKind } from '../host/host-kinds'
 import { OFFERED, offer, parseTarget, nameFrom, type Pick } from './picks'
 
 /** One answer to "What do you want to monitor?", and the form it leads to. */
@@ -25,13 +25,40 @@ export interface What {
 
 const pick = (id: string, more: Partial<Pick> = {}): Pick[] => OFFERED.filter((p) => p.id === id).map((p) => ({ ...p, on: false, ...more }))
 
+/** What goes well with reading a device over SNMP. */
+const ON_DEVICES = [...pick('ping', { on: true }), ...pick('web'), ...pick('cert'), ...pick('ssh')]
+
 /** In the order they are shown. Later phases add theirs here, such as a
- * switch over SNMP or a server with the agent. */
+ * server with the agent. */
 const FORMS: Array<Omit<What, 'title'>> = [
+  {
+    id: 'network',
+    add: 'Add a network device',
+    about: 'A switch, router, firewall or access point: its health, and the traffic of every port. Read over SNMP.',
+    target: { label: 'Address or DNS name', example: '10.20.0.2' },
+    nameExample: 'core-sw-01',
+    picks: ON_DEVICES,
+  },
+  {
+    id: 'ups',
+    add: 'Add a UPS',
+    about: 'A battery backup with a network card. Read over SNMP.',
+    target: { label: 'Address or DNS name', example: '10.20.0.30' },
+    nameExample: 'ups-hq-01',
+    picks: ON_DEVICES,
+  },
+  {
+    id: 'printer',
+    add: 'Add a printer',
+    about: 'A printer or copier on the network. Read over SNMP.',
+    target: { label: 'Address or DNS name', example: '10.20.0.40' },
+    nameExample: 'printer-front-desk',
+    picks: ON_DEVICES,
+  },
   {
     id: 'device',
     add: 'Add a device',
-    about: 'A switch, server, printer, camera or anything else with an address. Pick one or more checks.',
+    about: 'A server, camera, phone or anything else with an address. Pick one or more checks.',
     target: { label: 'Address or DNS name', example: '10.20.0.2' },
     nameExample: 'core-sw-01',
     picks: OFFERED,
@@ -121,7 +148,7 @@ export function targetOf(what: What, text: string): { address: string | null; dn
 
 /** A device goes by the first part of its name, anything else by all of it. */
 export function proposedName(what: What, text: string): string {
-  if (what.id === 'device' || what.id === 'port') return nameFrom(text)
+  if (isDevice(what.id) || what.id === 'port') return nameFrom(text)
   const name = targetOf(what, text).dns_name ?? ''
   return what.id === 'domain' ? bare(name) : name
 }

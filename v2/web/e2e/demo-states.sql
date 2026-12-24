@@ -107,3 +107,52 @@ WITH told AS (
     RETURNING id, state, finished_at)
 INSERT INTO delivery_attempts (notification_id, at, ok, answer, took_ms)
 SELECT id, finished_at, state = 'sent', CASE state WHEN 'sent' THEN '250 OK' ELSE '550 No such mailbox.' END, 210 FROM told;
+
+-- One switch is read over SNMP: 24 ports, two uplinks and a VLAN.
+UPDATE hosts SET kind = 'network' WHERE name = 'core-sw-02';
+
+INSERT INTO snmp_devices (host_id, profile, description, booted_at, looked_at)
+SELECT id, 'generic', 'Example switch, version 2.4.1', now() - interval '41 days 7 hours', now() FROM hosts WHERE name = 'core-sw-02';
+
+INSERT INTO host_inventory (host_id, item, facts)
+SELECT id, 'device', '{"vendor": "Example", "model": "ES-26", "os": "ExampleOS", "version": "2.4.1", "serial": "EX0002"}' FROM hosts WHERE name = 'core-sw-02';
+
+INSERT INTO interfaces (host_id, key, name, long_name, description, if_index, kind, speed_bps, duplex, vlan, admin_status, oper_status)
+SELECT h.id, v.name, v.name, v.long, v.description, v.n, v.kind, v.speed, CASE WHEN v.kind = 'physical' THEN 'full' END, v.vlan, v.admin, v.oper
+FROM hosts h CROSS JOIN (
+    SELECT n, '0/' || n AS name, 'Slot 0 Port ' || n AS long, CASE n WHEN 1 THEN 'Backup server' WHEN 2 THEN 'Camera recorder' ELSE '' END AS description,
+           'physical' AS kind, 1000000000 AS speed, 10 AS vlan,
+           CASE n WHEN 24 THEN 'down' ELSE 'up' END AS admin, CASE WHEN n <= 17 THEN 'up' ELSE 'down' END AS oper
+    FROM generate_series(1, 24) n
+    UNION ALL VALUES
+    (25, '0/25', 'Slot 0 Port 25', 'Uplink to core-sw-01', 'physical', 10000000000, 1, 'up', 'up'),
+    (26, '0/26', 'Slot 0 Port 26', 'Uplink to core-sw-01, second', 'physical', 10000000000, 1, 'up', 'up'),
+    (110, 'vlan10', 'VLAN 10', 'Offices', 'virtual', NULL, NULL, 'up', 'up')
+) v
+WHERE h.name = 'core-sw-02' ORDER BY v.n;
+
+-- What goes through its ports, now and over the last day.
+INSERT INTO device_values (host_id, metric, instance, kind, unit, value, low, high, at)
+SELECT i.host_id, m.metric, i.id::text, 'gauge', m.unit, m.value, 0, m.value * 1.6, now() - interval '3 minutes'
+FROM interfaces i JOIN hosts h ON h.id = i.host_id
+CROSS JOIN LATERAL (SELECT CASE WHEN i.if_index >= 25 THEN 62.0 / (i.if_index - 24) ELSE 9.0 / i.if_index END AS pct) load
+CROSS JOIN LATERAL (VALUES
+    ('port.in', 'bps', pct / 100 * i.speed_bps), ('port.out', 'bps', pct / 250 * i.speed_bps),
+    ('port.in_used', '%', pct), ('port.out_used', '%', pct / 2.5),
+    ('port.in_errors', '/s', CASE i.if_index WHEN 2 THEN 0.4 ELSE 0 END), ('port.out_errors', '/s', 0)) m (metric, unit, value)
+WHERE h.name = 'core-sw-02' AND i.kind = 'physical' AND i.oper_status = 'up'
+UNION ALL
+SELECT h.id, v.metric, v.instance, 'gauge', v.unit, v.value, v.low, v.high, now() - interval '1 minute'
+FROM hosts h CROSS JOIN (VALUES
+    ('cpu_pct', '', '%', 14, 9, 38), ('memory_pct', '', '%', 41, 40, 43),
+    ('temperature', 'Temp 1', 'C', 39, 36, 41), ('temperature', 'Temp 2', 'C', 34, 33, 36)) v (metric, instance, unit, value, low, high)
+WHERE h.name = 'core-sw-02';
+
+INSERT INTO series (host_id, service, metric, instance, kind, unit)
+SELECT host_id, '@device', metric, instance, 'gauge', unit FROM device_values;
+
+INSERT INTO metrics (series_id, at, value)
+SELECT s.id, now() - n * interval '5 minutes', v.value * (1 + 0.5 * sin(n / 31.0 + s.id))
+FROM series s JOIN device_values v ON v.host_id = s.host_id AND v.metric = s.metric AND v.instance = s.instance
+CROSS JOIN generate_series(0, 287) n
+WHERE s.service = '@device';
