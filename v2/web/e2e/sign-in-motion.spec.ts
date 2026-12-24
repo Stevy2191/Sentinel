@@ -110,7 +110,8 @@ test('the eye falls asleep and wakes up', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'no-preference' })
   await page.clock.install()
   await page.goto('/login')
-  await expect(page.getByLabel('Username')).toBeFocused()
+  // Its minute starts when the server has said that it is alive.
+  await expect(eye(page)).toHaveAttribute('data-alive')
   await page.clock.fastForward(61_000)
   await expect(eye(page)).toHaveAttribute('data-mood', 'asleep')
   await page.mouse.move(200, 200)

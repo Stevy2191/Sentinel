@@ -67,7 +67,8 @@ export function wakeEye(eye: HTMLElement): () => void {
   function look(target: EventTarget | null, typed: boolean) {
     if (eye.dataset.mood === 'in') return
     const field = fieldOf(target)
-    if (field?.autocomplete.endsWith('-password')) rest(field.type === 'password' ? 'shut' : 'peek')
+    // The attribute, because Firefox leaves the property empty for passwords.
+    if (field?.getAttribute('autocomplete')?.endsWith('-password')) rest(field.type === 'password' ? 'shut' : 'peek')
     else if (field && typed) {
       eye.style.setProperty('--along', String(Math.min(field.value.length / 24, 1)))
       rest('read')
