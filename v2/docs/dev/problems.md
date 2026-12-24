@@ -73,7 +73,8 @@ on the host.
 
 `web/src/pages/Problems.tsx` and `web/src/problems/`. The list hides
 suppressed problems and symptoms until asked, and so do the counts in the top
-bar.
+bar, the menu and TV mode (`useOpenCounts`). Those also leave out what is in
+downtime, which the list does show.
 
 `ProblemDetail.tsx` is one layout for every problem. `eventTitle` words the
 timeline; a kind it does not know shows its own name, so a new kind works
@@ -93,6 +94,12 @@ in Rust, because categories are inherited tags. The dots over the
 bars are the messages that were sent, without tests; a digest is one. Active problems
 leaves out symptoms and what is in downtime. Business services join the
 top line in phase 8.
+
+The totals count every host and service once, so the parts add up. `downtime`
+wins over the check's own state; `affected` is a check that is not well while
+its cause (`cause_of`) is in downtime. Hosts with `check_mode = 'none'` are `ok`
+or `trouble` as their services are. The top line (`overview/figures.ts`) turns
+red or yellow only for what is left.
 
 ## Closing by hand
 
