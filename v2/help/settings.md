@@ -58,9 +58,11 @@ Named hours that alerts use, such as Business hours. See
 The theme and jokes for everyone who has not picked their own in
 [Your profile](your-profile.md).
 
-**Living eye on the sign-in page** lets the eye burn, look around and
+**Living eye** lets the eye on the sign-in page burn, look around and
 react as people sign in: it shuts while a password is typed, for example,
-and turns red when it is wrong. Turned off, it stands still. It is apart
+and turns red when it is wrong. The small
+one in the logo, at the top left of every page, moves a little too.
+Turned off, both stand still. It is apart
 from **Jokes**, so you can have either without the other.
 
 ## Advanced

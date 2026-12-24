@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest'
 import { fromStored, toStored } from './prefs'
 
-const SERVER = { name: 'Sentinel', theme: 'dark' as const, fun: true }
+const SERVER = { name: 'Sentinel', theme: 'dark' as const, fun: true, eye: true }
 const NONE = { theme: null, time_zone: null, start_page: null, fun: null, closed_groups: null, getting_started: null }
 
 it('fills in defaults', () => {
@@ -15,7 +15,7 @@ it('sends only what changed, and defaults as "not picked"', () => {
 })
 
 it('takes the look the administrator chose until people pick their own', () => {
-  const light = { name: 'HQ', theme: 'light' as const, fun: false }
+  const light = { name: 'HQ', theme: 'light' as const, fun: false, eye: true }
   expect(fromStored(NONE, light)).toMatchObject({ theme: 'light', fun: false })
   expect(fromStored({ ...NONE, theme: 'dark', ...toStored({ fun: true }) }, light)).toMatchObject({ theme: 'dark', fun: true })
 })

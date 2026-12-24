@@ -91,7 +91,7 @@ export function Settings() {
                     ]}
                   />
                   <SettingCheck form={form} of="look.fun" label="Jokes" help="In loading messages and other harmless places. Never in problems, alerts or reports. People can pick for themselves." />
-                  <SettingCheck form={form} of="look.eye" label="Living eye on the sign-in page" help="The eye burns, looks around and reacts as people sign in. Off: it stands still." />
+                  <SettingCheck form={form} of="look.eye" label="Living eye" help="The eye on the sign-in page burns, looks around and reacts as people sign in. The one in the logo moves a little too. Off: both stand still." />
                 </div>
               </Card>
               <Card title="Changes">

@@ -18,6 +18,30 @@ test.describe('app shell', () => {
     expect(errors).toEqual([])
   })
 
+  test('the eye in the logo moves, unless its setting is off or the device asks for less motion', async ({ page }) => {
+    const fire = page.getByTestId('eye-logo').first().locator('[data-part=fire]')
+    await page.emulateMedia({ reducedMotion: 'no-preference' })
+    await page.goto('/help')
+    await expect(fire).toHaveAttribute('style', /translateY/)
+
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    await page.reload()
+    await expect(fire).toBeVisible()
+    await page.waitForTimeout(500)
+    await expect(fire).not.toHaveAttribute('style', /translateY/)
+
+    await page.emulateMedia({ reducedMotion: 'no-preference' })
+    await page.route('**/api/v2/auth/me', async (route) => {
+      const res = await route.fetch()
+      const me = (await res.json()) as { server: object }
+      await route.fulfill({ response: res, json: { ...me, server: { ...me.server, eye: false } } })
+    })
+    await page.reload()
+    await expect(fire).toBeVisible()
+    await page.waitForTimeout(500)
+    await expect(fire).not.toHaveAttribute('style', /translateY/)
+  })
+
   // What the server refuses is tested there (crates/sentinel-server/tests).
   for (const { who, access, tokens } of [
     { who: 'a viewer', access: { permissions: [], grants: [] }, tokens: false },

@@ -27,7 +27,7 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
   return (
     <div className="flex h-full flex-col bg-surface">
       <div className="flex h-14 shrink-0 items-center gap-2 px-4">
-        <Logo />
+        <Logo alive={me.server.eye} />
         <span className="rounded-md border border-line px-1.5 py-0.5 text-xs text-muted">v2</span>
       </div>
       <nav aria-label="Pages" className="min-h-0 flex-1 overflow-y-auto px-2 pb-4">

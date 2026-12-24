@@ -78,6 +78,9 @@ good for the second step. An unfinished setup (`GET /setup` says
   `eye-moods.ts` (the setting `look.eye`, apart from Jokes, turns the whole eye off; `GET /auth/options` tells). It never
   reads a password, looks the same for every refused sign-in, and nothing
   waits for it.
+- `EyeLogo` is the same eye at the top left of every page. It is there all
+  day, so `calm-eye.ts` moves it 8 times a second with a timer instead of CSS
+  animations, and not at all in a hidden tab. TV mode shows it still.
 - Tokens in emailed links are after the `#`, so they never reach a server
   log; `useLinkToken` reads one and removes it from the address.
 - The QR code is drawn in the page (`uqr`, SVG): the secret never leaves it.

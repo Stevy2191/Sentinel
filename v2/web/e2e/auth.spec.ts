@@ -121,7 +121,7 @@ test.describe('signing in', () => {
           user: { id: 9, username: 'sam', display_name: 'Sam', email: null, source: 'local', must_change_password: !changed },
           access: { roles: [], admin: false, permissions: [], scope: [] },
           preferences: { theme: null, time_zone: null, start_page: null, fun: null, closed_groups: null },
-          server: { name: 'Sentinel', theme: 'dark', fun: true },
+          server: { name: 'Sentinel', theme: 'dark', fun: true, eye: true },
         },
       }),
     )

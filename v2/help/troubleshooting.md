@@ -13,7 +13,7 @@ with the browser or the server. It often works on one device and not on
 another, because each device has its own setting.
 
 If the orbs move and only the eye stands still, an administrator turned off
-**Living eye on the sign-in page** in [Settings](settings.md), under **Look**.
+**Living eye** in [Settings](settings.md), under **Look**.
 
 To see the animation, change the setting on that device:
 
