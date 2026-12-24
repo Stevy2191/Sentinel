@@ -50,7 +50,7 @@ pub enum RoleError {
     #[error("Someone still has this role (or an open invitation gives it); give them another role first.")]
     InUse,
     /// The last administrator would be lost.
-    #[error("There must always be at least one enabled administrator.")]
+    #[error("There must always be at least one enabled administrator with a local account.")]
     LastAdmin,
     /// The caller would grant more than they have.
     #[error("You can only give roles and sites that you have yourself.")]
@@ -541,11 +541,10 @@ impl Roles {
             .collect())
     }
 
-    /// Checks roles and a scope the caller wants to give. Returns the
+    /// Checks that roles and a scope exist and go together. Returns the
     /// role ids and the scope, sorted and deduplicated.
-    async fn check_grant(
+    pub(crate) async fn check_exists(
         conn: &mut sqlx::PgConnection,
-        caller: &Access,
         input: &AccessInput,
     ) -> Result<(Vec<i64>, Vec<i64>), RoleError> {
         let mut ids = input.role_ids.clone();
@@ -558,8 +557,7 @@ impl Roles {
             return Err(invalid("role_ids", "Give at most 20 roles."));
         }
         let all = roles::list(conn).await?;
-        let picked: Vec<&Role> = all.iter().filter(|r| ids.contains(&r.id)).collect();
-        if picked.len() != ids.len() {
+        if all.iter().filter(|r| ids.contains(&r.id)).count() != ids.len() {
             return Err(invalid("role_ids", "A role was not found."));
         }
         let mut scope = input.scope.clone();
@@ -574,11 +572,22 @@ impl Roles {
         if roles::existing_folders(conn, &scope).await? != i64::try_from(scope.len()).unwrap_or(i64::MAX) {
             return Err(invalid("scope", "A folder in the scope was not found."));
         }
+        Ok((ids, scope))
+    }
+
+    /// Checks roles and a scope the caller wants to give. Returns the
+    /// role ids and the scope, sorted and deduplicated.
+    async fn check_grant(
+        conn: &mut sqlx::PgConnection,
+        caller: &Access,
+        input: &AccessInput,
+    ) -> Result<(Vec<i64>, Vec<i64>), RoleError> {
+        let (ids, scope) = Self::check_exists(conn, input).await?;
         if !caller.admin {
             if ids.contains(&ADMIN) {
                 return Err(RoleError::TooMuch);
             }
-            for r in &picked {
+            for r in roles::list(conn).await?.iter().filter(|r| ids.contains(&r.id)) {
                 Self::within(caller, &r.grants)?;
             }
             // A scoped caller gives only scopes inside their own; an
@@ -610,6 +619,16 @@ impl Roles {
         roles::lock_admins(&mut tx).await?;
         let before = Self::check_may_change(&mut tx, caller, user_id).await?;
         let (ids, scope) = Self::check_grant(&mut tx, caller, input).await?;
+        if users::get(&mut tx, user_id)
+            .await?
+            .is_some_and(|u| u.source == "entra")
+        {
+            return Err(invalid(
+                "role_ids",
+                "This person's roles and sites come from their Microsoft groups. Change those in \
+                 Admin > Authentication.",
+            ));
+        }
         if before.admin() && !ids.contains(&ADMIN) && roles::other_admins(&mut tx, user_id).await? == 0 {
             return Err(RoleError::LastAdmin);
         }
@@ -617,12 +636,6 @@ impl Roles {
         let after = roles::user_access(&mut tx, user_id)
             .await?
             .ok_or(RoleError::NotFound("The user"))?;
-        let as_json = |a: &roles::UserAccess| {
-            json!({
-                "roles": a.roles.iter().map(|r| json!({ "id": r.id, "name": r.name })).collect::<Vec<_>>(),
-                "scope": a.scope,
-            })
-        };
         record(
             &mut tx,
             actor,
@@ -630,8 +643,8 @@ impl Roles {
             "user_access",
             user_id,
             ChangeAction::Update,
-            Some(as_json(&before)),
-            Some(as_json(&after)),
+            Some(access_json(&before)),
+            Some(access_json(&after)),
         )
         .await?;
         tx.commit().await?;
@@ -988,6 +1001,14 @@ fn name_taken(e: StoreError) -> RoleError {
     } else {
         e.into()
     }
+}
+
+/// Roles and scope for the history.
+pub(crate) fn access_json(a: &roles::UserAccess) -> serde_json::Value {
+    json!({
+        "roles": a.roles.iter().map(|r| json!({ "id": r.id, "name": r.name })).collect::<Vec<_>>(),
+        "scope": a.scope,
+    })
 }
 
 #[allow(clippy::too_many_arguments)]

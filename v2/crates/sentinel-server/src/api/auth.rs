@@ -39,6 +39,9 @@ pub const COOKIE_SECURE: &str = "__Host-sentinel_session";
 pub const COOKIE_PLAIN: &str = "sentinel_session";
 /// A session lasts this long after its last use (sliding).
 pub const SESSION_TTL_SECONDS: i64 = 30 * 24 * 3600;
+/// A session of a Microsoft account lasts this long after the sign-in, used
+/// or not: signing in again shows that the person still belongs there.
+pub const DIRECTORY_SESSION_SECONDS: i64 = 12 * 3600;
 /// A session waiting for the second step lasts this long.
 pub const PENDING_TTL_SECONDS: i64 = 10 * 60;
 /// Actions that need a recent second step ([`RecentMfa`]) accept one this
@@ -62,6 +65,7 @@ pub fn routes() -> Router<AppState> {
         .merge(super::passkeys::routes())
         .merge(super::profile::routes())
         .merge(super::links::routes())
+        .merge(super::microsoft::routes())
 }
 
 fn token_hash(token: &str) -> [u8; 32] {
@@ -197,7 +201,10 @@ pub(super) async fn load_session(
     if session.stale && !session.mfa_pending {
         state
             .store
-            .touch_session(session.id, SESSION_TTL_SECONDS)
+            .touch_session(
+                session.id,
+                (session.user.source == "local").then_some(SESSION_TTL_SECONDS),
+            )
             .await
             .map_err(ApiError::internal)?;
     }
@@ -532,6 +539,8 @@ pub(super) async fn start_session(
             token_version: user.token_version,
             ttl_seconds: if stage == Stage::MfaPending {
                 PENDING_TTL_SECONDS
+            } else if user.source != "local" {
+                DIRECTORY_SESSION_SECONDS
             } else {
                 SESSION_TTL_SECONDS
             },
@@ -627,6 +636,25 @@ pub(super) async fn limited_sign_in(
     }
 }
 
+/// What Sentinel's own second step is for an account.
+pub(super) async fn next_step(state: &AppState, user: i64) -> Result<(NextStep, SecondSteps), ApiError> {
+    let status = state
+        .accounts
+        .mfa_status(user)
+        .await
+        .map_err(ApiError::internal)?;
+    let second_steps = SecondSteps {
+        authenticator: status.authenticator,
+        passkey: status.passkeys > 0,
+    };
+    let next = if second_steps.authenticator || second_steps.passkey {
+        NextStep::Mfa
+    } else {
+        NextStep::MfaSetup
+    };
+    Ok((next, second_steps))
+}
+
 /// Checks the user name and password and sets a session cookie that only
 /// the second step accepts (for 10 minutes).
 #[utoipa::path(
@@ -654,20 +682,7 @@ pub async fn sign_in(
             .map_err(ApiError::internal)
     })
     .await?;
-    let status = state
-        .accounts
-        .mfa_status(user.id)
-        .await
-        .map_err(ApiError::internal)?;
-    let second_steps = SecondSteps {
-        authenticator: status.authenticator,
-        passkey: status.passkeys > 0,
-    };
-    let next = if second_steps.authenticator || second_steps.passkey {
-        NextStep::Mfa
-    } else {
-        NextStep::MfaSetup
-    };
+    let (next, second_steps) = next_step(&state, user.id).await?;
     let agent = headers.get(USER_AGENT).and_then(|v| v.to_str().ok());
     let cookie = start_session(&state, &user, &client, agent, Stage::MfaPending).await?;
     let mut res = Json(SignInView {
@@ -959,25 +974,38 @@ pub(super) async fn finish_sign_in(
     start_session(state, &pending.user, &pending.client, agent, Stage::Full).await
 }
 
+/// The signed-in user's second steps, and whether one was passed lately.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct MfaView {
+    /// What is set up.
+    #[serde(flatten)]
+    pub status: MfaStatus,
+    /// One was passed in this session in the last 5 minutes, so sensitive
+    /// actions go through.
+    pub recent: bool,
+    /// The account signs in with Microsoft, which can confirm it too
+    /// (`POST /api/v2/auth/microsoft/confirm`).
+    pub microsoft: bool,
+}
+
 /// The signed-in user's MFA state.
 #[utoipa::path(
     get, path = "/api/v2/auth/mfa", tag = "auth",
     responses(
-        (status = 200, description = "Authenticator set up, recovery codes left", body = MfaStatus),
+        (status = 200, description = "Second steps set up, recovery codes left", body = MfaView),
         (status = 401, description = "Not signed in", body = super::ErrorBody),
     )
 )]
-pub async fn mfa_status(
-    State(state): State<AppState>,
-    session: SignedIn,
-) -> Result<Json<MfaStatus>, ApiError> {
-    Ok(Json(
-        state
+pub async fn mfa_status(State(state): State<AppState>, session: SignedIn) -> Result<Json<MfaView>, ApiError> {
+    Ok(Json(MfaView {
+        status: state
             .accounts
             .mfa_status(session.user.id)
             .await
             .map_err(ApiError::internal)?,
-    ))
+        recent: session.mfa_age_seconds.is_some_and(|age| age <= STEP_UP_SECONDS),
+        microsoft: session.user.source == "entra",
+    }))
 }
 
 /// The second sign-in step. On success the session becomes a full one

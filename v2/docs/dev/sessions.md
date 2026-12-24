@@ -39,7 +39,8 @@ take `Caller` instead (see `roles.md`).
 
 A session is valid when (one query, `Store::active_session`):
 
-- `expires_at > now()` (30 days, slid on use),
+- `expires_at > now()` (30 days, slid on use; 12 hours and not slid for
+  Microsoft accounts),
 - used within `security.session_idle_minutes` (default 480; 0 = off),
 - `token_version` equals the user's (bumped by password changes, and by
   role changes and admin actions in later tasks),

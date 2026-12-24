@@ -37,14 +37,15 @@ export function EditPerson({ person, roles, onClose, onPassword, onSecondStep }:
   const problem = accessProblem(access, roles)
   const wanted = accessBody(access, roles, folders.data ?? [])
   const newAccess =
-    !sameIds(
+    person.source !== 'entra' &&
+    (!sameIds(
       wanted.role_ids,
       person.roles.map((r) => r.id),
     ) ||
     !sameIds(
       wanted.scope,
       person.scope.map((s) => s.id),
-    )
+    ))
   const save = useMutation({
     mutationFn: async () => {
       if (name !== person.display_name || email !== (person.email ?? '') || disabled !== person.disabled) await guard(() => api('PUT', `/users/${person.id}`, { display_name: name, email, disabled }))
@@ -76,14 +77,20 @@ export function EditPerson({ person, roles, onClose, onPassword, onSecondStep }:
         onSubmit={(e) => {
           e.preventDefault()
           setTried(true)
-          if (!problem) save.mutate()
+          if (!problem || person.source === 'entra') save.mutate()
         }}
       >
         <div className="grid gap-4 sm:grid-cols-2">
           <TextInput label="Full name" disabled={!local} maxLength={128} value={name} onChange={(e) => setName(e.target.value)} error={fieldError(save.error, 'display_name')} />
           <TextInput label="Email" type="email" disabled={!local} value={email} onChange={(e) => setEmail(e.target.value)} error={fieldError(save.error, 'email')} />
         </div>
-        <AccessFields value={access} onChange={setAccess} roles={roles} problem={tried ? problem : undefined} />
+        {person.source === 'entra' ? (
+          <p className="text-sm">
+            Their roles and sites come from their Microsoft groups, under <Link to="/admin/auth" className="text-brand hover:underline">Authentication</Link>.
+          </p>
+        ) : (
+          <AccessFields value={access} onChange={setAccess} roles={roles} problem={tried ? problem : undefined} />
+        )}
         {newAccess && <p className="text-sm text-muted">{own ? 'You' : 'They'} will have to sign in again.</p>}
         <section aria-labelledby="signing-in" className="space-y-3 border-t border-line pt-4 text-sm">
           <h3 id="signing-in" className="font-medium">

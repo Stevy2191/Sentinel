@@ -9,6 +9,7 @@ User-facing: `v2/help/local-accounts.md`.
 
 - `users`: one row per account. `source` is `local`, `ad` or `entra`; a
   CHECK makes `password_hash` present exactly for local accounts. User
+  `entra` accounts have an `external_id` ([microsoft-sign-in.md](microsoft-sign-in.md)). User
   names are unique without regard to case (`users_username_lower`), as are
   emails. `token_version` is bumped to end every session and token of the
   user (B2 and B8 compare it). Roles and scopes come with B6.

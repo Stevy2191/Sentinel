@@ -56,6 +56,7 @@ const OBJECTS: Record<string, string> = {
   host_bulk_edit: 'several hosts',
   rule_set: 'order of rules',
   tag_group: 'tag group',
+  microsoft_group: 'Microsoft group',
 }
 
 const words = (s: string) => OBJECTS[s] ?? s.replaceAll('_', ' ')
@@ -66,6 +67,7 @@ const ACTIONS: Record<string, string> = {
   'auth.password': 'Password accepted',
   'auth.mfa': 'Second step passed',
   'auth.passkey_sign_in': 'Signed in with a passkey',
+  'auth.microsoft': 'Signed in with Microsoft',
   'auth.sign_out': 'Signed out',
   'auth.sign_out_everywhere': 'Signed out everywhere',
   'auth.sign_out_others': 'Signed out other devices',
@@ -128,6 +130,7 @@ const TRIED: Record<string, string> = {
   'auth.password': 'Password',
   'auth.mfa': 'Second step',
   'auth.passkey_sign_in': 'Sign-in with a passkey',
+  'auth.microsoft': 'Sign-in with Microsoft',
   'setup.admin_create': 'First administrator',
 }
 

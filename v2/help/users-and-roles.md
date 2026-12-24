@@ -87,6 +87,10 @@ Choose **+ Person**, then one of two ways:
 Pick their roles, and leave **Every site** or choose the sites and
 folders they are limited to.
 
+People who [sign in with Microsoft](sign-in-with-microsoft.md) are not
+added here. They appear at their first sign-in, and their roles and sites
+come from their Microsoft groups.
+
 ## When someone cannot sign in
 
 **Edit** next to their name has what they need:
@@ -115,8 +119,8 @@ for both, so pick another one if you need to tell them apart.
 
 ## Safety rules
 
-- There is always at least one Administrator: the last one cannot lose
-  the role or be turned off. Nobody can turn off their own account.
+- There is always at least one Administrator with a local account: the
+  last one cannot lose the role or be turned off. Nobody can turn off their own account.
 - Changing someone's roles or scope signs them out everywhere. If they can
   then only look, their API tokens stop working too, until a role lets them
   change something again. Revoke them in **Admin > API tokens** to end them

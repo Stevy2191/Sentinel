@@ -264,7 +264,7 @@ async fn first_sign_in_sets_up_an_authenticator() -> Result<()> {
     let status = api(&state, "GET", "/api/v2/auth/mfa", Some(&full), None).await?;
     assert_eq!(
         status.body,
-        json!({"authenticator": true, "passkeys": 0, "recovery_codes_left": 10})
+        json!({"authenticator": true, "passkeys": 0, "recovery_codes_left": 10, "recent": true, "microsoft": false})
     );
 
     // A second setup is refused once one is confirmed.
@@ -415,6 +415,39 @@ async fn five_wrong_codes_lock_the_account() -> Result<()> {
         .fetch_one(db.store.pool())
         .await?;
     assert_eq!(lockouts, 1);
+    db.drop_db().await?;
+    Ok(())
+}
+
+/// Someone who knows the password must not get fresh tries at the second
+/// step by entering it again.
+#[tokio::test]
+async fn the_password_does_not_forgive_wrong_codes() -> Result<()> {
+    let Some(db) = TestDb::migrated().await? else {
+        return Ok(());
+    };
+    let state = setup(&db).await?;
+    let (secret, _, _) = enroll(&state).await?;
+    let verify = async |pending: &str, code: String| {
+        let body = json!({ "code": code });
+        api(
+            &state,
+            "POST",
+            "/api/v2/auth/mfa/verify",
+            Some(pending),
+            Some(body),
+        )
+        .await
+    };
+    for _ in 0..4 {
+        let (_, pending) = sign_in(&state).await?;
+        verify(&pending, "000000".to_owned()).await?;
+    }
+    let (_, pending) = sign_in(&state).await?;
+    let r = verify(&pending, "000000".to_owned()).await?;
+    assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY);
+    let r = verify(&pending, code(&secret, 1)).await?;
+    assert!(r.field("code").contains("15 minutes"), "{}", r.body);
     db.drop_db().await?;
     Ok(())
 }

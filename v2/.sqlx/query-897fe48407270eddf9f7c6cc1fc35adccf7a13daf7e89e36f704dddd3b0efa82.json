@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT t.id AS token_id, t.name AS token_name, t.scope,\n                  (t.last_used_at IS NULL OR t.last_used_at < now() - interval '1 minute') AS \"stale!\",\n                  u.id, u.username, u.display_name, u.email, u.source,\n                  u.must_change_password, u.disabled, u.token_version\n           FROM api_tokens t JOIN users u ON u.id = t.user_id\n           WHERE t.token_hash = $1 AND t.revoked_at IS NULL AND t.expires_at > now()\n             AND NOT u.disabled",
+  "query": "SELECT t.id AS token_id, t.name AS token_name, t.scope,\n                  (t.last_used_at IS NULL OR t.last_used_at < now() - interval '1 minute') AS \"stale!\",\n                  u.id, u.username, u.display_name, u.email, u.source,\n                  u.must_change_password, u.disabled, u.token_version\n           FROM api_tokens t JOIN users u ON u.id = t.user_id\n           WHERE t.token_hash = $1 AND t.revoked_at IS NULL AND t.expires_at > now()\n             AND NOT u.disabled\n             -- Nobody tells Sentinel when someone leaves the organization:\n             -- without a sign-in, their tokens stop too.\n             AND (u.source <> 'entra' OR u.last_sign_in_at > now() - interval '30 days')",
   "describe": {
     "columns": [
       {
@@ -151,5 +151,5 @@
       false
     ]
   },
-  "hash": "90a476f6c65b4a48a659b6f53a99463abf30e372bf1cd6bf8f45ae0abc6662d8"
+  "hash": "897fe48407270eddf9f7c6cc1fc35adccf7a13daf7e89e36f704dddd3b0efa82"
 }

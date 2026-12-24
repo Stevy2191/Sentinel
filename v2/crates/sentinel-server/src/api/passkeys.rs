@@ -68,6 +68,7 @@ fn passkey_error(e: PasskeyError) -> ApiError {
         | PasskeyError::Duplicate
         | PasskeyError::LastFactor
         | PasskeyError::Account(AccountError::SecondStepExists) => ApiError::Conflict(e.to_string()),
+        PasskeyError::NotLocal => ApiError::SignInRefused(e.to_string()),
         PasskeyError::Rejected => field_error("credential", &e.to_string()),
         PasskeyError::BadName => field_error("name", &e.to_string()),
         PasskeyError::NotFound => ApiError::NotFound(e.to_string()),

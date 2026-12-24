@@ -31,6 +31,11 @@ const SERVER_SETTINGS: Record<string, string> = {
   'smtp.from': 'Mail sender',
   'security.session_idle_minutes': 'Minutes until people are signed out',
   'security.breached_password_check_online': 'Look up breached passwords online',
+  'microsoft.enabled': 'Sign in with Microsoft',
+  'microsoft.tenant_id': 'Microsoft directory ID',
+  'microsoft.client_id': 'Microsoft application ID',
+  'microsoft.client_secret': 'Microsoft client secret',
+  'microsoft.always_second_step': 'Microsoft always asks for a second step',
   'alerts.digest_seconds': 'Seconds between two alerts',
   'alerts.ack_link_hours': 'Hours a link to acknowledge works',
   'alerts.storm_messages': 'Alerts in 10 minutes before they slow down',
@@ -62,6 +67,7 @@ const NAMES: Record<string, string> = {
   expression: 'problem when',
   expires_at: 'ends',
   host_name: 'host name',
+  object_id: 'object ID',
   conditions: 'applies to',
 }
 
@@ -245,9 +251,17 @@ const REASONS: Record<string, string> = {
   rate_limited: 'Asked too often',
   sent: 'Link sent',
   password: 'Second step next',
+  no_group: 'In no group that gives access',
+  too_many_groups: 'In more groups than Microsoft lists',
+  name_taken: 'Another account has the name',
+  not_local: 'The account signs in with Microsoft',
+  other_account: 'Another Microsoft account',
+  no_second_step: 'Microsoft asked for no second step',
+  no_time: 'Microsoft did not say when they signed in',
+  not_recent: 'Not signed in again there',
 }
 
-const METHODS: Record<string, string> = { passkey: 'Passkey', totp: 'Authenticator app', authenticator: 'Authenticator app', recovery_code: 'Recovery code', recovery: 'Recovery code' }
+const METHODS: Record<string, string> = { microsoft: 'Microsoft', passkey: 'Passkey', totp: 'Authenticator app', authenticator: 'Authenticator app', recovery_code: 'Recovery code', recovery: 'Recovery code' }
 
 const count = (n: unknown, one: string, many = `${one}s`) => `${String(n)} ${n === 1 ? one : many}`
 
@@ -256,6 +270,8 @@ export function notes(e: AuditEntry): string[] {
   const d = e.detail ?? {}
   const reason = d.reason === undefined || d.reason === 'ok' ? [] : [REASONS[String(d.reason)] ?? sentence(plain(String(d.reason)))]
   switch (e.action) {
+    case 'auth.microsoft':
+      return [...reason, ...(d.reason === 'ok' ? [d.second_step === true ? 'With a second step there' : 'Without a second step there'] : [])]
     case 'auth.passkey_sign_in':
     case 'auth.password':
     case 'auth.password_reset_request':
