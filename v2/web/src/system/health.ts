@@ -13,6 +13,8 @@ export interface SystemHealth {
   storage: { database_bytes: number; metrics_bytes: number; growth_per_day: number | null; cache_hit_pct: number | null }
   /** The machine Sentinel runs on; null where it cannot be read. */
   machine: { cpu_pct: number | null; cpus: number | null; load_1m: number | null; memory: Space | null; disk: Space | null }
+  /** The calls to an address outside. */
+  heartbeat: { state: keyof typeof HEARTBEAT; last_sent: string | null; error: string | null }
 }
 
 interface Space {
@@ -31,6 +33,14 @@ export const STATE = {
   slow: { icon: '▲', name: 'Slow', kind: 'warn' },
   down: { icon: '✕', name: 'Down', kind: 'crit' },
   off: { icon: '○', name: 'Off', kind: 'plain' },
+} as const
+
+export const HEARTBEAT = {
+  off: { icon: '○', name: 'Off', kind: 'plain' },
+  waiting: { icon: '○', name: 'Waiting', kind: 'plain' },
+  ok: { icon: '✓', name: 'OK', kind: 'ok' },
+  failing: { icon: '▲', name: 'Not arriving', kind: 'warn' },
+  held: { icon: '✕', name: 'Held back', kind: 'crit' },
 } as const
 
 const UNITS = ['bytes', 'KB', 'MB', 'GB', 'TB']

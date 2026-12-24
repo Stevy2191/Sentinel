@@ -4,8 +4,9 @@ import { Link } from 'react-router'
 import { api } from '../api/client'
 import { PageHeader } from '../app/PageHeader'
 import { ErrorState } from '../feedback/ErrorState'
-import { bytes, rate, STATE, uptime, type SystemHealth } from '../system/health'
+import { bytes, HEARTBEAT, rate, STATE, uptime, type SystemHealth } from '../system/health'
 import { CheckTiles, DatabaseTile, MachineTiles, Tile } from '../system/Tiles'
+import { Time } from '../time/Time'
 import { Card } from '../ui'
 import { Chip } from '../ui/Chip'
 
@@ -26,6 +27,7 @@ export function System() {
 
 function Health({ h }: { h: SystemHealth }) {
   const refused = h.intake?.refused ?? 0
+  const beat = HEARTBEAT[h.heartbeat.state]
   return (
     <>
       <dl className="grid gap-4 md:grid-cols-3">
@@ -63,6 +65,33 @@ function Health({ h }: { h: SystemHealth }) {
                   <td className="py-2.5 pl-3 pr-5">{c.detail}</td>
                 </tr>
               ))}
+              <tr className="border-t border-line/60">
+                <td className="whitespace-nowrap py-2.5 pl-5 pr-3">Heartbeat</td>
+                <td className="px-3 py-2.5">
+                  <Chip kind={beat.kind}>
+                    {beat.icon} {beat.name}
+                  </Chip>
+                </td>
+                <td className="py-2.5 pl-3 pr-5">
+                  {h.heartbeat.state === 'off' ? (
+                    <>
+                      Nobody notices when this server goes down.{' '}
+                      <Link to="/admin/settings" className="text-brand hover:underline">
+                        Set it up
+                      </Link>
+                    </>
+                  ) : (
+                    (h.heartbeat.error ??
+                    (h.heartbeat.last_sent ? (
+                      <>
+                        Last one <Time at={h.heartbeat.last_sent} style="relative" />
+                      </>
+                    ) : (
+                      'The first one goes out within a minute'
+                    )))
+                  )}
+                </td>
+              </tr>
             </tbody>
           </table>
         </section>

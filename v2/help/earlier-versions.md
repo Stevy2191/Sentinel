@@ -14,7 +14,8 @@ back. Only administrators see this page.
 - Alert channels, alert messages and alert actions
 
 These are not in it: hosts and their services, people and what they may do,
-server settings, dashboards and [your own articles](your-own-articles.md).
+server settings, dashboards, [webhooks](webhooks.md) and
+[your own articles](your-own-articles.md).
 Going back never deletes a host.
 
 Changes made within a few seconds of each other are one version.

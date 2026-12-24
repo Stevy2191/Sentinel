@@ -3,7 +3,7 @@
 //! `v2/docs/dev/self-monitoring.md`.
 
 use axum::extract::State;
-use axum::routing::get;
+use axum::routing::{get, post};
 use axum::{Json, Router};
 
 use super::auth::Caller;
@@ -11,6 +11,9 @@ use super::status::{GraphSeries, GraphView};
 use super::{ApiError, AppState};
 use crate::access::Permission;
 use crate::health::{self, SystemHealth};
+use crate::heartbeat::{self, Heartbeat, HeartbeatError};
+use sentinel_notify::Outbound;
+use sentinel_probes::names::ExactNames;
 use sentinel_store::metrics::{self, Resolution};
 
 /// The `/api/v2/system` routes.
@@ -18,6 +21,7 @@ pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/health", get(read))
         .route("/health/history", get(history))
+        .route("/heartbeat", post(heartbeat))
 }
 
 /// How Sentinel itself is doing: rates, each part's state and storage.
@@ -34,6 +38,26 @@ pub async fn read(State(state): State<AppState>, user: Caller) -> Result<Json<Sy
         .await
         .map_err(ApiError::internal)?;
     Ok(Json(h))
+}
+
+/// Sends a heartbeat to the saved address now, as a test; it counts there
+/// like any other.
+#[utoipa::path(
+    post, path = "/api/v2/system/heartbeat", tag = "system",
+    responses(
+        (status = 200, description = "It arrived", body = Heartbeat),
+        (status = 403, description = "Needs Manage settings", body = super::ErrorBody),
+        (status = 409, description = "It did not, and why", body = super::ErrorBody),
+    )
+)]
+pub async fn heartbeat(State(state): State<AppState>, user: Caller) -> Result<Json<Heartbeat>, ApiError> {
+    user.require(Permission::SettingsManage)?;
+    let out = Outbound::new(ExactNames).map_err(ApiError::internal)?;
+    match heartbeat::send(&state.settings, &out).await {
+        Ok(()) => Ok(Json(heartbeat::status(true))),
+        Err(HeartbeatError::Settings(e)) => Err(ApiError::internal(e)),
+        Err(e) => Err(ApiError::Conflict(e.to_string())),
+    }
 }
 
 /// The machine's processor, memory and disk use over the last 24 hours, in

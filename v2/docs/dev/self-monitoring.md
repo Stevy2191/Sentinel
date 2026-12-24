@@ -103,3 +103,20 @@ and syslog receiver, flow collector, notification sender): add a
 Tests: `health.rs` unit tests; `tests/health.rs` (host, services and
 triggers made once, states judged, gone quiet, paused and renamed parts, samples recorded and readable by triggers, the endpoint, permission,
 a removed host stays removed).
+
+## The heartbeat to the outside (P2-D12)
+
+`heartbeat::spawn` asks for the address in `heartbeat.url` (a secret
+setting) with a GET every minute. It does not when a part stands still:
+
+- the scheduler has not reloaded its plan since the last minute (it does
+  every 5 s),
+- no trigger evaluation or `alerts::tick` succeeded for 3 minutes,
+- no `deliver::send_due` for 15 minutes (one round can wait for slow
+  servers).
+
+Without the database none of these succeed and the address cannot be read,
+so there is no heartbeat either. "Slow" parts do not stop it: they open a
+problem, and alerts still work. How it goes is kept in memory
+(`heartbeat::status`) and shown in `/system/health`;
+`POST /system/heartbeat` sends one now, whatever the state.

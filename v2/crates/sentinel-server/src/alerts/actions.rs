@@ -251,7 +251,7 @@ pub(super) struct Subject<'a> {
 }
 
 /// 0 for information to 4 for disaster.
-pub(super) fn rank(severity: &str) -> Option<usize> {
+pub(crate) fn rank(severity: &str) -> Option<usize> {
     ["information", "warning", "average", "high", "disaster"]
         .iter()
         .position(|s| *s == severity)

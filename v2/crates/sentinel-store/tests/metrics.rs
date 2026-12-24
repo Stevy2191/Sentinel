@@ -228,6 +228,11 @@ const NO_RETENTION: &[(&str, &str)] = &[
     ("alert_updates", "emptied every few seconds"),
     ("notifications", "purged hourly (`retention.delivery_log_days`)"),
     ("delivery_attempts", "deleted with their message"),
+    ("webhooks", "configuration"),
+    (
+        "webhook_deliveries",
+        "purged hourly (`retention.delivery_log_days`)",
+    ),
     ("user_groups", "configuration"),
     ("user_group_members", "configuration"),
     ("host_groups", "configuration"),

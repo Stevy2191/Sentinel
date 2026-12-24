@@ -21,6 +21,7 @@ pub mod ntfy;
 pub mod outbound;
 pub mod pagerduty;
 pub mod pushover;
+pub mod signed;
 pub mod signl4;
 pub mod slack;
 pub mod sms;

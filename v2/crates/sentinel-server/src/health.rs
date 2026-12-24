@@ -22,6 +22,7 @@ use serde::Serialize;
 use serde_json::{Value, json};
 use utoipa::ToSchema;
 
+use crate::heartbeat::Heartbeat;
 use crate::ingest::{CheckResult, Ingest, IngestStats, Judge, Verdict};
 use crate::machine::{self, CpuTimes, Machine};
 use crate::scheduler::{Scheduler, SchedulerStats};
@@ -151,6 +152,11 @@ pub fn triggers_ran(at: i64) {
     TRIGGERS_LAST_RUN.store(at, Ordering::Relaxed);
 }
 
+/// When that was.
+pub(crate) fn triggers_last_run() -> i64 {
+    TRIGGERS_LAST_RUN.load(Ordering::Relaxed)
+}
+
 /// The rates the sampler worked out last.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 struct Rates {
@@ -192,6 +198,8 @@ pub struct SystemHealth {
     pub storage: Storage,
     /// The machine Sentinel runs on.
     pub machine: Machine,
+    /// The heartbeat to the outside.
+    pub heartbeat: Heartbeat,
 }
 
 /// Poll lag percentiles of recent runs (ms).
@@ -433,6 +441,10 @@ pub async fn snapshot(
     let (hosts_n, services_n, triggers_n) = sentinel_store::health::counts(&mut conn).await?;
     drop(conn);
     let host_id = store.setting(HOST_SETTING).await?.and_then(|v| v.as_i64());
+    let heartbeat_set = store
+        .setting(crate::heartbeat::SETTING)
+        .await?
+        .is_some_and(|v| !v.is_null());
     let now = now();
     Ok(SystemHealth {
         version: env!("CARGO_PKG_VERSION").to_owned(),
@@ -474,6 +486,7 @@ pub async fn snapshot(
             cache_hit_pct: db.as_ref().and_then(|d| d.cache_hit).map(|h| h * 100.0),
         },
         machine: machine::current(),
+        heartbeat: crate::heartbeat::status(heartbeat_set),
     })
 }
 

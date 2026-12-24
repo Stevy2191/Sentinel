@@ -146,12 +146,15 @@ async fn main() -> anyhow::Result<()> {
     };
     if let Some(s) = &checks {
         sentinel_server::downtime::spawn(store.clone(), s.clone());
+        let outbound = sentinel_notify::Outbound::new(sentinel_probes::names::ExactNames)?;
         sentinel_server::alerts::spawn(
             store.clone(),
             settings.clone(),
             sentinel_server::mail::Mailer::default(),
-            sentinel_notify::Outbound::new(sentinel_probes::names::ExactNames)?,
+            outbound.clone(),
         );
+        sentinel_server::webhooks::spawn(store.clone(), settings.clone(), outbound.clone());
+        sentinel_server::heartbeat::spawn(settings.clone(), s.clone(), outbound);
         sentinel_server::health::spawn_sampler(store.clone(), s.clone(), push.ingest.clone());
     }
     sentinel_server::versions::spawn(store.clone());

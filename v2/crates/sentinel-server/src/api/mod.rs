@@ -45,6 +45,7 @@ pub mod user_groups;
 pub mod users;
 pub mod versions;
 pub mod views;
+pub mod webhooks;
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -204,6 +205,7 @@ pub struct AppState {
         services::new_push_token,
         system::read,
         system::history,
+        system::heartbeat,
         overview::read,
         surveillance::read,
         problems::list,
@@ -248,6 +250,15 @@ pub struct AppState {
         alerts::log,
         alerts::log_csv,
         alerts::problem_alerts,
+        webhooks::list,
+        webhooks::read,
+        webhooks::create,
+        webhooks::update,
+        webhooks::remove,
+        webhooks::renew_key,
+        webhooks::test,
+        webhooks::deliveries,
+        webhooks::resend,
         time_periods::list,
         time_periods::create,
         time_periods::update,
@@ -398,6 +409,7 @@ pub struct AppState {
         crate::services::PushInfo,
         crate::services::PushToken,
         crate::health::SystemHealth,
+        crate::heartbeat::Heartbeat,
         crate::health::Monitored,
         crate::health::PollLag,
         crate::health::Intake,
@@ -460,6 +472,11 @@ pub struct AppState {
         crate::alerts::ack::AckView,
         crate::alerts::ack::AckProblem,
         crate::alerts::EscalationView,
+        crate::webhooks::WebhookInput,
+        crate::webhooks::HeaderInput,
+        crate::webhooks::WebhookView,
+        crate::webhooks::WebhookKey,
+        crate::webhooks::DeliveryView,
         crate::alerts::StepView,
         crate::alerts::channels::ChannelInput,
         crate::alerts::channels::ChannelDetail,
@@ -617,6 +634,7 @@ pub struct AppState {
         (name = "problems", description = "Problems across hosts: find them, follow them, work on them"),
         (name = "downtimes", description = "Scheduled downtime: checks go on, nobody is told"),
         (name = "alerts", description = "Who is told of a problem, how, and every message sent"),
+        (name = "webhooks", description = "Problems and changes sent to other systems"),
         (name = "time-periods", description = "Named hours, such as business hours"),
         (name = "user-groups", description = "People alerts go to together"),
         (name = "nagios", description = "Bring over a Nagios setup"),
@@ -660,6 +678,7 @@ pub fn routes() -> Router<AppState> {
         .route("/overview", get(overview::read))
         .route("/surveillance", get(surveillance::read))
         .merge(alerts::routes())
+        .merge(webhooks::routes())
         .nest("/problems", problems::routes())
         .nest("/help", help::routes())
         .nest("/acknowledge", links::acknowledge_routes())

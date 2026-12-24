@@ -13,6 +13,7 @@ pub mod dependencies;
 pub mod downtime;
 pub mod folders;
 pub mod health;
+pub mod heartbeat;
 pub mod help;
 pub mod host_groups;
 pub mod hosts;
@@ -43,5 +44,6 @@ pub mod triggers;
 pub mod user_groups;
 pub mod versions;
 pub mod web;
+pub mod webhooks;
 
 pub use api::{AppState, app};
