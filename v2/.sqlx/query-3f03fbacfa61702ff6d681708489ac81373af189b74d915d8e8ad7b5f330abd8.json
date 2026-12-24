@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO alert_steps (escalation_id, step, due_at, when_acknowledged)\n         SELECT $1, (n - 1)::INT, to_timestamp(due), acked\n         FROM unnest($2::BIGINT[], $3::BOOLEAN[]) WITH ORDINALITY AS s (due, acked, n)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8Array",
+        "BoolArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "3f03fbacfa61702ff6d681708489ac81373af189b74d915d8e8ad7b5f330abd8"
+}

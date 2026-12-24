@@ -52,8 +52,8 @@ page (see [Hosts](hosts.md)). Scanning a subnet comes in a later version.
 
 ## 4. Alerts (optional)
 
-How you want to hear about problems (email, Teams, ntfy, ...) arrives with
-alerting in a later version.
+Everyone with an email address hears of High and Disaster problems once you
+have set a mail server in **Admin > Settings**, see [Alerts](alerts.md).
 
 **Finish** (or **Skip the rest and open Sentinel**) ends setup. You can change everything later in
 **Configure**.

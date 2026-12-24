@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE notifications n SET state = 'canceled', finished_at = now()\n         WHERE n.state = 'queued' AND n.due_at <= now() AND n.kind IN ('problem', 'repeat', 'update')\n           AND NOT EXISTS (SELECT 1 FROM problems p WHERE p.id = n.problem_id AND p.closed_at IS NULL)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "66dbc16cb4e02c63c2674d671f4fd0c035f5712d28bdc6c7d1ee9a197c87e719"
+}

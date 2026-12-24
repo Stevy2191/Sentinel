@@ -146,6 +146,11 @@ async fn main() -> anyhow::Result<()> {
     };
     if let Some(s) = &checks {
         sentinel_server::downtime::spawn(store.clone(), s.clone());
+        sentinel_server::alerts::spawn(
+            store.clone(),
+            settings.clone(),
+            sentinel_server::mail::Mailer::default(),
+        );
         sentinel_server::health::spawn_sampler(store.clone(), s.clone(), push.ingest.clone());
     }
     let live = sentinel_server::live::Live::default();

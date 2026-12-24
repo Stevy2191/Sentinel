@@ -99,6 +99,7 @@ Statuses: `todo`, `in progress (PR #n)`, `done`, `dropped (reason)`.
 | B2 | Acknowledge and unacknowledge with a comment: sticky (until OK) or until the next state change, optional "stop escalation", who and when; comments on problems, hosts and services | B1 | done |
 | B3 | Manual close (only where the trigger allows it), change severity with a reason, suppress until a time, ticket number with link | B1 | done |
 | B4 | Problems API: list with filters (state, severity, site, folder, tag, host group, acked, in downtime, text) and paging, live updates, bulk acknowledge, comment and close, durations (time to acknowledge and to resolve) | B2, B3 | done |
+| B5 | Keep a host's outage history after the host is deleted (owner's choice, 2026-12-23): problems, their timeline and who was told stay, under the host's and service's old names; open problems close with a note; deleted hosts stay out of live lists and counts; a new host with the same name starts fresh; people limited to sites still see only theirs; the delete dialog says so | B4 | todo |
 
 ### C. Downtime and dependencies
 
@@ -113,11 +114,11 @@ Statuses: `todo`, `in progress (PR #n)`, `done`, `dropped (reason)`.
 
 | ID | Task | Needs | Status |
 | --- | --- | --- | --- |
-| D1 | `sentinel-notify` crate and the outbox: `notifications` and `delivery_attempts` tables, a worker with 3 retries and backoff, delivery log API; the Email channel reuses the SMTP settings | B1 | todo |
+| D1 | `sentinel-notify` crate and the outbox: `notifications` and `delivery_attempts` tables, a worker with 3 retries and backoff, delivery log API; the Email channel reuses the SMTP settings | B1 | done |
 | D2 | Message templates per channel and event (problem, recovery, update) with macros (`{HOST.NAME}`, `{EVENT.SEVERITY}`, `{ITEM.VALUE}`, `{EVENT.DURATION}`, ack link), live preview, safe escaping per channel (HTML, Markdown, plain) | D1 | todo |
-| D3 | User media: each person's media entries (email address, phone, Teams or Webex address, ntfy topic) with a severity filter and active hours (a time period); profile API; the UI says "media", never "medium" | D1, A3 | todo |
-| D4 | Actions: conditions (severity, site, folder, host group, tag, host, service, problem name, time period, acked, in downtime) combined with and/or or a formula; the built-in "Tell the team" action | D3, A4, C1 | todo |
-| D5 | Operations and escalation steps (from and to step, step length, stop when acknowledged); recovery and update operations; pause during downtime and for symptoms; database-driven escalation that survives restarts | D4, C4 | todo |
+| D3 | User media: each person's media entries (email address, phone, Teams or Webex address, ntfy topic) with a severity filter and active hours (a time period); profile API; the UI says "media", never "medium" | D1, A3 | done |
+| D4 | Actions: conditions (severity, site, folder, host group, tag, host, service, problem name, time period, acked, in downtime) combined with and/or or a formula; the built-in "Tell the team" action | D3, A4, C1 | done |
+| D5 | Operations and escalation steps (from and to step, step length, stop when acknowledged); recovery and update operations; pause during downtime and for symptoms; database-driven escalation that survives restarts | D4, C4 | done |
 | D6 | Batching and storm guard: a digest per channel every N seconds (default 10); over X alerts in Y minutes collapses into one summary | D5 | todo |
 | D7 | Test and replay: test a channel; replay an action against a past problem to see who would have been told, and when | D5 | todo |
 | D8 | Channels, set 1: Microsoft Teams, Webex messaging, Slack, Discord, ntfy, Pushover, Gotify, generic webhook with a JSON template (see choice 1) | D2 | todo |
@@ -125,7 +126,7 @@ Statuses: `todo`, `in progress (PR #n)`, `done`, `dropped (reason)`.
 | D10 | Acknowledge from the message: a signed, one-use, expiring ack link in email, Teams and Slack (with MFA if the session is old); Webex "ack" reply | D5, D8 | todo |
 | D11 | Webhooks out: problem and change events to any URL, signed with HMAC, with retries and the delivery log | D1 | todo |
 | D12 | Self-monitoring alert: Sentinel pings an outside dead-man's switch (a URL you choose, such as healthchecks.io or your own) so someone notices when Sentinel itself goes down | D1 | todo |
-| D13 | Ticketing connector layer, with PRISM as the first connector (contract in `docs/dev/prism-connector.md`): open, update, close and reopen; PRISM's assign, comment and close come back to Sentinel | D5 | todo |
+| D13 | Ticketing connector layer, with Zoho Desk as the first connector (owner's choice, 2026-12-23): open, update, close and reopen; assign, comment and close at the service desk come back to Sentinel. PRISM (contract in `docs/dev/prism-connector.md`) follows later, once it is in production | D5 | todo |
 
 ### E. Pages
 
@@ -218,7 +219,8 @@ Settled on 2026-12-23.
    checks wait for the agent (phase 5).
 4. **Sign in with Microsoft:** test in a free developer tenant first, then
    the work tenant.
-5. **PRISM ticketing (D13):** last, once PRISM's side is ready to test.
+5. **Ticketing (D13):** Zoho Desk first; PRISM later, once it is in
+   production.
 6. **"Run a script" operations:** administrators only, scripts only from one
    folder on the server (`/etc/sentinel/scripts`), off by default, every run
    audited.
@@ -248,3 +250,8 @@ Settled on 2026-12-23.
   `in_time_period(id, time)` in the database, `time_periods::contains` in
   Rust. "After hours" is built in too, as the opposite of business hours.
   Refer to periods and groups with `ON DELETE RESTRICT`.
+- **D1, D3, D4, D5:** migration 0035, `docs/dev/alerts.md`. Texts are plain
+  for now (`alerts/message.rs`); D2 replaces them with templates. Senders
+  for new channels go into `alerts/deliver.rs`, new kinds of steps (ticket,
+  script) into `alerts/actions.rs`. Steps start after some minutes and
+  repeat by themselves, instead of "from step to step".

@@ -17,6 +17,7 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use sentinel_store::roles;
 use sentinel_store::{Store, StoreError};
 use serde::Serialize;
+use sqlx::PgConnection;
 use utoipa::ToSchema;
 
 /// A permission a role can give.
@@ -350,7 +351,12 @@ impl Access {
     /// Loads a user's access. Unknown permission keys are ignored.
     pub async fn load(store: &Store, user_id: i64) -> Result<Self, StoreError> {
         let mut conn = store.pool().acquire().await?;
-        let a = roles::user_access(&mut conn, user_id)
+        Self::read(&mut conn, user_id).await
+    }
+
+    /// The same on a connection.
+    pub async fn read(conn: &mut PgConnection, user_id: i64) -> Result<Self, StoreError> {
+        let a = roles::user_access(conn, user_id)
             .await?
             .ok_or(StoreError::Query(sqlx::Error::RowNotFound))?;
         let admin = a.admin();
@@ -371,10 +377,7 @@ impl Access {
         let scope = if admin || a.scope.is_empty() {
             Scope::All
         } else {
-            let visible = roles::subtree_ids(&mut conn, &a.scope)
-                .await?
-                .into_iter()
-                .collect();
+            let visible = roles::subtree_ids(conn, &a.scope).await?.into_iter().collect();
             Scope::Folders {
                 roots: a.scope,
                 visible,

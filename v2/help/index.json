@@ -22,6 +22,7 @@
     ["dns-checks", "reference"],
     ["domain-expiry", "reference"],
     ["push-checks", "how-to"],
+    ["alerts", "how-to"],
     ["one-outage-one-alert", "how-to"],
     ["downtime", "how-to"],
     ["triggers", "how-to"],
