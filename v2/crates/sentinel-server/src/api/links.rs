@@ -1,5 +1,6 @@
 //! Public endpoints for email links, under `/api/v2/auth` (no session):
 //! "Forgot your password?", the reset page, and accepting an invitation.
+//! `/api/v2/acknowledge` is the same for the link in an alert.
 //! Sending invitations is an admin action under `/api/v2/users/invitations`
 //! (`api/users.rs`). Developer notes: `v2/docs/dev/invitations.md`.
 
@@ -17,6 +18,7 @@ use super::security::ClientInfo;
 use super::{ApiError, ApiJson, AppState};
 use crate::accounts::AccountError;
 use crate::accounts::links::LinkError;
+use crate::alerts::ack::{self, AckError, AckView};
 use crate::mail::MailError;
 
 /// The email-link routes (merged into `/api/v2/auth`).
@@ -27,6 +29,21 @@ pub fn routes() -> Router<AppState> {
         .route("/password-reset/finish", post(reset_finish))
         .route("/invitation/check", post(invitation_check))
         .route("/invitation/accept", post(invitation_accept))
+}
+
+/// The link in an alert (`/api/v2/acknowledge`).
+pub fn acknowledge_routes() -> Router<AppState> {
+    Router::new()
+        .route("/", post(acknowledge))
+        .route("/check", post(acknowledge_check))
+}
+
+fn ack_error(e: AckError) -> ApiError {
+    match e {
+        AckError::BadLink => field_error("token", &e.to_string()),
+        AckError::Forbidden => ApiError::Forbidden,
+        AckError::Store(e) => ApiError::internal(e),
+    }
 }
 
 /// Maps a link error; `password_field` names the password in the request.
@@ -236,4 +253,45 @@ pub async fn invitation_accept(
         .await
         .map_err(|e| link_error(e, "password"))?;
     Ok((StatusCode::CREATED, Json(UserView::from(&user))).into_response())
+}
+
+/// What the "Acknowledge" link in an alert is for. Changes nothing.
+#[utoipa::path(
+    post, path = "/api/v2/acknowledge/check", tag = "problems",
+    request_body = TokenRequest,
+    responses(
+        (status = 200, description = "The link works", body = AckView),
+        (status = 422, description = "Used, expired or wrong (`fields.token`)", body = super::ErrorBody),
+    )
+)]
+pub async fn acknowledge_check(
+    State(state): State<AppState>,
+    ApiJson(body): ApiJson<TokenRequest>,
+) -> Result<Json<AckView>, ApiError> {
+    ack::check(&state.store, &state.settings, &body.token)
+        .await
+        .map(Json)
+        .map_err(ack_error)
+}
+
+/// Acknowledges the problems of an alert with the link in it, in the name
+/// of the person it was sent to. Works once.
+#[utoipa::path(
+    post, path = "/api/v2/acknowledge", tag = "problems",
+    request_body = TokenRequest,
+    responses(
+        (status = 200, description = "Done; how they are now", body = AckView),
+        (status = 403, description = "The person may not acknowledge them", body = super::ErrorBody),
+        (status = 422, description = "Used, expired or wrong (`fields.token`)", body = super::ErrorBody),
+    )
+)]
+pub async fn acknowledge(
+    State(state): State<AppState>,
+    axum::Extension(client): axum::Extension<ClientInfo>,
+    ApiJson(body): ApiJson<TokenRequest>,
+) -> Result<Json<AckView>, ApiError> {
+    ack::acknowledge(&state.store, &state.settings, &body.token, &client.audit_origin())
+        .await
+        .map(Json)
+        .map_err(ack_error)
 }

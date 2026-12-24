@@ -4,6 +4,7 @@
 //! is in the database, so a restart loses nothing. Developer notes:
 //! `v2/docs/dev/alerts.md`; user-facing: `v2/help/alerts.md`.
 
+pub mod ack;
 pub mod actions;
 pub mod channels;
 pub mod deliver;
@@ -41,6 +42,10 @@ const TICK: Duration = Duration::from_secs(5);
 async fn text_setting(settings: &Settings, key: &str) -> Option<String> {
     let v = settings.get(SettingDef::find(key)?).await.ok()?;
     v.as_str().map(str::to_owned).filter(|s| !s.is_empty())
+}
+
+async fn number_setting(settings: &Settings, key: &str) -> Option<i64> {
+    settings.get(SettingDef::find(key)?).await.ok()?.as_i64()
 }
 
 async fn server_name(settings: &Settings) -> String {

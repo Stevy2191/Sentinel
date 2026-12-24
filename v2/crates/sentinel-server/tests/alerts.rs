@@ -847,8 +847,8 @@ async fn administrators_change_what_alerts_say() -> Result<()> {
     let link = format!("https://monitor.example.org/problems/{}", w.problem().await?);
     assert!(
         sent[0].body.starts_with(&format!(
-            "No answer\n\nOpen the problem: {link}\n\n--\nSent by Sentinel"
-        )),
+            "No answer\n\nOpen the problem: {link}\n\nAcknowledge: https://"
+        )) && sent[0].body.contains("\n\n--\nSent by Sentinel"),
         "{}",
         sent[0].body
     );
@@ -1081,6 +1081,146 @@ async fn a_flood_arrives_as_a_few_messages() -> Result<()> {
         .await?;
     assert_eq!(w.later(5).await?, ["noc@example.org: [Sentinel] Test message"]);
     drop(pool);
+    Ok(w.db.drop_db().await?)
+}
+
+/// The token of the link to acknowledge in an email.
+fn ack_token(body: &str) -> Option<String> {
+    let at = body.find("https://monitor.example.org/acknowledge#token=")?;
+    let link = body[at..].split_whitespace().next()?;
+    link.split_once("token=").map(|(_, t)| t.to_owned())
+}
+
+#[tokio::test]
+async fn the_link_in_a_message_acknowledges_once() -> Result<()> {
+    let Some(db) = TestDb::migrated().await? else {
+        return Ok(());
+    };
+    let mut w = World::new(db).await?;
+    w.c.ok(
+        "PUT",
+        "/api/v2/settings",
+        Some(json!({"changes": {"general.external_url": "https://monitor.example.org"}})),
+    )
+    .await?;
+    let bo = w.person("bo", None).await?;
+    let core = w.host("core-sw-01", 1).await?;
+    let mail = async |w: &mut World, seconds: i64| -> Result<Vec<Email>> {
+        w.now += seconds;
+        let s = &w.c.state;
+        alerts::tick(&s.store, &s.settings, &w.mailer, w.now).await?;
+        deliver::send_due(&s.store, &s.settings, &w.mailer, &w.out).await?;
+        Ok(std::mem::take(&mut *w.outbox.lock().expect("no panic")))
+    };
+    w.result(core, HostState::Down).await?;
+    let sent = mail(&mut w, 5).await?;
+    // Bo is a Viewer, who may not acknowledge.
+    let find = |to: &str| sent.iter().find(|e| e.to == to).map(|e| e.body.clone());
+    assert_eq!(ack_token(&find("bo@example.org").unwrap_or_default()), None);
+    let token = ack_token(&find("noc@example.org").unwrap_or_default()).unwrap_or_default();
+    let html = sent.iter().filter_map(|e| e.html.as_deref());
+    assert!(html.into_iter().any(|h| h.contains(">Acknowledge</a>")));
+    let kept: String = sqlx::query_scalar("SELECT string_agg(n::text, '') FROM notifications n")
+        .fetch_one(w.db.store.pool())
+        .await?;
+    assert!(!kept.contains("acknowledge#"), "links are not kept");
+
+    // Nobody needs to be signed in. Looking changes nothing.
+    let cookie = std::mem::take(&mut w.c.cookie);
+    let (path, look) = ("/api/v2/acknowledge", "/api/v2/acknowledge/check");
+    let body = Some(json!({"token": token}));
+    for _ in 0..2 {
+        let v = w.c.ok("POST", look, body.clone()).await?;
+        assert_eq!((&v["person"], &v["open"]), (&json!("Alex"), &json!(1)), "{v}");
+        assert_eq!(v["problems"][0]["name"], "core-sw-01 is down");
+    }
+    // One wrong character, or no token at all.
+    let first = if token.starts_with('A') { "B" } else { "A" };
+    let forged = format!("{first}{}", token.get(1..).unwrap_or_default());
+    for bad in [forged.as_str(), "", "x"] {
+        let r = w.c.send("POST", path, Some(json!({"token": bad}))).await?;
+        assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{bad}");
+    }
+    // Someone who was turned off meanwhile.
+    let turn = async |w: &World, off: bool| {
+        sqlx::query("UPDATE users SET disabled = $1 WHERE username = 'noc'")
+            .bind(off)
+            .execute(w.db.store.pool())
+            .await
+    };
+    turn(&w, true).await?;
+    let r = w.c.send("POST", path, body.clone()).await?;
+    assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY);
+    turn(&w, false).await?;
+
+    let v = w.c.ok("POST", path, body.clone()).await?;
+    assert_eq!(v["open"], 0, "{v}");
+    assert_eq!(v["problems"][0]["state"], "acknowledged");
+    for p in [path, look] {
+        let r = w.c.send("POST", p, body.clone()).await?;
+        assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "it works once");
+        assert!(r.body["error"]["fields"]["token"].is_string(), "{}", r.body);
+    }
+    w.c.cookie = cookie;
+    let (by, via): (String, String) = sqlx::query_as(
+        "SELECT actor_name, detail->>'via' FROM audit_log WHERE action = 'problem.acknowledge'",
+    )
+    .fetch_one(w.db.store.pool())
+    .await?;
+    assert_eq!((by.as_str(), via.as_str()), ("noc", "the link in an alert"));
+
+    // The message that someone is on it has no link, and nobody is told
+    // again.
+    let sent = mail(&mut w, 5).await?;
+    assert!(sent.iter().all(|e| ack_token(&e.body).is_none()), "{sent:?}");
+    assert!(mail(&mut w, 120 * MIN).await?.is_empty());
+
+    // Several in one message are acknowledged together; those someone took
+    // meanwhile stay theirs.
+    w.c.ok(
+        "PUT",
+        "/api/v2/settings",
+        Some(json!({"changes": {"alerts.digest_seconds": 1}})),
+    )
+    .await?;
+    sqlx::query("UPDATE notifications SET finished_at = finished_at - INTERVAL '1 minute'")
+        .execute(w.db.store.pool())
+        .await?;
+    for name in ["edge-01", "edge-02", "edge-03"] {
+        let id = w.host(name, 1).await?;
+        w.result(id, HostState::Down).await?;
+    }
+    let sent = mail(&mut w, 5).await?;
+    let all = sent
+        .iter()
+        .find(|e| e.to == "noc@example.org")
+        .map(|e| e.body.clone())
+        .unwrap_or_default();
+    assert!(all.contains("Acknowledge all 3: https://"), "{all}");
+    sqlx::query(
+        "UPDATE problems SET acked_at = now(), acked_by = 'Bo', acked_by_id = $1
+         WHERE id = (SELECT max(id) FROM problems)",
+    )
+    .bind(bo)
+    .execute(w.db.store.pool())
+    .await?;
+    let body = Some(json!({"token": ack_token(&all)}));
+    let v = w.c.ok("POST", look, body.clone()).await?;
+    assert_eq!((&v["open"], &v["total"]), (&json!(2), &json!(3)), "{v}");
+    assert_eq!(v["problems"][2]["acked_by"], "Bo", "{v}");
+
+    // 0 hours: no links, and those out there stop working.
+    let hours = |n: i64| Some(json!({"changes": {"alerts.ack_link_hours": n}}));
+    w.c.ok("PUT", "/api/v2/settings", hours(0)).await?;
+    let r = w.c.send("POST", path, body.clone()).await?;
+    assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY);
+    w.c.ok("PUT", "/api/v2/settings", hours(24)).await?;
+    w.c.ok("POST", path, body).await?;
+    let mine: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM problems WHERE acked_by = 'Alex' OR acked_by = 'noc'")
+            .fetch_one(w.db.store.pool())
+            .await?;
+    assert_eq!(mine, 3);
     Ok(w.db.drop_db().await?)
 }
 

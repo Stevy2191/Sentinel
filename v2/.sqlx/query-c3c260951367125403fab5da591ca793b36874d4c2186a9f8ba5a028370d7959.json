@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE notifications SET ack_link_used_at = now() WHERE id = $1 AND ack_link_used_at IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "c3c260951367125403fab5da591ca793b36874d4c2186a9f8ba5a028370d7959"
+}

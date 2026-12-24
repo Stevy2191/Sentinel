@@ -15,8 +15,9 @@ use serde_json::json;
 use super::channels::{self, Ready};
 use super::digest;
 use super::email::{self, Link, Parts};
+use super::{ack, number_setting};
 use crate::mail::{Email, MailError, Mailer};
-use crate::settings::{SettingDef, Settings};
+use crate::settings::Settings;
 
 /// Waits before the second, third and fourth try, in seconds.
 pub const RETRY_AFTER: [i32; 3] = [30, 120, 600];
@@ -32,14 +33,14 @@ const LEASE: i32 = 180;
 const STORM_WINDOW: i32 = 600;
 const STORM_EVERY: i32 = 300;
 
-async fn number(settings: &Settings, key: &str) -> Option<i64> {
-    settings.get(SettingDef::find(key)?).await.ok()?.as_i64()
-}
-
 /// How messages to one address wait for each other.
 async fn pace(settings: &Settings) -> Pace {
-    let every = number(settings, "alerts.digest_seconds").await.unwrap_or(10);
-    let storm_after = number(settings, "alerts.storm_messages").await.unwrap_or(20);
+    let every = number_setting(settings, "alerts.digest_seconds")
+        .await
+        .unwrap_or(10);
+    let storm_after = number_setting(settings, "alerts.storm_messages")
+        .await
+        .unwrap_or(20);
     Pace {
         every: i32::try_from(every).unwrap_or(10),
         storm_after,
@@ -69,14 +70,12 @@ pub async fn send_due(
         if taken.is_empty() {
             return Ok(tries);
         }
-        let mut batches: Vec<Vec<Outgoing>> = Vec::new();
-        let mut last = None;
+        let mut batches: Vec<(i64, Vec<Outgoing>)> = Vec::new();
         for (batch, m) in taken {
-            match batches.last_mut().filter(|_| last == Some(batch)) {
-                Some(b) => b.push(m),
-                None => batches.push(vec![m]),
+            match batches.last_mut().filter(|(id, _)| *id == batch) {
+                Some((_, b)) => b.push(m),
+                None => batches.push((batch, vec![m])),
             }
-            last = Some(batch);
         }
         tries += batches.len();
         let by = By {
@@ -87,7 +86,7 @@ pub async fn send_due(
             channels: &known,
         };
         let done: Vec<Result<(), StoreError>> = stream::iter(batches)
-            .map(|b| one(&by, b))
+            .map(|(id, b)| one(&by, id, b))
             .buffer_unordered(AT_ONCE)
             .collect()
             .await;
@@ -240,10 +239,17 @@ fn next_try(attempts: i32, retry: Retry) -> Option<i32> {
 
 /// Sends one batch as one message, and writes down for each of its
 /// messages what came of it.
-async fn one(by: &By<'_>, batch: Vec<Outgoing>) -> Result<(), StoreError> {
-    let Some(m) = digest::merge(batch.clone()) else {
+async fn one(by: &By<'_>, id: i64, batch: Vec<Outgoing>) -> Result<(), StoreError> {
+    let Some(mut m) = digest::merge(batch.clone()) else {
         return Ok(());
     };
+    if let Some(channel) = by.channels.iter().find(|c| Some(c.id) == m.channel_id)
+        && ack::is_private(channel)
+        && let Some(link) = ack::link(by.store, by.settings, id, &m).await?
+        && let Some(links) = m.links.as_array_mut()
+    {
+        links.push(json!(link));
+    }
     let begun = Instant::now();
     let answer = by.send(&m).await;
     let took = i32::try_from(begun.elapsed().as_millis()).unwrap_or(i32::MAX);

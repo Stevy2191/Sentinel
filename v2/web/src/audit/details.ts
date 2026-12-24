@@ -32,6 +32,7 @@ const SERVER_SETTINGS: Record<string, string> = {
   'security.session_idle_minutes': 'Minutes until people are signed out',
   'security.breached_password_check_online': 'Look up breached passwords online',
   'alerts.digest_seconds': 'Seconds between two alerts',
+  'alerts.ack_link_hours': 'Hours a link to acknowledge works',
   'alerts.storm_messages': 'Alerts in 10 minutes before they slow down',
   'retention.metrics_raw_days': 'Days to keep every measurement',
   'retention.metrics_5m_days': 'Days to keep 5-minute averages',

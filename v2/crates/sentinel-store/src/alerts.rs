@@ -301,6 +301,8 @@ pub struct Outgoing {
     pub host: String,
     /// The action.
     pub action: String,
+    /// The person; `None`: a channel itself.
+    pub user_id: Option<i64>,
     /// Channel.
     pub channel_id: Option<i64>,
     /// Channel kind.
@@ -1080,7 +1082,7 @@ pub async fn claim(
            FROM due d JOIN ready r ON r.channel_id IS NOT DISTINCT FROM d.channel_id
                                   AND r.address = d.address AND r.alone = d.alone
            WHERE n.id = d.id AND n.state IN ('queued', 'sending')
-           RETURNING n.batch_id AS "batch_id!", n.id, n.problem_id, n.problem, n.host, n.action, n.channel_id,
+           RETURNING n.batch_id AS "batch_id!", n.id, n.problem_id, n.problem, n.host, n.action, n.user_id, n.channel_id,
                      n.channel_kind, n.channel, n.recipient, n.address, n.subject, n.body, n.kind, n.severity,
                      n.links, n.macros, n.attempts"#,
         limit,
@@ -1101,6 +1103,7 @@ pub async fn claim(
                 problem: r.problem,
                 host: r.host,
                 action: r.action,
+                user_id: r.user_id,
                 channel_id: r.channel_id,
                 channel_kind: r.channel_kind,
                 channel: r.channel,
@@ -1119,6 +1122,64 @@ pub async fn claim(
         .collect();
     out.sort_by_key(|(batch, m)| (*batch, m.id));
     Ok(out)
+}
+
+/// A problem that a message was about.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct About {
+    /// Problem.
+    pub id: i64,
+    /// What it is called.
+    pub name: String,
+    /// Severity now.
+    pub severity: String,
+    /// Still open.
+    pub open: bool,
+    /// Someone acknowledged it.
+    pub acked: bool,
+    /// Who.
+    pub acked_by: Option<String>,
+}
+
+/// The problems that went out to a person in one message, by severity.
+pub async fn about(conn: &mut PgConnection, batch: i64, user_id: i64) -> Result<Vec<About>, StoreError> {
+    Ok(sqlx::query_as!(
+        About,
+        r#"SELECT p.id, max(n.problem) AS "name!", p.severity, p.closed_at IS NULL AS "open!",
+                  p.acked_at IS NOT NULL AS "acked!", p.acked_by
+           FROM notifications n JOIN problems p ON p.id = n.problem_id
+           WHERE n.batch_id = $1 AND n.user_id = $2
+           GROUP BY p.id
+           ORDER BY array_position(ARRAY['disaster', 'high', 'average', 'warning', 'information'], p.severity), p.id"#,
+        batch,
+        user_id
+    )
+    .fetch_all(&mut *conn)
+    .await?)
+}
+
+/// Whether a message's link to acknowledge was used.
+pub async fn ack_link_used(conn: &mut PgConnection, batch: i64) -> Result<bool, StoreError> {
+    Ok(sqlx::query_scalar!(
+        "SELECT ack_link_used_at IS NOT NULL FROM notifications WHERE id = $1",
+        batch
+    )
+    .fetch_optional(&mut *conn)
+    .await?
+    .flatten()
+    // The log keeps messages longer than links work.
+    .unwrap_or(true))
+}
+
+/// Uses up a message's link to acknowledge; `false`: it was used before.
+pub async fn use_ack_link(conn: &mut PgConnection, batch: i64) -> Result<bool, StoreError> {
+    let done = sqlx::query!(
+        "UPDATE notifications SET ack_link_used_at = now() WHERE id = $1 AND ack_link_used_at IS NULL",
+        batch
+    )
+    .execute(&mut *conn)
+    .await?;
+    Ok(done.rows_affected() == 1)
 }
 
 /// What came of a try. `retry_in`: seconds until the next one; `None`: this

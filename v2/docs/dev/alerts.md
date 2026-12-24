@@ -2,7 +2,7 @@
 
 Code: `migrations/0035_alerts.sql`, `crates/sentinel-store/src/alerts.rs`,
 `crates/sentinel-server/src/alerts/` (`mod.rs` the engine, `actions.rs`,
-`media.rs`, `channels.rs`, `message.rs`, `templates.rs`, `email.rs`,
+`ack.rs`, `media.rs`, `channels.rs`, `message.rs`, `templates.rs`, `email.rs`,
 `digest.rs`, `replay.rs`, `deliver.rs`), `api/alerts.rs`. Tests:
 `crates/sentinel-server/tests/alerts.rs`. User-facing: `v2/help/alerts.md`.
 
@@ -84,6 +84,23 @@ that was deleted or turned off) fails at once.
 
 `links` holds what a channel shows as buttons; `email.rs` adds them and the
 "Sent by" line to an email.
+
+## Acknowledge from the message
+
+`ack.rs` adds a link to messages that only one person reads
+(`ack::is_private`) while a problem in them is open and not acknowledged.
+The token holds the batch, the person and when it expires, signed with a key
+made from the master key (`KeyRing::sign`). It is made while sending and
+stored nowhere; `notifications.ack_link_used_at` on the first message of the
+batch makes it work once. A copied database or backup holds no working link.
+
+- The token is after the `#`, so it is in no log.
+- Opening the page changes nothing (`/acknowledge/check`), because mail
+  scanners open links. Only the button does.
+- No sign-in: the link can only acknowledge the problems of that message.
+  The person must still be active, have `problems.act` and see the host. The
+  audit entry has `via`.
+- A new kind of channel gets no link until `is_private` says so.
 
 ## Trying an action
 

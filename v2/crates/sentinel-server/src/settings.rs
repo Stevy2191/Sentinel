@@ -99,6 +99,10 @@ fn digest_seconds() -> Value {
     Value::from(10)
 }
 
+fn ack_link_hours() -> Value {
+    Value::from(24)
+}
+
 fn storm_messages() -> Value {
     Value::from(20)
 }
@@ -253,6 +257,13 @@ pub static REGISTRY: &[SettingDef] = &[
         env: Some("SENTINEL_ALERTS_STORM_MESSAGES"),
         kind: Kind::Int { min: 3, max: 1000 },
         default: storm_messages,
+        secret: false,
+    },
+    SettingDef {
+        key: "alerts.ack_link_hours",
+        env: Some("SENTINEL_ALERTS_ACK_LINK_HOURS"),
+        kind: Kind::Int { min: 0, max: 168 },
+        default: ack_link_hours,
         secret: false,
     },
     SettingDef {

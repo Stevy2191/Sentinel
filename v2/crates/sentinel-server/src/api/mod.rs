@@ -124,6 +124,8 @@ pub struct AppState {
         links::reset_finish,
         links::invitation_check,
         links::invitation_accept,
+        links::acknowledge_check,
+        links::acknowledge,
         live::live,
         history::state_changes,
         history::problems,
@@ -391,6 +393,8 @@ pub struct AppState {
         alerts::LogEntry,
         alerts::LogPage,
         crate::alerts::ProblemAlerts,
+        crate::alerts::ack::AckView,
+        crate::alerts::ack::AckProblem,
         crate::alerts::EscalationView,
         crate::alerts::StepView,
         crate::alerts::channels::ChannelInput,
@@ -590,6 +594,7 @@ pub fn routes() -> Router<AppState> {
         .route("/surveillance", get(surveillance::read))
         .merge(alerts::routes())
         .nest("/problems", problems::routes())
+        .nest("/acknowledge", links::acknowledge_routes())
         .nest("/time-periods", time_periods::routes())
         .nest("/user-groups", user_groups::routes())
         .nest("/downtimes", downtimes::routes())

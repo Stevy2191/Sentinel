@@ -138,6 +138,7 @@ mod tests {
             problem: problem.to_owned(),
             host: "core-sw-01".to_owned(),
             action: String::new(),
+            user_id: Some(1),
             channel_id: Some(1),
             channel_kind: "email".to_owned(),
             channel: "Email".to_owned(),

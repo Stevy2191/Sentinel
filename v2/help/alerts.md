@@ -32,6 +32,22 @@ nothing about HQ.
 Emails say what broke, where, since when and what the check said, with a
 button that opens the problem.
 
+## Acknowledge from the message
+
+Messages that go to you also have an **Acknowledge** button. It opens a page
+that shows the problem and asks once more; you don't have to sign in. If
+several problems came in one message, it is for all of them.
+
+- The link works **once**, for **24 hours**. An administrator can change the
+  hours in **Admin > Settings**; 0 leaves the button out.
+- It can do nothing but acknowledge these problems, in your name. Whoever
+  you forward the message to can use it, so forward with care.
+- It needs the **external URL**, and you need the permission **Work on
+  problems**.
+- Email and Webex have it, and ntfy if the channel has a token. Teams,
+  webhooks and text messages don't, because the message isn't for one
+  person or has no room.
+
 ## Change the texts
 
 Each message has a subject and a text you can change, for every channel or

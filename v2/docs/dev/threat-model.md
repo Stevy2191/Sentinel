@@ -46,7 +46,8 @@ and physical access.
 - TLS ends at the reverse proxy. `SENTINEL_TRUSTED_PROXIES` decides whose
   `X-Forwarded-*` headers count (default loopback only); the client IP in
   logs and the audit trail comes from there (`docs/dev/security.md`).
-- Every route but sign-in, setup, password reset, invitation, passkey
+- Every route but sign-in, setup, password reset, invitation, the
+  acknowledge link, passkey
   sign-in, push and `/health` needs a session or API token. Checked by a
   script over every `#[utoipa::path]` handler in G3: each signed-in
   handler calls `require*`, filters by `access.scope`, or only touches
@@ -54,6 +55,11 @@ and physical access.
 - Roles and site scopes (`access.rs`): permission per action, folder scope
   per host; checks run in the handler before any change and are tested
   in `tests/roles.rs` and friends.
+- The acknowledge link in alerts works without a sign-in: whoever reads
+  the message can silence the repeats of the problems in it, once, within
+  a day. It is signed, can do nothing else, is in the audit log, and the
+  others are told that somebody is on it. Set
+  `alerts.ack_link_hours` to 0 to have none ([alerts.md](alerts.md)).
 - Body limit 1 MiB on the API; JSON only for changes (415 otherwise).
 
 ### Sign-in and sessions

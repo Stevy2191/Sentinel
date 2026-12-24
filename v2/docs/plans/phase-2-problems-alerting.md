@@ -115,7 +115,7 @@ Statuses: `todo`, `in progress (PR #n)`, `done`, `dropped (reason)`.
 | ID | Task | Needs | Status |
 | --- | --- | --- | --- |
 | D1 | `sentinel-notify` crate and the outbox: `notifications` and `delivery_attempts` tables, a worker with 3 retries and backoff, delivery log API; the Email channel reuses the SMTP settings | B1 | done |
-| D2 | Message templates per channel and event (problem, recovery, update) with macros (`{HOST.NAME}`, `{EVENT.SEVERITY}`, `{ITEM.VALUE}`, `{EVENT.DURATION}`, ack link), live preview, safe escaping per channel (HTML, Markdown, plain) | D1 | done (the ack link comes with D10) |
+| D2 | Message templates per channel and event (problem, recovery, update) with macros (`{HOST.NAME}`, `{EVENT.SEVERITY}`, `{ITEM.VALUE}`, `{EVENT.DURATION}`, ack link), live preview, safe escaping per channel (HTML, Markdown, plain) | D1 | done (ack link: D10) |
 | D3 | User media: each person's media entries (email address, phone, Teams or Webex address, ntfy topic) with a severity filter and active hours (a time period); profile API; the UI says "media", never "medium" | D1, A3 | done |
 | D4 | Actions: conditions (severity, site, folder, host group, tag, host, service, problem name, time period, acked, in downtime) combined with and/or or a formula; the built-in "Tell the team" action | D3, A4, C1 | done |
 | D5 | Operations and escalation steps (from and to step, step length, stop when acknowledged); recovery and update operations; pause during downtime and for symptoms; database-driven escalation that survives restarts | D4, C4 | done |
@@ -123,7 +123,7 @@ Statuses: `todo`, `in progress (PR #n)`, `done`, `dropped (reason)`.
 | D7 | Test and replay: test a channel; replay an action against a past problem to see who would have been told, and when | D5 | done |
 | D8 | Channels, set 1: Microsoft Teams, Webex messaging, ntfy, email-to-text, generic webhook with a JSON template; settings, sealed secrets and test (see choice 1) | D2 | done, without a page (E6) |
 | D9 | Channels, set 2 (owner, 2026-12-24): Slack, SIGNL4 and SMS by Twilio and one or two other providers, then Pushover and Apprise (through an Apprise API server the admin runs), then Gotify and PagerDuty (see choice 1) | D8 | todo |
-| D10 | Acknowledge from the message: a signed, one-use, expiring ack link in email, Teams and Slack (with MFA if the session is old); Webex "ack" reply | D5, D8 | todo |
+| D10 | Acknowledge from the message: a signed, one-use, expiring ack link in email, Teams and Slack (with MFA if the session is old); Webex "ack" reply | D5, D8 | done for email, Webex and ntfy with a token. Without a sign-in, instead of "MFA if the session is old": the link can only acknowledge, once, within 24 hours. Shared channels (Teams, Slack) open the problem instead, since the link must say who; a Webex reply needs an address Webex can reach, so it waits |
 | D11 | Webhooks out: problem and change events to any URL, signed with HMAC, with retries and the delivery log | D1 | todo |
 | D12 | Self-monitoring alert: Sentinel pings an outside dead-man's switch (a URL you choose, such as healthchecks.io or your own) so someone notices when Sentinel itself goes down | D1 | todo |
 | D13 | Ticketing connector layer (vendor-neutral, ticket ids kept per problem), with Zoho Desk as the first connector (Zoho Desk API with OAuth): open one ticket per problem, route it to a department and assignee from host tags, update, close and reopen; assign, comment and close in Zoho Desk come back by webhook. PRISM follows in phase 8 on the same layer (owner, 2026-12-23) | D5 | in progress: the Zoho Desk client is ready (`sentinel-tickets`); settings, routing and the queue follow D5 |
@@ -281,3 +281,7 @@ Settled on 2026-12-23.
   `/media/{id}/test`.
 - **D6:** migration 0038. `store::claim` decides what goes out together and
   when; `LogEntry.together` for the delivery log page.
+- **D10:** migration 0039, `docs/dev/alerts.md`. `KeyRing::sign` and
+  `verify` are there for anything else that needs a signature (D11 uses the
+  webhook's own secret instead). A channel for one person gets the link
+  when `ack::is_private` allows it.

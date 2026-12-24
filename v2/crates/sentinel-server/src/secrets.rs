@@ -25,6 +25,7 @@ use aes_gcm::aead::{Aead, KeyInit, Payload};
 use aes_gcm::{Aes256Gcm, Key, Nonce};
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD as B64;
+use hmac::{Hmac, Mac};
 use secrecy::{ExposeSecret, SecretString};
 use sha2::{Digest, Sha256};
 use zeroize::{Zeroize, Zeroizing};
@@ -314,6 +315,38 @@ impl KeyRing {
         Ok(out)
     }
 
+    /// The signer for `context`: HMAC-SHA256 with a key of its own, made
+    /// from the master key.
+    fn signer(&self, context: &str) -> Hmac<Sha256> {
+        let keyed = |key: &[u8]| {
+            // HMAC pads a short key with zeros to a block of 64 bytes.
+            let mut block = Zeroizing::new([0u8; 64]);
+            for (b, k) in block.iter_mut().zip(key) {
+                *b = *k;
+            }
+            <Hmac<Sha256> as hmac::KeyInit>::new(&(*block).into())
+        };
+        let mut m = keyed(&*self.key.0);
+        m.update(b"sentinel:sign:v1:");
+        m.update(context.as_bytes());
+        let key = Zeroizing::new(<[u8; 32]>::from(m.finalize().into_bytes()));
+        keyed(&*key)
+    }
+
+    /// Signs `message`. A signature is good for this `context` only.
+    pub fn sign(&self, context: &str, message: &[u8]) -> [u8; 32] {
+        let mut m = self.signer(context);
+        m.update(message);
+        m.finalize().into_bytes().into()
+    }
+
+    /// Whether [`KeyRing::sign`] made this signature (in constant time).
+    pub fn verify(&self, context: &str, message: &[u8], signature: &[u8]) -> bool {
+        let mut m = self.signer(context);
+        m.update(message);
+        m.verify_slice(signature).is_ok()
+    }
+
     /// Seals a string and returns base64, for JSON and text columns.
     pub fn seal_str(&self, context: &str, plaintext: &str) -> Result<String, SecretsError> {
         Ok(B64.encode(self.seal(context, plaintext.as_bytes())?))
@@ -378,6 +411,18 @@ mod tests {
 
     fn ring() -> KeyRing {
         KeyRing::new(SecretKey::generate().expect("rng"))
+    }
+
+    #[test]
+    fn signatures_are_for_one_context_and_key() {
+        let ring = |n: u8| KeyRing::new(SecretKey(Zeroizing::new([n; 32])));
+        let s = ring(1).sign("a", b"text");
+        assert!(ring(1).verify("a", b"text", &s));
+        assert!(!ring(1).verify("b", b"text", &s));
+        assert!(!ring(1).verify("a", b"texts", &s));
+        assert!(!ring(2).verify("a", b"text", &s));
+        assert!(!ring(1).verify("a", b"text", &s[..31]));
+        assert!(!ring(1).verify("a", b"text", b""));
     }
 
     #[test]

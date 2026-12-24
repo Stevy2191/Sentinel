@@ -180,6 +180,39 @@ test.describe('links from email', () => {
     await expect(page).toHaveURL('/login')
     expect(sent).toEqual({ token: 'abc', password: 'green-boats-at-dawn' })
   })
+
+  test('the link in an alert acknowledges only when the button is pressed', async ({ page }) => {
+    const about = (state: string) => ({
+      person: 'Sam Lee',
+      open: state === 'open' ? 1 : 0,
+      total: 2,
+      problems: [
+        { id: 7, name: 'core-sw-01 is down', severity: 'high', state, acked_by: state === 'open' ? null : 'sam' },
+        { id: 8, name: 'Slow: Ping on edge-01', severity: 'warning', state: 'acknowledged', acked_by: 'alex' },
+      ],
+    })
+    const sent: unknown[] = []
+    await page.route('**/api/v2/acknowledge/check', (r) => r.fulfill({ json: about('open') }))
+    await page.route('**/api/v2/acknowledge', (r) => {
+      sent.push(r.request().postDataJSON())
+      return r.fulfill({ json: about('acknowledged') })
+    })
+    await page.goto('/acknowledge#token=abc')
+    await expect(page.getByRole('heading', { name: 'Acknowledge this problem?' })).toBeVisible()
+    await expect(page).toHaveURL('/acknowledge')
+    await expect(page.getByText('alex is on it')).toBeVisible()
+    expect(sent).toEqual([])
+    await page.getByRole('button', { name: 'Acknowledge as Sam Lee' }).click()
+    await expect(page.getByRole('heading', { name: 'Acknowledged' })).toBeVisible()
+    await expect(page.getByText('sam is on it')).toBeVisible()
+    expect(sent).toEqual([{ token: 'abc' }])
+  })
+
+  test('a used alert link leads to the problems', async ({ page }) => {
+    await page.goto('/acknowledge#token=used')
+    await expect(page.getByRole('heading', { name: 'This link does not work' })).toBeVisible()
+    await expect(page.getByRole('link', { name: 'Open the problems' })).toBeVisible()
+  })
 })
 
 // One new server, one story: set it up, then use it as its only admin.
