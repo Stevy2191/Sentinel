@@ -8,7 +8,7 @@ import { Confirm } from '../feedback/Confirm'
 import { FormError } from '../feedback/FormError'
 import { UnsavedGuard } from '../feedback/UnsavedGuard'
 import { Button, Checkbox, Field, Select, TextInput, useToast } from '../ui'
-import { CHANNEL_KINDS, WEBHOOK_JSON, channelDraft, channelInput, type ChannelDetail, type ChannelDraft, type SettingField } from './channels'
+import { CHANNEL_KINDS, WEBHOOK_JSON, channelDraft, channelInput, sharedHelp, type ChannelDetail, type ChannelDraft, type SettingField } from './channels'
 import { HeaderFields } from './HeaderFields'
 import type { Channel } from './media'
 import { MessageTexts } from './MessageTexts'
@@ -144,7 +144,7 @@ export function ChannelEditor({ channel, row, onSaved, onGone }: Props) {
           </div>
         ),
       )}
-      {kind?.place && <TextInput label={`${kind.place.label} for actions`} placeholder={kind.place.placeholder} help="When an action should post here itself. People enter their own." maxLength={320} value={draft.address} onChange={(e) => set({ address: e.target.value })} error={error('address')} />}
+      {kind?.place && <TextInput label={`${kind.place.label} (optional)`} placeholder={kind.place.placeholder} help={sharedHelp(kind)} maxLength={320} value={draft.address} onChange={(e) => set({ address: e.target.value })} error={error('address')} />}
       {draft.kind === 'webhook' && (
         <>
           <Select label="Method" value={value('method') || 'POST'} onChange={(e) => setValue('method', e.target.value)} options={['POST', 'PUT'].map((m) => ({ value: m, label: m }))} error={error('method')} />

@@ -28,12 +28,19 @@ Choose one to set it up, or **+ Channel** to add one.
 ## Two ways to use a channel
 
 - **For people:** email, Webex, ntfy, Pushover and text messages. Each person adds the channel
-  to how they are reached, with their own address, severity and hours. See
-  [Alerts](alerts.md).
+  to how they are reached, with their own address, severity and hours, on
+  their profile. An administrator can do it for them under **Alerting >
+  Users and media**. See [Alerts](alerts.md).
 - **For a place:** Teams, Slack, Discord, Gotify, SIGNL4, PagerDuty, Apprise
-  and webhooks, and a Webex space, ntfy topic or Pushover group that you
-  enter as the channel's **address**. An alert action names the channel
-  itself, and everyone who reads that place sees the message.
+  and webhooks, and a Webex space, ntfy topic, Pushover group or phone
+  number that you enter in the channel's settings as **Shared ...
+  (optional)**. An alert action names the channel itself, and everyone who
+  reads that place sees the message.
+
+Leave the shared field empty if you only want to reach people one by one.
+With ntfy, for example, each person has a topic of their own, and a shared
+topic is one more that the whole team follows. Do not use the same topic for
+both, or the same alert can arrive twice.
 
 A message to a place is about every host that the action is about, also
 hosts that some of its readers may not see in Sentinel. Give the action a
@@ -48,7 +55,7 @@ can post there, so Sentinel treats it as a secret.
 
 **Webex.** Make a bot at developer.webex.com and copy its token. The bot can
 write to people in your organization by their email address. To use a space,
-add the bot to it and enter the space's id.
+add the bot to it and enter the space's id as **Shared space id**.
 
 **ntfy.** Without your own server, messages go through ntfy.sh, and **anyone
 who knows a topic's name can read it**. Choose a name nobody can guess, or
@@ -62,7 +69,8 @@ Webhooks**, add one for the channel and copy its address.
 `?thread_id=` and the thread's id.
 
 **Pushover.** Make an application at pushover.net and enter its token. Each
-person enters their own **user key**. With **emergency** on, a Disaster
+person enters their own **user key**; a **Shared group key** reaches a whole
+Pushover group. With **emergency** on, a Disaster
 sounds every minute for up to 50 minutes, until someone confirms it in the
 Pushover app or the problem is acknowledged or over in Sentinel.
 

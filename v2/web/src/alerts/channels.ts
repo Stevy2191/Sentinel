@@ -65,7 +65,7 @@ export const CHANNEL_KINDS: Record<string, ChannelKind> = {
       { key: 'api_url', label: 'API address', placeholder: 'https://webexapis.com/v1', hint: 'Only for Webex for Government.' },
     ],
     person: { label: 'Email address in Webex' },
-    place: { label: 'Space id' },
+    place: { label: 'Shared space id' },
   },
   slack: { label: 'Slack', settings: [{ key: 'url', label: 'Webhook URL', secret: true, required: true, placeholder: 'https://hooks.slack.com/services/…', hint: 'From an app at api.slack.com/apps, under Incoming Webhooks.' }] },
   discord: { label: 'Discord', settings: [{ key: 'url', label: 'Webhook URL', secret: true, required: true, placeholder: 'https://discord.com/api/webhooks/…', hint: 'In the settings of the Discord channel: Integrations, Webhooks.' }] },
@@ -76,7 +76,7 @@ export const CHANNEL_KINDS: Record<string, ChannelKind> = {
       { key: 'token', label: 'Access token', secret: true, hint: 'Only if the server asks for one.' },
     ],
     person: { label: 'Topic' },
-    place: { label: 'Topic' },
+    place: { label: 'Shared topic' },
   },
   pushover: {
     label: 'Pushover',
@@ -85,7 +85,7 @@ export const CHANNEL_KINDS: Record<string, ChannelKind> = {
       { key: 'emergency', label: 'A Disaster sounds until someone takes it', check: true, hint: 'Every minute for up to 50 minutes.' },
     ],
     person: { label: 'User key' },
-    place: { label: 'Group key' },
+    place: { label: 'Shared group key' },
   },
   gotify: {
     label: 'Gotify',
@@ -103,7 +103,7 @@ export const CHANNEL_KINDS: Record<string, ChannelKind> = {
       { key: 'from', label: 'From', required: true, placeholder: '+1 555 123 4567', hint: 'Your number, or a messaging service (MG…).' },
     ],
     person: { label: 'Phone number' },
-    place: { label: 'Phone number' },
+    place: { label: 'Shared phone number' },
   },
   telnyx: {
     label: 'Text message (Telnyx)',
@@ -112,7 +112,7 @@ export const CHANNEL_KINDS: Record<string, ChannelKind> = {
       { key: 'from', label: 'From', required: true, placeholder: '+1 555 123 4567' },
     ],
     person: { label: 'Phone number' },
-    place: { label: 'Phone number' },
+    place: { label: 'Shared phone number' },
   },
   plivo: {
     label: 'Text message (Plivo)',
@@ -122,7 +122,7 @@ export const CHANNEL_KINDS: Record<string, ChannelKind> = {
       { key: 'from', label: 'From', required: true, placeholder: '+1 555 123 4567' },
     ],
     person: { label: 'Phone number' },
-    place: { label: 'Phone number' },
+    place: { label: 'Shared phone number' },
   },
   signl4: { label: 'SIGNL4', settings: [{ key: 'secret', label: 'Team secret', secret: true, required: true, hint: 'The last part of the team’s webhook address.' }] },
   pagerduty: {
@@ -146,7 +146,7 @@ export const CHANNEL_KINDS: Record<string, ChannelKind> = {
     label: 'Text by email',
     settings: [{ key: 'gateway', label: 'Gateway', placeholder: 'sms.example.org', hint: 'The part after the @ that turns email into texts.' }],
     person: { label: 'Phone number' },
-    place: { label: 'Phone number' },
+    place: { label: 'Shared phone number' },
   },
   webhook: { label: 'Webhook', settings: [{ key: 'url', label: 'URL', secret: true, required: true, placeholder: 'https://…' }] },
 }
@@ -222,6 +222,12 @@ export function channelState(c: Channel): ChannelState {
   if (c.not_ready) return { kind: 'warn', icon: '▲', word: 'not set up' }
   if (c.failed > 0) return { kind: 'warn', icon: '▲', word: `${c.failed} ${c.failed === 1 ? 'failure' : 'failures'}` }
   return { kind: 'ok', icon: '✓', word: 'ok' }
+}
+
+/** Explains the shared address, which is easily taken for one's own. */
+export function sharedHelp(kind: ChannelKind): string {
+  const own = kind.person?.label ?? 'Address'
+  return `Only for actions that post to this channel itself. Each person’s own ${own.charAt(0).toLowerCase()}${own.slice(1)} is set under Users and media.`
 }
 
 /** What messages go through it: people's own media, and actions that post
