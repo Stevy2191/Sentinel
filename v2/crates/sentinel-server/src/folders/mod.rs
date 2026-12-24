@@ -702,6 +702,12 @@ pub(crate) async fn check_setting(
             "Unknown time zone; use a name such as America/Chicago or Europe/London.",
         ));
     }
+    if def.kind == ValueKind::Runbook {
+        let slug = value.as_str().unwrap_or_default();
+        if !slug.is_empty() && sentinel_store::help::title(conn, slug).await?.is_none() {
+            return Err(invalid("value", "There is no such article in the Help wiki."));
+        }
+    }
     Ok(value)
 }
 

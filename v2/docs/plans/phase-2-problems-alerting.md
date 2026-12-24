@@ -133,7 +133,7 @@ Statuses: `todo`, `in progress (PR #n)`, `done`, `dropped (reason)`.
 | ID | Task | Design | Needs | Status |
 | --- | --- | --- | --- | --- |
 | E1 | Problems page: fills the page height; columns include "Started" and "Times fired"; filters, saved views, bulk actions, live | Problems | B4 | done |
-| E2 | Problem detail: one layout with a type-specific chart and evidence, timeline, actions run, suppressed dependents, ack and comments, Quick actions (Check now, Ping, Traceroute), runbook link | Problem detail (switch down, disk full, uplink busy, HA failover) | E1, C3 | done but for the runbook link (F4) |
+| E2 | Problem detail: one layout with a type-specific chart and evidence, timeline, actions run, suppressed dependents, ack and comments, Quick actions (Check now, Ping, Traceroute), runbook link | Problem detail (switch down, disk full, uplink busy, HA failover) | E1, C3 | done |
 | E3 | Overview, approved version: verdict banner with totals, full-width Active problems (capped, scrolls), Problems in the last 24 h, Noisiest in the last 7 days, Sentinel server health tiles (CPU, memory and disk from A5); Availability by category | Overview (Main) | E1, A5 | done (dots for alerts sent wait for D5) |
 | E4 | Downtimes page: active, scheduled and recurring; calendar of past and upcoming downtime (also covers the "Change and maintenance calendar" Should row) | Downtimes | C2 | done |
 | E5 | Actions page: list, editor with conditions, steps and operations, plain-words summary, test and replay | Actions | D5, D7 | done |
@@ -151,13 +151,13 @@ Statuses: `todo`, `in progress (PR #n)`, `done`, `dropped (reason)`.
 | F1 | Sign in with Microsoft (Entra ID, OIDC with PKCE, state and nonce): the button shows only when configured; roles from Entra groups; MFA comes from Microsoft; local accounts keep working (see choice 4) | A1 | done |
 | F2 | Config snapshots with rollback: every settings change is saved, and an admin can restore an earlier snapshot (MFA, audit); covers folders, rules, tags, actions and channels | D5 | todo |
 | F3 | Pending changes (Should): big edits (bulk, imports, rule changes) are staged, shown as a diff, then activated together; optional "review every change" mode, off by default | F2 | todo |
-| F4 | Your own Help articles: admins write Markdown runbooks with images (sanitized), private to the install and included in backups; runbook links from services, rules and profiles to a problem | E2 | todo |
+| F4 | Your own Help articles: admins write Markdown runbooks with images (sanitized), private to the install and included in backups; runbook links from services, rules and profiles to a problem | E2 | done; profiles come with phase 3 |
 
 ### G. Nagios move
 
 | ID | Task | Needs | Status |
 | --- | --- | --- | --- |
-| G1 | Nagios import: parse a Nagios configuration (hosts, host groups, services, commands, contacts, time periods, dependencies); a review screen shows what mapped cleanly, what needs a decision and what didn't carry over, and nothing is saved until you confirm | C4, D4, A3 | todo |
+| G1 | Nagios import: parse a Nagios configuration (hosts, host groups, services, commands, contacts, time periods, dependencies); a review screen shows what mapped cleanly, what needs a decision and what didn't carry over, and nothing is saved until you confirm | C4, D4, A3 | done |
 | G2 | Side-by-side run: for a set period, list every disagreement (Nagios alerted and Sentinel didn't, or the other way round) so Nagios can be retired with confidence (see choice 3) | G1, D5 | todo |
 
 ### H. Finish
@@ -199,7 +199,7 @@ builder, not text for the page: the owner wants pages without filler.
 | Surveillance dashboard | [surveillance.png](../mockups/phase-2/surveillance.png), [dashboards.png](../mockups/phase-2/dashboards.png) | tv-wall.md |
 | Sign in with Microsoft | [auth.png](../mockups/phase-2/auth.png), [login.png](../mockups/phase-2/login.png) | sign-in-with-microsoft.md |
 | First-run setup, step 4 | [setup.png](../mockups/phase-2/setup.png) | first-run-setup.md (update) |
-| Nagios import | Settings or Integrations (to be drawn, see choice 3) | moving-from-nagios.md |
+| Nagios import | Nagios import (from Add host) | moving-from-nagios.md |
 
 ## Should and Could items (after the Musts, if time allows)
 
@@ -279,6 +279,10 @@ Settled on 2026-12-23.
 - **A2:** no migration: administrators hold every permission, and no other
   role gets `api.use` by itself. It replaces the earlier rule that anyone
   who could change something could have tokens.
+- **G1:** migration 0050 (`nagios_links`: which host or service each Nagios
+  name became, for G2), crate `sentinel-nagios`, `docs/dev/nagios-import.md`.
+  SNMP checks and plugins are reported as waiting; add what phases 3 and 5
+  bring in `nagios/checks.rs`.
 - **D2:** migration 0037. `notifications` has `kind`, `severity`, `links` and
   `macros` for the channels' `Message`; `why` is the macro `ALERT.WHY`.
   Texts: `GET/PUT/DELETE /alert-templates`, and `/preview` (E6).
@@ -291,3 +295,6 @@ Settled on 2026-12-23.
   `verify` are there for anything else that needs a signature (D11 uses the
   webhook's own secret instead). A channel for one person gets the link
   when `ack::is_private` allows it.
+- **F4:** migration 0060, `docs/dev/help.md`. Device profiles (phase 3) can
+  give a runbook through the inherited setting `help.runbook`. F2 has to
+  carry the articles and their pictures, by slug.

@@ -10,6 +10,7 @@ rust-version.workspace = true
 [dependencies]
 sentinel-core = { workspace = true, features = ["openapi"] }
 sentinel-store.workspace = true
+sentinel-nagios.workspace = true
 sentinel-notify.workspace = true
 sentinel-state.workspace = true
 sentinel-probes.workspace = true

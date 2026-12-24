@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { api } from '../api/client'
 import { FormError } from '../feedback/FormError'
+import { useOwnArticles } from '../help/own'
 import { timeZones } from '../time/zones'
 import { Button, Modal, Select, TextInput } from '../ui'
 import { parseSetting, type SettingDef } from './settings'
@@ -18,6 +19,7 @@ export function SettingField({ def, value, onChange, required }: SettingFieldPro
   if (def.kind === 'time_zone') {
     return <Select label={def.name} required={required} value={value} onChange={(e) => onChange(e.target.value)} options={timeZones(value).map((z) => ({ value: z, label: z.replaceAll('_', ' ') }))} />
   }
+  if (def.kind === 'runbook') return <RunbookField def={def} value={value} onChange={onChange} />
   return (
     <TextInput
       label={def.kind === 'seconds' ? `${def.name} (seconds)` : def.name}
@@ -28,6 +30,14 @@ export function SettingField({ def, value, onChange, required }: SettingFieldPro
       help={def.about}
     />
   )
+}
+
+function RunbookField({ def, value, onChange }: SettingFieldProps) {
+  const articles = useOwnArticles().data ?? []
+  const options = [{ value: '', label: 'None' }, ...articles.map((a) => ({ value: a.slug, label: a.title }))]
+  // Until they are loaded, what is set.
+  if (value && !options.some((o) => o.value === value)) options.push({ value, label: value })
+  return <Select label={def.name} help={def.about} value={value} onChange={(e) => onChange(e.target.value)} options={options} />
 }
 
 interface SettingDialogProps {

@@ -20,4 +20,6 @@ export interface HelpArticle {
   sections: HelpSection[]
   /** Slugs of the articles it links to. */
   links: string[]
+  /** One of your own, not of those that come with Sentinel. */
+  own?: { updated_at: string; updated_by: string }
 }

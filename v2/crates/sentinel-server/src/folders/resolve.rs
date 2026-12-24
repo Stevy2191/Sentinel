@@ -28,6 +28,9 @@ pub enum ValueKind {
     /// A link to a host's own web page: `http://` or `https://` with the
     /// placeholders `{address}` and `{dns_name}`, or empty for none.
     WebLink,
+    /// The address of one of your own Help articles (`our-...`, checked
+    /// against the database), or empty for none.
+    Runbook,
 }
 
 /// One setting that folders (and later rules and hosts) can set.
@@ -73,6 +76,11 @@ pub static INHERITED: &[InheritedDef] = &[
         kind: ValueKind::WebLink,
         default: || json!("https://{address}"),
     },
+    InheritedDef {
+        key: "help.runbook",
+        kind: ValueKind::Runbook,
+        default: || json!(""),
+    },
 ];
 
 impl InheritedDef {
@@ -96,6 +104,8 @@ impl InheritedDef {
             (ValueKind::TimeZone, _) => Err("must be a time zone name such as America/Chicago".to_owned()),
             (ValueKind::WebLink, Value::String(s)) => check_web_link(s.trim()).map(|()| json!(s.trim())),
             (ValueKind::WebLink, _) => Err(WEB_LINK_RULE.to_owned()),
+            (ValueKind::Runbook, Value::String(s)) if s.len() <= 80 => Ok(json!(s.trim())),
+            (ValueKind::Runbook, _) => Err("must be one of your own Help articles, or empty".to_owned()),
         }
     }
 }

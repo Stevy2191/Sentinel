@@ -35,6 +35,7 @@ export const PAGES: PageDef[] = [
   { path: '/downtimes/calendar', title: 'Calendar', parent: '/downtimes', help: 'downtime', load: async () => (await import('../pages/DowntimeCalendar')).DowntimeCalendar },
   { path: '/dashboards', title: 'Dashboards', group: 'Visualize', help: 'surveillance', load: async () => (await import('../pages/Dashboards')).Dashboards },
   { path: '/config/hosts/new', title: 'Add host', group: 'Configure', help: 'add-a-device', permission: 'inventory.edit', load: async () => (await import('../pages/AddHost')).AddHost },
+  { path: '/config/nagios', title: 'Nagios import', parent: '/config/hosts/new', help: 'moving-from-nagios', permission: 'settings.manage', load: async () => (await import('../pages/NagiosImport')).NagiosImport },
   { path: '/config/folders', title: 'Folders and sites', group: 'Configure', help: 'folders-and-sites', load: async () => (await import('../pages/Folders')).Folders },
   { path: '/config/rules', title: 'Thresholds and settings', group: 'Configure', help: 'thresholds-and-settings', load: async () => (await import('../pages/Rules')).Rules },
   { path: '/config/tags', title: 'Tags and labels', group: 'Configure', help: 'tags-and-labels', load: async () => (await import('../pages/Tags')).Tags },
@@ -50,6 +51,8 @@ export const PAGES: PageDef[] = [
   { path: '/admin/system', title: 'System health', group: 'Admin', help: 'system-health', permission: 'settings.manage', load: async () => (await import('../pages/System')).System },
   { path: '/admin/settings', title: 'Settings', group: 'Admin', help: 'settings', permission: 'settings.manage', load: async () => (await import('../pages/Settings')).Settings },
   { path: '/help', title: 'Help wiki', group: 'Help', help: 'getting-around', load: async () => (await import('../pages/HelpHome')).HelpHome },
+  { path: '/help/new', title: 'New article', parent: '/help', help: 'your-own-articles', permission: 'settings.manage', load: async () => (await import('../pages/HelpEditor')).HelpEditor },
+  { path: '/help/:article/edit', title: 'Edit article', parent: '/help', help: 'your-own-articles', permission: 'settings.manage', load: async () => (await import('../pages/HelpEditor')).HelpEditor },
   { path: '/help/:article', title: 'Article', parent: '/help', help: 'getting-around', load: async () => (await import('../pages/HelpArticlePage')).HelpArticlePage },
   { path: '/profile', title: 'Your profile', help: 'your-profile', load: async () => (await import('../pages/Profile')).Profile },
 ]

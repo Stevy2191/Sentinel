@@ -48,6 +48,7 @@ clean them up. `crate::services` does both in one transaction. Never write
 | `folders` | The folder tree. A site is a folder with `is_site` | Root is id 1, "All hosts", the only one with no parent. Names are unique among siblings |
 | `folder_settings` | Inherited settings set on a folder: key and JSON value | One row per folder and key |
 | `hosts` | One row per monitored thing: name, addresses, `check_mode`, notes, `state` (`enabled`, `disabled`, `paused`) | `state` is what people chose, not UP or DOWN. Names are unique in any case |
+| `help_articles`, `help_images` | Your own Help articles and their pictures | `services.runbook` and the setting `help.runbook` hold a slug ([help.md](help.md)) |
 | `host_settings` | Inherited settings overridden on a host | |
 | `host_pauses` | Every paused period, for availability (#30) | At most one open period per host |
 | `services` | One row per check: `kind`, `params`, sealed `secrets`, `state`; push checks also `push_token_hash` (SHA-256 of the URL token) and `push_last_at` ([push.md](push.md)) | Names are unique per host in any case. Same meaning of `state` as on hosts |
@@ -84,6 +85,7 @@ every host.
 | `downtimes`, `downtime_targets` | Planned downtime and what people picked for it ([downtime.md](downtime.md)) | Targets have no foreign key: history survives a deletion |
 | `downtime_hosts` | What that comes down to, per host or service, with the times it held | Ask through `downtime_at(host, service, time)` |
 | `downtime_series`, `downtime_series_targets` | Downtime that comes back: the pattern and what it is for | Makes `downtimes` rows a week ahead |
+| `nagios_links` | Which host or service each name in Nagios became | Filled by the import; goes with its host or service |
 | `alert_actions` | Which problems people hear of, in which steps ([alerts.md](alerts.md)) | Conditions and steps are JSON with a `kind` |
 | `alert_escalations`, `alert_steps` | How far each action got with a problem | Due steps wait while `alert_pause(problem, time)` gives a reason |
 | `alert_templates` | Texts administrators changed ([alerts.md](alerts.md#what-a-message-says)) | Standard texts are in the code |
@@ -174,6 +176,7 @@ retention policy, or a line with a reason in `NO_RETENTION`
 | Password reset links; invitations nobody accepted | 1 day; 30 days after they expire | The same |
 | `notifications`, `delivery_attempts` | 90 days | `retention::apply`, hourly, `retention.delivery_log_days` |
 | `state_changes` | 1 year | `retention::apply`, hourly, `retention.state_history_days` |
+| `help_images` no article uses | 1 day | `sweep_images`, when an article is saved or deleted |
 | Problems, pauses, change history, audit log | Forever, by decision (plan, "Retention") | |
 
 ## Changing it
