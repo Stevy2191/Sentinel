@@ -6,11 +6,12 @@ never only in a chat.
 
 - **Plan:** `v2/docs/plan.md` (decisions D1 to D20, phases, pages, security design).
 - **Features:** `v2/docs/feature-list.md` (every feature, source, phase, priority).
-- **Current phase:** `v2/docs/plans/phase-2-problems-alerting.md` (task
-  list; pick the next `todo` task, one task per PR, follow its "How to work
-  this plan"). Phase 1 is in `phase-1-core-model.md`.
-- **Next phase:** `v2/docs/plans/phase-3-network-snmp.md` (a draft; build
-  nothing from it until the owner has tried phase 2 and approved it).
+- **Current phase:** `v2/docs/plans/phase-3-network-snmp.md` (task list; pick
+  the next `todo` task, one task per PR, follow its "How to work this plan").
+  Phases 1 and 2 are done: `phase-1-core-model.md`,
+  `phase-2-problems-alerting.md`.
+- **Next phase:** `v2/docs/plans/phase-4-discovery-map.md` (build nothing from
+  it until the owner has tried phase 3).
 - **Look ahead:** `v2/docs/plans/look-ahead.md` (what phases 4 to 9 need from
   earlier ones; read it before writing or changing a phase plan).
 - **Page designs:** `v2/docs/mockups/phase-N/` (renders of the locked mockups).
@@ -122,8 +123,8 @@ Never run npm as root. Simulator for SNMP work: `deploy/snmpsim` (`SNMPSIM_VERSI
 
 ## Phases (short)
 
-0 groundwork (done: workspace, CI, spikes, UI kit) · 1 core model ·
-2 problems and alerting · 3 network (SNMP) · 4 discovery, maps and v1
+0 groundwork (done) · 1 core model (done) · 2 problems and alerting (done) ·
+3 network (SNMP; now) · 4 discovery, maps and v1
 cut-over · 5 servers (agent, hypervisors) · 6 flows · 7 events (syslog,
 traps, event rules) · 8 business services and reports · 9 enterprise.
 Details and exit criteria are in the plan.
