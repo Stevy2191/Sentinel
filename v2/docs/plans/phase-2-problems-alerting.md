@@ -126,7 +126,7 @@ Statuses: `todo`, `in progress (PR #n)`, `done`, `dropped (reason)`.
 | D10 | Acknowledge from the message: a signed, one-use, expiring ack link in email, Teams and Slack (with MFA if the session is old); Webex "ack" reply | D5, D8 | todo |
 | D11 | Webhooks out: problem and change events to any URL, signed with HMAC, with retries and the delivery log | D1 | todo |
 | D12 | Self-monitoring alert: Sentinel pings an outside dead-man's switch (a URL you choose, such as healthchecks.io or your own) so someone notices when Sentinel itself goes down | D1 | todo |
-| D13 | Ticketing connector layer (vendor-neutral, ticket ids kept per problem), with Zoho Desk as the first connector (Zoho Desk API with OAuth): open one ticket per problem, route it to a department and assignee from host tags, update, close and reopen; assign, comment and close in Zoho Desk come back by webhook. PRISM follows in phase 8 on the same layer (owner, 2026-12-23) | D5 | todo |
+| D13 | Ticketing connector layer (vendor-neutral, ticket ids kept per problem), with Zoho Desk as the first connector (Zoho Desk API with OAuth): open one ticket per problem, route it to a department and assignee from host tags, update, close and reopen; assign, comment and close in Zoho Desk come back by webhook. PRISM follows in phase 8 on the same layer (owner, 2026-12-23) | D5 | in progress: the Zoho Desk client is ready (`sentinel-tickets`); settings, routing and the queue follow D5 |
 
 ### E. Pages
 
@@ -264,3 +264,7 @@ Settled on 2026-12-23.
 - **B5:** migration 0036, `docs/dev/problems.md`. Reports about the past must
   join `problem_hosts`, not `hosts`. Uptime needs the host itself, so it is
   only there for hosts that still exist.
+- **D13:** `docs/dev/ticketing.md`. The Zoho Desk client is ready
+  (`sentinel-tickets`); settings, the action step and what comes back from
+  the desk are still to do. The first tests against a real desk use subjects
+  that start with "[Sentinel test]".
