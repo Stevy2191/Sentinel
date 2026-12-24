@@ -105,3 +105,12 @@ when you come back.
 load again every 30 seconds, and the connection comes back by itself. If it
 always says that, a proxy between you and Sentinel may be holding the
 stream back: see [Reverse proxy](reverse-proxy.md#live-updates).
+
+## When Sentinel was updated
+
+**Sentinel was updated. Reload** in the top bar means this page is still the
+one from before an update. Finish what you are typing and save it, then click
+**Reload**. Sentinel never reloads a page by itself.
+
+Until then, a page you have not opened yet may say **Sentinel was updated**
+instead of opening. **Reload** there takes you to it.

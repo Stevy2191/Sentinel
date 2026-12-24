@@ -109,12 +109,17 @@ Sentinel may ask.
 Closing a ticket at Zoho does not close the problem: that is over when the
 check is fine again. It adds an entry to the timeline.
 
-## Edit ticket
+## Link existing ticket
 
-**Edit ticket** on a problem is for a ticket that you opened yourself. If you
-enter another number there, or none, Sentinel no longer updates or closes the
-ticket that it had opened. Enter that one's number again to undo this:
-Sentinel then tells Zoho what it missed.
+**Link existing ticket** on a problem is for a ticket that you opened
+yourself. Sentinel shows its number and link on the problem, but does not
+update or close it. To have Sentinel open one and look after it, use **Open
+ticket** instead.
+
+Once a problem has a ticket, the button is called **Edit ticket**. If
+Sentinel opened that ticket and you enter another number, or none, Sentinel
+no longer updates or closes it. Enter its number again to undo this: Sentinel
+then tells Zoho what it missed.
 
 To add something to the ticket, comment on the problem instead.
 

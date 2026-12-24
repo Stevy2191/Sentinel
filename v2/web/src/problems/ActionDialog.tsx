@@ -9,7 +9,15 @@ import { useTicketState } from '../tickets/desk'
 import { Button, Checkbox, Field, Modal, Select, TextInput, cx, useToast } from '../ui'
 import { hoursFrom, QUIET_FOR, WORST_FIRST, skippedText, type ActionResult, type Problem, type ProblemAction } from './problems'
 
-const TEXTS: Record<ProblemAction, { title: string; about?: string; button: string; done: string; note: string }> = {
+interface Texts {
+  title: string
+  about?: string
+  button: string
+  done: string
+  note: string
+}
+
+const TEXTS: Record<ProblemAction, Texts> = {
   acknowledge: { title: 'Acknowledge', about: 'Tells everyone that somebody is on it.', button: 'Acknowledge', done: 'acknowledged', note: 'Note' },
   unacknowledge: { title: 'Take back the acknowledgement of', button: 'Take back', done: 'open to anyone again', note: 'Note' },
   comment: { title: 'Comment on', button: 'Add comment', done: 'commented on', note: 'Comment' },
@@ -20,6 +28,8 @@ const TEXTS: Record<ProblemAction, { title: string; about?: string; button: stri
   ticket: { title: 'Ticket for', button: 'Save', done: 'updated', note: 'Note' },
   open_ticket: { title: 'Open a ticket for', button: 'Open ticket', done: 'on its way to the service desk', note: 'Note' },
 }
+/** `ticket` while the problem has none. */
+const LINK_TICKET: Texts = { title: 'Link an existing ticket to', button: 'Link ticket', done: 'linked to the ticket', note: 'Note' }
 const NEEDS_NOTE: ProblemAction[] = ['comment', 'severity']
 
 interface ActionDialogProps {
@@ -47,9 +57,10 @@ export function ActionDialog({ action, ids, problem, name, onClose, onDone }: Ac
   const [ticket, setTicket] = useState(problem?.ticket?.number ?? '')
   const [url, setUrl] = useState(problem?.ticket?.url ?? '')
   const [fixed, setFixed] = useState(false)
-  const own = useTicketState(problem?.id ?? 0, action === 'ticket' && problem !== undefined).data?.ticket?.number
+  const desk = useTicketState(problem?.id ?? 0, action === 'ticket' && problem !== undefined).data
+  const own = desk?.ticket?.number
   const leaves = own && ticket.trim().replace(/^[# ]+/, '') !== own
-  const text = TEXTS[action]
+  const text = action === 'ticket' && !problem?.ticket ? LINK_TICKET : TEXTS[action]
   const needsNote = NEEDS_NOTE.includes(action)
 
   const more = (): object => {
@@ -116,8 +127,9 @@ export function ActionDialog({ action, ids, problem, name, onClose, onDone }: Ac
         )}
         {action === 'ticket' && (
           <>
-            <TextInput label="Ticket" value={ticket} maxLength={100} onChange={(e) => setTicket(e.target.value)} help="Its number or name. Empty removes the ticket." error={error('ticket')} />
+            <TextInput label="Ticket" value={ticket} maxLength={100} onChange={(e) => setTicket(e.target.value)} help={`Its number or name.${problem?.ticket ? ' Empty removes the ticket.' : ''}`} error={error('ticket')} />
             <TextInput label="Link" type="url" value={url} maxLength={2000} placeholder="https://" onChange={(e) => setUrl(e.target.value)} error={error('url')} />
+            {desk && !own && <p className="text-sm text-muted">For a ticket you opened yourself. Sentinel shows it on the problem, but won’t update or close it.</p>}
             {leaves && <p className="text-sm text-warn">Sentinel then no longer updates or closes ticket {own}.</p>}
           </>
         )}

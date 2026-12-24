@@ -10,9 +10,11 @@ import { createQueryClient } from './api/query-client'
 import { router } from './app/router'
 import { applyTheme, storedTheme, watchSystemTheme } from './theme/theme'
 import { ToastProvider } from './ui'
+import { watchMissingFiles } from './update/update'
 
 applyTheme(storedTheme())
 watchSystemTheme()
+watchMissingFiles()
 
 const root = document.getElementById('root')
 if (!root) throw new Error('missing #root')

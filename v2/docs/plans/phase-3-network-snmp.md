@@ -1,11 +1,10 @@
 # Phase 3 build plan: network devices (SNMP)
 
-Status: **draft for the owner's review** (written 2026-12-23). Nothing here
-is built until the owner has tried phase 2 and said yes to this plan. Check
-it once more against the code when phase 2 is done: it was written while
-phase 2 was being built. Source of truth for scope: `v2/docs/plan.md`
-(phase 3 row) and the phase 3 rows of `v2/docs/feature-list.md`. What later
-phases need from this one is in [look-ahead.md](look-ahead.md).
+Status: **building** (started 2026-12-24, after the owner tried phase 2 and
+approved this plan). It was checked against the finished phase 2 code on the
+same day. Source of truth for scope: `v2/docs/plan.md` (phase 3 row) and the
+phase 3 rows of `v2/docs/feature-list.md`. What later phases need from this
+one is in [look-ahead.md](look-ahead.md).
 
 **What you get:** add a switch, firewall, UPS or printer by its address.
 Sentinel signs in over SNMP, works out what it is, offers what it can watch
@@ -24,10 +23,13 @@ Same rules as phase 1 (`phase-1-core-model.md`, "How to work this plan").
 The differences:
 
 - Branches are `p3/<task-id>-<short-name>` and PR titles start `P3-XX:`.
-- Merging without asking was agreed for phases 1 and 2 only. Ask the owner
-  again before the first merge of phase 3.
-- Migrations: take the next free number (`ls v2/migrations | tail -1`) and
-  claim it in the PR title or the thread first.
+- The owner's auto-merge rule holds for this phase too (asked again and
+  confirmed 2026-12-24): merge when CI is green and the PR is clean, then
+  start the next task. Post only milestones, blockers and things to test.
+- Every merge goes into the `edge` image that test installs run, so each one
+  must work and upgrade safely by itself.
+- Migrations: phase 3 starts at 0065. The thread that builds the engine hands
+  out the numbers; anyone else asks it first. A gap is fine.
 - **Real device output never goes into the repo as it was.** It passes the
   scrub tool (A2) first. No work names, addresses, serials or circuit ids in
   commits, fixtures, PRs or screenshots.
@@ -43,6 +45,13 @@ Statuses: `todo`, `in progress (PR #n)`, `done`, `dropped (reason)`.
 - Metrics with 5-minute, hourly and daily summaries, and retention.
 - Problems, downtime, host parents, service dependencies, "one outage, one
   alert" (`docs/dev/one-outage-one-alert.md`), actions and escalation.
+- A deleted host's outages stay (`problem_hosts`, migration 0036).
+- Versions and pending changes. The document of
+  [config-versions.md](../dev/config-versions.md) (`sentinel-config`, by name,
+  without secrets) is the format for C6. A new kind of configuration needs a
+  place in it, and an `Op` if it should be able to wait for a review.
+- Own Help articles: a device profile can give a runbook through the
+  inherited setting `help.runbook`.
 - The phase 0 spikes: `async-snmp` and `mib-rs` read the simulator correctly
   (`v2/spikes/README.md`).
 - v1's tested behavior in `backend/internal/{snmp,portmon,portroles,l2,upsmon,custommetric,mib}`.
@@ -155,7 +164,7 @@ article, loading, empty and error states, and a browser test.
 
 | ID | Task | Needs | Status |
 | --- | --- | --- | --- |
-| A0 | Copy the page designs from the canvas into `v2/docs/mockups/phase-3/`, names scrubbed; draw the ones that do not exist yet (see "Page designs") and show those to the owner before they are built | none | todo |
+| A0 | Copy the page designs from the canvas into `v2/docs/mockups/phase-3/`, names scrubbed; draw the ones that do not exist yet (see "Page designs") and show those to the owner before they are built | none | in progress (copies done; new designs next) |
 | A1 | Second SNMP spike, on the current `async-snmp`: agents that refuse a whole GET over one value, engine-ID discovery and time window errors, contexts, a dead device's true timeout, 500 devices at once from one socket pool; then against the owner's homelab gear | none | todo |
 | A2 | Test devices: the simulator in CI, v1's recordings carried over, and a tool that records a real device and scrubs it (names, addresses, MACs, serials, descriptions, communities) with a check in CI that refuses private data | none | todo |
 | A3 | LibreNMS device definitions: write down the license finding (see "LibreNMS definitions" below), then a one-time converter from their YAML to our profile format for the vendors we ship | C1 | todo |
@@ -218,7 +227,7 @@ article, loading, empty and error states, and a browser test.
 | --- | --- | --- | --- |
 | G1 | MIB library: add files or a zip, with size and count limits, needed files named when missing, and bad lines pointed at; parsed off the main threads with a time limit; shipped IETF files | B2 | todo |
 | G2 | Custom SNMP checks: pick a model or device, walk it, list what answers with recommended values first, choose what to watch, "Try on one device first", save into a custom profile. A MIB's traps are listed; choosing what they do waits for phase 7 | G1, C1 | todo |
-| G3 | A single value as a check: OID, text or number, limits, from the host's page | B5 | todo |
+| G3 | A single value as a check: OID, text or number, limits, from the host's page. The Nagios import then brings `check_snmp` checks over, which it lists as "Later" today (`nagios/checks.rs`) | B5 | todo |
 | G4 | SNMP get and walk as a tool, only on hosts in Sentinel, decoded with the MIB library, with limits and the audit log | G1 | todo |
 | G5 | Values from a web API (Should): a number from JSON or by pattern on a website check, with limits and a graph | B5 | todo |
 
@@ -237,7 +246,7 @@ article, loading, empty and error states, and a browser test.
 | H9 | Device profiles (advanced): list, test on a host, clone, edit (Should), import with preview, export | Device profiles | C6 | todo |
 | H10 | Custom SNMP checks, and the full tree under Advanced with the SNMP tool | Custom SNMP checks, Browse tree | G2, G4 | todo |
 | H11 | Sites: circuits, redundancy groups and "on backup" on the site; problem detail for a failover | Site detail, Firewall failover | F3 | todo |
-| H12 | On-call page, with rotations off: groups, day and night, claim and escalate, who's on what, "Who watches Sentinel?" (the engine is phase 2; no phase 2 task has this page) | On-call | phase 2 | todo |
+| H12 | On-call page, with rotations off: groups, day and night, claim and escalate, who's on what, "Who watches Sentinel?" (phase 2 built the outside heartbeat; the rest of the engine is I5) | On-call | I5 | todo |
 
 ### I. Smaller features
 
@@ -246,6 +255,7 @@ article, loading, empty and error states, and a browser test.
 | I1 | Keep outage history when a host is deleted (choice 6). Must come before I2 | none | dropped (moved to phase 2 by the owner) |
 | I2 | Retired hosts (Should): down for 30 days moves a host to "Retired?", and a person confirms removal. Hosts in downtime, paused, or behind something that is down do not count | phase 2's kept outage history | todo |
 | I3 | Custom fields (Should): asset tag, owner, purchase date, warranty end, with a reminder check before warranty or support ends | none | todo |
+| I5 | On-call engine: groups, day and night, rotations, claim and escalate, and an action step "whoever is on call". Found missing in the check of 2026-12-24: phase 2 left on-call optional and built none of it | none | todo |
 | I4 | The page you land on after signing in, per person or role (Should) | none | todo |
 
 ### J. Finish
@@ -267,7 +277,7 @@ article, loading, empty and error states, and a browser test.
 3. **Then alerts that make sense:** B5, D3 to D5, C3, C4, H4, H6. Now
    uplinks alert and access ports stay quiet.
 4. **Then in parallel:** one thread takes E3, F and G, the other takes the
-   remaining pages (H5, H7 to H12).
+   remaining pages (H5, H7 to H12), with I5 before H12.
 5. **Shoulds** (B6 is a Must; E4, G5, I2 to I4, PoE and the profile editor
    are not) fill gaps and can slip without holding up J.
 
@@ -290,12 +300,25 @@ model names that do not say the model, UniFi port numbering.
 
 ## Page designs for this phase
 
-A0 copies the locked designs from the owner's canvas: Host detail, Interface
-detail, All data, Credentials, Custom SNMP checks, Browse tree, Device
-profiles, Add device, Site detail, Firewall failover, On-call. As before,
-they show things from later phases (flows, events, config backup, firmware
-advisories, map): leave those out without leaving holes. Explanatory lines in
-a design are notes for the builder, not text for the page.
+The locked designs, with sample names, are renders in `v2/docs/mockups/phase-3/`:
+
+| Page | Render | Task |
+| --- | --- | --- |
+| Add host, "A network device" | [add-device.png](../mockups/phase-3/add-device.png) | H2 |
+| Host page | [host-detail.png](../mockups/phase-3/host-detail.png) | H3, H5 |
+| Port page | [interface-detail.png](../mockups/phase-3/interface-detail.png) | H4 |
+| All data | [host-all-data.png](../mockups/phase-3/host-all-data.png) | H6 |
+| Credentials | [credentials.png](../mockups/phase-3/credentials.png) | H1 |
+| Device profiles | [device-profiles.png](../mockups/phase-3/device-profiles.png) | H9 |
+| Custom SNMP checks, and the full tree | [custom-snmp.png](../mockups/phase-3/custom-snmp.png), [snmp-tree.png](../mockups/phase-3/snmp-tree.png) | H10 |
+| Site | [site-detail.png](../mockups/phase-3/site-detail.png) | H11 |
+| Firewall failover | [problem-ha-failover.png](../mockups/phase-2/problem-ha-failover.png) (phase 2) | H11 |
+| On-call | [on-call.png](../mockups/phase-2/on-call.png) (phase 2) | H12 |
+
+As before, they show things from later phases (flows, events, config backup,
+firmware advisories, map): leave those out without leaving holes. Explanatory
+lines in a design are notes for the builder, not text for the page. The menu
+and the frame are as the app has them now, not as drawn.
 
 The owner's changes since those designs win over them: Add host starts with
 "What do you want to monitor?", a page shows only what fits the kind of host,
@@ -350,3 +373,10 @@ Work follows the suggested answer unless the owner says otherwise.
 ## Notes for later tasks
 
 (Add one line per lesson, newest last.)
+
+- **Check against phase 2 (2026-12-24):** `services.kind` also has `self`
+  (Sentinel's own parts), so a new CHECK starts from migration 0027's list.
+  `hosts.kind` came with migration 0028. The stale sweep still reads every
+  check's status, as B3 assumes. `Layers::profile` in `folders/resolve.rs`
+  waits for C1. The permission `devices.configure` says "from phase 3" in the
+  app; writing to devices is phase 8, so B1 corrects the text.

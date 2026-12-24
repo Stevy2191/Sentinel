@@ -8,6 +8,7 @@ import { OpenCounts } from '../problems/OpenCounts'
 import { Board } from '../surveillance/Board'
 import { formatTime } from '../time/format'
 import { useTimeZone } from '../time/useTimeZone'
+import { UpdateNotice } from '../update/UpdateNotice'
 
 /** Surveillance on a wall: nothing around it, and larger on a larger
  * screen. */
@@ -32,6 +33,7 @@ export function Tv() {
       <header className="flex flex-wrap items-center gap-x-5 gap-y-2">
         <Logo />
         <h1 className="flex-1 text-muted">Surveillance</h1>
+        <UpdateNotice />
         <OpenCounts />
         <Clock />
         <LiveDot />

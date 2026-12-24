@@ -1,6 +1,8 @@
 # Phase 2 build plan: problems and alerting
 
-Status: **building** (started 2026-12-23, after the owner tried phase 1).
+Status: **done** (2026-12-23 to 2026-12-24). The owner tried it and approved
+phase 3; Microsoft sign-in, the Nagios import and the wall on a big screen
+are still to be tried on real systems.
 The owner's answers are under "The owner's choices". Source of truth for scope:
 `v2/docs/plan.md` (phase 2 row, D5, D7, D16, D17) and the phase 2 rows of
 `v2/docs/feature-list.md`. The approved page designs are on the owner's
@@ -166,7 +168,7 @@ Statuses: `todo`, `in progress (PR #n)`, `done`, `dropped (reason)`.
 | --- | --- | --- | --- |
 | H1 | Exit test: a synthetic core switch with 40 children; pulling its uplink sends exactly one alert listing the suppressed hosts; an unacknowledged problem escalates at 10 minutes; the alert storm guard holds at 500 problems in one minute | D6, C4 | done: `tests/alerts.rs`, `a_pulled_uplink_is_one_alert_and_goes_up_after_ten_minutes` and `a_flood_arrives_as_a_few_messages` |
 | H2 | Phase security review: update the threat model (channels, webhooks, ack links, Entra, Zoho Desk, script operations), `npm audit`, review sealed secrets | all | done: `docs/dev/threat-model.md`, "H2 review results". Script operations were not built |
-| H3 | Owner sign-off: walk through every phase 2 page in the homelab; update the "Phases" line in `v2/CLAUDE.md` | H1, H2 | todo |
+| H3 | Owner sign-off: walk through every phase 2 page in the homelab; update the "Phases" line in `v2/CLAUDE.md` | H1, H2 | done, except for what the status above lists |
 
 ## Order and parallel work
 
