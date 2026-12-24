@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH RECURSIVE down (id) AS (\n               SELECT $2::bigint\n               UNION\n               SELECT hp.host_id FROM down JOIN host_parents hp ON hp.parent_id = down.id\n           )\n           SELECT EXISTS (SELECT 1 FROM down WHERE id = $1) AS \"x!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "x!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "c8195061b5117cc2833344c174e4429963022ae3aa1cf3be752d3fe7b7b25f71"
+}

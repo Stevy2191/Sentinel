@@ -5,6 +5,12 @@
 
 ## What it shows
 
+- **CPU, memory and disk** of the machine Sentinel runs on, with the last
+  24 hours. In a container this is the whole machine (or VM), not only
+  Sentinel's share. Memory used for caching counts as free. Disk is the
+  fullest of the disks that hold Sentinel and its secrets folder; with the
+  Compose file, the database is on the same one. A database on another
+  machine needs its own check.
 - **Checks per second** (per minute when there are few) and **results per minute** over the last minute,
   and how many hosts and services are switched on.
 - **Checks start late by:** 95 of 100 checks start with less delay than
@@ -47,8 +53,13 @@ It also records its own numbers on that host as metrics:
 | `ingest_queue_pct` | How full the result queue is |
 | `db_size_bytes` | Database size |
 | `db_cache_hit_pct` | Share of database reads served from memory |
+| `cpu_pct` | Processor use of the machine |
+| `load_1m` | Load average over one minute |
+| `memory_pct` | Memory in use, without the cache |
+| `disk_used_pct` | How full the disk is |
+| `disk_free_bytes` | Free disk space |
 
-The host also comes with three [triggers](triggers.md) on longer averages,
+The host also comes with these [triggers](triggers.md) on longer averages,
 with limits you can change:
 
 | Trigger | Opens when | Closes when | Severity |
@@ -56,6 +67,10 @@ with limits you can change:
 | Checks running late | Poll lag averages over 30 s for 5 minutes | It averages under 10 s | High |
 | Result queue filling up | The queue averages over 80 % for 5 minutes | It averages under 50 % | High |
 | Database short of memory | Cache hit averages under 90 % for an hour | It averages over 95 % | Warning |
+| Server disk filling up | The disk is over 80 % full for 5 minutes | It is under 78 % | Warning |
+| Server disk almost full | The disk is over 90 % full for 5 minutes | It is under 88 % | High |
+| Server disk full within a week | At the pace of the last 3 days, the disk is full in 7 days (needs 2 days of history) | At that pace it stays under 95 % | High |
+| Server memory almost full | Memory averages over 90 % for 10 minutes | It averages under 85 % | Warning |
 
 You can change, turn off or remove these triggers, and add your own, for
 example `trendline(db_size_bytes, 1d, 30d) > 400000000000` for a database

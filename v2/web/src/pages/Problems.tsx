@@ -1,0 +1,252 @@
+import { useMemo, useState } from 'react'
+import { keepPreviousData, useQuery } from '@tanstack/react-query'
+import { Link } from 'react-router'
+import { api } from '../api/client'
+import { PageHeader } from '../app/PageHeader'
+import { can, useMe } from '../auth/session'
+import { EmptyState } from '../feedback/EmptyState'
+import { useHost } from '../host/host'
+import { useHiddenColumns } from '../list/columns'
+import { ColumnPicker, DataTable, type DataColumn } from '../list/DataTable'
+import { SearchFilter, SelectFilter, SiteFilter } from '../list/Filters'
+import { useListState, writeList } from '../list/list-state'
+import { SavedViews } from '../list/SavedViews'
+import { TagFilter } from '../list/TagFilter'
+import { LIVE } from '../live/live'
+import { ActionDialog } from '../problems/ActionDialog'
+import { PROBLEM_FILTERS, PROBLEM_SORTS, problemQuery, problemTitle, type Problem, type ProblemAction, type ProblemPage } from '../problems/problems'
+import { SeverityBadge } from '../status/SeverityBadge'
+import { Lasted } from '../time/Lasted'
+import { Time } from '../time/Time'
+import { Button, Checkbox, Popover, buttonClass } from '../ui'
+
+/** The most problems one action takes. */
+const MAX_AT_ONCE = 500
+const LEVELS = [
+  { value: 'disaster,high,average,warning', label: 'warning and up' },
+  { value: 'disaster,high,average', label: 'average and up' },
+  { value: 'disaster,high', label: 'high and up' },
+  { value: 'disaster', label: 'disaster' },
+]
+const STATES = [
+  { value: 'recent', label: 'last 24 hours' },
+  { value: 'closed', label: 'history' },
+]
+const MORE: Array<{ action: ProblemAction; label: string }> = [
+  { action: 'comment', label: 'Comment…' },
+  { action: 'severity', label: 'Change severity…' },
+  { action: 'suppress', label: 'Suppress…' },
+  { action: 'unsuppress', label: 'Stop suppressing…' },
+  { action: 'unacknowledge', label: 'Take back acknowledgement…' },
+  { action: 'close', label: 'Close…' },
+]
+
+const COLUMNS: DataColumn<Problem>[] = [
+  { key: 'severity', header: 'Severity', sortable: true, fixed: true, render: (p) => <SeverityBadge severity={p.severity} /> },
+  { key: 'opened', header: 'Started', sortable: true, render: (p) => <Time at={p.opened_at} style="day" /> },
+  {
+    key: 'host',
+    header: 'Host',
+    className: 'min-w-32',
+    sortable: true,
+    fixed: true,
+    render: (p) => (
+      <Link to={`/hosts/${p.host.id}`} className="break-words font-medium text-brand hover:underline">
+        {p.host.name}
+      </Link>
+    ),
+  },
+  { key: 'site', header: 'Site', render: (p) => p.site?.name ?? '—' },
+  { key: 'problem', header: 'Problem', fixed: true, className: 'w-full', render: (p) => <What problem={p} /> },
+  { key: 'times_fired', header: 'Times fired', render: (p) => <span className="tabular-nums">{p.times_fired.toLocaleString('en-US')}</span> },
+  { key: 'ack', header: 'Ack', render: (p) => <Ack of={p} /> },
+  { key: 'duration', header: 'Duration', sortable: true, render: (p) => <Lasted from={p.opened_at} to={p.closed_at} /> },
+  { key: 'ticket', header: 'Ticket', render: (p) => <Ticket of={p} /> },
+]
+
+function What({ problem: p }: { problem: Problem }) {
+  return (
+    <>
+      <Link to={`/problems/${p.id}`} className="font-medium text-brand hover:underline">
+        {problemTitle(p)}
+      </Link>
+      {/* From the device: always plain text. */}
+      <span className="line-clamp-2 break-words text-muted">{p.output}</span>
+      {p.suppressed_until && (
+        <span className="block text-xs text-muted">
+          Suppressed until <Time at={p.suppressed_until} />
+        </span>
+      )}
+      {p.closed_at && (
+        <span className="block text-xs text-muted">
+          Ended <Time at={p.closed_at} />
+          {p.close_note && `: ${p.close_note}`}
+        </span>
+      )}
+    </>
+  )
+}
+
+function Ack({ of: { acknowledged } }: { of: Problem }) {
+  if (!acknowledged) return <span className="text-muted">—</span>
+  return (
+    <span title={`Acknowledged by ${acknowledged.by}`} className="inline-flex max-w-36 items-center gap-1 rounded-full bg-ok/15 px-2.5 py-0.5 text-xs font-semibold text-ok">
+      <span aria-hidden>✓</span>
+      <span className="truncate">{acknowledged.by}</span>
+    </span>
+  )
+}
+
+function Ticket({ of: { ticket } }: { of: Problem }) {
+  if (!ticket) return '—'
+  if (!ticket.url) return ticket.number
+  return (
+    <a href={ticket.url} target="_blank" rel="noopener noreferrer" className="text-brand hover:underline">
+      {ticket.number}
+    </a>
+  )
+}
+
+export function Problems() {
+  const { state, setFilters, setSort, setPage, setAll } = useListState(PROBLEM_FILTERS, PROBLEM_SORTS)
+  const { hidden, toggle } = useHiddenColumns('problems', ['site', 'ticket'])
+  const mayAct = can(useMe(), 'problems.act')
+  const [selected, setSelected] = useState<ReadonlySet<number>>(new Set())
+  const [action, setAction] = useState<ProblemAction | null>(null)
+  const query = problemQuery(state)
+  const problems = useQuery({
+    queryKey: ['problems', 'list', query],
+    queryFn: ({ signal }) => api<ProblemPage>('GET', `/problems?${query}`, undefined, signal),
+    placeholderData: keepPreviousData,
+    meta: LIVE,
+  })
+  const f = state.filters
+  const host = useHost(Number(f.host_id), /^\d+$/.test(f.host_id))
+  const current = useMemo(() => writeList(state).toString(), [state])
+  const filtered = Object.values(f).some(Boolean)
+  const nothing = selected.size === 0
+  const tooMany = selected.size > MAX_AT_ONCE
+  return (
+    <div className="flex h-full flex-col gap-4">
+      <PageHeader
+        title="Problems"
+        detail={problems.data?.total.toLocaleString('en-US')}
+        actions={
+          mayAct && (
+            <>
+              {!nothing && !tooMany && (
+                <Popover label="More" title="More to do with the selected problems">
+                  {(shut) => (
+                    <ul>
+                      {MORE.map((m) => (
+                        <li key={m.action}>
+                          <button
+                            type="button"
+                            className="w-full rounded-md px-3 py-2 text-left text-sm hover:bg-raised"
+                            onClick={() => {
+                              shut()
+                              setAction(m.action)
+                            }}
+                          >
+                            {m.label}
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </Popover>
+              )}
+              <Button
+                variant="primary"
+                disabled={nothing || tooMany}
+                title={nothing ? 'Tick the problems first' : tooMany ? `At most ${MAX_AT_ONCE} at a time` : undefined}
+                onClick={() => setAction('acknowledge')}
+              >
+                Acknowledge selected
+              </Button>
+            </>
+          )
+        }
+      />
+      <div className="flex flex-wrap items-center gap-2" role="search" aria-label="Filter the problems">
+        <SearchFilter value={f.q} onChange={(q) => setFilters({ q })} placeholder="Host or problem" />
+        <SelectFilter label="Severity" value={f.severity} onChange={(v) => setFilters({ severity: v })} options={LEVELS} />
+        <SelectFilter label="Show" none="open" value={f.state} onChange={(v) => setFilters({ state: v })} options={STATES} />
+        <SiteFilter value={f.folder_id} onChange={(v) => setFilters({ folder_id: v })} />
+        <TagFilter value={f.tag} onChange={(v) => setFilters({ tag: v })} />
+        {f.host_id && (
+          <button
+            type="button"
+            onClick={() => setFilters({ host_id: '' })}
+            aria-label="Show the problems of all hosts"
+            className="flex h-10 items-center gap-2 rounded-md bg-nav-active px-3 text-sm hover:bg-nav-active/80"
+          >
+            Host: {host.data?.name ?? '…'}
+            <span aria-hidden>✕</span>
+          </button>
+        )}
+        <Checkbox label="Show acknowledged" className="px-1" checked={f.acked !== 'no'} onChange={(e) => setFilters({ acked: e.target.checked ? '' : 'no' })} />
+        {f.state !== 'closed' && <Checkbox label="Show suppressed" className="px-1" checked={f.suppressed === 'yes'} onChange={(e) => setFilters({ suppressed: e.target.checked ? 'yes' : '' })} />}
+        <div className="flex flex-wrap gap-2 sm:ml-auto">
+          <ColumnPicker columns={COLUMNS} hidden={hidden} onToggle={toggle} />
+          <SavedViews page="problems" current={current} onPick={setAll} />
+        </div>
+      </div>
+      <div className="min-h-72 flex-1">
+        <DataTable
+          label="Problems"
+          noun="problems"
+          columns={COLUMNS}
+          hidden={hidden}
+          rows={problems.data?.items}
+          total={problems.data?.total}
+          rowKey={(p) => p.id}
+          sort={state.sort}
+          onSort={setSort}
+          page={state.page}
+          onPage={setPage}
+          error={problems.error}
+          onRetry={() => void problems.refetch()}
+          stale={problems.isPlaceholderData}
+          selection={
+            mayAct
+              ? {
+                  selected,
+                  onChange: setSelected,
+                  nameOf: (id) => {
+                    const p = problems.data?.items.find((x) => x.id === id)
+                    return p ? `${problemTitle(p)} on ${p.host.name}` : ''
+                  },
+                }
+              : undefined
+          }
+          actions={
+            <>
+              {!nothing && (
+                <>
+                  <span className="tabular-nums">{selected.size.toLocaleString('en-US')} selected</span>
+                  <Button size="sm" variant="ghost" onClick={() => setSelected(new Set())}>
+                    Clear
+                  </Button>
+                </>
+              )}
+              <a href={`/api/v2/problems.csv?${query}`} download className={buttonClass('secondary', 'sm')}>
+                Export CSV
+              </a>
+            </>
+          }
+          empty={
+            problems.data && problems.data.total > 0 ? (
+              <EmptyState title="This page is empty" action={<Button onClick={() => setPage(1)}>Go to the first page</Button>} />
+            ) : filtered ? (
+              <EmptyState title="No problem matches" action={<Button onClick={() => setAll('')}>Show all open problems</Button>} />
+            ) : (
+              <EmptyState title="No open problems" />
+            )
+          }
+        />
+      </div>
+      {action && <ActionDialog action={action} ids={[...selected]} onClose={() => setAction(null)} onDone={() => setSelected(new Set())} />}
+    </div>
+  )
+}

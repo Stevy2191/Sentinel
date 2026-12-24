@@ -28,6 +28,8 @@ pub struct Trigger {
     pub severity: String,
     /// Evaluated or not.
     pub enabled: bool,
+    /// Its problem may be closed by hand.
+    pub manual_close: bool,
 }
 
 /// The editable fields.
@@ -45,20 +47,23 @@ pub struct TriggerFields<'a> {
     pub severity: &'a str,
     /// Enabled.
     pub enabled: bool,
+    /// Its problem may be closed by hand.
+    pub manual_close: bool,
 }
 
 /// Adds a trigger. A duplicate name is a unique violation on [`NAME_TAKEN`].
 pub async fn insert(conn: &mut PgConnection, host_id: i64, f: &TriggerFields<'_>) -> Result<i64, StoreError> {
     Ok(sqlx::query_scalar!(
-        "INSERT INTO triggers (host_id, service, name, expression, recovery, severity, enabled)
-         VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id",
+        "INSERT INTO triggers (host_id, service, name, expression, recovery, severity, enabled, manual_close)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id",
         host_id,
         f.service,
         f.name,
         f.expression,
         f.recovery,
         f.severity,
-        f.enabled
+        f.enabled,
+        f.manual_close
     )
     .fetch_one(&mut *conn)
     .await?)
@@ -68,7 +73,7 @@ pub async fn insert(conn: &mut PgConnection, host_id: i64, f: &TriggerFields<'_>
 pub async fn update(conn: &mut PgConnection, id: i64, f: &TriggerFields<'_>) -> Result<bool, StoreError> {
     let done = sqlx::query!(
         "UPDATE triggers SET service = $2, name = $3, expression = $4, recovery = $5, severity = $6,
-                enabled = $7, updated_at = now()
+                enabled = $7, manual_close = $8, updated_at = now()
          WHERE id = $1",
         id,
         f.service,
@@ -76,7 +81,8 @@ pub async fn update(conn: &mut PgConnection, id: i64, f: &TriggerFields<'_>) -> 
         f.expression,
         f.recovery,
         f.severity,
-        f.enabled
+        f.enabled,
+        f.manual_close
     )
     .execute(&mut *conn)
     .await?;
@@ -88,7 +94,7 @@ pub async fn get(conn: &mut PgConnection, id: i64, lock: bool) -> Result<Option<
     let row = if lock {
         sqlx::query_as!(
             Trigger,
-            "SELECT id, host_id, service, name, expression, recovery, severity, enabled
+            "SELECT id, host_id, service, name, expression, recovery, severity, enabled, manual_close
              FROM triggers WHERE id = $1 FOR UPDATE",
             id
         )
@@ -97,7 +103,7 @@ pub async fn get(conn: &mut PgConnection, id: i64, lock: bool) -> Result<Option<
     } else {
         sqlx::query_as!(
             Trigger,
-            "SELECT id, host_id, service, name, expression, recovery, severity, enabled
+            "SELECT id, host_id, service, name, expression, recovery, severity, enabled, manual_close
              FROM triggers WHERE id = $1",
             id
         )
@@ -111,7 +117,7 @@ pub async fn get(conn: &mut PgConnection, id: i64, lock: bool) -> Result<Option<
 pub async fn for_host(conn: &mut PgConnection, host_id: i64) -> Result<Vec<Trigger>, StoreError> {
     Ok(sqlx::query_as!(
         Trigger,
-        "SELECT id, host_id, service, name, expression, recovery, severity, enabled
+        "SELECT id, host_id, service, name, expression, recovery, severity, enabled, manual_close
          FROM triggers WHERE host_id = $1 ORDER BY lower(name)",
         host_id
     )
@@ -178,6 +184,9 @@ pub struct TriggerState {
     pub output: String,
     /// Each call's value: `[{call, value}]`.
     pub calls: Value,
+    /// Its problem was closed by hand while it was still true: no new one
+    /// until it was false once.
+    pub dismissed: bool,
 }
 
 /// A trigger's state; `None` before its first evaluation.
@@ -185,7 +194,7 @@ pub async fn state(conn: &mut PgConnection, trigger_id: i64) -> Result<Option<Tr
     Ok(sqlx::query_as!(
         TriggerState,
         r#"SELECT firing, unknown, extract(epoch FROM since)::BIGINT AS since,
-                  extract(epoch FROM last_eval)::BIGINT AS "last_eval!", output, calls
+                  extract(epoch FROM last_eval)::BIGINT AS "last_eval!", output, calls, dismissed
            FROM trigger_state WHERE trigger_id = $1"#,
         trigger_id
     )
@@ -200,18 +209,31 @@ pub async fn save_state(
     s: &TriggerState,
 ) -> Result<(), StoreError> {
     sqlx::query!(
-        "INSERT INTO trigger_state (trigger_id, firing, unknown, since, last_eval, output, calls)
-         VALUES ($1, $2, $3, to_timestamp($4::BIGINT), to_timestamp($5::BIGINT), $6, $7)
+        "INSERT INTO trigger_state (trigger_id, firing, unknown, since, last_eval, output, calls,
+                                    dismissed)
+         VALUES ($1, $2, $3, to_timestamp($4::BIGINT), to_timestamp($5::BIGINT), $6, $7, $8)
          ON CONFLICT (trigger_id) DO UPDATE SET firing = EXCLUDED.firing, unknown = EXCLUDED.unknown,
              since = EXCLUDED.since, last_eval = EXCLUDED.last_eval, output = EXCLUDED.output,
-             calls = EXCLUDED.calls",
+             calls = EXCLUDED.calls, dismissed = EXCLUDED.dismissed",
         trigger_id,
         s.firing,
         s.unknown,
         s.since,
         s.last_eval,
         s.output,
-        s.calls
+        s.calls,
+        s.dismissed
+    )
+    .execute(&mut *conn)
+    .await?;
+    Ok(())
+}
+
+/// Its problem was closed by hand: no new one until it was false once.
+pub async fn dismiss(conn: &mut PgConnection, trigger_id: i64) -> Result<(), StoreError> {
+    sqlx::query!(
+        "UPDATE trigger_state SET dismissed = true, firing = false, since = now() WHERE trigger_id = $1",
+        trigger_id
     )
     .execute(&mut *conn)
     .await?;
@@ -238,7 +260,7 @@ pub struct Due {
 /// Enabled triggers on enabled hosts whose service (if any) is enabled.
 pub async fn due(conn: &mut PgConnection) -> Result<Vec<Due>, StoreError> {
     Ok(sqlx::query!(
-        r#"SELECT t.id, t.host_id, t.service, t.name, t.expression, t.recovery, t.severity, t.enabled,
+        r#"SELECT t.id, t.host_id, t.service, t.name, t.expression, t.recovery, t.severity, t.enabled, t.manual_close,
                   h.name AS host_name
            FROM triggers t JOIN hosts h ON h.id = t.host_id
            WHERE t.enabled AND h.state = 'enabled'
@@ -260,6 +282,7 @@ pub async fn due(conn: &mut PgConnection) -> Result<Vec<Due>, StoreError> {
             recovery: r.recovery,
             severity: r.severity,
             enabled: r.enabled,
+            manual_close: r.manual_close,
         },
         host_name: r.host_name,
     })

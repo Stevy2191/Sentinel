@@ -163,6 +163,10 @@ pub struct HostStatus {
     pub pending: i64,
     /// It is the Sentinel server itself.
     pub is_sentinel: bool,
+    /// In downtime now.
+    pub in_downtime: bool,
+    /// People are told about its problems.
+    pub alerts: bool,
     /// Labels as `key:value`.
     pub labels: Vec<String>,
     /// How many match in its group, when grouped.
@@ -197,13 +201,15 @@ pub struct ServiceStatus {
     pub last_check: Option<String>,
     /// Last check's output.
     pub output: String,
+    /// It or its host is in downtime now.
+    pub in_downtime: bool,
     /// How many match in its group, when grouped.
     pub group_total: Option<i64>,
     total: i64,
 }
 
 // Each folder with the nearest site at or above it.
-const PLACES: &str = "RECURSIVE places AS (
+pub(crate) const PLACES: &str = "RECURSIVE places AS (
     SELECT id, NULL::bigint AS site_id, NULL::text AS site FROM folders WHERE parent_id IS NULL
     UNION ALL
     SELECT f.id, CASE WHEN f.is_site THEN f.id ELSE p.site_id END,
@@ -215,14 +221,14 @@ const PLACES: &str = "RECURSIVE places AS (
     SELECT f.id FROM folders f JOIN below b ON f.parent_id = b.id
 )";
 
-const TIME: &str = r#"'YYYY-MM-DD"T"HH24:MI:SS"Z"'"#;
+pub(crate) const TIME: &str = r#"'YYYY-MM-DD"T"HH24:MI:SS"Z"'"#;
 
-fn direction(desc: bool) -> &'static str {
+pub(crate) fn direction(desc: bool) -> &'static str {
     if desc { "DESC" } else { "ASC" }
 }
 
 /// `%` and `_` in what people type mean themselves.
-fn like(search: Option<&str>) -> Option<String> {
+pub(crate) fn like(search: Option<&str>) -> Option<String> {
     let text = search.map(str::trim).filter(|s| !s.is_empty())?;
     let mut out = String::with_capacity(text.len() + 2);
     out.push('%');
@@ -257,7 +263,7 @@ pub async fn hosts(
     // Only fixed text goes into the statement; values are bound.
     let sql = format!(
         "WITH {PLACES}, rows AS (
-            SELECT h.id, h.name, h.check_mode = 'self' AS is_sentinel, h.address AS inet, host(h.address) AS address, h.dns_name, h.folder_id,
+            SELECT h.id, h.name, h.check_mode = 'self' AS is_sentinel, h.alerts, h.address AS inet, host(h.address) AS address, h.dns_name, h.folder_id,
                    p.site_id, p.site,
                    CASE WHEN h.state <> 'enabled' THEN h.state
                         WHEN h.check_mode = 'none' THEN 'none'
@@ -301,6 +307,7 @@ pub async fn hosts(
                to_char(to_timestamp(since_s) AT TIME ZONE 'UTC', {TIME}) AS since,
                to_char(last_check AT TIME ZONE 'UTC', {TIME}) AS last_check, output,
                services, critical, warning, unknown, pending, is_sentinel,
+               downtime_at(id, '', now()) IS NOT NULL AS in_downtime, alerts,
                ARRAY(SELECT l.key || ':' || l.value FROM host_labels l
                      WHERE l.host_id = counted.id ORDER BY l.key) AS labels,
                {group_total} AS group_total, count(*) OVER () AS total
@@ -369,6 +376,7 @@ pub async fn services(
         SELECT id, name, kind, host_id, host, site_id, site, state, soft,
                to_char(to_timestamp(since_s) AT TIME ZONE 'UTC', {TIME}) AS since,
                to_char(last_check AT TIME ZONE 'UTC', {TIME}) AS last_check, output,
+               downtime_at(host_id, name, now()) IS NOT NULL AS in_downtime,
                {group_total} AS group_total, count(*) OVER () AS total
         FROM ranked ORDER BY {order} LIMIT $5 OFFSET $6"
     );
@@ -425,7 +433,7 @@ pub async fn check_series(
         CheckSeries,
         "SELECT id, metric, instance, unit FROM series
          WHERE host_id = $1 AND service = $2 AND kind = 'gauge'
-         ORDER BY array_position(ARRAY['rtt_avg', 'response_time', 'connect_time', 'days_left', 'loss'], metric), id
+         ORDER BY array_position(ARRAY['rtt_avg', 'response_time', 'connect_time', 'days_left', 'loss', 'cpu_pct', 'memory_pct'], metric), id
          LIMIT $3",
         host_id,
         service,

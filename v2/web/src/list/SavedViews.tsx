@@ -12,7 +12,7 @@ interface View {
 }
 
 interface SavedViewsProps {
-  page: 'hosts' | 'services'
+  page: 'hosts' | 'problems' | 'services'
   /** What the list shows now, as a query string. */
   current: string
   onPick: (query: string) => void

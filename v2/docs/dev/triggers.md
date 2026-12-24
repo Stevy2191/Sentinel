@@ -94,6 +94,10 @@ each metric resolves, for the editor), `GET/PUT/DELETE
 Tests: `tests/triggers.rs` (validation, check, name clash, audit;
 open, hysteresis, close, unknown, rename, edit, delete).
 
+`manual_close` lets people close its problem; `trigger_state.dismissed`
+then keeps it closed until the expression was false once
+([problems.md](problems.md)).
+
 ## Expression tester (D9c)
 
 `POST /api/v2/hosts/{id}/triggers/test` with `{service, expression,

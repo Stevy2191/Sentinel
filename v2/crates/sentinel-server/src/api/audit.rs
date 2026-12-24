@@ -43,7 +43,14 @@ fn may_read(caller: &Caller) -> Result<(), ApiError> {
 fn actions(kind: &str) -> Option<&'static [&'static str]> {
     Some(match kind {
         "sign_in" => &["auth"],
-        "people" => &["user", "user_access", "role", "invitation", "api_token"],
+        "people" => &[
+            "user",
+            "user_access",
+            "user_group",
+            "role",
+            "invitation",
+            "api_token",
+        ],
         "hosts" => &[
             "host",
             "hosts",
@@ -53,6 +60,8 @@ fn actions(kind: &str) -> Option<&'static [&'static str]> {
             "trigger",
             "labels",
             "tools",
+            "problem",
+            "downtime",
         ],
         "organizing" => &[
             "folder",
@@ -62,7 +71,7 @@ fn actions(kind: &str) -> Option<&'static [&'static str]> {
             "rule",
             "rule_set",
         ],
-        "server" => &["setting", "setup", "secrets", "security", "audit"],
+        "server" => &["setting", "time_period", "setup", "secrets", "security", "audit"],
         _ => return None,
     })
 }

@@ -1,11 +1,12 @@
 // Every time in the UI goes through here, in one time zone (#48).
 
-export type TimeStyle = 'short' | 'full' | 'date' | 'clock'
+export type TimeStyle = 'short' | 'full' | 'date' | 'monthday' | 'clock'
 
 const OPTIONS: Record<TimeStyle, Intl.DateTimeFormatOptions> = {
   short: { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' },
   full: { year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' },
   date: { year: 'numeric', month: 'short', day: 'numeric' },
+  monthday: { month: 'short', day: 'numeric' },
   clock: { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' },
 }
 
@@ -39,6 +40,9 @@ export function pickZone(...candidates: Array<string | null | undefined>): strin
 export function formatTime(at: Date, zone: string, style: TimeStyle = 'short'): string {
   return formatter(style, zone).format(at)
 }
+
+/** Today's times need no date; older ones need no time. */
+export const dayStyle = (at: Date, now: Date, zone: string): TimeStyle => (formatTime(at, zone, 'date') === formatTime(now, zone, 'date') ? 'clock' : at.getTime() > now.getTime() - 300 * 86_400_000 ? 'monthday' : 'date')
 
 /** "12 min ago", "in 3 h", "just now". */
 export function relative(at: Date, now: Date): string {

@@ -28,13 +28,14 @@ use sentinel_state::state::Kind as StateKind;
 use sentinel_state::{Config, Event, HostState, Input, ServiceState, Severity, StateType, Status, step};
 use sentinel_store::metrics::{self, Kind, SeriesKey};
 use sentinel_store::problems::{self, ProblemKey, StatusRow};
-use sentinel_store::{Store, StoreError, hosts, services};
+use sentinel_store::{Store, StoreError, hosts, services, telling};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use sqlx::PgConnection;
 use tokio::sync::{mpsc, oneshot};
 use utoipa::ToSchema;
 
+use crate::parents;
 use crate::rules::Evaluator;
 use crate::scheduler::ProbeKind;
 
@@ -341,14 +342,8 @@ impl Judge {
         }
         let events = match (r.verdict, r.service.is_empty()) {
             (Verdict::Host(s), true) => {
-                judge(
-                    &mut tx,
-                    &cfg,
-                    r.host_id,
-                    "",
-                    Input::new(ts(r.at), s, r.output.clone()),
-                )
-                .await?
+                let (s, output) = parents::judged(&mut tx, r.host_id, s, r.output.clone()).await?;
+                judge(&mut tx, &cfg, r.host_id, "", Input::new(ts(r.at), s, output)).await?
             }
             (Verdict::Service(s), false) => {
                 judge(
@@ -417,7 +412,9 @@ impl Judge {
                     }
                     let status: Status<HostState> = serde_json::from_value(stored).unwrap_or_default();
                     match stale(&cfg, &status, ts(now), HostState::Down) {
-                        Some(input) => {
+                        Some(mut input) => {
+                            (input.state, input.output) =
+                                parents::judged(&mut tx, host_id, input.state, input.output).await?;
                             judge(&mut tx, &cfg, host_id, "", input).await?;
                             true
                         }
@@ -509,7 +506,7 @@ async fn judge<S>(
     cfg: &Config,
     host_id: i64,
     service: &str,
-    input: Input<S>,
+    mut input: Input<S>,
 ) -> Result<Vec<String>, StoreError>
 where
     S: StateKind + Serialize + DeserializeOwned,
@@ -531,6 +528,8 @@ where
         held: p.held,
     });
     let at = input.at.0;
+    // Problems open quietly; telling::settle below decides who hears of them.
+    input.suppressed = true;
     let outcome = step(cfg, &status, input);
     let after = outcome.status.problem;
     let mut told = Vec::with_capacity(outcome.events.len());
@@ -548,6 +547,7 @@ where
             Event::ProblemUpdated { severity, output, .. } => {
                 if let Some(p) = after {
                     problems::update(tx, &key, &word(severity), output, at, p.announced, p.held).await?;
+                    problems::state_changed(tx, &key).await?;
                 }
             }
             Event::Notify { severity, output } => {
@@ -581,6 +581,7 @@ where
         },
     )
     .await?;
+    telling::settle(tx, Some(host_id), at).await?;
     Ok(told)
 }
 

@@ -14,7 +14,7 @@ use sentinel_state::expr::{self, Expr, MetricRef, Sample, Source};
 use sentinel_store::audit::{self, Actor, Change, ChangeAction, Origin};
 use sentinel_store::problems::{self, ProblemKey};
 use sentinel_store::triggers::{self as store, NAME_TAKEN, SeriesName, Trigger, TriggerFields, TriggerState};
-use sentinel_store::{Store, StoreError, hosts};
+use sentinel_store::{Store, StoreError, hosts, telling};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use utoipa::ToSchema;
@@ -44,6 +44,8 @@ pub struct TriggerView {
     pub severity: String,
     /// Evaluated or not.
     pub enabled: bool,
+    /// Its problem may be closed by hand.
+    pub manual_close: bool,
     /// The last evaluation; `None` before the first.
     pub status: Option<TriggerStatus>,
 }
@@ -85,6 +87,9 @@ pub struct TriggerInput {
     /// Evaluated (default true).
     #[serde(default = "yes")]
     pub enabled: bool,
+    /// Its problem may be closed by hand (default false).
+    #[serde(default)]
+    pub manual_close: bool,
 }
 
 fn average() -> String {
@@ -224,6 +229,7 @@ impl Triggers {
             recovery: t.recovery,
             severity: t.severity,
             enabled: t.enabled,
+            manual_close: t.manual_close,
             status,
         })
     }
@@ -366,6 +372,7 @@ impl Triggers {
                 recovery: recovery.as_deref(),
                 severity: &t.severity,
                 enabled: t.enabled,
+                manual_close: t.manual_close,
             };
             let id = store::insert(&mut *tx, to, &f).await.map_err(taken)?;
             let copy = store::get(&mut *tx, id, false)
@@ -512,6 +519,7 @@ fn fields<'a>(input: &'a TriggerInput, name: &'a str, recovery: Option<&'a str>)
         recovery,
         severity: &input.severity,
         enabled: input.enabled,
+        manual_close: input.manual_close,
     }
 }
 
@@ -1026,7 +1034,8 @@ pub async fn evaluate_one(store_: &Store, t: &Trigger, at: i64) -> Result<Decisi
         trigger: &t.name,
     };
     // Open problems are the truth (a pause may have closed it).
-    let firing = problems::open_for(&mut tx, &key).await?.is_some();
+    let problem = problems::open_for(&mut tx, &key).await?;
+    let firing = problem.is_some();
     let old = store::state(&mut tx, t.id).await?;
     let parsed = expr::parse(&t.expression);
     let recovery = t.recovery.as_deref().map(expr::parse).transpose();
@@ -1040,6 +1049,7 @@ pub async fn evaluate_one(store_: &Store, t: &Trigger, at: i64) -> Result<Decisi
                 last_eval: at,
                 output: format!("The expression cannot be read: {}", expr_message(&x)),
                 calls: json!([]),
+                dismissed: old.as_ref().is_some_and(|o| o.dismissed),
             };
             store::save_state(&mut tx, t.id, &s).await?;
             tx.commit().await?;
@@ -1055,11 +1065,17 @@ pub async fn evaluate_one(store_: &Store, t: &Trigger, at: i64) -> Result<Decisi
     let data = load_samples(&mut tx, &resolver, t.host_id, &t.service, &refs, at, at).await?;
     let fired = e.eval(&data, at);
     let recovered = r.as_ref().map(|r| r.eval(&data, at));
-    let decision = decide(
+    let was_dismissed = !firing && old.as_ref().is_some_and(|o| o.dismissed);
+    let mut decision = decide(
         firing,
         fired.truth(),
         recovered.as_ref().map(expr::Evaluation::truth),
     );
+    // Closed by hand and still true: that problem is dealt with.
+    if was_dismissed && decision == Decision::Opened {
+        decision = Decision::Same;
+    }
+    let dismissed = was_dismissed && fired.truth() != Some(false);
     let mut calls = fired.calls.clone();
     if let Some(rv) = &recovered {
         calls.extend(rv.calls.iter().cloned());
@@ -1068,7 +1084,7 @@ pub async fn evaluate_one(store_: &Store, t: &Trigger, at: i64) -> Result<Decisi
     let output = truncate(&said, 1_000);
     match decision {
         Decision::Opened => {
-            problems::open(&mut tx, &key, &t.severity, &output, at, true, false).await?;
+            problems::open(&mut tx, &key, &t.severity, &output, at, false, true).await?;
         }
         Decision::Closed => {
             let why = match &recovered {
@@ -1078,7 +1094,11 @@ pub async fn evaluate_one(store_: &Store, t: &Trigger, at: i64) -> Result<Decisi
             problems::close(&mut tx, &key, at, &truncate(&why, 1_000)).await?;
         }
         Decision::Same if firing => {
-            problems::update(&mut tx, &key, &t.severity, &output, at, true, false).await?;
+            let told = problem.as_ref().is_some_and(|p| p.announced);
+            let held = problem
+                .as_ref()
+                .is_some_and(|p| p.held || p.severity != t.severity);
+            problems::update(&mut tx, &key, &t.severity, &output, at, told, held).await?;
         }
         Decision::Same | Decision::Unknown => {}
     }
@@ -1104,8 +1124,13 @@ pub async fn evaluate_one(store_: &Store, t: &Trigger, at: i64) -> Result<Decisi
                 .map(|c| json!({"call": c.call, "value": c.value}))
                 .collect(),
         ),
+        dismissed,
     };
     store::save_state(&mut tx, t.id, &s).await?;
+    if now_firing {
+        // Decides who hears of it.
+        telling::settle(&mut tx, Some(t.host_id), at).await?;
+    }
     tx.commit().await?;
     Ok(decision)
 }

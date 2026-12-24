@@ -11,18 +11,26 @@ const RIGHT = 12
 const TOP = 10
 const BOTTOM = 24
 
+/** `to` is left out while it still goes on. */
+export interface Trouble {
+  from: number
+  to?: number
+}
+
 interface GraphProps {
   series: GraphSeries
   from: number
   to: number
   /** Where the check warns; drawn as dashed lines when in reach. */
   limits?: Limit[]
+  /** When something was wrong, in epoch seconds: red from there on. */
+  trouble?: Trouble
   height?: number
 }
 
 /** One measurement over time, with axes, limits and the value under the
  * pointer. */
-export function Graph({ series, from, to, limits = [], height = 200 }: GraphProps) {
+export function Graph({ series, from, to, limits = [], trouble, height = 200 }: GraphProps) {
   const zone = useTimeZone()
   const box = useRef<HTMLDivElement>(null)
   const [width, setWidth] = useState(0)
@@ -47,6 +55,8 @@ export function Graph({ series, from, to, limits = [], height = 200 }: GraphProp
   const h = height - TOP - BOTTOM
   const p = w > 0 ? plot(series.points, from, to, w, h, [bottom, top]) : null
   const y = (v: number) => TOP + h - ((v - bottom) / (top - bottom)) * h
+  const x = (t: number) => LEFT + ((t - from) / (to - from)) * w
+  const start = Math.max(LEFT, x(trouble?.from ?? from))
   const day = to - from > 36 * 3600
   const when = (t: number) => formatTime(new Date(t * 1000), zone, day ? 'short' : 'clock')
   const show = (v: number) => formatValue(v, series.unit)
@@ -103,6 +113,12 @@ export function Graph({ series, from, to, limits = [], height = 200 }: GraphProp
                 </text>
               </g>
             ))}
+            {trouble && x(trouble.from) < LEFT + w && x(trouble.to ?? to) > LEFT && (
+              <g className="text-crit">
+                <rect x={start} y={TOP} width={Math.max(1, Math.min(LEFT + w, x(trouble.to ?? to)) - start)} height={h} fill="currentColor" fillOpacity={0.15} />
+                <line x1={start} x2={start} y1={TOP} y2={TOP + h} stroke="currentColor" strokeWidth={1.5} />
+              </g>
+            )}
             <g transform={`translate(${LEFT} ${TOP})`}>
               <path d={p.line} fill="none" stroke="currentColor" strokeWidth={2} strokeLinejoin="round" strokeLinecap="round" />
               {mark && (

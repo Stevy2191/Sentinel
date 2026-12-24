@@ -21,6 +21,7 @@ use crate::hosts::{
     CheckMode, CheckTarget, CloneInput, HostError, HostFilter, HostInput, HostKind, HostState, HostView,
     Hosts, Link, PauseView,
 };
+use crate::parents::{self, ParentError, RelativesRequest, RelativesView};
 use crate::services::{ServiceInput, ServiceView, Services};
 
 /// The `/api/v2/hosts` routes.
@@ -35,11 +36,124 @@ pub fn routes() -> Router<AppState> {
         .route("/{id}/state", post(set_state))
         .route("/{id}/check-now", post(check_now))
         .route("/{id}/pauses", get(pauses))
+        .route("/{id}/alerts", put(set_alerts))
+        .route("/{id}/relatives", get(relatives).put(set_relatives))
         .route("/{id}/settings", get(settings))
         .route("/{id}/settings/{key}", put(set_setting).delete(unset_setting))
         .merge(super::tags::host_routes())
         .merge(super::host_groups::host_routes())
         .merge(super::rules::host_routes())
+}
+
+fn parent_error(e: ParentError) -> ApiError {
+    match e {
+        ParentError::NotFound => ApiError::NotFound(e.to_string()),
+        ParentError::Invalid(field, msg) => field_error(field, &msg),
+        ParentError::Store(e) => ApiError::internal(e),
+    }
+}
+
+/// Whether people are told.
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct AlertsRequest {
+    /// `false`: the host is checked and counted as always, but nobody is
+    /// told about its problems.
+    pub on: bool,
+}
+
+/// Turns alerts of a host on or off. Problems that are open when they are
+/// turned on are told then.
+#[utoipa::path(
+    put, path = "/api/v2/hosts/{id}/alerts", tag = "hosts",
+    params(("id" = i64, Path, description = "Host id")),
+    request_body = AlertsRequest,
+    responses(
+        (status = 204, description = "Done"),
+        (status = 403, description = "Needs inventory.edit on the host", body = super::ErrorBody),
+        (status = 404, description = "No such host", body = super::ErrorBody),
+    )
+)]
+pub async fn set_alerts(
+    State(state): State<AppState>,
+    caller: Caller,
+    Path(id): Path<i64>,
+    ApiJson(body): ApiJson<AlertsRequest>,
+) -> Result<StatusCode, ApiError> {
+    caller
+        .require_on_host(&state.store, Permission::InventoryEdit, id)
+        .await?;
+    parents::set_alerts(&state.store, id, body.on, &caller.actor(), &caller.origin())
+        .await
+        .map_err(parent_error)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// The hosts a host is reached through, and those right behind it.
+#[utoipa::path(
+    get, path = "/api/v2/hosts/{id}/relatives", tag = "hosts",
+    params(("id" = i64, Path, description = "Host id")),
+    responses(
+        (status = 200, description = "Parents and children", body = RelativesView),
+        (status = 404, description = "No such host", body = super::ErrorBody),
+    )
+)]
+pub async fn relatives(
+    State(state): State<AppState>,
+    caller: Caller,
+    Path(id): Path<i64>,
+) -> Result<Json<RelativesView>, ApiError> {
+    let mut conn = state.store.pool().acquire().await.map_err(ApiError::internal)?;
+    parents::get(&mut conn, &caller.access.scope, id)
+        .await
+        .map(Json)
+        .map_err(parent_error)
+}
+
+/// Sets a host's parents, its children, or both. When all of a host's
+/// parents are down it is UNREACHABLE instead of DOWN, and problems on it
+/// are symptoms nobody is told about.
+#[utoipa::path(
+    put, path = "/api/v2/hosts/{id}/relatives", tag = "hosts",
+    params(("id" = i64, Path, description = "Host id")),
+    request_body = RelativesRequest,
+    responses(
+        (status = 200, description = "Parents and children", body = RelativesView),
+        (status = 403, description = "Needs inventory.edit on every host whose parents change", body = super::ErrorBody),
+        (status = 404, description = "No such host", body = super::ErrorBody),
+        (status = 422, description = "A host was not found, or would be behind itself", body = super::ErrorBody),
+    )
+)]
+pub async fn set_relatives(
+    State(state): State<AppState>,
+    caller: Caller,
+    Path(id): Path<i64>,
+    ApiJson(body): ApiJson<RelativesRequest>,
+) -> Result<Json<RelativesView>, ApiError> {
+    caller.require(Permission::InventoryEdit)?;
+    let mut conn = state.store.pool().acquire().await.map_err(ApiError::internal)?;
+    parents::get(&mut conn, &caller.access.scope, id)
+        .await
+        .map_err(parent_error)?;
+    let edited: Vec<i64> = parents::changed(&mut conn, &caller.access.scope, id, &body)
+        .await
+        .map_err(parent_error)?
+        .into_iter()
+        .collect();
+    drop(conn);
+    caller
+        .require_on_hosts(&state.store, Permission::InventoryEdit, &edited)
+        .await?;
+    parents::set(
+        &state.store,
+        &caller.access.scope,
+        id,
+        &body,
+        &caller.actor(),
+        &caller.origin(),
+    )
+    .await
+    .map(Json)
+    .map_err(parent_error)
 }
 
 fn host_error(e: HostError) -> ApiError {

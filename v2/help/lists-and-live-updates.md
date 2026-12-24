@@ -1,7 +1,8 @@
 # Lists and live updates
 
 **Monitor > Hosts** and **Monitor > Services** list everything Sentinel
-watches, with its state right now. Whatever is wrong is at the top.
+watches, with its state right now. Whatever is wrong is at the top. What
+follows also goes for the [Problems](problems.md) list.
 
 ## What the states mean
 
@@ -47,7 +48,7 @@ last looked at. Click a host's name to see its services.
   once more to go back to "worst first".
 - **Columns** picks what the list shows, in this browser.
 
-The line under the list says how many there are in all. A list shows 100 at
+The line under the list says how many there are in all. A list shows 50 at
 a time; use **Next** for more.
 
 The filters are in the page's address. Bookmark it, or send it to a

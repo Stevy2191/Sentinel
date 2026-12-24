@@ -19,8 +19,8 @@ is in the plan (`v2/docs/plan.md`).
 
 | Subject | Notes |
 | --- | --- |
-| **Monitoring** | [Probes](probes.md), [push checks](push.md), [trigger expressions](triggers.md), [scheduler](scheduler.md), [ingest pipeline and problems](ingest.md), [state engine](state-engine.md), [metrics store](metrics.md), [self-monitoring and System health](self-monitoring.md), [load test](load-test.md) |
-| **Inventory** | [Folders, sites and inherited settings](folders.md), [hosts](hosts.md), [services](services.md), [tags and labels](tags.md), [host groups](host-groups.md), [rules](rules.md), [bulk edit and Clone host](bulk-edit.md) |
+| **Monitoring** | [Probes](probes.md), [problems](problems.md), [downtime](downtime.md), [one outage, one alert](one-outage-one-alert.md), [push checks](push.md), [trigger expressions](triggers.md), [scheduler](scheduler.md), [ingest pipeline and problems](ingest.md), [state engine](state-engine.md), [metrics store](metrics.md), [self-monitoring and System health](self-monitoring.md), [load test](load-test.md) |
+| **Inventory** | [Folders, sites and inherited settings](folders.md), [hosts](hosts.md), [services](services.md), [tags and labels](tags.md), [host groups](host-groups.md), [time periods and user groups](time-periods-and-groups.md), [rules](rules.md), [bulk edit and Clone host](bulk-edit.md) |
 | **Accounts and access** | [Local accounts](accounts.md), [sessions](sessions.md), [MFA](mfa.md), [passkeys](passkeys.md), [invitations and password reset](invitations.md), [roles, grants and scopes](roles.md), [API tokens](api-tokens.md), [first-run setup](first-run-setup.md) |
 | **Platform** | [HTTP API](api.md), [request security](security.md), [configuration, settings and secrets](configuration.md), [database and migrations](database.md), [audit log and change history](audit-log.md), [threat model](threat-model.md), [image and Docker Compose deploy](deploy.md) |
 | **Web app** | [Web app: shell, pages, data, demo server, browser tests](web.md), [live updates and lists](live-and-lists.md), [host and service pages](host-pages.md) |

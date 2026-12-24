@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE problems p SET root_id = r.root,\n                root_over_at = CASE WHEN r.root IS NULL THEN to_timestamp($2::BIGINT) ELSE p.root_over_at END\n         FROM (SELECT o.id, nullif(cause_of(o.host_id, o.service), o.id) AS root FROM problems o\n               WHERE o.closed_at IS NULL AND ($1::bigint IS NULL OR o.host_id = $1)\n               ORDER BY o.id FOR UPDATE OF o SKIP LOCKED) r\n         WHERE p.id = r.id AND p.root_id IS DISTINCT FROM r.root",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "54cf4f7c97706258c9d8efd2509fdc7b596d8223de72ba9990a6937f57e0f8f6"
+}

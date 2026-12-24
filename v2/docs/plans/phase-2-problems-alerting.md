@@ -1,12 +1,11 @@
 # Phase 2 build plan: problems and alerting
 
-Status: **draft for the owner's review** (written 2026-12-23). Building waits
-until the owner has tried phase 1 (task G4 of the phase 1 plan) and answered
-the questions under "Choices for the owner". Source of truth for scope:
+Status: **building** (started 2026-12-23, after the owner tried phase 1).
+The owner's answers are under "The owner's choices". Source of truth for scope:
 `v2/docs/plan.md` (phase 2 row, D5, D7, D16, D17) and the phase 2 rows of
 `v2/docs/feature-list.md`. The approved page designs are on the owner's
-mockup canvas (pages named in "Page designs" below). Task A0 copies them into
-`v2/docs/mockups/phase-2/` the way phase 1's were.
+mockup canvas; copies are in `v2/docs/mockups/phase-2/` (see "Page designs"
+below).
 
 **Exit criteria (from the plan):** pulling a core uplink sends exactly one
 alert, and that alert lists the hosts it suppressed. An unacknowledged
@@ -20,9 +19,11 @@ Same rules as phase 1 (`phase-1-core-model.md`, "How to work this plan").
 The differences:
 
 - Branches are `p2/<task-id>-<short-name>` and PR titles start `P2-XX:`.
-- The owner's standing auto-merge rule from phase 1 (merge when CI is green
-  and the PR is clean, then start the next task) carries over only if the
-  owner says so again for phase 2. Until then, ask before merging.
+- The owner's standing auto-merge rule from phase 1 carries over (confirmed
+  2026-12-23): merge when CI is green and the PR is clean, then start the
+  next task. Post only milestones and blockers.
+- Test installs run the `edge` image, rebuilt on every merge to `v2`: every
+  merge must work and upgrade safely by itself.
 - Migrations: run `ls v2/migrations | tail -1` and take the next free
   number. Two threads may build at once, so claim the number in the PR
   title or in the thread before writing it.
@@ -83,30 +84,30 @@ Statuses: `todo`, `in progress (PR #n)`, `done`, `dropped (reason)`.
 
 | ID | Task | Needs | Status |
 | --- | --- | --- | --- |
-| A0 | Copy the phase 2 page designs from the canvas into `v2/docs/mockups/phase-2/`, with names scrubbed as in phase 1 | none | todo |
+| A0 | Copy the phase 2 page designs from the canvas into `v2/docs/mockups/phase-2/`, with names scrubbed as in phase 1 | none | done |
 | A1 | Per-address sign-in limit (threat model findings 4 and 5): failed sign-ins per client address per 10 minutes, then 429 with Retry-After, before any hashing | none | todo |
 | A2 | API access off by default: a new `api.use` permission; tokens of users without it are refused; existing admins keep it | none | todo |
-| A3 | Time periods: named periods (business hours, after hours, holidays) with weekly ranges, dates and a time zone; API, audit, `in_period(at)` helper; built-in "Always" and "Business hours" | none | todo |
-| A5 | Sentinel server's own CPU, memory and disk (owner request, 2026-12-23): the self-monitoring sampler also reads the machine's CPU, memory, load and free disk (from `/proc` and the data folders, which works inside the container) and stores them as metrics on the "sentinel" host; System health gets CPU, Memory and Disk tiles with 24 h sparklines; the same numbers feed the Overview server health tiles (E3); default triggers warn at 80 % disk and are high at 90 % (and when the disk fills in under 7 days at the current rate), plus memory over 90 % for 10 minutes | none | todo |
-| A4 | User groups: groups of users (Network team, Server team, Management) that actions and on-call target; API, audit; shown under Admin > Users and roles | none | todo |
+| A3 | Time periods: named periods (business hours, after hours, holidays) with weekly ranges, dates and a time zone; API, audit, `in_period(at)` helper; built-in "Always" and "Business hours" | none | done |
+| A5 | Sentinel server's own CPU, memory and disk (owner request, 2026-12-23): the self-monitoring sampler also reads the machine's CPU, memory, load and free disk (from `/proc` and the data folders, which works inside the container) and stores them as metrics on the "sentinel" host; System health gets CPU, Memory and Disk tiles with 24 h sparklines; the same numbers feed the Overview server health tiles (E3); default triggers warn at 80 % disk and are high at 90 % (and when the disk fills in under 7 days at the current rate), plus memory over 90 % for 10 minutes | none | done |
+| A4 | User groups: groups of users (Network team, Server team, Management) that actions and on-call target; API, audit; shown under Admin > Users and roles | none | done |
 
 ### B. Problems
 
 | ID | Task | Needs | Status |
 | --- | --- | --- | --- |
-| B1 | Problem timeline: a `problem_events` table (opened, value or severity change, notification sent or failed, ack, unack, comment, escalation step, closed); existing problems get an "opened" event; API `GET /problems/{id}/events` | none | todo |
-| B2 | Acknowledge and unacknowledge with a comment: sticky (until OK) or until the next state change, optional "stop escalation", who and when; comments on problems, hosts and services | B1 | todo |
-| B3 | Manual close (only where the trigger allows it), change severity with a reason, suppress until a time, ticket number with link | B1 | todo |
-| B4 | Problems API: list with filters (state, severity, site, folder, tag, host group, acked, in downtime, text) and paging, live updates, bulk acknowledge, comment and close, durations (time to acknowledge and to resolve) | B2, B3 | todo |
+| B1 | Problem timeline: a `problem_events` table (opened, value or severity change, notification sent or failed, ack, unack, comment, escalation step, closed); existing problems get an "opened" event; API `GET /problems/{id}/events` | none | done |
+| B2 | Acknowledge and unacknowledge with a comment: sticky (until OK) or until the next state change, optional "stop escalation", who and when; comments on problems, hosts and services | B1 | done |
+| B3 | Manual close (only where the trigger allows it), change severity with a reason, suppress until a time, ticket number with link | B1 | done |
+| B4 | Problems API: list with filters (state, severity, site, folder, tag, host group, acked, in downtime, text) and paging, live updates, bulk acknowledge, comment and close, durations (time to acknowledge and to resolve) | B2, B3 | done |
 
 ### C. Downtime and dependencies
 
 | ID | Task | Needs | Status |
 | --- | --- | --- | --- |
-| C1 | Scheduled downtime on hosts, services, folders, tags or host groups (start, end, reason, author); sets `suppressed` in the state engine; problems opened in downtime are marked and left out of SLA; a problem still open when downtime ends alerts then (#23) | B1 | todo |
+| C1 | Scheduled downtime on hosts, services, folders, tags or host groups (start, end, reason, author); sets `suppressed` in the state engine; problems opened in downtime are marked and left out of SLA; a problem still open when downtime ends alerts then (#23) | B1 | done |
 | C2 | Recurring downtime: daily, weekly, or monthly by weekday ("2nd Tuesday 22:00 to 02:00") in a chosen time zone, across daylight saving changes (#77) | C1 | todo |
-| C3 | Host parents (hand-set, several allowed, no loops): all parents DOWN makes the host UNREACHABLE and quiet; the problem links to the root problem as a symptom | B1 | todo |
-| C4 | Service dependencies ("if A is CRITICAL, don't alert for B", #73), and alerts-off hosts (checked, counted for SLA, can be a parent, never notify) | C3 | todo |
+| C3 | Host parents (hand-set, several allowed, no loops): all parents DOWN makes the host UNREACHABLE and quiet; the problem links to the root problem as a symptom | B1 | done |
+| C4 | Service dependencies ("if A is CRITICAL, don't alert for B", #73), and alerts-off hosts (checked, counted for SLA, can be a parent, never notify) | C3 | done |
 
 ### D. Alerting engine
 
@@ -130,8 +131,8 @@ Statuses: `todo`, `in progress (PR #n)`, `done`, `dropped (reason)`.
 
 | ID | Task | Design | Needs | Status |
 | --- | --- | --- | --- | --- |
-| E1 | Problems page: fills the page height; columns include "Started" and "Times fired"; filters, saved views, bulk actions, live | Problems | B4 | todo |
-| E2 | Problem detail: one layout with a type-specific chart and evidence, timeline, actions run, suppressed dependents, ack and comments, Quick actions (Check now, Ping, Traceroute), runbook link | Problem detail (switch down, disk full, uplink busy, HA failover) | E1, C3 | todo |
+| E1 | Problems page: fills the page height; columns include "Started" and "Times fired"; filters, saved views, bulk actions, live | Problems | B4 | done |
+| E2 | Problem detail: one layout with a type-specific chart and evidence, timeline, actions run, suppressed dependents, ack and comments, Quick actions (Check now, Ping, Traceroute), runbook link | Problem detail (switch down, disk full, uplink busy, HA failover) | E1, C3 | done but for alerts sent (D5), suppressed dependents (C3) and the runbook link (F4), each added with its task |
 | E3 | Overview, approved version: verdict banner with totals, full-width Active problems (capped, scrolls), Problems in the last 24 h, Noisiest in the last 7 days, Sentinel server health tiles (CPU, memory and disk from A5); Availability by category | Overview (Main) | E1, A5 | todo |
 | E4 | Downtimes page: active, scheduled and recurring; calendar of past and upcoming downtime (also covers the "Change and maintenance calendar" Should row) | Downtimes | C2 | todo |
 | E5 | Actions page: list, editor with conditions, steps and operations, plain-words summary, test and replay | Actions | D5, D7 | todo |
@@ -177,21 +178,26 @@ That is enough to start a side-by-side run with Nagios early.
 
 ## Page designs for this phase
 
-All on the owner's mockup canvas, locked on 2026-12-09 and 2026-12-10.
+Locked by the owner on 2026-12-09 and 2026-12-10. Build to these. They also
+show things from later phases (situations, traps, flows, SNMP and agent
+actions, business services): leave those out until their phase, without
+leaving holes in the layout. Explanatory lines in a design are notes for the
+builder, not text for the page: the owner wants pages without filler.
 
-| Page | Canvas page | Help article |
+| Page | Design | Help article |
 | --- | --- | --- |
-| Overview | Overview (Main, option D) | overview.md (update) |
-| Problems | Problems | problems.md |
-| Problem detail | Problem detail (4 examples) | problem-detail.md |
-| Downtimes | Downtimes | downtime.md |
-| Actions | Actions | actions.md |
-| Alert channels | Integrations: Alerting, Alert channels editor | alert-channels.md |
-| Media, time periods, user groups | Profile, Users and roles | your-media.md, time-periods.md |
-| On-call (if chosen) | On-call | on-call.md |
-| Delivery log | Delivery log | delivery-log.md |
-| Surveillance dashboard | Dashboards: Surveillance (TV wall) | tv-wall.md |
-| Sign in with Microsoft | Authentication, Sign in | sign-in-with-microsoft.md |
+| Overview | [overview.png](../mockups/phase-2/overview.png) | overview.md (update) |
+| Problems | [problems.png](../mockups/phase-2/problems.png) | problems.md |
+| Problem detail | [switch down](../mockups/phase-2/problem-switch-down.png), [disk full](../mockups/phase-2/problem-disk-full.png), [uplink busy](../mockups/phase-2/problem-uplink-busy.png), [HA failover](../mockups/phase-2/problem-ha-failover.png) | problem-detail.md |
+| Downtimes | [downtimes.png](../mockups/phase-2/downtimes.png) | downtime.md |
+| Actions | [actions.png](../mockups/phase-2/actions.png) | actions.md |
+| Alert channels | [integrations.png](../mockups/phase-2/integrations.png), [alert-channel.png](../mockups/phase-2/alert-channel.png) | alert-channels.md |
+| Media, time periods, user groups | [users-and-media.png](../mockups/phase-2/users-and-media.png), [profile.png](../mockups/phase-2/profile.png), [users.png](../mockups/phase-2/users.png) | your-media.md, time-periods.md |
+| On-call (if chosen) | [on-call.png](../mockups/phase-2/on-call.png) | on-call.md |
+| Delivery log | [delivery-log.png](../mockups/phase-2/delivery-log.png) | delivery-log.md |
+| Surveillance dashboard | [surveillance.png](../mockups/phase-2/surveillance.png), [dashboards.png](../mockups/phase-2/dashboards.png) | tv-wall.md |
+| Sign in with Microsoft | [auth.png](../mockups/phase-2/auth.png), [login.png](../mockups/phase-2/login.png) | sign-in-with-microsoft.md |
+| First-run setup, step 4 | [setup.png](../mockups/phase-2/setup.png) | first-run-setup.md (update) |
 | Nagios import | Settings or Integrations (to be drawn, see choice 3) | moving-from-nagios.md |
 
 ## Should and Could items (after the Musts, if time allows)
@@ -201,38 +207,47 @@ message, keyboard shortcuts, pending changes and on-call rotations are
 **Should** rows. They are listed in the task table so they are not lost,
 but they can slip to phase 3 without blocking the exit test.
 
-## Choices for the owner
+## The owner's choices
 
-1. **Which alert channels ship in phase 2?** The feature list has 18.
-   Suggestion: email, Teams, Webex, ntfy, SMS by email gateway and webhook
-   first (D8). The rest (D9) come after the exit test, or in phase 3 if
-   time runs short.
-2. **Phone calls ("press 1 to acknowledge").** These need a paid voice
-   provider such as Twilio, with a monthly cost. Build them in phase 2, or
-   later? Suggestion: later.
-3. **Nagios side by side.** How should Sentinel learn what Nagios alerted?
-   Options: read Nagios's `nagios.log` alert lines (simplest, works with
-   any Nagios), Livestatus, or a copy of Nagios's emails. Separately,
-   imported Nagios plugin checks need the agent (phase 5). Until then they
-   would come in as "waiting for the agent", unless plugins may run on the
-   Sentinel server itself. Suggestion: read `nagios.log`, and park plugin
-   checks until the agent exists.
-4. **Sign in with Microsoft: where to test it?** It needs an app
-   registration in an Entra tenant. Options: a free Microsoft 365 developer
-   tenant for the homelab first, then your work tenant, or the work tenant
-   straight away. Suggestion: the developer tenant first.
-5. **Zoho Desk.** Answered 2026-12-23: Zoho Desk is the first connector
-   (it is the desk in use today); PRISM moves to phase 8. Still open: a
-   Zoho Desk test portal or department to point Sentinel at while building,
-   and which department and assignee each tag routes to.
-6. **"Run a script" operations.** Running a script on the server when a
-   problem opens is powerful, and it is risky on a tier-0 system.
-   Suggestion: admins only, scripts only from one folder on the server
-   (`/etc/sentinel/scripts`), off by default, and every run audited.
-7. **Default escalation.** "Tell the team" sends at once. Should it repeat
-   every 30 minutes until someone acknowledges? Suggestion: yes, for High
-   and Disaster only.
+Settled on 2026-12-23.
+
+1. **Alert channels:** email, Teams, Webex, ntfy, SMS by email gateway and
+   webhook first (D8). The rest (D9) come later.
+2. **Phone calls:** later; they need a paid voice provider.
+3. **Nagios side by side:** read Nagios's `nagios.log`. Imported plugin
+   checks wait for the agent (phase 5).
+4. **Sign in with Microsoft:** test in a free developer tenant first, then
+   the work tenant.
+5. **Ticketing (D13):** Zoho Desk first, the desk in use today; PRISM
+   moves to phase 8, once it is in production (owner, 2026-12-23). Still
+   needed when D13 starts: a Zoho Desk test portal or department, and which
+   department and assignee each tag routes to.
+6. **"Run a script" operations:** administrators only, scripts only from one
+   folder on the server (`/etc/sentinel/scripts`), off by default, every run
+   audited.
+7. **Default escalation:** "Tell the team" repeats every 30 minutes until
+   someone acknowledges, for High and Disaster only.
 
 ## Notes for later tasks
 
-(One line per task as it merges.)
+- **A5:** migration 0030. `machine.rs` reads the machine; `GET
+  /system/health/history` gives the last 24 hours for tiles (E3 can use it,
+  but it needs Manage settings).
+- **B1 to B4:** migration 0031, `docs/dev/problems.md`. All actions are
+  `POST /problems/actions`. `shown_severity` is what alerts must use;
+  `suppressed_until` and `acked_at` decide who is told (D5).
+- **C1:** migration 0032, `docs/dev/downtime.md`. `downtime_at(host,
+  service, time)` answers every question about downtime, also for SLA.
+  A recurring
+  downtime (C2) should make ordinary `downtimes` rows ahead.
+- **C3:** migration 0033, `docs/dev/one-outage-one-alert.md`.
+  `telling::settle` is the only place that sets `problems.announced`; what
+  it returns is what D1 has to send. Services of a host that is down are
+  symptoms too.
+- **C4:** same migration and notes. Before repeating or escalating, D5 must
+  check `root_id`, `downtime_at` and `hosts.alerts`. Pages to set parents,
+  dependencies and alerts off are still to come.
+- **A3, A4:** migration 0034, `docs/dev/time-periods-and-groups.md`.
+  `in_time_period(id, time)` in the database, `time_periods::contains` in
+  Rust. "After hours" is built in too, as the opposite of business hours.
+  Refer to periods and groups with `ON DELETE RESTRICT`.

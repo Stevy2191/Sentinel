@@ -15,7 +15,7 @@ use super::{ApiError, ApiJson, AppState};
 /// Views per person and page.
 const MAX_VIEWS: i64 = 50;
 /// Pages that have views.
-const PAGES: &[&str] = &["hosts", "services"];
+const PAGES: &[&str] = &["hosts", "problems", "services"];
 
 /// The routes.
 pub fn routes() -> Router<AppState> {

@@ -148,6 +148,10 @@ pub struct HostStatusView {
     pub services: ServiceCounts,
     /// It is the Sentinel server itself.
     pub is_sentinel: bool,
+    /// In downtime now: checks go on, nobody is told.
+    pub in_downtime: bool,
+    /// People are told about its problems; `false`: it is only checked.
+    pub alerts: bool,
     /// Labels as `key:value`.
     pub labels: Vec<String>,
     /// The device's own web page.
@@ -193,6 +197,8 @@ impl From<HostStatus> for HostStatusView {
                 pending: h.pending,
             },
             is_sentinel: h.is_sentinel,
+            in_downtime: h.in_downtime,
+            alerts: h.alerts,
             labels: h.labels,
             web_link: None,
             group_total: h.group_total,
@@ -224,6 +230,8 @@ pub struct ServiceStatusView {
     pub last_check: Option<String>,
     /// What the last check said.
     pub output: String,
+    /// It or its host is in downtime now: checks go on, nobody is told.
+    pub in_downtime: bool,
     /// With `group`: how many match in this row's group.
     pub group_total: Option<i64>,
 }
@@ -253,6 +261,7 @@ impl From<ServiceStatus> for ServiceStatusView {
             since: s.since,
             last_check: s.last_check,
             output: s.output,
+            in_downtime: s.in_downtime,
             group_total: s.group_total,
         }
     }
@@ -263,7 +272,7 @@ fn bad(message: String) -> ApiError {
 }
 
 /// The scope as the store wants it: `None` is everything.
-fn folders(scope: &Scope) -> Option<Vec<i64>> {
+pub(super) fn folders(scope: &Scope) -> Option<Vec<i64>> {
     match scope {
         Scope::All => None,
         Scope::Folders { visible, .. } => Some(visible.iter().copied().collect()),
@@ -288,19 +297,6 @@ impl StatusParams {
             Some(s) => serde_json::from_value(serde_json::Value::String(s.clone()))
                 .map_err(|_| bad(format!("sort must be one of {known}."))),
         }
-    }
-
-    /// The ids in `tag`.
-    fn tags(&self) -> Result<Vec<i64>, ApiError> {
-        let ids: Option<Vec<i64>> = self
-            .tag
-            .iter()
-            .flat_map(|t| t.split(','))
-            .filter(|t| !t.is_empty())
-            .map(|t| t.trim().parse().ok())
-            .collect();
-        ids.filter(|v| v.len() <= 100)
-            .ok_or_else(|| bad("tag must be ids of tag choices.".to_owned()))
     }
 
     fn limits(&self) -> Result<(i64, i64), ApiError> {
@@ -331,9 +327,21 @@ impl StatusParams {
     }
 }
 
+/// The ids in a `tag` parameter.
+pub(super) fn ids(tag: Option<&str>) -> Result<Vec<i64>, ApiError> {
+    let ids: Option<Vec<i64>> = tag
+        .iter()
+        .flat_map(|t| t.split(','))
+        .filter(|t| !t.is_empty())
+        .map(|t| t.trim().parse().ok())
+        .collect();
+    ids.filter(|v| v.len() <= 100)
+        .ok_or_else(|| bad("tag must be ids of tag choices.".to_owned()))
+}
+
 /// The hosts `tag` comes down to.
 async fn tagged(conn: &mut PgConnection, p: &StatusParams) -> Result<Option<Vec<i64>>, ApiError> {
-    let choices = p.tags()?;
+    let choices = ids(p.tag.as_deref())?;
     if choices.is_empty() {
         return Ok(None);
     }

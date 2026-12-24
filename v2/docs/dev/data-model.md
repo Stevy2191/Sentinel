@@ -1,6 +1,6 @@
 # Data model (developer notes)
 
-Every table in the database as of migration 0021, and how they relate.
+Every table in the database as of migration 0033, and how they relate.
 Rules for writing SQL and migrations are in [database.md](database.md); each
 subject's own notes explain its behavior. The plan's "Data model" section
 lists the tables of later phases.
@@ -63,6 +63,7 @@ clean them up. `crate::services` does both in one transaction. Never write
 | `tag_suggestions` | Guesses waiting in "Needs a look" | Dismissed guesses stay, so they are not made again |
 | `host_labels` | Free `key:value` pairs | One value per key |
 | `host_groups`, `host_group_conditions`, `host_group_hosts` | Named sets of hosts, by condition or picked by hand | Membership is computed when asked, never stored |
+| `time_periods` | Named hours, such as business hours ([time-periods-and-groups.md](time-periods-and-groups.md)) | Ask through `in_time_period(id, time)` |
 | `rules`, `rule_conditions` | "Thresholds and settings" | Rule sets are code (`rules::RULE_SETS`), not rows |
 
 A folder, tag group or host group that a rule, group, role grant or
@@ -76,6 +77,12 @@ every host.
 | --- | --- | --- |
 | `check_status` | What the state engine knows about each check. Key `(host_id, service)` | `status` is the engine's whole memory as JSON; `state`, `state_type`, `output` and `last_check` are copies to query. No row means PENDING. Only the ingest pipeline writes results here; pausing, disabling, renaming and deleting move or clear rows |
 | `problems` | One row per problem, open or closed | Open means `closed_at IS NULL`. A partial unique index allows one open problem per `(host_id, service, trigger)` (#24). `trigger` is `''` for the check's own state |
+| `problem_events` | A problem's timeline ([problems.md](problems.md)) | The database itself writes `opened`, `severity` and `closed` |
+| `comments` | Notes on a host (`service_id` NULL) or a service | |
+| `service_dependencies` | The services a service depends on, on any host | As `host_parents` |
+| `host_parents` | The hosts a host is reached through ([one-outage-one-alert.md](one-outage-one-alert.md)) | No loops: refused under an advisory lock |
+| `downtimes`, `downtime_targets` | Planned downtime and what people picked for it ([downtime.md](downtime.md)) | Targets have no foreign key: history survives a deletion |
+| `downtime_hosts` | What that comes down to, per host or service, with the times it held | Ask through `downtime_at(host, service, time)` |
 
 ### Metrics
 
@@ -90,6 +97,7 @@ every host.
 | Table | Holds | Worth knowing |
 | --- | --- | --- |
 | `saved_views` | A person's saved list filters | `query` is the page's query string; at most 50 per page |
+| `user_groups`, `user_group_members` | People that alerts go to together ([time-periods-and-groups.md](time-periods-and-groups.md)) | They give no access |
 | `users` | Accounts | Raising `token_version` ends all of a user's sessions. There is no `is_admin`: an administrator has role 1. `preferences` is JSON checked by `accounts/preferences.rs`; only the web UI reads it |
 | `password_history` | Last five password hashes | |
 | `breached_passwords` | Optional offline list | Loaded by an admin |

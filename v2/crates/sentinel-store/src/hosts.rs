@@ -374,6 +374,14 @@ pub async fn copy_config(conn: &mut PgConnection, from: i64, to: i64) -> Result<
     .execute(&mut *conn)
     .await?;
     sqlx::query!(
+        "INSERT INTO host_parents (host_id, parent_id)
+         SELECT $2, parent_id FROM host_parents WHERE host_id = $1 ON CONFLICT DO NOTHING",
+        from,
+        to
+    )
+    .execute(&mut *conn)
+    .await?;
+    sqlx::query!(
         "INSERT INTO host_labels (host_id, key, value, source)
          SELECT $2, key, value, source FROM host_labels WHERE host_id = $1 AND source = 'manual'
          ON CONFLICT (host_id, key) DO NOTHING",
@@ -383,4 +391,16 @@ pub async fn copy_config(conn: &mut PgConnection, from: i64, to: i64) -> Result<
     .execute(&mut *conn)
     .await?;
     Ok(())
+}
+
+/// Turns alerts of a host on or off. Returns whether that changed it.
+pub async fn set_alerts(conn: &mut PgConnection, id: i64, on: bool) -> Result<bool, StoreError> {
+    let done = sqlx::query!(
+        "UPDATE hosts SET alerts = $2, updated_at = now() WHERE id = $1 AND alerts <> $2",
+        id,
+        on
+    )
+    .execute(&mut *conn)
+    .await?;
+    Ok(done.rows_affected() == 1)
 }

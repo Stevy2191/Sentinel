@@ -8,6 +8,8 @@ export interface TriggerFields {
   recovery: string | null
   severity: Severity
   enabled: boolean
+  /** People may close its problem. */
+  manual_close: boolean
 }
 
 export interface Trigger extends TriggerFields {

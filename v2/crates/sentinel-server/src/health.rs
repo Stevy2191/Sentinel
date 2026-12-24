@@ -1,7 +1,8 @@
 //! Self-monitoring (task D10). Sentinel is a host like any other: once a
 //! minute [`spawn_sampler`] records its own numbers (poll lag, checks per
-//! second, results per minute, queue use, database size, cache hit) as
-//! metrics on the host "sentinel", which ships with three triggers, so a
+//! second, results per minute, queue use, database size, cache hit, and the
+//! machine's processor, memory and disk from [`crate::machine`]) as
+//! metrics on the host "sentinel", which ships with triggers, so a
 //! struggling server raises a problem like anything else. With every sample
 //! [`report`] also judges each part (a service on that host) and the host
 //! itself, so its state shows in the lists. [`snapshot`]
@@ -22,6 +23,7 @@ use serde_json::{Value, json};
 use utoipa::ToSchema;
 
 use crate::ingest::{CheckResult, Ingest, IngestStats, Judge, Verdict};
+use crate::machine::{self, CpuTimes, Machine};
 use crate::scheduler::{Scheduler, SchedulerStats};
 
 /// How often the sampler records.
@@ -105,6 +107,31 @@ pub const DEFAULT_TRIGGERS: &[(&str, &str, &str, &str)] = &[
         "avg(db_cache_hit_pct, 1h) > 95",
         "warning",
     ),
+    (
+        "Server disk filling up",
+        "avg(disk_used_pct, 5m) > 80",
+        "avg(disk_used_pct, 5m) < 78",
+        "warning",
+    ),
+    (
+        "Server disk almost full",
+        "avg(disk_used_pct, 5m) > 90",
+        "avg(disk_used_pct, 5m) < 88",
+        "high",
+    ),
+    // Two days of samples first: one big download is not a trend.
+    (
+        "Server disk full within a week",
+        "count(disk_used_pct, 3d) > 2800 and trendline(disk_used_pct, 3d, 7d) > 100",
+        "trendline(disk_used_pct, 3d, 7d) < 95",
+        "high",
+    ),
+    (
+        "Server memory almost full",
+        "avg(memory_pct, 10m) > 90",
+        "avg(memory_pct, 10m) < 85",
+        "warning",
+    ),
 ];
 
 fn started() -> &'static Instant {
@@ -163,6 +190,8 @@ pub struct SystemHealth {
     pub components: Vec<Component>,
     /// Database sizes.
     pub storage: Storage,
+    /// The machine Sentinel runs on.
+    pub machine: Machine,
 }
 
 /// Poll lag percentiles of recent runs (ms).
@@ -360,7 +389,8 @@ fn thousands(v: u64) -> String {
     out
 }
 
-fn now() -> i64 {
+/// Unix seconds.
+pub fn now() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX))
@@ -443,6 +473,7 @@ pub async fn snapshot(
             growth_per_day: r.db_growth_per_day,
             cache_hit_pct: db.as_ref().and_then(|d| d.cache_hit).map(|h| h * 100.0),
         },
+        machine: machine::current(),
     })
 }
 
@@ -504,6 +535,7 @@ pub async fn system_host(store: &Store) -> Result<Option<i64>, StoreError> {
                 recovery: Some(recovery),
                 severity,
                 enabled: true,
+                manual_close: false,
             },
         )
         .await?;
@@ -538,7 +570,15 @@ pub const METRICS: &[(&str, &str)] = &[
     ("ingest_queue_pct", "%"),
     ("db_size_bytes", "B"),
     ("db_cache_hit_pct", "%"),
+    ("cpu_pct", "%"),
+    ("load_1m", ""),
+    ("memory_pct", "%"),
+    ("disk_used_pct", "%"),
+    ("disk_free_bytes", "B"),
 ];
+
+/// The ones System health draws.
+pub const DRAWN: &[&str] = &["cpu_pct", "memory_pct", "disk_used_pct"];
 
 /// Counters from the previous sample, for rates.
 #[derive(Debug, Clone, Copy, Default)]
@@ -547,6 +587,7 @@ pub struct Previous {
     started: u64,
     accepted: u64,
     refused: u64,
+    cpu: Option<CpuTimes>,
 }
 
 /// Records one sample at `at` and updates the rates; returns the values
@@ -581,7 +622,9 @@ pub async fn sample(
         started: started_n,
         accepted,
         refused,
+        cpu: prev.cpu,
     };
+    let server = machine::sample(&mut prev.cpu);
     let mut conn = store.pool().acquire().await?;
     let db = sentinel_store::health::db_stats(&mut conn).await?;
     let mut values: Vec<(&'static str, f64)> = vec![
@@ -599,6 +642,13 @@ pub async fn sample(
     }
     if let Some(h) = db.cache_hit {
         values.push(("db_cache_hit_pct", h * 100.0));
+    }
+    values.extend(server.cpu_pct.map(|v| ("cpu_pct", v)));
+    values.extend(server.load_1m.map(|v| ("load_1m", v)));
+    values.extend(server.memory.map(|m| ("memory_pct", m.used_pct())));
+    if let Some(d) = server.disk {
+        values.push(("disk_used_pct", d.used_pct()));
+        values.push(("disk_free_bytes", d.free_bytes as f64));
     }
     let mut points = Vec::with_capacity(values.len());
     let mut size_series = None;

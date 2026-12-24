@@ -25,6 +25,8 @@ export const NAV_GROUPS: NavGroup[] = ['Monitor', 'Configure', 'Admin', 'Help']
  * don't list a page before its phase. */
 export const PAGES: PageDef[] = [
   { path: '/', title: 'Overview', group: 'Monitor', help: 'overview', load: async () => (await import('../pages/Overview')).Overview },
+  { path: '/problems', title: 'Problems', group: 'Monitor', help: 'problems', load: async () => (await import('../pages/Problems')).Problems },
+  { path: '/problems/:id', title: 'Problem', parent: '/problems', help: 'problem-page', load: async () => (await import('../pages/ProblemDetail')).ProblemDetail },
   { path: '/hosts', title: 'Hosts', group: 'Monitor', help: 'lists-and-live-updates', load: async () => (await import('../pages/Hosts')).Hosts },
   { path: '/hosts/:id', title: 'Host', parent: '/hosts', help: 'host-page', load: async () => (await import('../pages/HostDetail')).HostDetail },
   { path: '/services', title: 'Services', group: 'Monitor', help: 'lists-and-live-updates', load: async () => (await import('../pages/Services')).Services },

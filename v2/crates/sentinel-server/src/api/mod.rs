@@ -10,6 +10,7 @@
 
 pub mod audit;
 pub mod auth;
+pub mod downtimes;
 pub mod error;
 pub mod folders;
 pub mod history;
@@ -18,6 +19,7 @@ pub mod hosts;
 pub mod links;
 pub mod live;
 pub mod passkeys;
+pub mod problems;
 pub mod profile;
 pub mod push;
 pub mod request;
@@ -29,9 +31,11 @@ pub mod setup;
 pub mod status;
 pub mod system;
 pub mod tags;
+pub mod time_periods;
 pub mod tokens;
 pub mod tools;
 pub mod triggers;
+pub mod user_groups;
 pub mod users;
 pub mod views;
 
@@ -165,6 +169,35 @@ pub struct AppState {
         services::remove,
         services::new_push_token,
         system::read,
+        system::history,
+        problems::list,
+        problems::csv,
+        problems::read,
+        problems::events,
+        problems::act,
+        problems::symptoms,
+        hosts::set_alerts,
+        services::dependencies,
+        services::set_dependencies,
+        hosts::relatives,
+        hosts::set_relatives,
+        time_periods::list,
+        time_periods::create,
+        time_periods::update,
+        time_periods::remove,
+        user_groups::list,
+        user_groups::create,
+        user_groups::update,
+        user_groups::remove,
+        downtimes::list,
+        downtimes::read,
+        downtimes::places,
+        downtimes::create,
+        downtimes::update,
+        downtimes::end,
+        problems::list_comments,
+        problems::add_comment,
+        problems::remove_comment,
         audit::list,
         audit::export,
         audit::verify,
@@ -281,6 +314,8 @@ pub struct AppState {
         crate::health::Intake,
         crate::health::Component,
         crate::health::Storage,
+        crate::machine::Machine,
+        crate::machine::Space,
         crate::triggers::TriggerView,
         crate::triggers::TriggerStatus,
         crate::triggers::TriggerInput,
@@ -291,6 +326,43 @@ pub struct AppState {
         crate::triggers::TestRequest,
         crate::triggers::TestAnswer,
         crate::triggers::FiredPeriod,
+        problems::ProblemPage,
+        problems::ProblemView,
+        problems::Acknowledged,
+        problems::Ticket,
+        problems::ProblemEvent,
+        problems::CommentView,
+        problems::CommentRequest,
+        crate::problems::ActionRequest,
+        crate::problems::Action,
+        crate::problems::ActionResult,
+        crate::problems::Skipped,
+        crate::time_periods::TimePeriodInput,
+        crate::time_periods::TimePeriodView,
+        crate::time_periods::Hours,
+        crate::time_periods::Special,
+        crate::time_periods::Day,
+        crate::user_groups::UserGroupInput,
+        crate::user_groups::UserGroupView,
+        crate::user_groups::GroupMember,
+        downtimes::DowntimePage,
+        downtimes::DowntimePlace,
+        crate::downtime::DowntimeView,
+        crate::downtime::TargetView,
+        crate::downtime::TargetInput,
+        crate::downtime::DowntimeRequest,
+        crate::downtime::DowntimePatch,
+        problems::InDowntime,
+        hosts::AlertsRequest,
+        crate::dependencies::DependenciesView,
+        crate::dependencies::DependencyView,
+        crate::dependencies::DependenciesRequest,
+        problems::RootProblem,
+        problems::Symptoms,
+        problems::SymptomView,
+        crate::parents::RelativesView,
+        crate::parents::RelativeView,
+        crate::parents::RelativesRequest,
         push::PingAnswer,
         crate::bulk::BulkEdit,
         crate::bulk::BulkResult,
@@ -388,6 +460,10 @@ pub struct AppState {
         (name = "audit", description = "The audit log"),
         (name = "settings", description = "Server settings"),
         (name = "triggers", description = "Expressions over metrics that open and close problems"),
+        (name = "problems", description = "Problems across hosts: find them, follow them, work on them"),
+        (name = "downtimes", description = "Scheduled downtime: checks go on, nobody is told"),
+        (name = "time-periods", description = "Named hours, such as business hours"),
+        (name = "user-groups", description = "People alerts go to together"),
         (name = "push", description = "Pings from cron jobs, backups and scripts to their push checks (no sign-in: the URL token is the credential)"),
         (name = "setup", description = "First-run setup"),
         (name = "users", description = "Users, roles, site scopes and invitations"),
@@ -419,8 +495,15 @@ pub fn routes() -> Router<AppState> {
                 .merge(services::host_routes())
                 .merge(triggers::host_routes())
                 .merge(history::host_routes())
-                .merge(tools::host_routes()),
+                .merge(tools::host_routes())
+                .merge(problems::host_routes()),
         )
+        .merge(problems::csv_routes())
+        .nest("/problems", problems::routes())
+        .nest("/time-periods", time_periods::routes())
+        .nest("/user-groups", user_groups::routes())
+        .nest("/downtimes", downtimes::routes())
+        .nest("/comments", problems::comment_routes())
         .nest("/services", services::routes())
         .nest("/triggers", triggers::routes())
         .nest("/system", system::routes())

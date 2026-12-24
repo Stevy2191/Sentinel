@@ -17,7 +17,7 @@ export function OpenProblems({ problems }: { problems: PastProblem[] }) {
         {open.map((p) => (
           <li key={p.id} className="flex flex-wrap items-baseline gap-x-3 gap-y-1 px-5 py-3 text-sm">
             <SeverityBadge severity={p.severity} />
-            <strong className="font-semibold">{p.service_id ? <Link to={`/services/${p.service_id}`} className="hover:underline">{what(p)}</Link> : what(p)}</strong>
+            <strong className="font-semibold"><Link to={`/problems/${p.id}`} className="hover:underline">{what(p)}</Link></strong>
             <span className="min-w-0 flex-1 basis-64 break-words">{p.output}</span>
             <span className="text-muted">
               Started <Time at={p.opened_at} style="relative" />
@@ -55,7 +55,9 @@ export function ProblemTable({ host, service }: { host: number; service?: number
                   <SeverityBadge severity={p.severity} />
                 </td>
                 <td className="py-2 pr-3 align-top">
-                  {what(p)}
+                  <Link to={`/problems/${p.id}`} className="text-brand hover:underline">
+                    {what(p)}
+                  </Link>
                   <span className="line-clamp-2 break-words text-muted">{p.output}</span>
                   {p.close_note && <span className="block text-xs text-muted">{p.close_note}</span>}
                 </td>

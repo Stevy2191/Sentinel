@@ -1,0 +1,463 @@
+//! Working on problems (phase 2, B1 to B4): the timeline the database
+//! writes, `/api/v2/problems` with its filters, what people do with
+//! problems, and notes on hosts and services, against a test database (they
+//! skip without one; see `scripts/test-db.sh`).
+
+use std::net::SocketAddr;
+use std::sync::Arc;
+
+use anyhow::Result;
+use axum::body::Body;
+use axum::extract::ConnectInfo;
+use axum::http::{Request, StatusCode, header};
+use http_body_util::BodyExt;
+use secrecy::SecretString;
+use sentinel_server::accounts::breach::BreachChecker;
+use sentinel_server::accounts::password::Hasher;
+use sentinel_server::accounts::{Accounts, NewAccount};
+use sentinel_server::api::security::default_trusted_proxies;
+use sentinel_server::secrets::{KeyRing, SecretKey};
+use sentinel_server::settings::Settings;
+use sentinel_server::{AppState, app};
+use sentinel_store::audit::{Actor, Origin};
+use sentinel_store::problems::{self, ProblemKey};
+use sentinel_store::testing::TestDb;
+use serde_json::{Value, json};
+use tower::ServiceExt;
+
+const PASSWORD: &str = "correct horse battery staple";
+
+struct Reply {
+    status: StatusCode,
+    body: Value,
+}
+
+/// A signed-in client.
+struct Client {
+    state: AppState,
+    cookie: String,
+}
+
+impl Client {
+    async fn new(db: &TestDb) -> Result<Self> {
+        let store = db.store.clone();
+        let settings = Settings::new(store.clone(), Arc::new(KeyRing::new(SecretKey::generate()?)));
+        let accounts = Accounts::with(
+            store.clone(),
+            settings.clone(),
+            Hasher::with_params(1024, 1)?,
+            BreachChecker::with_api("http://127.0.0.1:1"),
+        );
+        let push = sentinel_server::push::PushIntake::default();
+        let state = AppState {
+            store,
+            settings,
+            accounts,
+            web_dir: None,
+            trusted_proxies: default_trusted_proxies().into(),
+            checks: None,
+            push,
+            live: sentinel_server::live::Live::default(),
+        };
+        let pw = SecretString::from(PASSWORD);
+        state
+            .accounts
+            .create_local(
+                &NewAccount {
+                    username: "noc",
+                    display_name: "",
+                    email: None,
+                    password: &pw,
+                    must_change_password: false,
+                },
+                &Actor::system("test"),
+                &Origin::default(),
+            )
+            .await?;
+        // New accounts are Viewers; these tests change things.
+        sqlx::query("UPDATE user_roles SET role_id = 1")
+            .execute(state.store.pool())
+            .await?;
+        let mut client = Self {
+            state,
+            cookie: String::new(),
+        };
+        let r = client
+            .send(
+                "POST",
+                "/api/v2/auth/sign-in",
+                Some(json!({"username": "noc", "password": PASSWORD})),
+            )
+            .await?;
+        assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+        sqlx::query("UPDATE sessions SET mfa_pending = false, mfa_at = now() WHERE mfa_pending")
+            .execute(client.state.store.pool())
+            .await?;
+        Ok(client)
+    }
+
+    async fn send(&mut self, method: &str, path: &str, body: Option<Value>) -> Result<Reply> {
+        let mut b = Request::builder()
+            .method(method)
+            .uri(path)
+            .header(header::HOST, "monitor.example.org");
+        if !self.cookie.is_empty() {
+            b = b.header(header::COOKIE, &self.cookie);
+        }
+        let mut req = match body {
+            Some(v) => b
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(v.to_string()))?,
+            None => b.body(Body::empty())?,
+        };
+        let addr: SocketAddr = "10.20.1.50:40000".parse()?;
+        req.extensions_mut().insert(ConnectInfo(addr));
+        let res = app(self.state.clone()).oneshot(req).await?;
+        let status = res.status();
+        if let Some(c) = res
+            .headers()
+            .get(header::SET_COOKIE)
+            .and_then(|v| v.to_str().ok())
+            .and_then(|v| v.split(';').next())
+        {
+            c.clone_into(&mut self.cookie);
+        }
+        let bytes = res.into_body().collect().await?.to_bytes();
+        let body = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
+        Ok(Reply { status, body })
+    }
+
+    async fn ok(&mut self, method: &str, path: &str, body: Option<Value>) -> Result<Value> {
+        let r = self.send(method, path, body).await?;
+        assert!(r.status.is_success(), "{method} {path}: {} {}", r.status, r.body);
+        Ok(r.body)
+    }
+}
+
+const T0: i64 = 1_797_000_000;
+
+async fn open(db: &TestDb, host: i64, service: &str, trigger: &str, severity: &str) -> Result<i64> {
+    let mut conn = db.store.pool().acquire().await?;
+    let key = ProblemKey {
+        host_id: host,
+        service,
+        trigger,
+    };
+    Ok(
+        problems::open(&mut conn, &key, severity, "It broke", T0, true, false)
+            .await?
+            .0,
+    )
+}
+
+async fn host(c: &mut Client, name: &str, folder: i64) -> Result<i64> {
+    let h = c
+        .ok(
+            "POST",
+            "/api/v2/hosts",
+            Some(json!({"folder_id": folder, "name": name, "check_mode": "none"})),
+        )
+        .await?;
+    Ok(h["id"].as_i64().unwrap_or_default())
+}
+
+/// The kinds in a problem's timeline.
+async fn timeline(c: &mut Client, id: i64) -> Result<Vec<String>> {
+    let e = c
+        .ok("GET", &format!("/api/v2/problems/{id}/events"), None)
+        .await?;
+    Ok(e.as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|x| x["kind"].as_str().map(str::to_owned))
+        .collect())
+}
+
+async fn ids(c: &mut Client, query: &str) -> Result<Vec<i64>> {
+    let p = c.ok("GET", &format!("/api/v2/problems?{query}"), None).await?;
+    let ids: Vec<i64> = p["items"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|x| x["id"].as_i64())
+        .collect();
+    assert_eq!(p["total"], ids.len(), "{p}");
+    Ok(ids)
+}
+
+async fn act(c: &mut Client, body: Value) -> Result<Value> {
+    c.ok("POST", "/api/v2/problems/actions", Some(body)).await
+}
+
+#[tokio::test]
+async fn people_work_on_problems() -> Result<()> {
+    let Some(db) = TestDb::migrated().await? else {
+        return Ok(());
+    };
+    let mut c = Client::new(&db).await?;
+    let sw = host(&mut c, "core-sw-01", 1).await?;
+    let nas = host(&mut c, "nas-01", 1).await?;
+    let ping = open(&db, sw, "Ping", "", "high").await?;
+    let disk = open(&db, nas, "", "Disk full", "warning").await?;
+
+    // Worst first; each filter by itself.
+    assert_eq!(ids(&mut c, "").await?, [ping, disk]);
+    assert_eq!(ids(&mut c, "dir=desc").await?, [disk, ping]);
+    assert_eq!(ids(&mut c, "severity=warning,average").await?, [disk]);
+    assert_eq!(ids(&mut c, "q=NAS").await?, [disk]);
+    assert_eq!(ids(&mut c, "q=disk").await?, [disk]);
+    assert_eq!(ids(&mut c, &format!("host_id={sw}")).await?, [ping]);
+    assert_eq!(ids(&mut c, "state=closed").await?, [0_i64; 0]);
+    assert_eq!(ids(&mut c, "acked=true").await?, [0_i64; 0]);
+    for wrong in ["severity=bad", "state=bad", "sort=bad", "limit=0", "tag=x"] {
+        let r = c.send("GET", &format!("/api/v2/problems?{wrong}"), None).await?;
+        assert_eq!(r.status, StatusCode::BAD_REQUEST, "{wrong}");
+    }
+    let page = c.ok("GET", "/api/v2/problems?severity=high", None).await?;
+    assert_eq!(page["severities"], json!({"high": 1, "warning": 1}), "{page}");
+    assert_eq!(page["items"][0]["fired_7d"], 1, "{page}");
+
+    // Two at once, and one that is not there.
+    let done = act(
+        &mut c,
+        json!({"ids": [ping, disk, 999_999], "action": "acknowledge", "note": "On it", "sticky": false}),
+    )
+    .await?;
+    assert_eq!(done["changed"], json!([ping, disk]));
+    assert_eq!(done["skipped"][0]["id"], 999_999);
+    assert_eq!(ids(&mut c, "acked=false").await?, [0_i64; 0]);
+    let p = c.ok("GET", &format!("/api/v2/problems/{ping}"), None).await?;
+    assert_eq!(p["acknowledged"]["by"], "noc", "{p}");
+    assert_eq!(p["acknowledged"]["sticky"], false, "{p}");
+
+    // A new state ends that acknowledgement and a severity set by hand.
+    act(
+        &mut c,
+        json!({"ids": [ping], "action": "severity", "severity": "average", "note": "Spare link is up"}),
+    )
+    .await?;
+    let p = c.ok("GET", &format!("/api/v2/problems/{ping}"), None).await?;
+    assert_eq!(
+        (&p["severity"], &p["check_severity"]),
+        (&json!("average"), &json!("high"))
+    );
+    let mut conn = db.store.pool().acquire().await?;
+    let key = ProblemKey {
+        host_id: sw,
+        service: "Ping",
+        trigger: "",
+    };
+    problems::update(&mut conn, &key, "disaster", "Worse", T0 + 60, true, false).await?;
+    problems::state_changed(&mut conn, &key).await?;
+    let p = c.ok("GET", &format!("/api/v2/problems/{ping}"), None).await?;
+    assert_eq!(p["severity"], "disaster", "{p}");
+    assert_eq!(p["acknowledged"], Value::Null, "{p}");
+    // The other one's acknowledgement is not touched.
+    assert_eq!(ids(&mut c, "acked=true").await?, [disk]);
+
+    // Suppressed until a time; a ticket.
+    let until = json!({"ids": [disk], "action": "suppress", "until": "2020-01-01T00:00:00Z"});
+    let r = c.send("POST", "/api/v2/problems/actions", Some(until)).await?;
+    assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", r.body);
+    let soon = sentinel_server::ingest::rfc3339(
+        i64::try_from(
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)?
+                .as_secs(),
+        )? + 3600,
+    );
+    act(
+        &mut c,
+        json!({"ids": [disk], "action": "suppress", "until": soon}),
+    )
+    .await?;
+    assert_eq!(ids(&mut c, "suppressed=true").await?, [disk]);
+    act(&mut c, json!({"ids": [disk], "action": "unsuppress"})).await?;
+    assert_eq!(ids(&mut c, "suppressed=true").await?, [0_i64; 0]);
+    act(
+        &mut c,
+        json!({"ids": [disk], "action": "ticket", "ticket": "#42", "url": "https://desk.example.org/42"}),
+    )
+    .await?;
+    assert_eq!(ids(&mut c, "q=%2342").await?, [disk]);
+
+    // A check's problem closes by itself, never by hand.
+    let done = act(&mut c, json!({"ids": [ping], "action": "close"})).await?;
+    assert_eq!(done["changed"], json!([]));
+    problems::close(&mut conn, &key, T0 + 600, "OK again").await?;
+    assert_eq!(ids(&mut c, "state=closed").await?, [ping]);
+    assert_eq!(ids(&mut c, "state=all").await?, [disk, ping]);
+    let done = act(&mut c, json!({"ids": [ping], "action": "acknowledge"})).await?;
+    assert_eq!(done["skipped"][0]["reason"], "It is already closed.");
+    act(
+        &mut c,
+        json!({"ids": [ping], "action": "comment", "note": "Bad cable"}),
+    )
+    .await?;
+    assert_eq!(
+        timeline(&mut c, ping).await?,
+        [
+            "opened",
+            "severity",
+            "closed",
+            "acknowledged",
+            "severity",
+            "unacknowledged",
+            "comment"
+        ]
+    );
+    let audited: i64 = sqlx::query_scalar("SELECT count(*) FROM audit_log WHERE action LIKE 'problem.%'")
+        .fetch_one(db.store.pool())
+        .await?;
+    assert_eq!(audited, 6);
+    let r = c.send("GET", "/api/v2/problems.csv?state=all", None).await?;
+    assert_eq!(r.status, StatusCode::OK);
+
+    // A viewer sees them and cannot touch them; someone limited to another
+    // folder does not even see them.
+    sqlx::query("UPDATE user_roles SET role_id = (SELECT id FROM roles WHERE name = 'Viewer')")
+        .execute(db.store.pool())
+        .await?;
+    assert_eq!(ids(&mut c, "").await?, [disk]);
+    let ack = json!({"ids": [disk], "action": "unacknowledge"});
+    let r = c.send("POST", "/api/v2/problems/actions", Some(ack)).await?;
+    assert_eq!(r.status, StatusCode::FORBIDDEN);
+    sqlx::query("INSERT INTO folders (parent_id, name) VALUES (1, 'Annex')")
+        .execute(db.store.pool())
+        .await?;
+    sqlx::query(
+        "INSERT INTO user_scopes (user_id, folder_id)
+         SELECT u.id, f.id FROM users u, folders f WHERE f.name = 'Annex'",
+    )
+    .execute(db.store.pool())
+    .await?;
+    assert_eq!(ids(&mut c, "state=all").await?, [0_i64; 0]);
+    for path in [
+        format!("/api/v2/problems/{disk}"),
+        format!("/api/v2/problems/{disk}/events"),
+    ] {
+        assert_eq!(c.send("GET", &path, None).await?.status, StatusCode::NOT_FOUND);
+    }
+    drop(conn);
+    Ok(db.drop_db().await?)
+}
+
+#[tokio::test]
+async fn closing_by_hand_waits_for_the_trigger_to_be_false_once() -> Result<()> {
+    let Some(db) = TestDb::migrated().await? else {
+        return Ok(());
+    };
+    let mut c = Client::new(&db).await?;
+    let h = host(&mut c, "nas-01", 1).await?;
+    let trigger = |manual: bool| json!({"name": "Disk full", "expression": "last(disk_pct) > 90", "manual_close": manual});
+    let t = c
+        .ok(
+            "POST",
+            &format!("/api/v2/hosts/{h}/triggers"),
+            Some(trigger(false)),
+        )
+        .await?;
+    let series: i64 = sqlx::query_scalar(
+        "INSERT INTO series (host_id, service, metric, kind) VALUES ($1, 'Disk', 'disk_pct', 'gauge') RETURNING id",
+    )
+    .bind(h)
+    .fetch_one(db.store.pool())
+    .await?;
+    let run = async |at: i64, value: f64| -> Result<i64> {
+        sqlx::query("INSERT INTO metrics (series_id, at, value) VALUES ($1, to_timestamp($2::bigint), $3)")
+            .bind(series)
+            .bind(at)
+            .bind(value)
+            .execute(db.store.pool())
+            .await?;
+        sentinel_server::triggers::evaluate_all(&db.store, at).await?;
+        Ok(
+            sqlx::query_scalar("SELECT count(*) FROM problems WHERE closed_at IS NULL")
+                .fetch_one(db.store.pool())
+                .await?,
+        )
+    };
+    assert_eq!(run(T0, 95.0).await?, 1);
+    let id = ids(&mut c, "").await?[0];
+    let close = json!({"ids": [id], "action": "close", "note": "Known"});
+    assert_eq!(act(&mut c, close.clone()).await?["changed"], json!([]));
+    c.ok(
+        "PUT",
+        &format!("/api/v2/triggers/{}", t["id"]),
+        Some(trigger(true)),
+    )
+    .await?;
+    assert_eq!(act(&mut c, close).await?["changed"], json!([id]));
+    let p = c.ok("GET", &format!("/api/v2/problems/{id}"), None).await?;
+    assert_eq!(
+        (&p["closed_by"], &p["close_note"]),
+        (&json!("noc"), &json!("Known"))
+    );
+    // Still true: quiet. False once, then true: a new problem.
+    assert_eq!(run(T0 + 60, 96.0).await?, 0);
+    assert_eq!(run(T0 + 120, 50.0).await?, 0);
+    assert_eq!(run(T0 + 180, 95.0).await?, 1);
+    Ok(db.drop_db().await?)
+}
+
+#[tokio::test]
+async fn notes_on_hosts_and_services() -> Result<()> {
+    let Some(db) = TestDb::migrated().await? else {
+        return Ok(());
+    };
+    let mut c = Client::new(&db).await?;
+    let h = host(&mut c, "core-sw-01", 1).await?;
+    let path = format!("/api/v2/hosts/{h}/comments");
+    let n = c
+        .ok(
+            "POST",
+            &path,
+            Some(json!({"text": " Rack key is at the front desk "})),
+        )
+        .await?;
+    assert_eq!(
+        (&n["text"], &n["mine"]),
+        (&json!("Rack key is at the front desk"), &json!(true))
+    );
+    let r = c.send("POST", &path, Some(json!({"text": " "}))).await?;
+    assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY);
+    let r = c
+        .send("POST", &path, Some(json!({"text": "x", "service_id": 99})))
+        .await?;
+    assert_eq!(r.status, StatusCode::NOT_FOUND);
+    assert_eq!(c.ok("GET", &path, None).await?.as_array().map(Vec::len), Some(1));
+    c.ok("DELETE", &format!("/api/v2/comments/{}", n["id"]), None)
+        .await?;
+    assert_eq!(c.ok("GET", &path, None).await?, json!([]));
+    Ok(db.drop_db().await?)
+}
+
+/// Problems from before the timeline get what is known of theirs.
+#[tokio::test]
+async fn old_problems_get_a_timeline() -> Result<()> {
+    let Some(db) = TestDb::migrated().await? else {
+        return Ok(());
+    };
+    let mut c = Client::new(&db).await?;
+    let h = host(&mut c, "core-sw-01", 1).await?;
+    let id = open(&db, h, "", "", "high").await?;
+    let mut conn = db.store.pool().acquire().await?;
+    problems::close_host(&mut conn, h, "Paused").await?;
+    let before = timeline(&mut c, id).await?;
+    sqlx::query("DELETE FROM problem_events")
+        .execute(&mut *conn)
+        .await?;
+    let all = include_str!("../../../migrations/0031_problem_timeline.sql");
+    let part = all
+        .split_once("-- Problems from before.")
+        .and_then(|(_, rest)| rest.split_once("CREATE FUNCTION"))
+        .map(|(part, _)| part.to_owned())
+        .unwrap_or_default();
+    sqlx::raw_sql(sqlx::AssertSqlSafe(part))
+        .execute(&mut *conn)
+        .await?;
+    assert_eq!(timeline(&mut c, id).await?, before);
+    assert_eq!(before, ["opened", "closed"]);
+    drop(conn);
+    Ok(db.drop_db().await?)
+}

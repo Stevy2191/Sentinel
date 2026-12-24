@@ -10,28 +10,36 @@ use std::time::{Duration, Instant};
 
 pub mod api_tokens;
 pub mod audit;
+pub mod comments;
+pub mod downtimes;
 pub mod first_run;
 pub mod folders;
 pub mod health;
 pub mod history;
 pub mod host_groups;
+pub mod host_parents;
 pub mod hosts;
 pub mod labels;
 pub mod links;
 pub mod metrics;
 pub mod mfa;
 pub mod passkeys;
+pub mod problem_list;
 pub mod problems;
 pub mod roles;
 pub mod rules;
+pub mod service_dependencies;
 pub mod services;
 pub mod sessions;
 pub mod settings;
 pub mod status;
 pub mod tags;
+pub mod telling;
 #[doc(hidden)]
 pub mod testing;
+pub mod time_periods;
 pub mod triggers;
+pub mod user_groups;
 pub mod users;
 pub mod views;
 
@@ -154,6 +162,12 @@ impl StoreError {
             }
             _ => None,
         }
+    }
+
+    /// Whether something else still refers to the row (or it refers to one
+    /// that is not there).
+    pub fn foreign_key_violation(&self) -> bool {
+        matches!(self, Self::Query(sqlx::Error::Database(e)) if e.is_foreign_key_violation())
     }
 }
 

@@ -5,6 +5,8 @@
     ["getting-around", "how-to"],
     ["overview", "how-to"],
     ["lists-and-live-updates", "how-to"],
+    ["problems", "how-to"],
+    ["problem-page", "how-to"],
     ["add-a-device", "how-to"],
     ["hosts", "how-to"],
     ["host-page", "how-to"],
@@ -20,6 +22,8 @@
     ["dns-checks", "reference"],
     ["domain-expiry", "reference"],
     ["push-checks", "how-to"],
+    ["one-outage-one-alert", "how-to"],
+    ["downtime", "how-to"],
     ["triggers", "how-to"],
     ["trigger-expressions", "reference"],
     ["check-scheduling", "reference"]
@@ -29,11 +33,13 @@
     ["tags-and-labels", "how-to"],
     ["host-groups", "how-to"],
     ["thresholds-and-settings", "how-to"],
+    ["time-periods", "how-to"],
     ["bulk-edit-and-clone", "how-to"]
   ],
   "Accounts": [
     ["your-profile", "how-to"],
     ["users-and-roles", "how-to"],
+    ["user-groups", "how-to"],
     ["local-accounts", "reference"],
     ["two-step-sign-in", "how-to"],
     ["passkeys", "how-to"],

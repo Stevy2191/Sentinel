@@ -37,6 +37,7 @@ test('System health shows every part', async ({ page }) => {
     await expect(parts.getByRole('row', { name: new RegExp(`^${part}`) })).toBeVisible()
   }
   await expect(page.getByText('services on')).toBeVisible()
+  await expect(page.getByText(/ free of /)).toHaveCount(2)
 })
 
 test('a sensitive change asks for the second step again, then goes on', async ({ page }) => {

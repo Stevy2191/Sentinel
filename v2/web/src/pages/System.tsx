@@ -4,8 +4,10 @@ import { Link } from 'react-router'
 import { api } from '../api/client'
 import { PageHeader } from '../app/PageHeader'
 import { ErrorState } from '../feedback/ErrorState'
-import { bytes, checkRate, count, lag, rate, STATE, uptime, type SystemHealth } from '../system/health'
-import { Card } from '../ui'
+import { bytes, checkRate, count, fullness, lag, rate, STATE, uptime, usedPct, type SystemHealth } from '../system/health'
+import { Sparkline } from '../status/Sparkline'
+import type { GraphData } from '../status/types'
+import { Card, cx } from '../ui'
 import { Chip } from '../ui/Chip'
 
 /** How Sentinel itself is doing. */
@@ -25,9 +27,26 @@ export function System() {
 
 function Health({ h }: { h: SystemHealth }) {
   const checks = checkRate(h.checks_per_second)
+  const past = useQuery({ queryKey: ['system-health', 'history'], queryFn: ({ signal }) => api<GraphData>('GET', '/system/health/history', undefined, signal), refetchInterval: 300_000 })
+  const { cpu_pct: cpu, cpus, load_1m: load, memory, disk } = h.machine
+  const line = (metric: string, name: string) => {
+    const s = past.data?.series.find((x) => x.metric === metric)
+    return past.data && s && s.points.length > 1 ? <Sparkline points={s.points} from={past.data.from} to={past.data.to} name={`${name}, last 24 hours`} /> : null
+  }
   const refused = h.intake?.refused ?? 0
   return (
     <>
+      <dl className="grid gap-4 md:grid-cols-3">
+        <Tile name="CPU" value={cpu === null ? '…' : `${Math.round(cpu)}%`} graph={line('cpu_pct', 'CPU')}>
+          {cpu === null ? 'Known after two minutes' : [cpus !== null && count(cpus, 'core'), load !== null && `load ${load.toFixed(2)}`].filter(Boolean).join(', ')}
+        </Tile>
+        <Tile name="Memory" value={memory ? `${Math.round(usedPct(memory))}%` : 'Not known'} level={memory ? fullness(usedPct(memory), 90) : 'ok'} graph={line('memory_pct', 'Memory')}>
+          {memory && `${bytes(memory.free_bytes)} free of ${bytes(memory.total_bytes)}`}
+        </Tile>
+        <Tile name="Disk" value={disk ? `${Math.round(usedPct(disk))}%` : 'Not known'} level={disk ? fullness(usedPct(disk), 80, 90) : 'ok'} graph={line('disk_used_pct', 'Disk')}>
+          {disk && `${bytes(disk.free_bytes)} free of ${bytes(disk.total_bytes)}`}
+        </Tile>
+      </dl>
       <dl className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <Tile name={checks.name} value={checks.value}>
           {count(h.monitored.services, 'service')} on {count(h.monitored.hosts, 'host')}
@@ -99,13 +118,19 @@ function Health({ h }: { h: SystemHealth }) {
   )
 }
 
-function Tile({ name, value, children }: { name: string; value: string; children: ReactNode }) {
+const LEVEL = { ok: '', warn: 'text-warn', crit: 'text-crit' }
+
+function Tile({ name, value, level = 'ok', graph, children }: { name: string; value: string; level?: keyof typeof LEVEL; graph?: ReactNode; children: ReactNode }) {
   return (
     <div className="rounded-xl border border-line bg-surface p-5">
       <dt className="text-sm text-muted">{name}</dt>
       <dd>
-        <span className="block text-3xl font-semibold tabular-nums">{value}</span>
+        <span className={cx('block text-3xl font-semibold tabular-nums', LEVEL[level])}>
+          {level !== 'ok' && <span aria-hidden>▲ </span>}
+          {value}
+        </span>
         <span className="text-sm text-muted">{children}</span>
+        {graph}
       </dd>
     </div>
   )

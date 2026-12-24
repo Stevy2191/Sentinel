@@ -1,0 +1,68 @@
+# One outage, one alert (developer notes, phase 2 C3 and C4)
+
+Code: `migrations/0033_host_parents.sql`,
+`crates/sentinel-store/src/{telling,host_parents,service_dependencies}.rs`,
+`crates/sentinel-server/src/{parents,dependencies}.rs`. Tests:
+`crates/sentinel-server/tests/telling.rs`. User-facing:
+`v2/help/one-outage-one-alert.md`.
+
+## Parents
+
+`host_parents` holds the hosts a host is reached through, set by hand
+(`GET/PUT /hosts/{id}/relatives`, from either side). Changing them needs
+`inventory.edit` on each host whose **parents** change. Loops are refused
+under an advisory lock.
+
+Only parents that say something count: enabled, with a check of their own,
+and a result (`host_parent_states`). A host is **cut off** when all of those
+are DOWN or UNREACHABLE (`host_cut_off`); a host without any never is.
+
+`parents::judged` turns a host check's DOWN into UNREACHABLE when the host is
+cut off. UNREACHABLE opens no problem and leaves an open one as it is.
+
+## Service dependencies and alerts off
+
+`service_dependencies` (`GET/PUT /services/{id}/dependencies`): while a
+service another one depends on is CRITICAL, on any host, problems of the
+other are its symptoms (#73). Any one of them is enough. Loops are refused.
+Clone host does not copy them.
+
+`hosts.alerts` (`PUT /hosts/{id}/alerts`): off means checked, counted and
+usable as a parent, but `problems_held` leaves the host out, so nobody is
+told. Problems that are open when it is turned on are told then. Alerts must
+check it before repeating or escalating as well (D5).
+
+## Causes and symptoms
+
+`root_problem(host)` is the open problem that explains why a host cannot be
+reached: its own host problem, or else the one of the nearest host above
+that is not cut off itself. `problems.root_id` points at it, for problems of
+its services and triggers and for a host problem that opened before its
+parent went down. `cause_of` adds service dependencies to it. The timeline gets `symptom` and `cause_over`.
+
+## Who is told, and when: `telling::settle`
+
+**The only place that sets `announced`.** The engine is always asked with
+`suppressed`, and triggers open problems the same way, so every problem
+starts `held`. `settle` runs in the same transaction (for that host) and
+every 15 s (for all). It lets go of a held problem unless
+
+- its host or service is in downtime, or it flaps;
+- alerts are off for the host;
+- it has a cause (`root_id`);
+- it **waits** (view `problems_held`): what it depends on was not checked
+  since the problem began, or is failing itself. A service depends on its
+  host and the services it was given; a host on its parents, where one that is known to be up is enough.
+
+Waiting is what makes the order of checks not matter: a server found down
+before its switch says nothing until the switch was asked. `telling::waiting`
+names the hosts to ask and the scheduler checks them at once, so this takes
+seconds. After `WAIT_AT_MOST` (5 minutes) people are told anyway: rather a
+needless alert than none.
+
+When a cause is over (`root_over_at`), its symptoms count again only after a
+newer check of their own, for the same reason.
+
+What `settle` returns is due to be sent (D1). A problem that was announced
+and then became a symptom, or is in downtime, must not be repeated or
+escalated (D5): check `root_id`, `downtime_at` and `hosts.alerts`.

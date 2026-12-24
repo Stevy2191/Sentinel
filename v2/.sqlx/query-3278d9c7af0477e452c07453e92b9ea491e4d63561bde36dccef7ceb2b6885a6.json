@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO downtime_hosts (downtime_id, host_id, service, starts_at, ends_at)\n         SELECT $1, h, s, to_timestamp($4::BIGINT), to_timestamp($5::BIGINT)\n         FROM unnest($2::bigint[], $3::text[]) AS p(h, s)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8Array",
+        "TextArray",
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "3278d9c7af0477e452c07453e92b9ea491e4d63561bde36dccef7ceb2b6885a6"
+}
