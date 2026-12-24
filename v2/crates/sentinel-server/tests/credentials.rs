@@ -596,3 +596,85 @@ async fn a_credential_is_tried_on_a_device() -> Result<()> {
     );
     Ok(db.drop_db().await?)
 }
+
+/// Before a device is a host: what it is, with the credentials of the
+/// folder it will be in.
+#[tokio::test]
+async fn a_device_says_what_it_is_before_it_is_added() -> Result<()> {
+    use sentinel_simdevice::{Access, Device, serve};
+    const DETECT: &str = "/api/v2/devices/detect";
+    let Some(db) = TestDb::migrated().await? else {
+        return Ok(());
+    };
+    let mut c = Client::new(&db).await?;
+    let sim = Device::from_text(include_str!("../../sentinel-simdevice/devices/cisco.snmprec"))?;
+    let sim = serve("127.0.0.1:0".parse()?, sim, Access::community("site-ro")).await?;
+    let hq = folder(&mut c, "HQ", 1).await?;
+    let annex = folder(&mut c, "Annex", 1).await?;
+    let look = |folder: i64, ids: &[i64]| {
+        Some(
+            json!({"address": "127.0.0.1", "port": sim.addr.port(), "folder_id": folder, "credential_ids": ids}),
+        )
+    };
+    // Nothing to try yet.
+    assert_eq!(
+        c.send("POST", DETECT, look(hq, &[])).await?.status,
+        StatusCode::CONFLICT
+    );
+    let mut made = Vec::new();
+    for (name, community) in [("a-wrong", "wrong"), ("site", "site-ro")] {
+        let new = json!({"name": name, "kind": "snmp_v2c", "community": community, "folders": [hq]});
+        made.push(id(&c.ok("POST", URL, Some(new)).await?));
+    }
+
+    let r = c.ok("POST", DETECT, look(hq, &[])).await?;
+    assert_eq!(r["ok"], true, "{r:#}");
+    assert_eq!(r["credential"]["name"], "site");
+    assert_eq!(r["tried"][0]["name"], "a-wrong");
+    assert_eq!(r["profile"]["id"], "generic");
+    let facts = &r["facts"];
+    assert_eq!(
+        (&facts["vendor"], &facts["model"]),
+        (&json!("Cisco"), &json!("WS-C2960X-24TS-L"))
+    );
+    assert_eq!(
+        (&facts["serial"], &facts["name"]),
+        (&json!("SIMSERIAL002"), &json!("sim-cisco"))
+    );
+    assert!(r["uptime_seconds"].as_i64().is_some_and(|u| u >= 987_654));
+    assert!(r["suggested_name"].is_string());
+
+    // Only where the credential may be used: nothing is sent.
+    let asked = sim.device.requests();
+    let refused = c.send("POST", DETECT, look(annex, &[made[1]])).await?;
+    assert!(
+        refused.body["error"]["fields"]["credential_ids"].is_string(),
+        "{}",
+        refused.body
+    );
+    assert_eq!(
+        c.send("POST", DETECT, look(annex, &[])).await?.status,
+        StatusCode::CONFLICT
+    );
+    assert_eq!(sim.device.requests(), asked);
+    let r = c.ok("POST", DETECT, look(hq, &made[..1])).await?;
+    assert_eq!((&r["ok"], &r["profile"]), (&json!(false), &Value::Null));
+    assert!(r["message"].as_str().is_some_and(|m| m.starts_with("No answer.")));
+    let logged: i64 = sqlx::query_scalar("SELECT count(*) FROM audit_log WHERE action = 'credential.detect'")
+        .fetch_one(db.store.pool())
+        .await?;
+    assert_eq!(logged, 2);
+
+    // A host that was never read.
+    let sw = host(&mut c, "core-sw-01", hq).await?;
+    let known = c.ok("GET", &format!("/api/v2/hosts/{sw}/device"), None).await?;
+    assert_eq!(known, json!({"device": null, "changes": []}));
+    sqlx::query("UPDATE user_roles SET role_id = (SELECT id FROM roles WHERE name = 'Viewer')")
+        .execute(db.store.pool())
+        .await?;
+    assert_eq!(
+        c.send("POST", DETECT, look(hq, &[])).await?.status,
+        StatusCode::FORBIDDEN
+    );
+    Ok(db.drop_db().await?)
+}

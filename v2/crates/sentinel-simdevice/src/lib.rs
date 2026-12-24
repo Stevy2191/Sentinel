@@ -8,6 +8,6 @@ pub mod scrub;
 pub mod serve;
 pub mod snmprec;
 
-pub use async_snmp::ErrorStatus;
+pub use async_snmp::{ErrorStatus, Value};
 pub use device::{Cell, Device, Quirks, Tree};
 pub use serve::{Access, Serving, User, serve};

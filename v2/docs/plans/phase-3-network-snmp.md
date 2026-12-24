@@ -186,7 +186,7 @@ article, loading, empty and error states, and a browser test.
 | ID | Task | Needs | Status |
 | --- | --- | --- | --- |
 | C1 | Device profiles: the file format (YAML, versioned), matching on sysObjectID and sysDescr with the most specific winning, building on each other (generic, vendor, model), and what each offers, recommends and sets as thresholds. The same format must later describe an agent's checks (phase 5) | B4 | done |
-| C2 | Detected facts: vendor, model, OS and version, serial, name, location, contact, uptime; a suggested name from reverse DNS (NetBIOS names and vendors looked up by MAC address come with the phase 4 scan); automatic labels (`vendor:`, `os:`, `model:`), the Role tag when sure and Needs a look when not; new host kinds (network device, UPS, printer) | C1 | todo |
+| C2 | Detected facts: vendor, model, OS and version, serial, name, location, contact, uptime; a suggested name from reverse DNS (NetBIOS names and vendors looked up by MAC address come with the phase 4 scan); automatic labels (`vendor:`, `os:`, `model:`), the Role tag when sure and Needs a look when not; new host kinds (network device, UPS, printer) | C1 | done |
 | C3 | Service discovery: what a device offers now against what is watched; new, gone and changed, every 4 hours; accept, or ignore with a reason; a "services changed" notice; a problem whose sensor is gone closes (#40) | C1 | todo |
 | C4 | Shipped profiles for switches, routers and firewalls: generic; Cisco IOS and IOS-XE (Catalyst 2960, 3850, 4500 and 9300 families, stacks and chassis) and NX-OS; Ubiquiti EdgeSwitch (24 and 48 port, 16 XG) and UniFi switches; FortiGate, from small desktop models to rack models, alone and as a pair; FortiSwitch, on its own and managed by a FortiGate (see Collecting); HP and Aruba. Access points (UniFi) get up or down, uptime and traffic; Wi-Fi clients and channels stay Later. Numeric OIDs for Cisco: its MIB files cannot be shipped. One PR per vendor | C1, E1 | todo |
 | C5 | Hardware inventory: chassis, modules, power supplies, fans and SFPs with part and serial numbers; every change kept with its date ("firmware 17.6.4 to 17.9.3 on Nov 2") | C2 | todo |
@@ -419,3 +419,7 @@ Work follows the suggested answer unless the owner says otherwise.
   [device-profiles.md](../dev/device-profiles.md). Only `generic` ships; C4 and
   E3 add files to `SHIPPED` in `library.rs`. E1 reads what `snmp` describes. The
   file's `Limits` become the state engine's `Thresholds` (B5).
+- **C2 (2026-12-24):** [devices.md](../dev/devices.md#what-a-device-is).
+  Host kinds `network`, `ups` and `printer` (migration 0068) are in the app's
+  list; H2 gives them their form in Add host with `POST /devices/detect`. What a
+  device offers is not in that answer yet: E1 adds it.

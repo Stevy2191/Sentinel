@@ -3,7 +3,7 @@
 import type { Service } from '../service/service'
 import type { ServiceStatus } from '../status/types'
 
-export type HostKind = 'device' | 'website' | 'domain' | 'certificate' | 'port' | 'dns' | 'job'
+export type HostKind = 'device' | 'network' | 'ups' | 'printer' | 'website' | 'domain' | 'certificate' | 'port' | 'dns' | 'job'
 
 /** `site`: open the website. `remote`: SSH and Remote Desktop. */
 export type HostAction = 'check' | 'site' | 'ping' | 'traceroute' | 'remote'
@@ -18,6 +18,9 @@ export interface HostKindDef {
 /** In the order they are offered. */
 export const HOST_KINDS: HostKindDef[] = [
   { kind: 'device', title: 'Device on the network', actions: ['check', 'ping', 'traceroute', 'remote'] },
+  { kind: 'network', title: 'Network device', actions: ['check', 'ping', 'traceroute', 'remote'] },
+  { kind: 'ups', title: 'UPS', actions: ['check', 'ping', 'traceroute', 'remote'] },
+  { kind: 'printer', title: 'Printer', actions: ['check', 'ping', 'traceroute'] },
   { kind: 'website', title: 'Website', actions: ['check', 'site', 'ping', 'traceroute'] },
   { kind: 'domain', title: 'Domain name', actions: ['check'] },
   { kind: 'certificate', title: 'Certificate', actions: ['check', 'ping', 'traceroute'] },
@@ -41,7 +44,10 @@ export function actionsOf(host: { kind: HostKind; check_mode: string }, services
 /** Settings that only mean something for a device. */
 const DEVICE_SETTINGS = ['agent.report_interval_seconds', 'web.link', 'snmp.credentials', 'snmp.port']
 
-export const settingFits = (kind: HostKind, key: string) => kind === 'device' || !DEVICE_SETTINGS.includes(key)
+/** Something with an address of its own, and not only a service. */
+export const isDevice = (kind: HostKind) => kind === 'device' || kind === 'network' || kind === 'ups' || kind === 'printer'
+
+export const settingFits = (kind: HostKind, key: string) => isDevice(kind) || !DEVICE_SETTINGS.includes(key)
 
 /** The page a website host is about: that of its first web check. */
 export function siteUrl(host: { address: string | null; dns_name: string | null }, services: Array<Pick<Service, 'kind' | 'params'>>): string | null {
