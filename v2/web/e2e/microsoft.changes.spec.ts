@@ -52,7 +52,8 @@ test('an administrator sets up Microsoft and says who gets in', async ({ page })
   // Trying it goes to Microsoft with what was saved.
   let asked = new URL('http://nowhere.invalid')
   await page.route('https://login.microsoftonline.com/**', (r) => {
-    asked = new URL(r.request().url())
+    // Not the browser's own request for the page's icon.
+    if (r.request().isNavigationRequest()) asked = new URL(r.request().url())
     return r.fulfill({ contentType: 'text/html', body: '<h1>Microsoft</h1>' })
   })
   await page.route('**/api/v2/auth/microsoft/test', (r) => r.fulfill({ json: { url: `https://login.microsoftonline.com/${TENANT}/oauth2/v2.0/authorize?client_id=${CLIENT}` } }))
