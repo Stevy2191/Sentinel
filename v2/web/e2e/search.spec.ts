@@ -50,6 +50,8 @@ test('the overview shows what is wrong and leads there', async ({ page }) => {
   // Acknowledged: somebody is on it.
   await expect(active).not.toContainText('Certificate')
   await expect(page.getByRole('list', { name: 'Open problems over time' }).getByRole('listitem')).toHaveCount(24)
+  // People were told of the worst ones.
+  await expect(page.getByRole('list', { name: 'Open problems over time' })).toContainText(/\d+ alerts? sent/)
   await expect(page.getByRole('table', { name: 'Noisiest checks' }).getByRole('row').nth(1)).toContainText('core-sw-01: SSH')
   await expect(page.getByRole('table', { name: 'Availability' })).toContainText('Network')
   await expect(page.getByRole('heading', { name: 'Sentinel server health' })).toBeVisible()

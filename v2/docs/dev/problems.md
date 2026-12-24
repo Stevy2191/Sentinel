@@ -73,15 +73,14 @@ on the host.
 
 `web/src/pages/Problems.tsx` and `web/src/problems/`. The list hides
 suppressed problems and symptoms until asked, and so do the counts in the top
-bar. The acknowledge dialog does not offer
-`stop_escalation` yet: there is no escalation before D5.
+bar.
 
 `ProblemDetail.tsx` is one layout for every problem. `eventTitle` words the
 timeline; a kind it does not know shows its own name, so a new kind works
 before the page knows it. `CheckGraphs` takes `trouble` to color the time it
 lasted, and starts at the shortest span that shows the beginning
-(`graphHours`). Still to come: the alerts sent and the next escalation step
-(D5), the runbook (F4) and planning downtime (E4).
+(`graphHours`). The Status card says who is told next
+(`problems/alerts.ts`).
 
 ## The Overview
 
@@ -90,7 +89,8 @@ the page except the list of problems, for the folders in scope. Availability
 is worked out per host with multiranges: watched is the last 30 days since
 the host was added, less its downtime; down is what its own problems cover
 of that. A host behind one that is down is not down. The groups are summed
-in Rust, because categories are inherited tags. Active problems
+in Rust, because categories are inherited tags. The dots over the
+bars are the messages that were sent, without tests; a digest is one. Active problems
 leaves out symptoms and what is in downtime. Business services join the
 top line in phase 8.
 
