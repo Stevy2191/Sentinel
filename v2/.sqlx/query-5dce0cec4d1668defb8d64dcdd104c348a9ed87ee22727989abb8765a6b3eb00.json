@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE help_articles SET title = $2, body = $3, updated_by = $4, updated_at = now() WHERE slug = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "5dce0cec4d1668defb8d64dcdd104c348a9ed87ee22727989abb8765a6b3eb00"
+}

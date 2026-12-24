@@ -7,7 +7,7 @@ export interface SettingDef {
   /** What it does, in a sentence. */
   about: string
   /** Seconds and counts are numbers. */
-  kind: 'seconds' | 'count' | 'time_zone' | 'link'
+  kind: 'seconds' | 'count' | 'time_zone' | 'link' | 'runbook'
   min?: number
   max?: number
 }
@@ -19,6 +19,7 @@ export const SETTINGS: SettingDef[] = [
   { key: 'agent.report_interval_seconds', name: 'Agent reports every', about: 'How often the Sentinel agent sends its values.', kind: 'seconds', min: 10, max: 3_600 },
   { key: 'time_zone', name: 'Time zone', about: 'Such as America/Chicago.', kind: 'time_zone' },
   { key: 'web.link', name: 'Device web page', about: 'Where the address links to. {address} is the host’s address, {dns_name} its DNS name. Leave it empty for no link.', kind: 'link' },
+  { key: 'help.runbook', name: 'Runbook', about: 'The article of your own that problems link to.', kind: 'runbook' },
 ]
 
 /** A setting's name; the key itself for one this page does not know. */

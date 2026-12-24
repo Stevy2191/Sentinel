@@ -6,7 +6,7 @@ Click a problem in [the list](problems.md), or on a host's page, to open it.
 
 | Part | What is in it |
 | --- | --- |
-| What happened | The host and service, what the check said, and its limits or the [trigger](triggers.md). The host's links and notes are here too |
+| What happened | The host and service, what the check said, and its limits or the [trigger](triggers.md). The host's links and notes are here too, and the [runbook](your-own-articles.md) if there is one |
 | Status | When it started, how long it has lasted, who is on it, its ticket, and how often it came back in the last 7 days |
 | Quick actions | Check now, ping and the other actions of the host's own page |
 | Graph | What the check measured. The red part is while the problem lasted |

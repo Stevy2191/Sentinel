@@ -17,6 +17,8 @@ import { LIVE } from '../live/live'
 import { ActionDialog } from '../problems/ActionDialog'
 import { useEvents } from '../problems/events'
 import { Facts } from '../problems/Facts'
+import { helpPath } from '../help/data'
+import type { ServiceRunbook } from '../help/own'
 import { HostName } from '../problems/HostName'
 import { OtherProblems } from '../problems/OtherProblems'
 import { fullTitle, graphHours, type Problem, type ProblemAction } from '../problems/problems'
@@ -136,6 +138,7 @@ function WhatHappened({ problem: p, host, service }: { problem: Problem; host: H
     enabled: p.trigger !== '' && !p.host_deleted,
     meta: LIVE,
   })
+  const runbook = useQuery({ queryKey: ['problem', p.id, 'runbook'], queryFn: ({ signal }) => api<ServiceRunbook>('GET', `/problems/${p.id}/runbook`, undefined, signal) }).data?.runbook
   const trigger = triggers.data?.find((t) => t.id === p.trigger_id)
   const address = host && [host.address, host.dns_name].filter((a) => a && a !== host.name).join(' · ')
   return (
@@ -166,6 +169,14 @@ function WhatHappened({ problem: p, host, service }: { problem: Problem; host: H
           ['Trigger', p.trigger && (trigger ? <code className="font-mono text-xs">{trigger.expression}</code> : triggers.isPending ? '…' : `${p.trigger} (removed since)`)],
           ['Host check', !p.service && !p.trigger && host && hostCheckText(host)],
           ['Limits', !p.trigger && service && limitText(service)],
+          [
+            'Runbook',
+            runbook && (
+              <Link to={helpPath(runbook.slug)} className="text-brand hover:underline">
+                {runbook.title}
+              </Link>
+            ),
+          ],
           [
             'Links',
             host && host.links.length > 0 && (

@@ -13,6 +13,7 @@ pub mod dependencies;
 pub mod downtime;
 pub mod folders;
 pub mod health;
+pub mod help;
 pub mod host_groups;
 pub mod hosts;
 pub mod ingest;

@@ -190,6 +190,8 @@ const NO_RETENTION: &[(&str, &str)] = &[
         "one small row per deleted host that had problems; problems are kept",
     ),
     ("host_settings", "configuration"),
+    ("help_articles", "configuration"),
+    ("help_images", "removed when no article shows them"),
     ("services", "configuration"),
     ("triggers", "configuration"),
     ("trigger_state", "one row per trigger"),

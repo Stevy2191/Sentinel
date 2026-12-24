@@ -5,6 +5,7 @@ import { FormError } from '../feedback/FormError'
 import { Button, Modal, Select, TextInput } from '../ui'
 import { parseLabels } from './labels'
 import { folderPath, useFolders, useTagGroups } from './queries'
+import { SettingField } from './SettingDialog'
 import { SETTINGS, parseSetting, settingName } from './settings'
 
 interface BulkResult {
@@ -170,7 +171,8 @@ export function BulkEditDialog({ hosts, onClose, onDone }: BulkEditDialogProps) 
                     { value: 'inherit', label: 'Inherit from the folder or a rule' },
                   ]}
                 />
-                {mode === 'set' && (
+                {mode === 'set' && def.kind === 'runbook' && <SettingField def={def} value={value} onChange={setValue} />}
+                {mode === 'set' && def.kind !== 'runbook' && (
                   <TextInput
                     label={def.kind === 'seconds' ? 'Seconds' : def.name}
                     type={def.kind === 'seconds' || def.kind === 'count' ? 'number' : 'text'}

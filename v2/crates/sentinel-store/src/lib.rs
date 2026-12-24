@@ -17,6 +17,7 @@ pub mod downtimes;
 pub mod first_run;
 pub mod folders;
 pub mod health;
+pub mod help;
 pub mod history;
 pub mod host_groups;
 pub mod host_parents;
