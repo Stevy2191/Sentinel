@@ -165,9 +165,12 @@ async fn sentinel_monitors_itself() -> Result<()> {
         .execute(db.store.pool())
         .await?;
     for _ in 0..2 {
-        sqlx::raw_sql(include_str!("../../../migrations/0030_server_machine.sql"))
-            .execute(db.store.pool())
-            .await?;
+        for sql in [
+            include_str!("../../../migrations/0030_server_machine.sql"),
+            include_str!("../../../migrations/0064_server_cpu.sql"),
+        ] {
+            sqlx::raw_sql(sql).execute(db.store.pool()).await?;
+        }
     }
     let upgraded: Vec<Row> = sqlx::query_as(of_host)
         .bind(id)
@@ -319,7 +322,7 @@ async fn sentinel_monitors_itself() -> Result<()> {
     // System health: needs Manage settings (the test user is an admin).
     let h = c.ok("GET", "/api/v2/system/health", None).await?;
     assert_eq!(h["host_id"], id, "{h}");
-    assert_eq!(h["monitored"]["triggers"], 7, "{h}");
+    assert_eq!(h["monitored"]["triggers"], 8, "{h}");
     #[cfg(target_os = "linux")]
     assert!(h["machine"]["disk"]["total_bytes"].as_u64() > Some(0), "{h}");
     let past = c.ok("GET", "/api/v2/system/health/history", None).await?;

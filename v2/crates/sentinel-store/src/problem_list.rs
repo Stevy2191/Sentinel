@@ -55,6 +55,8 @@ pub enum Sort {
     Host,
     /// How long it has lasted.
     Duration,
+    /// When it ended; open ones last.
+    Closed,
 }
 
 /// A problem in a list.
@@ -138,6 +140,8 @@ pub struct Row {
     pub ticket_url: Option<String>,
     /// It is over, and its ticket waits for someone to say what fixed it.
     pub needs_fix: bool,
+    /// What fixed it: the newest comment that says so.
+    pub fix: Option<String>,
     /// Comments people left.
     pub comments: i64,
 }
@@ -223,6 +227,7 @@ pub async fn page(
         Sort::Opened => format!("p.opened_at {dir}, p.id {dir}"),
         Sort::Host => format!("lower(h.name) {dir}, p.service, p.opened_at DESC, p.id DESC"),
         Sort::Duration => format!("{seconds} {dir}, p.id DESC"),
+        Sort::Closed => format!("p.closed_at {dir} NULLS LAST, p.id {dir}"),
     };
     let needs_fix = needs_fix!();
     // Only fixed text goes into the statement; values are bound. The page is
@@ -255,6 +260,8 @@ pub async fn page(
                     THEN (SELECT count(*) FROM hosts_cut_off_by(p.host_id)) ELSE 0 END AS hosts_cut_off,
                p.downtime_id IS NOT NULL AS opened_in_downtime, p.ticket, p.ticket_url,
                {needs_fix} AS needs_fix,
+               (SELECT e.text FROM problem_events e WHERE e.problem_id = p.id AND e.kind = 'comment'
+                  AND e.detail -> 'fixed' = 'true' ORDER BY e.id DESC LIMIT 1) AS fix,
                (SELECT count(*) FROM problem_events e WHERE e.problem_id = p.id AND e.kind = 'comment') AS comments
         FROM page JOIN problems p ON p.id = page.id
         LEFT JOIN triggers t ON p.trigger <> '' AND t.host_id = p.host_id AND t.name = p.trigger

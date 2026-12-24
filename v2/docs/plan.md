@@ -224,7 +224,7 @@ Every page has a mockup, and the owner reviewed and locked them all on 2026-12-1
 
 | Group | Page | Route | Purpose |
 | --- | --- | --- | --- |
-| Monitor | Overview | `/` | Business-service verdict with hosts and services totals, Active problems, problems in the last 24 h, noisiest checks, Sentinel server health, then customizable widgets |
+| Monitor | Overview | `/` | Business-service verdict with hosts and services totals, Active problems, problems in the last 24 h, noisiest checks, availability, planned downtime, recently fixed, then customizable widgets |
 | Monitor | Problems | `/problems` | Open and recent problems and situations; filter, bulk acknowledge, schedule downtime |
 | Monitor | Problem detail | `/problems/:id` | Cause, value graph around the start, timeline, actions run, dependents suppressed, ack and comments |
 | Monitor | Hosts | `/hosts` | Every host in one table; filters by site, folder, tag, state, type; group by site |

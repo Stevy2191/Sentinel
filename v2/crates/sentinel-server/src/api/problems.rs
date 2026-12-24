@@ -95,7 +95,7 @@ pub struct ProblemParams {
     /// Closed ones only if they were open in the last this many hours.
     pub hours: Option<i32>,
     /// `severity` (default: open first, worst first, then the newest),
-    /// `opened`, `host` or `duration`.
+    /// `opened`, `host`, `duration` or `closed` (when it ended).
     pub sort: Option<String>,
     /// `asc` (default) or `desc`.
     #[param(inline)]
@@ -180,6 +180,8 @@ pub struct ProblemView {
     /// It is over, but its ticket stays open until someone says what fixed
     /// it: a comment with `fixed`.
     pub needs_fix: bool,
+    /// What fixed it, as a person wrote (untrusted text).
+    pub fix: Option<String>,
     /// Comments people left.
     pub comments: i64,
     /// Its trigger allows closing it by hand.
@@ -304,6 +306,7 @@ impl From<Row> for ProblemView {
                 url: r.ticket_url,
             }),
             needs_fix: r.needs_fix,
+            fix: r.fix,
             comments: r.comments,
             manual_close: r.manual_close,
         }
@@ -403,7 +406,7 @@ impl ProblemParams {
         match &self.sort {
             None => Ok(Sort::Severity),
             Some(s) => serde_json::from_value(Value::String(s.clone()))
-                .map_err(|_| bad("sort must be one of severity, opened, host, duration.")),
+                .map_err(|_| bad("sort must be one of severity, opened, host, duration, closed.")),
         }
     }
 

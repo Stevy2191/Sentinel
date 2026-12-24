@@ -23,9 +23,17 @@ right?
   (see [Tags and labels](tags-and-labels.md)) or site.
   [Scheduled downtime](downtime.md) does not count, and neither does the time
   before a host was added.
-- **Sentinel server health** shows how the server itself is doing, to those
-  who may manage the settings. More is on
-  [System health](system-health.md).
+- **Planned downtime** is the [downtime](downtime.md) that goes on now and
+  what comes next. A recurring one shows its next time.
+- **Recently fixed** are the last 50 problems that ended, with what fixed
+  them if someone wrote it down (**This fixed it** on a comment), or else
+  how they ended. Those marked **Needs a fix note** still have a
+  [ticket](zoho-desk.md) that waits for it. Problems that began in a planned
+  downtime are left out.
+
+How the Sentinel server itself is doing is on
+[System health](system-health.md). When it struggles, that is a problem
+like any other.
 
 It updates by itself (see
 [Lists and live updates](lists-and-live-updates.md#live-updates)). To open

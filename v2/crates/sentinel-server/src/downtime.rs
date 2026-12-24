@@ -326,6 +326,14 @@ impl Known {
     }
 }
 
+/// A folder and everything below it.
+async fn below(conn: &mut PgConnection, folder: Option<i64>) -> Result<Option<Vec<i64>>, StoreError> {
+    match folder {
+        Some(id) => Ok(Some(sentinel_store::roles::subtree_ids(conn, &[id]).await?)),
+        None => Ok(None),
+    }
+}
+
 /// Hosts of the services that downtimes name.
 async fn service_hosts(
     conn: &mut PgConnection,
@@ -568,15 +576,20 @@ pub struct Downtimes<'a> {
 }
 
 impl Downtimes<'_> {
-    /// One page of downtimes, and how many match.
+    /// One page of downtimes, and how many match; only those for something
+    /// in `folder` or below it, if one is given.
     pub async fn list(
         &self,
         f: &Filter<'_>,
+        folder: Option<i64>,
         limit: i64,
         offset: i64,
     ) -> Result<(Vec<DowntimeView>, i64), DowntimeError> {
         let mut conn = self.store.pool().acquire().await?;
-        let scope = self.scope();
+        let scope = match (self.scope(), below(&mut conn, folder).await?) {
+            (Some(mine), Some(there)) => Some(mine.into_iter().filter(|f| there.contains(f)).collect()),
+            (mine, there) => mine.or(there),
+        };
         let f = Filter {
             scope: scope.as_deref(),
             ..f.clone()
@@ -591,7 +604,7 @@ impl Downtimes<'_> {
             id: Some(id),
             ..Filter::default()
         };
-        let (mut rows, _) = self.list(&f, 1, 0).await?;
+        let (mut rows, _) = self.list(&f, None, 1, 0).await?;
         rows.pop().ok_or(DowntimeError::NotFound)
     }
 

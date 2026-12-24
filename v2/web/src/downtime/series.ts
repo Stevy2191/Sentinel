@@ -93,6 +93,24 @@ export function matches(s: Series, q: string): boolean {
   return [s.reason, s.by, ...s.targets.map((t) => t.name)].some((x) => x.toLowerCase().includes(text))
 }
 
+/** A downtime that goes on or comes next. */
+export interface Ahead {
+  key: string
+  now: boolean
+  starts_at: string
+  ends_at: string
+  of: Downtime | Series
+}
+
+/** What goes on, then what comes next, the soonest first. A recurring one is
+ * there with its next time only. */
+export function ahead(downtimes: Downtime[], series: Series[]): Ahead[] {
+  const single = downtimes.map((of): Ahead => ({ key: `one-${of.id}`, now: of.state === 'active', starts_at: of.starts_at, ends_at: of.ends_at, of }))
+  const recurring = series.flatMap((of): Ahead[] => (of.next ? [{ key: `series-${of.id}`, now: false, starts_at: of.next.starts_at, ends_at: of.next.ends_at, of }] : []))
+  const next = [...single.filter((a) => !a.now), ...recurring]
+  return [...single.filter((a) => a.now), ...next.sort((a, b) => Date.parse(a.starts_at) - Date.parse(b.starts_at))]
+}
+
 /** Which rows of a list that has `first` rows before the server's own. */
 export function split(page: number, size: number, first: number): { mine: [number, number]; offset: number; limit: number } {
   const start = (page - 1) * size
