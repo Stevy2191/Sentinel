@@ -10,7 +10,8 @@ right?
   acknowledged, the worst first. Click one for everything about it, or press
   **Ack** to say that you are on it.
 - **Open problems** shows how many there were at a time. The colors tell how
-  bad they were. Rest the pointer on a bar for the numbers.
+  bad they were. A dot means that alerts were sent. Rest the
+  pointer on a bar for the numbers.
 - **Noisiest** are the checks that raised the most problems in 7 days: fix
   them, or give them other [thresholds](thresholds-and-settings.md).
 - **Availability** is how much of the time hosts were up, for each category

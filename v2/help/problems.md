@@ -59,7 +59,8 @@ are on it; the list then shows your name. **More** has the rest:
 
 An acknowledgement lasts until the problem is over. Untick **Until the
 problem is over** if you want it to end as soon as the state changes, such
-as from warning to critical.
+as from warning to critical. Untick **Stop further alerts** if repeats and
+later steps should go on until it is solved.
 
 You can do this to many problems at once. Those it does not fit are left
 alone, and Sentinel says why.

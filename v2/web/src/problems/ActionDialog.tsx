@@ -39,6 +39,7 @@ export function ActionDialog({ action, ids, problem, name, onClose, onDone }: Ac
   const zone = useTimeZone()
   const [note, setNote] = useState('')
   const [sticky, setSticky] = useState(true)
+  const [stop, setStop] = useState(true)
   const [severity, setSeverity] = useState<string>(problem?.severity ?? 'warning')
   const [quiet, setQuiet] = useState('4')
   const [until, setUntil] = useState('')
@@ -51,7 +52,7 @@ export function ActionDialog({ action, ids, problem, name, onClose, onDone }: Ac
   const more = (): object => {
     switch (action) {
       case 'acknowledge':
-        return { sticky }
+        return { sticky, stop_escalation: stop }
       case 'comment':
         return { fixed }
       case 'severity':
@@ -133,7 +134,10 @@ export function ActionDialog({ action, ids, problem, name, onClose, onDone }: Ac
         </Field>
         {action === 'comment' && <Checkbox label="This fixed it" checked={fixed} onChange={(e) => setFixed(e.target.checked)} />}
         {action === 'acknowledge' && (
-          <Checkbox label="Until the problem is over" checked={sticky} onChange={(e) => setSticky(e.target.checked)} help="Otherwise only until its state changes, such as from warning to critical." />
+          <>
+            <Checkbox label="Until the problem is over" checked={sticky} onChange={(e) => setSticky(e.target.checked)} help="Otherwise only until its state changes, such as from warning to critical." />
+            <Checkbox label="Stop further alerts" checked={stop} onChange={(e) => setStop(e.target.checked)} help="Otherwise repeats and later steps go on." />
+          </>
         )}
         <FormError error={save.error} shown={['note', 'severity', 'until', 'ticket', 'url']} />
       </form>

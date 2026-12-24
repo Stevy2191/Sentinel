@@ -100,6 +100,38 @@ pub async fn trend(
         .await?)
 }
 
+/// Alerts sent in each of the steps of [`trend`], oldest first. Those that
+/// went out as one message count once; tests do not count.
+pub async fn alerts(
+    conn: &mut PgConnection,
+    reach: Reach<'_>,
+    hours: i32,
+    step: i32,
+) -> Result<Vec<i64>, StoreError> {
+    // A message is retried for hours at most, so one made two days earlier
+    // is not in it.
+    let sql = format!(
+        "WITH {PLACES}, sent AS (
+            SELECT coalesce(h.batch_id, h.id) AS message, h.finished_at FROM notifications h
+            WHERE h.state = 'sent' AND h.kind <> 'test'
+              AND h.created_at > now() - make_interval(hours => $3 + 48)
+              AND h.finished_at > now() - make_interval(hours => $3) AND {IN_REACH}
+        )
+        SELECT count(DISTINCT s.message)
+        FROM (SELECT now() - make_interval(hours => n) AS at
+              FROM generate_series($4, $3, $4) AS n) t
+        LEFT JOIN sent s ON s.finished_at > t.at AND s.finished_at <= t.at + make_interval(hours => $4)
+        GROUP BY t.at ORDER BY t.at"
+    );
+    Ok(sqlx::query_scalar(AssertSqlSafe(sql))
+        .bind(reach.scope)
+        .bind(reach.folder_id)
+        .bind(hours)
+        .bind(step)
+        .fetch_all(&mut *conn)
+        .await?)
+}
+
 /// A check that raised problems.
 #[derive(Debug, Clone, FromRow)]
 pub struct Noisy {

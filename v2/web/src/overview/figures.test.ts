@@ -11,7 +11,7 @@ describe('overview', () => {
   })
 
   it('adds up a layer', () => {
-    expect(layer({ at: '', problems: { disaster: 1, high: 2, warning: 4 } }, ['disaster', 'high'])).toBe(3)
+    expect(layer({ at: '', alerts: 0, problems: { disaster: 1, high: 2, warning: 4 } }, ['disaster', 'high'])).toBe(3)
   })
 
   it('never rounds up to 100', () => {

@@ -53,6 +53,8 @@ pub struct TrendStep {
     pub at: String,
     /// Problems open at some time in it, per severity.
     pub problems: BTreeMap<String, i64>,
+    /// Alerts sent in it.
+    pub alerts: i64,
 }
 
 /// A check that raised problems.
@@ -173,11 +175,18 @@ pub async fn read(
             trend.push(TrendStep {
                 at: bar.at,
                 problems: BTreeMap::new(),
+                alerts: 0,
             });
         }
         if let (Some(t), Some(severity)) = (trend.last_mut(), bar.severity) {
             t.problems.insert(severity, bar.problems);
         }
+    }
+    let alerts = overview::alerts(&mut conn, reach, hours, step)
+        .await
+        .map_err(ApiError::internal)?;
+    for (t, n) in trend.iter_mut().zip(alerts) {
+        t.alerts = n;
     }
     let noisiest = overview::noisiest(&mut conn, reach, NOISIEST)
         .await

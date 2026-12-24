@@ -85,7 +85,8 @@ test('hosts and checks come over from Nagios after a look', async ({ page }) => 
   const dialog = page.getByRole('dialog')
   await expect(dialog).toContainText('2 new hosts and 2 new checks')
   await dialog.getByRole('button', { name: 'Import', exact: true }).click()
-  await expect(page.getByText('Load on moved-web-01')).toBeVisible()
+  // The whole page, so that a failure prints why it was refused.
+  await expect(page.locator('body')).toContainText('Load on moved-web-01')
   await page.getByRole('link', { name: 'Open Hosts' }).click()
   await page.goto('/hosts?q=moved-')
   await expect(page.getByRole('link', { name: 'moved-web-01' })).toBeVisible()

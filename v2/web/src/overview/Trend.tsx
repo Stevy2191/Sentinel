@@ -16,13 +16,15 @@ interface TrendProps {
   onHours: (hours: number) => void
 }
 
-/** How many problems were open, one bar for each hour, 6 hours or day. */
+/** How many problems were open, one bar for each hour, 6 hours or day, with
+ * a dot where people were told. */
 export function Trend({ steps, hours, onHours }: TrendProps) {
   const zone = useTimeZone()
   const when = (at: string) => formatTime(new Date(at), zone, hours === 24 ? 'clock' : hours === 168 ? 'short' : 'monthday')
   const ticks = yTicks(0, Math.max(4, ...steps.map((s) => total(s.problems)))).filter(Number.isInteger)
   const top = ticks.at(-1) ?? 1
   const shown = LAYERS.filter((l) => steps.some((s) => layer(s, l.of) > 0))
+  const told = steps.some((s) => s.alerts > 0)
   return (
     <Card
       title="Open problems"
@@ -53,13 +55,14 @@ export function Trend({ steps, hours, onHours }: TrendProps) {
         <ol aria-label="Open problems over time" className="absolute inset-0 flex items-end">
           {steps.map((s) => {
             const parts = LAYERS.map((l) => ({ ...l, n: layer(s, l.of) })).filter((l) => l.n > 0)
-            const text = `${when(s.at)}: ${parts.map((l) => `${l.n} ${l.name}`).join(', ') || 'none'}`
+            const text = `${when(s.at)}: ${parts.map((l) => `${l.n} ${l.name}`).join(', ') || 'none'}${s.alerts > 0 ? `; ${s.alerts} ${s.alerts === 1 ? 'alert' : 'alerts'} sent` : ''}`
             return (
-              <li key={s.at} title={text} className="flex h-full min-w-0 flex-1 flex-col-reverse gap-px px-px hover:bg-raised/60 sm:px-0.5">
+              <li key={s.at} title={text} className="relative flex h-full min-w-0 flex-1 flex-col-reverse gap-px px-px hover:bg-raised/60 sm:px-0.5">
                 <span className="sr-only">{text}</span>
                 {parts.map((l) => (
                   <span key={l.name} aria-hidden className={l.bar} style={{ height: `${(100 * l.n) / top}%` }} />
                 ))}
+                {s.alerts > 0 && <span aria-hidden className="absolute left-1/2 h-1.5 w-1.5 -translate-x-1/2 rounded-full bg-fg" style={{ bottom: `calc(${(100 * total(s.problems)) / top}% + 5px)` }} />}
               </li>
             )
           })}
@@ -70,7 +73,7 @@ export function Trend({ steps, hours, onHours }: TrendProps) {
         <span>{steps[steps.length >> 1] && when(steps[steps.length >> 1]?.at ?? '')}</span>
         <span>now</span>
       </div>
-      {shown.length > 0 && (
+      {(shown.length > 0 || told) && (
         <p aria-hidden className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-sm text-muted">
           {shown.map((l) => (
             <span key={l.name} className="flex items-center gap-1.5">
@@ -78,6 +81,12 @@ export function Trend({ steps, hours, onHours }: TrendProps) {
               {l.name}
             </span>
           ))}
+          {told && (
+            <span className="flex items-center gap-1.5">
+              <span className="h-1.5 w-1.5 rounded-full bg-fg" />
+              alerts sent
+            </span>
+          )}
         </p>
       )}
     </Card>

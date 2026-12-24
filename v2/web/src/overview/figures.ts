@@ -13,6 +13,8 @@ export interface Figures {
 export interface TrendStep {
   at: string
   problems: Partial<Record<Severity, number>>
+  /** Alerts sent in it. */
+  alerts: number
 }
 
 export interface Availability {

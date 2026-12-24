@@ -494,8 +494,28 @@ async fn the_overview_counts_what_the_caller_sees() -> Result<()> {
     .bind(sw)
     .execute(&pool)
     .await?;
+    // Two of these went out as one message.
+    sqlx::query(
+        "INSERT INTO notifications (created_at, finished_at, state, kind, batch_id, folder_id, recipient, channel_kind, channel, address, subject, body)
+         SELECT now() - a, now() - a, st, k, b, $1, 'Alex', 'email', 'Email', 'alex@example.org', 'S', 'B' FROM (VALUES
+            (INTERVAL '10 minutes', 'sent', 'problem', 900), (INTERVAL '10 minutes', 'sent', 'problem', 900),
+            (INTERVAL '9 minutes', 'sent', 'repeat', NULL), (INTERVAL '9 minutes', 'sent', 'test', NULL),
+            (INTERVAL '9 minutes', 'failed', 'problem', NULL), (INTERVAL '330 minutes', 'sent', 'problem', NULL)) AS v(a, st, k, b)",
+    )
+    .bind(annex)
+    .execute(&pool)
+    .await?;
     let o = c.ok("GET", "/api/v2/overview", None).await?;
     assert_eq!(o["hosts"], json!({"none": 1, "pending": 2}), "{o}");
+    assert_eq!(
+        (
+            &o["trend"][23]["alerts"],
+            &o["trend"][18]["alerts"],
+            &o["trend"][10]["alerts"]
+        ),
+        (&json!(2), &json!(1), &json!(0)),
+        "{o}"
+    );
     let trend = o["trend"].as_array().cloned().unwrap_or_default();
     assert_eq!(trend.len(), 24);
     assert_eq!(trend[23]["problems"], json!({"warning": 1}), "{o}");
@@ -557,6 +577,7 @@ async fn the_overview_counts_what_the_caller_sees() -> Result<()> {
         (&json!({}), &json!([])),
         "{none}"
     );
+    assert_eq!(none["trend"][23]["alerts"], 0, "{none}");
     Ok(db.drop_db().await?)
 }
 
