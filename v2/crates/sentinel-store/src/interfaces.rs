@@ -1,5 +1,5 @@
 //! Ports of devices (migration 0067). A port keeps its id when its number
-//! changes. Which port is which is decided in `sentinel_server::devices`;
+//! changes. Which port is which is decided in `sentinel_server::devices::ports`;
 //! this module only keeps it. Developer notes: `v2/docs/dev/devices.md`.
 
 use sqlx::PgConnection;
@@ -100,9 +100,9 @@ pub async fn release(conn: &mut PgConnection, ids: &[i64], at: i64) -> Result<()
 pub async fn add(conn: &mut PgConnection, host: i64, s: &Seen, at: i64) -> Result<i64, StoreError> {
     let id = sqlx::query_scalar!(
         "INSERT INTO interfaces (host_id, key, name, long_name, description, mac, if_index, if_type, speed_bps,
-                                 admin_status, oper_status, first_seen, last_seen)
+                                 admin_status, oper_status, first_seen)
          VALUES ($1, $2, $3, $4, $5, $6::TEXT::MACADDR, $7, $8, $9, $10, $11,
-                 to_timestamp($12::BIGINT), to_timestamp($12::BIGINT))
+                 to_timestamp($12::BIGINT))
          RETURNING id",
         host,
         s.key,
@@ -134,8 +134,7 @@ pub async fn change(
 ) -> Result<(), StoreError> {
     sqlx::query!(
         "UPDATE interfaces SET key = $2, name = $3, long_name = $4, description = $5, mac = $6::TEXT::MACADDR,
-                if_index = $7, if_type = $8, speed_bps = $9, admin_status = $10, oper_status = $11,
-                last_seen = to_timestamp($12::BIGINT), gone_at = NULL
+                if_index = $7, if_type = $8, speed_bps = $9, admin_status = $10, oper_status = $11, gone_at = NULL
          WHERE id = $1",
         id,
         s.key,
@@ -147,8 +146,7 @@ pub async fn change(
         s.if_type,
         s.speed_bps,
         s.admin_status,
-        s.oper_status,
-        at
+        s.oper_status
     )
     .execute(&mut *conn)
     .await?;

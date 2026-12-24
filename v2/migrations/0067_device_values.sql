@@ -28,7 +28,6 @@ CREATE TABLE interfaces (
                  CHECK (oper_status IS NOT NULL AND oper_status IN
                     ('up', 'down', 'testing', 'unknown', 'dormant', 'not_present', 'lower_layer_down')),
     first_seen   TIMESTAMPTZ NOT NULL DEFAULT now(),
-    last_seen    TIMESTAMPTZ NOT NULL DEFAULT now(),
     gone_at      TIMESTAMPTZ,
     UNIQUE (host_id, key),
     CHECK ((gone_at IS NULL) = (if_index IS NOT NULL))
@@ -81,7 +80,7 @@ CREATE TABLE host_inventory (
 );
 
 -- One row for each fact that changed. `field` is '' when the item itself
--- came (`after` is '') or went.
+-- came (no `before`) or went (no `after`).
 CREATE TABLE host_inventory_changes (
     id      BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     host_id BIGINT NOT NULL REFERENCES hosts (id) ON DELETE CASCADE,

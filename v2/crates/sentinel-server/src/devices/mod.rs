@@ -10,6 +10,7 @@
 //!
 //! [`CheckId::Device`]: crate::scheduler::CheckId::Device
 
+pub mod ports;
 pub mod values;
 
 use std::collections::HashMap;

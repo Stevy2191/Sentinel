@@ -99,13 +99,16 @@ every host.
 | `ticket_jobs`, `ticket_comments` | What the desk still has to hear; which of its comments were read | The database itself queues events, except those from the desk |
 | `credentials`, `credential_places` | Sign-ins for devices, and the folders and host groups each may be used in ([credentials.md](credentials.md)) | Secrets are sealed. Which ones a host tries is the setting `snmp.credentials` (ids) |
 | `snmp_devices` | The credential a device accepted last ([devices.md](devices.md)) | One row per host; goes with it |
+| `interfaces`, `interface_numbers` | Ports of devices, and which number each had when ([devices.md](devices.md#what-is-kept)) | Ids never change; a port that is gone stays |
+| `device_values` | Every value read from a device, as it is now | Unlogged: empty after a crash until the next polls |
+| `host_inventory`, `host_inventory_changes` | Hardware, serials and versions, and each change with its date | Changes are kept for as long as the host |
 | `webhooks`, `webhook_deliveries` | Other systems that get events, and their outbox and log in one ([webhooks.md](webhooks.md)) | The database itself queues events, in the transaction that makes them |
 
 ### Metrics
 
 | Table | Holds | Worth knowing |
 | --- | --- | --- |
-| `series` | What is measured: `(host_id, service, metric, instance)`, with its kind and unit | |
+| `series` | What is measured: `(host_id, service, metric, instance)`, with its kind and unit | The service `@device` is the device itself, whatever checks it has |
 | `metrics` | The points, a number or a text each. Hypertable, one chunk per day | No foreign key to `series`: points of a deleted series age out |
 | `metrics_5m`, `metrics_1h`, `metrics_1d` | Averages, minimums and maximums. Continuous aggregates, not tables | Read through `metrics::read`, which picks the right one with `Resolution::for_span` |
 

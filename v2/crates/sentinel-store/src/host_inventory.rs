@@ -127,7 +127,7 @@ pub fn compare(was: &[Item], now: &BTreeMap<String, Facts>, complete: bool, at: 
         }
     }
     for w in was {
-        if complete && !w.gone && !now.contains_key(&w.item) {
+        if complete && !w.gone && w.item != ITSELF && !now.contains_key(&w.item) {
             note(&w.item, "", Some(&what(&w.item, &w.facts)), None);
         }
     }
@@ -240,17 +240,7 @@ mod tests {
             3,
             "not asked about all parts"
         );
-        assert!(
-            compare(
-                &was[..1],
-                &BTreeMap::from([now
-                    .first_key_value()
-                    .map(|(k, v)| (k.clone(), v.clone()))
-                    .unwrap_or_default()]),
-                true,
-                5
-            )
-            .is_empty()
-        );
+        let parts = BTreeMap::from([("Fan 1".to_owned(), facts(&[]))]);
+        assert!(compare(&was[..1], &parts, true, 5).is_empty(), "the first parts");
     }
 }

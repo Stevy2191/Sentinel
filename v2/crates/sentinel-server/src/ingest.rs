@@ -756,7 +756,9 @@ impl Worker {
         for (r, judged) in results.iter().zip(judged) {
             match judged {
                 Ok(_) => {
-                    self.shared.counters.judged.fetch_add(1, Ordering::Relaxed);
+                    if r.verdict != Verdict::Values {
+                        self.shared.counters.judged.fetch_add(1, Ordering::Relaxed);
+                    }
                     self.keep(r).await;
                 }
                 Err(Skipped::NotEnabled) => {}

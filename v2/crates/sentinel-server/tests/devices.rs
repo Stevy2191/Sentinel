@@ -6,7 +6,8 @@ use std::time::Duration;
 
 use anyhow::Result;
 use sentinel_server::credentials::{self, CredentialInput};
-use sentinel_server::devices::{ANSWERS_NAME, SnmpCollector};
+use sentinel_server::devices::values::{Reading, Values, graphs};
+use sentinel_server::devices::{ANSWERS_NAME, SnmpCollector, ports};
 use sentinel_server::ingest::{Ingest, IngestConfig, Judge, Skipped};
 use sentinel_server::scheduler::{
     CheckId, CheckSpec, Collected, Collector, DeviceCheck, DeviceSpec, ProbeKind, Probes, Scheduler,
@@ -17,9 +18,11 @@ use sentinel_server::settings::Settings;
 use sentinel_simdevice::{Access, Device, Serving, serve};
 use sentinel_snmp::Snmp;
 use sentinel_store::audit::{Actor, Origin};
+use sentinel_store::host_inventory::{self, Facts, ITSELF};
 use sentinel_store::hosts::{self, HostFields};
+use sentinel_store::interfaces::{self, Seen};
 use sentinel_store::testing::TestDb;
-use sentinel_store::{problems, services};
+use sentinel_store::{device_values, problems, services, status};
 use serde_json::{Value, json};
 
 const SWITCH: &str = include_str!("../../sentinel-simdevice/devices/edgeswitch.snmprec");
@@ -285,5 +288,174 @@ async fn results_of_a_paused_host_are_dropped_together() -> Result<()> {
     let judged = Judge::default().results(&lab.db.store, &got.results).await?;
     assert_eq!(judged.len(), 2);
     assert!(judged.iter().all(|j| *j == Err(Skipped::NotEnabled)));
+    Ok(lab.db.drop_db().await?)
+}
+
+fn port(if_index: i64, name: &str) -> Seen {
+    Seen {
+        name: name.to_owned(),
+        if_index,
+        mac: Some(format!("02:00:00:00:00:{}{}", 0, name.len())),
+        admin_status: "up".to_owned(),
+        oper_status: "up".to_owned(),
+        ..Seen::default()
+    }
+}
+
+#[tokio::test]
+async fn a_port_keeps_its_id_when_numbers_change() -> Result<()> {
+    let Some(lab) = Lab::new().await? else {
+        return Ok(());
+    };
+    let mut conn = lab.db.store.pool().acquire().await?;
+    let first = ports::sync(&mut conn, lab.host, vec![port(1, "a"), port(2, "bb")], true, 1000).await?;
+    // Swapped by a restart, and a new one.
+    let now = vec![port(1, "bb"), port(2, "a"), port(3, "ccc")];
+    let second = ports::sync(&mut conn, lab.host, now, true, 2000).await?;
+    assert_eq!((second[&1], second[&2]), (first[&2], first[&1]));
+    // One is taken out, and comes back with another number.
+    ports::sync(
+        &mut conn,
+        lab.host,
+        vec![port(1, "bb"), port(3, "ccc")],
+        true,
+        3000,
+    )
+    .await?;
+    let all = interfaces::list(&mut conn, lab.host).await?;
+    assert_eq!(
+        all.iter().filter(|i| i.gone).map(|i| i.id).collect::<Vec<_>>(),
+        [first[&1]]
+    );
+    let last = ports::sync(
+        &mut conn,
+        lab.host,
+        vec![port(1, "bb"), port(3, "ccc"), port(9, "a")],
+        true,
+        4000,
+    )
+    .await?;
+    assert_eq!(last[&9], first[&1]);
+    // What a flow of then is about.
+    for (number, at, id) in [
+        (1, 1500, Some(first[&1])),
+        (1, 2500, Some(first[&2])),
+        (2, 2500, Some(first[&1])),
+        (2, 3500, None),
+        (9, 5000, Some(first[&1])),
+        (1, 500, None),
+    ] {
+        assert_eq!(
+            interfaces::at_number(&mut conn, lab.host, number, at).await?,
+            id,
+            "{number} at {at}"
+        );
+    }
+    drop(conn);
+    Ok(lab.db.drop_db().await?)
+}
+
+#[tokio::test]
+async fn values_are_kept_and_graphs_outlive_checks() -> Result<()> {
+    let Some(lab) = Lab::new().await? else {
+        return Ok(());
+    };
+    let now: i64 = sqlx::query_scalar("SELECT extract(epoch FROM now())::BIGINT")
+        .fetch_one(lab.db.store.pool())
+        .await?;
+    let values = Values::default();
+    let read = |rate: f64, power: f64| {
+        vec![
+            Reading::gauge("port.in", "7", "bps", rate).graphed().named("0/7"),
+            Reading::gauge("port.out", "7", "bps", rate).graphed(),
+            Reading::gauge("port.in", "8", "bps", rate).graphed(),
+            Reading::gauge("optic.power", "7", "dBm", power),
+            Reading::text("port.duplex", "7", "full"),
+        ]
+    };
+    let (one, two) = (read(100.0, -3.0), read(300.0, -3.5));
+    values.keep(&lab.db.store, lab.host, now - 60, &one).await?;
+    // As after a restart of Sentinel: the range goes on.
+    let values = Values::default();
+    values.keep(&lab.db.store, lab.host, now, &two).await?;
+    let mut conn = lab.db.store.pool().acquire().await?;
+    let all = device_values::list(&mut conn, lab.host).await?;
+    assert_eq!(all.len(), 5);
+    let v = all.iter().find(|v| v.metric == "port.in" && v.instance == "7");
+    let v = v.map(|v| (v.value, v.low, v.high, v.label.as_str(), v.at));
+    assert_eq!(v, Some((Some(300.0), Some(100.0), Some(300.0), "0/7", now)));
+
+    // Graphs are written without a check, and nothing is judged.
+    let ingest = Ingest::start(lab.db.store.clone(), IngestConfig::default());
+    for (at, r) in [(now - 60, &one), (now, &two)] {
+        ingest
+            .submit_all(graphs(lab.host, at, r).into_iter().collect())
+            .await?;
+    }
+    ingest.flush().await;
+    let stats = ingest.stats();
+    assert_eq!((stats.judged, stats.points_written), (0, 6));
+    // A check sees those of its port, or one of them.
+    for (name, params, metrics) in [
+        (
+            "Port 7",
+            json!({"part": "port", "instance": "7"}),
+            &["port.in", "port.out"][..],
+        ),
+        (
+            "Out",
+            json!({"part": "port", "instance": "7", "metric": "port.out"}),
+            &["port.out"],
+        ),
+        ("Port 9", json!({"part": "port", "instance": "9"}), &[]),
+    ] {
+        services::insert(&mut conn, lab.host, name, "snmp", &params).await?;
+        let got = status::check_series(&mut conn, lab.host, name, 10).await?;
+        assert_eq!(
+            got.iter().map(|s| s.metric.as_str()).collect::<Vec<_>>(),
+            metrics,
+            "{name}"
+        );
+    }
+    drop(conn);
+    Ok(lab.db.drop_db().await?)
+}
+
+#[tokio::test]
+async fn changes_of_hardware_have_a_date() -> Result<()> {
+    let Some(lab) = Lab::new().await? else {
+        return Ok(());
+    };
+    let device = |version: &str, psu: bool| {
+        let facts = |k: &str, v: &str| Facts::from([(k.to_owned(), v.to_owned())]);
+        let mut all = std::collections::BTreeMap::from([(ITSELF.to_owned(), facts("version", version))]);
+        if psu {
+            all.insert("PSU 1".to_owned(), facts("model", "PWR-1"));
+        }
+        all
+    };
+    let mut conn = lab.db.store.pool().acquire().await?;
+    for (version, psu, at, changes) in [
+        ("1.0", true, 1000, 0),
+        ("1.0", true, 2000, 0),
+        ("1.1", false, 3000, 2),
+        ("1.1", true, 4000, 1),
+    ] {
+        let got = host_inventory::sync(&mut conn, lab.host, &device(version, psu), true, at).await?;
+        assert_eq!(got.len(), changes, "at {at}");
+    }
+    let last = host_inventory::changes(&mut conn, lab.host, 10).await?;
+    assert_eq!(last.len(), 3);
+    assert_eq!(
+        (last[0].item.as_str(), last[0].at, last[0].after.as_deref()),
+        ("PSU 1", 4000, Some("PWR-1"))
+    );
+    assert!(
+        host_inventory::list(&mut conn, lab.host)
+            .await?
+            .iter()
+            .all(|i| !i.gone)
+    );
+    drop(conn);
     Ok(lab.db.drop_db().await?)
 }
