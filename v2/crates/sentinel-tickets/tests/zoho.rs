@@ -201,7 +201,7 @@ async fn a_ticket_from_open_to_closed() -> Fallible {
     desk.comment("9001", "\"Fixed\" by Alex <b>\nand Dana", Some(link))
         .await?;
     let closed = Change {
-        resolution: Some("Back up after 12 min".to_owned()),
+        resolution: Some("Back up after 12 min.\n\nNew <power> \"supply\" & cable".to_owned()),
         state: Some(NewState::Closed),
         ..Change::default()
     };
@@ -252,7 +252,8 @@ async fn a_ticket_from_open_to_closed() -> Fallible {
     assert_eq!(seen[2].json()["isPublic"], false);
     assert_eq!(
         seen[3].json(),
-        json!({ "status": "Closed", "resolution": "Back up after 12 min" })
+        json!({ "status": "Closed", "resolution": "Back up after 12 min.\n\nNew <power> \"supply\" & cable" }),
+        "text with line breaks, not HTML"
     );
     Ok(())
 }
