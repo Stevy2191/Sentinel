@@ -25,7 +25,8 @@ where each value comes from. It also shows knock-on changes: a host moved
 to the Annex folder shows the Annex check interval it will inherit. Hosts
 that are already as you asked are counted but not listed.
 
-Press **Apply** to make exactly those changes. If someone changed one of
+Press **Apply** to make exactly those changes, or **Later, with other
+changes** to [leave them for review](pending-changes.md). If someone changed one of
 the hosts after your preview, Sentinel stops and asks you to look at the
 new preview. Nothing is applied halfway: either every host changes or
 none does.

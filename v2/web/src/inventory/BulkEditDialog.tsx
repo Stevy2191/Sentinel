@@ -53,7 +53,7 @@ export function BulkEditDialog({ hosts, onClose, onDone }: BulkEditDialogProps) 
 
   const preview = useMutation({ mutationFn: () => api<BulkResult>('POST', '/hosts/bulk/preview', edit) })
   const apply = useMutation({
-    mutationFn: (preview_id: string) => api<BulkResult>('POST', '/hosts/bulk/apply', { ...edit, preview_id }),
+    mutationFn: ({ later }: { later?: boolean }) => api<BulkResult>('POST', '/hosts/bulk/apply', { ...edit, preview_id: preview.data?.preview_id }, undefined, later ? 'later' : undefined),
     onSuccess: async (r) => {
       onDone(r.changed)
       await client.invalidateQueries()
@@ -85,9 +85,14 @@ export function BulkEditDialog({ hosts, onClose, onDone }: BulkEditDialogProps) 
                 Preview again
               </Button>
             ) : (
-              <Button variant="primary" disabled={shown.changed === 0} busy={apply.isPending} onClick={() => apply.mutate(shown.preview_id)}>
-                Apply
-              </Button>
+              <>
+                <Button disabled={shown.changed === 0 || apply.isPending} onClick={() => apply.mutate({ later: true })}>
+                  Later, with other changes
+                </Button>
+                <Button variant="primary" disabled={shown.changed === 0} busy={apply.isPending} onClick={() => apply.mutate({})}>
+                  Apply
+                </Button>
+              </>
             )}
           </>
         ) : (

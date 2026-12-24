@@ -283,7 +283,7 @@ impl From<ConditionView> for RuleConditionView {
 }
 
 /// A rule as given by a person.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct RuleInput {
     /// Conditions (at most 50).
     pub conditions: Vec<RuleConditionInput>,

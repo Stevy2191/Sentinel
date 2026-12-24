@@ -66,7 +66,7 @@ pub struct Special {
 }
 
 /// What people set.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize, ToSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 pub struct TimePeriodInput {
     /// Name (1 to 64 characters; unique, any case).
     pub name: String,

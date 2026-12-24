@@ -321,6 +321,9 @@ pub struct Caller {
     pub client: ClientInfo,
     /// What they may do and where.
     pub access: Access,
+    /// They want a change kept for review (`x-sentinel-review: 1`), where
+    /// it can be.
+    pub review: bool,
 }
 
 impl Caller {
@@ -418,6 +421,10 @@ impl Caller {
     }
 }
 
+fn wants_review(headers: &HeaderMap) -> bool {
+    headers.get("x-sentinel-review").is_some_and(|v| v == "1")
+}
+
 /// The token in an `Authorization` header: `Ok(None)` without the header,
 /// `Err` if the header is not `Bearer <token>`.
 fn bearer_token(headers: &HeaderMap) -> Result<Option<&str>, ApiError> {
@@ -465,6 +472,7 @@ where
                 },
                 client: client(&parts.extensions),
                 access,
+                review: wants_review(&parts.headers),
             });
         }
         let CurrentUser(signed_in) = CurrentUser::from_request_parts(parts, state).await?;
@@ -479,6 +487,7 @@ where
             },
             client: signed_in.client,
             access,
+            review: wants_review(&parts.headers),
         })
     }
 }

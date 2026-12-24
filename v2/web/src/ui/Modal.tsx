@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, type ReactNode } from 'react'
+import { HELD } from '../api/client'
 import { cx } from './cx'
 
 export interface ModalProps {
@@ -28,6 +29,18 @@ export function Modal({ open, onClose, title, description, children, footer, siz
     if (!d) return
     if (open && !d.open) d.showModal()
     if (!open && d.open) d.close()
+  }, [open])
+
+  // What it asked for waits for review, so it is done here.
+  const close = useRef(onClose)
+  useEffect(() => {
+    close.current = onClose
+  })
+  useEffect(() => {
+    if (!open) return
+    const held = () => close.current()
+    window.addEventListener(HELD, held)
+    return () => window.removeEventListener(HELD, held)
   }, [open])
 
   return (

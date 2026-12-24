@@ -56,6 +56,7 @@ over the variable.)
 | `SENTINEL_RETENTION_METRICS_1H_DAYS` | `retention.metrics_1h_days` | Days to keep hourly averages (default 1825, five years). Daily averages are kept forever |
 | `SENTINEL_RETENTION_DELIVERY_LOG_DAYS` | `retention.delivery_log_days` | Days to keep messages in the delivery log (default 90) |
 | `SENTINEL_ALERTS_DIGEST_SECONDS` | `alerts.digest_seconds` | Seconds between two alert messages to one address; what comes in between arrives as one message (default 10, 0 = at once). See [Alerts](alerts.md#many-at-once) |
+| `SENTINEL_CHANGES_REVIEW_ALL` | `changes.review_all` | `true` keeps [every change of the configuration](pending-changes.md) until somebody activates it (default `false`) |
 | `SENTINEL_ALERTS_STORM_MESSAGES` | `alerts.storm_messages` | After this many messages to one address in 10 minutes, one every 5 minutes (default 20) |
 | `SENTINEL_ALERTS_ACK_LINK_HOURS` | `alerts.ack_link_hours` | How long the Acknowledge button in a message works (default 24 hours, 0 = no button). See [Alerts](alerts.md#acknowledge-from-the-message) |
 | `SENTINEL_RETENTION_STATE_HISTORY_DAYS` | `retention.state_history_days` | Days to keep the state changes of hosts and services (default 365) |

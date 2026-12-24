@@ -300,6 +300,13 @@ pub static REGISTRY: &[SettingDef] = &[
         secret: false,
     },
     SettingDef {
+        key: "changes.review_all",
+        env: Some("SENTINEL_CHANGES_REVIEW_ALL"),
+        kind: Kind::Bool,
+        default: no,
+        secret: false,
+    },
+    SettingDef {
         key: "alerts.storm_messages",
         env: Some("SENTINEL_ALERTS_STORM_MESSAGES"),
         kind: Kind::Int { min: 3, max: 1000 },

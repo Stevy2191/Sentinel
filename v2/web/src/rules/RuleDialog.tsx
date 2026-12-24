@@ -35,7 +35,7 @@ export function RuleDialog({ set, rule, onClose }: { set: RuleSet; rule?: Rule; 
         expires_at: expires ? fromZoned(expires, zone) : null,
         note,
       }
-      return rule ? api('PUT', `/rules/${rule.id}`, body) : api('POST', `/rule-sets/${set.key}/rules`, body)
+      return rule ? api('PUT', `/rules/${rule.id}`, body, undefined, 'now') : api('POST', `/rule-sets/${set.key}/rules`, body, undefined, 'now')
     },
     onSuccess: async () => {
       await client.invalidateQueries()
@@ -53,7 +53,7 @@ export function RuleDialog({ set, rule, onClose }: { set: RuleSet; rule?: Rule; 
         <>
           <Button onClick={onClose}>Cancel</Button>
           <Button variant="primary" type="submit" form="rule" busy={save.isPending}>
-            {rule ? 'Save' : 'Add rule'}
+            Review
           </Button>
         </>
       }

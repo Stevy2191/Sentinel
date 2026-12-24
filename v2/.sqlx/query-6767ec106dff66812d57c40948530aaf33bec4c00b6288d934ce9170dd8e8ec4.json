@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE pending_changes\n         SET state = $2, op = NULL, decided_at = now(), decided_by = $3\n         WHERE id = ANY($1) AND state = 'waiting'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8Array",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "6767ec106dff66812d57c40948530aaf33bec4c00b6288d934ce9170dd8e8ec4"
+}

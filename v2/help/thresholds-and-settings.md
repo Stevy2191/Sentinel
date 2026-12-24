@@ -14,7 +14,9 @@ through all of them.
    label it should match. Without one, the rule matches every host.
 3. Under **Gives them**, fill in the settings it changes. A setting left
    empty is one the rule says nothing about.
-4. Write a **note** that says why, and choose **Add rule**. The list then
+4. Write a **note** that says why, and press **Review**. Sentinel shows
+   which hosts get other settings; press **Activate** to make it so, or
+   [keep it for later](pending-changes.md). The list then
    shows how many hosts it matches.
 
 New rules go at the end. Use the arrows on a rule to move it up or down.

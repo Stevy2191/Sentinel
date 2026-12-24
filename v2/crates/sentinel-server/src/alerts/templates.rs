@@ -42,7 +42,7 @@ pub struct Templates {
 }
 
 /// A text to save.
-#[derive(Debug, Clone, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 pub struct TemplateInput {
     /// For this channel only; left out: every channel without its own.
     #[serde(default)]

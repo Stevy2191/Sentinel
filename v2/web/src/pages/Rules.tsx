@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Link, useSearchParams } from 'react-router'
-import { api } from '../api/client'
+import { api, HeldError } from '../api/client'
 import { PageHeader } from '../app/PageHeader'
 import { useCrumb } from '../app/crumb'
 import { useMe } from '../auth/session'
@@ -10,7 +10,7 @@ import { FormError } from '../feedback/FormError'
 import { RuleDialog } from '../rules/RuleDialog'
 import { appliesTo, mayEditRules, moved, ruleMatches, setMatches, settingsText, useAllRules, useRuleSets, type Rule, type RuleSet } from '../rules/rules'
 import { Time } from '../time/Time'
-import { Button, Modal, cx } from '../ui'
+import { Button, cx } from '../ui'
 
 /** Settings for many hosts at once: rule sets on the left, the picked one's
  * rules on the right. */
@@ -91,12 +91,14 @@ function SetList({ sets, picked, count }: { sets: RuleSet[]; picked?: string; co
 function SetRules({ set, rules, shown }: { set: RuleSet; rules: Rule[]; shown: Rule[] }) {
   const mayEdit = mayEditRules(useMe())
   const client = useQueryClient()
-  const [dialog, setDialog] = useState<{ rule?: Rule; remove?: boolean } | null>(null)
+  const [dialog, setDialog] = useState<{ rule?: Rule } | null>(null)
   const order = useMutation({
     mutationFn: (ids: number[]) => api<Rule[]>('PUT', `/rule-sets/${set.key}/order`, { ids }),
     onSuccess: (now) => client.setQueryData(['rule-sets', set.key, 'rules'], now),
     onError: () => client.invalidateQueries({ queryKey: ['rule-sets'] }),
   })
+  // It opens the review, which says what it does to which hosts.
+  const remove = useMutation({ mutationFn: (id: number) => api('DELETE', `/rules/${id}`, undefined, undefined, 'now') })
   const ids = rules.map((r) => r.id)
   const defaults = settingsText(Object.fromEntries(set.settings.map((s) => [s.key, s.default])))
   return (
@@ -112,9 +114,9 @@ function SetRules({ set, rules, shown }: { set: RuleSet; rules: Rule[]; shown: R
           </Button>
         )}
       </div>
-      {order.error && (
+      {(order.error ?? (remove.error instanceof HeldError ? null : remove.error)) && (
         <div className="px-5 pb-3">
-          <FormError error={order.error} />
+          <FormError error={order.error ?? remove.error} />
         </div>
       )}
       {shown.length === 0 ? (
@@ -163,7 +165,7 @@ function SetRules({ set, rules, shown }: { set: RuleSet; rules: Rule[]; shown: R
                       <Button size="sm" className="ml-1" aria-label={`Edit rule ${r.position + 1}`} onClick={() => setDialog({ rule: r })}>
                         Edit
                       </Button>
-                      <Button size="sm" className="ml-2" aria-label={`Delete rule ${r.position + 1}`} onClick={() => setDialog({ rule: r, remove: true })}>
+                      <Button size="sm" className="ml-2" aria-label={`Delete rule ${r.position + 1}`} busy={remove.isPending && remove.variables === r.id} onClick={() => remove.mutate(r.id)}>
                         Delete
                       </Button>
                     </td>
@@ -175,8 +177,7 @@ function SetRules({ set, rules, shown }: { set: RuleSet; rules: Rule[]; shown: R
         </div>
       )}
       <p className="px-5 py-4 text-sm text-muted">Hosts that no rule matches use what their folder sets, or else the default: {defaults.join(' · ')}.</p>
-      {dialog && !dialog.remove && <RuleDialog set={set} rule={dialog.rule} onClose={() => setDialog(null)} />}
-      {dialog?.remove && dialog.rule && <DeleteRule rule={dialog.rule} onClose={() => setDialog(null)} />}
+      {dialog && <RuleDialog set={set} rule={dialog.rule} onClose={() => setDialog(null)} />}
     </section>
   )
 }
@@ -211,39 +212,5 @@ function RuleState({ rule }: { rule: Rule }) {
     <span className={`${chip} bg-warn/15 text-warn`}>
       expires <Time at={rule.expires_at} />
     </span>
-  )
-}
-
-function DeleteRule({ rule, onClose }: { rule: Rule; onClose: () => void }) {
-  const client = useQueryClient()
-  const remove = useMutation({
-    mutationFn: () => api('DELETE', `/rules/${rule.id}`),
-    onSuccess: async () => {
-      await client.invalidateQueries()
-      onClose()
-    },
-  })
-  return (
-    <Modal
-      open
-      onClose={onClose}
-      size="sm"
-      title={`Delete rule ${rule.position + 1}?`}
-      footer={
-        <>
-          <Button onClick={onClose}>Cancel</Button>
-          <Button variant="danger" busy={remove.isPending} onClick={() => remove.mutate()}>
-            Delete rule
-          </Button>
-        </>
-      }
-    >
-      <div className="space-y-3 text-sm">
-        <p>
-          {rule.matches === 0 ? 'It matches no host now.' : `The ${rule.matches === 1 ? 'host' : `${rule.matches} hosts`} it matches will take these settings from the next rule or their folder.`} To keep it for later, turn it off instead.
-        </p>
-        <FormError error={remove.error} />
-      </div>
-    </Modal>
   )
 }

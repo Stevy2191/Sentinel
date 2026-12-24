@@ -1,0 +1,43 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO pending_changes (by_kind, by_id, by_name, op) VALUES ($1, $2, $3, $4) RETURNING id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "pending_changes",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        {
+          "Custom": {
+            "name": "actor_kind",
+            "kind": {
+              "Enum": [
+                "system",
+                "user",
+                "api_token",
+                "agent"
+              ]
+            }
+          }
+        },
+        "Int8",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "929b33d76389cf3b692723aa75aa3a80c831b72b417a83814559860e3cc22edb"
+}

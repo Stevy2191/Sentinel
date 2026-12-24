@@ -9,6 +9,7 @@ use axum::routing::{get, put};
 use axum::{Json, Router};
 
 use super::auth::{Caller, field_error};
+use super::changes::{Op, hold};
 use super::{ApiError, ApiJson, AppState};
 use crate::access::Permission;
 use crate::time_periods::{TimePeriodError, TimePeriodInput, TimePeriodView, TimePeriods};
@@ -20,7 +21,7 @@ pub fn routes() -> Router<AppState> {
         .route("/{id}", put(update).delete(remove))
 }
 
-fn failed(e: TimePeriodError) -> ApiError {
+pub(super) fn failed(e: TimePeriodError) -> ApiError {
     match e {
         TimePeriodError::NotFound => ApiError::NotFound(e.to_string()),
         TimePeriodError::Invalid(field, m) => field_error(field, &m),
@@ -59,6 +60,11 @@ pub async fn create(
     ApiJson(body): ApiJson<TimePeriodInput>,
 ) -> Result<(StatusCode, Json<TimePeriodView>), ApiError> {
     caller.require(Permission::SettingsManage)?;
+    hold(&state, &caller, || Op::SaveTimePeriod {
+        id: None,
+        input: body.clone(),
+    })
+    .await?;
     let p = service(&state)
         .save(None, &body, &caller.actor(), &caller.origin())
         .await
@@ -80,6 +86,11 @@ pub async fn update(
     ApiJson(body): ApiJson<TimePeriodInput>,
 ) -> Result<Json<TimePeriodView>, ApiError> {
     caller.require(Permission::SettingsManage)?;
+    hold(&state, &caller, || Op::SaveTimePeriod {
+        id: Some(id),
+        input: body.clone(),
+    })
+    .await?;
     service(&state)
         .save(Some(id), &body, &caller.actor(), &caller.origin())
         .await
@@ -98,6 +109,7 @@ pub async fn remove(
     Path(id): Path<i64>,
 ) -> Result<StatusCode, ApiError> {
     caller.require(Permission::SettingsManage)?;
+    hold(&state, &caller, || Op::DeleteTimePeriod { id }).await?;
     service(&state)
         .delete(id, &caller.actor(), &caller.origin())
         .await

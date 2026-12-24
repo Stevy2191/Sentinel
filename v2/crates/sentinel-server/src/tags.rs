@@ -15,7 +15,7 @@ use sentinel_store::folders::{self, Folder};
 use sentinel_store::hosts;
 use sentinel_store::tags::{self, CHOICE_NAME_TAKEN, GROUP_NAME_TAKEN, Tag, TagChoice, TagGroup};
 use sentinel_store::{Store, StoreError};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sqlx::{Connection as _, PgConnection};
 use utoipa::ToSchema;
@@ -519,7 +519,7 @@ async fn autofill_folder(conn: &mut PgConnection, folder: i64) -> Result<(), Tag
 }
 
 /// A group as given by a person.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct GroupInput {
     /// Name.
     pub name: String,
@@ -893,7 +893,17 @@ impl Tags {
     /// and choices as shipped, and shown again. Your own groups and the
     /// choices you added stay (added choices move after the built-in ones).
     pub async fn reset_built_ins(&self, actor: &Actor, origin: &Origin) -> Result<(), TagError> {
-        let mut tx = self.store.pool().begin().await?;
+        let mut conn = self.store.pool().acquire().await?;
+        Self::reset_built_ins_in(&mut conn, actor, origin).await
+    }
+
+    /// [`Self::reset_built_ins`] on this connection, as part of its transaction if it has one.
+    pub(crate) async fn reset_built_ins_in(
+        conn: &mut PgConnection,
+        actor: &Actor,
+        origin: &Origin,
+    ) -> Result<(), TagError> {
+        let mut tx = conn.begin().await?;
         tags::lock(&mut tx).await?;
         tags::reset_built_ins(&mut tx).await.map_err(|e| match taken(e) {
             TagError::Taken(_) => TagError::Taken(

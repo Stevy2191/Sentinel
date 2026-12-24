@@ -17,7 +17,7 @@ use ipnet::IpNet;
 use sentinel_store::audit::{self, Actor, Change, ChangeAction, Origin};
 use sentinel_store::folders::{self, Folder, FolderFields, ROOT, SIBLING_NAME_TAKEN};
 use sentinel_store::{Store, StoreError};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sqlx::{Connection as _, PgConnection};
 
@@ -79,7 +79,7 @@ impl From<sqlx::Error> for FolderError {
 }
 
 /// Site details as given by a person.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct SiteInput {
     /// Postal address.
     pub address: Option<String>,
@@ -92,7 +92,7 @@ pub struct SiteInput {
 }
 
 /// A folder as given by a person (create or update).
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct FolderInput {
     /// Name.
     pub name: String,

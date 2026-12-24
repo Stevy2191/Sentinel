@@ -14,6 +14,7 @@ use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
 use super::auth::{Caller, field_error};
+use super::changes::{Op, hold};
 use super::{ApiError, ApiJson, AppState};
 use crate::access::{Permission, Scope};
 use crate::labels::{LabelKeyView, LabelView, Labels};
@@ -51,7 +52,7 @@ pub fn folder_routes() -> Router<AppState> {
     )
 }
 
-fn tag_error(e: TagError) -> ApiError {
+pub(super) fn tag_error(e: TagError) -> ApiError {
     match e {
         TagError::NotFound(_) => ApiError::NotFound(e.to_string()),
         TagError::Invalid(field, msg) => field_error(field, &msg),
@@ -174,8 +175,14 @@ pub async fn create_group(
     ApiJson(body): ApiJson<GroupRequest>,
 ) -> Result<(StatusCode, Json<GroupView>), ApiError> {
     user.require(Permission::SettingsManage)?;
+    let input: GroupInput = body.into();
+    hold(&state, &user, || Op::SaveTagGroup {
+        id: None,
+        input: input.clone(),
+    })
+    .await?;
     let g = Tags::new(state.store)
-        .create_group(&body.into(), &user.actor(), &user.origin())
+        .create_group(&input, &user.actor(), &user.origin())
         .await
         .map_err(tag_error)?;
     Ok((StatusCode::CREATED, Json(g)))
@@ -194,9 +201,15 @@ pub async fn update_group(
     ApiJson(body): ApiJson<GroupRequest>,
 ) -> Result<Json<GroupView>, ApiError> {
     user.require(Permission::SettingsManage)?;
+    let input: GroupInput = body.into();
+    hold(&state, &user, || Op::SaveTagGroup {
+        id: Some(id),
+        input: input.clone(),
+    })
+    .await?;
     Ok(Json(
         Tags::new(state.store)
-            .update_group(id, &body.into(), &user.actor(), &user.origin())
+            .update_group(id, &input, &user.actor(), &user.origin())
             .await
             .map_err(tag_error)?,
     ))
@@ -213,6 +226,7 @@ pub async fn delete_group(
     Path(id): Path<i64>,
 ) -> Result<StatusCode, ApiError> {
     user.require(Permission::SettingsManage)?;
+    hold(&state, &user, || Op::DeleteTagGroup { id }).await?;
     Tags::new(state.store)
         .delete_group(id, &user.actor(), &user.origin())
         .await
@@ -226,6 +240,7 @@ pub async fn delete_group(
     responses((status = 204), (status = 403, body = super::ErrorBody)))]
 pub async fn reset(State(state): State<AppState>, user: Caller) -> Result<StatusCode, ApiError> {
     user.require(Permission::SettingsManage)?;
+    hold(&state, &user, || Op::ResetTags).await?;
     Tags::new(state.store)
         .reset_built_ins(&user.actor(), &user.origin())
         .await
@@ -434,6 +449,7 @@ async fn folder_tag(
     choice: Option<i64>,
 ) -> Result<Json<Vec<FolderTagView>>, ApiError> {
     user.require_everywhere(Permission::InventoryEdit)?;
+    hold(&state, user, || Op::TagFolder { id, group, choice }).await?;
     let scope: &Scope = &user.access.scope;
     Ok(Json(
         Tags::new(state.store)
