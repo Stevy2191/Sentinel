@@ -160,7 +160,8 @@ page and on `pages/UsersMedia.tsx` (someone else's, `user`).
 is in the address (`?action=`). `actions.ts` has the types and puts an action
 in words. A new kind of condition needs `KINDS`, `emptyCondition` and
 `conditionText` there, and a case in `ConditionLine.tsx`; a new kind of step
-needs one in `StepLine.tsx`.
+needs one in `StepLine.tsx`. `ReplayDialog.tsx` sends the action from the
+editor, saved or not, to the replay.
 
 `pages/Integrations.tsx` lists the channels; `pages/AlertChannels.tsx` has
 `ChannelEditor.tsx` (`?channel=`). A new kind of channel needs an entry in

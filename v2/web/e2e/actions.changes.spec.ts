@@ -56,3 +56,16 @@ test('an action is made, changed and deleted', async ({ page }) => {
   await expect(made).toBeHidden()
   await expect(page.getByRole('form', { name: 'Tell the team' })).toBeVisible()
 })
+
+test('an action is tried on a problem of the past', async ({ page }) => {
+  await page.goto('/alerting/actions')
+  await page.getByRole('button', { name: 'Replay against a past problem' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Replay against a past problem' })
+  await dialog.getByLabel('Search problems').fill('annex-dist-01')
+  await dialog.getByRole('button', { name: /annex-dist-01 is down/ }).click()
+  // The demo has no mail server, so nobody could be told.
+  await expect(dialog.getByRole('list', { name: 'What would have happened' })).toContainText('At once')
+  await expect(dialog.getByText(/Nobody:/).first()).toBeVisible()
+  await dialog.getByRole('button', { name: 'Another problem' }).click()
+  await expect(dialog.getByLabel('Search problems')).toBeVisible()
+})

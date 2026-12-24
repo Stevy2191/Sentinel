@@ -9,6 +9,7 @@ import { Button, Checkbox, TextInput, useToast } from '../ui'
 import { emptyCondition, inputOf, newStep, type Action, type ActionInput, type Condition, type Names, type Step, type Update } from './actions'
 import { ConditionLine } from './ConditionLine'
 import type { Channel } from './media'
+import { ReplayDialog } from './ReplayDialog'
 import { StepLine } from './StepLine'
 
 const MOST = 26
@@ -24,6 +25,9 @@ interface Props {
   start: ActionInput
   channels: Channel[]
   names: Names
+  /** Trying it, as it is here, on a problem of the past. */
+  replaying: boolean
+  onReplayed: () => void
   onSaved: (action: Action) => void
   onGone: () => void
 }
@@ -38,7 +42,7 @@ const toDraft = (a: ActionInput): Draft => ({ ...inputOf(a), conditions: a.condi
 const fromDraft = (d: Draft): ActionInput => ({ ...d, conditions: d.conditions.map((c) => c.value), steps: d.steps.map((s) => s.value) })
 
 /** Which problems an action is about, and what it does. */
-export function ActionEditor({ action, start, channels, names, onSaved, onGone }: Props) {
+export function ActionEditor({ action, start, channels, names, replaying, onReplayed, onSaved, onGone }: Props) {
   const client = useQueryClient()
   const toast = useToast()
   const next = useRef(1000)
@@ -168,6 +172,7 @@ export function ActionEditor({ action, start, channels, names, onSaved, onGone }
         </div>
       </Box>
 
+      {replaying && <ReplayDialog action={{ ...body, combine: several ? body.combine : 'all' }} onClose={onReplayed} />}
       <UnsavedGuard dirty={dirty} query />
       {deleting && (
         <Confirm title={`Delete ${action?.name}?`} action="Delete action" busy={remove.isPending} error={remove.error} onConfirm={() => remove.mutate()} onClose={() => setDeleting(false)}>
