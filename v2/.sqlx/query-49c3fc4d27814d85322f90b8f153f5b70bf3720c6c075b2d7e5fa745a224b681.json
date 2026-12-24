@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE interfaces SET key = $2, name = $3, long_name = $4, description = $5, mac = $6::TEXT::MACADDR,\n                if_index = $7, if_type = $8, speed_bps = $9, admin_status = $10, oper_status = $11, gone_at = NULL,\n                kind = $12, duplex = $13, vlan = $14, tagged_vlans = $15\n         WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Int8",
+        "Int4",
+        "Int8",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Int4",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "49c3fc4d27814d85322f90b8f153f5b70bf3720c6c075b2d7e5fa745a224b681"
+}

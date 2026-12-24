@@ -122,6 +122,18 @@ pub async fn sync(
     now.retain(|s| s.if_index > 0 && numbers.insert(s.if_index));
     keys(&mut now);
     let was = interfaces::list(&mut *conn, host).await?;
+    if !complete {
+        // What was not read is not known to have changed.
+        for s in &mut now {
+            if let Some(w) = was.iter().find(|w| w.seen.key == s.key) {
+                s.duplex = s.duplex.take().or_else(|| w.seen.duplex.clone());
+                if s.vlan.is_none() && s.tagged_vlans.is_empty() {
+                    s.vlan = w.seen.vlan;
+                    s.tagged_vlans.clone_from(&w.seen.tagged_vlans);
+                }
+            }
+        }
+    }
     let p = plan(&was, &now, complete);
     if !p.release.is_empty() {
         interfaces::release(&mut *conn, &p.release, at).await?;

@@ -178,6 +178,8 @@ pub struct Hello {
     pub description: Option<String>,
     /// What it is, as a number of the maker's (sysObjectID).
     pub object_id: Option<Oid>,
+    /// How long it has been up, in hundredths of a second (sysUpTime).
+    pub uptime: Option<u32>,
 }
 
 /// The values below one name.
@@ -225,7 +227,7 @@ impl Device {
     pub async fn hello(&mut self) -> Result<Hello, SnmpError> {
         let started = Instant::now();
         let oid = |n: u32| Oid::from_slice(&SYSTEM).child(n).child(0);
-        let got = self.get(&[oid(5), oid(1), oid(2)]).await?;
+        let got = self.get(&[oid(5), oid(1), oid(2), oid(3)]).await?;
         let text = |n| got.get(&oid(n)).and_then(Value::text).filter(|s| !s.is_empty());
         Ok(Hello {
             time: started.elapsed(),
@@ -233,6 +235,10 @@ impl Device {
             description: text(1),
             object_id: match got.get(&oid(2)) {
                 Some(Value::Oid(o)) => Some(o.clone()),
+                _ => None,
+            },
+            uptime: match got.get(&oid(3)) {
+                Some(Value::Ticks(t)) => Some(*t),
                 _ => None,
             },
         })

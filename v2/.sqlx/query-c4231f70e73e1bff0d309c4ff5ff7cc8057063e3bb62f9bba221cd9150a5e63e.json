@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT id, key, name, long_name, description, mac::TEXT AS mac, if_index, if_type, speed_bps,\n                  admin_status, oper_status\n           FROM interfaces WHERE host_id = $1 ORDER BY if_index NULLS LAST, key",
+  "query": "SELECT id, key, name, long_name, description, mac::TEXT AS mac, if_index, if_type, speed_bps,\n                  admin_status, oper_status, kind, duplex, vlan, tagged_vlans\n           FROM interfaces WHERE host_id = $1 ORDER BY if_index NULLS LAST, key",
   "describe": {
     "columns": [
       {
@@ -118,6 +118,50 @@
             "name": "oper_status"
           }
         }
+      },
+      {
+        "ordinal": 11,
+        "name": "kind",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "interfaces",
+            "name": "kind"
+          }
+        }
+      },
+      {
+        "ordinal": 12,
+        "name": "duplex",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "interfaces",
+            "name": "duplex"
+          }
+        }
+      },
+      {
+        "ordinal": 13,
+        "name": "vlan",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "interfaces",
+            "name": "vlan"
+          }
+        }
+      },
+      {
+        "ordinal": 14,
+        "name": "tagged_vlans",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "interfaces",
+            "name": "tagged_vlans"
+          }
+        }
       }
     ],
     "parameters": {
@@ -136,8 +180,12 @@
       true,
       true,
       false,
+      false,
+      false,
+      true,
+      true,
       false
     ]
   },
-  "hash": "7bf55abf1cd38d36e3ea1cbc058f7cf05e92d051a56b5687fee229f223d9600f"
+  "hash": "c4231f70e73e1bff0d309c4ff5ff7cc8057063e3bb62f9bba221cd9150a5e63e"
 }

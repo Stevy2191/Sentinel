@@ -10,8 +10,11 @@
 //!
 //! [`CheckId::Device`]: crate::scheduler::CheckId::Device
 
+pub mod iftable;
 pub mod look;
+pub mod port_poll;
 pub mod ports;
+pub mod traffic;
 pub mod values;
 
 use std::collections::HashMap;
@@ -29,12 +32,16 @@ use crate::ingest::{CheckResult, Measured, Verdict};
 use crate::probes::ParamErrors;
 use crate::scheduler::{CheckSpec, CollectFuture, Collected, Collector, DeviceSpec};
 use crate::secrets::KeyRing;
+use port_poll::Ports;
 use values::{Reading, Values};
 
 /// The part that is whether SNMP answers.
 pub const ANSWERS: &str = "answers";
 /// What that check is called unless someone names it otherwise.
 pub const ANSWERS_NAME: &str = "SNMP answers";
+
+/// The part that is one port: `instance` is its id.
+pub const PORT: &str = "port";
 
 /// "Last worked" and "last failed" of a credential are written this often at
 /// most: many devices use the same one.
@@ -84,6 +91,7 @@ struct Shared {
     /// When something was last written about a credential: worked, failed.
     noted: Mutex<HashMap<(i64, bool), Instant>>,
     values: Values,
+    ports: Mutex<HashMap<i64, Arc<tokio::sync::Mutex<Ports>>>>,
 }
 
 /// Reads devices over SNMP.
@@ -101,7 +109,18 @@ impl SnmpCollector {
             logins: Mutex::default(),
             noted: Mutex::default(),
             values: Values::default(),
+            ports: Mutex::default(),
         }))
+    }
+}
+
+impl SnmpCollector {
+    /// Makes time go by for the ports of a device, for tests that cannot
+    /// wait for a minute.
+    #[doc(hidden)]
+    pub async fn pass(&self, host: i64, time: Duration) {
+        let ports = lock(&self.0.ports).entry(host).or_default().clone();
+        ports.lock().await.pass(time);
     }
 }
 
@@ -150,14 +169,15 @@ impl Shared {
             }
         }
         let ok = opened.is_ok();
+        let mut readings: Vec<Reading> = Vec::new();
         let opened = match opened {
-            Ok((_, mut device, hello)) => {
-                self.look(spec.host_id, &mut device, &hello, at).await;
+            Ok((_, mut reading, hello)) => {
+                self.look(spec.host_id, &mut reading, &hello, at).await;
+                readings.extend(self.ports(spec.host_id, &device, &mut reading, &hello, at).await);
                 Ok(hello)
             }
             Err(e) => Err(e),
         };
-        let readings: Vec<Reading> = Vec::new();
         if !readings.is_empty()
             && let Err(e) = self.values.keep(&self.store, spec.host_id, at, &readings).await
         {
@@ -177,6 +197,32 @@ impl Shared {
             .chain(values::graphs(spec.host_id, at, &readings))
             .collect();
         Collected { ok, results }
+    }
+
+    /// Reads the ports.
+    async fn ports(
+        &self,
+        host: i64,
+        spec: &DeviceSpec,
+        device: &mut Device,
+        hello: &Hello,
+        at: i64,
+    ) -> Vec<Reading> {
+        let known = lock(&self.ports).entry(host).or_default().clone();
+        let mut known = known.lock().await;
+        let watched = spec
+            .checks
+            .iter()
+            .filter(|c| part(&c.params) == PORT)
+            .filter_map(|c| c.params.get("instance")?.as_str()?.parse().ok())
+            .collect();
+        match known.poll(&self.store, host, at, device, hello, &watched).await {
+            Ok(readings) => readings,
+            Err(e) => {
+                tracing::warn!(error = %e, host_id = host, "reading the ports of a device failed");
+                Vec::new()
+            }
+        }
     }
 
     /// Reads what the device is, when it is time.

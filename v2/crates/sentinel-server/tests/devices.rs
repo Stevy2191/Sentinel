@@ -1,6 +1,7 @@
 //! Reading devices over SNMP (phase 3, B3), against a test database (they
 //! skip without one; see `scripts/test-db.sh`) and simulated devices.
 
+use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -15,12 +16,12 @@ use sentinel_server::scheduler::{
 };
 use sentinel_server::secrets::{KeyRing, SecretKey};
 use sentinel_server::settings::Settings;
-use sentinel_simdevice::{Access, Device, Serving, serve};
+use sentinel_simdevice::{Access, Cell, Device, Serving, serve};
 use sentinel_snmp::Snmp;
 use sentinel_store::audit::{Actor, Origin};
 use sentinel_store::host_inventory::{self, Facts, ITSELF};
 use sentinel_store::hosts::{self, HostFields};
-use sentinel_store::interfaces::{self, Seen};
+use sentinel_store::interfaces::{self, Kind, Seen};
 use sentinel_store::testing::TestDb;
 use sentinel_store::{device_values, problems, services, status};
 use serde_json::{Value, json};
@@ -464,7 +465,6 @@ async fn changes_of_hardware_have_a_date() -> Result<()> {
 
 #[tokio::test]
 async fn a_poll_finds_out_what_the_device_is() -> Result<()> {
-    use sentinel_simdevice::Cell;
     let Some(lab) = Lab::new().await? else {
         return Ok(());
     };
@@ -509,6 +509,372 @@ async fn a_poll_finds_out_what_the_device_is() -> Result<()> {
         .map(|c| (c.field.as_str(), c.before.as_deref(), c.after.as_deref()))
         .collect();
     assert_eq!(told, [("serial", Some("SIMSERIAL001"), Some("SIMSERIAL009"))]);
+    drop(conn);
+    Ok(lab.db.drop_db().await?)
+}
+
+/// What was measured of a port, by its name.
+fn measured(got: &Collected, id: i64, metric: &str) -> Option<f64> {
+    let id = id.to_string();
+    let values = got.results.iter().flat_map(|r| &r.values);
+    values
+        .filter(|v| v.metric == metric && v.instance == id)
+        .find_map(|v| v.value)
+}
+
+/// Lets a minute or more go by for the device and for Sentinel.
+async fn pass(lab: &Lab, snmp: &SnmpCollector, seconds: u64) {
+    let time = Duration::from_secs(seconds);
+    lab.sim.device.pass(time);
+    snmp.pass(lab.host, time).await;
+}
+
+/// The spec with a check that watches this port.
+fn watching(lab: &Lab, credentials: &[i64], port: i64) -> CheckSpec {
+    let mut spec = lab.spec(credentials);
+    if let Some(d) = spec.device.as_mut().and_then(Arc::get_mut) {
+        d.checks[0].params = json!({"part": "port", "instance": port.to_string()});
+    }
+    spec
+}
+
+#[tokio::test]
+async fn ports_are_read_at_two_speeds() -> Result<()> {
+    let Some(lab) = Lab::new().await? else {
+        return Ok(());
+    };
+    let credential = lab.credential("site", "site-ro").await?;
+    let snmp = lab.collector();
+    snmp.collect(&lab.spec(&[credential]), LIMIT).await;
+    let mut conn = lab.db.store.pool().acquire().await?;
+    let all = interfaces::list(&mut conn, lab.host).await?;
+    let id = |name: &str| all.iter().find(|i| i.seen.name == name).map_or(0, |i| i.id);
+    let (one, two) = (id("0/1"), id("0/2"));
+    let first = &all[0].seen;
+    assert_eq!(
+        (first.kind, first.speed_bps, first.description.as_str()),
+        (Kind::Physical, Some(1_000_000_000), "Uplink to MDF")
+    );
+
+    // A minute later only the port with a check is read, with everything.
+    let spec = watching(&lab, &[credential], one);
+    pass(&lab, &snmp, 60).await;
+    let got = snmp.collect(&spec, LIMIT).await;
+    let near = |v: Option<f64>, want: f64| v.is_some_and(|v| (v - want).abs() < want / 20.0);
+    // It was not read by itself before, but its counters are known.
+    assert!(near(measured(&got, one, "port.in"), 100_000.0), "{got:?}");
+    assert!(near(measured(&got, one, "port.out"), 25_000.0));
+    assert_eq!(measured(&got, one, "port.in_errors"), Some(0.0));
+    assert_eq!(measured(&got, two, "port.in"), None);
+
+    // It goes down: that is known at once, the others' state later.
+    let down = || Cell::Fixed(sentinel_simdevice::Value::Integer(2));
+    for port in ["1", "2"] {
+        lab.sim
+            .device
+            .set(&format!("1.3.6.1.2.1.2.2.1.8.{port}"), down())?;
+    }
+    pass(&lab, &snmp, 60).await;
+    snmp.collect(&spec, LIMIT).await;
+    let all = interfaces::list(&mut conn, lab.host).await?;
+    let state = |id: i64| {
+        all.iter()
+            .find(|i| i.id == id)
+            .map(|i| i.seen.oper_status.clone())
+    };
+    assert_eq!(
+        (state(one).as_deref(), state(two).as_deref()),
+        (Some("down"), Some("up"))
+    );
+
+    // After five minutes all of them.
+    pass(&lab, &snmp, 180).await;
+    let got = snmp.collect(&spec, LIMIT).await;
+    assert!(measured(&got, two, "port.in").is_some());
+    let all = interfaces::list(&mut conn, lab.host).await?;
+    assert_eq!(
+        all.iter()
+            .find(|i| i.id == two)
+            .map(|i| i.seen.oper_status.as_str()),
+        Some("down")
+    );
+    let values = device_values::list(&mut conn, lab.host).await?;
+    let used = values
+        .iter()
+        .find(|v| v.metric == "port.in_used" && v.instance == one.to_string());
+    assert!(near(used.and_then(|v| v.value), 0.01));
+    drop(conn);
+    Ok(lab.db.drop_db().await?)
+}
+
+#[tokio::test]
+async fn a_restart_leaves_a_gap_and_no_spike() -> Result<()> {
+    let Some(lab) = Lab::new().await? else {
+        return Ok(());
+    };
+    let credential = lab.credential("site", "site-ro").await?;
+    let snmp = lab.collector();
+    let spec = lab.spec(&[credential]);
+    snmp.collect(&spec, LIMIT).await;
+    let mut seen = Vec::new();
+    for restart in [false, true, false] {
+        if restart {
+            lab.sim.device.restart();
+        }
+        pass(&lab, &snmp, 300).await;
+        let got = snmp.collect(&spec, LIMIT).await;
+        let traffic = got.results.iter().flat_map(|r| &r.values);
+        let traffic: Vec<f64> = traffic
+            .filter(|v| v.metric == "port.in")
+            .filter_map(|v| v.value)
+            .collect();
+        assert!(traffic.iter().all(|v| *v < 1e9), "{traffic:?}");
+        seen.push(!traffic.is_empty());
+    }
+    assert_eq!(seen, [true, false, true]);
+    Ok(lab.db.drop_db().await?)
+}
+
+#[tokio::test]
+async fn vlans_come_from_two_places() -> Result<()> {
+    use sentinel_simdevice::Value as V;
+    let Some(lab) = Lab::new().await? else {
+        return Ok(());
+    };
+    let spec = lab.spec(&[lab.credential("site", "site-ro").await?]);
+    let sim = &lab.sim.device;
+    let set = |oid: &str, v: V| sim.set(oid, Cell::Fixed(v));
+    let bytes = |b: &[u8]| V::OctetString(b.to_vec().into());
+    // The standard tables: port 1 is in VLAN 1 and carries 20 to 22, with
+    // port 2 in 20 without a tag.
+    let bridge = "1.3.6.1.2.1.17.7.1.4";
+    set(&format!("{bridge}.5.1.1.1"), V::Gauge32(1))?;
+    set(&format!("{bridge}.5.1.1.2"), V::Gauge32(20))?;
+    for (vlan, all, plain) in [(1, 0x80, 0x80), (20, 0xC0, 0x40), (21, 0x80, 0), (22, 0x80, 0)] {
+        set(&format!("{bridge}.2.1.4.0.{vlan}"), bytes(&[all, 0]))?;
+        set(&format!("{bridge}.2.1.5.0.{vlan}"), bytes(&[plain, 0]))?;
+    }
+    set("1.3.6.1.2.1.10.7.2.1.19.1", V::Integer(3))?;
+    set("1.3.6.1.2.1.10.7.2.1.19.2", V::Integer(2))?;
+    lab.collector().collect(&spec, LIMIT).await;
+    let mut conn = lab.db.store.pool().acquire().await?;
+    let all = interfaces::list(&mut conn, lab.host).await?;
+    let of = |all: &[interfaces::Interface], n: usize| {
+        let s = all[n].seen.clone();
+        (s.vlan, s.tagged_vlans, s.duplex)
+    };
+    let full = Some("full".to_owned());
+    assert_eq!(of(&all, 0), (Some(1), "20-22".to_owned(), full.clone()));
+    assert_eq!(of(&all, 1), (Some(20), String::new(), Some("half".to_owned())));
+
+    // Cisco has its own: port 1 is a trunk, port 2 in VLAN 30.
+    sim.change(|t| t.retain(|oid, _| !oid.to_string().starts_with(bridge)));
+    set(
+        "1.3.6.1.2.1.1.2.0",
+        V::ObjectIdentifier("1.3.6.1.4.1.9.1.1208".parse()?),
+    )?;
+    let trunk = "1.3.6.1.4.1.9.9.46.1.6.1.1";
+    set("1.3.6.1.4.1.9.9.68.1.2.2.1.2.2", V::Integer(30))?;
+    // VLANs 1 and 9 to 12, and 1025.
+    set(&format!("{trunk}.4.1"), bytes(&[0x40, 0x78]))?;
+    set(&format!("{trunk}.5.1"), V::Integer(1))?;
+    set(&format!("{trunk}.14.1"), V::Integer(1))?;
+    set(&format!("{trunk}.14.2"), V::Integer(2))?;
+    set(&format!("{trunk}.17.1"), bytes(&[0x40]))?;
+    lab.collector().collect(&spec, LIMIT).await;
+    let all = interfaces::list(&mut conn, lab.host).await?;
+    assert_eq!(of(&all, 0), (Some(1), "9-12,1025".to_owned(), full));
+    assert_eq!(of(&all, 1).0, Some(30));
+    drop(conn);
+    Ok(lab.db.drop_db().await?)
+}
+
+/// Gives ports other numbers, as a device does: `to` says the new number of
+/// each, or that it is gone.
+fn renumber(device: &Device, to: impl Fn(u32) -> Option<u32>) {
+    const TABLES: [&str; 3] = [
+        "1.3.6.1.2.1.2.2.1.",
+        "1.3.6.1.2.1.31.1.1.1.",
+        "1.3.6.1.2.1.10.7.2.1.",
+    ];
+    device.change(|tree| {
+        let old = std::mem::take(tree);
+        for (oid, cell) in old {
+            let text = oid.to_string();
+            let port = TABLES.iter().any(|t| text.starts_with(t));
+            let Some((column, n)) = text.rsplit_once('.').filter(|_| port) else {
+                tree.insert(oid, cell);
+                continue;
+            };
+            let Some(n) = n.parse().ok().and_then(&to) else {
+                continue;
+            };
+            // The number of a port is also a value.
+            let cell = if column == "1.3.6.1.2.1.2.2.1.1" {
+                Cell::Fixed(sentinel_simdevice::Value::Integer(i32::try_from(n).unwrap_or(0)))
+            } else {
+                cell
+            };
+            if let Ok(oid) = format!("{column}.{n}").parse() {
+                tree.insert(oid, cell);
+            }
+        }
+    });
+}
+
+/// A stack of switches with ports `Gi1/0/1` to `Gi1/0/24` and two more,
+/// with a different load on each: port `n` takes in `n` kB a second.
+fn stack(sim: &Device) -> Result<()> {
+    let rec =
+        sentinel_simdevice::snmprec::parse(include_str!("../../sentinel-simdevice/devices/cisco.snmprec"))?;
+    sim.change(|t| *t = rec.tree);
+    load(sim, 1..=26, 0.0)
+}
+
+fn load(sim: &Device, ports: std::ops::RangeInclusive<u32>, start: f64) -> Result<()> {
+    for n in ports {
+        let rate = f64::from(n) * 1000.0;
+        sim.set(
+            &format!("1.3.6.1.2.1.31.1.1.1.6.{n}"),
+            Cell::Counter64 { start, rate },
+        )?;
+    }
+    Ok(())
+}
+
+/// What each port takes in, in kB a second, by its id.
+fn loads(got: &Collected) -> BTreeMap<String, f64> {
+    let values = got.results.iter().flat_map(|r| &r.values);
+    values
+        .filter(|v| v.metric == "port.in")
+        .filter_map(|v| Some((v.instance.clone(), (v.value? / 8000.0).round())))
+        .collect()
+}
+
+#[tokio::test]
+async fn ports_keep_their_history_through_changes() -> Result<()> {
+    let Some(lab) = Lab::new().await? else {
+        return Ok(());
+    };
+    let sim = &lab.sim.device;
+    stack(sim)?;
+    let spec = lab.spec(&[lab.credential("site", "site-ro").await?]);
+    let snmp = lab.collector();
+    snmp.collect(&spec, LIMIT).await;
+    pass(&lab, &snmp, 300).await;
+    let before = loads(&snmp.collect(&spec, LIMIT).await);
+    let mut conn = lab.db.store.pool().acquire().await?;
+    let mut ids = BTreeMap::new();
+    for i in interfaces::list(&mut conn, lab.host).await? {
+        assert_eq!(
+            before.get(&i.id.to_string()),
+            Some(&(i.seen.if_index as f64)),
+            "{i:?}"
+        );
+        ids.insert(i.seen.name, i.id);
+    }
+    assert_eq!(ids.len(), 26);
+
+    // 1. A restart gives every port another number, and two trade places.
+    renumber(sim, |n| {
+        Some(match n {
+            1 => 502,
+            2 => 501,
+            n => n + 500,
+        })
+    });
+    sim.restart();
+    snmp.collect(&spec, LIMIT).await;
+    pass(&lab, &snmp, 300).await;
+    let after = loads(&snmp.collect(&spec, LIMIT).await);
+    assert_eq!(after, before, "each port still has its own traffic");
+
+    // 2. A second switch joins the stack and comes first, without a restart.
+    // A port that is read by itself notices at the next poll.
+    let watched = watching(
+        &lab,
+        &spec.device.as_ref().map_or(vec![], |d| d.credentials.clone()),
+        ids["Gi1/0/5"],
+    );
+    let rec =
+        sentinel_simdevice::snmprec::parse(include_str!("../../sentinel-simdevice/devices/cisco.snmprec"))?;
+    let own = Device::new(rec);
+    renumber(&own, |n| Some(n + 500));
+    renumber(sim, |n| Some(n + 100));
+    let mut joined = Vec::new();
+    own.change(|t| joined.extend(t.iter().map(|(o, c)| (o.clone(), c.clone()))));
+    sim.change(|t| {
+        for (oid, cell) in joined {
+            let text = oid.to_string();
+            if !text.starts_with("1.3.6.1.2.1.2.2.") && !text.starts_with("1.3.6.1.2.1.31.") {
+                continue;
+            }
+            let name = |v: &[u8]| String::from_utf8_lossy(v).replace("1/0/", "2/0/").into_bytes();
+            let cell = match cell {
+                Cell::Fixed(sentinel_simdevice::Value::OctetString(b)) if b.len() == 6 => {
+                    let mut mac = b.to_vec();
+                    mac[3] ^= 0xFF;
+                    Cell::Fixed(sentinel_simdevice::Value::OctetString(mac.into()))
+                }
+                Cell::Fixed(sentinel_simdevice::Value::OctetString(b)) => {
+                    Cell::Fixed(sentinel_simdevice::Value::OctetString(name(&b).into()))
+                }
+                other => other,
+            };
+            t.insert(oid, cell);
+        }
+    });
+    pass(&lab, &snmp, 60).await;
+    let got = snmp.collect(&watched, LIMIT).await;
+    let now = interfaces::list(&mut conn, lab.host).await?;
+    assert_eq!(now.len(), 52);
+    for (name, id) in &ids {
+        let i = now.iter().find(|i| i.id == *id);
+        assert_eq!(i.map(|i| (&i.seen.name, i.gone)), Some((name, false)));
+    }
+    let loaded = loads(&got);
+    for (id, load) in &before {
+        assert_eq!(loaded.get(id), Some(load), "no gap and no spike");
+    }
+
+    // 3. The first switch is replaced: the same names, other MAC addresses,
+    // counters that begin again. The ports are the same places as before.
+    for n in 601..=626 {
+        let mac = vec![2, 0, 0, 9, 0, u8::try_from(n - 600)?];
+        sim.set(
+            &format!("1.3.6.1.2.1.2.2.1.6.{n}"),
+            Cell::Fixed(sentinel_simdevice::Value::OctetString(mac.into())),
+        )?;
+        let cell = Cell::Counter64 {
+            start: -1e9,
+            rate: 1000.0,
+        };
+        sim.set(&format!("1.3.6.1.2.1.31.1.1.1.6.{n}"), cell)?;
+    }
+    pass(&lab, &snmp, 300).await;
+    let first = loads(&snmp.collect(&spec, LIMIT).await);
+    assert!(
+        ids.values().all(|id| !first.contains_key(&id.to_string())),
+        "a gap"
+    );
+    assert_eq!(interfaces::list(&mut conn, lab.host).await?.len(), 52);
+
+    // 4. The second switch leaves: its ports are gone, and are the same ones
+    // when it is back.
+    let mut gone = Vec::new();
+    sim.change(|t| {
+        gone.extend(t.iter().map(|(o, c)| (o.clone(), c.clone())));
+    });
+    renumber(sim, |n| (n > 600).then_some(n));
+    pass(&lab, &snmp, 300).await;
+    snmp.collect(&spec, LIMIT).await;
+    let now = interfaces::list(&mut conn, lab.host).await?;
+    assert_eq!((now.len(), now.iter().filter(|i| i.gone).count()), (52, 26));
+    sim.change(|t| t.extend(gone));
+    pass(&lab, &snmp, 300).await;
+    snmp.collect(&spec, LIMIT).await;
+    let now = interfaces::list(&mut conn, lab.host).await?;
+    assert_eq!((now.len(), now.iter().filter(|i| i.gone).count()), (52, 0));
     drop(conn);
     Ok(lab.db.drop_db().await?)
 }

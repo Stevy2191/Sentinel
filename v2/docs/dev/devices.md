@@ -1,9 +1,9 @@
-# Reading devices (developer notes, P3-B3, B4 and C2)
+# Reading devices (developer notes, P3-B3, B4, C2, D1 and D2)
 
 A switch with 52 ports is asked once and not 52 times. One poll of a device
 hands back the results of all its checks and everything it measured. Code:
 `crate::devices`, `crate::scheduler` (`Collector`), `crate::ingest`
-(`submit_all`), migrations 0066 and 0067. Tests: `tests/devices.rs`. How the device is
+(`submit_all`), migrations 0066 to 0069. Tests: `tests/devices.rs`. How the device is
 asked: [snmp.md](snmp.md). What it may be asked with:
 [credentials.md](credentials.md).
 
@@ -81,6 +81,48 @@ times (`interfaces::at_number`), because flows and traps say only the number.
 A port is gone only when the device was read to the end without it, and keeps
 its id if it comes back.
 
+## Ports
+
+`port_poll::Ports` is what is remembered of a device's ports between polls.
+
+| What | When |
+| --- | --- |
+| All ports: names, state, speed, duplex, VLANs, traffic, errors, discards | Every 5 minutes, after a restart, and when a port is not where it was |
+| Ports that matter, one by one: state, speed and all 12 counters | Every poll |
+
+Ports that matter are those with a check (`{"part": "port", "instance": id}`)
+and bundles; the port roles (D4) add uplinks and the like. Before a port that is
+read by itself counts, its name is compared: a stack can renumber its ports
+without a restart.
+
+**All ports** get graphs of `port.in`, `port.out`, `port.errors` and
+`port.discards`; **those that matter** of each direction and kind of packet too
+(`traffic::COUNTED`). VLANs and tunnels are in All data, and get graphs only when
+they matter. `port.in_used` and `port.out_used` (percent of the speed) are not
+kept as graphs, since they follow from the others.
+
+### From counters to rates
+
+`traffic::Track` gives a rate only when it is sure (#41):
+
+- The uptime says that the device started again: a gap. An uptime that went
+  around after 497 days is told from that by the clock.
+- A 64-bit counter that goes down began again. A 32-bit one went around only if
+  it was near its top, alone, and the readings are less than 15 minutes apart.
+- When one counter of a port began again, all of them did, even those that are
+  further than before.
+- More than the port can carry is a glitch, unless it happens three times in a
+  row: then the speed is wrong, as with many tunnels. What VLANs and tunnels say
+  of their speed is not used at all.
+- Readings less than 20 seconds apart ("Check now") are skipped, since many
+  devices renew their counters only every few seconds.
+- 64-bit counters that stay at zero while the old ones move are for show.
+
+### Pages
+
+`GET /api/v2/hosts/{id}/ports`, `/ports/{port}/graph?hours=` and `/values` (All
+data).
+
 ## What a device is
 
 `look::look` reads the system group, picks the profile
@@ -102,6 +144,5 @@ told from its parts: a power supply's model is never taken for the switch's.
 
 ## Not here yet
 
-- Nothing calls `ports::sync` and `Values` yet: the port and health values come
-  with D1 and E1.
+- Health values come with E1, checks of ports with D5.
 - `snmp` checks can be made with the API only. The pages come with H2 and H3.
