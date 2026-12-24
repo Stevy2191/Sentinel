@@ -36,7 +36,7 @@ A role is a list of **grants**. Each grant gives some permissions either
 | **Act on servers** | Run actions and scripts on servers | yes |
 | **Manage users** | Invite people and set their roles and site scopes; edit roles | everywhere only |
 | **Manage settings** | Server settings and integrations | everywhere only |
-| **Manage credentials** | Add and change the sign-ins Sentinel uses on devices, such as SNMP communities, and choose where they may be used | everywhere only |
+| **Manage credentials** | Add and change the [sign-ins](credentials.md) Sentinel uses on devices, such as SNMP communities, and choose where they may be used | everywhere only |
 | **Read the audit log** | See who changed what and when | everywhere only |
 | **Use the API** | Make [API tokens](api-tokens.md), so that scripts can do what the person may do | everywhere only |
 

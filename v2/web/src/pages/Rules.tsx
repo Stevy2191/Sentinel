@@ -5,6 +5,7 @@ import { api, HeldError } from '../api/client'
 import { PageHeader } from '../app/PageHeader'
 import { useCrumb } from '../app/crumb'
 import { useMe } from '../auth/session'
+import { useCredentialNames } from '../credentials/credentials'
 import { ErrorState } from '../feedback/ErrorState'
 import { FormError } from '../feedback/FormError'
 import { RuleDialog } from '../rules/RuleDialog'
@@ -17,6 +18,7 @@ import { Button, cx } from '../ui'
 export function Rules() {
   const sets = useRuleSets()
   const all = useAllRules(sets.data ?? [])
+  const names = useCredentialNames()
   const [params] = useSearchParams()
   const [query, setQuery] = useState('')
   const q = query.trim()
@@ -24,7 +26,7 @@ export function Rules() {
   // set itself does.
   const shown = (s: RuleSet) => {
     const rules = all.rules?.get(s.key) ?? []
-    return q === '' || setMatches(s, q) ? rules : rules.filter((r) => ruleMatches(r, q))
+    return q === '' || setMatches(s, q) ? rules : rules.filter((r) => ruleMatches(r, q, names))
   }
   const listed = (sets.data ?? []).filter((s) => q === '' || setMatches(s, q) || shown(s).length > 0)
   const picked = listed.find((s) => s.key === params.get('set')) ?? listed[0]
@@ -89,6 +91,7 @@ function SetList({ sets, picked, count }: { sets: RuleSet[]; picked?: string; co
 }
 
 function SetRules({ set, rules, shown }: { set: RuleSet; rules: Rule[]; shown: Rule[] }) {
+  const names = useCredentialNames()
   const mayEdit = mayEditRules(useMe())
   const client = useQueryClient()
   const [dialog, setDialog] = useState<{ rule?: Rule } | null>(null)
@@ -146,7 +149,7 @@ function SetRules({ set, rules, shown }: { set: RuleSet; rules: Rule[]; shown: R
                     <AppliesTo rule={r} />
                   </td>
                   <td className="px-2 py-2.5">
-                    {settingsText(r.settings).join(' · ')} <RuleState rule={r} />
+                    {settingsText(r.settings, names).join(' · ')} <RuleState rule={r} />
                   </td>
                   <td className="whitespace-nowrap px-2 py-2.5">{r.matches === 1 ? '1 host' : `${r.matches.toLocaleString('en-US')} hosts`}</td>
                   <td className="max-w-56 break-words px-2 py-2.5 text-muted">{r.note}</td>

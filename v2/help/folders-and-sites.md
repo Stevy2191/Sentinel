@@ -45,7 +45,7 @@ inherited value** in the same place to let it inherit again.
 | Time zone | `time_zone` | UTC; a name such as `America/Chicago` |
 | Device web page | `web.link` | `https://{address}`; see below |
 | Runbook | `help.runbook` | None; one of [your own articles](your-own-articles.md) |
-| SNMP credentials | `snmp.credentials` | None; up to 5, tried in order. Used once SNMP checks arrive |
+| SNMP credentials | `snmp.credentials` | None; up to 5 [credentials](credentials.md), tried in order |
 | SNMP port | `snmp.port` | 161 |
 
 ### Tags

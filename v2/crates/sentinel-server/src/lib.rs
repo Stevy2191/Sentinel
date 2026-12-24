@@ -35,6 +35,7 @@ pub mod problems;
 pub mod push;
 pub mod repoint;
 pub mod retention;
+pub mod retired;
 pub mod roles;
 pub mod rules;
 pub mod scheduler;

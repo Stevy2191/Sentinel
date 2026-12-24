@@ -111,6 +111,10 @@ fn ack_link_hours() -> Value {
     Value::from(24)
 }
 
+fn retired_after_days() -> Value {
+    Value::from(30)
+}
+
 fn storm_messages() -> Value {
     Value::from(20)
 }
@@ -307,6 +311,13 @@ pub static REGISTRY: &[SettingDef] = &[
         env: Some("SENTINEL_RETENTION_DELIVERY_LOG_DAYS"),
         kind: Kind::Int { min: 7, max: 3650 },
         default: delivery_log_days,
+        secret: false,
+    },
+    SettingDef {
+        key: "hosts.retired_after_days",
+        env: Some("SENTINEL_HOSTS_RETIRED_AFTER_DAYS"),
+        kind: Kind::Int { min: 7, max: 3650 },
+        default: retired_after_days,
         secret: false,
     },
     SettingDef {

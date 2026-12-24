@@ -176,8 +176,8 @@ export function BulkEditDialog({ hosts, onClose, onDone }: BulkEditDialogProps) 
                     { value: 'inherit', label: 'Inherit from the folder or a rule' },
                   ]}
                 />
-                {mode === 'set' && def.kind === 'runbook' && <SettingField def={def} value={value} onChange={setValue} />}
-                {mode === 'set' && def.kind !== 'runbook' && (
+                {mode === 'set' && (def.kind === 'runbook' || def.kind === 'credentials') && <SettingField def={def} value={value} onChange={setValue} />}
+                {mode === 'set' && def.kind !== 'runbook' && def.kind !== 'credentials' && (
                   <TextInput
                     label={def.kind === 'seconds' ? 'Seconds' : def.name}
                     type={def.kind === 'seconds' || def.kind === 'count' ? 'number' : 'text'}

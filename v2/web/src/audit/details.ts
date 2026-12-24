@@ -32,6 +32,7 @@ const SERVER_SETTINGS: Record<string, string> = {
   'smtp.from': 'Mail sender',
   'heartbeat.url': 'Heartbeat address',
   'on_call.enabled': 'On-call',
+  'hosts.retired_after_days': 'Days down until a host may be retired',
   'security.session_idle_minutes': 'Minutes until people are signed out',
   'security.breached_password_check_online': 'Look up breached passwords online',
   'microsoft.enabled': 'Sign in with Microsoft',

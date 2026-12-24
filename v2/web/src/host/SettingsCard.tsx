@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { api } from '../api/client'
 import { can, useMe } from '../auth/session'
+import { useCredentialNames } from '../credentials/credentials'
 import { SettingDialog } from '../inventory/SettingDialog'
 import { SETTINGS, isEditable, settingName, settingText } from '../inventory/settings'
 import { Button, Card } from '../ui'
@@ -12,6 +13,7 @@ import { sourceText, type RuleSetExplain } from './settings-source'
  * why ("Rule explain"). Only those that fit what the host is. */
 export function SettingsCard({ host, kind }: { host: number; kind: HostKind }) {
   const mayEdit = can(useMe(), 'inventory.edit')
+  const names = useCredentialNames()
   const [editing, setEditing] = useState<string | null>(null)
   const sets = useQuery({ queryKey: ['host', host, 'rules'], queryFn: ({ signal }) => api<RuleSetExplain[]>('GET', `/hosts/${host}/rules`, undefined, signal) })
   const settings = sets.data?.flatMap((s) => s.settings).filter((s) => isEditable(s.key) && settingFits(kind, s.key)) ?? []
@@ -39,7 +41,7 @@ export function SettingsCard({ host, kind }: { host: number; kind: HostKind }) {
                 {settings.map((s) => (
                   <tr key={s.key} className="border-b border-line/60 last:border-0">
                     <td className="py-2 pr-3">{settingName(s.key)}</td>
-                    <td className="break-all py-2 pr-3 font-medium tabular-nums">{settingText(s.key, s.value)}</td>
+                    <td className="break-all py-2 pr-3 font-medium tabular-nums">{settingText(s.key, s.value, names)}</td>
                     <td className="py-2 pr-3 text-muted">{sourceText(s.source, sets.data)}</td>
                     {mayEdit && (
                       <td className="py-1.5 text-right">
@@ -60,7 +62,7 @@ export function SettingsCard({ host, kind }: { host: number; kind: HostKind }) {
       )}
       {def && current && (
         <SettingDialog
-          of={`/hosts/${host}`}
+          of={{ host }}
           description="For this host only. Rules and folders set it for many at once."
           def={def}
           value={current.value}
