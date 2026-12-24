@@ -323,6 +323,7 @@ impl<'a> Outbox<'a> {
                 step: step.map(|(n, _)| n),
                 subject: &subject,
                 body: &body,
+                acknowledged: matches!(event, Event::Acknowledged(_)),
                 links: self.problem_links.clone(),
                 macros: json!(values),
             },

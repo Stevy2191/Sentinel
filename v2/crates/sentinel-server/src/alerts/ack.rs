@@ -121,7 +121,7 @@ pub struct AckView {
 /// which anyone can read who knows the name.
 pub fn is_private(c: &Channel) -> bool {
     match c.kind.as_str() {
-        "email" | "webex" => true,
+        "email" | "webex" | "pushover" => true,
         "ntfy" => c.secrets.is_some(),
         _ => false,
     }

@@ -27,7 +27,7 @@ pub(super) const TOO_SOON: &str = "A test was just sent. Try again in half a min
 pub struct ChannelView {
     /// Id.
     pub id: i64,
-    /// `email`, `teams`, `webex`, `ntfy`, `sms` or `webhook`.
+    /// `email`, or a kind as in `ChannelInput`.
     pub kind: String,
     /// Name.
     pub name: String,

@@ -14,6 +14,12 @@ describe('channelInput', () => {
     expect(channelInput({ ...d, forget: ['token'], values: { ...d.values, token: 'tk_new' } }).settings.token).toBe('tk_new')
   })
 
+  it('sends an option as on or off', () => {
+    const d = channelDraft('pushover', { ...saved, kind: 'pushover', settings: { emergency: true } })
+    expect(channelInput(d).settings).toEqual({ emergency: true })
+    expect(channelInput({ ...d, values: { emergency: 'false' } }).settings).toEqual({ emergency: false })
+  })
+
   it('keeps the values of saved headers', () => {
     const d = channelDraft('webhook', { ...saved, kind: 'webhook', settings: { method: 'PUT' }, header_names: ['X-Key'] })
     const headers = [...d.headers, { key: 9, name: ' X-New ', value: 'v', saved: false }, { key: 10, name: '', value: '', saved: false }]

@@ -119,28 +119,32 @@ export function ChannelEditor({ channel, row, onSaved, onGone }: Props) {
         </p>
       )}
       {!kind && <p className="text-sm">The settings of this kind of channel can only be changed with the API.</p>}
-      {kind?.settings.map((f) => (
-        <div key={f.key} className="relative">
-          <TextInput
-            label={f.label}
-            // Not a password of this site: managers should not offer to fill it.
-            autoComplete="off"
-            spellCheck={false}
-            required={f.required && !secret(f)}
-            placeholder={secret(f) ? `Saved, hidden${f.key === 'url' && channel?.server ? ` (${channel.server})` : ''}` : f.placeholder}
-            help={f.hint}
-            maxLength={2000}
-            value={value(f.key)}
-            onChange={(e) => setValue(f.key, e.target.value)}
-            error={error(f.key)}
-          />
-          {secret(f) && !f.required && (
-            <button type="button" className="absolute right-0 top-0 text-sm text-brand hover:underline" aria-label={`Remove ${f.label.toLowerCase()}`} onClick={() => set({ forget: [...draft.forget, f.key] })}>
-              Remove
-            </button>
-          )}
-        </div>
-      ))}
+      {kind?.settings.map((f) =>
+        f.check ? (
+          <Checkbox key={f.key} label={f.label} help={f.hint} checked={value(f.key) === 'true'} onChange={(e) => setValue(f.key, String(e.target.checked))} />
+        ) : (
+          <div key={f.key} className="relative">
+            <TextInput
+              label={f.label}
+              // Not a password of this site: managers should not offer to fill it.
+              autoComplete="off"
+              spellCheck={false}
+              required={f.required && !secret(f)}
+              placeholder={secret(f) ? `Saved, hidden${f.key === 'url' && channel?.server ? ` (${channel.server})` : ''}` : f.placeholder}
+              help={f.hint}
+              maxLength={2000}
+              value={value(f.key)}
+              onChange={(e) => setValue(f.key, e.target.value)}
+              error={error(f.key)}
+            />
+            {secret(f) && !f.required && (
+              <button type="button" className="absolute right-0 top-0 text-sm text-brand hover:underline" aria-label={`Remove ${f.label.toLowerCase()}`} onClick={() => set({ forget: [...draft.forget, f.key] })}>
+                Remove
+              </button>
+            )}
+          </div>
+        ),
+      )}
       {kind?.place && <TextInput label={`${kind.place.label} for actions`} placeholder={kind.place.placeholder} help="When an action should post here itself. People enter their own." maxLength={320} value={draft.address} onChange={(e) => set({ address: e.target.value })} error={error('address')} />}
       {draft.kind === 'webhook' && (
         <>

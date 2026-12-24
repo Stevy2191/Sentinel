@@ -78,12 +78,14 @@ pub async fn send_due(
             }
         }
         tries += batches.len();
+        let server = super::server_name(settings).await;
         let by = By {
             store: store_,
             settings,
             mailer,
             outbound,
             channels: &known,
+            server: &server,
         };
         let done: Vec<Result<(), StoreError>> = stream::iter(batches)
             .map(|(id, b)| one(&by, id, b))
@@ -103,6 +105,8 @@ struct By<'a> {
     mailer: &'a Mailer,
     outbound: &'a Outbound,
     channels: &'a [Channel],
+    /// This server's name.
+    server: &'a str,
 }
 
 /// Why a try failed.
@@ -151,8 +155,8 @@ impl By<'_> {
                 .await
             }
             Ready::Sms(s) => {
-                let mail =
-                    sms::email(&s, &m.address, &message(m)).map_err(|e| Failed::for_good(e.message))?;
+                let mail = sms::email(&s, &m.address, &message(m, self.server))
+                    .map_err(|e| Failed::for_good(e.message))?;
                 // Gateways put a subject into the text.
                 self.mail(Email {
                     to: mail.to,
@@ -162,7 +166,10 @@ impl By<'_> {
                 })
                 .await
             }
-            Ready::Http(sender) => match sender.send(self.outbound, &m.address, &message(m)).await {
+            Ready::Http(sender) => match sender
+                .send(self.outbound, &m.address, &message(m, self.server))
+                .await
+            {
                 Ok(r) if r.answer.is_empty() => Ok(format!("Accepted ({}).", r.status)),
                 Ok(r) => Ok(format!("Accepted ({}): {}", r.status, r.answer)),
                 Err(e) => Err(Failed {
@@ -193,12 +200,13 @@ impl By<'_> {
 }
 
 /// A message as the channels want it.
-fn message(m: &Outgoing) -> Message {
+fn message(m: &Outgoing, server: &str) -> Message {
     let links: Vec<Link> = serde_json::from_value(m.links.clone()).unwrap_or_default();
     let values = m.macros.as_object().into_iter().flatten();
     Message {
         kind: match m.kind.as_str() {
             "recovery" => Kind::Recovery,
+            "update" if m.acknowledged => Kind::Acknowledged,
             "update" => Kind::Update,
             "test" => Kind::Test,
             _ => Kind::Problem,
@@ -220,7 +228,23 @@ fn message(m: &Outgoing) -> Message {
         values: values
             .filter_map(|(k, v)| Some((k.clone(), v.as_str()?.to_owned())))
             .collect(),
+        key: m.problem_id.map(|id| format!("{}-problem-{id}", slug(server))),
     }
+}
+
+/// `sentinel-hq` for `Sentinel HQ`: two servers can use one SIGNL4 team.
+fn slug(name: &str) -> String {
+    let words: String = name
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() {
+                c.to_ascii_lowercase()
+            } else {
+                ' '
+            }
+        })
+        .collect();
+    words.split_whitespace().collect::<Vec<_>>().join("-")
 }
 
 /// Seconds until the next try after this many; `None`: that was the last.
@@ -289,6 +313,12 @@ mod tests {
     use std::time::Duration;
 
     use super::*;
+
+    #[test]
+    fn slugs() {
+        assert_eq!(slug("Sentinel (HQ)"), "sentinel-hq");
+        assert_eq!(slug("é"), "");
+    }
 
     #[test]
     fn waits_between_tries() {

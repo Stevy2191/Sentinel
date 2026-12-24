@@ -9,7 +9,9 @@ pub enum Kind {
     Problem,
     /// A problem is over.
     Recovery,
-    /// Someone acknowledged, commented on or changed a problem.
+    /// Someone acknowledged a problem.
+    Acknowledged,
+    /// Someone commented on a problem, or it got worse.
     Update,
     /// "Send test" was pressed.
     Test,
@@ -21,6 +23,7 @@ impl Kind {
         match self {
             Self::Problem => "problem",
             Self::Recovery => "recovery",
+            Self::Acknowledged => "acknowledged",
             Self::Update => "update",
             Self::Test => "test",
         }
@@ -90,6 +93,10 @@ pub struct Message {
     pub text: String,
     /// Links under the text, the most useful first.
     pub links: Vec<Link>,
+    /// The same for every message about one problem and for no other, so
+    /// that services with incidents of their own (SIGNL4, PagerDuty) keep
+    /// them together. Letters, digits and dashes.
+    pub key: Option<String>,
     /// Macros for webhook templates, without braces (`HOST.NAME`).
     pub values: BTreeMap<String, String>,
 }
@@ -104,6 +111,25 @@ impl Message {
 
     pub(crate) fn clean_text(&self) -> String {
         clean(self.text.trim_end())
+    }
+
+    /// The text with its links under it, for channels without buttons.
+    pub(crate) fn text_with_links(&self) -> String {
+        let links = self.links.iter().map(|l| format!("{}: {}", l.label, l.url));
+        let mut parts = vec![self.clean_text()];
+        parts.extend(links);
+        parts.join("\n")
+    }
+}
+
+/// Green when it is over, else by severity: `0xRRGGBB`.
+pub(crate) fn color(m: &Message) -> u32 {
+    match (m.kind, m.severity) {
+        (Kind::Recovery, _) => 0x34_d3_99,
+        (Kind::Acknowledged | Kind::Update | Kind::Test, _) => 0x60_a5_fa,
+        (_, Severity::High | Severity::Disaster) => 0xf8_71_71,
+        (_, Severity::Average | Severity::Warning) => 0xfb_bf_24,
+        (_, Severity::Info) => 0x94_a3_b8,
     }
 }
 

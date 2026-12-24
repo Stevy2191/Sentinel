@@ -9,8 +9,9 @@
 
 use std::time::Duration;
 
+use base64::Engine;
 use reqwest::dns::Resolve;
-use reqwest::header::{CONTENT_TYPE, HeaderMap, LOCATION, RETRY_AFTER};
+use reqwest::header::{CONTENT_TYPE, HeaderMap, HeaderValue, LOCATION, RETRY_AFTER};
 use reqwest::{Client, Method, Url, redirect};
 use serde_json::Value;
 
@@ -125,6 +126,32 @@ impl<'a> Call<'a> {
             secrets: Vec::new(),
         }
     }
+
+    /// A POST of form fields.
+    pub fn form(system: &'a str, url: Url, fields: &[(&str, &str)]) -> Self {
+        let mut form = url.clone();
+        form.query_pairs_mut().clear().extend_pairs(fields);
+        Self {
+            system,
+            method: Method::POST,
+            url,
+            headers: HeaderMap::new(),
+            body: Some((
+                "application/x-www-form-urlencoded",
+                form.query().unwrap_or_default().as_bytes().to_vec(),
+            )),
+            secrets: Vec::new(),
+        }
+    }
+}
+
+/// An `Authorization` header with a user name and password.
+pub(crate) fn basic(user: &str, password: &str) -> Result<HeaderValue, Invalid> {
+    let both = base64::engine::general_purpose::STANDARD.encode(format!("{user}:{password}"));
+    let mut value = HeaderValue::from_str(&format!("Basic {both}"))
+        .map_err(|_| Invalid::new("settings", "The user name or password is not valid."))?;
+    value.set_sensitive(true);
+    Ok(value)
 }
 
 /// The shared HTTP client. Cheap to clone; keep one.
@@ -239,7 +266,14 @@ impl Outbound {
 
 /// The explanation in a JSON error, wherever the usual APIs put it.
 fn reason(body: &[u8]) -> Option<String> {
-    let v: Value = serde_json::from_slice(body).ok()?;
+    let mut v: Value = serde_json::from_slice(body).ok()?;
+    // Pushover and PagerDuty: ["..."]; Telnyx: [{"detail": "..."}].
+    if let Some(first) = v.pointer("/errors/0") {
+        let first = first.as_str().or_else(|| first.get("detail")?.as_str());
+        if let Some(why) = first.map(str::to_owned) {
+            v = serde_json::json!({ "message": why });
+        }
+    }
     ["message", "error_description", "error"]
         .iter()
         .find_map(|k| match v.get(k)? {
@@ -357,6 +391,15 @@ mod tests {
         assert_eq!(
             reason(br#"{"code":40301,"error":"forbidden"}"#).as_deref(),
             Some("forbidden")
+        );
+        assert_eq!(
+            reason(br#"{"message":"Event object is invalid","errors":["'routing_key' is missing"]}"#)
+                .as_deref(),
+            Some("'routing_key' is missing")
+        );
+        assert_eq!(
+            reason(br#"{"errors":[{"code":"10009","detail":"No key found"}]}"#).as_deref(),
+            Some("No key found")
         );
         assert_eq!(reason(b"<html>"), None);
     }
