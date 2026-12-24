@@ -75,13 +75,66 @@ pub async fn looked(conn: &mut PgConnection, host: i64, d: &SnmpDevice) -> Resul
          SELECT id, $2, $3, $4, to_timestamp($5::BIGINT), to_timestamp($6::BIGINT) FROM hosts WHERE id = $1
          ON CONFLICT (host_id) DO UPDATE
          SET profile = EXCLUDED.profile, object_id = EXCLUDED.object_id, description = EXCLUDED.description,
-             booted_at = EXCLUDED.booted_at, looked_at = EXCLUDED.looked_at",
+             booted_at = coalesce(d.booted_at, EXCLUDED.booted_at), looked_at = EXCLUDED.looked_at",
         host,
         d.profile,
         d.object_id,
         d.description,
         d.booted_at,
         d.looked_at
+    )
+    .execute(&mut *conn)
+    .await?;
+    Ok(())
+}
+
+/// How long a device has been up, as it was seen last.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Uptime {
+    /// Hundredths of a second, going around at 2^32.
+    pub ticks: i64,
+    /// `system` or `agent`: whose uptime it is.
+    pub of: String,
+    /// When (Unix seconds).
+    pub seen_at: i64,
+    /// When it started.
+    pub booted_at: i64,
+    /// The last restart that was noticed.
+    pub restarted_at: Option<i64>,
+    /// How long it had been up before that (seconds).
+    pub up_before: Option<i64>,
+}
+
+/// The uptime that was written down last.
+pub async fn uptime(conn: &mut PgConnection, host: i64) -> Result<Option<Uptime>, StoreError> {
+    Ok(sqlx::query_as!(
+        Uptime,
+        r#"SELECT uptime AS "ticks!", uptime_of AS "of!", extract(epoch FROM seen_at)::BIGINT AS "seen_at!",
+                  extract(epoch FROM coalesce(booted_at, seen_at))::BIGINT AS "booted_at!",
+                  extract(epoch FROM restarted_at)::BIGINT AS restarted_at, up_before
+           FROM snmp_devices WHERE host_id = $1 AND uptime IS NOT NULL"#,
+        host
+    )
+    .fetch_optional(&mut *conn)
+    .await?)
+}
+
+/// Writes the uptime down. Nothing when the host is gone.
+pub async fn set_uptime(conn: &mut PgConnection, host: i64, u: &Uptime) -> Result<(), StoreError> {
+    sqlx::query!(
+        "INSERT INTO snmp_devices (host_id, uptime, uptime_of, seen_at, booted_at, restarted_at, up_before)
+         SELECT id, $2, $3, to_timestamp($4::BIGINT), to_timestamp($5::BIGINT), to_timestamp($6::BIGINT), $7
+         FROM hosts WHERE id = $1
+         ON CONFLICT (host_id) DO UPDATE
+         SET uptime = EXCLUDED.uptime, uptime_of = EXCLUDED.uptime_of, seen_at = EXCLUDED.seen_at,
+             booted_at = EXCLUDED.booted_at, restarted_at = EXCLUDED.restarted_at, up_before = EXCLUDED.up_before",
+        host,
+        u.ticks,
+        u.of,
+        u.seen_at,
+        u.booted_at,
+        u.restarted_at,
+        u.up_before
     )
     .execute(&mut *conn)
     .await?;

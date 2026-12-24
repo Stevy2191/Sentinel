@@ -1,9 +1,9 @@
-# Reading devices (developer notes, P3-B3, B4, C2, D1, D2 and E1)
+# Reading devices (developer notes, P3-B3, B4, C2, D1, D2, E1 and E2)
 
 A switch with 52 ports is asked once and not 52 times. One poll of a device
 hands back the results of all its checks and everything it measured. Code:
 `crate::devices`, `crate::scheduler` (`Collector`), `crate::ingest`
-(`submit_all`), migrations 0066 to 0069. Tests: `tests/devices.rs`. How the device is
+(`submit_all`), migrations 0066 to 0070. Tests: `tests/devices.rs`. How the device is
 asked: [snmp.md](snmp.md). What it may be asked with:
 [credentials.md](credentials.md).
 
@@ -50,6 +50,12 @@ most, as hundreds of devices share one.
 Give it a `part`, let `check_params` accept its settings, read it in
 `Shared::poll` after `open`, and judge it in `judge`. A poll has one deadline
 (at most 30 s), so order what is read by how much it matters.
+
+## At the size of D2
+
+500 switches with 50 ports, 50 of them dead, everything read
+([load-test.md](load-test.md#simulated-switches-phase-3-b7)): polls start 24 ms
+late at most, 10 % of one core, 170 MB, 90,000 graphs.
 
 ## What is kept
 
@@ -149,6 +155,21 @@ value has been too high is remembered in memory only until then.
 settings that a check for each needs. The first check that is read from a device
 brings "SNMP answers" along, and that one cannot be deleted while others are there
 (`Services::create_in`, `delete`).
+
+## Restarts
+
+`uptime::tell` compares the uptime with the one in `snmp_devices`, written every
+10 minutes and at a restart. So a restart is noticed after polls that failed and
+after Sentinel was off (#44), and an uptime that went around after 497 days is not
+one.
+
+- The device's own uptime (`hrSystemUptime`) counts where it makes sense, as
+  `sysUpTime` begins again when only the SNMP agent does. When the source
+  changes, nothing is compared.
+- A check with `{"part": "restart"}` is a WARNING for 15 minutes, "Restarted 3
+  minutes ago, after 41 days."
+- After a restart the device is looked at again (it may run a new version), and
+  all its ports are read.
 
 ## What a device is
 

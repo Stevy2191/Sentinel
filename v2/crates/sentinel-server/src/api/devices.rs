@@ -27,7 +27,7 @@ use crate::access::Permission;
 use crate::credentials::{self, Allowed, At, Named};
 use crate::devices::health::{Health, Sample};
 use crate::devices::look::{self, Found, PROFILES};
-use crate::devices::{ANSWERS, ANSWERS_NAME};
+use crate::devices::{ANSWERS, ANSWERS_NAME, RESTART, RESTART_NAME, uptime};
 use crate::folders::Folders;
 
 /// Looks at once, for everyone together.
@@ -210,16 +210,24 @@ fn offer(s: &Sample) -> Offer {
 }
 
 /// Everything that a device offers: whether it answers, then its health.
-async fn offers(device: &mut Device, profile: &str) -> Vec<Offer> {
-    let mut out = vec![Offer {
-        name: ANSWERS_NAME.to_owned(),
-        params: json!({ "part": ANSWERS }),
+async fn offers(device: &mut Device, profile: &str, up: Option<i64>) -> Vec<Offer> {
+    let own = |name: &str, part: &str, now: String| Offer {
+        name: name.to_owned(),
+        params: json!({ "part": part }),
         recommend: "watch".to_owned(),
-        now: "It answers.".to_owned(),
+        now,
         state: "ok".to_owned(),
         value: None,
         unit: String::new(),
-    }];
+    };
+    let mut out = vec![own(ANSWERS_NAME, ANSWERS, "It answers.".to_owned())];
+    if let Some(up) = up {
+        out.push(own(
+            RESTART_NAME,
+            RESTART,
+            format!("Up for {}.", uptime::long(up)),
+        ));
+    }
     if let Some(profile) = PROFILES.get(profile) {
         // What was read until the time was over is worth showing.
         let (samples, _) = Health::default().read(device, profile).await;
@@ -322,7 +330,7 @@ pub async fn detect(
             Ok(login) => match state.snmp.device(to, &login, limits).await {
                 Ok(mut device) => match look::look(&mut device, &PROFILES).await {
                     Ok(f) => {
-                        offered = offers(&mut device, &f.profile).await;
+                        offered = offers(&mut device, &f.profile, f.uptime).await;
                         Ok(f)
                     }
                     Err(e) => Err(e),
@@ -443,6 +451,8 @@ pub struct KnownDevice {
     pub object_id: Option<String>,
     /// When it started (Unix seconds).
     pub booted_at: Option<i64>,
+    /// Its last restart that Sentinel noticed (Unix seconds).
+    pub restarted_at: Option<i64>,
     /// When this was read (Unix seconds).
     pub looked_at: Option<i64>,
 }
@@ -480,6 +490,9 @@ pub async fn of_host(
     let known = snmp_devices::get(&mut conn, id)
         .await
         .map_err(ApiError::internal)?;
+    let up = snmp_devices::uptime(&mut conn, id)
+        .await
+        .map_err(ApiError::internal)?;
     let parts = host_inventory::list(&mut conn, id)
         .await
         .map_err(ApiError::internal)?;
@@ -495,6 +508,7 @@ pub async fn of_host(
             description: d.description,
             object_id: d.object_id,
             booted_at: d.booted_at,
+            restarted_at: up.and_then(|u| u.restarted_at),
             looked_at: d.looked_at,
         }),
         changes: changes

@@ -1,0 +1,20 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO snmp_devices (host_id, uptime, uptime_of, seen_at, booted_at, restarted_at, up_before)\n         SELECT id, $2, $3, to_timestamp($4::BIGINT), to_timestamp($5::BIGINT), to_timestamp($6::BIGINT), $7\n         FROM hosts WHERE id = $1\n         ON CONFLICT (host_id) DO UPDATE\n         SET uptime = EXCLUDED.uptime, uptime_of = EXCLUDED.uptime_of, seen_at = EXCLUDED.seen_at,\n             booted_at = EXCLUDED.booted_at, restarted_at = EXCLUDED.restarted_at, up_before = EXCLUDED.up_before",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8",
+        "Text",
+        "Int8",
+        "Int8",
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "908013dfe16dca2e6fecc11ffafb15f6a0fd5f5c28a876e52f9d86e870f3c58a"
+}

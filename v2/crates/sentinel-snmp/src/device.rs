@@ -19,6 +19,9 @@ use crate::{Login, SYSTEM, SnmpError, Value};
 /// what it allows (`net.core.rmem_max`).
 const RECEIVE_BUFFER: usize = 4 << 20;
 
+/// `hrSystemUptime.0`.
+const HR_UPTIME: [u32; 10] = [1, 3, 6, 1, 2, 1, 25, 1, 1, 0];
+
 /// What one device may cost.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Limits {
@@ -180,6 +183,9 @@ pub struct Hello {
     pub object_id: Option<Oid>,
     /// How long it has been up, in hundredths of a second (sysUpTime).
     pub uptime: Option<u32>,
+    /// The same of the device and not of its SNMP agent (hrSystemUptime);
+    /// many have only the other.
+    pub system_uptime: Option<u32>,
 }
 
 /// The values below one name.
@@ -227,8 +233,15 @@ impl Device {
     pub async fn hello(&mut self) -> Result<Hello, SnmpError> {
         let started = Instant::now();
         let oid = |n: u32| Oid::from_slice(&SYSTEM).child(n).child(0);
-        let got = self.get(&[oid(5), oid(1), oid(2), oid(3)]).await?;
+        let system = Oid::from_slice(&HR_UPTIME);
+        let got = self
+            .get(&[oid(5), oid(1), oid(2), oid(3), system.clone()])
+            .await?;
         let text = |n| got.get(&oid(n)).and_then(Value::text).filter(|s| !s.is_empty());
+        let ticks = |o: &Oid| match got.get(o) {
+            Some(Value::Ticks(t)) => Some(*t),
+            _ => None,
+        };
         Ok(Hello {
             time: started.elapsed(),
             name: text(5),
@@ -237,10 +250,8 @@ impl Device {
                 Some(Value::Oid(o)) => Some(o.clone()),
                 _ => None,
             },
-            uptime: match got.get(&oid(3)) {
-                Some(Value::Ticks(t)) => Some(*t),
-                _ => None,
-            },
+            uptime: ticks(&oid(3)),
+            system_uptime: ticks(&system),
         })
     }
 

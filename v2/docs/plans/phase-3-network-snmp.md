@@ -209,7 +209,7 @@ article, loading, empty and error states, and a browser test.
 | ID | Task | Needs | Status |
 | --- | --- | --- | --- |
 | E1 | CPU, memory, temperature, fans, power supplies, storage, stack members and modules, from the standard tables and the vendor's own where those are missing | C1 | done |
-| E2 | Restart detection that survives a restart of Sentinel and a missed poll (#44), and tells a restart from the uptime counter wrapping after 497 days | B4 | todo |
+| E2 | Restart detection that survives a restart of Sentinel and a missed poll (#44), and tells a restart from the uptime counter wrapping after 497 days | B4 | done |
 | E3 | UPS and power: battery, minutes left, load, voltages, on battery, self-test, outlet load; profiles for APC, Eaton and Tripp Lite; v1's `upsmon` rules and tests | E1 | todo |
 | E4 | Printers (Should): toner and drum, page count, jam and door, from the standard printer tables so that any brand works; tested with Brother, HP and Kyocera | E1 | todo |
 
@@ -440,3 +440,5 @@ Work follows the suggested answer unless the owner says otherwise.
   replaces `Sample::limits` with the levels of rules and keeps what
   `Shared::levels` remembers with the check. `offers` in `/devices/detect` has no
   ports yet: D5 adds those worth watching.
+- **E2 (2026-12-24):** [devices.md](../dev/devices.md#restarts), migration 0070.
+  D5 can tell with `snmp_devices::uptime` that ports went down with the device.

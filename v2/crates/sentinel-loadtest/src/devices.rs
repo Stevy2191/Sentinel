@@ -60,7 +60,7 @@ pub async fn serve(o: &Opts) -> Result<()> {
     }
 }
 
-/// Adds the switches: a folder that says how they are asked, a host for each, and its "SNMP answers".
+/// Adds the switches: a folder that says how they are asked, a host for each, and four checks.
 pub async fn seed(o: &Opts) -> Result<()> {
     let api = Api::new(&o.need("url")?, &o.need("token")?)?;
     let count = u32::try_from(o.num("devices", 500)?)?;
@@ -96,12 +96,26 @@ pub async fn seed(o: &Opts) -> Result<()> {
                 &json!({"folder_id": folder, "name": format!("lt-sw-{n:04}"), "address": address(first, n)}),
             )
             .await?;
-            made(
-                &api,
-                &format!("/api/v2/hosts/{host}/services"),
-                &json!({"name": "SNMP answers", "kind": "snmp", "params": {"part": "answers"}}),
-            )
-            .await
+            // "SNMP answers" comes with the first of them.
+            for (name, params) in [
+                ("Restarted", json!({"part": "restart"})),
+                (
+                    "CPU",
+                    json!({"part": "health", "metric": "cpu_pct", "instance": ""}),
+                ),
+                (
+                    "Temp 1",
+                    json!({"part": "health", "metric": "temperature", "instance": "Temp 1"}),
+                ),
+            ] {
+                made(
+                    &api,
+                    &format!("/api/v2/hosts/{host}/services"),
+                    &json!({"name": name, "kind": "snmp", "params": params}),
+                )
+                .await?;
+            }
+            Ok::<_, anyhow::Error>(())
         }));
     }
     for t in tasks {

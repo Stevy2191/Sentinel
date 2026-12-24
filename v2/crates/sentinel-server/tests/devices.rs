@@ -1043,3 +1043,38 @@ async fn checks_of_a_device_bring_the_one_they_need() -> Result<()> {
     drop(conn);
     Ok(lab.db.drop_db().await?)
 }
+
+#[tokio::test]
+async fn a_restart_is_noticed_after_sentinel_was_off() -> Result<()> {
+    let Some(lab) = Lab::new().await? else {
+        return Ok(());
+    };
+    let mut spec = lab.spec(&[lab.credential("site", "site-ro").await?]);
+    if let Some(d) = spec.device.as_mut().and_then(Arc::get_mut) {
+        d.checks.push(DeviceCheck {
+            name: "Restarted".to_owned(),
+            params: json!({"part": "restart"}),
+        });
+    }
+    let got = lab.collector().collect(&spec, LIMIT).await;
+    assert_eq!(of(&got, "Restarted"), "Up for 14 days.");
+    // Another Sentinel each time: only the database remembers.
+    let got = lab.collector().collect(&spec, LIMIT).await;
+    assert_eq!(of(&got, "Restarted"), "Up for 14 days.");
+    lab.sim.device.restart();
+    lab.sim.device.pass(Duration::from_secs(1));
+    lab.collector().collect(&spec, LIMIT).await;
+    let got = lab.collector().collect(&spec, LIMIT).await;
+    assert_eq!(
+        of(&got, "Restarted"),
+        "Restarted a minute ago, after 14 days.",
+        "it is told until some minutes later"
+    );
+    let mut conn = lab.db.store.pool().acquire().await?;
+    let up = sentinel_store::snmp_devices::uptime(&mut conn, lab.host).await?;
+    let known = sentinel_store::snmp_devices::get(&mut conn, lab.host).await?;
+    let booted = known.and_then(|k| k.booted_at);
+    assert!(up.is_some_and(|u| u.restarted_at == booted));
+    drop(conn);
+    Ok(lab.db.drop_db().await?)
+}
