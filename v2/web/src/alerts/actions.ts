@@ -13,7 +13,7 @@ export type Condition = { not?: boolean } & (
 )
 export type ConditionKind = Condition['kind']
 
-export type Recipient = { kind: 'everyone' } | { kind: 'group' | 'user'; id: number }
+export type Recipient = { kind: 'everyone' } | { kind: 'group' | 'user' | 'channel'; id: number }
 
 export interface Step {
   kind: 'send'
@@ -115,6 +115,7 @@ export interface Names {
   time_period: (id: number) => string | undefined
   group: (id: number) => string | undefined
   user: (id: number) => string | undefined
+  channel: (id: number) => string | undefined
 }
 
 const list = (names: Array<string | undefined>, noun: string, most = 2): string => {

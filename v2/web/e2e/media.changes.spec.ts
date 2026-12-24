@@ -7,7 +7,7 @@ test('someone chooses how they are alerted', async ({ page }) => {
   await expect(table.getByRole('row', { name: /alex@example.org/ })).toContainText('Warning and up')
   await card.getByRole('button', { name: 'Add media' }).click()
   const add = page.getByRole('dialog', { name: 'Add media' })
-  await add.getByLabel('Send to').fill('night@example.org')
+  await add.getByLabel('Email address').fill('night@example.org')
   await add.getByLabel('Severities').selectOption('Disaster only')
   await add.getByLabel('When').selectOption('After hours')
   await add.getByRole('button', { name: 'Add', exact: true }).click()

@@ -155,6 +155,14 @@ in words. A new kind of condition needs `KINDS`, `emptyCondition` and
 `conditionText` there, and a case in `ConditionLine.tsx`; a new kind of step
 needs one in `StepLine.tsx`.
 
+`pages/Integrations.tsx` lists the channels; `pages/AlertChannels.tsx` has
+`ChannelEditor.tsx` (`?channel=`). A new kind of channel needs an entry in
+`CHANNEL_KINDS` (`channels.ts`): its settings, and what people and actions
+enter as an address. Secrets are never sent back, so an empty field means
+"keep it". `MessageTexts.tsx` edits the texts; its unsaved ones are kept in
+the channel's form (`texts.ts`), which saves both. The preview is the plain
+text: the page's CSP rightly blocks the styles inside the email.
+
 ## Not yet
 
 Acknowledging from the message (D10).
