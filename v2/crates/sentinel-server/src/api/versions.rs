@@ -124,6 +124,8 @@ pub async fn restore(
     ApiJson(body): ApiJson<RestoreRequest>,
 ) -> Result<Json<RestorePlan>, ApiError> {
     may(&caller)?;
+    // A version can say where credentials may be used.
+    caller.require_all_sites(Permission::CredentialsManage)?;
     caller.require_recent_mfa()?;
     let who = Who {
         actor: &caller.actor(),

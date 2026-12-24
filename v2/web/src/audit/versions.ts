@@ -2,7 +2,7 @@ import { settingName, settingText } from '../inventory/settings'
 import { valueText } from './details'
 
 /** What a version of the configuration is about (`Part` in versions/doc.rs). */
-export type Part = 'time_period' | 'tag_group' | 'folder' | 'host_group' | 'alert_channel' | 'alert_template' | 'rule' | 'rule_set' | 'alert_action'
+export type Part = 'time_period' | 'tag_group' | 'folder' | 'host_group' | 'credential' | 'alert_channel' | 'alert_template' | 'rule' | 'rule_set' | 'alert_action'
 
 /** One difference between two versions. */
 export interface ConfigChange {
@@ -33,6 +33,7 @@ const PARTS: Record<Part, string> = {
   tag_group: 'Tag group',
   folder: 'Folder',
   host_group: 'Host group',
+  credential: 'Credential',
   alert_channel: 'Alert channel',
   alert_template: 'Alert message',
   rule: 'Rule',

@@ -42,6 +42,7 @@ pub(super) fn folder_error(e: FolderError) -> ApiError {
         | FolderError::InScope
         | FolderError::InHostGroup(_)
         | FolderError::InRule(_)
+        | FolderError::InCredential(_)
         | FolderError::ScopeRoot => ApiError::Conflict(e.to_string()),
         FolderError::Store(e) => ApiError::internal(e),
     }

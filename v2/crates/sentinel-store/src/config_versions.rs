@@ -20,6 +20,7 @@ const ABOUT: &[&str] = &[
     "alert_action.%",
     "alert_channel.%",
     "alert_template.%",
+    "credential.%",
 ];
 
 /// A version without its document.

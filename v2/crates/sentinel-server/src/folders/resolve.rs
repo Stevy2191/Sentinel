@@ -31,7 +31,13 @@ pub enum ValueKind {
     /// The address of one of your own Help articles (`our-...`, checked
     /// against the database), or empty for none.
     Runbook,
+    /// Credentials to try, in order: a list of ids (checked against the
+    /// database).
+    Credentials,
 }
+
+/// Most credentials a host tries. Each wrong one costs a wait.
+const MAX_CREDENTIALS: usize = 5;
 
 /// One setting that folders (and later rules and hosts) can set.
 #[derive(Debug)]
@@ -81,6 +87,16 @@ pub static INHERITED: &[InheritedDef] = &[
         kind: ValueKind::Runbook,
         default: || json!(""),
     },
+    InheritedDef {
+        key: "snmp.credentials",
+        kind: ValueKind::Credentials,
+        default: || json!([]),
+    },
+    InheritedDef {
+        key: "snmp.port",
+        kind: ValueKind::Int { min: 1, max: 65_535 },
+        default: || json!(161),
+    },
 ];
 
 impl InheritedDef {
@@ -106,6 +122,20 @@ impl InheritedDef {
             (ValueKind::WebLink, _) => Err(WEB_LINK_RULE.to_owned()),
             (ValueKind::Runbook, Value::String(s)) if s.len() <= 80 => Ok(json!(s.trim())),
             (ValueKind::Runbook, _) => Err("must be one of your own Help articles, or empty".to_owned()),
+            (ValueKind::Credentials, v) => {
+                let ids: Option<Vec<i64>> = v.as_array().and_then(|a| a.iter().map(Value::as_i64).collect());
+                match ids {
+                    Some(ids)
+                        if ids.len() <= MAX_CREDENTIALS
+                            && ids.iter().enumerate().all(|(i, id)| !ids[..i].contains(id)) =>
+                    {
+                        Ok(json!(ids))
+                    }
+                    _ => Err(format!(
+                        "must be a list of at most {MAX_CREDENTIALS} different credentials"
+                    )),
+                }
+            }
         }
     }
 }
@@ -295,6 +325,16 @@ mod tests {
         );
         assert!(tz.check(&json!(3)).is_err());
         assert!(InheritedDef::find("nope").is_none());
+        let list = InheritedDef::find("snmp.credentials").expect("registered");
+        assert_eq!(list.check(&json!([3, 1])), Ok(json!([3, 1])));
+        for bad in [
+            json!([1, 1]),
+            json!([1, "2"]),
+            json!(1),
+            json!([1, 2, 3, 4, 5, 6]),
+        ] {
+            assert!(list.check(&bad).is_err(), "{bad}");
+        }
         let web = InheritedDef::find("web.link").expect("registered");
         for ok in [
             "",

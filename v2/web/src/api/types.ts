@@ -17,6 +17,7 @@ export type Permission =
   | 'api.use'
   | 'users.manage'
   | 'settings.manage'
+  | 'credentials.manage'
   | 'audit.view'
   | 'devices.configure'
   | 'servers.act'

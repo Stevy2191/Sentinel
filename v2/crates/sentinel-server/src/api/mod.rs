@@ -12,6 +12,7 @@ pub mod alerts;
 pub mod audit;
 pub mod auth;
 pub mod changes;
+pub mod credentials;
 pub mod downtimes;
 pub mod error;
 pub mod folders;
@@ -266,6 +267,12 @@ pub struct AppState {
         tickets::people,
         tickets::fields,
         problems::ticket,
+        credentials::list,
+        credentials::choices,
+        credentials::read,
+        credentials::create,
+        credentials::update,
+        credentials::remove,
         webhooks::list,
         webhooks::read,
         webhooks::create,
@@ -510,6 +517,12 @@ pub struct AppState {
         crate::tickets::ProblemTicket,
         crate::tickets::TicketState,
         crate::alerts::actions::OpenTicket,
+        crate::credentials::CredentialInput,
+        crate::credentials::CredentialView,
+        crate::credentials::CredentialChoice,
+        crate::credentials::Allowed,
+        crate::credentials::LastUse,
+        crate::credentials::Named,
         crate::webhooks::WebhookInput,
         crate::webhooks::HeaderInput,
         crate::webhooks::WebhookView,
@@ -673,6 +686,7 @@ pub struct AppState {
         (name = "downtimes", description = "Scheduled downtime: checks go on, nobody is told"),
         (name = "alerts", description = "Who is told of a problem, how, and every message sent"),
         (name = "ticketing", description = "Tickets at the service desk"),
+        (name = "credentials", description = "Sign-ins for devices, and where they may be used"),
         (name = "webhooks", description = "Problems and changes sent to other systems"),
         (name = "time-periods", description = "Named hours, such as business hours"),
         (name = "user-groups", description = "People alerts go to together"),
@@ -719,6 +733,7 @@ pub fn routes() -> Router<AppState> {
         .route("/surveillance", get(surveillance::read))
         .merge(alerts::routes())
         .nest("/ticketing", tickets::routes())
+        .merge(credentials::routes())
         .merge(webhooks::routes())
         .nest("/problems", problems::routes())
         .nest("/help", help::routes())

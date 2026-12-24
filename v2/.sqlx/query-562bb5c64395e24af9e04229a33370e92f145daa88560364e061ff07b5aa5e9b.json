@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT u.what AS \"what!\" FROM (\n               SELECT 'the folder ' || f.name AS what FROM folder_settings s JOIN folders f ON f.id = s.folder_id\n               WHERE s.key = 'snmp.credentials' AND s.value @> to_jsonb($1::BIGINT)\n               UNION ALL\n               SELECT 'the host ' || h.name FROM host_settings s JOIN hosts h ON h.id = s.host_id\n               WHERE s.key = 'snmp.credentials' AND s.value @> to_jsonb($1::BIGINT)\n               UNION ALL\n               SELECT 'a rule in Thresholds and settings' FROM rules r\n               WHERE r.settings -> 'snmp.credentials' @> to_jsonb($1::BIGINT)\n           ) u ORDER BY 1 LIMIT 5",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "what!",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "562bb5c64395e24af9e04229a33370e92f145daa88560364e061ff07b5aa5e9b"
+}

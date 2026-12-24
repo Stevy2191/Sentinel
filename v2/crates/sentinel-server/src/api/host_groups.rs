@@ -35,9 +35,10 @@ pub(super) fn group_error(e: HostGroupError) -> ApiError {
     match e {
         HostGroupError::NotFound(_) => ApiError::NotFound(e.to_string()),
         HostGroupError::Invalid(field, msg) => field_error(field, &msg),
-        HostGroupError::NameTaken | HostGroupError::InRole(_) | HostGroupError::InRule(_) => {
-            ApiError::Conflict(e.to_string())
-        }
+        HostGroupError::NameTaken
+        | HostGroupError::InRole(_)
+        | HostGroupError::InRule(_)
+        | HostGroupError::InCredential(_) => ApiError::Conflict(e.to_string()),
         HostGroupError::Scoped => ApiError::Forbidden,
         HostGroupError::Store(e) => ApiError::internal(e),
     }

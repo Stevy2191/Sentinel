@@ -14,6 +14,7 @@ gets its own section before it ships.
 | --- | --- | --- |
 | Secret key (`secrets.key`) | Secrets volume, mode 0600 in a 0700 folder, owned by the server user | Unseals every stored credential (HTTP sign-in passwords, header values, later SNMP/SSH) |
 | Sealed secrets | `services.config` and settings, AES-256-GCM with the key above | Device and site credentials |
+| Device credentials | `credentials.secrets`, one sealed JSON object each | Reads every device it is used on; v1 and v2c communities cross the network in the clear |
 | Alert channel secrets | `alert_channels.secrets`, one sealed JSON object per channel | A token can post as Sentinel; a webhook address is a token itself |
 | Changes that wait for review | `pending_changes`, sealed | Can hold a new channel's token |
 | Accounts | `users` (Argon2id hashes), TOTP seeds sealed, passkeys, recovery codes hashed | Who can change what |
