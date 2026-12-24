@@ -10,7 +10,7 @@ User-facing: `help/check-scheduling.md`.
 
 | Piece | What |
 | --- | --- |
-| `services` table | One row per service: `host_id`, `name` (unique per host, any case), `kind` (`icmp`, `tcp`, `http`, `tls`, `dns`, `domain`, `push`, `snmp`, `self`: a part of Sentinel, see [self-monitoring.md](self-monitoring.md)), `params` JSONB (probe settings), `state` like hosts. The host's own check is `hosts.check_mode`, not a row. Results, state and problems are keyed by the service *name*; the service API moves them on rename (`services.md`) |
+| `services` table | One row per service: `host_id`, `name` (unique per host, any case), `kind` (`icmp`, `tcp`, `http`, `tls`, `dns`, `domain`, `push`, `snmp`, `date`: a reminder from a [custom field](custom-fields.md), `self`: a part of Sentinel, see [self-monitoring.md](self-monitoring.md)), `params` JSONB (probe settings), `state` like hosts. The host's own check is `hosts.check_mode`, not a row. Results, state and problems are keyed by the service *name*; the service API moves them on rename (`services.md`) |
 | `services::schedule` | Enabled hosts' own checks and enabled services on enabled hosts, with the target (address or DNS name per `check_target`) |
 | `specs` | Turns rows into `CheckSpec`s with `check.interval_seconds`, `check.retry_interval_seconds`, `check.max_attempts` resolved by `rules::Evaluator` (host > rule > folder > default). `agent`/`none` host checks and `push` services are skipped |
 | `Plan` | Pure timing (ms since start): a min-heap of due times with lazy deletion. Unit-tested |

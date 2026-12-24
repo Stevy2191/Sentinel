@@ -1025,6 +1025,8 @@ impl Hosts {
     ) -> Result<HostView, HostError> {
         let mut checked = check(input)?;
         let mut tx = self.store.pool().begin().await?;
+        // Before the host, as everything that changes reminders does.
+        sentinel_store::custom_fields::lock_all(&mut tx).await?;
         in_scope(scope, hosts::get(&mut tx, id, true).await?)?;
         let before = self.view(&mut tx, id).await?;
         checked.kind = input.kind.unwrap_or(before.kind);
@@ -1058,6 +1060,10 @@ impl Hosts {
         }
         // Name and folder drive automatic tags.
         crate::tags::autofill(&mut tx, id).await?;
+        if checked.kind != before.kind {
+            // Some custom fields are only for some kinds.
+            crate::custom_fields::sync_reminders(&mut tx, Some(id)).await?;
+        }
         let after = self.view(&mut tx, id).await?;
         record(
             &mut tx,

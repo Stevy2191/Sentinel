@@ -10,6 +10,7 @@ pub mod bulk;
 pub mod config;
 pub mod credentials;
 pub mod csv;
+pub mod custom_fields;
 pub mod dependencies;
 pub mod devices;
 pub mod downtime;

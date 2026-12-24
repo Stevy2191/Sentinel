@@ -41,7 +41,8 @@ Sentinel filled in are on the host's **Settings** tab.
 
 ## Finding something
 
-- **Search** looks at names and addresses; on Hosts also at labels.
+- **Search** looks at names and addresses; on Hosts also at labels
+  and [custom fields](custom-fields.md).
 - **State**, **Kind** and **Site** narrow the list. A site includes
   everything in the folders below it.
 - **Tags** shows hosts with certain [tags](tags-and-labels.md), such as

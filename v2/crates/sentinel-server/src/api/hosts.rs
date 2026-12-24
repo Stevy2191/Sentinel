@@ -42,6 +42,7 @@ pub fn routes() -> Router<AppState> {
         .route("/{id}/settings", get(settings))
         .route("/{id}/settings/{key}", put(set_setting).delete(unset_setting))
         .merge(super::tags::host_routes())
+        .merge(super::custom_fields::host_routes())
         .merge(super::host_groups::host_routes())
         .merge(super::rules::host_routes())
 }

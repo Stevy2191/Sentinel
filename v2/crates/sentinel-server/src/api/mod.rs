@@ -13,6 +13,7 @@ pub mod audit;
 pub mod auth;
 pub mod changes;
 pub mod credentials;
+pub mod custom_fields;
 pub mod downtimes;
 pub mod error;
 pub mod folders;
@@ -294,6 +295,12 @@ pub struct AppState {
         user_groups::create,
         user_groups::update,
         user_groups::remove,
+        custom_fields::list,
+        custom_fields::create,
+        custom_fields::update,
+        custom_fields::remove,
+        custom_fields::host_fields,
+        custom_fields::set_host_fields,
         on_call::read,
         on_call::save,
         on_call::remove,
@@ -570,6 +577,11 @@ pub struct AppState {
         crate::user_groups::UserGroupInput,
         crate::user_groups::UserGroupView,
         crate::user_groups::GroupMember,
+        crate::custom_fields::FieldView,
+        crate::custom_fields::FieldInput,
+        crate::custom_fields::ChoiceInput,
+        crate::custom_fields::HostFieldView,
+        custom_fields::HostFieldsRequest,
         crate::on_call::OnCallView,
         crate::on_call::RotationView,
         crate::on_call::RotationInput,
@@ -706,6 +718,7 @@ pub struct AppState {
         (name = "webhooks", description = "Problems and changes sent to other systems"),
         (name = "time-periods", description = "Named hours, such as business hours"),
         (name = "user-groups", description = "People alerts go to together"),
+        (name = "custom-fields", description = "What people write down about hosts, and reminders before a date"),
         (name = "on-call", description = "Who of a user group is on duty"),
         (name = "nagios", description = "Bring over a Nagios setup"),
         (name = "push", description = "Pings from cron jobs, backups and scripts to their push checks (no sign-in: the URL token is the credential)"),
@@ -757,6 +770,7 @@ pub fn routes() -> Router<AppState> {
         .nest("/acknowledge", links::acknowledge_routes())
         .nest("/time-periods", time_periods::routes())
         .nest("/user-groups", user_groups::routes())
+        .nest("/custom-fields", custom_fields::routes())
         .nest("/on-call", on_call::routes())
         .nest("/downtimes", downtimes::routes())
         .nest("/comments", problems::comment_routes())

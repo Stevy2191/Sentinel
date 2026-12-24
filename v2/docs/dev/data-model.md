@@ -117,6 +117,7 @@ every host.
 | `alert_channels`, `user_media` | How each person is reached, for what and when ([alerts.md](alerts.md)) | Everyone starts with email to their account's address (a database trigger). A channel's secrets are sealed ([alert-channels.md](alert-channels.md)) |
 | `deleted_hosts`, view `problem_hosts` | Name and folder of deleted hosts that had problems ([problems.md](problems.md#deleted-hosts)) | Kept as long as the problems |
 | `user_groups`, `user_group_members` | People that alerts go to together ([time-periods-and-groups.md](time-periods-and-groups.md)) | They give no access |
+| `custom_fields`, `host_custom_fields` | What people write down about hosts ([custom-fields.md](custom-fields.md)) | Values are text; a date with a reminder also has a service of kind `date` |
 | `on_call_rotations`, `on_call_covers` | Who of a user group is on duty ([on-call.md](on-call.md)) | Ask through `on_call_turns(rotation, from, to)` |
 | `users` | Accounts | Raising `token_version` ends all of a user's sessions. There is no `is_admin`: an administrator has role 1. `preferences` is JSON checked by `accounts/preferences.rs`; only the web UI reads it |
 | `microsoft_groups`, `microsoft_group_roles`, `microsoft_group_folders`, `microsoft_group_members` | What each Entra group gives, and who was in it at their last sign-in | See [microsoft-sign-in.md](microsoft-sign-in.md) |

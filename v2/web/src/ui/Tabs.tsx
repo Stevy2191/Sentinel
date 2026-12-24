@@ -15,10 +15,12 @@ export interface TabsProps<K extends string> {
   /** Rendered as the panel for the selected tab. */
   children: ReactNode
   label: string
+  /** The panel takes the rest of the page's height. */
+  fill?: boolean
 }
 
 /** Tabs with ARIA roles and arrow-key, Home and End navigation. */
-export function Tabs<K extends string>({ items, value, onChange, children, label }: TabsProps<K>) {
+export function Tabs<K extends string>({ items, value, onChange, children, label, fill }: TabsProps<K>) {
   const base = useId()
   const refs = useRef<Array<HTMLButtonElement | null>>([])
 
@@ -39,7 +41,7 @@ export function Tabs<K extends string>({ items, value, onChange, children, label
   }
 
   return (
-    <div>
+    <div className={cx(fill && 'flex min-h-0 flex-1 flex-col')}>
       <div role="tablist" aria-label={label} className="flex gap-1 overflow-x-auto border-b border-line">
         {items.map((t, i) => {
           const selected = t.key === value
@@ -71,7 +73,7 @@ export function Tabs<K extends string>({ items, value, onChange, children, label
           )
         })}
       </div>
-      <div role="tabpanel" id={`${base}-panel`} aria-labelledby={`${base}-tab-${value}`} className="pt-4">
+      <div role="tabpanel" id={`${base}-panel`} aria-labelledby={`${base}-tab-${value}`} className={cx('pt-4', fill && 'min-h-72 flex-1')}>
         {children}
       </div>
     </div>

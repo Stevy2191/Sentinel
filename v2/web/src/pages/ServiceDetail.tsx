@@ -18,7 +18,7 @@ import { StateChanges } from '../host/StateChanges'
 import { TriggersTab } from '../host/TriggersTab'
 import { DependenciesCard } from '../service/DependenciesCard'
 import { DeleteServiceDialog } from '../service/DeleteServiceDialog'
-import { kindDef } from '../service/kinds'
+import { kindDef, ownKind } from '../service/kinds'
 import { LimitsCard } from '../service/LimitsCard'
 import { RunbookCard } from '../service/RunbookCard'
 import { PushUrl } from '../service/PushUrl'
@@ -74,7 +74,7 @@ function Detail({ service, host }: { service: Service; host: Host }) {
     ...(service.kind === 'push' ? [{ key: 'push' as const, label: 'New push URL…' }] : []),
     ...(service.state !== 'paused' ? [{ key: 'paused' as const, label: 'Pause…' }] : []),
     ...(service.state !== 'disabled' ? [{ key: 'disabled' as const, label: 'Disable…' }] : []),
-    { key: 'delete', label: 'Delete…' },
+    ...(ownKind(service.kind) ? [] : [{ key: 'delete' as const, label: 'Delete…' }]),
   ]
   const off = host.state !== 'enabled' ? host : service.state !== 'enabled' ? service : null
   return (
@@ -111,7 +111,7 @@ function Detail({ service, host }: { service: Service; host: Host }) {
                   Turn on
                 </Button>
               )}
-              <Button onClick={() => setDialog('edit')}>Edit</Button>
+              {!ownKind(service.kind) && <Button onClick={() => setDialog('edit')}>Edit</Button>}
               <Popover label="More" title="More actions">
                 {(shut) => (
                   <ul>

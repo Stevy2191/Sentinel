@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM host_custom_fields WHERE host_id = $1 AND field_id = $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "7a958ec60309ae3b2efae6ff3d5aa23908325706c344ee20b208edb8b1fb6cc5"
+}

@@ -16,7 +16,7 @@ Problems that are open right now are listed above the tabs.
 - **Quick actions**: see below.
 - **Place in the network**: what the host is reached through and what is
   behind it, so that [one outage gives one alert](one-outage-one-alert.md).
-- **About**, **Tags and labels**: what you know about it.
+- **About**, **Tags and labels**, **Custom fields**: what you know about it.
 
 The page updates by itself; there is no need to reload it.
 

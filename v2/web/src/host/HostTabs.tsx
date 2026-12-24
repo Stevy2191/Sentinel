@@ -4,6 +4,7 @@ import { api } from '../api/client'
 import { can, useMe } from '../auth/session'
 import { EmptyState } from '../feedback/EmptyState'
 import { ErrorState } from '../feedback/ErrorState'
+import { HostFieldsCard } from '../fields/HostFieldsCard'
 import { LIVE } from '../live/live'
 import { settingName } from '../inventory/settings'
 import { MiniGraph } from '../status/MiniGraph'
@@ -71,6 +72,7 @@ export function OverviewTab({ host, services, onTab, onAdd }: { host: Host; serv
         <AboutCard host={host} />
         {!['none', 'self'].includes(host.check_mode) && <RelativesCard host={host} />}
         <TagsCard host={host.id} />
+        <HostFieldsCard host={host.id} />
       </div>
     </div>
   )

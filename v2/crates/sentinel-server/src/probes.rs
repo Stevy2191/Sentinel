@@ -37,7 +37,8 @@ pub fn all(keys: Arc<KeyRing>) -> Probes {
         .register(ProbeKind::Http, Arc::new(Http::new(keys)))
         .register(ProbeKind::Tls, Arc::new(Tls))
         .register(ProbeKind::Dns, Arc::new(Dns))
-        .register(ProbeKind::Domain, Arc::new(Domain::new()));
+        .register(ProbeKind::Domain, Arc::new(Domain::new()))
+        .register(ProbeKind::Date, Arc::new(DateLeft));
     p
 }
 
@@ -1691,6 +1692,109 @@ impl Probe for Domain {
     }
 }
 
+// Days until a date
+
+/// Settings of a `date` service. [`crate::custom_fields`] writes them; the
+/// scheduler adds the time zone.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DateParams {
+    /// The day.
+    pub date: jiff::civil::Date,
+    /// WARNING from this many days before.
+    pub warn_days: u64,
+    /// CRITICAL from this many days before.
+    pub high_days: u64,
+    /// Where the day begins (default: UTC).
+    pub time_zone: Option<String>,
+}
+
+impl DateParams {
+    /// Reads and checks the settings.
+    pub fn parse(params: &Value) -> Result<Self, ParamErrors> {
+        let mut e = ParamErrors::new();
+        unknown_keys(
+            params,
+            &["field_id", "date", "warn_days", "high_days", "time_zone"],
+            &mut e,
+        );
+        let date = params
+            .get("date")
+            .and_then(Value::as_str)
+            .and_then(|d| d.parse().ok());
+        if date.is_none() {
+            e.insert("date".to_owned(), "Enter a date such as 2027-03-01.".to_owned());
+        }
+        let warn_days = int(params, "warn_days", 1, 3650, 60, &mut e);
+        let high_days = int(params, "high_days", 0, 3650, 14, &mut e);
+        let time_zone = text(params, "time_zone", 64, &mut e);
+        match date {
+            Some(date) if e.is_empty() => Ok(Self {
+                date,
+                warn_days,
+                high_days,
+                time_zone,
+            }),
+            _ => Err(e),
+        }
+    }
+
+    /// The day it is at `now`, where the host is.
+    fn today(&self, now: jiff::Timestamp) -> jiff::civil::Date {
+        let zone = self
+            .time_zone
+            .as_deref()
+            .and_then(|z| jiff::tz::TimeZone::get(z).ok())
+            .unwrap_or(jiff::tz::TimeZone::UTC);
+        now.to_zoned_datetime(zone).date()
+    }
+
+    /// Judges it on the day `today`.
+    pub fn judge(&self, today: jiff::civil::Date) -> ProbeOutput {
+        let days = i64::from((self.date - today).get_days());
+        let date = self.date.strftime("%B %-d, %Y");
+        let left = days.unsigned_abs();
+        let (state, limit) = if days <= 0 || left <= self.high_days {
+            (ServiceState::Critical, self.high_days)
+        } else if left <= self.warn_days {
+            (ServiceState::Warning, self.warn_days)
+        } else {
+            (ServiceState::Ok, 0)
+        };
+        let text = match days {
+            0 => format!("{date} is today"),
+            1 => format!("{date} is tomorrow"),
+            d if d < 0 => format!("{date} was {}", ago(-d)),
+            d if limit > 0 => format!("{date} is in {d} days, limit {limit} days"),
+            d => format!("{date} is in {d} days"),
+        };
+        #[allow(clippy::cast_precision_loss)]
+        let value = Measured {
+            unit: "d".to_owned(),
+            value: Some(days as f64),
+            ..named("days_left", ms(0.0))
+        };
+        ProbeOutput {
+            state,
+            output: format!("{}: {text}.", word(state)),
+            values: vec![value],
+        }
+    }
+}
+
+/// How long until a date. Asks nobody anything.
+#[derive(Debug, Default)]
+pub struct DateLeft;
+
+impl Probe for DateLeft {
+    fn run(&self, spec: &CheckSpec, _: Duration) -> ProbeFuture {
+        let out = match DateParams::parse(&spec.params) {
+            Ok(p) => p.judge(p.today(jiff::Timestamp::now())),
+            Err(e) => bad_params(&e),
+        };
+        Box::pin(std::future::ready(out))
+    }
+}
+
 /// Checks a service's params for its kind; the errors are per field.
 pub fn check_params(kind: ProbeKind, params: &Value) -> Result<(), ParamErrors> {
     match kind {
@@ -1701,6 +1805,7 @@ pub fn check_params(kind: ProbeKind, params: &Value) -> Result<(), ParamErrors> 
         ProbeKind::Dns => DnsParams::parse(params).map(|_| ()),
         ProbeKind::Domain => DomainParams::parse(params).map(|_| ()),
         ProbeKind::Snmp => crate::devices::check_params(params),
+        ProbeKind::Date => DateParams::parse(params).map(|_| ()),
     }
 }
 
@@ -2309,5 +2414,45 @@ mod tests {
             probe.run(&spec, Duration::from_secs(5)).await.state,
             ServiceState::Unknown
         );
+    }
+
+    #[test]
+    fn dates() {
+        let day = |d: &str| d.parse().unwrap_or(jiff::civil::Date::ZERO);
+        let p = DateParams::parse(
+            &json!({"field_id": 4, "date": "2027-03-01", "warn_days": 60, "high_days": 14}),
+        )
+        .unwrap_or_else(|e| panic!("{e:?}"));
+        for (today, said) in [
+            ("2026-12-24", "OK: March 1, 2027 is in 67 days."),
+            (
+                "2026-12-31",
+                "WARNING: March 1, 2027 is in 60 days, limit 60 days.",
+            ),
+            (
+                "2027-02-14",
+                "WARNING: March 1, 2027 is in 15 days, limit 60 days.",
+            ),
+            (
+                "2027-02-15",
+                "CRITICAL: March 1, 2027 is in 14 days, limit 14 days.",
+            ),
+            ("2027-02-28", "CRITICAL: March 1, 2027 is tomorrow."),
+            ("2027-03-01", "CRITICAL: March 1, 2027 is today."),
+            ("2027-03-02", "CRITICAL: March 1, 2027 was 1 day ago."),
+        ] {
+            assert_eq!(p.judge(day(today)).output, said);
+        }
+        // Still the day before in Texas.
+        let now = "2027-03-01T03:00:00Z"
+            .parse()
+            .unwrap_or(jiff::Timestamp::UNIX_EPOCH);
+        assert_eq!(p.today(now), day("2027-03-01"));
+        let there = DateParams {
+            time_zone: Some("America/Chicago".to_owned()),
+            ..p
+        };
+        assert_eq!(there.today(now), day("2027-02-28"));
+        assert!(DateParams::parse(&json!({"date": "2027-02-30"})).is_err());
     }
 }

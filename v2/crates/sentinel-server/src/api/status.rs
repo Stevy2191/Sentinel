@@ -538,8 +538,17 @@ pub async fn hosts_csv(
         "Output",
         "Labels",
         "Tags",
+        "Custom fields",
     ]);
     let tags = set_tags(&mut conn, &rows).await?;
+    let ids: Vec<i64> = rows.iter().map(|h| h.id).collect();
+    let mut fields: HashMap<i64, Vec<String>> = HashMap::new();
+    for (host, field, value) in sentinel_store::custom_fields::shown_values(&mut conn, &ids)
+        .await
+        .map_err(ApiError::internal)?
+    {
+        fields.entry(host).or_default().push(format!("{field}: {value}"));
+    }
     for h in &rows {
         let tags: Vec<String> = tags
             .get(&h.id)
@@ -563,6 +572,7 @@ pub async fn hosts_csv(
             &h.output,
             &h.labels.join(" "),
             &tags.join("; "),
+            &fields.remove(&h.id).unwrap_or_default().join("; "),
         ]);
     }
     Ok(csv.download("hosts.csv"))

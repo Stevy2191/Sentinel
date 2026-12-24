@@ -1,0 +1,19 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE custom_fields SET name = $2, choices = $3, shown_on = $4, warn_days = $5, high_days = $6,\n             updated_at = now()\n         WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text",
+        "TextArray",
+        "Text",
+        "Int4",
+        "Int4"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "64d25d1b61a47598d6a652e15685eba669abfe329eed0e5439a2909032525705"
+}
