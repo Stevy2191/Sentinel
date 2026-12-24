@@ -13,6 +13,7 @@ import { OnOffDialog } from '../host/OnOffDialog'
 import { OpenProblems, ProblemTable } from '../host/Problems'
 import { StateChanges } from '../host/StateChanges'
 import { TriggersTab } from '../host/TriggersTab'
+import { DependenciesCard } from '../service/DependenciesCard'
 import { DeleteServiceDialog } from '../service/DeleteServiceDialog'
 import { kindDef } from '../service/kinds'
 import { LimitsCard } from '../service/LimitsCard'
@@ -146,7 +147,10 @@ function Detail({ service, host }: { service: Service; host: Host }) {
       {service.kind !== 'self' && <ServiceGraphs service={service} />}
       <TriggersTab host={service.host_id} services={[service.name]} only={service.name} />
       <div className="grid items-start gap-5 xl:grid-cols-2">
-        <LimitsCard service={service} />
+        <div className="grid min-w-0 gap-5">
+          <LimitsCard service={service} />
+          {service.kind !== 'self' && <DependenciesCard service={service} />}
+        </div>
         <Card title="State changes">
           <StateChanges host={service.host_id} service={service.id} />
         </Card>

@@ -56,7 +56,8 @@ on the host.
 ## The pages
 
 `web/src/pages/Problems.tsx` and `web/src/problems/`. The list hides
-suppressed problems until asked. The acknowledge dialog does not offer
+suppressed problems and symptoms until asked, and so do the counts in the top
+bar. The acknowledge dialog does not offer
 `stop_escalation` yet: there is no escalation before D5.
 
 `ProblemDetail.tsx` is one layout for every problem. `eventTitle` words the
@@ -64,7 +65,7 @@ timeline; a kind it does not know shows its own name, so a new kind works
 before the page knows it. `CheckGraphs` takes `trouble` to color the time it
 lasted, and starts at the shortest span that shows the beginning
 (`graphHours`). Still to come: the alerts sent and the next escalation step
-(D5), hosts behind a parent (C3), the runbook (F4) and downtime (C1).
+(D5), the runbook (F4) and planning downtime (E4).
 
 ## The Overview
 

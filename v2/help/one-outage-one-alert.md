@@ -21,18 +21,23 @@ the router there.
   host that then does not answer is down itself.
 - A parent that is paused, disabled or has no check of its own is left out.
 
+To set this, open the host and press **Change** in **Place in the network**:
+beside **Reached through** for its parents, or beside **Behind it** for
+everything that hangs on this host, which is quicker for a switch.
+
 You need the **Edit inventory** permission on a host to set its parents.
 A host cannot be behind itself.
 
 ## Services that need other services
 
 A website may need a database on another server. Say so on the website's
-service (**depends on**), and while the database is **critical** nobody is
+page (**Depends on** > **Change**), and while the database is **critical** nobody is
 told about the website.
 
 ## Hosts you do not want to hear about
 
-Turn **alerts off** for a host, such as one in a lab. It is checked and
+Turn **alerts off** for a host, such as one in a lab: open it, then **More** >
+**Turn alerts off**. It is checked and
 counted as always, and can be a parent, but nobody is told about its
 problems. Turn alerts on again and you are told what is broken at that time.
 

@@ -5,6 +5,10 @@ const rows = (page: Page) => page.getByRole('table', { name: 'Problems' }).locat
 
 test('acknowledges several problems, changes one and suppresses it', async ({ page }) => {
   await page.goto('/problems?q=annex-dist-01')
+  await expect(rows(page)).toHaveCount(1)
+  await expect(rows(page)).toContainText('root cause of 4 more')
+  await page.getByLabel('Show symptoms').check()
+  await expect(rows(page)).toHaveCount(3)
   await expect(page.getByRole('button', { name: 'Acknowledge selected' })).toBeDisabled()
   await page.getByRole('checkbox', { name: 'Select every row on this page' }).check()
   await page.getByRole('button', { name: 'Acknowledge selected' }).click()

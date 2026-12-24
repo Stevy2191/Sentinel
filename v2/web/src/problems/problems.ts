@@ -60,7 +60,7 @@ export function problemTitle(p: Pick<Problem, 'service' | 'trigger'>): string {
   return p.service || 'Host is down'
 }
 
-export const PROBLEM_FILTERS = ['q', 'severity', 'folder_id', 'tag', 'state', 'acked', 'suppressed', 'host_id'] as const
+export const PROBLEM_FILTERS = ['q', 'severity', 'folder_id', 'tag', 'state', 'acked', 'suppressed', 'symptoms', 'host_id'] as const
 export const PROBLEM_SORTS = ['severity', 'opened', 'host', 'duration']
 export type ProblemFilter = (typeof PROBLEM_FILTERS)[number]
 
@@ -74,9 +74,10 @@ export const causes = (p: Pick<Problem, 'symptoms' | 'hosts_cut_off'>) => `root 
 
 /** The API's query for what the page shows. In the address, `state` is empty
  * (open), `recent` (the last 24 hours) or `closed`; `acked=no` leaves out
- * acknowledged ones, and suppressed ones show only with `suppressed=yes`. */
+ * acknowledged ones; suppressed ones and symptoms of other problems show only
+ * with `suppressed=yes` and `symptoms=yes`. */
 export function problemQuery(s: ListState<ProblemFilter>): string {
-  const { state, acked, suppressed, ...rest } = s.filters
+  const { state, acked, suppressed, symptoms, ...rest } = s.filters
   const out = new URLSearchParams(listQuery({ ...s, filters: rest }))
   if (state === 'recent') {
     out.set('state', 'all')
@@ -84,15 +85,16 @@ export function problemQuery(s: ListState<ProblemFilter>): string {
   } else if (state === 'closed') out.set('state', 'closed')
   if (acked === 'no') out.set('acked', 'false')
   if (state !== 'closed' && suppressed !== 'yes') out.set('suppressed', 'false')
+  if (state !== 'closed' && symptoms !== 'yes') out.set('symptoms', 'false')
   return out.toString()
 }
 
-/** Open problems per severity, without the suppressed ones: what the
+/** Open problems per severity, without suppressed ones and symptoms: what the
  * Problems page shows before anyone filters it. */
 export function useOpenCounts() {
   return useQuery({
     queryKey: ['problems', 'counts'],
-    queryFn: ({ signal }) => api<ProblemPage>('GET', '/problems?suppressed=false&limit=1', undefined, signal),
+    queryFn: ({ signal }) => api<ProblemPage>('GET', '/problems?suppressed=false&symptoms=false&limit=1', undefined, signal),
     select: (p) => p.severities,
     meta: LIVE,
   })
@@ -160,6 +162,10 @@ export function eventTitle(e: ProblemEvent): string {
       return `Suppressed${by}`
     case 'unsuppressed':
       return `No longer suppressed${by && `, ${by.trim()}`}`
+    case 'symptom':
+      return typeof e.detail.host === 'string' ? `Caused by a problem on ${e.detail.host}` : 'Caused by another problem'
+    case 'cause_over':
+      return 'What caused it is over'
     case 'ticket':
       return e.detail.ticket ? `Ticket ${String(e.detail.ticket)}${by}` : `Ticket removed${by}`
     default:

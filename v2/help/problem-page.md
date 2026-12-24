@@ -11,6 +11,7 @@ Click a problem in [the list](problems.md), or on a host's page, to open it.
 | Quick actions | Check now, ping and the other actions of the host's own page |
 | Graph | What the check measured. The red part is while the problem lasted |
 | Timeline | Everything that happened to it, with the newest at the end |
+| Symptoms | What this problem causes, such as hosts that cannot be reached. Nobody is told about [symptoms](one-outage-one-alert.md) |
 | Other problems | What else was wrong on the same host in the last 7 days. It is often the cause |
 
 There is no graph when the check measures nothing, or when the problem
