@@ -610,6 +610,10 @@ async fn turned_off_accounts_can_be_deleted() -> Result<()> {
         .await?;
     assert_eq!(r.status, StatusCode::OK, "{}", r.body);
     let mut s = sign_in(&state, "sam").await?;
+    // API access is off for Operators until someone turns it on.
+    sqlx::query("INSERT INTO role_grants (role_id, permissions, everywhere) VALUES (2, '{api.use}', true)")
+        .execute(state.store.pool())
+        .await?;
     s.id("POST", "/api/v2/tokens", json!({"name": "script"})).await?;
 
     let r = noc.send("DELETE", &path, None).await?;

@@ -450,8 +450,8 @@ where
             let access = Access::load(&app.store, found.user.id)
                 .await
                 .map_err(ApiError::internal)?;
-            // Someone who can only look has no use for tokens; ones from
-            // before their role changed wait until it changes back.
+            // Tokens from before their role changed wait until it changes
+            // back.
             if !access.may_have_tokens() {
                 return Err(ApiError::Forbidden);
             }
@@ -794,8 +794,7 @@ pub struct AccessView {
     pub grants: Vec<GrantView>,
     /// Folders and sites they are limited to; empty means everywhere.
     pub scope: Vec<i64>,
-    /// Whether they may have API tokens (their roles let them change
-    /// something).
+    /// Whether they may have API tokens (`api.use`).
     pub tokens: bool,
 }
 

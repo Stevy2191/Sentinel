@@ -23,9 +23,10 @@ somewhere it should not be.
 
 You can have up to 25 working tokens.
 
-**Not there?** Tokens are for people whose role lets them change
-something. If you can only look (a Viewer, or a role with nothing more
-than *Use tools* or *Read the audit log*), you cannot have any.
+**Not there?** Tokens need the **Use the API** permission. Administrators
+have it; anyone else gets it from a role an administrator makes for that,
+see [Users, roles and sites](users-and-roles.md). It can go with a role that
+only looks: such a token reads, and changes nothing.
 
 ## What a token may do
 
@@ -37,8 +38,8 @@ than *Use tools* or *Read the audit log*), you cannot have any.
 
 A token **never does more than you can do now**. It works only in the
 sites you can see, and if your role changes, your tokens change with it at
-once. If your new role only lets you look, your tokens stop working, reading
-included, until your role lets you change something again. If your account is disabled, your tokens stop working; if you must
+once. Without **Use the API**, your tokens stop working, reading included,
+until a role gives it back. If your account is disabled, your tokens stop working; if you must
 choose a new password, they wait until you have.
 
 If you sign in with Microsoft, your tokens also stop when you have not
@@ -57,8 +58,8 @@ curl -H "Authorization: Bearer sntl_..." https://monitor.example.org/api/v2/host
 ```
 
 A missing, wrong, expired or revoked token gets `401 unauthorized`; a
-token without the right scope or permission, or whose owner can only look,
-gets `403 forbidden`.
+token without the right scope or permission, or whose owner may not use
+the API, gets `403 forbidden`.
 
 ## Keeping track
 

@@ -88,6 +88,7 @@ const PERMISSIONS: Record<string, string> = {
   'audit.view': 'Read the audit log',
   'devices.configure': 'Change network devices',
   'servers.act': 'Act on servers',
+  'api.use': 'Use the API',
 }
 
 // Worked out from other fields, or bookkeeping that means nothing to people.
