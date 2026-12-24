@@ -173,8 +173,8 @@ article, loading, empty and error states, and a browser test.
 
 | ID | Task | Needs | Status |
 | --- | --- | --- | --- |
-| B1 | Credentials: SNMP v1, v2c and v3 (SHA-1 and SHA-2, AES-128 to AES-256), sealed, never shown again; kinds for SSH and web sign-ins reserved for phase 4; an ordered list to try, inherited from folder, rule or host; allowed folders and host groups; new permission; Test; last worked and last failed; bulk edit and Clone host carry them | none | done; Test comes with B2, the page is H1 |
-| B2 | `sentinel-snmp`: GET, GETBULK walks, one-value-at-a-time fallback, tables, contexts, a deadline per poll (#42), a limit per device, retries set by us, clear errors ("wrong password" against "no answer"); read only | A1, A2 | todo |
+| B1 | Credentials: SNMP v1, v2c and v3 (SHA-1 and SHA-2, AES-128 to AES-256), sealed, never shown again; kinds for SSH and web sign-ins reserved for phase 4; an ordered list to try, inherited from folder, rule or host; allowed folders and host groups; new permission; Test; last worked and last failed; bulk edit and Clone host carry them | none | done; the page is H1 |
+| B2 | `sentinel-snmp`: GET, GETBULK walks, one-value-at-a-time fallback, tables, contexts, a deadline per poll (#42), a limit per device, retries set by us, clear errors ("wrong password" against "no answer"); read only | A1, A2 | done |
 | B3 | Collectors: a job per device in the scheduler with its own pool and backoff for a dead device; one transaction per device's results instead of one per result; the stale sweep asks the database for quiet checks only; "SNMP answers" check and its automatic dependency; Check now on any SNMP check polls the device | B2 | todo |
 | B4 | Storage: `interfaces` with their past numbers, `device_values` (All data), `@device` series, `host_inventory` with history; retention or a reason for each (#26); page queries read a check's graph through the value it points at | B3 | todo |
 | B5 | Threshold rules: a levels value for settings, rules that match on check type, check name and port role, Rule explain for one check, device profile defaults filled in; checks judged with `Thresholds` | B4 | todo |
@@ -391,3 +391,8 @@ Work follows the suggested answer unless the owner says otherwise.
   (`credentials.rs`), never the setting by itself: places are checked again at
   each use, because hosts move. "Last worked" and "last failed" have columns
   (migration 0065); B2 and B3 fill them. MD5 and DES are not offered.
+- **B2 (2026-12-24):** `sentinel-snmp` ([notes](../dev/snmp.md)) is the only
+  crate that uses the SNMP library. `Snmp` is in `AppState`. B3 takes
+  `credentials::login` and `Places::usable`, keeps the `Login`s, and calls
+  `store::worked` and `store::failed`. A walk with `complete: false` must not
+  make a port or sensor look gone (D1, C3).

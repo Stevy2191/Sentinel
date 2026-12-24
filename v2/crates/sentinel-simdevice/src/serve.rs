@@ -263,7 +263,7 @@ pub fn answer(device: &Device, access: &Access, data: Bytes) -> Option<Bytes> {
     };
     let refused = |status, index| reply(status, index, asked.clone());
     if quirks.max_values.is_some_and(|n| asked.len() > n) {
-        return refused(ErrorStatus::TooBig, 0);
+        return reply(ErrorStatus::TooBig, 0, if v1 { asked } else { Vec::new() });
     }
     let touched = |oid: &Oid| {
         quirks
@@ -346,7 +346,7 @@ pub fn answer(device: &Device, access: &Access, data: Bytes) -> Option<Bytes> {
     }
     let encoded = reply(ErrorStatus::NoError, 0, out)?;
     if encoded.len() > REPLY_LIMIT {
-        return refused(ErrorStatus::TooBig, 0);
+        return reply(ErrorStatus::TooBig, 0, if v1 { asked } else { Vec::new() });
     }
     Some(encoded)
 }

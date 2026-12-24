@@ -204,3 +204,28 @@ pub async fn using_host_group(conn: &mut PgConnection, group: i64) -> Result<Vec
     .fetch_all(&mut *conn)
     .await?)
 }
+
+/// Notes that a device accepted it.
+pub async fn worked(conn: &mut PgConnection, id: i64, host: i64) -> Result<(), StoreError> {
+    sqlx::query!(
+        "UPDATE credentials SET last_worked_at = now(), last_worked_host = $2 WHERE id = $1",
+        id,
+        host
+    )
+    .execute(&mut *conn)
+    .await?;
+    Ok(())
+}
+
+/// Notes that it failed on a device, and how.
+pub async fn failed(conn: &mut PgConnection, id: i64, host: i64, error: &str) -> Result<(), StoreError> {
+    sqlx::query!(
+        "UPDATE credentials SET last_failed_at = now(), last_failed_host = $2, last_error = $3 WHERE id = $1",
+        id,
+        host,
+        error
+    )
+    .execute(&mut *conn)
+    .await?;
+    Ok(())
+}

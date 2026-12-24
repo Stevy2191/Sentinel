@@ -170,6 +170,7 @@ async fn main() -> anyhow::Result<()> {
         checks,
         push,
         live: live.clone(),
+        snmp: sentinel_snmp::Snmp::default(),
     };
 
     // Loopback by default; a reverse proxy or an explicit address exposes it.

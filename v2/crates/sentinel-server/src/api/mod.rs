@@ -90,6 +90,8 @@ pub struct AppState {
     pub push: crate::push::PushIntake,
     /// Tells open browser tabs what changed.
     pub live: crate::live::Live,
+    /// Asks network devices.
+    pub snmp: sentinel_snmp::Snmp,
 }
 
 /// The OpenAPI document. Add every new handler to `paths(...)`.
@@ -273,6 +275,7 @@ pub struct AppState {
         credentials::create,
         credentials::update,
         credentials::remove,
+        credentials::test,
         webhooks::list,
         webhooks::read,
         webhooks::create,
@@ -523,6 +526,8 @@ pub struct AppState {
         crate::credentials::Allowed,
         crate::credentials::LastUse,
         crate::credentials::Named,
+        credentials::TestInput,
+        credentials::TestReply,
         crate::webhooks::WebhookInput,
         crate::webhooks::HeaderInput,
         crate::webhooks::WebhookView,

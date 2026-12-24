@@ -46,6 +46,7 @@ fn state(db: &TestDb) -> Result<AppState> {
         checks: None,
         push: sentinel_server::push::PushIntake::default(),
         live: sentinel_server::live::Live::default(),
+        snmp: sentinel_snmp::Snmp::default(),
     })
 }
 
