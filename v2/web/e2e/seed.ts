@@ -136,8 +136,20 @@ export async function seed(): Promise<void> {
     }
   }
   sql(readFileSync(join(HERE, 'demo-states.sql'), 'utf8'))
+  // The annex hangs on one switch.
+  const hosts = await c.call<{ items: Array<{ id: number; name: string }> }>('GET', '/status/hosts?limit=100')
+  const idOf = (name: string) => hosts.items.find((h) => h.name === name)?.id
+  await c.call('PUT', `/hosts/${idOf('annex-dist-01')}/relatives`, { parents: [idOf('core-sw-01')], children: [idOf('annex-acc-01'), idOf('annex-fs-01')] })
   const { items } = await c.call<{ items: Array<{ id: number; service: string }> }>('GET', '/problems?q=certificate')
   await c.call('POST', '/problems/actions', { ids: items.map((p) => p.id), action: 'acknowledge', note: 'New certificate ordered.' })
+
+  // Work that goes on, and work to come.
+  const tags = await c.call<Array<{ id: number; name: string; choices: Array<{ id: number; name: string }> }>>('GET', '/tags/groups')
+  const role = tags.find((g) => g.name === 'Role')
+  const after = (hours: number) => new Date(Date.now() + hours * 3_600_000).toISOString()
+  await c.call('POST', '/downtimes', { ends_at: after(1.5), reason: 'Printer firmware', targets: [{ kind: 'host', host_id: idOf('print-hq-01') }] })
+  await c.call('POST', '/downtimes', { starts_at: after(46), ends_at: after(48), reason: 'UPS battery swap', targets: [{ kind: 'host', host_id: idOf('ups-hq-b') }] })
+  await c.call('POST', '/downtimes', { starts_at: after(120), ends_at: after(124), reason: 'Switch updates', targets: [{ kind: 'folder', folder_id: folder.get('Annex') }, { kind: 'tag', group_id: role?.id, choice_id: role?.choices[0]?.id }] })
 
   const demo: Demo = { username: DEMO_USER.username, password: DEMO_USER.password, totpSecret: secret, recoveryCodes: recovery_codes }
   writeFileSync(ADMIN_STATE, JSON.stringify(c.storageState()))

@@ -35,6 +35,10 @@ export interface HostStatus {
   services: ServiceCounts
   /** It is the Sentinel server itself. */
   is_sentinel: boolean
+  /** Planned work: checks go on, nobody is told. */
+  in_downtime: boolean
+  /** False: it is checked, but nobody is told about its problems. */
+  alerts: boolean
   labels: string[]
   /** The device's own web page. */
   web_link: string | null
@@ -47,6 +51,7 @@ export interface ServiceStatus {
   name: string
   kind: string
   host: { id: number; name: string }
+  in_downtime: boolean
   site: SiteRef | null
   state: ServiceState
   soft: boolean

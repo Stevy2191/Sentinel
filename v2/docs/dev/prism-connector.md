@@ -4,7 +4,7 @@ PRISM is the owner's own ticketing system. Sentinel gets a built-in
 connector for it (decision D16, vendor-neutral ticketing), so a problem
 opens a ticket and the ticket closes by itself when the problem resolves.
 This file is the contract both sides build to: Sentinel's side arrives in
-phase 2 with actions ("open or update a ticket"), and PRISM's side is built
+phase 8 (Zoho Desk is the first connector, in phase 2; owner, 2026-12-23), on the same connector layer as actions ("open or update a ticket"), and PRISM's side is built
 in PRISM. Change the contract here first, then in both systems.
 
 ## What happens

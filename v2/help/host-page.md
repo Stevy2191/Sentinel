@@ -14,6 +14,8 @@ Problems that are open right now are listed above the tabs.
   service** adds one.
 - **Recent events**: when something changed state.
 - **Quick actions**: see below.
+- **Place in the network**: what the host is reached through and what is
+  behind it, so that [one outage gives one alert](one-outage-one-alert.md).
 - **About**, **Tags and labels**: what you know about it.
 
 The page updates by itself; there is no need to reload it.
@@ -83,6 +85,8 @@ did not match. See [Thresholds and settings](thresholds-and-settings.md).
   [Bulk edit and Clone host](bulk-edit-and-clone.md).
 - **Pause** stops the checks for a while, **Disable** for good. You can say
   why, and everyone who opens the host reads it. **Turn on** starts them again.
+- **Turn alerts off** keeps checking the host, but nobody is told about its
+  problems.
 - **Delete** also removes its services, graphs and history. It cannot be
   undone.
 

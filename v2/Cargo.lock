@@ -3335,6 +3335,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "sentinel-notify"
+version = "0.1.0"
+dependencies = [
+ "reqwest",
+ "secrecy",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "tokio",
+]
+
+[[package]]
 name = "sentinel-probes"
 version = "0.1.0"
 dependencies = [

@@ -5,6 +5,8 @@ import { api } from '../api/client'
 import { useCrumb } from '../app/crumb'
 import { usePageTitle } from '../app/page-title'
 import { can, useMe } from '../auth/session'
+import { problemTargets } from '../downtime/downtime'
+import { DowntimeForm } from '../downtime/DowntimeForm'
 import { ErrorState } from '../feedback/ErrorState'
 import { Loading } from '../feedback/Loading'
 import { hostCheckText, useHost, useHostServices, type Host } from '../host/host'
@@ -16,6 +18,7 @@ import { useEvents } from '../problems/events'
 import { Facts } from '../problems/Facts'
 import { OtherProblems } from '../problems/OtherProblems'
 import { fullTitle, graphHours, type Problem, type ProblemAction } from '../problems/problems'
+import { Symptoms } from '../problems/Symptoms'
 import { Timeline } from '../problems/Timeline'
 import { kindDef, paramText } from '../service/kinds'
 import { useService, type Service } from '../service/service'
@@ -47,7 +50,7 @@ export function ProblemDetail() {
 
 function Detail({ problem: p, title }: { problem: Problem; title: string }) {
   const mayAct = can(useMe(), 'problems.act')
-  const [action, setAction] = useState<ProblemAction | null>(null)
+  const [action, setAction] = useState<ProblemAction | 'downtime' | null>(null)
   // Where a graph starts; it must not jump while the page is open.
   const [hours] = useState(() => graphHours(p.opened_at, Date.now()))
   const comment = useRef<HTMLInputElement>(null)
@@ -81,6 +84,7 @@ function Detail({ problem: p, title }: { problem: Problem; title: string }) {
             </>
           )}
           <Button onClick={() => setAction('ticket')}>{p.ticket ? 'Edit ticket' : 'Add ticket'}</Button>
+          {open && <Button onClick={() => setAction('downtime')}>Plan downtime</Button>}
           {open && p.manual_close && <Button onClick={() => setAction('close')}>Close</Button>}
         </div>
       )}
@@ -95,9 +99,13 @@ function Detail({ problem: p, title }: { problem: Problem; title: string }) {
       {hours !== null && p.service === '' && host && !['none', 'self'].includes(host.check_mode) && <CheckGraphs of={`hosts/${host.id}`} start={hours} trouble={trouble} />}
       <div className="grid items-start gap-5 lg:grid-cols-2">
         <Timeline problem={p.id} comment={mayAct ? comment : undefined} />
-        <OtherProblems problem={p} />
+        <div className="grid min-w-0 gap-5">
+          {p.symptoms + p.hosts_cut_off > 0 && <Symptoms problem={p.id} />}
+          <OtherProblems problem={p} />
+        </div>
       </div>
-      {action && <ActionDialog action={action} ids={[p.id]} problem={p} name={title} onClose={() => setAction(null)} />}
+      {action === 'downtime' && <DowntimeForm targets={problemTargets([p])} onClose={() => setAction(null)} />}
+      {action && action !== 'downtime' && <ActionDialog action={action} ids={[p.id]} problem={p} name={title} onClose={() => setAction(null)} />}
     </div>
   )
 }
@@ -192,6 +200,15 @@ function Status({ problem: p }: { problem: Problem }) {
               <span className="text-muted">{p.closed_at ? 'No' : 'Not yet'}</span>
             ),
           ],
+          [
+            'Caused by',
+            p.root && (
+              <Link to={`/problems/${p.root.id}`} className="text-brand hover:underline">
+                a problem on {p.root.host.name}
+              </Link>
+            ),
+          ],
+          ['In downtime until', p.downtime && <Time at={p.downtime.until} />],
           ['Suppressed until', p.suppressed_until && <Time at={p.suppressed_until} />],
           ['Severity', p.check_severity && <>Set by hand; the check says <SeverityBadge severity={p.check_severity} /></>],
           [

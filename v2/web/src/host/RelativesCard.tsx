@@ -1,0 +1,120 @@
+import { useState } from 'react'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { Link } from 'react-router'
+import { api } from '../api/client'
+import { can, useMe } from '../auth/session'
+import { FormError } from '../feedback/FormError'
+import { Picker } from '../list/Picker'
+import type { Picked } from '../list/picking'
+import { LIVE } from '../live/live'
+import { StateBadge } from '../status/StateBadge'
+import type { HostState } from '../status/states'
+import { Button, Card, Modal, ScrollBox } from '../ui'
+import type { Host } from './host'
+
+interface Relative {
+  id: number
+  name: string
+  state: HostState | null
+}
+
+interface Relatives {
+  parents: Relative[]
+  children: Relative[]
+  /** Outside the person's sites. */
+  hidden: number
+}
+
+type Side = 'parents' | 'children'
+
+const TEXTS: Record<Side, { title: string; about: string; most: number }> = {
+  parents: { title: 'Reached through', about: 'While all of these are down, this host is unreachable, and nobody is told about it.', most: 20 },
+  children: { title: 'Behind it', about: 'While this host is down, hosts that are reached only through it are unreachable, and nobody is told about them.', most: 1000 },
+}
+
+/** The hosts next to this one on the way from Sentinel. */
+export function RelativesCard({ host }: { host: Host }) {
+  const mayEdit = can(useMe(), 'inventory.edit')
+  const [editing, setEditing] = useState<Side | null>(null)
+  const next = useQuery({ queryKey: ['host', host.id, 'relatives'], queryFn: ({ signal }) => api<Relatives>('GET', `/hosts/${host.id}/relatives`, undefined, signal), meta: LIVE })
+  const list = (side: Side) => (
+    <div>
+      <div className="mb-1 flex items-baseline gap-3">
+        <h3 className="text-sm text-muted">{TEXTS[side].title}</h3>
+        {mayEdit && next.data && (
+          <button type="button" aria-label={`Change what is under "${TEXTS[side].title}"`} className="ml-auto text-sm text-brand hover:underline" onClick={() => setEditing(side)}>
+            Change
+          </button>
+        )}
+      </div>
+      {next.data?.[side].length === 0 ? (
+        <p className="text-sm">{side === 'parents' ? 'Directly' : 'Nothing'}</p>
+      ) : (
+        <ScrollBox label={TEXTS[side].title}>
+          <ul className="space-y-1.5 text-sm">
+            {next.data?.[side].map((r) => (
+              <li key={r.id} className="flex items-center gap-3">
+                <Link to={`/hosts/${r.id}`} className="min-w-0 break-words text-brand hover:underline">
+                  {r.name}
+                </Link>
+                {r.state && r.state !== 'up' && <StateBadge of="host" state={r.state} />}
+              </li>
+            ))}
+          </ul>
+        </ScrollBox>
+      )}
+    </div>
+  )
+  return (
+    <Card title="Place in the network">
+      {next.isError && !next.data ? (
+        <p className="text-sm text-muted">Could not load it: {next.error.message}</p>
+      ) : !next.data ? (
+        <div className="h-16 animate-pulse rounded bg-raised" />
+      ) : (
+        <>
+          <div className="grid gap-5 sm:grid-cols-2">
+            {list('parents')}
+            {list('children')}
+          </div>
+          {next.data.hidden > 0 && <p className="mt-3 text-sm text-muted">{next.data.hidden} more outside your sites</p>}
+        </>
+      )}
+      {editing && next.data && <RelativesDialog host={host} side={editing} now={next.data[editing]} onClose={() => setEditing(null)} />}
+    </Card>
+  )
+}
+
+function RelativesDialog({ host, side, now, onClose }: { host: Host; side: Side; now: Relative[]; onClose: () => void }) {
+  const client = useQueryClient()
+  const [picked, setPicked] = useState<Picked[]>(() => now.map(({ id, name }) => ({ id, name })))
+  const text = TEXTS[side]
+  const save = useMutation({
+    mutationFn: () => api('PUT', `/hosts/${host.id}/relatives`, { [side]: picked.map((p) => p.id) }),
+    onSuccess: async () => {
+      await client.invalidateQueries()
+      onClose()
+    },
+  })
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      title={side === 'parents' ? `What is ${host.name} reached through?` : `What is behind ${host.name}?`}
+      description={text.about}
+      footer={
+        <>
+          <Button onClick={onClose}>Cancel</Button>
+          <Button variant="primary" busy={save.isPending} onClick={() => save.mutate()}>
+            Save
+          </Button>
+        </>
+      }
+    >
+      <div className="space-y-3">
+        <Picker of="hosts" label="Find a host" picked={picked} onChange={setPicked} without={[host.id]} most={text.most} />
+        <FormError error={save.error} />
+      </div>
+    </Modal>
+  )
+}

@@ -6,16 +6,16 @@ const query = (address: string) => problemQuery(readList(new URLSearchParams(add
 
 describe('problems', () => {
   it('asks for open ones that are not suppressed by default', () => {
-    expect(query('')).toBe('limit=50&suppressed=false')
-    expect(query('suppressed=yes&acked=no')).toBe('limit=50&acked=false')
+    expect(query('')).toBe('limit=50&suppressed=false&symptoms=false')
+    expect(query('suppressed=yes&acked=no')).toBe('limit=50&acked=false&symptoms=false')
   })
 
   it('keeps the other filters, the sorting and the page', () => {
-    expect(query('q=annex&severity=high&sort=opened&dir=desc&page=2')).toBe('q=annex&severity=high&sort=opened&dir=desc&limit=50&offset=50&suppressed=false')
+    expect(query('q=annex&severity=high&sort=opened&dir=desc&page=2')).toBe('q=annex&severity=high&sort=opened&dir=desc&limit=50&offset=50&suppressed=false&symptoms=false')
   })
 
   it('looks back', () => {
-    expect(query('state=recent&suppressed=yes')).toBe('limit=50&state=all&hours=24')
+    expect(query('state=recent&suppressed=yes')).toBe('limit=50&state=all&hours=24&symptoms=false')
     expect(query('state=closed')).toBe('limit=50&state=closed')
   })
 
@@ -49,6 +49,7 @@ describe('problems', () => {
     expect(event('unacknowledged')).toBe('Acknowledgement ended: the state changed')
     expect(event('unsuppressed', 'alex')).toBe('No longer suppressed, by alex')
     expect(event('ticket', 'alex', { ticket: null })).toBe('Ticket removed by alex')
+    expect(event('symptom', null, { problem: 3, host: 'core-sw-01' })).toBe('Caused by a problem on core-sw-01')
     // A later version's.
     expect(event('escalation_step')).toBe('Escalation step')
   })

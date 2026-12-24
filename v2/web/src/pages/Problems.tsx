@@ -4,21 +4,23 @@ import { Link } from 'react-router'
 import { api } from '../api/client'
 import { PageHeader } from '../app/PageHeader'
 import { can, useMe } from '../auth/session'
+import { MOST, problemTargets } from '../downtime/downtime'
+import { DowntimeForm } from '../downtime/DowntimeForm'
 import { EmptyState } from '../feedback/EmptyState'
-import { useHost } from '../host/host'
 import { useHiddenColumns } from '../list/columns'
 import { ColumnPicker, DataTable, type DataColumn } from '../list/DataTable'
-import { SearchFilter, SelectFilter, SiteFilter } from '../list/Filters'
+import { HostFilter, SearchFilter, SelectFilter, SiteFilter } from '../list/Filters'
 import { useListState, writeList } from '../list/list-state'
 import { SavedViews } from '../list/SavedViews'
 import { TagFilter } from '../list/TagFilter'
 import { LIVE } from '../live/live'
 import { ActionDialog } from '../problems/ActionDialog'
-import { PROBLEM_FILTERS, PROBLEM_SORTS, problemQuery, problemTitle, type Problem, type ProblemAction, type ProblemPage } from '../problems/problems'
+import { causes, PROBLEM_FILTERS, PROBLEM_SORTS, problemQuery, problemTitle, type Problem, type ProblemAction, type ProblemPage } from '../problems/problems'
 import { SeverityBadge } from '../status/SeverityBadge'
 import { Lasted } from '../time/Lasted'
 import { Time } from '../time/Time'
 import { Button, Checkbox, Popover, buttonClass } from '../ui'
+import { Chip } from '../ui/Chip'
 
 /** The most problems one action takes. */
 const MAX_AT_ONCE = 500
@@ -70,8 +72,27 @@ function What({ problem: p }: { problem: Problem }) {
       <Link to={`/problems/${p.id}`} className="font-medium text-brand hover:underline">
         {problemTitle(p)}
       </Link>
+      {p.symptoms + p.hosts_cut_off > 0 && (
+        <>
+          {' '}
+          <Chip kind="brand">{causes(p)}</Chip>
+        </>
+      )}
       {/* From the device: always plain text. */}
       <span className="line-clamp-2 break-words text-muted">{p.output}</span>
+      {p.root && (
+        <span className="block text-xs text-muted">
+          Caused by{' '}
+          <Link to={`/problems/${p.root.id}`} className="text-brand hover:underline">
+            a problem on {p.root.host.name}
+          </Link>
+        </span>
+      )}
+      {p.downtime && (
+        <span className="block text-xs text-muted">
+          In downtime until <Time at={p.downtime.until} />
+        </span>
+      )}
       {p.suppressed_until && (
         <span className="block text-xs text-muted">
           Suppressed until <Time at={p.suppressed_until} />
@@ -112,7 +133,7 @@ export function Problems() {
   const { hidden, toggle } = useHiddenColumns('problems', ['site', 'ticket'])
   const mayAct = can(useMe(), 'problems.act')
   const [selected, setSelected] = useState<ReadonlySet<number>>(new Set())
-  const [action, setAction] = useState<ProblemAction | null>(null)
+  const [action, setAction] = useState<ProblemAction | 'downtime' | null>(null)
   const query = problemQuery(state)
   const problems = useQuery({
     queryKey: ['problems', 'list', query],
@@ -121,7 +142,8 @@ export function Problems() {
     meta: LIVE,
   })
   const f = state.filters
-  const host = useHost(Number(f.host_id), /^\d+$/.test(f.host_id))
+  const onPage = problems.data?.items.filter((p) => selected.has(p.id)) ?? []
+  const canPlan = onPage.length === selected.size && onPage.length <= MOST
   const current = useMemo(() => writeList(state).toString(), [state])
   const filtered = Object.values(f).some(Boolean)
   const nothing = selected.size === 0
@@ -152,6 +174,20 @@ export function Problems() {
                           </button>
                         </li>
                       ))}
+                      <li>
+                        <button
+                          type="button"
+                          disabled={!canPlan}
+                          title={canPlan ? undefined : `At most ${MOST} problems, all on this page`}
+                          className="w-full rounded-md px-3 py-2 text-left text-sm hover:bg-raised disabled:opacity-50"
+                          onClick={() => {
+                            shut()
+                            setAction('downtime')
+                          }}
+                        >
+                          Plan downtime…
+                        </button>
+                      </li>
                     </ul>
                   )}
                 </Popover>
@@ -174,19 +210,10 @@ export function Problems() {
         <SelectFilter label="Show" none="open" value={f.state} onChange={(v) => setFilters({ state: v })} options={STATES} />
         <SiteFilter value={f.folder_id} onChange={(v) => setFilters({ folder_id: v })} />
         <TagFilter value={f.tag} onChange={(v) => setFilters({ tag: v })} />
-        {f.host_id && (
-          <button
-            type="button"
-            onClick={() => setFilters({ host_id: '' })}
-            aria-label="Show the problems of all hosts"
-            className="flex h-10 items-center gap-2 rounded-md bg-nav-active px-3 text-sm hover:bg-nav-active/80"
-          >
-            Host: {host.data?.name ?? '…'}
-            <span aria-hidden>✕</span>
-          </button>
-        )}
+        <HostFilter id={f.host_id} onClear={() => setFilters({ host_id: '' })} clear="Show the problems of all hosts" />
         <Checkbox label="Show acknowledged" className="px-1" checked={f.acked !== 'no'} onChange={(e) => setFilters({ acked: e.target.checked ? '' : 'no' })} />
         {f.state !== 'closed' && <Checkbox label="Show suppressed" className="px-1" checked={f.suppressed === 'yes'} onChange={(e) => setFilters({ suppressed: e.target.checked ? 'yes' : '' })} />}
+        {f.state !== 'closed' && <Checkbox label="Show symptoms" className="px-1" checked={f.symptoms === 'yes'} onChange={(e) => setFilters({ symptoms: e.target.checked ? 'yes' : '' })} />}
         <div className="flex flex-wrap gap-2 sm:ml-auto">
           <ColumnPicker columns={COLUMNS} hidden={hidden} onToggle={toggle} />
           <SavedViews page="problems" current={current} onPick={setAll} />
@@ -246,7 +273,8 @@ export function Problems() {
           }
         />
       </div>
-      {action && <ActionDialog action={action} ids={[...selected]} onClose={() => setAction(null)} onDone={() => setSelected(new Set())} />}
+      {action === 'downtime' && <DowntimeForm targets={problemTargets(onPage)} onClose={() => setAction(null)} />}
+      {action && action !== 'downtime' && <ActionDialog action={action} ids={[...selected]} onClose={() => setAction(null)} onDone={() => setSelected(new Set())} />}
     </div>
   )
 }

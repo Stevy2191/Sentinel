@@ -7,11 +7,12 @@ import { Time } from '../time/Time'
 import { Card, ScrollBox, STICKY_HEAD } from '../ui'
 import { problemTitle, type Problem, type ProblemPage } from './problems'
 
-/** What else is or was wrong on the host in the last week: often the cause. */
+/** What else is or was wrong on the host in the last week: often the cause.
+ * What this one causes has its own card. */
 export function OtherProblems({ problem }: { problem: Problem }) {
   const path = `/problems?host_id=${problem.host.id}&state=all&hours=168&limit=51`
   const others = useQuery({ queryKey: ['problems', 'others', path], queryFn: ({ signal }) => api<ProblemPage>('GET', path, undefined, signal), meta: LIVE })
-  const rows = others.data?.items.filter((p) => p.id !== problem.id).slice(0, 50)
+  const rows = others.data?.items.filter((p) => p.id !== problem.id && p.root?.id !== problem.id).slice(0, 50)
   return (
     <Card
       title={`Other problems on ${problem.host.name}`}

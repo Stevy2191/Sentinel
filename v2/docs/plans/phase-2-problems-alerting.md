@@ -69,7 +69,7 @@ Statuses: `todo`, `in progress (PR #n)`, `done`, `dropped (reason)`.
   and Disaster problem by their own media and hours, and the first to
   acknowledge claims it. On-call stays optional and off by default.
 - **Secrets.** Channel tokens, SMTP passwords, the Entra client secret and
-  the PRISM token are sealed with the existing secret key and never
+  the Zoho Desk OAuth tokens are sealed with the existing secret key and never
   returned by the API. They show as "set" or "not set".
 - **Outbound webhooks** never follow a redirect to another host and have a
   10 s timeout. A response body is read only up to 64 KiB, for the
@@ -121,12 +121,12 @@ Statuses: `todo`, `in progress (PR #n)`, `done`, `dropped (reason)`.
 | D5 | Operations and escalation steps (from and to step, step length, stop when acknowledged); recovery and update operations; pause during downtime and for symptoms; database-driven escalation that survives restarts | D4, C4 | done |
 | D6 | Batching and storm guard: a digest per channel every N seconds (default 10); over X alerts in Y minutes collapses into one summary | D5 | todo |
 | D7 | Test and replay: test a channel; replay an action against a past problem to see who would have been told, and when | D5 | todo |
-| D8 | Channels, set 1: Microsoft Teams, Webex messaging, Slack, Discord, ntfy, Pushover, Gotify, generic webhook with a JSON template (see choice 1) | D2 | todo |
+| D8 | Channels, set 1: Microsoft Teams, Webex messaging, Slack, Discord, ntfy, Pushover, Gotify, generic webhook with a JSON template (see choice 1) | D2 | in progress: Teams, Webex, ntfy, SMS gateway and webhook can send (`sentinel-notify`); settings and the queue follow |
 | D9 | Channels, set 2: SMS (Twilio and email-to-SMS), Telegram, Matrix, Signal, PagerDuty, Opsgenie (see choice 1) | D8 | todo |
 | D10 | Acknowledge from the message: a signed, one-use, expiring ack link in email, Teams and Slack (with MFA if the session is old); Webex "ack" reply | D5, D8 | todo |
 | D11 | Webhooks out: problem and change events to any URL, signed with HMAC, with retries and the delivery log | D1 | todo |
 | D12 | Self-monitoring alert: Sentinel pings an outside dead-man's switch (a URL you choose, such as healthchecks.io or your own) so someone notices when Sentinel itself goes down | D1 | todo |
-| D13 | Ticketing connector layer, with Zoho Desk as the first connector (owner's choice, 2026-12-23): open, update, close and reopen; assign, comment and close at the service desk come back to Sentinel. PRISM (contract in `docs/dev/prism-connector.md`) follows later, once it is in production | D5 | todo |
+| D13 | Ticketing connector layer (vendor-neutral, ticket ids kept per problem), with Zoho Desk as the first connector (Zoho Desk API with OAuth): open one ticket per problem, route it to a department and assignee from host tags, update, close and reopen; assign, comment and close in Zoho Desk come back by webhook. PRISM follows in phase 8 on the same layer (owner, 2026-12-23) | D5 | todo |
 
 ### E. Pages
 
@@ -135,7 +135,7 @@ Statuses: `todo`, `in progress (PR #n)`, `done`, `dropped (reason)`.
 | E1 | Problems page: fills the page height; columns include "Started" and "Times fired"; filters, saved views, bulk actions, live | Problems | B4 | done |
 | E2 | Problem detail: one layout with a type-specific chart and evidence, timeline, actions run, suppressed dependents, ack and comments, Quick actions (Check now, Ping, Traceroute), runbook link | Problem detail (switch down, disk full, uplink busy, HA failover) | E1, C3 | done but for alerts sent (D5), suppressed dependents (C3) and the runbook link (F4), each added with its task |
 | E3 | Overview, approved version: verdict banner with totals, full-width Active problems (capped, scrolls), Problems in the last 24 h, Noisiest in the last 7 days, Sentinel server health tiles (CPU, memory and disk from A5); Availability by category | Overview (Main) | E1, A5 | done (dots for alerts sent wait for D5) |
-| E4 | Downtimes page: active, scheduled and recurring; calendar of past and upcoming downtime (also covers the "Change and maintenance calendar" Should row) | Downtimes | C2 | todo |
+| E4 | Downtimes page: active, scheduled and recurring; calendar of past and upcoming downtime (also covers the "Change and maintenance calendar" Should row) | Downtimes | C2 | in progress |
 | E5 | Actions page: list, editor with conditions, steps and operations, plain-words summary, test and replay | Actions | D5, D7 | todo |
 | E6 | Integrations > Alert channels: "Alerting: how messages reach people", channel setup and message template with live preview, test button | Integrations, Alert channels editor | D2, D8 | todo |
 | E7 | Media on the profile page and under Users and media; time periods and user groups editors | Profile, Users and roles | D3, A3, A4 | todo |
@@ -165,7 +165,7 @@ Statuses: `todo`, `in progress (PR #n)`, `done`, `dropped (reason)`.
 | ID | Task | Needs | Status |
 | --- | --- | --- | --- |
 | H1 | Exit test: a synthetic core switch with 40 children; pulling its uplink sends exactly one alert listing the suppressed hosts; an unacknowledged problem escalates at 10 minutes; the alert storm guard holds at 500 problems in one minute | D6, C4 | todo |
-| H2 | Phase security review: update the threat model (channels, webhooks, ack links, Entra, PRISM, script operations), `npm audit`, review sealed secrets | all | todo |
+| H2 | Phase security review: update the threat model (channels, webhooks, ack links, Entra, Zoho Desk, script operations), `npm audit`, review sealed secrets | all | todo |
 | H3 | Owner sign-off: walk through every phase 2 page in the homelab; update the "Phases" line in `v2/CLAUDE.md` | H1, H2 | todo |
 
 ## Order and parallel work
@@ -219,8 +219,10 @@ Settled on 2026-12-23.
    checks wait for the agent (phase 5).
 4. **Sign in with Microsoft:** test in a free developer tenant first, then
    the work tenant.
-5. **Ticketing (D13):** Zoho Desk first; PRISM later, once it is in
-   production.
+5. **Ticketing (D13):** Zoho Desk first, the desk in use today; PRISM
+   moves to phase 8, once it is in production (owner, 2026-12-23). Still
+   needed when D13 starts: a Zoho Desk test portal or department, and which
+   department and assignee each tag routes to.
 6. **"Run a script" operations:** administrators only, scripts only from one
    folder on the server (`/etc/sentinel/scripts`), off by default, every run
    audited.
@@ -255,3 +257,7 @@ Settled on 2026-12-23.
   for new channels go into `alerts/deliver.rs`, new kinds of steps (ticket,
   script) into `alerts/actions.rs`. Steps start after some minutes and
   repeat by themselves, instead of "from step to step".
+- **D8:** `docs/dev/alert-channels.md`. `Channel::send` takes plain text and
+  escapes it itself, so D2 must not escape; links go in `Message.links`.
+  `Outbound` is the only way out for new integrations (no redirects, 10 s,
+  64 KiB, secrets hidden from the log).

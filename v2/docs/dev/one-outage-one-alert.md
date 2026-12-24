@@ -6,6 +6,12 @@ Code: `migrations/0033_host_parents.sql`,
 `crates/sentinel-server/tests/telling.rs`. User-facing:
 `v2/help/one-outage-one-alert.md`.
 
+## In the web app
+
+`host/RelativesCard.tsx`, `service/DependenciesCard.tsx` and
+`problems/Symptoms.tsx`. `list/Picker.tsx` picks several hosts or services by
+typing.
+
 ## Parents
 
 `host_parents` holds the hosts a host is reached through, set by hand
