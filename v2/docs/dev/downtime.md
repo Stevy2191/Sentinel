@@ -87,3 +87,9 @@ The same goes for a series. Changes are audit entries
 changes one, over the page or (in a wide window) beside the list; the host,
 service and problem pages open it with targets filled in. `Targets.tsx`
 chooses hosts, services, folders, tags and host groups.
+
+A recurring downtime is one row in the list (`GET /downtimes/series`), put
+before the server's rows by `split` in `downtime/series.ts`; for one host the
+times themselves are listed instead. `SeriesDialog.tsx` shows its next times.
+`pages/DowntimeCalendar.tsx` is the month; days are those of the page's time
+zone. A time without an `id` is not made yet, and opens its series.

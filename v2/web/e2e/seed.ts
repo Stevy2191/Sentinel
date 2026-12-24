@@ -153,6 +153,11 @@ export async function seed(): Promise<void> {
   await c.call('POST', '/downtimes', { starts_at: after(46), ends_at: after(48), reason: 'UPS battery swap', targets: [{ kind: 'host', host_id: idOf('ups-hq-b') }] })
   await c.call('POST', '/downtimes', { starts_at: after(120), ends_at: after(124), reason: 'Switch updates', targets: [{ kind: 'folder', folder_id: folder.get('Annex') }, { kind: 'tag', group_id: roles?.id, choice_id: roles?.choices[0]?.id }] })
 
+  // Not yet, so that no test meets one that goes on now.
+  const first_day = after(48).slice(0, 10)
+  await c.call('POST', '/downtimes/series', { reason: 'Nightly backups', repeats: 'daily', from: '01:00', to: '04:00', first_day, targets: [{ kind: 'host', host_id: idOf('backup-01') }] })
+  await c.call('POST', '/downtimes/series', { reason: 'Patch Tuesday', repeats: 'monthly', days: ['tue'], week: 2, from: '22:00', to: '02:00', first_day, targets: [{ kind: 'tag', group_id: roles?.id, choice_id: roles?.choices.find((r) => r.name === 'server')?.id }] })
+
   const demo: Demo = { username: DEMO_USER.username, password: DEMO_USER.password, totpSecret: secret, recoveryCodes: recovery_codes }
   writeFileSync(ADMIN_STATE, JSON.stringify(c.storageState()))
   writeFileSync(DEMO_FILE, JSON.stringify(demo, null, 2))
