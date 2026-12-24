@@ -83,6 +83,7 @@ fn actions(kind: &str) -> Option<&'static [&'static str]> {
             "alert_template",
             "alert_channel",
             "webhook",
+            "credential",
             "service_desk",
             "setup",
             "secrets",

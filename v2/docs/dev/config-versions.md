@@ -31,6 +31,7 @@ to import into another install (phase 3, config as code).
 | `tag_groups` | With `choices` in order |
 | `folders` | `inside` (path; null for All hosts), notes, `site`, `settings` set there, `tags` (group to choice). A folder comes after the one it is in |
 | `host_groups` | `conditions`, and `hosts` picked by hand |
+| `credentials` | Without secrets; `folders` and `host_groups` are where one may be used. `snmp.credentials` in settings holds names |
 | `rules` | By rule set, in order |
 | `channels` | Without secrets |
 | `alert_texts` | `channel` null: every channel |
@@ -66,7 +67,8 @@ So the same checks hold and the audit log has every change.
   changed.
 - `channels::save_in` refuses to send a kept token to another server, also
   here. Otherwise an old version could be used to read a token.
-- It needs *Edit inventory* and *Manage settings* everywhere, and a second
+- A credential made since is never removed: its secrets could not come back.
+- It needs *Edit inventory*, *Manage settings* and *Manage credentials* everywhere, and a second
   step of the last 5 minutes. API tokens can look, not restore.
 
 ## Adding something to versions

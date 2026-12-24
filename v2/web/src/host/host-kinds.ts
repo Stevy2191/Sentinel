@@ -39,7 +39,7 @@ export function actionsOf(host: { kind: HostKind; check_mode: string }, services
 }
 
 /** Settings that only mean something for a device. */
-const DEVICE_SETTINGS = ['agent.report_interval_seconds', 'web.link']
+const DEVICE_SETTINGS = ['agent.report_interval_seconds', 'web.link', 'snmp.credentials', 'snmp.port']
 
 export const settingFits = (kind: HostKind, key: string) => kind === 'device' || !DEVICE_SETTINGS.includes(key)
 

@@ -4,8 +4,8 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use sentinel_store::{
-    StoreError, alerts, audit, config_versions, folders, host_groups, hosts, rules, tags, time_periods,
-    user_groups,
+    StoreError, alerts, audit, config_versions, credentials, folders, host_groups, hosts, rules, tags,
+    time_periods, user_groups,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
@@ -35,6 +35,8 @@ pub(super) struct Doc {
     pub folders: Vec<FolderDoc>,
     #[serde(default)]
     pub host_groups: Vec<HostGroupDoc>,
+    #[serde(default)]
+    pub credentials: Vec<CredentialDoc>,
     /// By rule set, in order.
     #[serde(default)]
     pub rules: BTreeMap<String, Vec<RuleDoc>>,
@@ -105,6 +107,17 @@ pub(super) struct HostGroupDoc {
     pub description: String,
     pub conditions: Value,
     pub hosts: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub(super) struct CredentialDoc {
+    pub name: String,
+    pub kind: String,
+    /// Without its secrets.
+    pub settings: Map<String, Value>,
+    /// Paths of the folders it may be used in.
+    pub folders: Vec<String>,
+    pub host_groups: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -215,6 +228,10 @@ impl Captured {
         for a in &actions {
             ids.add(names::ACTION, a.name.clone(), a.id);
         }
+        let credential_list = credentials::list(conn).await?;
+        for c in &credential_list {
+            ids.add(names::CREDENTIAL, c.name.clone(), c.id);
+        }
         let known = ids.names();
 
         let time_periods = periods
@@ -264,6 +281,24 @@ impl Captured {
                 description: g.description,
             });
         }
+        let credential_docs = credential_list
+            .into_iter()
+            .map(|c| CredentialDoc {
+                name: c.name,
+                kind: c.kind,
+                settings: object(c.settings),
+                folders: c
+                    .folders
+                    .iter()
+                    .map(|f| known.or_number(names::FOLDER, *f))
+                    .collect(),
+                host_groups: c
+                    .host_groups
+                    .iter()
+                    .map(|g| known.or_number(names::HOST_GROUP, *g))
+                    .collect(),
+            })
+            .collect();
         let mut rule_docs: BTreeMap<String, Vec<RuleDoc>> = BTreeMap::new();
         for r in rules::list(conn, None).await? {
             let set = rule_docs.entry(r.rule_set.clone()).or_default();
@@ -272,7 +307,7 @@ impl Captured {
             set.push(RuleDoc {
                 conditions: names::to_names(&serde_json::to_value(of).map_err(odd)?, &known),
                 host_name: r.host_name,
-                settings: object(r.settings),
+                settings: names::settings_to_names(&object(r.settings), &known),
                 enabled: r.enabled,
                 expires_at: r.expires_at,
                 note: r.note,
@@ -320,6 +355,7 @@ impl Captured {
                 tag_groups,
                 folders: folder_docs,
                 host_groups: group_docs,
+                credentials: credential_docs,
                 rules: rule_docs,
                 channels: channel_docs,
                 alert_texts,
@@ -353,11 +389,14 @@ impl Captured {
                     longitude: s.longitude,
                     networks: s.networks.clone(),
                 }),
-                settings: settings
-                    .iter()
-                    .filter(|(id, _, _)| *id == f.id)
-                    .map(|(_, k, v)| (k.clone(), v.clone()))
-                    .collect(),
+                settings: names::settings_to_names(
+                    &settings
+                        .iter()
+                        .filter(|(id, _, _)| *id == f.id)
+                        .map(|(_, k, v)| (k.clone(), v.clone()))
+                        .collect(),
+                    known,
+                ),
                 tags: folder_tags
                     .iter()
                     .filter(|t| t.target == f.id)
@@ -412,6 +451,7 @@ impl Captured {
             p.outside_of = p.outside_of.as_ref().map(|o| name(names::TIME_PERIOD, o));
         }
         for f in &mut d.folders {
+            f.settings = names::settings_renamed(&f.settings, &self.ids, &known);
             f.inside = f.inside.as_ref().map(|p| name(names::FOLDER, p));
             f.tags = f
                 .tags
@@ -427,7 +467,12 @@ impl Captured {
             g.conditions = refs(&g.conditions);
             g.hosts = g.hosts.iter().map(|h| name(names::HOST, h)).collect();
         }
+        for c in &mut d.credentials {
+            c.folders = c.folders.iter().map(|f| name(names::FOLDER, f)).collect();
+            c.host_groups = c.host_groups.iter().map(|g| name(names::HOST_GROUP, g)).collect();
+        }
         for r in d.rules.values_mut().flatten() {
+            r.settings = names::settings_renamed(&r.settings, &self.ids, &known);
             r.conditions = refs(&r.conditions);
         }
         for t in &mut d.alert_texts {
@@ -453,6 +498,8 @@ pub enum Part {
     Folder,
     /// A host group.
     HostGroup,
+    /// A credential, without its secrets.
+    Credential,
     /// An alert channel.
     AlertChannel,
     /// An alert text.
@@ -539,6 +586,15 @@ pub(super) fn items(doc: &Doc, own: &Doc, ids: &Ids, part: Part) -> Vec<Item> {
             .map(|g| {
                 named(names::HOST_GROUP, &g.name, &g.name, false, &|| {
                     json_of(serde_json::to_value(g))
+                })
+            })
+            .collect(),
+        Part::Credential => doc
+            .credentials
+            .iter()
+            .map(|c| {
+                named(names::CREDENTIAL, &c.name, &c.name, false, &|| {
+                    json_of(serde_json::to_value(c))
                 })
             })
             .collect(),
@@ -674,6 +730,7 @@ pub(super) fn diff(before: &Captured, after: &Captured) -> Vec<ConfigChange> {
         Part::TagGroup,
         Part::Folder,
         Part::HostGroup,
+        Part::Credential,
         Part::AlertChannel,
         Part::AlertTemplate,
         Part::Rule,

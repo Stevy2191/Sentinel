@@ -96,6 +96,7 @@ every host.
 | `ticket_desks` | The service desk: its sign-in (sealed), rules and last error ([ticketing.md](ticketing.md)) | At most one per kind |
 | `tickets`, `ticket_problems` | Tickets that Sentinel opened, and the problems each is about | `problems.ticket` is what people see, also when they entered it |
 | `ticket_jobs`, `ticket_comments` | What the desk still has to hear; which of its comments were read | The database itself queues events, except those from the desk |
+| `credentials`, `credential_places` | Sign-ins for devices, and the folders and host groups each may be used in ([credentials.md](credentials.md)) | Secrets are sealed. Which ones a host tries is the setting `snmp.credentials` (ids) |
 | `webhooks`, `webhook_deliveries` | Other systems that get events, and their outbox and log in one ([webhooks.md](webhooks.md)) | The database itself queues events, in the transaction that makes them |
 
 ### Metrics

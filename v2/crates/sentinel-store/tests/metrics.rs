@@ -238,6 +238,8 @@ const NO_RETENTION: &[(&str, &str)] = &[
     ("ticket_comments", "deleted with their ticket"),
     ("ticket_jobs", "emptied as the service desk hears of them"),
     ("webhooks", "configuration"),
+    ("credentials", "configuration"),
+    ("credential_places", "configuration"),
     (
         "webhook_deliveries",
         "purged hourly (`retention.delivery_log_days`)",

@@ -17,14 +17,15 @@ use sqlx::PgConnection;
 use utoipa::ToSchema;
 
 use super::doc::{
-    ActionDoc, Captured, ChannelDoc, Doc, FolderDoc, HostGroupDoc, Item, Part, PeriodDoc, RuleDoc,
-    TagGroupDoc, TextDoc, items, odd, pair,
+    ActionDoc, Captured, ChannelDoc, CredentialDoc, Doc, FolderDoc, HostGroupDoc, Item, Part, PeriodDoc,
+    RuleDoc, TagGroupDoc, TextDoc, items, odd, pair,
 };
 use super::names::{self, Ids};
 use crate::access::Scope;
 use crate::alerts::actions::{self, ActionError, ActionInput};
 use crate::alerts::channels::{self, ChannelError, ChannelInput};
 use crate::alerts::templates::{self, TemplateError, TemplateInput};
+use crate::credentials::{self, CredentialError, CredentialInput};
 use crate::folders::{FolderError, FolderInput, Folders, SiteInput};
 use crate::host_groups::{HostGroupError, HostGroupInput, HostGroups};
 use crate::mail::Mailer;
@@ -108,6 +109,16 @@ impl From<ChannelError> for Refused {
     }
 }
 
+impl From<CredentialError> for Refused {
+    fn from(e: CredentialError) -> Self {
+        match e {
+            CredentialError::Store(e) => e.into(),
+            CredentialError::Invalid(f) => Self::Because(first(&f)),
+            e => Self::Because(e.to_string()),
+        }
+    }
+}
+
 impl From<TemplateError> for Refused {
     fn from(e: TemplateError) -> Self {
         match e {
@@ -122,11 +133,12 @@ type Step = Result<(), Refused>;
 
 /// Order in which things are added and changed; removed the other way
 /// round.
-const PARTS: [Part; 8] = [
+const PARTS: [Part; 9] = [
     Part::TimePeriod,
     Part::TagGroup,
     Part::Folder,
     Part::HostGroup,
+    Part::Credential,
     Part::AlertChannel,
     Part::AlertTemplate,
     Part::Rule,
@@ -229,6 +241,7 @@ impl Restore<'_> {
             Part::TagGroup => self.tag_group(conn, s, id, &s.want.tag_groups[i]).await,
             Part::Folder => self.folder(conn, ids, found, &s.want.folders[i]).await,
             Part::HostGroup => self.host_group(conn, ids, id, &s.want.host_groups[i]).await,
+            Part::Credential => self.credential(conn, ids, id, &s.want.credentials[i]).await,
             Part::AlertChannel => self.channel(conn, id, &s.want.channels[i]).await,
             Part::AlertTemplate => self.text(conn, ids, &s.want.alert_texts[i]).await,
             Part::Rule | Part::RuleSet => match nth_rule(&s.want, i) {
@@ -387,10 +400,14 @@ impl Restore<'_> {
         let mut wrong: Option<Refused> = None;
         for (key, value) in &f.settings {
             if was.settings.get(key) != Some(value) {
-                let done = service
-                    .set_setting_in(conn, &Scope::All, id, key, value, self.actor, self.origin)
-                    .await;
-                worst(&mut wrong, done.map_err(Refused::from));
+                let done = match names::setting_to_ids(key, value, ids) {
+                    Ok(value) => service
+                        .set_setting_in(conn, &Scope::All, id, key, &value, self.actor, self.origin)
+                        .await
+                        .map_err(Refused::from),
+                    Err(why) => Err(Refused::Because(why)),
+                };
+                worst(&mut wrong, done);
             }
         }
         for key in was.settings.keys().filter(|k| !f.settings.contains_key(*k)) {
@@ -470,6 +487,36 @@ impl Restore<'_> {
         gone.map_or(Ok(()), |why| Err(Refused::Because(why)))
     }
 
+    async fn credential(
+        &self,
+        conn: &mut PgConnection,
+        ids: &Ids,
+        id: Option<i64>,
+        c: &CredentialDoc,
+    ) -> Step {
+        let all = |kind: &str, names: &[String]| -> Result<Vec<i64>, String> {
+            names.iter().map(|n| names::id_of(ids, kind, n)).collect()
+        };
+        let text = |k: &str| c.settings.get(k).and_then(Value::as_str).map(str::to_owned);
+        let input = CredentialInput {
+            name: c.name.clone(),
+            kind: c.kind.clone(),
+            user: text("user"),
+            auth: text("auth"),
+            privacy: text("privacy"),
+            folders: all(names::FOLDER, &c.folders)?,
+            host_groups: all(names::HOST_GROUP, &c.host_groups)?,
+            ..CredentialInput::default()
+        };
+        match credentials::save_in(conn, self.settings, id, &input, self.actor, self.origin).await {
+            // Also one that has another kind now, so it needs other secrets.
+            Err(CredentialError::Invalid(_)) => Err(Refused::Because(
+                "Its passwords are not kept in versions. Enter them again.".to_owned(),
+            )),
+            other => other.map(drop).map_err(Refused::from),
+        }
+    }
+
     async fn channel(&self, conn: &mut PgConnection, id: Option<i64>, c: &ChannelDoc) -> Step {
         let input = ChannelInput {
             kind: c.kind.clone(),
@@ -523,7 +570,11 @@ impl Restore<'_> {
         let input = RuleInput {
             conditions: read(names::to_ids(&r.conditions, ids, false)?)?,
             host_name: r.host_name.clone(),
-            settings: r.settings.clone(),
+            settings: r
+                .settings
+                .iter()
+                .map(|(k, v)| Ok((k.clone(), names::setting_to_ids(k, v, ids)?)))
+                .collect::<Result<_, String>>()?,
             enabled: r.enabled,
             expires_at: r.expires_at.clone(),
             note: r.note.clone(),
@@ -629,6 +680,12 @@ impl Restore<'_> {
                 HostGroups::new(self.store.clone())
                     .delete_in(conn, &Scope::All, id, actor, origin)
                     .await?;
+            }
+            // Its secrets could never be brought back.
+            Part::Credential => {
+                return Err(Refused::Because(
+                    "It was added since. Delete it yourself if you do not need it.".to_owned(),
+                ));
             }
             Part::AlertChannel => channels::delete_in(conn, self.settings, id, actor, origin).await?,
             Part::Rule | Part::RuleSet => {
