@@ -43,6 +43,7 @@ pub mod service_dependencies;
 pub mod services;
 pub mod sessions;
 pub mod settings;
+pub mod snmp_devices;
 pub mod status;
 pub mod tags;
 pub mod telling;

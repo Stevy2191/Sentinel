@@ -157,34 +157,18 @@ impl Snmp {
     /// exactly as a device lets on what is wrong, for people who set one up.
     pub async fn hello(&self, addr: SocketAddr, login: &Login, limits: Limits) -> Result<Hello, SnmpError> {
         let mut device = self.device(addr, login, limits).await?;
-        let started = Instant::now();
-        let oid = |n: u32| Oid::from_slice(&SYSTEM).child(n).child(0);
-        let got = device.get(&[oid(5), oid(1), oid(2)]).await;
-        let time = started.elapsed();
-        let got = match got {
+        match device.hello().await {
             // SNMPv3 devices ignore what they cannot decrypt. Whether this
             // one is there at all shows when it turns down a user that
             // does not exist.
-            Err(SnmpError::NoAnswer { v3: true }) if device.speaks_v3().await => {
-                return Err(SnmpError::WrongPrivacy);
-            }
-            other => other?,
-        };
-        let text = |n| got.get(&oid(n)).and_then(Value::text).filter(|s| !s.is_empty());
-        Ok(Hello {
-            time,
-            name: text(5),
-            description: text(1),
-            object_id: match got.get(&oid(2)) {
-                Some(Value::Oid(o)) => Some(o.clone()),
-                _ => None,
-            },
-        })
+            Err(SnmpError::NoAnswer { v3: true }) if device.speaks_v3().await => Err(SnmpError::WrongPrivacy),
+            other => other,
+        }
     }
 }
 
 /// Who a device says it is.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct Hello {
     /// How long the answer took.
     pub time: Duration,
@@ -235,6 +219,23 @@ impl Device {
 
     fn error(&self, e: &Error) -> SnmpError {
         SnmpError::from_wire(e, self.v3())
+    }
+
+    /// Asks the device who it is.
+    pub async fn hello(&mut self) -> Result<Hello, SnmpError> {
+        let started = Instant::now();
+        let oid = |n: u32| Oid::from_slice(&SYSTEM).child(n).child(0);
+        let got = self.get(&[oid(5), oid(1), oid(2)]).await?;
+        let text = |n| got.get(&oid(n)).and_then(Value::text).filter(|s| !s.is_empty());
+        Ok(Hello {
+            time: started.elapsed(),
+            name: text(5),
+            description: text(1),
+            object_id: match got.get(&oid(2)) {
+                Some(Value::Oid(o)) => Some(o.clone()),
+                _ => None,
+            },
+        })
     }
 
     /// Reads single values. What the device does not have is not in the

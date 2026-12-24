@@ -88,6 +88,9 @@ fn concurrency_http() -> Value {
 fn concurrency_dns() -> Value {
     json!(32)
 }
+fn concurrency_snmp() -> Value {
+    json!(64)
+}
 fn raw_days() -> Value {
     json!(30)
 }
@@ -360,6 +363,13 @@ pub static REGISTRY: &[SettingDef] = &[
         env: Some("SENTINEL_CONCURRENCY_DNS"),
         kind: Kind::Int { min: 1, max: 1024 },
         default: concurrency_dns,
+        secret: false,
+    },
+    SettingDef {
+        key: "scheduler.concurrency_snmp",
+        env: Some("SENTINEL_CONCURRENCY_SNMP"),
+        kind: Kind::Int { min: 1, max: 1024 },
+        default: concurrency_snmp,
         secret: false,
     },
 ];

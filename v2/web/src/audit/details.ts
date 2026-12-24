@@ -52,6 +52,7 @@ const SERVER_SETTINGS: Record<string, string> = {
   'scheduler.concurrency_tcp': 'Port checks at once',
   'scheduler.concurrency_http': 'Website checks at once',
   'scheduler.concurrency_dns': 'DNS checks at once',
+  'scheduler.concurrency_snmp': 'SNMP devices read at once',
 }
 
 export const anySettingName = (key: string) => SERVER_SETTINGS[key] ?? settingName(key)

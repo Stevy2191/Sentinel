@@ -64,6 +64,7 @@ over the variable.)
 | `SENTINEL_CONCURRENCY_TCP` | `scheduler.concurrency_tcp` | Most TCP port checks running at once (default 128) |
 | `SENTINEL_CONCURRENCY_HTTP` | `scheduler.concurrency_http` | Most website and certificate checks running at once (default 128) |
 | `SENTINEL_CONCURRENCY_DNS` | `scheduler.concurrency_dns` | Most DNS and domain expiry checks running at once (default 32) |
+| `SENTINEL_CONCURRENCY_SNMP` | `scheduler.concurrency_snmp` | Most network devices read over SNMP at once (default 64) |
 
 Some have no variable:
 

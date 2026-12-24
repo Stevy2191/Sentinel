@@ -104,7 +104,7 @@ impl Repoint {
             ServiceKind::Tcp | ServiceKind::Tls => self.server_name(p),
             ServiceKind::Dns => return self.dns(p),
             ServiceKind::Domain => return self.domain(p),
-            ServiceKind::Icmp | ServiceKind::Push | ServiceKind::SelfCheck => {}
+            ServiceKind::Icmp | ServiceKind::Push | ServiceKind::Snmp | ServiceKind::SelfCheck => {}
         }
         Ok(())
     }

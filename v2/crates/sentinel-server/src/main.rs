@@ -128,6 +128,16 @@ async fn main() -> anyhow::Result<()> {
         sentinel_server::ingest::IngestConfig::default(),
     );
     let push = sentinel_server::push::PushIntake::new(ingest.clone());
+    let snmp = sentinel_snmp::Snmp::default();
+    let mut probes = sentinel_server::probes::all(settings.key_ring());
+    probes.collect(
+        sentinel_server::scheduler::ProbeKind::Snmp,
+        Arc::new(sentinel_server::devices::SnmpCollector::new(
+            store.clone(),
+            settings.key_ring(),
+            snmp.clone(),
+        )),
+    );
     let checks = if config.checks {
         sentinel_server::ingest::spawn_stale_sweep(store.clone());
         sentinel_server::triggers::spawn_evaluator(store.clone());
@@ -135,7 +145,7 @@ async fn main() -> anyhow::Result<()> {
             store.clone(),
             settings.clone(),
             ingest,
-            sentinel_server::probes::all(settings.key_ring()),
+            probes,
             sentinel_server::scheduler::SchedulerConfig::default(),
         ))
     } else {
@@ -170,7 +180,7 @@ async fn main() -> anyhow::Result<()> {
         checks,
         push,
         live: live.clone(),
-        snmp: sentinel_snmp::Snmp::default(),
+        snmp,
     };
 
     // Loopback by default; a reverse proxy or an explicit address exposes it.

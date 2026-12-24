@@ -24,7 +24,7 @@
 //! Developer notes: `v2/docs/dev/scheduler.md`.
 
 use std::cmp::Reverse;
-use std::collections::{BinaryHeap, HashMap, VecDeque};
+use std::collections::{BTreeMap, BinaryHeap, HashMap, VecDeque};
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -40,6 +40,7 @@ use tokio::sync::{Semaphore, mpsc, oneshot};
 use tokio::time::Instant;
 use utoipa::ToSchema;
 
+use crate::credentials::Places;
 use crate::ingest::{CheckResult, Ingest, Measured, Verdict};
 use crate::rules::Evaluator;
 use crate::settings::{SettingDef, Settings};
@@ -51,6 +52,8 @@ pub enum CheckId {
     Host(i64),
     /// This service.
     Service(i64),
+    /// Everything that is read from this host in one go.
+    Device(i64),
 }
 
 /// What runs a check.
@@ -68,6 +71,8 @@ pub enum ProbeKind {
     Dns,
     /// Domain expiry.
     Domain,
+    /// A device, read over SNMP: one poll for all its checks.
+    Snmp,
 }
 
 impl ProbeKind {
@@ -81,6 +86,7 @@ impl ProbeKind {
             "tls" => Self::Tls,
             "dns" => Self::Dns,
             "domain" => Self::Domain,
+            "snmp" => Self::Snmp,
             _ => return None,
         })
     }
@@ -94,6 +100,7 @@ impl ProbeKind {
             Self::Tls => "tls",
             Self::Dns => "dns",
             Self::Domain => "domain",
+            Self::Snmp => "snmp",
         }
     }
 
@@ -104,6 +111,7 @@ impl ProbeKind {
             Self::Tcp => Pool::Tcp,
             Self::Http | Self::Tls => Pool::Http,
             Self::Dns | Self::Domain => Pool::Dns,
+            Self::Snmp => Pool::Snmp,
         }
     }
 
@@ -130,11 +138,13 @@ pub enum Pool {
     Http,
     /// DNS and domain expiry.
     Dns,
+    /// Devices read over SNMP.
+    Snmp,
 }
 
 impl Pool {
     /// Every pool.
-    pub const ALL: [Pool; 4] = [Pool::Icmp, Pool::Tcp, Pool::Http, Pool::Dns];
+    pub const ALL: [Pool; 5] = [Pool::Icmp, Pool::Tcp, Pool::Http, Pool::Dns, Pool::Snmp];
 
     /// The setting with its limit.
     pub fn setting(self) -> &'static str {
@@ -143,6 +153,7 @@ impl Pool {
             Self::Tcp => "scheduler.concurrency_tcp",
             Self::Http => "scheduler.concurrency_http",
             Self::Dns => "scheduler.concurrency_dns",
+            Self::Snmp => "scheduler.concurrency_snmp",
         }
     }
 
@@ -152,6 +163,7 @@ impl Pool {
             Self::Tcp => 1,
             Self::Http => 2,
             Self::Dns => 3,
+            Self::Snmp => 4,
         }
     }
 }
@@ -180,6 +192,48 @@ pub struct CheckSpec {
     pub retry_interval: u32,
     /// Failures before the state is hard.
     pub max_attempts: u8,
+    /// For [`CheckId::Device`]: what to read.
+    pub device: Option<Arc<DeviceSpec>>,
+}
+
+/// What a collector needs to know about a device.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct DeviceSpec {
+    /// Its SNMP port.
+    pub port: u16,
+    /// Credentials it may get, in order.
+    pub credentials: Vec<i64>,
+    /// The checks its values answer.
+    pub checks: Vec<DeviceCheck>,
+}
+
+/// A check answered by reading a device.
+#[derive(Debug, Clone, PartialEq)]
+pub struct DeviceCheck {
+    /// Service name.
+    pub name: String,
+    /// What of the device it is about.
+    pub params: Value,
+}
+
+/// What one poll of a device came back with.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Collected {
+    /// The device answered. If not, it is asked again after the retry
+    /// interval.
+    pub ok: bool,
+    /// Results, also of other hosts. Those of one host are judged together,
+    /// in this order: what others depend on comes first.
+    pub results: Vec<CheckResult>,
+}
+
+/// A boxed collector future.
+pub type CollectFuture = Pin<Box<dyn Future<Output = Collected> + Send>>;
+
+/// Reads a device once for all its checks.
+pub trait Collector: Send + Sync {
+    /// Reads it. It must be done within `timeout`, or everything is lost.
+    fn collect(&self, spec: &CheckSpec, timeout: Duration) -> CollectFuture;
 }
 
 /// What a probe found. Host checks map OK and WARNING to UP, anything else
@@ -219,6 +273,13 @@ pub trait Probe: Send + Sync {
 #[derive(Clone, Default)]
 pub struct Probes {
     map: HashMap<ProbeKind, Arc<dyn Probe>>,
+    collectors: HashMap<ProbeKind, Arc<dyn Collector>>,
+}
+
+/// How a kind of check is run.
+enum Run {
+    Probe(Arc<dyn Probe>),
+    Collector(Arc<dyn Collector>),
 }
 
 impl std::fmt::Debug for Probes {
@@ -236,8 +297,15 @@ impl Probes {
         self
     }
 
-    fn get(&self, kind: ProbeKind) -> Option<Arc<dyn Probe>> {
-        self.map.get(&kind).cloned()
+    /// Adds (or replaces) the collector for a kind.
+    pub fn collect(&mut self, kind: ProbeKind, collector: Arc<dyn Collector>) -> &mut Self {
+        self.collectors.insert(kind, collector);
+        self
+    }
+
+    fn get(&self, kind: ProbeKind) -> Option<Run> {
+        let probe = self.map.get(&kind).cloned().map(Run::Probe);
+        probe.or_else(|| self.collectors.get(&kind).cloned().map(Run::Collector))
     }
 }
 
@@ -298,6 +366,8 @@ pub fn jitter(id: CheckId, interval_ms: u64) -> u64 {
     let raw = match id {
         CheckId::Host(n) => n.unsigned_abs().wrapping_mul(2),
         CheckId::Service(n) => n.unsigned_abs().wrapping_mul(2) | 1,
+        // Not at the same moment as the host's own check.
+        CheckId::Device(n) => n.unsigned_abs().wrapping_mul(2) ^ (1 << 63),
     };
     // splitmix64
     let mut z = raw.wrapping_add(0x9e37_79b9_7f4a_7c15);
@@ -553,7 +623,12 @@ impl Plan {
 // Loading what to check.
 
 /// Builds the specs from the database rows and the resolved settings.
-pub fn specs(hosts: Vec<HostCheck>, services: Vec<ServiceCheck>, eval: &Evaluator) -> Vec<CheckSpec> {
+pub fn specs(
+    hosts: Vec<HostCheck>,
+    services: Vec<ServiceCheck>,
+    eval: &Evaluator,
+    places: &Places,
+) -> Vec<CheckSpec> {
     let int = |host: i64, key: &str, default: u32| {
         eval.value(host, key)
             .and_then(|v| v.as_u64())
@@ -591,12 +666,23 @@ pub fn specs(hosts: Vec<HostCheck>, services: Vec<ServiceCheck>, eval: &Evaluato
             interval,
             retry_interval,
             max_attempts,
+            device: None,
         });
     }
+    // One entry per device, whatever the number of its checks.
+    let mut devices: BTreeMap<i64, (Option<String>, Vec<DeviceCheck>)> = BTreeMap::new();
     for s in services {
         let Some(kind) = ProbeKind::parse(&s.kind) else {
             continue; // push: reports in (D8)
         };
+        if kind == ProbeKind::Snmp {
+            let device = devices.entry(s.host_id).or_insert((s.target, Vec::new()));
+            device.1.push(DeviceCheck {
+                name: s.name,
+                params: s.params,
+            });
+            continue;
+        }
         let (interval, retry_interval, max_attempts) = timing(s.host_id, kind);
         out.push(CheckSpec {
             id: CheckId::Service(s.id),
@@ -609,6 +695,27 @@ pub fn specs(hosts: Vec<HostCheck>, services: Vec<ServiceCheck>, eval: &Evaluato
             interval,
             retry_interval,
             max_attempts,
+            device: None,
+        });
+    }
+    for (host_id, (target, checks)) in devices {
+        let (interval, retry_interval, max_attempts) = timing(host_id, ProbeKind::Snmp);
+        out.push(CheckSpec {
+            id: CheckId::Device(host_id),
+            host_id,
+            service: String::new(),
+            kind: ProbeKind::Snmp,
+            target,
+            params: Value::Null,
+            secrets: Value::Null,
+            interval,
+            retry_interval,
+            max_attempts,
+            device: Some(Arc::new(DeviceSpec {
+                port: u16::try_from(int(host_id, "snmp.port", 161)).unwrap_or(161),
+                credentials: places.usable(eval, host_id),
+                checks,
+            })),
         });
     }
     out
@@ -619,20 +726,26 @@ async fn load(store: &Store, plan: &Plan) -> Result<(Vec<CheckSpec>, HashMap<Che
     let mut conn = store.pool().acquire().await?;
     let (hosts, services) = services::schedule(&mut conn).await?;
     let eval = Evaluator::load(&mut conn).await?;
-    let specs = specs(hosts, services, &eval);
+    let places = Places::load(&mut conn).await?;
+    let specs = specs(hosts, services, &eval, &places);
     let new = plan.new_hosts(&specs);
     let mut last = HashMap::new();
     if !new.is_empty() {
         for r in services::last_results(&mut conn, &new).await? {
-            let id = r.service_id.map_or(CheckId::Host(r.host_id), CheckId::Service);
-            last.insert(
-                id,
-                LastRun {
-                    // Below zero if the clock was set back.
-                    ago: u64::try_from(r.ago_ms).unwrap_or(0),
-                    retrying: r.retrying,
-                },
-            );
+            let id = match r.service_id {
+                None => CheckId::Host(r.host_id),
+                Some(_) if r.snmp => CheckId::Device(r.host_id),
+                Some(id) => CheckId::Service(id),
+            };
+            let run = LastRun {
+                // Below zero if the clock was set back.
+                ago: u64::try_from(r.ago_ms).unwrap_or(0),
+                retrying: r.retrying,
+            };
+            // A device was read when the last of its checks was.
+            let known = last.entry(id).or_insert(run);
+            known.ago = known.ago.min(run.ago);
+            known.retrying |= run.retrying;
         }
     }
     Ok((specs, last))
@@ -743,13 +856,13 @@ impl std::fmt::Debug for Scheduler {
 }
 
 struct Limits {
-    pools: [Arc<Semaphore>; 4],
-    limits: [usize; 4],
+    pools: [Arc<Semaphore>; 5],
+    limits: [usize; 5],
 }
 
 impl Limits {
     fn new() -> Self {
-        let start = [64, 128, 128, 32];
+        let start = [64, 128, 128, 32, 64];
         Self {
             pools: start.map(|n| Arc::new(Semaphore::new(n))),
             limits: start,
@@ -993,10 +1106,41 @@ impl Runner {
         let ingest = self.ingest.clone();
         let due_at = self.at(start.due);
         tokio::spawn(async move {
-            let ok = run_one(probe, pool, shared, ingest, start.spec, due_at).await;
+            let ok = match probe {
+                Run::Probe(p) => run_one(p, pool, shared, ingest, start.spec, due_at).await,
+                Run::Collector(c) => run_device(c, pool, shared, ingest, start.spec, due_at).await,
+            };
             let _ = tx.send(Cmd::Done(id, ok));
         });
     }
+}
+
+/// Reads a device and hands all results to ingest together. Returns whether
+/// it answered.
+async fn run_device(
+    collector: Arc<dyn Collector>,
+    pool: Arc<Semaphore>,
+    shared: Arc<Shared>,
+    ingest: Ingest,
+    spec: CheckSpec,
+    due_at: Instant,
+) -> bool {
+    let Ok(_permit) = pool.acquire_owned().await else {
+        return true;
+    };
+    shared.lag(u64::try_from(due_at.elapsed().as_millis()).unwrap_or(u64::MAX));
+    shared.counters.started.fetch_add(1, Ordering::Relaxed);
+    let limit = timeout_for(spec.interval);
+    // The collector has a shorter deadline of its own, so this is a net.
+    let Ok(got) = tokio::time::timeout(limit, collector.collect(&spec, limit)).await else {
+        shared.counters.timed_out.fetch_add(1, Ordering::Relaxed);
+        tracing::warn!(host_id = spec.host_id, "reading a device did not finish in time");
+        return false;
+    };
+    if ingest.submit_all(got.results).await.is_err() {
+        tracing::warn!("the ingest pipeline has stopped; a device's results were lost");
+    }
+    got.ok
 }
 
 /// Runs one check and hands the result to ingest. Returns whether it
@@ -1067,6 +1211,7 @@ mod tests {
             interval,
             retry_interval: 10,
             max_attempts: 3,
+            device: None,
         }
     }
 
@@ -1256,6 +1401,7 @@ mod tests {
             vec![CheckSpec {
                 retry_interval: 10,
                 max_attempts: 3,
+                device: None,
                 ..spec(id, 60)
             }],
             &HashMap::new(),

@@ -2,7 +2,7 @@
 // shows them. Keep in step with crates/sentinel-server/src/probes.rs and
 // push.rs, which decide what is valid; defaults here are only shown.
 
-export type Kind = 'icmp' | 'tcp' | 'http' | 'tls' | 'dns' | 'domain' | 'push' | 'self'
+export type Kind = 'icmp' | 'tcp' | 'http' | 'tls' | 'dns' | 'domain' | 'push' | 'snmp' | 'self'
 
 export interface FieldDef {
   key: string
@@ -158,7 +158,10 @@ export const KINDS: KindDef[] = [
 /** A part of Sentinel. The server adds these to its own host; nobody else can. */
 const SELF: KindDef = { kind: 'self', name: 'Part of Sentinel', about: 'Sentinel checks this part of itself every minute.', article: 'system-health', fields: [] }
 
-export const kindDef = (kind: string) => (kind === 'self' ? SELF : KINDS.find((k) => k.kind === kind))
+/** Read from a device, with others of its host in one go. What it is about cannot be changed. */
+const SNMP: KindDef = { kind: 'snmp', name: 'SNMP', about: 'Sentinel reads this from the device over SNMP.', article: 'check-scheduling', fields: [] }
+
+export const kindDef = (kind: string) => (kind === 'self' ? SELF : kind === 'snmp' ? SNMP : KINDS.find((k) => k.kind === kind))
 
 /** Typed values; switches are "true" or "false". Empty takes the default. */
 export type ParamDraft = Record<string, string>
