@@ -281,7 +281,9 @@ pub async fn hosts(
                    OR host(h.address) LIKE $3
                    OR EXISTS (SELECT 1 FROM unnest(h.addresses) a WHERE host(a) LIKE $3)
                    OR EXISTS (SELECT 1 FROM host_labels l
-                              WHERE l.host_id = h.id AND l.key || ':' || l.value ILIKE $3))
+                              WHERE l.host_id = h.id AND l.key || ':' || l.value ILIKE $3)
+                   OR EXISTS (SELECT 1 FROM host_custom_fields v
+                              WHERE v.host_id = h.id AND v.value ILIKE $3))
               AND ($7::bigint[] IS NULL OR h.id = ANY($7))
               AND ($8::bigint IS NULL OR h.id = $8)
         ), counted AS (

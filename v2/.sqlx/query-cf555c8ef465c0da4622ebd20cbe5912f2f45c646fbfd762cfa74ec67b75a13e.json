@@ -1,0 +1,100 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT f.id, f.name, f.holds, f.choices, f.shown_on, f.warn_days, f.high_days\n         FROM custom_fields f JOIN hosts h ON custom_field_fits(f.shown_on, h.kind)\n         WHERE h.id = $1 ORDER BY f.id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "custom_fields",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "custom_fields",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "holds",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "custom_fields",
+            "name": "holds"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "choices",
+        "type_info": "TextArray",
+        "origin": {
+          "Table": {
+            "table": "custom_fields",
+            "name": "choices"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "shown_on",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "custom_fields",
+            "name": "shown_on"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "warn_days",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "custom_fields",
+            "name": "warn_days"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "high_days",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "custom_fields",
+            "name": "high_days"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      true
+    ]
+  },
+  "hash": "cf555c8ef465c0da4622ebd20cbe5912f2f45c646fbfd762cfa74ec67b75a13e"
+}

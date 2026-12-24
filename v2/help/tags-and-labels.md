@@ -4,7 +4,8 @@
 alerts, dashboards, maps and reports use them. Sentinel ships with seven
 groups and fills most of them in for you. **Labels** are free `key:value`
 pairs, such as `app:dns` or `rack:B2`, for anything the groups do not
-cover. **Configure > Tags and labels** shows both.
+cover. **Configure > Tags and labels** shows both. For facts such as an asset
+tag or the end of a warranty, use [custom fields](custom-fields.md).
 
 ## Tag or label?
 

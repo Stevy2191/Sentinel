@@ -38,6 +38,7 @@
   "Organizing": [
     ["folders-and-sites", "how-to"],
     ["tags-and-labels", "how-to"],
+    ["custom-fields", "how-to"],
     ["host-groups", "how-to"],
     ["thresholds-and-settings", "how-to"],
     ["time-periods", "how-to"],

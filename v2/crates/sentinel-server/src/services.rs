@@ -42,6 +42,9 @@ pub enum ServiceKind {
     /// Read from a device over SNMP ([`crate::devices`]): one poll answers
     /// all of a host's.
     Snmp,
+    /// Days until a date in a custom field ([`crate::custom_fields`]),
+    /// which adds and removes it; cannot be added by hand.
+    Date,
     /// A part of Sentinel, judged by the server itself
     /// ([`crate::health`]). Only on Sentinel's own host; cannot be added.
     #[serde(rename = "self")]
@@ -60,6 +63,7 @@ impl ServiceKind {
             Self::Domain => "domain",
             Self::Push => "push",
             Self::Snmp => "snmp",
+            Self::Date => "date",
             Self::SelfCheck => "self",
         }
     }
@@ -209,6 +213,11 @@ pub enum ServiceError {
     /// The host already has a service by this name.
     #[error("This host already has a service with this name.")]
     NameTaken,
+    /// It comes from a custom field.
+    #[error(
+        "This reminder comes from a custom field. Change the date on the host, or the field under Tags and labels."
+    )]
+    FromField,
     /// A secret could not be sealed.
     #[error("A secret could not be stored: {0}")]
     Sealing(String),
@@ -600,11 +609,13 @@ impl Services {
     ) -> Result<ServiceView, ServiceError> {
         let mut errors = ParamErrors::new();
         let name = check_name(&input.name, &mut errors);
-        if input.kind == ServiceKind::SelfCheck {
-            errors.insert(
-                "kind".to_owned(),
-                "Sentinel adds these checks to its own host by itself.".to_owned(),
-            );
+        let by_itself = match input.kind {
+            ServiceKind::SelfCheck => Some("Sentinel adds these checks to its own host by itself."),
+            ServiceKind::Date => Some("Fill in a custom field that reminds; Sentinel adds the check."),
+            _ => None,
+        };
+        if let Some(why) = by_itself {
+            errors.insert("kind".to_owned(), why.to_owned());
         }
         check_settings(input.kind, &input.params, &mut errors);
         check_secrets(input.kind, &input.secrets, &mut errors);
@@ -673,8 +684,9 @@ impl Services {
         let mut out = Vec::new();
         for s in services::for_host(&mut *tx, from).await? {
             let kind = ServiceKind::parse(&s.kind).ok_or(ServiceError::NotFound)?;
-            // Sentinel's own parts are only on its own host.
-            if kind == ServiceKind::SelfCheck {
+            // Sentinel's own parts are only on its own host, and a warranty
+            // is one device's.
+            if matches!(kind, ServiceKind::SelfCheck | ServiceKind::Date) {
                 continue;
             }
             let mut params = s.params.clone();
@@ -750,6 +762,9 @@ impl Services {
         let mut tx = self.store.pool().begin().await?;
         let s = Self::service_in_scope(&mut tx, scope, id, true).await?;
         let kind = ServiceKind::parse(&s.kind).ok_or(ServiceError::NotFound)?;
+        if kind == ServiceKind::Date {
+            return Err(ServiceError::FromField);
+        }
         let mut errors = ParamErrors::new();
         let name = check_name(&input.name, &mut errors);
         check_settings(kind, &input.params, &mut errors);
@@ -875,13 +890,12 @@ impl Services {
     ) -> Result<(), ServiceError> {
         let mut tx = self.store.pool().begin().await?;
         let s = Self::service_in_scope(&mut tx, scope, id, true).await?;
+        if s.kind == ServiceKind::Date.as_str() {
+            return Err(ServiceError::FromField);
+        }
         let (host_id, name) = (s.host_id, s.name.clone());
         let before = Self::view(&mut tx, s).await?;
-        problems::close_service(&mut tx, host_id, &name, "Service removed").await?;
-        problems::clear_service_status(&mut tx, host_id, &name).await?;
-        services::forget_series(&mut tx, host_id, &name).await?;
-        sentinel_store::triggers::delete_for_service(&mut tx, host_id, &name).await?;
-        services::delete(&mut tx, id).await?;
+        remove_in(&mut tx, id, host_id, &name, "Service removed").await?;
         record(
             &mut tx,
             actor,
@@ -896,6 +910,22 @@ impl Services {
         tx.commit().await?;
         Ok(())
     }
+}
+
+/// Removes a service and what hangs on it. Closed problems stay.
+pub(crate) async fn remove_in(
+    conn: &mut sqlx::PgConnection,
+    id: i64,
+    host_id: i64,
+    name: &str,
+    why: &str,
+) -> Result<(), StoreError> {
+    problems::close_service(conn, host_id, name, why).await?;
+    problems::clear_service_status(conn, host_id, name).await?;
+    services::forget_series(conn, host_id, name).await?;
+    sentinel_store::triggers::delete_for_service(conn, host_id, name).await?;
+    services::delete(conn, id).await?;
+    Ok(())
 }
 
 fn to_view(s: Service, status: Option<CheckStatus>, push: Option<PushInfo>) -> ServiceView {
@@ -1005,6 +1035,7 @@ mod tests {
             ServiceKind::Tls,
             ServiceKind::Dns,
             ServiceKind::Domain,
+            ServiceKind::Date,
             ServiceKind::Push,
             ServiceKind::Snmp,
             ServiceKind::SelfCheck,

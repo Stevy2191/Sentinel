@@ -5,6 +5,7 @@ import { PlannedMark } from '../downtime/PlannedMark'
 import { ErrorState } from '../feedback/ErrorState'
 import { DeleteServiceDialog } from '../service/DeleteServiceDialog'
 import { useService } from '../service/service'
+import { ownKind } from '../service/kinds'
 import { ServiceDialog } from '../service/ServiceDialog'
 import { HoverGraph } from '../status/HoverGraph'
 import { StateBadge } from '../status/StateBadge'
@@ -64,12 +65,16 @@ export function ServiceTable({ services, times }: ServiceTableProps) {
               {times && <td className="py-2.5 pr-3 align-top text-muted">{s.last_check ? <Time at={s.last_check} style="relative" /> : '—'}</td>}
               {mayEdit && (
                 <td className="whitespace-nowrap py-1.5 text-right align-top">
-                  <Button size="sm" variant="ghost" aria-label={`Edit ${s.name}`} onClick={() => setOpen({ do: 'edit', service: s })}>
-                    Edit
-                  </Button>
-                  <Button size="sm" variant="ghost" aria-label={`Delete ${s.name}`} onClick={() => setOpen({ do: 'delete', service: s })}>
-                    Delete
-                  </Button>
+                  {!ownKind(s.kind) && (
+                    <>
+                      <Button size="sm" variant="ghost" aria-label={`Edit ${s.name}`} onClick={() => setOpen({ do: 'edit', service: s })}>
+                        Edit
+                      </Button>
+                      <Button size="sm" variant="ghost" aria-label={`Delete ${s.name}`} onClick={() => setOpen({ do: 'delete', service: s })}>
+                        Delete
+                      </Button>
+                    </>
+                  )}
                 </td>
               )}
             </tr>

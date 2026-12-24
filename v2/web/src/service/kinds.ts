@@ -2,7 +2,7 @@
 // shows them. Keep in step with crates/sentinel-server/src/probes.rs and
 // push.rs, which decide what is valid; defaults here are only shown.
 
-export type Kind = 'icmp' | 'tcp' | 'http' | 'tls' | 'dns' | 'domain' | 'push' | 'snmp' | 'self'
+export type Kind = 'icmp' | 'tcp' | 'http' | 'tls' | 'dns' | 'domain' | 'push' | 'snmp' | 'date' | 'self'
 
 export interface FieldDef {
   key: string
@@ -161,7 +161,16 @@ const SELF: KindDef = { kind: 'self', name: 'Part of Sentinel', about: 'Sentinel
 /** Read from a device, with others of its host in one go. What it is about cannot be changed. */
 const SNMP: KindDef = { kind: 'snmp', name: 'SNMP', about: 'Sentinel reads this from the device over SNMP.', article: 'check-scheduling', fields: [] }
 
-export const kindDef = (kind: string) => (kind === 'self' ? SELF : kind === 'snmp' ? SNMP : KINDS.find((k) => k.kind === kind))
+/** A reminder before a date in a custom field, which adds and removes it. */
+const DATE: KindDef = { kind: 'date', name: 'Reminder', about: 'How long until a date in a custom field?', article: 'custom-fields', fields: [
+  { key: 'warn_days', label: 'Warning, days before', type: 'number', unit: 'days', limit: { level: 'warn', metric: 'days_left', below: true } },
+  { key: 'high_days', label: 'High, days before', type: 'number', unit: 'days', limit: { level: 'crit', metric: 'days_left', below: true } },
+] }
+
+/** Sentinel adds these itself, so nobody edits or deletes them. */
+export const ownKind = (kind: string) => kind === 'date'
+
+export const kindDef = (kind: string) => (kind === 'self' ? SELF : kind === 'snmp' ? SNMP : kind === 'date' ? DATE : KINDS.find((k) => k.kind === kind))
 
 /** Typed values; switches are "true" or "false". Empty takes the default. */
 export type ParamDraft = Record<string, string>

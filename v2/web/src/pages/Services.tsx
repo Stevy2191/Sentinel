@@ -39,6 +39,7 @@ const KINDS = [
   { value: 'domain', label: 'Domain expiry' },
   { value: 'push', label: 'Push' },
   { value: 'snmp', label: 'SNMP' },
+  { value: 'date', label: 'Reminder' },
   { value: 'self', label: 'Part of Sentinel' },
 ]
 

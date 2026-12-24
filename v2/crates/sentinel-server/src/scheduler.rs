@@ -73,6 +73,8 @@ pub enum ProbeKind {
     Domain,
     /// A device, read over SNMP: one poll for all its checks.
     Snmp,
+    /// Days until a date in a custom field.
+    Date,
 }
 
 impl ProbeKind {
@@ -87,6 +89,7 @@ impl ProbeKind {
             "dns" => Self::Dns,
             "domain" => Self::Domain,
             "snmp" => Self::Snmp,
+            "date" => Self::Date,
             _ => return None,
         })
     }
@@ -101,6 +104,7 @@ impl ProbeKind {
             Self::Dns => "dns",
             Self::Domain => "domain",
             Self::Snmp => "snmp",
+            Self::Date => "date",
         }
     }
 
@@ -110,7 +114,7 @@ impl ProbeKind {
             Self::Icmp => Pool::Icmp,
             Self::Tcp => Pool::Tcp,
             Self::Http | Self::Tls => Pool::Http,
-            Self::Dns | Self::Domain => Pool::Dns,
+            Self::Dns | Self::Domain | Self::Date => Pool::Dns,
             Self::Snmp => Pool::Snmp,
         }
     }
@@ -122,6 +126,8 @@ impl ProbeKind {
     pub fn min_timing(self) -> (u32, u32) {
         match self {
             Self::Domain => (43_200, 3_600),
+            // Changes once a day; an hour keeps "in 14 days" about right.
+            Self::Date => (3_600, 60),
             _ => (1, 1),
         }
     }
@@ -485,7 +491,15 @@ impl Plan {
             match self.entries.get_mut(&id) {
                 Some(e) => {
                     let changed = e.spec.interval != spec.interval;
+                    // Somebody corrected the date: an old answer should not
+                    // stay for an hour.
+                    let soon = spec.kind == ProbeKind::Date && e.spec.params != spec.params;
                     e.spec = spec;
+                    if soon && !e.running {
+                        e.due = now;
+                        self.heap.push(Reverse((now, id)));
+                        continue;
+                    }
                     if changed {
                         let from = e.last_start.unwrap_or(signed(now));
                         let next = from.saturating_add(signed(ms(e.spec.interval)));
@@ -684,13 +698,21 @@ pub fn specs(
             continue;
         }
         let (interval, retry_interval, max_attempts) = timing(s.host_id, kind);
+        let mut params = s.params;
+        // A date begins at midnight where the host is.
+        if kind == ProbeKind::Date
+            && let Some(p) = params.as_object_mut()
+            && let Some(zone) = eval.value(s.host_id, "general.time_zone")
+        {
+            p.insert("time_zone".to_owned(), zone.clone());
+        }
         out.push(CheckSpec {
             id: CheckId::Service(s.id),
             host_id: s.host_id,
             service: s.name,
             kind,
             target: s.target,
-            params: s.params,
+            params,
             secrets: s.secrets,
             interval,
             retry_interval,

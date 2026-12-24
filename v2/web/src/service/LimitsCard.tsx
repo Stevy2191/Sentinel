@@ -37,10 +37,12 @@ export function LimitsCard({ service }: { service: Service }) {
         <tbody>
           {own.map((f) => {
             const { text, own: set } = paramText(f, service.params)
-            return row(f.key, f.label, text, set ? 'Set on this service' : f.standard === undefined ? 'Not set' : `Default for ${def?.name}`)
+            return row(f.key, f.label, text, set ? (service.kind === 'date' ? 'The custom field' : 'Set on this service') : f.standard === undefined ? 'Not set' : `Default for ${def?.name}`)
           })}
           {timing.map((s) =>
-            service.kind === 'domain' && s.key === 'check.interval_seconds' && Number(s.value) < 43_200
+            service.kind === 'date' && s.key === 'check.interval_seconds' && Number(s.value) < 3600
+              ? row(s.key, settingName(s.key), '1 h', 'Days do not change more often')
+              : service.kind === 'domain' && s.key === 'check.interval_seconds' && Number(s.value) < 43_200
               ? row(s.key, settingName(s.key), '12 h', 'Registries allow no more')
               : row(s.key, settingName(s.key), settingText(s.key, s.value), sourceText(s.source, sets.data)),
           )}

@@ -62,6 +62,7 @@ const OBJECTS: Record<string, string> = {
   host_bulk_edit: 'several hosts',
   rule_set: 'order of rules',
   tag_group: 'tag group',
+  custom_field: 'custom field',
   microsoft_group: 'Microsoft group',
 }
 
@@ -96,6 +97,7 @@ const ACTIONS: Record<string, string> = {
   'hosts.nagios_import': 'Imported from Nagios',
   'host_bulk_edit.update': 'Changed several hosts',
   'labels.host.set': 'Set labels',
+  'custom_fields.host.set': 'Filled in custom fields',
   'tags.host.set': 'Changed a tag',
   'tags.folder.set': 'Changed a tag',
   'tags.host.dismiss': 'Dismissed a tag guess',
