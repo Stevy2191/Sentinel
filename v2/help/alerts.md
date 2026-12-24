@@ -44,8 +44,9 @@ problem's timeline shows who was told and when, and if nobody was, why.
 ## How you are reached
 
 Everyone starts with email to the address of their account, for problems of
-**Warning** and up, always. You can change that, turn it off, and add more
-addresses. For each one you choose
+**Warning** and up, always. Under **How you get alerted** on
+[your profile](your-profile.md) you can change that, turn it off, add more
+addresses and send yourself a test. For each one you choose
 
 - the **lowest severity** you want to hear of,
 - **when**: a [time period](time-periods.md), such as After hours.
@@ -78,7 +79,7 @@ under way.
 
 ## Delivery log
 
-Every message is in the delivery log: to whom, by what, about which problem,
+Every message is in **Alerting > Delivery log**: to whom, by what, about which problem,
 and what the mail server answered. A message that fails is tried again after
 30 seconds, 2 minutes and 10 minutes. If it still fails, the problem's
 timeline says so. The log keeps 90 days
@@ -86,9 +87,9 @@ timeline says so. The log keeps 90 days
 
 ## Who can change what
 
-Everyone sets how they are reached. Changing it for others needs the
-**Manage users** permission; actions and the delivery log need **Manage
+Everyone sets how they are reached. Changing it for others, in **Alerting >
+Users and media**, needs the **Manage users** permission; actions and the delivery log need **Manage
 settings**.
 
-Until the pages for this are there, use the API: `/api/v2/media`,
-`/api/v2/alert-actions` and `/api/v2/delivery-log`, see [the API](api.md).
+Until the page for actions is there, use the API: `/api/v2/alert-actions`, see
+[the API](api.md).

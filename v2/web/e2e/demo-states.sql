@@ -86,3 +86,21 @@ UPDATE hosts SET created_at = now() - interval '90 days';
 -- Problems of its services are symptoms of a host that is down.
 UPDATE problems s SET root_id = r.id FROM problems r
 WHERE r.host_id = s.host_id AND r.service = '' AND r.closed_at IS NULL AND s.service <> '' AND s.closed_at IS NULL;
+
+-- What people were told of the worst two; one message did not get there.
+WITH told AS (
+    INSERT INTO notifications (created_at, kind, problem_id, problem, severity, host_id, host, folder_id, action_id, action, step,
+                               recipient, channel_id, channel_kind, channel, address, subject, body, state, attempts, finished_at)
+    SELECT p.opened_at + v.after, v.kind, p.id, h.name || CASE p.service WHEN '' THEN ' is down' ELSE ': ' || p.service END, p.severity,
+           h.id, h.name, h.folder_id, a.id, a.name, 0, v.recipient, c.id, c.kind, c.name, v.address, 'Alert', 'Alert', v.state, v.tries, p.opened_at + v.after
+    FROM problems p JOIN hosts h ON h.id = p.host_id
+    CROSS JOIN (SELECT id, name FROM alert_actions ORDER BY id LIMIT 1) a
+    CROSS JOIN (SELECT id, kind, name FROM alert_channels ORDER BY id LIMIT 1) c
+    CROSS JOIN (VALUES (interval '5 s', 'problem', 'Alex Morgan', 'alex@example.org', 'sent', 1),
+                       (interval '6 s', 'problem', 'Sam Rivera', 'sam@old.example.org', 'failed', 4),
+                       (interval '30 min', 'repeat', 'Alex Morgan', 'alex@example.org', 'sent', 1)) v (after, kind, recipient, address, state, tries)
+    WHERE p.closed_at IS NULL AND p.root_id IS NULL AND p.severity IN ('high', 'disaster')
+    ORDER BY p.opened_at + v.after
+    RETURNING id, state, finished_at)
+INSERT INTO delivery_attempts (notification_id, at, ok, answer, took_ms)
+SELECT id, finished_at, state = 'sent', CASE state WHEN 'sent' THEN '250 OK' ELSE '550 No such mailbox.' END, 210 FROM told;

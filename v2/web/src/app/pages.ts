@@ -18,8 +18,8 @@ export interface PageDef {
   load?: () => Promise<ComponentType>
 }
 
-export type NavGroup = 'Monitor' | 'Visualize' | 'Configure' | 'Admin' | 'Help'
-export const NAV_GROUPS: NavGroup[] = ['Monitor', 'Visualize', 'Configure', 'Admin', 'Help']
+export type NavGroup = 'Monitor' | 'Visualize' | 'Configure' | 'Alerting' | 'Admin' | 'Help'
+export const NAV_GROUPS: NavGroup[] = ['Monitor', 'Visualize', 'Configure', 'Alerting', 'Admin', 'Help']
 
 /** Every page with a place in the shell. Later phases add their own here;
  * don't list a page before its phase. */
@@ -37,6 +37,8 @@ export const PAGES: PageDef[] = [
   { path: '/config/folders', title: 'Folders and sites', group: 'Configure', help: 'folders-and-sites', load: async () => (await import('../pages/Folders')).Folders },
   { path: '/config/rules', title: 'Thresholds and settings', group: 'Configure', help: 'thresholds-and-settings', load: async () => (await import('../pages/Rules')).Rules },
   { path: '/config/tags', title: 'Tags and labels', group: 'Configure', help: 'tags-and-labels', load: async () => (await import('../pages/Tags')).Tags },
+  { path: '/alerting/media', title: 'Users and media', group: 'Alerting', help: 'alerts', permission: 'users.manage', load: async () => (await import('../pages/UsersMedia')).UsersMedia },
+  { path: '/alerting/log', title: 'Delivery log', group: 'Alerting', help: 'alerts', permission: 'settings.manage', load: async () => (await import('../pages/DeliveryLog')).DeliveryLog },
   { path: '/admin/users', title: 'Users and roles', group: 'Admin', help: 'users-and-roles', permission: 'users.manage', load: async () => (await import('../pages/Users')).Users },
   { path: '/admin/auth', title: 'Authentication', group: 'Admin', help: 'local-accounts', permission: 'settings.manage', load: async () => (await import('../pages/Authentication')).Authentication },
   { path: '/admin/tokens', title: 'API tokens', group: 'Admin', help: 'api-tokens', admin: true, load: async () => (await import('../pages/Tokens')).Tokens },
