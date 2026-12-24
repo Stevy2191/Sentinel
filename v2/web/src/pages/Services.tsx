@@ -12,6 +12,7 @@ import { SavedViews } from '../list/SavedViews'
 import { TagFilter } from '../list/TagFilter'
 import { LIVE } from '../live/live'
 import { HoverGraph } from '../status/HoverGraph'
+import { PlannedMark } from '../downtime/PlannedMark'
 import { StateBadge } from '../status/StateBadge'
 import type { PageOf, ServiceStatus } from '../status/types'
 import { Time } from '../time/Time'
@@ -41,7 +42,19 @@ const KINDS = [
 ]
 
 const COLUMNS: DataColumn<ServiceStatus>[] = [
-  { key: 'state', header: 'State', sortable: true, fixed: true, className: 'w-32', render: (s) => <StateBadge of="service" state={s.state} soft={s.soft} /> },
+  {
+    key: 'state',
+    header: 'State',
+    sortable: true,
+    fixed: true,
+    className: 'w-52',
+    render: (s) => (
+      <span className="flex flex-wrap items-center gap-1.5">
+        <StateBadge of="service" state={s.state} soft={s.soft} />
+        {s.in_downtime && <PlannedMark host={s.host.id} />}
+      </span>
+    ),
+  },
   {
     key: 'host',
     header: 'Host',

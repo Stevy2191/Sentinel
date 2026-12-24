@@ -96,6 +96,9 @@ bars are the messages that were sent, without tests; a digest is one. Active pro
 leaves out symptoms and what is in downtime. Business services join the
 top line in phase 8.
 
+The chart (`overview::trend`) takes the time in downtime out of each problem,
+its own or its cause's (`root_id`), and counts it in a step when some is left.
+
 The totals count every host and service once, so the parts add up. `downtime`
 wins over the check's own state; `affected` is a check that is not well while
 its cause (`cause_of`) is in downtime. Hosts with `check_mode = 'none'` are `ok`
