@@ -28,6 +28,7 @@ export const PAGES: PageDef[] = [
   { path: '/problems', title: 'Problems', group: 'Monitor', help: 'problems', load: async () => (await import('../pages/Problems')).Problems },
   { path: '/problems/:id', title: 'Problem', parent: '/problems', help: 'problem-page', load: async () => (await import('../pages/ProblemDetail')).ProblemDetail },
   { path: '/hosts', title: 'Hosts', group: 'Monitor', help: 'lists-and-live-updates', load: async () => (await import('../pages/Hosts')).Hosts },
+  { path: '/hosts/retired', title: 'Retired?', parent: '/hosts', help: 'retired-hosts', permission: 'inventory.edit', load: async () => (await import('../pages/RetiredHosts')).RetiredHosts },
   { path: '/hosts/:id', title: 'Host', parent: '/hosts', help: 'host-page', load: async () => (await import('../pages/HostDetail')).HostDetail },
   { path: '/services', title: 'Services', group: 'Monitor', help: 'lists-and-live-updates', load: async () => (await import('../pages/Services')).Services },
   { path: '/services/:id', title: 'Service', parent: '/hosts', help: 'service-page', load: async () => (await import('../pages/ServiceDetail')).ServiceDetail },

@@ -43,6 +43,7 @@ pub fn routes() -> Router<AppState> {
         .route("/{id}/settings/{key}", put(set_setting).delete(unset_setting))
         .merge(super::tags::host_routes())
         .merge(super::custom_fields::host_routes())
+        .merge(super::retired::host_routes())
         .merge(super::host_groups::host_routes())
         .merge(super::rules::host_routes())
 }
@@ -158,7 +159,7 @@ pub async fn set_relatives(
     .map_err(parent_error)
 }
 
-fn host_error(e: HostError) -> ApiError {
+pub(super) fn host_error(e: HostError) -> ApiError {
     match e {
         HostError::NotFound | HostError::UnknownSetting(_) => ApiError::NotFound(e.to_string()),
         HostError::Invalid(field, msg) => field_error(field, &msg),

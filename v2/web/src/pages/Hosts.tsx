@@ -5,6 +5,7 @@ import { api } from '../api/client'
 import { PageHeader } from '../app/PageHeader'
 import { can, useMe } from '../auth/session'
 import { EmptyState } from '../feedback/EmptyState'
+import { useRetired } from '../host/retired'
 import { BulkEditDialog } from '../inventory/BulkEditDialog'
 import { useHiddenColumns } from '../list/columns'
 import { ColumnPicker, DataTable, type DataColumn } from '../list/DataTable'
@@ -125,6 +126,7 @@ export function Hosts() {
   const { hidden, toggle } = useHiddenColumns('hosts', ['last_check', 'output'])
   const toast = useToast()
   const mayEdit = can(useMe(), 'inventory.edit')
+  const retired = useRetired(mayEdit).data
   const [selected, setSelected] = useState<ReadonlySet<number>>(new Set())
   const [editing, setEditing] = useState(false)
   // By site unless they say otherwise; the site with the worst host is first.
@@ -174,6 +176,14 @@ export function Hosts() {
           <SavedViews page="hosts" current={current} onPick={setAll} />
         </div>
       </div>
+      {retired && retired.items.length > 0 && (
+        <p className="text-sm">
+          {retired.items.length === 1 ? '1 host has' : `${retired.items.length.toLocaleString('en-US')} hosts have`} been down for {retired.days} days or longer.{' '}
+          <Link to="/hosts/retired" className="text-brand hover:underline">
+            Still in use?
+          </Link>
+        </p>
+      )}
       <div className="min-h-72 flex-1">
         <DataTable
           label="Hosts"

@@ -12,6 +12,7 @@
     ["moving-from-nagios", "how-to"],
     ["hosts", "how-to"],
     ["host-page", "how-to"],
+    ["retired-hosts", "how-to"],
     ["services", "how-to"],
     ["service-page", "how-to"],
     ["signing-in", "how-to"],

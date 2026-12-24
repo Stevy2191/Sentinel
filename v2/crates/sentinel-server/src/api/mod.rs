@@ -32,6 +32,7 @@ pub mod problems;
 pub mod profile;
 pub mod push;
 pub mod request;
+pub mod retired;
 pub mod rules;
 pub mod security;
 pub mod services;
@@ -301,6 +302,9 @@ pub struct AppState {
         custom_fields::remove,
         custom_fields::host_fields,
         custom_fields::set_host_fields,
+        retired::list,
+        retired::keep,
+        retired::remove,
         on_call::read,
         on_call::save,
         on_call::remove,
@@ -582,6 +586,9 @@ pub struct AppState {
         crate::custom_fields::ChoiceInput,
         crate::custom_fields::HostFieldView,
         custom_fields::HostFieldsRequest,
+        retired::RetiredView,
+        retired::RetiredList,
+        retired::RetiredRequest,
         crate::on_call::OnCallView,
         crate::on_call::RotationView,
         crate::on_call::RotationInput,

@@ -1123,11 +1123,25 @@ impl Hosts {
         origin: &Origin,
     ) -> Result<(), HostError> {
         let mut tx = self.store.pool().begin().await?;
-        in_scope(scope, hosts::get(&mut tx, id, true).await?)?;
-        let before = self.view(&mut tx, id).await?;
-        hosts::delete(&mut tx, id).await?;
+        self.delete_in(&mut tx, scope, id, actor, origin).await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
+    /// [`Hosts::delete`] inside a transaction.
+    pub(crate) async fn delete_in(
+        &self,
+        tx: &mut sqlx::PgConnection,
+        scope: &Scope,
+        id: i64,
+        actor: &Actor,
+        origin: &Origin,
+    ) -> Result<(), HostError> {
+        in_scope(scope, hosts::get(&mut *tx, id, true).await?)?;
+        let before = self.view(&mut *tx, id).await?;
+        hosts::delete(&mut *tx, id).await?;
         record(
-            &mut tx,
+            &mut *tx,
             actor,
             origin,
             id,
@@ -1136,7 +1150,6 @@ impl Hosts {
             None,
         )
         .await?;
-        tx.commit().await?;
         Ok(())
     }
 

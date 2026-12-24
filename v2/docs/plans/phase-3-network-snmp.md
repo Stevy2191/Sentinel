@@ -253,7 +253,7 @@ article, loading, empty and error states, and a browser test.
 | ID | Task | Needs | Status |
 | --- | --- | --- | --- |
 | I1 | Keep outage history when a host is deleted (choice 6). Must come before I2 | none | dropped (moved to phase 2 by the owner) |
-| I2 | Retired hosts (Should): down for 30 days moves a host to "Retired?", and a person confirms removal. Hosts in downtime, paused, or behind something that is down do not count | phase 2's kept outage history | todo |
+| I2 | Retired hosts (Should): down for 30 days moves a host to "Retired?", and a person confirms removal. Hosts in downtime, paused, or behind something that is down do not count | phase 2's kept outage history | done |
 | I3 | Custom fields (Should): asset tag, owner, purchase date, warranty end, with a reminder check before warranty or support ends | none | done |
 | I5 | On-call engine: groups, day and night, rotations, claim and escalate, and an action step "whoever is on call". Found missing in the check of 2026-12-24: phase 2 left on-call optional and built none of it | none | done (not built: swap requests, a message when a turn begins, a calendar feed) |
 | I4 | The page you land on after signing in, per person or role (Should) | none | done |

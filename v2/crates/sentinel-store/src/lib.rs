@@ -41,6 +41,7 @@ pub mod passkeys;
 pub mod pending_changes;
 pub mod problem_list;
 pub mod problems;
+pub mod retired;
 pub mod roles;
 pub mod rules;
 pub mod service_dependencies;
