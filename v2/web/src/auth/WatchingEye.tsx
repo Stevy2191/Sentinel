@@ -15,15 +15,16 @@ const EMBERS = [
 /**
  * The logo above the sign-in card, alive: the fire burns and the eye follows
  * the orbs that CircuitBackground sends to the card, blinks, and reacts to what
- * people do unless jokes are off (eye-moods.ts). It stands still for people who ask for less motion. The pictures come from scripts/watching-eye.mjs.
+ * people do (eye-moods.ts). It stands still when its setting is off, and for
+ * people who ask for less motion. The pictures come from scripts/watching-eye.mjs.
  */
 export function WatchingEye() {
   const eye = useRef<HTMLDivElement>(null)
-  const fun = useSignInOptions()?.fun ?? false
+  const alive = useSignInOptions()?.eye ?? false
   // Layout effect: on the way out it still sees where the eye was.
-  useLayoutEffect(() => (fun && eye.current ? wakeEye(eye.current) : undefined), [fun])
+  useLayoutEffect(() => (alive && eye.current ? wakeEye(eye.current) : undefined), [alive])
   return (
-    <div ref={eye} role="img" aria-label="Sentinel" data-testid="watching-eye" className="watching-eye">
+    <div ref={eye} data-alive={alive || undefined} role="img" aria-label="Sentinel" data-testid="watching-eye" className="watching-eye">
       <img src="/eye-tower.webp" alt="" />
       {/* Yellow and orange turn red; dark red stays. */}
       <svg width="0" height="0" className="absolute">

@@ -31,7 +31,7 @@ const ALERTS = [
   ['alerts.digest_seconds', 'Seconds between two messages'],
   ['alerts.storm_messages', 'Messages in 10 minutes'],
 ] as const
-const KEYS = ['changes.review_all', 'general.server_name', 'general.external_url', 'look.theme', 'look.fun', ...ALERTS.map(([k]) => k), 'alerts.ack_link_hours', ...MAIL, 'heartbeat.url', ...RETENTION.map(([k]) => k), ...CONCURRENCY.map(([k]) => k)]
+const KEYS = ['changes.review_all', 'general.server_name', 'general.external_url', 'look.theme', 'look.fun', 'look.eye', ...ALERTS.map(([k]) => k), 'alerts.ack_link_hours', ...MAIL, 'heartbeat.url', ...RETENTION.map(([k]) => k), ...CONCURRENCY.map(([k]) => k)]
 
 /** Everything about the server itself, on one page. */
 export function Settings() {
@@ -90,7 +90,8 @@ export function Settings() {
                       { value: 'system', label: 'Follow each computer' },
                     ]}
                   />
-                  <SettingCheck form={form} of="look.fun" label="Jokes" help="In loading messages, on the sign-in page and in other harmless places. Never in problems, alerts or reports. People can pick for themselves." />
+                  <SettingCheck form={form} of="look.fun" label="Jokes" help="In loading messages and other harmless places. Never in problems, alerts or reports. People can pick for themselves." />
+                  <SettingCheck form={form} of="look.eye" label="Living eye on the sign-in page" help="The eye burns, looks around and reacts as people sign in. Off: it stands still." />
                 </div>
               </Card>
               <Card title="Changes">

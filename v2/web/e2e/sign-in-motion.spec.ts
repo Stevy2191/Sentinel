@@ -88,18 +88,22 @@ test('the eye reacts to signing in', async ({ page }) => {
     await mood('shut')
     await password.press('Enter')
     await mood(reaction)
+    await expect(eye(page).locator('.watching-eye-gaze')).toHaveCSS('animation-name', reaction === 'wrong' ? 'watching-eye-no' : 'watching-eye-roll')
   }
   // It keeps its eye shut again while the password is typed.
   await mood('shut')
 })
 
-test('the eye minds its own business when jokes are off', async ({ page }) => {
+test('the eye stands still when its setting is off', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'no-preference' })
-  await page.route('**/api/v2/auth/options', (r) => r.fulfill({ json: { microsoft: false, fun: false } }))
+  await page.route('**/api/v2/auth/options', (r) => r.fulfill({ json: { microsoft: false, eye: false } }))
   await page.goto('/login')
   await page.getByLabel('Password', { exact: true }).fill('something')
   await page.waitForTimeout(300)
   await expect(eye(page)).not.toHaveAttribute('data-mood')
+  const before = await eye(page).screenshot()
+  await page.waitForTimeout(700)
+  expect(await changed(page, before, await eye(page).screenshot())).toBe(0)
 })
 
 test('the eye falls asleep and wakes up', async ({ page }) => {

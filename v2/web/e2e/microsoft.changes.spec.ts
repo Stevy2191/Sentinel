@@ -8,7 +8,7 @@ const SAM = {
   user: { id: 9, username: 'sam@example.org', display_name: 'Sam Lee', email: null, source: 'entra', must_change_password: false },
   access: { roles: [], admin: false, permissions: [], grants: [], scope: [], tokens: false },
   preferences: { theme: null, time_zone: null, start_page: null, fun: null, closed_groups: null },
-  server: { name: 'Sentinel', theme: 'dark', fun: true },
+  server: { name: 'Sentinel', theme: 'dark', eye: true },
 }
 
 test('an administrator sets up Microsoft and says who gets in', async ({ page }) => {
@@ -108,7 +108,7 @@ test.describe('at the sign-in page', () => {
   test('back from Microsoft, to the page that was asked for', async ({ page }) => {
     let sent: unknown
     let signedIn = false
-    await page.route('**/api/v2/auth/options', (r) => r.fulfill({ json: { microsoft: true, fun: true } }))
+    await page.route('**/api/v2/auth/options', (r) => r.fulfill({ json: { microsoft: true, eye: true } }))
     await page.route('**/api/v2/auth/microsoft/sign-in', (r) => r.fulfill({ json: { url: '/sign-in/microsoft?code=c&state=s' } }))
     await page.route('**/api/v2/auth/microsoft/finish', (r) => {
       sent = r.request().postDataJSON()

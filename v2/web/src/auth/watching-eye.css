@@ -36,17 +36,18 @@
   background: rgb(var(--warn));
 }
 
+/* data-alive: the setting look.eye. :where() keeps these weaker than the moods below. */
 @media (prefers-reduced-motion: no-preference) {
-  .watching-eye-fire img { animation: watching-eye-burn 2s steps(30) infinite; will-change: transform; }
-  .watching-eye-gaze { animation: watching-eye-look 16s ease-in-out infinite; will-change: transform; }
-  .watching-eye-lid { animation: watching-eye-blink 9s ease-in-out infinite; will-change: transform; }
-  .watching-eye-ember { display: block; animation: watching-eye-rise 4s ease-out infinite both; }
+  .watching-eye:where([data-alive]) .watching-eye-fire img { animation: watching-eye-burn 2s steps(30) infinite; will-change: transform; }
+  .watching-eye:where([data-alive]) .watching-eye-gaze { animation: watching-eye-look 16s ease-in-out infinite; will-change: transform; }
+  .watching-eye:where([data-alive]) .watching-eye-lid { animation: watching-eye-blink 9s ease-in-out infinite; will-change: transform; }
+  .watching-eye:where([data-alive]) .watching-eye-ember { display: block; animation: watching-eye-rise 4s ease-out infinite both; }
 }
 
 /* What the eye does when something happens, set by eye-moods.ts. It has no
    lids: to shut, the iris squeezes to a line and the fire closes over it. */
-.watching-eye[data-mood]:not([data-mood='idle']) .watching-eye-gaze { animation: none; }
-.watching-eye[data-mood]:not([data-mood='idle'], [data-mood='read']) .watching-eye-lid { animation: none; }
+.watching-eye[data-mood]:where(:not([data-mood='idle'])) .watching-eye-gaze { animation: none; }
+.watching-eye[data-mood]:where(:not([data-mood='idle'], [data-mood='read'])) .watching-eye-lid { animation: none; }
 
 .watching-eye[data-mood='read'] .watching-eye-gaze {
   transform: translate(calc(var(--along) * 36% - 18%), 13%);

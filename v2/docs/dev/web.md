@@ -75,7 +75,7 @@ good for the second step. An unfinished setup (`GET /setup` says
   a live SVG filter, which would cost phones far more. After a logo change,
   redraw the three `public/eye-*.webp` with `node scripts/watching-eye.mjs`.
   What it does when people type, sign in, poke it or stay away is in
-  `eye-moods.ts` (off with Jokes, which `GET /auth/options` tells). It never
+  `eye-moods.ts` (the setting `look.eye`, apart from Jokes, turns the whole eye off; `GET /auth/options` tells). It never
   reads a password, looks the same for every refused sign-in, and nothing
   waits for it.
 - Tokens in emailed links are after the `#`, so they never reach a server
