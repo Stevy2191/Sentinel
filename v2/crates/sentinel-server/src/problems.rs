@@ -390,10 +390,7 @@ async fn apply(
         }
         Action::Ticket { ticket, url } => {
             let clean = |s: &str| Some(s.trim().to_owned()).filter(|s| !s.is_empty());
-            let (ticket, url) = (clean(ticket), clean(url));
-            tickets::unlink(tx, t.id).await?;
-            problems::set_ticket(tx, t.id, ticket.as_deref(), url.as_deref()).await?;
-            ("ticket", json!({"ticket": ticket, "url": url}))
+            return set_ticket(tx, t, clean(ticket), clean(url), note, actor).await;
         }
         Action::OpenTicket => {
             // The timeline hears of it when the ticket is there.
@@ -406,6 +403,51 @@ async fn apply(
         }
     };
     problems::add_event(tx, t.id, kind, Some(actor), note, &detail).await?;
+    Ok(None)
+}
+
+/// Notes a ticket on a problem. Another one than Sentinel opened takes its
+/// place, and Sentinel leaves its own alone. The number of its own keeps the
+/// two together, or brings them together again.
+async fn set_ticket(
+    tx: &mut sqlx::PgConnection,
+    t: &Target,
+    ticket: Option<String>,
+    url: Option<String>,
+    note: &str,
+    actor: &Actor,
+) -> Result<Option<String>, StoreError> {
+    let same = |number: &str| {
+        ticket
+            .as_ref()
+            .is_some_and(|n| n.trim_start_matches(['#', ' ']) == number)
+    };
+    let own = tickets::of_problem(tx, t.id)
+        .await?
+        .filter(|own| own.state != "gone" && own.number.as_deref().is_some_and(same));
+    if let Some(own) = own {
+        if note.is_empty() {
+            return Ok(Some(
+                "It has this ticket already, and Sentinel keeps it up to date.".to_owned(),
+            ));
+        }
+        let url = url.or(own.url);
+        problems::set_ticket(tx, t.id, own.number.as_deref(), url.as_deref()).await?;
+    } else {
+        tickets::unlink(tx, t.id).await?;
+        problems::set_ticket(tx, t.id, ticket.as_deref(), url.as_deref()).await?;
+        let mut detail = json!({"ticket": ticket, "url": url});
+        if !tickets::relink(tx, t.id).await? {
+            problems::add_event(tx, t.id, "ticket", Some(actor), note, &detail).await?;
+            return Ok(None);
+        }
+        detail["linked"] = json!(true);
+        problems::add_event(tx, t.id, "ticket", Some(actor), "", &detail).await?;
+    }
+    // On a ticket of Sentinel's, a note is something to tell the desk.
+    if !note.is_empty() {
+        problems::add_event(tx, t.id, "comment", Some(actor), note, &json!({})).await?;
+    }
     Ok(None)
 }
 

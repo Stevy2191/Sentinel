@@ -48,3 +48,27 @@ test('acknowledges several problems, changes one and suppresses it', async ({ pa
   await page.getByLabel('Show suppressed').check()
   await expect(ssh).toContainText('Suppressed until')
 })
+
+test('a problem that is over says that it needs a fix note, and a comment gives it', async ({ page }) => {
+  // The demo has no service desk, so the answers are changed on their way.
+  const over = { closed_at: new Date().toISOString(), needs_fix: true, ticket: { number: '101', url: null } }
+  await page.route('**/api/v2/problems?*state=unfinished*', async (route) => {
+    const response = await route.fetch()
+    const body = (await response.json()) as { items: object[] }
+    body.items = body.items.map((p, i) => (i === 0 ? { ...p, ...over } : p))
+    await route.fulfill({ response, json: body })
+  })
+  await page.goto('/problems?q=sql-01')
+  const row = rows(page).first()
+  await expect(row).toContainText('Needs a fix note')
+  await row.getByRole('checkbox').check()
+  await page.getByRole('button', { name: 'More' }).click()
+  await page.getByRole('button', { name: 'Comment…' }).click()
+  const comment = page.getByRole('dialog', { name: 'Comment on the problem' })
+  await comment.getByRole('textbox', { name: 'Comment' }).fill('Started the service again.')
+  await comment.getByLabel('This fixed it').check()
+  const sent = page.waitForRequest((r) => r.url().endsWith('/problems/actions'))
+  await comment.getByRole('button', { name: 'Add comment' }).click()
+  expect((await sent).postDataJSON()).toMatchObject({ action: 'comment', fixed: true })
+  await expect(comment).toBeHidden()
+})

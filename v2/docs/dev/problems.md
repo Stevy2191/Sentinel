@@ -73,8 +73,9 @@ on the host.
 
 `web/src/pages/Problems.tsx` and `web/src/problems/`. The list hides
 suppressed problems and symptoms until asked, and so do the counts in the top
-bar, the menu and TV mode (`useOpenCounts`). Those also leave out what is in
-downtime, which the list does show.
+bar, the menu and TV mode (`useOpenCounts`). The counts also leave out what is in downtime, and what is
+over but needs a fix note ([ticketing.md](ticketing.md)); the list has both
+(`state=unfinished`).
 
 `ProblemDetail.tsx` is one layout for every problem. `eventTitle` words the
 timeline; a kind it does not know shows its own name, so a new kind works

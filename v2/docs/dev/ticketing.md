@@ -95,6 +95,16 @@ named, or without all of them when it named none.
 unless its worst severity is at least `wait_from` and no comment has
 `fixed: true`. Then `waits` is set, and the fix closes it later. A resolution
 that does not start with `text::REPORT` is a person's and stays.
+The problem list has the newest problem of such a ticket with `needs_fix`,
+until a fix is written, even if the desk has not heard of it yet
+(`needs_fix!` in `problem_list.rs`).
+
+**A ticket number that a person enters** (`problems::set_ticket`) takes the
+place of Sentinel's own, which is then left alone. The number of its own
+keeps the link, and a note given with it becomes a comment. After a wrong
+number, `relink_ticket` (migration 0063) links the two again and queues the
+events since then. It only takes a ticket that Sentinel had opened for that
+problem, which the `ticket` events with `desk` tell.
 
 **What comes back** is asked for, not sent: a webhook would need Sentinel to
 be reachable from the internet. Each minute the worker reads the open ticket
@@ -104,7 +114,9 @@ one by one is on purpose: Zoho's search by time of change leaves some out.
 Comments that start with `text::SAYS` are Sentinel's own.
 
 **In the timeline**, `ticket` events have `ticket`, `url` and `desk`, and
-`closed` (closed there) or `failed` (the text says why). Comments have
+`closed` (closed there; with `report`: by Sentinel), `waits` (for the fix),
+`linked` (by `relink_ticket`) or `failed` (the text says why; with `again`: it
+is still being tried, said once, at the third try). Comments have
 `fixed`, and `desk` when they came from there.
 
 **A second desk** needs a value in the CHECK of `ticket_desks.kind`, a module

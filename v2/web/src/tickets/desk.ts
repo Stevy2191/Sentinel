@@ -127,8 +127,8 @@ export interface ProblemTicket {
   waits_for_fix: boolean
 }
 
-export const useTicketState = (problem: number) =>
-  useQuery({ queryKey: ['problems', 'ticket', problem], queryFn: ({ signal }) => api<{ ticket: ProblemTicket | null; can_open: boolean }>('GET', `/problems/${problem}/ticket`, undefined, signal), meta: LIVE })
+export const useTicketState = (problem: number, enabled = true) =>
+  useQuery({ queryKey: ['problems', 'ticket', problem], queryFn: ({ signal }) => api<{ ticket: ProblemTicket | null; can_open: boolean }>('GET', `/problems/${problem}/ticket`, undefined, signal), enabled, meta: LIVE })
 
 /** "Open, Alex Kim". */
 export function ticketText(t: ProblemTicket): string {

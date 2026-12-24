@@ -34,6 +34,9 @@ const LOOK_AFTER: i32 = 300;
 const LOOK_EVERY: Duration = Duration::from_secs(60);
 /// Time the desk's search needs to know a new ticket.
 const SEARCH_LAG: i32 = 120;
+/// The try after which the timeline says that something does not work yet:
+/// after some minutes, so that a short hiccup says nothing.
+const SAY_AT: i32 = 3;
 /// Pause when Zoho no longer lets Sentinel in.
 const SIGNED_OUT: i32 = 900;
 
@@ -373,6 +376,13 @@ impl Round<'_> {
         let page = message::page(p, url.as_deref());
         self.say_with(t, &text::waits(p, &ended), page.as_deref()).await?;
         store::set_waits(self.conn, t.id, true).await?;
+        note(
+            self.conn,
+            p.id,
+            "",
+            json!({"ticket": t.number, "url": t.url, "waits": true}),
+        )
+        .await?;
         Ok(())
     }
 
@@ -415,6 +425,7 @@ impl Round<'_> {
             state: (remote.state != State::Closed).then_some(NewState::Closed),
             ..Change::default()
         };
+        let closes = change.state.is_some();
         let remote = if change == Change::default() {
             remote
         } else {
@@ -422,6 +433,10 @@ impl Round<'_> {
         };
         save(self.conn, t.id, &remote).await?;
         store::set_waits(self.conn, t.id, false).await?;
+        if closes && let Some(p) = store::problems(self.conn, t.id).await?.last() {
+            let detail = json!({"ticket": remote.number, "url": remote.url, "closed": true, "report": true});
+            note(self.conn, *p, "", detail).await?;
+        }
         Ok(())
     }
 
@@ -484,6 +499,16 @@ impl Round<'_> {
         }
         let actor = Actor::system(&name);
         problems::add_event(self.conn, problem, "comment", Some(&actor), clean.trim(), &detail).await
+    }
+
+    /// Says that a job does not work for now.
+    async fn not_yet(&mut self, job: &Job, e: &SendError) -> Result<(), StoreError> {
+        let Some(t) = store::get(self.conn, job.ticket_id).await? else {
+            return Ok(());
+        };
+        let text = format!("{} Sentinel tries again for a day.", e.message);
+        let detail = json!({"ticket": t.number, "failed": true, "again": true});
+        note(self.conn, job.problem_id, &text, detail).await
     }
 
     /// Gives up on a job, and says so.
@@ -570,6 +595,9 @@ impl Tickets {
                 continue;
             };
             store::later(r.conn, job.id, seconds, false).await?;
+            if job.attempts == SAY_AT {
+                r.not_yet(&job, &e).await?;
+            }
             let away = is_away(&e);
             store::desk_said(r.conn, desk.id, Some(&e.message), away.then_some(seconds)).await?;
             if away {

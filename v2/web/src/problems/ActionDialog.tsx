@@ -5,6 +5,7 @@ import { fieldError } from '../api/field-error'
 import { FormError } from '../feedback/FormError'
 import { fromZoned } from '../time/zoned'
 import { useTimeZone } from '../time/useTimeZone'
+import { useTicketState } from '../tickets/desk'
 import { Button, Checkbox, Field, Modal, Select, TextInput, cx, useToast } from '../ui'
 import { hoursFrom, QUIET_FOR, WORST_FIRST, skippedText, type ActionResult, type Problem, type ProblemAction } from './problems'
 
@@ -46,6 +47,8 @@ export function ActionDialog({ action, ids, problem, name, onClose, onDone }: Ac
   const [ticket, setTicket] = useState(problem?.ticket?.number ?? '')
   const [url, setUrl] = useState(problem?.ticket?.url ?? '')
   const [fixed, setFixed] = useState(false)
+  const own = useTicketState(problem?.id ?? 0, action === 'ticket' && problem !== undefined).data?.ticket?.number
+  const leaves = own && ticket.trim().replace(/^[# ]+/, '') !== own
   const text = TEXTS[action]
   const needsNote = NEEDS_NOTE.includes(action)
 
@@ -115,6 +118,7 @@ export function ActionDialog({ action, ids, problem, name, onClose, onDone }: Ac
           <>
             <TextInput label="Ticket" value={ticket} maxLength={100} onChange={(e) => setTicket(e.target.value)} help="Its number or name. Empty removes the ticket." error={error('ticket')} />
             <TextInput label="Link" type="url" value={url} maxLength={2000} placeholder="https://" onChange={(e) => setUrl(e.target.value)} error={error('url')} />
+            {leaves && <p className="text-sm text-warn">Sentinel then no longer updates or closes ticket {own}.</p>}
           </>
         )}
         <Field label={text.note} required={needsNote} error={error('note')}>

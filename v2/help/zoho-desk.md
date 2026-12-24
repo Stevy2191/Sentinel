@@ -91,6 +91,9 @@ that nobody wrote one down.
   closing the ticket there. The worst severity it had counts. **Wait for the
   fix** changes from which severity on, or turns waiting off.
 
+While a ticket waits, its problem stays on the [Problems](problems.md) page,
+marked **Needs a fix note**. It does not count as open.
+
 A resolution that a person wrote at Zoho is never replaced.
 
 If the same thing fails again within 24 hours, its ticket is opened again
@@ -106,10 +109,19 @@ Sentinel may ask.
 Closing a ticket at Zoho does not close the problem: that is over when the
 check is fine again. It adds an entry to the timeline.
 
+## Edit ticket
+
+**Edit ticket** on a problem is for a ticket that you opened yourself. If you
+enter another number there, or none, Sentinel no longer updates or closes the
+ticket that it had opened. Enter that one's number again to undo this:
+Sentinel then tells Zoho what it missed.
+
+To add something to the ticket, comment on the problem instead.
+
 ## If something goes wrong
 
 - **Zoho cannot be reached:** Sentinel keeps what it has to say and tries
-  again for a day.
+  again for a day. After a few minutes the problem's timeline says so.
 - **A ticket could not be opened:** the timeline says why. **Open ticket**
   tries again.
 - **"trouble" on the Integrations page:** open the settings to see the last

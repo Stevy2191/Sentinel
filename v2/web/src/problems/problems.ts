@@ -43,6 +43,8 @@ export interface Problem {
   /** Hosts that cannot be reached because of it. */
   hosts_cut_off: number
   ticket: { number: string; url: string | null } | null
+  /** It is over, but its ticket waits for someone to say what fixed it. */
+  needs_fix: boolean
   comments: number
   /** Its trigger allows closing it by hand. */
   manual_close: boolean
@@ -75,7 +77,7 @@ export function fullTitle(p: Pick<Problem, 'service' | 'trigger'>, host: string)
 export const causes = (p: Pick<Problem, 'symptoms' | 'hosts_cut_off'>) => `root cause of ${(p.symptoms + p.hosts_cut_off).toLocaleString('en-US')} more`
 
 /** The API's query for what the page shows. In the address, `state` is empty
- * (open), `recent` (the last 24 hours) or `closed`; `acked=no` leaves out
+ * (open, and those that need a fix note), `recent` (the last 24 hours) or `closed`; `acked=no` leaves out
  * acknowledged ones; suppressed ones and symptoms of other problems show only
  * with `suppressed=yes` and `symptoms=yes`. */
 export function problemQuery(s: ListState<ProblemFilter>): string {
@@ -84,7 +86,7 @@ export function problemQuery(s: ListState<ProblemFilter>): string {
   if (state === 'recent') {
     out.set('state', 'all')
     out.set('hours', '24')
-  } else if (state === 'closed') out.set('state', 'closed')
+  } else out.set('state', state === 'closed' ? 'closed' : 'unfinished')
   if (acked === 'no') out.set('acked', 'false')
   if (state !== 'closed' && suppressed !== 'yes') out.set('suppressed', 'false')
   if (state !== 'closed' && symptoms !== 'yes') out.set('symptoms', 'false')
@@ -179,7 +181,10 @@ export function eventTitle(e: ProblemEvent): string {
     case 'cause_over':
       return 'What caused it is over'
     case 'ticket':
+      if (e.detail.failed && e.detail.again) return e.detail.ticket ? `Ticket ${String(e.detail.ticket)} is not up to date yet` : 'A ticket could not be opened yet'
       if (e.detail.failed) return e.detail.ticket ? `Ticket ${String(e.detail.ticket)} could not be kept up to date` : 'A ticket could not be opened'
+      if (e.detail.waits) return `Ticket ${String(e.detail.ticket)} waits for what fixed it`
+      if (e.detail.report) return `Ticket ${String(e.detail.ticket)} was closed with a report`
       if (e.detail.closed) return `Ticket ${String(e.detail.ticket)} was closed at the service desk`
       return e.detail.ticket ? `Ticket ${String(e.detail.ticket)}${by}` : `Ticket removed${by}`
     case 'alert':

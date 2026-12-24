@@ -561,6 +561,144 @@ async fn a_serious_ticket_waits_for_the_fix() -> Result<()> {
     Ok(s.db.drop_db().await?)
 }
 
+/// How the list shows the newest problem: whether it is there, and whether
+/// it needs a fix note.
+async fn listed(s: &mut Setup, state: &str) -> Result<Option<bool>> {
+    let newest = s.problem().await?;
+    let path = format!("/api/v2/problems?state={state}");
+    let v = s.c.ok("GET", &path, None).await?;
+    let items = v["items"].as_array().cloned().unwrap_or_default();
+    assert_eq!(v["total"], items.len(), "{v}");
+    let p = items.into_iter().find(|p| id(p) == newest);
+    Ok(p.map(|p| p["needs_fix"] == true))
+}
+
+#[tokio::test]
+async fn it_stays_in_the_list_until_someone_says_what_fixed_it() -> Result<()> {
+    let Some(mut s) = Setup::new().await? else {
+        return Ok(());
+    };
+    s.is(300, HostState::Down).await?;
+    s.severity("high").await?;
+    s.turn().await?;
+    assert_eq!(listed(&mut s, "unfinished").await?, Some(false), "still open");
+    s.is(60, HostState::Up).await?;
+    assert_eq!(
+        listed(&mut s, "unfinished").await?,
+        None,
+        "the desk has not heard yet"
+    );
+    s.turn().await?;
+    assert_eq!(listed(&mut s, "unfinished").await?, Some(true));
+    assert_eq!(listed(&mut s, "closed").await?, Some(true));
+    assert_eq!(listed(&mut s, "open").await?, None, "it does not count as open");
+    let last = s.timeline().await?.last().cloned().unwrap_or_default();
+    assert_eq!(last["detail"]["waits"], true, "{last}");
+
+    // The note is enough, even while Zoho cannot be reached.
+    s.zoho.desk().down = Some(503);
+    s.act(json!({"action": "comment", "note": "New cable", "fixed": true}))
+        .await?;
+    assert_eq!(listed(&mut s, "unfinished").await?, None);
+    for _ in 0..4 {
+        s.later().await?;
+        s.turn().await?;
+    }
+    let events = s.timeline().await?;
+    let late: Vec<&Value> = events.iter().filter(|e| e["detail"]["again"] == true).collect();
+    assert_eq!(late.len(), 1, "said once: {events:?}");
+    s.zoho.desk().down = None;
+    s.later().await?;
+    s.turn().await?;
+    assert_eq!(s.zoho.ticket(0).text("status"), "Closed");
+    let last = s.timeline().await?.last().cloned().unwrap_or_default();
+    assert_eq!(last["detail"]["report"], true, "{last}");
+    assert_eq!(listed(&mut s, "closed").await?, Some(false));
+    Ok(s.db.drop_db().await?)
+}
+
+#[tokio::test]
+async fn entering_its_own_number_does_not_cut_a_ticket_off() -> Result<()> {
+    let Some(mut s) = Setup::new().await? else {
+        return Ok(());
+    };
+    s.is(300, HostState::Down).await?;
+    s.severity("high").await?;
+    s.turn().await?;
+    s.act(json!({"action": "ticket", "ticket": "#101", "note": "Turned the power back on"}))
+        .await?;
+    s.turn().await?;
+    let said = |s: &Setup| {
+        s.zoho
+            .ticket(0)
+            .comments
+            .last()
+            .map(|c| c.1.clone())
+            .unwrap_or_default()
+    };
+    assert_eq!(said(&s), "Sentinel: noc wrote:\n\nTurned the power back on");
+    let v = s.act(json!({"action": "ticket", "ticket": "101"})).await?;
+    assert_eq!(v["changed"], json!([]), "nothing to do: {v}");
+
+    // Another number is a person's; Sentinel's own is left alone.
+    s.act(json!({"action": "ticket", "ticket": "110"})).await?;
+    s.is(60, HostState::Up).await?;
+    s.act(json!({"action": "comment", "note": "New cable", "fixed": true}))
+        .await?;
+    s.turn().await?;
+    assert_eq!(s.zoho.ticket(0).comments.len(), 1);
+    assert_eq!(s.zoho.ticket(0).text("status"), "Open");
+
+    // The right one again: the desk hears what it missed, once.
+    s.act(json!({"action": "ticket", "ticket": "101"})).await?;
+    s.turn().await?;
+    let t = s.zoho.ticket(0);
+    assert_eq!((t.text("status"), t.comments.len()), ("Closed", 2), "{t:?}");
+    assert!(t.text("resolution").contains("New cable"), "{t:?}");
+
+    // A problem that had another ticket does not get this one.
+    s.is(50, HostState::Down).await?;
+    s.act(json!({"action": "ticket", "ticket": "101"})).await?;
+    assert_eq!(s.ticket().await?, Value::Null);
+    Ok(s.db.drop_db().await?)
+}
+
+#[tokio::test]
+async fn the_update_repairs_tickets_that_were_cut_off() -> Result<()> {
+    let Some(mut s) = Setup::new().await? else {
+        return Ok(());
+    };
+    s.is(300, HostState::Down).await?;
+    s.severity("high").await?;
+    s.turn().await?;
+    s.is(60, HostState::Up).await?;
+    s.turn().await?;
+    // What the version before did when someone entered the same number.
+    for sql in [
+        "DELETE FROM ticket_problems",
+        "INSERT INTO problem_events (problem_id, kind, actor, text, detail)
+         SELECT max(id), 'ticket', 'noc', 'Power', '{\"ticket\": \"101\", \"url\": null}' FROM problems",
+    ] {
+        sqlx::query(sql).execute(s.db.store.pool()).await?;
+    }
+    s.act(json!({"action": "comment", "note": "New cable", "fixed": true}))
+        .await?;
+    s.turn().await?;
+    assert_eq!(s.zoho.ticket(0).text("status"), "Open");
+
+    let migration = include_str!("../../../migrations/0063_relink_tickets.sql");
+    let repair = migration
+        .find("DO $$")
+        .map(|at| &migration[at..])
+        .unwrap_or_default();
+    sqlx::raw_sql(repair).execute(s.db.store.pool()).await?;
+    s.turn().await?;
+    let t = s.zoho.ticket(0);
+    assert_eq!((t.text("status"), t.comments.len()), ("Closed", 2), "{t:?}");
+    assert!(t.text("resolution").contains("New cable"), "{t:?}");
+    Ok(s.db.drop_db().await?)
+}
+
 #[tokio::test]
 async fn a_minor_one_closes_and_opens_again() -> Result<()> {
     let Some(mut s) = Setup::new().await? else {

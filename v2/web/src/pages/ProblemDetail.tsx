@@ -80,6 +80,7 @@ function Detail({ problem: p, title }: { problem: Problem; title: string }) {
       <div className="flex flex-wrap items-center gap-3">
         <SeverityBadge severity={p.severity} />
         {!open && <Chip kind="ok">✓ Over</Chip>}
+        {p.needs_fix && <Chip kind="warn">Needs a fix note</Chip>}
         <h1 className="min-w-0 break-words text-2xl font-semibold">{title}</h1>
       </div>
       {mayAct && (

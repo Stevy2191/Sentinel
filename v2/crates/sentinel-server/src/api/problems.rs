@@ -66,7 +66,8 @@ pub fn comment_routes() -> Router<AppState> {
 pub struct ProblemParams {
     /// Text to find in the host, service, trigger, output and ticket.
     pub q: Option<String>,
-    /// `open` (default), `closed` or `all`.
+    /// `open` (default), `closed`, `all`, or `unfinished`: open ones and
+    /// those that need a fix note.
     pub state: Option<String>,
     /// Severities, comma-separated: `disaster`, `high`, `average`,
     /// `warning`, `information`.
@@ -176,6 +177,9 @@ pub struct ProblemView {
     pub opened_in_downtime: bool,
     /// Its ticket at the service desk.
     pub ticket: Option<Ticket>,
+    /// It is over, but its ticket stays open until someone says what fixed
+    /// it: a comment with `fixed`.
+    pub needs_fix: bool,
     /// Comments people left.
     pub comments: i64,
     /// Its trigger allows closing it by hand.
@@ -299,6 +303,7 @@ impl From<Row> for ProblemView {
                 number,
                 url: r.ticket_url,
             }),
+            needs_fix: r.needs_fix,
             comments: r.comments,
             manual_close: r.manual_close,
         }
@@ -373,10 +378,10 @@ async fn chosen_hosts(conn: &mut PgConnection, p: &ProblemParams) -> Result<Opti
 impl ProblemParams {
     fn open(&self) -> Result<Option<bool>, ApiError> {
         match self.state.as_deref() {
-            None | Some("" | "open") => Ok(Some(true)),
+            None | Some("" | "open" | "unfinished") => Ok(Some(true)),
             Some("closed") => Ok(Some(false)),
             Some("all") => Ok(None),
-            Some(_) => Err(bad("state must be open, closed or all.")),
+            Some(_) => Err(bad("state must be open, closed, all or unfinished.")),
         }
     }
 
@@ -429,6 +434,7 @@ async fn find(
         folder_id: p.folder_id,
         search: p.q.as_deref(),
         open,
+        or_needs_fix: p.state.as_deref() == Some("unfinished"),
         severities: severities.as_deref(),
         hosts: hosts.as_deref(),
         service_id: p.service_id,
