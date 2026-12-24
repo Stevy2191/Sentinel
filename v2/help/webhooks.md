@@ -8,31 +8,21 @@ To tell **people**, use an [alert channel](alert-channels.md) instead. A
 webhook has no conditions, waits for nobody, and gets events during a
 downtime too.
 
-There is no page for webhooks yet. They are set up through the
-[API](api.md); you need the **Manage settings** permission and access to
-every site.
-
 ## Make one
 
-`POST /api/v2/webhooks`
+You need the **Manage settings** permission and access to every site.
 
-```json
-{
-  "name": "Automation",
-  "url": "https://automation.example.org/in/sentinel",
-  "events": ["problem.opened", "problem.closed"],
-  "min_severity": "high",
-  "headers": [{"name": "Authorization", "value": "Bearer ..."}]
-}
-```
+1. Open **Configure > Integrations** and choose **+ Webhook**.
+2. Enter a name and the address, and choose the [events](#events). Add
+   headers if the other system wants a password or token; they need an
+   `https://` address.
+3. Save. Sentinel shows the webhook's **key only once**: the other system
+   needs it to check that an event comes from Sentinel.
+4. Choose **Send test**. What came back is under **What was sent**.
 
-`min_severity` and `headers` can be left out. Headers need an `https://`
-address. The answer holds the webhook's **key**, which is **shown only
-once**: the other system needs it to check that a request comes from
-Sentinel. `POST /api/v2/webhooks/{id}/key` makes a new one, which counts at
-once.
-
-Then send a test with `POST /api/v2/webhooks/{id}/test`.
+**New key** replaces the key at once. The address and the headers are never
+shown again; leave them empty to keep them. If you move the webhook to
+another server, enter its headers again.
 
 ## Events
 
@@ -46,7 +36,7 @@ Then send a test with `POST /api/v2/webhooks/{id}/test`.
 | `problem.ticket` | It got a ticket |
 | `change.created`, `change.updated`, `change.deleted` | Someone changed the configuration: a host, a rule, a user, a setting |
 
-With `min_severity`, less severe problems are left out. If a problem that
+**Problems from** leaves out less severe problems. If a problem that
 was sent gets less severe, its later events still come.
 
 ## What is sent
@@ -114,7 +104,23 @@ Answer with any 2xx status within 10 seconds. Redirects are not followed.
 - **Any other status:** it is not tried again.
 
 An event can arrive twice, always with the same `webhook-id`, and not always
-in order after a failure. `GET /api/v2/webhooks/{id}/deliveries` shows what
-was sent and what came back, and `.../deliveries/{delivery}/resend` sends one
-again. The log keeps 90 days ([How long data is kept](data-retention.md)).
-Turning a webhook off drops what it still had to send.
+in order after a failure. **What was sent** shows every event with what came
+back; click one for its JSON or to send it again. The log keeps 90 days
+([How long data is kept](data-retention.md)). Turning a webhook off drops
+what it still had to send.
+
+## With the API
+
+Everything here also works through the [API](api.md). This makes a webhook;
+the answer holds its key:
+
+```json
+POST /api/v2/webhooks
+{
+  "name": "Automation",
+  "url": "https://automation.example.org/in/sentinel",
+  "events": ["problem.opened", "problem.closed"],
+  "min_severity": "high",
+  "headers": [{"name": "Authorization", "value": "Bearer ..."}]
+}
+```

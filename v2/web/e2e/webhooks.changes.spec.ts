@@ -1,0 +1,56 @@
+import { expect, test } from './test'
+
+test('a webhook is made, tested, gets a new key and is deleted', async ({ page }) => {
+  await page.goto('/config/integrations')
+  await page.getByRole('link', { name: '+ Webhook' }).click()
+  const form = page.getByRole('form', { name: 'New webhook' })
+  await form.getByLabel('Name').fill('Automation')
+  await form.getByLabel('URL').fill('nowhere')
+  await form.getByRole('checkbox', { name: 'Something is added' }).check()
+  await form.getByRole('checkbox', { name: 'Is over' }).uncheck()
+  await form.getByLabel('Problems from').selectOption('High')
+  await form.getByRole('button', { name: '+ Header' }).click()
+  await form.getByLabel('Header 1', { exact: true }).fill('Authorization')
+  await form.getByLabel('Value of header 1').fill('Bearer open-sesame')
+  await form.getByRole('button', { name: 'Save' }).click()
+  await expect(form.getByLabel('URL')).toHaveAttribute('aria-invalid', 'true')
+  await form.getByLabel('URL').fill('https://automation.example.org/in')
+  await form.getByRole('button', { name: 'Save' }).click()
+
+  // The key is shown this once.
+  const key = page.getByRole('dialog', { name: 'The key for Automation' })
+  await expect(key.getByLabel('Key', { exact: true })).toHaveText(/^whsec_/)
+  const first = await key.getByLabel('Key', { exact: true }).textContent()
+  await key.getByRole('button', { name: 'I saved it' }).click()
+
+  const edit = page.getByRole('form', { name: 'Automation' })
+  await expect(edit.getByLabel('URL')).toHaveAttribute('placeholder', 'Saved, hidden (https://automation.example.org)')
+  await expect(edit.getByLabel('Value of header 1')).toHaveAttribute('placeholder', 'Saved, hidden')
+  await expect(edit.getByRole('checkbox', { name: 'Is over' })).not.toBeChecked()
+  await edit.getByRole('checkbox', { name: 'Comment' }).check()
+  await expect(edit.getByRole('button', { name: 'Send test' })).toBeDisabled()
+  await edit.getByRole('button', { name: 'Save' }).click()
+  await edit.getByRole('button', { name: 'Send test' }).click()
+
+  // Nothing leaves the demo, so it waits in the log.
+  const log = page.getByRole('table', { name: 'Events sent' })
+  await expect(log.getByRole('row', { name: /test/ })).toContainText('Waiting')
+  await log.getByRole('button', { name: 'test' }).click()
+  await expect(log.getByLabel('JSON')).toContainText('This is a test.')
+  await page.getByRole('checkbox', { name: 'Only failed' }).check()
+  await expect(page.getByText('Nothing failed')).toBeVisible()
+
+  await edit.getByRole('button', { name: 'New key…' }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Make new key' }).click()
+  await expect(key.getByLabel('Key', { exact: true })).toHaveText(/^whsec_/)
+  expect(await key.getByLabel('Key', { exact: true }).textContent()).not.toBe(first)
+  await key.getByRole('button', { name: 'I saved it' }).click()
+
+  await page.getByRole('link', { name: 'Integrations' }).first().click()
+  const row = page.getByRole('table', { name: /events for other systems/ }).getByRole('row', { name: /Automation/ })
+  await expect(row).toContainText('Problems (2 of 9), Configuration (1 of 3)')
+  await row.getByRole('link', { name: 'Automation' }).click()
+  await edit.getByRole('button', { name: 'Delete…' }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Delete webhook' }).click()
+  await expect(page.getByText('No webhooks yet')).toBeVisible()
+})

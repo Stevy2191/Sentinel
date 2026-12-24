@@ -40,9 +40,17 @@ Saving a webhook or testing it ends the pause.
   it sees every host, which is why it needs *Manage settings* and a recent
   MFA code.
 
+## The page
+
+`web/src/pages/Webhooks.tsx` and `web/src/webhooks/`. A new key is held by the
+page, not the editor, so it outlives the change of address after saving, and
+is gone with its dialog (`feedback/ShownOnce.tsx`). `EVENT_GROUPS` names the
+events.
+
 ## A new event
 
 A new `kind` in `problem_events` only needs its name in `webhooks::EVENTS`,
+`EVENT_GROUPS` in the web app,
 the comment on `WebhookInput::events` and the Help article. Another source
 needs a trigger like the two in 0049 and a branch in `webhooks::body`.
 

@@ -43,6 +43,7 @@ export const PAGES: PageDef[] = [
   { path: '/config/integrations', title: 'Integrations', group: 'Configure', help: 'alert-channels', permission: 'settings.manage', load: async () => (await import('../pages/Integrations')).Integrations },
   { path: '/config/integrations/channels', title: 'Alert channels', parent: '/config/integrations', help: 'alert-channels', permission: 'settings.manage', load: async () => (await import('../pages/AlertChannels')).AlertChannels },
   { path: '/config/integrations/zoho-desk', title: 'Zoho Desk', parent: '/config/integrations', help: 'zoho-desk', permission: 'settings.manage', load: async () => (await import('../pages/ZohoDesk')).ZohoDesk },
+  { path: '/config/integrations/webhooks', title: 'Webhooks', parent: '/config/integrations', help: 'webhooks', permission: 'settings.manage', load: async () => (await import('../pages/Webhooks')).Webhooks },
   { path: '/alerting/actions', title: 'Actions', group: 'Alerting', help: 'alerts', permission: 'settings.manage', load: async () => (await import('../pages/Actions')).Actions },
   { path: '/alerting/media', title: 'Users and media', group: 'Alerting', help: 'alerts', permission: 'users.manage', load: async () => (await import('../pages/UsersMedia')).UsersMedia },
   { path: '/alerting/log', title: 'Delivery log', group: 'Alerting', help: 'alerts', permission: 'settings.manage', load: async () => (await import('../pages/DeliveryLog')).DeliveryLog },
