@@ -166,7 +166,7 @@ article, loading, empty and error states, and a browser test.
 | C1 | Device profiles: the file format (YAML, versioned), matching on sysObjectID and sysDescr with the most specific winning, building on each other (generic, vendor, model), and what each offers, recommends and sets as thresholds. The same format must later describe an agent's checks (phase 5) | B4 | todo |
 | C2 | Detected facts: vendor, model, OS and version, serial, name, location, contact, uptime; a suggested name from reverse DNS (NetBIOS names and vendors looked up by MAC address come with the phase 4 scan); automatic labels (`vendor:`, `os:`, `model:`), the Role tag when sure and Needs a look when not; new host kinds (network device, UPS, printer) | C1 | todo |
 | C3 | Service discovery: what a device offers now against what is watched; new, gone and changed, every 4 hours; accept, or ignore with a reason; a "services changed" notice; a problem whose sensor is gone closes (#40) | C1 | todo |
-| C4 | Shipped profiles for switches, routers and firewalls: generic, Cisco IOS, IOS-XE and NX-OS, Ubiquiti EdgeSwitch and UniFi, FortiGate, HP and Aruba. Numeric OIDs for Cisco: its MIB files cannot be shipped. One PR per vendor, starting with the owner's models (choice 7) | C1, E1 | todo |
+| C4 | Shipped profiles for switches, routers and firewalls: generic; Cisco IOS and IOS-XE (Catalyst 2960, 3850, 4500 and 9300 families, stacks and chassis) and NX-OS; Ubiquiti EdgeSwitch (24 and 48 port, 16 XG) and UniFi switches; FortiGate; HP and Aruba. Access points (UniFi) get up or down, uptime and traffic; Wi-Fi clients and channels stay Later. Numeric OIDs for Cisco: its MIB files cannot be shipped. One PR per vendor | C1, E1 | todo |
 | C5 | Hardware inventory: chassis, modules, power supplies, fans and SFPs with part and serial numbers; every change kept with its date ("firmware 17.6.4 to 17.9.3 on Nov 2") | C2 | todo |
 | C6 | Import and export as files: profiles, folders, rules and actions, in the format phase 2's snapshots use (F2); every import shows a preview with the safety check, which hosts it would match and what it would collect; never contains secrets | C1 | todo |
 
@@ -189,7 +189,7 @@ article, loading, empty and error states, and a browser test.
 | E1 | CPU, memory, temperature, fans, power supplies, storage, stack members and modules, from the standard tables and the vendor's own where those are missing | C1 | todo |
 | E2 | Restart detection that survives a restart of Sentinel and a missed poll (#44), and tells a restart from the uptime counter wrapping after 497 days | B4 | todo |
 | E3 | UPS and power: battery, minutes left, load, voltages, on battery, self-test, outlet load; profiles for APC, Eaton and Tripp Lite; v1's `upsmon` rules and tests | E1 | todo |
-| E4 | Printers (Should): toner and drum, page count, jam and door | E1 | todo |
+| E4 | Printers (Should): toner and drum, page count, jam and door, from the standard printer tables so that any brand works; tested with Brother, HP and Kyocera | E1 | todo |
 
 ### F. Redundancy
 
@@ -332,9 +332,8 @@ Work follows the suggested answer unless the owner says otherwise.
    redundancy groups (phase 3) build on it. Suggested: phase 3.
 6. **Outage history of a deleted host.** Decided 2026-12-23: keep it under
    the host's old name, built in phase 2.
-7. **Which models do you have?** Needed for C4 and E3: switches, firewalls,
-   routers, UPSes, printers and access points, make and model only. Tell
-   the planning session, not GitHub.
+7. **Which models come first.** Answered in chat; C4, E3 and E4 cover them.
+   Firewall models are still open.
 
 ## Notes for later tasks
 
