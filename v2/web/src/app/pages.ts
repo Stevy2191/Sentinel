@@ -61,6 +61,12 @@ export const PAGES: PageDef[] = [
   { path: '/profile', title: 'Your profile', help: 'your-profile', load: async () => (await import('../pages/Profile')).Profile },
 ]
 
+/** The sidebar group a page belongs to; a detail page has its parent's. */
+export function groupOf(page: PageDef | undefined): NavGroup | undefined {
+  if (!page || page.group) return page?.group
+  return groupOf(PAGES.find((p) => p.path === page.parent))
+}
+
 /** What the shell knows about the current route (react-router `handle`). */
 export interface PageHandle {
   page: PageDef
