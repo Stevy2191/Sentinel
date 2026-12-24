@@ -14,6 +14,7 @@ export type Permission =
   | 'inventory.edit'
   | 'problems.act'
   | 'tools.use'
+  | 'api.use'
   | 'users.manage'
   | 'settings.manage'
   | 'audit.view'
@@ -28,7 +29,7 @@ export interface Access {
   grants: Array<{ permissions: Permission[]; everywhere: boolean; host_groups: number[] }>
   /** Folders and sites they are limited to; empty means everywhere. */
   scope: number[]
-  /** Whether they may have API tokens: their roles let them change something. */
+  /** Whether they may have API tokens: `api.use`. */
   tokens: boolean
 }
 
@@ -44,6 +45,8 @@ export interface ServerLook {
   name: string
   theme: 'dark' | 'light' | 'system'
   fun: boolean
+  /** The eye in the logo moves. */
+  eye: boolean
 }
 
 /** What the user picked for themselves; null is the default. */
@@ -75,6 +78,10 @@ export interface MfaStatus {
   authenticator: boolean
   passkeys: number
   recovery_codes_left: number
+  /** Confirmed in the last few minutes. */
+  recent: boolean
+  /** Can confirm at Microsoft. */
+  microsoft: boolean
 }
 
 export interface Passkey {

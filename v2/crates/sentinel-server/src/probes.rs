@@ -508,7 +508,7 @@ impl Probe for Tcp {
 
 /// Header names that carry secrets. They are refused in plain settings so
 /// a password or token never sits unsealed in `services.params`.
-fn secret_header(name: &str) -> bool {
+pub(crate) fn secret_header(name: &str) -> bool {
     let n = name.to_ascii_lowercase();
     matches!(n.as_str(), "authorization" | "proxy-authorization" | "cookie")
         || [
@@ -821,6 +821,13 @@ impl HttpParams {
             t.to_owned()
         };
         Some(format!("https://{host}{}", self.url))
+    }
+
+    /// Which server the address is on (`https://portal.example.org`);
+    /// `None`: the host's own.
+    pub fn server(&self) -> Option<String> {
+        let url = reqwest::Url::parse(&self.url).ok()?;
+        Some(url.origin().ascii_serialization())
     }
 
     fn request(&self, url: String, limit: Duration) -> HttpRequest {

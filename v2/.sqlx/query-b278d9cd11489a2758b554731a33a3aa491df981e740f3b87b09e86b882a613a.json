@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE webhook_deliveries SET state = 'queued', attempts = 0, due_at = now(), finished_at = NULL,\n                give_up_at = now() + interval '1 day'\n         WHERE id = $2 AND webhook_id = $1 AND state IN ('sent', 'failed', 'canceled')",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "b278d9cd11489a2758b554731a33a3aa491df981e740f3b87b09e86b882a613a"
+}

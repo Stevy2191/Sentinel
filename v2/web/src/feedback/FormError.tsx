@@ -1,8 +1,15 @@
-import { ApiError } from '../api/client'
+import { ApiError, HeldError } from '../api/client'
 
 /** Why a form was refused, unless every reason already shows at a field. */
 export function FormError({ error, shown = [] }: { error: unknown; shown?: string[] }) {
   if (!error) return null
+  if (error instanceof HeldError) {
+    return (
+      <p role="status" className="rounded-md border border-line bg-raised px-3 py-2 text-sm">
+        {error.message} Nothing has changed yet.
+      </p>
+    )
+  }
   let text = error instanceof Error ? error.message : 'Something went wrong.'
   if (error instanceof ApiError) {
     const fields = Object.entries(error.fields)

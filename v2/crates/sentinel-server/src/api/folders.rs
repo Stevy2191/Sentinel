@@ -11,6 +11,7 @@ use serde_json::Value;
 use utoipa::ToSchema;
 
 use super::auth::{Caller, field_error};
+use super::changes::{Op, hold};
 use super::{ApiError, ApiJson, AppState};
 use crate::access::Permission;
 use crate::folders::{
@@ -28,7 +29,7 @@ pub fn routes() -> Router<AppState> {
         .merge(super::tags::folder_routes())
 }
 
-fn folder_error(e: FolderError) -> ApiError {
+pub(super) fn folder_error(e: FolderError) -> ApiError {
     match e {
         FolderError::NotFound => ApiError::NotFound(e.to_string()),
         FolderError::Invalid(field, msg) => field_error(field, &msg),
@@ -154,11 +155,17 @@ pub async fn create(
     ApiJson(body): ApiJson<NewFolderRequest>,
 ) -> Result<(StatusCode, Json<FolderView>), ApiError> {
     user.require_everywhere(Permission::InventoryEdit)?;
+    let input: FolderInput = body.folder.into();
+    hold(&state, &user, || Op::CreateFolder {
+        parent: body.parent_id,
+        input: input.clone(),
+    })
+    .await?;
     let view = Folders::new(state.store)
         .create(
             &user.access.scope,
             body.parent_id,
-            &body.folder.into(),
+            &input,
             &user.actor(),
             &user.origin(),
         )
@@ -208,15 +215,15 @@ pub async fn update(
     ApiJson(body): ApiJson<FolderRequest>,
 ) -> Result<Json<FolderView>, ApiError> {
     user.require_everywhere(Permission::InventoryEdit)?;
+    let input: FolderInput = body.into();
+    hold(&state, &user, || Op::UpdateFolder {
+        id,
+        input: input.clone(),
+    })
+    .await?;
     Ok(Json(
         Folders::new(state.store)
-            .update(
-                &user.access.scope,
-                id,
-                &body.into(),
-                &user.actor(),
-                &user.origin(),
-            )
+            .update(&user.access.scope, id, &input, &user.actor(), &user.origin())
             .await
             .map_err(folder_error)?,
     ))
@@ -238,6 +245,7 @@ pub async fn remove(
     Path(id): Path<i64>,
 ) -> Result<StatusCode, ApiError> {
     user.require_everywhere(Permission::InventoryEdit)?;
+    hold(&state, &user, || Op::DeleteFolder { id }).await?;
     Folders::new(state.store)
         .delete(&user.access.scope, id, &user.actor(), &user.origin())
         .await
@@ -263,6 +271,11 @@ pub async fn move_folder(
     ApiJson(body): ApiJson<MoveRequest>,
 ) -> Result<Json<FolderView>, ApiError> {
     user.require_everywhere(Permission::InventoryEdit)?;
+    hold(&state, &user, || Op::MoveFolder {
+        id,
+        parent: body.parent_id,
+    })
+    .await?;
     Ok(Json(
         Folders::new(state.store)
             .move_to(
@@ -321,6 +334,12 @@ pub async fn set_setting(
     ApiJson(body): ApiJson<SettingValueRequest>,
 ) -> Result<StatusCode, ApiError> {
     user.require_everywhere(Permission::InventoryEdit)?;
+    hold(&state, &user, || Op::SetFolderSetting {
+        id,
+        key: key.clone(),
+        value: body.value.clone(),
+    })
+    .await?;
     Folders::new(state.store)
         .set_setting(
             &user.access.scope,
@@ -353,6 +372,7 @@ pub async fn unset_setting(
     Path((id, key)): Path<(i64, String)>,
 ) -> Result<StatusCode, ApiError> {
     user.require_everywhere(Permission::InventoryEdit)?;
+    hold(&state, &user, || Op::UnsetFolderSetting { id, key: key.clone() }).await?;
     Folders::new(state.store)
         .unset_setting(&user.access.scope, id, &key, &user.actor(), &user.origin())
         .await

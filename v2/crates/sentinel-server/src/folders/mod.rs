@@ -17,8 +17,9 @@ use ipnet::IpNet;
 use sentinel_store::audit::{self, Actor, Change, ChangeAction, Origin};
 use sentinel_store::folders::{self, Folder, FolderFields, ROOT, SIBLING_NAME_TAKEN};
 use sentinel_store::{Store, StoreError};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use sqlx::{Connection as _, PgConnection};
 
 use crate::access::Scope;
 use crate::alerts::actions::{self, Uses};
@@ -78,7 +79,7 @@ impl From<sqlx::Error> for FolderError {
 }
 
 /// Site details as given by a person.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct SiteInput {
     /// Postal address.
     pub address: Option<String>,
@@ -91,7 +92,7 @@ pub struct SiteInput {
 }
 
 /// A folder as given by a person (create or update).
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct FolderInput {
     /// Name.
     pub name: String,
@@ -389,8 +390,23 @@ impl Folders {
         actor: &Actor,
         origin: &Origin,
     ) -> Result<FolderView, FolderError> {
+        let mut conn = self.store.pool().acquire().await?;
+        self.create_in(&mut conn, scope, parent_id, input, actor, origin)
+            .await
+    }
+
+    /// [`Self::create`] on this connection, as part of its transaction if it has one.
+    pub(crate) async fn create_in(
+        &self,
+        conn: &mut PgConnection,
+        scope: &Scope,
+        parent_id: i64,
+        input: &FolderInput,
+        actor: &Actor,
+        origin: &Origin,
+    ) -> Result<FolderView, FolderError> {
         let checked = check(input)?;
-        let mut tx = self.store.pool().begin().await?;
+        let mut tx = conn.begin().await?;
         folders::lock_tree(&mut tx).await?;
         let chain = folders::chain(&mut tx, parent_id).await?;
         if chain.is_empty() || !scope.sees_folder(parent_id) {
@@ -427,9 +443,23 @@ impl Folders {
         actor: &Actor,
         origin: &Origin,
     ) -> Result<FolderView, FolderError> {
+        let mut conn = self.store.pool().acquire().await?;
+        self.update_in(&mut conn, scope, id, input, actor, origin).await
+    }
+
+    /// [`Self::update`] on this connection, as part of its transaction if it has one.
+    pub(crate) async fn update_in(
+        &self,
+        conn: &mut PgConnection,
+        scope: &Scope,
+        id: i64,
+        input: &FolderInput,
+        actor: &Actor,
+        origin: &Origin,
+    ) -> Result<FolderView, FolderError> {
         see(scope, id)?;
         let checked = check(input)?;
-        let mut tx = self.store.pool().begin().await?;
+        let mut tx = conn.begin().await?;
         folders::lock_tree(&mut tx).await?;
         let chain = folders::chain(&mut tx, id).await?;
         let Some(current) = chain.first() else {
@@ -471,6 +501,21 @@ impl Folders {
         actor: &Actor,
         origin: &Origin,
     ) -> Result<FolderView, FolderError> {
+        let mut conn = self.store.pool().acquire().await?;
+        self.move_to_in(&mut conn, scope, id, parent_id, actor, origin)
+            .await
+    }
+
+    /// [`Self::move_to`] on this connection, as part of its transaction if it has one.
+    pub(crate) async fn move_to_in(
+        &self,
+        conn: &mut PgConnection,
+        scope: &Scope,
+        id: i64,
+        parent_id: i64,
+        actor: &Actor,
+        origin: &Origin,
+    ) -> Result<FolderView, FolderError> {
         see(scope, id)?;
         if id == ROOT {
             return Err(FolderError::Root);
@@ -478,7 +523,7 @@ impl Folders {
         if scope.is_root(id) {
             return Err(FolderError::ScopeRoot);
         }
-        let mut tx = self.store.pool().begin().await?;
+        let mut tx = conn.begin().await?;
         folders::lock_tree(&mut tx).await?;
         let folder = folders::get(&mut tx, id).await?.ok_or(FolderError::NotFound)?;
         let target = folders::chain(&mut tx, parent_id).await?;
@@ -520,6 +565,19 @@ impl Folders {
         actor: &Actor,
         origin: &Origin,
     ) -> Result<(), FolderError> {
+        let mut conn = self.store.pool().acquire().await?;
+        self.delete_in(&mut conn, scope, id, actor, origin).await
+    }
+
+    /// [`Self::delete`] on this connection, as part of its transaction if it has one.
+    pub(crate) async fn delete_in(
+        &self,
+        conn: &mut PgConnection,
+        scope: &Scope,
+        id: i64,
+        actor: &Actor,
+        origin: &Origin,
+    ) -> Result<(), FolderError> {
         see(scope, id)?;
         if id == ROOT {
             return Err(FolderError::Root);
@@ -527,7 +585,7 @@ impl Folders {
         if scope.is_root(id) {
             return Err(FolderError::ScopeRoot);
         }
-        let mut tx = self.store.pool().begin().await?;
+        let mut tx = conn.begin().await?;
         folders::lock_tree(&mut tx).await?;
         let before = self.view(&mut tx, id).await?;
         if folders::has_children(&mut tx, id).await?
@@ -592,8 +650,25 @@ impl Folders {
         actor: &Actor,
         origin: &Origin,
     ) -> Result<(), FolderError> {
+        let mut conn = self.store.pool().acquire().await?;
+        self.set_setting_in(&mut conn, scope, id, key, value, actor, origin)
+            .await
+    }
+
+    /// [`Self::set_setting`] on this connection, as part of its transaction if it has one.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) async fn set_setting_in(
+        &self,
+        conn: &mut PgConnection,
+        scope: &Scope,
+        id: i64,
+        key: &str,
+        value: &Value,
+        actor: &Actor,
+        origin: &Origin,
+    ) -> Result<(), FolderError> {
         see(scope, id)?;
-        let mut tx = self.store.pool().begin().await?;
+        let mut tx = conn.begin().await?;
         let value = check_setting(&mut tx, key, value).await?;
         if folders::get(&mut tx, id).await?.is_none() {
             return Err(FolderError::NotFound);
@@ -620,11 +695,26 @@ impl Folders {
         actor: &Actor,
         origin: &Origin,
     ) -> Result<bool, FolderError> {
+        let mut conn = self.store.pool().acquire().await?;
+        self.unset_setting_in(&mut conn, scope, id, key, actor, origin)
+            .await
+    }
+
+    /// [`Self::unset_setting`] on this connection, as part of its transaction if it has one.
+    pub(crate) async fn unset_setting_in(
+        &self,
+        conn: &mut PgConnection,
+        scope: &Scope,
+        id: i64,
+        key: &str,
+        actor: &Actor,
+        origin: &Origin,
+    ) -> Result<bool, FolderError> {
         if InheritedDef::find(key).is_none() {
             return Err(FolderError::UnknownSetting(key.to_owned()));
         }
         see(scope, id)?;
-        let mut tx = self.store.pool().begin().await?;
+        let mut tx = conn.begin().await?;
         let Some(before) = folders::setting(&mut tx, id, key).await? else {
             return Ok(false);
         };
@@ -701,6 +791,12 @@ pub(crate) async fn check_setting(
             "value",
             "Unknown time zone; use a name such as America/Chicago or Europe/London.",
         ));
+    }
+    if def.kind == ValueKind::Runbook {
+        let slug = value.as_str().unwrap_or_default();
+        if !slug.is_empty() && sentinel_store::help::title(conn, slug).await?.is_none() {
+            return Err(invalid("value", "There is no such article in the Help wiki."));
+        }
     }
     Ok(value)
 }

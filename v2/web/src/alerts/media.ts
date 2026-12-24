@@ -26,6 +26,13 @@ export interface Channel {
   enabled: boolean
   /** What keeps it from working. */
   not_ready: string | null
+  /** People can add it to how they are reached. */
+  personal: boolean
+  /** An action can post to the channel itself. */
+  shared: boolean
+  /** Messages in the past 7 days. */
+  sent: number
+  failed: number
 }
 
 /** Your own media, or someone else's. */
@@ -33,7 +40,7 @@ export const mediaPath = (user?: number): string => (user === undefined ? '/medi
 
 export const useMedia = (user?: number) => useQuery({ queryKey: ['media', user ?? 'mine'], queryFn: ({ signal }) => api<Media[]>('GET', mediaPath(user), undefined, signal) })
 
-export const useChannels = () => useQuery({ queryKey: ['alert-channels'], queryFn: ({ signal }) => api<Channel[]>('GET', '/alert-channels', undefined, signal) })
+export const useChannels = (enabled = true) => useQuery({ queryKey: ['alert-channels'], enabled, queryFn: ({ signal }) => api<Channel[]>('GET', '/alert-channels', undefined, signal), refetchInterval: 30_000 })
 
 /** "High and up". */
 export function andUp(severity: Severity): string {
@@ -69,6 +76,15 @@ export interface Delivery {
   attempts: number
   answer: string | null
 }
+
+/** What came of a message that was just sent; waits until it is known. */
+export const useOutcome = (id: number | null) =>
+  useQuery({
+    queryKey: ['delivery-log', 'outcome', id],
+    enabled: id !== null,
+    queryFn: async ({ signal }) => (await api<DeliveryPage>('GET', '/delivery-log?limit=20', undefined, signal)).items.find((d) => d.id === id) ?? null,
+    refetchInterval: (q) => (q.state.data?.state === 'sent' || q.state.data?.state === 'failed' ? false : 1_000),
+  })
 
 export interface DeliveryPage {
   items: Delivery[]

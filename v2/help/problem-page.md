@@ -6,8 +6,8 @@ Click a problem in [the list](problems.md), or on a host's page, to open it.
 
 | Part | What is in it |
 | --- | --- |
-| What happened | The host and service, what the check said, and its limits or the [trigger](triggers.md). The host's links and notes are here too |
-| Status | When it started, how long it has lasted, who is on it, its ticket, and how often it came back in the last 7 days |
+| What happened | The host and service, what the check said, and its limits or the [trigger](triggers.md). The host's links and notes are here too, and the [runbook](your-own-articles.md) if there is one |
+| Status | When it started, how long it has lasted, who is on it, who is [told](alerts.md) next (or why nobody is), its ticket, and how often it came back in the last 7 days |
 | Quick actions | Check now, ping and the other actions of the host's own page |
 | Graph | What the check measured. The red part is while the problem lasted |
 | Timeline | Everything that happened to it, with the newest at the end |
@@ -20,12 +20,14 @@ started more than 27 days ago.
 ## Working on it
 
 The buttons at the top do the same as [in the list](problems.md): take the
-problem, change its severity, suppress it, or note its ticket. **Close** is
-there only for triggers that allow closing by hand.
+problem, change its severity, suppress it, or note its ticket. **Open
+ticket** is there when Sentinel can open one in [Zoho Desk](zoho-desk.md).
+**Close** is there only for triggers that allow closing by hand.
 
 Write what you find under the timeline and press **Post**. You can still add
 comments and a ticket after the problem is over, so the next person sees how
-it was solved.
+it was solved. Tick **This fixed it** when it did: the ticket's report quotes
+it.
 
 You need the **Work on problems** permission for the host. Without it you
 can read the page, but the buttons are not there.

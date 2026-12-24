@@ -23,7 +23,9 @@ use super::status::{Direction, HostRef, SiteRef, folders, ids};
 use super::{ApiError, ApiJson, AppState};
 use crate::access::Permission;
 use crate::csv::Csv;
+use crate::help::ServiceRunbook;
 use crate::problems::{ActionRequest, ActionResult, ProblemError};
+use crate::tickets::TicketState;
 
 const DEFAULT_LIMIT: i64 = 50;
 const MAX_LIMIT: i64 = 500;
@@ -38,6 +40,8 @@ pub fn routes() -> Router<AppState> {
         .route("/{id}", get(read))
         .route("/{id}/events", get(events))
         .route("/{id}/symptoms", get(symptoms))
+        .route("/{id}/ticket", get(ticket))
+        .route("/{id}/runbook", get(runbook))
 }
 
 /// The file, beside the routes above.
@@ -62,7 +66,8 @@ pub fn comment_routes() -> Router<AppState> {
 pub struct ProblemParams {
     /// Text to find in the host, service, trigger, output and ticket.
     pub q: Option<String>,
-    /// `open` (default), `closed` or `all`.
+    /// `open` (default), `closed`, `all`, or `unfinished`: open ones and
+    /// those that need a fix note.
     pub state: Option<String>,
     /// Severities, comma-separated: `disaster`, `high`, `average`,
     /// `warning`, `information`.
@@ -90,7 +95,7 @@ pub struct ProblemParams {
     /// Closed ones only if they were open in the last this many hours.
     pub hours: Option<i32>,
     /// `severity` (default: open first, worst first, then the newest),
-    /// `opened`, `host` or `duration`.
+    /// `opened`, `host`, `duration` or `closed` (when it ended).
     pub sort: Option<String>,
     /// `asc` (default) or `desc`.
     #[param(inline)]
@@ -172,6 +177,11 @@ pub struct ProblemView {
     pub opened_in_downtime: bool,
     /// Its ticket at the service desk.
     pub ticket: Option<Ticket>,
+    /// It is over, but its ticket stays open until someone says what fixed
+    /// it: a comment with `fixed`.
+    pub needs_fix: bool,
+    /// What fixed it, as a person wrote (untrusted text).
+    pub fix: Option<String>,
     /// Comments people left.
     pub comments: i64,
     /// Its trigger allows closing it by hand.
@@ -295,6 +305,8 @@ impl From<Row> for ProblemView {
                 number,
                 url: r.ticket_url,
             }),
+            needs_fix: r.needs_fix,
+            fix: r.fix,
             comments: r.comments,
             manual_close: r.manual_close,
         }
@@ -369,10 +381,10 @@ async fn chosen_hosts(conn: &mut PgConnection, p: &ProblemParams) -> Result<Opti
 impl ProblemParams {
     fn open(&self) -> Result<Option<bool>, ApiError> {
         match self.state.as_deref() {
-            None | Some("" | "open") => Ok(Some(true)),
+            None | Some("" | "open" | "unfinished") => Ok(Some(true)),
             Some("closed") => Ok(Some(false)),
             Some("all") => Ok(None),
-            Some(_) => Err(bad("state must be open, closed or all.")),
+            Some(_) => Err(bad("state must be open, closed, all or unfinished.")),
         }
     }
 
@@ -394,7 +406,7 @@ impl ProblemParams {
         match &self.sort {
             None => Ok(Sort::Severity),
             Some(s) => serde_json::from_value(Value::String(s.clone()))
-                .map_err(|_| bad("sort must be one of severity, opened, host, duration.")),
+                .map_err(|_| bad("sort must be one of severity, opened, host, duration, closed.")),
         }
     }
 
@@ -425,6 +437,7 @@ async fn find(
         folder_id: p.folder_id,
         search: p.q.as_deref(),
         open,
+        or_needs_fix: p.state.as_deref() == Some("unfinished"),
         severities: severities.as_deref(),
         hosts: hosts.as_deref(),
         service_id: p.service_id,
@@ -559,6 +572,29 @@ pub async fn read(
     Ok(Json(one(&mut conn, &caller, id).await?.into()))
 }
 
+/// The Help article that says what to do about a problem: the service's
+/// own, or the one for its host.
+#[utoipa::path(
+    get, path = "/api/v2/problems/{id}/runbook", tag = "problems",
+    params(("id" = i64, Path, description = "Problem id")),
+    responses(
+        (status = 200, description = "The article, if there is one", body = ServiceRunbook),
+        (status = 404, description = "No such problem", body = super::ErrorBody),
+    )
+)]
+pub async fn runbook(
+    State(state): State<AppState>,
+    caller: Caller,
+    Path(id): Path<i64>,
+) -> Result<Json<ServiceRunbook>, ApiError> {
+    let mut conn = state.store.pool().acquire().await.map_err(ApiError::internal)?;
+    let p = one(&mut conn, &caller, id).await?;
+    crate::help::runbook(&mut conn, p.host_id, p.service_id)
+        .await
+        .map(Json)
+        .map_err(ApiError::internal)
+}
+
 /// What happened to a problem, oldest first (at most 1,000 entries).
 #[utoipa::path(
     get, path = "/api/v2/problems/{id}/events", tag = "problems",
@@ -590,6 +626,27 @@ pub async fn events(
             })
             .collect(),
     ))
+}
+
+/// The ticket that Sentinel opened for a problem, as the service desk had it
+/// a few minutes ago at most, and whether Sentinel could open one.
+#[utoipa::path(
+    get, path = "/api/v2/problems/{id}/ticket", tag = "problems",
+    params(("id" = i64, Path, description = "Problem id")),
+    responses(
+        (status = 200, description = "The ticket", body = TicketState),
+        (status = 404, description = "No such problem", body = super::ErrorBody),
+    )
+)]
+pub async fn ticket(
+    State(state): State<AppState>,
+    caller: Caller,
+    Path(id): Path<i64>,
+) -> Result<Json<TicketState>, ApiError> {
+    let mut conn = state.store.pool().acquire().await.map_err(ApiError::internal)?;
+    one(&mut conn, &caller, id).await?;
+    let ticket = crate::tickets::of_problem(&mut conn, id).await;
+    ticket.map(Json).map_err(ApiError::internal)
 }
 
 /// What a problem causes: open problems on hosts that are down or cut off

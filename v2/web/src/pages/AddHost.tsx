@@ -8,6 +8,7 @@ import { WHATS, fitting, mainOf, proposedName, targetOf, type What } from '../ad
 import { api, ApiError } from '../api/client'
 import { fieldError } from '../api/field-error'
 import { PageHeader } from '../app/PageHeader'
+import { can, useMe } from '../auth/session'
 import { FormError } from '../feedback/FormError'
 import { UnsavedGuard } from '../feedback/UnsavedGuard'
 import type { CheckMode, Host } from '../host/host'
@@ -36,6 +37,7 @@ function hrefOf(params: URLSearchParams, what?: What): string {
 }
 
 function Choose() {
+  const me = useMe()
   const [params] = useSearchParams()
   return (
     <div className="grid gap-5">
@@ -59,6 +61,15 @@ function Choose() {
         </Link>{' '}
         and add a service there. To copy a host, open it and choose More, then Clone.
       </p>
+      {can(me, 'settings.manage') && (
+        <p className="text-sm text-muted">
+          Coming from Nagios?{' '}
+          <Link to="/config/nagios" className="text-brand hover:underline">
+            Import its hosts and checks
+          </Link>
+          .
+        </p>
+      )}
     </div>
   )
 }
@@ -259,7 +270,7 @@ function AddForm({ what }: { what: What }) {
                     label={g.name}
                     value={tags[g.id] ?? ''}
                     onChange={(e) => setTags({ ...tags, [g.id]: e.target.value })}
-                    options={[{ value: '', label: 'From its folder, or automatic' }, ...g.choices.map((c) => ({ value: String(c.id), label: c.name }))]}
+                    options={[{ value: '', label: 'Folder or automatic' }, ...g.choices.map((c) => ({ value: String(c.id), label: c.name }))]}
                   />
                 ))}
               </div>

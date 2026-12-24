@@ -49,6 +49,8 @@ export function Tabs<K extends string>({ items, value, onChange, children, label
               ref={(el) => {
                 refs.current[i] = el
               }}
+              // Not "submit": tabs can stand in a form.
+              type="button"
               role="tab"
               id={`${base}-tab-${t.key}`}
               aria-selected={selected}

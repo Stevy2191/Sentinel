@@ -122,6 +122,7 @@ pub fn merge(mut group: Vec<Outgoing>) -> Option<Outgoing> {
         severity: worst.or(first.severity),
         links: list.unwrap_or_else(|| Value::Array(Vec::new())),
         macros: json!({"SERVER.NAME": server, "ALERT.WHY": why}),
+        acknowledged: false,
         attempts,
         ..first
     })
@@ -150,6 +151,7 @@ mod tests {
             severity: Some(level.to_owned()),
             links: json!([{"label": "Open the problem", "url": format!("https://monitor.example.org/problems/{id}")}]),
             macros: json!({"SERVER.NAME": "Sentinel", "HOST.PLACE": "HQ", "EVENT.DURATION": "5 minutes"}),
+            acknowledged: false,
             attempts: 1,
         }
     }

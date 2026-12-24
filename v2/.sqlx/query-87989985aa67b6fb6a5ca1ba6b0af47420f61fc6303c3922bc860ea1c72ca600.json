@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE users SET display_name = $2, updated_at = now(),\n                          email = (SELECT $3::text WHERE NOT EXISTS (\n                              SELECT 1 FROM users o WHERE lower(o.email) = lower($3) AND o.id <> $1))\n         WHERE id = $1 AND (display_name, email) IS DISTINCT FROM ($2, $3)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "87989985aa67b6fb6a5ca1ba6b0af47420f61fc6303c3922bc860ea1c72ca600"
+}

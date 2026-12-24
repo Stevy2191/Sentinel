@@ -6,8 +6,8 @@ import { WORST_FIRST, useOpenCounts } from './problems'
 const SHOWN = WORST_FIRST.filter((s) => s.value !== 'information')
 const isBad = (severity: string) => severity === 'disaster' || severity === 'high'
 
-/** In the top bar: how many problems are open, by severity. Not there when
- * nothing is wrong. */
+/** In the top bar: how many problems are open, by severity, planned work left
+ * out. Not there when nothing is wrong. */
 export function OpenCounts() {
   const counts = useOpenCounts().data
   const parts = SHOWN.flatMap((s) => {

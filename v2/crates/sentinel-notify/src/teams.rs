@@ -47,7 +47,7 @@ pub async fn send(out: &Outbound, settings: &Settings, message: &Message) -> Res
 fn body(m: &Message) -> Value {
     let color = match (m.kind, m.severity) {
         (Kind::Recovery, _) => "Good",
-        (Kind::Update | Kind::Test, _) => "Accent",
+        (Kind::Acknowledged | Kind::Update | Kind::Test, _) => "Accent",
         (_, Severity::High | Severity::Disaster) => "Attention",
         (_, Severity::Average | Severity::Warning) => "Warning",
         (_, Severity::Info) => "Default",

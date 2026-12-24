@@ -8,7 +8,7 @@ use std::time::Duration;
 use reqwest::dns::{Addrs, Name, Resolve, Resolving};
 use sentinel_notify::{Outbound, Severity};
 use sentinel_tickets::zoho::{self, Change, NewState, Servers, ZohoDesk};
-use sentinel_tickets::{NewTicket, Retry, Route, SendError, State};
+use sentinel_tickets::{Field, NewTicket, Retry, Route, SendError, State};
 use serde_json::{Value, json};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
@@ -165,6 +165,12 @@ fn new_ticket() -> NewTicket {
         route: Route {
             department: "11".to_owned(),
             assignee: Some("55".to_owned()),
+            fields: [("category", "Network"), ("cf_type", "Incident")]
+                .map(|(id, value)| Field {
+                    id: id.to_owned(),
+                    value: value.to_owned(),
+                })
+                .to_vec(),
         },
     }
 }
@@ -191,9 +197,11 @@ async fn a_ticket_from_open_to_closed() -> Fallible {
         ("9001", "101", State::Open)
     );
     assert_eq!(t.url.as_deref(), Some("https://desk.example.org/tickets/9001"));
-    desk.comment("9001", "Acknowledged by Alex <b>").await?;
+    let link = "https://sentinel.example.org/problems/1";
+    desk.comment("9001", "\"Fixed\" by Alex <b>\nand Dana", Some(link))
+        .await?;
     let closed = Change {
-        resolution: Some("Back up after 12 min".to_owned()),
+        resolution: Some("Back up after 12 min.\n\nNew <power> \"supply\" & cable".to_owned()),
         state: Some(NewState::Closed),
         ..Change::default()
     };
@@ -231,15 +239,21 @@ async fn a_ticket_from_open_to_closed() -> Fallible {
         json!({
             "subject": "[Sentinel test] core-sw-01 is down",
             "description": "Since 14:05<br>Name: &lt;b&gt;uplink&lt;/b&gt;<br><br><a href=\"https://sentinel.example.org/problems/1\">https://sentinel.example.org/problems/1</a>",
-            "departmentId": "11", "assigneeId": "55", "priority": "High", "status": "Open",
+            "departmentId": "11", "assigneeId": "55", "category": "Network",
+            "cf": { "cf_type": "Incident" }, "priority": "High", "status": "Open",
             "contact": { "lastName": "Sentinel", "email": "sentinel@example.org" },
         })
     );
-    assert_eq!(seen[2].json()["contentType"], "plainText");
+    assert_eq!(seen[2].json()["contentType"], "html");
+    assert_eq!(
+        seen[2].json()["content"],
+        format!("\"Fixed\" by Alex &lt;b&gt;<br>and Dana<br><br><a href=\"{link}\">{link}</a>")
+    );
     assert_eq!(seen[2].json()["isPublic"], false);
     assert_eq!(
         seen[3].json(),
-        json!({ "status": "Closed", "resolution": "Back up after 12 min" })
+        json!({ "status": "Closed", "resolution": "Back up after 12 min.\n\nNew <power> \"supply\" & cable" }),
+        "text with line breaks, not HTML"
     );
     Ok(())
 }
@@ -264,9 +278,9 @@ async fn an_expired_token_is_replaced_once() -> Fallible {
         fake.lines()?,
         [
             TOKEN,
-            "GET /api/v1/tickets/9001",
+            "GET /api/v1/tickets/9001?include=assignee",
             TOKEN,
-            "GET /api/v1/tickets/9001"
+            "GET /api/v1/tickets/9001?include=assignee"
         ]
     );
     assert!(seen[3].head.contains("access-1-token"));
@@ -403,7 +417,7 @@ async fn refusals_are_explained_and_ids_checked() -> Fallible {
             "422 No",
             r#"{"errorCode":"INVALID_DATA","message":"The data is invalid","errors":[{"fieldName":"/departmentId","errorType":"invalid"}]}"#.to_owned(),
         ),
-        "GET /api/v1/tickets/1" => ("403 No", r#"{"errorCode":"SCOPE_MISMATCH","message":"x"}"#.to_owned()),
+        "GET /api/v1/tickets/1?include=assignee" => ("403 No", r#"{"errorCode":"SCOPE_MISMATCH","message":"x"}"#.to_owned()),
         _ => ("429 Slow", r#"{"errorCode":"THRESHOLD_EXCEEDED","message":"Too many"}"#.to_owned()),
     })
     .await?;
@@ -420,5 +434,116 @@ async fn refusals_are_explained_and_ids_checked() -> Fallible {
     let e = error(desk.get("1/../../agents").await)?;
     assert_eq!(e.retry, Retry::No);
     assert_eq!(fake.seen()?.len(), before);
+    Ok(())
+}
+
+#[tokio::test]
+async fn comments_come_oldest_first_as_plain_text() -> Fallible {
+    let fake = Fake::start(|r, n| match r.line.as_str() {
+        TOKEN => token(n),
+        "GET /api/v1/tickets/9001/comments?sortBy=-commentedTime&include=plainText&limit=100" => (
+            "200 OK",
+            json!({ "data": [
+                { "id": "2", "content": "<div>New <b>power</b> supply</div>", "contentType": "html",
+                  "commenter": { "firstName": "Dana", "lastName": "Lee" } },
+                { "id": "1", "content": "On my way", "contentType": "plainText",
+                  "commenter": { "firstName": "Alex", "lastName": "Morgan" } },
+            ] })
+            .to_string(),
+        ),
+        _ => ("404 No", String::new()),
+    })
+    .await?;
+    let all = fake.desk()?.comments("9001").await?;
+    let texts: Vec<_> = all.iter().map(|c| (c.author.as_str(), c.text.as_str())).collect();
+    assert_eq!(
+        texts,
+        [("Alex Morgan", "On my way"), ("Dana Lee", "New power supply")]
+    );
+    Ok(())
+}
+
+/// A ticket with custom fields: by id, and by the name people see.
+fn filed(layout: &str, [area, kind, note]: [Option<&str>; 3]) -> Value {
+    json!({
+        "id": "1", "layoutId": layout, "category": null,
+        // Longer together than the 64 KiB read from most systems.
+        "description": "x".repeat(2000),
+        "cf": { "cf_area_1": area, "cf_kind": kind, "cf_note": note, "cf_when": "2027-03-02", "cf_unused": null },
+        "customFields": { "Main Area": area, "Kind": kind, "Note": note, "When": "2027-03-02", "Unused": null },
+    })
+}
+
+#[tokio::test]
+async fn fields_and_values_come_from_recent_tickets() -> Fallible {
+    let fake = Fake::start(|r, n| {
+        let rows: Vec<Value> = match r.line.as_str() {
+            TOKEN => return token(n),
+            l if l.contains("&from=0&") => (0..100)
+                .map(|i| match i {
+                    0 => filed("8", [Some("Other layout"), Some("Other layout"), None]),
+                    1 => filed("7", [Some("Hardware"), None, Some("once")]),
+                    2..50 => filed("7", [Some("Network"), Some("Wired"), None]),
+                    _ => filed("7", [None, None, None]),
+                })
+                .collect(),
+            // Asked for by name, so without the names people see.
+            _ => vec![json!({ "id": "2", "layoutId": "7", "cf": { "cf_area_1": "Hardware", "cf_kind": "Printer" } })],
+        };
+        ("200 OK", json!({ "data": rows }).to_string())
+    })
+    .await?;
+    let found = fake.desk()?.used_fields("11").await?;
+    let names: Vec<(&str, &str)> = found
+        .fields
+        .iter()
+        .map(|f| (f.id.as_str(), f.name.as_str()))
+        .collect();
+    assert_eq!(
+        names,
+        [
+            ("cf_area_1", "Main Area"),
+            ("cf_kind", "Kind"),
+            ("category", "Category")
+        ],
+        "no notes, dates or empty ones"
+    );
+    assert_eq!(
+        found.used,
+        [
+            ["Network", "Wired", ""],
+            ["Hardware", "", ""],
+            ["Hardware", "Printer", ""]
+        ]
+    );
+    let lines = fake.lines()?;
+    assert_eq!(lines.len(), 3, "a short page is the last: {lines:?}");
+    assert!(
+        lines[2].contains("&from=100&") && lines[2].contains("cf_area_1"),
+        "{lines:?}"
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn an_answer_that_is_cut_off_is_not_an_empty_one() -> Fallible {
+    let fake = Fake::start(|r, n| match r.line.as_str() {
+        TOKEN => token(n),
+        _ => ("200 OK", "{\"data\": [{\"id\": \"1".to_owned()),
+    })
+    .await?;
+    let e = error(fake.desk()?.departments().await)?;
+    assert!(e.message.contains("unexpected answer"), "{e:?}");
+    Ok(())
+}
+
+#[tokio::test]
+async fn only_fields_for_sorting_are_filled_in() -> Fallible {
+    let fake = Fake::start(|_, n| token(n)).await?;
+    let mut new = new_ticket();
+    new.route.fields[0].id = "status".to_owned();
+    let e = error(fake.desk()?.open(&new).await)?;
+    assert!(e.message.contains("not a field"), "{e:?}");
+    assert_eq!(fake.lines()?.len(), 0);
     Ok(())
 }

@@ -11,14 +11,18 @@
 pub mod alerts;
 pub mod audit;
 pub mod auth;
+pub mod changes;
 pub mod downtimes;
 pub mod error;
 pub mod folders;
+pub mod help;
 pub mod history;
 pub mod host_groups;
 pub mod hosts;
 pub mod links;
 pub mod live;
+pub mod microsoft;
+pub mod nagios;
 pub mod overview;
 pub mod passkeys;
 pub mod problems;
@@ -34,13 +38,16 @@ pub mod status;
 pub mod surveillance;
 pub mod system;
 pub mod tags;
+pub mod tickets;
 pub mod time_periods;
 pub mod tokens;
 pub mod tools;
 pub mod triggers;
 pub mod user_groups;
 pub mod users;
+pub mod versions;
 pub mod views;
+pub mod webhooks;
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -95,6 +102,19 @@ pub struct AppState {
     paths(
         health,
         auth::sign_in,
+        nagios::preview,
+        nagios::import,
+        nagios::compare,
+        microsoft::options,
+        microsoft::setup,
+        microsoft::sign_in,
+        microsoft::confirm,
+        microsoft::test,
+        microsoft::finish,
+        microsoft::groups,
+        microsoft::add_group,
+        microsoft::change_group,
+        microsoft::remove_group,
         auth::sign_out,
         auth::sign_out_everywhere,
         auth::me,
@@ -126,6 +146,14 @@ pub struct AppState {
         links::invitation_accept,
         links::acknowledge_check,
         links::acknowledge,
+        help::list,
+        help::read,
+        help::create,
+        help::update,
+        help::remove,
+        help::preview,
+        help::add_image,
+        help::image,
         live::live,
         history::state_changes,
         history::problems,
@@ -139,6 +167,14 @@ pub struct AppState {
         status::services_csv,
         status::host_graph,
         status::service_graph,
+        changes::list,
+        changes::preview,
+        changes::activate,
+        changes::discard,
+        versions::list,
+        versions::document,
+        versions::preview,
+        versions::restore,
         views::list,
         views::save,
         views::remove,
@@ -175,6 +211,7 @@ pub struct AppState {
         services::new_push_token,
         system::read,
         system::history,
+        system::heartbeat,
         overview::read,
         surveillance::read,
         problems::list,
@@ -183,8 +220,11 @@ pub struct AppState {
         problems::events,
         problems::act,
         problems::symptoms,
+        problems::runbook,
         hosts::set_alerts,
         services::dependencies,
+        services::runbook,
+        services::set_runbook,
         services::set_dependencies,
         hosts::relatives,
         hosts::set_relatives,
@@ -216,6 +256,25 @@ pub struct AppState {
         alerts::log,
         alerts::log_csv,
         alerts::problem_alerts,
+        tickets::read,
+        tickets::connect,
+        tickets::save,
+        tickets::disconnect,
+        tickets::test,
+        tickets::organizations,
+        tickets::departments,
+        tickets::people,
+        tickets::fields,
+        problems::ticket,
+        webhooks::list,
+        webhooks::read,
+        webhooks::create,
+        webhooks::update,
+        webhooks::remove,
+        webhooks::renew_key,
+        webhooks::test,
+        webhooks::deliveries,
+        webhooks::resend,
         time_periods::list,
         time_periods::create,
         time_periods::update,
@@ -315,6 +374,20 @@ pub struct AppState {
         Health,
         HealthState,
         auth::SignInRequest,
+        auth::MfaView,
+        nagios::ImportRunRequest,
+        crate::nagios::ImportRequest,
+        crate::nagios::PlanView,
+        crate::nagios::compare::CompareRequest,
+        crate::nagios::compare::CompareView,
+        microsoft::SignInOptions,
+        microsoft::MicrosoftSetup,
+        microsoft::TripView,
+        microsoft::FinishRequest,
+        microsoft::FinishView,
+        microsoft::MicrosoftTest,
+        microsoft::MicrosoftGroupView,
+        microsoft::MicrosoftGroupRequest,
         auth::SessionView,
         auth::MeView,
         auth::AccessView,
@@ -352,6 +425,7 @@ pub struct AppState {
         crate::services::PushInfo,
         crate::services::PushToken,
         crate::health::SystemHealth,
+        crate::heartbeat::Heartbeat,
         crate::health::Monitored,
         crate::health::PollLag,
         crate::health::Intake,
@@ -393,9 +467,54 @@ pub struct AppState {
         alerts::LogEntry,
         alerts::LogPage,
         crate::alerts::ProblemAlerts,
+        changes::WaitingView,
+        changes::WaitingChange,
+        changes::SettingBecomes,
+        changes::HostBecomes,
+        changes::PendingPlan,
+        changes::PreviewRequest,
+        changes::ActivateRequest,
+        error::HeldBody,
+        crate::versions::VersionView,
+        crate::versions::RestorePlan,
+        crate::versions::ConfigChange,
+        crate::versions::Kept,
+        crate::versions::Part,
+        crate::versions::Happened,
+        versions::RestoreRequest,
+        crate::help::ArticleInput,
+        crate::help::ArticleSource,
+        crate::help::ArticleView,
+        crate::help::Runbook,
+        crate::help::ServiceRunbook,
+        crate::markdown::Section,
+        help::ArticlePreviewRequest,
+        help::ArticlePreview,
+        help::ImageRequest,
+        help::ImageAdded,
+        services::RunbookRequest,
         crate::alerts::ack::AckView,
         crate::alerts::ack::AckProblem,
         crate::alerts::EscalationView,
+        crate::tickets::Choice,
+        crate::tickets::FieldValue,
+        crate::tickets::UsedFields,
+        crate::tickets::Place,
+        crate::tickets::Routing,
+        crate::tickets::DeskSettings,
+        crate::tickets::DeskInput,
+        crate::tickets::DeskView,
+        crate::tickets::ConnectInput,
+        crate::tickets::TestInput,
+        crate::tickets::TestTicket,
+        crate::tickets::ProblemTicket,
+        crate::tickets::TicketState,
+        crate::alerts::actions::OpenTicket,
+        crate::webhooks::WebhookInput,
+        crate::webhooks::HeaderInput,
+        crate::webhooks::WebhookView,
+        crate::webhooks::WebhookKey,
+        crate::webhooks::DeliveryView,
         crate::alerts::StepView,
         crate::alerts::channels::ChannelInput,
         crate::alerts::channels::ChannelDetail,
@@ -553,10 +672,16 @@ pub struct AppState {
         (name = "problems", description = "Problems across hosts: find them, follow them, work on them"),
         (name = "downtimes", description = "Scheduled downtime: checks go on, nobody is told"),
         (name = "alerts", description = "Who is told of a problem, how, and every message sent"),
+        (name = "ticketing", description = "Tickets at the service desk"),
+        (name = "webhooks", description = "Problems and changes sent to other systems"),
         (name = "time-periods", description = "Named hours, such as business hours"),
         (name = "user-groups", description = "People alerts go to together"),
+        (name = "nagios", description = "Bring over a Nagios setup"),
         (name = "push", description = "Pings from cron jobs, backups and scripts to their push checks (no sign-in: the URL token is the credential)"),
         (name = "setup", description = "First-run setup"),
+        (name = "help", description = "Your own Help articles and their pictures"),
+        (name = "pending changes", description = "Changes that wait to be looked at and activated together. Send `x-sentinel-review: 1` with a change of folders, rules, tag groups, host groups, time periods, alerting or several hosts at once to have it wait; the answer is then 202 with `{\"held\": id}`. An administrator can make all of them wait."),
+        (name = "config versions", description = "Earlier versions of the configuration, and going back to one"),
         (name = "users", description = "Users, roles, site scopes and invitations"),
         (name = "tokens", description = "API tokens for scripts"),
         (name = "tags", description = "Tag groups, host and folder tags, Needs a look, labels"),
@@ -593,7 +718,10 @@ pub fn routes() -> Router<AppState> {
         .route("/overview", get(overview::read))
         .route("/surveillance", get(surveillance::read))
         .merge(alerts::routes())
+        .nest("/ticketing", tickets::routes())
+        .merge(webhooks::routes())
         .nest("/problems", problems::routes())
+        .nest("/help", help::routes())
         .nest("/acknowledge", links::acknowledge_routes())
         .nest("/time-periods", time_periods::routes())
         .nest("/user-groups", user_groups::routes())
@@ -607,8 +735,11 @@ pub fn routes() -> Router<AppState> {
         .nest("/push", push::routes())
         .nest("/setup", setup::routes())
         .nest("/live", live::routes())
+        .nest("/nagios", nagios::routes())
         .nest("/status", status::routes())
         .nest("/views", views::routes())
+        .nest("/config-versions", versions::routes())
+        .nest("/pending-changes", changes::routes())
         .nest("/users", users::user_routes())
         .nest("/roles", users::role_routes())
         .nest("/permissions", users::permission_routes())

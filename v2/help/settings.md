@@ -30,11 +30,18 @@ Needed for [invitations and forgotten passwords](invitations-and-password-reset.
    sender such as `Sentinel <sentinel@example.org>`.
 2. If the server wants a sign-in, add the user name and password. A saved
    password is never shown again; typing a new one replaces it.
-3. **Save**, then **Send a test…**. If the mail server refuses, its answer
-   is shown.
+3. **Save** at the top, then **Send a test email…** under the mail
+   settings. The button works once everything in the box is saved. If the
+   mail server refuses, its answer is shown.
 
 When you change the mail server or turn encryption off, Sentinel asks for
 the password again, so that a saved one is never sent to another server.
+
+## Who watches Sentinel?
+
+An address outside that Sentinel calls every minute while all is well, so
+that someone notices when this server goes down. See
+[Who watches Sentinel?](who-watches-sentinel.md).
 
 ## How long data is kept
 
@@ -50,6 +57,13 @@ Named hours that alerts use, such as Business hours. See
 
 The theme and jokes for everyone who has not picked their own in
 [Your profile](your-profile.md).
+
+**Living eye** lets the eye on the sign-in page burn, look around and
+react as people sign in: it shuts while a password is typed, for example,
+and turns red when it is wrong. The small
+one in the logo, at the top left of every page, moves a little too.
+Turned off, both stand still. It is apart
+from **Jokes**, so you can have either without the other.
 
 ## Advanced
 

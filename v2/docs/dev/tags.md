@@ -48,6 +48,10 @@ group default. Resolution runs in Rust over one snapshot (groups, choices,
 folders, folder tags, host tags); about 800 hosts is the target, so the
 group counts walk every visible host.
 
+`GET /status/hosts` (and its CSV) carries `tags`: only those from a host or
+folder, without hidden groups (`tags::set_by_people`), so the Hosts list
+does not fill up with defaults.
+
 ## Auto-fill (`tags::autofill`)
 
 Runs in the same transaction after a host is created, updated or moved,

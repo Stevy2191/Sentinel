@@ -1,7 +1,8 @@
 # Alerts
 
-Sentinel tells people about problems by email, and by Teams, Webex, ntfy,
-text message or webhook if you add an [alert channel](alert-channels.md).
+Sentinel tells people about problems by email, and by chat, push or text
+message if you add an [alert channel](alert-channels.md) such as Teams, Slack
+or ntfy.
 
 ## Turn them on
 
@@ -50,8 +51,8 @@ several problems came in one message, it is for all of them.
 
 ## Change the texts
 
-Each message has a subject and a text you can change, for every channel or
-for one. Macros such as `{HOST.NAME}` stand for the details:
+Each message has a subject and a text you can change in **Configure >
+Integrations**, under a channel: for every channel or for that one. Macros such as `{HOST.NAME}` stand for the details:
 
 | Macro | Stands for |
 | --- | --- |
@@ -59,7 +60,7 @@ for one. Macros such as `{HOST.NAME}` stand for the details:
 | `{EVENT.SEVERITY}`, `{EVENT.STARTED}`, `{EVENT.DURATION}` | Its severity, when it began, how long it has lasted |
 | `{HOST.NAME}`, `{HOST.IP}`, `{HOST.PLACE}`, `{SERVICE.NAME}` | Where it is |
 | `{ITEM.VALUE}` | What the check says |
-| `{EVENT.AFFECTED}` | How many other hosts it cuts off |
+| `{EVENT.AFFECTED}` | How many other hosts it cuts off, and the first ten by name |
 | `{USER.NAME}`, `{UPDATE.NOTE}` | Who acknowledged or commented, and what they wrote |
 | `{EVENT.CLOSE.NOTE}` | Why it closed, if there is a note |
 | `{EVENT.URL}`, `{EVENT.ID}` | Its page and its number |
@@ -125,13 +126,15 @@ person, or a channel such as Teams, some time after the problem began, once or r
 | 1 | at once, every 30 minutes | Network team |
 | 2 | after 60 minutes | the IT Director |
 
+A step can also open a ticket in [Zoho Desk](zoho-desk.md).
+
 Acknowledging a problem stops the steps, unless a step says to go on.
 
 A new or changed action looks at problems from then on, so a change never
 sets off messages about old ones. Turning an action off ends what it has
 under way. **Tell the team** can be changed and turned off, not deleted.
 
-Before you save an action you can **try it on a problem of the past**: it
+**Replay against a past problem** tries an action, also before you save it: it
 shows who would have been told, when, and what would have held it back.
 Nothing is sent. It uses the people, settings and severity of today.
 

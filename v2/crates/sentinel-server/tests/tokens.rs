@@ -366,12 +366,20 @@ async fn a_token_never_does_more_than_its_owner() -> Result<()> {
         StatusCode::CREATED
     );
 
-    // Ann becomes an Operator limited to the Annex: the token follows at once.
+    // Ann becomes an Operator limited to the Annex, and may use the API:
+    // the token follows at once.
+    let api = noc
+        .id(
+            "POST",
+            "/api/v2/roles",
+            json!({"name": "Scripts", "permissions": ["api.use"]}),
+        )
+        .await?;
     let r = noc
         .send(
             "PUT",
             &format!("/api/v2/users/{ann}/access"),
-            Some(json!({"role_id": 2, "scope": [annex]})),
+            Some(json!({"role_ids": [2, api], "scope": [annex]})),
         )
         .await?;
     assert_eq!(r.status, StatusCode::OK, "{}", r.body);
@@ -392,19 +400,24 @@ async fn a_token_never_does_more_than_its_owner() -> Result<()> {
         StatusCode::FORBIDDEN
     );
 
-    // A Viewer can only look: the token waits, reading included, until
-    // Ann's role lets her change something again.
-    for (role, status) in [(3, StatusCode::FORBIDDEN), (2, StatusCode::OK)] {
+    // Without it the token waits, reading included, whatever else Ann may
+    // do. With it, one who only looks may read by script.
+    for (roles, status) in [
+        (vec![2], StatusCode::FORBIDDEN),
+        (vec![3, api], StatusCode::OK),
+        (vec![3], StatusCode::FORBIDDEN),
+        (vec![2, api], StatusCode::OK),
+    ] {
         let r = noc
             .send(
                 "PUT",
                 &format!("/api/v2/users/{ann}/access"),
-                Some(json!({"role_id": role, "scope": [annex]})),
+                Some(json!({"role_ids": roles, "scope": [annex]})),
             )
             .await?;
         assert_eq!(r.status, StatusCode::OK, "{}", r.body);
         let r = s.send("GET", "/api/v2/hosts", None).await?;
-        assert_eq!(r.status, status, "role {role}: {}", r.body);
+        assert_eq!(r.status, status, "roles {roles:?}: {}", r.body);
     }
 
     // Must change password: refused until they do.
@@ -534,6 +547,10 @@ async fn people_manage_their_own_tokens_and_admins_everyones() -> Result<()> {
         .bind(op)
         .execute(state.store.pool())
         .await?;
+    // API access is off for Operators until someone turns it on.
+    sqlx::query("INSERT INTO role_grants (role_id, permissions, everywhere) VALUES (2, '{api.use}', true)")
+        .execute(state.store.pool())
+        .await?;
     let mut o = sign_in(&state, "operator").await?;
     let (o_token, _) = token(&mut o, "operator's", "admin").await?;
 
@@ -567,7 +584,7 @@ async fn people_manage_their_own_tokens_and_admins_everyones() -> Result<()> {
 }
 
 #[tokio::test]
-async fn people_who_can_only_look_have_no_tokens() -> Result<()> {
+async fn tokens_need_the_api_permission() -> Result<()> {
     let Some(db) = TestDb::migrated().await? else {
         return Ok(());
     };
@@ -576,22 +593,21 @@ async fn people_who_can_only_look_have_no_tokens() -> Result<()> {
     let me = noc.send("GET", "/api/v2/auth/me", None).await?;
     assert_eq!(me.body["access"]["tokens"], true, "{}", me.body);
 
-    // A Viewer, and someone who may also ping and read the audit log.
-    let auditor = noc
+    // An Operator, and someone who may do about everything else.
+    let lead = noc
         .id(
             "POST",
             "/api/v2/roles",
-            json!({"name": "Auditor", "permissions": ["tools.use", "audit.view"]}),
+            json!({"name": "Lead", "permissions": ["inventory.edit", "problems.act", "users.manage", "settings.manage"]}),
         )
         .await?;
-    account(&state, "viewer").await?;
-    let id = account(&state, "auditor").await?;
-    sqlx::query("UPDATE user_roles SET role_id = $2 WHERE user_id = $1")
-        .bind(id)
-        .bind(auditor)
-        .execute(state.store.pool())
-        .await?;
-    for name in ["viewer", "auditor"] {
+    for (name, role) in [("viewer", 3), ("operator", 2), ("lead", lead)] {
+        let id = account(&state, name).await?;
+        sqlx::query("UPDATE user_roles SET role_id = $2 WHERE user_id = $1")
+            .bind(id)
+            .bind(role)
+            .execute(state.store.pool())
+            .await?;
         let mut c = sign_in(&state, name).await?;
         let me = c.send("GET", "/api/v2/auth/me", None).await?;
         assert_eq!(me.body["access"]["tokens"], false, "{}", me.body);

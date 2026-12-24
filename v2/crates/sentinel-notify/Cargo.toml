@@ -1,6 +1,6 @@
 [package]
 name = "sentinel-notify"
-description = "Sentinel 2 alert channels: Teams, Webex, ntfy, SMS by email gateway, webhook"
+description = "Sentinel 2 alert channels: chats, push, text messages, alarm services, webhook"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -8,10 +8,13 @@ repository.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+base64.workspace = true
+hmac.workspace = true
 reqwest.workspace = true
 secrecy.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+sha2.workspace = true
 thiserror.workspace = true
 
 [dev-dependencies]

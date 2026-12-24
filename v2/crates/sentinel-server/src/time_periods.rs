@@ -10,7 +10,7 @@ use sentinel_store::time_periods::{self as store, Fields, NAME_TAKEN, TimePeriod
 use sentinel_store::{Store, StoreError, folders};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use sqlx::PgConnection;
+use sqlx::{Connection as _, PgConnection};
 use utoipa::ToSchema;
 
 use crate::alerts::actions::{self, Uses};
@@ -66,7 +66,7 @@ pub struct Special {
 }
 
 /// What people set.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize, ToSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 pub struct TimePeriodInput {
     /// Name (1 to 64 characters; unique, any case).
     pub name: String,
@@ -184,7 +184,7 @@ pub(crate) fn is_time(s: &str, end: bool) -> bool {
 const TIMES: &str = "Enter times as HH:MM.";
 
 /// Trims and checks what does not need the database. Pure.
-fn check(p: &TimePeriodInput) -> Result<TimePeriodInput, TimePeriodError> {
+pub(crate) fn check(p: &TimePeriodInput) -> Result<TimePeriodInput, TimePeriodError> {
     let mut p = p.clone();
     p.name = p.name.trim().to_owned();
     p.description = p.description.trim().to_owned();
@@ -288,8 +288,21 @@ impl TimePeriods<'_> {
         actor: &Actor,
         origin: &Origin,
     ) -> Result<TimePeriodView, TimePeriodError> {
+        let mut conn = self.store.pool().acquire().await?;
+        self.save_in(&mut conn, id, input, actor, origin).await
+    }
+
+    /// [`Self::save`] on this connection, as part of its transaction if it has one.
+    pub(crate) async fn save_in(
+        &self,
+        conn: &mut PgConnection,
+        id: Option<i64>,
+        input: &TimePeriodInput,
+        actor: &Actor,
+        origin: &Origin,
+    ) -> Result<TimePeriodView, TimePeriodError> {
         let p = check(input)?;
-        let mut tx = self.store.pool().begin().await?;
+        let mut tx = conn.begin().await?;
         let all = self.all(&mut tx).await?;
         let was = match id {
             None => None,
@@ -362,7 +375,19 @@ impl TimePeriods<'_> {
 
     /// Deletes one nothing refers to.
     pub async fn delete(&self, id: i64, actor: &Actor, origin: &Origin) -> Result<(), TimePeriodError> {
-        let mut tx = self.store.pool().begin().await?;
+        let mut conn = self.store.pool().acquire().await?;
+        self.delete_in(&mut conn, id, actor, origin).await
+    }
+
+    /// [`Self::delete`] on this connection, as part of its transaction if it has one.
+    pub(crate) async fn delete_in(
+        &self,
+        conn: &mut PgConnection,
+        id: i64,
+        actor: &Actor,
+        origin: &Origin,
+    ) -> Result<(), TimePeriodError> {
+        let mut tx = conn.begin().await?;
         let all = self.all(&mut tx).await?;
         let was = all.iter().find(|x| x.id == id).ok_or(TimePeriodError::NotFound)?;
         if was.built_in.is_some() {

@@ -5,6 +5,7 @@ import { fieldError } from '../api/field-error'
 import { FormError } from '../feedback/FormError'
 import { fromZoned } from '../time/zoned'
 import { useTimeZone } from '../time/useTimeZone'
+import { useTicketState } from '../tickets/desk'
 import { Button, Checkbox, Field, Modal, Select, TextInput, cx, useToast } from '../ui'
 import { hoursFrom, QUIET_FOR, WORST_FIRST, skippedText, type ActionResult, type Problem, type ProblemAction } from './problems'
 
@@ -17,6 +18,7 @@ const TEXTS: Record<ProblemAction, { title: string; about?: string; button: stri
   suppress: { title: 'Suppress', about: 'Hides it from the list and tells nobody until then.', button: 'Suppress', done: 'suppressed', note: 'Note' },
   unsuppress: { title: 'Stop suppressing', button: 'Stop suppressing', done: 'back in the list', note: 'Note' },
   ticket: { title: 'Ticket for', button: 'Save', done: 'updated', note: 'Note' },
+  open_ticket: { title: 'Open a ticket for', button: 'Open ticket', done: 'on its way to the service desk', note: 'Note' },
 }
 const NEEDS_NOTE: ProblemAction[] = ['comment', 'severity']
 
@@ -38,18 +40,24 @@ export function ActionDialog({ action, ids, problem, name, onClose, onDone }: Ac
   const zone = useTimeZone()
   const [note, setNote] = useState('')
   const [sticky, setSticky] = useState(true)
+  const [stop, setStop] = useState(true)
   const [severity, setSeverity] = useState<string>(problem?.severity ?? 'warning')
   const [quiet, setQuiet] = useState('4')
   const [until, setUntil] = useState('')
   const [ticket, setTicket] = useState(problem?.ticket?.number ?? '')
   const [url, setUrl] = useState(problem?.ticket?.url ?? '')
+  const [fixed, setFixed] = useState(false)
+  const own = useTicketState(problem?.id ?? 0, action === 'ticket' && problem !== undefined).data?.ticket?.number
+  const leaves = own && ticket.trim().replace(/^[# ]+/, '') !== own
   const text = TEXTS[action]
   const needsNote = NEEDS_NOTE.includes(action)
 
   const more = (): object => {
     switch (action) {
       case 'acknowledge':
-        return { sticky }
+        return { sticky, stop_escalation: stop }
+      case 'comment':
+        return { fixed }
       case 'severity':
         return { severity }
       case 'suppress':
@@ -110,6 +118,7 @@ export function ActionDialog({ action, ids, problem, name, onClose, onDone }: Ac
           <>
             <TextInput label="Ticket" value={ticket} maxLength={100} onChange={(e) => setTicket(e.target.value)} help="Its number or name. Empty removes the ticket." error={error('ticket')} />
             <TextInput label="Link" type="url" value={url} maxLength={2000} placeholder="https://" onChange={(e) => setUrl(e.target.value)} error={error('url')} />
+            {leaves && <p className="text-sm text-warn">Sentinel then no longer updates or closes ticket {own}.</p>}
           </>
         )}
         <Field label={text.note} required={needsNote} error={error('note')}>
@@ -127,8 +136,12 @@ export function ActionDialog({ action, ids, problem, name, onClose, onDone }: Ac
             />
           )}
         </Field>
+        {action === 'comment' && <Checkbox label="This fixed it" checked={fixed} onChange={(e) => setFixed(e.target.checked)} />}
         {action === 'acknowledge' && (
-          <Checkbox label="Until the problem is over" checked={sticky} onChange={(e) => setSticky(e.target.checked)} help="Otherwise only until its state changes, such as from warning to critical." />
+          <>
+            <Checkbox label="Until the problem is over" checked={sticky} onChange={(e) => setSticky(e.target.checked)} help="Otherwise only until its state changes, such as from warning to critical." />
+            <Checkbox label="Stop further alerts" checked={stop} onChange={(e) => setStop(e.target.checked)} help="Otherwise repeats and later steps go on." />
+          </>
         )}
         <FormError error={save.error} shown={['note', 'severity', 'until', 'ticket', 'url']} />
       </form>

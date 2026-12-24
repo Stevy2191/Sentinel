@@ -86,7 +86,7 @@ Statuses: `todo`, `in progress (PR #n)`, `done`, `dropped (reason)`.
 | --- | --- | --- | --- |
 | A0 | Copy the phase 2 page designs from the canvas into `v2/docs/mockups/phase-2/`, with names scrubbed as in phase 1 | none | done |
 | A1 | Per-address sign-in limit (threat model findings 4 and 5): failed sign-ins per client address per 10 minutes, then 429 with Retry-After, before any hashing | none | done |
-| A2 | API access off by default: a new `api.use` permission; tokens of users without it are refused; existing admins keep it | none | todo |
+| A2 | API access off by default: a new `api.use` permission; tokens of users without it are refused; existing admins keep it | none | done |
 | A3 | Time periods: named periods (business hours, after hours, holidays) with weekly ranges, dates and a time zone; API, audit, `in_period(at)` helper; built-in "Always" and "Business hours" | none | done |
 | A5 | Sentinel server's own CPU, memory and disk (owner request, 2026-12-23): the self-monitoring sampler also reads the machine's CPU, memory, load and free disk (from `/proc` and the data folders, which works inside the container) and stores them as metrics on the "sentinel" host; System health gets CPU, Memory and Disk tiles with 24 h sparklines; the same numbers feed the Overview server health tiles (E3); default triggers warn at 80 % disk and are high at 90 % (and when the disk fills in under 7 days at the current rate), plus memory over 90 % for 10 minutes | none | done |
 | A4 | User groups: groups of users (Network team, Server team, Management) that actions and on-call target; API, audit; shown under Admin > Users and roles | none | done |
@@ -121,26 +121,26 @@ Statuses: `todo`, `in progress (PR #n)`, `done`, `dropped (reason)`.
 | D5 | Operations and escalation steps (from and to step, step length, stop when acknowledged); recovery and update operations; pause during downtime and for symptoms; database-driven escalation that survives restarts | D4, C4 | done |
 | D6 | Batching and storm guard: a digest per channel every N seconds (default 10); over X alerts in Y minutes collapses into one summary | D5 | done |
 | D7 | Test and replay: test a channel; replay an action against a past problem to see who would have been told, and when | D5 | done |
-| D8 | Channels, set 1: Microsoft Teams, Webex messaging, ntfy, email-to-text, generic webhook with a JSON template; settings, sealed secrets and test (see choice 1) | D2 | done, without a page (E6) |
-| D9 | Channels, set 2 (owner, 2026-12-24): Slack, SIGNL4 and SMS by Twilio and one or two other providers, then Pushover and Apprise (through an Apprise API server the admin runs), then Gotify and PagerDuty (see choice 1) | D8 | todo |
+| D8 | Channels, set 1: Microsoft Teams, Webex messaging, ntfy, email-to-text, generic webhook with a JSON template; settings, sealed secrets and test (see choice 1) | D2 | done |
+| D9 | Channels, set 2 (owner, 2026-12-24): Slack, Discord, SIGNL4, SMS by Twilio, Telnyx or Plivo, Pushover, Apprise (through an Apprise API server the admin runs), Gotify and PagerDuty (see choice 1) | D8 | done |
 | D10 | Acknowledge from the message: a signed, one-use, expiring ack link in email, Teams and Slack (with MFA if the session is old); Webex "ack" reply | D5, D8 | done for email, Webex and ntfy with a token. Without a sign-in, instead of "MFA if the session is old": the link can only acknowledge, once, within 24 hours. Shared channels (Teams, Slack) open the problem instead, since the link must say who; a Webex reply needs an address Webex can reach, so it waits |
-| D11 | Webhooks out: problem and change events to any URL, signed with HMAC, with retries and the delivery log | D1 | todo |
-| D12 | Self-monitoring alert: Sentinel pings an outside dead-man's switch (a URL you choose, such as healthchecks.io or your own) so someone notices when Sentinel itself goes down | D1 | todo |
-| D13 | Ticketing connector layer (vendor-neutral, ticket ids kept per problem), with Zoho Desk as the first connector (Zoho Desk API with OAuth): open one ticket per problem, route it to a department and assignee from host tags, update, close and reopen; assign, comment and close in Zoho Desk come back by webhook. PRISM follows in phase 8 on the same layer (owner, 2026-12-23) | D5 | in progress: the Zoho Desk client is ready (`sentinel-tickets`); settings, routing and the queue follow D5 |
+| D11 | Webhooks out: problem and change events to any URL, signed with HMAC, with retries and the delivery log | D1 | done |
+| D12 | Self-monitoring alert: Sentinel pings an outside dead-man's switch (a URL you choose, such as healthchecks.io or your own) so someone notices when Sentinel itself goes down | D1 | done |
+| D13 | Ticketing connector layer (vendor-neutral, ticket ids kept per problem), with Zoho Desk as the first connector (Zoho Desk API with OAuth): open one ticket per problem, route it to a department and assignee from host tags, update, close and reopen; assign, comment and close in Zoho Desk come back by webhook. PRISM follows in phase 8 on the same layer (owner, 2026-12-23) | D5 | done, and tried on a real desk. Categories and other fields are filled in on every ticket or by rule. High and Disaster tickets wait for a person to say what fixed it (owner, 2026-12-24). Sentinel asks Zoho every few minutes instead of a webhook, so Zoho need not reach it; an assignment there shows on the problem but does not acknowledge it |
 
 ### E. Pages
 
 | ID | Task | Design | Needs | Status |
 | --- | --- | --- | --- | --- |
 | E1 | Problems page: fills the page height; columns include "Started" and "Times fired"; filters, saved views, bulk actions, live | Problems | B4 | done |
-| E2 | Problem detail: one layout with a type-specific chart and evidence, timeline, actions run, suppressed dependents, ack and comments, Quick actions (Check now, Ping, Traceroute), runbook link | Problem detail (switch down, disk full, uplink busy, HA failover) | E1, C3 | done but for alerts sent (D5), suppressed dependents (C3) and the runbook link (F4), each added with its task |
-| E3 | Overview, approved version: verdict banner with totals, full-width Active problems (capped, scrolls), Problems in the last 24 h, Noisiest in the last 7 days, Sentinel server health tiles (CPU, memory and disk from A5); Availability by category | Overview (Main) | E1, A5 | done (dots for alerts sent wait for D5) |
+| E2 | Problem detail: one layout with a type-specific chart and evidence, timeline, actions run, suppressed dependents, ack and comments, Quick actions (Check now, Ping, Traceroute), runbook link | Problem detail (switch down, disk full, uplink busy, HA failover) | E1, C3 | done |
+| E3 | Overview, approved version: verdict banner with totals, full-width Active problems (capped, scrolls), Problems in the last 24 h, Noisiest in the last 7 days, Sentinel server health tiles (CPU, memory and disk from A5); Availability by category. Since then the server health tiles made way for Planned downtime and Recently fixed (owner request, 2026-12-24); System health has them | Overview (Main) | E1, A5 | done |
 | E4 | Downtimes page: active, scheduled and recurring; calendar of past and upcoming downtime (also covers the "Change and maintenance calendar" Should row) | Downtimes | C2 | done |
-| E5 | Actions page: list, editor with conditions, steps and operations, plain-words summary, test and replay | Actions | D5, D7 | done but for replay (D7) |
-| E6 | Integrations > Alert channels: "Alerting: how messages reach people", channel setup and message template with live preview, test button | Integrations, Alert channels editor | D2, D8 | todo |
+| E5 | Actions page: list, editor with conditions, steps and operations, plain-words summary, test and replay | Actions | D5, D7 | done |
+| E6 | Integrations > Alert channels: "Alerting: how messages reach people", channel setup and message template with live preview, test button | Integrations, Alert channels editor | D2, D8 | done |
 | E7 | Media on the profile page and under Users and media; time periods and user groups editors | Profile, Users and roles | D3, A3, A4 | done |
 | E8 | Delivery log page: every send with action, step, channel, recipient, outcome and error | Delivery log | D1 | done |
-| E9 | Getting started: the "Set up alerts" step, and first-run setup step 4 (alerts) | First-run setup | D4, E6 | todo |
+| E9 | Getting started: the "Set up alerts" step, and first-run setup step 4 (alerts) | First-run setup | D4, E6 | done |
 | E10 | Surveillance (TV wall) dashboard, built in: sites or groups by category (Network, Servers, Power, Websites), worst state per cell; TV mode | Dashboards: Surveillance | E3 | done |
 | E11 | Keyboard: `a` acknowledge, `d` downtime, `c` comment, `j`/`k` to move in lists (Should) | none | E2 | done |
 
@@ -148,24 +148,24 @@ Statuses: `todo`, `in progress (PR #n)`, `done`, `dropped (reason)`.
 
 | ID | Task | Needs | Status |
 | --- | --- | --- | --- |
-| F1 | Sign in with Microsoft (Entra ID, OIDC with PKCE, state and nonce): the button shows only when configured; roles from Entra groups; MFA comes from Microsoft; local accounts keep working (see choice 4) | A1 | todo |
-| F2 | Config snapshots with rollback: every settings change is saved, and an admin can restore an earlier snapshot (MFA, audit); covers folders, rules, tags, actions and channels | D5 | todo |
-| F3 | Pending changes (Should): big edits (bulk, imports, rule changes) are staged, shown as a diff, then activated together; optional "review every change" mode, off by default | F2 | todo |
-| F4 | Your own Help articles: admins write Markdown runbooks with images (sanitized), private to the install and included in backups; runbook links from services, rules and profiles to a problem | E2 | todo |
+| F1 | Sign in with Microsoft (Entra ID, OIDC with PKCE, state and nonce): the button shows only when configured; roles from Entra groups; MFA comes from Microsoft; local accounts keep working (see choice 4) | A1 | done |
+| F2 | Config snapshots with rollback: every settings change is saved, and an admin can restore an earlier snapshot (MFA, audit); covers folders, rules, tags, actions and channels | D5 | done |
+| F3 | Pending changes (Should): big edits (bulk, imports, rule changes) are staged, shown as a diff, then activated together; optional "review every change" mode, off by default | F2 | done |
+| F4 | Your own Help articles: admins write Markdown runbooks with images (sanitized), private to the install and included in backups; runbook links from services, rules and profiles to a problem | E2 | done; profiles come with phase 3 |
 
 ### G. Nagios move
 
 | ID | Task | Needs | Status |
 | --- | --- | --- | --- |
-| G1 | Nagios import: parse a Nagios configuration (hosts, host groups, services, commands, contacts, time periods, dependencies); a review screen shows what mapped cleanly, what needs a decision and what didn't carry over, and nothing is saved until you confirm | C4, D4, A3 | todo |
-| G2 | Side-by-side run: for a set period, list every disagreement (Nagios alerted and Sentinel didn't, or the other way round) so Nagios can be retired with confidence (see choice 3) | G1, D5 | todo |
+| G1 | Nagios import: parse a Nagios configuration (hosts, host groups, services, commands, contacts, time periods, dependencies); a review screen shows what mapped cleanly, what needs a decision and what didn't carry over, and nothing is saved until you confirm | C4, D4, A3 | done |
+| G2 | Side-by-side run: for a set period, list every disagreement (Nagios alerted and Sentinel didn't, or the other way round) so Nagios can be retired with confidence (see choice 3) | G1, D5 | done |
 
 ### H. Finish
 
 | ID | Task | Needs | Status |
 | --- | --- | --- | --- |
-| H1 | Exit test: a synthetic core switch with 40 children; pulling its uplink sends exactly one alert listing the suppressed hosts; an unacknowledged problem escalates at 10 minutes; the alert storm guard holds at 500 problems in one minute | D6, C4 | todo |
-| H2 | Phase security review: update the threat model (channels, webhooks, ack links, Entra, Zoho Desk, script operations), `npm audit`, review sealed secrets | all | todo |
+| H1 | Exit test: a synthetic core switch with 40 children; pulling its uplink sends exactly one alert listing the suppressed hosts; an unacknowledged problem escalates at 10 minutes; the alert storm guard holds at 500 problems in one minute | D6, C4 | done: `tests/alerts.rs`, `a_pulled_uplink_is_one_alert_and_goes_up_after_ten_minutes` and `a_flood_arrives_as_a_few_messages` |
+| H2 | Phase security review: update the threat model (channels, webhooks, ack links, Entra, Zoho Desk, script operations), `npm audit`, review sealed secrets | all | done: `docs/dev/threat-model.md`, "H2 review results". Script operations were not built |
 | H3 | Owner sign-off: walk through every phase 2 page in the homelab; update the "Phases" line in `v2/CLAUDE.md` | H1, H2 | todo |
 
 ## Order and parallel work
@@ -199,7 +199,7 @@ builder, not text for the page: the owner wants pages without filler.
 | Surveillance dashboard | [surveillance.png](../mockups/phase-2/surveillance.png), [dashboards.png](../mockups/phase-2/dashboards.png) | tv-wall.md |
 | Sign in with Microsoft | [auth.png](../mockups/phase-2/auth.png), [login.png](../mockups/phase-2/login.png) | sign-in-with-microsoft.md |
 | First-run setup, step 4 | [setup.png](../mockups/phase-2/setup.png) | first-run-setup.md (update) |
-| Nagios import | Settings or Integrations (to be drawn, see choice 3) | moving-from-nagios.md |
+| Nagios import | Nagios import (from Add host) | moving-from-nagios.md |
 
 ## Should and Could items (after the Musts, if time allows)
 
@@ -213,11 +213,11 @@ but they can slip to phase 3 without blocking the exit test.
 Settled on 2026-12-23.
 
 1. **Alert channels:** email, Teams, Webex (messages and spaces, no calls),
-   ntfy, SMS by email gateway and webhook first (D8); then Slack, SIGNL4,
+   ntfy, SMS by email gateway and webhook first (D8); then Slack, Discord, SIGNL4,
    real SMS through more than one provider, Pushover, Apprise, Gotify and
    PagerDuty (D9). Every one is optional. US carriers are closing their email
    gateways, so those are not the answer for texts. Not Opsgenie, which shuts
-   down in April 2027. Discord, Telegram, Matrix and Signal are reached
+   down in April 2027. Telegram, Matrix and Signal are reached
    through Apprise (owner, 2026-12-24).
 2. **Phone calls:** later; they need a paid voice provider.
 3. **Nagios side by side:** read Nagios's `nagios.log`. Imported plugin
@@ -269,10 +269,21 @@ Settled on 2026-12-23.
 - **B5:** migration 0036, `docs/dev/problems.md`. Reports about the past must
   join `problem_hosts`, not `hosts`. Uptime needs the host itself, so it is
   only there for hosts that still exist.
-- **D13:** `docs/dev/ticketing.md`. The Zoho Desk client is ready
-  (`sentinel-tickets`); settings, the action step and what comes back from
-  the desk are still to do. The first tests against a real desk use subjects
-  that start with "[Sentinel test]".
+- **D13:** migration 0055, `docs/dev/ticketing.md`. The first tests against a
+  real desk use subjects that start with "[Sentinel test]". Tickets have a
+  table of their own, so phase 5 can open some that are not about a problem.
+- **F1:** migration 0040, `docs/dev/microsoft-sign-in.md`. Tested against a
+  stand-in; a try against a real test tenant is still to come. Access of
+  Microsoft accounts comes from `microsoft_groups` alone.
+- **A2:** no migration: administrators hold every permission, and no other
+  role gets `api.use` by itself. It replaces the earlier rule that anyone
+  who could change something could have tokens.
+- **G1:** migration 0050 (`nagios_links`: which host or service each Nagios
+  name became, for G2), crate `sentinel-nagios`, `docs/dev/nagios-import.md`.
+  SNMP checks and plugins are reported as waiting; add what phases 3 and 5
+  bring in `nagios/checks.rs`.
+- **G2:** no migration; the log is read and compared in one request, nothing
+  is kept. Rules in `docs/dev/nagios-import.md`.
 - **D2:** migration 0037. `notifications` has `kind`, `severity`, `links` and
   `macros` for the channels' `Message`; `why` is the macro `ALERT.WHY`.
   Texts: `GET/PUT/DELETE /alert-templates`, and `/preview` (E6).
@@ -285,3 +296,20 @@ Settled on 2026-12-23.
   `verify` are there for anything else that needs a signature (D11 uses the
   webhook's own secret instead). A channel for one person gets the link
   when `ack::is_private` allows it.
+- **F4:** migration 0060, `docs/dev/help.md`. Device profiles (phase 3) can
+  give a runbook through the inherited setting `help.runbook`.
+  Articles are not part of the versions of F2.
+- **F2:** migration 0061, `docs/dev/config-versions.md`. The document is the
+  format for config as code (phase 3). The `..._in` functions of folders,
+  rules, tags, host groups, time periods and alerting take a connection, so
+  F3 can do several changes in one transaction and try them out first.
+- **F3:** migration 0062, `docs/dev/pending-changes.md`. Something new that
+  should be able to wait needs an `Op` and one call of `hold` in its handler.
+  Rules and bulk edits use it; imports from Nagios have a review of their
+  own. Changes of a single host never wait, also not with "review every
+  change". Assistants (phase 6) leave their proposals here: what was not left
+  by a person needs the second step to activate.
+- **H2:** `docs/dev/threat-model.md`. Use `Caller::require_all_sites` for
+  whatever covers every site. A new endpoint without a sign-in fails
+  `tests/api.rs` until it is listed there. An action that opens something
+  for another person goes through `Roles::may_change`.

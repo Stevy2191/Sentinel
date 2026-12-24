@@ -9,6 +9,10 @@ never only in a chat.
 - **Current phase:** `v2/docs/plans/phase-2-problems-alerting.md` (task
   list; pick the next `todo` task, one task per PR, follow its "How to work
   this plan"). Phase 1 is in `phase-1-core-model.md`.
+- **Next phase:** `v2/docs/plans/phase-3-network-snmp.md` (a draft; build
+  nothing from it until the owner has tried phase 2 and approved it).
+- **Look ahead:** `v2/docs/plans/look-ahead.md` (what phases 4 to 9 need from
+  earlier ones; read it before writing or changing a phase plan).
 - **Page designs:** `v2/docs/mockups/phase-N/` (renders of the locked mockups).
 - **Spikes:** `v2/spikes/README.md` (findings on async-snmp, mib-rs, netflow_parser).
 - v1 (Go) lives in `backend/` and `frontend/` and has its own `CLAUDE.md` at the repo root.
@@ -89,6 +93,7 @@ Never run npm as root. Simulator for SNMP work: `deploy/snmpsim` (`SNMPSIM_VERSI
 | `crates/sentinel-server` | Central server (axum) |
 | `crates/sentinel-probes` | Network checks that measure (ICMP, TCP, HTTP, TLS certificates, DNS, domain expiry over RDAP/WHOIS); states are judged in `sentinel-server/src/probes.rs` (see `docs/dev/probes.md`) |
 | `crates/sentinel-notify` | Alert channels: Teams, Webex, ntfy, SMS by email gateway, webhook. Sends one message and says whether to retry; no database (see `docs/dev/alert-channels.md`) |
+| `crates/sentinel-nagios` | Reads Nagios configuration files (pure; see `docs/dev/nagios-import.md`) |
 | `crates/sentinel-tickets` | Ticketing connectors: Zoho Desk first (see `docs/dev/ticketing.md`) |
 | `crates/sentinel-state` | State engine: states, thresholds, soft/hard, flapping, stale, trigger expressions (pure; see `docs/dev/state-engine.md`, `docs/dev/triggers.md`) |
 | `crates/sentinel-store` | Database: sqlx pool, migration runner, queries (see `docs/dev/database.md`) |
@@ -109,9 +114,10 @@ Never run npm as root. Simulator for SNMP work: `deploy/snmpsim` (`SNMPSIM_VERSI
 - Component files export components only; hooks and helpers go in `.ts` files.
 - Status is never color alone: icon or word as well.
 - Logo: the "watchtower eye", a flaming eye with a small network in its pupil,
-  between two flared spires. `web/public/logo.svg` is the simple version (32 px
-  and under, browser tab), `web/public/logo-large.webp` the detailed one; the
+  between two flared spires. `web/public/logo.svg` is the simple version (browser
+  tab, 32 px and under), `web/public/logo-large.webp` the detailed one; the
   master is `docs/assets/sentinel-logo.svg`. Keep it our own drawing: no film art.
+  The moving eyes of the sign-in page and the sidebar are made from the master too (`web/scripts/watching-eye.mjs`).
   No `<use>` in the SVGs: dashboards such as Homarr strip it.
 
 ## Phases (short)

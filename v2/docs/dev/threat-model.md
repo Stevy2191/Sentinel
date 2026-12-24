@@ -1,6 +1,6 @@
-# Threat model (phase 1)
+# Threat model (phases 1 and 2)
 
-Task G3. Sentinel is a tier-0 system: it holds credentials for devices
+Tasks G3 (phase 1) and P2-H2 (phase 2). Sentinel is a tier-0 system: it holds credentials for devices
 and, from phase 8, may hold write access to switches. Anyone who takes it
 over can watch and later change the network. This page lists what we
 protect, who we defend against, where the trust boundaries are, what
@@ -14,6 +14,8 @@ gets its own section before it ships.
 | --- | --- | --- |
 | Secret key (`secrets.key`) | Secrets volume, mode 0600 in a 0700 folder, owned by the server user | Unseals every stored credential (HTTP sign-in passwords, header values, later SNMP/SSH) |
 | Sealed secrets | `services.config` and settings, AES-256-GCM with the key above | Device and site credentials |
+| Alert channel secrets | `alert_channels.secrets`, one sealed JSON object per channel | A token can post as Sentinel; a webhook address is a token itself |
+| Changes that wait for review | `pending_changes`, sealed | Can hold a new channel's token |
 | Accounts | `users` (Argon2id hashes), TOTP seeds sealed, passkeys, recovery codes hashed | Who can change what |
 | Session and API tokens | Only SHA-256 hashes in the database; the token is shown once | A token is the user |
 | Push tokens | SHA-256 hash in the database; the token is in the URL | Lets a script report on its own check |
@@ -35,7 +37,12 @@ gets its own section before it ships.
 5. **A stolen backup** or a copy of the database without the key.
 6. **A compromised dependency** (crate or npm package).
 
-Out of scope for phase 1: a root user on the Sentinel host (they can read
+7. **Someone who reads an alert they should not**: a forwarded email, a
+   shared Teams channel, a public ntfy topic.
+8. **An outside service that alerts go to**, or whoever answers in its
+   place: odd answers, redirects, secrets sent back in an error.
+
+Out of scope: a root user on the Sentinel host (they can read
 the key; host hardening is the installer's job, see the install guide),
 and physical access.
 
@@ -49,12 +56,21 @@ and physical access.
 - Every route but sign-in, setup, password reset, invitation, the
   acknowledge link, passkey
   sign-in, push and `/health` needs a session or API token. Checked by a
-  script over every `#[utoipa::path]` handler in G3: each signed-in
+  test over every documented endpoint
+  (`tests/api.rs`, `everything_but_a_few_needs_a_sign_in`), which lists the
+  open ones; and read by hand in G3 and H2: each signed-in
   handler calls `require*`, filters by `access.scope`, or only touches
   the caller's own records.
 - Roles and site scopes (`access.rs`): permission per action, folder scope
   per host; checks run in the handler before any change and are tested
   in `tests/roles.rs` and friends.
+- What shows or changes every site at once (alert channels and actions,
+  earlier versions, the Nagios import and comparison) also refuses people
+  who are limited to some sites: `Caller::require_all_sites`. Server
+  settings, time periods, tag groups and Help articles belong to the whole
+  install, so *Manage settings* reaches them whatever the person's sites
+  are. The settings that decide where password reset links go, and
+  Microsoft sign-in, take an Administrator (`SettingDef::admin_only`).
 - The acknowledge link in alerts works without a sign-in: whoever reads
   the message can silence the repeats of the problems in it, once, within
   a day. It is signed, can do nothing else, is in the audit log, and the
@@ -74,6 +90,11 @@ and physical access.
   hash and so answered faster).
 - MFA is always on for local accounts (TOTP or passkey, recovery codes);
   changes to MFA, tokens and roles need a recent second step (step-up).
+- Sign in with Microsoft (`microsoft-sign-in.md`): code flow with PKCE,
+  state and nonce sealed in the browser's own cookie; signature, issuer,
+  tenant and audience checked; people matched by tenant and object id,
+  never by name or email; only listed groups get in; 12-hour sessions; at
+  least one local administrator stays.
 - Session cookie: random 256-bit token, `HttpOnly; SameSite=Strict`,
   `__Host-` prefix and `Secure` over HTTPS; 30 days sliding, idle timeout
   (`security.session_idle_minutes`, default 8 h); sign-out everywhere and
@@ -104,6 +125,59 @@ and physical access.
   sense is accepted: who may add or change checks is limited by role, and
   every change is audited.
 
+- A saved password or token of a website check goes only to the server it
+  was typed for: another address asks for it again, and a sign-in that is
+  turned off along the way loses it (H2). Accepted: a check whose address
+  is only a path follows the host's own name, so whoever may edit the host
+  could point it elsewhere; that is audited.
+
+### Server -> alert channels and other outside services
+
+- One client for all of them, `sentinel-notify`'s `Outbound`: no
+  redirects at all, 10 seconds, 64 KiB, certificates always checked,
+  secrets only over https (or to this same machine), proxies from the
+  environment ignored. Microsoft sign-in uses it too.
+- Text from devices is plain text until the channel escapes it for its own
+  format: HTML in email, Markdown in Webex, JSON in webhooks (parsed
+  before macros are filled). A device's name cannot add a link, a mention
+  or a field.
+- Answers and errors land in the delivery log with tokens, header values
+  and the path and query of the address taken out; since H2 also an
+  `Authorization` header that a server repeats.
+- The API never returns a channel's secret, and a kept secret cannot move
+  to another server (`merge`). The same holds for the mail password.
+- Changing a channel takes *Manage settings* for all sites and a recent
+  second step.
+- Anyone who is signed in can add an address or phone number to their own
+  media and send a test there: one per half minute and 30 a day per person
+  (H2), since texts cost money. The log says who.
+- Whoever reads a person's alerts sees what that person may see and can
+  acknowledge in their name. So changing somebody else's media takes what
+  changing their account takes: a role and sites at least as wide, and a
+  recent second step (H2).
+- People only hear of hosts they may see. A shared channel hears of all
+  that its action matches, which is up to whoever sets up the action.
+
+### Changes that wait, and earlier versions
+
+- A waiting change is run again with the rights of whoever activates it,
+  in the same transaction as the check that nothing changed since they
+  looked. An API token can leave a change, not activate one; what a token
+  left, and channel changes, need a recent second step.
+- Saved versions hold no secrets. A restored channel whose secret is gone
+  has to be given one again. Restoring needs a recent second step.
+
+### Your own Help articles and Nagios files
+
+- Articles are Markdown from people with *Manage settings*; raw HTML shows
+  as text, the result is sanitized (`ammonia`), links go to http, https and
+  mailto only, and pictures only come from the install itself. Pictures
+  are PNG, JPEG, GIF or WebP by their content (no SVG), 5 MB each and
+  200 MB in all, and need a sign-in.
+- Nagios files are parsed in memory and never stored; no command in them
+  is run, and the password of an imported website check is sealed like one
+  typed in.
+
 ### Push URLs (scripts -> server)
 
 - The URL token is the credential: 32 random bytes, stored hashed,
@@ -112,6 +186,22 @@ and physical access.
   token does not end up in Sentinel's logs. Reverse proxies log full
   paths too; the push Help article says to keep proxy logs as private as
   the URLs.
+
+### Service desk (Zoho Desk -> server, P2-D13)
+
+- The sign-in (client secret and refresh token) is sealed for `desk:zoho`;
+  the API shows only the client ID. Setting it up needs `settings.manage`
+  and MFA again, and is in the audit log without the secrets.
+- Nothing listens for Zoho: Sentinel asks. So there is no address to
+  attack, and no signature to check.
+- Comments and names from Zoho are untrusted: tags are stripped, control
+  characters dropped, lengths capped, and they are shown as text with
+  "(Zoho Desk)" after the name, so nobody can pass for a Sentinel account.
+- What devices say is escaped before it goes into a ticket.
+- Someone at the desk can say what fixed a problem and close its ticket.
+  They cannot acknowledge or close the problem.
+- The desk's agents see the hosts, addresses and comments of every problem
+  with a ticket, whatever their access in Sentinel.
 
 ### Secrets at rest and backups
 
@@ -143,20 +233,36 @@ and physical access.
 | 5 | A flood of sign-ins queues behind the hashing lanes and slows real sign-ins | Low | Fixed with 4: refused before any hashing |
 | 6 | Root on the host can read the secret key | Accepted | Documented; a hardware or OS keystore is a "Later" idea |
 | 7 | Sessions last 30 days sliding | Accepted | Idle timeout (8 h default) bounds it; admins can shorten it |
+| 8 | A right password cleared the count of wrong second steps, so someone who knew the password could try codes without end | Medium | Fixed in phase 2 (P2-F1): only a right second step clears it, with a test |
 
-Checked and found sound: auth on every route, permission and scope
+## H2 review results (phase 2)
+
+| # | Finding | Severity | Status |
+| --- | --- | --- | --- |
+| 1 | A website check kept its saved password or token when its address moved to another server, so someone who may edit checks could read it there | Medium | Fixed: entered again for another server, removed when the sign-in is turned off; test in `services.rs` |
+| 2 | Someone with *Manage users* could add their own address to an administrator's media: read alerts of every site and acknowledge in the administrator's name | Medium | Fixed: same rule as changing the account; test in `grants.rs` |
+| 3 | Someone limited to one site, with a role that edits hosts and settings, could read and restore configuration versions and compare Nagios for every site | Medium | Fixed: `require_all_sites`; test in `grants.rs` |
+| 4 | No daily limit on test messages: any account could send thousands of texts at the install's cost | Low | Fixed: 30 in 24 hours per person |
+| 5 | A server that repeats the `Authorization` header would put it, in base64, into the delivery log | Low | Fixed, with a test |
+| 6 | "Run a script" steps | None | Not built, so nothing runs on the server. The image has no shell; a webhook does this from outside |
+| 7 | Acknowledge links work without a sign-in | Accepted | Signed, once, one day, can only acknowledge, audited, can be turned off |
+
+`npm audit`: no advisories. `cargo deny` and `cargo audit` run on every
+pull request. Webhooks out, the heartbeat and the ticketing connector
+(P2-D11 to D13) were read too. They use the same `Outbound`, sealing and
+redaction; finding 3 also held for them and is fixed with P2-D13.
+
+Checked and found sound in phase 1: auth on every route, permission and scope
 checks, cookie flags, CSRF layer, CSP, token storage (hashes only, shown
 once), token randomness (OS RNG), key file permissions, no process
 spawning, probe input limits, audit chain.
 
 ## Before each later phase
 
-- Phase 2 (problems, notifications, Entra sign-in): per-address sign-in
-  limiter; OIDC state/nonce/PKCE; notification channels hold secrets
-  (seal them); outbound webhooks must not follow redirects to other hosts.
 - Phase 3-4 (SNMP, network): SNMP communities and v3 keys sealed;
   trap/syslog listeners are unauthenticated UDP: rate limit and size cap.
 - Phase 5 (agents): mTLS, enrollment tokens, revoke, agent data untrusted.
 - Phase 8 (port actions): off by default, separate write credentials,
   fixed command templates, MFA step-up, kill switch, full audit.
-- Before production: an outside penetration test.
+- Before production: our own security testing (phase 4 plan, J6); an outside
+  penetration test is optional.

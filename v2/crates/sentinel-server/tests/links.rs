@@ -550,6 +550,9 @@ async fn email_goes_through_the_smtp_settings() -> Result<()> {
     assert!(data.contains("Subject: You are invited to Sentinel"), "{data}");
     assert!(data.contains("To: jsmith@example.org"), "{data}");
     assert!(data.contains("From: sentinel@example.org"), "{data}");
+    let ids: Vec<&str> = data.lines().filter(|l| l.starts_with("Message-ID: <")).collect();
+    assert_eq!(ids.len(), 1, "{data}");
+    assert!(ids[0].ends_with("@example.org>"), "{data}");
     assert_eq!(count(&db, "SELECT count(*) FROM invitations").await?, 1);
     Ok(())
 }

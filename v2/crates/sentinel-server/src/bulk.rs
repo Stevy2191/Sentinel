@@ -333,6 +333,16 @@ async fn snapshot(conn: &mut PgConnection, ids: &[i64]) -> Result<Snapshot, Bulk
     Ok(out)
 }
 
+/// These hosts as they are, for a fingerprint.
+pub(crate) async fn as_they_are(conn: &mut PgConnection, ids: &[i64]) -> Result<String, StoreError> {
+    match snapshot(conn, ids).await {
+        Ok(s) => Ok(json!(s).to_string()),
+        Err(BulkError::Store(e)) => Err(e),
+        // One is gone, which is an answer too.
+        Err(e) => Ok(e.to_string()),
+    }
+}
+
 fn diff(before: &BTreeMap<String, String>, after: &BTreeMap<String, String>) -> Vec<FieldChange> {
     let keys: BTreeSet<&String> = before.keys().chain(after.keys()).collect();
     keys.into_iter()
@@ -343,6 +353,17 @@ fn diff(before: &BTreeMap<String, String>, after: &BTreeMap<String, String>) -> 
             after: after.get(k).cloned(),
         })
         .collect()
+}
+
+/// Whether to keep what was done.
+#[derive(Debug, Clone, Copy)]
+enum Mode<'a> {
+    /// No: the caller undoes it.
+    Look,
+    /// If it is still what this preview showed.
+    Shown(&'a str),
+    /// Yes.
+    Any,
 }
 
 /// The bulk edit service.
@@ -359,8 +380,18 @@ impl BulkEdits {
 
     /// Shows what the edit would change, changing nothing.
     pub async fn preview(&self, access: &Access, edit: &BulkEdit) -> Result<BulkResult, BulkError> {
-        self.run(access, edit, None, &Actor::system("preview"), &Origin::default())
-            .await
+        let mut tx = self.store.pool().begin().await?;
+        let shown = Self::run(
+            &mut tx,
+            access,
+            edit,
+            Mode::Look,
+            &Actor::system("preview"),
+            &Origin::default(),
+        )
+        .await?;
+        tx.rollback().await?;
+        Ok(shown)
     }
 
     /// Applies the edit, if it still does what preview `preview_id`
@@ -373,41 +404,55 @@ impl BulkEdits {
         actor: &Actor,
         origin: &Origin,
     ) -> Result<BulkResult, BulkError> {
-        self.run(access, edit, Some(preview_id), actor, origin).await
+        let mut tx = self.store.pool().begin().await?;
+        let done = Self::run(&mut tx, access, edit, Mode::Shown(preview_id), actor, origin).await?;
+        tx.commit().await?;
+        Ok(done)
+    }
+
+    /// Applies the edit as it comes, in this transaction (pending changes
+    /// have a preview of their own).
+    pub(crate) async fn apply_in(
+        conn: &mut PgConnection,
+        access: &Access,
+        edit: &BulkEdit,
+        actor: &Actor,
+        origin: &Origin,
+    ) -> Result<BulkResult, BulkError> {
+        Self::run(conn, access, edit, Mode::Any, actor, origin).await
     }
 
     async fn run(
-        &self,
+        tx: &mut PgConnection,
         access: &Access,
         edit: &BulkEdit,
-        apply: Option<&str>,
+        mode: Mode<'_>,
         actor: &Actor,
         origin: &Origin,
     ) -> Result<BulkResult, BulkError> {
         let edit = check(edit)?;
-        let mut tx = self.store.pool().begin().await?;
-        folders::lock_tree(&mut tx).await?;
-        tags::lock(&mut tx).await?;
+        folders::lock_tree(&mut *tx).await?;
+        tags::lock(&mut *tx).await?;
         let mut names = HashMap::with_capacity(edit.host_ids.len());
         for &id in &edit.host_ids {
-            let host = hosts::get(&mut tx, id, true)
+            let host = hosts::get(&mut *tx, id, true)
                 .await?
                 .filter(|h| access.scope.sees_folder(h.folder_id))
                 .ok_or(BulkError::NotFound)?;
             names.insert(id, host.name);
         }
         if let Some(folder) = edit.folder_id
-            && (folders::get(&mut tx, folder).await?.is_none() || !access.scope.sees_folder(folder))
+            && (folders::get(&mut *tx, folder).await?.is_none() || !access.scope.sees_folder(folder))
         {
             return Err(invalid("folder_id", "The folder to move into was not found."));
         }
         for t in &edit.tags {
             match t.choice_id {
                 Some(choice) => {
-                    Tags::checked(&mut tx, t.group_id, choice).await?;
+                    Tags::checked(&mut *tx, t.group_id, choice).await?;
                 }
                 None => {
-                    let group = tags::groups(&mut tx)
+                    let group = tags::groups(&mut *tx)
                         .await?
                         .into_iter()
                         .find(|g| g.id == t.group_id)
@@ -425,7 +470,7 @@ impl BulkEdits {
         for s in &edit.settings {
             let value = match &s.value {
                 Some(v) => Some(
-                    crate::folders::check_setting(&mut tx, &s.key, v)
+                    crate::folders::check_setting(&mut *tx, &s.key, v)
                         .await
                         .map_err(|e| setting_error(&s.key, e))?,
                 ),
@@ -440,39 +485,39 @@ impl BulkEdits {
             settings.push((s.key.clone(), value));
         }
 
-        let before = snapshot(&mut tx, &edit.host_ids).await?;
+        let before = snapshot(&mut *tx, &edit.host_ids).await?;
         for &id in &edit.host_ids {
             if let Some(folder) = edit.folder_id {
-                hosts::set_folder(&mut tx, id, folder).await?;
+                hosts::set_folder(&mut *tx, id, folder).await?;
             }
             for t in &edit.tags {
                 match t.choice_id {
                     Some(choice) => {
-                        tags::set_host_tag(&mut tx, id, t.group_id, choice, true).await?;
-                        tags::drop_suggestion(&mut tx, id, t.group_id).await?;
+                        tags::set_host_tag(&mut *tx, id, t.group_id, choice, true).await?;
+                        tags::drop_suggestion(&mut *tx, id, t.group_id).await?;
                     }
                     None => {
-                        tags::unset_host_tag(&mut tx, id, t.group_id, false).await?;
+                        tags::unset_host_tag(&mut *tx, id, t.group_id, false).await?;
                     }
                 }
             }
             if !edit.set_labels.is_empty() || !edit.remove_labels.is_empty() {
-                set_labels(&mut tx, id, &names[&id], &edit).await?;
+                set_labels(&mut *tx, id, &names[&id], &edit).await?;
             }
             for (key, value) in &settings {
                 match value {
-                    Some(v) => hosts::set_setting(&mut tx, id, key, v).await?,
+                    Some(v) => hosts::set_setting(&mut *tx, id, key, v).await?,
                     None => {
-                        hosts::unset_setting(&mut tx, id, key).await?;
+                        hosts::unset_setting(&mut *tx, id, key).await?;
                     }
                 }
             }
-            crate::tags::autofill(&mut tx, id).await?;
+            crate::tags::autofill(&mut *tx, id).await?;
         }
-        let after = snapshot(&mut tx, &edit.host_ids).await?;
+        let after = snapshot(&mut *tx, &edit.host_ids).await?;
 
         if !access.can_everywhere(Permission::InventoryEdit) {
-            let members = HostGroups::membership(&mut tx).await?;
+            let members = HostGroups::membership(&mut *tx).await?;
             let lost: Vec<String> = edit
                 .host_ids
                 .iter()
@@ -521,16 +566,14 @@ impl BulkEdits {
             unchanged: edit.host_ids.len() - changed.len(),
             hosts: changed,
         };
-        let Some(expected) = apply else {
-            tx.rollback().await?;
-            return Ok(result);
-        };
-        if expected != result.preview_id {
-            return Err(BulkError::Stale);
+        match mode {
+            Mode::Look => return Ok(result),
+            Mode::Shown(id) if id != result.preview_id => return Err(BulkError::Stale),
+            Mode::Shown(_) | Mode::Any => {}
         }
         for h in &result.hosts {
             audit::record_change(
-                &mut tx,
+                &mut *tx,
                 actor,
                 origin,
                 &Change {
@@ -548,7 +591,7 @@ impl BulkEdits {
             .await?;
         }
         audit::audit(
-            &mut tx,
+            &mut *tx,
             actor,
             origin,
             &AuditEvent {
@@ -568,7 +611,6 @@ impl BulkEdits {
             },
         )
         .await?;
-        tx.commit().await?;
         result.applied = true;
         Ok(result)
     }

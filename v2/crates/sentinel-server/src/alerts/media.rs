@@ -19,15 +19,18 @@ use crate::settings::Settings;
 /// Most media one person can have.
 const MAX_MEDIA: usize = 20;
 /// At most one test message in this many seconds.
-pub(super) const TEST_EVERY: i64 = 30;
-pub(super) const TOO_SOON: &str = "A test was just sent. Try again in half a minute.";
+const TEST_EVERY: i64 = 30;
+const TOO_SOON: &str = "A test was just sent. Try again in half a minute.";
+/// Most test messages of one person in 24 hours: anyone can enter a number,
+/// and texts cost money.
+const TESTS_A_DAY: i64 = 30;
 
 /// A way to reach people.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
 pub struct ChannelView {
     /// Id.
     pub id: i64,
-    /// `email`, `teams`, `webex`, `ntfy`, `sms` or `webhook`.
+    /// `email`, or a kind as in `ChannelInput`.
     pub kind: String,
     /// Name.
     pub name: String,
@@ -180,6 +183,21 @@ pub async fn list(conn: &mut PgConnection, user_id: i64) -> Result<Vec<MediaView
 /// Whether a text is one plain email address.
 pub(super) fn is_email(s: &str) -> bool {
     s.len() <= 254 && !s.contains(['<', '>', ',', ';']) && s.parse::<lettre::Address>().is_ok()
+}
+
+/// Why this person cannot send a test message now.
+pub(super) async fn test_refused(
+    conn: &mut PgConnection,
+    user_id: i64,
+) -> Result<Option<&'static str>, StoreError> {
+    let (last, today) = store::tests(conn, user_id).await?;
+    Ok(if last.is_some_and(|s| s < TEST_EVERY) {
+        Some(TOO_SOON)
+    } else if today >= TESTS_A_DAY {
+        Some("You sent 30 test messages in the last 24 hours. Try again later.")
+    } else {
+        None
+    })
 }
 
 /// Gives a person one more way to be reached (`id` `None`), or changes one.
@@ -349,11 +367,8 @@ pub async fn test(
             return Err(MediaError::NotNow(why));
         }
     }
-    if store::last_test(&mut tx, user_id)
-        .await?
-        .is_some_and(|s| s < TEST_EVERY)
-    {
-        return Err(MediaError::NotNow(TOO_SOON.to_owned()));
+    if let Some(why) = test_refused(&mut tx, user_id).await? {
+        return Err(MediaError::NotNow(why.to_owned()));
     }
     let server = super::server_name(settings).await;
     let url = super::text_setting(settings, "general.external_url").await;

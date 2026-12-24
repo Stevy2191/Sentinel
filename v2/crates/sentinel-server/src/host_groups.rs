@@ -14,7 +14,7 @@ use sentinel_store::host_groups::{self, Condition, NAME_TAKEN};
 use sentinel_store::{Store, StoreError, folders, hosts, labels, tags as tag_store};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
-use sqlx::PgConnection;
+use sqlx::{Connection as _, PgConnection};
 use utoipa::ToSchema;
 
 use crate::access::Scope;
@@ -129,7 +129,7 @@ impl From<&Condition> for ConditionInput {
 }
 
 /// A group as given by a person.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct HostGroupInput {
     /// Name.
     pub name: String,
@@ -703,8 +703,23 @@ impl HostGroups {
         actor: &Actor,
         origin: &Origin,
     ) -> Result<HostGroupView, HostGroupError> {
+        let mut conn = self.store.pool().acquire().await?;
+        let done = self.create_in(&mut conn, scope, input, actor, origin).await?;
+        drop(conn);
+        self.get(scope, done).await
+    }
+
+    /// [`Self::create`] on this connection, as part of its transaction if it has one.
+    pub(crate) async fn create_in(
+        &self,
+        conn: &mut PgConnection,
+        scope: &Scope,
+        input: &HostGroupInput,
+        actor: &Actor,
+        origin: &Origin,
+    ) -> Result<i64, HostGroupError> {
         unscoped(scope)?;
-        let mut tx = self.store.pool().begin().await?;
+        let mut tx = conn.begin().await?;
         host_groups::lock(&mut tx).await?;
         let (name, description, conditions, picked) = check(&mut tx, input).await?;
         let id = host_groups::insert(&mut tx, &name, &description)
@@ -723,7 +738,7 @@ impl HostGroups {
         )
         .await?;
         tx.commit().await?;
-        self.get(scope, id).await
+        Ok(id)
     }
 
     /// Changes a group: name, description, conditions and picked hosts.
@@ -735,8 +750,24 @@ impl HostGroups {
         actor: &Actor,
         origin: &Origin,
     ) -> Result<HostGroupView, HostGroupError> {
+        let mut conn = self.store.pool().acquire().await?;
+        let done = self.update_in(&mut conn, scope, id, input, actor, origin).await?;
+        drop(conn);
+        self.get(scope, done).await
+    }
+
+    /// [`Self::update`] on this connection, as part of its transaction if it has one.
+    pub(crate) async fn update_in(
+        &self,
+        conn: &mut PgConnection,
+        scope: &Scope,
+        id: i64,
+        input: &HostGroupInput,
+        actor: &Actor,
+        origin: &Origin,
+    ) -> Result<i64, HostGroupError> {
         unscoped(scope)?;
-        let mut tx = self.store.pool().begin().await?;
+        let mut tx = conn.begin().await?;
         host_groups::lock(&mut tx).await?;
         let before = load_stored(&mut tx, id).await?;
         let (name, description, conditions, picked) = check(&mut tx, input).await?;
@@ -756,7 +787,7 @@ impl HostGroups {
         )
         .await?;
         tx.commit().await?;
-        self.get(scope, id).await
+        Ok(id)
     }
 
     /// Deletes a group.
@@ -767,8 +798,21 @@ impl HostGroups {
         actor: &Actor,
         origin: &Origin,
     ) -> Result<(), HostGroupError> {
+        let mut conn = self.store.pool().acquire().await?;
+        self.delete_in(&mut conn, scope, id, actor, origin).await
+    }
+
+    /// [`Self::delete`] on this connection, as part of its transaction if it has one.
+    pub(crate) async fn delete_in(
+        &self,
+        conn: &mut PgConnection,
+        scope: &Scope,
+        id: i64,
+        actor: &Actor,
+        origin: &Origin,
+    ) -> Result<(), HostGroupError> {
         unscoped(scope)?;
-        let mut tx = self.store.pool().begin().await?;
+        let mut tx = conn.begin().await?;
         host_groups::lock(&mut tx).await?;
         let before = load_stored(&mut tx, id).await?;
         if let Some(role) = sentinel_store::roles::using_host_group(&mut tx, id)

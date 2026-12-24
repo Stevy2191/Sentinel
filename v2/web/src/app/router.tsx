@@ -20,6 +20,7 @@ export const router = createBrowserRouter([
     hydrateFallbackElement: <Loading full />,
     children: [
       { path: '/login', lazy: async () => ({ Component: (await import('../pages/SignIn')).SignIn }) },
+      { path: '/sign-in/microsoft', lazy: async () => ({ Component: (await import('../pages/MicrosoftReturn')).MicrosoftReturn }) },
       { path: '/setup', lazy: async () => ({ Component: (await import('../pages/Setup')).Setup }) },
       { path: '/forgot-password', lazy: async () => ({ Component: (await import('../pages/ForgotPassword')).ForgotPassword }) },
       { path: '/reset-password', lazy: async () => ({ Component: (await import('../pages/ResetPassword')).ResetPassword }) },

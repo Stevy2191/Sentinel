@@ -13,6 +13,7 @@ use super::hosts::StateRequest;
 use super::{ApiError, ApiJson, AppState};
 use crate::access::Permission;
 use crate::dependencies::{DependenciesRequest, DependenciesView, DependencyError};
+use crate::help::ServiceRunbook;
 use crate::services::{PushToken, ServiceError, ServiceInput, ServiceUpdate, ServiceView, Services};
 
 /// The `/api/v2/services` routes.
@@ -22,6 +23,7 @@ pub fn routes() -> Router<AppState> {
         .route("/{id}/state", post(set_state))
         .route("/{id}/push-token", post(new_push_token))
         .route("/{id}/dependencies", get(dependencies).put(set_dependencies))
+        .route("/{id}/runbook", get(runbook).put(set_runbook))
 }
 
 /// The `/api/v2/hosts/{id}/services` routes (nested under hosts).
@@ -102,6 +104,73 @@ pub async fn set_dependencies(
     .await
     .map(Json)
     .map_err(dependency_error)
+}
+
+/// The Help article that says what to do when a service fails.
+#[utoipa::path(
+    get, path = "/api/v2/services/{id}/runbook", tag = "services",
+    params(("id" = i64, Path, description = "Service id")),
+    responses(
+        (status = 200, description = "Its runbook, if there is one", body = ServiceRunbook),
+        (status = 404, description = "No such service", body = super::ErrorBody),
+    )
+)]
+pub async fn runbook(
+    State(state): State<AppState>,
+    caller: Caller,
+    Path(id): Path<i64>,
+) -> Result<Json<ServiceRunbook>, ApiError> {
+    let mut conn = state.store.pool().acquire().await.map_err(ApiError::internal)?;
+    // Answers "not found" outside the caller's scope.
+    crate::dependencies::get(&mut conn, &caller.access.scope, id)
+        .await
+        .map_err(dependency_error)?;
+    let host = host_of(&state, id).await?;
+    crate::help::runbook(&mut conn, host, Some(id))
+        .await
+        .map(Json)
+        .map_err(ApiError::internal)
+}
+
+/// Which article.
+#[derive(Debug, serde::Deserialize, utoipa::ToSchema)]
+pub struct RunbookRequest {
+    /// One of your own articles (`our-...`); `null`: the one its host has.
+    pub runbook: Option<String>,
+}
+
+/// Gives a service a runbook of its own.
+#[utoipa::path(
+    put, path = "/api/v2/services/{id}/runbook", tag = "services",
+    params(("id" = i64, Path, description = "Service id")),
+    request_body = RunbookRequest,
+    responses(
+        (status = 204, description = "Done"),
+        (status = 403, description = "Needs inventory.edit on the service's host", body = super::ErrorBody),
+        (status = 404, description = "No such service", body = super::ErrorBody),
+        (status = 422, description = "No such article", body = super::ErrorBody),
+    )
+)]
+pub async fn set_runbook(
+    State(state): State<AppState>,
+    caller: Caller,
+    Path(id): Path<i64>,
+    ApiJson(body): ApiJson<RunbookRequest>,
+) -> Result<StatusCode, ApiError> {
+    let host = host_of(&state, id).await?;
+    caller
+        .require_on_host(&state.store, Permission::InventoryEdit, host)
+        .await?;
+    crate::help::set_service_runbook(
+        &state.store,
+        id,
+        body.runbook.as_deref(),
+        &caller.actor(),
+        &caller.origin(),
+    )
+    .await
+    .map_err(super::help::help_error)?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 async fn host_of(state: &AppState, id: i64) -> Result<i64, ApiError> {

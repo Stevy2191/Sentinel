@@ -82,8 +82,8 @@ interface PickerProps {
 /** Finds hosts or services by typing, and keeps the chosen ones above. */
 export function Picker({ of, label, picked, onChange, without = [], most, children }: PickerProps) {
   const [text, setText] = useState('')
-  const found = useFound(of, useSettled(text), FEW + most)
   const taken = new Set([...without, ...picked.map((p) => p.id)])
+  const found = useFound(of, useSettled(text), taken.size)
   const rows = found.data?.filter((r) => !taken.has(r.id)).slice(0, FEW)
   return (
     <PickList label={label} text={text} onText={setText} picked={picked} onChange={onChange} keyOf={(r) => r.id} rows={rows} error={found.error} most={most}>

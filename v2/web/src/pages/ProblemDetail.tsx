@@ -5,7 +5,7 @@ import { api } from '../api/client'
 import { useCrumb } from '../app/crumb'
 import { useKeys } from '../app/keys'
 import { usePageTitle } from '../app/page-title'
-import { can, useMe } from '../auth/session'
+import { can, canEverywhere, useMe } from '../auth/session'
 import { problemTargets } from '../downtime/downtime'
 import { DowntimeForm } from '../downtime/DowntimeForm'
 import { ErrorState } from '../feedback/ErrorState'
@@ -15,8 +15,11 @@ import { QuickActions } from '../host/QuickActions'
 import type { Trigger } from '../host/triggers'
 import { LIVE } from '../live/live'
 import { ActionDialog } from '../problems/ActionDialog'
+import { alertLines, useProblemAlerts } from '../problems/alerts'
 import { useEvents } from '../problems/events'
 import { Facts } from '../problems/Facts'
+import { helpPath } from '../help/data'
+import type { ServiceRunbook } from '../help/own'
 import { HostName } from '../problems/HostName'
 import { OtherProblems } from '../problems/OtherProblems'
 import { fullTitle, graphHours, type Problem, type ProblemAction } from '../problems/problems'
@@ -26,6 +29,7 @@ import { kindDef, paramText } from '../service/kinds'
 import { useService, type Service } from '../service/service'
 import { CheckGraphs } from '../service/ServiceGraphs'
 import { SeverityBadge } from '../status/SeverityBadge'
+import { ticketText, useTicketState } from '../tickets/desk'
 import { Lasted } from '../time/Lasted'
 import { Time } from '../time/Time'
 import { Button, Card, buttonClass } from '../ui'
@@ -60,6 +64,7 @@ function Detail({ problem: p, title }: { problem: Problem; title: string }) {
   const services = useHostServices(p.host.id).data?.items
   const service = useService(p.service_id ?? 0, p.service_id !== null).data
   const open = !p.closed_at
+  const ticket = useTicketState(p.id).data
   useKeys(
     mayAct
       ? {
@@ -75,6 +80,7 @@ function Detail({ problem: p, title }: { problem: Problem; title: string }) {
       <div className="flex flex-wrap items-center gap-3">
         <SeverityBadge severity={p.severity} />
         {!open && <Chip kind="ok">✓ Over</Chip>}
+        {p.needs_fix && <Chip kind="warn">Needs a fix note</Chip>}
         <h1 className="min-w-0 break-words text-2xl font-semibold">{title}</h1>
       </div>
       {mayAct && (
@@ -94,6 +100,7 @@ function Detail({ problem: p, title }: { problem: Problem; title: string }) {
               {p.suppressed_until ? <Button onClick={() => setAction('unsuppress')}>Stop suppressing</Button> : <Button onClick={() => setAction('suppress')}>Suppress</Button>}
             </>
           )}
+          {ticket?.can_open && <Button onClick={() => setAction('open_ticket')}>Open ticket</Button>}
           <Button onClick={() => setAction('ticket')}>{p.ticket ? 'Edit ticket' : 'Add ticket'}</Button>
           {open && <Button onClick={() => setAction('downtime')}>Plan downtime</Button>}
           {open && p.manual_close && <Button onClick={() => setAction('close')}>Close</Button>}
@@ -136,6 +143,7 @@ function WhatHappened({ problem: p, host, service }: { problem: Problem; host: H
     enabled: p.trigger !== '' && !p.host_deleted,
     meta: LIVE,
   })
+  const runbook = useQuery({ queryKey: ['problem', p.id, 'runbook'], queryFn: ({ signal }) => api<ServiceRunbook>('GET', `/problems/${p.id}/runbook`, undefined, signal) }).data?.runbook
   const trigger = triggers.data?.find((t) => t.id === p.trigger_id)
   const address = host && [host.address, host.dns_name].filter((a) => a && a !== host.name).join(' · ')
   return (
@@ -167,6 +175,14 @@ function WhatHappened({ problem: p, host, service }: { problem: Problem; host: H
           ['Host check', !p.service && !p.trigger && host && hostCheckText(host)],
           ['Limits', !p.trigger && service && limitText(service)],
           [
+            'Runbook',
+            runbook && (
+              <Link to={helpPath(runbook.slug)} className="text-brand hover:underline">
+                {runbook.title}
+              </Link>
+            ),
+          ],
+          [
             'Links',
             host && host.links.length > 0 && (
               <span className="flex flex-wrap gap-x-4 gap-y-1">
@@ -188,6 +204,9 @@ function WhatHappened({ problem: p, host, service }: { problem: Problem; host: H
 
 function Status({ problem: p }: { problem: Problem }) {
   const events = useEvents(p.id).data
+  const desk = useTicketState(p.id).data?.ticket
+  const alerts = useProblemAlerts(p.id).data
+  const mayLog = canEverywhere(useMe(), 'settings.manage')
   const said = p.acknowledged && events?.filter((e) => e.kind === 'acknowledged').at(-1)?.text
   return (
     <Card title="Status">
@@ -210,6 +229,29 @@ function Status({ problem: p }: { problem: Problem }) {
             ),
           ],
           [
+            'Next alert',
+            !p.closed_at &&
+              alerts &&
+              alertLines(alerts, p).map((l) => (
+                <span key={l.text} className="block">
+                  {l.text}
+                  {l.next && (
+                    <>
+                      , <Time at={l.next} />
+                    </>
+                  )}
+                </span>
+              )),
+          ],
+          [
+            'Messages',
+            mayLog && (
+              <Link to={`/alerting/log?problem_id=${p.id}`} className="text-brand hover:underline">
+                Delivery log
+              </Link>
+            ),
+          ],
+          [
             'Caused by',
             p.root && (
               <Link to={`/problems/${p.root.id}`} className="text-brand hover:underline">
@@ -222,14 +264,21 @@ function Status({ problem: p }: { problem: Problem }) {
           ['Severity', p.check_severity && <>Set by hand; the check says <SeverityBadge severity={p.check_severity} /></>],
           [
             'Ticket',
-            p.ticket &&
-              (p.ticket.url ? (
-                <a href={p.ticket.url} target="_blank" rel="noopener noreferrer" className="text-brand hover:underline">
-                  {p.ticket.number} <span aria-hidden>↗</span>
-                </a>
-              ) : (
-                p.ticket.number
-              )),
+            p.ticket ? (
+              <>
+                {p.ticket.url ? (
+                  <a href={p.ticket.url} target="_blank" rel="noopener noreferrer" className="text-brand hover:underline">
+                    {p.ticket.number} <span aria-hidden>↗</span>
+                  </a>
+                ) : (
+                  p.ticket.number
+                )}
+                {desk && ` · ${ticketText(desk)}`}
+                {desk?.waits_for_fix && <span className="block text-muted">Waits for a comment with “This fixed it”</span>}
+              </>
+            ) : (
+              desk?.state === 'new' && 'Being opened…'
+            ),
           ],
           ['Times fired', p.times_fired],
           ['Last 7 days', p.fired_7d > 1 && `Happened ${p.fired_7d} times`],

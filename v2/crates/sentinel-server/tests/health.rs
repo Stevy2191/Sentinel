@@ -165,9 +165,12 @@ async fn sentinel_monitors_itself() -> Result<()> {
         .execute(db.store.pool())
         .await?;
     for _ in 0..2 {
-        sqlx::raw_sql(include_str!("../../../migrations/0030_server_machine.sql"))
-            .execute(db.store.pool())
-            .await?;
+        for sql in [
+            include_str!("../../../migrations/0030_server_machine.sql"),
+            include_str!("../../../migrations/0064_server_cpu.sql"),
+        ] {
+            sqlx::raw_sql(sql).execute(db.store.pool()).await?;
+        }
     }
     let upgraded: Vec<Row> = sqlx::query_as(of_host)
         .bind(id)
@@ -319,7 +322,7 @@ async fn sentinel_monitors_itself() -> Result<()> {
     // System health: needs Manage settings (the test user is an admin).
     let h = c.ok("GET", "/api/v2/system/health", None).await?;
     assert_eq!(h["host_id"], id, "{h}");
-    assert_eq!(h["monitored"]["triggers"], 7, "{h}");
+    assert_eq!(h["monitored"]["triggers"], 8, "{h}");
     #[cfg(target_os = "linux")]
     assert!(h["machine"]["disk"]["total_bytes"].as_u64() > Some(0), "{h}");
     let past = c.ok("GET", "/api/v2/system/health/history", None).await?;
@@ -367,4 +370,56 @@ async fn sentinel_monitors_itself() -> Result<()> {
         .await?;
     assert_eq!(health::system_host(&db.store).await?, None);
     Ok(())
+}
+
+#[tokio::test]
+async fn a_heartbeat_goes_out() -> Result<()> {
+    let Some(db) = TestDb::migrated().await? else {
+        return Ok(());
+    };
+    let mut c = Client::new(&db).await?;
+    let router = axum::Router::new()
+        .route("/ping/s3cret", axum::routing::get(|| async { "OK" }))
+        .fallback(|| async { StatusCode::NOT_FOUND });
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+    let url = format!("http://{}", listener.local_addr()?);
+    tokio::spawn(async move { axum::serve(listener, router).await });
+
+    let (health, beat) = ("/api/v2/system/health", "/api/v2/system/heartbeat");
+    assert_eq!(c.ok("GET", health, None).await?["heartbeat"]["state"], "off");
+    let r = c.send("POST", beat, None).await?;
+    assert_eq!(r.status, StatusCode::CONFLICT, "{}", r.body);
+    let set = |v: Value| Some(json!({"changes": {"heartbeat.url": v}}));
+    let r = c
+        .send("PUT", "/api/v2/settings", set(json!("not an address")))
+        .await?;
+    assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", r.body);
+
+    c.ok(
+        "PUT",
+        "/api/v2/settings",
+        set(json!(format!("{url}/ping/s3cret"))),
+    )
+    .await?;
+    assert_eq!(c.ok("GET", health, None).await?["heartbeat"]["state"], "waiting");
+    let sent = c.ok("POST", beat, None).await?;
+    assert_eq!(sent["state"], "ok", "{sent}");
+    assert!(sent["last_sent"].is_string());
+
+    c.ok(
+        "PUT",
+        "/api/v2/settings",
+        set(json!(format!("{url}/gone/s3cret"))),
+    )
+    .await?;
+    let r = c.send("POST", beat, None).await?;
+    assert_eq!(r.status, StatusCode::CONFLICT, "{}", r.body);
+    let h = c.ok("GET", health, None).await?;
+    assert_eq!(h["heartbeat"]["state"], "failing", "{h}");
+    assert!(!h.to_string().contains("s3cret") && !r.body.to_string().contains("s3cret"));
+    let settings = c.ok("GET", "/api/v2/settings", None).await?;
+    assert!(!settings.to_string().contains("s3cret"), "{settings}");
+    c.ok("PUT", "/api/v2/settings", set(Value::Null)).await?;
+    assert_eq!(c.ok("GET", health, None).await?["heartbeat"]["state"], "off");
+    Ok(db.drop_db().await?)
 }

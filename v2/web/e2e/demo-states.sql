@@ -87,6 +87,9 @@ UPDATE hosts SET created_at = now() - interval '90 days';
 UPDATE problems s SET root_id = r.id FROM problems r
 WHERE r.host_id = s.host_id AND r.service = '' AND r.closed_at IS NULL AND s.service <> '' AND s.closed_at IS NULL;
 
+-- People heard of the others long ago.
+UPDATE problems SET announced = true WHERE root_id IS NULL;
+
 -- What people were told of the worst two; one message did not get there.
 WITH told AS (
     INSERT INTO notifications (created_at, kind, problem_id, problem, severity, host_id, host, folder_id, action_id, action, step,

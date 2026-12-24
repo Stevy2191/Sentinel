@@ -17,7 +17,7 @@ never writes:
 | `own_severity` | Severity set by hand. `shown_severity` (generated) is it, or else the check's; lists and alerts use `shown_severity` |
 | `acked_*`, `ack_sticky`, `ack_stops_escalation` | Who has it. Sticky lasts until it closes |
 | `suppressed_until` | Nobody is told until then |
-| `ticket`, `ticket_url` | The service desk's |
+| `ticket`, `ticket_url` | The service desk's: entered by a person, or by Sentinel for a ticket of its own ([ticketing.md](ticketing.md)) |
 | `closed_by*` | Closed by hand by; NULL = recovered |
 
 `problems::state_changed` runs after `update` when the check's state (not
@@ -73,15 +73,16 @@ on the host.
 
 `web/src/pages/Problems.tsx` and `web/src/problems/`. The list hides
 suppressed problems and symptoms until asked, and so do the counts in the top
-bar. The acknowledge dialog does not offer
-`stop_escalation` yet: there is no escalation before D5.
+bar, the menu and TV mode (`useOpenCounts`). The counts also leave out what is in downtime, and what is
+over but needs a fix note ([ticketing.md](ticketing.md)); the list has both
+(`state=unfinished`).
 
 `ProblemDetail.tsx` is one layout for every problem. `eventTitle` words the
 timeline; a kind it does not know shows its own name, so a new kind works
 before the page knows it. `CheckGraphs` takes `trouble` to color the time it
 lasted, and starts at the shortest span that shows the beginning
-(`graphHours`). Still to come: the alerts sent and the next escalation step
-(D5), the runbook (F4) and planning downtime (E4).
+(`graphHours`). The Status card says who is told next
+(`problems/alerts.ts`).
 
 ## The Overview
 
@@ -90,9 +91,25 @@ the page except the list of problems, for the folders in scope. Availability
 is worked out per host with multiranges: watched is the last 30 days since
 the host was added, less its downtime; down is what its own problems cover
 of that. A host behind one that is down is not down. The groups are summed
-in Rust, because categories are inherited tags. Active problems
+in Rust, because categories are inherited tags. The dots over the
+bars are the messages that were sent, without tests; a digest is one. Active problems
 leaves out symptoms and what is in downtime. Business services join the
 top line in phase 8.
+
+Planned downtime puts `GET /downtimes` (`single=true`) and the next time of
+each series together (`ahead` in `downtime/series.ts`). Recently fixed is
+`GET /problems?state=closed&sort=closed&dir=desc` without symptoms and
+without what began in downtime; `fix` is the newest comment with
+`fixed: true`. Both take `folder_id`, as everything on the page does.
+
+The chart (`overview::trend`) takes the time in downtime out of each problem,
+its own or its cause's (`root_id`), and counts it in a step when some is left.
+
+The totals count every host and service once, so the parts add up. `downtime`
+wins over the check's own state; `affected` is a check that is not well while
+its cause (`cause_of`) is in downtime. Hosts with `check_mode = 'none'` are `ok`
+or `trouble` as their services are. The top line (`overview/figures.ts`) turns
+red or yellow only for what is left.
 
 ## Closing by hand
 

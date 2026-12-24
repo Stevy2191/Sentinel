@@ -113,17 +113,13 @@ fn message() -> Message {
                 url: "https://sentinel.example.org/ack/x".to_owned(),
             },
         ],
+        key: Some("sentinel-problem-7".to_owned()),
         values: BTreeMap::from([("HOST.NAME".to_owned(), "core-sw-01".to_owned())]),
     }
 }
 
-fn channel(kind: &str, settings: Value) -> Result<Channel, serde_json::Error> {
-    Ok(match kind {
-        "teams" => Channel::Teams(serde_json::from_value(settings)?),
-        "webex" => Channel::Webex(serde_json::from_value(settings)?),
-        "ntfy" => Channel::Ntfy(serde_json::from_value(settings)?),
-        _ => Channel::Webhook(serde_json::from_value(settings)?),
-    })
+fn channel(kind: &str, settings: Value) -> Result<Channel, Box<dyn Error>> {
+    Ok(Channel::read(kind, settings).ok_or("unknown kind")??)
 }
 
 async fn failure(reply: impl Into<Vec<u8>>, path: &str) -> Result<SendError, Box<dyn Error>> {
@@ -328,5 +324,292 @@ async fn answers_are_cut_and_hold_no_secrets() -> Res {
     let hook = channel("webhook", json!({ "url": base }))?;
     let got = hook.send(&Outbound::new(Names)?, "", &message()).await?;
     assert!(got.answer.len() <= 2000);
+    Ok(())
+}
+
+/// Sends the message as each of these kinds of event.
+async fn sent(
+    kind: &str,
+    settings: Value,
+    to: &str,
+    log: &Log,
+    events: &[Kind],
+) -> Result<Vec<Seen>, Box<dyn Error>> {
+    let c = channel(kind, settings)?;
+    let out = Outbound::new(Names)?;
+    for e in events {
+        let m = Message {
+            kind: *e,
+            ..message()
+        };
+        c.send(&out, to, &m).await?;
+    }
+    let mut log = log.lock().map_err(|e| e.to_string())?;
+    Ok(std::mem::take(&mut *log))
+}
+
+fn form(seen: &Seen) -> BTreeMap<String, String> {
+    let text = String::from_utf8_lossy(&seen.body);
+    reqwest::Url::parse(&format!("http://x/?{text}"))
+        .map(|u| u.query_pairs().into_owned().collect())
+        .unwrap_or_default()
+}
+
+const LIFE: [Kind; 3] = [Kind::Problem, Kind::Acknowledged, Kind::Recovery];
+
+#[tokio::test]
+async fn slack_and_discord_show_text_as_it_is() -> Res {
+    let (base, log) = fake(reply("200 OK", "ok")).await?;
+    let mut m = message();
+    m.subject = "High: <!channel> *down*".to_owned();
+    let out = Outbound::new(Names)?;
+    channel("slack", json!({ "url": format!("{base}/services/T0/B0/x") }))?
+        .send(&out, "", &m)
+        .await?;
+    let v = only(&log)?.json();
+    assert_eq!(v["text"], "High: &lt;!channel&gt; *down*");
+    assert_eq!(v["mrkdwn"], false);
+    let blocks = &v["attachments"][0]["blocks"];
+    assert_eq!(blocks[0]["text"]["type"], "plain_text");
+    assert_eq!(
+        blocks[1]["elements"][0]["text"],
+        "<https://sentinel.example.org/problems/1|Open>  |  <https://sentinel.example.org/ack/x|Acknowledge>"
+    );
+    log.lock().map_err(|e| e.to_string())?.clear();
+
+    m.text = "@everyone <@123> [click](https://evil.example.org)\n# big".to_owned();
+    channel(
+        "discord",
+        json!({ "url": format!("{base}/api/webhooks/1/x?thread_id=9") }),
+    )?
+    .send(&out, "", &m)
+    .await?;
+    let seen = only(&log)?;
+    assert!(
+        seen.head
+            .starts_with("POST /api/webhooks/1/x?thread_id=9&wait=true "),
+        "{}",
+        seen.head
+    );
+    let v = seen.json();
+    assert_eq!(v["allowed_mentions"], json!({ "parse": [] }));
+    let e = &v["embeds"][0];
+    assert_eq!(e["title"], r"High: \<!channel\> \*down\*");
+    assert_eq!(
+        e["description"],
+        "@everyone \\<@123\\> \\[click\\](https://evil.example.org)\n\\# big\n\n\
+         [Open](https://sentinel.example.org/problems/1) · [Acknowledge](https://sentinel.example.org/ack/x)"
+    );
+    m.text = "<*>".repeat(3000);
+    let v = {
+        log.lock().map_err(|e| e.to_string())?.clear();
+        channel("discord", json!({ "url": base }))?
+            .send(&out, "", &m)
+            .await?;
+        only(&log)?.json()
+    };
+    let long = v["embeds"][0]["description"].as_str().unwrap_or_default();
+    assert!(long.len() <= 4096 && long.ends_with("ack/x)"), "{}", long.len());
+    Ok(())
+}
+
+#[tokio::test]
+async fn alarm_services_follow_the_problem() -> Res {
+    let (base, log) = fake(reply("202 Accepted", "{}")).await?;
+    let s = json!({ "secret": "team-secret", "api_url": base });
+    let got = sent("signl4", s, "", &log, &LIFE).await?;
+    assert!(got[0].head.starts_with("POST /webhook/team-secret "));
+    let states: Vec<Value> = got.iter().map(|s| s.json()["X-S4-Status"].clone()).collect();
+    assert_eq!(states, ["New", "Acknowledged", "Resolved"]);
+    assert!(
+        got.iter()
+            .all(|s| s.json()["X-S4-ExternalID"] == "sentinel-problem-7")
+    );
+    assert!(
+        channel(
+            "signl4",
+            json!({ "secret": "https://connect.signl4.com/webhook/x" })
+        )?
+        .check()
+        .is_err()
+    );
+
+    let key = "0123456789abcdef0123456789abcdef";
+    let got = sent(
+        "pagerduty",
+        json!({ "key": key, "api_url": base }),
+        "",
+        &log,
+        &LIFE,
+    )
+    .await?;
+    assert!(got[0].head.starts_with("POST /v2/enqueue "));
+    let v = got[0].json();
+    assert_eq!(
+        (&v["routing_key"], &v["event_action"]),
+        (&json!(key), &json!("trigger"))
+    );
+    assert_eq!(v["payload"]["severity"], "error");
+    assert_eq!(v["payload"]["source"], "core-sw-01");
+    assert_eq!(v["links"][0]["href"], "https://sentinel.example.org/problems/1");
+    assert_eq!(got[1].json()["event_action"], "acknowledge");
+    assert_eq!(got[2].json()["event_action"], "resolve");
+    assert_eq!(got[2].json()["dedup_key"], "sentinel-problem-7");
+    Ok(())
+}
+
+#[tokio::test]
+async fn text_messages_go_through_each_provider() -> Res {
+    let (base, log) = fake(reply("201 Created", r#"{"sid":"SM123","body":"long"}"#)).await?;
+    let one = [Kind::Problem];
+    let to = "(555) 123-4567";
+    let mut s = json!({ "account": "AC0123456789", "secret": "s3cret-token", "from": "555 765 4321", "api_url": base });
+    let got = sent("twilio", s.clone(), to, &log, &one).await?;
+    assert!(
+        got[0]
+            .head
+            .starts_with("POST /2010-04-01/Accounts/AC0123456789/Messages.json ")
+    );
+    // "AC0123456789:s3cret-token"
+    assert!(
+        got[0].head.contains("Basic QUMwMTIzNDU2Nzg5OnMzY3JldC10b2tlbg=="),
+        "{}",
+        got[0].head
+    );
+    let f = form(&got[0]);
+    assert_eq!(
+        (f["To"].as_str(), f["From"].as_str()),
+        ("+15551234567", "+15557654321")
+    );
+    assert!(f["Body"].len() <= 160 && f["Body"].starts_with("High: core-sw-01 is <@all> down"));
+    assert!(f["Body"].ends_with("https://sentinel.example.org/problems/1"));
+    s["from"] = json!("MG0123456789");
+    s["api_key"] = json!("SK0123456789");
+    let got = sent("twilio", s.clone(), to, &log, &one).await?;
+    assert_eq!(form(&got[0])["MessagingServiceSid"], "MG0123456789");
+    let r = channel("twilio", s)?
+        .send(&Outbound::new(Names)?, to, &message())
+        .await?;
+    assert_eq!(r.answer, "Message SM123");
+    log.lock().map_err(|e| e.to_string())?.clear();
+
+    let s = json!({ "token": "KEY0123", "from": "+15557654321", "api_url": base });
+    let got = sent("telnyx", s, to, &log, &one).await?;
+    assert!(got[0].head.starts_with("POST /v2/messages ") && got[0].head.contains("Bearer KEY0123"));
+    assert_eq!(got[0].json()["to"], "+15551234567");
+
+    let s = json!({ "account": "MAXXXXXXXXXX", "secret": "token", "from": "+15557654321", "api_url": base });
+    let got = sent("plivo", s.clone(), to, &log, &one).await?;
+    assert!(got[0].head.starts_with("POST /v1/Account/MAXXXXXXXXXX/Message/ "));
+    assert_eq!(got[0].json()["dst"], "+15551234567");
+    let bad = channel("plivo", s)?
+        .send(&Outbound::new(Names)?, "nobody", &message())
+        .await;
+    assert!(matches!(bad, Err(SendError { retry: Retry::No, .. })), "{bad:?}");
+    Ok(())
+}
+
+#[tokio::test]
+async fn pushover_sounds_until_someone_takes_it() -> Res {
+    let (base, log) = fake(reply("200 OK", r#"{"status":1}"#)).await?;
+    let (token, user) = ("a".repeat(30), "u".repeat(30));
+    let c = channel(
+        "pushover",
+        json!({ "token": token, "emergency": true, "api_url": base }),
+    )?;
+    let out = Outbound::new(Names)?;
+    let disaster = Message {
+        severity: Severity::Disaster,
+        ..message()
+    };
+    c.send(&out, &user, &message()).await?;
+    c.send(&out, &user, &disaster).await?;
+    c.send(
+        &out,
+        &user,
+        &Message {
+            kind: Kind::Acknowledged,
+            ..disaster
+        },
+    )
+    .await?;
+    let got = std::mem::take(&mut *log.lock().map_err(|e| e.to_string())?);
+    assert_eq!(got.len(), 4);
+    assert_eq!(form(&got[0])["priority"], "1");
+    let links = message().links;
+    assert_eq!(form(&got[0])["url"], links[0].url);
+    assert!(
+        links
+            .iter()
+            .skip(1)
+            .all(|l| form(&got[0])["message"].contains(&l.url))
+    );
+    let f = form(&got[1]);
+    assert_eq!(
+        (f["priority"].as_str(), f["retry"].as_str(), f["tags"].as_str()),
+        ("2", "60", "sentinel-problem-7")
+    );
+    assert_eq!(form(&got[2])["priority"], "0");
+    assert!(
+        got[3]
+            .head
+            .starts_with("POST /1/receipts/cancel_by_tag/sentinel-problem-7.json "),
+        "{}",
+        got[3].head
+    );
+    assert!(c.check_address("alex").is_err());
+    Ok(())
+}
+
+#[tokio::test]
+async fn gotify_and_apprise_get_text_with_links() -> Res {
+    let (base, log) = fake(reply("200 OK", "{}")).await?;
+    let one = [Kind::Problem];
+    let got = sent(
+        "gotify",
+        json!({ "url": base, "token": "A1b2C3" }),
+        "",
+        &log,
+        &one,
+    )
+    .await?;
+    assert!(got[0].head.starts_with("POST /message ") && got[0].head.contains("x-gotify-key: A1b2C3"));
+    let v = got[0].json();
+    assert_eq!(v["priority"], 8);
+    assert_eq!(
+        v["extras"]["client::notification"]["click"]["url"],
+        "https://sentinel.example.org/problems/1"
+    );
+    let s =
+        json!({ "url": base, "key": "it-team", "tag": "all", "user": "sentinel", "password": "pw-123456" });
+    let got = sent("apprise", s, "", &log, &one).await?;
+    assert!(got[0].head.starts_with("POST /notify/it-team ") && got[0].head.contains("Basic "));
+    let v = got[0].json();
+    assert_eq!(
+        (&v["type"], &v["tag"], &v["format"]),
+        (&json!("failure"), &json!("all"), &json!("text"))
+    );
+    assert!(
+        v["body"]
+            .as_str()
+            .is_some_and(|b| b.ends_with("Acknowledge: https://sentinel.example.org/ack/x"))
+    );
+
+    // Tokens stay off the wire without encryption, also in the own network.
+    for (kind, s) in [
+        ("gotify", json!({ "url": "http://10.20.0.9", "token": "A1b2C3" })),
+        (
+            "apprise",
+            json!({ "url": "http://10.20.0.9:8000", "key": "it-team" }),
+        ),
+    ] {
+        assert!(channel(kind, s)?.check().is_err(), "{kind}");
+    }
+    let (base, _) = fake(reply("424 Failed", "{}")).await?;
+    let c = channel("apprise", json!({ "url": base, "key": "it-team" }))?;
+    let Err(e) = c.send(&Outbound::new(Names)?, "", &message()).await else {
+        return Err("sent".into());
+    };
+    assert_eq!((e.retry, e.maybe_done), (Retry::No, true));
     Ok(())
 }

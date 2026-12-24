@@ -121,7 +121,7 @@ test.describe('signing in', () => {
           user: { id: 9, username: 'sam', display_name: 'Sam', email: null, source: 'local', must_change_password: !changed },
           access: { roles: [], admin: false, permissions: [], scope: [] },
           preferences: { theme: null, time_zone: null, start_page: null, fun: null, closed_groups: null },
-          server: { name: 'Sentinel', theme: 'dark', fun: true },
+          server: { name: 'Sentinel', theme: 'dark', fun: true, eye: true },
         },
       }),
     )
@@ -174,7 +174,9 @@ test.describe('links from email', () => {
       return r.fulfill({ status: 201, json: {} })
     })
     await page.goto('/invite#token=abc')
-    await expect(page.getByRole('heading', { name: 'Welcome, Sam Lee' })).toBeVisible()
+    const welcome = page.getByRole('heading', { name: 'Welcome, Sam Lee' })
+    await expect(welcome).toBeVisible()
+    await expect(welcome).toHaveCSS('text-align', 'center')
     await page.getByLabel('Choose a password').fill('green-boats-at-dawn')
     await page.getByRole('button', { name: 'Create my account' }).click()
     await expect(page).toHaveURL('/login')
@@ -264,6 +266,15 @@ test('first-run setup, passkeys and your profile', async ({ page, context, brows
   await page.getByRole('button', { name: 'Add device' }).click()
   await expect(page.getByRole('list', { name: 'Added devices' })).toContainText('core-sw-01')
   await page.getByRole('button', { name: 'Next' }).click()
+  await expect(page.getByLabel('Send a test to')).toHaveValue('alex@example.org')
+  await page.getByRole('radio', { name: 'ntfy' }).check({ force: true })
+  await page.getByLabel('Topic').fill('not a topic')
+  await page.getByRole('button', { name: 'Save and send a test' }).click()
+  await expect(page.getByLabel('Topic')).toHaveAttribute('aria-invalid', 'true')
+  await page.getByLabel('Topic').fill('alex-7f3k')
+  await page.getByRole('button', { name: 'Save and send a test' }).click()
+  // Nothing leaves this server, so it stays on its way.
+  await expect(page.getByText('Sending…')).toBeVisible()
   await page.getByRole('button', { name: 'Finish' }).click()
   await expect(page).toHaveURL(`${base}/`)
   await expect(page.getByRole('navigation', { name: 'Pages', exact: true })).toBeVisible()

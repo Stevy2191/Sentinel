@@ -20,6 +20,8 @@ pub struct Filter<'a> {
     pub search: Option<&'a str>,
     /// Open ones, closed ones, or both.
     pub open: Option<bool>,
+    /// With `open`: also closed ones that need a fix note.
+    pub or_needs_fix: bool,
     /// Only these severities.
     pub severities: Option<&'a [String]>,
     /// Only on these hosts (tags, host groups, one host).
@@ -53,6 +55,8 @@ pub enum Sort {
     Host,
     /// How long it has lasted.
     Duration,
+    /// When it ended; open ones last.
+    Closed,
 }
 
 /// A problem in a list.
@@ -134,18 +138,40 @@ pub struct Row {
     pub ticket: Option<String>,
     /// Its address.
     pub ticket_url: Option<String>,
+    /// It is over, and its ticket waits for someone to say what fixed it.
+    pub needs_fix: bool,
+    /// What fixed it: the newest comment that says so.
+    pub fix: Option<String>,
     /// Comments people left.
     pub comments: i64,
 }
 
+/// The newest problem of a ticket that waits, once it is over and until
+/// someone wrote down a fix, also when the desk has not heard of that yet.
+macro_rules! needs_fix {
+    () => {
+        "(p.closed_at IS NOT NULL AND p.id = ANY(ARRAY(
+            SELECT max(l.problem_id) FROM tickets w JOIN ticket_problems l ON l.ticket_id = w.id
+            WHERE w.waits AND w.state IN ('open', 'on_hold')
+            GROUP BY w.id
+            HAVING NOT EXISTS (
+                SELECT 1 FROM ticket_problems n JOIN problem_events e ON e.problem_id = n.problem_id
+                WHERE n.ticket_id = w.id AND e.kind = 'comment' AND e.detail -> 'fixed' = 'true'))))"
+    };
+}
+
 // $1 scope, $2 folder, $3 text, $4 open, $5 hosts, $6 service, $7 acked,
 // $8 suppressed, $9 hours, $10 id,
-// $11 in downtime, $12 symptoms.
-const WHERE: &str = "($1::bigint[] IS NULL OR h.folder_id = ANY($1))
+// $11 in downtime, $12 symptoms, $13 or needs a fix note.
+const WHERE: &str = concat!(
+    "($1::bigint[] IS NULL OR h.folder_id = ANY($1))
       AND ($2::bigint IS NULL OR h.folder_id IN (SELECT id FROM below))
       AND ($3::text IS NULL OR h.name ILIKE $3 OR p.service ILIKE $3 OR p.trigger ILIKE $3
            OR p.output ILIKE $3 OR p.ticket ILIKE $3)
-      AND ($4::bool IS NULL OR (p.closed_at IS NULL) = $4)
+      AND ($4::bool IS NULL OR (p.closed_at IS NULL) = $4
+           OR ($13 AND ",
+    needs_fix!(),
+    "))
       AND ($5::bigint[] IS NULL OR p.host_id = ANY($5))
       AND ($6::bigint IS NULL OR s.id = $6)
       AND ($7::bool IS NULL OR (p.acked_at IS NOT NULL) = $7)
@@ -155,7 +181,8 @@ const WHERE: &str = "($1::bigint[] IS NULL OR h.folder_id = ANY($1))
       AND ($11::bool IS NULL OR (CASE WHEN p.closed_at IS NULL
                                       THEN downtime_at(p.host_id, p.service, now())
                                       ELSE p.downtime_id END IS NOT NULL) = $11)
-      AND ($12::bool IS NULL OR (p.root_id IS NOT NULL) = $12)";
+      AND ($12::bool IS NULL OR (p.root_id IS NOT NULL) = $12)"
+);
 
 const FROM: &str = "problems p
      JOIN problem_hosts h ON h.id = p.host_id
@@ -180,6 +207,7 @@ macro_rules! bound {
             .bind($f.id)
             .bind($f.in_downtime)
             .bind($f.symptoms)
+            .bind($f.or_needs_fix)
     };
 }
 
@@ -199,15 +227,17 @@ pub async fn page(
         Sort::Opened => format!("p.opened_at {dir}, p.id {dir}"),
         Sort::Host => format!("lower(h.name) {dir}, p.service, p.opened_at DESC, p.id DESC"),
         Sort::Duration => format!("{seconds} {dir}, p.id DESC"),
+        Sort::Closed => format!("p.closed_at {dir} NULLS LAST, p.id {dir}"),
     };
+    let needs_fix = needs_fix!();
     // Only fixed text goes into the statement; values are bound. The page is
     // cut first, so the counts per row are made for its rows only.
     let sql = format!(
         "WITH {PLACES}, page AS (
             SELECT row_number() OVER (ORDER BY {order}) AS n, p.id, p.host_id, h.name AS host, h.deleted AS host_deleted,
                    pl.site_id, pl.site, s.id AS service_id, greatest({seconds}, 0)::bigint AS seconds
-            FROM {FROM} WHERE {WHERE} AND ($13::text[] IS NULL OR p.shown_severity = ANY($13))
-            ORDER BY {order} LIMIT $14 OFFSET $15
+            FROM {FROM} WHERE {WHERE} AND ($14::text[] IS NULL OR p.shown_severity = ANY($14))
+            ORDER BY {order} LIMIT $15 OFFSET $16
         )
         SELECT page.id, page.host_id, page.host, page.host_deleted, page.site_id, page.site, page.service_id, page.seconds,
                p.service, p.trigger, t.id AS trigger_id, coalesce(t.manual_close, false) AS manual_close,
@@ -229,6 +259,9 @@ pub async fn page(
                CASE WHEN p.closed_at IS NULL AND p.service = '' AND p.trigger = ''
                     THEN (SELECT count(*) FROM hosts_cut_off_by(p.host_id)) ELSE 0 END AS hosts_cut_off,
                p.downtime_id IS NOT NULL AS opened_in_downtime, p.ticket, p.ticket_url,
+               {needs_fix} AS needs_fix,
+               (SELECT e.text FROM problem_events e WHERE e.problem_id = p.id AND e.kind = 'comment'
+                  AND e.detail -> 'fixed' = 'true' ORDER BY e.id DESC LIMIT 1) AS fix,
                (SELECT count(*) FROM problem_events e WHERE e.problem_id = p.id AND e.kind = 'comment') AS comments
         FROM page JOIN problems p ON p.id = page.id
         LEFT JOIN triggers t ON p.trigger <> '' AND t.host_id = p.host_id AND t.name = p.trigger

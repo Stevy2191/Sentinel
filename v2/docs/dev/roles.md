@@ -30,6 +30,9 @@ User-facing: `v2/help/users-and-roles.md`.
   Administrators are never scoped. `folder_id` is `RESTRICT`, and
   `Folders::delete` refuses a folder in anyone's scope or an open
   invitation's (`FolderError::InScope`, 409).
+- For `entra` accounts both come from `microsoft_groups` alone
+  (`microsoft-sign-in.md`); setting them by hand is refused. The last
+  administrator is counted among local accounts.
 - `invitations.role_ids` and `scope_folder_ids` carry access to the account
   made on accept (`roles::set_new_user_access`); a scope folder deleted
   meanwhile makes the link invalid.
@@ -64,6 +67,9 @@ pub async fn update(State(s): State<AppState>, user: Caller, ...) -> Result<...,
     several. Group membership comes from `HostGroups::membership`.
   - `user.require_everywhere(p)` for changes that reach many hosts:
     folders, folder tags, host groups.
+  - `user.require_all_sites(p)` for what shows or changes every site at
+    once, such as alert channels and earlier versions: also refuses people
+    who are limited to some sites.
   - `user.require(p)` = the permission anywhere (for lists and
     pages that then filter).
   - `Hosts::create` checks after the insert, in the same transaction, that

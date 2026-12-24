@@ -47,8 +47,11 @@ const OBJECTS: Record<string, string> = {
   alert_action: 'alert action',
   alert_template: 'alert message',
   alert_channel: 'alert channel',
+  webhook: 'webhook',
+  service_desk: 'service desk',
   user_media: 'media',
   user_access: 'access',
+  help_article: 'Help article',
   api_token: 'API token',
   host_setting: 'host setting',
   folder_setting: 'folder setting',
@@ -56,6 +59,7 @@ const OBJECTS: Record<string, string> = {
   host_bulk_edit: 'several hosts',
   rule_set: 'order of rules',
   tag_group: 'tag group',
+  microsoft_group: 'Microsoft group',
 }
 
 const words = (s: string) => OBJECTS[s] ?? s.replaceAll('_', ' ')
@@ -66,6 +70,7 @@ const ACTIONS: Record<string, string> = {
   'auth.password': 'Password accepted',
   'auth.mfa': 'Second step passed',
   'auth.passkey_sign_in': 'Signed in with a passkey',
+  'auth.microsoft': 'Signed in with Microsoft',
   'auth.sign_out': 'Signed out',
   'auth.sign_out_everywhere': 'Signed out everywhere',
   'auth.sign_out_others': 'Signed out other devices',
@@ -85,6 +90,7 @@ const ACTIONS: Record<string, string> = {
   'invitation.revoke': 'Took back an invitation',
   'hosts.clone': 'Cloned a host',
   'hosts.bulk_edit': 'Changed several hosts',
+  'hosts.nagios_import': 'Imported from Nagios',
   'host_bulk_edit.update': 'Changed several hosts',
   'labels.host.set': 'Set labels',
   'tags.host.set': 'Changed a tag',
@@ -121,6 +127,10 @@ const ACTIONS: Record<string, string> = {
   'secrets.key_mismatch': 'Wrong secrets key',
   'security.breached_list_loaded': 'Loaded the breached password list',
   'audit.export': 'Downloaded the audit log',
+  'pending_change.add': 'Left a change for review',
+  'pending_change.activate': 'Activated changes',
+  'pending_change.discard': 'Discarded a change',
+  'config_version.restore': 'Went back to an earlier version',
 }
 
 /** What was tried, for what did not work out. */
@@ -128,6 +138,7 @@ const TRIED: Record<string, string> = {
   'auth.password': 'Password',
   'auth.mfa': 'Second step',
   'auth.passkey_sign_in': 'Sign-in with a passkey',
+  'auth.microsoft': 'Sign-in with Microsoft',
   'setup.admin_create': 'First administrator',
 }
 
@@ -148,6 +159,7 @@ const RULE_SETS: Record<string, string> = {
   'checking.agent': 'Agent reporting',
   'general.time_zone': 'Time zone',
   'access.web_link': 'Device web page',
+  'general.runbook': 'Runbook',
 }
 
 export function objectText(e: AuditEntry): string {

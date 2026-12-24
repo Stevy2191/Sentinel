@@ -2,15 +2,17 @@
 //!
 //! - Redirects are never followed. A followed redirect can carry a token to
 //!   another host, and turns a POST into a GET that looks like success.
-//! - 10 seconds from start to finish, at most 64 KiB of the answer read.
+//! - 10 seconds from start to finish, at most 64 KiB of the answer read
+//!   (more for systems that answer with long lists).
 //! - Tokens only go over https (or to this same machine).
 //! - Secrets, and the address itself (for Teams it *is* the secret), are
 //!   taken out of answers and errors, since both end up in the delivery log.
 
 use std::time::Duration;
 
+use base64::Engine;
 use reqwest::dns::Resolve;
-use reqwest::header::{CONTENT_TYPE, HeaderMap, LOCATION, RETRY_AFTER};
+use reqwest::header::{CONTENT_TYPE, HeaderMap, HeaderValue, LOCATION, RETRY_AFTER};
 use reqwest::{Client, Method, Url, redirect};
 use serde_json::Value;
 
@@ -81,7 +83,7 @@ impl SendError {
 pub struct Answer {
     /// HTTP status.
     pub status: u16,
-    /// The body, up to [`BODY_LIMIT`]. Not cleaned: may hold secrets.
+    /// The body, up to the limit. Not cleaned: may hold secrets.
     pub body: Vec<u8>,
     /// The start of the body, safe to log.
     pub log: String,
@@ -125,12 +127,39 @@ impl<'a> Call<'a> {
             secrets: Vec::new(),
         }
     }
+
+    /// A POST of form fields.
+    pub fn form(system: &'a str, url: Url, fields: &[(&str, &str)]) -> Self {
+        let mut form = url.clone();
+        form.query_pairs_mut().clear().extend_pairs(fields);
+        Self {
+            system,
+            method: Method::POST,
+            url,
+            headers: HeaderMap::new(),
+            body: Some((
+                "application/x-www-form-urlencoded",
+                form.query().unwrap_or_default().as_bytes().to_vec(),
+            )),
+            secrets: Vec::new(),
+        }
+    }
+}
+
+/// An `Authorization` header with a user name and password.
+pub(crate) fn basic(user: &str, password: &str) -> Result<HeaderValue, Invalid> {
+    let both = base64::engine::general_purpose::STANDARD.encode(format!("{user}:{password}"));
+    let mut value = HeaderValue::from_str(&format!("Basic {both}"))
+        .map_err(|_| Invalid::new("settings", "The user name or password is not valid."))?;
+    value.set_sensitive(true);
+    Ok(value)
 }
 
 /// The shared HTTP client. Cheap to clone; keep one.
 #[derive(Debug, Clone)]
 pub struct Outbound {
     client: Client,
+    body_limit: usize,
 }
 
 impl Outbound {
@@ -147,7 +176,17 @@ impl Outbound {
             .pool_idle_timeout(Duration::from_secs(30))
             .build()
             .map_err(|e| SendError::not_sent(format!("Setting up HTTP failed: {e}.")))?;
-        Ok(Self { client })
+        Ok(Self {
+            client,
+            body_limit: BODY_LIMIT,
+        })
+    }
+
+    /// The same, but it reads longer answers.
+    #[must_use]
+    pub fn with_body_limit(mut self, bytes: usize) -> Self {
+        self.body_limit = bytes;
+        self
     }
 
     /// Sends a request. Anything but a 2xx answer is an error.
@@ -193,9 +232,9 @@ impl Outbound {
         loop {
             match res.chunk().await {
                 Ok(Some(chunk)) => {
-                    let room = BODY_LIMIT - body.len();
+                    let room = self.body_limit - body.len();
                     body.extend_from_slice(&chunk[..chunk.len().min(room)]);
-                    if body.len() == BODY_LIMIT {
+                    if body.len() == self.body_limit {
                         break;
                     }
                 }
@@ -239,7 +278,14 @@ impl Outbound {
 
 /// The explanation in a JSON error, wherever the usual APIs put it.
 fn reason(body: &[u8]) -> Option<String> {
-    let v: Value = serde_json::from_slice(body).ok()?;
+    let mut v: Value = serde_json::from_slice(body).ok()?;
+    // Pushover and PagerDuty: ["..."]; Telnyx: [{"detail": "..."}].
+    if let Some(first) = v.pointer("/errors/0") {
+        let first = first.as_str().or_else(|| first.get("detail")?.as_str());
+        if let Some(why) = first.map(str::to_owned) {
+            v = serde_json::json!({ "message": why });
+        }
+    }
     ["message", "error_description", "error"]
         .iter()
         .find_map(|k| match v.get(k)? {
@@ -276,6 +322,13 @@ impl Hide {
 
     fn new(call: &Call<'_>) -> Self {
         let mut all: Vec<String> = call.secrets.iter().map(|s| (*s).to_owned()).collect();
+        // A server may repeat the headers it got.
+        for value in call.headers.values().filter(|v| v.is_sensitive()) {
+            if let Ok(text) = value.to_str() {
+                all.push(text.rsplit(' ').next().unwrap_or(text).to_owned());
+                all.push(text.to_owned());
+            }
+        }
         // Webhook addresses carry their secret in the path or the query.
         if call.url.path().len() > 1 {
             all.push(call.url.path().to_owned());
@@ -348,6 +401,18 @@ mod tests {
     }
 
     #[test]
+    fn a_repeated_authorization_header_stays_out_of_the_log() -> Result<(), Box<dyn std::error::Error>> {
+        let url = Url::parse("https://example.org/")?;
+        let mut call = Call::json("Example", url, &Value::Null);
+        call.headers
+            .insert(reqwest::header::AUTHORIZATION, basic("noc", "s3cret-pw")?);
+        // noc:s3cret-pw
+        let text = Hide::new(&call).apply("got Authorization: Basic bm9jOnMzY3JldC1wdw==");
+        assert_eq!(text, "got Authorization: ***");
+        Ok(())
+    }
+
+    #[test]
     fn reasons() {
         assert_eq!(
             reason(br#"{"message":"No such room"}"#).as_deref(),
@@ -357,6 +422,15 @@ mod tests {
         assert_eq!(
             reason(br#"{"code":40301,"error":"forbidden"}"#).as_deref(),
             Some("forbidden")
+        );
+        assert_eq!(
+            reason(br#"{"message":"Event object is invalid","errors":["'routing_key' is missing"]}"#)
+                .as_deref(),
+            Some("'routing_key' is missing")
+        );
+        assert_eq!(
+            reason(br#"{"errors":[{"code":"10009","detail":"No key found"}]}"#).as_deref(),
+            Some("No key found")
         );
         assert_eq!(reason(b"<html>"), None);
     }

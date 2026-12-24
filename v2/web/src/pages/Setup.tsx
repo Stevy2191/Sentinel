@@ -11,9 +11,11 @@ import { NewPassword } from '../auth/NewPassword'
 import { longEnough } from '../auth/password'
 import { RecoveryCodes } from '../auth/RecoveryCodes'
 import { SecondStepSetup } from '../auth/SecondStepSetup'
+import { StepUpProvider } from '../auth/StepUpProvider'
 import { ErrorState } from '../feedback/ErrorState'
 import { FormError } from '../feedback/FormError'
 import { Loading } from '../feedback/Loading'
+import { AlertsStep } from '../setup/AlertsStep'
 import { timeZones } from '../time/zones'
 import { Button, Select, TextInput, cx } from '../ui'
 
@@ -71,7 +73,7 @@ export function Setup() {
     <div className="h-full overflow-y-auto">
       <main className="mx-auto flex max-w-3xl flex-col gap-6 px-4 py-10">
         <div className="flex flex-col items-center gap-5">
-          <Logo size={72} />
+          <Logo large />
           <h1 className="text-2xl font-bold">Welcome to Sentinel</h1>
           <ol aria-label="Setup steps" className="flex flex-wrap justify-center gap-2 text-sm">
             {STEPS.map((name, i) => (
@@ -100,17 +102,18 @@ export function Setup() {
           {current.at === 'basics' && <Basics onNext={() => setStage({ at: 'devices' })} />}
           {current.at === 'devices' && <Devices onNext={() => setStage({ at: 'alerts' })} />}
           {current.at === 'alerts' && (
-            <div className="space-y-4">
-              <StepHeading title="How do you want to hear about problems?">
-                Email, Teams, ntfy and other ways to be told arrive with alerting in a later version. Until then, problems show in Sentinel itself.
-              </StepHeading>
-              <FormError error={finish.error} />
-              <div className="flex justify-end">
-                <Button variant="primary" busy={finish.isPending} onClick={() => finish.mutate()}>
-                  Finish
-                </Button>
+            <StepUpProvider>
+              <div className="space-y-5">
+                <StepHeading title="How do you want to hear about problems?">Set up one way now, and others later in Configure &gt; Integrations.</StepHeading>
+                <AlertsStep />
+                <FormError error={finish.error} />
+                <div className="flex justify-end">
+                  <Button busy={finish.isPending} onClick={() => finish.mutate()}>
+                    Finish
+                  </Button>
+                </div>
               </div>
-            </div>
+            </StepUpProvider>
           )}
         </section>
         {current.at === 'account' && <ComingUp />}
@@ -151,7 +154,7 @@ function ComingUp() {
       <h2 className="mb-2 text-base font-semibold text-fg">Coming up</h2>
       <p>
         <strong>2 Server basics:</strong> name, the address people use to reach it, time zone. <strong>3 First devices:</strong> add one to start with.{' '}
-        <strong>4 Alerts:</strong> how you hear about problems. Every step after this one can be skipped.
+        <strong>4 Alerts:</strong> how you hear about problems, with a test message. Every step after this one can be skipped.
       </p>
     </section>
   )

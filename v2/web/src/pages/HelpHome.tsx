@@ -1,9 +1,11 @@
 import { useDeferredValue } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import { usePageTitle } from '../app/page-title'
+import { can, useMe } from '../auth/session'
 import { ErrorState } from '../feedback/ErrorState'
 import { Loading } from '../feedback/Loading'
 import { helpPath, useHelp } from '../help/data'
+import { OWN_GROUP } from '../help/own'
 import { HelpResults } from '../help/HelpResults'
 
 const DEV_DOCS = 'https://github.com/Stevy2191/Sentinel/tree/v2/v2/docs/dev'
@@ -11,6 +13,7 @@ const DEV_DOCS = 'https://github.com/Stevy2191/Sentinel/tree/v2/v2/docs/dev'
 /** The Help wiki's front page: search first, then every article by group. */
 export function HelpHome() {
   usePageTitle('Help wiki')
+  const me = useMe()
   const help = useHelp()
   const [params, setParams] = useSearchParams()
   const query = params.get('q') ?? ''
@@ -19,7 +22,8 @@ export function HelpHome() {
   if (help.error) return <ErrorState error={help.error} what="Help" onRetry={() => void help.refetch()} />
   if (!help.data) return <Loading />
   const { articles, search } = help.data
-  const groups = [...new Set(articles.map((a) => a.group))]
+  const mayWrite = can(me, 'settings.manage')
+  const groups = [...new Set([...(mayWrite ? [OWN_GROUP] : []), ...articles.map((a) => a.group)])]
 
   return (
     <>
@@ -47,8 +51,15 @@ export function HelpHome() {
       <div className="grid gap-5 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-5">
         {groups.map((g) => (
           <section key={g} aria-label={g} className="rounded-xl border border-line bg-surface p-5">
-            <h2 className="mb-3 font-semibold">{g}</h2>
-            <ul className="space-y-2 text-sm">
+            <div className="mb-3 flex items-baseline justify-between gap-3">
+              <h2 className="font-semibold">{g}</h2>
+              {g === OWN_GROUP && mayWrite && (
+                <Link to="/help/new" className="text-sm text-brand hover:underline">
+                  Write one
+                </Link>
+              )}
+            </div>
+            <ul className="max-h-96 space-y-2 overflow-y-auto text-sm">
               {articles
                 .filter((a) => a.group === g)
                 .map((a) => (
@@ -63,7 +74,7 @@ export function HelpHome() {
         ))}
       </div>
       <div className="mt-5 flex justify-between text-sm text-muted">
-        <span>{articles.length} articles, updated with each release</span>
+        <span>{articles.filter((a) => !a.own).length} articles, updated with each release</span>
         <a href={DEV_DOCS} target="_blank" rel="noopener noreferrer" className="text-brand hover:underline">
           Developer docs
         </a>

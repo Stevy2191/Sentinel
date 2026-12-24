@@ -14,6 +14,7 @@ use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 
 use super::auth::{Caller, field_error};
+use super::changes::{Op, hold};
 use super::{ApiError, ApiJson, AppState};
 use crate::access::{Permission, Scope};
 use crate::alerts::actions::{self, ActionError, ActionInput, ActionView};
@@ -24,6 +25,7 @@ use crate::alerts::templates::{self, Preview, TemplateError, TemplateInput, Temp
 use crate::alerts::{self, ProblemAlerts};
 use crate::csv::Csv;
 use crate::mail::Mailer;
+use crate::roles::Roles;
 
 /// The most messages in one download.
 const MAX_EXPORT: i64 = 100_000;
@@ -69,7 +71,18 @@ fn media_error(e: MediaError) -> ApiError {
     }
 }
 
-fn channel_error(e: ChannelError) -> ApiError {
+/// Whether the caller may change where this person's alerts go. Whoever
+/// reads them sees what that person may see, and can acknowledge in their
+/// name, so it takes the same as changing their account.
+async fn may_change_media(state: &AppState, caller: &Caller, user: i64) -> Result<(), ApiError> {
+    super::users::may_change(caller)?;
+    Roles::new(state.store.clone())
+        .may_change(&caller.access, user)
+        .await
+        .map_err(super::users::role_error)
+}
+
+pub(super) fn channel_error(e: ChannelError) -> ApiError {
     match e {
         ChannelError::NotFound => ApiError::NotFound(e.to_string()),
         ChannelError::Invalid(fields) => ApiError::Validation(fields),
@@ -79,7 +92,7 @@ fn channel_error(e: ChannelError) -> ApiError {
     }
 }
 
-fn action_error(e: ActionError) -> ApiError {
+pub(super) fn action_error(e: ActionError) -> ApiError {
     match e {
         ActionError::NotFound => ApiError::NotFound(e.to_string()),
         ActionError::Invalid(fields) => ApiError::Validation(fields),
@@ -234,7 +247,7 @@ pub async fn add_user_media(
     Path(id): Path<i64>,
     ApiJson(body): ApiJson<MediaInput>,
 ) -> Result<(StatusCode, Json<MediaView>), ApiError> {
-    caller.require(Permission::UsersManage)?;
+    may_change_media(&state, &caller, id).await?;
     let m = save_media(&state, &caller, id, None, &body).await?;
     Ok((StatusCode::CREATED, Json(m)))
 }
@@ -250,7 +263,7 @@ pub async fn change_user_media(
     Path((id, media_id)): Path<(i64, i64)>,
     ApiJson(body): ApiJson<MediaInput>,
 ) -> Result<Json<MediaView>, ApiError> {
-    caller.require(Permission::UsersManage)?;
+    may_change_media(&state, &caller, id).await?;
     save_media(&state, &caller, id, Some(media_id), &body)
         .await
         .map(Json)
@@ -265,7 +278,7 @@ pub async fn remove_user_media(
     caller: Caller,
     Path((id, media_id)): Path<(i64, i64)>,
 ) -> Result<StatusCode, ApiError> {
-    caller.require(Permission::UsersManage)?;
+    may_change_media(&state, &caller, id).await?;
     remove_media(&state, &caller, id, media_id).await
 }
 
@@ -279,7 +292,7 @@ pub async fn test_user_media(
     caller: Caller,
     Path((id, media_id)): Path<(i64, i64)>,
 ) -> Result<(StatusCode, Json<Queued>), ApiError> {
-    caller.require(Permission::UsersManage)?;
+    may_change_media(&state, &caller, id).await?;
     test_media(&state, &caller, id, media_id).await
 }
 
@@ -297,18 +310,14 @@ pub async fn channels(
         .map_err(ApiError::internal)
 }
 
-/// Actions name hosts, folders and people everywhere, so someone limited to
-/// some sites may not read or change them.
-fn may_manage(caller: &Caller) -> Result<(), ApiError> {
-    caller.require(Permission::SettingsManage)?;
-    if caller.access.scope.is_all() {
-        Ok(())
-    } else {
-        Err(ApiError::Forbidden)
-    }
+/// Actions name hosts, folders and people everywhere, and webhooks and the
+/// service desk hear of problems everywhere, so someone limited to some sites
+/// may not read or change them.
+pub(super) fn may_manage(caller: &Caller) -> Result<(), ApiError> {
+    caller.require_all_sites(Permission::SettingsManage)
 }
 
-fn template_error(e: TemplateError) -> ApiError {
+pub(super) fn template_error(e: TemplateError) -> ApiError {
     match e {
         TemplateError::NotFound => ApiError::NotFound(e.to_string()),
         TemplateError::Invalid(field, m) => field_error(field, &m),
@@ -345,6 +354,11 @@ pub async fn save_template(
     ApiJson(body): ApiJson<TemplateInput>,
 ) -> Result<StatusCode, ApiError> {
     may_manage(&caller)?;
+    hold(&state, &caller, || Op::SaveTemplate {
+        event: event.clone(),
+        input: body.clone(),
+    })
+    .await?;
     let (actor, origin) = (caller.actor(), caller.origin());
     templates::save(
         &state.store,
@@ -380,6 +394,11 @@ pub async fn reset_template(
 ) -> Result<StatusCode, ApiError> {
     may_manage(&caller)?;
     let Query(of) = of.map_err(|e| ApiError::BadRequest(e.body_text()))?;
+    hold(&state, &caller, || Op::ResetTemplate {
+        event: event.clone(),
+        channel: of.channel_id,
+    })
+    .await?;
     let (actor, origin) = (caller.actor(), caller.origin());
     templates::save(&state.store, &event, of.channel_id, None, &actor, &origin)
         .await
@@ -434,6 +453,11 @@ async fn save_channel(
     body: &ChannelInput,
 ) -> Result<ChannelDetail, ApiError> {
     may_change_channels(caller)?;
+    hold(state, caller, || Op::SaveChannel {
+        id,
+        input: body.clone(),
+    })
+    .await?;
     alert_channels::save(
         &state.store,
         &state.settings,
@@ -487,6 +511,7 @@ pub async fn remove_channel(
     Path(id): Path<i64>,
 ) -> Result<StatusCode, ApiError> {
     may_change_channels(&caller)?;
+    hold(&state, &caller, || Op::DeleteChannel { id }).await?;
     alert_channels::delete(
         &state.store,
         &state.settings,
@@ -560,6 +585,11 @@ pub async fn create_action(
     ApiJson(body): ApiJson<ActionInput>,
 ) -> Result<(StatusCode, Json<ActionView>), ApiError> {
     may_manage(&caller)?;
+    hold(&state, &caller, || Op::SaveAction {
+        id: None,
+        input: body.clone(),
+    })
+    .await?;
     let a = actions::save(&state.store, None, &body, &caller.actor(), &caller.origin())
         .await
         .map_err(action_error)?;
@@ -579,6 +609,11 @@ pub async fn update_action(
     ApiJson(body): ApiJson<ActionInput>,
 ) -> Result<Json<ActionView>, ApiError> {
     may_manage(&caller)?;
+    hold(&state, &caller, || Op::SaveAction {
+        id: Some(id),
+        input: body.clone(),
+    })
+    .await?;
     actions::save(&state.store, Some(id), &body, &caller.actor(), &caller.origin())
         .await
         .map(Json)
@@ -615,6 +650,7 @@ pub async fn remove_action(
     Path(id): Path<i64>,
 ) -> Result<StatusCode, ApiError> {
     may_manage(&caller)?;
+    hold(&state, &caller, || Op::DeleteAction { id }).await?;
     actions::delete(&state.store, id, &caller.actor(), &caller.origin())
         .await
         .map_err(action_error)?;

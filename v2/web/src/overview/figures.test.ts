@@ -10,8 +10,16 @@ describe('overview', () => {
     expect(verdict({ hosts: { down: 1 }, services: {} }).text).toBe('1 host is not up')
   })
 
+  it('stays calm about planned work', () => {
+    expect(verdict({ hosts: { up: 6, ok: 4, downtime: 1 }, services: { ok: 19, downtime: 1 } })).toEqual({ icon: '✓', tone: 'ok', text: 'All good, 1 host in planned downtime' })
+    expect(verdict({ hosts: { up: 3, downtime: 1, affected: 2 }, services: { affected: 4 } }).text).toBe('All good, 1 host in planned downtime, 2 more affected by it')
+    expect(verdict({ hosts: { up: 3 }, services: { ok: 5, downtime: 2 } }).text).toBe('All good, 2 services in planned downtime')
+    expect(verdict({ hosts: { up: 3, downtime: 1, affected: 2 }, services: { critical: 1 } })).toMatchObject({ tone: 'warn', text: '1 service is in trouble, 1 host in planned downtime' })
+    expect(verdict({ hosts: { down: 1, downtime: 1 }, services: {} })).toMatchObject({ tone: 'crit', text: '1 host is not up' })
+  })
+
   it('adds up a layer', () => {
-    expect(layer({ at: '', problems: { disaster: 1, high: 2, warning: 4 } }, ['disaster', 'high'])).toBe(3)
+    expect(layer({ at: '', alerts: 0, problems: { disaster: 1, high: 2, warning: 4 } }, ['disaster', 'high'])).toBe(3)
   })
 
   it('never rounds up to 100', () => {

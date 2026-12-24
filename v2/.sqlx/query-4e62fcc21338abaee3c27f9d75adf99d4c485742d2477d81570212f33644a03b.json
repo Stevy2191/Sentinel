@@ -1,0 +1,261 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH due AS (\n               SELECT id, channel_id, lower(address) AS address, severity, kind,\n                      CASE WHEN kind = 'test' OR channel_kind IN ('webhook', 'signl4', 'pagerduty') OR channel_id IS NULL\n                           -- It sounds until the end of this one problem stops it.\n                           OR (channel_kind = 'pushover' AND severity = 'disaster')\n                           THEN id ELSE 0 END AS alone\n               FROM notifications WHERE state IN ('queued', 'sending') AND due_at <= now()\n           ), batches AS (\n               SELECT channel_id, address, alone, min(id) AS first,\n                      bool_or(kind = 'problem' AND severity = 'disaster') AS urgent\n               FROM due GROUP BY channel_id, address, alone\n           ), ready AS (\n               SELECT b.* FROM batches b\n               CROSS JOIN LATERAL (\n                   SELECT max(s.finished_at) AS last, count(DISTINCT s.batch_id) AS n FROM notifications s\n                   WHERE s.channel_id = b.channel_id AND lower(s.address) = b.address\n                     AND s.state = 'sent' AND s.kind <> 'test'\n                     AND s.finished_at > now() - make_interval(secs => $5)\n               ) lately\n               WHERE b.alone <> 0 OR (\n                   coalesce(lately.last <= now() - make_interval(\n                       secs => CASE WHEN lately.n >= $4 AND NOT b.urgent THEN $6::FLOAT8 ELSE $3::FLOAT8 END), true)\n                   AND NOT EXISTS (\n                       SELECT 1 FROM notifications o\n                       WHERE o.state = 'sending' AND o.due_at > now() AND o.kind <> 'test'\n                         AND o.channel_id = b.channel_id AND lower(o.address) = b.address))\n               ORDER BY b.first LIMIT $1\n           )\n           UPDATE notifications n SET state = 'sending', attempts = n.attempts + 1, batch_id = r.first,\n                  due_at = now() + make_interval(secs => $2)\n           FROM due d JOIN ready r ON r.channel_id IS NOT DISTINCT FROM d.channel_id\n                                  AND r.address = d.address AND r.alone = d.alone\n           WHERE n.id = d.id AND n.state IN ('queued', 'sending')\n           RETURNING n.batch_id AS \"batch_id!\", n.id, n.problem_id, n.problem, n.host, n.action, n.user_id, n.channel_id,\n                     n.channel_kind, n.channel, n.recipient, n.address, n.subject, n.body, n.kind, n.severity,\n                     n.links, n.macros, n.acknowledged, n.attempts",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "batch_id!",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "notifications",
+            "name": "batch_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "notifications",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "problem_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "notifications",
+            "name": "problem_id"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "problem",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "notifications",
+            "name": "problem"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "host",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "notifications",
+            "name": "host"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "action",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "notifications",
+            "name": "action"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "user_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "notifications",
+            "name": "user_id"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "channel_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "notifications",
+            "name": "channel_id"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "channel_kind",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "notifications",
+            "name": "channel_kind"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "channel",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "notifications",
+            "name": "channel"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "recipient",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "notifications",
+            "name": "recipient"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "address",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "notifications",
+            "name": "address"
+          }
+        }
+      },
+      {
+        "ordinal": 12,
+        "name": "subject",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "notifications",
+            "name": "subject"
+          }
+        }
+      },
+      {
+        "ordinal": 13,
+        "name": "body",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "notifications",
+            "name": "body"
+          }
+        }
+      },
+      {
+        "ordinal": 14,
+        "name": "kind",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "notifications",
+            "name": "kind"
+          }
+        }
+      },
+      {
+        "ordinal": 15,
+        "name": "severity",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "notifications",
+            "name": "severity"
+          }
+        }
+      },
+      {
+        "ordinal": 16,
+        "name": "links",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "notifications",
+            "name": "links"
+          }
+        }
+      },
+      {
+        "ordinal": 17,
+        "name": "macros",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "notifications",
+            "name": "macros"
+          }
+        }
+      },
+      {
+        "ordinal": 18,
+        "name": "acknowledged",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "notifications",
+            "name": "acknowledged"
+          }
+        }
+      },
+      {
+        "ordinal": 19,
+        "name": "attempts",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "notifications",
+            "name": "attempts"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Float8",
+        "Float8",
+        "Int8",
+        "Float8",
+        "Float8"
+      ]
+    },
+    "nullable": [
+      true,
+      false,
+      true,
+      false,
+      false,
+      false,
+      true,
+      true,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "4e62fcc21338abaee3c27f9d75adf99d4c485742d2477d81570212f33644a03b"
+}

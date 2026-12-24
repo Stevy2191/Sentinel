@@ -43,9 +43,20 @@ pub struct ErrorDetail {
     pub request_id: Option<String>,
 }
 
+/// The answer when a change was not made but waits for review.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct HeldBody {
+    /// The change, as `/api/v2/pending-changes` calls it.
+    pub held: i64,
+}
+
 /// An error a handler can return.
 #[derive(Debug, thiserror::Error)]
 pub enum ApiError {
+    /// 202: not an error. The change waits for review instead of being made
+    /// (`api::changes`).
+    #[error("This change waits for review.")]
+    Held(i64),
     /// 400: the request is malformed.
     #[error("{0}")]
     BadRequest(String),
@@ -66,6 +77,9 @@ pub enum ApiError {
     /// 403: the account is disabled (said only after a correct password).
     #[error("This account is disabled. Ask an administrator to enable it.")]
     AccountDisabled,
+    /// 403: a sign-in through Microsoft was refused; says why.
+    #[error("{0}")]
+    SignInRefused(String),
     /// 401: the password was right; the second step is still needed.
     #[error("Finish signing in with your authenticator app or a recovery code.")]
     MfaRequired,
@@ -123,13 +137,14 @@ impl ApiError {
     /// The HTTP status.
     pub fn status(&self) -> StatusCode {
         match self {
+            Self::Held(_) => StatusCode::ACCEPTED,
             Self::BadRequest(_) => StatusCode::BAD_REQUEST,
             Self::Validation(_) => StatusCode::UNPROCESSABLE_ENTITY,
             Self::Unauthorized | Self::InvalidCredentials | Self::MfaRequired => StatusCode::UNAUTHORIZED,
             Self::AccountDisabled | Self::PasswordChangeRequired | Self::StepUpRequired => {
                 StatusCode::FORBIDDEN
             }
-            Self::Forbidden | Self::CrossSite => StatusCode::FORBIDDEN,
+            Self::Forbidden | Self::CrossSite | Self::SignInRefused(_) => StatusCode::FORBIDDEN,
             Self::NotFound(_) => StatusCode::NOT_FOUND,
             Self::MethodNotAllowed => StatusCode::METHOD_NOT_ALLOWED,
             Self::Conflict(_) => StatusCode::CONFLICT,
@@ -144,11 +159,13 @@ impl ApiError {
     /// The stable code in the body.
     pub fn code(&self) -> &'static str {
         match self {
+            Self::Held(_) => "held",
             Self::BadRequest(_) => "bad_request",
             Self::Validation(_) => "validation_failed",
             Self::Unauthorized => "unauthorized",
             Self::InvalidCredentials => "invalid_credentials",
             Self::AccountDisabled => "account_disabled",
+            Self::SignInRefused(_) => "sign_in_refused",
             Self::PasswordChangeRequired => "password_change_required",
             Self::MfaRequired => "mfa_required",
             Self::StepUpRequired => "mfa_step_up_required",
@@ -172,6 +189,9 @@ impl IntoResponse for ApiError {
             tracing::error!(%detail, "internal error");
         }
         let status = self.status();
+        if let Self::Held(held) = self {
+            return (status, axum::Json(HeldBody { held })).into_response();
+        }
         let retry_after = match &self {
             Self::TooManySignIns(seconds) => Some(HeaderValue::from(*seconds)),
             _ => None,

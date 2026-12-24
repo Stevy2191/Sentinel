@@ -44,7 +44,8 @@ matter). One use each (`used_at`).
 
 5 wrong second steps in a row (`users.failed_mfa`) lock the account for
 15 minutes through the same `locked_until` as passwords. A pending session
-that hits the lock is deleted.
+that hits the lock is deleted. Only a right second step clears the count: a
+right password does not, or someone who knows it could try codes forever.
 
 ## Step-up
 
@@ -52,6 +53,9 @@ that hits the lock is deleted.
 step within `STEP_UP_SECONDS` (5 minutes), else 403
 `mfa_step_up_required`. The UI asks for a code and calls
 `POST /auth/mfa/step-up`, which sets `sessions.mfa_at`, then retries.
+People from Microsoft can confirm there instead
+(`microsoft-sign-in.md`). `GET /auth/mfa` says whether a session is
+`recent`, and whether it can confirm with `microsoft`.
 Use `RecentMfa` for every write feature that the plan says needs "MFA
 again before this action".
 

@@ -16,8 +16,8 @@ allows. An optional **scope** limits which sites they see at all.
 | **Operator** | Work on problems and use network tools, everywhere |
 | **Viewer** (default) | Read everything in scope |
 
-Viewers have no **Admin** pages and cannot make
-[API tokens](api-tokens.md). Built-in roles cannot be changed. New accounts are Viewers unless the
+Only Administrators can make [API tokens](api-tokens.md), unless a role of
+your own gives **Use the API**. Viewers have no **Admin** pages. Built-in roles cannot be changed. New accounts are Viewers unless the
 invitation says otherwise; the account made during first-run setup is an
 Administrator.
 
@@ -36,6 +36,7 @@ A role is a list of **grants**. Each grant gives some permissions either
 | **Manage users** | Invite people and set their roles and site scopes; edit roles | everywhere only |
 | **Manage settings** | Server settings and integrations | everywhere only |
 | **Read the audit log** | See who changed what and when | everywhere only |
+| **Use the API** | Make [API tokens](api-tokens.md), so that scripts can do what the person may do | everywhere only |
 
 ### Example: network and systems administrators
 
@@ -87,6 +88,10 @@ Choose **+ Person**, then one of two ways:
 Pick their roles, and leave **Every site** or choose the sites and
 folders they are limited to.
 
+People who [sign in with Microsoft](sign-in-with-microsoft.md) are not
+added here. They appear at their first sign-in, and their roles and sites
+come from their Microsoft groups.
+
 ## When someone cannot sign in
 
 **Edit** next to their name has what they need:
@@ -115,11 +120,11 @@ for both, so pick another one if you need to tell them apart.
 
 ## Safety rules
 
-- There is always at least one Administrator: the last one cannot lose
-  the role or be turned off. Nobody can turn off their own account.
-- Changing someone's roles or scope signs them out everywhere. If they can
-  then only look, their API tokens stop working too, until a role lets them
-  change something again. Revoke them in **Admin > API tokens** to end them
+- There is always at least one Administrator with a local account: the
+  last one cannot lose the role or be turned off. Nobody can turn off their own account.
+- Changing someone's roles or scope signs them out everywhere. If they lose
+  **Use the API**, their API tokens stop working too, until a role gives it
+  back. Revoke them in **Admin > API tokens** to end them
   for good.
 - Changes to users and roles ask you to confirm with your second step if
   you have not used it in the last few minutes.

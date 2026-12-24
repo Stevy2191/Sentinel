@@ -15,6 +15,8 @@ sentinel-store = { path = "crates/sentinel-store" }
 sentinel-state = { path = "crates/sentinel-state" }
 sentinel-probes = { path = "crates/sentinel-probes" }
 sentinel-notify = { path = "crates/sentinel-notify" }
+sentinel-tickets = { path = "crates/sentinel-tickets" }
+sentinel-nagios = { path = "crates/sentinel-nagios" }
 anyhow = "1"
 thiserror = "2"
 serde = { version = "1", features = ["derive"] }
@@ -27,10 +29,11 @@ tower = "0.5"
 futures-util = { version = "0.3", default-features = false }
 tower-http = { version = "0.7", features = ["fs"] }
 utoipa = "6"
-uuid = "1"
+uuid = { version = "1", features = ["v4"] }
 lettre = { version = "0.11", default-features = false, features = ["builder", "smtp-transport", "tokio1-rustls", "aws-lc-rs", "rustls-platform-verifier", "hostname"] }
 webauthn-rs = { version = "0.6", features = ["danger-allow-state-serialisation", "conditional-ui"] }
 aes-gcm = "0.11"
+aws-lc-rs = { version = "1", default-features = false }
 argon2 = { version = "0.6", features = ["zeroize"] }
 base64 = "0.22"
 getrandom = "0.4"

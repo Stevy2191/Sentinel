@@ -6,6 +6,7 @@
 
 pub mod ack;
 pub mod actions;
+mod behind;
 pub mod channels;
 pub mod deliver;
 mod digest;
@@ -21,7 +22,7 @@ use std::time::Duration;
 
 use sentinel_notify::Outbound;
 use sentinel_store::alerts::{self as store, Media, NewMessage, Problem};
-use sentinel_store::{Store, StoreError, problems, time_periods, user_groups};
+use sentinel_store::{Store, StoreError, host_parents, problems, time_periods, user_groups};
 use serde::Serialize;
 use serde_json::json;
 use sqlx::PgConnection;
@@ -35,11 +36,12 @@ use crate::host_groups::{HostFacts, HostGroups};
 use crate::ingest::rfc3339;
 use crate::mail::Mailer;
 use crate::settings::{SettingDef, Settings};
+use crate::tickets::{self, DeskSettings, Place, Started};
 
 /// How often [`tick`] and [`deliver::send_due`] run.
 const TICK: Duration = Duration::from_secs(5);
 
-async fn text_setting(settings: &Settings, key: &str) -> Option<String> {
+pub(crate) async fn text_setting(settings: &Settings, key: &str) -> Option<String> {
     let v = settings.get(SettingDef::find(key)?).await.ok()?;
     v.as_str().map(str::to_owned).filter(|s| !s.is_empty())
 }
@@ -48,7 +50,7 @@ async fn number_setting(settings: &Settings, key: &str) -> Option<i64> {
     settings.get(SettingDef::find(key)?).await.ok()?.as_i64()
 }
 
-async fn server_name(settings: &Settings) -> String {
+pub(crate) async fn server_name(settings: &Settings) -> String {
     text_setting(settings, "general.server_name")
         .await
         .unwrap_or_else(|| "Sentinel".to_owned())
@@ -64,6 +66,8 @@ struct World {
     periods: BTreeSet<i64>,
     facts: HashMap<i64, HostFacts>,
     scopes: HashMap<i64, Scope>,
+    /// How hosts are connected.
+    links: Vec<host_parents::Link>,
     server: String,
     url: Option<String>,
     texts: Texts,
@@ -114,6 +118,7 @@ impl World {
                 .collect(),
             facts,
             scopes: HashMap::new(),
+            links: host_parents::links(conn).await?,
             server: server_name(settings).await,
             url: text_setting(settings, "general.external_url").await,
             texts: Texts::load(conn).await?,
@@ -140,11 +145,32 @@ impl World {
         if user == 0 {
             return Ok(true);
         }
-        let scope = match self.scopes.entry(user) {
-            Entry::Occupied(e) => e.into_mut(),
-            Entry::Vacant(e) => e.insert(Access::read(conn, user).await?.scope),
-        };
-        Ok(scope.sees_folder(folder))
+        if let Entry::Vacant(e) = self.scopes.entry(user) {
+            e.insert(Access::read(conn, user).await?.scope);
+        }
+        Ok(self.scopes.get(&user).is_some_and(|s| s.sees_folder(folder)))
+    }
+
+    /// The hosts a problem cuts off, those this person may see.
+    async fn cut_off(
+        &mut self,
+        conn: &mut PgConnection,
+        user: i64,
+        p: &Problem,
+    ) -> Result<Vec<String>, StoreError> {
+        if p.closed_at.is_some() || !p.service.is_empty() || !p.trigger.is_empty() {
+            return Ok(Vec::new());
+        }
+        let mut names = Vec::new();
+        for i in behind::cut_off(&self.links, p.host_id, p.opened_at) {
+            let Some((folder, name)) = self.links.get(i).map(|l| (l.folder_id, l.host.clone())) else {
+                continue;
+            };
+            if self.sees(conn, user, folder).await? {
+                names.push(name);
+            }
+        }
+        Ok(names)
     }
 
     /// Media that can be used now: the account and the channel work, the
@@ -222,6 +248,8 @@ struct Outbox<'a> {
     /// What each address got already in this round.
     got: HashSet<(i64, &'static str)>,
     times: HashMap<String, String>,
+    /// The hosts it cuts off, by who reads about them.
+    cut_off: HashMap<i64, Vec<String>>,
     queued: usize,
 }
 
@@ -233,6 +261,7 @@ impl<'a> Outbox<'a> {
             problem,
             got: HashSet::new(),
             times: HashMap::new(),
+            cut_off: HashMap::new(),
             queued: 0,
         }
     }
@@ -243,7 +272,7 @@ impl<'a> Outbox<'a> {
     async fn put(
         &mut self,
         conn: &mut PgConnection,
-        w: &World,
+        w: &mut World,
         kind: &'static str,
         event: Event<'_>,
         note: &str,
@@ -261,6 +290,9 @@ impl<'a> Outbox<'a> {
             let t = store::local_time(conn, p.opened_at, &to.time_zone).await?;
             self.times.insert(to.time_zone.clone(), t);
         }
+        if let Entry::Vacant(e) = self.cut_off.entry(to.user_id) {
+            e.insert(w.cut_off(conn, to.user_id, p).await?);
+        }
         let values = message::values(
             p,
             event,
@@ -272,6 +304,7 @@ impl<'a> Outbox<'a> {
                 note,
                 action: &a.action.name,
                 repeats: step.and_then(|(_, r)| r),
+                cut_off: self.cut_off.get(&to.user_id).map_or(&[], Vec::as_slice),
             },
         );
         let (subject, body) = w.texts.get(to.channel_id, event.key());
@@ -291,6 +324,7 @@ impl<'a> Outbox<'a> {
                 step: step.map(|(n, _)| n),
                 subject: &subject,
                 body: &body,
+                acknowledged: matches!(event, Event::Acknowledged(_)),
                 links: self.problem_links.clone(),
                 macros: json!(values),
             },
@@ -377,10 +411,7 @@ async fn one(conn: &mut PgConnection, w: &mut World, id: i64, now: i64) -> Resul
                 .action
                 .steps
                 .iter()
-                .map(|s| {
-                    let s = s.send();
-                    (now + i64::from(s.after_minutes) * 60, s.when_acknowledged)
-                })
+                .map(|s| (now + i64::from(s.after_minutes()) * 60, s.when_acknowledged()))
                 .collect();
             store::start(conn, id, a.id, now, &steps).await?;
         }
@@ -405,7 +436,6 @@ async fn one(conn: &mut PgConnection, w: &mut World, id: i64, now: i64) -> Resul
         let Some(s) = usize::try_from(step.step)
             .ok()
             .and_then(|i| a.action.steps.get(i))
-            .map(actions::Step::send)
         else {
             // The action has fewer steps now.
             store::step_done(conn, step.escalation_id, step.step, None).await?;
@@ -415,6 +445,13 @@ async fn one(conn: &mut PgConnection, w: &mut World, id: i64, now: i64) -> Resul
         if !w.matches(&a, &p) {
             continue;
         }
+        let Some(s) = s.send() else {
+            if due {
+                open_ticket(conn, &p, &a, step.step).await?;
+                store::step_done(conn, step.escalation_id, step.step, None).await?;
+            }
+            continue;
+        };
         let (mut to, why) = w.reached(conn, s, &p).await?;
         if catch_up {
             to.retain(|m| !told.contains(&m.id));
@@ -457,6 +494,55 @@ async fn one(conn: &mut PgConnection, w: &mut World, id: i64, now: i64) -> Resul
         store::step_done(conn, step.escalation_id, step.step, next).await?;
     }
     Ok(out.queued)
+}
+
+/// The step that opens a ticket. The timeline hears of the ticket when it is
+/// there; here only why there will be none.
+async fn open_ticket(conn: &mut PgConnection, p: &Problem, a: &Ready, step: i32) -> Result<(), StoreError> {
+    if let Started::NotReady(why) = tickets::start(conn, p.id).await? {
+        let detail = json!({"action": a.action.name, "step": step + 1, "times": 1, "people": [],
+                            "ticket": true, "reason": why});
+        problems::add_event(conn, p.id, "alert", None, "", &detail).await?;
+    }
+    Ok(())
+}
+
+/// The hosts a problem cuts off, whoever may see them.
+pub(crate) async fn cut_off_by(conn: &mut PgConnection, p: &Problem) -> Result<Vec<String>, StoreError> {
+    if p.closed_at.is_some() || !p.service.is_empty() || !p.trigger.is_empty() {
+        return Ok(Vec::new());
+    }
+    let links = host_parents::links(conn).await?;
+    Ok(behind::cut_off(&links, p.host_id, p.opened_at)
+        .into_iter()
+        .filter_map(|i| links.get(i).map(|l| l.host.clone()))
+        .collect())
+}
+
+/// Where the ticket of a problem goes.
+pub(crate) async fn where_to(
+    conn: &mut PgConnection,
+    p: &Problem,
+    set: &DeskSettings,
+) -> Result<Option<Place>, StoreError> {
+    let facts = if set.routes.iter().any(|r| r.when.needs_facts()) {
+        HostGroups::facts(conn)
+            .await
+            .map_err(|e| StoreError::Query(sqlx::Error::Protocol(e.to_string())))?
+    } else {
+        HashMap::new()
+    };
+    let subject = Subject {
+        host_id: p.host_id,
+        service: &p.service,
+        trigger: &p.trigger,
+        severity: &p.severity,
+        output: &p.output,
+        facts: facts.get(&p.host_id),
+        periods: &BTreeSet::new(),
+    };
+    let route = set.routes.iter().find(|r| r.when.holds(&subject));
+    Ok(route.map(|r| r.to.clone()).or_else(|| set.otherwise.clone()))
 }
 
 /// Whether an update says that the problem got worse. Pure.
@@ -573,8 +659,9 @@ pub fn spawn(store_: Store, settings: Settings, mailer: Mailer, outbound: Outbou
         every.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         loop {
             every.tick().await;
-            if let Err(e) = tick(&s, &set, &m, crate::health::now()).await {
-                tracing::warn!(error = %e, "working out who to alert failed");
+            match tick(&s, &set, &m, crate::health::now()).await {
+                Ok(_) => crate::heartbeat::alerts_worked_out(),
+                Err(e) => tracing::warn!(error = %e, "working out who to alert failed"),
             }
         }
     });
@@ -583,8 +670,9 @@ pub fn spawn(store_: Store, settings: Settings, mailer: Mailer, outbound: Outbou
         every.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         loop {
             every.tick().await;
-            if let Err(e) = deliver::send_due(&store_, &settings, &mailer, &outbound).await {
-                tracing::warn!(error = %e, "sending alerts failed");
+            match deliver::send_due(&store_, &settings, &mailer, &outbound).await {
+                Ok(_) => crate::heartbeat::alerts_sent(),
+                Err(e) => tracing::warn!(error = %e, "sending alerts failed"),
             }
         }
     });

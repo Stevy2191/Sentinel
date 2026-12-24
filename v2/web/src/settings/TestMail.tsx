@@ -26,7 +26,6 @@ export function TestMail({ onClose }: { onClose: () => void }) {
       open
       onClose={onClose}
       title="Send a test email"
-      description="It uses the saved settings: save your changes first."
       size="sm"
       footer={
         <>

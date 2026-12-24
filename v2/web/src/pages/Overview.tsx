@@ -2,14 +2,14 @@ import type { ReactNode } from 'react'
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { Link, useSearchParams } from 'react-router'
 import { api } from '../api/client'
-import { can, useMe } from '../auth/session'
 import { ErrorState } from '../feedback/ErrorState'
 import { SiteFilter } from '../list/Filters'
 import { LIVE } from '../live/live'
 import { ActiveProblems } from '../overview/ActiveProblems'
-import { total, verdict, type Figures } from '../overview/figures'
+import { total, troubled, verdict, type Figures } from '../overview/figures'
 import { GettingStarted } from '../overview/GettingStarted'
-import { ServerHealth } from '../overview/ServerHealth'
+import { PlannedDowntime } from '../overview/PlannedDowntime'
+import { RecentlyFixed } from '../overview/RecentlyFixed'
 import { AvailabilityCard, Noisiest } from '../overview/Tables'
 import { Trend } from '../overview/Trend'
 import { cx } from '../ui'
@@ -19,7 +19,6 @@ const EDGE = { ok: 'border-ok/40', warn: 'border-warn/50', crit: 'border-crit/50
 
 /** Is everything all right, and if not, what is wrong? */
 export function Overview() {
-  const manages = can(useMe(), 'settings.manage')
   const [params, setParams] = useSearchParams()
   const site = /^\d+$/.test(params.get('site') ?? '') ? (params.get('site') ?? '') : ''
   const hours = Number(params.get('hours')) || 24
@@ -57,7 +56,10 @@ export function Overview() {
           <AvailabilityCard of={f.availability} />
         </>
       )}
-      {manages && <ServerHealth />}
+      <div className="grid gap-5 lg:grid-cols-2">
+        <PlannedDowntime site={site} />
+        <RecentlyFixed site={site} />
+      </div>
     </div>
   )
 }
@@ -66,7 +68,6 @@ function Verdict({ f, site, onSite }: { f: Figures; site: string; onSite: (v: st
   const v = verdict(f)
   const { hosts: h, services: s } = f
   const at = site && `&folder_id=${site}`
-  const bad = (s.critical ?? 0) + (s.warning ?? 0) + (s.unknown ?? 0)
   return (
     <section aria-label="In short" className={cx('flex flex-wrap items-center gap-x-10 gap-y-4 rounded-xl border bg-surface px-5 py-4', EDGE[v.tone])}>
       <h1 className="flex min-w-0 flex-1 basis-72 items-center gap-3 text-2xl font-semibold">
@@ -76,13 +77,26 @@ function Verdict({ f, site, onSite }: { f: Figures; site: string; onSite: (v: st
         {v.text}
       </h1>
       <Total name="Hosts" n={total(h)}>
-        <Part n={h.up} word="up" tone="text-ok" to={`/hosts?state=up${at}`} />
+        {/* A website or domain name without a host check is up when its services are OK. */}
+        <Part n={(h.up ?? 0) + (h.ok ?? 0)} word="up" tone="text-ok" to={`/hosts?state=up${h.ok ? ',none' : ''}${at}`} />
         <Part n={h.down} word="down" tone="text-crit" to={`/hosts?state=down${at}`} />
         <Part n={h.unreachable} word="unreachable" tone="text-unkn" to={`/hosts?state=unreachable${at}`} />
+        <Part n={h.trouble} word="in trouble" tone="text-warn" to={`/hosts?state=none${at}`} />
+        <Part n={h.downtime} word="in downtime" tone="text-muted" to="/downtimes" />
+        <Part n={h.affected} word="affected" tone="text-muted" to={`/hosts?state=unreachable${at}`} />
+        <Part n={h.pending} word="pending" tone="text-muted" to={`/hosts?state=pending,none${at}`} />
+        <Part n={h.none} word="not checked" tone="text-muted" to={`/hosts?state=none${at}`} />
+        <Part n={h.paused} word="paused" tone="text-muted" to={`/hosts?state=paused${at}`} />
+        <Part n={h.disabled} word="disabled" tone="text-muted" to={`/hosts?state=disabled${at}`} />
       </Total>
       <Total name="Services" n={total(s)}>
         <Part n={s.ok} word="OK" tone="text-ok" to={`/services?state=ok${at}`} />
-        <Part n={bad} word="not OK" tone="text-warn" to={`/services?state=critical,warning,unknown${at}`} />
+        <Part n={troubled(s)} word="not OK" tone="text-warn" to={`/services?state=critical,warning,unknown${at}`} />
+        <Part n={s.downtime} word="in downtime" tone="text-muted" to="/downtimes" />
+        <Part n={s.affected} word="affected" tone="text-muted" to={`/services?state=critical,warning,unknown${at}`} />
+        <Part n={s.pending} word="pending" tone="text-muted" to={`/services?state=pending${at}`} />
+        <Part n={s.paused} word="paused" tone="text-muted" to={`/services?state=paused${at}`} />
+        <Part n={s.disabled} word="disabled" tone="text-muted" to={`/services?state=disabled${at}`} />
       </Total>
       <SiteFilter value={site} onChange={onSite} />
     </section>
@@ -91,10 +105,10 @@ function Verdict({ f, site, onSite }: { f: Figures; site: string; onSite: (v: st
 
 function Total({ name, n, children }: { name: string; n: number; children: ReactNode }) {
   return (
-    <div>
+    <div className="max-w-72">
       <p className="text-sm text-muted">{name}</p>
       <p className="text-2xl font-semibold tabular-nums">{n.toLocaleString('en-US')}</p>
-      <p className="flex gap-3 text-sm">{children}</p>
+      <p className="flex flex-wrap gap-x-3 text-sm">{children}</p>
     </div>
   )
 }

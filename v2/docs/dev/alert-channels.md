@@ -19,17 +19,45 @@ match channel.send(&out, address, &message).await {
 | --- | --- | --- |
 | `teams` | `url` (secret): a Workflows webhook | none, the workflow decides where it goes |
 | `webex` | `token` (secret), `api_url` (default `https://webexapis.com/v1`; Webex for Government has its own) | a person's email or a space id |
+| `slack` | `url` (secret): an incoming webhook | none |
+| `discord` | `url` (secret): a channel's webhook, `?thread_id=` works | none |
 | `ntfy` | `url` (default `https://ntfy.sh`), `token` (secret, optional) | a topic |
+| `pushover` | `token` (secret), `emergency` | a user or group key |
+| `gotify` | `url`, `token` (secret) of an application | none |
+| `twilio` | `account`, `api_key` (optional), `secret` (secret), `from`: a number or `MG...` | a phone number |
+| `telnyx` | `token` (secret), `from` | a phone number |
+| `plivo` | `account`, `secret` (secret), `from` | a phone number |
+| `signl4` | `secret` (secret): the team secret | none |
+| `pagerduty` | `key` (secret), `api_url` for the EU | none |
+| `apprise` | `url` of an Apprise API server, `key` (secret), `tag`, `user`, `password` (secret) | none |
 | `webhook` | `url` (secret), `method`, `headers` (values secret), `template` | none; available as `{ALERT.SENDTO}` |
 | `sms` | `gateway` (optional) | a phone number, or a full address at a gateway |
 
-Every settings struct reads from JSON and refuses unknown fields. Errors
+Those of an outside service also have `api_url`, its address, mainly for
+tests. Every settings struct reads from JSON and refuses unknown fields. Errors
 from `check` name the field.
 
 `sms` sends nothing itself: `sms::email` makes the email (at most 160
 characters, no subject) and the caller sends it with the mail settings.
 Carriers in the US have been closing their free gateways (AT&T's closed in
 June 2025), so do not present this as something that works for any phone.
+
+The providers for texts are in `texting.rs`. `texting::number` turns what
+people type into `+15551234567`; ten digits are a US or Canadian number. A
+text is one segment of 160 characters.
+
+**Incidents elsewhere.** SIGNL4 and PagerDuty keep an incident per problem.
+`Message.key` is the same for every message about one problem
+(`sentinel-problem-7`, from the server's name and the problem's id), and
+`Kind::Acknowledged` and `Kind::Recovery` acknowledge and close it there.
+Never put messages for these two together in a digest. Pushover's emergency
+messages carry the key as their tag, so that the end of the problem can stop
+the sound.
+
+**Apprise** is only spoken to over HTTP: no Python in Sentinel, and which
+services it reaches is set on that server. It answers 424 when some of its
+services failed; that is not tried again, since the others would get it
+twice.
 
 ## Rules
 
@@ -87,6 +115,9 @@ media, and whether its settings alone say where messages go.
   the audit log without secrets.
 - `deliver::send_due` reads the channels once per batch and picks the
   sender. `Retry::After` can only make the wait longer.
+- `media::test_refused`: a test each half minute, and 30 a day per person,
+  since anyone can enter a number and texts cost money. Changing somebody
+  else's media takes what changing their account takes (`may_change_media`).
 - `address` is where messages to the channel itself go. Actions can only name
   a channel that has one or needs none.
 
@@ -96,12 +127,9 @@ media, and whether its settings alone say where messages go.
    `SecretString`), `check`, `check_address` and `send`.
 2. Build the request with `outbound::Call` and list every secret in
    `Call.secrets`. Never use reqwest directly.
-3. A variant in `Channel`, and a test in `tests/channels.rs` against the
+3. A variant in `Channel` and its name in `Channel::read`, and a test in `tests/channels.rs` against the
    local server, including text that tries to be markup.
-4. In the server: a line in `KINDS`, one in `Ready::parse` and `required`,
-   and its name in the texts of `ChannelInput`. No migration.
-5. A section in `help/alert-channels.md`.
-
-## Not here yet
-
-The page (E6) and message templates (D2).
+4. In the server: a line in `KINDS`, what it cannot do without in
+   `required`, and its settings in the texts of `ChannelInput`. No migration.
+5. Its fields in `CHANNEL_KINDS` (`web/src/alerts/channels.ts`).
+6. A section in `help/alert-channels.md`.

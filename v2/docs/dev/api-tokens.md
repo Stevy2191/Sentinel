@@ -42,10 +42,9 @@ Then `Caller` loads the owner's access and refuses (403 `forbidden`) unless
 
 ## Who may have tokens
 
-People with at least one permission that changes something, anywhere
-(`Permission::changes_things`, an exhaustive match: a new permission does
-not build until it is sorted there). *Use tools* and *Read the audit log*
-only look or measure, so they are not enough. For everyone else:
+People with `api.use` (`Access::may_have_tokens`). Administrators have it
+like every permission; no other built-in role does, so API access is off
+until someone turns it on in a role. For everyone else:
 
 - `POST /tokens` is 403 `forbidden`, before any second step is asked for.
 - Tokens they made under an earlier role are refused for everything,
@@ -53,6 +52,9 @@ only look or measure, so they are not enough. For everyone else:
   work again if the role comes back before they expire. An administrator
   can revoke them.
 - They can still list and revoke their own through the API.
+
+Tokens of someone from Microsoft are refused when they have not signed in
+for 30 days (`microsoft-sign-in.md`).
 
 `/auth/me` says it as `access.tokens`, so the page does not repeat the rule.
 

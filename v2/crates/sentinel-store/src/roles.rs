@@ -209,6 +209,7 @@ pub async fn delete(conn: &mut PgConnection, id: i64) -> Result<bool, StoreError
     let done = sqlx::query!(
         "DELETE FROM roles WHERE id = $1 AND built_in IS NULL
            AND NOT EXISTS (SELECT 1 FROM user_roles WHERE role_id = $1)
+           AND NOT EXISTS (SELECT 1 FROM microsoft_group_roles WHERE role_id = $1)
            AND NOT EXISTS (SELECT 1 FROM invitations WHERE $1 = ANY(role_ids) AND accepted_at IS NULL
                            AND revoked_at IS NULL AND expires_at > now())",
         id
@@ -313,8 +314,8 @@ async fn replace_roles(conn: &mut PgConnection, user_id: i64, roles: &[i64]) -> 
 }
 
 /// Gives a user roles and a scope (replacing the old ones) and ends their
-/// sessions, so the change applies at once (#15). `roles` must not be
-/// empty.
+/// sessions, so the change applies at once (#15). Without any role they
+/// cannot use API tokens either; only for someone who has lost all access.
 pub async fn set_user_access(
     conn: &mut PgConnection,
     user_id: i64,
@@ -360,11 +361,12 @@ pub async fn set_new_user_access(
     Ok(())
 }
 
-/// Enabled administrators other than `except`.
+/// Enabled administrators other than `except` who sign in without a
+/// directory, so that a way in is left when that is down.
 pub async fn other_admins(conn: &mut PgConnection, except: i64) -> Result<i64, StoreError> {
     let n = sqlx::query_scalar!(
         r#"SELECT count(*) AS "n!" FROM users u
-           WHERE NOT u.disabled AND u.id <> $1
+           WHERE NOT u.disabled AND u.id <> $1 AND u.source = 'local'
              AND EXISTS (SELECT 1 FROM user_roles r WHERE r.user_id = u.id AND r.role_id = 1)"#,
         except
     )
@@ -382,10 +384,12 @@ pub async fn lock_admins(conn: &mut PgConnection) -> Result<(), StoreError> {
     Ok(())
 }
 
-/// Whether a folder is in a user's scope or an open invitation's.
+/// Whether a folder is in the scope of a user, a Microsoft group or an open
+/// invitation.
 pub async fn folder_scoped(conn: &mut PgConnection, folder_id: i64) -> Result<bool, StoreError> {
     let found = sqlx::query_scalar!(
         r#"SELECT EXISTS (SELECT 1 FROM user_scopes WHERE folder_id = $1)
+               OR EXISTS (SELECT 1 FROM microsoft_group_folders WHERE folder_id = $1)
                OR EXISTS (SELECT 1 FROM invitations WHERE $1 = ANY(scope_folder_ids)
                           AND accepted_at IS NULL AND revoked_at IS NULL AND expires_at > now())
            AS "found!""#,

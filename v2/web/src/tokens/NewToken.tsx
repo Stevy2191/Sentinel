@@ -4,8 +4,8 @@ import { api } from '../api/client'
 import { fieldError } from '../api/field-error'
 import { useStepUp } from '../auth/step-up'
 import { FormError } from '../feedback/FormError'
+import { ShownOnce } from '../feedback/ShownOnce'
 import { Button, Modal, Select, TextInput } from '../ui'
-import { copyText } from '../ui/copy'
 import { SCOPES, type TokenScope } from './tokens'
 
 /** Makes a token, then shows it this once. */
@@ -21,7 +21,13 @@ export function NewToken({ onClose }: { onClose: () => void }) {
     // The token is a secret: it goes when the dialog does.
     gcTime: 0,
   })
-  if (make.data) return <Made name={name} token={make.data.token} onClose={onClose} />
+  if (make.data) {
+    return (
+      <ShownOnce title={`Your token for ${name}`} label="Token" secret={make.data.token} onClose={onClose}>
+        Send it as <code className="font-mono">Authorization: Bearer …</code>
+      </ShownOnce>
+    )
+  }
   return (
     <Modal
       open
@@ -73,41 +79,6 @@ export function NewToken({ onClose }: { onClose: () => void }) {
         />
         <FormError error={make.error} shown={['name', 'expires_in_days']} />
       </form>
-    </Modal>
-  )
-}
-
-function Made({ name, token, onClose }: { name: string; token: string; onClose: () => void }) {
-  const [copied, setCopied] = useState<boolean | null>(null)
-  return (
-    <Modal
-      open
-      onClose={onClose}
-      title={`Your token for ${name}`}
-      description="Copy it now. Sentinel keeps only a fingerprint and cannot show it again."
-      footer={
-        <Button variant="primary" onClick={onClose}>
-          I saved it
-        </Button>
-      }
-    >
-      <div className="space-y-3 text-sm">
-        <code aria-label="Token" className="block select-all break-all rounded-md border border-line bg-bg p-3 font-mono">
-          {token}
-        </code>
-        <div className="flex items-center gap-3">
-          <Button size="sm" onClick={() => void copyText(token).then(setCopied)}>
-            Copy
-          </Button>
-          <span role="status" className="text-muted">
-            {copied === true && '✓ Copied'}
-            {copied === false && 'Could not copy: select it and copy it yourself.'}
-          </span>
-        </div>
-        <p className="text-muted">
-          Send it as <code className="font-mono">Authorization: Bearer …</code>
-        </p>
-      </div>
     </Modal>
   )
 }

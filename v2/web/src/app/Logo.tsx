@@ -1,12 +1,16 @@
-import { cx } from '../ui'
+import { EyeLogo } from './EyeLogo'
 
-/** The "watchtower eye" with the product name, or alone. Small sizes use the simple drawing, which stays sharp. */
-export function Logo({ size = 28, alone = false }: { size?: number; alone?: boolean }) {
-  const large = size > 32
-  return (
-    <span className={cx('flex items-center', large ? 'gap-3' : 'gap-2.5')}>
-      <img src={large ? '/logo-large.webp' : '/logo.svg'} width={size} height={size} alt={alone ? 'Sentinel' : ''} />
-      {!alone && <span className={cx('font-bold tracking-tight', large ? 'text-2xl' : 'text-lg')}>Sentinel</span>}
+/** The "watchtower eye" with the product name. It moves only where `alive` says so. */
+export function Logo({ large = false, alive = false }: { large?: boolean; alive?: boolean }) {
+  return large ? (
+    <span className="flex items-center gap-3">
+      <img src="/logo-large.webp" width={72} height={72} alt="" />
+      <span className="text-2xl font-bold tracking-tight">Sentinel</span>
+    </span>
+  ) : (
+    <span className="flex items-center gap-2.5">
+      <EyeLogo alive={alive} />
+      <span className="text-lg font-bold tracking-tight">Sentinel</span>
     </span>
   )
 }

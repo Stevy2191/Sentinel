@@ -13,6 +13,7 @@ use serde_json::{Map, Value};
 use utoipa::ToSchema;
 
 use super::auth::{Caller, field_error};
+use super::changes::{Op, hold};
 use super::{ApiError, ApiJson, AppState};
 use crate::access::Permission;
 use crate::rules::{RuleConditionInput, RuleError, RuleInput, RuleSetExplain, RuleSetView, RuleView, Rules};
@@ -35,7 +36,7 @@ pub fn host_routes() -> Router<AppState> {
     Router::new().route("/{id}/rules", get(explain))
 }
 
-fn rule_error(e: RuleError) -> ApiError {
+pub(super) fn rule_error(e: RuleError) -> ApiError {
     match e {
         RuleError::NotFound(_) => ApiError::NotFound(e.to_string()),
         RuleError::Invalid(field, msg) => field_error(field, &msg),
@@ -130,14 +131,14 @@ pub async fn create(
     ApiJson(body): ApiJson<RuleRequest>,
 ) -> Result<(StatusCode, Json<RuleView>), ApiError> {
     user.require_everywhere(Permission::InventoryEdit)?;
+    let input: RuleInput = body.into();
+    hold(&state, &user, || Op::CreateRule {
+        set: set.clone(),
+        input: input.clone(),
+    })
+    .await?;
     let r = Rules::new(state.store)
-        .create(
-            &user.access.scope,
-            &set,
-            &body.into(),
-            &user.actor(),
-            &user.origin(),
-        )
+        .create(&user.access.scope, &set, &input, &user.actor(), &user.origin())
         .await
         .map_err(rule_error)?;
     Ok((StatusCode::CREATED, Json(r)))
@@ -155,6 +156,11 @@ pub async fn reorder(
     ApiJson(body): ApiJson<OrderRequest>,
 ) -> Result<Json<Vec<RuleView>>, ApiError> {
     user.require_everywhere(Permission::InventoryEdit)?;
+    hold(&state, &user, || Op::OrderRules {
+        set: set.clone(),
+        ids: body.ids.clone(),
+    })
+    .await?;
     Ok(Json(
         Rules::new(state.store)
             .reorder(&user.access.scope, &set, &body.ids, &user.actor(), &user.origin())
@@ -193,15 +199,15 @@ pub async fn update(
     ApiJson(body): ApiJson<RuleRequest>,
 ) -> Result<Json<RuleView>, ApiError> {
     user.require_everywhere(Permission::InventoryEdit)?;
+    let input: RuleInput = body.into();
+    hold(&state, &user, || Op::UpdateRule {
+        id,
+        input: input.clone(),
+    })
+    .await?;
     Ok(Json(
         Rules::new(state.store)
-            .update(
-                &user.access.scope,
-                id,
-                &body.into(),
-                &user.actor(),
-                &user.origin(),
-            )
+            .update(&user.access.scope, id, &input, &user.actor(), &user.origin())
             .await
             .map_err(rule_error)?,
     ))
@@ -217,6 +223,7 @@ pub async fn remove(
     Path(id): Path<i64>,
 ) -> Result<StatusCode, ApiError> {
     user.require_everywhere(Permission::InventoryEdit)?;
+    hold(&state, &user, || Op::DeleteRule { id }).await?;
     Rules::new(state.store)
         .delete(&user.access.scope, id, &user.actor(), &user.origin())
         .await

@@ -189,8 +189,6 @@ pub struct Problem {
     pub alert_from: Option<i64>,
     /// Why nobody is told for now (`alert_pause`).
     pub pause: Option<String>,
-    /// Hosts that cannot be reached because of it.
-    pub hosts_cut_off: i64,
 }
 
 /// An action at work on a problem.
@@ -267,6 +265,8 @@ pub struct NewMessage<'a> {
     pub links: serde_json::Value,
     /// What the macros stood for.
     pub macros: serde_json::Value,
+    /// An update that says that someone took the problem.
+    pub acknowledged: bool,
 }
 
 /// A text an administrator wrote for an event.
@@ -321,6 +321,8 @@ pub struct Outgoing {
     pub links: serde_json::Value,
     /// What the macros stood for.
     pub macros: serde_json::Value,
+    /// As in [`NewMessage`].
+    pub acknowledged: bool,
     /// How many tries, with this one.
     pub attempts: i32,
 }
@@ -733,9 +735,7 @@ pub async fn problem(conn: &mut PgConnection, id: i64, now: i64) -> Result<Optio
                   extract(epoch FROM p.opened_at)::BIGINT AS "opened_at!",
                   extract(epoch FROM p.closed_at)::BIGINT AS closed_at, p.close_note,
                   extract(epoch FROM p.alert_from)::BIGINT AS alert_from,
-                  alert_pause(p, to_timestamp($2::BIGINT)) AS pause,
-                  CASE WHEN p.closed_at IS NULL AND p.service = '' AND p.trigger = ''
-                       THEN (SELECT count(*) FROM hosts_cut_off_by(p.host_id)) ELSE 0 END AS "hosts_cut_off!"
+                  alert_pause(p, to_timestamp($2::BIGINT)) AS pause
            FROM problems p JOIN problem_hosts h ON h.id = p.host_id
            WHERE p.id = $1"#,
         id,
@@ -920,9 +920,9 @@ pub async fn queue(conn: &mut PgConnection, m: &NewMessage<'_>, to: &Media) -> R
     Ok(sqlx::query_scalar!(
         "INSERT INTO notifications (kind, problem_id, problem, severity, host_id, host, folder_id, action_id,
                 action, step, subject, body, user_id, recipient, media_id, channel_id, channel_kind,
-                channel, address, links, macros)
+                channel, address, links, macros, acknowledged)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19,
-                 coalesce(nullif($20, 'null'::jsonb), '[]'), coalesce(nullif($21, 'null'::jsonb), '{}'))
+                 coalesce(nullif($20, 'null'::jsonb), '[]'), coalesce(nullif($21, 'null'::jsonb), '{}'), $22)
          RETURNING id",
         m.kind,
         m.problem_id,
@@ -944,7 +944,8 @@ pub async fn queue(conn: &mut PgConnection, m: &NewMessage<'_>, to: &Media) -> R
         to.channel,
         to.send_to.as_deref().unwrap_or_default(),
         m.links,
-        m.macros
+        m.macros,
+        m.acknowledged
     )
     .fetch_one(&mut *conn)
     .await?)
@@ -1054,6 +1055,8 @@ pub async fn claim(
         r#"WITH due AS (
                SELECT id, channel_id, lower(address) AS address, severity, kind,
                       CASE WHEN kind = 'test' OR channel_kind IN ('webhook', 'signl4', 'pagerduty') OR channel_id IS NULL
+                           -- It sounds until the end of this one problem stops it.
+                           OR (channel_kind = 'pushover' AND severity = 'disaster')
                            THEN id ELSE 0 END AS alone
                FROM notifications WHERE state IN ('queued', 'sending') AND due_at <= now()
            ), batches AS (
@@ -1084,7 +1087,7 @@ pub async fn claim(
            WHERE n.id = d.id AND n.state IN ('queued', 'sending')
            RETURNING n.batch_id AS "batch_id!", n.id, n.problem_id, n.problem, n.host, n.action, n.user_id, n.channel_id,
                      n.channel_kind, n.channel, n.recipient, n.address, n.subject, n.body, n.kind, n.severity,
-                     n.links, n.macros, n.attempts"#,
+                     n.links, n.macros, n.acknowledged, n.attempts"#,
         limit,
         f64::from(lease),
         f64::from(pace.every),
@@ -1115,6 +1118,7 @@ pub async fn claim(
                 severity: r.severity,
                 links: r.links,
                 macros: r.macros,
+                acknowledged: r.acknowledged,
                 attempts: r.attempts,
             };
             (r.batch_id, m)
@@ -1257,14 +1261,16 @@ pub async fn note_failure(
 }
 
 /// Seconds since a person last asked for a test message.
-pub async fn last_test(conn: &mut PgConnection, user_id: i64) -> Result<Option<i64>, StoreError> {
-    Ok(sqlx::query_scalar!(
-        r#"SELECT extract(epoch FROM now() - max(created_at))::BIGINT FROM notifications
-           WHERE kind = 'test' AND user_id = $1"#,
+pub async fn tests(conn: &mut PgConnection, user_id: i64) -> Result<(Option<i64>, i64), StoreError> {
+    let row = sqlx::query!(
+        r#"SELECT extract(epoch FROM now() - max(created_at))::BIGINT AS last, count(*) AS "today!"
+           FROM notifications
+           WHERE kind = 'test' AND user_id = $1 AND created_at > now() - interval '1 day'"#,
         user_id
     )
     .fetch_one(&mut *conn)
-    .await?)
+    .await?;
+    Ok((row.last, row.today))
 }
 
 /// One page of the delivery log, newest first, and how many match.

@@ -39,6 +39,9 @@ pub const COOKIE_SECURE: &str = "__Host-sentinel_session";
 pub const COOKIE_PLAIN: &str = "sentinel_session";
 /// A session lasts this long after its last use (sliding).
 pub const SESSION_TTL_SECONDS: i64 = 30 * 24 * 3600;
+/// A session of a Microsoft account lasts this long after the sign-in, used
+/// or not: signing in again shows that the person still belongs there.
+pub const DIRECTORY_SESSION_SECONDS: i64 = 12 * 3600;
 /// A session waiting for the second step lasts this long.
 pub const PENDING_TTL_SECONDS: i64 = 10 * 60;
 /// Actions that need a recent second step ([`RecentMfa`]) accept one this
@@ -62,6 +65,7 @@ pub fn routes() -> Router<AppState> {
         .merge(super::passkeys::routes())
         .merge(super::profile::routes())
         .merge(super::links::routes())
+        .merge(super::microsoft::routes())
 }
 
 fn token_hash(token: &str) -> [u8; 32] {
@@ -197,7 +201,10 @@ pub(super) async fn load_session(
     if session.stale && !session.mfa_pending {
         state
             .store
-            .touch_session(session.id, SESSION_TTL_SECONDS)
+            .touch_session(
+                session.id,
+                (session.user.source == "local").then_some(SESSION_TTL_SECONDS),
+            )
             .await
             .map_err(ApiError::internal)?;
     }
@@ -314,6 +321,9 @@ pub struct Caller {
     pub client: ClientInfo,
     /// What they may do and where.
     pub access: Access,
+    /// They want a change kept for review (`x-sentinel-review: 1`), where
+    /// it can be.
+    pub review: bool,
 }
 
 impl Caller {
@@ -330,6 +340,16 @@ impl Caller {
     /// sites, host groups and other changes that reach many hosts).
     pub fn require_everywhere(&self, p: Permission) -> Result<(), ApiError> {
         if self.access.can_everywhere(p) {
+            Ok(())
+        } else {
+            Err(ApiError::Forbidden)
+        }
+    }
+
+    /// Refuses unless the permission covers everything and the person is not
+    /// limited to some sites. For what shows or changes every site at once.
+    pub fn require_all_sites(&self, p: Permission) -> Result<(), ApiError> {
+        if self.access.can_everywhere(p) && self.access.scope.is_all() {
             Ok(())
         } else {
             Err(ApiError::Forbidden)
@@ -411,6 +431,10 @@ impl Caller {
     }
 }
 
+fn wants_review(headers: &HeaderMap) -> bool {
+    headers.get("x-sentinel-review").is_some_and(|v| v == "1")
+}
+
 /// The token in an `Authorization` header: `Ok(None)` without the header,
 /// `Err` if the header is not `Bearer <token>`.
 fn bearer_token(headers: &HeaderMap) -> Result<Option<&str>, ApiError> {
@@ -443,8 +467,8 @@ where
             let access = Access::load(&app.store, found.user.id)
                 .await
                 .map_err(ApiError::internal)?;
-            // Someone who can only look has no use for tokens; ones from
-            // before their role changed wait until it changes back.
+            // Tokens from before their role changed wait until it changes
+            // back.
             if !access.may_have_tokens() {
                 return Err(ApiError::Forbidden);
             }
@@ -458,6 +482,7 @@ where
                 },
                 client: client(&parts.extensions),
                 access,
+                review: wants_review(&parts.headers),
             });
         }
         let CurrentUser(signed_in) = CurrentUser::from_request_parts(parts, state).await?;
@@ -472,6 +497,7 @@ where
             },
             client: signed_in.client,
             access,
+            review: wants_review(&parts.headers),
         })
     }
 }
@@ -532,6 +558,8 @@ pub(super) async fn start_session(
             token_version: user.token_version,
             ttl_seconds: if stage == Stage::MfaPending {
                 PENDING_TTL_SECONDS
+            } else if user.source != "local" {
+                DIRECTORY_SESSION_SECONDS
             } else {
                 SESSION_TTL_SECONDS
             },
@@ -627,6 +655,25 @@ pub(super) async fn limited_sign_in(
     }
 }
 
+/// What Sentinel's own second step is for an account.
+pub(super) async fn next_step(state: &AppState, user: i64) -> Result<(NextStep, SecondSteps), ApiError> {
+    let status = state
+        .accounts
+        .mfa_status(user)
+        .await
+        .map_err(ApiError::internal)?;
+    let second_steps = SecondSteps {
+        authenticator: status.authenticator,
+        passkey: status.passkeys > 0,
+    };
+    let next = if second_steps.authenticator || second_steps.passkey {
+        NextStep::Mfa
+    } else {
+        NextStep::MfaSetup
+    };
+    Ok((next, second_steps))
+}
+
 /// Checks the user name and password and sets a session cookie that only
 /// the second step accepts (for 10 minutes).
 #[utoipa::path(
@@ -654,20 +701,7 @@ pub async fn sign_in(
             .map_err(ApiError::internal)
     })
     .await?;
-    let status = state
-        .accounts
-        .mfa_status(user.id)
-        .await
-        .map_err(ApiError::internal)?;
-    let second_steps = SecondSteps {
-        authenticator: status.authenticator,
-        passkey: status.passkeys > 0,
-    };
-    let next = if second_steps.authenticator || second_steps.passkey {
-        NextStep::Mfa
-    } else {
-        NextStep::MfaSetup
-    };
+    let (next, second_steps) = next_step(&state, user.id).await?;
     let agent = headers.get(USER_AGENT).and_then(|v| v.to_str().ok());
     let cookie = start_session(&state, &user, &client, agent, Stage::MfaPending).await?;
     let mut res = Json(SignInView {
@@ -760,6 +794,7 @@ pub async fn me(State(state): State<AppState>, session: SignedIn) -> Result<Json
             name: setting(&state, "general.server_name").await?,
             theme: setting(&state, "look.theme").await?,
             fun: setting(&state, "look.fun").await?,
+            eye: setting(&state, "look.eye").await?,
         },
     }))
 }
@@ -779,8 +814,7 @@ pub struct AccessView {
     pub grants: Vec<GrantView>,
     /// Folders and sites they are limited to; empty means everywhere.
     pub scope: Vec<i64>,
-    /// Whether they may have API tokens (their roles let them change
-    /// something).
+    /// Whether they may have API tokens (`api.use`).
     pub tokens: bool,
 }
 
@@ -822,9 +856,14 @@ pub struct ServerLook {
     pub theme: String,
     /// Jokes, for people who did not choose.
     pub fun: bool,
+    /// The eye in the logo moves (`look.eye`).
+    pub eye: bool,
 }
 
-async fn setting<T: serde::de::DeserializeOwned>(state: &AppState, key: &str) -> Result<T, ApiError> {
+pub(super) async fn setting<T: serde::de::DeserializeOwned>(
+    state: &AppState,
+    key: &str,
+) -> Result<T, ApiError> {
     let def = SettingDef::find(key).ok_or_else(|| ApiError::internal(format!("{key} is not registered")))?;
     let value = state.settings.get(def).await.map_err(ApiError::internal)?;
     serde_json::from_value(value).map_err(ApiError::internal)
@@ -959,25 +998,38 @@ pub(super) async fn finish_sign_in(
     start_session(state, &pending.user, &pending.client, agent, Stage::Full).await
 }
 
+/// The signed-in user's second steps, and whether one was passed lately.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct MfaView {
+    /// What is set up.
+    #[serde(flatten)]
+    pub status: MfaStatus,
+    /// One was passed in this session in the last 5 minutes, so sensitive
+    /// actions go through.
+    pub recent: bool,
+    /// The account signs in with Microsoft, which can confirm it too
+    /// (`POST /api/v2/auth/microsoft/confirm`).
+    pub microsoft: bool,
+}
+
 /// The signed-in user's MFA state.
 #[utoipa::path(
     get, path = "/api/v2/auth/mfa", tag = "auth",
     responses(
-        (status = 200, description = "Authenticator set up, recovery codes left", body = MfaStatus),
+        (status = 200, description = "Second steps set up, recovery codes left", body = MfaView),
         (status = 401, description = "Not signed in", body = super::ErrorBody),
     )
 )]
-pub async fn mfa_status(
-    State(state): State<AppState>,
-    session: SignedIn,
-) -> Result<Json<MfaStatus>, ApiError> {
-    Ok(Json(
-        state
+pub async fn mfa_status(State(state): State<AppState>, session: SignedIn) -> Result<Json<MfaView>, ApiError> {
+    Ok(Json(MfaView {
+        status: state
             .accounts
             .mfa_status(session.user.id)
             .await
             .map_err(ApiError::internal)?,
-    ))
+        recent: session.mfa_age_seconds.is_some_and(|age| age <= STEP_UP_SECONDS),
+        microsoft: session.user.source == "entra",
+    }))
 }
 
 /// The second sign-in step. On success the session becomes a full one

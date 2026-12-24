@@ -32,27 +32,66 @@ async fn states(
         .await?)
 }
 
-/// How many hosts are in each state, as the Hosts page names them.
+// Whether the check of host `h.id` and `{service}` is only not well because of
+// something else that is in downtime: the host above it, or a service it
+// depends on. Asked only for checks that are not well.
+fn planned_cause(service: &str) -> String {
+    format!(
+        "EXISTS (SELECT 1 FROM problems r WHERE r.id = cause_of(h.id, {service})
+                 AND downtime_at(r.host_id, r.service, now()) IS NOT NULL)"
+    )
+}
+
+// Every service in reach as the totals count it.
+fn counted_services() -> String {
+    format!(
+        "counted_services AS (
+            SELECT s.host_id, CASE WHEN h.state <> 'enabled' THEN h.state
+                                   WHEN s.state <> 'enabled' THEN s.state
+                                   WHEN downtime_at(h.id, s.name, now()) IS NOT NULL THEN 'downtime'
+                                   WHEN cs.state IN ('CRITICAL', 'WARNING', 'UNKNOWN') AND {} THEN 'affected'
+                                   ELSE lower(coalesce(cs.state, 'PENDING')) END AS state
+            FROM services s JOIN hosts h ON h.id = s.host_id
+            LEFT JOIN check_status cs ON cs.host_id = s.host_id AND cs.service = s.name
+            WHERE {IN_REACH}
+        )",
+        planned_cause("s.name")
+    )
+}
+
+/// How many hosts are in each state, each counted once. Beside the states of
+/// the Hosts page there are `downtime` (in downtime now, however it is),
+/// `affected` (unreachable because of something in downtime) and, for hosts
+/// without a check of their own, `ok` and `trouble`, as their services are;
+/// `none` has no services either.
 pub async fn hosts(conn: &mut PgConnection, reach: Reach<'_>) -> Result<Vec<(String, i64)>, StoreError> {
     let sql = format!(
-        "WITH {PLACES} SELECT CASE WHEN h.state <> 'enabled' THEN h.state
-                                   WHEN h.check_mode = 'none' THEN 'none'
-                                   ELSE lower(coalesce(cs.state, 'PENDING')) END, count(*)
+        "WITH {PLACES}, {}
+         SELECT CASE WHEN h.state <> 'enabled' THEN h.state
+                     WHEN downtime_at(h.id, '', now()) IS NOT NULL THEN 'downtime'
+                     WHEN h.check_mode = 'none' THEN
+                         coalesce((SELECT CASE WHEN bool_or(c.state IN ('critical', 'warning', 'unknown')) THEN 'trouble'
+                                               WHEN bool_or(c.state = 'pending') THEN 'pending' ELSE 'ok' END
+                                   FROM counted_services c
+                                   WHERE c.host_id = h.id AND c.state NOT IN ('paused', 'disabled')
+                                   HAVING count(*) > 0), 'none')
+                     WHEN cs.state = 'UNREACHABLE' AND {} THEN 'affected'
+                     ELSE lower(coalesce(cs.state, 'PENDING')) END, count(*)
          FROM hosts h LEFT JOIN check_status cs ON cs.host_id = h.id AND cs.service = ''
-         WHERE {IN_REACH} GROUP BY 1"
+         WHERE {IN_REACH} GROUP BY 1",
+        counted_services(),
+        planned_cause("''")
     );
     states(conn, reach, sql).await
 }
 
-/// How many services are in each state, as the Services page names them.
+/// How many services are in each state, each counted once. Beside the states
+/// of the Services page there are `downtime` and `affected`, as for
+/// [`hosts`].
 pub async fn services(conn: &mut PgConnection, reach: Reach<'_>) -> Result<Vec<(String, i64)>, StoreError> {
     let sql = format!(
-        "WITH {PLACES} SELECT CASE WHEN h.state <> 'enabled' THEN h.state
-                                   WHEN s.state <> 'enabled' THEN s.state
-                                   ELSE lower(coalesce(cs.state, 'PENDING')) END, count(*)
-         FROM services s JOIN hosts h ON h.id = s.host_id
-         LEFT JOIN check_status cs ON cs.host_id = s.host_id AND cs.service = s.name
-         WHERE {IN_REACH} GROUP BY 1"
+        "WITH {PLACES}, {} SELECT state, count(*) FROM counted_services GROUP BY 1",
+        counted_services()
     );
     states(conn, reach, sql).await
 }
@@ -69,7 +108,8 @@ pub struct Bar {
 }
 
 /// Open problems over the last `hours`, in steps of `step` hours that end
-/// now, oldest first. Every step is there.
+/// now, oldest first. Every step is there. Time in downtime, the problem's own
+/// or its cause's, does not count.
 pub async fn trend(
     conn: &mut PgConnection,
     reach: Reach<'_>,
@@ -78,8 +118,17 @@ pub async fn trend(
 ) -> Result<Vec<Bar>, StoreError> {
     let sql = format!(
         "WITH {PLACES}, found AS (
-            SELECT p.opened_at, p.closed_at, p.shown_severity
+            SELECT p.shown_severity,
+                   tstzmultirange(tstzrange(p.opened_at, CASE WHEN p.closed_at IS NOT NULL
+                                                                         THEN greatest(p.closed_at, p.opened_at) END, '[]'))
+                     - coalesce((SELECT range_agg(tstzrange(d.starts_at, d.ends_at)) FROM downtime_hosts d
+                                 WHERE (d.host_id = p.host_id AND d.service IN ('', p.service))
+                                    OR (d.host_id = r.host_id AND d.service IN ('', r.service))), '{{}}')
+                     -- A deleted host has only the downtime its problem opened in.
+                     - coalesce((SELECT tstzmultirange(tstzrange(d.starts_at, greatest(coalesce(d.ended_at, d.ends_at), d.starts_at)))
+                                 FROM downtimes d WHERE h.deleted AND d.id = p.downtime_id), '{{}}') AS spans
             FROM problems p JOIN problem_hosts h ON h.id = p.host_id
+            LEFT JOIN problems r ON r.id = p.root_id
             WHERE {IN_REACH}
               AND (p.closed_at IS NULL OR p.closed_at > now() - make_interval(hours => $3))
         )
@@ -87,11 +136,42 @@ pub async fn trend(
                count(f.shown_severity) AS problems
         FROM (SELECT now() - make_interval(hours => n) AS at
               FROM generate_series($4, $3, $4) AS n) t
-        LEFT JOIN found f ON f.opened_at < t.at + make_interval(hours => $4)
-                         AND (f.closed_at IS NULL OR f.closed_at > t.at)
+        LEFT JOIN found f ON f.spans && tstzrange(t.at, t.at + make_interval(hours => $4), '()')
         GROUP BY t.at, f.shown_severity ORDER BY t.at"
     );
     Ok(sqlx::query_as(AssertSqlSafe(sql))
+        .bind(reach.scope)
+        .bind(reach.folder_id)
+        .bind(hours)
+        .bind(step)
+        .fetch_all(&mut *conn)
+        .await?)
+}
+
+/// Alerts sent in each of the steps of [`trend`], oldest first. Those that
+/// went out as one message count once; tests do not count.
+pub async fn alerts(
+    conn: &mut PgConnection,
+    reach: Reach<'_>,
+    hours: i32,
+    step: i32,
+) -> Result<Vec<i64>, StoreError> {
+    // A message is retried for hours at most, so one made two days earlier
+    // is not in it.
+    let sql = format!(
+        "WITH {PLACES}, sent AS (
+            SELECT coalesce(h.batch_id, h.id) AS message, h.finished_at FROM notifications h
+            WHERE h.state = 'sent' AND h.kind <> 'test'
+              AND h.created_at > now() - make_interval(hours => $3 + 48)
+              AND h.finished_at > now() - make_interval(hours => $3) AND {IN_REACH}
+        )
+        SELECT count(DISTINCT s.message)
+        FROM (SELECT now() - make_interval(hours => n) AS at
+              FROM generate_series($4, $3, $4) AS n) t
+        LEFT JOIN sent s ON s.finished_at > t.at AND s.finished_at <= t.at + make_interval(hours => $4)
+        GROUP BY t.at ORDER BY t.at"
+    );
+    Ok(sqlx::query_scalar(AssertSqlSafe(sql))
         .bind(reach.scope)
         .bind(reach.folder_id)
         .bind(hours)

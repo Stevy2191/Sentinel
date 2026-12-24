@@ -125,6 +125,20 @@ pub async fn save(
     actor: &Actor,
     origin: &Origin,
 ) -> Result<UserGroupView, UserGroupError> {
+    let mut tx = store_.pool().begin().await?;
+    let out = save_in(&mut tx, id, input, actor, origin).await?;
+    tx.commit().await?;
+    Ok(out)
+}
+
+/// [`save`] inside a transaction.
+pub(crate) async fn save_in(
+    tx: &mut PgConnection,
+    id: Option<i64>,
+    input: &UserGroupInput,
+    actor: &Actor,
+    origin: &Origin,
+) -> Result<UserGroupView, UserGroupError> {
     let (name, description) = (input.name.trim(), input.description.trim());
     if !(1..=64).contains(&name.chars().count()) {
         return Err(UserGroupError::Invalid(
@@ -148,25 +162,24 @@ pub async fn save(
     if members.len() > MAX_MEMBERS {
         return Err(UserGroupError::Invalid("members", "Choose at most 1,000 people."));
     }
-    let mut tx = store_.pool().begin().await?;
     let was = match id {
         None => None,
-        Some(id) => Some(one(&mut tx, id).await?),
+        Some(id) => Some(one(&mut *tx, id).await?),
     };
     let saved = match id {
-        None => store::insert(&mut tx, name, description).await,
-        Some(id) => store::update(&mut tx, id, name, description).await.map(|()| id),
+        None => store::insert(&mut *tx, name, description).await,
+        Some(id) => store::update(&mut *tx, id, name, description).await.map(|()| id),
     };
     let saved = saved.map_err(|e| match e.unique_violation() {
         Some(NAME_TAKEN) => UserGroupError::NameTaken,
         _ => e.into(),
     })?;
-    if store::set_members(&mut tx, saved, &members).await? != members.len() {
+    if store::set_members(&mut *tx, saved, &members).await? != members.len() {
         return Err(UserGroupError::Invalid("members", "Someone was not found."));
     }
-    let view = one(&mut tx, saved).await?;
+    let view = one(&mut *tx, saved).await?;
     audit::record_change(
-        &mut tx,
+        &mut *tx,
         actor,
         origin,
         &Change {
@@ -182,7 +195,6 @@ pub async fn save(
         },
     )
     .await?;
-    tx.commit().await?;
     Ok(view)
 }
 

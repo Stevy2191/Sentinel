@@ -9,6 +9,7 @@
     ["problems", "how-to"],
     ["problem-page", "how-to"],
     ["add-a-device", "how-to"],
+    ["moving-from-nagios", "how-to"],
     ["hosts", "how-to"],
     ["host-page", "how-to"],
     ["services", "how-to"],
@@ -25,6 +26,8 @@
     ["push-checks", "how-to"],
     ["alerts", "how-to"],
     ["alert-channels", "how-to"],
+    ["webhooks", "how-to"],
+    ["zoho-desk", "how-to"],
     ["one-outage-one-alert", "how-to"],
     ["downtime", "how-to"],
     ["triggers", "how-to"],
@@ -37,7 +40,8 @@
     ["host-groups", "how-to"],
     ["thresholds-and-settings", "how-to"],
     ["time-periods", "how-to"],
-    ["bulk-edit-and-clone", "how-to"]
+    ["bulk-edit-and-clone", "how-to"],
+    ["your-own-articles", "how-to"]
   ],
   "Accounts": [
     ["your-profile", "how-to"],
@@ -45,6 +49,7 @@
     ["user-groups", "how-to"],
     ["local-accounts", "reference"],
     ["two-step-sign-in", "how-to"],
+    ["sign-in-with-microsoft", "how-to"],
     ["passkeys", "how-to"],
     ["invitations-and-password-reset", "how-to"]
   ],
@@ -52,10 +57,13 @@
     ["settings", "how-to"],
     ["configuration", "reference"],
     ["system-health", "reference"],
+    ["who-watches-sentinel", "how-to"],
     ["reverse-proxy", "how-to"],
     ["database", "reference"],
     ["data-retention", "reference"],
     ["audit-log", "reference"],
+    ["earlier-versions", "how-to"],
+    ["pending-changes", "how-to"],
     ["api", "reference"],
     ["api-tokens", "how-to"]
   ]

@@ -24,9 +24,16 @@ export function useSettled(text: string): string {
 const asHost = (h: HostStatus): Picked => ({ id: h.id, name: h.name })
 const asService = (s: ServiceStatus): Picked => ({ id: s.id, name: `${s.host.name}: ${s.name}` })
 
-/** Hosts or services by text; `limit` leaves room for those already picked. */
-export function useFound(of: 'hosts' | 'services', text: string, limit: number, enabled = true) {
-  const path = `/status/${of}?sort=name&limit=${limit}&q=${encodeURIComponent(text)}`
+/** The most rows the server gives at once. */
+const MAX_ROWS = 500
+
+/** Rows to ask for, so that a few are left without those that are taken. In
+ * steps, so that not every pick searches again. */
+export const rowsFor = (taken: number) => Math.min(MAX_ROWS, Math.ceil((FEW + taken) / 50) * 50)
+
+/** Hosts or services by text; `taken`: how many of them are not offered. */
+export function useFound(of: 'hosts' | 'services', text: string, taken: number, enabled = true) {
+  const path = `/status/${of}?sort=name&limit=${rowsFor(taken)}&q=${encodeURIComponent(text)}`
   return useQuery({
     queryKey: ['picker', path],
     queryFn: async ({ signal }) => (of === 'hosts' ? (await api<PageOf<HostStatus>>('GET', path, undefined, signal)).items.filter((h) => !h.is_sentinel).map(asHost) : (await api<PageOf<ServiceStatus>>('GET', path, undefined, signal)).items.map(asService)),

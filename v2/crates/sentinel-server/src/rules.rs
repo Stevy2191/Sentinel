@@ -18,7 +18,7 @@ use sentinel_store::rules::{self, Rule, RuleCondition, RuleFields};
 use sentinel_store::{Store, StoreError, folders, host_groups as group_store, hosts, tags as tag_store};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
-use sqlx::PgConnection;
+use sqlx::{Connection as _, PgConnection};
 use utoipa::ToSchema;
 
 use crate::access::Scope;
@@ -93,6 +93,13 @@ pub static RULE_SETS: &[RuleSetDef] = &[
         topic: "Access",
         mode: Mode::Merge,
         settings: &["web.link"],
+    },
+    RuleSetDef {
+        key: "general.runbook",
+        title: "Runbook",
+        topic: "General",
+        mode: Mode::Merge,
+        settings: &["help.runbook"],
     },
 ];
 
@@ -276,7 +283,7 @@ impl From<ConditionView> for RuleConditionView {
 }
 
 /// A rule as given by a person.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct RuleInput {
     /// Conditions (at most 50).
     pub conditions: Vec<RuleConditionInput>,
@@ -716,9 +723,27 @@ impl Rules {
         actor: &Actor,
         origin: &Origin,
     ) -> Result<RuleView, RuleError> {
+        let mut conn = self.store.pool().acquire().await?;
+        let done = self
+            .create_in(&mut conn, scope, set, input, actor, origin)
+            .await?;
+        drop(conn);
+        self.get(scope, done).await
+    }
+
+    /// [`Self::create`] on this connection, as part of its transaction if it has one.
+    pub(crate) async fn create_in(
+        &self,
+        conn: &mut PgConnection,
+        scope: &Scope,
+        set: &str,
+        input: &RuleInput,
+        actor: &Actor,
+        origin: &Origin,
+    ) -> Result<i64, RuleError> {
         unscoped(scope)?;
         let def = RuleSetDef::find(set).ok_or(RuleError::NotFound("The rule set"))?;
-        let mut tx = self.store.pool().begin().await?;
+        let mut tx = conn.begin().await?;
         rules::lock(&mut tx).await?;
         if rules::list(&mut tx, Some(def.key)).await?.len() >= MAX_RULES {
             return Err(invalid("rule_set", "A rule set can have at most 500 rules."));
@@ -728,7 +753,7 @@ impl Rules {
         let after = rules::get(&mut tx, id).await?.map(|r| stored(&r));
         record(&mut tx, actor, origin, id, ChangeAction::Create, None, after).await?;
         tx.commit().await?;
-        self.get(scope, id).await
+        Ok(id)
     }
 
     /// Changes a rule (its set and position stay).
@@ -740,8 +765,24 @@ impl Rules {
         actor: &Actor,
         origin: &Origin,
     ) -> Result<RuleView, RuleError> {
+        let mut conn = self.store.pool().acquire().await?;
+        let done = self.update_in(&mut conn, scope, id, input, actor, origin).await?;
+        drop(conn);
+        self.get(scope, done).await
+    }
+
+    /// [`Self::update`] on this connection, as part of its transaction if it has one.
+    pub(crate) async fn update_in(
+        &self,
+        conn: &mut PgConnection,
+        scope: &Scope,
+        id: i64,
+        input: &RuleInput,
+        actor: &Actor,
+        origin: &Origin,
+    ) -> Result<i64, RuleError> {
         unscoped(scope)?;
-        let mut tx = self.store.pool().begin().await?;
+        let mut tx = conn.begin().await?;
         rules::lock(&mut tx).await?;
         let before = rules::get(&mut tx, id)
             .await?
@@ -761,7 +802,7 @@ impl Rules {
         )
         .await?;
         tx.commit().await?;
-        self.get(scope, id).await
+        Ok(id)
     }
 
     /// Deletes a rule.
@@ -772,8 +813,21 @@ impl Rules {
         actor: &Actor,
         origin: &Origin,
     ) -> Result<(), RuleError> {
+        let mut conn = self.store.pool().acquire().await?;
+        self.delete_in(&mut conn, scope, id, actor, origin).await
+    }
+
+    /// [`Self::delete`] on this connection, as part of its transaction if it has one.
+    pub(crate) async fn delete_in(
+        &self,
+        conn: &mut PgConnection,
+        scope: &Scope,
+        id: i64,
+        actor: &Actor,
+        origin: &Origin,
+    ) -> Result<(), RuleError> {
         unscoped(scope)?;
-        let mut tx = self.store.pool().begin().await?;
+        let mut tx = conn.begin().await?;
         rules::lock(&mut tx).await?;
         let before = rules::get(&mut tx, id)
             .await?
@@ -802,9 +856,25 @@ impl Rules {
         actor: &Actor,
         origin: &Origin,
     ) -> Result<Vec<RuleView>, RuleError> {
+        let mut conn = self.store.pool().acquire().await?;
+        let done = self.reorder_in(&mut conn, scope, set, ids, actor, origin).await?;
+        drop(conn);
+        self.list(scope, done).await
+    }
+
+    /// [`Self::reorder`] on this connection, as part of its transaction if it has one.
+    pub(crate) async fn reorder_in(
+        &self,
+        conn: &mut PgConnection,
+        scope: &Scope,
+        set: &str,
+        ids: &[i64],
+        actor: &Actor,
+        origin: &Origin,
+    ) -> Result<&'static str, RuleError> {
         unscoped(scope)?;
         let def = RuleSetDef::find(set).ok_or(RuleError::NotFound("The rule set"))?;
-        let mut tx = self.store.pool().begin().await?;
+        let mut tx = conn.begin().await?;
         rules::lock(&mut tx).await?;
         let current: Vec<i64> = rules::list(&mut tx, Some(def.key))
             .await?
@@ -833,7 +903,7 @@ impl Rules {
         )
         .await?;
         tx.commit().await?;
-        self.list(scope, def.key).await
+        Ok(def.key)
     }
 
     /// Rule explain for a host in your scope.

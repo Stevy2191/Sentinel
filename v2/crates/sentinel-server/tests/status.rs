@@ -291,6 +291,78 @@ async fn hosts_come_worst_first_one_page_at_a_time() -> Result<()> {
 }
 
 #[tokio::test]
+async fn hosts_carry_the_tags_people_set() -> Result<()> {
+    let Some(db) = TestDb::migrated().await? else {
+        return Ok(());
+    };
+    let mut c = Client::new(&db).await?;
+    let (core, _, annex) = inventory(&mut c).await?;
+    let groups = c.ok("GET", "/api/v2/tags/groups", None).await?;
+    let pick = |group: &str, choice: &str| {
+        let g = groups.as_array()?.iter().find(|g| g["built_in"] == group)?;
+        let ch = g["choices"]
+            .as_array()?
+            .iter()
+            .find(|x| x["built_in"] == choice)?;
+        Some((g["id"].as_i64()?, ch["id"].as_i64()?))
+    };
+    // Role fills in Category and Criticality; those are not people's.
+    let (role, core_role) = pick("role", "core").context("no core role")?;
+    c.ok(
+        "PUT",
+        &format!("/api/v2/hosts/{core}/tags/{role}"),
+        Some(json!({"choice_id": core_role})),
+    )
+    .await?;
+    let (env, test) = pick("environment", "test").context("no test environment")?;
+    c.ok(
+        "PUT",
+        &format!("/api/v2/folders/{annex}/tags/{env}"),
+        Some(json!({"choice_id": test})),
+    )
+    .await?;
+    let tags = |page: &Value| -> Vec<Vec<(Value, Value)>> {
+        page["items"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(|h| {
+                h["tags"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .map(|t| (t["group"].clone(), t["source"]["kind"].clone()))
+                    .collect()
+            })
+            .collect()
+    };
+    let r = c.ok("GET", "/api/v2/status/hosts?sort=name", None).await?;
+    assert_eq!(names(&r), ["annex_01", "core-sw-01", "core-sw-02"]);
+    assert_eq!(
+        tags(&r),
+        [
+            vec![(json!("Environment"), json!("folder"))],
+            vec![(json!("Role"), json!("host"))],
+            vec![],
+        ]
+    );
+    // A hidden group's tags stay out of the list.
+    let group = groups
+        .as_array()
+        .and_then(|a| a.iter().find(|g| g["id"] == role))
+        .context("no role group")?;
+    c.ok(
+        "PUT",
+        &format!("/api/v2/tags/groups/{role}"),
+        Some(json!({"name": "Role", "description": "", "hidden": true, "choices": group["choices"]})),
+    )
+    .await?;
+    let r = c.ok("GET", "/api/v2/status/hosts?q=core-sw-01", None).await?;
+    assert_eq!(tags(&r), [vec![]]);
+    Ok(())
+}
+
+#[tokio::test]
 async fn services_come_worst_and_newest_first() -> Result<()> {
     let Some(db) = TestDb::migrated().await? else {
         return Ok(());

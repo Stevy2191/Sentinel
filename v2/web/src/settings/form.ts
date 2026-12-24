@@ -51,6 +51,8 @@ export interface SettingsForm {
   value: (key: string) => string | boolean
   set: (key: string, value: string | boolean) => void
   error: (key: string) => string | undefined
+  /** One of these has a change that is not saved. */
+  changed: (keys: string[]) => boolean
 }
 
 /** The form behind a page of settings: one Save for all of it. */
@@ -76,6 +78,7 @@ export function useSettingsForm(settings: ServerSetting[]) {
     },
     set: (key, value) => setEdits((e) => ({ ...e, [key]: value })),
     error: (key) => fieldError(save.error, key),
+    changed: (keys) => keys.some((key) => key in changes),
   }
   return { form, edits, dirty: Object.keys(changes).length > 0, save }
 }

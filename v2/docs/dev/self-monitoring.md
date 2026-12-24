@@ -70,9 +70,10 @@ Default triggers (users can edit or remove them like any other):
 | Server disk almost full | `avg(disk_used_pct, 5m) > 90` | `< 88` | High |
 | Server disk full within a week | `trendline(disk_used_pct, 3d, 7d) > 100`, with 2 days of samples | `< 95` | High |
 | Server memory almost full | `avg(memory_pct, 10m) > 90` | `< 85` | Warning |
+| Server CPU busy | `avg(cpu_pct, 10m) > 90` | `< 80` | Warning |
 
-Migration 0030 gave the last four to servers from before them; a test
-checks that it and `DEFAULT_TRIGGERS` agree.
+Migrations 0030 (disk and memory) and 0064 (CPU) gave the `Server` ones to
+servers from before them; a test checks that they and `DEFAULT_TRIGGERS` agree.
 
 A unit test checks that each default parses and reads only metrics the
 sampler records.
@@ -103,3 +104,20 @@ and syslog receiver, flow collector, notification sender): add a
 Tests: `health.rs` unit tests; `tests/health.rs` (host, services and
 triggers made once, states judged, gone quiet, paused and renamed parts, samples recorded and readable by triggers, the endpoint, permission,
 a removed host stays removed).
+
+## The heartbeat to the outside (P2-D12)
+
+`heartbeat::spawn` asks for the address in `heartbeat.url` (a secret
+setting) with a GET every minute. It does not when a part stands still:
+
+- the scheduler has not reloaded its plan since the last minute (it does
+  every 5 s),
+- no trigger evaluation or `alerts::tick` succeeded for 3 minutes,
+- no `deliver::send_due` for 15 minutes (one round can wait for slow
+  servers).
+
+Without the database none of these succeed and the address cannot be read,
+so there is no heartbeat either. "Slow" parts do not stop it: they open a
+problem, and alerts still work. How it goes is kept in memory
+(`heartbeat::status`) and shown in `/system/health`;
+`POST /system/heartbeat` sends one now, whatever the state.

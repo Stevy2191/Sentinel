@@ -35,9 +35,15 @@ export const PAGES: PageDef[] = [
   { path: '/downtimes/calendar', title: 'Calendar', parent: '/downtimes', help: 'downtime', load: async () => (await import('../pages/DowntimeCalendar')).DowntimeCalendar },
   { path: '/dashboards', title: 'Dashboards', group: 'Visualize', help: 'surveillance', load: async () => (await import('../pages/Dashboards')).Dashboards },
   { path: '/config/hosts/new', title: 'Add host', group: 'Configure', help: 'add-a-device', permission: 'inventory.edit', load: async () => (await import('../pages/AddHost')).AddHost },
+  { path: '/config/nagios', title: 'Nagios import', parent: '/config/hosts/new', help: 'moving-from-nagios', permission: 'settings.manage', load: async () => (await import('../pages/NagiosImport')).NagiosImport },
+  { path: '/config/nagios/compare', title: 'Nagios side by side', parent: '/config/nagios', help: 'moving-from-nagios', permission: 'settings.manage', load: async () => (await import('../pages/NagiosCompare')).NagiosCompare },
   { path: '/config/folders', title: 'Folders and sites', group: 'Configure', help: 'folders-and-sites', load: async () => (await import('../pages/Folders')).Folders },
   { path: '/config/rules', title: 'Thresholds and settings', group: 'Configure', help: 'thresholds-and-settings', load: async () => (await import('../pages/Rules')).Rules },
   { path: '/config/tags', title: 'Tags and labels', group: 'Configure', help: 'tags-and-labels', load: async () => (await import('../pages/Tags')).Tags },
+  { path: '/config/integrations', title: 'Integrations', group: 'Configure', help: 'alert-channels', permission: 'settings.manage', load: async () => (await import('../pages/Integrations')).Integrations },
+  { path: '/config/integrations/channels', title: 'Alert channels', parent: '/config/integrations', help: 'alert-channels', permission: 'settings.manage', load: async () => (await import('../pages/AlertChannels')).AlertChannels },
+  { path: '/config/integrations/zoho-desk', title: 'Zoho Desk', parent: '/config/integrations', help: 'zoho-desk', permission: 'settings.manage', load: async () => (await import('../pages/ZohoDesk')).ZohoDesk },
+  { path: '/config/integrations/webhooks', title: 'Webhooks', parent: '/config/integrations', help: 'webhooks', permission: 'settings.manage', load: async () => (await import('../pages/Webhooks')).Webhooks },
   { path: '/alerting/actions', title: 'Actions', group: 'Alerting', help: 'alerts', permission: 'settings.manage', load: async () => (await import('../pages/Actions')).Actions },
   { path: '/alerting/media', title: 'Users and media', group: 'Alerting', help: 'alerts', permission: 'users.manage', load: async () => (await import('../pages/UsersMedia')).UsersMedia },
   { path: '/alerting/log', title: 'Delivery log', group: 'Alerting', help: 'alerts', permission: 'settings.manage', load: async () => (await import('../pages/DeliveryLog')).DeliveryLog },
@@ -45,12 +51,21 @@ export const PAGES: PageDef[] = [
   { path: '/admin/auth', title: 'Authentication', group: 'Admin', help: 'local-accounts', permission: 'settings.manage', load: async () => (await import('../pages/Authentication')).Authentication },
   { path: '/admin/tokens', title: 'API tokens', group: 'Admin', help: 'api-tokens', admin: true, load: async () => (await import('../pages/Tokens')).Tokens },
   { path: '/admin/audit', title: 'Audit log', group: 'Admin', help: 'audit-log', permission: 'audit.view', load: async () => (await import('../pages/Audit')).Audit },
+  { path: '/admin/versions', title: 'Earlier versions', group: 'Admin', help: 'earlier-versions', admin: true, load: async () => (await import('../pages/EarlierVersions')).EarlierVersions },
   { path: '/admin/system', title: 'System health', group: 'Admin', help: 'system-health', permission: 'settings.manage', load: async () => (await import('../pages/System')).System },
   { path: '/admin/settings', title: 'Settings', group: 'Admin', help: 'settings', permission: 'settings.manage', load: async () => (await import('../pages/Settings')).Settings },
   { path: '/help', title: 'Help wiki', group: 'Help', help: 'getting-around', load: async () => (await import('../pages/HelpHome')).HelpHome },
+  { path: '/help/new', title: 'New article', parent: '/help', help: 'your-own-articles', permission: 'settings.manage', load: async () => (await import('../pages/HelpEditor')).HelpEditor },
+  { path: '/help/:article/edit', title: 'Edit article', parent: '/help', help: 'your-own-articles', permission: 'settings.manage', load: async () => (await import('../pages/HelpEditor')).HelpEditor },
   { path: '/help/:article', title: 'Article', parent: '/help', help: 'getting-around', load: async () => (await import('../pages/HelpArticlePage')).HelpArticlePage },
   { path: '/profile', title: 'Your profile', help: 'your-profile', load: async () => (await import('../pages/Profile')).Profile },
 ]
+
+/** The sidebar group a page belongs to; a detail page has its parent's. */
+export function groupOf(page: PageDef | undefined): NavGroup | undefined {
+  if (!page || page.group) return page?.group
+  return groupOf(PAGES.find((p) => p.path === page.parent))
+}
 
 /** What the shell knows about the current route (react-router `handle`). */
 export interface PageHandle {

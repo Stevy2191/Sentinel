@@ -23,14 +23,22 @@ const SERVER_SETTINGS: Record<string, string> = {
   'general.external_url': 'Web address',
   'look.theme': 'Theme',
   'look.fun': 'Jokes',
+  'look.eye': 'Living eye',
   'smtp.host': 'Mail server',
   'smtp.port': 'Mail port',
   'smtp.security': 'Mail encryption',
   'smtp.username': 'Mail user name',
   'smtp.password': 'Mail password',
   'smtp.from': 'Mail sender',
+  'heartbeat.url': 'Heartbeat address',
   'security.session_idle_minutes': 'Minutes until people are signed out',
   'security.breached_password_check_online': 'Look up breached passwords online',
+  'microsoft.enabled': 'Sign in with Microsoft',
+  'microsoft.tenant_id': 'Microsoft directory ID',
+  'microsoft.client_id': 'Microsoft application ID',
+  'microsoft.client_secret': 'Microsoft client secret',
+  'microsoft.always_second_step': 'Microsoft always asks for a second step',
+  'changes.review_all': 'Review every change',
   'alerts.digest_seconds': 'Seconds between two alerts',
   'alerts.ack_link_hours': 'Hours a link to acknowledge works',
   'alerts.storm_messages': 'Alerts in 10 minutes before they slow down',
@@ -62,6 +70,7 @@ const NAMES: Record<string, string> = {
   expression: 'problem when',
   expires_at: 'ends',
   host_name: 'host name',
+  object_id: 'object ID',
   conditions: 'applies to',
 }
 
@@ -82,6 +91,7 @@ const PERMISSIONS: Record<string, string> = {
   'audit.view': 'Read the audit log',
   'devices.configure': 'Change network devices',
   'servers.act': 'Act on servers',
+  'api.use': 'Use the API',
 }
 
 // Worked out from other fields, or bookkeeping that means nothing to people.
@@ -245,9 +255,17 @@ const REASONS: Record<string, string> = {
   rate_limited: 'Asked too often',
   sent: 'Link sent',
   password: 'Second step next',
+  no_group: 'In no group that gives access',
+  too_many_groups: 'In more groups than Microsoft lists',
+  name_taken: 'Another account has the name',
+  not_local: 'The account signs in with Microsoft',
+  other_account: 'Another Microsoft account',
+  no_second_step: 'Microsoft asked for no second step',
+  no_time: 'Microsoft did not say when they signed in',
+  not_recent: 'Not signed in again there',
 }
 
-const METHODS: Record<string, string> = { passkey: 'Passkey', totp: 'Authenticator app', authenticator: 'Authenticator app', recovery_code: 'Recovery code', recovery: 'Recovery code' }
+const METHODS: Record<string, string> = { microsoft: 'Microsoft', passkey: 'Passkey', totp: 'Authenticator app', authenticator: 'Authenticator app', recovery_code: 'Recovery code', recovery: 'Recovery code' }
 
 const count = (n: unknown, one: string, many = `${one}s`) => `${String(n)} ${n === 1 ? one : many}`
 
@@ -256,6 +274,8 @@ export function notes(e: AuditEntry): string[] {
   const d = e.detail ?? {}
   const reason = d.reason === undefined || d.reason === 'ok' ? [] : [REASONS[String(d.reason)] ?? sentence(plain(String(d.reason)))]
   switch (e.action) {
+    case 'auth.microsoft':
+      return [...reason, ...(d.reason === 'ok' ? [d.second_step === true ? 'With a second step there' : 'Without a second step there'] : [])]
     case 'auth.passkey_sign_in':
     case 'auth.password':
     case 'auth.password_reset_request':
@@ -280,6 +300,8 @@ export function notes(e: AuditEntry): string[] {
       return d.owner && d.owner !== e.actor ? [`It belonged to ${String(d.owner)}`] : []
     case 'hosts.clone':
       return [`Copy of ${String(d.from_name)}`]
+    case 'hosts.nagios_import':
+      return [`${count(d.hosts, 'new host')} and ${count(d.services, 'new service')}`]
     case 'hosts.bulk_edit':
       return [`${count(d.changed, 'host')} changed`, ...bulkText(e, d)]
     case 'tags.host.set':
@@ -321,6 +343,14 @@ export function notes(e: AuditEntry): string[] {
     case 'downtime_series.end':
     case 'downtime.end':
       return [String(d.reason)]
+    case 'pending_change.add':
+      return []
+    case 'pending_change.activate':
+      return [count(d.changes, 'change'), `Left by ${valueText(d.from)}`]
+    case 'pending_change.discard':
+      return [`Left by ${valueText(d.from)}`]
+    case 'config_version.restore':
+      return [count(d.changes, 'change'), ...(Array.isArray(d.kept) ? d.kept.map((k) => `Stayed: ${String(k)}`) : [])]
     case 'audit.export':
       return [count(d.entries, 'entry', 'entries')]
     case 'security.breached_list_loaded':
@@ -362,11 +392,12 @@ function changeText(c: Change): string {
 
 /** One line for the table. */
 export function detailText(e: AuditEntry): string {
-  const lines = linesOf(e)
-  return lines.slice(0, 2).join(' · ') + (lines.length > 2 ? ` · ${lines.length - 2} more` : '')
+  const all = lines(e)
+  return all.slice(0, 2).join(' · ') + (all.length > 2 ? ` · ${all.length - 2} more` : '')
 }
 
-function linesOf(e: AuditEntry): string[] {
+/** What an entry says besides its object, line by line. */
+export function lines(e: AuditEntry): string[] {
   const changed = changes(e)
   const verb = e.diff.length > 0 ? e.action.split('.').at(-1) : undefined
   // The setting is the object, so only its value is left to say.

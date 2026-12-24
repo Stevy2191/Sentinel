@@ -4,8 +4,10 @@ import { Link } from 'react-router'
 import { api } from '../api/client'
 import type { EffectiveSetting } from '../api/types'
 import { settingName, settingText } from '../inventory/settings'
-import { SettingCheck, SettingNumber, SettingSecret, SettingSelect, SettingText } from '../settings/fields'
+import { HeartbeatCard } from '../settings/HeartbeatCard'
+import { SettingCheck, SettingNumber, SettingSelect, SettingText } from '../settings/fields'
 import type { SettingsForm } from '../settings/form'
+import { MailFields } from '../settings/MailFields'
 import { SettingsPage } from '../settings/SettingsPage'
 import { TestMail } from '../settings/TestMail'
 import { TimePeriods } from '../settings/TimePeriods'
@@ -29,7 +31,7 @@ const ALERTS = [
   ['alerts.digest_seconds', 'Seconds between two messages'],
   ['alerts.storm_messages', 'Messages in 10 minutes'],
 ] as const
-const KEYS = ['general.server_name', 'general.external_url', 'look.theme', 'look.fun', ...ALERTS.map(([k]) => k), 'alerts.ack_link_hours', ...MAIL, ...RETENTION.map(([k]) => k), ...CONCURRENCY.map(([k]) => k)]
+const KEYS = ['changes.review_all', 'general.server_name', 'general.external_url', 'look.theme', 'look.fun', 'look.eye', ...ALERTS.map(([k]) => k), 'alerts.ack_link_hours', ...MAIL, 'heartbeat.url', ...RETENTION.map(([k]) => k), ...CONCURRENCY.map(([k]) => k)]
 
 /** Everything about the server itself, on one page. */
 export function Settings() {
@@ -64,6 +66,7 @@ export function Settings() {
               <Card title="Acknowledge from a message">
                 <SettingNumber form={form} of="alerts.ack_link_hours" label="Hours the link works" help="0 leaves the link out." />
               </Card>
+              <HeartbeatCard form={form} />
             </div>
             <div className="space-y-4">
               <Card title="How long data is kept" detail="In days">
@@ -88,7 +91,11 @@ export function Settings() {
                     ]}
                   />
                   <SettingCheck form={form} of="look.fun" label="Jokes" help="In loading messages and other harmless places. Never in problems, alerts or reports. People can pick for themselves." />
+                  <SettingCheck form={form} of="look.eye" label="Living eye" help="The eye on the sign-in page burns, looks around and reacts as people sign in. The one in the logo moves a little too. Off: both stand still." />
                 </div>
+              </Card>
+              <Card title="Changes">
+                <SettingCheck form={form} of="changes.review_all" label="Review every change" help="Changes of folders, rules, tags, host groups, time periods and alerting wait until somebody activates them. Hosts can still be added and changed directly." />
               </Card>
               <TimePeriods />
               <Defaults />
@@ -113,28 +120,24 @@ export function Settings() {
 function Mail({ form }: { form: SettingsForm }) {
   const [testing, setTesting] = useState(false)
   const mayTest = form.setting('smtp.host')?.editable
+  // A test uses the saved settings.
+  const missing = form.changed(MAIL) ? 'Save your changes first.' : form.setting('smtp.host')?.value ? null : 'Add a mail server and save first.'
   return (
-    <Card title="Mail" detail="For invitations and forgotten passwords" actions={mayTest && form.setting('smtp.host')?.value ? <Button size="sm" onClick={() => setTesting(true)}>Send a test…</Button> : undefined}>
+    <Card title="Mail" detail="For invitations and forgotten passwords">
       <div className="space-y-4">
-        <div className="grid gap-4 sm:grid-cols-[1fr_7rem]">
-          <SettingText form={form} of="smtp.host" label="Mail server" placeholder="mail.example.org" />
-          <SettingNumber form={form} of="smtp.port" label="Port" />
-        </div>
-        <SettingSelect
-          form={form}
-          of="smtp.security"
-          label="Encryption"
-          options={[
-            { value: 'starttls', label: 'STARTTLS (usually port 587)' },
-            { value: 'tls', label: 'TLS from the start (usually port 465)' },
-            { value: 'none', label: 'None (only for a relay on your own network)' },
-          ]}
-        />
-        <SettingText form={form} of="smtp.from" label="Sender" placeholder="Sentinel <sentinel@example.org>" />
-        <div className="grid gap-4 sm:grid-cols-2">
-          <SettingText form={form} of="smtp.username" label="User name" help="If the server wants one." />
-          <SettingSecret form={form} of="smtp.password" label="Password" />
-        </div>
+        <MailFields form={form} />
+        {mayTest && (
+          <div className="flex flex-wrap items-center gap-3">
+            <Button disabled={missing !== null} aria-describedby={missing ? 'test-mail-missing' : undefined} onClick={() => setTesting(true)}>
+              Send a test email…
+            </Button>
+            {missing && (
+              <p id="test-mail-missing" className="text-sm text-muted">
+                {missing}
+              </p>
+            )}
+          </div>
+        )}
         {!mayTest && <p className="text-sm text-muted">Only an Administrator can change the mail server and the address people use, because password reset links go through them.</p>}
       </div>
       {testing && <TestMail onClose={() => setTesting(false)} />}

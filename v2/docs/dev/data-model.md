@@ -48,6 +48,9 @@ clean them up. `crate::services` does both in one transaction. Never write
 | `folders` | The folder tree. A site is a folder with `is_site` | Root is id 1, "All hosts", the only one with no parent. Names are unique among siblings |
 | `folder_settings` | Inherited settings set on a folder: key and JSON value | One row per folder and key |
 | `hosts` | One row per monitored thing: name, addresses, `check_mode`, notes, `state` (`enabled`, `disabled`, `paused`) | `state` is what people chose, not UP or DOWN. Names are unique in any case |
+| `pending_changes` | Changes that wait to be activated, sealed; forgotten once decided | [pending-changes.md](pending-changes.md) |
+| `config_versions` | Earlier versions of the configuration, one document each | [config-versions.md](config-versions.md) |
+| `help_articles`, `help_images` | Your own Help articles and their pictures | `services.runbook` and the setting `help.runbook` hold a slug ([help.md](help.md)) |
 | `host_settings` | Inherited settings overridden on a host | |
 | `host_pauses` | Every paused period, for availability (#30) | At most one open period per host |
 | `services` | One row per check: `kind`, `params`, sealed `secrets`, `state`; push checks also `push_token_hash` (SHA-256 of the URL token) and `push_last_at` ([push.md](push.md)) | Names are unique per host in any case. Same meaning of `state` as on hosts |
@@ -84,11 +87,16 @@ every host.
 | `downtimes`, `downtime_targets` | Planned downtime and what people picked for it ([downtime.md](downtime.md)) | Targets have no foreign key: history survives a deletion |
 | `downtime_hosts` | What that comes down to, per host or service, with the times it held | Ask through `downtime_at(host, service, time)` |
 | `downtime_series`, `downtime_series_targets` | Downtime that comes back: the pattern and what it is for | Makes `downtimes` rows a week ahead |
+| `nagios_links` | Which host or service each name in Nagios became | Filled by the import; goes with its host or service |
 | `alert_actions` | Which problems people hear of, in which steps ([alerts.md](alerts.md)) | Conditions and steps are JSON with a `kind` |
 | `alert_escalations`, `alert_steps` | How far each action got with a problem | Due steps wait while `alert_pause(problem, time)` gives a reason |
 | `alert_templates` | Texts administrators changed ([alerts.md](alerts.md#what-a-message-says)) | Standard texts are in the code |
 | `alert_updates` | Events people may still have to hear of | A queue, emptied every few seconds |
 | `notifications`, `delivery_attempts` | The outbox and the delivery log | Names are copies; no foreign keys, so it outlives hosts and people |
+| `ticket_desks` | The service desk: its sign-in (sealed), rules and last error ([ticketing.md](ticketing.md)) | At most one per kind |
+| `tickets`, `ticket_problems` | Tickets that Sentinel opened, and the problems each is about | `problems.ticket` is what people see, also when they entered it |
+| `ticket_jobs`, `ticket_comments` | What the desk still has to hear; which of its comments were read | The database itself queues events, except those from the desk |
+| `webhooks`, `webhook_deliveries` | Other systems that get events, and their outbox and log in one ([webhooks.md](webhooks.md)) | The database itself queues events, in the transaction that makes them |
 
 ### Metrics
 
@@ -107,6 +115,7 @@ every host.
 | `deleted_hosts`, view `problem_hosts` | Name and folder of deleted hosts that had problems ([problems.md](problems.md#deleted-hosts)) | Kept as long as the problems |
 | `user_groups`, `user_group_members` | People that alerts go to together ([time-periods-and-groups.md](time-periods-and-groups.md)) | They give no access |
 | `users` | Accounts | Raising `token_version` ends all of a user's sessions. There is no `is_admin`: an administrator has role 1. `preferences` is JSON checked by `accounts/preferences.rs`; only the web UI reads it |
+| `microsoft_groups`, `microsoft_group_roles`, `microsoft_group_folders`, `microsoft_group_members` | What each Entra group gives, and who was in it at their last sign-in | See [microsoft-sign-in.md](microsoft-sign-in.md) |
 | `password_history` | Last five password hashes | |
 | `breached_passwords` | Optional offline list | Loaded by an admin |
 | `sessions` | Signed-in browsers | Only the token's SHA-256 is stored |
@@ -173,6 +182,9 @@ retention policy, or a line with a reason in `NO_RETENTION`
 | Password reset links; invitations nobody accepted | 1 day; 30 days after they expire | The same |
 | `notifications`, `delivery_attempts` | 90 days | `retention::apply`, hourly, `retention.delivery_log_days` |
 | `state_changes` | 1 year | `retention::apply`, hourly, `retention.state_history_days` |
+| `pending_changes` | 1 year after they are decided | `retention::apply`, hourly |
+| `config_versions` | 1 year, and always the newest 50 | `retention::apply`, hourly |
+| `help_images` no article uses | 1 day | `sweep_images`, when an article is saved or deleted |
 | Problems, pauses, change history, audit log | Forever, by decision (plan, "Retention") | |
 
 ## Changing it

@@ -48,6 +48,7 @@ over the variable.)
 | `SENTINEL_SMTP_USERNAME` | `smtp.username` | Sign-in name for the mail server, if it needs one |
 | `SENTINEL_SMTP_PASSWORD` | `smtp.password` | Its password; stored encrypted |
 | `SENTINEL_SMTP_FROM` | `smtp.from` | Sender address, e.g. `sentinel@example.org` |
+| `SENTINEL_HEARTBEAT_URL` | `heartbeat.url` | Address outside that is called every minute while all is well; stored encrypted. See [Who watches Sentinel?](who-watches-sentinel.md) |
 | `SENTINEL_SESSION_IDLE_MINUTES` | `security.session_idle_minutes` | Sign people out after this many minutes without using Sentinel (default 480, 8 hours; 0 = only the 30-day limit). See [Signing in](signing-in.md) |
 | `SENTINEL_BREACHED_PASSWORD_CHECK_ONLINE` | `security.breached_password_check_online` | Check new passwords against the online breach list (default `true`). Set `false` on servers without internet access. See [Local accounts and passwords](local-accounts.md) |
 | `SENTINEL_RETENTION_METRICS_RAW_DAYS` | `retention.metrics_raw_days` | Days to keep every measurement as taken (default 30). See [How long data is kept](data-retention.md) |
@@ -55,6 +56,7 @@ over the variable.)
 | `SENTINEL_RETENTION_METRICS_1H_DAYS` | `retention.metrics_1h_days` | Days to keep hourly averages (default 1825, five years). Daily averages are kept forever |
 | `SENTINEL_RETENTION_DELIVERY_LOG_DAYS` | `retention.delivery_log_days` | Days to keep messages in the delivery log (default 90) |
 | `SENTINEL_ALERTS_DIGEST_SECONDS` | `alerts.digest_seconds` | Seconds between two alert messages to one address; what comes in between arrives as one message (default 10, 0 = at once). See [Alerts](alerts.md#many-at-once) |
+| `SENTINEL_CHANGES_REVIEW_ALL` | `changes.review_all` | `true` keeps [every change of the configuration](pending-changes.md) until somebody activates it (default `false`) |
 | `SENTINEL_ALERTS_STORM_MESSAGES` | `alerts.storm_messages` | After this many messages to one address in 10 minutes, one every 5 minutes (default 20) |
 | `SENTINEL_ALERTS_ACK_LINK_HOURS` | `alerts.ack_link_hours` | How long the Acknowledge button in a message works (default 24 hours, 0 = no button). See [Alerts](alerts.md#acknowledge-from-the-message) |
 | `SENTINEL_RETENTION_STATE_HISTORY_DAYS` | `retention.state_history_days` | Days to keep the state changes of hosts and services (default 365) |
@@ -63,8 +65,14 @@ over the variable.)
 | `SENTINEL_CONCURRENCY_HTTP` | `scheduler.concurrency_http` | Most website and certificate checks running at once (default 128) |
 | `SENTINEL_CONCURRENCY_DNS` | `scheduler.concurrency_dns` | Most DNS and domain expiry checks running at once (default 32) |
 
-Two more have no variable: `look.theme` (`dark`, `light` or `system`) and
-`look.fun` (jokes), under **Look** in [Settings](settings.md).
+Some have no variable:
+
+- `look.theme` (`dark`, `light` or `system`), `look.fun` (jokes) and
+  `look.eye` (the living eye), under **Look** in [Settings](settings.md).
+- `microsoft.enabled`, `microsoft.tenant_id`, `microsoft.client_id`,
+  `microsoft.client_secret` (stored encrypted) and
+  `microsoft.always_second_step`, in **Admin > Authentication**. See
+  [Sign in with Microsoft](sign-in-with-microsoft.md).
 
 ## The secret key
 

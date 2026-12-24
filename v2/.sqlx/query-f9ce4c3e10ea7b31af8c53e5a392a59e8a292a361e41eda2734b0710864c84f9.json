@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE ticket_desks SET last_error = $2, last_error_at = CASE WHEN $2::TEXT IS NOT NULL THEN now() END,\n                paused_until = now() + make_interval(secs => $3)\n         WHERE id = $1 AND (last_error IS DISTINCT FROM $2 OR $3::FLOAT8 IS NOT NULL OR paused_until IS NOT NULL)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text",
+        "Float8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "f9ce4c3e10ea7b31af8c53e5a392a59e8a292a361e41eda2734b0710864c84f9"
+}

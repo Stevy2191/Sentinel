@@ -44,6 +44,7 @@ inherited value** in the same place to let it inherit again.
 | Agent reports every | `agent.report_interval_seconds` | 30 seconds (10 seconds to 1 hour) |
 | Time zone | `time_zone` | UTC; a name such as `America/Chicago` |
 | Device web page | `web.link` | `https://{address}`; see below |
+| Runbook | `help.runbook` | None; one of [your own articles](your-own-articles.md) |
 
 ### Tags
 

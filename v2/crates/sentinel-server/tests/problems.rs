@@ -494,8 +494,28 @@ async fn the_overview_counts_what_the_caller_sees() -> Result<()> {
     .bind(sw)
     .execute(&pool)
     .await?;
+    // Two of these went out as one message.
+    sqlx::query(
+        "INSERT INTO notifications (created_at, finished_at, state, kind, batch_id, folder_id, recipient, channel_kind, channel, address, subject, body)
+         SELECT now() - a, now() - a, st, k, b, $1, 'Alex', 'email', 'Email', 'alex@example.org', 'S', 'B' FROM (VALUES
+            (INTERVAL '10 minutes', 'sent', 'problem', 900), (INTERVAL '10 minutes', 'sent', 'problem', 900),
+            (INTERVAL '9 minutes', 'sent', 'repeat', NULL), (INTERVAL '9 minutes', 'sent', 'test', NULL),
+            (INTERVAL '9 minutes', 'failed', 'problem', NULL), (INTERVAL '330 minutes', 'sent', 'problem', NULL)) AS v(a, st, k, b)",
+    )
+    .bind(annex)
+    .execute(&pool)
+    .await?;
     let o = c.ok("GET", "/api/v2/overview", None).await?;
     assert_eq!(o["hosts"], json!({"none": 1, "pending": 2}), "{o}");
+    assert_eq!(
+        (
+            &o["trend"][23]["alerts"],
+            &o["trend"][18]["alerts"],
+            &o["trend"][10]["alerts"]
+        ),
+        (&json!(2), &json!(1), &json!(0)),
+        "{o}"
+    );
     let trend = o["trend"].as_array().cloned().unwrap_or_default();
     assert_eq!(trend.len(), 24);
     assert_eq!(trend[23]["problems"], json!({"warning": 1}), "{o}");
@@ -525,6 +545,14 @@ async fn the_overview_counts_what_the_caller_sees() -> Result<()> {
     let o = c.ok("GET", "/api/v2/overview", None).await?;
     let day = pct(&o["availability"]["sites"][0]["day_pct"]);
     assert!((day - 81.82).abs() < 0.1, "{o}");
+    // Nor are the problems in them on the chart; before and after they are.
+    assert_eq!(o["trend"][20]["problems"], json!({}), "{o}");
+    assert_eq!(
+        o["trend"][18]["problems"],
+        json!({"disaster": 1, "warning": 1}),
+        "{o}"
+    );
+    assert_eq!(o["trend"][22]["problems"], json!({"warning": 1}), "{o}");
 
     let one = c
         .ok(
@@ -557,6 +585,7 @@ async fn the_overview_counts_what_the_caller_sees() -> Result<()> {
         (&json!({}), &json!([])),
         "{none}"
     );
+    assert_eq!(none["trend"][23]["alerts"], 0, "{none}");
     Ok(db.drop_db().await?)
 }
 
@@ -745,11 +774,22 @@ async fn a_deleted_hosts_problems_stay() -> Result<()> {
         "{p}"
     );
     assert_eq!(timeline(&mut c, ping).await?, ["opened", "comment", "closed"]);
-    act(
-        &mut c,
-        json!({"ids": [ping], "action": "comment", "note": "Replaced"}),
-    )
-    .await?;
+    // Written down later: the newest that says so counts.
+    for (note, fixed) in [("New cable", true), ("Replaced it", true), ("Thanks", false)] {
+        let comment = json!({"ids": [ping], "action": "comment", "note": note, "fixed": fixed});
+        act(&mut c, comment).await?;
+    }
+    let p = c.ok("GET", &format!("/api/v2/problems/{ping}"), None).await?;
+    assert_eq!(p["fix"], "Replaced it", "{p}");
+    sqlx::query("UPDATE problems SET closed_at = closed_at - INTERVAL '1 minute' WHERE id = $1")
+        .bind(ping)
+        .execute(&pool)
+        .await?;
+    assert_eq!(
+        ids(&mut c, "state=closed&sort=closed&dir=desc").await?,
+        [down, ping]
+    );
+    assert_eq!(ids(&mut c, "state=closed&sort=closed").await?, [ping, down]);
 
     // Live figures do not know it; only the past 24 hours do.
     let o = c.ok("GET", "/api/v2/overview", None).await?;
@@ -799,5 +839,118 @@ async fn a_deleted_hosts_problems_stay() -> Result<()> {
     assert_eq!(ids(&mut c, "state=closed").await?, [0_i64; 0]);
     let r = c.send("GET", &format!("/api/v2/problems/{ping}"), None).await?;
     assert_eq!(r.status, StatusCode::NOT_FOUND);
+    Ok(db.drop_db().await?)
+}
+
+#[tokio::test]
+async fn the_overview_counts_planned_work_apart() -> Result<()> {
+    let Some(db) = TestDb::migrated().await? else {
+        return Ok(());
+    };
+    let mut c = Client::new(&db).await?;
+    let pool = db.store.pool().clone();
+    let sw = host(&mut c, "annex-dist-01", 1).await?;
+    let behind = host(&mut c, "annex-fs-01", 1).await?;
+    let nas = host(&mut c, "nas-01", 1).await?;
+    sqlx::query("UPDATE hosts SET check_mode = 'icmp', address = '10.20.0.2' WHERE id = ANY($1)")
+        .bind([sw, behind, nas])
+        .execute(&pool)
+        .await?;
+    sqlx::query("INSERT INTO host_parents (host_id, parent_id) VALUES ($1, $2)")
+        .bind(behind)
+        .bind(sw)
+        .execute(&pool)
+        .await?;
+    // Two websites without a host check: one well, one not.
+    let good = host(&mut c, "www.example.org", 1).await?;
+    let bad = host(&mut c, "shop.example.org", 1).await?;
+    for h in [sw, behind, good, bad] {
+        c.ok(
+            "POST",
+            &format!("/api/v2/hosts/{h}/services"),
+            Some(json!({"name": "Web", "kind": "tcp", "params": {"port": 443}})),
+        )
+        .await?;
+    }
+    sqlx::query(
+        "INSERT INTO check_status (host_id, service, state, state_type, output, last_check, status)
+         SELECT h, s, st, 'hard', '', now(), '{}' FROM unnest($1::bigint[], $2::text[], $3::text[]) AS v(h, s, st)
+         ON CONFLICT (host_id, service) DO UPDATE SET state = excluded.state",
+    )
+    .bind([sw, sw, behind, behind, nas, good, bad])
+    .bind(["", "Web", "", "Web", "", "Web", "Web"])
+    .bind(["DOWN", "CRITICAL", "UNREACHABLE", "UNKNOWN", "UP", "OK", "CRITICAL"])
+    .execute(&pool)
+    .await?;
+    let cause = open(&db, sw, "", "", "high").await?;
+    // Another host's problem that the switch causes.
+    let symptom = open(&db, nas, "Backup", "", "warning").await?;
+    sqlx::query("UPDATE problems SET root_id = nullif($1, id), opened_at = now() WHERE id IN ($1, $2)")
+        .bind(cause)
+        .bind(symptom)
+        .execute(&pool)
+        .await?;
+
+    // An outage nobody planned.
+    let o = c.ok("GET", "/api/v2/overview", None).await?;
+    assert_eq!(
+        o["hosts"],
+        json!({"down": 1, "unreachable": 1, "up": 1, "ok": 1, "trouble": 1}),
+        "{o}"
+    );
+    assert_eq!(
+        o["services"],
+        json!({"critical": 2, "unknown": 1, "ok": 1}),
+        "{o}"
+    );
+    assert_eq!(
+        o["trend"][23]["problems"],
+        json!({"high": 1, "warning": 1}),
+        "{o}"
+    );
+
+    // The same during planned work on the switch: what is behind it is only
+    // affected, and the website is still in trouble.
+    sqlx::query(
+        "WITH d AS (INSERT INTO downtimes (reason, starts_at, ends_at, author)
+                    VALUES ('Switch swap', now() - INTERVAL '1 minute', now() + INTERVAL '1 hour', 'noc') RETURNING id)
+         INSERT INTO downtime_hosts (downtime_id, host_id, starts_at, ends_at)
+         SELECT id, $1, now() - INTERVAL '1 minute', now() + INTERVAL '1 hour' FROM d",
+    )
+    .bind(sw)
+    .execute(&pool)
+    .await?;
+    let o = c.ok("GET", "/api/v2/overview", None).await?;
+    assert_eq!(
+        o["hosts"],
+        json!({"downtime": 1, "affected": 1, "up": 1, "ok": 1, "trouble": 1}),
+        "{o}"
+    );
+    assert_eq!(
+        o["services"],
+        json!({"downtime": 1, "affected": 1, "critical": 1, "ok": 1}),
+        "{o}"
+    );
+    assert_eq!(o["trend"][23]["problems"], json!({}), "{o}");
+
+    // Only the website's service is in downtime: the website is well.
+    sqlx::query(
+        "INSERT INTO downtime_hosts (downtime_id, host_id, service, starts_at, ends_at)
+         SELECT id, $1, 'Web', starts_at, ends_at FROM downtimes",
+    )
+    .bind(bad)
+    .execute(&pool)
+    .await?;
+    let o = c.ok("GET", "/api/v2/overview", None).await?;
+    assert_eq!(
+        o["hosts"],
+        json!({"downtime": 1, "affected": 1, "up": 1, "ok": 2}),
+        "{o}"
+    );
+    assert_eq!(
+        o["services"],
+        json!({"downtime": 2, "affected": 1, "ok": 1}),
+        "{o}"
+    );
     Ok(db.drop_db().await?)
 }

@@ -14,6 +14,7 @@ export function Actions() {
   const channels = useChannels()
   const names = useNames()
   const [params, setParams] = useSearchParams()
+  const [replaying, setReplaying] = useState(false)
   const [blank] = useState(newAction)
   const asked = params.get('action')
   const open = (action: string) => void setParams({ action }, { flushSync: true })
@@ -27,9 +28,14 @@ export function Actions() {
       <PageHeader
         title="Actions"
         actions={
-          <Button variant="primary" onClick={() => open('new')}>
-            + Action
-          </Button>
+          <>
+            <Button disabled={!adding && !shown} onClick={() => setReplaying(true)}>
+              Replay against a past problem
+            </Button>
+            <Button variant="primary" onClick={() => open('new')}>
+              + Action
+            </Button>
+          </>
         }
       />
       {silent && (
@@ -63,7 +69,7 @@ export function Actions() {
               ))}
             </ul>
             <div className="min-h-0 overflow-y-auto">
-              {(adding || shown) && <ActionEditor key={shown?.id ?? 'new'} action={shown} start={shown ?? blank} channels={channels.data} names={names} onSaved={(a) => open(String(a.id))} onGone={() => setParams({})} />}
+              {(adding || shown) && <ActionEditor key={shown?.id ?? 'new'} action={shown} start={shown ?? blank} channels={channels.data} names={names} replaying={replaying} onReplayed={() => setReplaying(false)} onSaved={(a) => open(String(a.id))} onGone={() => setParams({})} />}
             </div>
           </div>
         )

@@ -13,9 +13,9 @@ export type Condition = { not?: boolean } & (
 )
 export type ConditionKind = Condition['kind']
 
-export type Recipient = { kind: 'everyone' } | { kind: 'group' | 'user'; id: number }
+export type Recipient = { kind: 'everyone' } | { kind: 'group' | 'user' | 'channel'; id: number }
 
-export interface Step {
+export interface SendStep {
   kind: 'send'
   after_minutes: number
   to: Recipient[]
@@ -27,6 +27,15 @@ export interface Step {
   repeat_times: number | null
   when_acknowledged: boolean
 }
+
+/** Opens a ticket at the service desk. */
+export interface TicketStep {
+  kind: 'ticket'
+  after_minutes: number
+  when_acknowledged: boolean
+}
+
+export type Step = SendStep | TicketStep
 
 export type Update = 'acknowledged' | 'worse' | 'comment'
 
@@ -83,7 +92,9 @@ export function emptyCondition(kind: ConditionKind): Condition {
   }
 }
 
-export const newStep = (after_minutes = 0): Step => ({ kind: 'send', after_minutes, to: [], channel_ids: [], repeat_minutes: null, repeat_times: null, when_acknowledged: false })
+export const newStep = (after_minutes = 0): SendStep => ({ kind: 'send', after_minutes, to: [], channel_ids: [], repeat_minutes: null, repeat_times: null, when_acknowledged: false })
+
+export const ticketStep = (after_minutes = 0): TicketStep => ({ kind: 'ticket', after_minutes, when_acknowledged: true })
 
 export const newAction = (): ActionInput => ({
   name: '',
@@ -115,6 +126,7 @@ export interface Names {
   time_period: (id: number) => string | undefined
   group: (id: number) => string | undefined
   user: (id: number) => string | undefined
+  channel: (id: number) => string | undefined
 }
 
 const list = (names: Array<string | undefined>, noun: string, most = 2): string => {
@@ -160,8 +172,10 @@ export function stepsText(a: ActionInput, n: Names): string {
   const text = [...a.steps]
     .sort((x, y) => x.after_minutes - y.after_minutes)
     .map((s) => {
+      const when = s.after_minutes === 0 ? 'at once' : `after ${span(s.after_minutes)}`
+      if (s.kind === 'ticket') return `a ticket ${when}`
       const again = s.repeat_minutes === null ? '' : `, every ${span(s.repeat_minutes)}${s.repeat_times === null ? '' : ` (${s.repeat_times}×)`}`
-      return `${whoText(s.to, n)} ${s.after_minutes === 0 ? 'at once' : `after ${span(s.after_minutes)}`}${again}`
+      return `${whoText(s.to, n)} ${when}${again}`
     })
     .join('; ')
   return text.charAt(0).toUpperCase() + text.slice(1)

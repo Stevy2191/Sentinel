@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Locator, type Page } from '@playwright/test'
 
 // Runs in Chromium and Firefox, on a large desktop window. No sign-in needed.
 test.use({ storageState: { cookies: [], origins: [] }, viewport: { width: 2560, height: 1440 } })
@@ -27,24 +27,93 @@ async function changed(page: Page, before: Buffer, after: Buffer) {
   return count
 }
 
-async function twoPictures(page: Page) {
+const eye = (page: Page) => page.getByTestId('watching-eye')
+
+/** How much of the page moves, or with `only` how much of that part. `mask` covers parts up. */
+async function twoPictures(page: Page, { only, mask }: { only?: Locator; mask?: Locator[] } = {}) {
+  const picture = () => (only ? only.screenshot() : page.screenshot({ mask }))
   await page.goto('/login')
   await expect(page.getByLabel('Username')).toBeFocused()
   // By now two or three orbs are on their way.
   await page.waitForTimeout(5_000)
-  const before = await page.screenshot()
+  const before = await picture()
   await page.waitForTimeout(700)
-  const after = await page.screenshot()
+  const after = await picture()
   await test.info().attach('sign-in', { body: after, contentType: 'image/png' })
   return changed(page, before, after)
 }
 
 test('orbs travel along the lines', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'no-preference' })
-  expect(await twoPictures(page)).toBeGreaterThan(300)
+  expect(await twoPictures(page, { mask: [eye(page)] })).toBeGreaterThan(300)
+})
+
+test('the eye burns', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'no-preference' })
+  expect(await twoPictures(page, { only: eye(page) })).toBeGreaterThan(300)
+})
+
+test('the eye looks around', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'no-preference' })
+  await page.goto('/login')
+  const iris = eye(page).locator('.watching-eye-gaze')
+  const left = async () => (await iris.boundingBox())?.x ?? 0
+  const first = await left()
+  // It crosses from the left to the right about 3 seconds in.
+  await expect.poll(async () => Math.abs((await left()) - first), { timeout: 10_000 }).toBeGreaterThan(4)
 })
 
 test('nothing moves when the device asks for less motion', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' })
   expect(await twoPictures(page)).toBe(0)
+})
+
+test('the eye reacts to signing in', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'no-preference' })
+  await page.route('**/api/v2/auth/sign-in', (r) => r.fulfill({ status: 401, json: { error: { code: 'unauthorized', message: 'Wrong username or password.' } } }))
+  await page.goto('/login')
+  const mood = (name: string) => expect(eye(page)).toHaveAttribute('data-mood', name)
+  const password = page.getByLabel('Password', { exact: true })
+
+  await page.getByLabel('Username').pressSequentially('alex')
+  await mood('read')
+  await password.fill('a wrong one')
+  await mood('shut')
+  await page.getByRole('button', { name: 'Show the password' }).click()
+  await mood('peek')
+  await page.getByRole('button', { name: 'Hide the password' }).click()
+  await mood('shut')
+  for (const reaction of ['wrong', 'wrong', 'roll']) {
+    await password.fill('a wrong one')
+    await mood('shut')
+    await password.press('Enter')
+    await mood(reaction)
+    await expect(eye(page).locator('.watching-eye-gaze')).toHaveCSS('animation-name', reaction === 'wrong' ? 'watching-eye-no' : 'watching-eye-roll')
+  }
+  // It keeps its eye shut again while the password is typed.
+  await mood('shut')
+})
+
+test('the eye stands still when its setting is off', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'no-preference' })
+  await page.route('**/api/v2/auth/options', (r) => r.fulfill({ json: { microsoft: false, eye: false } }))
+  await page.goto('/login')
+  await page.getByLabel('Password', { exact: true }).fill('something')
+  await page.waitForTimeout(300)
+  await expect(eye(page)).not.toHaveAttribute('data-mood')
+  const before = await eye(page).screenshot()
+  await page.waitForTimeout(700)
+  expect(await changed(page, before, await eye(page).screenshot())).toBe(0)
+})
+
+test('the eye falls asleep and wakes up', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'no-preference' })
+  await page.clock.install()
+  await page.goto('/login')
+  // Its minute starts when the server has said that it is alive.
+  await expect(eye(page)).toHaveAttribute('data-alive')
+  await page.clock.fastForward(61_000)
+  await expect(eye(page)).toHaveAttribute('data-mood', 'asleep')
+  await page.mouse.move(200, 200)
+  await expect(eye(page)).toHaveAttribute('data-mood', 'startled')
 })

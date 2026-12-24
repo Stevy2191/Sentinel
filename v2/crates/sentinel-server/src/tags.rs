@@ -15,9 +15,9 @@ use sentinel_store::folders::{self, Folder};
 use sentinel_store::hosts;
 use sentinel_store::tags::{self, CHOICE_NAME_TAKEN, GROUP_NAME_TAKEN, Tag, TagChoice, TagGroup};
 use sentinel_store::{Store, StoreError};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use sqlx::PgConnection;
+use sqlx::{Connection as _, PgConnection};
 use utoipa::ToSchema;
 
 use crate::access::Scope;
@@ -311,26 +311,20 @@ pub(crate) async fn resolved_views(
     hosts: &[(i64, i64)],
 ) -> Result<HashMap<i64, Vec<HostTagView>>, TagError> {
     let snap = Snapshot::load(conn, None).await?;
-    Ok(hosts
-        .iter()
-        .map(|&(host, folder)| {
-            let views = snap
-                .groups
-                .iter()
-                .filter_map(|g| {
-                    let (choice, source) = snap.resolve(host, folder, g)?;
-                    Some(HostTagView {
-                        group_id: g.id,
-                        group: g.name.clone(),
-                        choice_id: Some(choice),
-                        choice: snap.choice_name(g, choice),
-                        source: Some(source),
-                    })
-                })
-                .collect();
-            (host, views)
-        })
-        .collect())
+    Ok(snap.views(hosts, |_, _| true))
+}
+
+/// Tags people set on these hosts, `(host id, folder id)`, or on a folder
+/// above them (the Hosts list). What Sentinel filled in, defaults, Site and
+/// hidden groups are left out.
+pub(crate) async fn set_by_people(
+    conn: &mut PgConnection,
+    hosts: &[(i64, i64)],
+) -> Result<HashMap<i64, Vec<HostTagView>>, TagError> {
+    let snap = Snapshot::load(conn, None).await?;
+    Ok(snap.views(hosts, |g, source| {
+        !g.hidden && matches!(source, TagSource::Host | TagSource::Folder { .. })
+    }))
 }
 
 /// Everything tag resolution needs, read once.
@@ -430,6 +424,34 @@ impl Snapshot {
             .map(|c| (c.id, TagSource::Default))
     }
 
+    /// The tags of hosts, `(host id, folder id)`, that `keep` wants.
+    fn views(
+        &self,
+        hosts: &[(i64, i64)],
+        keep: impl Fn(&TagGroup, &TagSource) -> bool,
+    ) -> HashMap<i64, Vec<HostTagView>> {
+        hosts
+            .iter()
+            .map(|&(host, folder)| {
+                let views = self
+                    .groups
+                    .iter()
+                    .filter_map(|g| {
+                        let (choice, source) = self.resolve(host, folder, g)?;
+                        keep(g, &source).then(|| HostTagView {
+                            group_id: g.id,
+                            group: g.name.clone(),
+                            choice_id: Some(choice),
+                            choice: self.choice_name(g, choice),
+                            source: Some(source),
+                        })
+                    })
+                    .collect();
+                (host, views)
+            })
+            .collect()
+    }
+
     fn resolved_key(&self, host: i64, folder: i64, key: &str) -> Option<String> {
         let group = self.group(key)?;
         let (choice, _) = self.resolve(host, folder, group)?;
@@ -519,7 +541,7 @@ async fn autofill_folder(conn: &mut PgConnection, folder: i64) -> Result<(), Tag
 }
 
 /// A group as given by a person.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct GroupInput {
     /// Name.
     pub name: String,
@@ -687,8 +709,22 @@ impl Tags {
         actor: &Actor,
         origin: &Origin,
     ) -> Result<GroupView, TagError> {
+        let mut conn = self.store.pool().acquire().await?;
+        let done = self.create_group_in(&mut conn, input, actor, origin).await?;
+        drop(conn);
+        self.group_view(done).await
+    }
+
+    /// [`Self::create_group`] on this connection, as part of its transaction if it has one.
+    pub(crate) async fn create_group_in(
+        &self,
+        conn: &mut PgConnection,
+        input: &GroupInput,
+        actor: &Actor,
+        origin: &Origin,
+    ) -> Result<i64, TagError> {
         let input = check_group(input)?;
-        let mut tx = self.store.pool().begin().await?;
+        let mut tx = conn.begin().await?;
         tags::lock(&mut tx).await?;
         let id = tags::insert_group(&mut tx, &input.name, &input.description)
             .await
@@ -711,7 +747,7 @@ impl Tags {
         )
         .await?;
         tx.commit().await?;
-        self.group_view(id).await
+        Ok(id)
     }
 
     /// Renames, describes or hides a group and replaces its choices.
@@ -724,8 +760,23 @@ impl Tags {
         actor: &Actor,
         origin: &Origin,
     ) -> Result<GroupView, TagError> {
+        let mut conn = self.store.pool().acquire().await?;
+        let done = self.update_group_in(&mut conn, id, input, actor, origin).await?;
+        drop(conn);
+        self.group_view(done).await
+    }
+
+    /// [`Self::update_group`] on this connection, as part of its transaction if it has one.
+    pub(crate) async fn update_group_in(
+        &self,
+        conn: &mut PgConnection,
+        id: i64,
+        input: &GroupInput,
+        actor: &Actor,
+        origin: &Origin,
+    ) -> Result<i64, TagError> {
         let input = check_group(input)?;
-        let mut tx = self.store.pool().begin().await?;
+        let mut tx = conn.begin().await?;
         tags::lock(&mut tx).await?;
         let snap = Snapshot::load(&mut tx, NO_HOST).await?;
         let group = snap
@@ -806,12 +857,24 @@ impl Tags {
         )
         .await?;
         tx.commit().await?;
-        self.group_view(id).await
+        Ok(id)
     }
 
     /// Deletes a group of your own, with its tags.
     pub async fn delete_group(&self, id: i64, actor: &Actor, origin: &Origin) -> Result<(), TagError> {
-        let mut tx = self.store.pool().begin().await?;
+        let mut conn = self.store.pool().acquire().await?;
+        self.delete_group_in(&mut conn, id, actor, origin).await
+    }
+
+    /// [`Self::delete_group`] on this connection, as part of its transaction if it has one.
+    pub(crate) async fn delete_group_in(
+        &self,
+        conn: &mut PgConnection,
+        id: i64,
+        actor: &Actor,
+        origin: &Origin,
+    ) -> Result<(), TagError> {
+        let mut tx = conn.begin().await?;
         tags::lock(&mut tx).await?;
         let groups = tags::groups(&mut tx).await?;
         let group = groups
@@ -852,7 +915,17 @@ impl Tags {
     /// and choices as shipped, and shown again. Your own groups and the
     /// choices you added stay (added choices move after the built-in ones).
     pub async fn reset_built_ins(&self, actor: &Actor, origin: &Origin) -> Result<(), TagError> {
-        let mut tx = self.store.pool().begin().await?;
+        let mut conn = self.store.pool().acquire().await?;
+        Self::reset_built_ins_in(&mut conn, actor, origin).await
+    }
+
+    /// [`Self::reset_built_ins`] on this connection, as part of its transaction if it has one.
+    pub(crate) async fn reset_built_ins_in(
+        conn: &mut PgConnection,
+        actor: &Actor,
+        origin: &Origin,
+    ) -> Result<(), TagError> {
+        let mut tx = conn.begin().await?;
         tags::lock(&mut tx).await?;
         tags::reset_built_ins(&mut tx).await.map_err(|e| match taken(e) {
             TagError::Taken(_) => TagError::Taken(
@@ -1000,10 +1073,30 @@ impl Tags {
         actor: &Actor,
         origin: &Origin,
     ) -> Result<Vec<FolderTagView>, TagError> {
+        let mut conn = self.store.pool().acquire().await?;
+        let done = self
+            .set_folder_tag_in(&mut conn, scope, folder, group, choice, actor, origin)
+            .await?;
+        drop(conn);
+        self.folder_tags(scope, done).await
+    }
+
+    /// [`Self::set_folder_tag`] on this connection, as part of its transaction if it has one.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) async fn set_folder_tag_in(
+        &self,
+        conn: &mut PgConnection,
+        scope: &Scope,
+        folder: i64,
+        group: i64,
+        choice: Option<i64>,
+        actor: &Actor,
+        origin: &Origin,
+    ) -> Result<i64, TagError> {
         if !scope.sees_folder(folder) {
             return Err(TagError::NotFound("The folder"));
         }
-        let mut tx = self.store.pool().begin().await?;
+        let mut tx = conn.begin().await?;
         tags::lock(&mut tx).await?;
         if folders::get(&mut tx, folder).await?.is_none() {
             return Err(TagError::NotFound("The folder"));
@@ -1030,7 +1123,7 @@ impl Tags {
         )
         .await?;
         tx.commit().await?;
-        self.folder_tags(scope, folder).await
+        Ok(folder)
     }
 
     /// Open guesses for hosts in scope.

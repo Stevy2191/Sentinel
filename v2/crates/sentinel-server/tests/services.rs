@@ -492,6 +492,46 @@ async fn website_sign_in_secrets_are_sealed_and_never_shown() -> Result<()> {
         )
         .await?;
     assert_eq!(kept["secrets_set"], json!(["password"]));
+    // But not for another server: it would be sent there.
+    let path = format!("/api/v2/services/{id}");
+    let moved =
+        |auth: &str| json!({"url": "https://other.example.org/", "auth": auth, "username": "monitor"});
+    for url in [
+        "https://other.example.org/",
+        "https://portal.example.org:8443/",
+        "/login",
+    ] {
+        let mut params = basic.clone();
+        params["url"] = json!(url);
+        let body = json!({"name": "Portal (HTTPS)", "params": params});
+        let r = c.send("PUT", &path, Some(body)).await?;
+        assert_eq!(fields(&r), vec!["secrets.password"], "{url}: {}", r.body);
+    }
+    // Nor by turning the sign-in off on the way.
+    let mut plain = moved("none");
+    plain.as_object_mut().map(|o| o.remove("username"));
+    let r = c
+        .ok(
+            "PUT",
+            &path,
+            Some(json!({"name": "Portal (HTTPS)", "params": plain})),
+        )
+        .await?;
+    assert_eq!(r["secrets_set"], json!([]));
+    let r = c
+        .send(
+            "PUT",
+            &path,
+            Some(json!({"name": "Portal (HTTPS)", "params": moved("basic")})),
+        )
+        .await?;
+    assert_eq!(fields(&r), vec!["secrets.password"], "{}", r.body);
+    c.ok(
+        "PUT",
+        &path,
+        Some(json!({"name": "Portal (HTTPS)", "params": basic, "secrets": {"password": "s3cret-pw"}})),
+    )
+    .await?;
     // Switching to a token needs one; null removes the password.
     let bearer = json!({"url": "https://portal.example.org/", "auth": "bearer"});
     let r = c

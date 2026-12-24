@@ -4,7 +4,7 @@
 //! current access, worked out on every request, so a token never does
 //! more than its owner can do now, and does nothing while its owner can
 //! only look. Only the SHA-256 is stored; the token
-//! is shown once. Developer notes: `v2/docs/dev/api-tokens.md`;
+//! may not use the API. Only the SHA-256 is stored; the token
 //! user-facing: `v2/help/api-tokens.md`.
 
 use std::net::IpAddr;

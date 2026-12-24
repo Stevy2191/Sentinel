@@ -166,3 +166,36 @@ pub async fn unreachable(
     .map(|r| (r.id, r.name))
     .collect())
 }
+
+/// A checked host and one of the parents that count for it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Link {
+    /// The host.
+    pub host_id: i64,
+    /// Its name.
+    pub host: String,
+    /// Its folder.
+    pub folder_id: i64,
+    /// When it last answered, if it does (Unix seconds).
+    pub up_at: Option<i64>,
+    /// The parent.
+    pub parent_id: i64,
+    /// The parent is DOWN or UNREACHABLE.
+    pub parent_down: bool,
+}
+
+/// Every link between hosts that says something, by the host's name.
+pub async fn links(conn: &mut PgConnection) -> Result<Vec<Link>, StoreError> {
+    Ok(sqlx::query_as!(
+        Link,
+        r#"SELECT h.id AS host_id, h.name AS host, h.folder_id,
+                  CASE WHEN cs.state = 'UP' THEN extract(epoch FROM cs.last_check)::BIGINT END AS up_at,
+                  s.parent_id AS "parent_id!", s.state IN ('DOWN', 'UNREACHABLE') AS "parent_down!"
+           FROM host_parent_states s JOIN hosts h ON h.id = s.host_id
+           JOIN check_status cs ON cs.host_id = h.id AND cs.service = ''
+           WHERE h.state = 'enabled' AND h.check_mode <> 'none'
+           ORDER BY lower(h.name), h.id"#
+    )
+    .fetch_all(&mut *conn)
+    .await?)
+}

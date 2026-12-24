@@ -76,6 +76,12 @@ function What({ problem: p }: { problem: Problem }) {
           <Chip kind="brand">{causes(p)}</Chip>
         </>
       )}
+      {p.needs_fix && (
+        <>
+          {' '}
+          <Chip kind="warn">Needs a fix note</Chip>
+        </>
+      )}
       {/* From the device: always plain text. */}
       <span className="line-clamp-2 break-words text-muted">{p.output}</span>
       {p.root && (
