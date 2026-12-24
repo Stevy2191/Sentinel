@@ -25,7 +25,7 @@ export function AuthLayout({ title, heading = title, children, footer, wide }: A
           <Logo size={128} alone />
         </div>
         <section className="rounded-xl border border-line bg-surface p-6">
-          <h1 className={heading === null ? 'sr-only' : 'mb-4 text-lg font-semibold'}>{heading ?? title}</h1>
+          <h1 className={heading === null ? 'sr-only' : 'mb-4 text-balance break-words text-center text-lg font-semibold'}>{heading ?? title}</h1>
           {children}
         </section>
         {footer && <div className="text-center text-sm text-muted">{footer}</div>}
