@@ -52,8 +52,12 @@ page (see [Hosts](hosts.md)). Scanning a subnet comes in a later version.
 
 ## 4. Alerts (optional)
 
-Everyone with an email address hears of High and Disaster problems once you
-have set a mail server in **Admin > Settings**, see [Alerts](alerts.md).
+Choose how you want to hear about problems: **Email** (with your mail
+server), **ntfy**, **Microsoft Teams** or **Webex**. **Save and send a test**
+shows at once whether it works. From then on you hear of High and Disaster
+problems. More ways, and who hears what, are in **Configure > Integrations**
+and **Alerting**; see [Alert channels](alert-channels.md) and
+[Alerts](alerts.md).
 
 **Finish** (or **Skip the rest and open Sentinel**) ends setup. You can change everything later in
 **Configure**.

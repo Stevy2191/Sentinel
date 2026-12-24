@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO nagios_links (nagios_host, nagios_service, host_id, service_id)\n         VALUES ($1, $2, $3, $4)\n         ON CONFLICT ON CONSTRAINT nagios_links_name\n         DO UPDATE SET host_id = excluded.host_id, service_id = excluded.service_id, imported_at = now()",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "a7cc21ad81309c08606bf829ded6567242a69267c9bfbafcc08559b970378dd6"
+}

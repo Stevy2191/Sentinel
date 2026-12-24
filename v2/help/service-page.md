@@ -15,6 +15,8 @@ this state.
   folder; see [Thresholds and settings](thresholds-and-settings.md).
 - **Depends on**: services it cannot work without, such as its database. See
   [One outage, one alert](one-outage-one-alert.md).
+- **Runbook**: the article that says what to do when it fails. See [Your own
+  articles](your-own-articles.md).
 - **State changes** and **Problems**: its past.
 
 ## Add a service

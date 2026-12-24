@@ -19,6 +19,7 @@ import { DependenciesCard } from '../service/DependenciesCard'
 import { DeleteServiceDialog } from '../service/DeleteServiceDialog'
 import { kindDef } from '../service/kinds'
 import { LimitsCard } from '../service/LimitsCard'
+import { RunbookCard } from '../service/RunbookCard'
 import { PushUrl } from '../service/PushUrl'
 import { useService, useServiceStatus, type Service } from '../service/service'
 import { ServiceDialog } from '../service/ServiceDialog'
@@ -153,6 +154,7 @@ function Detail({ service, host }: { service: Service; host: Host }) {
         <div className="grid min-w-0 gap-5">
           <LimitsCard service={service} />
           {service.kind !== 'self' && <DependenciesCard service={service} />}
+          <RunbookCard service={service} />
         </div>
         <Card title="State changes">
           <StateChanges host={service.host_id} service={service.id} />

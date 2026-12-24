@@ -451,6 +451,9 @@ impl Checked {
 /// What a new host starts with.
 enum With<'a> {
     Nothing,
+    /// Nothing, and many more hosts are to come: spares looking up what
+    /// only its page shows.
+    Many,
     /// These services (Add host).
     New(&'a Services, &'a [ServiceInput]),
     /// All that another host has (Clone host).
@@ -512,7 +515,7 @@ fn parse_ip(field: &'static str, text: &str) -> Result<IpNet, HostError> {
 }
 
 /// A DNS name, lower case without a trailing dot, or `None` when empty.
-fn dns_name(text: Option<&str>) -> Result<Option<String>, HostError> {
+pub(crate) fn dns_name(text: Option<&str>) -> Result<Option<String>, HostError> {
     let Some(name) = text.map(str::trim).map(|t| t.trim_end_matches('.')) else {
         return Ok(None);
     };
@@ -645,6 +648,12 @@ fn check(input: &HostInput) -> Result<Checked, HostError> {
 
 /// The host, if it exists and is in scope. Hosts out of scope are "not
 /// found", so their existence does not leak.
+/// Why a host could not be made, as far as can be told without looking at
+/// the others.
+pub(crate) fn problem(input: &HostInput) -> Option<String> {
+    check(input).err().map(|e| e.to_string())
+}
+
 fn in_scope(scope: &Scope, host: Option<Host>) -> Result<Host, HostError> {
     host.filter(|h| scope.sees_folder(h.folder_id))
         .ok_or(HostError::NotFound)
@@ -866,34 +875,68 @@ impl Hosts {
         actor: &Actor,
         origin: &Origin,
     ) -> Result<(HostView, Vec<ServiceView>), HostError> {
+        let mut tx = self.store.pool().begin().await?;
+        let made = self
+            .create_with(&mut tx, access, folder_id, input, with, actor, origin)
+            .await?;
+        tx.commit().await?;
+        Ok(made)
+    }
+
+    /// [`Hosts::create`] inside a transaction (Nagios import). Everything
+    /// about the host is checked as for a host made by hand.
+    pub(crate) async fn create_in(
+        &self,
+        tx: &mut sqlx::PgConnection,
+        access: &crate::access::Access,
+        folder_id: i64,
+        input: &HostInput,
+        actor: &Actor,
+        origin: &Origin,
+    ) -> Result<HostView, HostError> {
+        self.create_with(tx, access, folder_id, input, With::Many, actor, origin)
+            .await
+            .map(|(host, _)| host)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    async fn create_with(
+        &self,
+        tx: &mut sqlx::PgConnection,
+        access: &crate::access::Access,
+        folder_id: i64,
+        input: &HostInput,
+        with: With<'_>,
+        actor: &Actor,
+        origin: &Origin,
+    ) -> Result<(HostView, Vec<ServiceView>), HostError> {
         let scope = &access.scope;
         let checked = check(input)?;
         if checked.check_mode == CheckMode::SelfCheck {
             return Err(not_sentinel());
         }
-        let mut tx = self.store.pool().begin().await?;
         // Holds off folder deletes until this host is in place.
-        folders::lock_tree(&mut tx).await?;
-        if folders::get(&mut tx, folder_id).await?.is_none() || !scope.sees_folder(folder_id) {
+        folders::lock_tree(&mut *tx).await?;
+        if folders::get(&mut *tx, folder_id).await?.is_none() || !scope.sees_folder(folder_id) {
             return Err(invalid("folder_id", "The folder was not found."));
         }
-        let id = hosts::insert(&mut tx, folder_id, &checked.fields())
+        let id = hosts::insert(&mut *tx, folder_id, &checked.fields())
             .await
             .map_err(name_taken)?;
         if let With::Copy(_, source, repoint) = &with {
-            sentinel_store::tags::lock(&mut tx).await?;
-            hosts::copy_config(&mut tx, source.id, id).await?;
-            let link = hosts::setting(&mut tx, id, WEB_LINK).await?;
+            sentinel_store::tags::lock(&mut *tx).await?;
+            hosts::copy_config(&mut *tx, source.id, id).await?;
+            let link = hosts::setting(&mut *tx, id, WEB_LINK).await?;
             if let Some(link) = link.as_ref().and_then(Value::as_str).and_then(|l| repoint.url(l)) {
-                hosts::set_setting(&mut tx, id, WEB_LINK, &json!(link)).await?;
+                hosts::set_setting(&mut *tx, id, WEB_LINK, &json!(link)).await?;
             }
         }
         // Name and folder drive automatic tags.
-        crate::tags::autofill(&mut tx, id).await?;
+        crate::tags::autofill(&mut *tx, id).await?;
         // Whether they may edit the source: only then its secrets go along.
         let mut with_secrets = true;
         if !access.can_everywhere(crate::access::Permission::InventoryEdit) {
-            let members = crate::host_groups::HostGroups::membership(&mut tx)
+            let members = crate::host_groups::HostGroups::membership(&mut *tx)
                 .await
                 .map_err(|e| match e {
                     crate::host_groups::HostGroupError::Store(e) => HostError::Store(e),
@@ -907,9 +950,16 @@ impl Hosts {
                     access.allows_host(crate::access::Permission::InventoryEdit, source.id, &members);
             }
         }
-        let after = self.view(&mut tx, id).await?;
+        let after = if matches!(with, With::Many) {
+            let host = hosts::get(&mut *tx, id, false)
+                .await?
+                .ok_or(HostError::NotFound)?;
+            view(&host, &folder_views(&mut *tx).await?)
+        } else {
+            self.view(&mut *tx, id).await?
+        };
         record(
-            &mut tx,
+            &mut *tx,
             actor,
             origin,
             id,
@@ -920,7 +970,7 @@ impl Hosts {
         .await?;
         if let With::Copy(_, source, _) = &with {
             audit::audit(
-                &mut tx,
+                &mut *tx,
                 actor,
                 origin,
                 &audit::AuditEvent {
@@ -933,11 +983,11 @@ impl Hosts {
             .await?;
         }
         let made = match with {
-            With::Nothing => Vec::new(),
-            With::New(maker, inputs) => add_services(&mut tx, maker, id, inputs, actor, origin).await?,
+            With::Nothing | With::Many => Vec::new(),
+            With::New(maker, inputs) => add_services(&mut *tx, maker, id, inputs, actor, origin).await?,
             With::Copy(maker, source, repoint) => {
                 let made = maker
-                    .copy_in(&mut tx, source.id, id, repoint, with_secrets, actor, origin)
+                    .copy_in(&mut *tx, source.id, id, repoint, with_secrets, actor, origin)
                     .await
                     .map_err(|e| match e {
                         ServiceError::Store(e) => e.into(),
@@ -945,11 +995,10 @@ impl Hosts {
                     })?;
                 // Sentinel's own host has triggers about Sentinel itself.
                 if source.check_mode == CheckMode::SelfCheck {
-                    tx.commit().await?;
                     return Ok((after, made));
                 }
                 let names: Vec<&str> = made.iter().map(|s| s.name.as_str()).collect();
-                Triggers::copy_in(&mut tx, (source.id, &source.name), id, &names, actor, origin)
+                Triggers::copy_in(&mut *tx, (source.id, &source.name), id, &names, actor, origin)
                     .await
                     .map_err(|e| match e {
                         TriggerError::Store(e) => e.into(),
@@ -958,7 +1007,6 @@ impl Hosts {
                 made
             }
         };
-        tx.commit().await?;
         Ok((after, made))
     }
 
@@ -1186,17 +1234,30 @@ impl Hosts {
         origin: &Origin,
     ) -> Result<(), HostError> {
         let mut tx = self.store.pool().begin().await?;
-        let value = crate::folders::check_setting(&mut tx, key, value).await?;
-        in_scope(scope, hosts::get(&mut tx, id, true).await?)?;
-        let before = hosts::setting(&mut tx, id, key).await?;
-        hosts::set_setting(&mut tx, id, key, &value).await?;
+        Self::set_setting_in(&mut tx, scope, id, (key, value), actor, origin).await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
+    /// [`Hosts::set_setting`] inside a transaction.
+    pub(crate) async fn set_setting_in(
+        tx: &mut sqlx::PgConnection,
+        scope: &Scope,
+        id: i64,
+        (key, value): (&str, &Value),
+        actor: &Actor,
+        origin: &Origin,
+    ) -> Result<(), HostError> {
+        let value = crate::folders::check_setting(&mut *tx, key, value).await?;
+        in_scope(scope, hosts::get(&mut *tx, id, true).await?)?;
+        let before = hosts::setting(&mut *tx, id, key).await?;
+        hosts::set_setting(&mut *tx, id, key, &value).await?;
         let action = if before.is_some() {
             ChangeAction::Update
         } else {
             ChangeAction::Create
         };
-        record_setting(&mut tx, actor, origin, (id, key), action, before, Some(value)).await?;
-        tx.commit().await?;
+        record_setting(&mut *tx, actor, origin, (id, key), action, before, Some(value)).await?;
         Ok(())
     }
 

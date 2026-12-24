@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT u.what AS \"what!\" FROM (\n               SELECT 'the folder ' || f.name AS what FROM folder_settings s JOIN folders f ON f.id = s.folder_id\n               WHERE s.key = 'help.runbook' AND s.value = to_jsonb($1::TEXT)\n               UNION ALL\n               SELECT 'the host ' || h.name FROM host_settings s JOIN hosts h ON h.id = s.host_id\n               WHERE s.key = 'help.runbook' AND s.value = to_jsonb($1::TEXT)\n               UNION ALL\n               SELECT 'a rule in Thresholds and settings' FROM rules r\n               WHERE r.settings -> 'help.runbook' = to_jsonb($1::TEXT)\n               UNION ALL\n               SELECT 'the service ' || s.name || ' on ' || h.name FROM services s JOIN hosts h ON h.id = s.host_id\n               WHERE s.runbook = $1\n           ) u ORDER BY 1 LIMIT 5",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "what!",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "595823565515b18e89c00a96c557808f5170f92f655932cf2a455a889c805d24"
+}

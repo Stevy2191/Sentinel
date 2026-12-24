@@ -298,6 +298,8 @@ export function notes(e: AuditEntry): string[] {
       return d.owner && d.owner !== e.actor ? [`It belonged to ${String(d.owner)}`] : []
     case 'hosts.clone':
       return [`Copy of ${String(d.from_name)}`]
+    case 'hosts.nagios_import':
+      return [`${count(d.hosts, 'new host')} and ${count(d.services, 'new service')}`]
     case 'hosts.bulk_edit':
       return [`${count(d.changed, 'host')} changed`, ...bulkText(e, d)]
     case 'tags.host.set':

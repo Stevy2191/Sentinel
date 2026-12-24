@@ -166,8 +166,22 @@ pub async fn set(
     origin: &Origin,
 ) -> Result<RelativesView, ParentError> {
     let mut tx = store_.pool().begin().await?;
-    store::lock(&mut tx).await?;
-    host_in(&mut tx, scope, host)
+    let out = set_in(&mut tx, scope, host, r, actor, origin).await?;
+    tx.commit().await?;
+    Ok(out)
+}
+
+/// [`set`] inside a transaction.
+pub(crate) async fn set_in(
+    tx: &mut PgConnection,
+    scope: &Scope,
+    host: i64,
+    r: &RelativesRequest,
+    actor: &Actor,
+    origin: &Origin,
+) -> Result<RelativesView, ParentError> {
+    store::lock(&mut *tx).await?;
+    host_in(&mut *tx, scope, host)
         .await?
         .ok_or(ParentError::NotFound)?;
     if r.parents.as_ref().is_some_and(|p| p.len() > MAX_PARENTS) {
@@ -182,51 +196,51 @@ pub async fn set(
             "Choose 1,000 hosts at most.".to_owned(),
         ));
     }
-    let edited = changed(&mut tx, scope, host, r).await?;
+    let edited = changed(&mut *tx, scope, host, r).await?;
     let mut before = Vec::new();
     for h in &edited {
-        before.push((*h, names(&mut tx, *h).await?));
+        before.push((*h, names(&mut *tx, *h).await?));
     }
     // What goes first, so that turning two hosts around is no loop.
     let mut add = Vec::new();
     if let Some(wanted) = &r.parents {
         let wanted: BTreeSet<i64> = wanted.iter().copied().collect();
-        let (now, _) = split(scope, store::parents(&mut tx, host).await?);
+        let (now, _) = split(scope, store::parents(&mut *tx, host).await?);
         for p in now.iter().filter(|p| !wanted.contains(&p.id)) {
-            store::remove(&mut tx, host, p.id).await?;
+            store::remove(&mut *tx, host, p.id).await?;
         }
         add.extend(wanted.into_iter().map(|p| ("parents", host, p, p)));
     }
     if let Some(wanted) = &r.children {
         let wanted: BTreeSet<i64> = wanted.iter().copied().collect();
-        let (now, _) = split(scope, store::children(&mut tx, host).await?);
+        let (now, _) = split(scope, store::children(&mut *tx, host).await?);
         for c in now.iter().filter(|c| !wanted.contains(&c.id)) {
-            store::remove(&mut tx, c.id, host).await?;
+            store::remove(&mut *tx, c.id, host).await?;
         }
         add.extend(wanted.into_iter().map(|c| ("children", c, host, c)));
     }
     for (field, child, parent, other) in add {
-        let Some(o) = host_in(&mut tx, scope, other).await? else {
+        let Some(o) = host_in(&mut *tx, scope, other).await? else {
             return Err(ParentError::Invalid(field, "A host was not found.".to_owned()));
         };
-        if store::is_behind(&mut tx, parent, child).await? {
+        if store::is_behind(&mut *tx, parent, child).await? {
             return Err(ParentError::Invalid(
                 field,
                 format!("{} would be behind itself.", o.name),
             ));
         }
-        store::add(&mut tx, child, parent).await?;
+        store::add(&mut *tx, child, parent).await?;
     }
     for (h, was) in before {
-        let is = names(&mut tx, h).await?;
+        let is = names(&mut *tx, h).await?;
         if is == was {
             continue;
         }
-        let Some(row) = hosts::get(&mut tx, h, false).await? else {
+        let Some(row) = hosts::get(&mut *tx, h, false).await? else {
             continue;
         };
         audit::record_change(
-            &mut tx,
+            &mut *tx,
             actor,
             origin,
             &Change {
@@ -239,8 +253,7 @@ pub async fn set(
         )
         .await?;
     }
-    let out = get(&mut tx, scope, host).await?;
-    tx.commit().await?;
+    let out = get(&mut *tx, scope, host).await?;
     Ok(out)
 }
 
@@ -261,13 +274,26 @@ pub async fn set_alerts(
     origin: &Origin,
 ) -> Result<(), ParentError> {
     let mut tx = store_.pool().begin().await?;
-    let row = hosts::get(&mut tx, host, true)
+    set_alerts_in(&mut tx, host, on, actor, origin).await?;
+    tx.commit().await?;
+    Ok(())
+}
+
+/// [`set_alerts`] inside a transaction.
+pub(crate) async fn set_alerts_in(
+    tx: &mut PgConnection,
+    host: i64,
+    on: bool,
+    actor: &Actor,
+    origin: &Origin,
+) -> Result<(), ParentError> {
+    let row = hosts::get(&mut *tx, host, true)
         .await?
         .ok_or(ParentError::NotFound)?;
-    if hosts::set_alerts(&mut tx, host, on).await? {
+    if hosts::set_alerts(&mut *tx, host, on).await? {
         let side = |on: bool| Some(json!({"name": row.name, "alerts": on}));
         audit::record_change(
-            &mut tx,
+            &mut *tx,
             actor,
             origin,
             &Change {
@@ -280,6 +306,5 @@ pub async fn set_alerts(
         )
         .await?;
     }
-    tx.commit().await?;
     Ok(())
 }

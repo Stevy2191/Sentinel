@@ -3335,6 +3335,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "sentinel-nagios"
+version = "0.1.0"
+
+[[package]]
 name = "sentinel-notify"
 version = "0.1.0"
 dependencies = [
@@ -3396,6 +3400,7 @@ dependencies = [
  "rustls",
  "secrecy",
  "sentinel-core",
+ "sentinel-nagios",
  "sentinel-notify",
  "sentinel-probes",
  "sentinel-state",

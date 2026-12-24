@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM help_images i WHERE i.created_at < now() - INTERVAL '1 day' AND NOT EXISTS (\n             SELECT 1 FROM help_articles a WHERE a.body ~ ('/help/images/' || i.id || '(\\D|$)'))",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "4bc9761c46523586e69e2e1c922c9587bb8219c44ae3135eab1f658c73bcecf9"
+}

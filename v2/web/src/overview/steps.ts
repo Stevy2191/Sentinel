@@ -13,6 +13,8 @@ export interface Found {
   folders: number
   /** Null for someone who may not see the others. */
   users: number | null
+  /** Alerts can get out; null for someone who may not set that up. */
+  alerts: boolean | null
 }
 
 /** Sentinel's own host is there from the start and does not count. */
@@ -34,6 +36,17 @@ export function steps(found: Found): Step[] {
       about_in: 'folders-and-sites',
       done: found.folders > 1,
     },
+    ...(found.alerts === null
+      ? []
+      : [
+          {
+            title: 'Set up alerts',
+            about: 'Choose how problems reach people.',
+            to: '/config/integrations',
+            about_in: 'alert-channels',
+            done: found.alerts,
+          },
+        ]),
     ...(found.users === null
       ? []
       : [

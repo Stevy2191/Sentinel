@@ -14,12 +14,14 @@ pub mod auth;
 pub mod downtimes;
 pub mod error;
 pub mod folders;
+pub mod help;
 pub mod history;
 pub mod host_groups;
 pub mod hosts;
 pub mod links;
 pub mod live;
 pub mod microsoft;
+pub mod nagios;
 pub mod overview;
 pub mod passkeys;
 pub mod problems;
@@ -97,6 +99,8 @@ pub struct AppState {
     paths(
         health,
         auth::sign_in,
+        nagios::preview,
+        nagios::import,
         microsoft::options,
         microsoft::setup,
         microsoft::sign_in,
@@ -138,6 +142,14 @@ pub struct AppState {
         links::invitation_accept,
         links::acknowledge_check,
         links::acknowledge,
+        help::list,
+        help::read,
+        help::create,
+        help::update,
+        help::remove,
+        help::preview,
+        help::add_image,
+        help::image,
         live::live,
         history::state_changes,
         history::problems,
@@ -196,8 +208,11 @@ pub struct AppState {
         problems::events,
         problems::act,
         problems::symptoms,
+        problems::runbook,
         hosts::set_alerts,
         services::dependencies,
+        services::runbook,
+        services::set_runbook,
         services::set_dependencies,
         hosts::relatives,
         hosts::set_relatives,
@@ -338,6 +353,9 @@ pub struct AppState {
         HealthState,
         auth::SignInRequest,
         auth::MfaView,
+        nagios::ImportRunRequest,
+        crate::nagios::ImportRequest,
+        crate::nagios::PlanView,
         microsoft::SignInOptions,
         microsoft::MicrosoftSetup,
         microsoft::TripView,
@@ -425,6 +443,17 @@ pub struct AppState {
         alerts::LogEntry,
         alerts::LogPage,
         crate::alerts::ProblemAlerts,
+        crate::help::ArticleInput,
+        crate::help::ArticleSource,
+        crate::help::ArticleView,
+        crate::help::Runbook,
+        crate::help::ServiceRunbook,
+        crate::markdown::Section,
+        help::ArticlePreviewRequest,
+        help::ArticlePreview,
+        help::ImageRequest,
+        help::ImageAdded,
+        services::RunbookRequest,
         crate::alerts::ack::AckView,
         crate::alerts::ack::AckProblem,
         crate::alerts::EscalationView,
@@ -593,8 +622,10 @@ pub struct AppState {
         (name = "webhooks", description = "Problems and changes sent to other systems"),
         (name = "time-periods", description = "Named hours, such as business hours"),
         (name = "user-groups", description = "People alerts go to together"),
+        (name = "nagios", description = "Bring over a Nagios setup"),
         (name = "push", description = "Pings from cron jobs, backups and scripts to their push checks (no sign-in: the URL token is the credential)"),
         (name = "setup", description = "First-run setup"),
+        (name = "help", description = "Your own Help articles and their pictures"),
         (name = "users", description = "Users, roles, site scopes and invitations"),
         (name = "tokens", description = "API tokens for scripts"),
         (name = "tags", description = "Tag groups, host and folder tags, Needs a look, labels"),
@@ -633,6 +664,7 @@ pub fn routes() -> Router<AppState> {
         .merge(alerts::routes())
         .merge(webhooks::routes())
         .nest("/problems", problems::routes())
+        .nest("/help", help::routes())
         .nest("/acknowledge", links::acknowledge_routes())
         .nest("/time-periods", time_periods::routes())
         .nest("/user-groups", user_groups::routes())
@@ -646,6 +678,7 @@ pub fn routes() -> Router<AppState> {
         .nest("/push", push::routes())
         .nest("/setup", setup::routes())
         .nest("/live", live::routes())
+        .nest("/nagios", nagios::routes())
         .nest("/status", status::routes())
         .nest("/views", views::routes())
         .nest("/users", users::user_routes())
