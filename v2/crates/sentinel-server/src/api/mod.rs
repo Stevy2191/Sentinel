@@ -23,6 +23,7 @@ pub mod links;
 pub mod live;
 pub mod microsoft;
 pub mod nagios;
+pub mod on_call;
 pub mod overview;
 pub mod passkeys;
 pub mod problems;
@@ -283,6 +284,11 @@ pub struct AppState {
         user_groups::create,
         user_groups::update,
         user_groups::remove,
+        on_call::read,
+        on_call::save,
+        on_call::remove,
+        on_call::add_cover,
+        on_call::remove_cover,
         downtimes::list,
         downtimes::read,
         downtimes::places,
@@ -546,6 +552,11 @@ pub struct AppState {
         crate::user_groups::UserGroupInput,
         crate::user_groups::UserGroupView,
         crate::user_groups::GroupMember,
+        crate::on_call::OnCallView,
+        crate::on_call::RotationView,
+        crate::on_call::RotationInput,
+        crate::on_call::DutyView,
+        crate::on_call::CoverInput,
         downtimes::DowntimePage,
         downtimes::DowntimePlace,
         crate::downtime::DowntimeView,
@@ -676,6 +687,7 @@ pub struct AppState {
         (name = "webhooks", description = "Problems and changes sent to other systems"),
         (name = "time-periods", description = "Named hours, such as business hours"),
         (name = "user-groups", description = "People alerts go to together"),
+        (name = "on-call", description = "Who of a user group is on duty"),
         (name = "nagios", description = "Bring over a Nagios setup"),
         (name = "push", description = "Pings from cron jobs, backups and scripts to their push checks (no sign-in: the URL token is the credential)"),
         (name = "setup", description = "First-run setup"),
@@ -725,6 +737,7 @@ pub fn routes() -> Router<AppState> {
         .nest("/acknowledge", links::acknowledge_routes())
         .nest("/time-periods", time_periods::routes())
         .nest("/user-groups", user_groups::routes())
+        .nest("/on-call", on_call::routes())
         .nest("/downtimes", downtimes::routes())
         .nest("/comments", problems::comment_routes())
         .nest("/services", services::routes())

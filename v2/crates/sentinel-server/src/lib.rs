@@ -25,6 +25,7 @@ pub mod mail;
 pub mod markdown;
 pub mod microsoft;
 pub mod nagios;
+pub mod on_call;
 pub mod parents;
 pub mod probes;
 pub mod problems;

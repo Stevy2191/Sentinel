@@ -6,13 +6,15 @@ interface ConfirmProps {
   title: string
   action: string
   busy: boolean
+  /** False for what does no harm. */
+  danger?: boolean
   error: unknown
   onConfirm: () => void
   onClose: () => void
   children: ReactNode
 }
 
-export function Confirm({ title, action, busy, error, onConfirm, onClose, children }: ConfirmProps) {
+export function Confirm({ title, action, danger = true, busy, error, onConfirm, onClose, children }: ConfirmProps) {
   return (
     <Modal
       open
@@ -22,7 +24,7 @@ export function Confirm({ title, action, busy, error, onConfirm, onClose, childr
       footer={
         <>
           <Button onClick={onClose}>Cancel</Button>
-          <Button variant="danger" busy={busy} onClick={onConfirm}>
+          <Button variant={danger ? 'danger' : 'primary'} busy={busy} onClick={onConfirm}>
             {action}
           </Button>
         </>

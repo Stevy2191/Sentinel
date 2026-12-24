@@ -25,6 +25,7 @@
     ["domain-expiry", "reference"],
     ["push-checks", "how-to"],
     ["alerts", "how-to"],
+    ["on-call", "how-to"],
     ["alert-channels", "how-to"],
     ["webhooks", "how-to"],
     ["zoho-desk", "how-to"],

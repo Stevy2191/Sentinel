@@ -216,6 +216,13 @@ pub static REGISTRY: &[SettingDef] = &[
         secret: true,
     },
     SettingDef {
+        key: crate::on_call::SETTING,
+        env: None,
+        kind: Kind::Bool,
+        default: no,
+        secret: false,
+    },
+    SettingDef {
         key: "security.session_idle_minutes",
         env: Some("SENTINEL_SESSION_IDLE_MINUTES"),
         kind: Kind::Int { min: 0, max: 43_200 },

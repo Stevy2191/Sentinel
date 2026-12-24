@@ -31,6 +31,7 @@ export function useNames(): Names {
       },
       time_period: named(periods),
       group: named(groups),
+      on_call: named(groups?.map((g) => ({ id: g.id, name: `On call: ${g.name}` }))),
       user: named(people?.map((p) => ({ id: p.id, name: p.display_name || p.username }))),
       channel: named(channels),
     }

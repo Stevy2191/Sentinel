@@ -35,7 +35,8 @@ severe, or a time period that ended, holds it back in the same way.
 
 ## Who gets it
 
-A step names everyone, groups or people. Of those, the media that are on, in
+A step names everyone, groups, whoever of a group is [on call](on-call.md),
+or people. Of those, the media that are on, in
 their hours, for this severity, on a channel that works; never for an
 account that is turned off, and **never about a host outside the person's
 scope** (`World::sees`). One message per address and step, however many

@@ -13,7 +13,7 @@ export type Condition = { not?: boolean } & (
 )
 export type ConditionKind = Condition['kind']
 
-export type Recipient = { kind: 'everyone' } | { kind: 'group' | 'user' | 'channel'; id: number }
+export type Recipient = { kind: 'everyone' } | { kind: 'group' | 'on_call' | 'user' | 'channel'; id: number }
 
 export interface SendStep {
   kind: 'send'
@@ -125,6 +125,8 @@ export interface Names {
   tag: (group: number, choice: number) => string | undefined
   time_period: (id: number) => string | undefined
   group: (id: number) => string | undefined
+  /** "On call: Network team". */
+  on_call: (id: number) => string | undefined
   user: (id: number) => string | undefined
   channel: (id: number) => string | undefined
 }

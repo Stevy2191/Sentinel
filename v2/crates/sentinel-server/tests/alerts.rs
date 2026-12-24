@@ -1650,3 +1650,142 @@ async fn messages_go_out_by_every_channel() -> Result<()> {
     assert_eq!(log["items"][0]["answer"], "The channel was deleted.", "{log}");
     Ok(w.db.drop_db().await?)
 }
+
+/// "Whoever is on call" is one person of the group while on-call is on, and
+/// the whole group whenever that person cannot be reached.
+#[tokio::test]
+async fn whoever_is_on_call_is_told() -> Result<()> {
+    let Some(db) = TestDb::migrated().await? else {
+        return Ok(());
+    };
+    let mut w = World::new(db).await?;
+    let (bo, cy) = (w.person("bo", None).await?, w.person("cy", None).await?);
+    let team = id(&w
+        .c
+        .ok(
+            "POST",
+            "/api/v2/user-groups",
+            Some(json!({"name": "Network", "members": [bo, cy]})),
+        )
+        .await?);
+    let step = json!({"kind": "send", "to": [{"kind": "on_call", "id": team}], "repeat_minutes": 30});
+    w.c.ok(
+        "PUT",
+        "/api/v2/alert-actions/1",
+        Some(json!({"name": "Tell the team", "steps": [step]})),
+    )
+    .await?;
+    let core = w.host("core-sw-01", 1).await?;
+    w.result(core, HostState::Up).await?;
+    w.later(5).await?;
+
+    // Turns of a day; the first began an hour ago, it is bo's.
+    let path = format!("/api/v2/on-call/{team}");
+    let start = rfc3339(w.now - 60 * MIN);
+    let turns = json!({"people": [bo, cy], "every_days": 1, "starts_on": start[..10], "handover": start[11..16],
+                       "time_zone": "UTC"});
+    let r = w.c.ok("PUT", &path, Some(turns.clone())).await?;
+    assert_eq!(r["plan"][0]["name"], "bo", "{r}");
+    assert_eq!(r["plan"][1]["name"], "cy", "{r}");
+    assert_eq!(r["plan"][0]["starts_at"], format!("{}:00Z", &start[..16]));
+    for (field, bad) in [
+        ("people", json!([])),
+        ("people", json!([1])),
+        ("every_days", json!(0)),
+        ("starts_on", json!("soon")),
+        ("handover", json!("25:00")),
+        ("time_zone", json!("Mars/Base")),
+    ] {
+        let mut t = turns.clone();
+        t[field] = bad;
+        let r = w.c.send("PUT", &path, Some(t)).await?;
+        assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{field}: {}", r.body);
+        assert!(r.body["error"]["fields"][field].is_string(), "{}", r.body);
+    }
+
+    // Off: everyone in the group.
+    let both = ["bo@example.org", "cy@example.org"];
+    let who = |got: Vec<String>| -> Vec<String> {
+        got.iter()
+            .filter_map(|m| m.split_once(':').map(|(to, _)| to.to_owned()))
+            .collect()
+    };
+    w.result(core, HostState::Down).await?;
+    assert_eq!(who(w.later(5).await?), both);
+
+    // On: the one on duty.
+    w.c.ok(
+        "PUT",
+        "/api/v2/settings",
+        Some(json!({"changes": {"on_call.enabled": true}})),
+    )
+    .await?;
+    assert_eq!(w.c.ok("GET", "/api/v2/on-call", None).await?["enabled"], true);
+    assert_eq!(who(w.later(30 * MIN).await?), ["bo@example.org"]);
+
+    // Someone takes over, but nobody else at the same time.
+    let covers = format!("{path}/covers");
+    let cover = json!({"user_id": cy, "starts_at": rfc3339(w.now), "ends_at": rfc3339(w.now + 3 * 86_400)});
+    let c = w.c.ok("POST", &covers, Some(cover.clone())).await?;
+    let r = w.c.send("POST", &covers, Some(cover)).await?;
+    assert_eq!(r.status, StatusCode::CONFLICT, "{}", r.body);
+    assert_eq!(who(w.later(30 * MIN).await?), ["cy@example.org"]);
+    let c = format!("/api/v2/on-call/covers/{}", c["cover_id"]);
+    w.c.ok("DELETE", &c, None).await?;
+    assert_eq!(who(w.later(30 * MIN).await?), ["bo@example.org"]);
+
+    // Nobody can reach bo: the whole group, those who can be reached.
+    sqlx::query("UPDATE user_media SET enabled = false WHERE user_id = $1")
+        .bind(bo)
+        .execute(w.db.store.pool())
+        .await?;
+    assert_eq!(who(w.later(30 * MIN).await?), ["cy@example.org"]);
+    sqlx::query("UPDATE user_media SET enabled = true")
+        .execute(w.db.store.pool())
+        .await?;
+    // Bo left the group.
+    let group = format!("/api/v2/user-groups/{team}");
+    let r = w.c.send("DELETE", &group, None).await?;
+    assert_eq!(r.status, StatusCode::CONFLICT, "{}", r.body);
+    w.c.ok("PUT", &group, Some(json!({"name": "Network", "members": [cy]})))
+        .await?;
+    let r = w.c.ok("GET", "/api/v2/on-call", None).await?;
+    assert_eq!(r["rotations"][0]["plan"][0]["absent"], true, "{r}");
+    assert_eq!(who(w.later(30 * MIN).await?), ["cy@example.org"]);
+
+    // The next day is cy's turn; without turns it is everyone's.
+    w.c.ok(
+        "PUT",
+        &group,
+        Some(json!({"name": "Network", "members": [bo, cy]})),
+    )
+    .await?;
+    assert_eq!(who(w.later(86_400).await?), ["cy@example.org"]);
+    w.c.ok("DELETE", &path, None).await?;
+    assert_eq!(who(w.later(30 * MIN).await?), both);
+    Ok(())
+}
+
+/// Turns change at the same local time through daylight saving time.
+#[tokio::test]
+async fn turns_keep_their_hour() -> Result<()> {
+    let Some(db) = TestDb::migrated().await? else {
+        return Ok(());
+    };
+    let turns: Vec<(i64, String, String)> = sqlx::query_as(
+        "SELECT t.user_id, (t.starts_at AT TIME ZONE 'UTC')::TEXT, (t.ends_at AT TIME ZONE 'UTC')::TEXT
+         FROM on_call_turns(ROW(1, ARRAY[4, 5, 6]::BIGINT[], 7, '2026-10-19', '08:00', 'America/Chicago',
+                                now())::on_call_rotations,
+                            '2026-10-27 00:00+00', '2026-11-10 00:00+00') t",
+    )
+    .fetch_all(db.store.pool())
+    .await?;
+    let want = [
+        (5, "2026-10-26 13:00:00", "2026-11-02 14:00:00"),
+        (6, "2026-11-02 14:00:00", "2026-11-09 14:00:00"),
+        (4, "2026-11-09 14:00:00", "2026-11-16 14:00:00"),
+    ]
+    .map(|(u, a, b)| (u, a.to_owned(), b.to_owned()));
+    assert_eq!(turns, want);
+    Ok(())
+}

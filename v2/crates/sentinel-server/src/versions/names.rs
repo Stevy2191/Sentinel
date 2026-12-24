@@ -78,6 +78,7 @@ const PLACES: &[(&str, &str, &str, &str)] = &[
     ("host", "ids", "hosts", HOST),
     ("time_period", "id", "time_period", TIME_PERIOD),
     ("group", "id", "group", USER_GROUP),
+    ("on_call", "id", "group", USER_GROUP),
     ("user", "id", "user", USER),
     ("channel", "id", "channel", CHANNEL),
     ("send", "channel_ids", "channels", CHANNEL),

@@ -35,6 +35,7 @@ use crate::access::{Access, Scope};
 use crate::host_groups::{HostFacts, HostGroups};
 use crate::ingest::rfc3339;
 use crate::mail::Mailer;
+use crate::on_call;
 use crate::settings::{SettingDef, Settings};
 use crate::tickets::{self, DeskSettings, Place, Started};
 
@@ -61,6 +62,8 @@ struct World {
     actions: Vec<Ready>,
     media: Vec<Media>,
     members: HashMap<i64, BTreeSet<i64>>,
+    /// Who is on duty, by user group; empty while on-call is turned off.
+    duty: HashMap<i64, i64>,
     /// Channels that work.
     ready: HashSet<i64>,
     periods: BTreeSet<i64>,
@@ -105,10 +108,18 @@ impl World {
         for m in user_groups::members(conn).await? {
             members.entry(m.group_id).or_default().insert(m.user_id);
         }
+        // A setting that cannot be read must not hold up alerts: the group is
+        // told then.
+        let duty = if on_call::enabled(settings).await.unwrap_or(false) {
+            on_call::on_duty(conn, now).await?
+        } else {
+            HashMap::new()
+        };
         Ok(Self {
             actions,
             media,
             members,
+            duty,
             ready,
             periods: time_periods::list(conn, now)
                 .await?
@@ -185,6 +196,34 @@ impl World {
             && self.sees(conn, m.user_id, p.folder_id).await?)
     }
 
+    /// Whom "whoever of this group is on call" stands for now: that person,
+    /// or the whole group if a message could not reach them. Someone whose
+    /// media are for worse problems only counts as reached.
+    async fn on_call(
+        &mut self,
+        conn: &mut PgConnection,
+        group: i64,
+        s: &Send,
+        p: &Problem,
+    ) -> Result<BTreeSet<i64>, StoreError> {
+        let members = self.members.get(&group).cloned().unwrap_or_default();
+        let Some(person) = self.duty.get(&group).copied().filter(|u| members.contains(u)) else {
+            return Ok(members);
+        };
+        let theirs: Vec<Media> = self
+            .media
+            .iter()
+            .filter(|m| m.user_id == person && s.by(m.channel_id))
+            .cloned()
+            .collect();
+        for m in &theirs {
+            if self.usable(conn, m, p).await? {
+                return Ok(BTreeSet::from([person]));
+            }
+        }
+        Ok(members)
+    }
+
     /// Whom a step reaches now, one entry per address; when nobody, why.
     async fn reached(
         &mut self,
@@ -192,12 +231,19 @@ impl World {
         s: &Send,
         p: &Problem,
     ) -> Result<(Vec<Media>, String), StoreError> {
+        let mut on_call = BTreeSet::new();
+        for to in &s.to {
+            if let Recipient::OnCall { id } = to {
+                on_call.extend(self.on_call(conn, *id, s, p).await?);
+            }
+        }
         let named = |m: &Media| {
             let person = m.user_id != 0;
-            let by = s.channel_ids.is_empty() || s.channel_ids.contains(&m.channel_id);
+            let by = s.by(m.channel_id);
             s.to.iter().any(|to| match to {
                 Recipient::Everyone => person && by,
                 Recipient::Group { id } => by && self.members.get(id).is_some_and(|g| g.contains(&m.user_id)),
+                Recipient::OnCall { .. } => by && on_call.contains(&m.user_id),
                 Recipient::User { id } => by && *id == m.user_id,
                 Recipient::Channel { id } => !person && *id == m.channel_id,
             })
