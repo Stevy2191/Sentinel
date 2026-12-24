@@ -5,7 +5,7 @@ import { api } from '../api/client'
 import { useCrumb } from '../app/crumb'
 import { useKeys } from '../app/keys'
 import { usePageTitle } from '../app/page-title'
-import { can, useMe } from '../auth/session'
+import { can, canEverywhere, useMe } from '../auth/session'
 import { problemTargets } from '../downtime/downtime'
 import { DowntimeForm } from '../downtime/DowntimeForm'
 import { ErrorState } from '../feedback/ErrorState'
@@ -15,6 +15,7 @@ import { QuickActions } from '../host/QuickActions'
 import type { Trigger } from '../host/triggers'
 import { LIVE } from '../live/live'
 import { ActionDialog } from '../problems/ActionDialog'
+import { alertLines, useProblemAlerts } from '../problems/alerts'
 import { useEvents } from '../problems/events'
 import { Facts } from '../problems/Facts'
 import { helpPath } from '../help/data'
@@ -199,6 +200,8 @@ function WhatHappened({ problem: p, host, service }: { problem: Problem; host: H
 
 function Status({ problem: p }: { problem: Problem }) {
   const events = useEvents(p.id).data
+  const alerts = useProblemAlerts(p.id).data
+  const mayLog = canEverywhere(useMe(), 'settings.manage')
   const said = p.acknowledged && events?.filter((e) => e.kind === 'acknowledged').at(-1)?.text
   return (
     <Card title="Status">
@@ -218,6 +221,29 @@ function Status({ problem: p }: { problem: Problem }) {
               </>
             ) : (
               <span className="text-muted">{p.closed_at ? 'No' : 'Not yet'}</span>
+            ),
+          ],
+          [
+            'Next alert',
+            !p.closed_at &&
+              alerts &&
+              alertLines(alerts, p).map((l) => (
+                <span key={l.text} className="block">
+                  {l.text}
+                  {l.next && (
+                    <>
+                      , <Time at={l.next} />
+                    </>
+                  )}
+                </span>
+              )),
+          ],
+          [
+            'Messages',
+            mayLog && (
+              <Link to={`/alerting/log?problem_id=${p.id}`} className="text-brand hover:underline">
+                Delivery log
+              </Link>
             ),
           ],
           [
