@@ -25,6 +25,8 @@ export interface Role {
   grants: Grant[]
   permissions: string[]
   users: number
+  /** The page to open after signing in; null is the Overview. */
+  start_page: string | null
 }
 
 export interface HostGroup {

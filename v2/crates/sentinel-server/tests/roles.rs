@@ -306,6 +306,79 @@ async fn roles_can_be_made_changed_and_deleted() -> Result<()> {
     Ok(())
 }
 
+/// A role's start page: for built-in roles too, without signing anyone out.
+#[tokio::test]
+async fn a_role_has_a_page_to_start_on() -> Result<()> {
+    let Some(db) = TestDb::migrated().await? else {
+        return Ok(());
+    };
+    let (state, _) = state(&db).await?;
+    let (_, mut noc) = admin(&state).await?;
+    let ann = account(&state, "ann").await?;
+    let mut a = sign_in(&state, "ann").await?;
+    let me = a.send("GET", "/api/v2/auth/me", None).await?;
+    assert_eq!(me.body["access"]["start_page"], Value::Null);
+
+    let mut viewer = noc.send("GET", "/api/v2/roles", None).await?.body[2].clone();
+    assert_eq!(viewer["start_page"], Value::Null);
+    viewer["start_page"] = json!("//evil.example");
+    let r = noc.send("PUT", "/api/v2/roles/3", Some(viewer.clone())).await?;
+    assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", r.body);
+    assert!(r.body["error"]["fields"]["start_page"].is_string(), "{}", r.body);
+    viewer["start_page"] = json!("/problems");
+    let r = noc.send("PUT", "/api/v2/roles/3", Some(viewer.clone())).await?;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    assert_eq!(r.body["start_page"], "/problems");
+    // Nothing else of a built-in role changes.
+    viewer["description"] = json!("Mine");
+    let r = noc.send("PUT", "/api/v2/roles/3", Some(viewer)).await?;
+    assert_eq!(r.status, StatusCode::CONFLICT, "{}", r.body);
+    // Still signed in.
+    let me = a.send("GET", "/api/v2/auth/me", None).await?;
+    assert_eq!(me.body["access"]["start_page"], "/problems", "{}", me.body);
+
+    // A role of one's own goes before a built-in one.
+    let lead = noc
+        .id(
+            "POST",
+            "/api/v2/roles",
+            json!({"name": "Lead", "permissions": ["users.manage"], "start_page": "/hosts"}),
+        )
+        .await?;
+    noc.send(
+        "PUT",
+        &format!("/api/v2/users/{ann}/access"),
+        Some(json!({"role_ids": [3, lead]})),
+    )
+    .await?;
+    let mut a = sign_in(&state, "ann").await?;
+    let me = a.send("GET", "/api/v2/auth/me", None).await?;
+    assert_eq!(me.body["access"]["start_page"], "/hosts", "{}", me.body);
+
+    // Someone who is no administrator leaves the Administrator role alone.
+    let mut top = noc.send("GET", "/api/v2/roles", None).await?.body[0].clone();
+    top["start_page"] = json!("/hosts");
+    // The shorthand would add a second grant.
+    top["permissions"] = json!([]);
+    let r = a.send("PUT", "/api/v2/roles/1", Some(top.clone())).await?;
+    assert_eq!(r.status, StatusCode::FORBIDDEN, "{}", r.body);
+    let r = noc.send("PUT", "/api/v2/roles/1", Some(top)).await?;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+
+    // Taken away again.
+    let r = noc
+        .send(
+            "PUT",
+            &format!("/api/v2/roles/{lead}"),
+            Some(json!({"name": "Lead", "permissions": ["users.manage"]})),
+        )
+        .await?;
+    assert_eq!(r.body["start_page"], Value::Null, "{}", r.body);
+    let me = a.send("GET", "/api/v2/auth/me", None).await?;
+    assert_eq!(me.body["access"]["start_page"], "/problems", "{}", me.body);
+    Ok(())
+}
+
 #[tokio::test]
 async fn there_is_always_an_administrator() -> Result<()> {
     let Some(db) = TestDb::migrated().await? else {

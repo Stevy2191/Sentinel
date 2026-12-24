@@ -256,7 +256,7 @@ article, loading, empty and error states, and a browser test.
 | I2 | Retired hosts (Should): down for 30 days moves a host to "Retired?", and a person confirms removal. Hosts in downtime, paused, or behind something that is down do not count | phase 2's kept outage history | todo |
 | I3 | Custom fields (Should): asset tag, owner, purchase date, warranty end, with a reminder check before warranty or support ends | none | todo |
 | I5 | On-call engine: groups, day and night, rotations, claim and escalate, and an action step "whoever is on call". Found missing in the check of 2026-12-24: phase 2 left on-call optional and built none of it | none | todo |
-| I4 | The page you land on after signing in, per person or role (Should) | none | todo |
+| I4 | The page you land on after signing in, per person or role (Should) | none | done |
 
 ### J. Finish
 

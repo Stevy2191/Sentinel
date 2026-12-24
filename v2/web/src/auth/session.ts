@@ -2,7 +2,7 @@ import { createContext, useContext } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { api } from '../api/client'
 import type { Me, Permission } from '../api/types'
-import type { PageDef } from '../app/pages'
+import { PAGES, type PageDef } from '../app/pages'
 
 export const MeContext = createContext<Me | null>(null)
 
@@ -22,6 +22,22 @@ export function can(me: Me, permission: Permission): boolean {
 /** Whether a page is there for them, in the page list and at its address. */
 export function mayOpen(me: Me, page: Pick<PageDef, 'permission' | 'admin'>): boolean {
   return (!page.admin || me.access.admin) && (!page.permission || can(me, page.permission))
+}
+
+/** The page their roles open after signing in; null: the Overview, also when
+ * they may not see that page. */
+export function roleStartPage(me: Me): string | null {
+  const path = openable(me, me.access.start_page)
+  return path === '/' ? null : path
+}
+
+/** The page to open after signing in: their own choice, or their roles'. */
+export function startPage(me: Me): string {
+  return openable(me, me.preferences.start_page) ?? roleStartPage(me) ?? '/'
+}
+
+function openable(me: Me, path: string | null): string | null {
+  return PAGES.some((p) => p.path === path && mayOpen(me, p)) ? path : null
 }
 
 /** Whether they hold it on every host they can see, not only on some host

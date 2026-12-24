@@ -14,6 +14,12 @@ User-facing: `v2/help/users-and-roles.md`.
 - `roles`: built-ins 1 Administrator (`built_in = 'admin'`), 2 Operator,
   3 Viewer (`sentinel_store::roles::{ADMIN, OPERATOR, VIEWER}`); custom
   roles from id 4.
+- `roles.start_page` (0080): the page to open after signing in, checked
+  like the preference of the same name. `UserAccess::start_page` picks one
+  when a person has several roles: their own roles before built-in ones,
+  then the lowest id. In the UI, `startPage` in `web/src/auth/session.ts`
+  puts the person's own choice first, and opens the Overview instead of a
+  page they may not see. Changing only this signs nobody out.
 - `role_grants(role_id, position, permissions TEXT[], everywhere)` and
   `role_grant_groups(grant_id, host_group_id RESTRICT)`: a role is a list
   of grants (at most `MAX_GRANTS`), each giving permission keys from
@@ -77,7 +83,7 @@ pub async fn update(State(s): State<AppState>, user: Caller, ...) -> Result<...,
     403). A per-host check before a change is enough because a caller can
     only change hosts they control, and host groups have no negation.
   - Reads are not grants: anyone sees everything in scope.
-- `/auth/me` returns `access: {roles, admin, permissions, grants, scope, tokens}`
+- `/auth/me` returns `access: {roles, admin, permissions, grants, scope, tokens, start_page}`
   for the UI to hide what the user cannot do (the server still checks).
 
 ## Managing access (`users.manage`)
@@ -85,7 +91,7 @@ pub async fn update(State(s): State<AppState>, user: Caller, ...) -> Result<...,
 | Endpoint | What |
 | --- | --- |
 | `GET /permissions` | the permission registry |
-| `GET`, `POST /roles`; `PUT`, `DELETE /roles/{id}` | built-ins: 409 on change |
+| `GET`, `POST /roles`; `PUT`, `DELETE /roles/{id}` | built-ins: only `start_page` can change, else 409 |
 | `GET /users` | accounts with role, scope (with paths), MFA, last sign-in |
 | `POST /users` | a local account with a first password its owner must change (`{username, display_name, email, password, role_ids, scope}`) |
 | `PUT /users/{id}` | `{display_name, email, disabled}`; name and email only on local accounts |

@@ -3,7 +3,7 @@ import { useMutation } from '@tanstack/react-query'
 import { MediaCard } from '../alerts/MediaCard'
 import { PageHeader } from '../app/PageHeader'
 import { PAGES } from '../app/pages'
-import { mayOpen, useMe } from '../auth/session'
+import { mayOpen, roleStartPage, useMe } from '../auth/session'
 import { FormError } from '../feedback/FormError'
 import { UnsavedGuard } from '../feedback/UnsavedGuard'
 import { usePrefs, type Prefs } from '../prefs/prefs'
@@ -39,6 +39,7 @@ export function Profile() {
   })
   const pages = PAGES.filter((p) => p.group && mayOpen(me, p))
   const { user, access } = me
+  const fromRole = roleStartPage(me)
 
   return (
     <div className="space-y-6">
@@ -85,9 +86,12 @@ export function Profile() {
             <Select
               label="Start page"
               help="Opens after you sign in."
-              value={shown.startPage}
-              onChange={(e) => edit({ startPage: e.target.value })}
-              options={pages.map((p) => ({ value: p.path, label: p.title }))}
+              value={shown.startPage ?? (fromRole ? '' : '/')}
+              onChange={(e) => edit({ startPage: e.target.value === (fromRole ? '' : '/') ? null : e.target.value })}
+              options={[
+                ...(fromRole ? [{ value: '', label: `Use my role’s (${PAGES.find((p) => p.path === fromRole)?.title})` }] : []),
+                ...pages.map((p) => ({ value: p.path, label: p.title })),
+              ]}
             />
             <Select
               label="Theme"

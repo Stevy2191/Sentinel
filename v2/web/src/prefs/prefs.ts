@@ -7,8 +7,8 @@ export interface Prefs {
   theme: ThemeChoice
   /** IANA name, or null for the server's time zone. */
   timeZone: string | null
-  /** The page to open after signing in. */
-  startPage: string
+  /** The page to open after signing in, or null for their roles' one. */
+  startPage: string | null
   /** Jokes in loading messages and the 404 page. */
   fun: boolean
   /** Sidebar groups the user folded; all are open by default. */
@@ -42,7 +42,7 @@ export function fromStored(stored: StoredPrefs, server: ServerLook): Prefs {
   return {
     theme: stored.theme ?? server.theme,
     timeZone: stored.time_zone,
-    startPage: stored.start_page ?? '/',
+    startPage: stored.start_page,
     fun: stored.fun ?? server.fun,
     closedGroups: stored.closed_groups ?? [],
     gettingStarted: stored.getting_started ?? true,
@@ -55,7 +55,7 @@ export function toStored(change: Partial<Prefs>): Partial<StoredPrefs> {
   const out: Partial<StoredPrefs> = {}
   if (change.theme !== undefined) out.theme = change.theme
   if (change.timeZone !== undefined) out.time_zone = change.timeZone
-  if (change.startPage !== undefined) out.start_page = change.startPage === '/' ? null : change.startPage
+  if (change.startPage !== undefined) out.start_page = change.startPage
   if (change.fun !== undefined) out.fun = change.fun
   if (change.closedGroups !== undefined) out.closed_groups = change.closedGroups.length > 0 ? change.closedGroups : null
   if (change.gettingStarted !== undefined) out.getting_started = change.gettingStarted ? null : false

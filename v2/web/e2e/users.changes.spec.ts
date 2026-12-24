@@ -16,6 +16,16 @@ test('a person and a role are added, changed and taken away', async ({ page }) =
   await dialog.getByRole('button', { name: 'Add role' }).click()
   await expect(roles.getByRole('row', { name: /^Site technician/ })).toContainText('Work on problems everywhere')
 
+  // The page a built-in role starts on; nothing else of it changes.
+  await expect(dialog).toBeHidden()
+  await page.getByRole('button', { name: 'Edit Viewer' }).click()
+  await expect(dialog.getByRole('textbox')).toHaveCount(0)
+  await expect(dialog.getByRole('button', { name: 'Delete…' })).toHaveCount(0)
+  await expect(dialog.getByLabel('Start page').getByRole('option', { name: 'Audit log' })).toHaveCount(0)
+  await dialog.getByLabel('Start page').selectOption('Problems')
+  await dialog.getByRole('button', { name: 'Save' }).click()
+  await expect(roles.getByRole('row', { name: /^Viewer/ })).toContainText('Start page: Problems')
+
   // Someone who has it at one site.
   await page.getByRole('tab', { name: /^People/ }).click()
   await page.getByRole('button', { name: '+ Person' }).click()

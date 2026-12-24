@@ -31,6 +31,8 @@ export interface Access {
   scope: number[]
   /** Whether they may have API tokens: `api.use`. */
   tokens: boolean
+  /** The page their roles open after signing in. */
+  start_page: string | null
 }
 
 export interface Me {

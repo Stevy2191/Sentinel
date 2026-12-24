@@ -816,6 +816,10 @@ pub struct AccessView {
     pub scope: Vec<i64>,
     /// Whether they may have API tokens (`api.use`).
     pub tokens: bool,
+    /// The page their roles open after signing in; `start_page` in
+    /// `preferences` goes first. The UI opens the Overview for a page that
+    /// they may not see.
+    pub start_page: Option<String>,
 }
 
 impl From<&Access> for AccessView {
@@ -830,6 +834,7 @@ impl From<&Access> for AccessView {
                 Scope::Folders { roots, .. } => roots.clone(),
             },
             tokens: a.may_have_tokens(),
+            start_page: a.start_page.clone(),
         }
     }
 }

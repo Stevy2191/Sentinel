@@ -4,7 +4,7 @@ import { api } from '../api/client'
 import { ME_KEY } from '../api/query-client'
 import type { Me, SetupStatus } from '../api/types'
 import { tellEye } from './eye-moods'
-import { safeNext } from './session'
+import { safeNext, startPage } from './session'
 
 /** Goes on after signing in: to `next`, or the page they start on. */
 export function useSignedIn(): (next: string | null) => Promise<void> {
@@ -18,7 +18,7 @@ export function useSignedIn(): (next: string | null) => Promise<void> {
     let to = '/setup'
     if (setup?.step !== 'continue') {
       const me = next === null ? await client.fetchQuery({ queryKey: ME_KEY, queryFn: () => api<Me>('GET', '/auth/me') }).catch(() => null) : null
-      to = safeNext(next ?? me?.preferences.start_page ?? null)
+      to = me ? startPage(me) : safeNext(next)
     }
     await navigate(to, { replace: true })
   }

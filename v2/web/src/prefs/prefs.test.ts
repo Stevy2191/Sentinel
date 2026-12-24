@@ -5,12 +5,12 @@ const SERVER = { name: 'Sentinel', theme: 'dark' as const, fun: true, eye: true 
 const NONE = { theme: null, time_zone: null, start_page: null, fun: null, closed_groups: null, getting_started: null }
 
 it('fills in defaults', () => {
-  expect(fromStored(NONE, SERVER)).toEqual({ theme: 'dark', timeZone: null, startPage: '/', fun: true, closedGroups: [], gettingStarted: true })
+  expect(fromStored(NONE, SERVER)).toEqual({ theme: 'dark', timeZone: null, startPage: null, fun: true, closedGroups: [], gettingStarted: true })
 })
 
 it('sends only what changed, and defaults as "not picked"', () => {
   expect(toStored({ fun: false, gettingStarted: false })).toEqual({ fun: false, getting_started: false })
-  expect(toStored({ fun: true, startPage: '/', closedGroups: [], timeZone: null })).toEqual({ fun: true, start_page: null, closed_groups: null, time_zone: null })
+  expect(toStored({ fun: true, startPage: null, closedGroups: [], timeZone: null })).toEqual({ fun: true, start_page: null, closed_groups: null, time_zone: null })
   expect(fromStored({ ...NONE, ...toStored({ startPage: '/hosts', closedGroups: ['Admin'] }) }, SERVER)).toMatchObject({ startPage: '/hosts', closedGroups: ['Admin'] })
 })
 

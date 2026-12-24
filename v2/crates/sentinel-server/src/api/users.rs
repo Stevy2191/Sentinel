@@ -119,6 +119,10 @@ pub struct RoleRequest {
     /// grant.
     #[serde(default)]
     pub permissions: Vec<String>,
+    /// The page to open after signing in, such as `/problems`, for people
+    /// who picked none themselves. Without it, the Overview.
+    #[serde(default)]
+    pub start_page: Option<String>,
 }
 
 impl From<RoleRequest> for RoleInput {
@@ -135,6 +139,7 @@ impl From<RoleRequest> for RoleInput {
             name: r.name,
             description: r.description,
             grants,
+            start_page: r.start_page,
         }
     }
 }
@@ -280,7 +285,8 @@ pub async fn create_role(
     Ok((StatusCode::CREATED, Json(role)))
 }
 
-/// Changes a custom role; everyone who has it is signed out.
+/// Changes a role; everyone who has it is signed out if what it allows or
+/// its name changes. Of a built-in role, only the start page can change.
 #[utoipa::path(put, path = "/api/v2/roles/{id}", tag = "users", request_body = RoleRequest,
     params(("id" = i64, Path, description = "Role id")),
     responses((status = 200, body = RoleView), (status = 403, body = super::ErrorBody),
