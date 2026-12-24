@@ -42,6 +42,8 @@ pub enum Permission {
     /// Act on servers through the agent: restart services, run scripts
     /// (phase 5).
     ServersAct,
+    /// Have API tokens, for scripts that act as the person.
+    ApiUse,
 }
 
 /// A permission's key and what it allows, for the roles page.
@@ -132,6 +134,15 @@ pub const PERMISSIONS: &[(Permission, PermissionInfo)] = &[
             on_hosts: true,
         },
     ),
+    (
+        Permission::ApiUse,
+        PermissionInfo {
+            key: "api.use",
+            name: "Use the API",
+            description: "Make API tokens, so that scripts can do what the person may do",
+            on_hosts: false,
+        },
+    ),
 ];
 
 impl Permission {
@@ -149,20 +160,6 @@ impl Permission {
             .iter()
             .find(|(p, _)| *p == self)
             .is_some_and(|(_, i)| i.on_hosts)
-    }
-
-    /// Whether it lets someone change something, rather than only look or
-    /// measure. Every new permission has to be sorted here.
-    pub fn changes_things(self) -> bool {
-        match self {
-            Self::InventoryEdit
-            | Self::ProblemsAct
-            | Self::UsersManage
-            | Self::SettingsManage
-            | Self::DevicesConfigure
-            | Self::ServersAct => true,
-            Self::ToolsUse | Self::AuditView => false,
-        }
     }
 
     /// The permission with this key.
@@ -405,13 +402,11 @@ impl Access {
         self.grants.iter().any(|g| g.permissions.contains(&p))
     }
 
-    /// Whether the user may have API tokens: only people whose roles let
-    /// them change something. Ask before [`Access::limit_to`]: it is about
-    /// the owner, not about what one token may do.
+    /// Whether the user may have API tokens. Ask before
+    /// [`Access::limit_to`]: it is about the owner, not about what one
+    /// token may do.
     pub fn may_have_tokens(&self) -> bool {
-        self.grants
-            .iter()
-            .any(|g| g.permissions.iter().any(|p| p.changes_things()))
+        self.can(Permission::ApiUse)
     }
 
     /// Whether the user has this permission everywhere.
@@ -508,26 +503,6 @@ mod tests {
             permissions: perms.iter().copied().collect(),
             on: Target::Everywhere,
         }
-    }
-
-    #[test]
-    fn only_people_who_can_change_something_have_tokens() {
-        let with = |grants| Access {
-            user_id: 1,
-            roles: Vec::new(),
-            admin: false,
-            grants,
-            scope: Scope::All,
-        };
-        assert!(!with(Vec::new()).may_have_tokens());
-        assert!(!with(vec![everywhere(&[Permission::ToolsUse, Permission::AuditView])]).may_have_tokens());
-        assert!(with(vec![everywhere(&[Permission::ToolsUse, Permission::ProblemsAct])]).may_have_tokens());
-        // On some hosts only is enough.
-        let some = Grant {
-            permissions: [Permission::InventoryEdit].into_iter().collect(),
-            on: Target::Groups([10].into_iter().collect()),
-        };
-        assert!(with(vec![some]).may_have_tokens());
     }
 
     #[test]

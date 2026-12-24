@@ -58,8 +58,8 @@ one, and then change your password.
 ## API tokens
 
 Keys that let your scripts use Sentinel as you. Make, check and revoke your
-own here; see [API tokens](api-tokens.md). This part is not there if your
-role only lets you look.
+own here; see [API tokens](api-tokens.md). This part is there only if
+your role lets you **Use the API**.
 
 ## Confirm it's you
 

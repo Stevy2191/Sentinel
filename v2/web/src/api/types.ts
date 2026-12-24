@@ -14,6 +14,7 @@ export type Permission =
   | 'inventory.edit'
   | 'problems.act'
   | 'tools.use'
+  | 'api.use'
   | 'users.manage'
   | 'settings.manage'
   | 'audit.view'
@@ -28,7 +29,7 @@ export interface Access {
   grants: Array<{ permissions: Permission[]; everywhere: boolean; host_groups: number[] }>
   /** Folders and sites they are limited to; empty means everywhere. */
   scope: number[]
-  /** Whether they may have API tokens: their roles let them change something. */
+  /** Whether they may have API tokens: `api.use`. */
   tokens: boolean
 }
 
