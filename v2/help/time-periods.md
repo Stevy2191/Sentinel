@@ -12,6 +12,9 @@ Sentinel comes with three:
 | **Business hours** | Monday to Friday, 8 AM to 5 PM. Change it to your hours |
 | **After hours** | Every time outside business hours. It follows when you change those |
 
+They are on **Settings**, under **Time periods**. One that it is now
+inside says **Now**.
+
 ## Hours of the week
 
 Pick the days, and from when until when. A period can have several of

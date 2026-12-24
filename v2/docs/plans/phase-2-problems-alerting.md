@@ -137,11 +137,11 @@ Statuses: `todo`, `in progress (PR #n)`, `done`, `dropped (reason)`.
 | E4 | Downtimes page: active, scheduled and recurring; calendar of past and upcoming downtime (also covers the "Change and maintenance calendar" Should row) | Downtimes | C2 | in progress |
 | E5 | Actions page: list, editor with conditions, steps and operations, plain-words summary, test and replay | Actions | D5, D7 | todo |
 | E6 | Integrations > Alert channels: "Alerting: how messages reach people", channel setup and message template with live preview, test button | Integrations, Alert channels editor | D2, D8 | todo |
-| E7 | Media on the profile page and under Users and media; time periods and user groups editors | Profile, Users and roles | D3, A3, A4 | todo |
+| E7 | Media on the profile page and under Users and media; time periods and user groups editors | Profile, Users and roles | D3, A3, A4 | in progress |
 | E8 | Delivery log page: every send with action, step, channel, recipient, outcome and error | Delivery log | D1 | todo |
 | E9 | Getting started: the "Set up alerts" step, and first-run setup step 4 (alerts) | First-run setup | D4, E6 | todo |
 | E10 | Surveillance (TV wall) dashboard, built in: sites or groups by category (Network, Servers, Power, Websites), worst state per cell; TV mode | Dashboards: Surveillance | E3 | todo |
-| E11 | Keyboard: `a` acknowledge, `d` downtime, `c` comment, `j`/`k` to move in lists (Should) | none | E2 | todo |
+| E11 | Keyboard: `a` acknowledge, `d` downtime, `c` comment, `j`/`k` to move in lists (Should) | none | E2 | done |
 
 ### F. Sign-in, configuration safety, Help
 

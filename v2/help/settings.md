@@ -41,6 +41,11 @@ the password again, so that a saved one is never sent to another server.
 See [How long data is kept](data-retention.md) for what each kind is and
 how much disk it takes. **A shorter time deletes the older data for good.**
 
+## Time periods
+
+Named hours that alerts use, such as Business hours. See
+[Time periods](time-periods.md).
+
 ## Look
 
 The theme and jokes for everyone who has not picked their own in
