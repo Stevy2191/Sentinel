@@ -95,6 +95,12 @@ pub enum Recipient {
         /// User group.
         id: i64,
     },
+    /// Whoever of a user group is on call. The whole group while on-call is
+    /// turned off, nobody is on duty, or that person cannot be reached.
+    OnCall {
+        /// User group.
+        id: i64,
+    },
     /// One person.
     User {
         /// Account.
@@ -130,6 +136,13 @@ pub struct Send {
     /// Also while the problem is acknowledged.
     #[serde(default)]
     pub when_acknowledged: bool,
+}
+
+impl Send {
+    /// Whether it goes by this channel.
+    pub(super) fn by(&self, channel: i64) -> bool {
+        self.channel_ids.is_empty() || self.channel_ids.contains(&channel)
+    }
 }
 
 /// Opens a ticket at the service desk, unless the problem has one. The
@@ -539,7 +552,7 @@ impl Known {
         for to in &s.to {
             match to {
                 Recipient::Everyone => {}
-                Recipient::Group { id } if !self.user_groups.contains(id) => {
+                Recipient::Group { id } | Recipient::OnCall { id } if !self.user_groups.contains(id) => {
                     return Err("A user group was not found.");
                 }
                 Recipient::User { id } if !people.contains(id) => return Err("Someone was not found."),
@@ -549,7 +562,10 @@ impl Known {
                 Recipient::Channel { id } if !self.shared.contains(id) => {
                     return Err("Set where the channel posts first, or choose people.");
                 }
-                Recipient::Group { .. } | Recipient::User { .. } | Recipient::Channel { .. } => {}
+                Recipient::Group { .. }
+                | Recipient::OnCall { .. }
+                | Recipient::User { .. }
+                | Recipient::Channel { .. } => {}
             }
         }
         if !s.channel_ids.iter().all(|c| self.channels.contains(c)) {
@@ -824,6 +840,7 @@ pub(crate) async fn delete_in(
 /// "Tell the team"`.
 pub async fn using(conn: &mut PgConnection, what: &Uses) -> Result<Option<String>, StoreError> {
     let condition = |c: Value| (Some(json!([c])), None);
+    let to = |kind: &str, id: &i64| (None, Some(json!([{"to": [{"kind": kind, "id": id}]}])));
     let (conditions, steps) = match what {
         Uses::Folder(id) => condition(json!({"kind": "folder", "ids": [id]})),
         Uses::HostGroup(id) => condition(json!({"kind": "host_group", "ids": [id]})),
@@ -832,8 +849,9 @@ pub async fn using(conn: &mut PgConnection, what: &Uses) -> Result<Option<String
             condition(json!({"kind": "tag", "group_id": group, "choice_ids": [choice]}))
         }
         Uses::TimePeriod(id) => condition(json!({"kind": "time_period", "id": id})),
-        Uses::UserGroup(id) => (None, Some(json!([{"to": [{"kind": "group", "id": id}]}]))),
-        Uses::Channel(id) => (None, Some(json!([{"to": [{"kind": "channel", "id": id}]}]))),
+        Uses::UserGroup(id) => to("group", id),
+        Uses::OnCall(id) => to("on_call", id),
+        Uses::Channel(id) => to("channel", id),
         Uses::OnlyBy(id) => (None, Some(json!([{"channel_ids": [id]}]))),
     };
     Ok(store::action_with(conn, conditions.as_ref(), steps.as_ref())
@@ -854,6 +872,8 @@ pub enum Uses {
     TimePeriod(i64),
     /// A user group.
     UserGroup(i64),
+    /// Whoever of a user group is on call.
+    OnCall(i64),
     /// A channel that is told itself.
     Channel(i64),
     /// A channel that people are told by.
@@ -947,6 +967,7 @@ async fn recorded(conn: &mut PgConnection, a: &ActionInput) -> Result<Value, Sto
             to.push(match r {
                 Recipient::Everyone => "everyone".to_owned(),
                 Recipient::Group { id } => names(&teams, &[*id]),
+                Recipient::OnCall { id } => format!("whoever of {} is on call", names(&teams, &[*id])),
                 Recipient::User { id } => users::get(conn, *id)
                     .await?
                     .map_or_else(|| "someone deleted".to_owned(), |u| u.username),

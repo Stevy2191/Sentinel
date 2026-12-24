@@ -202,8 +202,10 @@ pub(crate) async fn save_in(
 pub async fn delete(store_: &Store, id: i64, actor: &Actor, origin: &Origin) -> Result<(), UserGroupError> {
     let mut tx = store_.pool().begin().await?;
     let was = one(&mut tx, id).await?;
-    if actions::using(&mut tx, &Uses::UserGroup(id)).await?.is_some() {
-        return Err(UserGroupError::InUse);
+    for used in [Uses::UserGroup(id), Uses::OnCall(id)] {
+        if actions::using(&mut tx, &used).await?.is_some() {
+            return Err(UserGroupError::InUse);
+        }
     }
     store::delete(&mut tx, id).await.map_err(|e| {
         if e.foreign_key_violation() {

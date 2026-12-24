@@ -1,3 +1,4 @@
+import { useOnCall } from '../oncall/on-call'
 import { usePeople } from '../users/access'
 import { useUserGroups } from '../users/user-groups'
 import { newStep, ticketStep, type Names, type Recipient, type SendStep, type Step } from './actions'
@@ -20,7 +21,7 @@ interface Props {
 const keyOf = (r: Recipient) => (r.kind === 'everyone' ? 'everyone' : `${r.kind}:${r.id}`)
 function recipient(key: string): Recipient {
   const [kind, id] = key.split(':')
-  return kind === 'group' || kind === 'user' || kind === 'channel' ? { kind, id: Number(id) } : { kind: 'everyone' }
+  return kind === 'group' || kind === 'on_call' || kind === 'user' || kind === 'channel' ? { kind, id: Number(id) } : { kind: 'everyone' }
 }
 
 /** One step, read as a sentence. */
@@ -82,11 +83,13 @@ function WhenAcknowledged({ value: s, onChange }: Part<Step>) {
 
 function Tell({ value: s, onChange, channels, names }: Part<SendStep> & Pick<Props, 'channels' | 'names'>) {
   const groups = useUserGroups()
+  const onCall = useOnCall()
   const people = usePeople()
   const set = (part: Partial<SendStep>) => onChange({ ...s, ...part })
   const who = [
     { key: 'everyone', name: 'Everyone' },
     ...(groups.data ?? []).map((g) => ({ key: `group:${g.id}`, name: `${g.name} (group)` })),
+    ...(onCall.data?.rotations ?? []).map((r) => ({ key: `on_call:${r.group_id}`, name: `On call: ${r.group}` })),
     ...channels.filter((c) => c.shared).map((c) => ({ key: `channel:${c.id}`, name: `${c.name} (channel)` })),
     ...(people.data ?? []).filter((p) => !p.disabled).map((p) => ({ key: `user:${p.id}`, name: p.display_name || p.username })),
   ]

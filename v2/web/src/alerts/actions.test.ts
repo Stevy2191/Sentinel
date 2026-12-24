@@ -6,6 +6,7 @@ const n: Names = {
   host_group: () => undefined,
   tag: () => 'Category: Network',
   time_period: () => 'After hours',
+  on_call: () => 'On call: Network',
   group: () => 'Network team',
   user: () => 'Alex Morgan',
   channel: () => 'IT space',

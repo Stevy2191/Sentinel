@@ -47,6 +47,8 @@ const OBJECTS: Record<string, string> = {
   alert_action: 'alert action',
   alert_template: 'alert message',
   alert_channel: 'alert channel',
+  on_call: 'on-call rotation',
+  on_call_cover: 'on-call cover',
   webhook: 'webhook',
   credential: 'credential',
   service_desk: 'service desk',

@@ -1,0 +1,19 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO on_call_rotations (group_id, people, every_days, starts_on, handover, time_zone)\n         VALUES ($1, $2, $3, $4::TEXT::DATE, $5::TEXT::TIME, $6)\n         ON CONFLICT (group_id) DO UPDATE SET people = $2, every_days = $3, starts_on = $4::TEXT::DATE,\n             handover = $5::TEXT::TIME, time_zone = $6, updated_at = now()",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8Array",
+        "Int4",
+        "Text",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "3224b3e7e81d7e348c8ae34adac0ba12706a799f976cf07b0046408c84009b0e"
+}

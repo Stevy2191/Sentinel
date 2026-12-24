@@ -164,7 +164,7 @@ article, loading, empty and error states, and a browser test.
 
 | ID | Task | Needs | Status |
 | --- | --- | --- | --- |
-| A0 | Copy the page designs from the canvas into `v2/docs/mockups/phase-3/`, names scrubbed; draw the ones that do not exist yet (see "Page designs") and show those to the owner before they are built | none | in progress (copies done; new designs next) |
+| A0 | Copy the page designs from the canvas into `v2/docs/mockups/phase-3/`, names scrubbed; draw the ones that do not exist yet (see "Page designs") and show those to the owner before they are built | none | done |
 | A1 | Second SNMP spike, on the current `async-snmp`: agents that refuse a whole GET over one value, engine-ID discovery and time window errors, contexts, a dead device's true timeout, 500 devices at once from one socket pool; then against the owner's homelab gear | none | done; the run on real gear is left |
 | A2 | Test devices: the simulator in CI, v1's recordings carried over, and a tool that records a real device and scrubs it (names, addresses, MACs, serials, descriptions, communities) with a check in CI that refuses private data | none | done |
 | A3 | LibreNMS device definitions: write down the license finding (see "LibreNMS definitions" below), then a one-time converter from their YAML to our profile format for the vendors we ship | C1 | todo |
@@ -246,7 +246,7 @@ article, loading, empty and error states, and a browser test.
 | H9 | Device profiles (advanced): list, test on a host, clone, edit (Should), import with preview, export | Device profiles | C6 | todo |
 | H10 | Custom SNMP checks, and the full tree under Advanced with the SNMP tool | Custom SNMP checks, Browse tree | G2, G4 | todo |
 | H11 | Sites: circuits, redundancy groups and "on backup" on the site; problem detail for a failover | Site detail, Firewall failover | F3 | todo |
-| H12 | On-call page, with rotations off: groups, day and night, claim and escalate, who's on what, "Who watches Sentinel?" (phase 2 built the outside heartbeat; the rest of the engine is I5) | On-call | I5 | todo |
+| H12 | On-call page, with rotations off: groups, day and night, claim and escalate, who's on what, "Who watches Sentinel?" (phase 2 built the outside heartbeat; the rest of the engine is I5) | On-call | I5 | done |
 
 ### I. Smaller features
 
@@ -255,7 +255,7 @@ article, loading, empty and error states, and a browser test.
 | I1 | Keep outage history when a host is deleted (choice 6). Must come before I2 | none | dropped (moved to phase 2 by the owner) |
 | I2 | Retired hosts (Should): down for 30 days moves a host to "Retired?", and a person confirms removal. Hosts in downtime, paused, or behind something that is down do not count | phase 2's kept outage history | todo |
 | I3 | Custom fields (Should): asset tag, owner, purchase date, warranty end, with a reminder check before warranty or support ends | none | todo |
-| I5 | On-call engine: groups, day and night, rotations, claim and escalate, and an action step "whoever is on call". Found missing in the check of 2026-12-24: phase 2 left on-call optional and built none of it | none | todo |
+| I5 | On-call engine: groups, day and night, rotations, claim and escalate, and an action step "whoever is on call". Found missing in the check of 2026-12-24: phase 2 left on-call optional and built none of it | none | done (not built: swap requests, a message when a turn begins, a calendar feed) |
 | I4 | The page you land on after signing in, per person or role (Should) | none | done |
 
 ### J. Finish
@@ -312,6 +312,13 @@ The locked designs, with sample names, are renders in `v2/docs/mockups/phase-3/`
 | Device profiles | [device-profiles.png](../mockups/phase-3/device-profiles.png) | H9 |
 | Custom SNMP checks, and the full tree | [custom-snmp.png](../mockups/phase-3/custom-snmp.png), [snmp-tree.png](../mockups/phase-3/snmp-tree.png) | H10 |
 | Site | [site-detail.png](../mockups/phase-3/site-detail.png) | H11 |
+| Interfaces tab | [interfaces.png](../mockups/phase-3/interfaces.png) | H4 |
+| Inventory tab | [inventory.png](../mockups/phase-3/inventory.png) | H7 |
+| Neighbors tab | [neighbors.png](../mockups/phase-3/neighbors.png) | H7 |
+| Graphs | [graph-builder.png](../mockups/phase-3/graph-builder.png) | H8 |
+| Site with circuits and redundancy groups | [site.png](../mockups/phase-3/site.png), [site-redundancy-group.png](../mockups/phase-3/site-redundancy-group.png) | H11 |
+| Retired hosts | [retired-hosts.png](../mockups/phase-3/retired-hosts.png) | I2 |
+| Custom fields | [custom-fields.png](../mockups/phase-3/custom-fields.png), [custom-fields-edit.png](../mockups/phase-3/custom-fields-edit.png) | I3 |
 | Firewall failover | [problem-ha-failover.png](../mockups/phase-2/problem-ha-failover.png) (phase 2) | H11 |
 | On-call | [on-call.png](../mockups/phase-2/on-call.png) (phase 2) | H12 |
 
@@ -324,9 +331,10 @@ The owner's changes since those designs win over them: Add host starts with
 "What do you want to monitor?", a page shows only what fits the kind of host,
 and long lists are 50 rows per page in a box of fixed height.
 
-**No design yet**, to be drawn in A0 and shown to the owner first: Interfaces
-tab, Inventory tab, Neighbors tab, Graph builder, circuits and redundancy
-groups on a site, Retired hosts, Custom fields.
+The owner approved the drawings of A0 on 2026-12-24. Graphs and Sites are
+new items under Visualize; Retired hosts opens from a line on the Hosts page;
+Custom fields is a tab of Tags and labels. `site.png` replaces
+`site-detail.png` where they differ.
 
 | Help article | Covers |
 | --- | --- |

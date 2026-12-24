@@ -31,6 +31,7 @@ pub mod metrics;
 pub mod mfa;
 pub mod microsoft;
 pub mod nagios;
+pub mod on_call;
 pub mod overview;
 pub mod passkeys;
 pub mod pending_changes;
