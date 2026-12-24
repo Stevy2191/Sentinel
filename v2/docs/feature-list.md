@@ -1,6 +1,6 @@
 # Sentinel 2: feature list
 
-Last updated 2026-12-10. Copied from the planning documents; this file is now the source of truth.
+Last updated 2026-12-24. Copied from the planning documents; this file is now the source of truth.
 
 Every feature Sentinel 2 will have, with where the idea comes from, the phase it ships in (see the project plan) and its priority. Source codes: **Z** Zabbix, **L** LibreNMS, **N** Nagios, **C** Checkmk, O OpenNMS, **v1** current Sentinel, **new** none of these. Priority: **Must** for v2.0, **Should** for v2.0 if time allows, **Later** for v2.1+.
 
@@ -75,7 +75,7 @@ Each row joins its section when the build plan for that phase is written. Phases
 | Multiple addresses | Primary address plus extra IPv4/IPv6 addresses and DNS name; checks pick which to use | Z | 1 | Must |
 | Auto-detected facts | Vendor, model, OS and version, serial, sysObjectID, sysLocation, sysContact, uptime, last reboot | L | 3 | Must |
 | Hardware inventory | ENTITY-MIB tree: chassis, modules, PSUs, fans, SFPs with serials and part numbers; agent: CPU, RAM, disks, NICs, BIOS | L, C | 3, 5 | Must |
-| Software inventory | Installed packages and Windows programs from the agent, with change history | C | 5 | Should |
+| Software inventory | Installed packages and Windows programs from the agent, with change history. Must since 2026-12-24: known vulnerabilities need it | C | 5 | Must |
 | Inventory history | Every change to an inventory field is kept with a timestamp ("firmware 17.6.4 → 17.9.3 on 2 Nov") | C | 3 | Must |
 | Custom fields | Admin-defined fields (asset tag, owner, warranty end, purchase date, notes) with warranty-expiry service | Z | 3 | Should |
 | Host notes and links | Markdown notes and external links (vendor portal, runbook, Checkmk/NetBox page) on each host | v1 | 1 | Must |
@@ -199,6 +199,10 @@ Each row joins its section when the build plan for that phase is written. Phases
 | Service discovery on host | Filesystems, NICs, systemd units / Windows services set to auto, Docker containers, listening ports | C | 5 | Must |
 | Windows specifics | Event Log channels with filters, performance counters, pending reboot, Windows Update status, IIS sites, SQL Server, AD replication, DHCP and DNS roles | Z, C | 5 | Must |
 | Linux specifics | Package updates pending, kernel reboot needed, journald units failed, RAID (mdadm), SMART, NTP sync | C | 5 | Must |
+| Waiting updates on every main Linux family | apt, dnf, zypper (SUSE, openSUSE) and pacman (Arch), security updates apart, restart needed. Owner request, 2026-12-24 | owner | 5 | Must |
+| Change tickets for OS updates | One ticket per patch group and window, 3 days ahead, with each server and its updates; approval in the help desk turns the window into planned downtime; afterward the ticket says who was updated, needs a restart or failed. Sentinel never installs. Owner request, 2026-12-23, approved 2026-12-24 | owner | 5 | Must |
+| Known vulnerabilities per server | The agent sends its package list; the server matches it with the distributions' and Microsoft's own security data, marks what CISA lists as exploited, and shows the update that fixes it. Nothing about the servers leaves Sentinel. Own permission, administrators only at first. Same database as Firmware and vulnerability watch. Owner request, 2026-12-24 | owner | 5 | Must |
+| Basic security settings per server | Firewall off, system out of support, risky services open to the network, SMBv1, SSH root password sign-in, antivirus off. Read only | owner, new | 5 | Should |
 | Docker | Containers up/down, restarts, CPU and memory per container, image age | v1 | 5 | Must |
 | Hypervisors: Nutanix and Proxmox | Agentless, from the Sentinel server over HTTPS with a read-only API account (no agent inside the hypervisor). Nutanix AHV: Prism Central v4 REST API, with Prism Element as fallback; clusters, hosts, VMs, storage containers, CVM health, cluster resiliency (can it survive a node loss), data protection/replication, Prism alerts pulled in as events. Proxmox VE: REST API with an API token (PVEAuditor role); cluster quorum, nodes, VMs and LXC containers, storage pools, ZFS/Ceph health, backup job results, HA state, pending updates. Both: each VM is matched to its agent host (by name, UUID or MAC) so a VM shows its hypervisor and node, VM placement history, CPU ready/overcommit, and "which VMs go down if this host fails" feeds the map and business services. Add a cluster once and pick what to watch (Nagios-style). VMware vCenter/ESXi (hosts, VMs, datastores, snapshots) and Hyper-V use the same adapter (the owner's comparison picks: Should). VMs show up as hosts from hypervisor data even without an agent. API field names to be confirmed in phase 0 | owner (2026-12-10), Z, L | 5 (Nutanix, Proxmox Must; VMware, Hyper-V Should) | Must |
 | Add VMs from the hypervisor | Connect a Proxmox or Nutanix cluster once and Sentinel lists every VM and container with suggested checks; pick the ones you want and add them all at once. New VMs appear as "found, add it?", with an option to add them automatically (into a chosen folder, with tags from the hypervisor). A VM shut down on purpose or deleted is flagged for review, not reported as an outage. Owner request, 2026-12-23 | owner | 5 | Must |
@@ -511,7 +515,7 @@ What separates a homelab monitor from one an organization can run its network on
 | CMDB / IPAM sync | Import devices, sites and prefixes from NetBox; push discovered facts back | O | 9 | Should |
 | Rackpath connector | Rackpath (the owner's network documentation tool) is the source of truth for racks, patch panels, cables and wall jacks; Sentinel does not draw racks or cables itself. Sentinel reads from it: rack and position per device, and the full path switch port → patch panel → cable → wall jack → room (used by Find a device, problem pages and the 802.1X view). Sentinel sends to it: live port status, speed, PoE, errors and what is plugged in (LLDP/CDP, MAC, user), so Rackpath shows live state on its drawings. "Open in Rackpath" links on hosts and ports; a down link shows the cable path. API designed together with Rackpath; CSV patch map import stays as the fallback for people without Rackpath | owner (2026-12-10) | 7 | Should |
 | Config backup and compliance | Pull running configs over SSH nightly, keep versions, diff, alert on change, and check against compliance rules (e.g. "no telnet", "NTP servers set") | L (Oxidized) | 4 | Must |
-| Firmware and vulnerability watch | Flag devices whose OS version has known CVEs (NVD) or is past vendor end-of-life | new | 9 | Should |
+| Firmware and vulnerability watch | Flag devices whose OS version has known CVEs or is past vendor end-of-life. Uses the makers' own advisories and the vulnerability database and Security page of phase 5; NVD no longer describes most new CVEs in detail (2026) | new | 9 | Should |
 | Warranty and lifecycle | Warranty end, purchase date, end-of-support per device with expiry reminders | Z | 3 | Should |
 | SLA management | Targets per business service and host group; monthly reports to management with branding | O, Z | 8 | Must |
 | Capacity planning | Forecast when links, disks and PoE budgets reach limits | Z | 8 | Should |

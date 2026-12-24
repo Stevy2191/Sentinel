@@ -13,8 +13,9 @@ the phase 5 rows of `v2/docs/feature-list.md`. Read
 **What you get:** install one small program on a Windows or Linux server and
 Sentinel shows its CPU, memory, disks, services, containers and waiting
 updates, with sensible alerts already on. Connect a Proxmox or Nutanix
-cluster once and pick the virtual machines you want. After an outage, one
-click makes the report for leadership.
+cluster once and pick the virtual machines you want. See which servers have
+known vulnerabilities, worst first, and which update fixes them. After an
+outage, one click makes the report for leadership.
 
 **Exit criteria (from the plan):** the agent runs on 20 servers for 7 days
 within its budget (under 2 % CPU, under 64 MB), and a 24-hour outage of the
@@ -22,6 +23,8 @@ Sentinel server loses no data. Added here:
 
 - An agent that goes silent is one problem, not one per check.
 - A revoked agent's next report is refused, and shows in the audit log.
+- On five known machines, the vulnerabilities shown match what the
+  distribution or Microsoft says, with no false alarm for a repaired package.
 - An incident report made from a real phase 2 to 4 problem is good enough to
   hand to leadership without editing the facts.
 - As in every phase: every page has its Help article, a security review is
@@ -206,13 +209,17 @@ no libraries from the distribution. It does need systemd.
 | --- | --- | --- | --- |
 | Debian, Ubuntu, Proxmox VE, 64-bit Raspberry Pi OS | `.deb` | yes | yes (apt) |
 | RHEL, Rocky, AlmaLinux, Oracle Linux, Fedora | `.rpm` | yes | yes (dnf) |
-| SUSE and openSUSE | `.rpm` | yes | no, not in this phase |
-| Arch and other systemd distributions | install command | yes | no |
+| SUSE and openSUSE | `.rpm` | yes | yes (zypper) |
+| Arch | install command | yes | yes (pacman) |
+| Other systemd distributions | install command | yes | no |
 | Alpine and others without systemd; 32-bit systems | not planned | ping, ports, SNMP | no |
 | Windows Server 2016 and newer | MSI | yes | yes |
 
-- CI and J2 test the current Debian, Ubuntu LTS and one RHEL-family release
-  (8 or newer). The rest should work, but is only promised once tested.
+- CI tests the current Debian, Ubuntu LTS, one RHEL-family release (8 or
+  newer), openSUSE and Arch, in containers for the update lists and in a
+  virtual machine for the service itself. SUSE Linux Enterprise needs a
+  subscription, so it is tested through openSUSE and SUSE's free base image.
+  The rest should work, but is only promised once tested.
 - Where updates cannot be read, the host page says so, and a change ticket
   lists the server as "updates not known". It never counts as up to date.
 
@@ -271,7 +278,7 @@ and **S** is Should, as in the feature list.
 | D1 | System values on both systems: CPU with per core, steal and waiting for disk; load, memory, swap, disk space, inodes, disk speed and delay, network, uptime, processes, signed-in users, clock difference | B2 | M | todo |
 | D2 | Profiles for Linux and Windows Server **(T)**: found, recommended and default thresholds, in phase 3's format. By default: CPU, memory, disks with "full in N days", services set to start by themselves, failed units, restart, updates | D1 | M | todo |
 | D3 | Found on the host: file systems, network cards, systemd units, Windows services, containers, listening ports; new and gone go through phase 3's service changes. Temporary and per-user things are left out by default | D2 | M | todo |
-| D4 | Hardware and software inventory with history: CPU, memory, disks, cards, BIOS, serial (M); installed packages and programs (S) | D1 | M, S | todo |
+| D4 | Hardware and software inventory with history: CPU, memory, disks, cards, BIOS, serial; installed packages and programs, sent only when they changed (Must since K needs them) | D1 | M | todo |
 | D5 | Linux: failed units, RAID, SMART, time sync | D2 | M | todo |
 | D6 | Windows: event log checks (count or match, with filters), performance counters, IIS sites and pools. Shipping the logs themselves stays in phase 7 | D2 | M | todo |
 | D7 | Windows roles: AD replication, DNS server, DHCP server; DHCP scopes feed phase 4's IP address management | D6 | M | todo |
@@ -297,7 +304,7 @@ and **S** is Should, as in the feature list.
 
 | ID | Task | Needs | | Status |
 | --- | --- | --- | --- | --- |
-| F1 | Updates on Linux: waiting packages, security ones apart, restart needed; apt and dnf, from what the host already knows, without root | D2 | M | todo |
+| F1 | Updates on Linux: waiting packages, security ones apart, restart needed; apt, dnf, zypper and pacman, from what the host already knows, without root. Arch: the agent refreshes a copy of the package lists in its own folder and never the host's (refreshing those without upgrading breaks Arch systems); Arch does not mark security updates, so K3 does. openSUSE Tumbleweed and Arch replace everything at once, so they count packages and not patches. One PR for apt and dnf, one for zypper and pacman | D2 | M | todo |
 | F2 | Updates on Windows: waiting updates with KB number and kind, last look, last installed, failed ones with their error, restart pending | D2, A1 | M | todo |
 | F3 | Default checks: a security update waits longer than 30 days, a restart is pending longer than 7 days, the last look failed. One check per host, not one per update | F1, F2 | M | todo |
 | F4 | Updates page: hosts by patch group, what waits, for how long, what failed; filters, CSV | F3 | M | todo |
@@ -328,6 +335,20 @@ and **S** is Should, as in the feature list.
 | H5 | Read-only link to a problem or incident report: 1 hour to 7 days, can be ended, in the audit log, never lists more than that one item | H1 | S | todo |
 | H6 | Monitoring gaps: a server without a disk check, a switch without uplink alerts, no parent, no owner, no agent; each with a button that fixes it | D2 | S | todo |
 
+### K. Security view
+
+Asked for by the owner on 2026-12-24. How it works is under "Known
+vulnerabilities" below.
+
+| ID | Task | Needs | | Status |
+| --- | --- | --- | --- | --- |
+| K1 | Spike on real data: OSV records for each distribution, the KB numbers and fixed builds in Microsoft's monthly files, size in the database, and how many findings are false on five known machines | A1 | M | todo |
+| K2 | Vulnerability data: download, check, keep only the systems in use, daily changes, age shown; import from a file for an install without internet. Built for servers now and network devices in phase 9 | K1 | M | todo |
+| K3 | Matching for Linux, with each distribution's own fixed versions and its own way of comparing versions; the kernel that is running, not only the one installed | K2, D4 | M | todo |
+| K4 | Matching for Windows: the build that is running against the build that fixes it, and the waiting updates of F2 | K2, F2 | M | todo |
+| K5 | Findings: opened and closed with dates, exploited ones first, accept one with a reason and an end date, new permission, one check per host, one message for a new exploited one | K3 or K4 | M | todo |
+| K6 | Basic settings (see the table below), each with why it matters and how to fix it | D3, D5, D6 | S | todo |
+
 ### I. Pages
 
 | ID | Task | Design | Needs | Status |
@@ -340,6 +361,7 @@ and **S** is Should, as in the feature list.
 | I6 | Virtualization: clusters, nodes, machines; adding a cluster and picking machines | To be drawn | G5 | todo |
 | I7 | Reports: the page with its Incidents part, the incident report editor, the viewer. The other report kinds appear in phase 8, not as empty cards | Reports, Incident report, Report viewer | H1 to H4 | todo |
 | I8 | Monitoring gaps, and the end of a shared link as a visitor sees it | To be drawn | H5, H6 | todo |
+| I9 | Security: servers with exploited vulnerabilities first, then by severity; by vulnerability ("which servers have this one?") and by server; which update fixes it; a Security part on the host page | To be drawn | K5 | todo |
 
 ### J. Finish
 
@@ -347,7 +369,7 @@ and **S** is Should, as in the feature list.
 | --- | --- | --- | --- |
 | J1 | Scale run for 72 hours: 300 test agents next to phase 3's 500 devices, 175,000 series; then Sentinel off for 24 hours: nothing is lost, live checks stay on time during the catch-up, and no false alert goes out | B7, D, G | todo |
 | J2 | Footprint run: 20 real servers for 7 days (choice 10), Windows and Linux, one busy, one with many containers | C, D | todo |
-| J3 | Phase security review: threat model for agents, updates, hypervisor accounts, shared links and scripts; try a stolen token, a replayed report, a clone, a changed package, a hostile agent, and a Sentinel server that was taken over; `cargo audit`, `cargo deny`, `npm audit` | all | todo |
+| J3 | Phase security review: threat model for agents, updates, hypervisor accounts, shared links and scripts; try a stolen token, a replayed report, a clone, a changed package, changed vulnerability data, a hostile agent, and a Sentinel server that was taken over; `cargo audit`, `cargo deny`, `npm audit` | all | todo |
 | J4 | Owner sign-off: every phase 5 page with real servers; update the "Phases" line in `v2/CLAUDE.md` and the mutual TLS wording there and in `plan.md` | J1 to J3 | todo |
 
 ## Change tickets for updates (F5 and F6)
@@ -377,6 +399,80 @@ a "waits for approval" state. Phase 7's unplanned change detection and phase
 8's change calendar then read the same rounds. PRISM gets it through the same
 layer. Someone's own patch tool does the installing; Sentinel only looks.
 
+## Known vulnerabilities (K)
+
+**The agent looks, the server compares.** The agent sends its list of
+installed packages, the running kernel or Windows build, and the waiting
+updates, which it has anyway. The Sentinel server matches that against
+vulnerability data. The agent probes nothing and needs no more rights, and a
+new vulnerability shows up on every server within a day without asking them
+again. **Nothing about your servers leaves Sentinel:** it downloads whole
+data files instead of asking a website about each package.
+
+| Data | For | Notes (checked 2026-12-24) |
+| --- | --- | --- |
+| [OSV](https://google.github.io/osv.dev/data/), whole files per distribution, no account | Debian, Ubuntu, RHEL, Rocky, AlmaLinux, SUSE, openSUSE | The distributions' own fixed versions. 7 to 95 MB packed each, but Ubuntu nearly 1 GB; after the first time only what changed |
+| Arch's own security tracker | Arch | One small file |
+| The host's own update lists | Fedora, Oracle Linux | Not in OSV; the waiting security updates name the vulnerabilities they fix |
+| [Microsoft's monthly security files](https://www.microsoft.com/en-us/msrc/blog/2021/02/continuing-to-listen-good-news-about-the-security-update-guide-api), no key needed | Windows Server, and Microsoft programs that Windows updates | K1 confirms the KB and build fields |
+| [CISA's list of exploited vulnerabilities](https://github.com/cisagov/kev-data) | All | 1,867 entries, free to use, updated on weekdays |
+
+- **Why the distribution's own versions.** Debian, Red Hat and others repair
+  an old version without raising its number, so comparing with the number in
+  a general database gives false alarms by the dozen. The general American
+  database (NVD) also stopped describing most new entries in detail in
+  [April 2026](https://www.nist.gov/news-events/news/2026/04/nist-updates-nvd-operations-address-record-cve-growth).
+- **Order:** exploited now (CISA), then the distribution's or Microsoft's own
+  severity. No invented score. Each finding says which update fixes it, "fixed
+  after a restart", or "no fix yet".
+- **Alerts stay few.** One check per server. By default it warns only for a
+  vulnerability that is being exploited and has a fix. A new one on 12
+  servers is one message. Everything else waits on the page for the next
+  patch round.
+- **Patch rounds (F5) use it:** the change ticket marks updates that fix an
+  exploited vulnerability. It does not list the open ones, because more
+  people read the help desk than may see findings.
+- **Who may see it.** The list is a map for an attacker. A new permission,
+  "See vulnerabilities", is given to administrators only at first; site
+  limits apply. Findings never appear on the TV wall, status pages, shared
+  links or in alert texts to shared channels (those say how many, and link).
+  Exporting them is in the audit log.
+- **Without internet** the server can take the files from a USB stick or a
+  share. When data is older than 7 days, the page says how old, and the check
+  turns UNKNOWN. A server that sent no package list is "not checked", never
+  "clean".
+
+**What it cannot see**, said on the page and in Help:
+
+- Programs that did not come from the distribution or Microsoft: Chrome,
+  Java, Adobe, line-of-business software, anything unpacked by hand. They are
+  listed in the inventory, without a verdict.
+- What is inside containers, and libraries inside your own applications.
+- Flaws in websites, weak passwords, and most wrong settings.
+- "No fix yet" for RHEL, Rocky, AlmaLinux and SUSE: their data lists a
+  vulnerability only once it is fixed. Debian's lists both.
+- Fixes that Ubuntu only gives to Ubuntu Pro are shown as such.
+- Proxmox: the Debian part is covered, Proxmox's own kernel and tools are not.
+
+So it answers "are we behind on known holes?" It does not replace a
+vulnerability scanner that tests from outside, or a penetration test.
+
+**Basic settings (K6)**, read cheaply by the agent, no changes made:
+
+| Check | Linux | Windows |
+| --- | --- | --- |
+| System no longer gets security updates | yes | yes |
+| Firewall off | yes | yes, per profile |
+| Risky service open to the network (telnet, FTP, databases, remote desktop without network sign-in) | yes | yes |
+| Old file sharing (SMBv1) on | no | yes |
+| SSH lets root in with a password | yes | no |
+| Antivirus off or its data older than 7 days | no | yes (Defender) |
+
+**With network devices in phase 9:** one database and one Security page.
+Phase 9 adds the makers' own advisories for switches and firewalls, matched
+on the exact version that phase 3 stores. Its row said NVD, which is no longer
+a good base for that.
+
 ## Order and parallel work
 
 1. **Groundwork and engine:** A1 to A3, B1 to B6. One thread. A0 beside it.
@@ -389,8 +485,10 @@ layer. Someone's own patch tool does the installing; Sentinel only looks.
    - reports: H1 to H4, I7. Needs nothing from this phase except A1's
      findings, so it can also **start first** if leadership reports are
      wanted sooner.
-4. **E7 last of the Musts**, after its threat model.
-5. **Shoulds** (D10, E5, E8, G6, G8, H5, H6, software inventory) fill gaps
+4. **Then the security view:** K1 to K5 and I9, once D4, F1 and F2 are in. It
+   comes at the end of this phase, so it does not hold up the first servers.
+5. **E7 last of the Musts**, after its threat model.
+6. **Shoulds** (D10, E5, E8, G6, G8, H5, H6, K6) fill gaps
    and can slip without holding up J.
 
 J2 needs 7 days on real servers and J1 four days on a test machine. Start J2
@@ -434,7 +532,7 @@ monitor?", a page shows only what fits the kind of host, and long lists are
 50 rows per page in a box of fixed height.
 
 **No design yet**, to be drawn in A0 and shown to the owner first: the server
-parts of the host page, Updates and patch rounds, Virtualization, Monitoring
+parts of the host page, Updates and patch rounds, Security, Virtualization, Monitoring
 gaps, a shared link's page.
 
 | Help article | Covers |
@@ -444,6 +542,7 @@ gaps, a shared link's page.
 | `server-checks.md`, `windows-roles.md`, `docker.md`, `database-checks.md` | What is watched and what the alerts mean |
 | `local-checks.md`, `nagios-plugins.md`, `server-actions.md` | Your own scripts, and turning on changes |
 | `os-updates.md`, `patch-rounds.md` | Waiting updates, change tickets |
+| `known-vulnerabilities.md`, `server-settings-checks.md` | What is checked, what cannot be seen, who may look |
 | `proxmox.md`, `nutanix.md`, `hardware-health.md` | The read-only account in each, adding machines |
 | `incident-reports.md`, `incident-summary.md`, `share-a-link.md` | Reports for leadership |
 | `moving-from-v1-agents.md` | Replacing the old agent |
@@ -493,6 +592,11 @@ Work follows the suggested answer unless the owner says otherwise.
     cluster and a read-only account on it.
 11. **Reports first?** Suggested: start H1 to H4 at the same time as the
     agent, since they do not depend on it.
+12. **When to build the security view.** Suggested: at the end of this phase,
+    because it needs the package and update lists first. It can also be a
+    phase of its own right after, if phase 5 has to finish sooner.
+13. **Who sees vulnerabilities.** Suggested: administrators at first, and you
+    give the permission to others.
 
 ## Notes for later tasks
 
