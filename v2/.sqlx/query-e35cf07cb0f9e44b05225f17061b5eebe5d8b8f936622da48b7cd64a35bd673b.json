@@ -1,0 +1,19 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO series (host_id, service, metric, instance, kind, unit)\n         SELECT $1, $2, u.metric, u.instance, u.kind, u.unit\n         FROM unnest($3::TEXT[], $4::TEXT[], $5::TEXT[], $6::TEXT[]) AS u (metric, instance, kind, unit)\n         WHERE NOT EXISTS (SELECT 1 FROM series s WHERE s.host_id = $1 AND s.service = $2\n                             AND s.metric = u.metric AND s.instance = u.instance)\n         ON CONFLICT DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text",
+        "TextArray",
+        "TextArray",
+        "TextArray",
+        "TextArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "e35cf07cb0f9e44b05225f17061b5eebe5d8b8f936622da48b7cd64a35bd673b"
+}

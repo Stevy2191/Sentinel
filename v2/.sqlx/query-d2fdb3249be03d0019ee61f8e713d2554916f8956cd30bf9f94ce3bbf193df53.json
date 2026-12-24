@@ -1,0 +1,30 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT n.interface_id FROM interface_numbers n JOIN interfaces i ON i.id = n.interface_id\n         WHERE i.host_id = $1 AND n.if_index = $2 AND n.since <= to_timestamp($3::BIGINT)\n           AND (n.until IS NULL OR n.until > to_timestamp($3::BIGINT))\n         ORDER BY n.since DESC LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "interface_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "interface_numbers",
+            "name": "interface_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "d2fdb3249be03d0019ee61f8e713d2554916f8956cd30bf9f94ce3bbf193df53"
+}

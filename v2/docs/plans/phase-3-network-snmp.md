@@ -176,7 +176,7 @@ article, loading, empty and error states, and a browser test.
 | B1 | Credentials: SNMP v1, v2c and v3 (SHA-1 and SHA-2, AES-128 to AES-256), sealed, never shown again; kinds for SSH and web sign-ins reserved for phase 4; an ordered list to try, inherited from folder, rule or host; allowed folders and host groups; new permission; Test; last worked and last failed; bulk edit and Clone host carry them | none | done; the page is H1 |
 | B2 | `sentinel-snmp`: GET, GETBULK walks, one-value-at-a-time fallback, tables, contexts, a deadline per poll (#42), a limit per device, retries set by us, clear errors ("wrong password" against "no answer"); read only | A1, A2 | done |
 | B3 | Collectors: a job per device in the scheduler with its own pool and backoff for a dead device; one transaction per device's results instead of one per result; the stale sweep asks the database for quiet checks only; "SNMP answers" check and its automatic dependency; Check now on any SNMP check polls the device | B2 | done |
-| B4 | Storage: `interfaces` with their past numbers, `device_values` (All data), `@device` series, `host_inventory` with history; retention or a reason for each (#26); page queries read a check's graph through the value it points at | B3 | todo |
+| B4 | Storage: `interfaces` with their past numbers, `device_values` (All data), `@device` series, `host_inventory` with history; retention or a reason for each (#26); page queries read a check's graph through the value it points at | B3 | done |
 | B5 | Threshold rules: a levels value for settings, rules that match on check type, check name and port role, Rule explain for one check, device profile defaults filled in; checks judged with `Thresholds` | B4 | todo |
 | B6 | Newer threshold kinds: time left ("full in 5 days", on by default for disks and storage) and relative change ("half of what it was", "half of the usual level"), with re-arm | B5 | todo |
 | B7 | Load test tool: simulated devices (500 with 25,000 ports), so every later task can be measured early, not only in J1 | B3 | todo |
@@ -408,3 +408,7 @@ Work follows the suggested answer unless the owner says otherwise.
   `snmp` with a `part`; [devices.md](../dev/devices.md) says how to add one.
   Whoever adds the first other part (D5, E1) also makes "SNMP answers" when
   the host has none, and refuses to delete it while others need it.
+- **B4 (2026-12-24):** migration 0067; [devices.md](../dev/devices.md#what-is-kept).
+  D1 calls `ports::sync` in a transaction and uses the ids as instances. Pass
+  `complete: false` after a walk that was cut short. Clone host must leave out
+  checks with `params.instance`, or find the same port on the copy (D5).

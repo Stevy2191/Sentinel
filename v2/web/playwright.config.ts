@@ -24,8 +24,11 @@ export default defineConfig({
   projects: [
     { name: 'chromium', testIgnore: ['**/*.changes.spec.ts', '**/*.last.spec.ts'], use: BROWSER },
     // The sign-in page draws its background in ways browsers differ on.
+    // One at a time: several Firefoxes starting at once can hang on their
+    // first page in CI.
     {
       name: 'firefox',
+      workers: 1,
       testMatch: '**/sign-in-motion.spec.ts',
       use: { ...devices['Desktop Firefox'], launchOptions: {} },
     },

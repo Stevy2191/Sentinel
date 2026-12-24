@@ -1,9 +1,9 @@
-# Reading devices (developer notes, P3-B3)
+# Reading devices (developer notes, P3-B3 and B4)
 
 A switch with 52 ports is asked once and not 52 times. One poll of a device
 hands back the results of all its checks and everything it measured. Code:
 `crate::devices`, `crate::scheduler` (`Collector`), `crate::ingest`
-(`submit_all`), migration 0066. Tests: `tests/devices.rs`. How the device is
+(`submit_all`), migrations 0066 and 0067. Tests: `tests/devices.rs`. How the device is
 asked: [snmp.md](snmp.md). What it may be asked with:
 [credentials.md](credentials.md).
 
@@ -51,8 +51,38 @@ Give it a `part`, let `check_params` accept its settings, read it in
 `Shared::poll` after `open`, and judge it in `judge`. A poll has one deadline
 (at most 30 s), so order what is read by how much it matters.
 
+## What is kept
+
+| What | Where | Notes |
+| --- | --- | --- |
+| Every value, as it is now, with its range of about a day (All data) | `device_values` | Unlogged: a crash empties it and the next polls fill it |
+| Those worth a graph | Series of the service `@device` | They outlive the checks that look at them |
+| Ports | `interfaces`, `interface_numbers` | Ids never change |
+| Hardware, serials, versions | `host_inventory`, `host_inventory_changes` | The first look at a device is no change |
+
+- A `Reading` is a value of a poll. `Values::keep` writes only what changed,
+  and every 10 minutes what did not, so a switch at rest costs almost nothing.
+  The range is kept in memory in steps of 3 hours and goes on from the row
+  after a restart. A value nobody read for a week is deleted.
+- `graphs` makes one result of the readings marked with `graphed()`, with
+  `Verdict::Values`: ingest stores it and judges nothing.
+- **Rates, not counters**, are kept as graphs: averages of a counter mean
+  nothing, and a restart would show as a spike.
+- The instance of a port's values is its `interfaces.id`. A check points at
+  them with `params.instance`, and with `params.metric` at one of them;
+  `status::check_series` finds its graphs that way.
+
+### Which port is which
+
+`ports::sync` recognizes a port by its name (its long name when names repeat),
+then by its MAC address when only one port has it. Never by its number: a
+restart can give every port another one. Past numbers are kept with their
+times (`interfaces::at_number`), because flows and traps say only the number.
+A port is gone only when the device was read to the end without it, and keeps
+its id if it comes back.
+
 ## Not here yet
 
-- Storing what is measured of the device itself (`@device`): B4. Service names
-  that start with `@` are refused already.
+- Nothing calls `ports::sync`, `Values` or `host_inventory::sync` yet: the port
+  and health values come with D1, C2 and E1.
 - `snmp` checks can be made with the API only. The pages come with H2 and H3.

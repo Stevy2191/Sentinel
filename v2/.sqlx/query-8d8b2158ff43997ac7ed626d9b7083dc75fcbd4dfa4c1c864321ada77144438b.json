@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT id, metric, instance, unit FROM series\n         WHERE host_id = $1 AND service = $2 AND kind = 'gauge'\n         ORDER BY array_position(ARRAY['rtt_avg', 'response_time', 'connect_time', 'days_left', 'loss', 'cpu_pct', 'memory_pct'], metric), id\n         LIMIT $3",
+  "query": "SELECT id, metric, instance, unit FROM series\n         WHERE host_id = $1 AND kind = 'gauge'\n           AND (service = $2 OR service = '@device' AND (instance, metric) IN (\n                SELECT v.instance, coalesce(s.params ->> 'metric', v.metric)\n                FROM services s JOIN series v ON v.host_id = s.host_id AND v.service = '@device'\n                                             AND v.instance = s.params ->> 'instance'\n                WHERE s.host_id = $1 AND s.name = $2 AND s.kind = 'snmp'))\n         ORDER BY array_position(ARRAY['rtt_avg', 'response_time', 'connect_time', 'days_left', 'loss', 'cpu_pct', 'memory_pct'], metric), id\n         LIMIT $3",
   "describe": {
     "columns": [
       {
@@ -62,5 +62,5 @@
       false
     ]
   },
-  "hash": "eada7e08424160f44b5f22d4b2739251bb7609994019ecc3b14e0cfc44cfcc1d"
+  "hash": "8d8b2158ff43997ac7ed626d9b7083dc75fcbd4dfa4c1c864321ada77144438b"
 }
