@@ -112,9 +112,9 @@ The owner's top priority. These are promises, and each is a test.
 - **Box sizes are fixed per kind of device.** A longer name is shortened,
   with the full name on hover, so a rename never moves anything.
 - **Why not a ready-made layout library?** [ELK](https://github.com/kieler/elkjs)
-  is the best known one. It calculates a drawing afresh each time and
-  promises nothing about things staying in place, which is half of the list
-  above. Our network has a known shape (rows and lanes), which makes our own
+  is the best known one. It calculates positions for a whole drawing
+  at a time, and its page makes no promise about things staying in place or
+  labels staying clear, which is half of the list above. Our network has a known shape (rows and lanes), which makes our own
   layout smaller than the code needed to keep ELK in line. If A3 shows it
   cannot meet the promises, ELK is the way back.
 
