@@ -43,6 +43,7 @@ pub mod tools;
 pub mod triggers;
 pub mod user_groups;
 pub mod users;
+pub mod versions;
 pub mod views;
 pub mod webhooks;
 
@@ -101,6 +102,7 @@ pub struct AppState {
         auth::sign_in,
         nagios::preview,
         nagios::import,
+        nagios::compare,
         microsoft::options,
         microsoft::setup,
         microsoft::sign_in,
@@ -163,6 +165,10 @@ pub struct AppState {
         status::services_csv,
         status::host_graph,
         status::service_graph,
+        versions::list,
+        versions::document,
+        versions::preview,
+        versions::restore,
         views::list,
         views::save,
         views::remove,
@@ -356,6 +362,8 @@ pub struct AppState {
         nagios::ImportRunRequest,
         crate::nagios::ImportRequest,
         crate::nagios::PlanView,
+        crate::nagios::compare::CompareRequest,
+        crate::nagios::compare::CompareView,
         microsoft::SignInOptions,
         microsoft::MicrosoftSetup,
         microsoft::TripView,
@@ -443,6 +451,13 @@ pub struct AppState {
         alerts::LogEntry,
         alerts::LogPage,
         crate::alerts::ProblemAlerts,
+        crate::versions::VersionView,
+        crate::versions::RestorePlan,
+        crate::versions::ConfigChange,
+        crate::versions::Kept,
+        crate::versions::Part,
+        crate::versions::Happened,
+        versions::RestoreRequest,
         crate::help::ArticleInput,
         crate::help::ArticleSource,
         crate::help::ArticleView,
@@ -626,6 +641,7 @@ pub struct AppState {
         (name = "push", description = "Pings from cron jobs, backups and scripts to their push checks (no sign-in: the URL token is the credential)"),
         (name = "setup", description = "First-run setup"),
         (name = "help", description = "Your own Help articles and their pictures"),
+        (name = "config versions", description = "Earlier versions of the configuration, and going back to one"),
         (name = "users", description = "Users, roles, site scopes and invitations"),
         (name = "tokens", description = "API tokens for scripts"),
         (name = "tags", description = "Tag groups, host and folder tags, Needs a look, labels"),
@@ -681,6 +697,7 @@ pub fn routes() -> Router<AppState> {
         .nest("/nagios", nagios::routes())
         .nest("/status", status::routes())
         .nest("/views", views::routes())
+        .nest("/config-versions", versions::routes())
         .nest("/users", users::user_routes())
         .nest("/roles", users::role_routes())
         .nest("/permissions", users::permission_routes())

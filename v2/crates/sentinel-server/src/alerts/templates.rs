@@ -9,7 +9,7 @@ use sentinel_store::audit::{self, Actor, Change, ChangeAction, Origin};
 use sentinel_store::{Store, StoreError};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use sqlx::PgConnection;
+use sqlx::{Connection as _, PgConnection};
 use utoipa::ToSchema;
 
 use super::email::{self, Link, Parts};
@@ -211,9 +211,22 @@ pub async fn save(
     actor: &Actor,
     origin: &Origin,
 ) -> Result<(), TemplateError> {
+    let mut conn = store_.pool().acquire().await?;
+    save_in(&mut conn, key, channel_id, input, actor, origin).await
+}
+
+/// [`save`] on this connection, as part of its transaction if it has one.
+pub(crate) async fn save_in(
+    conn: &mut PgConnection,
+    key: &str,
+    channel_id: Option<i64>,
+    input: Option<&TemplateInput>,
+    actor: &Actor,
+    origin: &Origin,
+) -> Result<(), TemplateError> {
     event(key)?;
     let new = input.map(check).transpose()?;
-    let mut tx = store_.pool().begin().await?;
+    let mut tx = conn.begin().await?;
     let channel = match channel_id {
         None => None,
         Some(id) => Some(

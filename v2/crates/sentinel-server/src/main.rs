@@ -157,6 +157,7 @@ async fn main() -> anyhow::Result<()> {
         sentinel_server::heartbeat::spawn(settings.clone(), s.clone(), outbound);
         sentinel_server::health::spawn_sampler(store.clone(), s.clone(), push.ingest.clone());
     }
+    sentinel_server::versions::spawn(store.clone());
     let live = sentinel_server::live::Live::default();
     live.listen(&store);
     let state = AppState {

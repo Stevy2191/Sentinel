@@ -92,3 +92,106 @@ pub async fn link(
     .await?;
     Ok(())
 }
+
+/// Something Sentinel checks, with the name it has in Nagios.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Watched {
+    /// Host.
+    pub host_id: i64,
+    /// Its name.
+    pub host: String,
+    /// Service; `None` for the host's own check.
+    pub service_id: Option<i64>,
+    /// Its name.
+    pub service: Option<String>,
+    /// What Nagios calls the host.
+    pub nagios_host: String,
+    /// What Nagios calls the service.
+    pub nagios_service: Option<String>,
+    /// In Sentinel since (Unix seconds).
+    pub since: i64,
+}
+
+/// Everything Sentinel checks. What did not come from Nagios has its own
+/// name as the Nagios one.
+pub async fn watched(conn: &mut PgConnection) -> Result<Vec<Watched>, StoreError> {
+    Ok(sqlx::query_as!(
+        Watched,
+        r#"SELECT h.id AS "host_id!", h.name AS "host!", NULL::bigint AS service_id, NULL::text AS service,
+                  coalesce(l.nagios_host, h.name) AS "nagios_host!", NULL::text AS nagios_service,
+                  extract(epoch FROM h.created_at)::bigint AS "since!"
+           FROM hosts h LEFT JOIN nagios_links l ON l.host_id = h.id AND l.service_id IS NULL
+           WHERE h.check_mode NOT IN ('none', 'self')
+           UNION ALL
+           SELECT h.id, h.name, s.id, s.name, coalesce(l.nagios_host, h.name), coalesce(l.nagios_service, s.name),
+                  extract(epoch FROM s.created_at)::bigint
+           FROM services s JOIN hosts h ON h.id = s.host_id
+           LEFT JOIN nagios_links l ON l.service_id = s.id
+           WHERE s.kind <> 'self'"#
+    )
+    .fetch_all(conn)
+    .await?)
+}
+
+/// A problem of a check itself (not of a trigger). Times are Unix seconds.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Trouble {
+    /// Problem.
+    pub id: i64,
+    /// Host.
+    pub host_id: i64,
+    /// Service name; empty for the host.
+    pub service: String,
+    /// Severity shown.
+    pub severity: String,
+    /// What the check said.
+    pub output: String,
+    /// From.
+    pub from: i64,
+    /// Until.
+    pub to: Option<i64>,
+    /// People were told.
+    pub told: bool,
+    /// It was in downtime.
+    pub downtime: bool,
+}
+
+/// Problems between two times (Unix seconds).
+pub async fn troubles(conn: &mut PgConnection, from: i64, to: i64) -> Result<Vec<Trouble>, StoreError> {
+    Ok(sqlx::query_as!(
+        Trouble,
+        r#"SELECT id, host_id, service, shown_severity AS "severity!", output,
+                  extract(epoch FROM opened_at)::bigint AS "from!",
+                  extract(epoch FROM closed_at)::bigint AS "to",
+                  announced AS told, downtime_id IS NOT NULL AS "downtime!"
+           FROM problems
+           WHERE trigger = '' AND opened_at <= to_timestamp($2::bigint)
+             AND (closed_at IS NULL OR closed_at >= to_timestamp($1::bigint))
+           ORDER BY opened_at, id"#,
+        from,
+        to
+    )
+    .fetch_all(conn)
+    .await?)
+}
+
+/// Times hosts were paused: (host, from, until), Unix seconds.
+pub async fn pauses(
+    conn: &mut PgConnection,
+    from: i64,
+    to: i64,
+) -> Result<Vec<(i64, i64, Option<i64>)>, StoreError> {
+    Ok(sqlx::query!(
+        r#"SELECT host_id, extract(epoch FROM started_at)::bigint AS "from!",
+                  extract(epoch FROM ended_at)::bigint AS "to"
+           FROM host_pauses
+           WHERE started_at <= to_timestamp($2::bigint) AND (ended_at IS NULL OR ended_at >= to_timestamp($1::bigint))"#,
+        from,
+        to
+    )
+    .fetch_all(conn)
+    .await?
+    .into_iter()
+    .map(|r| (r.host_id, r.from, r.to))
+    .collect())
+}

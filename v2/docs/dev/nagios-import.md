@@ -1,6 +1,7 @@
 # Nagios import
 
-Bringing over a Nagios setup (phase 2, G1). For people: `help/moving-from-nagios.md`.
+Bringing over a Nagios setup (phase 2, G1) and running both side by side
+(G2). For people: `help/moving-from-nagios.md`.
 
 ## The parts
 
@@ -10,8 +11,10 @@ Bringing over a Nagios setup (phase 2, G1). For people: `help/moving-from-nagios
 | `nagios/checks.rs` | What one check becomes: a kind with its settings, something that waits, or a reason. Pure |
 | `nagios/plan.rs` | The whole import from the files, the choices and what is here already. Pure |
 | `nagios/import.rs` | Loads what is here, and does the plan in one transaction |
-| `api/nagios.rs` | `POST /api/v2/nagios/preview` and `/import` |
-| `web/src/pages/NagiosImport.tsx`, `web/src/nagios/` | The page |
+| `sentinel-nagios`, `log.rs` | Outages in `nagios.log`, and the times it covers. Pure |
+| `nagios/compare.rs` | Those beside Sentinel's problems (G2) |
+| `api/nagios.rs` | `POST /api/v2/nagios/preview`, `/import` and `/compare` |
+| `web/src/pages/NagiosImport.tsx`, `NagiosCompare.tsx`, `web/src/nagios/` | The pages |
 
 ## Look, then do
 
@@ -54,3 +57,25 @@ When Sentinel learns something new, map its plugins in `named` in
 `--help`), and add the plugin to the table in the help article. The settings
 go through the same `check_params` as a check made by hand; if they do not
 pass, the import says why instead of failing.
+
+## Side by side
+
+`log::read` turns hard states into outages. `compare` lays them beside
+`problems` with an empty `trigger` (triggers have no equal in Nagios),
+through `nagios_links`, or by name where there is no link.
+
+- Two outages are the same when they overlap or come within 15 minutes of
+  each other (`SLACK`): Nagios's begins at the last retry, and the two check
+  at different moments. One can match several, as when Nagios saw it come
+  and go.
+- **An outage only one side has counts only when both were watching.** That
+  leaves out times no log file covers (two hours of silence, `SILENCE`;
+  Nagios writes every hour), Nagios being stopped, the time before the host
+  or service was in Sentinel, and pauses. The 15 minutes at either end of
+  such a time are not judged.
+- What the log never names is not compared: Nagios does not check it.
+- Sentinel being off is not known here, so it shows as only Nagios.
+
+The browser sends only the lines that matter and one in half an hour
+(`slimLog`), so months of log fit in a request. Keep its list of lines in
+step with `line` in `log.rs`.

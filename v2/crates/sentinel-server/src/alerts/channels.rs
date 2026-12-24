@@ -13,7 +13,7 @@ use sentinel_store::audit::{self, Actor, Change, ChangeAction, Origin};
 use sentinel_store::{Store, StoreError};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
-use sqlx::PgConnection;
+use sqlx::{Connection as _, PgConnection};
 use utoipa::ToSchema;
 
 use super::actions::{self, Uses};
@@ -536,7 +536,21 @@ pub async fn save(
     actor: &Actor,
     origin: &Origin,
 ) -> Result<ChannelDetail, ChannelError> {
-    let mut tx = store_.pool().begin().await?;
+    let mut conn = store_.pool().acquire().await?;
+    save_in(&mut conn, settings, mailer, id, input, actor, origin).await
+}
+
+/// [`save`] on this connection, as part of its transaction if it has one.
+pub(crate) async fn save_in(
+    conn: &mut PgConnection,
+    settings: &Settings,
+    mailer: &Mailer,
+    id: Option<i64>,
+    input: &ChannelInput,
+    actor: &Actor,
+    origin: &Origin,
+) -> Result<ChannelDetail, ChannelError> {
+    let mut tx = conn.begin().await?;
     // Actions check that their channels exist.
     store::lock_actions(&mut tx).await?;
     let was = match id {
@@ -684,7 +698,19 @@ pub async fn delete(
     actor: &Actor,
     origin: &Origin,
 ) -> Result<(), ChannelError> {
-    let mut tx = store_.pool().begin().await?;
+    let mut conn = store_.pool().acquire().await?;
+    delete_in(&mut conn, settings, id, actor, origin).await
+}
+
+/// [`delete`] on this connection, as part of its transaction if it has one.
+pub(crate) async fn delete_in(
+    conn: &mut PgConnection,
+    settings: &Settings,
+    id: i64,
+    actor: &Actor,
+    origin: &Origin,
+) -> Result<(), ChannelError> {
+    let mut tx = conn.begin().await?;
     store::lock_actions(&mut tx).await?;
     let c = find(&mut tx, id).await?;
     if c.built_in.is_some() {

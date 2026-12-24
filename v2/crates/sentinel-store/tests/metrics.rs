@@ -190,6 +190,10 @@ const NO_RETENTION: &[(&str, &str)] = &[
         "one small row per deleted host that had problems; problems are kept",
     ),
     ("host_settings", "configuration"),
+    (
+        "config_versions",
+        "a year (config_versions::purge), but the newest 50 stay",
+    ),
     ("help_articles", "configuration"),
     ("help_images", "removed when no article shows them"),
     ("services", "configuration"),
