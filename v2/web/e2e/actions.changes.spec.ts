@@ -69,3 +69,35 @@ test('an action is tried on a problem of the past', async ({ page }) => {
   await dialog.getByRole('button', { name: 'Another problem' }).click()
   await expect(dialog.getByLabel('Search problems')).toBeVisible()
 })
+
+test('every kind of condition finds what it is about', async ({ page }) => {
+  await page.goto('/alerting/actions')
+  await page.getByRole('button', { name: '+ Action' }).click()
+  const form = page.getByRole('form', { name: 'New action' })
+  const a = form.getByRole('listitem', { name: 'Condition A' })
+  const choose = async (kind: string, button: string, panel: string) => {
+    await a.getByLabel('What').selectOption(kind)
+    await a.getByRole('button', { name: button }).click()
+    return page.getByRole('dialog', { name: panel })
+  }
+  // The server searches hosts, and refuses to give too many at once.
+  const hosts = await choose('Host', 'Choose hosts', 'Hosts')
+  await hosts.getByLabel('Search hosts').fill('sql')
+  await hosts.getByRole('button', { name: 'sql-01' }).click()
+  await expect(hosts.getByRole('button', { name: 'Remove sql-01' })).toBeVisible()
+  await hosts.getByLabel('Search hosts').fill('core-sw')
+  await hosts.getByRole('button', { name: 'core-sw-01' }).click()
+  await page.keyboard.press('Escape')
+  await expect(a.getByRole('button', { name: 'sql-01, core-sw-01' })).toBeVisible()
+
+  const folders = await choose('Folder or site', 'Choose folders', 'Folders and sites')
+  await folders.getByLabel('Search folders and sites').fill('ann')
+  await expect(folders.getByRole('list', { name: 'Found' }).getByRole('button').first()).toBeVisible()
+  await page.keyboard.press('Escape')
+  const groups = await choose('Host group', 'Choose host groups', 'Host groups')
+  await expect(groups.getByRole('list', { name: 'Found' })).toBeVisible()
+  await expect(groups.getByText(/Could not search/)).toBeHidden()
+  await page.keyboard.press('Escape')
+  await a.getByLabel('What').selectOption('Time')
+  await expect(a.getByLabel('Time period').getByRole('option')).not.toHaveCount(1)
+})

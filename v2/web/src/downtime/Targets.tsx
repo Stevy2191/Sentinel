@@ -20,7 +20,7 @@ export function Targets({ value, onChange }: { value: Target[]; onChange: (value
   const [text, setText] = useState('')
   const settled = useSettled(text)
   const asked = kind === 'host' || kind === 'service'
-  const found = useFound(kind === 'service' ? 'services' : 'hosts', settled, FEW + MOST, asked)
+  const found = useFound(kind === 'service' ? 'services' : 'hosts', settled, value.length, asked)
   const folders = useFolders()
   const tags = useTagGroups()
   const groups = useHostGroups()
