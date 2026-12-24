@@ -164,7 +164,7 @@ article, loading, empty and error states, and a browser test.
 
 | ID | Task | Needs | Status |
 | --- | --- | --- | --- |
-| A0 | Copy the page designs from the canvas into `v2/docs/mockups/phase-3/`, names scrubbed; draw the ones that do not exist yet (see "Page designs") and show those to the owner before they are built | none | todo |
+| A0 | Copy the page designs from the canvas into `v2/docs/mockups/phase-3/`, names scrubbed; draw the ones that do not exist yet (see "Page designs") and show those to the owner before they are built | none | in progress (copies done; new designs next) |
 | A1 | Second SNMP spike, on the current `async-snmp`: agents that refuse a whole GET over one value, engine-ID discovery and time window errors, contexts, a dead device's true timeout, 500 devices at once from one socket pool; then against the owner's homelab gear | none | todo |
 | A2 | Test devices: the simulator in CI, v1's recordings carried over, and a tool that records a real device and scrubs it (names, addresses, MACs, serials, descriptions, communities) with a check in CI that refuses private data | none | todo |
 | A3 | LibreNMS device definitions: write down the license finding (see "LibreNMS definitions" below), then a one-time converter from their YAML to our profile format for the vendors we ship | C1 | todo |
@@ -300,12 +300,25 @@ model names that do not say the model, UniFi port numbering.
 
 ## Page designs for this phase
 
-A0 copies the locked designs from the owner's canvas: Host detail, Interface
-detail, All data, Credentials, Custom SNMP checks, Browse tree, Device
-profiles, Add device, Site detail, Firewall failover, On-call. As before,
-they show things from later phases (flows, events, config backup, firmware
-advisories, map): leave those out without leaving holes. Explanatory lines in
-a design are notes for the builder, not text for the page.
+The locked designs, with sample names, are renders in `v2/docs/mockups/phase-3/`:
+
+| Page | Render | Task |
+| --- | --- | --- |
+| Add host, "A network device" | [add-device.png](../mockups/phase-3/add-device.png) | H2 |
+| Host page | [host-detail.png](../mockups/phase-3/host-detail.png) | H3, H5 |
+| Port page | [interface-detail.png](../mockups/phase-3/interface-detail.png) | H4 |
+| All data | [host-all-data.png](../mockups/phase-3/host-all-data.png) | H6 |
+| Credentials | [credentials.png](../mockups/phase-3/credentials.png) | H1 |
+| Device profiles | [device-profiles.png](../mockups/phase-3/device-profiles.png) | H9 |
+| Custom SNMP checks, and the full tree | [custom-snmp.png](../mockups/phase-3/custom-snmp.png), [snmp-tree.png](../mockups/phase-3/snmp-tree.png) | H10 |
+| Site | [site-detail.png](../mockups/phase-3/site-detail.png) | H11 |
+| Firewall failover | [problem-ha-failover.png](../mockups/phase-2/problem-ha-failover.png) (phase 2) | H11 |
+| On-call | [on-call.png](../mockups/phase-2/on-call.png) (phase 2) | H12 |
+
+As before, they show things from later phases (flows, events, config backup,
+firmware advisories, map): leave those out without leaving holes. Explanatory
+lines in a design are notes for the builder, not text for the page. The menu
+and the frame are as the app has them now, not as drawn.
 
 The owner's changes since those designs win over them: Add host starts with
 "What do you want to monitor?", a page shows only what fits the kind of host,
