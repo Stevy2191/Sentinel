@@ -8,6 +8,13 @@ Sentinel says only that the sign-in failed, so nobody can find out which
 accounts exist. A lockout lasts 15 minutes. See
 [Local accounts and passwords](local-accounts.md).
 
+After 30 failed sign-ins from one address within 10 minutes, whichever
+accounts they were for, Sentinel refuses more from that address for a few
+minutes and says how long to wait. People who are already signed in are not
+affected. If this happens to everyone at once behind a reverse proxy, the
+proxy is probably missing from `SENTINEL_TRUSTED_PROXIES`, so all sign-ins
+seem to come from it; see [Running behind a reverse proxy](reverse-proxy.md).
+
 After the password, Sentinel asks for the second step you set up: a code
 from your authenticator app, or a passkey (**Use a passkey**). A recovery
 code (**Use a recovery code**) works too. You have 10 minutes; after that, start with the

@@ -15,6 +15,7 @@ use sentinel_store::mfa;
 use sentinel_store::passkeys as store;
 use sentinel_store::users::{self, User};
 use serde_json::{Value, json};
+use sqlx::PgConnection;
 use webauthn_rs::prelude::{
     DiscoverableAuthentication, Passkey, PasskeyAuthentication, PasskeyRegistration, PublicKeyCredential,
     RegisterPublicKeyCredential, Url, Webauthn, WebauthnBuilder,
@@ -140,9 +141,12 @@ impl Accounts {
             .collect())
     }
 
-    async fn stored_passkeys(&self, user_id: i64) -> Result<Vec<(i64, Passkey)>, PasskeyError> {
-        let mut conn = self.store.pool().acquire().await.map_err(StoreError::from)?;
-        store::list(&mut conn, user_id)
+    async fn stored_passkeys(
+        &self,
+        conn: &mut PgConnection,
+        user_id: i64,
+    ) -> Result<Vec<(i64, Passkey)>, PasskeyError> {
+        store::list(conn, user_id)
             .await?
             .into_iter()
             .map(|r| Ok((r.id, from_json::<Passkey>(r.credential)?)))
@@ -161,7 +165,7 @@ impl Accounts {
         let uuid = store::webauthn_id(&mut conn, user.id)
             .await?
             .ok_or(PasskeyError::NotFound)?;
-        let existing = self.stored_passkeys(user.id).await?;
+        let existing = self.stored_passkeys(&mut conn, user.id).await?;
         let exclude = existing.iter().map(|(_, p)| p.cred_id().clone()).collect();
         let display = if user.display_name.is_empty() {
             &user.username
@@ -298,8 +302,9 @@ impl Accounts {
         origin: &Url,
     ) -> Result<(String, Value), PasskeyError> {
         let webauthn = webauthn(origin)?;
+        let mut conn = self.store.pool().acquire().await.map_err(StoreError::from)?;
         let keys: Vec<Passkey> = self
-            .stored_passkeys(user.id)
+            .stored_passkeys(&mut conn, user.id)
             .await?
             .into_iter()
             .map(|(_, p)| p)
@@ -311,7 +316,6 @@ impl Accounts {
             .start_passkey_authentication(&keys)
             .map_err(|e| PasskeyError::NotAvailable(format!("Passkeys cannot be used here ({e}).")))?;
         let id = ceremony_id()?;
-        let mut conn = self.store.pool().acquire().await.map_err(StoreError::from)?;
         store::save_ceremony(
             &mut conn,
             &id,
@@ -337,8 +341,7 @@ impl Accounts {
         let actor = Actor::user(user.id, &user.username);
         let mut conn = self.store.pool().acquire().await.map_err(StoreError::from)?;
         if let Some(seconds) = users::locked_for_seconds(&mut conn, user.id).await? {
-            self.audit_passkey(&actor, origin, Outcome::Denied, "auth.mfa", "locked")
-                .await?;
+            audit_passkey(&mut conn, &actor, origin, Outcome::Denied, "auth.mfa", "locked").await?;
             return Ok(MfaCheck::Locked(seconds));
         }
         let verified = match store::take_ceremony(&mut conn, ceremony, "verify").await? {
@@ -353,22 +356,28 @@ impl Accounts {
         let Some(result) = verified else {
             let count =
                 users::record_mfa_failure(&mut conn, user.id, LOCK_AFTER_MFA_FAILURES, LOCK_SECONDS).await?;
-            self.audit_passkey(&actor, origin, Outcome::Failure, "auth.mfa", "not_verified")
-                .await?;
+            audit_passkey(
+                &mut conn,
+                &actor,
+                origin,
+                Outcome::Failure,
+                "auth.mfa",
+                "not_verified",
+            )
+            .await?;
             return Ok(match count.locked_for_seconds {
                 Some(s) => MfaCheck::Locked(s),
                 None => MfaCheck::Failed,
             });
         };
-        for (id, mut key) in self.stored_passkeys(user.id).await? {
+        for (id, mut key) in self.stored_passkeys(&mut conn, user.id).await? {
             if let Some(changed) = key.update_credential(&result) {
                 let updated = if changed { Some(to_json(&key)?) } else { None };
                 store::record_use(&mut conn, id, updated.as_ref()).await?;
             }
         }
         users::record_mfa_success(&mut conn, user.id).await?;
-        self.audit_passkey(&actor, origin, Outcome::Success, "auth.mfa", "ok")
-            .await?;
+        audit_passkey(&mut conn, &actor, origin, Outcome::Success, "auth.mfa", "ok").await?;
         Ok(MfaCheck::Ok)
     }
 
@@ -416,7 +425,8 @@ impl Accounts {
             name: "(passkey)".to_owned(),
         };
         let Some((_, state)) = store::take_ceremony(&mut conn, ceremony, "sign_in").await? else {
-            self.audit_passkey(
+            audit_passkey(
+                &mut conn,
                 &unknown,
                 origin,
                 Outcome::Failure,
@@ -435,7 +445,8 @@ impl Accounts {
             Err(_) => (None, Vec::new()),
         };
         let Some(user) = user else {
-            self.audit_passkey(
+            audit_passkey(
+                &mut conn,
                 &unknown,
                 origin,
                 Outcome::Failure,
@@ -446,7 +457,7 @@ impl Accounts {
             return Ok(PasswordSignIn::Failed);
         };
         let actor = Actor::user(user.id, &user.username);
-        let stored = self.stored_passkeys(user.id).await?;
+        let stored = self.stored_passkeys(&mut conn, user.id).await?;
         let matched = stored
             .into_iter()
             .find(|(_, p)| AsRef::<[u8]>::as_ref(p.cred_id()) == cred_id.as_slice());
@@ -457,7 +468,8 @@ impl Accounts {
                 .map(|result| (id, key, result))
         });
         let Some((key_id, mut key, result)) = verified else {
-            self.audit_passkey(
+            audit_passkey(
+                &mut conn,
                 &actor,
                 origin,
                 Outcome::Failure,
@@ -468,12 +480,20 @@ impl Accounts {
             return Ok(PasswordSignIn::Failed);
         };
         if let Some(seconds) = users::locked_for_seconds(&mut conn, user.id).await? {
-            self.audit_passkey(&actor, origin, Outcome::Denied, "auth.passkey_sign_in", "locked")
-                .await?;
+            audit_passkey(
+                &mut conn,
+                &actor,
+                origin,
+                Outcome::Denied,
+                "auth.passkey_sign_in",
+                "locked",
+            )
+            .await?;
             return Ok(PasswordSignIn::Locked(seconds));
         }
         if user.disabled {
-            self.audit_passkey(
+            audit_passkey(
+                &mut conn,
                 &actor,
                 origin,
                 Outcome::Denied,
@@ -487,34 +507,41 @@ impl Accounts {
         let updated = if changed { Some(to_json(&key)?) } else { None };
         store::record_use(&mut conn, key_id, updated.as_ref()).await?;
         users::record_sign_in(&mut conn, user.id).await?;
-        self.audit_passkey(&actor, origin, Outcome::Success, "auth.passkey_sign_in", "ok")
-            .await?;
+        audit_passkey(
+            &mut conn,
+            &actor,
+            origin,
+            Outcome::Success,
+            "auth.passkey_sign_in",
+            "ok",
+        )
+        .await?;
         Ok(PasswordSignIn::Ok(user))
     }
+}
 
-    async fn audit_passkey(
-        &self,
-        actor: &Actor,
-        origin: &Origin,
-        outcome: Outcome,
-        action: &str,
-        reason: &str,
-    ) -> Result<(), StoreError> {
-        let target = actor.id.map(|id| id.to_string());
-        self.store
-            .audit(
-                actor,
-                origin,
-                &AuditEvent {
-                    action,
-                    outcome,
-                    target: target.as_deref().map(|id| ("user", id)),
-                    detail: json!({ "method": "passkey", "reason": reason }),
-                },
-            )
-            .await?;
-        Ok(())
-    }
+async fn audit_passkey(
+    conn: &mut PgConnection,
+    actor: &Actor,
+    origin: &Origin,
+    outcome: Outcome,
+    action: &str,
+    reason: &str,
+) -> Result<(), StoreError> {
+    let target = actor.id.map(|id| id.to_string());
+    audit::audit(
+        conn,
+        actor,
+        origin,
+        &AuditEvent {
+            action,
+            outcome,
+            target: target.as_deref().map(|id| ("user", id)),
+            detail: json!({ "method": "passkey", "reason": reason }),
+        },
+    )
+    .await?;
+    Ok(())
 }
 
 #[cfg(test)]

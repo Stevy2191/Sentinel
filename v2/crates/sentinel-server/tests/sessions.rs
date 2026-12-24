@@ -12,6 +12,7 @@ use axum::http::{HeaderMap, Request, StatusCode, header};
 use axum::routing::get;
 use http_body_util::BodyExt;
 use secrecy::SecretString;
+use sentinel_server::accounts::address_limit::FAILURES;
 use sentinel_server::accounts::breach::BreachChecker;
 use sentinel_server::accounts::password::Hasher;
 use sentinel_server::accounts::{Accounts, NewAccount};
@@ -632,5 +633,63 @@ async fn preferences_are_kept_per_user_and_checked() -> Result<()> {
         .execute(state.store.pool())
         .await?;
     assert_eq!(prefs(&mine).await?["theme"], Value::Null);
+    Ok(())
+}
+
+#[tokio::test]
+async fn an_address_that_keeps_failing_is_refused_for_a_while() -> Result<()> {
+    let Some(db) = TestDb::migrated().await? else {
+        return Ok(());
+    };
+    let state = state(&db)?;
+    add_user(&state, "noc", false).await?;
+
+    let try_from = async |peer: &str, name: &str, password: &str| {
+        call(
+            app(state.clone()),
+            peer,
+            post(
+                "/api/v2/auth/sign-in",
+                None,
+                &json!({"username": name, "password": password}),
+            )?,
+        )
+        .await
+    };
+    // Many names from one address: no account ever locks.
+    let spray = (0..FAILURES).map(|i| {
+        try_from(
+            "203.0.113.5:40000",
+            if i % 2 == 0 { "nobody" } else { "noone" },
+            PASSWORD,
+        )
+    });
+    for r in futures_util::future::join_all(spray).await {
+        assert_eq!(r?.code(), "invalid_credentials");
+    }
+    for _ in 0..3 {
+        // Even the right password: nothing is checked any more.
+        let r = try_from("203.0.113.5:40001", "noc", PASSWORD).await?;
+        assert_eq!(
+            (r.status, r.code()),
+            (StatusCode::TOO_MANY_REQUESTS, "rate_limited")
+        );
+        let wait: u64 = r.headers[header::RETRY_AFTER].to_str()?.parse()?;
+        assert!((1..=601).contains(&wait), "{wait}");
+        assert_eq!(
+            r.body["error"]["message"],
+            "Too many failed sign-ins from this address. Try again in 10 min."
+        );
+    }
+    // Another address is not affected.
+    let r = try_from("203.0.113.6:40000", "noc", PASSWORD).await?;
+    assert_eq!(r.status, StatusCode::OK);
+    // One entry for the whole flood.
+    let blocked: Vec<String> =
+        sqlx::query_scalar("SELECT host(source_ip) FROM audit_log WHERE action = 'auth.address_blocked'")
+            .fetch_all(db.store.pool())
+            .await?;
+    assert_eq!(blocked, ["203.0.113.5"]);
+    db.drop_db().await?;
     Ok(())
 }

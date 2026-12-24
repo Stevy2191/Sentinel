@@ -30,6 +30,25 @@ User-facing: `v2/help/local-accounts.md`.
   composition rules (NIST SP 800-63B).
 - Passwords travel as `SecretString` and are never logged or audited.
 
+## The per-address limit (`address_limit.rs`)
+
+30 failed sign-ins from one address within 10 minutes, and more from it get
+429 with `Retry-After`, before any hashing. This stops one address from
+trying many accounts, and a flood of sign-ins from filling the hashing
+lanes (threat model, findings 4 and 5).
+
+- Password and passkey sign-in both go through `auth::limited_sign_in`. A
+  new way to sign in must too.
+- An attempt counts from the moment it begins and is taken back when it
+  works (`Attempt::forgive`), so tries sent all at once cannot overshoot.
+  Signing in never clears other failures from the address.
+- An IPv6 /64 counts as one address. Counts live in memory: a restart
+  clears them, and at most 10,000 addresses are kept.
+- The first refusal writes `auth.address_blocked`; the rest of a flood
+  does not fill the audit log.
+- The address is `ClientInfo::ip`. Behind a proxy that is not in
+  `SENTINEL_TRUSTED_PROXIES`, everyone shares the proxy's address.
+
 ## Sign-in (`Accounts::check_password`)
 
 1. Unknown or malformed user names run a dummy verification (same time as

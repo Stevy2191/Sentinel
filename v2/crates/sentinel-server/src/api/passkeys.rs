@@ -19,13 +19,13 @@ use webauthn_rs::prelude::{PublicKeyCredential, RegisterPublicKeyCredential, Url
 
 use super::auth::{
     CurrentUser, LOCKED_CODE, MfaPending, RecentMfa, STEP_UP_SECONDS, SessionView, Stage, UserView,
-    field_error, finish_sign_in, load_session, start_session,
+    field_error, finish_sign_in, limited_sign_in, load_session, start_session,
 };
 use super::security::{ClientInfo, normalize_origin};
 use super::{ApiError, ApiJson, AppState};
+use crate::accounts::AccountError;
 use crate::accounts::mfa::MfaCheck;
 use crate::accounts::passkeys::{NewPasskey, PasskeyError, PasskeyInfo};
-use crate::accounts::{AccountError, PasswordSignIn};
 use crate::settings::SettingDef;
 
 /// The passkey routes (merged into `/api/v2/auth`).
@@ -425,6 +425,7 @@ pub async fn sign_in_start(
         (status = 200, description = "Signed in; a cookie is set", body = SessionView),
         (status = 401, description = "Unknown passkey, did not verify, or locked (`invalid_credentials`)", body = super::ErrorBody),
         (status = 403, description = "The account is disabled (`account_disabled`)", body = super::ErrorBody),
+        (status = 429, description = "Too many failed sign-ins from this address (`rate_limited`, with `Retry-After`)", body = super::ErrorBody),
     )
 )]
 pub async fn sign_in_finish(
@@ -434,16 +435,15 @@ pub async fn sign_in_finish(
     ApiJson(body): ApiJson<PasskeyFinishRequest>,
 ) -> Result<Response, ApiError> {
     let origin = rp_origin(&state, &client).await?;
-    let user = match state
-        .accounts
-        .passkey_sign_in_finish(&body.ceremony, &body.credential, &origin, &client.audit_origin())
-        .await
-        .map_err(passkey_error)?
-    {
-        PasswordSignIn::Ok(user) => user,
-        PasswordSignIn::Failed | PasswordSignIn::Locked(_) => return Err(ApiError::InvalidCredentials),
-        PasswordSignIn::Disabled => return Err(ApiError::AccountDisabled),
-    };
+    let from = client.audit_origin();
+    let user = limited_sign_in(&state, &from, async {
+        state
+            .accounts
+            .passkey_sign_in_finish(&body.ceremony, &body.credential, &origin, &from)
+            .await
+            .map_err(passkey_error)
+    })
+    .await?;
     let agent = headers.get(USER_AGENT).and_then(|v| v.to_str().ok());
     let cookie = start_session(&state, &user, &client, agent, Stage::Full).await?;
     let mut res = Json(SessionView { user: (&user).into() }).into_response();

@@ -5,6 +5,7 @@
 //! audited; failed sign-ins included. Developer notes:
 //! `v2/docs/dev/accounts.md`; user-facing: `v2/help/local-accounts.md`.
 
+pub mod address_limit;
 pub mod breach;
 pub mod links;
 pub mod mfa;
@@ -21,6 +22,7 @@ use serde_json::json;
 
 use crate::mail::{Email, MailError, Mailer};
 use crate::settings::{SettingDef, Settings};
+use address_limit::{AddressLimit, Attempt, Blocked, FAILURES, WINDOW};
 use breach::{BreachChecker, BreachStatus};
 use password::{HashError, Hasher, PasswordProblem, local_problems};
 
@@ -131,6 +133,7 @@ pub struct Accounts {
     hasher: Hasher,
     breach: BreachChecker,
     mailer: Mailer,
+    addresses: AddressLimit,
 }
 
 impl Accounts {
@@ -147,6 +150,7 @@ impl Accounts {
             hasher,
             breach,
             mailer: Mailer::default(),
+            addresses: AddressLimit::default(),
         }
     }
 
@@ -160,6 +164,29 @@ impl Accounts {
     pub fn with_mailer(mut self, mailer: Mailer) -> Self {
         self.mailer = mailer;
         self
+    }
+
+    /// Starts a sign-in from the client's address, before anything
+    /// expensive: refused after too many failures from it. The first
+    /// refusal is audited. Call [`Attempt::forgive`] when the sign-in
+    /// works.
+    pub async fn begin_sign_in(&self, origin: &Origin) -> Result<Result<Attempt, Blocked>, StoreError> {
+        let begun = self.addresses.begin(origin.ip);
+        if begun.as_ref().is_err_and(|b| b.first) {
+            self.store
+                .audit(
+                    &Actor::system("sign-in"),
+                    origin,
+                    &AuditEvent {
+                        action: "auth.address_blocked",
+                        outcome: Outcome::Denied,
+                        target: None,
+                        detail: json!({ "failures": FAILURES, "minutes": WINDOW.as_secs() / 60 }),
+                    },
+                )
+                .await?;
+        }
+        Ok(begun)
     }
 
     async fn online_check(&self) -> bool {
@@ -302,9 +329,11 @@ impl Accounts {
         origin: &Origin,
     ) -> Result<PasswordSignIn, AccountError> {
         let username = username.trim();
-        let mut conn = self.store.pool().acquire().await.map_err(StoreError::from)?;
+        let connect = async || self.store.pool().acquire().await.map_err(StoreError::from);
+        // No connection is kept while hashing or while another is taken for
+        // the audit log: a flood of sign-ins would use up the pool.
         let record = if valid_username(username) {
-            users::sign_in_record(&mut conn, username).await?
+            users::sign_in_record(&mut *connect().await?, username).await?
         } else {
             None
         };
@@ -339,8 +368,13 @@ impl Accounts {
         let stored = record.password_hash.unwrap_or_default();
         let verified = self.hasher.verify(password, &stored).await?;
         if !verified.ok {
-            let count =
-                users::record_password_failure(&mut conn, user.id, LOCK_AFTER_FAILURES, LOCK_SECONDS).await?;
+            let count = users::record_password_failure(
+                &mut *connect().await?,
+                user.id,
+                LOCK_AFTER_FAILURES,
+                LOCK_SECONDS,
+            )
+            .await?;
             self.audit_sign_in(&actor, origin, Outcome::Failure, "wrong_password", json!({}))
                 .await?;
             if let Some(seconds) = count.locked_for_seconds {
@@ -366,9 +400,9 @@ impl Accounts {
         }
         if verified.needs_rehash {
             let new = self.hasher.hash(password).await?;
-            users::upgrade_password_hash(&mut conn, user.id, &stored, &new).await?;
+            users::upgrade_password_hash(&mut *connect().await?, user.id, &stored, &new).await?;
         }
-        users::record_sign_in(&mut conn, user.id).await?;
+        users::record_sign_in(&mut *connect().await?, user.id).await?;
         self.audit_sign_in(&actor, origin, Outcome::Success, "password", json!({}))
             .await?;
         Ok(PasswordSignIn::Ok(user))
