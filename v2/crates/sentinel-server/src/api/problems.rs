@@ -306,7 +306,8 @@ pub struct ProblemEvent {
     pub at: String,
     /// `opened`, `severity`, `closed`, `acknowledged`, `unacknowledged`,
     /// `comment`, `suppressed`, `unsuppressed`, `ticket`, `symptom` (another
-    /// problem causes it) or `cause_over`.
+    /// problem causes it), `cause_over`, `alert` (people were told) or
+    /// `alert_failed`.
     pub kind: String,
     /// Who; null for Sentinel itself.
     pub by: Option<String>,
@@ -314,7 +315,10 @@ pub struct ProblemEvent {
     pub text: String,
     /// More, by kind: `{from, to}` for `severity`, `{until}` for
     /// `suppressed`, `{ticket, url}` for `ticket`, `{problem, host}` for
-    /// `symptom` and `cause_over`.
+    /// `symptom` and `cause_over`; `{action, step, times, last_at, people:
+    /// [{name, channels}], reason}` for `alert` (`reason`: why nobody;
+    /// `recovery` instead of a step when it was over); `{person, channel,
+    /// error}` for `alert_failed`.
     #[schema(value_type = Object)]
     pub detail: Value,
 }
@@ -518,7 +522,8 @@ pub async fn csv(
 }
 
 /// One problem in the caller's scope.
-async fn one(conn: &mut PgConnection, caller: &Caller, id: i64) -> Result<Row, ApiError> {
+/// A problem this person may see.
+pub(super) async fn one(conn: &mut PgConnection, caller: &Caller, id: i64) -> Result<Row, ApiError> {
     let scope = folders(&caller.access.scope);
     let f = Filter {
         scope: scope.as_deref(),

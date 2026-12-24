@@ -35,6 +35,7 @@ const SERVER_SETTINGS: Record<string, string> = {
   'retention.metrics_5m_days': 'Days to keep 5-minute averages',
   'retention.metrics_1h_days': 'Days to keep hourly averages',
   'retention.state_history_days': 'Days to keep state changes',
+  'retention.delivery_log_days': 'Days to keep sent messages',
   'scheduler.concurrency_icmp': 'Pings at once',
   'scheduler.concurrency_tcp': 'Port checks at once',
   'scheduler.concurrency_http': 'Website checks at once',

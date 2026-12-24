@@ -13,6 +13,8 @@ use serde_json::{Value, json};
 use sqlx::PgConnection;
 use utoipa::ToSchema;
 
+use crate::alerts::actions::{self, Uses};
+
 /// Most people in one group.
 const MAX_MEMBERS: usize = 1_000;
 
@@ -188,6 +190,9 @@ pub async fn save(
 pub async fn delete(store_: &Store, id: i64, actor: &Actor, origin: &Origin) -> Result<(), UserGroupError> {
     let mut tx = store_.pool().begin().await?;
     let was = one(&mut tx, id).await?;
+    if actions::using(&mut tx, &Uses::UserGroup(id)).await?.is_some() {
+        return Err(UserGroupError::InUse);
+    }
     store::delete(&mut tx, id).await.map_err(|e| {
         if e.foreign_key_violation() {
             UserGroupError::InUse

@@ -1,0 +1,136 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT id, built_in, name, enabled, conditions, combine, steps, recovery, updates,\n                  extract(epoch FROM active_since)::BIGINT AS \"active_since!\",\n                  (SELECT count(*) FROM alert_escalations e\n                   WHERE e.action_id = a.id AND e.ended_at IS NULL) AS \"running!\"\n           FROM alert_actions a ORDER BY built_in IS NULL, lower(name)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "alert_actions",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "built_in",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "alert_actions",
+            "name": "built_in"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "alert_actions",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "enabled",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "alert_actions",
+            "name": "enabled"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "conditions",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "alert_actions",
+            "name": "conditions"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "combine",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "alert_actions",
+            "name": "combine"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "steps",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "alert_actions",
+            "name": "steps"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "recovery",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "alert_actions",
+            "name": "recovery"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "updates",
+        "type_info": "TextArray",
+        "origin": {
+          "Table": {
+            "table": "alert_actions",
+            "name": "updates"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "active_since!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 10,
+        "name": "running!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false,
+      true,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      null,
+      null
+    ]
+  },
+  "hash": "682faa24e29c124689355fabc7c885d9489c67d8a1d710fecaef31cdc28f9a35"
+}
