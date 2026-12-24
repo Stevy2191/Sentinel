@@ -683,6 +683,14 @@ impl Roles {
         Ok(now)
     }
 
+    /// Refuses unless the caller could have given this user the access they
+    /// have now. For what is kept elsewhere but acts for a person, such as
+    /// where their alerts go.
+    pub async fn may_change(&self, caller: &Access, user_id: i64) -> Result<(), RoleError> {
+        let mut conn = self.store.pool().acquire().await?;
+        Self::check_may_change(&mut conn, caller, user_id).await.map(drop)
+    }
+
     /// Makes a local account with a first password, which its owner must
     /// change at the first sign-in.
     pub async fn create_user(

@@ -8,6 +8,7 @@ import type { Severity } from '../host/host'
 import { useTimePeriods } from '../settings/time-periods'
 import { Button, Checkbox, Modal, Select, TextInput } from '../ui'
 import { CHANNEL_KINDS } from './channels'
+import { useStepUp } from '../auth/step-up'
 import { andUp, mediaPath, type Channel, type Media } from './media'
 
 /** A new way to reach someone, or changes to one. */
@@ -21,6 +22,7 @@ export function MediaDialog({ media, channels, user, onClose }: { media?: Media;
   const [period, setPeriod] = useState<number | null>(media?.time_period_id ?? null)
   const [enabled, setEnabled] = useState(media?.enabled ?? true)
   const path = mediaPath(user)
+  const guard = useStepUp()
   const done = async () => {
     await client.invalidateQueries({ queryKey: ['media'] })
     onClose()
@@ -28,11 +30,11 @@ export function MediaDialog({ media, channels, user, onClose }: { media?: Media;
   const save = useMutation({
     mutationFn: () => {
       const body = { channel_id: channel, address: address.trim() || null, min_severity: severity, time_period_id: period, enabled }
-      return media ? api('PUT', `${path}/${media.id}`, body) : api('POST', path, body)
+      return guard(() => (media ? api('PUT', `${path}/${media.id}`, body) : api('POST', path, body)))
     },
     onSuccess: done,
   })
-  const remove = useMutation({ mutationFn: () => api('DELETE', `${path}/${media?.id}`), onSuccess: done })
+  const remove = useMutation({ mutationFn: () => guard(() => api('DELETE', `${path}/${media?.id}`)), onSuccess: done })
   const chosen = channels.find((c) => c.id === channel)
   const email = chosen?.kind === 'email'
   const error = (field: string) => fieldError(save.error, field)

@@ -46,7 +46,7 @@ pub fn permission_routes() -> Router<AppState> {
     Router::new().route("/", get(permissions))
 }
 
-fn role_error(e: RoleError) -> ApiError {
+pub(super) fn role_error(e: RoleError) -> ApiError {
     match e {
         RoleError::NotFound(_) => ApiError::NotFound(e.to_string()),
         RoleError::Invalid(field, msg) => field_error(field, &msg),
@@ -85,7 +85,7 @@ fn may_read(caller: &Caller) -> Result<(), ApiError> {
 }
 
 /// Changes need `users.manage` and a recent second step.
-fn may_change(caller: &Caller) -> Result<(), ApiError> {
+pub(super) fn may_change(caller: &Caller) -> Result<(), ApiError> {
     caller.require(Permission::UsersManage)?;
     caller.require_recent_mfa()
 }

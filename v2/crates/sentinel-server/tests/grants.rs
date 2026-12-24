@@ -468,3 +468,99 @@ async fn user_managers_give_only_grants_they_hold() -> Result<()> {
     }
     Ok(())
 }
+
+/// Whoever reads somebody's alerts sees what they may see, and can
+/// acknowledge in their name.
+#[tokio::test]
+async fn user_managers_cannot_redirect_the_alerts_of_someone_above_them() -> Result<()> {
+    let Some(db) = TestDb::migrated().await? else {
+        return Ok(());
+    };
+    let (state, _) = state(&db).await?;
+    let (noc_id, mut noc) = admin(&state).await?;
+    let role = noc
+        .id(
+            "POST",
+            "/api/v2/roles",
+            json!({"name": "Desk lead", "permissions": ["users.manage"]}),
+        )
+        .await?;
+    let lead = account(&state, "lead").await?;
+    let junior = account(&state, "junior").await?;
+    noc.send(
+        "PUT",
+        &format!("/api/v2/users/{lead}/access"),
+        Some(json!({"role_ids": [role]})),
+    )
+    .await?;
+    let mut l = sign_in(&state, "lead").await?;
+    let email = l.send("GET", "/api/v2/alert-channels", None).await?.body[0]["id"].clone();
+    let media = json!({"channel_id": email, "address": "lead@example.org", "min_severity": "warning"});
+    let theirs = noc.id("POST", "/api/v2/media", media.clone()).await?;
+    let of = |user: i64| format!("/api/v2/users/{user}/media");
+    for (method, path, body) in [
+        ("POST", of(noc_id), Some(media.clone())),
+        ("PUT", format!("{}/{theirs}", of(noc_id)), Some(media.clone())),
+        ("DELETE", format!("{}/{theirs}", of(noc_id)), None),
+        ("POST", format!("{}/{theirs}/test", of(noc_id)), None),
+    ] {
+        let r = l.send(method, &path, body).await?;
+        assert_eq!(r.status, StatusCode::FORBIDDEN, "{method} {path}: {}", r.body);
+    }
+    let r = l.send("POST", &of(junior), Some(media.clone())).await?;
+    assert_eq!(r.status, StatusCode::CREATED, "{}", r.body);
+    // Like changing the account, it needs a recent second step.
+    sqlx::query("UPDATE sessions SET mfa_at = now() - interval '1 day'")
+        .execute(state.store.pool())
+        .await?;
+    let r = l.send("POST", &of(junior), Some(media)).await?;
+    assert_eq!(r.status, StatusCode::FORBIDDEN, "{}", r.body);
+    Ok(())
+}
+
+/// What shows or changes every site at once is not for someone who is
+/// limited to one, whatever their role allows.
+#[tokio::test]
+async fn people_limited_to_a_site_stay_out_of_what_covers_all() -> Result<()> {
+    let Some(db) = TestDb::migrated().await? else {
+        return Ok(());
+    };
+    let (state, _) = state(&db).await?;
+    let (_, mut noc) = admin(&state).await?;
+    let (hq, ..) = sites(&mut noc).await?;
+    let role = noc
+        .id(
+            "POST",
+            "/api/v2/roles",
+            json!({"name": "Site lead", "permissions": ["inventory.edit", "settings.manage", "users.manage"]}),
+        )
+        .await?;
+    let lead = account(&state, "lead").await?;
+    let access = format!("/api/v2/users/{lead}/access");
+    let all = [
+        ("GET", "/api/v2/config-versions"),
+        ("GET", "/api/v2/config-versions/1/document"),
+        ("POST", "/api/v2/config-versions/1/preview"),
+        ("POST", "/api/v2/nagios/compare"),
+        ("GET", "/api/v2/alert-actions"),
+    ];
+    for (scope, refused) in [(json!([hq]), true), (json!([]), false)] {
+        let r = noc
+            .send("PUT", &access, Some(json!({"role_ids": [role], "scope": scope})))
+            .await?;
+        assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+        let mut l = sign_in(&state, "lead").await?;
+        for (method, path) in all {
+            let r = l
+                .send(method, path, (method == "POST").then(|| json!({})))
+                .await?;
+            assert_eq!(
+                r.status == StatusCode::FORBIDDEN,
+                refused,
+                "{method} {path}: {}",
+                r.body
+            );
+        }
+    }
+    Ok(())
+}

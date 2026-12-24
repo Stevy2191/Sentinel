@@ -37,7 +37,8 @@ fn failed(e: ImportError) -> ApiError {
 }
 
 fn allowed(caller: &Caller) -> Result<(), ApiError> {
-    caller.require_everywhere(Permission::InventoryEdit)?;
+    // The comparison names hosts of every site.
+    caller.require_all_sites(Permission::InventoryEdit)?;
     caller.require(Permission::UsersManage)?;
     caller.require(Permission::SettingsManage)
 }

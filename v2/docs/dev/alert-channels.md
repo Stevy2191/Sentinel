@@ -115,6 +115,9 @@ media, and whether its settings alone say where messages go.
   the audit log without secrets.
 - `deliver::send_due` reads the channels once per batch and picks the
   sender. `Retry::After` can only make the wait longer.
+- `media::test_refused`: a test each half minute, and 30 a day per person,
+  since anyone can enter a number and texts cost money. Changing somebody
+  else's media takes what changing their account takes (`may_change_media`).
 - `address` is where messages to the channel itself go. Actions can only name
   a channel that has one or needs none.
 

@@ -1261,14 +1261,16 @@ pub async fn note_failure(
 }
 
 /// Seconds since a person last asked for a test message.
-pub async fn last_test(conn: &mut PgConnection, user_id: i64) -> Result<Option<i64>, StoreError> {
-    Ok(sqlx::query_scalar!(
-        r#"SELECT extract(epoch FROM now() - max(created_at))::BIGINT FROM notifications
-           WHERE kind = 'test' AND user_id = $1"#,
+pub async fn tests(conn: &mut PgConnection, user_id: i64) -> Result<(Option<i64>, i64), StoreError> {
+    let row = sqlx::query!(
+        r#"SELECT extract(epoch FROM now() - max(created_at))::BIGINT AS last, count(*) AS "today!"
+           FROM notifications
+           WHERE kind = 'test' AND user_id = $1 AND created_at > now() - interval '1 day'"#,
         user_id
     )
     .fetch_one(&mut *conn)
-    .await?)
+    .await?;
+    Ok((row.last, row.today))
 }
 
 /// One page of the delivery log, newest first, and how many match.

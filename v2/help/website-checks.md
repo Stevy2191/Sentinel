@@ -90,6 +90,9 @@ again, not even to administrators: the check only shows which ones are
 set. To change one, enter the new value; to remove one, clear it. The
 change history records that a secret was set or removed, never its value.
 
+A saved password or token stays with the server you entered it for. When
+you change the address to another server, enter it again.
+
 Sign-in only works over `https://`, so a password never crosses the
 network in clear text. When a redirect leads to another site, the sign-in
 is not sent there.

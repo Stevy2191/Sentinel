@@ -122,6 +122,7 @@ Every macro listed in [Alerts](alerts.md) works here too.
 ## Test it
 
 Send a test after each change, also while the channel is still turned off.
+You can send one every half minute, and 30 a day.
 The [delivery log](alerts.md#delivery-log) shows what the other side
 answered.
 

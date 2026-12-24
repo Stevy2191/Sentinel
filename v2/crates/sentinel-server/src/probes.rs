@@ -823,6 +823,13 @@ impl HttpParams {
         Some(format!("https://{host}{}", self.url))
     }
 
+    /// Which server the address is on (`https://portal.example.org`);
+    /// `None`: the host's own.
+    pub fn server(&self) -> Option<String> {
+        let url = reqwest::Url::parse(&self.url).ok()?;
+        Some(url.origin().ascii_serialization())
+    }
+
     fn request(&self, url: String, limit: Duration) -> HttpRequest {
         HttpRequest {
             url,
