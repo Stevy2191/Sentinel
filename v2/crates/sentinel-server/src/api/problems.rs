@@ -25,6 +25,7 @@ use crate::access::Permission;
 use crate::csv::Csv;
 use crate::help::ServiceRunbook;
 use crate::problems::{ActionRequest, ActionResult, ProblemError};
+use crate::tickets::TicketState;
 
 const DEFAULT_LIMIT: i64 = 50;
 const MAX_LIMIT: i64 = 500;
@@ -39,6 +40,7 @@ pub fn routes() -> Router<AppState> {
         .route("/{id}", get(read))
         .route("/{id}/events", get(events))
         .route("/{id}/symptoms", get(symptoms))
+        .route("/{id}/ticket", get(ticket))
         .route("/{id}/runbook", get(runbook))
 }
 
@@ -615,6 +617,27 @@ pub async fn events(
             })
             .collect(),
     ))
+}
+
+/// The ticket that Sentinel opened for a problem, as the service desk had it
+/// a few minutes ago at most, and whether Sentinel could open one.
+#[utoipa::path(
+    get, path = "/api/v2/problems/{id}/ticket", tag = "problems",
+    params(("id" = i64, Path, description = "Problem id")),
+    responses(
+        (status = 200, description = "The ticket", body = TicketState),
+        (status = 404, description = "No such problem", body = super::ErrorBody),
+    )
+)]
+pub async fn ticket(
+    State(state): State<AppState>,
+    caller: Caller,
+    Path(id): Path<i64>,
+) -> Result<Json<TicketState>, ApiError> {
+    let mut conn = state.store.pool().acquire().await.map_err(ApiError::internal)?;
+    one(&mut conn, &caller, id).await?;
+    let ticket = crate::tickets::of_problem(&mut conn, id).await;
+    ticket.map(Json).map_err(ApiError::internal)
 }
 
 /// What a problem causes: open problems on hosts that are down or cut off

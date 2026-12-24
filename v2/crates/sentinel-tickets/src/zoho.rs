@@ -16,7 +16,7 @@ use serde::Deserialize;
 use serde_json::{Map, Value, json};
 use tokio::sync::Mutex;
 
-use crate::{Choice, NewTicket, State, Ticket};
+use crate::{Choice, Comment, NewTicket, State, Ticket};
 
 const NAME: &str = "Zoho Desk";
 /// What the Self Client's code must allow.
@@ -366,6 +366,9 @@ impl ZohoDesk {
             id("assignee", a)?;
             body["assigneeId"] = json!(a);
         }
+        if let Some(c) = &new.route.category {
+            body["category"] = json!(c);
+        }
         let v = self.request(Method::POST, &["tickets"], &[], Some(&body)).await?;
         ticket(&v).ok_or_else(|| SendError {
             maybe_done: true,
@@ -402,13 +405,46 @@ impl ZohoDesk {
             .collect())
     }
 
+    /// Checks that Zoho still lets Sentinel in; quick while the access token
+    /// is good.
+    pub async fn check(&self) -> Result<(), SendError> {
+        self.token(None).await.map(drop)
+    }
+
     /// Reads a ticket.
     pub async fn get(&self, ticket_id: &str) -> Result<Ticket, SendError> {
+        Ok(self.read(ticket_id).await?.0)
+    }
+
+    /// Reads a ticket, and what is written in its Resolution field.
+    pub async fn read(&self, ticket_id: &str) -> Result<(Ticket, String), SendError> {
         id("ticket", ticket_id)?;
         let v = self
-            .request(Method::GET, &["tickets", ticket_id], &[], None)
+            .request(
+                Method::GET,
+                &["tickets", ticket_id],
+                &[("include", "assignee")],
+                None,
+            )
             .await?;
-        ticket(&v).ok_or_else(unexpected)
+        let resolution = v.get("resolution").and_then(Value::as_str).unwrap_or_default();
+        Ok((ticket(&v).ok_or_else(unexpected)?, plain(resolution)))
+    }
+
+    /// The newest comments of a ticket, at most 100, oldest first.
+    pub async fn comments(&self, ticket_id: &str) -> Result<Vec<Comment>, SendError> {
+        id("ticket", ticket_id)?;
+        let query = [
+            ("sortBy", "-commentedTime"),
+            ("include", "plainText"),
+            ("limit", "100"),
+        ];
+        let v = self
+            .request(Method::GET, &["tickets", ticket_id, "comments"], &query, None)
+            .await?;
+        let mut all: Vec<Comment> = rows(&v).filter_map(comment).collect();
+        all.reverse();
+        Ok(all)
     }
 
     /// Adds an internal comment, which the contact doesn't see.
@@ -676,8 +712,71 @@ fn ticket(v: &Value) -> Option<Ticket> {
         subject: text("subject").unwrap_or_default(),
         status,
         state,
-        assignee: v.get("assigneeId").and_then(text_id),
+        assignee: v.get("assignee").and_then(person),
+        resolved: text("resolution").is_some_and(|r| !plain(&r).is_empty()),
+        comments: v
+            .get("commentCount")
+            .and_then(|n| n.as_i64().or_else(|| n.as_str()?.parse().ok())),
     })
+}
+
+/// The name of a person in an answer.
+fn person(v: &Value) -> Option<String> {
+    let part = |k| v.get(k).and_then(Value::as_str).unwrap_or_default().trim();
+    let whole = format!("{} {}", part("firstName"), part("lastName"));
+    [part("name"), whole.trim(), part("email")]
+        .into_iter()
+        .find(|n| !n.is_empty())
+        .map(str::to_owned)
+}
+
+fn comment(v: &Value) -> Option<Comment> {
+    let content = v.get("content")?.as_str()?;
+    let html = v.get("contentType").and_then(Value::as_str) != Some("plainText");
+    let text = match v.get("plainText").and_then(Value::as_str) {
+        Some(t) if !t.trim().is_empty() => t.trim().to_owned(),
+        _ if html => plain(content),
+        _ => content.trim().to_owned(),
+    };
+    Some(Comment {
+        id: text_id(v.get("id")?)?,
+        author: v.get("commenter").and_then(person).unwrap_or_default(),
+        text,
+    })
+}
+
+/// The text of a piece of Zoho's HTML. It is only shown as text, so this
+/// need not be exact, and what is left of a strange tag does no harm.
+fn plain(html: &str) -> String {
+    let mut out = String::new();
+    let mut rest = html;
+    while let Some((before, after)) = rest.split_once('<') {
+        out.push_str(before);
+        let Some((tag, next)) = after.split_once('>') else {
+            rest = "";
+            break;
+        };
+        let name = tag
+            .trim_start_matches('/')
+            .split(|c: char| !c.is_ascii_alphanumeric())
+            .next()
+            .unwrap_or_default()
+            .to_ascii_lowercase();
+        let ends = matches!(name.as_str(), "div" | "p" | "li" | "tr") && tag.starts_with('/');
+        if (name == "br" || ends) && !out.is_empty() {
+            out.push('\n');
+        }
+        rest = next;
+    }
+    out.push_str(rest);
+    out.replace("&nbsp;", " ")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&quot;", "\"")
+        .replace("&#39;", "'")
+        .replace("&amp;", "&")
+        .trim()
+        .to_owned()
 }
 
 fn priority(s: Severity) -> &'static str {
@@ -754,6 +853,28 @@ mod tests {
     }
 
     #[test]
+    fn text_comes_out_of_html() {
+        assert_eq!(
+            plain("<div>New <b>power</b> supply</div><div>&lt;2 A&gt;&nbsp;&amp; ok<br></div>"),
+            "New power supply\n<2 A> & ok"
+        );
+        assert_eq!(plain("<div><br></div>"), "");
+        assert_eq!(plain("a <broken"), "a");
+        let c = comment(
+            &json!({"id": "5", "content": "<div>Hi</div>", "contentType": "html",
+            "commenter": {"firstName": "Dana", "lastName": "Lee"}}),
+        );
+        assert_eq!(
+            c,
+            Some(Comment {
+                id: "5".to_owned(),
+                author: "Dana Lee".to_owned(),
+                text: "Hi".to_owned()
+            })
+        );
+    }
+
+    #[test]
     fn subjects_are_one_short_line() {
         assert_eq!(subject(" a\n b "), "a b");
         let s = subject(&"é".repeat(300));
@@ -774,6 +895,8 @@ mod tests {
                 status: "Waiting".to_owned(),
                 state: State::OnHold,
                 assignee: None,
+                resolved: false,
+                comments: None,
             })
         );
         assert_eq!(ticket(&json!({ "id": "../x" })), None);

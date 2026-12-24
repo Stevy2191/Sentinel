@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE tickets SET checked_at = now()\n         WHERE id = (SELECT t.id FROM tickets t\n                     WHERE t.desk_id = $1 AND t.state IN ('open', 'on_hold') AND t.remote_id IS NOT NULL\n                       AND t.checked_at <= now() - make_interval(secs => $2)\n                       AND NOT EXISTS (SELECT 1 FROM ticket_jobs j WHERE j.ticket_id = t.id)\n                     ORDER BY t.checked_at LIMIT 1)\n         RETURNING id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "tickets",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Float8"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "943ad6aaa52a6db0edcf952d69441e4e0aa4a553957cb14596445e60b9c374c5"
+}

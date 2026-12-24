@@ -92,6 +92,9 @@ every host.
 | `alert_templates` | Texts administrators changed ([alerts.md](alerts.md#what-a-message-says)) | Standard texts are in the code |
 | `alert_updates` | Events people may still have to hear of | A queue, emptied every few seconds |
 | `notifications`, `delivery_attempts` | The outbox and the delivery log | Names are copies; no foreign keys, so it outlives hosts and people |
+| `ticket_desks` | The service desk: its sign-in (sealed), rules and last error ([ticketing.md](ticketing.md)) | At most one per kind |
+| `tickets`, `ticket_problems` | Tickets that Sentinel opened, and the problems each is about | `problems.ticket` is what people see, also when they entered it |
+| `ticket_jobs`, `ticket_comments` | What the desk still has to hear; which of its comments were read | The database itself queues events, except those from the desk |
 | `webhooks`, `webhook_deliveries` | Other systems that get events, and their outbox and log in one ([webhooks.md](webhooks.md)) | The database itself queues events, in the transaction that makes them |
 
 ### Metrics

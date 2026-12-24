@@ -14,6 +14,7 @@ sentinel-nagios.workspace = true
 sentinel-notify.workspace = true
 sentinel-state.workspace = true
 sentinel-probes.workspace = true
+sentinel-tickets.workspace = true
 aes-gcm.workspace = true
 ammonia.workspace = true
 argon2.workspace = true

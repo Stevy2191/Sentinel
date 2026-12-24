@@ -9,7 +9,8 @@ webhook has no conditions, waits for nobody, and gets events during a
 downtime too.
 
 There is no page for webhooks yet. They are set up through the
-[API](api.md); you need the **Manage settings** permission.
+[API](api.md); you need the **Manage settings** permission and access to
+every site.
 
 ## Make one
 

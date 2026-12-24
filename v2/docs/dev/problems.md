@@ -17,7 +17,7 @@ never writes:
 | `own_severity` | Severity set by hand. `shown_severity` (generated) is it, or else the check's; lists and alerts use `shown_severity` |
 | `acked_*`, `ack_sticky`, `ack_stops_escalation` | Who has it. Sticky lasts until it closes |
 | `suppressed_until` | Nobody is told until then |
-| `ticket`, `ticket_url` | The service desk's |
+| `ticket`, `ticket_url` | The service desk's: entered by a person, or by Sentinel for a ticket of its own ([ticketing.md](ticketing.md)) |
 | `closed_by*` | Closed by hand by; NULL = recovered |
 
 `problems::state_changed` runs after `update` when the check's state (not

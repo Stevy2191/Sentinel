@@ -6,7 +6,9 @@ import { useChannels } from '../alerts/media'
 import { TestChannel } from '../alerts/TestChannel'
 import { PageHeader } from '../app/PageHeader'
 import { ErrorState } from '../feedback/ErrorState'
+import { deskState, useDesk } from '../tickets/desk'
 import { buttonClass } from '../ui'
+import { Chip } from '../ui/Chip'
 
 const CHANNELS = '/config/integrations/channels'
 
@@ -63,6 +65,28 @@ export function Integrations() {
           </table>
         </section>
       )}
+      <ServiceDesk />
     </div>
+  )
+}
+
+function ServiceDesk() {
+  const desk = useDesk()
+  if (desk.isError && !desk.data) return <ErrorState error={desk.error} what="the service desk" onRetry={() => void desk.refetch()} />
+  const state = desk.data && deskState(desk.data)
+  return (
+    <section aria-labelledby="service-desk" className="flex flex-wrap items-center gap-3 rounded-xl border border-line bg-surface px-5 py-4 text-sm">
+      <h2 id="service-desk" className="flex-1 text-lg font-semibold">
+        Tickets: Zoho Desk
+      </h2>
+      {state && (
+        <Chip kind={state.kind}>
+          {state.icon} {state.word}
+        </Chip>
+      )}
+      <Link to="/config/integrations/zoho-desk" className={buttonClass('secondary')}>
+        {desk.data?.connected ? 'Settings' : 'Set up'}
+      </Link>
+    </section>
   )
 }

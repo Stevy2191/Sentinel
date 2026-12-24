@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT t.id FROM problems p\n         JOIN problems q ON q.host_id = p.host_id AND q.service = p.service AND q.trigger = p.trigger AND q.id < p.id\n         JOIN ticket_problems l ON l.problem_id = q.id\n         JOIN tickets t ON t.id = l.ticket_id\n         WHERE p.id = $1 AND (t.state IN ('new', 'open', 'on_hold')\n               OR (t.state = 'closed' AND t.closed_at > now() - make_interval(hours => $2)))\n         ORDER BY q.id DESC LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "tickets",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int4"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "011c6c5cfda17d3f922ee7c6b2e1dbe96e7ae13c4b17447cf15a75f9b5ad5172"
+}

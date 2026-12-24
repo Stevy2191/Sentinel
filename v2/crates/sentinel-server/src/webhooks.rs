@@ -586,7 +586,7 @@ async fn body(
 // Sending
 
 /// Seconds until the next try after this many.
-fn wait(attempts: i32, retry: Retry) -> Option<i32> {
+pub(crate) fn wait(attempts: i32, retry: Retry) -> Option<i32> {
     let i = usize::try_from(attempts.max(1) - 1).unwrap_or(0);
     let wait = RETRY_AFTER[i.min(RETRY_AFTER.len() - 1)];
     match retry {
@@ -597,7 +597,7 @@ fn wait(attempts: i32, retry: Retry) -> Option<i32> {
 }
 
 /// Nobody there, or too busy: the next one would fail in the same way.
-fn is_away(e: &SendError) -> bool {
+pub(crate) fn is_away(e: &SendError) -> bool {
     e.retry != Retry::No && matches!(e.status, None | Some(429 | 502..=504))
 }
 

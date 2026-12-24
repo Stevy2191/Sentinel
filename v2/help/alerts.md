@@ -126,6 +126,8 @@ person, or a channel such as Teams, some time after the problem began, once or r
 | 1 | at once, every 30 minutes | Network team |
 | 2 | after 60 minutes | the IT Director |
 
+A step can also open a ticket in [Zoho Desk](zoho-desk.md).
+
 Acknowledging a problem stops the steps, unless a step says to go on.
 
 A new or changed action looks at problems from then on, so a change never

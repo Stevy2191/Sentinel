@@ -8,12 +8,13 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use sentinel_store::audit::{self, Actor, AuditEvent, Origin, Outcome};
 use sentinel_store::problems::{self, Target};
-use sentinel_store::{Store, StoreError, triggers};
+use sentinel_store::{Store, StoreError, tickets, triggers};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use utoipa::ToSchema;
 
 use crate::access::{Access, Permission};
+use crate::tickets::Started;
 
 /// The most problems in one request.
 pub const MAX_AT_ONCE: usize = 500;
@@ -38,7 +39,12 @@ pub enum Action {
     /// Give it back.
     Unacknowledge,
     /// Only the note.
-    Comment,
+    Comment {
+        /// It says what fixed the problem. A ticket that waits for that
+        /// closes.
+        #[serde(default)]
+        fixed: bool,
+    },
     /// Close it by hand; only where its trigger allows that.
     Close,
     /// Give it another severity, until the check's own state changes. Needs
@@ -63,6 +69,8 @@ pub enum Action {
         #[serde(default)]
         url: String,
     },
+    /// Opens a ticket at the service desk; only while there is none.
+    OpenTicket,
 }
 
 fn yes() -> bool {
@@ -132,18 +140,19 @@ impl Action {
         match self {
             Self::Acknowledge { .. } => "acknowledge",
             Self::Unacknowledge => "unacknowledge",
-            Self::Comment => "comment",
+            Self::Comment { .. } => "comment",
             Self::Close => "close",
             Self::Severity { .. } => "severity",
             Self::Suppress { .. } => "suppress",
             Self::Unsuppress => "unsuppress",
             Self::Ticket { .. } => "ticket",
+            Self::OpenTicket => "open_ticket",
         }
     }
 
     /// Why it does not apply to this problem. Pure.
     fn refuse(&self, t: &Target) -> Option<&'static str> {
-        let afterwards = matches!(self, Self::Comment | Self::Ticket { .. });
+        let afterwards = matches!(self, Self::Comment { .. } | Self::Ticket { .. });
         if !t.open && !afterwards {
             return Some("It is already closed.");
         }
@@ -183,7 +192,7 @@ fn check(req: &ActionRequest, now: i64) -> Result<(String, Option<i64>), Problem
     }
     let mut until = None;
     match &req.action {
-        Action::Comment if note.is_empty() => wrong("note", "Write a comment."),
+        Action::Comment { .. } if note.is_empty() => wrong("note", "Write a comment."),
         Action::Severity { severity } => {
             if !sentinel_store::problem_list::SEVERITIES.contains(&severity.as_str()) {
                 wrong("severity", "Use information, warning, average, high or disaster.");
@@ -273,7 +282,10 @@ pub async fn act(
                 reason: reason.to_owned(),
             });
         } else if let Some(t) = found.get(&id) {
-            apply(&mut tx, t, &req.action, until, &note, actor).await?;
+            if let Some(reason) = apply(&mut tx, t, &req.action, until, &note, actor).await? {
+                out.skipped.push(Skipped { id, reason });
+                continue;
+            }
             out.changed.push(id);
         }
     }
@@ -339,7 +351,7 @@ async fn apply(
     until: Option<i64>,
     note: &str,
     actor: &Actor,
-) -> Result<(), StoreError> {
+) -> Result<Option<String>, StoreError> {
     let (kind, detail) = match action {
         Action::Acknowledge {
             sticky,
@@ -355,14 +367,14 @@ async fn apply(
             problems::unacknowledge(tx, t.id).await?;
             ("unacknowledged", json!({}))
         }
-        Action::Comment => ("comment", json!({})),
+        Action::Comment { fixed } => ("comment", if *fixed { json!({"fixed": true}) } else { json!({}) }),
         Action::Close => {
             // The database writes the timeline entry.
             problems::close_by_hand(tx, t.id, actor, note).await?;
             if let Some(trigger) = t.trigger_id {
                 triggers::dismiss(tx, trigger).await?;
             }
-            return Ok(());
+            return Ok(None);
         }
         Action::Severity { severity } => {
             problems::set_severity(tx, t.id, severity).await?;
@@ -379,11 +391,22 @@ async fn apply(
         Action::Ticket { ticket, url } => {
             let clean = |s: &str| Some(s.trim().to_owned()).filter(|s| !s.is_empty());
             let (ticket, url) = (clean(ticket), clean(url));
+            tickets::unlink(tx, t.id).await?;
             problems::set_ticket(tx, t.id, ticket.as_deref(), url.as_deref()).await?;
             ("ticket", json!({"ticket": ticket, "url": url}))
         }
+        Action::OpenTicket => {
+            // The timeline hears of it when the ticket is there.
+            match crate::tickets::start(tx, t.id).await? {
+                Started::Yes if note.is_empty() => return Ok(None),
+                Started::Yes => ("comment", json!({})),
+                Started::Has => return Ok(Some("It has a ticket already.".to_owned())),
+                Started::NotReady(why) => return Ok(Some(why)),
+            }
+        }
     };
-    problems::add_event(tx, t.id, kind, Some(actor), note, &detail).await
+    problems::add_event(tx, t.id, kind, Some(actor), note, &detail).await?;
+    Ok(None)
 }
 
 #[cfg(test)]
@@ -465,7 +488,7 @@ mod tests {
         assert!(Action::Close.refuse(&t).is_some());
         assert!(Action::Close.refuse(&own).is_none());
         assert!(Action::Unacknowledge.refuse(&t).is_some());
-        assert!(Action::Comment.refuse(&closed).is_none());
+        assert!(Action::Comment { fixed: false }.refuse(&closed).is_none());
         assert!(Action::Unsuppress.refuse(&closed).is_some());
         assert_eq!(about(&t), "core-sw-01 / Ping");
         assert_eq!(about(&own), "core-sw-01 / Slow");

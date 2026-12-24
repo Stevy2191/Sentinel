@@ -118,6 +118,22 @@ and physical access.
   paths too; the push Help article says to keep proxy logs as private as
   the URLs.
 
+### Service desk (Zoho Desk -> server, P2-D13)
+
+- The sign-in (client secret and refresh token) is sealed for `desk:zoho`;
+  the API shows only the client ID. Setting it up needs `settings.manage`
+  and MFA again, and is in the audit log without the secrets.
+- Nothing listens for Zoho: Sentinel asks. So there is no address to
+  attack, and no signature to check.
+- Comments and names from Zoho are untrusted: tags are stripped, control
+  characters dropped, lengths capped, and they are shown as text with
+  "(Zoho Desk)" after the name, so nobody can pass for a Sentinel account.
+- What devices say is escaped before it goes into a ticket.
+- Someone at the desk can say what fixed a problem and close its ticket.
+  They cannot acknowledge or close the problem.
+- The desk's agents see the hosts, addresses and comments of every problem
+  with a ticket, whatever their access in Sentinel.
+
 ### Secrets at rest and backups
 
 - The key file sits outside the database; a database dump alone does not

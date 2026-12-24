@@ -12,7 +12,7 @@ export interface ReplayEntry {
   at: string
   after_seconds: number
   /** `wait`: nobody is told, for a reason. */
-  kind: 'problem' | 'repeat' | 'recovery' | 'wait'
+  kind: 'problem' | 'repeat' | 'recovery' | 'ticket' | 'wait'
   step: number | null
   people: Array<{ name: string; channels: string[] }>
   reason: string | null

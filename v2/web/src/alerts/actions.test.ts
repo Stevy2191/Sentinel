@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { aboutText, newAction, newStep, span, stepsText, type Names } from './actions'
+import { aboutText, newAction, newStep, span, stepsText, ticketStep, type Names } from './actions'
 
 const n: Names = {
   folder: (id) => ({ 2: 'HQ', 3: 'Annex', 4: 'Data center' })[id],
@@ -24,6 +24,7 @@ describe('an action in words', () => {
   it('says who is told when', () => {
     const steps = [{ ...newStep(60), to: [{ kind: 'user' as const, id: 1 }], repeat_minutes: 120, repeat_times: 3 }, { ...newStep(), to: [{ kind: 'group' as const, id: 1 }], repeat_minutes: 30 }]
     expect(stepsText({ ...newAction(), steps }, n)).toBe('Network team at once, every 30 min; Alex Morgan after 1 h, every 2 h (3×)')
+    expect(stepsText({ ...newAction(), steps: [ticketStep(), ticketStep(15)] }, n)).toBe('A ticket at once; a ticket after 15 min')
     expect([span(45), span(1440), span(90)]).toEqual(['45 min', '1 d', '90 min'])
   })
 })

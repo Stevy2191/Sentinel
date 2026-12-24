@@ -13,7 +13,6 @@ use utoipa::IntoParams;
 use super::alerts::Queued;
 use super::auth::Caller;
 use super::{ApiError, ApiJson, AppState};
-use crate::access::Permission;
 use crate::alerts::channels::ChannelError;
 use crate::webhooks::{self, DeliveryView, WebhookInput, WebhookKey, WebhookView};
 
@@ -39,7 +38,7 @@ fn error(e: ChannelError) -> ApiError {
 }
 
 fn may_see(caller: &Caller) -> Result<(), ApiError> {
-    caller.require(Permission::SettingsManage)
+    super::alerts::may_manage(caller)
 }
 
 /// A webhook sends what happens everywhere to an address outside.

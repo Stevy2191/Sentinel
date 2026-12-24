@@ -44,6 +44,7 @@ pub mod tags;
 pub mod telling;
 #[doc(hidden)]
 pub mod testing;
+pub mod tickets;
 pub mod time_periods;
 pub mod triggers;
 pub mod user_groups;

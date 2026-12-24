@@ -103,7 +103,7 @@ export function useOpenCounts() {
 }
 
 /** What people do with problems; the names are the API's. */
-export type ProblemAction = 'acknowledge' | 'unacknowledge' | 'comment' | 'close' | 'severity' | 'suppress' | 'unsuppress' | 'ticket'
+export type ProblemAction = 'acknowledge' | 'unacknowledge' | 'comment' | 'close' | 'severity' | 'suppress' | 'unsuppress' | 'ticket' | 'open_ticket'
 
 export interface ActionResult {
   changed: number[]
@@ -146,6 +146,7 @@ const word = (severity: unknown) => SEVERITIES.find((s) => s.value === severity)
 
 /** Who was told, by which action, and how often so far. */
 function alertTitle(d: Record<string, unknown>): string {
+  if (d.ticket) return `No ticket was opened by ${String(d.action)}`
   const people = (Array.isArray(d.people) ? d.people : []) as Array<{ name: string; channels: string[] }>
   if (people.length === 0) return `Nobody was told by ${String(d.action)}`
   const who = people.map((p) => `${p.name} (${p.channels.join(', ')})`).join(', ')
@@ -168,7 +169,7 @@ export function eventTitle(e: ProblemEvent): string {
     case 'unacknowledged':
       return e.by ? `Acknowledgement taken back${by}` : 'Acknowledgement ended: the state changed'
     case 'comment':
-      return `Comment${by}`
+      return e.detail.fixed ? `What fixed it${by && `, ${by.trim()}`}` : `Comment${by}`
     case 'suppressed':
       return `Suppressed${by}`
     case 'unsuppressed':
@@ -178,6 +179,8 @@ export function eventTitle(e: ProblemEvent): string {
     case 'cause_over':
       return 'What caused it is over'
     case 'ticket':
+      if (e.detail.failed) return e.detail.ticket ? `Ticket ${String(e.detail.ticket)} could not be kept up to date` : 'A ticket could not be opened'
+      if (e.detail.closed) return `Ticket ${String(e.detail.ticket)} was closed at the service desk`
       return e.detail.ticket ? `Ticket ${String(e.detail.ticket)}${by}` : `Ticket removed${by}`
     case 'alert':
       return alertTitle(e.detail)

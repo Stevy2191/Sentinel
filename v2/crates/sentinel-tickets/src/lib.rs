@@ -31,6 +31,8 @@ pub struct Route {
     pub department: String,
     /// Id of the person, if one is chosen.
     pub assignee: Option<String>,
+    /// The desk's category, if one is chosen.
+    pub category: Option<String>,
 }
 
 /// What a ticket's status means, whatever the desk calls it.
@@ -59,8 +61,23 @@ pub struct Ticket {
     pub status: String,
     /// What that status means.
     pub state: State,
-    /// Id of the person it is assigned to.
+    /// Name of the person it is assigned to, if the desk told.
     pub assignee: Option<String>,
+    /// Something is written in its Resolution field.
+    pub resolved: bool,
+    /// How many comments it has, if the desk told.
+    pub comments: Option<i64>,
+}
+
+/// A comment on a ticket.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Comment {
+    /// Id for the desk's API.
+    pub id: String,
+    /// Who wrote it.
+    pub author: String,
+    /// Plain text.
+    pub text: String,
 }
 
 /// Something to choose from in the settings: a department or a person.

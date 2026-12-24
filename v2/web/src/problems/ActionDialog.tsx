@@ -17,6 +17,7 @@ const TEXTS: Record<ProblemAction, { title: string; about?: string; button: stri
   suppress: { title: 'Suppress', about: 'Hides it from the list and tells nobody until then.', button: 'Suppress', done: 'suppressed', note: 'Note' },
   unsuppress: { title: 'Stop suppressing', button: 'Stop suppressing', done: 'back in the list', note: 'Note' },
   ticket: { title: 'Ticket for', button: 'Save', done: 'updated', note: 'Note' },
+  open_ticket: { title: 'Open a ticket for', button: 'Open ticket', done: 'on its way to the service desk', note: 'Note' },
 }
 const NEEDS_NOTE: ProblemAction[] = ['comment', 'severity']
 
@@ -44,6 +45,7 @@ export function ActionDialog({ action, ids, problem, name, onClose, onDone }: Ac
   const [until, setUntil] = useState('')
   const [ticket, setTicket] = useState(problem?.ticket?.number ?? '')
   const [url, setUrl] = useState(problem?.ticket?.url ?? '')
+  const [fixed, setFixed] = useState(false)
   const text = TEXTS[action]
   const needsNote = NEEDS_NOTE.includes(action)
 
@@ -51,6 +53,8 @@ export function ActionDialog({ action, ids, problem, name, onClose, onDone }: Ac
     switch (action) {
       case 'acknowledge':
         return { sticky, stop_escalation: stop }
+      case 'comment':
+        return { fixed }
       case 'severity':
         return { severity }
       case 'suppress':
@@ -128,6 +132,7 @@ export function ActionDialog({ action, ids, problem, name, onClose, onDone }: Ac
             />
           )}
         </Field>
+        {action === 'comment' && <Checkbox label="This fixed it" checked={fixed} onChange={(e) => setFixed(e.target.checked)} />}
         {action === 'acknowledge' && (
           <>
             <Checkbox label="Until the problem is over" checked={sticky} onChange={(e) => setSticky(e.target.checked)} help="Otherwise only until its state changes, such as from warning to critical." />
