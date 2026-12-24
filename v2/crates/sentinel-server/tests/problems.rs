@@ -58,6 +58,7 @@ impl Client {
             checks: None,
             push,
             live: sentinel_server::live::Live::default(),
+            snmp: sentinel_snmp::Snmp::default(),
         };
         let pw = SecretString::from(PASSWORD);
         state

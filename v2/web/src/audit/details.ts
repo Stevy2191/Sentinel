@@ -316,6 +316,8 @@ export function notes(e: AuditEntry): string[] {
     case 'tags.group.create':
     case 'tags.group.update':
       return [`Choices: ${valueText(d.choices)}`, ...(d.hidden === true ? ['Hidden'] : [])]
+    case 'credential.test':
+      return [...(d.to ? [`To ${String(d.to)}`] : []), ...(d.error ? [String(d.error)] : [])]
     case 'tools.ping':
     case 'tools.traceroute':
       return d.to ? [`To ${String(d.to)}`] : []

@@ -60,6 +60,7 @@ impl Client {
             checks: None,
             push,
             live: sentinel_server::live::Live::default(),
+            snmp: sentinel_snmp::Snmp::default(),
         };
         let pw = SecretString::from(PASSWORD);
         state
@@ -616,10 +617,12 @@ async fn it_comes_back() -> Result<()> {
     assert_eq!(s["next"]["day"], day(from + DAY));
 
     // A change makes the coming ones again, but keeps what was skipped.
-    let mut other = daily(nas, from + 600, to + 600);
-    other["last_day"] = json!(day(from + 600 + 4 * DAY));
+    // Ten minutes earlier or later, on the same day.
+    let moved = if day(from + 600) == day(from) { 600 } else { -600 };
+    let mut other = daily(nas, from + moved, to + moved);
+    other["last_day"] = json!(day(from + moved + 4 * DAY));
     let s = c.ok("PUT", &path, Some(other.clone())).await?;
-    assert_eq!(s["next"]["starts_at"], rfc3339(from + 600 + DAY), "{s}");
+    assert_eq!(s["next"]["starts_at"], rfc3339(from + moved + DAY), "{s}");
     let after = made(&db).await?;
     assert_eq!(after.len(), 5, "{after:?}");
     assert_eq!(after[0], (day(from), true));

@@ -120,6 +120,7 @@ async fn state(db: &TestDb) -> Result<(AppState, Outbox)> {
             checks: None,
             push: sentinel_server::push::PushIntake::default(),
             live: sentinel_server::live::Live::default(),
+            snmp: sentinel_snmp::Snmp::default(),
         },
         outbox,
     ))

@@ -1,0 +1,21 @@
+[package]
+name = "sentinel-snmp"
+description = "Sentinel 2 SNMP reader: asks network devices, never changes them"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+async-snmp.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+anyhow.workspace = true
+sentinel-simdevice.workspace = true

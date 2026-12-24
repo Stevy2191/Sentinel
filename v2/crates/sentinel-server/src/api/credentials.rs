@@ -1,24 +1,35 @@
 //! Sign-ins for devices (phase 3, B1): `/api/v2/credentials`. Developer
 //! notes: `v2/docs/dev/credentials.md`.
 
+use std::net::SocketAddr;
+use std::time::Duration;
+
 use axum::extract::rejection::QueryRejection;
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
-use axum::routing::get;
+use axum::routing::{get, post};
 use axum::{Json, Router};
-use serde::Deserialize;
-use utoipa::IntoParams;
+use sentinel_snmp::Limits;
+use sentinel_store::audit::{AuditEvent, Outcome};
+use serde::{Deserialize, Serialize};
+use serde_json::json;
+use tokio::sync::Semaphore;
+use utoipa::{IntoParams, ToSchema};
 
 use super::auth::Caller;
 use super::{ApiError, ApiJson, AppState};
 use crate::access::Permission;
 use crate::credentials::{self, At, CredentialChoice, CredentialError, CredentialInput, CredentialView};
 
+/// Tries at once, for everyone together.
+static TRIES: Semaphore = Semaphore::const_new(4);
+
 /// Routes merged into `/api/v2`.
 pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/credentials", get(list).post(create))
         .route("/credentials/choices", get(choices))
+        .route("/credentials/test", post(test))
         .route("/credentials/{id}", get(read).put(update).delete(remove))
 }
 
@@ -193,4 +204,127 @@ pub async fn remove(
     .await
     .map_err(error)?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// What to try on which host.
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct TestInput {
+    /// The host. It must be in a place where the credential may be used.
+    pub host_id: i64,
+    /// A saved credential.
+    #[serde(default)]
+    pub credential_id: Option<i64>,
+    /// One that is not saved yet, or `credential_id` with changes: secrets
+    /// that are left out are the saved ones. Asks for a recent MFA code, as
+    /// saving does. It needs no name.
+    #[serde(default)]
+    pub credential: Option<CredentialInput>,
+}
+
+/// How a try went.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct TestReply {
+    /// The device accepted it.
+    pub ok: bool,
+    /// What happened, in words.
+    pub message: String,
+    /// The address that was asked.
+    pub address: String,
+    /// How long the answer took (ms).
+    pub time_ms: Option<f64>,
+    /// The name the device has set.
+    pub name: Option<String>,
+    /// What it says it is.
+    pub description: Option<String>,
+}
+
+/// Tries a credential on a host's device. It only reads who the device is.
+#[utoipa::path(post, path = "/api/v2/credentials/test", tag = "credentials", request_body = TestInput,
+    responses((status = 200, description = "How it went; `ok` says whether it worked", body = TestReply),
+              (status = 403, body = super::ErrorBody), (status = 404, body = super::ErrorBody),
+              (status = 409, description = "The host has no address, or its name was not found", body = super::ErrorBody),
+              (status = 422, body = super::ErrorBody),
+              (status = 503, description = "Too many tries at once", body = super::ErrorBody)))]
+pub async fn test(
+    State(state): State<AppState>,
+    caller: Caller,
+    ApiJson(body): ApiJson<TestInput>,
+) -> Result<Json<TestReply>, ApiError> {
+    may_see(&caller)?;
+    if body.credential.is_some() {
+        // The places in the request say where it goes.
+        caller.require_recent_mfa()?;
+    }
+    let _slot = TRIES.try_acquire().map_err(|_| {
+        ApiError::Unavailable("Other tests are still running. Try again in a few seconds.".to_owned())
+    })?;
+    let trial = {
+        let mut conn = state.store.pool().acquire().await.map_err(ApiError::internal)?;
+        credentials::trial(
+            &mut conn,
+            &state.settings,
+            body.host_id,
+            body.credential_id,
+            body.credential.as_ref(),
+        )
+        .await
+        .map_err(error)?
+    };
+    let address = sentinel_probes::resolve(&trial.to, Duration::from_secs(5))
+        .await
+        .map_err(|e| ApiError::Conflict(format!("{e}.")))?;
+    let to = SocketAddr::new(address, trial.port);
+    let got = state.snmp.hello(to, &trial.login, Limits::quick()).await;
+    let reply = match &got {
+        Ok(hello) => TestReply {
+            ok: true,
+            message: format!("{} accepts it.", trial.name),
+            address: to.to_string(),
+            time_ms: Some(sentinel_probes::millis(hello.time)),
+            name: hello.name.clone(),
+            description: hello.description.clone(),
+        },
+        Err(e) => TestReply {
+            ok: false,
+            message: e.to_string(),
+            address: to.to_string(),
+            time_ms: None,
+            name: None,
+            description: None,
+        },
+    };
+    let mut conn = state.store.pool().acquire().await.map_err(ApiError::internal)?;
+    if let (Some(id), None) = (body.credential_id, &body.credential) {
+        use sentinel_store::credentials as store;
+        match &got {
+            Ok(_) => store::worked(&mut conn, id, body.host_id).await,
+            Err(e) => store::failed(&mut conn, id, body.host_id, &e.to_string()).await,
+        }
+        .map_err(ApiError::internal)?;
+    }
+    state
+        .store
+        .audit(
+            &caller.actor(),
+            &caller.origin(),
+            &AuditEvent {
+                action: "credential.test",
+                outcome: if reply.ok {
+                    Outcome::Success
+                } else {
+                    Outcome::Failure
+                },
+                target: Some(("host", &body.host_id.to_string())),
+                detail: json!({
+                    "credential_id": body.credential_id,
+                    "saved": body.credential.is_none(),
+                    "to": reply.address,
+                    "error": got.err().map(|e| e.to_string()),
+                }),
+            },
+        )
+        .await
+        .map_err(ApiError::internal)?;
+    Ok(Json(reply))
 }

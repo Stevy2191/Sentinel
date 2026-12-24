@@ -238,6 +238,7 @@ impl World {
             checks: None,
             push: sentinel_server::push::PushIntake::default(),
             live: sentinel_server::live::Live::default(),
+            snmp: sentinel_snmp::Snmp::default(),
         };
         let w = Self { state, fake };
         for (key, value) in [

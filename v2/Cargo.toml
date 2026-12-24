@@ -18,6 +18,7 @@ sentinel-notify = { path = "crates/sentinel-notify" }
 sentinel-tickets = { path = "crates/sentinel-tickets" }
 sentinel-nagios = { path = "crates/sentinel-nagios" }
 sentinel-simdevice = { path = "crates/sentinel-simdevice" }
+sentinel-snmp = { path = "crates/sentinel-snmp" }
 anyhow = "1"
 # Before 1.0 every minor version breaks something: pinned, and upgraded on purpose.
 async-snmp = "=0.20.0"

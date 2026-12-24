@@ -103,6 +103,7 @@ const ACTIONS: Record<string, string> = {
   'tags.group.update': 'Changed tag group',
   'tags.group.delete': 'Deleted tag group',
   'tags.reset': 'Reset the built-in tags',
+  'credential.test': 'Tried a credential on',
   'tools.ping': 'Pinged',
   'tools.traceroute': 'Ran a traceroute',
   'problem.acknowledge': 'Acknowledged',
