@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE alert_escalations SET ended_at = to_timestamp($2::BIGINT)\n         WHERE problem_id = $1 AND ended_at IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "be1bb7ee9e77b64299872a6419ddc587b3843e471e7f19775a0cfde4efe25e52"
+}

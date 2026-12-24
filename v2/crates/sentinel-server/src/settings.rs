@@ -95,6 +95,9 @@ fn hourly_days() -> Value {
 fn state_history_days() -> Value {
     json!(365)
 }
+fn delivery_log_days() -> Value {
+    json!(90)
+}
 fn server_name() -> Value {
     json!("Sentinel")
 }
@@ -221,6 +224,13 @@ pub static REGISTRY: &[SettingDef] = &[
         env: Some("SENTINEL_RETENTION_STATE_HISTORY_DAYS"),
         kind: Kind::Int { min: 7, max: 3650 },
         default: state_history_days,
+        secret: false,
+    },
+    SettingDef {
+        key: "retention.delivery_log_days",
+        env: Some("SENTINEL_RETENTION_DELIVERY_LOG_DAYS"),
+        kind: Kind::Int { min: 7, max: 3650 },
+        default: delivery_log_days,
         secret: false,
     },
     SettingDef {

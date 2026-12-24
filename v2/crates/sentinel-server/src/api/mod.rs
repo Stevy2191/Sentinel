@@ -8,6 +8,7 @@
 //!   `/api/v2/openapi.json` describes the whole API. A test checks that
 //!   every documented path is served.
 
+pub mod alerts;
 pub mod audit;
 pub mod auth;
 pub mod downtimes;
@@ -183,6 +184,24 @@ pub struct AppState {
         services::set_dependencies,
         hosts::relatives,
         hosts::set_relatives,
+        alerts::my_media,
+        alerts::add_my_media,
+        alerts::change_my_media,
+        alerts::remove_my_media,
+        alerts::test_my_media,
+        alerts::user_media,
+        alerts::add_user_media,
+        alerts::change_user_media,
+        alerts::remove_user_media,
+        alerts::test_user_media,
+        alerts::channels,
+        alerts::list_actions,
+        alerts::create_action,
+        alerts::update_action,
+        alerts::remove_action,
+        alerts::log,
+        alerts::log_csv,
+        alerts::problem_alerts,
         time_periods::list,
         time_periods::create,
         time_periods::update,
@@ -344,6 +363,22 @@ pub struct AppState {
         crate::problems::Action,
         crate::problems::ActionResult,
         crate::problems::Skipped,
+        alerts::Queued,
+        alerts::LogEntry,
+        alerts::LogPage,
+        crate::alerts::ProblemAlerts,
+        crate::alerts::EscalationView,
+        crate::alerts::StepView,
+        crate::alerts::media::ChannelView,
+        crate::alerts::media::MediaInput,
+        crate::alerts::media::MediaView,
+        crate::alerts::actions::ActionInput,
+        crate::alerts::actions::ActionView,
+        crate::alerts::actions::Condition,
+        crate::alerts::actions::ConditionKind,
+        crate::alerts::actions::Recipient,
+        crate::alerts::actions::Send,
+        crate::alerts::actions::Step,
         crate::time_periods::TimePeriodInput,
         crate::time_periods::TimePeriodView,
         crate::time_periods::Hours,
@@ -469,6 +504,7 @@ pub struct AppState {
         (name = "triggers", description = "Expressions over metrics that open and close problems"),
         (name = "problems", description = "Problems across hosts: find them, follow them, work on them"),
         (name = "downtimes", description = "Scheduled downtime: checks go on, nobody is told"),
+        (name = "alerts", description = "Who is told of a problem, how, and every message sent"),
         (name = "time-periods", description = "Named hours, such as business hours"),
         (name = "user-groups", description = "People alerts go to together"),
         (name = "push", description = "Pings from cron jobs, backups and scripts to their push checks (no sign-in: the URL token is the credential)"),
@@ -507,6 +543,7 @@ pub fn routes() -> Router<AppState> {
         )
         .merge(problems::csv_routes())
         .route("/overview", get(overview::read))
+        .merge(alerts::routes())
         .nest("/problems", problems::routes())
         .nest("/time-periods", time_periods::routes())
         .nest("/user-groups", user_groups::routes())

@@ -1,0 +1,22 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE alert_actions SET name = $2, enabled = $3, conditions = $4, combine = $5, steps = $6,\n                recovery = $7, updates = $8, updated_at = now(),\n                active_since = CASE WHEN $9 THEN now() ELSE active_since END\n         WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text",
+        "Bool",
+        "Jsonb",
+        "Text",
+        "Jsonb",
+        "Bool",
+        "TextArray",
+        "Bool"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "3cc9a7f6e3fed187aa88797e845af5d3a396112ee8d5be986f29ba637c23fba3"
+}

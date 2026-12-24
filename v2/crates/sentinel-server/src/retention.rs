@@ -30,13 +30,18 @@ pub async fn apply(store: &Store, settings: &Settings) -> Result<Vec<(&'static s
             changed.push((table.table(), days));
         }
     }
-    let days = days(settings, STATE_HISTORY).await?;
-    sentinel_store::history::purge_state_changes(&mut conn, days).await?;
+    let history = days(settings, STATE_HISTORY).await?;
+    sentinel_store::history::purge_state_changes(&mut conn, history).await?;
+    let log = days(settings, DELIVERY_LOG).await?;
+    sentinel_store::alerts::purge(&mut conn, log).await?;
     Ok(changed)
 }
 
 /// How long state changes are kept; removed here, hour by hour.
 const STATE_HISTORY: &str = "retention.state_history_days";
+
+/// How long messages stay in the delivery log.
+const DELIVERY_LOG: &str = "retention.delivery_log_days";
 
 async fn days(settings: &Settings, key: &'static str) -> Result<i32, SettingsError> {
     let def = SettingDef::find(key).ok_or(SettingsError::Misuse(key))?;

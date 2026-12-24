@@ -13,6 +13,8 @@ use serde_json::{Value, json};
 use sqlx::PgConnection;
 use utoipa::ToSchema;
 
+use crate::alerts::actions::{self, Uses};
+
 /// Most rows of hours, and most special days, in one period.
 const MAX_ROWS: usize = 100;
 
@@ -365,6 +367,9 @@ impl TimePeriods<'_> {
         let was = all.iter().find(|x| x.id == id).ok_or(TimePeriodError::NotFound)?;
         if was.built_in.is_some() {
             return Err(TimePeriodError::BuiltIn);
+        }
+        if actions::using(&mut tx, &Uses::TimePeriod(id)).await?.is_some() {
+            return Err(TimePeriodError::InUse);
         }
         store::delete(&mut tx, id).await.map_err(|e| {
             if e.foreign_key_violation() {
