@@ -1,0 +1,80 @@
+# Device profiles (developer notes, P3-C1)
+
+A profile says what a kind of device is, how its model and version are found,
+and what of it can be watched, with which thresholds. It is a YAML file. Code:
+`crates/sentinel-profiles` (no I/O). The files that ship are in its
+`profiles/` folder and are listed in `library.rs`.
+
+A file can only say **what is read**. It has no commands, no scripts and no
+place for a secret, and fields that are not known are refused, so one from a
+stranger can do nothing worse than read the wrong value.
+
+## A file
+
+```yaml
+format: 1
+id: example-switch            # never changes: hosts and checks refer to it
+name: Example switch
+extends: generic              # take over its facts and checks
+match:                        # any of these; within one, everything must fit
+  - object_id: 1.3.6.1.4.1.32473.1        # sysObjectID is this or below
+  - object_id: 1.3.6.1.4.1.32473
+    description: "System 2"               # sysDescr contains it, in any case
+facts:                        # for each, the first source that gives something
+  vendor: [{ text: Example }]
+  version: [{ description: 'Version (\S+)' }, { chassis: version }]
+  model: [{ value: 1.3.6.1.4.1.32473.1.9.0 }]
+  kind: network               # network, ups or printer
+  role: access                # the Role tag; leave it out when it is not sure
+checks:                       # by an id that never changes
+  cpu:
+    name: CPU
+    metric: cpu_pct
+    unit: "%"
+    recommend: watch          # watch (checked), graph (no check) or offer
+    snmp:
+      value: 1.3.6.1.4.1.32473.1.1.0
+    thresholds:
+      high: { warning: 80, critical: 95 }
+      for_minutes: 5
+  processor:                  # nothing after the colon: not on these devices
+```
+
+### `snmp`: how a value is read
+
+| Field | Meaning |
+| --- | --- |
+| `value` | A single value (ends in `.0`), or a column: then there is one check for each row, and `name` must have `{label}` in it |
+| `of` | The whole: the result is `value` as a percentage of it |
+| `free` | What is free: the result is `value / (value + free)` in percent |
+| `scale` | Multiplied with the value, such as `0.1` |
+| `label` | A column with the name of each row, with the same index |
+| `only` | Rows to keep: `{ oid, is: [...] }` or `{ oid, is_not: [...] }`, compared as text |
+| `states`, `words` | For a number that is a word: `{ 1: ok, 3: critical, 5: skip }`, and what people call each |
+
+`built_in` is for what a file cannot describe: `answers`, `restart`, `ports`,
+`sensors` (ENTITY-SENSOR-MIB) and `ups` (UPS-MIB).
+
+## Building on each other
+
+A profile starts as a copy of the one it `extends`, without its `id`, `name`,
+`about` and `match`. Then its own fields are put on top: field by field, lists
+as a whole. `null` takes something away.
+
+## Which profile a device gets
+
+1. All profiles with a fitting `match`.
+2. Without those that another of them builds on: a model beats its vendor.
+3. Of what is left, the longest `object_id`, then the longest `description`,
+   then people's own before ours.
+4. None: `generic`.
+
+## Changing the format
+
+`format` is 1. A new optional field keeps it. Anything an older Sentinel would
+read wrongly makes it 2, and `Library::new` then has to read both. The agent
+(phase 5) uses the same files: a check gets another way to be read next to
+`snmp`, and `match` another field.
+
+Limits: 64 KB a file, 200 checks, 6 levels, and the YAML reader's own budget
+against files that unfold into millions of values.
