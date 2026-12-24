@@ -60,6 +60,24 @@ impl TestDb {
         Ok(Some(db))
     }
 
+    /// Returns once a transaction in this database waits for a lock that
+    /// another one holds; panics after 20 seconds without one.
+    pub async fn someone_waits_for_a_lock(&self) -> Result<(), StoreError> {
+        for _ in 0..400 {
+            let waiting: bool = sqlx::query_scalar(
+                "SELECT EXISTS (SELECT FROM pg_locks l JOIN pg_stat_activity a USING (pid)
+                 WHERE NOT l.granted AND a.datname = current_database())",
+            )
+            .fetch_one(self.store.pool())
+            .await?;
+            if waiting {
+                return Ok(());
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+        panic!("nobody waits for a lock");
+    }
+
     /// Drops the database.
     pub async fn drop_db(self) -> Result<(), StoreError> {
         self.store.pool().close().await;

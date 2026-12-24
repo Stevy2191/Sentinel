@@ -18,7 +18,7 @@ use sentinel_server::secrets::{KeyRing, SecretKey};
 use sentinel_server::settings::Settings;
 use sentinel_server::versions;
 use sentinel_server::{AppState, app};
-use sentinel_store::audit::{Actor, Origin};
+use sentinel_store::audit::{self, Actor, AuditEvent, Origin, Outcome};
 use sentinel_store::testing::TestDb;
 use serde_json::{Value, json};
 use tower::ServiceExt;
@@ -384,5 +384,46 @@ async fn going_back_to_a_version() -> Result<()> {
     ] {
         assert_eq!(c.send(method, &path, None).await?.status, StatusCode::FORBIDDEN);
     }
+    Ok(db.drop_db().await?)
+}
+
+/// Someone who changes a rule holds the lock of the rules, then waits for
+/// the audit log's. Going back holds the audit log's for long, so it must
+/// have the others by then.
+#[tokio::test]
+async fn going_back_beside_someone_who_changes_rules() -> Result<()> {
+    let Some(db) = TestDb::migrated().await? else {
+        return Ok(());
+    };
+    let mut c = Client::new(&db).await?;
+    let lab = json!({"name": "Lab", "parent_id": 1});
+    let lab = id(&c.ok("POST", "/api/v2/folders", Some(lab)).await?);
+    versions::save_now(&db.store).await?;
+    let annex = Some(json!({"name": "Annex"}));
+    c.ok("PUT", &format!("/api/v2/folders/{lab}"), annex).await?;
+    let rule = json!({"conditions": [], "settings": {"check.max_attempts": 4}, "note": ""});
+    c.ok("POST", "/api/v2/rule-sets/checking.intervals/rules", Some(rule))
+        .await?;
+    versions::save_now(&db.store).await?;
+    let first = id(&c.ok("GET", "/api/v2/config-versions", None).await?[1]);
+
+    let mut other = db.store.pool().begin().await?;
+    sentinel_store::rules::lock(&mut other).await?;
+    let back = tokio::spawn(async move {
+        c.send("POST", &format!("/api/v2/config-versions/{first}/preview"), None)
+            .await
+    });
+    db.someone_waits_for_a_lock().await?;
+    let done = AuditEvent {
+        action: "rules.update",
+        outcome: Outcome::Success,
+        target: None,
+        detail: json!({}),
+    };
+    audit::audit(&mut other, &Actor::system("test"), &Origin::default(), &done).await?;
+    other.commit().await?;
+    let r = back.await??;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    assert_eq!(r.body["kept"], json!([]), "{}", r.body);
     Ok(db.drop_db().await?)
 }

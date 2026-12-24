@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use sentinel_nagios::Input;
 use sentinel_store::audit::{self, Actor, AuditEvent, Origin};
-use sentinel_store::{Store, StoreError, folders, nagios as store, time_periods as periods};
+use sentinel_store::{Store, StoreError, folders, locks, nagios as store, time_periods as periods};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use sqlx::PgConnection;
@@ -183,6 +183,16 @@ impl Import {
         if view.preview_id != preview_id {
             return Err(ImportError::Stale);
         }
+        // All locks before the first audit entry (see `locks`). What is here
+        // already goes first, as a change of a host holds the host, then tags.
+        let hosts: Vec<i64> = view.hosts.iter().filter_map(|h| h.host_id).collect();
+        let services: Vec<i64> = view
+            .hosts
+            .iter()
+            .flat_map(|h| h.services.iter().filter_map(|s| s.id))
+            .collect();
+        store::hold(&mut tx, &hosts, &services).await?;
+        locks::configuration(&mut tx).await?;
         self.hosts(&mut tx, access, &mut view, actor, origin).await?;
         self.services(&mut tx, &mut view, actor, origin).await?;
         self.groups(&mut tx, &view, actor, origin).await?;

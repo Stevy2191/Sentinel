@@ -25,6 +25,7 @@ pub mod host_parents;
 pub mod hosts;
 pub mod labels;
 pub mod links;
+pub mod locks;
 pub mod metrics;
 pub mod mfa;
 pub mod microsoft;
