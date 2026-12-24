@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { ME_KEY } from '../api/query-client'
+import { checkForUpdate } from '../update/update'
 import { LiveContext, paced, retryDelay, type LiveState } from './live'
 
 /** Lists load at most this often, however much is changing. */
@@ -35,6 +36,8 @@ export function LiveProvider({ children }: { children: ReactNode }) {
         setState('live')
         // Whatever changed while nobody told us.
         load.run()
+        // An update restarts the server, which ends every stream.
+        void checkForUpdate()
       })
       es.addEventListener('change', load.run)
       es.onerror = () => {
@@ -55,7 +58,10 @@ export function LiveProvider({ children }: { children: ReactNode }) {
       }
     }
     const fallback = setInterval(() => {
-      if (!document.hidden && source?.readyState !== EventSource.OPEN) load.run()
+      if (!document.hidden && source?.readyState !== EventSource.OPEN) {
+        load.run()
+        void checkForUpdate()
+      }
     }, FALLBACK)
     document.addEventListener('visibilitychange', onVisibility)
     onVisibility()
