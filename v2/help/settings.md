@@ -30,8 +30,9 @@ Needed for [invitations and forgotten passwords](invitations-and-password-reset.
    sender such as `Sentinel <sentinel@example.org>`.
 2. If the server wants a sign-in, add the user name and password. A saved
    password is never shown again; typing a new one replaces it.
-3. **Save**, then **Send a test…**. If the mail server refuses, its answer
-   is shown.
+3. **Save** at the top, then **Send a test email…** under the mail
+   settings. The button works once everything in the box is saved. If the
+   mail server refuses, its answer is shown.
 
 When you change the mail server or turn encryption off, Sentinel asks for
 the password again, so that a saved one is never sent to another server.

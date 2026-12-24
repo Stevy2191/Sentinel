@@ -292,7 +292,7 @@ impl Restore<'_> {
                 .find(|(_, n)| n.to_lowercase() == c.to_lowercase())
                 .map(|(h, _)| *h);
             let free = |x: &i64| !choices.iter().any(|(used, _)| *used == Some(*x));
-            let pick = by_id.filter(&free).or(by_name.filter(&free));
+            let pick = by_id.filter(free).or(by_name.filter(free));
             choices.push((pick, c.clone()));
         }
         let mut input = GroupInput {

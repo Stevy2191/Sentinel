@@ -119,10 +119,24 @@ export function Settings() {
 function Mail({ form }: { form: SettingsForm }) {
   const [testing, setTesting] = useState(false)
   const mayTest = form.setting('smtp.host')?.editable
+  // A test uses the saved settings.
+  const missing = form.changed(MAIL) ? 'Save your changes first.' : form.setting('smtp.host')?.value ? null : 'Add a mail server and save first.'
   return (
-    <Card title="Mail" detail="For invitations and forgotten passwords" actions={mayTest && form.setting('smtp.host')?.value ? <Button size="sm" onClick={() => setTesting(true)}>Send a test…</Button> : undefined}>
+    <Card title="Mail" detail="For invitations and forgotten passwords">
       <div className="space-y-4">
         <MailFields form={form} />
+        {mayTest && (
+          <div className="flex flex-wrap items-center gap-3">
+            <Button disabled={missing !== null} aria-describedby={missing ? 'test-mail-missing' : undefined} onClick={() => setTesting(true)}>
+              Send a test email…
+            </Button>
+            {missing && (
+              <p id="test-mail-missing" className="text-sm text-muted">
+                {missing}
+              </p>
+            )}
+          </div>
+        )}
         {!mayTest && <p className="text-sm text-muted">Only an Administrator can change the mail server and the address people use, because password reset links go through them.</p>}
       </div>
       {testing && <TestMail onClose={() => setTesting(false)} />}

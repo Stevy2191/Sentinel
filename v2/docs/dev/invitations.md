@@ -70,7 +70,10 @@ system's trusted certificates, 20-second timeout). `smtp.security` is
 `starttls` (default, port 587), `tls` (implicit TLS, 465) or `none`
 (local relays only). `Mailer::capture()` keeps messages in memory for
 tests (`Accounts::with_mailer`). The SMTP test in `tests/links.rs` runs a
-tiny fake server on a local port. Alert email channels are phase 2.
+tiny fake server on a local port; `web/e2e/settings.changes.spec.ts` counts
+what arrives there after one press of the test button. Every message gets a
+`Message-ID` in the sender's domain: lettre adds none by itself.
+Alerts go through the same `Mailer` (`alerts/deliver.rs`).
 
 ## Audit actions
 
