@@ -9,6 +9,10 @@ never only in a chat.
 - **Current phase:** `v2/docs/plans/phase-2-problems-alerting.md` (task
   list; pick the next `todo` task, one task per PR, follow its "How to work
   this plan"). Phase 1 is in `phase-1-core-model.md`.
+- **Next phase:** `v2/docs/plans/phase-3-network-snmp.md` (a draft; build
+  nothing from it until the owner has tried phase 2 and approved it).
+- **Look ahead:** `v2/docs/plans/look-ahead.md` (what phases 4 to 9 need from
+  earlier ones; read it before writing or changing a phase plan).
 - **Page designs:** `v2/docs/mockups/phase-N/` (renders of the locked mockups).
 - **Spikes:** `v2/spikes/README.md` (findings on async-snmp, mib-rs, netflow_parser).
 - v1 (Go) lives in `backend/` and `frontend/` and has its own `CLAUDE.md` at the repo root.
