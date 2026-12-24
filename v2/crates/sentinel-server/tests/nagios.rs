@@ -439,6 +439,69 @@ async fn only_what_was_looked_at() -> Result<()> {
     Ok(db.drop_db().await?)
 }
 
+#[tokio::test]
+async fn the_log_beside_sentinels_problems() -> Result<()> {
+    let Some(db) = TestDb::migrated().await? else {
+        return Ok(());
+    };
+    let (state, _) = state(&db).await?;
+    let (_, mut c) = admin(&state).await?;
+    let done = bring(&mut c, request(CONFIG, json!({"folder_id": 1}))).await?;
+    assert_eq!(done.status, StatusCode::OK, "{}", done.body);
+    let web = named(&done.body["hosts"], "web-01")["host_id"].clone();
+    // A renamed host is still the one Nagios means.
+    let run = |sql: &'static str| sqlx::query(sql).execute(state.store.pool());
+    run("UPDATE hosts SET name = 'The web server', created_at = to_timestamp(0) WHERE name = 'web-01'")
+        .await?;
+    run("UPDATE services SET created_at = to_timestamp(0)").await?;
+    run("INSERT INTO problems (host_id, service, severity, output, opened_at, last_change_at, closed_at, announced)
+         SELECT id, s, 'high', 'no answer', to_timestamp(f), to_timestamp(f), to_timestamp(f + 600), true
+         FROM hosts, (VALUES ('SSH', 1766530000), ('', 1766540000)) v(s, f) WHERE name = 'The web server'")
+    .await?;
+    let mut log = String::from("[1766520000] Nagios 4.4.6 starting... (PID=1)\n");
+    for hour in 0..10 {
+        log += &format!(
+            "[{}] Auto-save of retention data completed successfully.\n",
+            1_766_520_000 + hour * 3_600
+        );
+    }
+    log += "[1766530100] SERVICE ALERT: web-01;SSH;CRITICAL;HARD;3;refused\n\
+            [1766530650] SERVICE ALERT: web-01;SSH;OK;HARD;3;fine\n\
+            [1766535000] SERVICE ALERT: web-01;HTTP;WARNING;HARD;3;slow\n\
+            [1766535300] SERVICE ALERT: web-01;HTTP;OK;HARD;3;fine\n\
+            [1766535300] CURRENT HOST STATE: web-01;UP;HARD;1;PING OK\n\
+            [1766535300] SERVICE ALERT: web-01;Load;WARNING;HARD;3;9.1\n";
+    let body = json!({"files": [{"name": "nagios.log", "text": log}]});
+    let r = c
+        .send("POST", "/api/v2/nagios/compare", Some(body.clone()))
+        .await?;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    let v = &r.body;
+    assert_eq!(
+        (&v["compared"], &v["both"], &v["only_nagios"], &v["only_sentinel"]),
+        (&json!(3), &json!(1), &json!(1), &json!(1)),
+        "{v}"
+    );
+    let rows = v["rows"].as_array().ok_or_else(|| anyhow!("no rows"))?;
+    assert_eq!(rows[0]["found_by"], "sentinel");
+    assert_eq!((&rows[0]["service"], &rows[0]["host_id"]), (&Value::Null, &web));
+    assert_eq!(
+        (&rows[1]["service"], &rows[1]["found_by"]),
+        (&json!("HTTP"), &json!("nagios"))
+    );
+    assert_eq!(rows[2]["host"], "The web server");
+    assert_eq!(
+        v["missing"],
+        json!([{"host": "web-01", "service": "Load", "outages": 1}])
+    );
+
+    account(&state, "viewer").await?;
+    let mut viewer = sign_in(&state, "viewer").await?;
+    let r = viewer.send("POST", "/api/v2/nagios/compare", Some(body)).await?;
+    assert_eq!(r.status, StatusCode::FORBIDDEN);
+    Ok(db.drop_db().await?)
+}
+
 /// Hundreds of hosts with thousands of checks, more than the usual size of
 /// a request.
 #[tokio::test]

@@ -158,7 +158,7 @@ Statuses: `todo`, `in progress (PR #n)`, `done`, `dropped (reason)`.
 | ID | Task | Needs | Status |
 | --- | --- | --- | --- |
 | G1 | Nagios import: parse a Nagios configuration (hosts, host groups, services, commands, contacts, time periods, dependencies); a review screen shows what mapped cleanly, what needs a decision and what didn't carry over, and nothing is saved until you confirm | C4, D4, A3 | done |
-| G2 | Side-by-side run: for a set period, list every disagreement (Nagios alerted and Sentinel didn't, or the other way round) so Nagios can be retired with confidence (see choice 3) | G1, D5 | todo |
+| G2 | Side-by-side run: for a set period, list every disagreement (Nagios alerted and Sentinel didn't, or the other way round) so Nagios can be retired with confidence (see choice 3) | G1, D5 | done |
 
 ### H. Finish
 
@@ -283,6 +283,8 @@ Settled on 2026-12-23.
   name became, for G2), crate `sentinel-nagios`, `docs/dev/nagios-import.md`.
   SNMP checks and plugins are reported as waiting; add what phases 3 and 5
   bring in `nagios/checks.rs`.
+- **G2:** no migration; the log is read and compared in one request, nothing
+  is kept. Rules in `docs/dev/nagios-import.md`.
 - **D2:** migration 0037. `notifications` has `kind`, `severity`, `links` and
   `macros` for the channels' `Message`; `why` is the macro `ALERT.WHY`.
   Texts: `GET/PUT/DELETE /alert-templates`, and `/preview` (E6).

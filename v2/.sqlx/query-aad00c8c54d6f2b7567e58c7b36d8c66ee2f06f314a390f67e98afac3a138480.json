@@ -1,0 +1,43 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT host_id, extract(epoch FROM started_at)::bigint AS \"from!\",\n                  extract(epoch FROM ended_at)::bigint AS \"to\"\n           FROM host_pauses\n           WHERE started_at <= to_timestamp($2::bigint) AND (ended_at IS NULL OR ended_at >= to_timestamp($1::bigint))",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "host_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "host_pauses",
+            "name": "host_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "from!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "to",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      null,
+      null
+    ]
+  },
+  "hash": "aad00c8c54d6f2b7567e58c7b36d8c66ee2f06f314a390f67e98afac3a138480"
+}

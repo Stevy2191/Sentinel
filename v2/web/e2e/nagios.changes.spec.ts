@@ -96,3 +96,42 @@ test('hosts and checks come over from Nagios after a look', async ({ page }) => 
   await page.locator('input[type=file]').setInputFiles({ name: 'objects.cache', mimeType: 'text/plain', buffer: Buffer.from(CONFIG) })
   await expect(page.getByRole('region', { name: 'Hosts', exact: true })).toContainText('already here2')
 })
+
+test('the log of Nagios lies beside what Sentinel found', async ({ page }) => {
+  await page.goto('/config/nagios')
+  await page.getByRole('link', { name: 'Side by side' }).click()
+  await expect(page.getByRole('heading', { name: 'Nagios side by side' })).toBeVisible()
+  const start = Math.floor(Date.now() / 1000)
+  await page.route('**/api/v2/nagios/compare', (r) => {
+    const side = { from: start - 7200, to: start - 3600, state: 'CRITICAL', output: 'connection refused', told: true, downtime: false }
+    const row = { host_id: 1, host: 'web-01', service_id: 2, service: 'SSH', problem_id: null }
+    return r.fulfill({
+      json: {
+        covered: [{ from: start - 86_400, to: start }],
+        compared: 12,
+        both: 1,
+        only_nagios: 1,
+        only_sentinel: 0,
+        rows: [
+          { ...row, found_by: 'nagios', nagios: side, sentinel: null },
+          { ...row, found_by: 'both', nagios: side, sentinel: { ...side, from: side.from - 120, state: 'high' }, problem_id: 3 },
+        ],
+        missing: [{ host: 'old-01', service: null, outages: 2 }],
+        not_logs: [],
+      },
+    })
+  })
+  await page.locator('input[type=file]').setInputFiles({ name: 'nagios.log', mimeType: 'text/plain', buffer: Buffer.from(`[${start}] HOST ALERT: web-01;DOWN;HARD;1;lost`) })
+  const outages = page.getByRole('table', { name: 'Outages' })
+  await expect(outages.getByRole('row')).toHaveCount(2)
+  await expect(outages).toContainText('connection refused')
+  await expect(page.getByRole('table', { name: 'Only in Nagios' })).toContainText('old-01')
+  await page.screenshot({ path: 'test-results/nagios-compare.png', fullPage: true })
+  await page.getByLabel('Found by', { exact: true }).selectOption('Both')
+  await expect(outages).toContainText('Sentinel was 2 min earlier')
+
+  // The server itself, with a log of nothing it knows.
+  await page.unroute('**/api/v2/nagios/compare')
+  await page.locator('input[type=file]').setInputFiles({ name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('hello') })
+  await expect(page.getByText('Not a Nagios log: notes.txt')).toBeVisible()
+})
