@@ -2,14 +2,14 @@ import type { ReactNode } from 'react'
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { Link, useSearchParams } from 'react-router'
 import { api } from '../api/client'
-import { can, useMe } from '../auth/session'
 import { ErrorState } from '../feedback/ErrorState'
 import { SiteFilter } from '../list/Filters'
 import { LIVE } from '../live/live'
 import { ActiveProblems } from '../overview/ActiveProblems'
 import { total, troubled, verdict, type Figures } from '../overview/figures'
 import { GettingStarted } from '../overview/GettingStarted'
-import { ServerHealth } from '../overview/ServerHealth'
+import { PlannedDowntime } from '../overview/PlannedDowntime'
+import { RecentlyFixed } from '../overview/RecentlyFixed'
 import { AvailabilityCard, Noisiest } from '../overview/Tables'
 import { Trend } from '../overview/Trend'
 import { cx } from '../ui'
@@ -19,7 +19,6 @@ const EDGE = { ok: 'border-ok/40', warn: 'border-warn/50', crit: 'border-crit/50
 
 /** Is everything all right, and if not, what is wrong? */
 export function Overview() {
-  const manages = can(useMe(), 'settings.manage')
   const [params, setParams] = useSearchParams()
   const site = /^\d+$/.test(params.get('site') ?? '') ? (params.get('site') ?? '') : ''
   const hours = Number(params.get('hours')) || 24
@@ -57,7 +56,10 @@ export function Overview() {
           <AvailabilityCard of={f.availability} />
         </>
       )}
-      {manages && <ServerHealth />}
+      <div className="grid gap-5 lg:grid-cols-2">
+        <PlannedDowntime site={site} />
+        <RecentlyFixed site={site} />
+      </div>
     </div>
   )
 }

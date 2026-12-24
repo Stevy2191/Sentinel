@@ -303,11 +303,13 @@ impl Downtimes<'_> {
         conn: &mut PgConnection,
         id: Option<i64>,
         ended: Option<bool>,
+        folder: Option<i64>,
     ) -> Result<Vec<(Series, SeriesView)>, DowntimeError> {
         let rows = series::list(conn, id, ended, self.now).await?;
         if rows.is_empty() {
             return Ok(Vec::new());
         }
+        let there = super::below(conn, folder).await?;
         let mut x = self.shown(conn, &rows).await?;
         let scope = &self.access.scope;
         let mut out = Vec::with_capacity(rows.len());
@@ -321,6 +323,16 @@ impl Downtimes<'_> {
             let is_seen = |t: &Target| sees(&x.known, scope, &x.of_service, t);
             if !scope.is_all() && places.is_empty() && !own.iter().any(is_seen) {
                 continue;
+            }
+            if let Some(there) = &there {
+                let is_there = |h: &i64| x.known.hosts.get(h).is_some_and(|h| there.contains(&h.folder_id));
+                if !places.iter().any(|(h, _)| is_there(h))
+                    && !own
+                        .iter()
+                        .any(|t| t.kind == "folder" && there.contains(&t.ref_id))
+                {
+                    continue;
+                }
             }
             let state = if s.active_id.is_some() {
                 "active"
@@ -364,17 +376,17 @@ impl Downtimes<'_> {
     }
 
     /// Recurring downtimes: those that still come back, or those that
-    /// ended.
-    pub async fn series(&self, ended: bool) -> Result<Vec<SeriesView>, DowntimeError> {
+    /// ended; only those for something in `folder` or below it, if given.
+    pub async fn series(&self, ended: bool, folder: Option<i64>) -> Result<Vec<SeriesView>, DowntimeError> {
         let mut conn = self.store.pool().acquire().await?;
-        let rows = self.visible(&mut conn, None, Some(ended)).await?;
+        let rows = self.visible(&mut conn, None, Some(ended), folder).await?;
         Ok(rows.into_iter().map(|(_, v)| v).collect())
     }
 
     /// One recurring downtime.
     pub async fn one_series(&self, id: i64) -> Result<SeriesView, DowntimeError> {
         let mut conn = self.store.pool().acquire().await?;
-        let mut rows = self.visible(&mut conn, Some(id), None).await?;
+        let mut rows = self.visible(&mut conn, Some(id), None, None).await?;
         rows.pop().map(|(_, v)| v).ok_or(DowntimeError::NotFound)
     }
 
@@ -455,7 +467,7 @@ impl Downtimes<'_> {
     ) -> Result<(Series, Vec<Target>), DowntimeError> {
         store::lock(conn).await?;
         let (s, _) = self
-            .visible(conn, Some(id), None)
+            .visible(conn, Some(id), None, None)
             .await?
             .pop()
             .ok_or(DowntimeError::NotFound)?;
@@ -578,7 +590,7 @@ impl Downtimes<'_> {
             between: Some((from, until)),
             ..Filter::default()
         };
-        let (rows, total) = self.list(&f, CALENDAR_ENTRIES, 0).await?;
+        let (rows, total) = self.list(&f, None, CALENDAR_ENTRIES, 0).await?;
         let mut items: Vec<CalendarEntry> = rows
             .into_iter()
             .map(|d| CalendarEntry {
@@ -598,7 +610,7 @@ impl Downtimes<'_> {
             .collect();
         let mut conn = self.store.pool().acquire().await?;
         let views: HashMap<i64, SeriesView> = self
-            .visible(&mut conn, None, Some(false))
+            .visible(&mut conn, None, Some(false), None)
             .await?
             .into_iter()
             .map(|(s, v)| (s.id, v))

@@ -45,6 +45,8 @@ export interface Problem {
   ticket: { number: string; url: string | null } | null
   /** It is over, but its ticket waits for someone to say what fixed it. */
   needs_fix: boolean
+  /** What fixed it, as a person wrote. */
+  fix: string | null
   comments: number
   /** Its trigger allows closing it by hand. */
   manual_close: boolean

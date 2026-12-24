@@ -779,7 +779,24 @@ async fn recurring_ones_respect_sites() -> Result<()> {
         Some(daily(theirs, t + 7_200, t + 10_800)),
     )
     .await?;
+    // One site's: the series, and the times it made.
+    for (folder, series, times) in [(annex, 1, 7), (1, 2, 14), (999, 0, 0)] {
+        let l = c
+            .ok(
+                "GET",
+                &format!("/api/v2/downtimes/series?folder_id={folder}"),
+                None,
+            )
+            .await?;
+        assert_eq!(l.as_array().map(Vec::len), Some(series), "{l}");
+        let l = c
+            .ok("GET", &format!("/api/v2/downtimes?folder_id={folder}"), None)
+            .await?;
+        assert_eq!(l["total"], times, "{l}");
+    }
     let mut o = operator(&c, annex).await?;
+    let l = o.ok("GET", "/api/v2/downtimes?folder_id=1", None).await?;
+    assert_eq!(l["total"], 7, "{l}");
     // Only what touches their site, without the names of the rest.
     let l = o.ok("GET", "/api/v2/downtimes/series", None).await?;
     assert_eq!(l.as_array().map(Vec::len), Some(1), "{l}");

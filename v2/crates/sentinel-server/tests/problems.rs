@@ -766,11 +766,22 @@ async fn a_deleted_hosts_problems_stay() -> Result<()> {
         "{p}"
     );
     assert_eq!(timeline(&mut c, ping).await?, ["opened", "comment", "closed"]);
-    act(
-        &mut c,
-        json!({"ids": [ping], "action": "comment", "note": "Replaced"}),
-    )
-    .await?;
+    // Written down later: the newest that says so counts.
+    for (note, fixed) in [("New cable", true), ("Replaced it", true), ("Thanks", false)] {
+        let comment = json!({"ids": [ping], "action": "comment", "note": note, "fixed": fixed});
+        act(&mut c, comment).await?;
+    }
+    let p = c.ok("GET", &format!("/api/v2/problems/{ping}"), None).await?;
+    assert_eq!(p["fix"], "Replaced it", "{p}");
+    sqlx::query("UPDATE problems SET closed_at = closed_at - INTERVAL '1 minute' WHERE id = $1")
+        .bind(ping)
+        .execute(&pool)
+        .await?;
+    assert_eq!(
+        ids(&mut c, "state=closed&sort=closed&dir=desc").await?,
+        [down, ping]
+    );
+    assert_eq!(ids(&mut c, "state=closed&sort=closed").await?, [ping, down]);
 
     // Live figures do not know it; only the past 24 hours do.
     let o = c.ok("GET", "/api/v2/overview", None).await?;

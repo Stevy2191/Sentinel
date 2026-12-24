@@ -65,6 +65,8 @@ pub struct DowntimeParams {
     pub state: Option<String>,
     /// Only those for this host.
     pub host_id: Option<i64>,
+    /// Only those for something in this folder or site or below it.
+    pub folder_id: Option<i64>,
     /// Text to find in the reason, the person and what it is for.
     pub q: Option<String>,
     /// `true`: leave out what recurring downtimes are yet to do, for a list
@@ -134,7 +136,7 @@ pub async fn list(
         ..Filter::default()
     };
     let (items, total) = service(&state, &caller)
-        .list(&f, limit, offset)
+        .list(&f, p.folder_id, limit, offset)
         .await
         .map_err(failed)?;
     Ok(Json(DowntimePage { items, total }))
@@ -272,6 +274,8 @@ pub struct SeriesParams {
     /// `true`: those that do not come back any more, instead of those that
     /// do.
     pub ended: bool,
+    /// Only those for something in this folder or site or below it.
+    pub folder_id: Option<i64>,
 }
 
 /// Recurring downtimes, soonest first. What they made and are about to
@@ -288,7 +292,7 @@ pub async fn list_series(
 ) -> Result<Json<Vec<SeriesView>>, ApiError> {
     let Query(p) = params.map_err(|e| ApiError::BadRequest(e.body_text()))?;
     service(&state, &caller)
-        .series(p.ended)
+        .series(p.ended, p.folder_id)
         .await
         .map(Json)
         .map_err(failed)

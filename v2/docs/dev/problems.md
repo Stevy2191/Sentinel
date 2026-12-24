@@ -96,6 +96,12 @@ bars are the messages that were sent, without tests; a digest is one. Active pro
 leaves out symptoms and what is in downtime. Business services join the
 top line in phase 8.
 
+Planned downtime puts `GET /downtimes` (`single=true`) and the next time of
+each series together (`ahead` in `downtime/series.ts`). Recently fixed is
+`GET /problems?state=closed&sort=closed&dir=desc` without symptoms and
+without what began in downtime; `fix` is the newest comment with
+`fixed: true`. Both take `folder_id`, as everything on the page does.
+
 The totals count every host and service once, so the parts add up. `downtime`
 wins over the check's own state; `affected` is a check that is not well while
 its cause (`cause_of`) is in downtime. Hosts with `check_mode = 'none'` are `ok`
