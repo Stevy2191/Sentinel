@@ -1,9 +1,13 @@
+import { mailServer } from './mail-server'
 import { expect, test } from './test'
 
 test('settings are saved together, and a wrong one says why', async ({ page }) => {
   await page.goto('/admin/settings')
   const save = page.getByRole('button', { name: 'Save', exact: true })
   await expect(save).toBeDisabled()
+  const testMail = page.getByRole('button', { name: 'Send a test email…' })
+  await expect(testMail).toBeDisabled()
+  await expect(page.getByText('Add a mail server and save first.')).toBeVisible()
   await page.getByLabel('Server name').fill('HQ monitor')
   await page.getByLabel('Sender').fill('nobody')
   await page.getByLabel('Every measurement').fill('14')
@@ -17,6 +21,8 @@ test('settings are saved together, and a wrong one says why', async ({ page }) =
   await page.getByRole('spinbutton', { name: 'Port' }).fill('9')
   await page.getByLabel('Encryption').selectOption('none')
   await page.getByRole('textbox', { name: 'Password' }).fill('mail secret 123')
+  await expect(testMail).toBeDisabled()
+  await expect(page.getByText('Save your changes first.')).toBeVisible()
   await save.click()
   await expect(page.getByText('Settings saved')).toBeVisible()
   await expect(page).toHaveTitle('Settings · HQ monitor')
@@ -24,12 +30,35 @@ test('settings are saved together, and a wrong one says why', async ({ page }) =
   await expect(page.getByPlaceholder('Saved. Type to replace it')).toBeVisible()
 
   // Nothing listens there: the reason is shown, and the page is not saved.
-  await page.getByRole('button', { name: 'Send a test…' }).click()
+  await testMail.click()
   const dialog = page.getByRole('dialog')
   await dialog.getByLabel('To').fill('noc@example.org')
   await dialog.getByRole('button', { name: 'Send', exact: true }).click()
   await expect(dialog.getByRole('alert')).toContainText('mail server')
   await dialog.getByRole('button', { name: 'Cancel' }).click()
+
+  // One press, and one Enter, are one message each.
+  const mail = await mailServer()
+  await page.getByRole('spinbutton', { name: 'Port' }).fill(String(mail.port))
+  await page.getByRole('textbox', { name: 'Password' }).fill('')
+  await page.getByLabel('User name').fill('')
+  await save.click()
+  await expect(testMail).toBeEnabled()
+  for (const [i, press] of ['click', 'Enter'].entries()) {
+    await testMail.click()
+    await dialog.getByLabel('To').fill('noc@example.org')
+    if (press === 'click') await dialog.getByRole('button', { name: 'Send', exact: true }).click()
+    else await dialog.getByLabel('To').press('Enter')
+    await expect(dialog).toBeHidden()
+    // Time for a second one to arrive.
+    await page.waitForTimeout(1_000)
+    expect(mail.messages).toHaveLength(i + 1)
+    expect(mail.messages[i]?.to).toEqual(['noc@example.org'])
+  }
+  const ids = mail.messages.map((m) => /^Message-ID: <[^@\s]+@example\.org>$/im.exec(m.data)?.[0])
+  expect(ids[0]).toBeTruthy()
+  expect(ids[1]).not.toBe(ids[0])
+  mail.close()
 
   // Another server needs the password again. Emptied, all is as it was.
   await page.getByLabel('Mail server').fill('mail.example.net')

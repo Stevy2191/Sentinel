@@ -147,7 +147,14 @@ async fn send_smtp(settings: &Settings, to: Mailbox, email: &Email) -> Result<()
         None => None,
     };
 
-    let message = Message::builder().from(from).to(to).subject(&email.subject);
+    // Without an id, mail servers cannot tell two copies of one message from
+    // two messages, and some take it for junk. lettre adds none by itself.
+    let id = format!("<{}@{}>", uuid::Uuid::new_v4(), from.email.domain());
+    let message = Message::builder()
+        .message_id(Some(id))
+        .from(from)
+        .to(to)
+        .subject(&email.subject);
     let message = match &email.html {
         Some(html) => message.multipart(MultiPart::alternative_plain_html(
             email.body.clone(),
