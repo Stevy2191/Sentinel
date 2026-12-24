@@ -71,4 +71,6 @@ test('a problem that is over says that it needs a fix note, and a comment gives 
   await comment.getByRole('button', { name: 'Add comment' }).click()
   expect((await sent).postDataJSON()).toMatchObject({ action: 'comment', fixed: true })
   await expect(comment).toBeHidden()
+  // The list may be loading again right now.
+  await page.unrouteAll({ behavior: 'ignoreErrors' })
 })
