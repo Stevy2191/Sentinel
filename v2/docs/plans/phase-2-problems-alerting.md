@@ -85,7 +85,7 @@ Statuses: `todo`, `in progress (PR #n)`, `done`, `dropped (reason)`.
 | ID | Task | Needs | Status |
 | --- | --- | --- | --- |
 | A0 | Copy the phase 2 page designs from the canvas into `v2/docs/mockups/phase-2/`, with names scrubbed as in phase 1 | none | done |
-| A1 | Per-address sign-in limit (threat model findings 4 and 5): failed sign-ins per client address per 10 minutes, then 429 with Retry-After, before any hashing | none | todo |
+| A1 | Per-address sign-in limit (threat model findings 4 and 5): failed sign-ins per client address per 10 minutes, then 429 with Retry-After, before any hashing | none | done |
 | A2 | API access off by default: a new `api.use` permission; tokens of users without it are refused; existing admins keep it | none | todo |
 | A3 | Time periods: named periods (business hours, after hours, holidays) with weekly ranges, dates and a time zone; API, audit, `in_period(at)` helper; built-in "Always" and "Business hours" | none | done |
 | A5 | Sentinel server's own CPU, memory and disk (owner request, 2026-12-23): the self-monitoring sampler also reads the machine's CPU, memory, load and free disk (from `/proc` and the data folders, which works inside the container) and stores them as metrics on the "sentinel" host; System health gets CPU, Memory and Disk tiles with 24 h sparklines; the same numbers feed the Overview server health tiles (E3); default triggers warn at 80 % disk and are high at 90 % (and when the disk fills in under 7 days at the current rate), plus memory over 90 % for 10 minutes | none | done |

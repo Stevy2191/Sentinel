@@ -133,8 +133,8 @@ and physical access.
 | 1 | Push tokens written to the request log (path) | Medium | Fixed: path redacted, unit test |
 | 2 | Locked accounts answered sign-in faster than wrong passwords (tells an attacker a name exists) | Low | Fixed: dummy hash on the locked path |
 | 3 | `npm audit`: Vite 5 and Vitest 3 had advisories (dev server path traversal, Vitest RCE gadgets) | Moderate, dev only | Fixed: Vite 8, Vitest 5, plugin-react 6; 0 advisories |
-| 4 | No per-address limit on sign-in: one address can try many accounts (password spraying) | Low (14+ char passwords, breach check, MFA always) | Recorded: per-address sign-in limit in phase 2 |
-| 5 | A flood of sign-ins queues behind the hashing lanes and slows real sign-ins | Low | Recorded with 4 (the same limiter fixes it) |
+| 4 | No per-address limit on sign-in: one address can try many accounts (password spraying) | Low (14+ char passwords, breach check, MFA always) | Fixed in phase 2 (P2-A1): 30 failures in 10 minutes per address, then 429 (`accounts.md`) |
+| 5 | A flood of sign-ins queues behind the hashing lanes and slows real sign-ins | Low | Fixed with 4: refused before any hashing |
 | 6 | Root on the host can read the secret key | Accepted | Documented; a hardware or OS keystore is a "Later" idea |
 | 7 | Sessions last 30 days sliding | Accepted | Idle timeout (8 h default) bounds it; admins can shorten it |
 

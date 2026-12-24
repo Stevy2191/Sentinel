@@ -67,6 +67,7 @@ const ACTIONS: Record<string, string> = {
   'auth.sign_out_others': 'Signed out other devices',
   'auth.session_ended': 'Ended a session',
   'auth.lockout': 'Locked out',
+  'auth.address_blocked': 'Blocked an address from signing in',
   'auth.mfa_enrolled': 'Set up a second step',
   'auth.passkey_added': 'Added a passkey',
   'auth.passkey_removed': 'Removed a passkey',

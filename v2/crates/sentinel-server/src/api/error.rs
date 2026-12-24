@@ -9,7 +9,8 @@ use std::collections::BTreeMap;
 
 use axum::extract::rejection::JsonRejection;
 use axum::extract::{FromRequest, Request};
-use axum::http::StatusCode;
+use axum::http::header::RETRY_AFTER;
+use axum::http::{HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -98,6 +99,13 @@ pub enum ApiError {
     /// 429: too many requests.
     #[error("Too many requests. Try again shortly.")]
     RateLimited,
+    /// 429: too many failed sign-ins from this address; try again in this
+    /// many seconds (also sent as `Retry-After`).
+    #[error(
+        "Too many failed sign-ins from this address. Try again in {} min.",
+        .0.div_ceil(60)
+    )]
+    TooManySignIns(u64),
     /// 500: a bug or an outage. The detail is logged, never sent.
     #[error("Something went wrong on the server. Quote the request id when reporting it.")]
     Internal(String),
@@ -127,7 +135,7 @@ impl ApiError {
             Self::Conflict(_) => StatusCode::CONFLICT,
             Self::PayloadTooLarge => StatusCode::PAYLOAD_TOO_LARGE,
             Self::UnsupportedMediaType => StatusCode::UNSUPPORTED_MEDIA_TYPE,
-            Self::RateLimited => StatusCode::TOO_MANY_REQUESTS,
+            Self::RateLimited | Self::TooManySignIns(_) => StatusCode::TOO_MANY_REQUESTS,
             Self::Internal(_) => StatusCode::INTERNAL_SERVER_ERROR,
             Self::Unavailable(_) => StatusCode::SERVICE_UNAVAILABLE,
         }
@@ -151,7 +159,7 @@ impl ApiError {
             Self::Conflict(_) => "conflict",
             Self::PayloadTooLarge => "payload_too_large",
             Self::UnsupportedMediaType => "unsupported_media_type",
-            Self::RateLimited => "rate_limited",
+            Self::RateLimited | Self::TooManySignIns(_) => "rate_limited",
             Self::Internal(_) => "internal",
             Self::Unavailable(_) => "unavailable",
         }
@@ -164,6 +172,10 @@ impl IntoResponse for ApiError {
             tracing::error!(%detail, "internal error");
         }
         let status = self.status();
+        let retry_after = match &self {
+            Self::TooManySignIns(seconds) => Some(HeaderValue::from(*seconds)),
+            _ => None,
+        };
         let fields = match &self {
             Self::Validation(f) => Some(f.clone()),
             _ => None,
@@ -176,7 +188,11 @@ impl IntoResponse for ApiError {
                 request_id: current_request_id(),
             },
         };
-        (status, axum::Json(body)).into_response()
+        let mut res = (status, axum::Json(body)).into_response();
+        if let Some(seconds) = retry_after {
+            res.headers_mut().insert(RETRY_AFTER, seconds);
+        }
+        res
     }
 }
 

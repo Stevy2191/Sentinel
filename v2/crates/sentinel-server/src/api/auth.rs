@@ -597,6 +597,36 @@ pub struct SignInView {
     pub second_steps: SecondSteps,
 }
 
+/// Runs a sign-in `check` under the per-address limit: refused (429)
+/// before `check` starts when the client's address has failed too often.
+pub(super) async fn limited_sign_in(
+    state: &AppState,
+    origin: &Origin,
+    check: impl Future<Output = Result<PasswordSignIn, ApiError>>,
+) -> Result<User, ApiError> {
+    let attempt = state
+        .accounts
+        .begin_sign_in(origin)
+        .await
+        .map_err(ApiError::internal)?
+        .map_err(|b| ApiError::TooManySignIns(b.retry_after))?;
+    match check.await {
+        Ok(PasswordSignIn::Ok(user)) => {
+            attempt.forgive();
+            Ok(user)
+        }
+        Ok(PasswordSignIn::Failed | PasswordSignIn::Locked(_)) => Err(ApiError::InvalidCredentials),
+        Ok(PasswordSignIn::Disabled) => Err(ApiError::AccountDisabled),
+        Err(e) => {
+            // The server's trouble, not a wrong guess.
+            if e.status().is_server_error() {
+                attempt.forgive();
+            }
+            Err(e)
+        }
+    }
+}
+
 /// Checks the user name and password and sets a session cookie that only
 /// the second step accepts (for 10 minutes).
 #[utoipa::path(
@@ -606,6 +636,7 @@ pub struct SignInView {
         (status = 200, description = "Password right; a cookie for the second step is set", body = SignInView),
         (status = 401, description = "Wrong user name or password, or locked (`invalid_credentials`)", body = super::ErrorBody),
         (status = 403, description = "The account is disabled (`account_disabled`)", body = super::ErrorBody),
+        (status = 429, description = "Too many failed sign-ins from this address (`rate_limited`, with `Retry-After`)", body = super::ErrorBody),
     )
 )]
 pub async fn sign_in(
@@ -615,16 +646,14 @@ pub async fn sign_in(
     ApiJson(body): ApiJson<SignInRequest>,
 ) -> Result<Response, ApiError> {
     let origin = client.audit_origin();
-    let outcome = state
-        .accounts
-        .check_password(&body.username, &body.password, &origin)
-        .await
-        .map_err(ApiError::internal)?;
-    let user = match outcome {
-        PasswordSignIn::Ok(user) => user,
-        PasswordSignIn::Failed | PasswordSignIn::Locked(_) => return Err(ApiError::InvalidCredentials),
-        PasswordSignIn::Disabled => return Err(ApiError::AccountDisabled),
-    };
+    let user = limited_sign_in(&state, &origin, async {
+        state
+            .accounts
+            .check_password(&body.username, &body.password, &origin)
+            .await
+            .map_err(ApiError::internal)
+    })
+    .await?;
     let status = state
         .accounts
         .mfa_status(user.id)

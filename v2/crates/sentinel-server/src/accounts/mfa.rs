@@ -9,6 +9,7 @@ use sentinel_store::mfa;
 use sentinel_store::users::{self, User};
 use serde::Serialize;
 use serde_json::json;
+use sqlx::PgConnection;
 use zeroize::Zeroizing;
 
 use super::totp;
@@ -238,8 +239,7 @@ impl Accounts {
         };
         let mut conn = self.store.pool().acquire().await.map_err(StoreError::from)?;
         if let Some(seconds) = users::locked_for_seconds(&mut conn, user.id).await? {
-            self.audit_mfa(&actor, origin, Outcome::Denied, method, "locked")
-                .await?;
+            audit_mfa(&mut conn, &actor, origin, Outcome::Denied, method, "locked").await?;
             return Ok(MfaCheck::Locked(seconds));
         }
         let passed = match step {
@@ -263,11 +263,10 @@ impl Accounts {
         if !passed {
             let count =
                 users::record_mfa_failure(&mut conn, user.id, LOCK_AFTER_MFA_FAILURES, LOCK_SECONDS).await?;
-            self.audit_mfa(&actor, origin, Outcome::Failure, method, "wrong_code")
-                .await?;
+            audit_mfa(&mut conn, &actor, origin, Outcome::Failure, method, "wrong_code").await?;
             if let Some(seconds) = count.locked_for_seconds {
-                self.store
-                    .audit(
+                audit::audit(
+                        &mut conn,
                         &actor,
                         origin,
                         &AuditEvent {
@@ -282,33 +281,8 @@ impl Accounts {
             return Ok(MfaCheck::Failed);
         }
         users::record_mfa_success(&mut conn, user.id).await?;
-        self.audit_mfa(&actor, origin, Outcome::Success, method, "ok")
-            .await?;
+        audit_mfa(&mut conn, &actor, origin, Outcome::Success, method, "ok").await?;
         Ok(MfaCheck::Ok)
-    }
-
-    async fn audit_mfa(
-        &self,
-        actor: &Actor,
-        origin: &Origin,
-        outcome: Outcome,
-        method: &str,
-        reason: &str,
-    ) -> Result<(), StoreError> {
-        let target = actor.id.map(|id| id.to_string());
-        self.store
-            .audit(
-                actor,
-                origin,
-                &AuditEvent {
-                    action: "auth.mfa",
-                    outcome,
-                    target: target.as_deref().map(|id| ("user", id)),
-                    detail: json!({ "method": method, "reason": reason }),
-                },
-            )
-            .await?;
-        Ok(())
     }
 
     /// Replaces the user's recovery codes (the old ones stop working).
@@ -336,4 +310,28 @@ impl Accounts {
         tx.commit().await.map_err(StoreError::from)?;
         Ok(codes)
     }
+}
+
+async fn audit_mfa(
+    conn: &mut PgConnection,
+    actor: &Actor,
+    origin: &Origin,
+    outcome: Outcome,
+    method: &str,
+    reason: &str,
+) -> Result<(), StoreError> {
+    let target = actor.id.map(|id| id.to_string());
+    audit::audit(
+        conn,
+        actor,
+        origin,
+        &AuditEvent {
+            action: "auth.mfa",
+            outcome,
+            target: target.as_deref().map(|id| ("user", id)),
+            detail: json!({ "method": method, "reason": reason }),
+        },
+    )
+    .await?;
+    Ok(())
 }

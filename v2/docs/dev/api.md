@@ -67,6 +67,7 @@ One shape everywhere:
 | `PayloadTooLarge` | 413 | `payload_too_large` |
 | `UnsupportedMediaType` | 415 | `unsupported_media_type` |
 | `RateLimited` | 429 | `rate_limited` |
+| `TooManySignIns(seconds)` | 429 | `rate_limited`, with `Retry-After` |
 | `Internal(detail)` | 500 | `internal` |
 | `Unavailable(msg)` | 503 | `unavailable` |
 

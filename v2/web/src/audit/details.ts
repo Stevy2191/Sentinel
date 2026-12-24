@@ -261,6 +261,8 @@ export function notes(e: AuditEntry): string[] {
       return [...reason, ...(d.method ? [METHODS[String(d.method)] ?? sentence(plain(String(d.method)))] : []), ...(d.replaced === true ? ['It replaced the one before'] : [])]
     case 'auth.lockout':
       return [`For ${duration(Number(d.seconds))}, after ${String(d.failures)} wrong ${d.step === 'mfa' ? 'codes' : 'passwords'}`]
+    case 'auth.address_blocked':
+      return [`${String(d.failures)} failed sign-ins in ${String(d.minutes)} min`]
     case 'auth.sign_out_everywhere':
     case 'auth.sign_out_others':
       return [count(d.sessions, 'session')]
