@@ -46,6 +46,12 @@ pub enum HostKind {
     /// Anything on the network with an address (the default).
     #[default]
     Device,
+    /// A switch, router, firewall or access point that is read over SNMP.
+    Network,
+    /// A UPS or another power device.
+    Ups,
+    /// A printer.
+    Printer,
     /// A website.
     Website,
     /// A registered domain name.
@@ -64,6 +70,9 @@ impl HostKind {
     fn as_str(self) -> &'static str {
         match self {
             Self::Device => "device",
+            Self::Network => "network",
+            Self::Ups => "ups",
+            Self::Printer => "printer",
             Self::Website => "website",
             Self::Domain => "domain",
             Self::Certificate => "certificate",
@@ -75,6 +84,9 @@ impl HostKind {
 
     fn parse(s: &str) -> Self {
         match s {
+            "network" => Self::Network,
+            "ups" => Self::Ups,
+            "printer" => Self::Printer,
             "website" => Self::Website,
             "domain" => Self::Domain,
             "certificate" => Self::Certificate,

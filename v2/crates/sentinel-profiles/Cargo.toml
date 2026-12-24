@@ -1,0 +1,19 @@
+[package]
+name = "sentinel-profiles"
+description = "Sentinel 2 device profiles: the file format, which profile a device gets, and those that ship (pure, no I/O)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+regex.workspace = true
+sentinel-state.workspace = true
+serde.workspace = true
+serde-saphyr = { version = "3", default-features = false, features = ["deserialize"] }
+serde_json.workspace = true
+thiserror.workspace = true
+
+[lints]
+workspace = true

@@ -34,6 +34,30 @@ database and metrics size) and `/proc/PID` (CPU, resident memory) into a
 CSV, then prints a summary. The phase 1 plan asks for a 72-hour run;
 that one runs on the G2 sandbox.
 
+## Simulated switches (phase 3, B7)
+
+500 switches with 50 ports each, which answer SNMP on addresses of their own
+in `127.0.0.0/8`, with counters that grow. On the machine of the server:
+
+```
+ulimit -n 8192                                 # one socket per switch
+$L devices --devices 500 --ports 50 --dead 50 &   # the last 50 say nothing
+$L seed-devices --url http://127.0.0.1:3000 --token sntl_... --devices 500
+$L report ...
+$L cleanup --url http://127.0.0.1:3000 --token sntl_...
+```
+
+First add the credential by hand, since a token may not: Configure >
+Credentials, name `lt-devices`, SNMP v2c, community `lt-public`, used
+everywhere. `seed-devices` makes a folder `lt-devices` with that credential and
+the port, and hosts `lt-sw-0000` and on with their "SNMP answers". Whoever adds
+something to read from a device adds it there, and to `sentinel_simdevice::made`
+when the switches lack it.
+
+2026-12-24, 4 vCPU, everything on one machine, 500 switches of which 50 are
+dead, only "SNMP answers": poll lag p99 18 ms at worst, server CPU 4 % of a
+core at most, 39 MB of memory. Dead switches do not hold up the others.
+
 ## Results
 
 Sandbox, 2026-12-23: 4 vCPU container, release build, server and

@@ -179,14 +179,14 @@ article, loading, empty and error states, and a browser test.
 | B4 | Storage: `interfaces` with their past numbers, `device_values` (All data), `@device` series, `host_inventory` with history; retention or a reason for each (#26); page queries read a check's graph through the value it points at | B3 | done |
 | B5 | Threshold rules: a levels value for settings, rules that match on check type, check name and port role, Rule explain for one check, device profile defaults filled in; checks judged with `Thresholds` | B4 | todo |
 | B6 | Newer threshold kinds: time left ("full in 5 days", on by default for disks and storage) and relative change ("half of what it was", "half of the usual level"), with re-arm | B5 | todo |
-| B7 | Load test tool: simulated devices (500 with 25,000 ports), so every later task can be measured early, not only in J1 | B3 | todo |
+| B7 | Load test tool: simulated devices (500 with 25,000 ports), so every later task can be measured early, not only in J1 | B3 | done |
 
 ### C. What a device is and what it offers
 
 | ID | Task | Needs | Status |
 | --- | --- | --- | --- |
-| C1 | Device profiles: the file format (YAML, versioned), matching on sysObjectID and sysDescr with the most specific winning, building on each other (generic, vendor, model), and what each offers, recommends and sets as thresholds. The same format must later describe an agent's checks (phase 5) | B4 | todo |
-| C2 | Detected facts: vendor, model, OS and version, serial, name, location, contact, uptime; a suggested name from reverse DNS (NetBIOS names and vendors looked up by MAC address come with the phase 4 scan); automatic labels (`vendor:`, `os:`, `model:`), the Role tag when sure and Needs a look when not; new host kinds (network device, UPS, printer) | C1 | todo |
+| C1 | Device profiles: the file format (YAML, versioned), matching on sysObjectID and sysDescr with the most specific winning, building on each other (generic, vendor, model), and what each offers, recommends and sets as thresholds. The same format must later describe an agent's checks (phase 5) | B4 | done |
+| C2 | Detected facts: vendor, model, OS and version, serial, name, location, contact, uptime; a suggested name from reverse DNS (NetBIOS names and vendors looked up by MAC address come with the phase 4 scan); automatic labels (`vendor:`, `os:`, `model:`), the Role tag when sure and Needs a look when not; new host kinds (network device, UPS, printer) | C1 | done |
 | C3 | Service discovery: what a device offers now against what is watched; new, gone and changed, every 4 hours; accept, or ignore with a reason; a "services changed" notice; a problem whose sensor is gone closes (#40) | C1 | todo |
 | C4 | Shipped profiles for switches, routers and firewalls: generic; Cisco IOS and IOS-XE (Catalyst 2960, 3850, 4500 and 9300 families, stacks and chassis) and NX-OS; Ubiquiti EdgeSwitch (24 and 48 port, 16 XG) and UniFi switches; FortiGate, from small desktop models to rack models, alone and as a pair; FortiSwitch, on its own and managed by a FortiGate (see Collecting); HP and Aruba. Access points (UniFi) get up or down, uptime and traffic; Wi-Fi clients and channels stay Later. Numeric OIDs for Cisco: its MIB files cannot be shipped. One PR per vendor | C1, E1 | todo |
 | C5 | Hardware inventory: chassis, modules, power supplies, fans and SFPs with part and serial numbers; every change kept with its date ("firmware 17.6.4 to 17.9.3 on Nov 2") | C2 | todo |
@@ -412,3 +412,14 @@ Work follows the suggested answer unless the owner says otherwise.
   D1 calls `ports::sync` in a transaction and uses the ids as instances. Pass
   `complete: false` after a walk that was cut short. Clone host must leave out
   checks with `params.instance`, or find the same port on the copy (D5).
+- **B7 (2026-12-24):** `sentinel-loadtest devices` and `seed-devices`
+  ([load-test.md](../dev/load-test.md#simulated-switches-phase-3-b7)). D1, D5
+  and E1: add your checks to `seed-devices` and note the numbers there.
+- **C1 (2026-12-24):** `sentinel-profiles`, format in
+  [device-profiles.md](../dev/device-profiles.md). Only `generic` ships; C4 and
+  E3 add files to `SHIPPED` in `library.rs`. E1 reads what `snmp` describes. The
+  file's `Limits` become the state engine's `Thresholds` (B5).
+- **C2 (2026-12-24):** [devices.md](../dev/devices.md#what-a-device-is).
+  Host kinds `network`, `ups` and `printer` (migration 0068) are in the app's
+  list; H2 gives them their form in Add host with `POST /devices/detect`. What a
+  device offers is not in that answer yet: E1 adds it.

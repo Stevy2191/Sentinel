@@ -1,0 +1,539 @@
+//! The file format, version 1.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::fmt;
+use std::str::FromStr;
+
+use regex::{Regex, RegexBuilder};
+use sentinel_state::threshold::{Levels, Measure, Thresholds};
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+use crate::ProfileError;
+
+/// The version of the format that this Sentinel reads.
+pub const FORMAT: u32 = 1;
+/// Largest file.
+pub const MAX_BYTES: usize = 64 * 1024;
+/// Most checks of one profile, with those it builds on.
+const MAX_CHECKS: usize = 200;
+
+/// An object identifier. Written `1.3.6.1.2.1.1.1.0`.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct Oid(pub Vec<u32>);
+
+impl Oid {
+    /// Whether `self` is `under` or below it.
+    pub fn is_under(&self, under: &Self) -> bool {
+        self.0.starts_with(&under.0)
+    }
+
+    /// A single value, not the column of a table: those never end in 0.
+    pub fn is_single(&self) -> bool {
+        self.0.last() == Some(&0)
+    }
+}
+
+impl FromStr for Oid {
+    type Err = String;
+
+    fn from_str(s: &str) -> Result<Self, String> {
+        let arcs: Option<Vec<u32>> = s
+            .trim_start_matches('.')
+            .split('.')
+            .map(|a| a.parse().ok())
+            .collect();
+        match arcs {
+            Some(a) if (2..=128).contains(&a.len()) && a[0] <= 2 => Ok(Self(a)),
+            _ => Err(format!("{s:?} is not an OID such as 1.3.6.1.2.1.1.1.0")),
+        }
+    }
+}
+
+impl fmt::Display for Oid {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        for (n, a) in self.0.iter().enumerate() {
+            write!(f, "{}{a}", if n == 0 { "" } else { "." })?;
+        }
+        Ok(())
+    }
+}
+
+impl Serialize for Oid {
+    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        s.collect_str(self)
+    }
+}
+
+impl<'de> Deserialize<'de> for Oid {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        String::deserialize(d)?.parse().map_err(serde::de::Error::custom)
+    }
+}
+
+/// When a device has this profile: everything given here must fit.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Match {
+    /// `sysObjectID` is this or below it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub object_id: Option<Oid>,
+    /// `sysDescr` contains this, in any case.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+}
+
+/// Where a fact comes from.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Source {
+    /// Always this.
+    Text(String),
+    /// A single value of the device.
+    Value(Oid),
+    /// The first group of a pattern in `sysDescr`.
+    Description(String),
+    /// The device's own row in ENTITY-MIB: `model`, `serial` or `version`.
+    Chassis(ChassisFact),
+}
+
+/// What ENTITY-MIB says of a chassis.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ChassisFact {
+    /// `entPhysicalModelName`.
+    Model,
+    /// `entPhysicalSerialNum`.
+    Serial,
+    /// `entPhysicalSoftwareRev`.
+    Version,
+}
+
+/// What a device is. For each, the first source that gives something.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct Facts {
+    /// Who made it. Without any, the owner of its `sysObjectID`.
+    pub vendor: Vec<Source>,
+    /// Model.
+    pub model: Vec<Source>,
+    /// Operating system or firmware, such as `IOS-XE`.
+    pub os: Vec<Source>,
+    /// Its version.
+    pub version: Vec<Source>,
+    /// Serial number.
+    pub serial: Vec<Source>,
+    /// The kind of host: `network`, `ups` or `printer`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub kind: Option<HostKind>,
+    /// The Role tag, when the profile leaves no doubt.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub role: Option<String>,
+}
+
+/// The kinds of host a profile can say.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum HostKind {
+    /// A switch, router, firewall, access point, ...
+    Network,
+    /// A UPS or another power device.
+    Ups,
+    /// A printer.
+    Printer,
+}
+
+/// Whether a check is chosen for people who do not choose.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Recommend {
+    /// Checked when a device is added.
+    Watch,
+    /// Kept as a graph, without a check.
+    Graph,
+    /// In the list, not checked.
+    #[default]
+    Offer,
+}
+
+/// What is read in ways a file cannot describe.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BuiltIn {
+    /// "SNMP answers".
+    Answers,
+    /// It restarted.
+    Restart,
+    /// Its ports.
+    Ports,
+    /// Every sensor of ENTITY-SENSOR-MIB: temperature, fans, voltage, optics.
+    Sensors,
+    /// UPS-MIB (RFC 1628).
+    Ups,
+}
+
+/// One thing that can be watched.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Check {
+    /// The check's name. `{label}` is which one, for a table.
+    pub name: String,
+    /// The metric its values are stored under.
+    #[serde(default)]
+    pub metric: String,
+    /// Unit: `%`, `C`, `V`, ...
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub unit: String,
+    /// Whether it is chosen for people.
+    #[serde(default)]
+    pub recommend: Recommend,
+    /// Read by Sentinel's own code, or ...
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub built_in: Option<BuiltIn>,
+    /// ... read over SNMP as described. A later format can add other ways,
+    /// such as from an agent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub snmp: Option<Read>,
+    /// From when on it is a problem.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thresholds: Option<Limits>,
+}
+
+/// How a value is read over SNMP. Without a table every OID is a single
+/// value (it ends in 0); with one, they are columns of tables with the same
+/// index.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Read {
+    /// The value.
+    pub value: Oid,
+    /// The whole: the result is a percentage of it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub of: Option<Oid>,
+    /// What is free: the result is the percentage that is used.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub free: Option<Oid>,
+    /// Multiplied with the value.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scale: Option<f64>,
+    /// What each row is called; without it, its number.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<Oid>,
+    /// Only rows where all of these hold.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub only: Vec<Only>,
+    /// For a value that is a word in numbers: what each means.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub states: BTreeMap<String, State>,
+    /// What people call each of them.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub words: BTreeMap<String, String>,
+}
+
+/// A condition on a row.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Only {
+    /// The column.
+    pub oid: Oid,
+    /// One of these, as text.
+    #[serde(default)]
+    pub is: Vec<String>,
+    /// None of these.
+    #[serde(default)]
+    pub is_not: Vec<String>,
+}
+
+/// What a word means.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum State {
+    /// Fine.
+    Ok,
+    /// WARNING.
+    Warning,
+    /// CRITICAL.
+    Critical,
+    /// The device does not know.
+    Unknown,
+    /// There is nothing there, such as an empty slot: not offered.
+    Skip,
+}
+
+/// From when on a value is a problem.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct Limits {
+    /// Too high, from this value on.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub high: Option<Pair>,
+    /// Too low, from this value down.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub low: Option<Pair>,
+    /// Only after this long.
+    pub for_minutes: u32,
+}
+
+/// Two levels.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct Pair {
+    /// WARNING.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub warning: Option<f64>,
+    /// CRITICAL.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub critical: Option<f64>,
+}
+
+impl Limits {
+    /// The same for the state engine.
+    pub fn thresholds(&self, unit: &str) -> Thresholds {
+        let side = |p: Option<Pair>| {
+            p.map(|p| Levels {
+                warn: p.warning,
+                crit: p.critical,
+                ..Levels::default()
+            })
+        };
+        Thresholds {
+            measure: Measure::Absolute,
+            upper: side(self.high),
+            lower: side(self.low),
+            for_seconds: self.for_minutes.saturating_mul(60),
+            unit: if unit.is_empty() {
+                String::new()
+            } else {
+                format!(" {unit}")
+            },
+            label: String::new(),
+        }
+    }
+
+    fn wrong(&self) -> Option<&'static str> {
+        let all = |p: Option<Pair>| p.map(|p| (p.warning, p.critical));
+        for (levels, high) in [(all(self.high), true), (all(self.low), false)] {
+            let Some((w, c)) = levels else { continue };
+            if w.is_none() && c.is_none() {
+                return Some("needs warning or critical");
+            }
+            if [w, c].into_iter().flatten().any(|v| !v.is_finite()) {
+                return Some("needs numbers");
+            }
+            if let (Some(w), Some(c)) = (w, c)
+                && (if high { w > c } else { w < c })
+            {
+                return Some("warning comes before critical");
+            }
+        }
+        (self.for_minutes > 24 * 60).then_some("for_minutes is a day at most")
+    }
+}
+
+/// A profile, with everything it takes over from the one it builds on.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Profile {
+    /// The version of the format: 1.
+    pub format: u32,
+    /// Its id: lower-case letters, digits and `-`. Never changes.
+    pub id: String,
+    /// Its name for people.
+    pub name: String,
+    /// What it is for, and what was tested.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub about: String,
+    /// The profile it builds on.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub extends: Option<String>,
+    /// Devices that get it: any of these.
+    #[serde(default, rename = "match")]
+    pub matches: Vec<Match>,
+    /// What the device is.
+    #[serde(default)]
+    pub facts: Facts,
+    /// What can be watched, by an id that never changes.
+    #[serde(default)]
+    pub checks: BTreeMap<String, Check>,
+}
+
+/// Lower-case words with `-` or `_` between them.
+fn is_id(s: &str, dash: char, max: usize) -> bool {
+    (1..=max).contains(&s.len())
+        && s.chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == dash)
+        && !s.starts_with(dash)
+        && !s.ends_with(dash)
+}
+
+/// A pattern of a profile. It runs on text from devices; its size and the
+/// time it takes are bounded.
+pub fn pattern(p: &str) -> Result<Regex, String> {
+    let r = RegexBuilder::new(p).size_limit(1 << 20).build();
+    let r = r.map_err(|e| e.to_string())?;
+    if r.captures_len() < 2 {
+        return Err("needs a group in ( ) around the part to take".to_owned());
+    }
+    Ok(r)
+}
+
+fn plain(s: &str, max: usize) -> bool {
+    !s.trim().is_empty() && s.len() <= max && !s.chars().any(char::is_control)
+}
+
+impl Profile {
+    /// Everything that the types do not say already.
+    pub(crate) fn check(&self) -> Result<(), ProfileError> {
+        let err = |what: String| Err(ProfileError::new(&self.id, what));
+        if self.format != FORMAT {
+            return err(format!(
+                "format {} is not known; this Sentinel reads format {FORMAT}",
+                self.format
+            ));
+        }
+        if !is_id(&self.id, '-', 64) {
+            return err("id: use lower-case letters, digits and -".to_owned());
+        }
+        if !plain(&self.name, 100) {
+            return err("name: 1 to 100 characters on one line".to_owned());
+        }
+        if self.about.len() > 2000 {
+            return err("about: 2,000 characters at most".to_owned());
+        }
+        for (n, m) in self.matches.iter().enumerate() {
+            if m.object_id.is_none() && m.description.is_none() {
+                return err(format!("match {}: give object_id or description", n + 1));
+            }
+            if m.description.as_deref().is_some_and(|d| !plain(d, 200)) {
+                return err(format!("match {}: description: 1 to 200 characters", n + 1));
+            }
+        }
+        self.check_facts().or_else(err)?;
+        if self.checks.len() > MAX_CHECKS {
+            return err(format!("{MAX_CHECKS} checks at most"));
+        }
+        let mut names = BTreeSet::new();
+        for (id, c) in &self.checks {
+            if let Err(what) = c.check(id) {
+                return err(format!("check {id}: {what}"));
+            }
+            if !names.insert(c.name.to_lowercase()) {
+                return err(format!("check {id}: another check is called {:?} too", c.name));
+            }
+        }
+        Ok(())
+    }
+
+    fn check_facts(&self) -> Result<(), String> {
+        let f = &self.facts;
+        for (name, sources) in [
+            ("vendor", &f.vendor),
+            ("model", &f.model),
+            ("os", &f.os),
+            ("version", &f.version),
+            ("serial", &f.serial),
+        ] {
+            for s in sources {
+                match s {
+                    Source::Text(t) if !plain(t, 100) => {
+                        return Err(format!("facts: {name}: 1 to 100 characters"));
+                    }
+                    Source::Value(o) if !o.is_single() => {
+                        return Err(format!(
+                            "facts: {name}: {o} is not a single value (they end in .0)"
+                        ));
+                    }
+                    Source::Description(p) => {
+                        pattern(p).map_err(|e| format!("facts: {name}: {e}"))?;
+                    }
+                    _ => {}
+                }
+            }
+        }
+        match &f.role {
+            Some(r) if !plain(r, 64) => Err("facts: role: 1 to 64 characters".to_owned()),
+            _ => Ok(()),
+        }
+    }
+}
+
+impl Check {
+    fn check(&self, id: &str) -> Result<(), String> {
+        if !is_id(id, '_', 40) {
+            return Err("its id: use lower-case letters, digits and _".to_owned());
+        }
+        if !plain(&self.name, 80) || self.name.starts_with('@') {
+            return Err("name: 1 to 80 characters on one line, not starting with @".to_owned());
+        }
+        if self.unit.len() > 20 {
+            return Err("unit: 20 characters at most".to_owned());
+        }
+        if let Some(what) = self.thresholds.as_ref().and_then(Limits::wrong) {
+            return Err(format!("thresholds: {what}"));
+        }
+        let read = match (&self.built_in, &self.snmp) {
+            (Some(_), None) => return Ok(()),
+            (None, Some(r)) => r,
+            _ => return Err("give either built_in or snmp".to_owned()),
+        };
+        if !is_id(&self.metric, '_', 60) {
+            return Err("metric: use lower-case letters, digits and _".to_owned());
+        }
+        read.check(self)
+    }
+}
+
+impl Read {
+    /// Whether there is one value for each row of a table.
+    pub fn is_table(&self) -> bool {
+        !self.value.is_single()
+    }
+
+    /// Everything that has to be asked for.
+    pub fn oids(&self) -> impl Iterator<Item = &Oid> {
+        std::iter::once(&self.value)
+            .chain(&self.of)
+            .chain(&self.free)
+            .chain(&self.label)
+            .chain(self.only.iter().map(|o| &o.oid))
+    }
+
+    fn check(&self, c: &Check) -> Result<(), String> {
+        let table = self.is_table();
+        for o in self.oids() {
+            if o.is_single() == table {
+                return Err(format!(
+                    "{o}: take only single values (they end in .0) or only columns"
+                ));
+            }
+        }
+        if table != c.name.contains("{label}") {
+            return Err(if table {
+                "name: a table needs {label} in it, to tell its rows apart"
+            } else {
+                "name: {label} is for tables"
+            }
+            .to_owned());
+        }
+        if !table && (self.label.is_some() || !self.only.is_empty()) {
+            return Err("label and only are for tables".to_owned());
+        }
+        if self.of.is_some() && self.free.is_some() {
+            return Err("give of or free, not both".to_owned());
+        }
+        if self.scale.is_some_and(|s| !s.is_finite() || s == 0.0) {
+            return Err("scale: a number other than 0".to_owned());
+        }
+        for o in &self.only {
+            if o.is.is_empty() == o.is_not.is_empty() {
+                return Err(format!("only {}: give either is or is_not", o.oid));
+            }
+        }
+        if !self.states.is_empty() && (c.thresholds.is_some() || self.of.is_some() || self.free.is_some()) {
+            return Err("states already say when it is a problem".to_owned());
+        }
+        if let Some(w) = self.words.keys().find(|w| !self.states.contains_key(*w)) {
+            return Err(format!("words: {w} is not one of its states"));
+        }
+        Ok(())
+    }
+}

@@ -2,7 +2,7 @@ import { fieldError } from '../api/field-error'
 import { Field, Select, TextInput, cx } from '../ui'
 import { CHECK_MODES, type CheckMode } from './host'
 import type { HostDraft } from './host-draft'
-import { HOST_KINDS, type HostKind } from './host-kinds'
+import { HOST_KINDS, isDevice, type HostKind } from './host-kinds'
 
 interface HostFieldsProps {
   value: HostDraft
@@ -17,7 +17,7 @@ export function HostFields({ value, onChange, error }: HostFieldsProps) {
   const set = (part: Partial<HostDraft>) => onChange({ ...value, ...part })
   const linkError = fieldError(error, 'links')
   // Anything else is made of its services: how to reach it is a detail.
-  const device = value.kind === 'device'
+  const device = isDevice(value.kind)
   // A wrong value in the fold must not hide.
   const inFold = ['addresses', 'check_target', 'links', 'notes', ...(device ? [] : ['address', 'dns_name', 'check_mode', 'check_port'])].some((f) => fieldError(error, f))
   const reach = (
