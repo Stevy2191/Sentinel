@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "UPDATE notifications SET state = 'sending', attempts = attempts + 1,\n                due_at = now() + make_interval(secs => $2)\n         WHERE id IN (SELECT id FROM notifications WHERE state IN ('queued', 'sending') AND due_at <= now()\n                      ORDER BY id LIMIT $1 FOR UPDATE SKIP LOCKED)\n         RETURNING id, problem_id, channel_kind, channel, recipient, address, subject, body, attempts",
+  "query": "UPDATE notifications SET state = 'sending', attempts = attempts + 1,\n                due_at = now() + make_interval(secs => $2)\n         WHERE id IN (SELECT id FROM notifications WHERE state IN ('queued', 'sending') AND due_at <= now()\n                      ORDER BY id LIMIT $1 FOR UPDATE SKIP LOCKED)\n         RETURNING id, problem_id, channel_kind, channel, recipient, address, subject, body, kind, severity,\n                   links, macros, attempts",
   "describe": {
     "columns": [
       {
@@ -93,6 +93,50 @@
       },
       {
         "ordinal": 8,
+        "name": "kind",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "notifications",
+            "name": "kind"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "severity",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "notifications",
+            "name": "severity"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "links",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "notifications",
+            "name": "links"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "macros",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "notifications",
+            "name": "macros"
+          }
+        }
+      },
+      {
+        "ordinal": 12,
         "name": "attempts",
         "type_info": "Int4",
         "origin": {
@@ -118,8 +162,12 @@
       false,
       false,
       false,
+      false,
+      true,
+      false,
+      false,
       false
     ]
   },
-  "hash": "43b7fbde15f805e6071534a7d5777ed1a7e53b2f3bcea65c25c33b534b67117b"
+  "hash": "aec83e7d1f6e7a25d50b978e235455f75ab9fd2e5b608f004264e5aa4aa9498a"
 }

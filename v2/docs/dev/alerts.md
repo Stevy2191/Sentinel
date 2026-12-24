@@ -1,8 +1,8 @@
-# Alerts (developer notes, phase 2 D1 and D3 to D5)
+# Alerts (developer notes, phase 2 D1 to D5)
 
 Code: `migrations/0035_alerts.sql`, `crates/sentinel-store/src/alerts.rs`,
 `crates/sentinel-server/src/alerts/` (`mod.rs` the engine, `actions.rs`,
-`media.rs`, `message.rs`, `deliver.rs`), `api/alerts.rs`. Tests:
+`media.rs`, `message.rs`, `templates.rs`, `email.rs`, `deliver.rs`), `api/alerts.rs`. Tests:
 `crates/sentinel-server/tests/alerts.rs`. User-facing: `v2/help/alerts.md`.
 
 ## From problem to message
@@ -45,6 +45,23 @@ hears "still open" instead of the first message, who hears updates and
 "resolved". When a problem gets worse, people a finished step did not
 concern before are told at once.
 
+## What a message says
+
+`message.rs` has the texts Sentinel comes with, the macros and `compose`;
+`templates.rs` what administrators changed (`alert_templates`: the channel's
+own wins, then the one for every channel). Changed texts are stored, standard
+ones are not, so a new version can improve them.
+
+- **Everything is plain text until it is sent.** Each channel escapes for
+  its own format (`email.rs`, `sentinel-notify`), so neither templates nor
+  values can be markup.
+- Values are filled in once and never read as templates. Control characters
+  and those that reorder text are removed.
+- A line whose macros are all empty is left out.
+- Links are not in the text but in `notifications.links`; what the macros
+  stood for is in `notifications.macros` (webhook templates use it).
+- A new macro needs a line in `MACROS` and in `values`; a test compares them.
+
 ## The outbox is the log
 
 `notifications` copies every name and has no foreign key to problem, host or
@@ -77,5 +94,4 @@ Alerts never quote secrets; what a check says is untrusted text, and
 
 ## Not yet
 
-HTML and per-channel templates (D2), digests and the storm guard (D6),
-replay (D7), acknowledging from the message (D10).
+Digests and the storm guard (D6), replay (D7), acknowledging from the message (D10).

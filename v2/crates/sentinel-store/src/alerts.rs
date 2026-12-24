@@ -131,6 +131,8 @@ pub struct Problem {
     pub host_id: i64,
     /// Its name.
     pub host: String,
+    /// Its address, or else its DNS name.
+    pub address: String,
     /// Its folder.
     pub folder_id: i64,
     /// Where it is: `HQ / Network`.
@@ -227,6 +229,25 @@ pub struct NewMessage<'a> {
     pub subject: &'a str,
     /// Text.
     pub body: &'a str,
+    /// `[{"label": "Open the problem", "url": "https://..."}]`.
+    pub links: serde_json::Value,
+    /// What the macros stood for.
+    pub macros: serde_json::Value,
+}
+
+/// A text an administrator wrote for an event.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Template {
+    /// Its channel; `None`: every channel.
+    pub channel_id: Option<i64>,
+    /// The channel's name.
+    pub channel: Option<String>,
+    /// Event.
+    pub event: String,
+    /// Subject.
+    pub subject: String,
+    /// Text.
+    pub body: String,
 }
 
 /// A message to send now.
@@ -248,6 +269,14 @@ pub struct Outgoing {
     pub subject: String,
     /// Text.
     pub body: String,
+    /// `problem`, `repeat`, `recovery`, `update` or `test`.
+    pub kind: String,
+    /// The problem's severity.
+    pub severity: Option<String>,
+    /// `[{"label": "Open the problem", "url": "https://..."}]`.
+    pub links: serde_json::Value,
+    /// What the macros stood for.
+    pub macros: serde_json::Value,
     /// How many tries, with this one.
     pub attempts: i32,
 }
@@ -531,6 +560,7 @@ pub async fn lock_problem(conn: &mut PgConnection, id: i64, now: i64) -> Result<
     Ok(sqlx::query_as!(
         Problem,
         r#"SELECT p.id, p.host_id, h.name AS "host!", h.folder_id AS "folder_id!",
+                  coalesce((SELECT coalesce(host(x.address), x.dns_name) FROM hosts x WHERE x.id = p.host_id), '') AS "address!",
                   (WITH RECURSIVE up AS (
                        SELECT f.parent_id, f.name, 1 AS n FROM folders f WHERE f.id = h.folder_id
                        UNION ALL
@@ -688,8 +718,9 @@ pub async fn queue(conn: &mut PgConnection, m: &NewMessage<'_>, to: &Media) -> R
     Ok(sqlx::query_scalar!(
         "INSERT INTO notifications (kind, problem_id, problem, severity, host_id, host, folder_id, action_id,
                 action, step, subject, body, user_id, recipient, media_id, channel_id, channel_kind,
-                channel, address)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19)
+                channel, address, links, macros)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19,
+                 coalesce(nullif($20, 'null'::jsonb), '[]'), coalesce(nullif($21, 'null'::jsonb), '{}'))
          RETURNING id",
         m.kind,
         m.problem_id,
@@ -709,7 +740,9 @@ pub async fn queue(conn: &mut PgConnection, m: &NewMessage<'_>, to: &Media) -> R
         to.channel_id,
         to.channel_kind,
         to.channel,
-        to.send_to.as_deref().unwrap_or_default()
+        to.send_to.as_deref().unwrap_or_default(),
+        m.links,
+        m.macros
     )
     .fetch_one(&mut *conn)
     .await?)
@@ -725,6 +758,56 @@ pub async fn local_time(conn: &mut PgConnection, at: i64, zone: &str) -> Result<
     )
     .fetch_one(&mut *conn)
     .await?)
+}
+
+/// Every text an administrator wrote.
+pub async fn templates(conn: &mut PgConnection) -> Result<Vec<Template>, StoreError> {
+    Ok(sqlx::query_as!(
+        Template,
+        r#"SELECT t.channel_id, c.name AS "channel?", t.event, t.subject, t.body
+           FROM alert_templates t LEFT JOIN alert_channels c ON c.id = t.channel_id
+           ORDER BY t.channel_id NULLS FIRST, t.event"#
+    )
+    .fetch_all(&mut *conn)
+    .await?)
+}
+
+/// Saves the text of an event, for one channel or all.
+pub async fn save_template(
+    conn: &mut PgConnection,
+    channel_id: Option<i64>,
+    event: &str,
+    subject: &str,
+    body: &str,
+) -> Result<(), StoreError> {
+    sqlx::query!(
+        "INSERT INTO alert_templates (channel_id, event, subject, body) VALUES ($1, $2, $3, $4)
+         ON CONFLICT ON CONSTRAINT alert_templates_one
+         DO UPDATE SET subject = excluded.subject, body = excluded.body, updated_at = now()",
+        channel_id,
+        event,
+        subject,
+        body
+    )
+    .execute(&mut *conn)
+    .await?;
+    Ok(())
+}
+
+/// Deletes the text of an event.
+pub async fn delete_template(
+    conn: &mut PgConnection,
+    channel_id: Option<i64>,
+    event: &str,
+) -> Result<(), StoreError> {
+    sqlx::query!(
+        "DELETE FROM alert_templates WHERE channel_id IS NOT DISTINCT FROM $1 AND event = $2",
+        channel_id,
+        event
+    )
+    .execute(&mut *conn)
+    .await?;
+    Ok(())
 }
 
 /// Takes messages to send now, for `lease` seconds: whoever took them and
@@ -744,7 +827,8 @@ pub async fn claim(conn: &mut PgConnection, limit: i64, lease: i32) -> Result<Ve
                 due_at = now() + make_interval(secs => $2)
          WHERE id IN (SELECT id FROM notifications WHERE state IN ('queued', 'sending') AND due_at <= now()
                       ORDER BY id LIMIT $1 FOR UPDATE SKIP LOCKED)
-         RETURNING id, problem_id, channel_kind, channel, recipient, address, subject, body, attempts",
+         RETURNING id, problem_id, channel_kind, channel, recipient, address, subject, body, kind, severity,
+                   links, macros, attempts",
         limit,
         f64::from(lease)
     )

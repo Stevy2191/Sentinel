@@ -115,7 +115,7 @@ Statuses: `todo`, `in progress (PR #n)`, `done`, `dropped (reason)`.
 | ID | Task | Needs | Status |
 | --- | --- | --- | --- |
 | D1 | `sentinel-notify` crate and the outbox: `notifications` and `delivery_attempts` tables, a worker with 3 retries and backoff, delivery log API; the Email channel reuses the SMTP settings | B1 | done |
-| D2 | Message templates per channel and event (problem, recovery, update) with macros (`{HOST.NAME}`, `{EVENT.SEVERITY}`, `{ITEM.VALUE}`, `{EVENT.DURATION}`, ack link), live preview, safe escaping per channel (HTML, Markdown, plain) | D1 | todo |
+| D2 | Message templates per channel and event (problem, recovery, update) with macros (`{HOST.NAME}`, `{EVENT.SEVERITY}`, `{ITEM.VALUE}`, `{EVENT.DURATION}`, ack link), live preview, safe escaping per channel (HTML, Markdown, plain) | D1 | done (the ack link comes with D10) |
 | D3 | User media: each person's media entries (email address, phone, Teams or Webex address, ntfy topic) with a severity filter and active hours (a time period); profile API; the UI says "media", never "medium" | D1, A3 | done |
 | D4 | Actions: conditions (severity, site, folder, host group, tag, host, service, problem name, time period, acked, in downtime) combined with and/or or a formula; the built-in "Tell the team" action | D3, A4, C1 | done |
 | D5 | Operations and escalation steps (from and to step, step length, stop when acknowledged); recovery and update operations; pause during downtime and for symptoms; database-driven escalation that survives restarts | D4, C4 | done |
@@ -252,8 +252,7 @@ Settled on 2026-12-23.
   `in_time_period(id, time)` in the database, `time_periods::contains` in
   Rust. "After hours" is built in too, as the opposite of business hours.
   Refer to periods and groups with `ON DELETE RESTRICT`.
-- **D1, D3, D4, D5:** migration 0035, `docs/dev/alerts.md`. Texts are plain
-  for now (`alerts/message.rs`); D2 replaces them with templates. Senders
+- **D1, D3, D4, D5:** migration 0035, `docs/dev/alerts.md`. Senders
   for new channels go into `alerts/deliver.rs`, new kinds of steps (ticket,
   script) into `alerts/actions.rs`. Steps start after some minutes and
   repeat by themselves, instead of "from step to step".
@@ -268,3 +267,6 @@ Settled on 2026-12-23.
   (`sentinel-tickets`); settings, the action step and what comes back from
   the desk are still to do. The first tests against a real desk use subjects
   that start with "[Sentinel test]".
+- **D2:** migration 0037. `notifications` has `kind`, `severity`, `links` and
+  `macros` for the channels' `Message`; `why` is the macro `ALERT.WHY`.
+  Texts: `GET/PUT/DELETE /alert-templates`, and `/preview` (E6).

@@ -85,6 +85,7 @@ every host.
 | `downtime_hosts` | What that comes down to, per host or service, with the times it held | Ask through `downtime_at(host, service, time)` |
 | `alert_actions` | Which problems people hear of, in which steps ([alerts.md](alerts.md)) | Conditions and steps are JSON with a `kind` |
 | `alert_escalations`, `alert_steps` | How far each action got with a problem | Due steps wait while `alert_pause(problem, time)` gives a reason |
+| `alert_templates` | Texts administrators changed ([alerts.md](alerts.md#what-a-message-says)) | Standard texts are in the code |
 | `alert_updates` | Events people may still have to hear of | A queue, emptied every few seconds |
 | `notifications`, `delivery_attempts` | The outbox and the delivery log | Names are copies; no foreign keys, so it outlives hosts and people |
 

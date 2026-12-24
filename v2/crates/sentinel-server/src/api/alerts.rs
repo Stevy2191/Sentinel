@@ -1,5 +1,5 @@
 //! Alerts (phase 2, D1 and D3 to D5): `/api/v2/media` (your own),
-//! `/users/{id}/media`, `/alert-channels`, `/alert-actions`,
+//! `/users/{id}/media`, `/alert-channels`, `/alert-actions`, `/alert-templates`,
 //! `/delivery-log` and `/problems/{id}/alerts`. Developer notes:
 //! `v2/docs/dev/alerts.md`.
 
@@ -13,11 +13,12 @@ use sentinel_store::alerts::{self as store, LogFilter, Logged};
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 
-use super::auth::Caller;
+use super::auth::{Caller, field_error};
 use super::{ApiError, ApiJson, AppState};
 use crate::access::{Permission, Scope};
 use crate::alerts::actions::{self, ActionError, ActionInput, ActionView};
 use crate::alerts::media::{self, ChannelView, MediaError, MediaInput, MediaView};
+use crate::alerts::templates::{self, Preview, TemplateError, TemplateInput, Templates};
 use crate::alerts::{self, ProblemAlerts};
 use crate::csv::Csv;
 use crate::mail::Mailer;
@@ -40,6 +41,12 @@ pub fn routes() -> Router<AppState> {
         .route("/alert-channels", get(channels))
         .route("/alert-actions", get(list_actions).post(create_action))
         .route("/alert-actions/{id}", put(update_action).delete(remove_action))
+        .route("/alert-templates", get(list_templates))
+        .route(
+            "/alert-templates/{event}",
+            put(save_template).delete(reset_template),
+        )
+        .route("/alert-templates/{event}/preview", post(preview_template))
         .route("/delivery-log", get(log))
         .route("/delivery-log.csv", get(log_csv))
         .route("/problems/{id}/alerts", get(problem_alerts))
@@ -273,6 +280,101 @@ fn may_manage(caller: &Caller) -> Result<(), ApiError> {
     } else {
         Err(ApiError::Forbidden)
     }
+}
+
+fn template_error(e: TemplateError) -> ApiError {
+    match e {
+        TemplateError::NotFound => ApiError::NotFound(e.to_string()),
+        TemplateError::Invalid(field, m) => field_error(field, &m),
+        TemplateError::Store(e) => ApiError::internal(e),
+    }
+}
+
+/// What alerts say: the texts Sentinel comes with, those an administrator
+/// changed, and the macros they can use.
+#[utoipa::path(get, path = "/api/v2/alert-templates", tag = "alerts",
+    responses((status = 200, body = Templates), (status = 403, body = super::ErrorBody)))]
+pub async fn list_templates(
+    State(state): State<AppState>,
+    caller: Caller,
+) -> Result<Json<Templates>, ApiError> {
+    may_manage(&caller)?;
+    let mut conn = state.store.pool().acquire().await.map_err(ApiError::internal)?;
+    templates::list(&mut conn)
+        .await
+        .map(Json)
+        .map_err(ApiError::internal)
+}
+
+/// Changes what alerts say about an event, for every channel or for one. A
+/// channel's own text wins.
+#[utoipa::path(put, path = "/api/v2/alert-templates/{event}", tag = "alerts", request_body = TemplateInput,
+    params(("event" = String, Path, description = "problem, repeat, recovery, acknowledged, worse or comment")),
+    responses((status = 204), (status = 403, body = super::ErrorBody),
+              (status = 404, body = super::ErrorBody), (status = 422, body = super::ErrorBody)))]
+pub async fn save_template(
+    State(state): State<AppState>,
+    caller: Caller,
+    Path(event): Path<String>,
+    ApiJson(body): ApiJson<TemplateInput>,
+) -> Result<StatusCode, ApiError> {
+    may_manage(&caller)?;
+    let (actor, origin) = (caller.actor(), caller.origin());
+    templates::save(
+        &state.store,
+        &event,
+        body.channel_id,
+        Some(&body),
+        &actor,
+        &origin,
+    )
+    .await
+    .map_err(template_error)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Which of an event's texts.
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct TemplateOf {
+    /// This channel's; left out: the one for every channel.
+    pub channel_id: Option<i64>,
+}
+
+/// Goes back to the text Sentinel comes with (or, for one channel, to the
+/// one for every channel).
+#[utoipa::path(delete, path = "/api/v2/alert-templates/{event}", tag = "alerts",
+    params(("event" = String, Path, description = "The event"), TemplateOf),
+    responses((status = 204), (status = 403, body = super::ErrorBody), (status = 404, body = super::ErrorBody)))]
+pub async fn reset_template(
+    State(state): State<AppState>,
+    caller: Caller,
+    Path(event): Path<String>,
+    of: Result<Query<TemplateOf>, QueryRejection>,
+) -> Result<StatusCode, ApiError> {
+    may_manage(&caller)?;
+    let Query(of) = of.map_err(|e| ApiError::BadRequest(e.body_text()))?;
+    let (actor, origin) = (caller.actor(), caller.origin());
+    templates::save(&state.store, &event, of.channel_id, None, &actor, &origin)
+        .await
+        .map_err(template_error)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Shows a text with an example problem. Nothing is saved or sent.
+#[utoipa::path(post, path = "/api/v2/alert-templates/{event}/preview", tag = "alerts", request_body = TemplateInput,
+    params(("event" = String, Path, description = "The event")),
+    responses((status = 200, body = Preview), (status = 403, body = super::ErrorBody),
+              (status = 404, body = super::ErrorBody), (status = 422, body = super::ErrorBody)))]
+pub async fn preview_template(
+    caller: Caller,
+    Path(event): Path<String>,
+    ApiJson(body): ApiJson<TemplateInput>,
+) -> Result<Json<Preview>, ApiError> {
+    may_manage(&caller)?;
+    templates::preview(&event, &body)
+        .map(Json)
+        .map_err(template_error)
 }
 
 /// Every action: who is told of which problems, and when.

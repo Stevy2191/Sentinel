@@ -6,8 +6,10 @@
 
 pub mod actions;
 pub mod deliver;
+pub mod email;
 pub mod media;
 pub mod message;
+pub mod templates;
 
 use std::collections::hash_map::Entry;
 use std::collections::{BTreeSet, HashMap, HashSet};
@@ -22,6 +24,7 @@ use utoipa::ToSchema;
 
 use self::actions::{Ready, Recipient, Send, Subject, rank};
 use self::message::{Event, Frame};
+use self::templates::Texts;
 use crate::access::{Access, Scope};
 use crate::host_groups::{HostFacts, HostGroups};
 use crate::ingest::rfc3339;
@@ -54,6 +57,8 @@ struct World {
     scopes: HashMap<i64, Scope>,
     server: String,
     url: Option<String>,
+    texts: Texts,
+    now: i64,
 }
 
 impl World {
@@ -100,6 +105,8 @@ impl World {
             scopes: HashMap::new(),
             server: server_name(settings).await,
             url: text_setting(settings, "general.external_url").await,
+            texts: Texts::load(conn).await?,
+            now,
         })
     }
 
@@ -186,8 +193,7 @@ impl World {
 
 /// Messages of one problem on their way to the outbox.
 struct Outbox<'a> {
-    world_server: String,
-    url: Option<String>,
+    problem_links: serde_json::Value,
     problem: &'a Problem,
     title: String,
     /// What each address got already in this round.
@@ -199,8 +205,7 @@ struct Outbox<'a> {
 impl<'a> Outbox<'a> {
     fn new(w: &World, problem: &'a Problem) -> Self {
         Self {
-            world_server: w.server.clone(),
-            url: w.url.clone(),
+            problem_links: json!(templates::links(problem, w.url.as_deref())),
             title: message::title(problem),
             problem,
             got: HashSet::new(),
@@ -215,6 +220,7 @@ impl<'a> Outbox<'a> {
     async fn put(
         &mut self,
         conn: &mut PgConnection,
+        w: &World,
         kind: &'static str,
         event: Event<'_>,
         note: &str,
@@ -232,18 +238,21 @@ impl<'a> Outbox<'a> {
             let t = store::local_time(conn, p.opened_at, &to.time_zone).await?;
             self.times.insert(to.time_zone.clone(), t);
         }
-        let (subject, body) = message::compose(
+        let values = message::values(
             p,
             event,
             &Frame {
-                server: &self.world_server,
-                url: self.url.as_deref(),
+                server: &w.server,
+                url: w.url.as_deref(),
+                now: w.now,
                 since: self.times.get(&to.time_zone).map_or("", String::as_str),
                 note,
                 action: &a.action.name,
                 repeats: step.and_then(|(_, r)| r),
             },
         );
+        let (subject, body) = w.texts.get(to.channel_id, event.key());
+        let (subject, body) = message::compose(subject, body, &values);
         store::queue(
             conn,
             &NewMessage {
@@ -259,6 +268,8 @@ impl<'a> Outbox<'a> {
                 step: step.map(|(n, _)| n),
                 subject: &subject,
                 body: &body,
+                links: self.problem_links.clone(),
+                macros: json!(values),
             },
             to,
         )
@@ -387,7 +398,7 @@ async fn one(conn: &mut PgConnection, w: &mut World, id: i64, now: i64) -> Resul
                 ("problem", Event::Opened)
             };
             let at = Some((step.step, s.repeat_minutes));
-            out.put(conn, kind, event, "", &a, at, m).await?;
+            out.put(conn, w, kind, event, "", &a, at, m).await?;
         }
         told.extend(to.iter().map(|m| m.id));
         if !to.is_empty() || step.done_times == 0 {
@@ -476,7 +487,7 @@ async fn tell_updates(
                 // Sentinel's own severity changes carry what the check said,
                 // which the message has anyway.
                 let note = if u.actor.is_some() { u.text.as_str() } else { "" };
-                out.put(conn, "update", event, note, &a, None, m).await?;
+                out.put(conn, w, "update", event, note, &a, None, m).await?;
             }
         }
     }
@@ -514,7 +525,7 @@ async fn over(
         }
         let lasted = p.closed_at.unwrap_or(now) - p.opened_at;
         for m in &to {
-            out.put(conn, "recovery", Event::Resolved(lasted), "", &a, None, m)
+            out.put(conn, w, "recovery", Event::Resolved(lasted), "", &a, None, m)
                 .await?;
         }
         if !to.is_empty() {

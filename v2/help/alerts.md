@@ -29,6 +29,30 @@ announced.
 You hear only of hosts you may see. Someone limited to the Annex gets
 nothing about HQ.
 
+Emails say what broke, where, since when and what the check said, with a
+button that opens the problem.
+
+## Change the texts
+
+Each message has a subject and a text you can change, for every channel or
+for one. Macros such as `{HOST.NAME}` stand for the details:
+
+| Macro | Stands for |
+| --- | --- |
+| `{EVENT.NAME}` | The problem, such as "core-sw-01 is down" |
+| `{EVENT.SEVERITY}`, `{EVENT.STARTED}`, `{EVENT.DURATION}` | Its severity, when it began, how long it has lasted |
+| `{HOST.NAME}`, `{HOST.IP}`, `{HOST.PLACE}`, `{SERVICE.NAME}` | Where it is |
+| `{ITEM.VALUE}` | What the check says |
+| `{EVENT.AFFECTED}` | How many other hosts it cuts off |
+| `{USER.NAME}`, `{UPDATE.NOTE}` | Who acknowledged or commented, and what they wrote |
+| `{EVENT.CLOSE.NOTE}` | Why it closed, if there is a note |
+| `{EVENT.URL}`, `{EVENT.ID}` | Its page and its number |
+| `{ACTION.NAME}`, `{SERVER.NAME}` | The alert action and this Sentinel |
+
+A line whose macros are all empty is left out, so `Service: {SERVICE.NAME}`
+is not there when the host itself is down. The link to the problem is added
+by itself. A preview shows the result with an example before you save.
+
 ## When nobody is told
 
 - The host or service is in [downtime](downtime.md), or alerts are off for
@@ -91,4 +115,5 @@ Everyone sets how they are reached. Changing it for others needs the
 settings**.
 
 Until the pages for this are there, use the API: `/api/v2/media`,
-`/api/v2/alert-actions` and `/api/v2/delivery-log`, see [the API](api.md).
+`/api/v2/alert-actions`,
+`/api/v2/alert-templates` and `/api/v2/delivery-log`, see [the API](api.md).

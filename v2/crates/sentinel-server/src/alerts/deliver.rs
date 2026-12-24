@@ -11,6 +11,7 @@ use sentinel_store::alerts::{self as store, Outgoing};
 use sentinel_store::{Store, StoreError};
 use serde_json::json;
 
+use super::email::{self, Link, Parts};
 use crate::mail::{Email, MailError, Mailer};
 use crate::settings::Settings;
 
@@ -49,10 +50,19 @@ async fn one(store_: &Store, settings: &Settings, mailer: &Mailer, m: Outgoing) 
     let begun = Instant::now();
     let (answer, again) = match m.channel_kind.as_str() {
         "email" => {
+            let links: Vec<Link> = serde_json::from_value(m.links.clone()).unwrap_or_default();
+            let parts = Parts {
+                kind: &m.kind,
+                severity: m.severity.as_deref(),
+                body: &m.body,
+                links: &links,
+                why: m.macros["ALERT.WHY"].as_str().unwrap_or_default(),
+            };
             let email = Email {
                 to: m.address.clone(),
                 subject: m.subject.clone(),
-                body: m.body.clone(),
+                body: email::plain(&parts),
+                html: Some(email::html(&parts)),
             };
             match mailer.send(settings, email).await {
                 Ok(()) => (Ok("The mail server accepted it.".to_owned()), false),

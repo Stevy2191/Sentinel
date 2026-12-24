@@ -176,6 +176,7 @@ const NO_RETENTION: &[(&str, &str)] = &[
     ("folders", "configuration"),
     ("folder_settings", "configuration"),
     ("hosts", "configuration"),
+    ("alert_templates", "configuration"),
     (
         "deleted_hosts",
         "one small row per deleted host that had problems; problems are kept",

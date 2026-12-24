@@ -752,3 +752,111 @@ async fn a_deleted_host_ends_its_alerts() -> Result<()> {
     assert_eq!(told.count(), 2, "{e}");
     Ok(w.db.drop_db().await?)
 }
+
+#[tokio::test]
+async fn administrators_change_what_alerts_say() -> Result<()> {
+    let Some(db) = TestDb::migrated().await? else {
+        return Ok(());
+    };
+    let mut w = World::new(db).await?;
+    let all = "/api/v2/alert-templates";
+    let list = w.c.ok("GET", all, None).await?;
+    assert_eq!(list["standard"].as_array().map(Vec::len), Some(6), "{list}");
+    assert_eq!(list["changed"], json!([]));
+
+    let text = json!({"subject": "{HOST.NAME}!", "body": "It said: {ITEM.VALUE}\nOn {SERVICE.NAME}\n<b>{HOST.IP}</b>"});
+    let shown =
+        w.c.ok("POST", &format!("{all}/problem/preview"), Some(text.clone()))
+            .await?;
+    assert_eq!(shown["subject"], "core-sw-01!", "{shown}");
+    assert_eq!(
+        shown["text"],
+        "It said: No answer in 5 seconds\nOn Uplink\n<b>10.20.0.1</b>"
+    );
+    let html = shown["html"].as_str().unwrap_or_default();
+    assert!(
+        html.contains("&lt;b&gt;10.20.0.1&lt;/b&gt;") && !html.contains("<b>"),
+        "{html}"
+    );
+
+    // Mistakes are named; nobody else's business is changed.
+    for (field, subject, body) in [
+        ("subject", " ", "x"),
+        ("subject", "a\nb", "x"),
+        ("subject", "{HOST.NMAE}", "x"),
+        ("body", "x", ""),
+        ("body", "x", "{NOPE}"),
+    ] {
+        let r =
+            w.c.send(
+                "PUT",
+                &format!("{all}/problem"),
+                Some(json!({"subject": subject, "body": body})),
+            )
+            .await?;
+        assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{subject}");
+        assert!(r.body["error"]["fields"][field].is_string(), "{}", r.body);
+    }
+    for path in ["nothing", "nothing/preview"] {
+        let method = if path == "nothing" { "PUT" } else { "POST" };
+        let r =
+            w.c.send(method, &format!("{all}/{path}"), Some(text.clone()))
+                .await?;
+        assert_eq!(r.status, StatusCode::NOT_FOUND, "{path}");
+    }
+
+    // For every channel, then for email only: the channel's own wins.
+    w.c.ok("PUT", &format!("{all}/problem"), Some(text)).await?;
+    let channel = w.c.ok("GET", "/api/v2/alert-channels", None).await?[0]["id"].clone();
+    let own = json!({"channel_id": channel, "subject": "Email: {EVENT.NAME}", "body": "{ITEM.VALUE}"});
+    w.c.ok("PUT", &format!("{all}/problem"), Some(own.clone()))
+        .await?;
+    w.c.ok("PUT", &format!("{all}/problem"), Some(own)).await?;
+    let list = w.c.ok("GET", all, None).await?;
+    assert_eq!(list["changed"].as_array().map(Vec::len), Some(2), "{list}");
+    w.c.ok(
+        "PUT",
+        "/api/v2/settings",
+        Some(json!({"changes": {"general.external_url": "https://monitor.example.org"}})),
+    )
+    .await?;
+    let core = w.host("core-sw-01", 1).await?;
+    w.result(core, HostState::Down).await?;
+    let s = w.c.state.clone();
+    alerts::tick(&s.store, &s.settings, &w.mailer, w.now + 5).await?;
+    deliver::send_due(&s.store, &s.settings, &w.mailer).await?;
+    let sent = std::mem::take(&mut *w.outbox.lock().expect("no panic"));
+    assert_eq!(sent[0].subject, "Email: core-sw-01 is down");
+    let link = format!("https://monitor.example.org/problems/{}", w.problem().await?);
+    assert!(
+        sent[0].body.starts_with(&format!(
+            "No answer\n\nOpen the problem: {link}\n\n--\nSent by Sentinel"
+        )),
+        "{}",
+        sent[0].body
+    );
+    let html = sent[0].html.clone().unwrap_or_default();
+    assert!(html.contains(&format!("href=\"{link}\"")), "{html}");
+    let macros: Value = sqlx::query_scalar("SELECT macros FROM notifications")
+        .fetch_one(w.db.store.pool())
+        .await?;
+    assert_eq!(macros["HOST.IP"], "10.20.1.5", "{macros}");
+
+    // Back to the one for every channel, and to Sentinel's own.
+    w.c.ok("DELETE", &format!("{all}/problem?channel_id={channel}"), None)
+        .await?;
+    w.c.ok("DELETE", &format!("{all}/problem"), None).await?;
+    let list = w.c.ok("GET", all, None).await?;
+    assert_eq!(list["changed"], json!([]));
+    let changes: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM config_changes WHERE object_type = 'alert_template'")
+            .fetch_one(w.db.store.pool())
+            .await?;
+    assert_eq!(changes, 4, "one that changes nothing is not a change");
+
+    sqlx::query("UPDATE user_roles SET role_id = (SELECT id FROM roles WHERE name = 'Viewer')")
+        .execute(w.db.store.pool())
+        .await?;
+    assert_eq!(w.c.send("GET", all, None).await?.status, StatusCode::FORBIDDEN);
+    Ok(w.db.drop_db().await?)
+}

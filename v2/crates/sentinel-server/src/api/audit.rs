@@ -76,6 +76,7 @@ fn actions(kind: &str) -> Option<&'static [&'static str]> {
             "setting",
             "time_period",
             "alert_action",
+            "alert_template",
             "setup",
             "secrets",
             "security",
