@@ -3,6 +3,7 @@
 //! Developer notes: `v2/docs/dev/simulated-devices.md`.
 
 pub mod device;
+pub mod made;
 pub mod scrub;
 pub mod serve;
 pub mod snmprec;
