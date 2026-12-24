@@ -50,12 +50,14 @@ flowchart TD
 | `sentinel-state` | States, thresholds, soft and hard, flapping, stale ([state-engine.md](state-engine.md)) | Do I/O or read the clock. Callers pass the time in |
 | `sentinel-probes` | Measures: ping, TCP, HTTP, certificates, DNS, domain expiry ([probes.md](probes.md)) | Know about hosts, services, settings or states |
 | `sentinel-notify` | Sends one message through one channel: Teams, Webex, ntfy, SMS gateway, webhook ([alert-channels.md](alert-channels.md)) | Know about problems, people or the queue, or retry |
+| `sentinel-tickets` | Opens, changes and reads tickets in another system: Zoho Desk ([ticketing.md](ticketing.md)) | Decide which problem gets a ticket |
 | `sentinel-store` | The pool, the migrations and the SQL ([database.md](database.md)) | Decide things. Checks and permissions belong to the server |
 | `sentinel-server` | Everything else: API, accounts, inventory, scheduler, ingest, judging | |
 | `sentinel-agent` | A stub that prints its version. Phase 5 builds it | |
 | `sentinel-loadtest` | Load test tool for test servers ([load-test.md](load-test.md)) | Ship in a release image or point at production |
 
-The library crates do not depend on each other. A module of
+The library crates do not depend on each other, with one exception:
+`sentinel-tickets` sends its requests through `sentinel-notify`. A module of
 `sentinel-server` becomes a crate only when it has grown enough to earn it
 (phase 1 plan, "Decisions for this phase").
 

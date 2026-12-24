@@ -29,7 +29,7 @@ is in the plan (`v2/docs/plan.md`).
 | **Accounts and access** | [Local accounts](accounts.md), [sessions](sessions.md), [MFA](mfa.md), [passkeys](passkeys.md), [invitations and password reset](invitations.md), [roles, grants and scopes](roles.md), [API tokens](api-tokens.md), [first-run setup](first-run-setup.md) |
 | **Platform** | [HTTP API](api.md), [request security](security.md), [configuration, settings and secrets](configuration.md), [database and migrations](database.md), [audit log and change history](audit-log.md), [threat model](threat-model.md), [image and Docker Compose deploy](deploy.md) |
 | **Web app** | [Web app: shell, pages, data, demo server, browser tests](web.md), [live updates and lists](live-and-lists.md), [host and service pages](host-pages.md) |
-| **Integrations** | [PRISM ticketing connector](prism-connector.md) (contract) |
+| **Integrations** | [Ticketing](ticketing.md) (Zoho Desk), [PRISM ticketing connector](prism-connector.md) (contract) |
 
 ## Keeping these true
 
