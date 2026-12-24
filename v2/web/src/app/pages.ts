@@ -38,6 +38,7 @@ export const PAGES: PageDef[] = [
   { path: '/config/folders', title: 'Folders and sites', group: 'Configure', help: 'folders-and-sites', load: async () => (await import('../pages/Folders')).Folders },
   { path: '/config/rules', title: 'Thresholds and settings', group: 'Configure', help: 'thresholds-and-settings', load: async () => (await import('../pages/Rules')).Rules },
   { path: '/config/tags', title: 'Tags and labels', group: 'Configure', help: 'tags-and-labels', load: async () => (await import('../pages/Tags')).Tags },
+  { path: '/alerting/actions', title: 'Actions', group: 'Alerting', help: 'alerts', permission: 'settings.manage', load: async () => (await import('../pages/Actions')).Actions },
   { path: '/alerting/media', title: 'Users and media', group: 'Alerting', help: 'alerts', permission: 'users.manage', load: async () => (await import('../pages/UsersMedia')).UsersMedia },
   { path: '/alerting/log', title: 'Delivery log', group: 'Alerting', help: 'alerts', permission: 'settings.manage', load: async () => (await import('../pages/DeliveryLog')).DeliveryLog },
   { path: '/admin/users', title: 'Users and roles', group: 'Admin', help: 'users-and-roles', permission: 'users.manage', load: async () => (await import('../pages/Users')).Users },

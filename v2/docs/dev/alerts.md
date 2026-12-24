@@ -81,6 +81,12 @@ Alerts never quote secrets; what a check says is untrusted text, and
 page and on `pages/UsersMedia.tsx` (someone else's, `user`).
 `pages/DeliveryLog.tsx` is the log; `?problem_id=` limits it to one problem.
 
+`pages/Actions.tsx` is the list with `ActionEditor.tsx` beside it; the action
+is in the address (`?action=`). `actions.ts` has the types and puts an action
+in words. A new kind of condition needs `KINDS`, `emptyCondition` and
+`conditionText` there, and a case in `ConditionLine.tsx`; a new kind of step
+needs one in `StepLine.tsx`.
+
 ## Not yet
 
 HTML and per-channel templates (D2), digests and the storm guard (D6),

@@ -25,20 +25,26 @@ export function Popover({ label, title, align = 'right', children }: PopoverProp
   }
   useEffect(() => {
     if (!open) return
-    const outside = (e: PointerEvent) => {
+    // On the click, not the press: without the panel the page can get
+    // shorter, and what was pressed would move away from under the pointer.
+    const outside = (e: MouseEvent) => {
       if (!box.current?.contains(e.target as Node)) setOpen(false)
     }
-    document.addEventListener('pointerdown', outside)
-    return () => document.removeEventListener('pointerdown', outside)
+    // Not on the panel: choosing something can take away what had the focus.
+    const escape = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return
+      setOpen(false)
+      button.current?.querySelector('button')?.focus()
+    }
+    document.addEventListener('click', outside, true)
+    document.addEventListener('keydown', escape)
+    return () => {
+      document.removeEventListener('click', outside, true)
+      document.removeEventListener('keydown', escape)
+    }
   }, [open])
   return (
-    <div
-      ref={box}
-      className="relative"
-      onKeyDown={(e) => {
-        if (open && e.key === 'Escape') close()
-      }}
-    >
+    <div ref={box} className="relative">
       <div ref={button}>
         <Button aria-expanded={open} aria-controls={open ? id : undefined} onClick={() => setOpen((o) => !o)}>
           {label}

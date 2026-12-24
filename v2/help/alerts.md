@@ -56,6 +56,9 @@ If a problem repeats, you hear of it when your hours begin.
 
 ## Actions: who is told what, and when
 
+Open **Alerting > Actions**. The list says in short what each one does; choose
+one to change it, or **+ Action** for a new one.
+
 An action says **which problems** it is about, and what happens in **steps**.
 
 **Conditions** can ask for the severity, the folder or site, a host group, a
@@ -75,7 +78,7 @@ Acknowledging a problem stops the steps, unless a step says to go on.
 
 A new or changed action looks at problems from then on, so a change never
 sets off messages about old ones. Turning an action off ends what it has
-under way.
+under way. **Tell the team** can be changed and turned off, not deleted.
 
 ## Delivery log
 
@@ -91,5 +94,3 @@ Everyone sets how they are reached. Changing it for others, in **Alerting >
 Users and media**, needs the **Manage users** permission; actions and the delivery log need **Manage
 settings**.
 
-Until the page for actions is there, use the API: `/api/v2/alert-actions`, see
-[the API](api.md).
