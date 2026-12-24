@@ -15,7 +15,7 @@ are in a phase before something they need.
 
 | What | Why it matters later | Where |
 | --- | --- | --- |
-| **Deleting a host deletes its outages.** `problems` goes with the host, and so do its timeline and who was told | The incident report (5), reports and SLA (8) are for leadership. An outage must not vanish because the switch was replaced. History lost before the fix cannot be brought back | Owner's choice 6 in the phase 3 plan; task P3-I1, or earlier |
+| **Deleting a host deletes its outages.** `problems` goes with the host, and so do its timeline and who was told | The incident report (5), reports and SLA (8) are for leadership. An outage must not vanish because the switch was replaced. History lost before the fix cannot be brought back | Decided by the owner 2026-12-23: keep them, built in phase 2 |
 | **Who was told, and when**, must be readable without the host, user or action that it was about, and a message need not be about a problem | Incident report (5); scheduled reports (8) are sent the same way | P2-D1 |
 | **Conditions and operations of actions** need room for new kinds | Port role (3), run on an agent (5), traffic (6), event source (7), business service (8) | P2-D4, D5 |
 | **One format for snapshots, import, export and migration**, by name and not by database id, without secrets | Config as code (3), v1 migration and backups (4) | P2-F2, P3-C6 |

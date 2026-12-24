@@ -230,8 +230,8 @@ article, loading, empty and error states, and a browser test.
 
 | ID | Task | Needs | Status |
 | --- | --- | --- | --- |
-| I1 | Keep outage history when a host is deleted (choice 6). Must come before I2 | none | todo |
-| I2 | Retired hosts (Should): down for 30 days moves a host to "Retired?", and a person confirms removal. Hosts in downtime, paused, or behind something that is down do not count | I1 | todo |
+| I1 | Keep outage history when a host is deleted (choice 6). Must come before I2 | none | dropped (moved to phase 2 by the owner) |
+| I2 | Retired hosts (Should): down for 30 days moves a host to "Retired?", and a person confirms removal. Hosts in downtime, paused, or behind something that is down do not count | phase 2's kept outage history | todo |
 | I3 | Custom fields (Should): asset tag, owner, purchase date, warranty end, with a reminder check before warranty or support ends | none | todo |
 | I4 | The page you land on after signing in, per person or role (Should) | none | todo |
 
@@ -247,7 +247,7 @@ article, loading, empty and error states, and a browser test.
 ## Order and parallel work
 
 1. **Groundwork and engine first:** A1, A2, B1 to B4, B7. Everything rests
-   on them, so one thread builds them alone. A0 and I1 can run next to it.
+   on them, so one thread builds them alone. A0 can run next to it.
 2. **First thing to try: one switch.** C1, C2, D1, D2, E1, E2, H1, a first
    H2 and H3 with the generic profile. The owner can add a real switch in the
    homelab and look at it.
@@ -330,9 +330,8 @@ Work follows the suggested answer unless the owner says otherwise.
    ports every minute, other ports every 5 minutes.
 5. **"Site unreachable."** The feature list has it in phase 8, but
    redundancy groups (phase 3) build on it. Suggested: phase 3.
-6. **Deleting a host also deletes its outage history today.** Leadership
-   reports would lose those outages. Suggested: keep the history under the
-   host's old name. This one could also be done now, in phase 2.
+6. **Outage history of a deleted host.** Decided 2026-12-23: keep it under
+   the host's old name, built in phase 2.
 7. **Which models do you have?** Needed for C4 and E3: switches, firewalls,
    routers, UPSes, printers and access points, make and model only. Tell
    the planning session, not GitHub.
