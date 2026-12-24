@@ -442,3 +442,6 @@ Work follows the suggested answer unless the owner says otherwise.
   ports yet: D5 adds those worth watching.
 - **E2 (2026-12-24):** [devices.md](../dev/devices.md#restarts), migration 0070.
   D5 can tell with `snmp_devices::uptime` that ports went down with the device.
+- **C4, begun (2026-12-24):** UniFi consoles, gateways, switches and access
+  points have profiles for what they are, from how version 1 saw them. Their
+  health comes from the standard tables until a real one was read.

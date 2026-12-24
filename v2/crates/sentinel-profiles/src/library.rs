@@ -14,7 +14,13 @@ pub const GENERIC: &str = "generic";
 const MAX_DEPTH: usize = 6;
 
 /// The files that ship with Sentinel.
-const SHIPPED: &[&str] = &[include_str!("../profiles/generic.yaml")];
+const SHIPPED: &[&str] = &[
+    include_str!("../profiles/generic.yaml"),
+    include_str!("../profiles/unifi-ap.yaml"),
+    include_str!("../profiles/unifi-console.yaml"),
+    include_str!("../profiles/unifi-gateway.yaml"),
+    include_str!("../profiles/unifi-switch.yaml"),
+];
 
 /// What a profile keeps for itself.
 const OWN: &[&str] = &["about", "extends", "format", "id", "match", "name"];
