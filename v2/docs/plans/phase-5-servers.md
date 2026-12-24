@@ -197,6 +197,25 @@ Statuses: `todo`, `in progress (PR #n)`, `done`, `dropped (reason)`.
   typesetting library in Rust; its helper crate says that its interface may
   still change, so it is pinned and wrapped. A1 picks the Word library.
 
+## Systems the agent runs on
+
+One Linux program for 64-bit Intel and AMD (amd64) and ARM (arm64) that needs
+no libraries from the distribution. It does need systemd.
+
+| System | Install | Monitoring | Waiting updates |
+| --- | --- | --- | --- |
+| Debian, Ubuntu, Proxmox VE, 64-bit Raspberry Pi OS | `.deb` | yes | yes (apt) |
+| RHEL, Rocky, AlmaLinux, Oracle Linux, Fedora | `.rpm` | yes | yes (dnf) |
+| SUSE and openSUSE | `.rpm` | yes | no, not in this phase |
+| Arch and other systemd distributions | install command | yes | no |
+| Alpine and others without systemd; 32-bit systems | not planned | ping, ports, SNMP | no |
+| Windows Server 2016 and newer | MSI | yes | yes |
+
+- CI and J2 test the current Debian, Ubuntu LTS and one RHEL-family release
+  (8 or newer). The rest should work, but is only promised once tested.
+- Where updates cannot be read, the host page says so, and a change ticket
+  lists the server as "updates not known". It never counts as up to date.
+
 ## Room in the database
 
 Phase 3 plans for about 139,000 of the 150,000 value series in D2. A server
@@ -282,8 +301,8 @@ and **S** is Should, as in the feature list.
 | F2 | Updates on Windows: waiting updates with KB number and kind, last look, last installed, failed ones with their error, restart pending | D2, A1 | M | todo |
 | F3 | Default checks: a security update waits longer than 30 days, a restart is pending longer than 7 days, the last look failed. One check per host, not one per update | F1, F2 | M | todo |
 | F4 | Updates page: hosts by patch group, what waits, for how long, what failed; filters, CSV | F3 | M | todo |
-| F5 | Patch rounds: per patch group and window, what was planned, and afterward who was updated, needs a restart, failed or did not report | F4 | choice 9 | todo |
-| F6 | One change ticket per round, its approval, and the approved window as planned downtime | F5 | choice 9 | todo |
+| F5 | Patch rounds: per patch group and window, what was planned, and afterward who was updated, needs a restart, failed or did not report | F4 | M | todo |
+| F6 | One change ticket per round, its approval, and the approved window as planned downtime | F5 | M | todo |
 
 ### G. Hypervisors, hardware and storage
 
@@ -333,10 +352,10 @@ and **S** is Should, as in the feature list.
 
 ## Change tickets for updates (F5 and F6)
 
-Not decided: see choice 9. This is what would be built.
+Decided by the owner on 2026-12-24 (choice 9).
 
 1. **Before.** Patch group A has the window "2nd Tuesday, 22:00 to 02:00".
-   Three days earlier (a setting) Sentinel opens **one** change ticket for the
+   Three days earlier (the default; a setting) Sentinel opens **one** change ticket for the
    group. It lists each server, the updates it needs, the window, and who
    looks after the servers. If nothing is waiting, no ticket is opened.
 2. **Approval stays in the desk.** Sentinel reads the answer from the ticket:
@@ -465,11 +484,9 @@ Work follows the suggested answer unless the owner says otherwise.
    the Sentinel server. Its image has no shell and cannot start programs, on
    purpose. Suggested: keep it that way, and run them on an agent, which may
    be one on the machine that hosts Sentinel.
-9. **Change tickets for updates.** Suggested: yes, F5 and F6 as described
-   above, one ticket per patch group and window. With "no", F1 to F4 still
-   show which servers need updates, and an alert can open an ordinary ticket.
-   Two details: how many days ahead (suggested 3), and whether a round needs
-   approval or only tells (suggested: needs approval).
+9. **Change tickets for updates.** Decided 2026-12-24: yes, F5 and F6 as
+   described above. One ticket per patch group and window, opened 3 days
+   ahead, and a round needs approval.
 10. **Where to test.** Suggested: homelab first, with at least one Windows
     server, one Linux server, one Docker host and Proxmox. Then a group of
     less important servers for the 20-server week. Nutanix needs a real
