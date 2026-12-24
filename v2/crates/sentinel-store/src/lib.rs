@@ -340,13 +340,11 @@ mod tests {
     }
 
     #[test]
-    fn migrations_are_numbered_without_gaps() {
+    fn migrations_have_a_number_each() {
+        // Gaps are fine: work done side by side reserves ranges.
         let versions: Vec<i64> = MIGRATOR.iter().map(|m| m.version).collect();
-        let expected: Vec<i64> = (1..=versions.len() as i64).collect();
-        assert_eq!(
-            versions, expected,
-            "migrations must be 0001, 0002, ... with no gaps"
-        );
+        assert_eq!(versions.first(), Some(&1));
+        assert!(versions.windows(2).all(|w| w[0] < w[1]), "{versions:?}");
     }
 
     #[test]

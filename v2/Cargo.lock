@@ -3392,6 +3392,7 @@ dependencies = [
  "rustls",
  "secrecy",
  "sentinel-core",
+ "sentinel-notify",
  "sentinel-probes",
  "sentinel-state",
  "sentinel-store",

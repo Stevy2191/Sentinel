@@ -2,7 +2,7 @@
 
 Code: `migrations/0035_alerts.sql`, `crates/sentinel-store/src/alerts.rs`,
 `crates/sentinel-server/src/alerts/` (`mod.rs` the engine, `actions.rs`,
-`media.rs`, `message.rs`, `deliver.rs`), `api/alerts.rs`. Tests:
+`media.rs`, `channels.rs`, `message.rs`, `deliver.rs`), `api/alerts.rs`. Tests:
 `crates/sentinel-server/tests/alerts.rs`. User-facing: `v2/help/alerts.md`.
 
 ## From problem to message
@@ -45,6 +45,12 @@ hears "still open" instead of the first message, who hears updates and
 "resolved". When a problem gets worse, people a finished step did not
 concern before are told at once.
 
+A step can also name a channel itself (`Recipient::Channel`): one that says
+where its messages go (`channels::is_shared`). `World::load` adds those as
+media with the id `-channel_id` and `user_id` 0, so the engine treats them
+like any other. `Everyone` never includes them, no scope or hours apply, and
+in `notifications` their `media_id` and `user_id` are NULL.
+
 ## The outbox is the log
 
 `notifications` copies every name and has no foreign key to problem, host or
@@ -54,9 +60,12 @@ minutes; a server that stops in the middle sends the message again: rather
 twice than never. A message that a problem is open is canceled when it no
 longer is, and then nobody hears that it is over either.
 
-A channel's sender goes into `deliver::one` by `channel_kind`, and
-`media::not_ready` says what it needs. An answer that will not change by
-trying again (a bad address) fails at once.
+How each kind of channel sends is in [alert-channels.md](alert-channels.md).
+An answer that will not change by trying again (a bad address, a channel
+that was deleted or turned off) fails at once.
+
+`links` holds what a channel shows as buttons. Only email has the link and
+the "Sent by" line in its text (`Frame::email`).
 
 ## New kinds
 

@@ -150,6 +150,7 @@ async fn main() -> anyhow::Result<()> {
             store.clone(),
             settings.clone(),
             sentinel_server::mail::Mailer::default(),
+            sentinel_notify::Outbound::new(sentinel_probes::names::ExactNames)?,
         );
         sentinel_server::health::spawn_sampler(store.clone(), s.clone(), push.ingest.clone());
     }

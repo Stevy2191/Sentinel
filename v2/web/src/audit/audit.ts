@@ -45,6 +45,7 @@ export const PERIODS = [
 
 const OBJECTS: Record<string, string> = {
   alert_action: 'alert action',
+  alert_channel: 'alert channel',
   user_media: 'media',
   user_access: 'access',
   api_token: 'API token',

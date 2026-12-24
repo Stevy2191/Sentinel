@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "INSERT INTO notifications (kind, problem_id, problem, severity, host_id, host, folder_id, action_id,\n                action, step, subject, body, user_id, recipient, media_id, channel_id, channel_kind,\n                channel, address)\n         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19)\n         RETURNING id",
+  "query": "INSERT INTO notifications (kind, problem_id, problem, severity, host_id, host, folder_id, action_id,\n                action, step, subject, body, user_id, recipient, media_id, channel_id, channel_kind,\n                channel, address, links)\n         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19,\n                coalesce($20::jsonb, '[]'))\n         RETURNING id",
   "describe": {
     "columns": [
       {
@@ -35,12 +35,13 @@
         "Int8",
         "Text",
         "Text",
-        "Text"
+        "Text",
+        "Jsonb"
       ]
     },
     "nullable": [
       false
     ]
   },
-  "hash": "eb3d87e23cc63caffceb83c9be0c5a7a16719a75fc1702701fcfa8d7741eff9d"
+  "hash": "6211712f10df92a38992e73d69161b28278d171e00e34c9e9c0baae33954428f"
 }

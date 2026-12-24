@@ -68,6 +68,28 @@ all; a ticket needs a look first.
 A Teams workflow answers 202 before it posts. If it fails after that, only
 its run history in Power Automate shows it.
 
+## In the server
+
+`crates/sentinel-server/src/alerts/channels.rs`, migration 0047, API
+`/alert-channels`. The `KINDS` table says for each kind which settings are
+secret, which one names the server they go to, whether people can have it as
+media, and whether its settings alone say where messages go.
+
+- `alert_channels.settings` holds what is not secret; `secrets` is one JSON
+  object, sealed for `alert_channel:<id>`. `channels::ready` puts them
+  together and gives a `Ready`: email, SMS or an HTTP `Channel`.
+- **The API never returns a secret,** only which are set (`secrets_set`), the
+  names of a webhook's headers and the `server` that messages go to. A secret
+  that is left out of a change stays, `""` removes it.
+- **A kept secret cannot move to another server** (`merge`): otherwise
+  someone could read a token by pointing the channel at a server of theirs.
+- Changes need `settings.manage` everywhere and a recent MFA code, and are in
+  the audit log without secrets.
+- `deliver::send_due` reads the channels once per batch and picks the
+  sender. `Retry::After` can only make the wait longer.
+- `address` is where messages to the channel itself go. Actions can only name
+  a channel that has one or needs none.
+
 ## Adding a channel
 
 1. A module with a `Settings` struct (`deny_unknown_fields`, secrets as
@@ -76,8 +98,10 @@ its run history in Power Automate shows it.
    `Call.secrets`. Never use reqwest directly.
 3. A variant in `Channel`, and a test in `tests/channels.rs` against the
    local server, including text that tries to be markup.
+4. In the server: a line in `KINDS`, one in `Ready::parse` and `required`,
+   and its name in the texts of `ChannelInput`. No migration.
+5. A section in `help/alert-channels.md`.
 
 ## Not here yet
 
-The settings page's API, message templates and the connection to the
-delivery queue.
+The page (E6) and message templates (D2).

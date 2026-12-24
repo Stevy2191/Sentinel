@@ -3,6 +3,7 @@
 //! out of the subject line.
 
 use sentinel_store::alerts::Problem;
+use serde_json::{Value, json};
 
 /// Why a message is sent.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -36,6 +37,20 @@ pub struct Frame<'a> {
     pub action: &'a str,
     /// Said again this often until someone acknowledges it.
     pub repeats: Option<u32>,
+    /// It goes out by email, so the text also holds the link and why it was
+    /// sent. Other channels are chats and phones: short, with
+    /// [`links`] apart from the text.
+    pub email: bool,
+}
+
+/// Links for channels that show them apart from the text: to the problem,
+/// or for a test to Sentinel.
+pub fn links(url: Option<&str>, problem: Option<i64>) -> Value {
+    match (url, problem) {
+        (Some(url), Some(id)) => json!([{"label": "Open problem", "url": format!("{url}/problems/{id}")}]),
+        (Some(url), None) => json!([{"label": "Open Sentinel", "url": url}]),
+        (None, _) => json!([]),
+    }
 }
 
 /// One line without anything that is not text, at most `max` characters.
@@ -150,6 +165,10 @@ pub fn compose(p: &Problem, event: Event<'_>, f: &Frame<'_>) -> (String, String)
     facts.push(format!("Severity: {level}"));
     facts.push(format!("Since: {}", f.since));
     parts.push(facts.join("\n"));
+    let subject = line(&format!("[{}] {headline}", f.server), 250);
+    if !f.email {
+        return (subject, parts.join("\n\n"));
+    }
     if let Some(url) = f.url {
         parts.push(format!("{url}/problems/{}", p.id));
     }
@@ -165,10 +184,7 @@ pub fn compose(p: &Problem, event: Event<'_>, f: &Frame<'_>) -> (String, String)
         );
     }
     parts.push(format!("--\n{why}"));
-    (
-        line(&format!("[{}] {headline}", f.server), 250),
-        parts.join("\n\n"),
-    )
+    (subject, parts.join("\n\n"))
 }
 
 #[cfg(test)]
@@ -204,6 +220,7 @@ mod tests {
             note: "",
             action: "Tell the team",
             repeats: Some(30),
+            email: true,
         };
         let (subject, body) = compose(&problem(), Event::Opened, &f);
         assert_eq!(subject, "[Sentinel] High: core-sw-01 is down");
@@ -215,6 +232,12 @@ mod tests {
              https://monitor.example.org/problems/7\n\n\
              --\nSent by Sentinel because of the alert action \"Tell the team\". It comes again every \
              30 minutes until someone acknowledges the problem or it is over."
+        );
+        let (_, chat) = compose(&problem(), Event::Opened, &Frame { email: false, ..f });
+        assert!(chat.ends_with("Since: Wed, Dec 23, 5:42 PM"), "{chat}");
+        assert_eq!(
+            links(f.url, Some(7))[0]["url"],
+            "https://monitor.example.org/problems/7"
         );
         let mut p = problem();
         p.host = "evil\r\nBcc: a@example.org".to_owned();

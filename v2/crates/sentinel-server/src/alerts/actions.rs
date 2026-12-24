@@ -100,6 +100,13 @@ pub enum Recipient {
         /// Account.
         id: i64,
     },
+    /// A channel itself, such as a Teams channel or a webhook: one that
+    /// says where its messages go. It hears of every host the action is
+    /// about, whoever reads it. `channel_ids` does not matter.
+    Channel {
+        /// Channel.
+        id: i64,
+    },
 }
 
 /// Sends a message.
@@ -394,12 +401,15 @@ struct Known {
     hosts: BTreeSet<i64>,
     periods: BTreeSet<i64>,
     channels: BTreeSet<i64>,
+    /// Those that messages can go to without a person.
+    shared: BTreeSet<i64>,
     user_groups: BTreeSet<i64>,
     catalog: Catalog,
 }
 
 impl Known {
     async fn load(conn: &mut PgConnection) -> Result<Self, StoreError> {
+        let channels = store::channels(conn).await?;
         Ok(Self {
             folders: folders::list(conn).await?.into_iter().map(|x| x.id).collect(),
             host_groups: host_groups::list(conn).await?.into_iter().map(|x| x.id).collect(),
@@ -409,7 +419,12 @@ impl Known {
                 .into_iter()
                 .map(|x| x.id)
                 .collect(),
-            channels: store::channels(conn).await?.into_iter().map(|x| x.id).collect(),
+            shared: channels
+                .iter()
+                .filter(|c| super::channels::is_shared(c))
+                .map(|c| c.id)
+                .collect(),
+            channels: channels.into_iter().map(|x| x.id).collect(),
             user_groups: user_groups::list(conn).await?.into_iter().map(|x| x.id).collect(),
             catalog: Catalog::load(conn).await?,
         })
@@ -490,7 +505,13 @@ impl Known {
                     return Err("A user group was not found.");
                 }
                 Recipient::User { id } if !people.contains(id) => return Err("Someone was not found."),
-                Recipient::Group { .. } | Recipient::User { .. } => {}
+                Recipient::Channel { id } if !self.channels.contains(id) => {
+                    return Err("A channel was not found.");
+                }
+                Recipient::Channel { id } if !self.shared.contains(id) => {
+                    return Err("Set where the channel posts first, or choose people.");
+                }
+                Recipient::Group { .. } | Recipient::User { .. } | Recipient::Channel { .. } => {}
             }
         }
         if !s.channel_ids.iter().all(|c| self.channels.contains(c)) {
@@ -746,6 +767,8 @@ pub async fn using(conn: &mut PgConnection, what: &Uses) -> Result<Option<String
         }
         Uses::TimePeriod(id) => condition(json!({"kind": "time_period", "id": id})),
         Uses::UserGroup(id) => (None, Some(json!([{"to": [{"kind": "group", "id": id}]}]))),
+        Uses::Channel(id) => (None, Some(json!([{"to": [{"kind": "channel", "id": id}]}]))),
+        Uses::OnlyBy(id) => (None, Some(json!([{"channel_ids": [id]}]))),
     };
     Ok(store::action_with(conn, conditions.as_ref(), steps.as_ref())
         .await?
@@ -765,6 +788,10 @@ pub enum Uses {
     TimePeriod(i64),
     /// A user group.
     UserGroup(i64),
+    /// A channel that is told itself.
+    Channel(i64),
+    /// A channel that people are told by.
+    OnlyBy(i64),
 }
 
 /// For the audit log: everything in words, with the names of today.
@@ -840,6 +867,7 @@ async fn recorded(conn: &mut PgConnection, a: &ActionInput) -> Result<Value, Sto
                 Recipient::User { id } => users::get(conn, *id)
                     .await?
                     .map_or_else(|| "someone deleted".to_owned(), |u| u.username),
+                Recipient::Channel { id } => format!("channel {}", names(&channels, &[*id])),
             });
         }
         let mut text = format!("after {} min tell {}", s.after_minutes, to.join(", "));

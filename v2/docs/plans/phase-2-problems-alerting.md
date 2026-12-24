@@ -121,8 +121,8 @@ Statuses: `todo`, `in progress (PR #n)`, `done`, `dropped (reason)`.
 | D5 | Operations and escalation steps (from and to step, step length, stop when acknowledged); recovery and update operations; pause during downtime and for symptoms; database-driven escalation that survives restarts | D4, C4 | done |
 | D6 | Batching and storm guard: a digest per channel every N seconds (default 10); over X alerts in Y minutes collapses into one summary | D5 | todo |
 | D7 | Test and replay: test a channel; replay an action against a past problem to see who would have been told, and when | D5 | todo |
-| D8 | Channels, set 1: Microsoft Teams, Webex messaging, Slack, Discord, ntfy, Pushover, Gotify, generic webhook with a JSON template (see choice 1) | D2 | in progress: Teams, Webex, ntfy, SMS gateway and webhook can send (`sentinel-notify`); settings and the queue follow |
-| D9 | Channels, set 2: SMS (Twilio and email-to-SMS), Telegram, Matrix, Signal, PagerDuty, Opsgenie (see choice 1) | D8 | todo |
+| D8 | Channels, set 1: Microsoft Teams, Webex messaging, ntfy, email-to-text, generic webhook with a JSON template; settings, sealed secrets and test (see choice 1) | D2 | done, without a page (E6) |
+| D9 | Channels, set 2 (owner, 2026-12-24): Slack, SIGNL4 and SMS by Twilio and one or two other providers, then Pushover and Apprise (through an Apprise API server the admin runs), then Gotify and PagerDuty (see choice 1) | D8 | todo |
 | D10 | Acknowledge from the message: a signed, one-use, expiring ack link in email, Teams and Slack (with MFA if the session is old); Webex "ack" reply | D5, D8 | todo |
 | D11 | Webhooks out: problem and change events to any URL, signed with HMAC, with retries and the delivery log | D1 | todo |
 | D12 | Self-monitoring alert: Sentinel pings an outside dead-man's switch (a URL you choose, such as healthchecks.io or your own) so someone notices when Sentinel itself goes down | D1 | todo |
@@ -212,8 +212,13 @@ but they can slip to phase 3 without blocking the exit test.
 
 Settled on 2026-12-23.
 
-1. **Alert channels:** email, Teams, Webex, ntfy, SMS by email gateway and
-   webhook first (D8). The rest (D9) come later.
+1. **Alert channels:** email, Teams, Webex (messages and spaces, no calls),
+   ntfy, SMS by email gateway and webhook first (D8); then Slack, SIGNL4,
+   real SMS through more than one provider, Pushover, Apprise, Gotify and
+   PagerDuty (D9). Every one is optional. US carriers are closing their email
+   gateways, so those are not the answer for texts. Not Opsgenie, which shuts
+   down in April 2027. Discord, Telegram, Matrix and Signal are reached
+   through Apprise (owner, 2026-12-24).
 2. **Phone calls:** later; they need a paid voice provider.
 3. **Nagios side by side:** read Nagios's `nagios.log`. Imported plugin
    checks wait for the agent (phase 5).
