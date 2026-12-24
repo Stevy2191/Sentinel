@@ -47,6 +47,7 @@ fn actions(kind: &str) -> Option<&'static [&'static str]> {
             "user",
             "user_access",
             "user_group",
+            "user_media",
             "role",
             "invitation",
             "api_token",
@@ -71,7 +72,15 @@ fn actions(kind: &str) -> Option<&'static [&'static str]> {
             "rule",
             "rule_set",
         ],
-        "server" => &["setting", "time_period", "setup", "secrets", "security", "audit"],
+        "server" => &[
+            "setting",
+            "time_period",
+            "alert_action",
+            "setup",
+            "secrets",
+            "security",
+            "audit",
+        ],
         _ => return None,
     })
 }

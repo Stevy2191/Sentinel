@@ -16,6 +16,7 @@ const RETENTION = [
   ['retention.metrics_5m_days', '5-minute averages'],
   ['retention.metrics_1h_days', 'Hourly averages'],
   ['retention.state_history_days', 'State changes'],
+  ['retention.delivery_log_days', 'Sent messages (delivery log)'],
 ] as const
 const CONCURRENCY = [
   ['scheduler.concurrency_icmp', 'Pings'],

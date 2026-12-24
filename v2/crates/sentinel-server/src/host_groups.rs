@@ -18,6 +18,7 @@ use sqlx::PgConnection;
 use utoipa::ToSchema;
 
 use crate::access::Scope;
+use crate::alerts::actions::{self, Uses};
 use crate::tags::{self, TagError};
 
 /// Most conditions in one group.
@@ -481,6 +482,16 @@ impl Catalog {
         }
     }
 
+    /// `Role: core`, for the audit log.
+    pub(crate) fn tag_name(&self, group_id: i64, choice_id: i64) -> String {
+        match self.view(&Scope::All, &Condition::Tag { group_id, choice_id }) {
+            ConditionView::Tag { group, choice, .. } => {
+                format!("{group}: {}", choice.unwrap_or_else(|| "deleted".to_owned()))
+            }
+            _ => String::new(),
+        }
+    }
+
     fn path(&self, folder: i64) -> String {
         let mut names: Vec<_> = chain(&self.folders, folder)
             .into_iter()
@@ -770,6 +781,9 @@ impl HostGroups {
         if let Some(r) = crate::rules::describe(&sentinel_store::rules::using_host_group(&mut tx, id).await?)
         {
             return Err(HostGroupError::InRule(r));
+        }
+        if let Some(a) = actions::using(&mut tx, &Uses::HostGroup(id)).await? {
+            return Err(HostGroupError::InRule(a));
         }
         host_groups::delete(&mut tx, id).await?;
         record(

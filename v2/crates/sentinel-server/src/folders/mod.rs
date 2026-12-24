@@ -21,6 +21,7 @@ use serde::Serialize;
 use serde_json::{Value, json};
 
 use crate::access::Scope;
+use crate::alerts::actions::{self, Uses};
 use resolve::{INHERITED, InheritedDef, Layers, Source, ValueKind};
 
 /// Most networks a site lists.
@@ -546,6 +547,9 @@ impl Folders {
         }
         if let Some(r) = crate::rules::describe(&sentinel_store::rules::using_folder(&mut tx, id).await?) {
             return Err(FolderError::InRule(r));
+        }
+        if let Some(a) = actions::using(&mut tx, &Uses::Folder(id)).await? {
+            return Err(FolderError::InRule(a));
         }
         folders::delete(&mut tx, id).await?;
         record(

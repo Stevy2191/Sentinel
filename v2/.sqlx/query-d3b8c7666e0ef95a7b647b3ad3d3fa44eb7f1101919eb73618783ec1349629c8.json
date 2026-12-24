@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT id AS \"id!\" FROM (\n               -- People should hear of it, and an action has not looked yet.\n               SELECT p.id FROM problems p\n               WHERE p.alert_from IS NOT NULL AND p.closed_at IS NULL\n                 AND EXISTS (SELECT 1 FROM alert_actions a\n                             WHERE a.enabled AND a.active_since <= p.alert_from\n                               AND NOT EXISTS (SELECT 1 FROM alert_escalations e\n                                               WHERE e.problem_id = p.id AND e.action_id = a.id))\n                 AND coalesce(alert_pause(p, to_timestamp($1::BIGINT)), 'acknowledged') = 'acknowledged'\n               UNION\n               -- A step is due.\n               SELECT p.id FROM alert_steps s\n               JOIN alert_escalations e ON e.id = s.escalation_id AND e.ended_at IS NULL\n               JOIN problems p ON p.id = e.problem_id AND p.closed_at IS NULL\n               WHERE s.due_at <= to_timestamp($1::BIGINT)\n                 AND CASE WHEN s.when_acknowledged\n                          THEN coalesce(alert_pause(p, to_timestamp($1::BIGINT)), 'acknowledged') = 'acknowledged'\n                          ELSE alert_pause(p, to_timestamp($1::BIGINT)) IS NULL END\n               UNION\n               -- It is over.\n               SELECT p.id FROM alert_escalations e JOIN problems p ON p.id = e.problem_id\n               WHERE e.ended_at IS NULL AND p.closed_at IS NOT NULL\n               UNION\n               SELECT problem_id FROM alert_updates\n           ) w ORDER BY 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "d3b8c7666e0ef95a7b647b3ad3d3fa44eb7f1101919eb73618783ec1349629c8"
+}

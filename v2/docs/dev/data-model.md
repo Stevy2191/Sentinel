@@ -84,6 +84,10 @@ every host.
 | `downtimes`, `downtime_targets` | Planned downtime and what people picked for it ([downtime.md](downtime.md)) | Targets have no foreign key: history survives a deletion |
 | `downtime_hosts` | What that comes down to, per host or service, with the times it held | Ask through `downtime_at(host, service, time)` |
 | `downtime_series`, `downtime_series_targets` | Downtime that comes back: the pattern and what it is for | Makes `downtimes` rows a week ahead |
+| `alert_actions` | Which problems people hear of, in which steps ([alerts.md](alerts.md)) | Conditions and steps are JSON with a `kind` |
+| `alert_escalations`, `alert_steps` | How far each action got with a problem | Due steps wait while `alert_pause(problem, time)` gives a reason |
+| `alert_updates` | Events people may still have to hear of | A queue, emptied every few seconds |
+| `notifications`, `delivery_attempts` | The outbox and the delivery log | Names are copies; no foreign keys, so it outlives hosts and people |
 
 ### Metrics
 
@@ -98,6 +102,7 @@ every host.
 | Table | Holds | Worth knowing |
 | --- | --- | --- |
 | `saved_views` | A person's saved list filters | `query` is the page's query string; at most 50 per page |
+| `alert_channels`, `user_media` | How each person is reached, for what and when ([alerts.md](alerts.md)) | Everyone starts with email to their account's address (a database trigger) |
 | `user_groups`, `user_group_members` | People that alerts go to together ([time-periods-and-groups.md](time-periods-and-groups.md)) | They give no access |
 | `users` | Accounts | Raising `token_version` ends all of a user's sessions. There is no `is_admin`: an administrator has role 1. `preferences` is JSON checked by `accounts/preferences.rs`; only the web UI reads it |
 | `password_history` | Last five password hashes | |
@@ -164,6 +169,7 @@ retention policy, or a line with a reason in `NO_RETENTION`
 | `metrics_1d` | Forever | |
 | Ended sessions and passkey challenges | Up to an hour after they end | `Store::purge_sessions`, hourly |
 | Password reset links; invitations nobody accepted | 1 day; 30 days after they expire | The same |
+| `notifications`, `delivery_attempts` | 90 days | `retention::apply`, hourly, `retention.delivery_log_days` |
 | `state_changes` | 1 year | `retention::apply`, hourly, `retention.state_history_days` |
 | Problems, pauses, change history, audit log | Forever, by decision (plan, "Retention") | |
 

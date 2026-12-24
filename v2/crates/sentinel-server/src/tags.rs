@@ -21,6 +21,7 @@ use sqlx::PgConnection;
 use utoipa::ToSchema;
 
 use crate::access::Scope;
+use crate::alerts::actions::{self, Uses};
 
 /// Why a tag change was refused. Messages are shown to people.
 #[derive(Debug, thiserror::Error)]
@@ -763,6 +764,9 @@ impl Tags {
                 {
                     return Err(TagError::InRule(r));
                 }
+                if let Some(a) = actions::using(&mut tx, &Uses::Tag(id, Some(c.id))).await? {
+                    return Err(TagError::InRule(a));
+                }
                 if tags::choice_in_use(&mut tx, c.id).await? {
                     return Err(TagError::InUse(c.name.clone()));
                 }
@@ -823,6 +827,9 @@ impl Tags {
         }
         if let Some(r) = crate::rules::describe(&sentinel_store::rules::using_tag(&mut tx, id, None).await?) {
             return Err(TagError::InRule(r));
+        }
+        if let Some(a) = actions::using(&mut tx, &Uses::Tag(id, None)).await? {
+            return Err(TagError::InRule(a));
         }
         if !tags::delete_group(&mut tx, id).await? {
             return Err(TagError::BuiltIn);

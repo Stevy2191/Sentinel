@@ -10,6 +10,7 @@ forever.
 | 5-minute averages, lows and highs | 1 year | `retention.metrics_5m_days` |
 | Hourly averages, lows and highs | 5 years | `retention.metrics_1h_days` |
 | Daily averages, lows and highs | forever | |
+| Messages in the delivery log | 90 days | `retention.delivery_log_days` |
 | State changes of hosts and services | 1 year | `retention.state_history_days` |
 | Problems | forever | |
 | Audit log and change history | forever | |
