@@ -118,12 +118,12 @@ pub fn update(e: &Event) -> Option<String> {
     })
 }
 
-/// The comment when a ticket waits for a person.
-pub fn waits(p: &Problem, closed: &str, link: Option<&str>) -> String {
-    let where_ = link.map_or(String::new(), |l| format!(" ({l})"));
+/// The comment when a ticket waits for a person. The link to the problem
+/// belongs below it.
+pub fn waits(p: &Problem, closed: &str) -> String {
     says(&format!(
         "it is over since {closed}, after {}. This ticket stays open until someone says what fixed it. \
-         Comment on the problem in Sentinel{where_} with \"This fixed it\" checked, and Sentinel closes the \
+         Comment on the problem in Sentinel with \"This fixed it\" checked, and Sentinel closes the \
          ticket with a report. Or fill in the resolution here and close it.",
         lasted(p.closed_at.unwrap_or(p.opened_at) - p.opened_at)
     ))

@@ -14,8 +14,9 @@ import { UnsavedGuard } from '../feedback/UnsavedGuard'
 import type { Severity } from '../host/host'
 import { WORST_FIRST } from '../problems/problems'
 import { ConnectDialog } from '../tickets/ConnectDialog'
-import { DESK, deskInput, deskState, newRoute, NOWHERE, useDesk, useDeskList, type Desk, type DeskSettings } from '../tickets/desk'
+import { DESK, deskInput, deskState, fieldsText, newRoute, NOWHERE, useDesk, useDeskList, type Desk, type DeskSettings } from '../tickets/desk'
 import { PlaceFields } from '../tickets/PlaceFields'
+import { TicketFields } from '../tickets/TicketFields'
 import { Button, Card, Checkbox, Select, TextInput, useToast } from '../ui'
 import { Chip } from '../ui/Chip'
 
@@ -158,10 +159,14 @@ function Rules({ desk }: { desk: Desk }) {
             {draft.routes.length > 0 ? 'Everything else goes to' : 'Every ticket goes to'}
             <PlaceFields value={draft.otherwise ?? NOWHERE} onChange={(otherwise) => set({ otherwise })} />
           </li>
+          <li aria-label="On every ticket" className="flex flex-wrap items-center gap-2 py-3">
+            Filled in on every ticket
+            <TicketFields department={draft.otherwise?.department.id ?? ''} value={draft.fields} onChange={(fields) => set({ fields })} none="Nothing" />
+          </li>
         </ol>
-        {(error('routes') ?? error('otherwise')) && (
+        {(error('routes') ?? error('otherwise') ?? error('fields')) && (
           <p role="alert" className="text-sm text-crit">
-            {error('routes') ?? error('otherwise')}
+            {error('routes') ?? error('otherwise') ?? error('fields')}
           </p>
         )}
       </Card>
@@ -207,13 +212,13 @@ function Rules({ desk }: { desk: Desk }) {
         </div>
       </Card>
 
-      <FormError error={save.error} shown={['routes', 'otherwise', 'wait_from', 'reuse_hours', 'contact_email', 'organization', 'open_status', 'closed_status']} />
+      <FormError error={save.error} shown={['routes', 'otherwise', 'fields', 'wait_from', 'reuse_hours', 'contact_email', 'organization', 'open_status', 'closed_status']} />
       <div className="flex flex-wrap items-center gap-3">
         <Checkbox label="Enabled" checked={draft.enabled} onChange={(e) => set({ enabled: e.target.checked })} />
         <Button variant="primary" type="submit" busy={save.isPending} disabled={!dirty}>
           Save
         </Button>
-        <TestTicket ready={!dirty && !desk.not_ready} />
+        <TestTicket ready={!dirty && !desk.not_ready} routes={body.routes} />
         {/* Nothing opens a ticket by itself before an action says so. */}
         <Link to="/alerting/actions" className="ml-auto text-sm text-brand hover:underline">
           Which problems get a ticket: Actions
@@ -224,10 +229,12 @@ function Rules({ desk }: { desk: Desk }) {
   )
 }
 
-function TestTicket({ ready }: { ready: boolean }) {
+function TestTicket({ ready, routes }: { ready: boolean; routes: DeskSettings['routes'] }) {
   const guard = useStepUp()
   const [asking, setAsking] = useState(false)
-  const test = useMutation({ mutationFn: () => guard(() => api<{ number: string; url: string | null }>('POST', '/ticketing/test', {})), onSuccess: () => setAsking(false) })
+  const [rule, setRule] = useState('')
+  const to = routes[Number(rule || NaN)]?.to
+  const test = useMutation({ mutationFn: () => guard(() => api<{ number: string; url: string | null }>('POST', '/ticketing/test', to ? { to } : {})), onSuccess: () => setAsking(false) })
   return (
     <>
       <Button disabled={!ready} title={ready ? undefined : 'Finish and save the settings first'} onClick={() => setAsking(true)}>
@@ -248,6 +255,11 @@ function TestTicket({ ready }: { ready: boolean }) {
       {asking && (
         <Confirm title="Send a test ticket?" action="Send" busy={test.isPending} error={test.error} onConfirm={() => test.mutate()} onClose={() => setAsking(false)}>
           This opens a real ticket called “[Sentinel test]”, comments on it and closes it. You can delete it at Zoho.
+          {routes.length > 0 && (
+            <div className="mt-4">
+              <Select label="Fill it in like" value={rule} onChange={(e) => setRule(e.target.value)} options={[{ value: '', label: 'Everything else' }, ...routes.map((r, i) => ({ value: String(i), label: `Rule ${i + 1}: ${[r.to.department.name, fieldsText(r.to.fields)].filter(Boolean).join(', ')}` }))]} />
+            </div>
+          )}
         </Confirm>
       )}
     </>

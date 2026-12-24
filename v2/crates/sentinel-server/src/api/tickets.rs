@@ -10,7 +10,9 @@ use sentinel_probes::names::ExactNames;
 
 use super::auth::Caller;
 use super::{ApiError, ApiJson, AppState};
-use crate::tickets::{Choice, ConnectInput, DeskError, DeskInput, DeskView, TestInput, TestTicket, Tickets};
+use crate::tickets::{
+    Choice, ConnectInput, DeskError, DeskInput, DeskView, TestInput, TestTicket, Tickets, UsedFields,
+};
 
 /// Routes nested under `/api/v2/ticketing`.
 pub fn routes() -> Router<AppState> {
@@ -21,6 +23,7 @@ pub fn routes() -> Router<AppState> {
         .route("/organizations", get(organizations))
         .route("/departments", get(departments))
         .route("/departments/{id}/people", get(people))
+        .route("/departments/{id}/fields", get(fields))
 }
 
 fn error(e: DeskError) -> ApiError {
@@ -146,5 +149,20 @@ pub async fn people(
     Path(id): Path<String>,
 ) -> Result<Json<Vec<Choice>>, ApiError> {
     let all = service(&state, &caller)?.people(&id).await;
+    all.map(Json).map_err(error)
+}
+
+/// The fields people fill in on the tickets of a department, and with what,
+/// from its newest tickets.
+#[utoipa::path(get, path = "/api/v2/ticketing/departments/{id}/fields", tag = "ticketing",
+    params(("id" = String, Path, description = "Department id at the desk")),
+    responses((status = 200, body = UsedFields), (status = 403, body = super::ErrorBody),
+              (status = 409, body = super::ErrorBody)))]
+pub async fn fields(
+    State(state): State<AppState>,
+    caller: Caller,
+    Path(id): Path<String>,
+) -> Result<Json<UsedFields>, ApiError> {
+    let all = service(&state, &caller)?.fields(&id).await;
     all.map(Json).map_err(error)
 }

@@ -20,6 +20,7 @@ async function fakeDesk(page: Page) {
     reuse_hours: 24,
     routes: [],
     otherwise: null,
+    fields: [],
   }
   const saved: Array<Record<string, unknown>> = []
   await page.route('**/api/v2/ticketing**', async (route) => {
@@ -34,6 +35,21 @@ async function fakeDesk(page: Page) {
     if (path === '/departments') return route.fulfill({ json: [{ id: '11', name: 'Network' }, { id: '12', name: 'Help desk' }] })
     if (path === '/departments/11/people') return route.fulfill({ json: [{ id: '55', name: 'Alex Morgan' }] })
     if (path.endsWith('/people')) return route.fulfill({ json: [] })
+    if (path.endsWith('/fields'))
+      return route.fulfill({
+        json: {
+          fields: [
+            { id: 'cf_area', name: 'Area' },
+            { id: 'cf_kind', name: 'Kind' },
+            { id: 'cf_type', name: 'Type' },
+          ],
+          used: [
+            ['Network', 'Wired', 'Incident'],
+            ['Network', 'Wireless', 'Request'],
+            ['Hardware', 'Printer', 'Incident'],
+          ],
+        },
+      })
     if (path === '/organizations') return route.fulfill({ json: [{ id: '700', name: 'Example' }] })
     if (path === '/test') return route.fulfill({ json: { number: '101', url: 'https://desk.example.org/101' } })
     return route.fulfill({ json: desk })
@@ -61,20 +77,36 @@ test('Zoho Desk is connected, told where tickets go, and tested', async ({ page 
   await rule.getByRole('combobox').first().selectOption({ label: 'Severity' })
   await rule.getByLabel('Department').selectOption('Network')
   await rule.getByLabel('Person').selectOption('Alex Morgan')
-  await rule.getByLabel('Category').fill('Network')
+  await rule.getByRole('button', { name: /Fill in fields/ }).click()
+  const fields = rule.getByRole('dialog', { name: 'Ticket fields' })
+  await fields.getByLabel('Area').selectOption('Network')
+  await expect(fields.getByLabel('Kind').locator('optgroup option')).toHaveText(['Printer'])
+  await fields.getByLabel('Kind').selectOption('Wired')
+  await page.keyboard.press('Escape')
+  await expect(rule.getByRole('button', { name: /Area: Network, Kind: Wired/ })).toBeVisible()
   await form.getByLabel('Department').last().selectOption('Help desk')
+  const every = form.getByRole('listitem', { name: 'On every ticket' })
+  await every.getByRole('button', { name: /Nothing/ }).click()
+  await every.getByLabel('Type', { exact: true }).selectOption('Type another…')
+  await every.getByLabel('Type, typed').fill('Outage')
+  await page.keyboard.press('Escape')
   await form.getByLabel('Contact email').fill('sentinel@example.org')
   await form.getByRole('button', { name: 'Save' }).click()
   await expect(page.getByText('✓ ok')).toBeVisible()
   expect(saved).toHaveLength(1)
   expect(saved[0]).toMatchObject({
     wait_from: 'high',
-    routes: [{ to: { department: { id: '11' }, assignee: { id: '55', name: 'Alex Morgan' }, category: 'Network' } }],
+    routes: [{ to: { department: { id: '11' }, assignee: { id: '55', name: 'Alex Morgan' }, fields: [{ id: 'cf_area', name: 'Area', value: 'Network' }, { id: 'cf_kind', value: 'Wired' }] } }],
+    fields: [{ id: 'cf_type', name: 'Type', value: 'Outage' }],
     otherwise: { department: { id: '12', name: 'Help desk' }, assignee: null },
   })
 
   await form.getByRole('button', { name: /Send a test ticket/ }).click()
-  await page.getByRole('dialog', { name: 'Send a test ticket?' }).getByRole('button', { name: 'Send' }).click()
+  const send = page.getByRole('dialog', { name: 'Send a test ticket?' })
+  await send.getByLabel('Fill it in like').selectOption({ index: 1 })
+  const sent = page.waitForRequest('**/ticketing/test')
+  await send.getByRole('button', { name: 'Send' }).click()
+  expect((await sent).postDataJSON()).toMatchObject({ to: { fields: [{ value: 'Network' }, { value: 'Wired' }] } })
   await expect(form.getByRole('link', { name: /ticket 101/ })).toBeVisible()
 })
 

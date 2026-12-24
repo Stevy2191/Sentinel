@@ -15,7 +15,20 @@ export interface Place {
   department: Choice
   /** Null: nobody yet. */
   assignee: Choice | null
-  category: string | null
+  fields: FieldValue[]
+}
+
+/** A field of a ticket and what goes into it. */
+export interface FieldValue {
+  id: string
+  name: string
+  value: string
+}
+
+/** The fields people fill in, and what recent tickets had in them; '': nothing. */
+export interface UsedFields {
+  fields: Choice[]
+  used: string[][]
 }
 
 /** What people set. */
@@ -30,6 +43,8 @@ export interface DeskSettings {
   reuse_hours: number
   routes: Array<{ when: Condition; to: Place }>
   otherwise: Place | null
+  /** On every ticket, unless its rule fills in the same field. */
+  fields: FieldValue[]
 }
 
 export interface Desk extends DeskSettings {
@@ -48,6 +63,30 @@ export const useDesk = () => useQuery({ queryKey: DESK, queryFn: ({ signal }) =>
 /** Lists come from Zoho, so they are not asked for again all the time. */
 export const useDeskList = (path: string, enabled = true) =>
   useQuery({ queryKey: [...DESK, 'list', path], queryFn: ({ signal }) => api<Choice[]>('GET', `/ticketing/${path}`, undefined, signal), enabled, staleTime: 300_000, retry: false })
+
+export const useDeskFields = (department: string) =>
+  useQuery({ queryKey: [...DESK, 'fields', department], queryFn: ({ signal }) => api<UsedFields>('GET', `/ticketing/departments/${department}/fields`, undefined, signal), enabled: department !== '', staleTime: 300_000, retry: false })
+
+/** "Main Category: Network, Type: Incident". */
+export const fieldsText = (all: FieldValue[]) => all.map((f) => `${f.name || f.id}: ${f.value}`).join(', ')
+
+/** The fields with one changed; an empty value takes it out. */
+export function withField(all: FieldValue[], field: FieldValue): FieldValue[] {
+  if (field.value === '') return all.filter((f) => f.id !== field.id)
+  return all.some((f) => f.id === field.id) ? all.map((f) => (f.id === field.id ? field : f)) : [...all, field]
+}
+
+/** What a field can hold: first what tickets had together with the other
+ *  values that are chosen, then the rest. */
+export function choices({ fields, used }: UsedFields, chosen: FieldValue[], id: string): { together: string[]; others: string[] } {
+  const at = (field: string) => fields.findIndex((f) => f.id === field)
+  const column = at(id)
+  if (column < 0) return { together: [], others: [] }
+  const rest = chosen.filter((c) => c.id !== id && at(c.id) >= 0).map((c) => [at(c.id), c.value] as const)
+  const values = (rows: string[][]) => [...new Set(rows.map((r) => r[column] ?? '').filter(Boolean))].sort((a, b) => a.localeCompare(b))
+  const together = values(used.filter((r) => rest.every(([i, v]) => r[i] === v)))
+  return { together, others: values(used).filter((v) => !together.includes(v)) }
+}
 
 export function deskState(d: Desk): ChannelState {
   if (!d.connected) return { kind: 'plain', icon: '–', word: 'not set up' }
@@ -70,13 +109,13 @@ export const DATA_CENTERS = [
   { value: 'ae', label: 'United Arab Emirates (zoho.ae)' },
 ]
 
-export const NOWHERE: Place = { department: { id: '', name: '' }, assignee: null, category: null }
+export const NOWHERE: Place = { department: { id: '', name: '' }, assignee: null, fields: [] }
 export const newRoute = () => ({ when: emptyCondition('tag'), to: NOWHERE })
 
 /** Only what people set, as the API takes it. */
 export function deskInput(d: DeskSettings): DeskSettings {
-  const { enabled, organization, contact_email, open_status, closed_status, wait_from, reuse_hours, routes, otherwise } = d
-  return { enabled, organization, contact_email, open_status, closed_status, wait_from, reuse_hours, routes, otherwise }
+  const { enabled, organization, contact_email, open_status, closed_status, wait_from, reuse_hours, routes, otherwise, fields } = d
+  return { enabled, organization, contact_email, open_status, closed_status, wait_from, reuse_hours, routes, otherwise, fields }
 }
 
 /** The ticket Sentinel opened for a problem, as the desk has it. */
@@ -88,8 +127,8 @@ export interface ProblemTicket {
   waits_for_fix: boolean
 }
 
-export const useTicketState = (problem: number) =>
-  useQuery({ queryKey: ['problems', 'ticket', problem], queryFn: ({ signal }) => api<{ ticket: ProblemTicket | null; can_open: boolean }>('GET', `/problems/${problem}/ticket`, undefined, signal), meta: LIVE })
+export const useTicketState = (problem: number, enabled = true) =>
+  useQuery({ queryKey: ['problems', 'ticket', problem], queryFn: ({ signal }) => api<{ ticket: ProblemTicket | null; can_open: boolean }>('GET', `/problems/${problem}/ticket`, undefined, signal), enabled, meta: LIVE })
 
 /** "Open, Alex Kim". */
 export function ticketText(t: ProblemTicket): string {

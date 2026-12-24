@@ -191,6 +191,8 @@ struct Desk {
     lose_answer: bool,
     /// Refuses tickets for a person.
     nobody: bool,
+    /// Refuses tickets with this in a custom field.
+    no_value: Option<&'static str>,
     /// The sign-in is taken back.
     signed_out: bool,
     /// Refuses everything with this status.
@@ -240,6 +242,12 @@ impl Zoho {
                     let e = json!({"errorCode": "INVALID_DATA", "errors": [{"fieldName": "/assigneeId"}]});
                     return (422, e);
                 }
+                let cf = given["cf"].as_object().cloned().unwrap_or_default();
+                if let Some((id, _)) = cf.iter().find(|(_, v)| v.as_str() == d.no_value) {
+                    let e = json!({"errorCode": "INVALID_DATA",
+                                   "errors": [{"fieldName": format!("/cf/{id}")}]});
+                    return (422, e);
+                }
                 d.tickets.push(Ticket {
                     fields: given.as_object().cloned().unwrap_or_default(),
                     comments: Vec::new(),
@@ -261,7 +269,10 @@ impl Zoho {
                 match (method, rest) {
                     ("PATCH", []) => t.fields.extend(given.as_object().cloned().unwrap_or_default()),
                     ("POST", ["comments"]) => {
-                        let text = given["content"].as_str().unwrap_or_default().to_owned();
+                        let text = given["content"]
+                            .as_str()
+                            .unwrap_or_default()
+                            .replace("<br>", "\n");
                         t.comments.push(("Sean's own account".to_owned(), text));
                     }
                     ("GET", ["comments"]) => {
@@ -361,7 +372,9 @@ impl Setup {
             "enabled": true, "contact_email": "sentinel@example.org",
             "routes": [{"when": {"kind": "service", "names": ["Backup*"]},
                         "to": {"department": {"id": "12", "name": "Servers"}}}],
+            "fields": [{"id": "cf_type", "name": "Type", "value": "Incident"}],
             "otherwise": {"department": {"id": "11", "name": "IT"}, "assignee": {"id": "55", "name": "Alex Kim"},
+                          // From before there were fields.
                           "category": "Network"},
         });
         let v = c.ok("PUT", DESK, Some(set)).await?;
@@ -461,6 +474,8 @@ async fn a_serious_ticket_waits_for_the_fix() -> Result<()> {
     let Some(mut s) = Setup::new().await? else {
         return Ok(());
     };
+    let own = json!({"changes": {"general.external_url": "https://monitor.example.org"}});
+    s.c.ok("PUT", "/api/v2/settings", Some(own)).await?;
     s.is(300, HostState::Down).await?;
     s.severity("high").await?;
     s.turn().await?;
@@ -476,6 +491,7 @@ async fn a_serious_ticket_waits_for_the_fix() -> Result<()> {
     ] {
         assert_eq!(t.text(field), want, "{field}");
     }
+    assert_eq!(t.fields["cf"], json!({"cf_type": "Incident"}));
     let path = format!("/api/v2/problems/{}", s.problem().await?);
     let p = s.c.ok("GET", &path, None).await?;
     let ticket = json!({"number": "101", "url": "https://desk.example.org/101"});
@@ -505,7 +521,10 @@ async fn a_serious_ticket_waits_for_the_fix() -> Result<()> {
     let t = s.zoho.ticket(0);
     assert_eq!((t.text("status"), t.text("resolution")), ("Open", ""));
     assert!(
-        t.comments[2].1.contains("until someone says what fixed it"),
+        t.comments[2].1.contains("with \"This fixed it\" checked")
+            && t.comments[2].1.ends_with(
+                "https://monitor.example.org/problems/1\">https://monitor.example.org/problems/1</a>"
+            ),
         "{t:?}"
     );
     assert_eq!(s.ticket().await?["waits_for_fix"], true);
@@ -539,6 +558,144 @@ async fn a_serious_ticket_waits_for_the_fix() -> Result<()> {
         (&json!("closed"), &json!(false)),
         "{v}"
     );
+    Ok(s.db.drop_db().await?)
+}
+
+/// How the list shows the newest problem: whether it is there, and whether
+/// it needs a fix note.
+async fn listed(s: &mut Setup, state: &str) -> Result<Option<bool>> {
+    let newest = s.problem().await?;
+    let path = format!("/api/v2/problems?state={state}");
+    let v = s.c.ok("GET", &path, None).await?;
+    let items = v["items"].as_array().cloned().unwrap_or_default();
+    assert_eq!(v["total"], items.len(), "{v}");
+    let p = items.into_iter().find(|p| id(p) == newest);
+    Ok(p.map(|p| p["needs_fix"] == true))
+}
+
+#[tokio::test]
+async fn it_stays_in_the_list_until_someone_says_what_fixed_it() -> Result<()> {
+    let Some(mut s) = Setup::new().await? else {
+        return Ok(());
+    };
+    s.is(300, HostState::Down).await?;
+    s.severity("high").await?;
+    s.turn().await?;
+    assert_eq!(listed(&mut s, "unfinished").await?, Some(false), "still open");
+    s.is(60, HostState::Up).await?;
+    assert_eq!(
+        listed(&mut s, "unfinished").await?,
+        None,
+        "the desk has not heard yet"
+    );
+    s.turn().await?;
+    assert_eq!(listed(&mut s, "unfinished").await?, Some(true));
+    assert_eq!(listed(&mut s, "closed").await?, Some(true));
+    assert_eq!(listed(&mut s, "open").await?, None, "it does not count as open");
+    let last = s.timeline().await?.last().cloned().unwrap_or_default();
+    assert_eq!(last["detail"]["waits"], true, "{last}");
+
+    // The note is enough, even while Zoho cannot be reached.
+    s.zoho.desk().down = Some(503);
+    s.act(json!({"action": "comment", "note": "New cable", "fixed": true}))
+        .await?;
+    assert_eq!(listed(&mut s, "unfinished").await?, None);
+    for _ in 0..4 {
+        s.later().await?;
+        s.turn().await?;
+    }
+    let events = s.timeline().await?;
+    let late: Vec<&Value> = events.iter().filter(|e| e["detail"]["again"] == true).collect();
+    assert_eq!(late.len(), 1, "said once: {events:?}");
+    s.zoho.desk().down = None;
+    s.later().await?;
+    s.turn().await?;
+    assert_eq!(s.zoho.ticket(0).text("status"), "Closed");
+    let last = s.timeline().await?.last().cloned().unwrap_or_default();
+    assert_eq!(last["detail"]["report"], true, "{last}");
+    assert_eq!(listed(&mut s, "closed").await?, Some(false));
+    Ok(s.db.drop_db().await?)
+}
+
+#[tokio::test]
+async fn entering_its_own_number_does_not_cut_a_ticket_off() -> Result<()> {
+    let Some(mut s) = Setup::new().await? else {
+        return Ok(());
+    };
+    s.is(300, HostState::Down).await?;
+    s.severity("high").await?;
+    s.turn().await?;
+    s.act(json!({"action": "ticket", "ticket": "#101", "note": "Turned the power back on"}))
+        .await?;
+    s.turn().await?;
+    let said = |s: &Setup| {
+        s.zoho
+            .ticket(0)
+            .comments
+            .last()
+            .map(|c| c.1.clone())
+            .unwrap_or_default()
+    };
+    assert_eq!(said(&s), "Sentinel: noc wrote:\n\nTurned the power back on");
+    let v = s.act(json!({"action": "ticket", "ticket": "101"})).await?;
+    assert_eq!(v["changed"], json!([]), "nothing to do: {v}");
+
+    // Another number is a person's; Sentinel's own is left alone.
+    s.act(json!({"action": "ticket", "ticket": "110"})).await?;
+    s.is(60, HostState::Up).await?;
+    s.act(json!({"action": "comment", "note": "New cable", "fixed": true}))
+        .await?;
+    s.turn().await?;
+    assert_eq!(s.zoho.ticket(0).comments.len(), 1);
+    assert_eq!(s.zoho.ticket(0).text("status"), "Open");
+
+    // The right one again: the desk hears what it missed, once.
+    s.act(json!({"action": "ticket", "ticket": "101"})).await?;
+    s.turn().await?;
+    let t = s.zoho.ticket(0);
+    assert_eq!((t.text("status"), t.comments.len()), ("Closed", 2), "{t:?}");
+    assert!(t.text("resolution").contains("New cable"), "{t:?}");
+
+    // A problem that had another ticket does not get this one.
+    s.is(50, HostState::Down).await?;
+    s.act(json!({"action": "ticket", "ticket": "101"})).await?;
+    assert_eq!(s.ticket().await?, Value::Null);
+    Ok(s.db.drop_db().await?)
+}
+
+#[tokio::test]
+async fn the_update_repairs_tickets_that_were_cut_off() -> Result<()> {
+    let Some(mut s) = Setup::new().await? else {
+        return Ok(());
+    };
+    s.is(300, HostState::Down).await?;
+    s.severity("high").await?;
+    s.turn().await?;
+    s.is(60, HostState::Up).await?;
+    s.turn().await?;
+    // What the version before did when someone entered the same number.
+    for sql in [
+        "DELETE FROM ticket_problems",
+        "INSERT INTO problem_events (problem_id, kind, actor, text, detail)
+         SELECT max(id), 'ticket', 'noc', 'Power', '{\"ticket\": \"101\", \"url\": null}' FROM problems",
+    ] {
+        sqlx::query(sql).execute(s.db.store.pool()).await?;
+    }
+    s.act(json!({"action": "comment", "note": "New cable", "fixed": true}))
+        .await?;
+    s.turn().await?;
+    assert_eq!(s.zoho.ticket(0).text("status"), "Open");
+
+    let migration = include_str!("../../../migrations/0063_relink_tickets.sql");
+    let repair = migration
+        .find("DO $$")
+        .map(|at| &migration[at..])
+        .unwrap_or_default();
+    sqlx::raw_sql(repair).execute(s.db.store.pool()).await?;
+    s.turn().await?;
+    let t = s.zoho.ticket(0);
+    assert_eq!((t.text("status"), t.comments.len()), ("Closed", 2), "{t:?}");
+    assert!(t.text("resolution").contains("New cable"), "{t:?}");
     Ok(s.db.drop_db().await?)
 }
 
@@ -765,7 +922,8 @@ async fn tests_say_so_and_secrets_stay_secret() -> Result<()> {
         assert!(!v.contains("s3cret") && !v.contains("r3fresh"), "{v}");
     }
     let bad = json!({"enabled": true, "contact_email": "x", "wait_from": "bad",
-                     "routes": [{"when": {"kind": "time_period", "id": 1}, "to": {"department": {"id": "11"}}}]});
+                     "routes": [{"when": {"kind": "time_period", "id": 1}, "to": {"department": {"id": "11"}}}],
+                     "fields": [{"id": "status", "value": "Closed"}]});
     let r = s.c.send("PUT", DESK, Some(bad)).await?;
     assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY);
     let fields: Vec<&String> = r.body["error"]["fields"]
@@ -774,7 +932,7 @@ async fn tests_say_so_and_secrets_stay_secret() -> Result<()> {
         .unwrap_or_default();
     assert_eq!(
         fields,
-        ["contact_email", "otherwise", "routes", "wait_from"],
+        ["contact_email", "fields", "otherwise", "routes", "wait_from"],
         "{}",
         r.body
     );
@@ -822,9 +980,52 @@ async fn tests_say_so_and_secrets_stay_secret() -> Result<()> {
         ("GET", "/organizations", None),
         ("GET", "/departments", None),
         ("GET", "/departments/11/people", None),
+        ("GET", "/departments/11/fields", None),
     ] {
         let r = s.c.send(method, &format!("{DESK}{path}"), body).await?;
         assert_eq!(r.status, StatusCode::FORBIDDEN, "{method} {path}: {}", r.body);
     }
+    Ok(s.db.drop_db().await?)
+}
+
+#[tokio::test]
+async fn a_rule_fills_in_fields_and_a_lost_value_costs_only_itself() -> Result<()> {
+    let Some(mut s) = Setup::new().await? else {
+        return Ok(());
+    };
+    let field = |id: &str, name: &str, value: &str| json!({"id": id, "name": name, "value": value});
+    let set = json!({
+        "enabled": true, "contact_email": "sentinel@example.org",
+        "fields": [field("cf_type", "Type", "Incident"), field("cf_area", "Area", "Other")],
+        "routes": [{"when": {"kind": "host", "ids": [s.host]},
+                    "to": {"department": {"id": "11", "name": "IT"}, "assignee": {"id": "55", "name": "Alex Kim"},
+                           "fields": [field("cf_area", "Area", "Network"), field("cf_kind", "Kind", "Wired")]}}],
+        "otherwise": {"department": {"id": "11", "name": "IT"}},
+    });
+    let v = s.c.ok("PUT", DESK, Some(set)).await?;
+    assert_eq!(v["routes"][0]["to"]["fields"][1]["value"], "Wired", "{v}");
+    s.zoho.desk().no_value = Some("Wired");
+    s.is(300, HostState::Down).await?;
+    s.turn().await?;
+    let t = s.zoho.ticket(0);
+    assert_eq!(
+        t.fields["cf"],
+        json!({"cf_type": "Incident", "cf_area": "Network"})
+    );
+    assert_eq!(t.text("assigneeId"), "55", "the person stays");
+    let events = s.timeline().await?;
+    let note = events
+        .iter()
+        .find(|e| e["kind"] == "ticket")
+        .cloned()
+        .unwrap_or_default();
+    assert!(
+        note["text"]
+            .as_str()
+            .is_some_and(|x| x.contains("did not take Kind for IT")),
+        "{note}"
+    );
+    let audit = s.c.ok("GET", "/api/v2/audit?limit=50", None).await?.to_string();
+    assert!(audit.contains("Area: Network, Kind: Wired"), "{audit}");
     Ok(s.db.drop_db().await?)
 }

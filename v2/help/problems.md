@@ -29,6 +29,10 @@ that is over.
 - **Severity** leaves out the lesser ones.
 - **Show** switches between open problems, everything of the last 24 hours,
   and history.
+- Problems marked **Needs a fix note** are over, but their
+  [ticket](zoho-desk.md) stays open until someone says what fixed them. Open
+  one, write a comment and tick **This fixed it**. They come last in the list
+  and are not in the count of open problems.
 - **Show acknowledged** and **Show suppressed** decide whether those are in
   the list.
   Suppressed problems are left out unless you tick the box.

@@ -40,13 +40,33 @@ A person can open one too: **Open ticket** on the
 ## Who gets it
 
 Rules are looked at from top to bottom, and the first that fits decides the
-department, person and category. Tags work well: `Category` is `Network` to
-the network admin, `Category` is `Servers` to the systems admin, and
-everything else to the help desk.
+department, the person and the fields. Tags work well: `Category` is
+`Network` to the network admin, `Category` is `Servers` to the systems admin,
+and everything else to the help desk.
 
-If Zoho does not accept the person or category any more, for example because
-someone left, the ticket is opened without them and the problem's timeline
-says so.
+## Fill in your categories
+
+Sentinel can fill in the fields your team uses to sort tickets, such as a
+type and categories.
+
+- **Filled in on every ticket** is for what is always the same, such as a
+  type *Incident*.
+- **Fill in fields** in a rule is for what depends on the problem. For
+  switches, add a rule with the tag `Role` and the choices `core`,
+  `distribution` and `access`, and choose the categories that you use for a switch that is down. If a rule fills in a field that
+  every ticket has, the rule wins.
+
+The lists show what your department's recent tickets have. Once you choose a
+category, the values that were used with it come first in the other lists. If
+one is missing because no recent ticket has it, choose **Type another** and
+spell it exactly as at Zoho.
+
+**Send a test ticket** can fill in the ticket like one of your rules, so you
+can check it at Zoho.
+
+If Zoho does not accept a person or a value any more, for example because
+someone left, the ticket is opened without it and the problem's timeline says
+so. Tickets that are open already are not changed.
 
 ## What a ticket says
 
@@ -71,6 +91,9 @@ that nobody wrote one down.
   closing the ticket there. The worst severity it had counts. **Wait for the
   fix** changes from which severity on, or turns waiting off.
 
+While a ticket waits, its problem stays on the [Problems](problems.md) page,
+marked **Needs a fix note**. It does not count as open.
+
 A resolution that a person wrote at Zoho is never replaced.
 
 If the same thing fails again within 24 hours, its ticket is opened again
@@ -86,10 +109,19 @@ Sentinel may ask.
 Closing a ticket at Zoho does not close the problem: that is over when the
 check is fine again. It adds an entry to the timeline.
 
+## Edit ticket
+
+**Edit ticket** on a problem is for a ticket that you opened yourself. If you
+enter another number there, or none, Sentinel no longer updates or closes the
+ticket that it had opened. Enter that one's number again to undo this:
+Sentinel then tells Zoho what it missed.
+
+To add something to the ticket, comment on the problem instead.
+
 ## If something goes wrong
 
 - **Zoho cannot be reached:** Sentinel keeps what it has to say and tries
-  again for a day.
+  again for a day. After a few minutes the problem's timeline says so.
 - **A ticket could not be opened:** the timeline says why. **Open ticket**
   tries again.
 - **"trouble" on the Integrations page:** open the settings to see the last

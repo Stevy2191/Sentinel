@@ -9,8 +9,8 @@ use sentinel_store::alerts::{self, Problem};
 use sentinel_store::audit::Actor;
 use sentinel_store::tickets::{self as store, Desk, Event, Job, Seen, Ticket};
 use sentinel_store::{Store, StoreError, problems};
-use sentinel_tickets::zoho::{Change, NewState, ZohoDesk};
-use sentinel_tickets::{State, Ticket as Remote};
+use sentinel_tickets::zoho::{Change, NewState, ZohoDesk, refused_fields};
+use sentinel_tickets::{Route, State, Ticket as Remote};
 use serde_json::{Value, json};
 use sqlx::PgConnection;
 
@@ -34,6 +34,9 @@ const LOOK_AFTER: i32 = 300;
 const LOOK_EVERY: Duration = Duration::from_secs(60);
 /// Time the desk's search needs to know a new ticket.
 const SEARCH_LAG: i32 = 120;
+/// The try after which the timeline says that something does not work yet:
+/// after some minutes, so that a short hiccup says nothing.
+const SAY_AT: i32 = 3;
 /// Pause when Zoho no longer lets Sentinel in.
 const SIGNED_OUT: i32 = 900;
 
@@ -60,6 +63,26 @@ impl From<SendError> for Stop {
     fn from(e: SendError) -> Self {
         Self::Desk(e)
     }
+}
+
+/// Takes what the desk refused out of a route, or everything it may do
+/// without when the desk did not say. Gives the ids of what is gone.
+fn leave_out(route: &mut Route, refused: &[String]) -> Vec<String> {
+    const PERSON: &str = "assigneeId";
+    let has = |id: &str| refused.iter().any(|r| r == id);
+    let known = has(PERSON) && route.assignee.is_some() || route.fields.iter().any(|f| has(&f.id));
+    let mut gone = Vec::new();
+    if (!known || has(PERSON)) && route.assignee.take().is_some() {
+        gone.push(PERSON.to_owned());
+    }
+    route.fields.retain(|f| {
+        let stays = known && !has(&f.id);
+        if !stays {
+            gone.push(f.id.clone());
+        }
+        stays
+    });
+    gone
 }
 
 fn iso(seconds: i64) -> String {
@@ -129,8 +152,12 @@ impl Round<'_> {
     }
 
     async fn say(&mut self, t: &Ticket, comment: &str) -> Result<(), SendError> {
+        self.say_with(t, comment, None).await
+    }
+
+    async fn say_with(&mut self, t: &Ticket, comment: &str, link: Option<&str>) -> Result<(), SendError> {
         self.zoho
-            .comment(t.remote_id.as_deref().unwrap_or_default(), comment)
+            .comment(t.remote_id.as_deref().unwrap_or_default(), comment, link)
             .await
     }
 
@@ -188,8 +215,8 @@ impl Round<'_> {
             since: &since,
             cut_off: &cut_off,
         };
-        let mut new = text::new_ticket(&p, &around, place.route());
-        let mut said = String::new();
+        let mut new = text::new_ticket(&p, &around, place.route(&self.set.fields));
+        let (mut said, mut left_out) = (String::new(), Vec::new());
         loop {
             store::trying(self.conn, t.id, &new.subject, &new.route.department, true).await?;
             let e = match self.zoho.open(&new).await {
@@ -208,15 +235,27 @@ impl Round<'_> {
                 Err(e) => e,
             };
             store::trying(self.conn, t.id, &new.subject, &new.route.department, false).await?;
-            // Someone left, or the category was renamed: a ticket without
+            // Someone left, or a category was renamed: a ticket without
             // them is better than none.
-            let more = new.route.assignee.take().is_some() | new.route.category.take().is_some();
-            if e.status != Some(422) || !more {
+            let less = if e.status == Some(422) {
+                leave_out(&mut new.route, &refused_fields(&e))
+            } else {
+                Vec::new()
+            };
+            if less.is_empty() {
                 return Err(e.into());
             }
+            let name = |id: &String| {
+                let all = place.fields.iter().chain(&self.set.fields);
+                let known = all.into_iter().find(|f| f.id == *id).map(|f| f.name.clone());
+                known.unwrap_or_else(|| "the person".to_owned())
+            };
+            left_out.extend(less.iter().map(name));
             said = format!(
-                "Zoho Desk did not take the person or category for {}, so the ticket has neither. {}",
-                place.department.name, e.message
+                "Zoho Desk did not take {} for {}, so the ticket is without. {}",
+                left_out.join(", "),
+                place.department.name,
+                e.message
             );
         }
     }
@@ -334,9 +373,16 @@ impl Round<'_> {
             return self.finish(t).await;
         }
         let url = self.url().await;
-        let comment = text::waits(p, &ended, message::page(p, url.as_deref()).as_deref());
-        self.say(t, &comment).await?;
+        let page = message::page(p, url.as_deref());
+        self.say_with(t, &text::waits(p, &ended), page.as_deref()).await?;
         store::set_waits(self.conn, t.id, true).await?;
+        note(
+            self.conn,
+            p.id,
+            "",
+            json!({"ticket": t.number, "url": t.url, "waits": true}),
+        )
+        .await?;
         Ok(())
     }
 
@@ -379,6 +425,7 @@ impl Round<'_> {
             state: (remote.state != State::Closed).then_some(NewState::Closed),
             ..Change::default()
         };
+        let closes = change.state.is_some();
         let remote = if change == Change::default() {
             remote
         } else {
@@ -386,6 +433,10 @@ impl Round<'_> {
         };
         save(self.conn, t.id, &remote).await?;
         store::set_waits(self.conn, t.id, false).await?;
+        if closes && let Some(p) = store::problems(self.conn, t.id).await?.last() {
+            let detail = json!({"ticket": remote.number, "url": remote.url, "closed": true, "report": true});
+            note(self.conn, *p, "", detail).await?;
+        }
         Ok(())
     }
 
@@ -448,6 +499,16 @@ impl Round<'_> {
         }
         let actor = Actor::system(&name);
         problems::add_event(self.conn, problem, "comment", Some(&actor), clean.trim(), &detail).await
+    }
+
+    /// Says that a job does not work for now.
+    async fn not_yet(&mut self, job: &Job, e: &SendError) -> Result<(), StoreError> {
+        let Some(t) = store::get(self.conn, job.ticket_id).await? else {
+            return Ok(());
+        };
+        let text = format!("{} Sentinel tries again for a day.", e.message);
+        let detail = json!({"ticket": t.number, "failed": true, "again": true});
+        note(self.conn, job.problem_id, &text, detail).await
     }
 
     /// Gives up on a job, and says so.
@@ -534,6 +595,9 @@ impl Tickets {
                 continue;
             };
             store::later(r.conn, job.id, seconds, false).await?;
+            if job.attempts == SAY_AT {
+                r.not_yet(&job, &e).await?;
+            }
             let away = is_away(&e);
             store::desk_said(r.conn, desk.id, Some(&e.message), away.then_some(seconds)).await?;
             if away {

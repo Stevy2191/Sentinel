@@ -239,6 +239,17 @@ pub async fn unlink(conn: &mut PgConnection, problem_id: i64) -> Result<(), Stor
     Ok(())
 }
 
+/// Links a problem to the ticket whose number it has now, if Sentinel had
+/// opened that one for it (migration 0063). The desk then hears what it
+/// missed. The caller adds a `ticket` event with the key `linked`.
+pub async fn relink(conn: &mut PgConnection, problem_id: i64) -> Result<bool, StoreError> {
+    Ok(
+        sqlx::query_scalar!(r#"SELECT relink_ticket($1) AS "done!""#, problem_id)
+            .fetch_one(&mut *conn)
+            .await?,
+    )
+}
+
 /// Problems a ticket is about, oldest first.
 pub async fn problems(conn: &mut PgConnection, ticket_id: i64) -> Result<Vec<i64>, StoreError> {
     Ok(sqlx::query_scalar!(
