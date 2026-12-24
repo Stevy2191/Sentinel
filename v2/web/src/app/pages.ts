@@ -46,6 +46,7 @@ export const PAGES: PageDef[] = [
   { path: '/config/integrations/webhooks', title: 'Webhooks', parent: '/config/integrations', help: 'webhooks', permission: 'settings.manage', load: async () => (await import('../pages/Webhooks')).Webhooks },
   { path: '/alerting/actions', title: 'Actions', group: 'Alerting', help: 'alerts', permission: 'settings.manage', load: async () => (await import('../pages/Actions')).Actions },
   { path: '/alerting/media', title: 'Users and media', group: 'Alerting', help: 'alerts', permission: 'users.manage', load: async () => (await import('../pages/UsersMedia')).UsersMedia },
+  { path: '/alerting/on-call', title: 'On-call', group: 'Alerting', help: 'on-call', permission: 'settings.manage', load: async () => (await import('../pages/OnCall')).OnCall },
   { path: '/alerting/log', title: 'Delivery log', group: 'Alerting', help: 'alerts', permission: 'settings.manage', load: async () => (await import('../pages/DeliveryLog')).DeliveryLog },
   { path: '/admin/users', title: 'Users and roles', group: 'Admin', help: 'users-and-roles', permission: 'users.manage', load: async () => (await import('../pages/Users')).Users },
   { path: '/admin/auth', title: 'Authentication', group: 'Admin', help: 'local-accounts', permission: 'settings.manage', load: async () => (await import('../pages/Authentication')).Authentication },

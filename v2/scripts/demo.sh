@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Runs Sentinel with a throwaway demo database: made-up hosts, no real
-# checks (SENTINEL_CHECKS=off). For the browser tests, screenshots and
-# looking around. Everything is removed when it stops (Ctrl C).
+# checks (SENTINEL_CHECKS=off), no passwords looked up online. For the browser
+# tests, screenshots and looking around. Everything is removed when it stops
+# (Ctrl C).
 #
 #   ./scripts/demo.sh             # build, start on http://127.0.0.1:3199, add demo data
 #   ./scripts/demo.sh --no-seed   # an empty server (the browser tests seed it themselves)
@@ -54,6 +55,7 @@ printf '#!/bin/sh\nexec %s -qv ON_ERROR_STOP=1\n' "$sql" >"$state/psql"
 chmod 700 "$state/psql"
 
 NO_COLOR=1 SENTINEL_DATABASE_URL="$url" SENTINEL_LISTEN="127.0.0.1:$port" SENTINEL_CHECKS=off \
+  SENTINEL_BREACHED_PASSWORD_CHECK_ONLINE=false \
   SENTINEL_SECRETS_DIR="$state/secrets" SENTINEL_WEB_DIR="$PWD/web/dist" \
   "${CARGO_TARGET_DIR:-target}/debug/sentinel-server" >"$state/server.log" 2>&1 &
 server=$!

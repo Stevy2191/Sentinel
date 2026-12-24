@@ -1,0 +1,88 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT r.group_id, g.name AS \"group\", r.people, r.every_days, r.time_zone,\n                  r.starts_on::TEXT AS \"starts_on!\", to_char(r.handover, 'HH24:MI') AS \"handover!\"\n           FROM on_call_rotations r JOIN user_groups g ON g.id = r.group_id\n           ORDER BY lower(g.name)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "group_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "on_call_rotations",
+            "name": "group_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "group",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "user_groups",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "people",
+        "type_info": "Int8Array",
+        "origin": {
+          "Table": {
+            "table": "on_call_rotations",
+            "name": "people"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "every_days",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "on_call_rotations",
+            "name": "every_days"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "time_zone",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "on_call_rotations",
+            "name": "time_zone"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "starts_on!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 6,
+        "name": "handover!",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      true,
+      null,
+      null
+    ]
+  },
+  "hash": "5eca191bb1d9b96e423b8f5376513b59870f20aa182f524bd209f6993c19a068"
+}
