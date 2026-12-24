@@ -9,6 +9,7 @@ import { ErrorState } from '../feedback/ErrorState'
 import { deskState, useDesk } from '../tickets/desk'
 import { buttonClass } from '../ui'
 import { Chip } from '../ui/Chip'
+import { WebhooksSection } from '../webhooks/WebhooksSection'
 
 const CHANNELS = '/config/integrations/channels'
 
@@ -66,6 +67,7 @@ export function Integrations() {
         </section>
       )}
       <ServiceDesk />
+      <WebhooksSection />
     </div>
   )
 }
