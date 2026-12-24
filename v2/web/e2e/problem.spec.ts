@@ -14,6 +14,7 @@ test('opens a problem from the list and shows what is known about it', async ({ 
   await expect(symptoms.getByRole('listitem')).toHaveCount(4)
   await symptoms.getByRole('link', { name: 'annex-dist-01: Ping' }).click()
   await expect(page.getByRole('heading', { level: 1, name: 'annex-dist-01: Ping' })).toBeVisible()
+  await expect(page.getByText('None: people hear of its cause')).toBeVisible()
   await expect(page.getByRole('table', { name: 'Other problems' }).getByRole('row')).toHaveCount(3)
   await page.getByRole('link', { name: 'a problem on annex-dist-01' }).click()
   await expect(page.getByRole('heading', { level: 1, name: 'annex-dist-01 is down' })).toBeVisible()
