@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT r.id, r.name, r.description, r.built_in,\n                  (SELECT count(*) FROM user_roles u WHERE u.role_id = r.id) AS \"users!\"\n           FROM roles r WHERE r.id = $1",
+  "query": "SELECT r.id, r.name, r.description, r.built_in, r.start_page,\n                  (SELECT count(*) FROM user_roles u WHERE u.role_id = r.id) AS \"users!\"\n           FROM roles r WHERE r.id = $1",
   "describe": {
     "columns": [
       {
@@ -49,6 +49,17 @@
       },
       {
         "ordinal": 4,
+        "name": "start_page",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "roles",
+            "name": "start_page"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
         "name": "users!",
         "type_info": "Int8",
         "origin": "Expression"
@@ -64,8 +75,9 @@
       false,
       false,
       true,
+      true,
       null
     ]
   },
-  "hash": "c2ecc2854604753038e4e0f24e1654c6015d91de02aa9e221a5165161b5dae87"
+  "hash": "2dd314d2bf2306e277d85dbf61028afa22d85420e6bedc61a458e751578c49e9"
 }

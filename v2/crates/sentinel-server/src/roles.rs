@@ -29,6 +29,7 @@ use utoipa::ToSchema;
 
 use crate::access::{Access, GrantView, PERMISSIONS, Permission, Reach, RoleRef, Scope};
 use crate::accounts::links::{LinkError, NewInvite};
+use crate::accounts::preferences::{NOT_A_PAGE, is_page};
 use crate::accounts::{AccountError, Accounts, NewAccount};
 
 /// Why a change was refused. Messages are shown to people.
@@ -43,8 +44,10 @@ pub enum RoleError {
     /// Another role has this name.
     #[error("Another role already has this name.")]
     NameTaken,
-    /// Built-in roles are fixed.
-    #[error("Built-in roles cannot be changed or deleted; make your own role instead.")]
+    /// Built-in roles are fixed, but for their start page.
+    #[error(
+        "Built-in roles cannot be deleted, and only their start page can be changed; make your own role instead."
+    )]
     BuiltIn,
     /// The role is still given to someone.
     #[error("Someone still has this role (or an open invitation gives it); give them another role first.")]
@@ -92,7 +95,7 @@ pub struct RoleView {
     pub name: String,
     /// What it is for.
     pub description: String,
-    /// Built in (cannot be changed or deleted).
+    /// Built in (only its start page can be changed).
     pub built_in: bool,
     /// Administrator: every permission, never limited to sites.
     pub admin: bool,
@@ -103,6 +106,9 @@ pub struct RoleView {
     pub permissions: Vec<String>,
     /// How many accounts have it.
     pub users: i64,
+    /// The page to open after signing in, for people who picked none
+    /// themselves; null is the Overview.
+    pub start_page: Option<String>,
 }
 
 impl From<&Role> for RoleView {
@@ -141,6 +147,7 @@ impl From<&Role> for RoleView {
                 .collect(),
             grants,
             users: r.users,
+            start_page: r.start_page.clone(),
         }
     }
 }
@@ -211,6 +218,8 @@ pub struct RoleInput {
     pub description: String,
     /// What it allows where.
     pub grants: Vec<GrantView>,
+    /// The page to open after signing in.
+    pub start_page: Option<String>,
 }
 
 /// Roles and a scope to give someone.
@@ -324,6 +333,13 @@ fn check_role(input: &RoleInput) -> Result<(String, String, Vec<Grant>), RoleErr
     Ok((name, description, grants))
 }
 
+fn check_start_page(input: &RoleInput) -> Result<Option<&str>, RoleError> {
+    match input.start_page.as_deref() {
+        Some(page) if !is_page(page) => Err(invalid("start_page", NOT_A_PAGE)),
+        page => Ok(page),
+    }
+}
+
 async fn check_groups_exist(conn: &mut sqlx::PgConnection, grants: &[Grant]) -> Result<(), RoleError> {
     let known: BTreeSet<i64> = sentinel_store::host_groups::list(conn)
         .await?
@@ -417,12 +433,16 @@ impl Roles {
         origin: &Origin,
     ) -> Result<RoleView, RoleError> {
         let (name, description, grants) = check_role(input)?;
+        let start_page = check_start_page(input)?;
         Self::within(caller, &grants)?;
         let mut tx = self.store.pool().begin().await?;
         check_groups_exist(&mut tx, &grants).await?;
         let id = roles::insert(&mut tx, &name, &description, &grants)
             .await
             .map_err(name_taken)?;
+        if start_page.is_some() {
+            roles::set_start_page(&mut tx, id, start_page).await?;
+        }
         let after = role_view(&mut tx, id).await?;
         record(
             &mut tx,
@@ -439,8 +459,9 @@ impl Roles {
         Ok(after)
     }
 
-    /// Changes a custom role; everyone who has it is signed out so the
-    /// change applies at once.
+    /// Changes a role; everyone who has it is signed out so the change
+    /// applies at once, unless only the start page changes. That is all
+    /// that can change on a built-in role.
     pub async fn update(
         &self,
         caller: &Access,
@@ -450,22 +471,37 @@ impl Roles {
         origin: &Origin,
     ) -> Result<RoleView, RoleError> {
         let (name, description, grants) = check_role(input)?;
+        let start_page = check_start_page(input)?;
         let mut tx = self.store.pool().begin().await?;
         let old = roles::get(&mut tx, id)
             .await?
             .ok_or(RoleError::NotFound("The role"))?;
         let before = RoleView::from(&old);
-        if before.built_in {
+        let same = check_role(&RoleInput {
+            name: before.name.clone(),
+            description: before.description.clone(),
+            grants: before.grants.clone(),
+            start_page: None,
+        })
+        .is_ok_and(|old| old == (name.clone(), description.clone(), grants.clone()));
+        if before.built_in && !same {
             return Err(RoleError::BuiltIn);
+        }
+        // The Administrator's permissions are not in its stored grants.
+        if before.admin && !caller.admin {
+            return Err(RoleError::TooMuch);
         }
         // Taking permissions away is a grant too: both old and new must
         // be within the caller's.
         Self::within(caller, &old.grants)?;
         Self::within(caller, &grants)?;
-        check_groups_exist(&mut tx, &grants).await?;
-        roles::update(&mut tx, id, &name, &description, &grants)
-            .await
-            .map_err(name_taken)?;
+        if !same {
+            check_groups_exist(&mut tx, &grants).await?;
+            roles::update(&mut tx, id, &name, &description, &grants)
+                .await
+                .map_err(name_taken)?;
+        }
+        roles::set_start_page(&mut tx, id, start_page).await?;
         let after = role_view(&mut tx, id).await?;
         record(
             &mut tx,
@@ -1061,6 +1097,7 @@ mod tests {
             name: name.to_owned(),
             description: String::new(),
             grants,
+            start_page: None,
         };
         let ok = check_role(&input(
             " Network admin ",

@@ -43,6 +43,8 @@ pub struct Role {
     pub users: i64,
     /// Its grants, in order.
     pub grants: Vec<Grant>,
+    /// The page to open after signing in, for who picked none.
+    pub start_page: Option<String>,
 }
 
 struct RoleRow {
@@ -51,6 +53,7 @@ struct RoleRow {
     description: String,
     built_in: Option<String>,
     users: i64,
+    start_page: Option<String>,
 }
 
 struct GrantRow {
@@ -91,6 +94,7 @@ fn with_grants(rows: Vec<RoleRow>, grants: &[GrantRow]) -> Vec<Role> {
             description: r.description,
             built_in: r.built_in,
             users: r.users,
+            start_page: r.start_page,
         })
         .collect()
 }
@@ -99,7 +103,7 @@ fn with_grants(rows: Vec<RoleRow>, grants: &[GrantRow]) -> Vec<Role> {
 pub async fn list(conn: &mut PgConnection) -> Result<Vec<Role>, StoreError> {
     let rows = sqlx::query_as!(
         RoleRow,
-        r#"SELECT r.id, r.name, r.description, r.built_in,
+        r#"SELECT r.id, r.name, r.description, r.built_in, r.start_page,
                   (SELECT count(*) FROM user_roles u WHERE u.role_id = r.id) AS "users!"
            FROM roles r ORDER BY r.built_in IS NULL, r.id"#
     )
@@ -113,7 +117,7 @@ pub async fn list(conn: &mut PgConnection) -> Result<Vec<Role>, StoreError> {
 pub async fn get(conn: &mut PgConnection, id: i64) -> Result<Option<Role>, StoreError> {
     let row = sqlx::query_as!(
         RoleRow,
-        r#"SELECT r.id, r.name, r.description, r.built_in,
+        r#"SELECT r.id, r.name, r.description, r.built_in, r.start_page,
                   (SELECT count(*) FROM user_roles u WHERE u.role_id = r.id) AS "users!"
            FROM roles r WHERE r.id = $1"#,
         id
@@ -203,6 +207,23 @@ pub async fn update(
     Ok(true)
 }
 
+/// Sets the page people with the role land on, also for a built-in one.
+/// Nobody's access changes, so nobody is signed out.
+pub async fn set_start_page(
+    conn: &mut PgConnection,
+    id: i64,
+    start_page: Option<&str>,
+) -> Result<(), StoreError> {
+    sqlx::query!(
+        "UPDATE roles SET start_page = $2, updated_at = now() WHERE id = $1",
+        id,
+        start_page
+    )
+    .execute(&mut *conn)
+    .await?;
+    Ok(())
+}
+
 /// Deletes a custom role nobody has (and no open invitation gives).
 /// Returns false if it is built in, in use or missing.
 pub async fn delete(conn: &mut PgConnection, id: i64) -> Result<bool, StoreError> {
@@ -243,6 +264,18 @@ impl UserAccess {
     /// Their role ids, sorted.
     pub fn role_ids(&self) -> Vec<i64> {
         self.roles.iter().map(|r| r.id).collect()
+    }
+
+    /// The page their roles open after signing in. A role of one's own goes
+    /// before a built-in one, then the oldest: most people are Viewers too.
+    pub fn start_page(&self) -> Option<&str> {
+        let of = |built_in: bool| {
+            self.roles
+                .iter()
+                .filter(move |r| r.built_in.is_some() == built_in)
+                .find_map(|r| r.start_page.as_deref())
+        };
+        of(false).or_else(|| of(true))
     }
 
     /// Whether one of their roles is the Administrator role.

@@ -17,7 +17,8 @@ allows. An optional **scope** limits which sites they see at all.
 | **Viewer** (default) | Read everything in scope |
 
 Only Administrators can make [API tokens](api-tokens.md), unless a role of
-your own gives **Use the API**. Viewers have no **Admin** pages. Built-in roles cannot be changed. New accounts are Viewers unless the
+your own gives **Use the API**. Viewers have no **Admin** pages. What a built-in role allows cannot be
+changed, only its [start page](#start-page). New accounts are Viewers unless the
 invitation says otherwise; the account made during first-run setup is an
 Administrator.
 
@@ -60,6 +61,17 @@ person may edit (for example by its tags, or a folder the group includes).
 Changing a role signs out everyone who has it, so the change applies at
 once. A role can be deleted only when nobody has it and no open invitation
 gives it. A host group a role uses cannot be deleted; change the role first.
+
+## Start page
+
+A role can open another page than the Overview after signing in, such as
+**Problems** for the help desk. Choose **Edit** on the role and pick the
+**Start page**; this works for built-in roles too, and signs nobody out.
+
+- What a person picks in [their profile](your-profile.md) goes first.
+- With several roles, your own roles go before built-in ones, then the one
+  made first.
+- Someone who may not open the page gets the Overview.
 
 ## Limiting someone to sites
 

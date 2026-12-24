@@ -8,7 +8,8 @@ kept on the server, so they follow you to every browser.
 
 - **Time zone**: every time in Sentinel shows in it. Leave it on **Use the
   server's** unless you work somewhere else.
-- **Start page**: opens after you sign in. If you followed a link to a
+- **Start page**: opens after you sign in. If your role has one, you can
+  leave it on that or pick your own. If you followed a link to a
   page, you get that page instead.
 - **Theme**: dark, light, or whatever your computer uses. It is also in
   the menu under your name.

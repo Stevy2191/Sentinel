@@ -84,8 +84,11 @@ pub enum PreferencesError {
     Store(#[from] StoreError),
 }
 
+/// Said when a start page is not [`is_page`].
+pub(crate) const NOT_A_PAGE: &str = "Pick a page of Sentinel, such as /hosts.";
+
 /// A path in the web UI: never another site, nothing odd.
-fn is_page(path: &str) -> bool {
+pub(crate) fn is_page(path: &str) -> bool {
     path.starts_with('/')
         && !path.starts_with("//")
         && path.len() <= 200
@@ -99,10 +102,7 @@ impl PreferencesChange {
         if let Some(Some(page)) = &self.start_page
             && !is_page(page)
         {
-            return Err(PreferencesError::Invalid(
-                "start_page",
-                "Pick a page of Sentinel, such as /hosts.",
-            ));
+            return Err(PreferencesError::Invalid("start_page", NOT_A_PAGE));
         }
         if let Some(Some(groups)) = &self.closed_groups
             && (groups.len() > 20 || groups.iter().any(|g| g.is_empty() || g.len() > 40))

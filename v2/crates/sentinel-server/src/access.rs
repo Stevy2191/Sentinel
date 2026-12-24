@@ -342,6 +342,8 @@ pub struct Access {
     pub grants: Vec<Grant>,
     /// Where they may look.
     pub scope: Scope,
+    /// The page their roles open after signing in, unless they picked one.
+    pub start_page: Option<String>,
 }
 
 impl Access {
@@ -369,6 +371,7 @@ impl Access {
                 .filter(|g| !g.permissions.is_empty())
                 .collect()
         };
+        let start_page = a.start_page().map(str::to_owned);
         // Administrators are never scoped (a scope stored by mistake is
         // ignored rather than trusted).
         let scope = if admin || a.scope.is_empty() {
@@ -393,6 +396,7 @@ impl Access {
             admin,
             grants,
             scope,
+            start_page,
         })
     }
 
@@ -518,6 +522,7 @@ mod tests {
                 &PERMISSIONS.iter().map(|(p, _)| *p).collect::<Vec<_>>(),
             )],
             scope: Scope::All,
+            start_page: None,
         };
         let read = admin.clone().limit_to(TokenScope::Read);
         assert!(!read.admin && read.grants.is_empty());
@@ -565,6 +570,7 @@ mod tests {
                 everywhere(&[Permission::ProblemsAct]),
             ],
             scope: Scope::All,
+            start_page: None,
         };
         let members: HashMap<i64, BTreeSet<i64>> = [
             (10, [100, 101].into_iter().collect()),

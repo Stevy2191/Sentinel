@@ -4,7 +4,7 @@ import { accessBody, accessProblem, foldersInside, grantLines, personMatches, ty
 
 const folder = (id: number, parent_id: number | null, name: string) => ({ id, parent_id, name }) as Folder
 const FOLDERS = [folder(1, null, 'All hosts'), folder(2, 1, 'HQ'), folder(3, 2, 'Floor 2'), folder(4, 3, 'Closet'), folder(5, 1, 'Annex')]
-const role = (id: number, part: Partial<Role> = {}): Role => ({ id, name: `Role ${id}`, description: '', built_in: false, admin: false, grants: [], permissions: [], users: 0, ...part })
+const role = (id: number, part: Partial<Role> = {}): Role => ({ id, name: `Role ${id}`, description: '', built_in: false, admin: false, grants: [], permissions: [], users: 0, start_page: null, ...part })
 const ROLES = [role(1, { admin: true }), role(3)]
 
 describe('access', () => {
