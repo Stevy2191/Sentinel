@@ -181,6 +181,15 @@ pub(super) fn links(p: &store::Problem, url: Option<&str>) -> Vec<Link> {
         .collect()
 }
 
+/// What a test message links to.
+pub(super) fn test_links(url: Option<&str>) -> serde_json::Value {
+    let link = |url: &str| Link {
+        label: "Open Sentinel".to_owned(),
+        url: url.to_owned(),
+    };
+    serde_json::json!(url.map(link).into_iter().collect::<Vec<_>>())
+}
+
 fn recorded(event: &str, channel: Option<&str>, t: Option<(&str, &str)>) -> Option<Value> {
     t.map(|(subject, body)| {
         json!({

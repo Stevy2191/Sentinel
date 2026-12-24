@@ -1,7 +1,7 @@
 # Alerts
 
-Sentinel tells people about problems by email. (Teams, Webex, ntfy, text
-messages and webhooks come next.)
+Sentinel tells people about problems by email, and by Teams, Webex, ntfy,
+text message or webhook if you add an [alert channel](alert-channels.md).
 
 ## Turn them on
 
@@ -79,7 +79,8 @@ problem's timeline shows who was told and when, and if nobody was, why.
 
 Everyone starts with email to the address of their account, for problems of
 **Warning** and up, always. You can change that, turn it off, and add more
-addresses. For each one you choose
+addresses, also on other [channels](alert-channels.md). For each one you
+choose
 
 - the **lowest severity** you want to hear of,
 - **when**: a [time period](time-periods.md), such as After hours.
@@ -96,8 +97,8 @@ host, a tag, the service's name (`HTTP*` works), text in the problem, or a
 time period; each can be turned around with "not". All must be true, or any
 of them, or you write a formula with their letters: `A and (B or C)`.
 
-**Steps** send a message to everyone, a [user group](user-groups.md) or one
-person, some time after the problem began, once or repeated. For example:
+**Steps** send a message to everyone, a [user group](user-groups.md), one
+person, or a channel such as Teams, some time after the problem began, once or repeated. For example:
 
 | Step | When | Who |
 | --- | --- | --- |
@@ -117,8 +118,8 @@ Nothing is sent. It uses the people, settings and severity of today.
 ## Delivery log
 
 Every message is in the delivery log: to whom, by what, about which problem,
-and what the mail server answered. A message that fails is tried again after
-30 seconds, 2 minutes and 10 minutes. If it still fails, the problem's
+and what the other side answered. A message that fails is tried again after
+30 seconds, 2 minutes and 10 minutes, unless that cannot help. If it still fails, the problem's
 timeline says so. The log keeps 90 days
 ([Data retention](data-retention.md)).
 

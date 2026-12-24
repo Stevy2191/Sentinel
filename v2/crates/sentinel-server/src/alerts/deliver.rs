@@ -7,10 +7,12 @@ use std::time::Instant;
 
 use futures_util::StreamExt;
 use futures_util::stream;
-use sentinel_store::alerts::{self as store, Outgoing, Pace};
+use sentinel_notify::{Kind, Message, Outbound, Retry, Severity, sms};
+use sentinel_store::alerts::{self as store, Channel, Outgoing, Pace};
 use sentinel_store::{Store, StoreError};
 use serde_json::json;
 
+use super::channels::{self, Ready};
 use super::digest;
 use super::email::{self, Link, Parts};
 use crate::mail::{Email, MailError, Mailer};
@@ -47,12 +49,22 @@ async fn pace(settings: &Settings) -> Pace {
 }
 
 /// Sends every message that is due; returns how many it sent or tried to.
-pub async fn send_due(store_: &Store, settings: &Settings, mailer: &Mailer) -> Result<usize, StoreError> {
+pub async fn send_due(
+    store_: &Store,
+    settings: &Settings,
+    mailer: &Mailer,
+    outbound: &Outbound,
+) -> Result<usize, StoreError> {
     let pace = pace(settings).await;
     let mut tries = 0;
     loop {
         let mut tx = store_.pool().begin().await?;
         let taken = store::claim(&mut tx, BATCH, LEASE, pace).await?;
+        let known = if taken.is_empty() {
+            Vec::new()
+        } else {
+            store::channels(&mut tx).await?
+        };
         tx.commit().await?;
         if taken.is_empty() {
             return Ok(tries);
@@ -67,8 +79,15 @@ pub async fn send_due(store_: &Store, settings: &Settings, mailer: &Mailer) -> R
             last = Some(batch);
         }
         tries += batches.len();
+        let by = By {
+            store: store_,
+            settings,
+            mailer,
+            outbound,
+            channels: &known,
+        };
         let done: Vec<Result<(), StoreError>> = stream::iter(batches)
-            .map(|b| one(store_, settings, mailer, b))
+            .map(|b| one(&by, b))
             .buffer_unordered(AT_ONCE)
             .collect()
             .await;
@@ -78,60 +97,167 @@ pub async fn send_due(store_: &Store, settings: &Settings, mailer: &Mailer) -> R
     }
 }
 
+/// What it takes to send.
+struct By<'a> {
+    store: &'a Store,
+    settings: &'a Settings,
+    mailer: &'a Mailer,
+    outbound: &'a Outbound,
+    channels: &'a [Channel],
+}
+
+/// Why a try failed.
+struct Failed {
+    why: String,
+    retry: Retry,
+}
+
+impl Failed {
+    fn for_good(why: impl Into<String>) -> Self {
+        Self {
+            why: why.into(),
+            retry: Retry::No,
+        }
+    }
+}
+
+impl By<'_> {
+    /// One try; what the other side said.
+    async fn send(&self, m: &Outgoing) -> Result<String, Failed> {
+        let channel = self
+            .channels
+            .iter()
+            .find(|c| Some(c.id) == m.channel_id)
+            .ok_or_else(|| Failed::for_good("The channel was deleted."))?;
+        // A test is how people find out whether to turn it on.
+        if !channel.enabled && m.kind != "test" {
+            return Err(Failed::for_good("The channel is turned off."));
+        }
+        match channels::ready(self.settings.keys(), channel).map_err(Failed::for_good)? {
+            Ready::Email => {
+                let links: Vec<Link> = serde_json::from_value(m.links.clone()).unwrap_or_default();
+                let parts = Parts {
+                    kind: &m.kind,
+                    severity: m.severity.as_deref(),
+                    body: &m.body,
+                    links: &links,
+                    why: m.macros["ALERT.WHY"].as_str().unwrap_or_default(),
+                };
+                self.mail(Email {
+                    to: m.address.clone(),
+                    subject: m.subject.clone(),
+                    body: email::plain(&parts),
+                    html: Some(email::html(&parts)),
+                })
+                .await
+            }
+            Ready::Sms(s) => {
+                let mail =
+                    sms::email(&s, &m.address, &message(m)).map_err(|e| Failed::for_good(e.message))?;
+                // Gateways put a subject into the text.
+                self.mail(Email {
+                    to: mail.to,
+                    subject: String::new(),
+                    body: mail.text,
+                    html: None,
+                })
+                .await
+            }
+            Ready::Http(sender) => match sender.send(self.outbound, &m.address, &message(m)).await {
+                Ok(r) if r.answer.is_empty() => Ok(format!("Accepted ({}).", r.status)),
+                Ok(r) => Ok(format!("Accepted ({}): {}", r.status, r.answer)),
+                Err(e) => Err(Failed {
+                    why: if e.answer.is_empty() {
+                        e.message
+                    } else {
+                        format!("{} {}", e.message, e.answer)
+                    },
+                    retry: e.retry,
+                }),
+            },
+        }
+    }
+
+    async fn mail(&self, email: Email) -> Result<String, Failed> {
+        match self.mailer.send(self.settings, email).await {
+            Ok(()) => Ok("The mail server accepted it.".to_owned()),
+            Err(e) => Err(Failed {
+                why: e.to_string(),
+                retry: match e {
+                    // Trying again would not help.
+                    MailError::BadAddress(_) | MailError::NotConfigured(_) => Retry::No,
+                    _ => Retry::Yes,
+                },
+            }),
+        }
+    }
+}
+
+/// A message as the channels want it.
+fn message(m: &Outgoing) -> Message {
+    let links: Vec<Link> = serde_json::from_value(m.links.clone()).unwrap_or_default();
+    let values = m.macros.as_object().into_iter().flatten();
+    Message {
+        kind: match m.kind.as_str() {
+            "recovery" => Kind::Recovery,
+            "update" => Kind::Update,
+            "test" => Kind::Test,
+            _ => Kind::Problem,
+        },
+        severity: m
+            .severity
+            .as_deref()
+            .and_then(Severity::parse)
+            .unwrap_or(Severity::Info),
+        subject: m.subject.clone(),
+        text: m.body.clone(),
+        links: links
+            .into_iter()
+            .map(|l| sentinel_notify::Link {
+                label: l.label,
+                url: l.url,
+            })
+            .collect(),
+        values: values
+            .filter_map(|(k, v)| Some((k.clone(), v.as_str()?.to_owned())))
+            .collect(),
+    }
+}
+
+/// Seconds until the next try after this many; `None`: that was the last.
+/// Pure.
+fn next_try(attempts: i32, retry: Retry) -> Option<i32> {
+    let wait = usize::try_from(attempts - 1)
+        .ok()
+        .and_then(|i| RETRY_AFTER.get(i).copied())?;
+    match retry {
+        Retry::No => None,
+        Retry::Yes => Some(wait),
+        // The other side said when to come back.
+        Retry::After(d) => Some(wait.max(i32::try_from(d.as_secs()).unwrap_or(i32::MAX))),
+    }
+}
+
 /// Sends one batch as one message, and writes down for each of its
 /// messages what came of it.
-async fn one(
-    store_: &Store,
-    settings: &Settings,
-    mailer: &Mailer,
-    batch: Vec<Outgoing>,
-) -> Result<(), StoreError> {
+async fn one(by: &By<'_>, batch: Vec<Outgoing>) -> Result<(), StoreError> {
     let Some(m) = digest::merge(batch.clone()) else {
         return Ok(());
     };
     let begun = Instant::now();
-    let (answer, again) = match m.channel_kind.as_str() {
-        "email" => {
-            let links: Vec<Link> = serde_json::from_value(m.links.clone()).unwrap_or_default();
-            let parts = Parts {
-                kind: &m.kind,
-                severity: m.severity.as_deref(),
-                body: &m.body,
-                links: &links,
-                why: m.macros["ALERT.WHY"].as_str().unwrap_or_default(),
-            };
-            let email = Email {
-                to: m.address.clone(),
-                subject: m.subject.clone(),
-                body: email::plain(&parts),
-                html: Some(email::html(&parts)),
-            };
-            match mailer.send(settings, email).await {
-                Ok(()) => (Ok("The mail server accepted it.".to_owned()), false),
-                // Trying again would not help.
-                Err(e @ (MailError::BadAddress(_) | MailError::NotConfigured(_))) => {
-                    (Err(e.to_string()), false)
-                }
-                Err(e) => (Err(e.to_string()), true),
-            }
-        }
-        kind => (Err(format!("Nothing here can send by {kind}.")), false),
-    };
+    let answer = by.send(&m).await;
     let took = i32::try_from(begun.elapsed().as_millis()).unwrap_or(i32::MAX);
+    // A batch is tried as often as the newest message in it needs, so that
+    // it stays together.
+    let next = answer.as_ref().err().and_then(|e| next_try(m.attempts, e.retry));
     let said: String = answer
         .as_ref()
-        .unwrap_or_else(|e| e)
+        .unwrap_or_else(|e| &e.why)
         .chars()
         .filter(|c| !c.is_control())
         .take(1_000)
         .collect();
-    let mut tx = store_.pool().begin().await?;
-    // A batch is tried as often as the newest message in it needs, so that
-    // it stays together.
-    let next = usize::try_from(m.attempts - 1)
-        .ok()
-        .and_then(|i| RETRY_AFTER.get(i).copied())
-        .filter(|_| again);
+    let mut tx = by.store.pool().begin().await?;
     if answer.is_err() && next.is_none() {
         tracing::warn!(
             message = m.id,
@@ -150,4 +276,21 @@ async fn one(
     }
     tx.commit().await?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use super::*;
+
+    #[test]
+    fn waits_between_tries() {
+        assert_eq!(next_try(1, Retry::Yes), Some(30));
+        assert_eq!(next_try(3, Retry::Yes), Some(600));
+        assert_eq!(next_try(4, Retry::Yes), None);
+        assert_eq!(next_try(1, Retry::No), None);
+        assert_eq!(next_try(1, Retry::After(Duration::from_secs(5))), Some(30));
+        assert_eq!(next_try(1, Retry::After(Duration::from_secs(900))), Some(900));
+    }
 }
