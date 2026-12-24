@@ -4,13 +4,15 @@
 //! Developer notes: `v2/docs/dev/downtime.md`; user-facing:
 //! `v2/help/downtime.md`.
 
+mod series;
+
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::time::Duration;
 
 use sentinel_store::audit::{self, Actor, AuditEvent, Origin, Outcome};
 use sentinel_store::downtimes::{self as store, Cover, Downtime, Filter, Target};
 use sentinel_store::host_groups::Condition;
-use sentinel_store::{Store, StoreError, folders, hosts, services, telling};
+use sentinel_store::{Store, StoreError, downtime_series, folders, hosts, services, telling};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sqlx::PgConnection;
@@ -20,6 +22,8 @@ use crate::access::{Access, Permission, Reach, Scope};
 use crate::host_groups::{Catalog, ConditionInput, ConditionView, HostFacts, HostGroups, matches};
 use crate::ingest::rfc3339;
 use crate::problems::parse_time;
+
+pub use series::{Calendar, CalendarEntry, DowntimeSummary, NextTime, Repeats, SeriesRequest, SeriesView};
 
 /// Most things one downtime can be for.
 pub const MAX_TARGETS: usize = 100;
@@ -127,6 +131,10 @@ pub struct DowntimeView {
     pub ended_at: Option<String>,
     /// By.
     pub ended_by: Option<String>,
+    /// The recurring downtime it was made from.
+    pub series_id: Option<i64>,
+    /// The day of that one, `YYYY-MM-DD`.
+    pub series_day: Option<String>,
     /// What it is for.
     pub targets: Vec<TargetView>,
     /// Whole hosts it is or was for.
@@ -347,6 +355,20 @@ fn sees(known: &Known, scope: &Scope, of_service: &HashMap<i64, (i64, String)>, 
     }
 }
 
+/// A target for someone who may see what it is, or may not. Pure.
+fn target_view(t: &Target, shown: bool) -> TargetView {
+    TargetView {
+        kind: t.kind.clone(),
+        id: shown.then_some(t.ref_id),
+        group_id: t.tag_group_id.filter(|_| shown),
+        name: if shown {
+            t.name.clone()
+        } else {
+            "Something outside your sites".to_owned()
+        },
+    }
+}
+
 /// Whether someone may put this in downtime: they need `problems.act` on
 /// every host it can reach. A folder, tag or host group reaches hosts that
 /// are yet to come, so those need more than the hosts of today. Pure.
@@ -428,6 +450,7 @@ fn wanted(
 /// now. Takes the lock.
 pub async fn refresh(conn: &mut PgConnection, now: i64) -> Result<(), StoreError> {
     store::lock(conn).await?;
+    downtime_series::make(conn, None, now).await?;
     let live = store::live(conn, now).await?;
     if live.is_empty() {
         return Ok(());
@@ -616,22 +639,12 @@ impl Downtimes<'_> {
                     created_at: rfc3339(d.created_at),
                     ended_at: d.ended_at.map(rfc3339),
                     ended_by: d.ended_by,
+                    series_id: d.series_id,
+                    series_day: d.series_day,
                     can_change: matches!(state, "active" | "upcoming")
                         && own.clone().all(|t| may(&known, self.access, &of_service, t)),
                     targets: own
-                        .map(|t| {
-                            let shown = sees(&known, &self.access.scope, &of_service, t);
-                            TargetView {
-                                kind: t.kind.clone(),
-                                id: shown.then_some(t.ref_id),
-                                group_id: t.tag_group_id.filter(|_| shown),
-                                name: if shown {
-                                    t.name.clone()
-                                } else {
-                                    "Something outside your sites".to_owned()
-                                },
-                            }
-                        })
+                        .map(|t| target_view(t, sees(&known, &self.access.scope, &of_service, t)))
                         .collect(),
                     hosts,
                     services,
@@ -769,20 +782,25 @@ impl Downtimes<'_> {
         self.get(id).await
     }
 
-    /// Ends one now, or cancels one that has not begun. Problems that are
-    /// still open are told.
-    pub async fn end(&self, id: i64, actor: &Actor, origin: &Origin) -> Result<DowntimeView, DowntimeError> {
-        let mut tx = self.store.pool().begin().await?;
-        let (d, targets) = self.open(&mut tx, id).await?;
-        let covers: Vec<i64> = store::covers(&mut tx, &[id], self.now)
+    /// Marks one that began (or was to) at `starts` as ended now.
+    async fn close(&self, conn: &mut PgConnection, id: i64, starts: i64, by: &str) -> Result<(), StoreError> {
+        let covers: Vec<i64> = store::covers(conn, &[id], self.now)
             .await?
             .iter()
             .map(|c| c.id)
             .collect();
         // One that was canceled keeps what it was for, so that people
         // limited to some sites still find it.
-        store::move_covers(&mut tx, &covers, None, self.now.max(d.starts_at)).await?;
-        store::end(&mut tx, id, self.now, &actor.name).await?;
+        store::move_covers(conn, &covers, None, self.now.max(starts)).await?;
+        store::end(conn, id, self.now, by).await
+    }
+
+    /// Ends one now, or cancels one that has not begun. Problems that are
+    /// still open are told.
+    pub async fn end(&self, id: i64, actor: &Actor, origin: &Origin) -> Result<DowntimeView, DowntimeError> {
+        let mut tx = self.store.pool().begin().await?;
+        let (d, targets) = self.open(&mut tx, id).await?;
+        self.close(&mut tx, id, d.starts_at, &actor.name).await?;
         telling::settle(&mut tx, None, self.now).await?;
         let when = (d.starts_at, d.ends_at);
         record(&mut tx, actor, origin, "end", id, when, &d.reason, &targets).await?;
@@ -886,6 +904,8 @@ mod tests {
             created_at: 0,
             ended_at,
             ended_by: None,
+            series_id: None,
+            series_day: None,
         };
         assert_eq!(state(&d(10, 20, None), 5), "upcoming");
         assert_eq!(state(&d(10, 20, None), 10), "active");

@@ -32,7 +32,11 @@ Startup is refused, with a message an administrator can act on, when:
 ## Migrations
 
 - Files live in `v2/migrations/`, named `NNNN_lower_snake.sql` (four digits,
-  no gaps). A unit test checks the naming and numbering.
+  each used once). A unit test checks the naming and numbering.
+- Work that goes on side by side takes numbers from separate ranges, so
+  there can be gaps, and a lower number can reach a database after a higher
+  one. sqlx applies it then; such a migration must not depend on the higher
+  one, nor the other way round.
 - They are compiled into the binary (`sqlx::migrate!`) and applied once, in
   order; sqlx records each in `_sqlx_migrations` with a checksum.
 - **Never edit a migration once it is on the `v2` branch.** Add a new one.

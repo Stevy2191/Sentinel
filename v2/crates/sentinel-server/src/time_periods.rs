@@ -163,7 +163,7 @@ fn wrong(field: &'static str, why: &str) -> TimePeriodError {
 }
 
 /// `HH:MM`, or `24:00` at the end.
-fn is_time(s: &str, end: bool) -> bool {
+pub(crate) fn is_time(s: &str, end: bool) -> bool {
     let Some((h, m)) = s.split_once(':') else {
         return false;
     };

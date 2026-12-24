@@ -295,6 +295,17 @@ pub async fn unset_setting(conn: &mut PgConnection, id: i64, key: &str) -> Resul
     Ok(done.rows_affected() == 1)
 }
 
+/// The time zone of the top folder: the server's, unless something says
+/// otherwise.
+pub async fn top_time_zone(conn: &mut PgConnection) -> Result<String, StoreError> {
+    Ok(sqlx::query_scalar!(
+        r#"SELECT coalesce((SELECT value #>> '{}' FROM folder_settings
+                            WHERE folder_id = 1 AND key = 'time_zone'), 'UTC') AS "zone!""#
+    )
+    .fetch_one(&mut *conn)
+    .await?)
+}
+
 /// Whether PostgreSQL knows this time zone name (IANA, e.g.
 /// `America/Chicago`).
 pub async fn is_time_zone(conn: &mut PgConnection, name: &str) -> Result<bool, StoreError> {

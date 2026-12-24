@@ -308,6 +308,13 @@ export function notes(e: AuditEntry): string[] {
     case 'downtime.create':
     case 'downtime.update':
       return [`From ${String(d.from)}`, `Until ${String(d.until)}`, String(d.reason)]
+    case 'downtime_series.create':
+    case 'downtime_series.update':
+      return [String(d.when), String(d.reason)]
+    case 'downtime_series.skip':
+    case 'downtime_series.unskip':
+      return [String(d.day), String(d.reason)]
+    case 'downtime_series.end':
     case 'downtime.end':
       return [String(d.reason)]
     case 'audit.export':

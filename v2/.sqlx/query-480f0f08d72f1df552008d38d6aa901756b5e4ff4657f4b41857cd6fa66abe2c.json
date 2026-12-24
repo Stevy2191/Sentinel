@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO downtime_targets (downtime_id, position, kind, ref_id, tag_group_id, name)\n             SELECT d.id, t.position, t.kind, t.ref_id, t.tag_group_id, t.name\n             FROM downtimes d JOIN downtime_series_targets t ON t.series_id = d.series_id\n             WHERE d.id = ANY($1)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8Array"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "480f0f08d72f1df552008d38d6aa901756b5e4ff4657f4b41857cd6fa66abe2c"
+}

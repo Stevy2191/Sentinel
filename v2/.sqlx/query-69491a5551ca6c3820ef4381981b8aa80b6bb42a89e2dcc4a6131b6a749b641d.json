@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM downtimes WHERE series_id = $1 AND ended_at IS NULL\n           AND starts_at > to_timestamp($2::BIGINT)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "69491a5551ca6c3820ef4381981b8aa80b6bb42a89e2dcc4a6131b6a749b641d"
+}
