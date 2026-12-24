@@ -129,7 +129,7 @@ impl From<&Condition> for ConditionInput {
 }
 
 /// A group as given by a person.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct HostGroupInput {
     /// Name.
     pub name: String,

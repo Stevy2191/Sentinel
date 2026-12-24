@@ -11,6 +11,7 @@
 pub mod alerts;
 pub mod audit;
 pub mod auth;
+pub mod changes;
 pub mod downtimes;
 pub mod error;
 pub mod folders;
@@ -166,6 +167,10 @@ pub struct AppState {
         status::services_csv,
         status::host_graph,
         status::service_graph,
+        changes::list,
+        changes::preview,
+        changes::activate,
+        changes::discard,
         versions::list,
         versions::document,
         versions::preview,
@@ -461,6 +466,14 @@ pub struct AppState {
         alerts::LogEntry,
         alerts::LogPage,
         crate::alerts::ProblemAlerts,
+        changes::WaitingView,
+        changes::WaitingChange,
+        changes::SettingBecomes,
+        changes::HostBecomes,
+        changes::PendingPlan,
+        changes::PreviewRequest,
+        changes::ActivateRequest,
+        error::HeldBody,
         crate::versions::VersionView,
         crate::versions::RestorePlan,
         crate::versions::ConfigChange,
@@ -664,6 +677,7 @@ pub struct AppState {
         (name = "push", description = "Pings from cron jobs, backups and scripts to their push checks (no sign-in: the URL token is the credential)"),
         (name = "setup", description = "First-run setup"),
         (name = "help", description = "Your own Help articles and their pictures"),
+        (name = "pending changes", description = "Changes that wait to be looked at and activated together. Send `x-sentinel-review: 1` with a change of folders, rules, tag groups, host groups, time periods, alerting or several hosts at once to have it wait; the answer is then 202 with `{\"held\": id}`. An administrator can make all of them wait."),
         (name = "config versions", description = "Earlier versions of the configuration, and going back to one"),
         (name = "users", description = "Users, roles, site scopes and invitations"),
         (name = "tokens", description = "API tokens for scripts"),
@@ -722,6 +736,7 @@ pub fn routes() -> Router<AppState> {
         .nest("/status", status::routes())
         .nest("/views", views::routes())
         .nest("/config-versions", versions::routes())
+        .nest("/pending-changes", changes::routes())
         .nest("/users", users::user_routes())
         .nest("/roles", users::role_routes())
         .nest("/permissions", users::permission_routes())

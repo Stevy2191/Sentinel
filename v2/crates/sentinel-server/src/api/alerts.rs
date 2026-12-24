@@ -14,6 +14,7 @@ use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 
 use super::auth::{Caller, field_error};
+use super::changes::{Op, hold};
 use super::{ApiError, ApiJson, AppState};
 use crate::access::{Permission, Scope};
 use crate::alerts::actions::{self, ActionError, ActionInput, ActionView};
@@ -69,7 +70,7 @@ fn media_error(e: MediaError) -> ApiError {
     }
 }
 
-fn channel_error(e: ChannelError) -> ApiError {
+pub(super) fn channel_error(e: ChannelError) -> ApiError {
     match e {
         ChannelError::NotFound => ApiError::NotFound(e.to_string()),
         ChannelError::Invalid(fields) => ApiError::Validation(fields),
@@ -79,7 +80,7 @@ fn channel_error(e: ChannelError) -> ApiError {
     }
 }
 
-fn action_error(e: ActionError) -> ApiError {
+pub(super) fn action_error(e: ActionError) -> ApiError {
     match e {
         ActionError::NotFound => ApiError::NotFound(e.to_string()),
         ActionError::Invalid(fields) => ApiError::Validation(fields),
@@ -309,7 +310,7 @@ pub(super) fn may_manage(caller: &Caller) -> Result<(), ApiError> {
     }
 }
 
-fn template_error(e: TemplateError) -> ApiError {
+pub(super) fn template_error(e: TemplateError) -> ApiError {
     match e {
         TemplateError::NotFound => ApiError::NotFound(e.to_string()),
         TemplateError::Invalid(field, m) => field_error(field, &m),
@@ -346,6 +347,11 @@ pub async fn save_template(
     ApiJson(body): ApiJson<TemplateInput>,
 ) -> Result<StatusCode, ApiError> {
     may_manage(&caller)?;
+    hold(&state, &caller, || Op::SaveTemplate {
+        event: event.clone(),
+        input: body.clone(),
+    })
+    .await?;
     let (actor, origin) = (caller.actor(), caller.origin());
     templates::save(
         &state.store,
@@ -381,6 +387,11 @@ pub async fn reset_template(
 ) -> Result<StatusCode, ApiError> {
     may_manage(&caller)?;
     let Query(of) = of.map_err(|e| ApiError::BadRequest(e.body_text()))?;
+    hold(&state, &caller, || Op::ResetTemplate {
+        event: event.clone(),
+        channel: of.channel_id,
+    })
+    .await?;
     let (actor, origin) = (caller.actor(), caller.origin());
     templates::save(&state.store, &event, of.channel_id, None, &actor, &origin)
         .await
@@ -435,6 +446,11 @@ async fn save_channel(
     body: &ChannelInput,
 ) -> Result<ChannelDetail, ApiError> {
     may_change_channels(caller)?;
+    hold(state, caller, || Op::SaveChannel {
+        id,
+        input: body.clone(),
+    })
+    .await?;
     alert_channels::save(
         &state.store,
         &state.settings,
@@ -488,6 +504,7 @@ pub async fn remove_channel(
     Path(id): Path<i64>,
 ) -> Result<StatusCode, ApiError> {
     may_change_channels(&caller)?;
+    hold(&state, &caller, || Op::DeleteChannel { id }).await?;
     alert_channels::delete(
         &state.store,
         &state.settings,
@@ -561,6 +578,11 @@ pub async fn create_action(
     ApiJson(body): ApiJson<ActionInput>,
 ) -> Result<(StatusCode, Json<ActionView>), ApiError> {
     may_manage(&caller)?;
+    hold(&state, &caller, || Op::SaveAction {
+        id: None,
+        input: body.clone(),
+    })
+    .await?;
     let a = actions::save(&state.store, None, &body, &caller.actor(), &caller.origin())
         .await
         .map_err(action_error)?;
@@ -580,6 +602,11 @@ pub async fn update_action(
     ApiJson(body): ApiJson<ActionInput>,
 ) -> Result<Json<ActionView>, ApiError> {
     may_manage(&caller)?;
+    hold(&state, &caller, || Op::SaveAction {
+        id: Some(id),
+        input: body.clone(),
+    })
+    .await?;
     actions::save(&state.store, Some(id), &body, &caller.actor(), &caller.origin())
         .await
         .map(Json)
@@ -616,6 +643,7 @@ pub async fn remove_action(
     Path(id): Path<i64>,
 ) -> Result<StatusCode, ApiError> {
     may_manage(&caller)?;
+    hold(&state, &caller, || Op::DeleteAction { id }).await?;
     actions::delete(&state.store, id, &caller.actor(), &caller.origin())
         .await
         .map_err(action_error)?;

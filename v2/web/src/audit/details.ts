@@ -37,6 +37,7 @@ const SERVER_SETTINGS: Record<string, string> = {
   'microsoft.client_id': 'Microsoft application ID',
   'microsoft.client_secret': 'Microsoft client secret',
   'microsoft.always_second_step': 'Microsoft always asks for a second step',
+  'changes.review_all': 'Review every change',
   'alerts.digest_seconds': 'Seconds between two alerts',
   'alerts.ack_link_hours': 'Hours a link to acknowledge works',
   'alerts.storm_messages': 'Alerts in 10 minutes before they slow down',
@@ -341,6 +342,12 @@ export function notes(e: AuditEntry): string[] {
     case 'downtime_series.end':
     case 'downtime.end':
       return [String(d.reason)]
+    case 'pending_change.add':
+      return []
+    case 'pending_change.activate':
+      return [count(d.changes, 'change'), `Left by ${valueText(d.from)}`]
+    case 'pending_change.discard':
+      return [`Left by ${valueText(d.from)}`]
     case 'config_version.restore':
       return [count(d.changes, 'change'), ...(Array.isArray(d.kept) ? d.kept.map((k) => `Stayed: ${String(k)}`) : [])]
     case 'audit.export':
@@ -384,11 +391,12 @@ function changeText(c: Change): string {
 
 /** One line for the table. */
 export function detailText(e: AuditEntry): string {
-  const lines = linesOf(e)
-  return lines.slice(0, 2).join(' · ') + (lines.length > 2 ? ` · ${lines.length - 2} more` : '')
+  const all = lines(e)
+  return all.slice(0, 2).join(' · ') + (all.length > 2 ? ` · ${all.length - 2} more` : '')
 }
 
-function linesOf(e: AuditEntry): string[] {
+/** What an entry says besides its object, line by line. */
+export function lines(e: AuditEntry): string[] {
   const changed = changes(e)
   const verb = e.diff.length > 0 ? e.action.split('.').at(-1) : undefined
   // The setting is the object, so only its value is left to say.

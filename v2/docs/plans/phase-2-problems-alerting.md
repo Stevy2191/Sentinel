@@ -150,7 +150,7 @@ Statuses: `todo`, `in progress (PR #n)`, `done`, `dropped (reason)`.
 | --- | --- | --- | --- |
 | F1 | Sign in with Microsoft (Entra ID, OIDC with PKCE, state and nonce): the button shows only when configured; roles from Entra groups; MFA comes from Microsoft; local accounts keep working (see choice 4) | A1 | done |
 | F2 | Config snapshots with rollback: every settings change is saved, and an admin can restore an earlier snapshot (MFA, audit); covers folders, rules, tags, actions and channels | D5 | done |
-| F3 | Pending changes (Should): big edits (bulk, imports, rule changes) are staged, shown as a diff, then activated together; optional "review every change" mode, off by default | F2 | todo |
+| F3 | Pending changes (Should): big edits (bulk, imports, rule changes) are staged, shown as a diff, then activated together; optional "review every change" mode, off by default | F2 | done |
 | F4 | Your own Help articles: admins write Markdown runbooks with images (sanitized), private to the install and included in backups; runbook links from services, rules and profiles to a problem | E2 | done; profiles come with phase 3 |
 
 ### G. Nagios move
@@ -303,3 +303,9 @@ Settled on 2026-12-23.
   format for config as code (phase 3). The `..._in` functions of folders,
   rules, tags, host groups, time periods and alerting take a connection, so
   F3 can do several changes in one transaction and try them out first.
+- **F3:** migration 0062, `docs/dev/pending-changes.md`. Something new that
+  should be able to wait needs an `Op` and one call of `hold` in its handler.
+  Rules and bulk edits use it; imports from Nagios have a review of their
+  own. Changes of a single host never wait, also not with "review every
+  change". Assistants (phase 6) leave their proposals here: what was not left
+  by a person needs the second step to activate.

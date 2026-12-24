@@ -127,6 +127,9 @@ const ACTIONS: Record<string, string> = {
   'secrets.key_mismatch': 'Wrong secrets key',
   'security.breached_list_loaded': 'Loaded the breached password list',
   'audit.export': 'Downloaded the audit log',
+  'pending_change.add': 'Left a change for review',
+  'pending_change.activate': 'Activated changes',
+  'pending_change.discard': 'Discarded a change',
   'config_version.restore': 'Went back to an earlier version',
 }
 

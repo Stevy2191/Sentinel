@@ -11,6 +11,7 @@ use serde::Deserialize;
 use utoipa::ToSchema;
 
 use super::auth::{Caller, field_error};
+use super::changes::{Op, hold};
 use super::{ApiError, ApiJson, AppState};
 use crate::access::Permission;
 use crate::host_groups::{
@@ -30,7 +31,7 @@ pub fn host_routes() -> Router<AppState> {
     Router::new().route("/{id}/groups", get(host_groups))
 }
 
-fn group_error(e: HostGroupError) -> ApiError {
+pub(super) fn group_error(e: HostGroupError) -> ApiError {
     match e {
         HostGroupError::NotFound(_) => ApiError::NotFound(e.to_string()),
         HostGroupError::Invalid(field, msg) => field_error(field, &msg),
@@ -126,8 +127,14 @@ pub async fn create(
     ApiJson(body): ApiJson<HostGroupRequest>,
 ) -> Result<(StatusCode, Json<HostGroupView>), ApiError> {
     user.require_everywhere(Permission::InventoryEdit)?;
+    let input: HostGroupInput = body.into();
+    hold(&state, &user, || Op::SaveHostGroup {
+        id: None,
+        input: input.clone(),
+    })
+    .await?;
     let g = HostGroups::new(state.store)
-        .create(&user.access.scope, &body.into(), &user.actor(), &user.origin())
+        .create(&user.access.scope, &input, &user.actor(), &user.origin())
         .await
         .map_err(group_error)?;
     Ok((StatusCode::CREATED, Json(g)))
@@ -146,15 +153,15 @@ pub async fn update(
     ApiJson(body): ApiJson<HostGroupRequest>,
 ) -> Result<Json<HostGroupView>, ApiError> {
     user.require_everywhere(Permission::InventoryEdit)?;
+    let input: HostGroupInput = body.into();
+    hold(&state, &user, || Op::SaveHostGroup {
+        id: Some(id),
+        input: input.clone(),
+    })
+    .await?;
     Ok(Json(
         HostGroups::new(state.store)
-            .update(
-                &user.access.scope,
-                id,
-                &body.into(),
-                &user.actor(),
-                &user.origin(),
-            )
+            .update(&user.access.scope, id, &input, &user.actor(), &user.origin())
             .await
             .map_err(group_error)?,
     ))
@@ -170,6 +177,7 @@ pub async fn remove(
     Path(id): Path<i64>,
 ) -> Result<StatusCode, ApiError> {
     user.require_everywhere(Permission::InventoryEdit)?;
+    hold(&state, &user, || Op::DeleteHostGroup { id }).await?;
     HostGroups::new(state.store)
         .delete(&user.access.scope, id, &user.actor(), &user.origin())
         .await

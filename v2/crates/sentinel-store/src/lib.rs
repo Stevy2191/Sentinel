@@ -32,6 +32,7 @@ pub mod microsoft;
 pub mod nagios;
 pub mod overview;
 pub mod passkeys;
+pub mod pending_changes;
 pub mod problem_list;
 pub mod problems;
 pub mod roles;

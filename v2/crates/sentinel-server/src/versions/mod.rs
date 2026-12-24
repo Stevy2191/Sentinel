@@ -89,6 +89,11 @@ pub struct RestorePlan {
     pub based_on: String,
 }
 
+/// A fingerprint of the configuration as it is.
+pub(crate) async fn state(conn: &mut PgConnection) -> Result<String, StoreError> {
+    fingerprint(&Captured::read(conn).await?)
+}
+
 fn fingerprint(c: &Captured) -> Result<String, StoreError> {
     let text = serde_json::to_string(&(&c.doc, &c.ids)).map_err(odd)?;
     Ok(Sha256::digest(text.as_bytes())

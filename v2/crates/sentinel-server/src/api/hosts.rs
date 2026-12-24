@@ -13,6 +13,7 @@ use serde_json::Value;
 use utoipa::{IntoParams, ToSchema};
 
 use super::auth::{Caller, field_error};
+use super::changes::{Op, hold};
 use super::{ApiError, ApiJson, AppState};
 use crate::access::Permission;
 use crate::bulk::{BulkEdit, BulkEdits, BulkError, BulkResult};
@@ -641,7 +642,7 @@ pub async fn unset_setting(
     Ok(StatusCode::NO_CONTENT)
 }
 
-fn bulk_error(e: BulkError) -> ApiError {
+pub(super) fn bulk_error(e: BulkError) -> ApiError {
     match e {
         BulkError::Invalid(field, msg) => field_error(field, &msg),
         BulkError::NotFound => ApiError::NotFound(e.to_string()),
@@ -714,6 +715,10 @@ pub async fn bulk_apply(
         user.require_on_hosts(&state.store, Permission::InventoryEdit, &body.edit.host_ids)
             .await?;
     }
+    hold(&state, &user, || Op::Hosts {
+        edit: body.edit.clone(),
+    })
+    .await?;
     Ok(Json(
         BulkEdits::new(state.store)
             .apply(

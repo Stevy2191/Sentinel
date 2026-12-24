@@ -288,7 +288,7 @@ fn yes() -> bool {
 }
 
 /// What people set for a channel.
-#[derive(Debug, Clone, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ChannelInput {
     /// `teams`, `webex`, `slack`, `discord`, `ntfy`, `pushover`, `gotify`,
