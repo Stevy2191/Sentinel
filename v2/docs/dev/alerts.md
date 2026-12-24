@@ -126,6 +126,12 @@ open for weeks does not fill it. `alert_failed` when a message was given up.
 Alerts never quote secrets; what a check says is untrusted text, and
 `message::line` keeps it to one line in subjects.
 
+## In the web app
+
+`web/src/alerts/`: `MediaCard.tsx` is how a person is reached, on the profile
+page and on `pages/UsersMedia.tsx` (someone else's, `user`).
+`pages/DeliveryLog.tsx` is the log; `?problem_id=` limits it to one problem.
+
 ## Not yet
 
 Acknowledging from the message (D10).

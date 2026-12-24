@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from 'react'
 import { useMutation } from '@tanstack/react-query'
+import { MediaCard } from '../alerts/MediaCard'
 import { PageHeader } from '../app/PageHeader'
 import { PAGES } from '../app/pages'
 import { mayOpen, useMe } from '../auth/session'
@@ -108,6 +109,7 @@ export function Profile() {
         </section>
         <ProfileSecurity />
       </div>
+      <MediaCard title="How you get alerted" />
       {access.tokens && <ProfileTokens />}
       <UnsavedGuard dirty={dirty} />
     </div>

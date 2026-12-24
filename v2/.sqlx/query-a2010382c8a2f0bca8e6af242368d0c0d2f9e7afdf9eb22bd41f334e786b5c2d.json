@@ -1,0 +1,31 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO downtimes (starts_at, ends_at, reason, author_id, author, series_id, series_day)\n         SELECT greatest(o.starts_at, s.changed_at), o.ends_at, s.reason, s.author_id, s.author, s.id, o.day\n         FROM downtime_series s\n         CROSS JOIN LATERAL (SELECT (to_timestamp($1::BIGINT) AT TIME ZONE s.time_zone)::date AS day) t\n         CROSS JOIN LATERAL downtime_series_days(\n             s, coalesce($4::text::date, t.day - 1), coalesce($4::text::date, t.day + 8)) o\n         WHERE s.ended_at IS NULL AND ($3::bigint IS NULL OR s.id = $3)\n           AND o.ends_at > greatest(to_timestamp($1::BIGINT), s.changed_at)\n           AND ($3::bigint IS NOT NULL OR o.starts_at < to_timestamp($2::BIGINT))\n           AND NOT EXISTS (SELECT 1 FROM downtimes d WHERE d.series_id = s.id AND d.series_day = o.day)\n         ORDER BY o.starts_at, s.id\n         RETURNING id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "downtimes",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8",
+        "Int8",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "a2010382c8a2f0bca8e6af242368d0c0d2f9e7afdf9eb22bd41f334e786b5c2d"
+}

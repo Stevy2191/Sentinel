@@ -1,0 +1,39 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH d AS (\n               SELECT id, coalesce(ended_at, ends_at) AS until FROM downtimes\n               WHERE starts_at <= to_timestamp($3::BIGINT) AND coalesce(ended_at, ends_at) > to_timestamp($2::BIGINT)\n                 AND coalesce(ended_at >= starts_at, true)\n                 AND ($1::bigint[] IS NULL OR EXISTS (\n                     SELECT 1 FROM downtime_hosts c JOIN hosts h ON h.id = c.host_id\n                     WHERE c.downtime_id = downtimes.id AND h.folder_id = ANY($1)))\n           ), p AS (\n               SELECT p.announced AND d.until <= to_timestamp($3::BIGINT)\n                      AND coalesce(p.closed_at > d.until, true) AS told\n               FROM problems p JOIN d ON d.id = p.downtime_id JOIN hosts h ON h.id = p.host_id\n               WHERE p.opened_at > to_timestamp($2::BIGINT)\n                 AND ($1::bigint[] IS NULL OR h.folder_id = ANY($1))\n           )\n           SELECT (SELECT count(*) FROM d) AS \"downtimes!\", (SELECT count(*) FROM p) AS \"problems!\",\n                  (SELECT count(*) FROM p WHERE told) AS \"told_after!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "downtimes!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "problems!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "told_after!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8Array",
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "58896a7ec57ce59cdf46eff0c7fce89d5386229138db7fcb4666cebc101a8be1"
+}

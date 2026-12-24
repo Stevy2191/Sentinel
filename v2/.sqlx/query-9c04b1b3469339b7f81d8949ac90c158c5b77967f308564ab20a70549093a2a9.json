@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT id, extract(epoch FROM starts_at)::BIGINT AS \"starts_at!\",\n                  extract(epoch FROM ends_at)::BIGINT AS \"ends_at!\", reason, author,\n                  extract(epoch FROM created_at)::BIGINT AS \"created_at!\",\n                  extract(epoch FROM ended_at)::BIGINT AS ended_at, ended_by\n           FROM downtimes WHERE id = $1 FOR UPDATE",
+  "query": "SELECT id, extract(epoch FROM starts_at)::BIGINT AS \"starts_at!\",\n                  extract(epoch FROM ends_at)::BIGINT AS \"ends_at!\", reason, author,\n                  extract(epoch FROM created_at)::BIGINT AS \"created_at!\",\n                  extract(epoch FROM ended_at)::BIGINT AS ended_at, ended_by,\n                  series_id, series_day::text AS series_day\n           FROM downtimes WHERE ended_at IS NULL AND ends_at > to_timestamp($1::BIGINT) ORDER BY id",
   "describe": {
     "columns": [
       {
@@ -70,6 +70,23 @@
             "name": "ended_by"
           }
         }
+      },
+      {
+        "ordinal": 8,
+        "name": "series_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "downtimes",
+            "name": "series_id"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "series_day",
+        "type_info": "Text",
+        "origin": "Expression"
       }
     ],
     "parameters": {
@@ -85,8 +102,10 @@
       false,
       null,
       null,
-      true
+      true,
+      true,
+      null
     ]
   },
-  "hash": "7513fed76d635ddb755436ba3498c921ddb290fa312f262368c28203325aeb80"
+  "hash": "9c04b1b3469339b7f81d8949ac90c158c5b77967f308564ab20a70549093a2a9"
 }

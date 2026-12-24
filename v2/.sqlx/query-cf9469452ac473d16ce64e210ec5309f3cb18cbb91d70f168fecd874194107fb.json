@@ -1,0 +1,53 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT s.id AS series_id, o.day::text AS \"day!\",\n                  extract(epoch FROM o.starts_at)::BIGINT AS \"starts_at!\",\n                  extract(epoch FROM o.ends_at)::BIGINT AS \"ends_at!\"\n           FROM downtime_series s\n           CROSS JOIN LATERAL downtime_series_days(\n               s, (to_timestamp($2::BIGINT) AT TIME ZONE s.time_zone)::date - 1,\n               (to_timestamp($3::BIGINT) AT TIME ZONE s.time_zone)::date) o\n           WHERE s.id = ANY($1) AND s.ended_at IS NULL\n             AND o.ends_at > to_timestamp($2::BIGINT) AND o.starts_at < to_timestamp($3::BIGINT)\n             AND o.starts_at > to_timestamp($4::BIGINT)\n             AND NOT EXISTS (SELECT 1 FROM downtimes d WHERE d.series_id = s.id AND d.series_day = o.day)\n           ORDER BY o.starts_at, s.id LIMIT $5",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "series_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "downtime_series",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "day!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "starts_at!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "ends_at!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8Array",
+        "Int8",
+        "Int8",
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "cf9469452ac473d16ce64e210ec5309f3cb18cbb91d70f168fecd874194107fb"
+}

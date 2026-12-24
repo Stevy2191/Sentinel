@@ -106,7 +106,7 @@ Statuses: `todo`, `in progress (PR #n)`, `done`, `dropped (reason)`.
 | ID | Task | Needs | Status |
 | --- | --- | --- | --- |
 | C1 | Scheduled downtime on hosts, services, folders, tags or host groups (start, end, reason, author); sets `suppressed` in the state engine; problems opened in downtime are marked and left out of SLA; a problem still open when downtime ends alerts then (#23) | B1 | done |
-| C2 | Recurring downtime: daily, weekly, or monthly by weekday ("2nd Tuesday 22:00 to 02:00") in a chosen time zone, across daylight saving changes (#77) | C1 | todo |
+| C2 | Recurring downtime: daily, weekly, or monthly by weekday ("2nd Tuesday 22:00 to 02:00") in a chosen time zone, across daylight saving changes (#77) | C1 | done |
 | C3 | Host parents (hand-set, several allowed, no loops): all parents DOWN makes the host UNREACHABLE and quiet; the problem links to the root problem as a symptom | B1 | done |
 | C4 | Service dependencies ("if A is CRITICAL, don't alert for B", #73), and alerts-off hosts (checked, counted for SLA, can be a parent, never notify) | C3 | done |
 
@@ -138,8 +138,8 @@ Statuses: `todo`, `in progress (PR #n)`, `done`, `dropped (reason)`.
 | E4 | Downtimes page: active, scheduled and recurring; calendar of past and upcoming downtime (also covers the "Change and maintenance calendar" Should row) | Downtimes | C2 | in progress |
 | E5 | Actions page: list, editor with conditions, steps and operations, plain-words summary, test and replay | Actions | D5, D7 | todo |
 | E6 | Integrations > Alert channels: "Alerting: how messages reach people", channel setup and message template with live preview, test button | Integrations, Alert channels editor | D2, D8 | todo |
-| E7 | Media on the profile page and under Users and media; time periods and user groups editors | Profile, Users and roles | D3, A3, A4 | in progress |
-| E8 | Delivery log page: every send with action, step, channel, recipient, outcome and error | Delivery log | D1 | todo |
+| E7 | Media on the profile page and under Users and media; time periods and user groups editors | Profile, Users and roles | D3, A3, A4 | done |
+| E8 | Delivery log page: every send with action, step, channel, recipient, outcome and error | Delivery log | D1 | done |
 | E9 | Getting started: the "Set up alerts" step, and first-run setup step 4 (alerts) | First-run setup | D4, E6 | todo |
 | E10 | Surveillance (TV wall) dashboard, built in: sites or groups by category (Network, Servers, Power, Websites), worst state per cell; TV mode | Dashboards: Surveillance | E3 | done |
 | E11 | Keyboard: `a` acknowledge, `d` downtime, `c` comment, `j`/`k` to move in lists (Should) | none | E2 | done |
@@ -244,8 +244,9 @@ Settled on 2026-12-23.
   `suppressed_until` and `acked_at` decide who is told (D5).
 - **C1:** migration 0032, `docs/dev/downtime.md`. `downtime_at(host,
   service, time)` answers every question about downtime, also for SLA.
-  A recurring
-  downtime (C2) should make ordinary `downtimes` rows ahead.
+- **C2:** migration 0045, same notes. A series makes ordinary `downtimes`
+  rows a week ahead, so alerts and reports need nothing new. The Downtimes
+  page still needs a form for series, the calendar and the 30-day summary.
 - **C3:** migration 0033, `docs/dev/one-outage-one-alert.md`.
   `telling::settle` is the only place that sets `problems.announced`; what
   it returns is what D1 has to send. Services of a host that is down are
