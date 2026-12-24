@@ -57,10 +57,11 @@ test('a host is cloned, changed, paused and deleted', async ({ page }) => {
 
   await page.getByRole('region', { name: 'Tags and labels' }).getByRole('button', { name: 'Change' }).click()
   await dialog.getByLabel('Criticality').selectOption({ index: 1 })
-  await dialog.getByLabel('Labels').fill('rack:B7')
+  await dialog.getByLabel('Labels as key:value').fill('rack:B7')
   await dialog.getByRole('button', { name: 'Save' }).click()
   await expect(page.getByRole('region', { name: 'Tags and labels' })).toContainText('set on this host')
-  await expect(page.getByLabel('Labels', { exact: true })).toHaveText('rack:B7')
+  await expect(dialog).toBeHidden()
+  await expect(page.getByRole('region', { name: 'Labels', exact: true })).toContainText('rack:B7')
 
   await page.getByRole('button', { name: 'More' }).click()
   await page.getByRole('button', { name: 'Pause…' }).click()

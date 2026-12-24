@@ -2,7 +2,7 @@
 //! at a time, and the small graphs. Developer notes:
 //! `v2/docs/dev/live-and-lists.md`.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 
 use axum::extract::rejection::QueryRejection;
 use axum::extract::{Path, Query, State};
@@ -21,6 +21,7 @@ use super::auth::Caller;
 use super::{ApiError, AppState};
 use crate::access::Scope;
 use crate::csv::Csv;
+use crate::tags::HostTagView;
 
 const DEFAULT_LIMIT: i64 = 100;
 const MAX_LIMIT: i64 = 500;
@@ -152,6 +153,9 @@ pub struct HostStatusView {
     pub in_downtime: bool,
     /// People are told about its problems; `false`: it is only checked.
     pub alerts: bool,
+    /// Tags people set on it or on a folder above it. Defaults and what
+    /// Sentinel filled in are left out; `/hosts/{id}/tags` has everything.
+    pub tags: Vec<HostTagView>,
     /// Labels as `key:value`.
     pub labels: Vec<String>,
     /// The device's own web page.
@@ -199,6 +203,7 @@ impl From<HostStatus> for HostStatusView {
             is_sentinel: h.is_sentinel,
             in_downtime: h.in_downtime,
             alerts: h.alerts,
+            tags: Vec::new(),
             labels: h.labels,
             web_link: None,
             group_total: h.group_total,
@@ -385,6 +390,20 @@ async fn find_hosts(
     Ok((rows, total))
 }
 
+/// The tags people set, of each of these hosts.
+async fn set_tags(
+    conn: &mut PgConnection,
+    rows: &[HostStatus],
+) -> Result<HashMap<i64, Vec<HostTagView>>, ApiError> {
+    if rows.is_empty() {
+        return Ok(HashMap::new());
+    }
+    let hosts: Vec<_> = rows.iter().map(|h| (h.id, h.folder_id)).collect();
+    crate::tags::set_by_people(conn, &hosts)
+        .await
+        .map_err(ApiError::internal)
+}
+
 async fn find_services(
     conn: &mut PgConnection,
     caller: &Caller,
@@ -449,9 +468,11 @@ pub async fn hosts(
             .map_err(ApiError::internal)?;
         crate::rules::web_links(&eval, &hosts)
     };
+    let mut tags = set_tags(&mut conn, &rows).await?;
     let mut items: Vec<HostStatusView> = rows.into_iter().map(Into::into).collect();
     for h in &mut items {
         h.web_link = links.remove(&h.id);
+        h.tags = tags.remove(&h.id).unwrap_or_default();
     }
     Ok(Json(HostPage { items, total }))
 }
@@ -516,8 +537,16 @@ pub async fn hosts_csv(
         "Last check",
         "Output",
         "Labels",
+        "Tags",
     ]);
+    let tags = set_tags(&mut conn, &rows).await?;
     for h in &rows {
+        let tags: Vec<String> = tags
+            .get(&h.id)
+            .into_iter()
+            .flatten()
+            .map(|t| format!("{}: {}", t.group, t.choice.as_deref().unwrap_or_default()))
+            .collect();
         csv.row(&[
             &h.name,
             &h.state,
@@ -533,6 +562,7 @@ pub async fn hosts_csv(
             h.last_check.as_deref().unwrap_or_default(),
             &h.output,
             &h.labels.join(" "),
+            &tags.join("; "),
         ]);
     }
     Ok(csv.download("hosts.csv"))

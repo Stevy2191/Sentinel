@@ -270,7 +270,7 @@ function AddForm({ what }: { what: What }) {
                     label={g.name}
                     value={tags[g.id] ?? ''}
                     onChange={(e) => setTags({ ...tags, [g.id]: e.target.value })}
-                    options={[{ value: '', label: 'From its folder, or automatic' }, ...g.choices.map((c) => ({ value: String(c.id), label: c.name }))]}
+                    options={[{ value: '', label: 'Folder or automatic' }, ...g.choices.map((c) => ({ value: String(c.id), label: c.name }))]}
                   />
                 ))}
               </div>

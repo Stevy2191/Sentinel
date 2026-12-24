@@ -17,6 +17,7 @@ import { HoverGraph } from '../status/HoverGraph'
 import { ServiceCounts } from '../status/ServiceCounts'
 import { StateBadge } from '../status/StateBadge'
 import type { HostStatus, PageOf } from '../status/types'
+import { sourceOf } from '../tags/host-tags'
 import { Time } from '../time/Time'
 import { Button, buttonClass, useToast } from '../ui'
 
@@ -59,10 +60,24 @@ const COLUMNS: DataColumn<HostStatus>[] = [
   },
   { key: 'address', header: 'Address', sortable: true, render: (h) => <Address host={h} /> },
   { key: 'site', header: 'Site', sortable: true, render: (h) => h.site?.name ?? '—' },
-  { key: 'services', header: 'Services', render: (h) => <ServiceCounts of={h.services} /> },
+  { key: 'services', header: 'Services', className: 'whitespace-nowrap', render: (h) => <ServiceCounts of={h.services} /> },
   { key: 'since', header: 'Since', sortable: true, render: (h) => (h.since ? <Time at={h.since} style="relative" /> : '—') },
   { key: 'last_check', header: 'Checked', render: (h) => <span className="text-muted">{h.last_check ? <Time at={h.last_check} style="relative" /> : '—'}</span> },
   { key: 'output', header: 'Output', className: 'min-w-64', render: (h) => <span className="line-clamp-2 break-words">{h.output || '—'}</span> },
+  {
+    key: 'tags',
+    header: 'Tags',
+    render: (h) => (
+      <span className="flex flex-wrap gap-1">
+        {h.tags.length === 0 && '—'}
+        {h.tags.map((t) => (
+          <span key={t.group_id} title={sourceOf(t)} className="rounded-full bg-raised px-2 py-0.5 text-xs">
+            {t.group}: {t.choice}
+          </span>
+        ))}
+      </span>
+    ),
+  },
   {
     key: 'labels',
     header: 'Labels',

@@ -311,26 +311,20 @@ pub(crate) async fn resolved_views(
     hosts: &[(i64, i64)],
 ) -> Result<HashMap<i64, Vec<HostTagView>>, TagError> {
     let snap = Snapshot::load(conn, None).await?;
-    Ok(hosts
-        .iter()
-        .map(|&(host, folder)| {
-            let views = snap
-                .groups
-                .iter()
-                .filter_map(|g| {
-                    let (choice, source) = snap.resolve(host, folder, g)?;
-                    Some(HostTagView {
-                        group_id: g.id,
-                        group: g.name.clone(),
-                        choice_id: Some(choice),
-                        choice: snap.choice_name(g, choice),
-                        source: Some(source),
-                    })
-                })
-                .collect();
-            (host, views)
-        })
-        .collect())
+    Ok(snap.views(hosts, |_, _| true))
+}
+
+/// Tags people set on these hosts, `(host id, folder id)`, or on a folder
+/// above them (the Hosts list). What Sentinel filled in, defaults, Site and
+/// hidden groups are left out.
+pub(crate) async fn set_by_people(
+    conn: &mut PgConnection,
+    hosts: &[(i64, i64)],
+) -> Result<HashMap<i64, Vec<HostTagView>>, TagError> {
+    let snap = Snapshot::load(conn, None).await?;
+    Ok(snap.views(hosts, |g, source| {
+        !g.hidden && matches!(source, TagSource::Host | TagSource::Folder { .. })
+    }))
 }
 
 /// Everything tag resolution needs, read once.
@@ -428,6 +422,34 @@ impl Snapshot {
             .iter()
             .find(|c| c.group_id == group.id && c.is_default)
             .map(|c| (c.id, TagSource::Default))
+    }
+
+    /// The tags of hosts, `(host id, folder id)`, that `keep` wants.
+    fn views(
+        &self,
+        hosts: &[(i64, i64)],
+        keep: impl Fn(&TagGroup, &TagSource) -> bool,
+    ) -> HashMap<i64, Vec<HostTagView>> {
+        hosts
+            .iter()
+            .map(|&(host, folder)| {
+                let views = self
+                    .groups
+                    .iter()
+                    .filter_map(|g| {
+                        let (choice, source) = self.resolve(host, folder, g)?;
+                        keep(g, &source).then(|| HostTagView {
+                            group_id: g.id,
+                            group: g.name.clone(),
+                            choice_id: Some(choice),
+                            choice: self.choice_name(g, choice),
+                            source: Some(source),
+                        })
+                    })
+                    .collect();
+                (host, views)
+            })
+            .collect()
     }
 
     fn resolved_key(&self, host: i64, folder: i64, key: &str) -> Option<String> {
