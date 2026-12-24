@@ -1,8 +1,8 @@
 # Phase 5 build plan: servers
 
-Status: **draft for the owner's review** (written 2026-12-24). Nothing here
-is built until the owner has tried phases 2, 3 and 4 and said yes to this
-plan. It was written while phase 2 was being built, so it gets a small update
+Status: **approved by the owner** (2026-12-24), not started. Nothing here is
+built until the owner has tried phases 2, 3 and 4.
+It was written while phase 2 was being built, so it gets a small update
 before work starts: tasks marked **(T)** depend on how the earlier phases
 turn out, and "What earlier tests may change" says why. Source of truth for
 scope: `v2/docs/plan.md` (phase 5 row, D3, D4, D14, "Security design") and
@@ -558,21 +558,20 @@ gaps, a shared link's page.
 
 ## The owner's choices
 
-Work follows the suggested answer unless the owner says otherwise.
+All settled by the owner on 2026-12-24.
 
 1. **How agents prove who they are.** The plan says mutual TLS, which does
-   not pass through a reverse proxy or tunnel. Suggested: each agent signs
+   not pass through a reverse proxy or tunnel. Decided: each agent signs
    its reports with its own key. Approving and revoking work the same.
 2. **One token for many servers** (Group Policy). The design has only
-   one-time tokens, which cannot be used for that. Suggested: allow a token
+   one-time tokens, which cannot be used for that. Decided: allow a token
    with a limit on hosts, days and addresses. One-time stays the default.
 3. **Restarting services and running approved scripts from Sentinel.**
-   Suggested: build it, off by default, turned on per server at install. If
-   you would rather have an agent that can never change anything, drop E7.
-4. **Nutanix only through Prism Central.** Suggested: yes. A cluster without
+   Decided: build it, off by default, turned on per server at install.
+4. **Nutanix only through Prism Central.** Decided: yes. A cluster without
    Prism Central then gets SNMP and ping only.
 5. **Servers older than Windows Server 2016.** The agent cannot run there.
-   Suggested: watch those with ping, ports and SNMP. CPU, memory and disk
+   Decided: watch those with ping, ports and SNMP. CPU, memory and disk
    space come along without new code: Windows has its own SNMP service, which
    phase 3 reads like any other device, and for a virtual machine the
    hypervisor reports CPU and memory (G2, G3). That SNMP service only speaks
@@ -582,12 +581,12 @@ Work follows the suggested answer unless the owner says otherwise.
    Sentinel; that row moves to Later. The security view marks them as out of
    support.
 6. **Signing the Windows installer.** Unsigned, Windows warns when someone
-   opens it. Suggested: unsigned in the homelab, and signed before it goes on
-   work servers, with Microsoft's signing service (about $10 a month) or
+   opens it. Decided: unsigned in the homelab, and signed before it goes on
+   production servers, with Microsoft's signing service (about $10 a month) or
    SignPath, which is free for open source projects that qualify
    ([options](https://learn.microsoft.com/windows/apps/package-and-deploy/code-signing-options)).
    Self-updates are always signed with our own key, whatever the answer.
-7. **What moves out, to keep the phase finishable.** Suggested: the status
+7. **What moves out, to keep the phase finishable.** Decided: the status
    page editor and the outage heatmap to phase 8, where the things they show
    are built; a shared link to a dashboard likewise (links to problems and
    reports stay here); Oracle to Later, because it needs Oracle's own software
@@ -596,20 +595,20 @@ Work follows the suggested answer unless the owner says otherwise.
    phase 8.
 8. **Nagios plugins without an agent.** The feature list says they run on
    the Sentinel server. Its image has no shell and cannot start programs, on
-   purpose. Suggested: keep it that way, and run them on an agent, which may
+   purpose. Decided: keep it that way, and run them on an agent, which may
    be one on the machine that hosts Sentinel.
-9. **Change tickets for updates.** Decided 2026-12-24: yes, F5 and F6 as
+9. **Change tickets for updates.** Decided: yes, F5 and F6 as
    described above. One ticket per patch group and window, opened 3 days
    ahead, and a round needs approval.
-10. **Where to test.** Suggested: homelab first, with at least one Windows
+10. **Where to test.** Decided: homelab first, with at least one Windows
     server, one Linux server, one Docker host and Proxmox. Then a group of
     less important servers for the 20-server week. Nutanix needs a real
     cluster and a read-only account on it.
-11. **Reports first?** Suggested: start H1 to H4 at the same time as the
+11. **Reports first?** Decided: start H1 to H4 at the same time as the
     agent, since they do not depend on it.
-12. **When to build the security view.** Decided 2026-12-24: at the end of
+12. **When to build the security view.** Decided: at the end of
     this phase, because it needs the package and update lists first.
-13. **Who sees vulnerabilities.** Decided 2026-12-24: administrators at
+13. **Who sees vulnerabilities.** Decided: administrators at
     first; they give the permission to others.
 
 ## Notes for later tasks
