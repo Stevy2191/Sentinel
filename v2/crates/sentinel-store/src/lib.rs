@@ -46,6 +46,7 @@ pub mod triggers;
 pub mod user_groups;
 pub mod users;
 pub mod views;
+pub mod webhooks;
 
 use sqlx::migrate::{MigrateError, Migrator};
 use sqlx::postgres::{PgConnectOptions, PgPool, PgPoolOptions};

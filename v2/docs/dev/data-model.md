@@ -89,6 +89,7 @@ every host.
 | `alert_templates` | Texts administrators changed ([alerts.md](alerts.md#what-a-message-says)) | Standard texts are in the code |
 | `alert_updates` | Events people may still have to hear of | A queue, emptied every few seconds |
 | `notifications`, `delivery_attempts` | The outbox and the delivery log | Names are copies; no foreign keys, so it outlives hosts and people |
+| `webhooks`, `webhook_deliveries` | Other systems that get events, and their outbox and log in one ([webhooks.md](webhooks.md)) | The database itself queues events, in the transaction that makes them |
 
 ### Metrics
 

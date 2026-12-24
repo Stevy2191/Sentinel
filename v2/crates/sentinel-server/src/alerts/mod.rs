@@ -40,7 +40,7 @@ use crate::settings::{SettingDef, Settings};
 /// How often [`tick`] and [`deliver::send_due`] run.
 const TICK: Duration = Duration::from_secs(5);
 
-async fn text_setting(settings: &Settings, key: &str) -> Option<String> {
+pub(crate) async fn text_setting(settings: &Settings, key: &str) -> Option<String> {
     let v = settings.get(SettingDef::find(key)?).await.ok()?;
     v.as_str().map(str::to_owned).filter(|s| !s.is_empty())
 }
@@ -49,7 +49,7 @@ async fn number_setting(settings: &Settings, key: &str) -> Option<i64> {
     settings.get(SettingDef::find(key)?).await.ok()?.as_i64()
 }
 
-async fn server_name(settings: &Settings) -> String {
+pub(crate) async fn server_name(settings: &Settings) -> String {
     text_setting(settings, "general.server_name")
         .await
         .unwrap_or_else(|| "Sentinel".to_owned())
@@ -606,8 +606,9 @@ pub fn spawn(store_: Store, settings: Settings, mailer: Mailer, outbound: Outbou
         every.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         loop {
             every.tick().await;
-            if let Err(e) = tick(&s, &set, &m, crate::health::now()).await {
-                tracing::warn!(error = %e, "working out who to alert failed");
+            match tick(&s, &set, &m, crate::health::now()).await {
+                Ok(_) => crate::heartbeat::alerts_worked_out(),
+                Err(e) => tracing::warn!(error = %e, "working out who to alert failed"),
             }
         }
     });
@@ -616,8 +617,9 @@ pub fn spawn(store_: Store, settings: Settings, mailer: Mailer, outbound: Outbou
         every.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         loop {
             every.tick().await;
-            if let Err(e) = deliver::send_due(&store_, &settings, &mailer, &outbound).await {
-                tracing::warn!(error = %e, "sending alerts failed");
+            match deliver::send_due(&store_, &settings, &mailer, &outbound).await {
+                Ok(_) => crate::heartbeat::alerts_sent(),
+                Err(e) => tracing::warn!(error = %e, "sending alerts failed"),
             }
         }
     });

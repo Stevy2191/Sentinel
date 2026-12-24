@@ -386,7 +386,7 @@ impl From<sqlx::Error> for ChannelError {
     }
 }
 
-fn wrong(field: &str, why: &str) -> ChannelError {
+pub(crate) fn wrong(field: &str, why: &str) -> ChannelError {
     ChannelError::Invalid(BTreeMap::from([(field.to_owned(), why.to_owned())]))
 }
 
@@ -398,7 +398,7 @@ async fn find(conn: &mut PgConnection, id: i64) -> Result<Channel, ChannelError>
         .ok_or(ChannelError::NotFound)
 }
 
-fn header_names(secrets: &Map<String, Value>) -> Vec<String> {
+pub(crate) fn header_names(secrets: &Map<String, Value>) -> Vec<String> {
     secrets
         .get("headers")
         .and_then(Value::as_array)
@@ -409,7 +409,7 @@ fn header_names(secrets: &Map<String, Value>) -> Vec<String> {
 }
 
 /// `https://hooks.example.org` of an address.
-fn server_of(v: Option<&Value>) -> Option<String> {
+pub(crate) fn server_of(v: Option<&Value>) -> Option<String> {
     let url = Url::parse(v?.as_str()?.trim()).ok()?;
     Some(url.origin().ascii_serialization())
 }
@@ -517,6 +517,13 @@ fn merge(
         }
     }
     Ok((open, secrets))
+}
+
+/// The secrets of a webhook of its own ([`crate::webhooks`]): what is new,
+/// and what is kept of the saved ones.
+pub(crate) fn merge_webhook(input: &Object, saved: &Object) -> Result<Object, ChannelError> {
+    let kind = info("webhook").ok_or(ChannelError::NotFound)?;
+    merge(kind, input, &json!({}), saved).map(|(_, secrets)| secrets)
 }
 
 /// Makes a channel (`id` `None`) or changes one.
