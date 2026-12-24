@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query'
 import { api } from '../api/client'
 import { SEVERITIES } from '../host/triggers'
 import type { Severity } from '../host/host'
+import { LIVE } from '../live/live'
 
 /** One way a person is reached. */
 export interface Media {
@@ -26,6 +27,13 @@ export interface Channel {
   enabled: boolean
   /** What keeps it from working. */
   not_ready: string | null
+  /** People can add it to how they are reached. */
+  personal: boolean
+  /** An action can post to the channel itself. */
+  shared: boolean
+  /** Messages in the past 7 days. */
+  sent: number
+  failed: number
 }
 
 /** Your own media, or someone else's. */
@@ -33,7 +41,7 @@ export const mediaPath = (user?: number): string => (user === undefined ? '/medi
 
 export const useMedia = (user?: number) => useQuery({ queryKey: ['media', user ?? 'mine'], queryFn: ({ signal }) => api<Media[]>('GET', mediaPath(user), undefined, signal) })
 
-export const useChannels = () => useQuery({ queryKey: ['alert-channels'], queryFn: ({ signal }) => api<Channel[]>('GET', '/alert-channels', undefined, signal) })
+export const useChannels = () => useQuery({ queryKey: ['alert-channels'], meta: LIVE, queryFn: ({ signal }) => api<Channel[]>('GET', '/alert-channels', undefined, signal) })
 
 /** "High and up". */
 export function andUp(severity: Severity): string {

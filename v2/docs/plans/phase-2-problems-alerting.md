@@ -121,7 +121,7 @@ Statuses: `todo`, `in progress (PR #n)`, `done`, `dropped (reason)`.
 | D5 | Operations and escalation steps (from and to step, step length, stop when acknowledged); recovery and update operations; pause during downtime and for symptoms; database-driven escalation that survives restarts | D4, C4 | done |
 | D6 | Batching and storm guard: a digest per channel every N seconds (default 10); over X alerts in Y minutes collapses into one summary | D5 | done |
 | D7 | Test and replay: test a channel; replay an action against a past problem to see who would have been told, and when | D5 | done |
-| D8 | Channels, set 1: Microsoft Teams, Webex messaging, ntfy, email-to-text, generic webhook with a JSON template; settings, sealed secrets and test (see choice 1) | D2 | done, without a page (E6) |
+| D8 | Channels, set 1: Microsoft Teams, Webex messaging, ntfy, email-to-text, generic webhook with a JSON template; settings, sealed secrets and test (see choice 1) | D2 | done |
 | D9 | Channels, set 2 (owner, 2026-12-24): Slack, SIGNL4 and SMS by Twilio and one or two other providers, then Pushover and Apprise (through an Apprise API server the admin runs), then Gotify and PagerDuty (see choice 1) | D8 | todo |
 | D10 | Acknowledge from the message: a signed, one-use, expiring ack link in email, Teams and Slack (with MFA if the session is old); Webex "ack" reply | D5, D8 | done for email, Webex and ntfy with a token. Without a sign-in, instead of "MFA if the session is old": the link can only acknowledge, once, within 24 hours. Shared channels (Teams, Slack) open the problem instead, since the link must say who; a Webex reply needs an address Webex can reach, so it waits |
 | D11 | Webhooks out: problem and change events to any URL, signed with HMAC, with retries and the delivery log | D1 | todo |
@@ -137,7 +137,7 @@ Statuses: `todo`, `in progress (PR #n)`, `done`, `dropped (reason)`.
 | E3 | Overview, approved version: verdict banner with totals, full-width Active problems (capped, scrolls), Problems in the last 24 h, Noisiest in the last 7 days, Sentinel server health tiles (CPU, memory and disk from A5); Availability by category | Overview (Main) | E1, A5 | done (dots for alerts sent wait for D5) |
 | E4 | Downtimes page: active, scheduled and recurring; calendar of past and upcoming downtime (also covers the "Change and maintenance calendar" Should row) | Downtimes | C2 | done |
 | E5 | Actions page: list, editor with conditions, steps and operations, plain-words summary, test and replay | Actions | D5, D7 | done but for replay (D7) |
-| E6 | Integrations > Alert channels: "Alerting: how messages reach people", channel setup and message template with live preview, test button | Integrations, Alert channels editor | D2, D8 | todo |
+| E6 | Integrations > Alert channels: "Alerting: how messages reach people", channel setup and message template with live preview, test button | Integrations, Alert channels editor | D2, D8 | done |
 | E7 | Media on the profile page and under Users and media; time periods and user groups editors | Profile, Users and roles | D3, A3, A4 | done |
 | E8 | Delivery log page: every send with action, step, channel, recipient, outcome and error | Delivery log | D1 | done |
 | E9 | Getting started: the "Set up alerts" step, and first-run setup step 4 (alerts) | First-run setup | D4, E6 | todo |

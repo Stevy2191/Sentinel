@@ -100,8 +100,5 @@ media, and whether its settings alone say where messages go.
    local server, including text that tries to be markup.
 4. In the server: a line in `KINDS`, one in `Ready::parse` and `required`,
    and its name in the texts of `ChannelInput`. No migration.
-5. A section in `help/alert-channels.md`.
-
-## Not here yet
-
-The page (E6) and message templates (D2).
+5. Its fields in `CHANNEL_KINDS` (`web/src/alerts/channels.ts`).
+6. A section in `help/alert-channels.md`.

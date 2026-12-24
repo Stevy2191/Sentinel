@@ -12,6 +12,9 @@ next to it; all of them are optional, and you can have several of a kind.
 | **Text by email** | as a text message | a service that turns email into texts |
 | **Webhook** | in any system that takes JSON | its address |
 
+**Configure > Integrations** lists them with how they do and what uses them.
+Choose one to set it up, or **+ Channel** to add one.
+
 ## Two ways to use a channel
 
 - **For people:** email, Webex, ntfy and text. Each person adds the channel
@@ -64,6 +67,14 @@ Send a test after each change, also while the channel is still turned off.
 The [delivery log](alerts.md#delivery-log) shows what the other side
 answered.
 
+## Change what the messages say
+
+Under a channel's settings are its texts: **Problem**, **Recovery** and
+**Update** (still open, worse, acknowledged, commented). Choose whether you
+write one for this channel only or for every channel; a channel's own text
+wins. **+ Macro** puts in a detail such as the host's name, and the preview
+shows an example. See [Alerts](alerts.md#change-the-texts) for all macros.
+
 ## Secrets
 
 Tokens, header values and the addresses of Teams and webhooks are encrypted
@@ -84,6 +95,3 @@ People with the **Manage settings** permission who are not limited to some
 sites. Sentinel asks for a fresh two-step code first. A channel that an
 alert action uses cannot be deleted. Deleting one also removes it from
 everyone who had added it.
-
-Until the page for this is there, use the API: `/api/v2/alert-channels`, see
-[the API](api.md).

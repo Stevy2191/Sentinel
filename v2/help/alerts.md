@@ -50,8 +50,8 @@ several problems came in one message, it is for all of them.
 
 ## Change the texts
 
-Each message has a subject and a text you can change, for every channel or
-for one. Macros such as `{HOST.NAME}` stand for the details:
+Each message has a subject and a text you can change in **Configure >
+Integrations**, under a channel: for every channel or for that one. Macros such as `{HOST.NAME}` stand for the details:
 
 | Macro | Stands for |
 | --- | --- |
