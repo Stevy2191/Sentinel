@@ -32,11 +32,14 @@ pub struct OverviewParams {
 /// The figures of the Overview page.
 #[derive(Debug, Serialize, ToSchema)]
 pub struct OverviewView {
-    /// Hosts per state (`up`, `down`, `unreachable`, `pending`, `none`,
-    /// `paused`, `disabled`).
+    /// Hosts per state, each counted once: `up`, `down`, `unreachable`,
+    /// `pending`, `paused`, `disabled`, `downtime` (in downtime now, however
+    /// it is) or `affected` (unreachable only because of something in
+    /// downtime). Hosts without a check of their own are `ok` or `trouble`,
+    /// as their services are, or `none`.
     pub hosts: BTreeMap<String, i64>,
-    /// Services per state (`ok`, `warning`, `critical`, `unknown`,
-    /// `pending`, `paused`, `disabled`).
+    /// Services per state, each counted once: `ok`, `warning`, `critical`,
+    /// `unknown`, `pending`, `paused`, `disabled`, `downtime` or `affected`.
     pub services: BTreeMap<String, i64>,
     /// Open problems over time, oldest first; the last step ends now.
     pub trend: Vec<TrendStep>,

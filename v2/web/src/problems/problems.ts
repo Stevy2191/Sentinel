@@ -91,12 +91,12 @@ export function problemQuery(s: ListState<ProblemFilter>): string {
   return out.toString()
 }
 
-/** Open problems per severity, without suppressed ones and symptoms: what the
- * Problems page shows before anyone filters it. */
+/** Open problems per severity that need someone: without suppressed ones,
+ * symptoms and planned work, which the Problems page does list. */
 export function useOpenCounts() {
   return useQuery({
     queryKey: ['problems', 'counts'],
-    queryFn: ({ signal }) => api<ProblemPage>('GET', '/problems?suppressed=false&symptoms=false&limit=1', undefined, signal),
+    queryFn: ({ signal }) => api<ProblemPage>('GET', '/problems?suppressed=false&symptoms=false&in_downtime=false&limit=1', undefined, signal),
     select: (p) => p.severities,
     meta: LIVE,
   })

@@ -822,3 +822,103 @@ async fn a_deleted_hosts_problems_stay() -> Result<()> {
     assert_eq!(r.status, StatusCode::NOT_FOUND);
     Ok(db.drop_db().await?)
 }
+
+#[tokio::test]
+async fn the_overview_counts_planned_work_apart() -> Result<()> {
+    let Some(db) = TestDb::migrated().await? else {
+        return Ok(());
+    };
+    let mut c = Client::new(&db).await?;
+    let pool = db.store.pool().clone();
+    let sw = host(&mut c, "annex-dist-01", 1).await?;
+    let behind = host(&mut c, "annex-fs-01", 1).await?;
+    let nas = host(&mut c, "nas-01", 1).await?;
+    sqlx::query("UPDATE hosts SET check_mode = 'icmp', address = '10.20.0.2' WHERE id = ANY($1)")
+        .bind([sw, behind, nas])
+        .execute(&pool)
+        .await?;
+    sqlx::query("INSERT INTO host_parents (host_id, parent_id) VALUES ($1, $2)")
+        .bind(behind)
+        .bind(sw)
+        .execute(&pool)
+        .await?;
+    // Two websites without a host check: one well, one not.
+    let good = host(&mut c, "www.example.org", 1).await?;
+    let bad = host(&mut c, "shop.example.org", 1).await?;
+    for h in [sw, behind, good, bad] {
+        c.ok(
+            "POST",
+            &format!("/api/v2/hosts/{h}/services"),
+            Some(json!({"name": "Web", "kind": "tcp", "params": {"port": 443}})),
+        )
+        .await?;
+    }
+    sqlx::query(
+        "INSERT INTO check_status (host_id, service, state, state_type, output, last_check, status)
+         SELECT h, s, st, 'hard', '', now(), '{}' FROM unnest($1::bigint[], $2::text[], $3::text[]) AS v(h, s, st)
+         ON CONFLICT (host_id, service) DO UPDATE SET state = excluded.state",
+    )
+    .bind([sw, sw, behind, behind, nas, good, bad])
+    .bind(["", "Web", "", "Web", "", "Web", "Web"])
+    .bind(["DOWN", "CRITICAL", "UNREACHABLE", "UNKNOWN", "UP", "OK", "CRITICAL"])
+    .execute(&pool)
+    .await?;
+    open(&db, sw, "", "", "high").await?;
+
+    // An outage nobody planned.
+    let o = c.ok("GET", "/api/v2/overview", None).await?;
+    assert_eq!(
+        o["hosts"],
+        json!({"down": 1, "unreachable": 1, "up": 1, "ok": 1, "trouble": 1}),
+        "{o}"
+    );
+    assert_eq!(
+        o["services"],
+        json!({"critical": 2, "unknown": 1, "ok": 1}),
+        "{o}"
+    );
+
+    // The same during planned work on the switch: what is behind it is only
+    // affected, and the website is still in trouble.
+    sqlx::query(
+        "WITH d AS (INSERT INTO downtimes (reason, starts_at, ends_at, author)
+                    VALUES ('Switch swap', now() - INTERVAL '1 minute', now() + INTERVAL '1 hour', 'noc') RETURNING id)
+         INSERT INTO downtime_hosts (downtime_id, host_id, starts_at, ends_at)
+         SELECT id, $1, now() - INTERVAL '1 minute', now() + INTERVAL '1 hour' FROM d",
+    )
+    .bind(sw)
+    .execute(&pool)
+    .await?;
+    let o = c.ok("GET", "/api/v2/overview", None).await?;
+    assert_eq!(
+        o["hosts"],
+        json!({"downtime": 1, "affected": 1, "up": 1, "ok": 1, "trouble": 1}),
+        "{o}"
+    );
+    assert_eq!(
+        o["services"],
+        json!({"downtime": 1, "affected": 1, "critical": 1, "ok": 1}),
+        "{o}"
+    );
+
+    // Only the website's service is in downtime: the website is well.
+    sqlx::query(
+        "INSERT INTO downtime_hosts (downtime_id, host_id, service, starts_at, ends_at)
+         SELECT id, $1, 'Web', starts_at, ends_at FROM downtimes",
+    )
+    .bind(bad)
+    .execute(&pool)
+    .await?;
+    let o = c.ok("GET", "/api/v2/overview", None).await?;
+    assert_eq!(
+        o["hosts"],
+        json!({"downtime": 1, "affected": 1, "up": 1, "ok": 2}),
+        "{o}"
+    );
+    assert_eq!(
+        o["services"],
+        json!({"downtime": 2, "affected": 1, "ok": 1}),
+        "{o}"
+    );
+    Ok(db.drop_db().await?)
+}
