@@ -545,6 +545,14 @@ async fn the_overview_counts_what_the_caller_sees() -> Result<()> {
     let o = c.ok("GET", "/api/v2/overview", None).await?;
     let day = pct(&o["availability"]["sites"][0]["day_pct"]);
     assert!((day - 81.82).abs() < 0.1, "{o}");
+    // Nor are the problems in them on the chart; before and after they are.
+    assert_eq!(o["trend"][20]["problems"], json!({}), "{o}");
+    assert_eq!(
+        o["trend"][18]["problems"],
+        json!({"disaster": 1, "warning": 1}),
+        "{o}"
+    );
+    assert_eq!(o["trend"][22]["problems"], json!({"warning": 1}), "{o}");
 
     let one = c
         .ok(
@@ -863,7 +871,14 @@ async fn the_overview_counts_planned_work_apart() -> Result<()> {
     .bind(["DOWN", "CRITICAL", "UNREACHABLE", "UNKNOWN", "UP", "OK", "CRITICAL"])
     .execute(&pool)
     .await?;
-    open(&db, sw, "", "", "high").await?;
+    let cause = open(&db, sw, "", "", "high").await?;
+    // Another host's problem that the switch causes.
+    let symptom = open(&db, nas, "Backup", "", "warning").await?;
+    sqlx::query("UPDATE problems SET root_id = nullif($1, id), opened_at = now() WHERE id IN ($1, $2)")
+        .bind(cause)
+        .bind(symptom)
+        .execute(&pool)
+        .await?;
 
     // An outage nobody planned.
     let o = c.ok("GET", "/api/v2/overview", None).await?;
@@ -875,6 +890,11 @@ async fn the_overview_counts_planned_work_apart() -> Result<()> {
     assert_eq!(
         o["services"],
         json!({"critical": 2, "unknown": 1, "ok": 1}),
+        "{o}"
+    );
+    assert_eq!(
+        o["trend"][23]["problems"],
+        json!({"high": 1, "warning": 1}),
         "{o}"
     );
 
@@ -900,6 +920,7 @@ async fn the_overview_counts_planned_work_apart() -> Result<()> {
         json!({"downtime": 1, "affected": 1, "critical": 1, "ok": 1}),
         "{o}"
     );
+    assert_eq!(o["trend"][23]["problems"], json!({}), "{o}");
 
     // Only the website's service is in downtime: the website is well.
     sqlx::query(

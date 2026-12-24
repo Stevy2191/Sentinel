@@ -54,7 +54,7 @@ pub struct OverviewView {
 pub struct TrendStep {
     /// Its start (RFC 3339).
     pub at: String,
-    /// Problems open at some time in it, per severity.
+    /// Problems open at some time in it, per severity, outside downtime.
     pub problems: BTreeMap<String, i64>,
     /// Alerts sent in it.
     pub alerts: i64,

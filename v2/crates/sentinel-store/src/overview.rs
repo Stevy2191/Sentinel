@@ -108,7 +108,8 @@ pub struct Bar {
 }
 
 /// Open problems over the last `hours`, in steps of `step` hours that end
-/// now, oldest first. Every step is there.
+/// now, oldest first. Every step is there. Time in downtime, the problem's own
+/// or its cause's, does not count.
 pub async fn trend(
     conn: &mut PgConnection,
     reach: Reach<'_>,
@@ -117,8 +118,17 @@ pub async fn trend(
 ) -> Result<Vec<Bar>, StoreError> {
     let sql = format!(
         "WITH {PLACES}, found AS (
-            SELECT p.opened_at, p.closed_at, p.shown_severity
+            SELECT p.shown_severity,
+                   tstzmultirange(tstzrange(p.opened_at, CASE WHEN p.closed_at IS NOT NULL
+                                                                         THEN greatest(p.closed_at, p.opened_at) END, '[]'))
+                     - coalesce((SELECT range_agg(tstzrange(d.starts_at, d.ends_at)) FROM downtime_hosts d
+                                 WHERE (d.host_id = p.host_id AND d.service IN ('', p.service))
+                                    OR (d.host_id = r.host_id AND d.service IN ('', r.service))), '{{}}')
+                     -- A deleted host has only the downtime its problem opened in.
+                     - coalesce((SELECT tstzmultirange(tstzrange(d.starts_at, greatest(coalesce(d.ended_at, d.ends_at), d.starts_at)))
+                                 FROM downtimes d WHERE h.deleted AND d.id = p.downtime_id), '{{}}') AS spans
             FROM problems p JOIN problem_hosts h ON h.id = p.host_id
+            LEFT JOIN problems r ON r.id = p.root_id
             WHERE {IN_REACH}
               AND (p.closed_at IS NULL OR p.closed_at > now() - make_interval(hours => $3))
         )
@@ -126,8 +136,7 @@ pub async fn trend(
                count(f.shown_severity) AS problems
         FROM (SELECT now() - make_interval(hours => n) AS at
               FROM generate_series($4, $3, $4) AS n) t
-        LEFT JOIN found f ON f.opened_at < t.at + make_interval(hours => $4)
-                         AND (f.closed_at IS NULL OR f.closed_at > t.at)
+        LEFT JOIN found f ON f.spans && tstzrange(t.at, t.at + make_interval(hours => $4), '()')
         GROUP BY t.at, f.shown_severity ORDER BY t.at"
     );
     Ok(sqlx::query_as(AssertSqlSafe(sql))
