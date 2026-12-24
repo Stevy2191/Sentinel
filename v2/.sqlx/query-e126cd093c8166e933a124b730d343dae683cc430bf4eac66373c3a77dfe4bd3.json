@@ -1,0 +1,47 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT item, facts, gone_at IS NOT NULL AS \"gone!\" FROM host_inventory WHERE host_id = $1 ORDER BY item",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "item",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "host_inventory",
+            "name": "item"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "facts",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "host_inventory",
+            "name": "facts"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "gone!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      null
+    ]
+  },
+  "hash": "e126cd093c8166e933a124b730d343dae683cc430bf4eac66373c3a77dfe4bd3"
+}

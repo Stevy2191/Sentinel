@@ -1,0 +1,72 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT item, field, before, after, extract(epoch FROM at)::BIGINT AS \"at!\"\n           FROM host_inventory_changes WHERE host_id = $1 ORDER BY at DESC, id DESC LIMIT $2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "item",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "host_inventory_changes",
+            "name": "item"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "field",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "host_inventory_changes",
+            "name": "field"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "before",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "host_inventory_changes",
+            "name": "before"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "after",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "host_inventory_changes",
+            "name": "after"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "at!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      true,
+      null
+    ]
+  },
+  "hash": "379406b993f1d75f76b03a3cfe0b21f06107ae14c3dbbd0ed8abdbdd317537a7"
+}

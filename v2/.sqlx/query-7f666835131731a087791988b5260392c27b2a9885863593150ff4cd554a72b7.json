@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE interface_numbers SET until = greatest(to_timestamp($2::BIGINT), since + INTERVAL '1 second')\n         WHERE interface_id = ANY($1) AND until IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8Array",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "7f666835131731a087791988b5260392c27b2a9885863593150ff4cd554a72b7"
+}

@@ -10,6 +10,8 @@
 //!
 //! [`CheckId::Device`]: crate::scheduler::CheckId::Device
 
+pub mod values;
+
 use std::collections::HashMap;
 use std::net::SocketAddr;
 use std::sync::{Arc, Mutex, PoisonError};
@@ -25,6 +27,7 @@ use crate::ingest::{CheckResult, Measured, Verdict};
 use crate::probes::ParamErrors;
 use crate::scheduler::{CheckSpec, CollectFuture, Collected, Collector, DeviceSpec};
 use crate::secrets::KeyRing;
+use values::{Reading, Values};
 
 /// The part that is whether SNMP answers.
 pub const ANSWERS: &str = "answers";
@@ -73,6 +76,7 @@ struct Shared {
     logins: Mutex<HashMap<i64, (saved::Sealed, Login)>>,
     /// When something was last written about a credential: worked, failed.
     noted: Mutex<HashMap<(i64, bool), Instant>>,
+    values: Values,
 }
 
 /// Reads devices over SNMP.
@@ -89,6 +93,7 @@ impl SnmpCollector {
             known: Mutex::default(),
             logins: Mutex::default(),
             noted: Mutex::default(),
+            values: Values::default(),
         }))
     }
 }
@@ -140,6 +145,12 @@ impl Shared {
             }
         }
         let ok = opened.is_ok();
+        let readings: Vec<Reading> = Vec::new();
+        if !readings.is_empty()
+            && let Err(e) = self.values.keep(&self.store, spec.host_id, at, &readings).await
+        {
+            tracing::warn!(error = %e, host_id = spec.host_id, "keeping the values of a device failed");
+        }
         let results = judge(&device, opened.map(|(_, _, hello)| hello))
             .into_iter()
             .map(|f| CheckResult {
@@ -151,6 +162,7 @@ impl Shared {
                 values: f.values,
                 passive: false,
             })
+            .chain(values::graphs(spec.host_id, at, &readings))
             .collect();
         Collected { ok, results }
     }

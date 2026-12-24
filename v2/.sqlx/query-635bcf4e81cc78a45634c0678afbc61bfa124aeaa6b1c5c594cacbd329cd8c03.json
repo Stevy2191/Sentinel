@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM device_values WHERE at < now() - INTERVAL '7 days'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "635bcf4e81cc78a45634c0678afbc61bfa124aeaa6b1c5c594cacbd329cd8c03"
+}

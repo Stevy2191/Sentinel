@@ -26,6 +26,7 @@ use std::time::{Duration, Instant};
 use sentinel_state::machine::{Problem as EngineProblem, stale};
 use sentinel_state::state::Kind as StateKind;
 use sentinel_state::{Config, Event, HostState, Input, ServiceState, Severity, StateType, Status, step};
+use sentinel_store::device_values::DEVICE;
 use sentinel_store::metrics::{self, Kind, SeriesKey};
 use sentinel_store::problems::{self, ProblemKey, StatusRow};
 use sentinel_store::{Store, StoreError, hosts, services, telling};
@@ -46,6 +47,9 @@ pub enum Verdict {
     Host(HostState),
     /// A service check.
     Service(ServiceState),
+    /// Nothing to judge: only what was measured of a device, for the service
+    /// name [`sentinel_store::device_values::DEVICE`].
+    Values,
 }
 
 /// One measured value of a result.
@@ -369,7 +373,7 @@ impl Judge {
             } else {
                 Err(Skipped::Mismatch)
             };
-            judged |= one.is_ok();
+            judged |= one.is_ok() && r.verdict != Verdict::Values;
             out.push(one);
         }
         if judged {
@@ -385,6 +389,13 @@ impl Judge {
         host: &hosts::Host,
         r: &CheckResult,
     ) -> Result<Result<Vec<String>, Skipped>, StoreError> {
+        if r.verdict == Verdict::Values {
+            return Ok(if r.service == DEVICE {
+                Ok(Vec::new())
+            } else {
+                Err(Skipped::Mismatch)
+            });
+        }
         // A check that was still running when the host check was taken away.
         if r.service.is_empty() && host.check_mode == "none" {
             return Ok(Err(Skipped::NoHostCheck));
@@ -754,41 +765,53 @@ impl Worker {
         }
     }
 
-    /// Buffers what a result measured.
-    async fn keep(&mut self, r: &CheckResult) {
-        for m in &r.values {
-            let key = (r.host_id, r.service.clone(), m.metric.clone(), m.instance.clone());
-            let id = match self.series.get(&key) {
-                Some(id) => *id,
-                None => {
-                    let found = async {
-                        let mut conn = self.store.pool().acquire().await?;
-                        metrics::series(
-                            &mut conn,
-                            &SeriesKey {
-                                host_id: r.host_id,
-                                service: &r.service,
-                                metric: &m.metric,
-                                instance: &m.instance,
-                                kind: m.kind,
-                                unit: &m.unit,
-                            },
-                        )
-                        .await
-                    }
-                    .await;
-                    match found {
-                        Ok(id) => {
-                            self.series.insert(key, id);
-                            id
-                        }
-                        Err(e) => {
-                            self.error("creating a series failed", &e);
-                            continue;
+    /// The series of a result's values, in their order.
+    async fn series_ids(&mut self, r: &CheckResult) -> Vec<Option<i64>> {
+        let key = |m: &Measured| (r.host_id, r.service.clone(), m.metric.clone(), m.instance.clone());
+        let missing: Vec<&Measured> = r
+            .values
+            .iter()
+            .filter(|m| !self.series.contains_key(&key(m)))
+            .collect();
+        if !missing.is_empty() {
+            let keys: Vec<SeriesKey<'_>> = missing
+                .iter()
+                .map(|m| SeriesKey {
+                    host_id: r.host_id,
+                    service: &r.service,
+                    metric: &m.metric,
+                    instance: &m.instance,
+                    kind: m.kind,
+                    unit: &m.unit,
+                })
+                .collect();
+            let found = async {
+                let mut conn = self.store.pool().acquire().await?;
+                metrics::series_many(&mut conn, r.host_id, &r.service, &keys).await
+            }
+            .await;
+            match found {
+                Ok(ids) => {
+                    for (m, id) in missing.iter().zip(ids) {
+                        if let Some(id) = id {
+                            self.series.insert(key(m), id);
                         }
                     }
                 }
-            };
+                Err(e) => self.error("creating series failed", &e),
+            }
+        }
+        r.values
+            .iter()
+            .map(|m| self.series.get(&key(m)).copied())
+            .collect()
+    }
+
+    /// Buffers what a result measured.
+    async fn keep(&mut self, r: &CheckResult) {
+        let ids = self.series_ids(r).await;
+        for (m, id) in r.values.iter().zip(ids) {
+            let Some(id) = id else { continue };
             if let Ok(mut latest) = self.shared.latest.write() {
                 latest.insert(
                     id,

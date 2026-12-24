@@ -1,0 +1,31 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT s.id AS \"id?\"\n           FROM unnest($3::TEXT[], $4::TEXT[]) WITH ORDINALITY AS u (metric, instance, n)\n           LEFT JOIN series s ON s.host_id = $1 AND s.service = $2 AND s.metric = u.metric\n                             AND s.instance = u.instance\n           ORDER BY u.n",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id?",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "series",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text",
+        "TextArray",
+        "TextArray"
+      ]
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "959f71f48f86b8ece1c488b1d42d666d8a2ef8c8c8e36557b7e6c8fec26771db"
+}

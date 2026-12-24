@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO interface_numbers (interface_id, if_index, since)\n         SELECT $1, $2, greatest(to_timestamp($3::BIGINT), max(until))\n         FROM interface_numbers WHERE interface_id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "adb8a3fdfa64f6c437b2b353b3acce0b244cd989311e6ef20dfb3c7757e04eaf"
+}
