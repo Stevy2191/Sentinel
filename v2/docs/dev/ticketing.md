@@ -56,7 +56,10 @@ others.
   is read. One that is cut off is an error, never an empty list.
 - `statusType` says what a renamed status means. The names Sentinel sets
   are in the settings (`open_status`, `closed_status`).
-- Descriptions and resolutions are HTML at Zoho. The text comes partly
+- **A resolution is plain text at Zoho**, with real line breaks. Tags in it
+  are shown as they are. Reports are worded so that they also read well where
+  the breaks are lost, such as in an export. Subjects and fields are text too.
+- Descriptions are HTML. The text comes partly
   from devices, so the module escapes everything and adds only line breaks
   and the link to the problem. Comments are HTML too: Zoho shows a plain-text
   comment with `&quot;` for quotation marks. A link goes on its own line,
@@ -125,9 +128,9 @@ in `sentinel-tickets`, and an enum where `work.rs` uses `ZohoDesk`.
 ## Tests
 
 `tests/zoho.rs` plays Zoho's servers locally. Against a real desk (December
-2026) connecting, opening, assigning, commenting and closing work. Still to be
-checked there: `cf` when a ticket is opened, comments in HTML, and what Zoho
-answers when it refuses a value of a field.
+2026) connecting, opening, assigning, commenting (in HTML), closing and `cf`
+work. Still to be checked there: what Zoho answers when it refuses a value of
+a field.
 
 `crates/sentinel-server/tests/tickets.rs` runs the whole way against the same
 kind of stand-in: routing, waiting for the fix, failing again, lost answers

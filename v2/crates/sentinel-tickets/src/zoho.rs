@@ -512,7 +512,7 @@ impl ZohoDesk {
             )
             .await?;
         let resolution = v.get("resolution").and_then(Value::as_str).unwrap_or_default();
-        Ok((ticket(&v).ok_or_else(unexpected)?, plain(resolution)))
+        Ok((ticket(&v).ok_or_else(unexpected)?, resolution_text(resolution)))
     }
 
     /// The newest comments of a ticket, at most 100, oldest first.
@@ -563,7 +563,8 @@ impl ZohoDesk {
             body.insert("assigneeId".to_owned(), json!(a));
         }
         if let Some(r) = &change.resolution {
-            body.insert("resolution".to_owned(), json!(html(r, None, TEXT_LIMIT)));
+            // Text, unlike the others: Zoho shows tags as they are.
+            body.insert("resolution".to_owned(), json!(shorten(r, TEXT_LIMIT)));
         }
         if let Some(s) = change.state {
             let name = match s {
@@ -942,7 +943,7 @@ fn ticket(v: &Value) -> Option<Ticket> {
         status,
         state,
         assignee: v.get("assignee").and_then(person),
-        resolved: text("resolution").is_some_and(|r| !plain(&r).is_empty()),
+        resolved: text("resolution").is_some_and(|r| !resolution_text(&r).is_empty()),
         comments: v
             .get("commentCount")
             .and_then(|n| n.as_i64().or_else(|| n.as_str()?.parse().ok())),
@@ -1006,6 +1007,16 @@ fn plain(html: &str) -> String {
         .replace("&amp;", "&")
         .trim()
         .to_owned()
+}
+
+/// A resolution as text, which it is at Zoho; only what other programs (and
+/// earlier versions of this one) put there can have tags.
+fn resolution_text(r: &str) -> String {
+    if r.contains("<br") || r.contains("</") {
+        plain(r)
+    } else {
+        r.trim().to_owned()
+    }
 }
 
 fn priority(s: Severity) -> &'static str {
@@ -1094,6 +1105,13 @@ mod tests {
         );
         assert_eq!(plain("<div><br></div>"), "");
         assert_eq!(plain("a <broken"), "a");
+        assert_eq!(
+            resolution_text(" Fuse <5 A\nand R&amp;D\n"),
+            "Fuse <5 A\nand R&amp;D",
+            "what a person typed stays"
+        );
+        assert_eq!(resolution_text("Report<br><br>&lt;2 A"), "Report\n\n<2 A");
+        assert_eq!(resolution_text("<div><br></div>"), "");
         let c = comment(
             &json!({"id": "5", "content": "<div>Hi</div>", "contentType": "html",
             "commenter": {"firstName": "Dana", "lastName": "Lee"}}),

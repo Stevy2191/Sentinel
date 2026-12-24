@@ -545,13 +545,14 @@ async fn a_serious_ticket_waits_for_the_fix() -> Result<()> {
     let report = t.text("resolution");
     for part in [
         "Report from Sentinel",
-        "Lasted: 4 minutes",
-        "New &lt;power&gt; supply (noc,",
+        "after 4 minutes.\n",
+        "\n\nWhat fixed it: New <power> supply (noc,",
         "noc is on it: On my way",
         "Looks fine now",
     ] {
         assert!(report.contains(part), "{part}: {report}");
     }
+    assert!(!report.contains("<br>"), "Zoho shows tags there: {report}");
     let v = s.ticket().await?;
     assert_eq!(
         (&v["state"], &v["waits_for_fix"]),
@@ -804,18 +805,21 @@ async fn what_people_do_at_the_desk_comes_back() -> Result<()> {
         let mut d = s.zoho.desk();
         let f = &mut d.tickets[0].fields;
         f.insert("status".to_owned(), json!("Closed"));
-        f.insert("resolution".to_owned(), json!("<div>Replaced the switch</div>"));
+        f.insert(
+            "resolution".to_owned(),
+            json!("Replaced the switch\n\nand <2 m of cable"),
+        );
     }
     s.look().await?;
     assert_eq!(
         s.zoho.ticket(0).text("resolution"),
-        "<div>Replaced the switch</div>"
+        "Replaced the switch\n\nand <2 m of cable"
     );
     let events = s.timeline().await?;
     let last = events.last().cloned().unwrap_or_default();
     assert_eq!(
         (&last["text"], &last["detail"]["fixed"]),
-        (&json!("Replaced the switch"), &json!(true)),
+        (&json!("Replaced the switch\n\nand <2 m of cable"), &json!(true)),
         "{last}"
     );
     assert_eq!(s.ticket().await?["waits_for_fix"], false);

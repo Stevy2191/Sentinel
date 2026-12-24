@@ -162,30 +162,40 @@ pub fn worst(events: &[Event]) -> Option<&str> {
 }
 
 /// The resolution: what was wrong, how long, what fixed it and what was
-/// done. Without a fix from a person it says so.
+/// done. Without a fix from a person it says so. The desk shows it as plain
+/// text, and it reads well on a single line too.
 pub fn report(outages: &[Outage]) -> String {
-    let mut out = format!("{REPORT}\n");
+    let mut out = REPORT.to_owned();
     if let Some(o) = outages.last() {
-        out += &format!("\n{}\n", title(&o.problem));
+        out += &format!(": {}", title(&o.problem));
     }
+    out += ".\n\n";
     if outages.len() > 1 {
         out += &format!("It happened {} times.\n", outages.len());
     }
     for o in outages {
         let p = &o.problem;
-        out += &format!("\nBegan: {}\n", o.times.0);
-        if let (Some(end), Some(at)) = (&o.times.1, p.closed_at) {
-            out += &format!("Over: {end}\nLasted: {}\n", lasted(at - p.opened_at));
-        }
+        out += &match (&o.times.1, p.closed_at) {
+            (Some(end), Some(at)) => format!(
+                "It began {} and was over {end}, after {}.\n",
+                o.times.0,
+                lasted(at - p.opened_at)
+            ),
+            _ => format!("It began {}.\n", o.times.0),
+        };
     }
     let events: Vec<&(String, Event)> = outages.iter().flat_map(|o| &o.events).collect();
-    out += "\nWhat fixed it:\n";
+    out += "\nWhat fixed it:";
     let fixes: Vec<&&(String, Event)> = events.iter().filter(|(_, e)| is_fix(e)).collect();
     if fixes.is_empty() {
-        out += "Nobody wrote down a fix. It may have recovered on its own.\n";
+        out += " Nobody wrote down a fix. It may have recovered on its own.\n";
     }
-    for (at, e) in fixes {
-        out += &format!("{} ({}, {at})\n", e.text.trim(), who(e));
+    let before = if fixes.len() > 1 { "\n- " } else { " " };
+    for (at, e) in &fixes {
+        out += &format!("{before}{} ({}, {at})", e.text.trim(), who(e));
+    }
+    if !fixes.is_empty() {
+        out += "\n";
     }
     let done: Vec<String> = events
         .iter()
@@ -205,7 +215,7 @@ pub fn report(outages: &[Outage]) -> String {
                     text.strip_prefix(SAYS).unwrap_or(&text).replace(":\n\n", ": ")
                 }
             };
-            Some(format!("{at}: {what}\n"))
+            Some(format!("- {at}: {what}\n"))
         })
         .collect();
     if !done.is_empty() {
@@ -233,7 +243,7 @@ pub fn test_ticket(by: &str, route: Route) -> NewTicket {
 /// The resolution of the test.
 pub fn test_resolution() -> String {
     format!(
-        "{REPORT}\n\nThis was a test. When a problem is over, this says how long it lasted and what fixed it."
+        "{REPORT}.\n\nThis was a test. When a problem is over, this says how long it lasted and what fixed it."
     )
 }
 
@@ -294,30 +304,31 @@ mod tests {
             event("acknowledged", Some("Dana"), "", json!({})),
             event("comment", Some("Dana"), "On my way", json!({})),
         ])]);
-        assert!(r.starts_with(REPORT), "{r}");
-        assert!(r.contains("Lasted: 42 minutes"), "{r}");
-        assert!(
-            r.contains("Nobody wrote down a fix. It may have recovered on its own."),
-            "{r}"
-        );
-        assert!(
-            r.contains("2:10 AM: Dana is on it.\n2:10 AM: Dana wrote: On my way"),
-            "{r}"
+        assert_eq!(
+            r,
+            format!(
+                "Report from Sentinel: {}.\n\n\
+                 It began 2:03 AM and was over 2:45 AM, after 42 minutes.\n\n\
+                 What fixed it: Nobody wrote down a fix. It may have recovered on its own.\n\n\
+                 What happened meanwhile:\n\
+                 - 2:10 AM: Dana is on it.\n\
+                 - 2:10 AM: Dana wrote: On my way",
+                title(&message::example().0)
+            )
         );
 
-        let fix = event(
-            "comment",
-            Some("Dana"),
-            "New power supply",
-            json!({"fixed": true}),
-        );
-        let r = report(&[outage(vec![]), outage(vec![fix])]);
+        let fix = |what: &str| event("comment", Some("Dana"), what, json!({"fixed": true}));
+        let r = report(&[outage(vec![]), outage(vec![fix("New power supply")])]);
         assert!(
-            r.contains("What fixed it:\nNew power supply (Dana, 2:10 AM)"),
+            r.ends_with("What fixed it: New power supply (Dana, 2:10 AM)"),
             "{r}"
         );
-        assert!(r.contains("It happened 2 times."), "{r}");
-        assert!(!r.contains("meanwhile"), "{r}");
+        assert!(r.contains("It happened 2 times.\nIt began"), "{r}");
+        let r = report(&[outage(vec![fix("New fuse"), fix("New cable")])]);
+        assert!(
+            r.ends_with("What fixed it:\n- New fuse (Dana, 2:10 AM)\n- New cable (Dana, 2:10 AM)"),
+            "{r}"
+        );
     }
 
     #[test]
