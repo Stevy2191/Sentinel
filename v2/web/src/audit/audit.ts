@@ -48,6 +48,7 @@ const OBJECTS: Record<string, string> = {
   alert_template: 'alert message',
   alert_channel: 'alert channel',
   webhook: 'webhook',
+  service_desk: 'service desk',
   user_media: 'media',
   user_access: 'access',
   help_article: 'Help article',

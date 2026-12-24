@@ -26,7 +26,9 @@ others.
 | --- | --- |
 | `organizations`, `departments`, `agents` | Lists for the settings page |
 | `open` | Opens a ticket, filed under one contact (`contact_email`) |
-| `get` | Reads it: status, who has it |
+| `get`, `read` | Reads it: status, who has it, how many comments; `read` also gives the resolution |
+| `comments` | The newest 100 comments as plain text, oldest first |
+| `check` | Gets an access token, to tell a lost sign-in from a bad ticket |
 | `comment` | Adds an internal comment |
 | `change` | Priority, assignee, resolution, open or closed; any mix in one request |
 | `opened_since` | Tickets with an exact subject opened in a time range |
@@ -45,14 +47,61 @@ others.
   from devices, so the module escapes everything and adds only line breaks
   and the link to the problem. Comments are sent as plain text.
 
+## The server side
+
+Code: `crates/sentinel-server/src/tickets/` (`mod.rs` the service and
+settings, `text.rs` what tickets say, `work.rs` the worker),
+`api/tickets.rs`, `crates/sentinel-store/src/tickets.rs`, migration 0055.
+User-facing: `v2/help/zoho-desk.md`.
+
+Settings need `settings.manage` and no limit to some sites (`alerts::may_manage`),
+because the desk hears of problems everywhere.
+
+**One ticket per problem.** `tickets::start` runs inside the transaction of
+the alert step or of the action `open_ticket`. It makes the `tickets` row
+(`new`), or takes the ticket of the same check from less than `reuse_hours`
+ago, and queues a job. Nothing is sent there.
+
+**The queue.** `ticket_jobs` holds `open`, `again` (it failed again) and
+`event`. The database trigger `queue_ticket_event` adds an event in the
+transaction that makes it. Events whose detail has the key `desk` came from
+the desk and are skipped; every event the worker writes must have it, or it
+would go round in circles. The worker does one job at a time, in order for
+each ticket. Pauses and the day after which it gives up are those of
+[webhooks](webhooks.md).
+
+**Opening once.** Before each try the row gets `tried_from`. After a lost
+answer or a 5xx, the next try waits 2 minutes and searches the department for
+the subject first, leaving out tickets that Sentinel knows.
+When Zoho refuses the person or category (422), it is tried without them.
+
+**When the problem is over** (`Round::over`): the ticket closes with a report
+unless its worst severity is at least `wait_from` and no comment has
+`fixed: true`. Then `waits` is set, and the fix closes it later. A resolution
+that does not start with `text::REPORT` is a person's and stays.
+
+**What comes back** is asked for, not sent: a webhook would need Sentinel to
+be reachable from the internet. Each minute the worker reads the open ticket
+it has not looked at for longest, if that was 5 minutes ago. That is at most
+some 3,000 requests a day, whatever the number of tickets. Reading tickets
+one by one is on purpose: Zoho's search by time of change leaves some out.
+Comments that start with `text::SAYS` are Sentinel's own.
+
+**In the timeline**, `ticket` events have `ticket`, `url` and `desk`, and
+`closed` (closed there) or `failed` (the text says why). Comments have
+`fixed`, and `desk` when they came from there.
+
+**A second desk** needs a value in the CHECK of `ticket_desks.kind`, a module
+in `sentinel-tickets`, and an enum where `work.rs` uses `ZohoDesk`.
+
 ## Tests
 
 `tests/zoho.rs` plays Zoho's servers locally. The request and field names come
 from Zoho's documentation; they have not been checked against a real desk yet.
 In particular check the scopes, `agents?departmentIds=` and that a contact is
-made from `contact` when none exists.
+made from `contact` when none exists, `plainText` in comments, and that the
+resolution can be written before the ticket closes.
 
-## Not here yet
-
-Settings and their page, the action step that opens a ticket, keeping the
-ticket up to date, and what comes back from the desk.
+`crates/sentinel-server/tests/tickets.rs` runs the whole way against the same
+kind of stand-in: routing, waiting for the fix, failing again, lost answers
+and changes made at the desk.

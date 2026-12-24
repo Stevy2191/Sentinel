@@ -227,6 +227,6 @@ export function channelState(c: Channel): ChannelState {
 /** What messages go through it: people's own media, and actions that post
  * to it. */
 export function usedFor(c: Channel, actions: Action[] = []): string {
-  const posts = actions.filter((a) => a.steps.some((s) => s.to.some((r) => r.kind === 'channel' && r.id === c.id))).map((a) => a.name)
+  const posts = actions.filter((a) => a.steps.some((s) => s.kind === 'send' && s.to.some((r) => r.kind === 'channel' && r.id === c.id))).map((a) => a.name)
   return [...(c.personal ? ['People who chose it'] : []), ...posts].join(', ')
 }

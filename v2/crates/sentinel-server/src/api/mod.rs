@@ -37,6 +37,7 @@ pub mod status;
 pub mod surveillance;
 pub mod system;
 pub mod tags;
+pub mod tickets;
 pub mod time_periods;
 pub mod tokens;
 pub mod tools;
@@ -250,6 +251,15 @@ pub struct AppState {
         alerts::log,
         alerts::log_csv,
         alerts::problem_alerts,
+        tickets::read,
+        tickets::connect,
+        tickets::save,
+        tickets::disconnect,
+        tickets::test,
+        tickets::organizations,
+        tickets::departments,
+        tickets::people,
+        problems::ticket,
         webhooks::list,
         webhooks::read,
         webhooks::create,
@@ -472,6 +482,18 @@ pub struct AppState {
         crate::alerts::ack::AckView,
         crate::alerts::ack::AckProblem,
         crate::alerts::EscalationView,
+        crate::tickets::Choice,
+        crate::tickets::Place,
+        crate::tickets::Routing,
+        crate::tickets::DeskSettings,
+        crate::tickets::DeskInput,
+        crate::tickets::DeskView,
+        crate::tickets::ConnectInput,
+        crate::tickets::TestInput,
+        crate::tickets::TestTicket,
+        crate::tickets::ProblemTicket,
+        crate::tickets::TicketState,
+        crate::alerts::actions::OpenTicket,
         crate::webhooks::WebhookInput,
         crate::webhooks::HeaderInput,
         crate::webhooks::WebhookView,
@@ -634,6 +656,7 @@ pub struct AppState {
         (name = "problems", description = "Problems across hosts: find them, follow them, work on them"),
         (name = "downtimes", description = "Scheduled downtime: checks go on, nobody is told"),
         (name = "alerts", description = "Who is told of a problem, how, and every message sent"),
+        (name = "ticketing", description = "Tickets at the service desk"),
         (name = "webhooks", description = "Problems and changes sent to other systems"),
         (name = "time-periods", description = "Named hours, such as business hours"),
         (name = "user-groups", description = "People alerts go to together"),
@@ -678,6 +701,7 @@ pub fn routes() -> Router<AppState> {
         .route("/overview", get(overview::read))
         .route("/surveillance", get(surveillance::read))
         .merge(alerts::routes())
+        .nest("/ticketing", tickets::routes())
         .merge(webhooks::routes())
         .nest("/problems", problems::routes())
         .nest("/help", help::routes())

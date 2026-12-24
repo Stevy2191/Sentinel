@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
 use super::World;
-use super::actions::{self, ActionError, ActionInput, ConditionKind, Ready, Step};
+use super::actions::{self, ActionError, ActionInput, ConditionKind, Ready};
 use crate::access::Scope;
 use crate::ingest::rfc3339;
 use crate::mail::Mailer;
@@ -50,7 +50,8 @@ pub struct ReplayEntry {
     pub at: String,
     /// Seconds after the problem opened.
     pub after_seconds: i64,
-    /// `problem`, `repeat`, `recovery`, or `wait` when nobody is told yet.
+    /// `problem`, `repeat`, `recovery`, `ticket` when one is opened, or
+    /// `wait` when nobody is told yet.
     pub kind: &'static str,
     /// The action's step, from 1.
     pub step: Option<usize>,
@@ -212,7 +213,7 @@ impl Run<'_> {
             .steps
             .iter()
             .enumerate()
-            .map(|(i, s)| (start + i64::from(s.send().after_minutes) * 60, i, 0, false))
+            .map(|(i, s)| (start + i64::from(s.after_minutes()) * 60, i, 0, false))
             .collect();
         while let Some(next) = due
             .iter()
@@ -221,10 +222,10 @@ impl Run<'_> {
             .map(|(i, _)| i)
         {
             let (at, i, done, said) = due.swap_remove(next);
-            let Some(s) = self.a.action.steps.get(i).map(Step::send) else {
+            let Some(s) = self.a.action.steps.get(i) else {
                 continue;
             };
-            let taken = self.acked_at.is_some_and(|t| t <= at) && !s.when_acknowledged;
+            let taken = self.acked_at.is_some_and(|t| t <= at) && !s.when_acknowledged();
             // Closed in the same second: it is over.
             if at > self.end || (at == self.end && self.p.closed_at.is_some()) || taken {
                 continue;
@@ -246,6 +247,10 @@ impl Run<'_> {
                 due.push((at + LOOK_AGAIN, i, done, said));
                 continue;
             }
+            let Some(s) = s.send() else {
+                self.put(at, "ticket", Some(i), &[], None);
+                continue;
+            };
             let (to, why) = w.reached(conn, s, self.p).await?;
             if to.is_empty() {
                 if done == 0 {

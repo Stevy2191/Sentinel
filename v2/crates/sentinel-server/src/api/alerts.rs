@@ -297,9 +297,10 @@ pub async fn channels(
         .map_err(ApiError::internal)
 }
 
-/// Actions name hosts, folders and people everywhere, so someone limited to
-/// some sites may not read or change them.
-fn may_manage(caller: &Caller) -> Result<(), ApiError> {
+/// Actions name hosts, folders and people everywhere, and webhooks and the
+/// service desk hear of problems everywhere, so someone limited to some sites
+/// may not read or change them.
+pub(super) fn may_manage(caller: &Caller) -> Result<(), ApiError> {
     caller.require(Permission::SettingsManage)?;
     if caller.access.scope.is_all() {
         Ok(())

@@ -65,7 +65,7 @@ export function ReplayDialog({ action, onClose }: { action: ActionInput; onClose
                     </span>
                   ) : (
                     <span className="break-words">
-                      {peopleText(e.people)}
+                      {e.kind === 'ticket' ? 'A ticket is opened, unless there is one' : peopleText(e.people)}
                       {e.kind === 'repeat' && <span className="text-muted"> · again</span>}
                     </span>
                   )}

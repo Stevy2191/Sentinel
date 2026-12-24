@@ -1,0 +1,20 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE tickets SET remote_id = $2, number = $3, url = coalesce($4, url), state = $5, status = $6,\n                assignee = coalesce($7, assignee), checked_at = now(), tried_from = NULL,\n                closed_at = CASE WHEN $5 = 'closed' THEN coalesce(closed_at, now()) END\n         WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "3ecd517410c1e1b55430398ebb0885a0f17c3296c67d7b8e499e55a2888d44f0"
+}
