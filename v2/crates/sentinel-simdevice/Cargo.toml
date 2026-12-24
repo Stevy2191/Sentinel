@@ -1,0 +1,20 @@
+[package]
+name = "sentinel-simdevice"
+description = "Sentinel 2: simulated SNMP devices for tests and load runs, and a recorder that scrubs real ones"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+async-snmp = { workspace = true, features = ["agent"] }
+bytes = "1"
+regex.workspace = true
+tokio = { workspace = true, features = ["io-util"] }
+tracing.workspace = true
+tracing-subscriber.workspace = true
+
+[lints]
+workspace = true

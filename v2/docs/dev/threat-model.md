@@ -261,7 +261,7 @@ spawning, probe input limits, audit chain.
 
 - Phase 3-4 (SNMP, network): SNMP communities and v3 keys sealed;
   trap/syslog listeners are unauthenticated UDP: rate limit and size cap.
-- Phase 5 (agents): mTLS, enrollment tokens, revoke, agent data untrusted.
+- Phase 5 (agents): signed reports with a key per agent, enrollment tokens, revoke, agent data untrusted.
 - Phase 8 (port actions): off by default, separate write credentials,
   fixed command templates, MFA step-up, kill switch, full audit.
 - Before production: our own security testing (phase 4 plan, J6); an outside

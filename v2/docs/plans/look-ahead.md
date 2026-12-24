@@ -41,8 +41,8 @@ handshake. Cloudflare, for example, can only pass it on as a header.
 
 **Suggested:** each agent has its own key and signs what it sends. That works
 directly and through any proxy, and revoking still takes effect at once. A
-separate port for agents with real mutual TLS can be an option. Decide in the
-phase 5 plan. Nothing in phases 2 and 3 depends on it.
+separate port for agents with real mutual TLS can be an option. The owner
+agreed to signed reports on 2026-12-24. Nothing in phases 2 and 3 depends on it.
 
 ### Traffic, traps and syslog in Docker (phases 6 and 7)
 
