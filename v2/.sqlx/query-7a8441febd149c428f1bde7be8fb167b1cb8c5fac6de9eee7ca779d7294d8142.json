@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO snmp_devices (host_id, credential_id)\n         SELECT h.id, c.id FROM hosts h, credentials c WHERE h.id = $1 AND c.id = $2\n         ON CONFLICT (host_id) DO UPDATE SET credential_id = EXCLUDED.credential_id, answered_at = now()",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "7a8441febd149c428f1bde7be8fb167b1cb8c5fac6de9eee7ca779d7294d8142"
+}

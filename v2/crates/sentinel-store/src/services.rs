@@ -10,6 +10,9 @@ use crate::StoreError;
 /// The unique index behind "this host already has a service by that name".
 pub const NAME_TAKEN: &str = "services_host_name";
 
+/// The unique index that keeps "SNMP answers" to one per host.
+pub const ANSWERS_TAKEN: &str = "services_snmp_answers";
+
 /// A service row.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Service {
@@ -328,6 +331,39 @@ pub struct SweepService {
     pub push_last_at: Option<i64>,
 }
 
+/// A check that may have gone quiet.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Quiet {
+    /// Host.
+    pub host_id: i64,
+    /// Service; `""` for a host check that reports in (`agent`).
+    pub service: String,
+    /// Probe kind; `None` for a host check.
+    pub kind: Option<String>,
+    /// The last result (Unix seconds).
+    pub last_check: i64,
+}
+
+/// Checks on enabled hosts with no result since `before`, and every push
+/// check, which has its own times. Paused and disabled ones are left out.
+pub async fn quiet(conn: &mut PgConnection, before: i64) -> Result<Vec<Quiet>, StoreError> {
+    Ok(sqlx::query_as!(
+        Quiet,
+        r#"SELECT cs.host_id, cs.service, s.kind AS "kind?",
+                  extract(epoch FROM cs.last_check)::BIGINT AS "last_check!"
+           FROM check_status cs
+           JOIN hosts h ON h.id = cs.host_id AND h.state = 'enabled'
+           LEFT JOIN services s ON s.host_id = cs.host_id AND s.name = cs.service AND s.state = 'enabled'
+           WHERE cs.last_check IS NOT NULL
+             AND CASE WHEN cs.service = '' THEN h.check_mode = 'agent' ELSE s.id IS NOT NULL END
+             AND (s.kind = 'push' OR cs.last_check <= to_timestamp($1::BIGINT))
+           ORDER BY cs.host_id, cs.service"#,
+        before
+    )
+    .fetch_all(&mut *conn)
+    .await?)
+}
+
 /// The enabled services on enabled hosts, for the stale sweep.
 pub async fn sweep(conn: &mut PgConnection) -> Result<Vec<SweepService>, StoreError> {
     Ok(sqlx::query!(
@@ -392,6 +428,8 @@ pub struct LastResult {
     pub ago_ms: i64,
     /// The last result was a failure that is not confirmed yet (soft).
     pub retrying: bool,
+    /// It is read over SNMP, with others of the host.
+    pub snmp: bool,
 }
 
 /// The last result of each check on these hosts. Checks with no result yet
@@ -401,7 +439,8 @@ pub async fn last_results(conn: &mut PgConnection, host_ids: &[i64]) -> Result<V
         LastResult,
         r#"SELECT c.host_id AS "host_id!", s.id AS "service_id?",
                   (extract(epoch FROM clock_timestamp() - c.last_check) * 1000)::BIGINT AS "ago_ms!",
-                  (c.state_type = 'soft' AND c.state NOT IN ('OK', 'UP')) AS "retrying!"
+                  (c.state_type = 'soft' AND c.state NOT IN ('OK', 'UP')) AS "retrying!",
+                  coalesce(s.kind = 'snmp', false) AS "snmp!"
            FROM check_status c
            LEFT JOIN services s ON s.host_id = c.host_id AND s.name = c.service
            WHERE c.host_id = ANY($1) AND c.last_check IS NOT NULL

@@ -11,6 +11,7 @@ pub mod config;
 pub mod credentials;
 pub mod csv;
 pub mod dependencies;
+pub mod devices;
 pub mod downtime;
 pub mod folders;
 pub mod health;

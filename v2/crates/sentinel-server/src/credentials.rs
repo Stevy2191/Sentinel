@@ -293,10 +293,14 @@ fn context(id: i64) -> String {
 
 /// The secrets of a credential.
 pub(crate) fn unseal(keys: &KeyRing, c: &Credential) -> Result<Object, SecretsError> {
-    let Some(sealed) = &c.secrets else {
+    open(keys, c.id, c.secrets.as_deref())
+}
+
+fn open(keys: &KeyRing, id: i64, sealed: Option<&[u8]>) -> Result<Object, SecretsError> {
+    let Some(sealed) = sealed else {
         return Ok(Object::new());
     };
-    let plain = keys.open(&context(c.id), sealed)?;
+    let plain = keys.open(&context(id), sealed)?;
     serde_json::from_slice(&plain).map_err(|_| SecretsError::Open("not a credential"))
 }
 
@@ -334,6 +338,12 @@ pub(crate) fn login(kind: &str, settings: &Value, secrets: &Object) -> Result<Lo
         }
         _ => Err(unknown("kind")),
     }
+}
+
+/// [`login`] from what is saved.
+pub(crate) fn login_of(keys: &KeyRing, c: &store::Sealed) -> Result<Login, SnmpError> {
+    let secrets = open(keys, c.id, c.secrets.as_deref()).map_err(|e| SnmpError::Setup(e.to_string()))?;
+    login(&c.kind, &c.settings, &secrets)
 }
 
 /// A sign-in to try on a host, and where to.

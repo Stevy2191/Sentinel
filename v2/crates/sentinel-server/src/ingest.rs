@@ -152,6 +152,7 @@ pub struct Full;
 
 enum Msg {
     Result(Box<CheckResult>),
+    Together(Vec<CheckResult>),
     Flush(oneshot::Sender<()>),
 }
 
@@ -229,6 +230,19 @@ impl Ingest {
             .await
             .map_err(|_| Full)?;
         self.shared.counters.accepted.fetch_add(1, Ordering::Relaxed);
+        Ok(())
+    }
+
+    /// Hands over what was found in one go, waiting while the channel is
+    /// full. The results of one host that follow each other are judged in
+    /// one transaction.
+    pub async fn submit_all(&self, results: Vec<CheckResult>) -> Result<(), Full> {
+        if results.is_empty() {
+            return Ok(());
+        }
+        let n = results.len() as u64;
+        self.tx.send(Msg::Together(results)).await.map_err(|_| Full)?;
+        self.shared.counters.accepted.fetch_add(n, Ordering::Relaxed);
         Ok(())
     }
 
@@ -325,29 +339,68 @@ impl Judge {
         store: &Store,
         r: &CheckResult,
     ) -> Result<Result<Vec<String>, Skipped>, StoreError> {
+        let one = self.results(store, std::slice::from_ref(r)).await?;
+        Ok(one.into_iter().next().unwrap_or(Err(Skipped::NoHost)))
+    }
+
+    /// Judges results of one host in one transaction, in their order. Who
+    /// is told is settled once, after all of them.
+    pub async fn results(
+        &mut self,
+        store: &Store,
+        results: &[CheckResult],
+    ) -> Result<Vec<Result<Vec<String>, Skipped>>, StoreError> {
+        let Some(first) = results.first() else {
+            return Ok(Vec::new());
+        };
         let mut tx = store.pool().begin().await?;
-        let Some(host) = hosts::get(&mut tx, r.host_id, true).await? else {
-            return Ok(Err(Skipped::NoHost));
+        let all = |why: fn() -> Skipped| Ok(results.iter().map(|_| Err(why())).collect());
+        let Some(host) = hosts::get(&mut tx, first.host_id, true).await? else {
+            return all(|| Skipped::NoHost);
         };
         if host.state != "enabled" {
-            return Ok(Err(Skipped::NotEnabled));
+            return all(|| Skipped::NotEnabled);
         }
+        let mut out = Vec::with_capacity(results.len());
+        let mut judged = false;
+        for r in results {
+            let one = if r.host_id == first.host_id {
+                self.one(&mut tx, &host, r).await?
+            } else {
+                Err(Skipped::Mismatch)
+            };
+            judged |= one.is_ok();
+            out.push(one);
+        }
+        if judged {
+            telling::settle(&mut tx, Some(first.host_id), first.at).await?;
+        }
+        tx.commit().await?;
+        Ok(out)
+    }
+
+    async fn one(
+        &mut self,
+        tx: &mut PgConnection,
+        host: &hosts::Host,
+        r: &CheckResult,
+    ) -> Result<Result<Vec<String>, Skipped>, StoreError> {
         // A check that was still running when the host check was taken away.
         if r.service.is_empty() && host.check_mode == "none" {
             return Ok(Err(Skipped::NoHostCheck));
         }
-        let mut cfg = self.config(&mut tx, r.host_id).await?;
+        let mut cfg = self.config(&mut *tx, r.host_id).await?;
         if r.passive {
             cfg.max_attempts = 1;
         }
         let events = match (r.verdict, r.service.is_empty()) {
             (Verdict::Host(s), true) => {
-                let (s, output) = parents::judged(&mut tx, r.host_id, s, r.output.clone()).await?;
-                judge(&mut tx, &cfg, r.host_id, "", Input::new(ts(r.at), s, output)).await?
+                let (s, output) = parents::judged(&mut *tx, r.host_id, s, r.output.clone()).await?;
+                judge(&mut *tx, &cfg, r.host_id, "", Input::new(ts(r.at), s, output)).await?
             }
             (Verdict::Service(s), false) => {
                 judge(
-                    &mut tx,
+                    &mut *tx,
                     &cfg,
                     r.host_id,
                     &r.service,
@@ -357,7 +410,6 @@ impl Judge {
             }
             _ => return Ok(Err(Skipped::Mismatch)),
         };
-        tx.commit().await?;
         Ok(Ok(events))
     }
 
@@ -373,7 +425,20 @@ impl Judge {
     /// judged stale.
     pub async fn sweep_stale(&mut self, store: &Store, now: i64) -> Result<usize, StoreError> {
         let mut conn = store.pool().acquire().await?;
-        let rows = problems::all_status(&mut conn).await?;
+        // The shortest time after which any check here can count as quiet.
+        let eval = self.evaluator(&mut conn).await?;
+        let limit =
+            |interval: u32| i64::from(interval) * i64::from(Config::default().stale_after_intervals.max(1));
+        let shortest = eval
+            .hosts()
+            .filter_map(|h| eval.value(h, "check.interval_seconds")?.as_u64())
+            .min()
+            .and_then(|n| u32::try_from(n).ok())
+            .unwrap_or(1);
+        let rows = services::quiet(&mut conn, now - limit(shortest)).await?;
+        if rows.is_empty() {
+            return Ok(0);
+        }
         let enabled: HashMap<(i64, String), services::SweepService> = services::sweep(&mut conn)
             .await?
             .into_iter()
@@ -381,7 +446,20 @@ impl Judge {
             .collect();
         drop(conn);
         let mut n = 0;
-        for (host_id, service, _) in rows {
+        for q in rows {
+            let (host_id, service) = (q.host_id, q.service);
+            // Most have a longer interval than the shortest one: no need to
+            // look closer.
+            if q.kind.as_deref() != Some("push") {
+                let every = eval
+                    .value(host_id, "check.interval_seconds")
+                    .and_then(|v| v.as_u64())
+                    .and_then(|n| u32::try_from(n).ok())
+                    .unwrap_or(1);
+                if now - q.last_check < limit(every) {
+                    continue;
+                }
+            }
             let svc = if service.is_empty() {
                 None
             } else {
@@ -437,6 +515,9 @@ impl Judge {
                     }
                 }
             };
+            if judged {
+                telling::settle(&mut tx, Some(host_id), now).await?;
+            }
             tx.commit().await?;
             n += usize::from(judged);
         }
@@ -528,7 +609,8 @@ where
         held: p.held,
     });
     let at = input.at.0;
-    // Problems open quietly; telling::settle below decides who hears of them.
+    // Problems open quietly; the caller has telling::settle decide who hears
+    // of them.
     input.suppressed = true;
     let outcome = step(cfg, &status, input);
     let after = outcome.status.problem;
@@ -581,7 +663,6 @@ where
         },
     )
     .await?;
-    telling::settle(tx, Some(host_id), at).await?;
     Ok(told)
 }
 
@@ -616,9 +697,19 @@ impl Worker {
             };
             match tokio::time::timeout(wait, rx.recv()).await {
                 Ok(Some(Msg::Result(r))) => {
-                    self.take(&r).await;
+                    self.take(std::slice::from_ref(&*r)).await;
                     if self.buffer.len() >= self.config.batch_rows {
                         self.write().await;
+                    }
+                }
+                Ok(Some(Msg::Together(all))) => {
+                    // Mostly one host; an agent of another kind of system
+                    // may report on many.
+                    for of_host in all.chunk_by(|a, b| a.host_id == b.host_id) {
+                        self.take(of_host).await;
+                        if self.buffer.len() >= self.config.batch_rows {
+                            self.write().await;
+                        }
                     }
                 }
                 Ok(Some(Msg::Flush(done))) => {
@@ -639,18 +730,32 @@ impl Worker {
         tracing::warn!(error = %e, "{what}");
     }
 
-    async fn take(&mut self, r: &CheckResult) {
-        match self.judge.result(&self.store, r).await {
-            Ok(Ok(_)) => {
-                self.shared.counters.judged.fetch_add(1, Ordering::Relaxed);
-            }
-            Ok(Err(Skipped::NotEnabled)) => return,
-            Ok(Err(why)) => {
-                tracing::debug!(host_id = r.host_id, ?why, "check result skipped");
+    async fn take(&mut self, results: &[CheckResult]) {
+        let judged = match self.judge.results(&self.store, results).await {
+            Ok(j) => j,
+            Err(e) => {
+                self.error("judging check results failed", &e);
+                // What was measured is still true.
+                for r in results {
+                    self.keep(r).await;
+                }
                 return;
             }
-            Err(e) => self.error("judging a check result failed", &e),
+        };
+        for (r, judged) in results.iter().zip(judged) {
+            match judged {
+                Ok(_) => {
+                    self.shared.counters.judged.fetch_add(1, Ordering::Relaxed);
+                    self.keep(r).await;
+                }
+                Err(Skipped::NotEnabled) => {}
+                Err(why) => tracing::debug!(host_id = r.host_id, ?why, "check result skipped"),
+            }
         }
+    }
+
+    /// Buffers what a result measured.
+    async fn keep(&mut self, r: &CheckResult) {
         for m in &r.values {
             let key = (r.host_id, r.service.clone(), m.metric.clone(), m.instance.clone());
             let id = match self.series.get(&key) {

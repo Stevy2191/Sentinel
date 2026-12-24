@@ -10,12 +10,13 @@ User-facing: `help/check-scheduling.md`.
 
 | Piece | What |
 | --- | --- |
-| `services` table | One row per service: `host_id`, `name` (unique per host, any case), `kind` (`icmp`, `tcp`, `http`, `tls`, `dns`, `domain`, `push`, `self`: a part of Sentinel, see [self-monitoring.md](self-monitoring.md)), `params` JSONB (probe settings), `state` like hosts. The host's own check is `hosts.check_mode`, not a row. Results, state and problems are keyed by the service *name*; the service API moves them on rename (`services.md`) |
+| `services` table | One row per service: `host_id`, `name` (unique per host, any case), `kind` (`icmp`, `tcp`, `http`, `tls`, `dns`, `domain`, `push`, `snmp`, `self`: a part of Sentinel, see [self-monitoring.md](self-monitoring.md)), `params` JSONB (probe settings), `state` like hosts. The host's own check is `hosts.check_mode`, not a row. Results, state and problems are keyed by the service *name*; the service API moves them on rename (`services.md`) |
 | `services::schedule` | Enabled hosts' own checks and enabled services on enabled hosts, with the target (address or DNS name per `check_target`) |
 | `specs` | Turns rows into `CheckSpec`s with `check.interval_seconds`, `check.retry_interval_seconds`, `check.max_attempts` resolved by `rules::Evaluator` (host > rule > folder > default). `agent`/`none` host checks and `push` services are skipped |
 | `Plan` | Pure timing (ms since start): a min-heap of due times with lazy deletion. Unit-tested |
 | `Scheduler` | The task: reloads every 5 s (`reload_every`), wakes at the next due time, spawns each run, and gets `Done` back |
 | `Probe` / `Probes` | `fn run(&self, &CheckSpec, timeout) -> ProbeFuture`. D5 to D7 register ICMP, TCP, HTTP, TLS, DNS and domain probes in `main.rs`. A kind with no probe is skipped and counted (`no_probe`) |
+| `Collector` | Reads a device once for all its `snmp` checks (`CheckId::Device`), and hands over many results together ([devices.md](devices.md)) |
 
 ## Timing rules (#25)
 
@@ -48,7 +49,7 @@ User-facing: `help/check-scheduling.md`.
 
 ## Limits and timeouts
 
-Semaphores per pool: ICMP, TCP, HTTP (+TLS), DNS (+domain), sized by the
+Semaphores per pool: ICMP, TCP, HTTP (+TLS), DNS (+domain), SNMP (devices), sized by the
 `scheduler.concurrency_*` settings, re-read at each reload (lowering takes
 effect as permits come back). A run gets `min(interval, 60 s)`; the
 scheduler's timeout makes it CRITICAL (DOWN for host checks). Probes get

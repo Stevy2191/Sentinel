@@ -60,6 +60,7 @@ stop pings from running:
 | `scheduler.concurrency_tcp` | 128 | TCP ports |
 | `scheduler.concurrency_http` | 128 | Websites and certificates |
 | `scheduler.concurrency_dns` | 32 | DNS and domain expiry |
+| `scheduler.concurrency_snmp` | 64 | Network devices read over SNMP |
 
 Raise a limit if **System health** shows the poll lag growing (checks
 starting later than they are due). Lower one if a firewall or a small DNS
