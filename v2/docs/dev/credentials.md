@@ -88,8 +88,32 @@ sites gets only what can be used there. The choice is saved as any setting:
 same on `/hosts/{id}`, or in a rule of the set `access.snmp`. `snmp.port` is
 in that set too.
 
-Trying one on a device (`POST /credentials/test`) comes with B2, which also
-fills `last_worked` and `last_failed`; new secrets clear both.
+## Trying one
+
+`POST /credentials/test` reads the name and description of a host's device:
+
+```json
+{"host_id": 7, "credential_id": 3}
+{"host_id": 7, "credential": {"name": "", "kind": "snmp_v2c", "community": "...", "folders": [1]}}
+{"host_id": 7, "credential_id": 3, "credential": {"...": "as in PUT, secrets left out are the saved ones"}}
+```
+
+It answers 200 whether it worked or not:
+
+```json
+{"ok": true, "message": "core-sw-01 accepts it.", "address": "10.20.0.1:161", "time_ms": 12.4,
+ "name": "core-sw-01", "description": "EdgeSwitch 48-Port 500W, 1.9.3"}
+```
+
+With `ok: false`, `message` says what is wrong and the last three are null. The
+address and `snmp.port` are the host's, never from the request, and the host
+must be in one of the credential's places (422 on `host_id` otherwise). A
+`credential` in the request asks for a recent second step, as saving it would:
+its places say where a saved secret goes. It needs no name.
+
+Only a try of a saved credential as it is, and every poll, fill `last_worked`
+and `last_failed` (`store::worked`, `store::failed`). New secrets clear both.
+Tries are in the audit log as `credential.test`.
 
 ## Deleting
 

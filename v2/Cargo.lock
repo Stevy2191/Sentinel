@@ -3403,6 +3403,8 @@ dependencies = [
  "sentinel-nagios",
  "sentinel-notify",
  "sentinel-probes",
+ "sentinel-simdevice",
+ "sentinel-snmp",
  "sentinel-state",
  "sentinel-store",
  "sentinel-tickets",
@@ -3438,6 +3440,18 @@ dependencies = [
  "tokio",
  "tracing",
  "tracing-subscriber",
+]
+
+[[package]]
+name = "sentinel-snmp"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "async-snmp",
+ "sentinel-simdevice",
+ "thiserror 2.0.21",
+ "tokio",
+ "tracing",
 ]
 
 [[package]]

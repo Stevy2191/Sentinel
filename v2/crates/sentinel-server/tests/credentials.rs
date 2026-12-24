@@ -58,6 +58,7 @@ impl Client {
             checks: None,
             push,
             live: sentinel_server::live::Live::default(),
+            snmp: sentinel_snmp::Snmp::default(),
         };
         let pw = SecretString::from(PASSWORD);
         state
@@ -499,5 +500,99 @@ async fn versions_keep_credentials_by_name() -> Result<()> {
         json!(["auth_password", "privacy_password"])
     );
     assert_eq!(all[1]["id"], json!(newer));
+    Ok(db.drop_db().await?)
+}
+
+/// A try goes where the credential may be used, and says what is wrong.
+#[tokio::test]
+async fn a_credential_is_tried_on_a_device() -> Result<()> {
+    use sentinel_simdevice::{Access, Device, serve};
+    const TEST: &str = "/api/v2/credentials/test";
+    let Some(db) = TestDb::migrated().await? else {
+        return Ok(());
+    };
+    let mut c = Client::new(&db).await?;
+    let sim = Device::from_text(include_str!(
+        "../../sentinel-simdevice/devices/edgeswitch.snmprec"
+    ))?;
+    let sim = serve("127.0.0.1:0".parse()?, sim, Access::community("site-ro")).await?;
+    let hq = folder(&mut c, "HQ", 1).await?;
+    let annex = folder(&mut c, "Annex", 1).await?;
+    let sw = host(&mut c, "core-sw-01", hq).await?;
+    sqlx::query("UPDATE hosts SET address = '127.0.0.1' WHERE id = $1")
+        .bind(sw)
+        .execute(db.store.pool())
+        .await?;
+    let port = json!({"value": sim.addr.port()});
+    c.ok(
+        "PUT",
+        &format!("/api/v2/hosts/{sw}/settings/snmp.port"),
+        Some(port),
+    )
+    .await?;
+
+    let new = |community: &str, folder: i64| json!({"name": "", "kind": "snmp_v2c", "community": community, "folders": [folder]});
+    let body = json!({"host_id": sw, "credential": new("site-ro", hq)});
+    let r = c.ok("POST", TEST, Some(body)).await?;
+    assert_eq!(r["ok"], true, "{r}");
+    assert_eq!(r["name"], "sim-edgeswitch");
+    assert_eq!(r["message"], "core-sw-01 accepts it.");
+    assert!(r["time_ms"].as_f64().is_some_and(|t| t > 0.0));
+
+    // Not to a host elsewhere, and nothing is asked there.
+    let asked = sim.device.requests();
+    let body = json!({"host_id": sw, "credential": new("site-ro", annex)});
+    let r = c.send("POST", TEST, Some(body)).await?;
+    assert!(r.body["error"]["fields"]["host_id"].is_string(), "{}", r.body);
+    assert_eq!(sim.device.requests(), asked);
+
+    // A saved one remembers how it went; a change of it uses what is saved.
+    let mut saved = new("wrong", hq);
+    saved["name"] = json!("site");
+    let one = id(&c.ok("POST", URL, Some(saved)).await?);
+    let r = c
+        .ok("POST", TEST, Some(json!({"host_id": sw, "credential_id": one})))
+        .await?;
+    assert_eq!((&r["ok"], &r["name"]), (&json!(false), &Value::Null));
+    let said = r["message"].as_str().unwrap_or_default().to_owned();
+    assert!(said.starts_with("No answer."), "{said}");
+    let view = c.ok("GET", &format!("{URL}/{one}"), None).await?;
+    assert_eq!(view["last_failed"]["error"], said);
+    assert_eq!(view["last_failed"]["host"]["name"], "core-sw-01");
+    let mut fixed = new("site-ro", hq);
+    fixed["name"] = json!("site");
+    c.ok("PUT", &format!("{URL}/{one}"), Some(fixed.clone())).await?;
+    fixed.as_object_mut().expect("object").remove("community");
+    let body = json!({"host_id": sw, "credential_id": one, "credential": fixed});
+    assert_eq!(c.ok("POST", TEST, Some(body)).await?["ok"], true);
+    let saved = json!({"host_id": sw, "credential_id": one});
+    assert_eq!(c.ok("POST", TEST, Some(saved.clone())).await?["ok"], true);
+    let view = c.ok("GET", &format!("{URL}/{one}"), None).await?;
+    assert_eq!(view["last_worked"]["host"]["name"], "core-sw-01");
+
+    let logged: Vec<(String, String)> = sqlx::query_as(
+        "SELECT outcome, detail::TEXT FROM audit_log WHERE action = 'credential.test' ORDER BY id",
+    )
+    .fetch_all(db.store.pool())
+    .await?;
+    assert_eq!(logged.len(), 4);
+    assert!(logged.iter().all(|(_, d)| !d.contains("site-ro")));
+
+    // One that is typed in asks for a fresh second step, a saved one does
+    // not; and it is not for everyone.
+    sqlx::query("UPDATE sessions SET mfa_at = now() - INTERVAL '1 hour'")
+        .execute(db.store.pool())
+        .await?;
+    let typed = json!({"host_id": sw, "credential": new("site-ro", hq)});
+    let r = c.send("POST", TEST, Some(typed)).await?;
+    assert_eq!(r.body["error"]["code"], "mfa_step_up_required");
+    assert_eq!(c.ok("POST", TEST, Some(saved.clone())).await?["ok"], true);
+    sqlx::query("UPDATE user_roles SET role_id = (SELECT id FROM roles WHERE name = 'Viewer')")
+        .execute(db.store.pool())
+        .await?;
+    assert_eq!(
+        c.send("POST", TEST, Some(saved)).await?.status,
+        StatusCode::FORBIDDEN
+    );
     Ok(db.drop_db().await?)
 }

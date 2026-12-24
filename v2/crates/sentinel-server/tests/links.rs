@@ -80,6 +80,7 @@ async fn setup(db: &TestDb, external_url: bool) -> Result<(AppState, Outbox)> {
         checks: None,
         push: sentinel_server::push::PushIntake::default(),
         live: sentinel_server::live::Live::default(),
+        snmp: sentinel_snmp::Snmp::default(),
     };
     Ok((state, outbox))
 }

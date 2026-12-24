@@ -15,6 +15,7 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use jiff::Timestamp;
+use sentinel_snmp::{Auth, Login, Privacy, SnmpError};
 use sentinel_store::audit::{self, Actor, Change, ChangeAction, Origin};
 use sentinel_store::credentials::{self as store, Credential, Fields};
 use sentinel_store::{Store, StoreError, folders, host_groups, hosts};
@@ -297,6 +298,136 @@ pub(crate) fn unseal(keys: &KeyRing, c: &Credential) -> Result<Object, SecretsEr
     };
     let plain = keys.open(&context(c.id), sealed)?;
     serde_json::from_slice(&plain).map_err(|_| SecretsError::Open("not a credential"))
+}
+
+/// A sign-in for the SNMP reader.
+pub(crate) fn login(kind: &str, settings: &Value, secrets: &Object) -> Result<Login, SnmpError> {
+    let secret = |key: &str| secrets.get(key).and_then(Value::as_str).unwrap_or_default();
+    let shown = |key: &str| settings.get(key).and_then(Value::as_str).unwrap_or_default();
+    let unknown = |what: &str| SnmpError::Setup(format!("unknown {what}"));
+    match kind {
+        "snmp_v1" => Ok(Login::v1(secret("community"))),
+        "snmp_v2c" => Ok(Login::v2c(secret("community"))),
+        "snmp_v3" => {
+            let auth = match shown("auth") {
+                "sha1" => Auth::Sha1,
+                "sha224" => Auth::Sha224,
+                "sha256" => Auth::Sha256,
+                "sha384" => Auth::Sha384,
+                "sha512" => Auth::Sha512,
+                _ => return Err(unknown("authentication")),
+            };
+            let privacy = match shown("privacy") {
+                "none" => None,
+                "aes128" => Some(Privacy::Aes128),
+                "aes192" => Some(Privacy::Aes192),
+                "aes256" => Some(Privacy::Aes256),
+                "aes192c" => Some(Privacy::Aes192Cisco),
+                "aes256c" => Some(Privacy::Aes256Cisco),
+                _ => return Err(unknown("privacy")),
+            };
+            Login::v3(
+                shown("user"),
+                (auth, secret("auth_password")),
+                privacy.map(|p| (p, secret("privacy_password"))),
+            )
+        }
+        _ => Err(unknown("kind")),
+    }
+}
+
+/// A sign-in to try on a host, and where to.
+pub struct Trial {
+    /// Ready to use.
+    pub login: Login,
+    /// The address or DNS name of the host, never one from the request.
+    pub to: String,
+    /// The host's SNMP port.
+    pub port: u16,
+    /// Its name.
+    pub name: String,
+}
+
+/// Gets a try ready: a saved credential, or one that is being typed in
+/// (`input`, whose missing secrets come from the saved one). Like a poll,
+/// it goes only where the credential may be used.
+pub async fn trial(
+    conn: &mut PgConnection,
+    settings: &Settings,
+    host: i64,
+    id: Option<i64>,
+    input: Option<&CredentialInput>,
+) -> Result<Trial, CredentialError> {
+    let to = hosts::get(conn, host, false)
+        .await?
+        .ok_or_else(|| wrong("host_id", "The host was not found."))?;
+    let eval = Evaluator::load(conn).await?;
+    let saved = match id {
+        Some(id) => Some(find(conn, id).await?),
+        None => None,
+    };
+    let secrets = match &saved {
+        Some(c) => unseal(settings.keys(), c),
+        None => Ok(Object::new()),
+    };
+    let (credential, login) = match (input, saved) {
+        (Some(input), _) => {
+            // It needs no name yet.
+            let named = CredentialInput {
+                name: "test".to_owned(),
+                ..input.clone()
+            };
+            // Unreadable ones (another key) have to be entered again anyway.
+            let c = check(&named, &secrets.unwrap_or_default())?;
+            let login = login(&input.kind, &c.settings, &c.secrets);
+            (
+                Credential {
+                    id: 0,
+                    name: input.name.trim().to_owned(),
+                    kind: input.kind.clone(),
+                    settings: c.settings,
+                    secrets: None,
+                    folders: c.folders,
+                    host_groups: c.host_groups,
+                    last_worked_at: None,
+                    last_worked_host: None,
+                    last_failed_at: None,
+                    last_failed_host: None,
+                    last_error: None,
+                },
+                login,
+            )
+        }
+        (None, Some(c)) => {
+            let login = login(&c.kind, &c.settings, &secrets?);
+            (c, login)
+        }
+        (None, None) => return Err(wrong("credential_id", "Choose a credential.")),
+    };
+    let places = Places::of(std::slice::from_ref(&credential));
+    if !eval.facts(host).is_some_and(|f| places.allows(credential.id, f)) {
+        return Err(wrong(
+            "host_id",
+            &format!(
+                "The credential is not meant for {}. Add a place it is in.",
+                to.name
+            ),
+        ));
+    }
+    Ok(Trial {
+        login: login.map_err(|e| CredentialError::NotNow(e.to_string()))?,
+        port: eval
+            .value(host, "snmp.port")
+            .and_then(|v| v.as_u64())
+            .and_then(|p| u16::try_from(p).ok())
+            .unwrap_or(161),
+        to: to
+            .address
+            .map(|a| a.addr().to_string())
+            .or(to.dns_name)
+            .ok_or_else(|| CredentialError::NotNow("The host has no address or DNS name.".to_owned()))?,
+        name: to.name,
+    })
 }
 
 fn is_snmp(kind: &str) -> bool {
