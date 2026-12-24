@@ -256,6 +256,23 @@ pub async fn resolved(conn: &mut PgConnection) -> Result<HashMap<(i64, i64), i64
     Ok(out)
 }
 
+/// Every host's choice in a built-in tag group, by name. Hosts without one
+/// are left out.
+pub async fn by_built_in(conn: &mut PgConnection, group: &str) -> Result<HashMap<i64, String>, TagError> {
+    let snap = Snapshot::load(conn, None).await?;
+    let Some(g) = snap.groups.iter().find(|g| g.built_in.as_deref() == Some(group)) else {
+        return Ok(HashMap::new());
+    };
+    Ok(hosts::list(conn)
+        .await?
+        .into_iter()
+        .filter_map(|h| {
+            let (choice, _) = snap.resolve(h.id, h.folder_id, g)?;
+            Some((h.id, snap.choice(choice)?.name.clone()))
+        })
+        .collect())
+}
+
 /// The hosts that have one of these choices in every tag group the choices
 /// are from: "server or hypervisor, and critical". An unknown choice matches
 /// nothing.

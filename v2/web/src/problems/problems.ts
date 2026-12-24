@@ -32,6 +32,14 @@ export interface Problem {
   fired_7d: number
   acknowledged: { at: string; by: string; sticky: boolean; stops_escalation: boolean; after_seconds: number } | null
   suppressed_until: string | null
+  /** The planned work its host or service is in now. */
+  downtime: { id: number; until: string } | null
+  /** What causes it; nobody is told about a symptom. */
+  root: { id: number; host: { id: number; name: string } } | null
+  /** Open problems this one causes. */
+  symptoms: number
+  /** Hosts that cannot be reached because of it. */
+  hosts_cut_off: number
   ticket: { number: string; url: string | null } | null
   comments: number
   /** Its trigger allows closing it by hand. */
@@ -60,6 +68,9 @@ export type ProblemFilter = (typeof PROBLEM_FILTERS)[number]
 export function fullTitle(p: Pick<Problem, 'service' | 'trigger'>, host: string): string {
   return p.trigger || p.service ? `${host}: ${problemTitle(p)}` : `${host} is down`
 }
+
+/** What else a problem explains; only when it does. */
+export const causes = (p: Pick<Problem, 'symptoms' | 'hosts_cut_off'>) => `root cause of ${(p.symptoms + p.hosts_cut_off).toLocaleString('en-US')} more`
 
 /** The API's query for what the page shows. In the address, `state` is empty
  * (open), `recent` (the last 24 hours) or `closed`; `acked=no` leaves out

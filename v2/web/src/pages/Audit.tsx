@@ -38,7 +38,8 @@ export function Audit() {
           else next.delete(key)
           return next
         },
-        { replace: true },
+        // At once: a search typed meanwhile would undo the filter.
+        { replace: true, flushSync: true },
       ),
     [setParams],
   )

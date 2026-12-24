@@ -2,7 +2,7 @@ import { expect, test } from './test'
 
 test('search opens with "/" and goes to hosts, services, folders, pages and help', async ({ page }) => {
   await page.goto('/')
-  await expect(page.getByRole('heading', { name: 'Overview', level: 1 })).toBeVisible()
+  await expect(page.getByRole('heading', { name: /not up/, level: 1 })).toBeVisible()
   await page.keyboard.press('/')
   const box = page.getByRole('combobox', { name: 'Search for' })
   const option = page.getByRole('option')
@@ -39,22 +39,40 @@ test('search opens with "/" and goes to hosts, services, folders, pages and help
 })
 
 test('the overview shows what is wrong and leads there', async ({ page }) => {
+  await page.setViewportSize({ width: 1200, height: 750 })
   await page.goto('/')
-  await expect(page.getByText(/hosts? (is|are) not up, and \d+ services? (is|are) in trouble\./)).toBeVisible()
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText(/hosts? (is|are) not up, \d+ services? (is|are) in trouble$/)
   // The demo has one user: two of three steps are done.
   const start = page.getByRole('region', { name: 'Getting started' })
   await expect(start).toContainText('of 3 done')
-  await expect(page.getByRole('list', { name: 'Services in trouble' }).getByRole('listitem').first()).toContainText('CRIT')
-  await page.getByRole('list', { name: 'Hosts that are not up' }).getByRole('link', { name: 'annex-dist-01' }).click()
-  await expect(page.getByRole('heading', { name: 'annex-dist-01', level: 1 })).toBeVisible()
+  const active = page.getByRole('region', { name: 'Active problems' })
+  await expect(active.getByRole('listitem').first()).toContainText('Disaster')
+  // Acknowledged: somebody is on it.
+  await expect(active).not.toContainText('Certificate')
+  await expect(page.getByRole('list', { name: 'Open problems over time' }).getByRole('listitem')).toHaveCount(24)
+  await expect(page.getByRole('table', { name: 'Noisiest checks' }).getByRole('row').nth(1)).toContainText('core-sw-01: SSH')
+  await expect(page.getByRole('table', { name: 'Availability' })).toContainText('Annex')
+  await expect(page.getByRole('heading', { name: 'Sentinel server health' })).toBeVisible()
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0)
+  await page.getByRole('button', { name: '30 d' }).click()
+  await expect(page.getByRole('list', { name: 'Open problems over time' }).getByRole('listitem')).toHaveCount(30)
+
+  // One site only, kept in the address.
+  await page.getByLabel('Site', { exact: true }).selectOption({ label: 'Site: Data center' })
+  await expect(active.getByRole('listitem')).toHaveCount(1)
+  await expect(page.getByRole('heading', { level: 1 })).toContainText('All hosts are up, 1 service is in trouble')
+  await page.reload()
+  await active.getByRole('link', { name: 'sql-01: SQL', exact: true }).click()
+  await expect(page.getByRole('heading', { name: 'sql-01: SQL', level: 1 })).toBeVisible()
+
   await page.goto('/')
-  await page.getByRole('region', { name: 'Services in trouble' }).getByRole('link', { name: 'Show in the list' }).click()
+  await page.getByRole('link', { name: '8 not OK' }).click()
   await expect(page).toHaveURL('/services?state=critical,warning,unknown')
 
   await page.goto('/')
   await start.getByRole('button', { name: 'Hide' }).click()
   await expect(start).toBeHidden()
   await page.reload()
-  await expect(page.getByRole('list', { name: 'Services in trouble' })).toBeVisible()
+  await expect(active).toBeVisible()
   await expect(start).toBeHidden()
 })

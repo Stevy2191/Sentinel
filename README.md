@@ -12,7 +12,7 @@ leadership.
 ![Status: in development](https://img.shields.io/badge/status-in%20development-orange)
 ![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue)
 
-![The Overview: a one-line verdict, the hosts that are not up and the services in trouble](v2/docs/screenshots/overview.png)
+![The Overview: a one-line verdict, the active problems and how many there were over the day](v2/docs/screenshots/overview.png)
 
 Sentinel 2 takes the best ideas from Zabbix, LibreNMS, Nagios, Checkmk and OpenNMS and
 keeps them simple: add a device, pick what to watch, and get sensible defaults without
@@ -128,9 +128,6 @@ The real app, running with made-up sites, devices and people.
 <table>
   <tr>
     <td colspan="2"><a href="v2/docs/screenshots/previews/network-map.png"><img src="v2/docs/screenshots/previews/network-map.png" alt="Design preview: organization network map with every site and its links"></a><br><sub>Design preview: network map, the whole organization (phase 4)</sub></td>
-  </tr>
-  <tr>
-    <td colspan="2"><a href="v2/docs/screenshots/previews/overview.png"><img src="v2/docs/screenshots/previews/overview.png" alt="Design preview: Overview with business services, active problems and problem trends"></a><br><sub>Design preview: the full Overview (phase 2)</sub></td>
   </tr>
   <tr>
     <td colspan="2"><a href="v2/docs/screenshots/previews/tv-wall.png"><img src="v2/docs/screenshots/previews/tv-wall.png" alt="Design preview: TV wall dashboard with one row per site"></a><br><sub>Design preview: TV wall dashboard (later phase)</sub></td>

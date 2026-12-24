@@ -78,3 +78,7 @@ FROM hosts h CROSS JOIN (VALUES
     (interval '26 hours 5 min', interval '7 min', 2, 'CRITICAL: port 22: connection refused.')
 ) v (ago, took, times, output)
 WHERE h.name = 'core-sw-01';
+
+
+-- The demo was set up long ago, so that availability has its 30 days.
+UPDATE hosts SET created_at = now() - interval '90 days';
