@@ -3,6 +3,7 @@ import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/rea
 import { Link } from 'react-router'
 import { api } from '../api/client'
 import { canEverywhere, useMe } from '../auth/session'
+import { useCredentialNames } from '../credentials/credentials'
 import { FormError } from '../feedback/FormError'
 import type { EffectiveSetting } from '../host/settings-source'
 import { SettingDialog } from '../inventory/SettingDialog'
@@ -79,6 +80,7 @@ function SiteDetails({ folder: { site } }: { folder: Folder }) {
 }
 
 function FolderSettings({ folder, folders, mayEdit }: { folder: Folder; folders: Folder[]; mayEdit: boolean }) {
+  const names = useCredentialNames()
   const [editing, setEditing] = useState<string | null>(null)
   const settings = useQuery({ queryKey: ['folder', folder.id, 'settings'], queryFn: ({ signal }) => api<EffectiveSetting[]>('GET', `/folders/${folder.id}/settings`, undefined, signal) })
   const above = chain(folders, folder.id)
@@ -114,7 +116,7 @@ function FolderSettings({ folder, folders, mayEdit }: { folder: Folder; folders:
           {settings.data.filter((s) => isEditable(s.key)).map((s) => (
             <tr key={s.key} className="border-b border-line/60">
               <td className="py-2 pr-3">{settingName(s.key)}</td>
-              <td className={s.set_here ? 'break-all py-2 pr-3 font-medium' : 'break-all py-2 pr-3'}>{settingText(s.key, s.value)}</td>
+              <td className={s.set_here ? 'break-all py-2 pr-3 font-medium' : 'break-all py-2 pr-3'}>{settingText(s.key, s.value, names)}</td>
               <td className="py-2 pr-3">{s.set_here ? <SetHere /> : <span className="text-muted">{s.source.kind === 'folder' ? `inherited from ${s.source.folder_name}` : 'global default'}</span>}</td>
               <td className="py-1.5 text-right">{change(s.key, settingName(s.key))}</td>
             </tr>
@@ -142,7 +144,7 @@ function FolderSettings({ folder, folders, mayEdit }: { folder: Folder; folders:
         </tbody>
       </table>
       {def && current && (
-        <SettingDialog of={`/folders/${folder.id}`} description={`For every host in ${folder.name}, unless something nearer sets it.`} def={def} value={current.value} here={current.set_here} onClose={() => setEditing(null)} />
+        <SettingDialog of={{ folder: folder.id }} description={`For every host in ${folder.name}, unless something nearer sets it.`} def={def} value={current.value} here={current.set_here} onClose={() => setEditing(null)} />
       )}
       {editing === 'tags' && <FolderTagsDialog folder={folder} tags={tagged} onClose={() => setEditing(null)} />}
     </div>

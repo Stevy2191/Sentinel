@@ -80,11 +80,11 @@ export function appliesTo(rule: Pick<Rule, 'conditions' | 'host_name'>): Array<{
   return [...out.values()]
 }
 
-export const settingsText = (settings: Record<string, unknown>) => Object.entries(settings).map(([k, v]) => `${settingName(k)}: ${settingText(k, v)}`)
+export const settingsText = (settings: Record<string, unknown>, credentials?: ReadonlyMap<number, string>) => Object.entries(settings).map(([k, v]) => `${settingName(k)}: ${settingText(k, v, credentials)}`)
 
 /** Whether a rule answers a search. */
-export function ruleMatches(rule: Rule, query: string): boolean {
-  const text = [...appliesTo(rule).flatMap((a) => [a.thing, ...a.any]), ...settingsText(rule.settings), rule.note].join(' ').toLowerCase()
+export function ruleMatches(rule: Rule, query: string, credentials?: ReadonlyMap<number, string>): boolean {
+  const text = [...appliesTo(rule).flatMap((a) => [a.thing, ...a.any]), ...settingsText(rule.settings, credentials), rule.note].join(' ').toLowerCase()
   return query.toLowerCase().split(/\s+/).every((w) => text.includes(w))
 }
 

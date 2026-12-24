@@ -1,25 +1,30 @@
 import { useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { api } from '../api/client'
+import { CredentialOrder } from '../credentials/CredentialOrder'
+import type { ChosenFor } from '../credentials/credentials'
 import { FormError } from '../feedback/FormError'
 import { useOwnArticles } from '../help/own'
 import { timeZones } from '../time/zones'
 import { Button, Modal, Select, TextInput } from '../ui'
-import { parseSetting, type SettingDef } from './settings'
+import { idsOf, parseSetting, type SettingDef } from './settings'
 
 export interface SettingFieldProps {
   def: SettingDef
   value: string
   onChange: (value: string) => void
   required?: boolean
+  /** What it is for, where the choices depend on it. */
+  at?: ChosenFor
 }
 
 /** The control for one setting's value. */
-export function SettingField({ def, value, onChange, required }: SettingFieldProps) {
+export function SettingField({ def, value, onChange, required, at }: SettingFieldProps) {
   if (def.kind === 'time_zone') {
     return <Select label={def.name} required={required} value={value} onChange={(e) => onChange(e.target.value)} options={timeZones(value).map((z) => ({ value: z, label: z.replaceAll('_', ' ') }))} />
   }
   if (def.kind === 'runbook') return <RunbookField def={def} value={value} onChange={onChange} />
+  if (def.kind === 'credentials') return <CredentialOrder label={def.name} help={def.about} value={idsOf(value)} onChange={(ids) => onChange(ids.join(','))} at={at} />
   return (
     <TextInput
       label={def.kind === 'seconds' ? `${def.name} (seconds)` : def.name}
@@ -41,8 +46,7 @@ function RunbookField({ def, value, onChange }: SettingFieldProps) {
 }
 
 interface SettingDialogProps {
-  /** The host or folder, as in `/hosts/12`. */
-  of: string
+  of: { host: number } | { folder: number }
   description: string
   def: SettingDef
   value: unknown
@@ -55,7 +59,7 @@ interface SettingDialogProps {
 export function SettingDialog({ of, description, def, value, here, onClose }: SettingDialogProps) {
   const client = useQueryClient()
   const [text, setText] = useState(String(value ?? ''))
-  const path = `${of}/settings/${def.key}`
+  const path = `${'host' in of ? `/hosts/${of.host}` : `/folders/${of.folder}`}/settings/${def.key}`
   const save = useMutation({
     mutationFn: (inherit: boolean) => (inherit ? api('DELETE', path) : api('PUT', path, { value: parseSetting(def, text) })),
     onSuccess: async () => {
@@ -91,7 +95,7 @@ export function SettingDialog({ of, description, def, value, here, onClose }: Se
           save.mutate(false)
         }}
       >
-        <SettingField def={def} value={text} onChange={setText} />
+        <SettingField def={def} value={text} onChange={setText} at={of} />
         <FormError error={save.error} />
       </form>
     </Modal>

@@ -2,7 +2,9 @@
 
 Sign-ins for devices. Code: `crate::credentials`,
 `sentinel_store::credentials`, migration 0065, `src/api/credentials.rs`.
-Tests: `tests/credentials.rs`. The page and the Help article come with H1.
+Tests: `tests/credentials.rs`.
+Page: `web/src/pages/Credentials.tsx` and `web/src/credentials/`, tested in
+`web/e2e/credentials.changes.spec.ts`. User-facing: `v2/help/credentials.md`.
 
 ## Two questions
 
@@ -114,6 +116,16 @@ its places say where a saved secret goes. It needs no name.
 Only a try of a saved credential as it is, and every poll, fill `last_worked`
 and `last_failed` (`store::worked`, `store::failed`). New secrets clear both.
 Tries are in the audit log as `credential.test`.
+
+## In the web app
+
+- The setting's editor is `CredentialOrder`, one of the kinds of `SettingField`
+  (`inventory/SettingDialog.tsx`), so folders, hosts, rules and bulk edit all
+  have it. The first two pass `at`, which asks `choices` for that place.
+- `settingText` takes the names from `useCredentialNames`. Without them, as in
+  the audit log, it says "credential 3".
+- `TestCredential` sends the form as `credential` only while it has changes.
+  A result is shown only for exactly what was tried.
 
 ## Deleting
 

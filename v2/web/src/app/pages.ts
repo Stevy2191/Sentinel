@@ -40,6 +40,7 @@ export const PAGES: PageDef[] = [
   { path: '/config/folders', title: 'Folders and sites', group: 'Configure', help: 'folders-and-sites', load: async () => (await import('../pages/Folders')).Folders },
   { path: '/config/rules', title: 'Thresholds and settings', group: 'Configure', help: 'thresholds-and-settings', load: async () => (await import('../pages/Rules')).Rules },
   { path: '/config/tags', title: 'Tags and labels', group: 'Configure', help: 'tags-and-labels', load: async () => (await import('../pages/Tags')).Tags },
+  { path: '/config/credentials', title: 'Credentials', group: 'Configure', help: 'credentials', permission: 'credentials.manage', load: async () => (await import('../pages/Credentials')).Credentials },
   { path: '/config/integrations', title: 'Integrations', group: 'Configure', help: 'alert-channels', permission: 'settings.manage', load: async () => (await import('../pages/Integrations')).Integrations },
   { path: '/config/integrations/channels', title: 'Alert channels', parent: '/config/integrations', help: 'alert-channels', permission: 'settings.manage', load: async () => (await import('../pages/AlertChannels')).AlertChannels },
   { path: '/config/integrations/zoho-desk', title: 'Zoho Desk', parent: '/config/integrations', help: 'zoho-desk', permission: 'settings.manage', load: async () => (await import('../pages/ZohoDesk')).ZohoDesk },

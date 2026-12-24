@@ -1,0 +1,60 @@
+import { expect, test } from './test'
+
+test('a credential is added, tested, chosen for a folder and then in use', async ({ page }) => {
+  await page.goto('/config/credentials')
+  await page.getByRole('button', { name: '+ Credential' }).click()
+  const add = page.getByRole('form', { name: 'New credential' })
+  await add.getByLabel('Name').fill('network-ro')
+  await add.getByLabel('User').fill('sentinel')
+  await add.getByLabel('Auth password').fill('not-a-real-one')
+  await add.getByLabel('Privacy', { exact: true }).selectOption('AES-256')
+  await add.getByLabel('Privacy password').fill('not-a-real-one')
+  await add.getByRole('button', { name: 'Save' }).click()
+
+  // The passwords do not come back, and stay when something else changes.
+  const edit = page.getByRole('form', { name: 'network-ro' })
+  await expect(edit).toContainText('No host uses it yet')
+  await expect(edit.getByLabel('Auth password')).toHaveAttribute('placeholder', 'Saved, hidden')
+  await expect(edit.getByLabel('Auth password')).toHaveValue('')
+  await edit.getByLabel('Auth', { exact: true }).selectOption('SHA-1')
+  await edit.getByRole('button', { name: 'Save' }).click()
+  const row = page.getByRole('table', { name: 'Credentials' }).getByRole('row', { name: /network-ro/ })
+  await expect(row).toContainText('User sentinel · SHA-1 / AES-256')
+
+  // A second one, meant for one folder only.
+  await page.getByRole('button', { name: '+ Credential' }).click()
+  await add.getByLabel('Name').fill('annex-ro')
+  await add.getByLabel('Kind').selectOption('SNMPv2c')
+  await add.getByLabel('Community').fill('not-a-real-one')
+  await add.getByRole('button', { name: 'All hosts' }).click()
+  const places = page.getByRole('dialog', { name: 'Folders and sites' })
+  await places.getByRole('button', { name: 'Annex', exact: true }).click()
+  await places.getByRole('button', { name: 'Remove All hosts' }).click()
+  await page.keyboard.press('Escape')
+  // It is not sent to a host elsewhere, saved or not.
+  await add.getByRole('button', { name: 'Choose a host' }).click()
+  await page.getByRole('searchbox', { name: 'Search hosts' }).fill('core-sw-01')
+  await page.getByRole('button', { name: 'core-sw-01', exact: true }).click()
+  await add.getByRole('button', { name: 'Test', exact: true }).click()
+  await expect(add.getByRole('alert')).toContainText('not meant for core-sw-01')
+  await add.getByRole('button', { name: 'Save' }).click()
+  await expect(page.getByRole('form', { name: 'annex-ro' })).toBeVisible()
+
+  await page.goto('/config/folders')
+  await page.getByRole('button', { name: 'Change SNMP credentials' }).click()
+  const dialog = page.getByRole('dialog', { name: 'SNMP credentials' })
+  await dialog.getByLabel('SNMP credentials').selectOption({ label: 'annex-ro (SNMPv2c): only some hosts here' })
+  await dialog.getByLabel('SNMP credentials').selectOption({ label: 'network-ro (SNMPv3)' })
+  await dialog.getByRole('button', { name: 'Move network-ro up' }).click()
+  await dialog.getByRole('button', { name: 'Save' }).click()
+  await expect(dialog).toBeHidden()
+  await expect(page.getByRole('table', { name: 'Settings' }).getByRole('row', { name: /SNMP credentials/ })).toContainText('network-ro, annex-ro')
+
+  // Now it is in use, so it stays.
+  await page.goto('/config/credentials')
+  await expect(row).toContainText(/The folder All hosts · \d+ hosts/)
+  await page.getByRole('button', { name: 'network-ro' }).click()
+  await edit.getByRole('button', { name: 'Delete…' }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Delete' }).click()
+  await expect(page.getByRole('dialog').getByRole('alert')).toBeVisible()
+})

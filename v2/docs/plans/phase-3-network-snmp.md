@@ -173,7 +173,7 @@ article, loading, empty and error states, and a browser test.
 
 | ID | Task | Needs | Status |
 | --- | --- | --- | --- |
-| B1 | Credentials: SNMP v1, v2c and v3 (SHA-1 and SHA-2, AES-128 to AES-256), sealed, never shown again; kinds for SSH and web sign-ins reserved for phase 4; an ordered list to try, inherited from folder, rule or host; allowed folders and host groups; new permission; Test; last worked and last failed; bulk edit and Clone host carry them | none | done; the page is H1 |
+| B1 | Credentials: SNMP v1, v2c and v3 (SHA-1 and SHA-2, AES-128 to AES-256), sealed, never shown again; kinds for SSH and web sign-ins reserved for phase 4; an ordered list to try, inherited from folder, rule or host; allowed folders and host groups; new permission; Test; last worked and last failed; bulk edit and Clone host carry them | none | done |
 | B2 | `sentinel-snmp`: GET, GETBULK walks, one-value-at-a-time fallback, tables, contexts, a deadline per poll (#42), a limit per device, retries set by us, clear errors ("wrong password" against "no answer"); read only | A1, A2 | done |
 | B3 | Collectors: a job per device in the scheduler with its own pool and backoff for a dead device; one transaction per device's results instead of one per result; the stale sweep asks the database for quiet checks only; "SNMP answers" check and its automatic dependency; Check now on any SNMP check polls the device | B2 | done |
 | B4 | Storage: `interfaces` with their past numbers, `device_values` (All data), `@device` series, `host_inventory` with history; retention or a reason for each (#26); page queries read a check's graph through the value it points at | B3 | done |
@@ -235,7 +235,7 @@ article, loading, empty and error states, and a browser test.
 
 | ID | Task | Design | Needs | Status |
 | --- | --- | --- | --- | --- |
-| H1 | Credentials | Credentials | B1 | todo |
+| H1 | Credentials | Credentials | B1 | done |
 | H2 | Add host, "A network device": address, detect, choose what to watch with the recommended items checked, where and tags, save; the same for a UPS and a printer. A host that is only pinged today can be given SNMP later, from its page, and keeps its history | Add device | C2, E1 for a first version with the generic profile; C4, D5 to finish | todo |
 | H3 | Host page for a device: tiles, what's monitored, uplink traffic, neighbors, front panel, quick actions (SNMP test); only what this kind of host has | Host detail | H2, E1 | todo |
 | H4 | Interfaces tab and the port page: traffic, errors, 95th percentile, neighbor, VLANs, optic, identity, thresholds and where they come from | Interface detail; the tab is to be drawn | D5, D6 | todo |

@@ -67,7 +67,7 @@ Both are under **Advanced** when you edit a rule.
 | Time zone | Time zone |
 | Device web page | The link to a device's own web page (see [Folders and sites](folders-and-sites.md#device-web-page)) |
 | Runbook | The article problems link to (see [Your own articles](your-own-articles.md)) |
-| SNMP | Credentials to try, and the port |
+| SNMP | [Credentials](credentials.md) to try, and the port |
 
 Threshold rule sets (interfaces, CPU and memory, file systems and more)
 arrive with the checks they belong to.

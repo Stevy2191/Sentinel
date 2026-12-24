@@ -12,6 +12,10 @@ describe('settings', () => {
     expect(settingText('check.max_attempts', 3)).toBe('3')
     expect(settingText('web.link', '')).toBe('None')
     expect(settingText('snmp.credentials', [])).toBe('None')
+    const names = new Map([[3, 'network-ro']])
+    expect(settingText('snmp.credentials', [3], names)).toBe('network-ro')
+    expect(settingText('snmp.credentials', [3, 5], names)).toBe('network-ro, credential 5')
+    expect(settingText('snmp.credentials', ['network-ro'])).toBe('network-ro')
   })
   it('sends numbers as numbers, and nonsense as typed for the server to refuse', () => {
     const interval = SETTINGS[0]!
