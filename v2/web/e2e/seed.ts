@@ -79,23 +79,23 @@ type DemoService = [name: string, kind: string, params?: object]
 const PING: DemoService = ['Ping', 'icmp']
 const SSH: DemoService = ['SSH', 'tcp', { port: 22 }]
 
-const HOSTS: Array<{ site: string; name: string; kind?: string; address?: string; dns_name?: string; labels?: string[]; services: DemoService[] }> = [
-  { site: 'HQ', name: 'core-sw-01', address: '10.20.0.2', labels: ['rack:A1', 'vendor-support:gold'], services: [PING, SSH] },
-  { site: 'HQ', name: 'core-sw-02', address: '10.20.0.3', labels: ['rack:A2'], services: [PING, SSH] },
-  { site: 'HQ', name: 'fw-hq-01', address: '10.20.0.1', services: [PING, ['Web admin', 'tcp', { port: 443, tls: true }]] },
-  { site: 'HQ', name: 'ups-hq-b', address: '10.20.0.31', services: [PING] },
-  { site: 'HQ', name: 'fs-02', address: '10.20.10.22', services: [PING, ['File sharing', 'tcp', { port: 445 }]] },
-  { site: 'HQ', name: 'dc01', address: '10.20.10.5', services: [PING, ['LDAP', 'tcp', { port: 389 }], ['DNS', 'dns', { name: 'example.org', type: 'A' }]] },
-  { site: 'HQ', name: 'print-hq-01', address: '10.20.12.40', services: [PING] },
+const HOSTS: Array<{ site: string; name: string; role?: string; kind?: string; address?: string; dns_name?: string; labels?: string[]; services: DemoService[] }> = [
+  { site: 'HQ', name: 'core-sw-01', role: 'core', address: '10.20.0.2', labels: ['rack:A1', 'vendor-support:gold'], services: [PING, SSH] },
+  { site: 'HQ', name: 'core-sw-02', role: 'core', address: '10.20.0.3', labels: ['rack:A2'], services: [PING, SSH] },
+  { site: 'HQ', name: 'fw-hq-01', role: 'firewall', address: '10.20.0.1', services: [PING, ['Web admin', 'tcp', { port: 443, tls: true }]] },
+  { site: 'HQ', name: 'ups-hq-b', role: 'UPS', address: '10.20.0.31', services: [PING] },
+  { site: 'HQ', name: 'fs-02', role: 'server', address: '10.20.10.22', services: [PING, ['File sharing', 'tcp', { port: 445 }]] },
+  { site: 'HQ', name: 'dc01', role: 'server', address: '10.20.10.5', services: [PING, ['LDAP', 'tcp', { port: 389 }], ['DNS', 'dns', { name: 'example.org', type: 'A' }]] },
+  { site: 'HQ', name: 'print-hq-01', role: 'printer', address: '10.20.12.40', services: [PING] },
   { site: 'HQ', name: 'www.example.org', kind: 'website', dns_name: 'www.example.org', services: [['Website', 'http', { url: 'https://www.example.org/' }], ['Certificate', 'tls'], ['Domain', 'domain', { domain: 'example.org' }]] },
-  { site: 'Annex', name: 'annex-dist-01', address: '10.20.40.2', services: [PING, SSH] },
-  { site: 'Annex', name: 'annex-acc-01', address: '10.20.40.11', services: [PING] },
-  { site: 'Annex', name: 'annex-fs-01', address: '10.20.41.5', services: [PING, ['File sharing', 'tcp', { port: 445 }]] },
+  { site: 'Annex', name: 'annex-dist-01', role: 'distribution', address: '10.20.40.2', services: [PING, SSH] },
+  { site: 'Annex', name: 'annex-acc-01', role: 'access', address: '10.20.40.11', services: [PING] },
+  { site: 'Annex', name: 'annex-fs-01', role: 'server', address: '10.20.41.5', services: [PING, ['File sharing', 'tcp', { port: 445 }]] },
   { site: 'Data center', name: 'ahv-01', address: '10.20.60.11', services: [PING, SSH] },
   { site: 'Data center', name: 'ahv-04', address: '10.20.60.14', services: [PING, SSH] },
-  { site: 'Data center', name: 'sql-01', address: '10.20.61.21', labels: ['app:payroll'], services: [PING, ['SQL', 'tcp', { port: 1433 }]] },
-  { site: 'Data center', name: 'web-01', address: '10.20.62.10', services: [PING, SSH, ['Website', 'http', { url: 'http://10.20.62.10/' }]] },
-  { site: 'Data center', name: 'backup-01', address: '10.20.63.5', services: [PING, SSH] },
+  { site: 'Data center', name: 'sql-01', role: 'server', address: '10.20.61.21', labels: ['app:payroll'], services: [PING, ['SQL', 'tcp', { port: 1433 }]] },
+  { site: 'Data center', name: 'web-01', role: 'server', address: '10.20.62.10', services: [PING, SSH, ['Website', 'http', { url: 'http://10.20.62.10/' }]] },
+  { site: 'Data center', name: 'backup-01', role: 'storage', address: '10.20.63.5', services: [PING, SSH] },
 ]
 
 /** The setup code from a new server's log. */
@@ -126,8 +126,12 @@ export async function seed(): Promise<void> {
   for (const { name, ...site } of SITES) {
     folder.set(name, (await c.call<{ id: number }>('POST', '/folders', { parent_id: 1, name, site })).id)
   }
-  for (const { site, services, labels = [], ...host } of HOSTS) {
+  const tags = await c.call<Array<{ id: number; name: string; choices: Array<{ id: number; name: string }> }>>('GET', '/tags/groups')
+  const roles = tags.find((g) => g.name === 'Role')
+  // The two without one stay in "Needs a look".
+  for (const { site, role, services, labels = [], ...host } of HOSTS) {
     const { id } = await c.call<{ id: number }>('POST', '/hosts', { folder_id: folder.get(site), ...host })
+    if (role) await c.call('PUT', `/hosts/${id}/tags/${roles?.id}`, { choice_id: roles?.choices.find((r) => r.name === role)?.id })
     if (labels.length > 0) {
       await c.call('PUT', `/hosts/${id}/labels`, { labels: labels.map((l) => ({ key: l.split(':')[0], value: l.split(':')[1] })) })
     }
@@ -144,12 +148,10 @@ export async function seed(): Promise<void> {
   await c.call('POST', '/problems/actions', { ids: items.map((p) => p.id), action: 'acknowledge', note: 'New certificate ordered.' })
 
   // Work that goes on, and work to come.
-  const tags = await c.call<Array<{ id: number; name: string; choices: Array<{ id: number; name: string }> }>>('GET', '/tags/groups')
-  const role = tags.find((g) => g.name === 'Role')
   const after = (hours: number) => new Date(Date.now() + hours * 3_600_000).toISOString()
   await c.call('POST', '/downtimes', { ends_at: after(1.5), reason: 'Printer firmware', targets: [{ kind: 'host', host_id: idOf('print-hq-01') }] })
   await c.call('POST', '/downtimes', { starts_at: after(46), ends_at: after(48), reason: 'UPS battery swap', targets: [{ kind: 'host', host_id: idOf('ups-hq-b') }] })
-  await c.call('POST', '/downtimes', { starts_at: after(120), ends_at: after(124), reason: 'Switch updates', targets: [{ kind: 'folder', folder_id: folder.get('Annex') }, { kind: 'tag', group_id: role?.id, choice_id: role?.choices[0]?.id }] })
+  await c.call('POST', '/downtimes', { starts_at: after(120), ends_at: after(124), reason: 'Switch updates', targets: [{ kind: 'folder', folder_id: folder.get('Annex') }, { kind: 'tag', group_id: roles?.id, choice_id: roles?.choices[0]?.id }] })
 
   const demo: Demo = { username: DEMO_USER.username, password: DEMO_USER.password, totpSecret: secret, recoveryCodes: recovery_codes }
   writeFileSync(ADMIN_STATE, JSON.stringify(c.storageState()))

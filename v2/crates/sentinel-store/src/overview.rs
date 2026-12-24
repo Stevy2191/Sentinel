@@ -197,3 +197,53 @@ pub async fn uptimes(conn: &mut PgConnection, reach: Reach<'_>) -> Result<Vec<Up
         .fetch_all(&mut *conn)
         .await?)
 }
+
+/// How a host is, with everything on it.
+#[derive(Debug, Clone, FromRow)]
+pub struct Health {
+    /// Host.
+    pub host_id: i64,
+    /// The site it is in, if any.
+    pub site_id: Option<i64>,
+    /// That site's name.
+    pub site: Option<String>,
+    /// The worst of the host and its services: `critical` (also when the
+    /// host is down), `warning`, `unknown` (also when it is unreachable),
+    /// `pending` or `ok`. What is in downtime does not count.
+    pub state: String,
+    /// The whole host is in downtime until then (UTC, RFC 3339).
+    pub downtime_until: Option<String>,
+}
+
+/// Every enabled host with its health, Sentinel's own left out.
+pub async fn health(conn: &mut PgConnection, reach: Reach<'_>) -> Result<Vec<Health>, StoreError> {
+    let sql = format!(
+        "WITH {PLACES}, own AS (
+            SELECT h.id AS host_id, pl.site_id, pl.site, h.check_mode,
+                   (SELECT d.ends_at FROM downtimes d WHERE d.id = downtime_at(h.id, '', now())) AS until
+            FROM hosts h JOIN places pl ON pl.id = h.folder_id
+            WHERE {IN_REACH} AND h.state = 'enabled' AND h.check_mode <> 'self'
+        ), states AS (
+            SELECT o.host_id, CASE coalesce(cs.state, 'PENDING') WHEN 'DOWN' THEN 5 WHEN 'UNREACHABLE' THEN 3
+                                                                 WHEN 'PENDING' THEN 2 ELSE 1 END AS bad
+            FROM own o LEFT JOIN check_status cs ON cs.host_id = o.host_id AND cs.service = ''
+            WHERE o.check_mode <> 'none' AND o.until IS NULL
+            UNION ALL
+            SELECT o.host_id, CASE coalesce(cs.state, 'PENDING') WHEN 'CRITICAL' THEN 5 WHEN 'WARNING' THEN 4
+                                                                 WHEN 'UNKNOWN' THEN 3 WHEN 'PENDING' THEN 2 ELSE 1 END
+            FROM own o JOIN services s ON s.host_id = o.host_id AND s.state = 'enabled'
+            LEFT JOIN check_status cs ON cs.host_id = s.host_id AND cs.service = s.name
+            WHERE o.until IS NULL AND downtime_at(o.host_id, s.name, now()) IS NULL
+        )
+        SELECT o.host_id, o.site_id, o.site,
+               (ARRAY['ok', 'pending', 'unknown', 'warning', 'critical'])[
+                   coalesce((SELECT max(bad) FROM states s WHERE s.host_id = o.host_id), 1)] AS state,
+               to_char(o.until AT TIME ZONE 'UTC', {TIME}) AS downtime_until
+        FROM own o"
+    );
+    Ok(sqlx::query_as(AssertSqlSafe(sql))
+        .bind(reach.scope)
+        .bind(reach.folder_id)
+        .fetch_all(&mut *conn)
+        .await?)
+}
