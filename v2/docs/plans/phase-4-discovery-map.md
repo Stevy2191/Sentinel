@@ -1,7 +1,7 @@
 # Phase 4 build plan: discovery, the network map and the move from v1
 
-Status: **draft for the owner's review** (written 2026-12-24). Nothing here
-is built until the owner has tried phase 3 and said yes to this plan. It was
+Status: **agreed by the owner** (2026-12-24), with the suggested answers to
+all choices. Nothing here is built until the owner has tried phase 3. It was
 written while phase 2 was being built and before phase 3 was started, so it
 gets a small update then: tasks marked **†** depend on what that testing
 shows (see "What to check again after phase 3"). Source of truth for scope:
@@ -40,7 +40,7 @@ Statuses: `todo`, `in progress (PR #n)`, `done`, `dropped (reason)`.
 
 ## Two test rounds
 
-This is the largest phase so far. Suggested (choice 1): the owner tests it
+This is the largest phase so far. The owner tests it (choice 1)
 in two rounds, each signed off by itself.
 
 | Round | What | Tasks |
@@ -456,7 +456,7 @@ graph, parent review list, VPN tunnels on a firewall, "What's new".
 
 ## The owner's choices
 
-Work follows the suggested answer unless the owner says otherwise.
+Settled on 2026-12-24: the suggested answer to each.
 
 1. **One test at the end, or two rounds?** Suggested: two. You get the map
    weeks earlier, and moving production is not tested in the same week as
@@ -475,7 +475,8 @@ Work follows the suggested answer unless the owner says otherwise.
    secrets blanked out.
 5. **An outside penetration test?** Optional: it costs money, and nothing
    waits for it. Suggested: leave it out and do J6 before the cut-over
-   instead. It can still be added at any later time; the best moment is before phase 8, when Sentinel can first change switch ports.
+   instead. It can still be added at any later time; the best moment is
+   before phase 8, when Sentinel can first change switch ports.
 6. **The geographic map uses OpenStreetMap's servers.** They then see the
    area being looked at and the address of whoever looks, and their
    [rules](https://operations.osmfoundation.org/policies/tiles/) need our page
