@@ -11,7 +11,7 @@ scheduler (D4) / agents (D8)
       │  CheckResult { host_id, service, at, verdict, output, values }
       ▼
 Ingest::submit ──► bounded channel (10,000) ──► one worker
-                                                  ├─ Judge::result  (one transaction per result)
+                                                  ├─ Judge::results (one transaction per result, or per host for submit_all)
                                                   │    lock host, skip if not enabled (#30) or a host check it no longer has
                                                   │    load check_status + open problem
                                                   │    sentinel_state::step
@@ -23,6 +23,9 @@ Ingest::submit ──► bounded channel (10,000) ──► one worker
 - **Back-pressure.** `submit` never waits: a full channel returns `Full`
   and counts `refused`. `submit_wait` waits for room (agents' HTTP handler
   should use `submit` and answer 503 so the agent buffers).
+- **Many at once.** `submit_all` hands over what one poll of a device found.
+  The results of a host are judged in one transaction, in their order, and
+  `telling::settle` decides once at the end who is told.
 - **One worker.** Results are judged in order, so two results for the same
   check never race. The host row is locked (`FOR UPDATE`) while judging,
   which also serializes with `Hosts::set_state`.
@@ -58,7 +61,9 @@ gets a stale verdict through `step`, HARD at once (`max_attempts = 1`):
 UNKNOWN for services, DOWN for the host check of `agent` hosts (their
 heartbeat). Push checks get CRITICAL once their ping is later than period
 plus grace ([push.md](push.md)). Only enabled services that still exist
-are watched. Other host checks are run by the scheduler, whose lag is
+are watched. The database is asked only for checks that have been quiet for 3
+times the shortest interval in use (`services::quiet`), so the sweep does not
+read and lock every check each minute. Other host checks are run by the scheduler, whose lag is
 watched instead. Push pings arrive as `CheckResult { passive: true, .. }`,
 which `Judge` also treats as HARD at once.
 

@@ -1700,6 +1700,7 @@ pub fn check_params(kind: ProbeKind, params: &Value) -> Result<(), ParamErrors> 
         ProbeKind::Tls => TlsParams::parse(params).map(|_| ()),
         ProbeKind::Dns => DnsParams::parse(params).map(|_| ()),
         ProbeKind::Domain => DomainParams::parse(params).map(|_| ()),
+        ProbeKind::Snmp => crate::devices::check_params(params),
     }
 }
 
@@ -2298,6 +2299,7 @@ mod tests {
             interval: 43_200,
             retry_interval: 3_600,
             max_attempts: 3,
+            device: None,
         };
         let out = probe.run(&spec, Duration::from_secs(5)).await;
         assert_eq!(out.state, ServiceState::Unknown);

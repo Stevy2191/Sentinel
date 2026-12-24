@@ -31,7 +31,8 @@ cut off. UNREACHABLE opens no problem and leaves an open one as it is.
 `service_dependencies` (`GET/PUT /services/{id}/dependencies`): while a
 service another one depends on is CRITICAL, on any host, problems of the
 other are its symptoms (#73). Any one of them is enough. Loops are refused.
-Clone host does not copy them.
+Clone host does not copy them. Checks read from a device depend on its "SNMP
+answers" by themselves (view `service_links`, [devices.md](devices.md)).
 
 `hosts.alerts` (`PUT /hosts/{id}/alerts`): off means checked, counted and
 usable as a parent, but `problems_held` leaves the host out, so nobody is

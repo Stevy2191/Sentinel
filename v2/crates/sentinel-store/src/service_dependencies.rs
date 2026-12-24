@@ -84,7 +84,7 @@ pub async fn depends(conn: &mut PgConnection, on: i64, service: i64) -> Result<b
         r#"WITH RECURSIVE up (id) AS (
                SELECT $2::bigint
                UNION
-               SELECT d.service_id FROM up JOIN service_dependencies d ON d.depends_on_id = up.id
+               SELECT d.service_id FROM up JOIN service_links d ON d.depends_on_id = up.id
            )
            SELECT EXISTS (SELECT 1 FROM up WHERE id = $1) AS "x!""#,
         on,

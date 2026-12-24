@@ -39,6 +39,9 @@ pub enum ServiceKind {
     Domain,
     /// Reports in by itself (D8); never polled.
     Push,
+    /// Read from a device over SNMP ([`crate::devices`]): one poll answers
+    /// all of a host's.
+    Snmp,
     /// A part of Sentinel, judged by the server itself
     /// ([`crate::health`]). Only on Sentinel's own host; cannot be added.
     #[serde(rename = "self")]
@@ -56,6 +59,7 @@ impl ServiceKind {
             Self::Dns => "dns",
             Self::Domain => "domain",
             Self::Push => "push",
+            Self::Snmp => "snmp",
             Self::SelfCheck => "self",
         }
     }
@@ -220,10 +224,13 @@ impl From<sqlx::Error> for ServiceError {
 }
 
 fn taken(e: StoreError) -> ServiceError {
-    if e.unique_violation() == Some(NAME_TAKEN) {
-        ServiceError::NameTaken
-    } else {
-        e.into()
+    match e.unique_violation() {
+        Some(NAME_TAKEN) => ServiceError::NameTaken,
+        Some(services::ANSWERS_TAKEN) => ServiceError::Invalid(ParamErrors::from([(
+            "kind".to_owned(),
+            "This host has a check for this already.".to_owned(),
+        )])),
+        _ => e.into(),
     }
 }
 
@@ -239,6 +246,9 @@ fn check_name(name: &str, errors: &mut ParamErrors) -> String {
             "name".to_owned(),
             "The name cannot contain control characters.".to_owned(),
         );
+    } else if name.starts_with('@') {
+        // `@device` has what was measured of the device itself (B4).
+        errors.insert("name".to_owned(), "The name cannot start with @.".to_owned());
     }
     name
 }
@@ -743,10 +753,10 @@ impl Services {
         let mut errors = ParamErrors::new();
         let name = check_name(&input.name, &mut errors);
         check_settings(kind, &input.params, &mut errors);
-        if kind == ServiceKind::SelfCheck && input.params != s.params {
+        if matches!(kind, ServiceKind::SelfCheck | ServiceKind::Snmp) && input.params != s.params {
             errors.insert(
                 "params".to_owned(),
-                "The part of Sentinel this check watches cannot be changed.".to_owned(),
+                "What this check watches cannot be changed.".to_owned(),
             );
         }
         check_secrets(kind, &input.secrets, &mut errors);
@@ -996,6 +1006,7 @@ mod tests {
             ServiceKind::Dns,
             ServiceKind::Domain,
             ServiceKind::Push,
+            ServiceKind::Snmp,
             ServiceKind::SelfCheck,
         ] {
             assert_eq!(ServiceKind::parse(k.as_str()), Some(k));

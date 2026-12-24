@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT c.host_id AS \"host_id!\", s.id AS \"service_id?\",\n                  (extract(epoch FROM clock_timestamp() - c.last_check) * 1000)::BIGINT AS \"ago_ms!\",\n                  (c.state_type = 'soft' AND c.state NOT IN ('OK', 'UP')) AS \"retrying!\"\n           FROM check_status c\n           LEFT JOIN services s ON s.host_id = c.host_id AND s.name = c.service\n           WHERE c.host_id = ANY($1) AND c.last_check IS NOT NULL\n             AND (c.service = '' OR s.id IS NOT NULL)",
+  "query": "SELECT c.host_id AS \"host_id!\", s.id AS \"service_id?\",\n                  (extract(epoch FROM clock_timestamp() - c.last_check) * 1000)::BIGINT AS \"ago_ms!\",\n                  (c.state_type = 'soft' AND c.state NOT IN ('OK', 'UP')) AS \"retrying!\",\n                  coalesce(s.kind = 'snmp', false) AS \"snmp!\"\n           FROM check_status c\n           LEFT JOIN services s ON s.host_id = c.host_id AND s.name = c.service\n           WHERE c.host_id = ANY($1) AND c.last_check IS NOT NULL\n             AND (c.service = '' OR s.id IS NOT NULL)",
   "describe": {
     "columns": [
       {
@@ -36,6 +36,12 @@
         "name": "retrying!",
         "type_info": "Bool",
         "origin": "Expression"
+      },
+      {
+        "ordinal": 4,
+        "name": "snmp!",
+        "type_info": "Bool",
+        "origin": "Expression"
       }
     ],
     "parameters": {
@@ -47,8 +53,9 @@
       true,
       false,
       null,
+      null,
       null
     ]
   },
-  "hash": "d3c665e290a03540ba2392e08ebe6e27a779f8bcf8045ce486604e9e29dd21ea"
+  "hash": "7f793b8d52ae2815b3ac01815624991fd28e6a83661cabb5f87b243a4ca62b73"
 }

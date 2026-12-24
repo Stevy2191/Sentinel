@@ -25,6 +25,7 @@ const CONCURRENCY = [
   ['scheduler.concurrency_tcp', 'Port checks'],
   ['scheduler.concurrency_http', 'Website and certificate checks'],
   ['scheduler.concurrency_dns', 'DNS and domain checks'],
+  ['scheduler.concurrency_snmp', 'Devices read over SNMP'],
 ] as const
 const MAIL = ['smtp.host', 'smtp.port', 'smtp.security', 'smtp.username', 'smtp.password', 'smtp.from']
 const ALERTS = [

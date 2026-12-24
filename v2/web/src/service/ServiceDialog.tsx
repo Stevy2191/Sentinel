@@ -27,7 +27,7 @@ export function ServiceDialog({ host, service, onClose }: ServiceDialogProps) {
   const save = useMutation({
     mutationFn: () => {
       const typed = Object.fromEntries(Object.entries(secrets).filter(([, v]) => v !== ''))
-      const body = { name: name.trim(), params: service?.kind === 'self' ? service.params : def ? draftToParams(def, params) : {}, secrets: typed }
+      const body = { name: name.trim(), params: service && ['self', 'snmp'].includes(service.kind) ? service.params : def ? draftToParams(def, params) : {}, secrets: typed }
       return service ? api<Service>('PUT', `/services/${service.id}`, body) : api<Service>('POST', `/hosts/${host}/services`, { kind, ...body })
     },
     onSuccess: async (saved) => {

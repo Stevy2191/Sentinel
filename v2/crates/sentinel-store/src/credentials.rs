@@ -229,3 +229,28 @@ pub async fn failed(conn: &mut PgConnection, id: i64, host: i64, error: &str) ->
     .await?;
     Ok(())
 }
+
+/// What it takes to sign in: kind, what may be shown, and the secrets as
+/// they are kept.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Sealed {
+    /// Id.
+    pub id: i64,
+    /// Kind.
+    pub kind: String,
+    /// User name and algorithms.
+    pub settings: Value,
+    /// The rest, sealed.
+    pub secrets: Option<Vec<u8>>,
+}
+
+/// These credentials, in no order. Those that are gone are left out.
+pub async fn sealed(conn: &mut PgConnection, ids: &[i64]) -> Result<Vec<Sealed>, StoreError> {
+    Ok(sqlx::query_as!(
+        Sealed,
+        "SELECT id, kind, settings, secrets FROM credentials WHERE id = ANY($1)",
+        ids
+    )
+    .fetch_all(&mut *conn)
+    .await?)
+}

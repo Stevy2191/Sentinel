@@ -526,6 +526,11 @@ impl Evaluator {
     }
 
     /// What matchers see of a host.
+    /// Every host.
+    pub(crate) fn hosts(&self) -> impl Iterator<Item = i64> + '_ {
+        self.facts.keys().copied()
+    }
+
     pub(crate) fn facts(&self, host: i64) -> Option<&HostFacts> {
         self.facts.get(&host)
     }

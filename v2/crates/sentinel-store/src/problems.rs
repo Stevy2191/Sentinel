@@ -284,18 +284,6 @@ pub async fn clear_status(conn: &mut PgConnection, host_id: i64) -> Result<u64, 
     Ok(done.rows_affected())
 }
 
-/// Every stored check: (host, service, status JSON), for the stale sweep.
-pub async fn all_status(conn: &mut PgConnection) -> Result<Vec<(i64, String, Value)>, StoreError> {
-    Ok(
-        sqlx::query!("SELECT host_id, service, status FROM check_status ORDER BY host_id, service")
-            .fetch_all(&mut *conn)
-            .await?
-            .into_iter()
-            .map(|r| (r.host_id, r.service, r.status))
-            .collect(),
-    )
-}
-
 /// The check's state changed (not only its output) while its problem is
 /// open: an acknowledgement meant to last until then ends, and so does a
 /// severity set by hand.
