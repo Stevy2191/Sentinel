@@ -95,7 +95,15 @@ async fn points_are_stored_and_rolled_up() -> Result<()> {
         "CALL refresh_continuous_aggregate('metrics_1h', NULL, now() - interval '1 hour')",
         "CALL refresh_continuous_aggregate('metrics_1d', NULL, now() - interval '1 hour')",
     ] {
-        sqlx::query(sql).execute(&mut *conn).await?;
+        // The database's own job may be refreshing it at this moment.
+        let mut tries = 0;
+        while let Err(e) = sqlx::query(sql).execute(&mut *conn).await {
+            tries += 1;
+            if tries > 20 || !e.to_string().contains("concurrent refresh") {
+                return Err(e.into());
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+        }
     }
     let hours = metrics::read(&mut conn, rtt, start, start + 7200, Resolution::Hour).await?;
     assert_eq!(hours.len(), 2);
@@ -176,6 +184,11 @@ const NO_RETENTION: &[(&str, &str)] = &[
     ("folders", "configuration"),
     ("folder_settings", "configuration"),
     ("hosts", "configuration"),
+    ("alert_templates", "configuration"),
+    (
+        "deleted_hosts",
+        "one small row per deleted host that had problems; problems are kept",
+    ),
     ("host_settings", "configuration"),
     ("services", "configuration"),
     ("triggers", "configuration"),

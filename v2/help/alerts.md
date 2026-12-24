@@ -1,7 +1,7 @@
 # Alerts
 
-Sentinel tells people about problems by email. (Teams, Webex, ntfy, text
-messages and webhooks come next.)
+Sentinel tells people about problems by email, and by Teams, Webex, ntfy,
+text message or webhook if you add an [alert channel](alert-channels.md).
 
 ## Turn them on
 
@@ -29,6 +29,56 @@ announced.
 You hear only of hosts you may see. Someone limited to the Annex gets
 nothing about HQ.
 
+Emails say what broke, where, since when and what the check said, with a
+button that opens the problem.
+
+## Acknowledge from the message
+
+Messages that go to you also have an **Acknowledge** button. It opens a page
+that shows the problem and asks once more; you don't have to sign in. If
+several problems came in one message, it is for all of them.
+
+- The link works **once**, for **24 hours**. An administrator can change the
+  hours in **Admin > Settings**; 0 leaves the button out.
+- It can do nothing but acknowledge these problems, in your name. Whoever
+  you forward the message to can use it, so forward with care.
+- It needs the **external URL**, and you need the permission **Work on
+  problems**.
+- Email and Webex have it, and ntfy if the channel has a token. Teams,
+  webhooks and text messages don't, because the message isn't for one
+  person or has no room.
+
+## Change the texts
+
+Each message has a subject and a text you can change, for every channel or
+for one. Macros such as `{HOST.NAME}` stand for the details:
+
+| Macro | Stands for |
+| --- | --- |
+| `{EVENT.NAME}` | The problem, such as "core-sw-01 is down" |
+| `{EVENT.SEVERITY}`, `{EVENT.STARTED}`, `{EVENT.DURATION}` | Its severity, when it began, how long it has lasted |
+| `{HOST.NAME}`, `{HOST.IP}`, `{HOST.PLACE}`, `{SERVICE.NAME}` | Where it is |
+| `{ITEM.VALUE}` | What the check says |
+| `{EVENT.AFFECTED}` | How many other hosts it cuts off |
+| `{USER.NAME}`, `{UPDATE.NOTE}` | Who acknowledged or commented, and what they wrote |
+| `{EVENT.CLOSE.NOTE}` | Why it closed, if there is a note |
+| `{EVENT.URL}`, `{EVENT.ID}` | Its page and its number |
+| `{ACTION.NAME}`, `{SERVER.NAME}` | The alert action and this Sentinel |
+
+A line whose macros are all empty is left out, so `Service: {SERVICE.NAME}`
+is not there when the host itself is down. The link to the problem is added
+by itself. A preview shows the result with an example before you save.
+
+## Many at once
+
+What comes up within a few seconds reaches you as **one message** that lists
+it all, worst first: what is new, still open, changed and over.
+
+If something big breaks, an address gets at most 20 messages in 10 minutes.
+After that one comes every 5 minutes, with everything since the last. A new
+**Disaster** does not wait. You can change both numbers in
+**Admin > Settings**. Webhooks always get each alert by itself.
+
 ## When nobody is told
 
 - The host or service is in [downtime](downtime.md), or alerts are off for
@@ -46,7 +96,8 @@ problem's timeline shows who was told and when, and if nobody was, why.
 Everyone starts with email to the address of their account, for problems of
 **Warning** and up, always. Under **How you get alerted** on
 [your profile](your-profile.md) you can change that, turn it off, add more
-addresses and send yourself a test. For each one you choose
+addresses, also on other [channels](alert-channels.md), and send yourself a
+test. For each one you choose
 
 - the **lowest severity** you want to hear of,
 - **when**: a [time period](time-periods.md), such as After hours.
@@ -66,8 +117,8 @@ host, a tag, the service's name (`HTTP*` works), text in the problem, or a
 time period; each can be turned around with "not". All must be true, or any
 of them, or you write a formula with their letters: `A and (B or C)`.
 
-**Steps** send a message to everyone, a [user group](user-groups.md) or one
-person, some time after the problem began, once or repeated. For example:
+**Steps** send a message to everyone, a [user group](user-groups.md), one
+person, or a channel such as Teams, some time after the problem began, once or repeated. For example:
 
 | Step | When | Who |
 | --- | --- | --- |
@@ -80,11 +131,16 @@ A new or changed action looks at problems from then on, so a change never
 sets off messages about old ones. Turning an action off ends what it has
 under way. **Tell the team** can be changed and turned off, not deleted.
 
+Before you save an action you can **try it on a problem of the past**: it
+shows who would have been told, when, and what would have held it back.
+Nothing is sent. It uses the people, settings and severity of today.
+
 ## Delivery log
 
-Every message is in **Alerting > Delivery log**: to whom, by what, about which problem,
-and what the mail server answered. A message that fails is tried again after
-30 seconds, 2 minutes and 10 minutes. If it still fails, the problem's
+Every message is in **Alerting > Delivery log**: to whom, by what, about
+which problem, and what the other side answered. A message that fails is
+tried again after 30 seconds, 2 minutes and 10 minutes, unless that cannot
+help. If it still fails, the problem's
 timeline says so. The log keeps 90 days
 ([Data retention](data-retention.md)).
 
@@ -93,4 +149,3 @@ timeline says so. The log keeps 90 days
 Everyone sets how they are reached. Changing it for others, in **Alerting >
 Users and media**, needs the **Manage users** permission; actions and the delivery log need **Manage
 settings**.
-

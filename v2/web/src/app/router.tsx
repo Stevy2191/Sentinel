@@ -23,6 +23,7 @@ export const router = createBrowserRouter([
       { path: '/setup', lazy: async () => ({ Component: (await import('../pages/Setup')).Setup }) },
       { path: '/forgot-password', lazy: async () => ({ Component: (await import('../pages/ForgotPassword')).ForgotPassword }) },
       { path: '/reset-password', lazy: async () => ({ Component: (await import('../pages/ResetPassword')).ResetPassword }) },
+      { path: '/acknowledge', lazy: async () => ({ Component: (await import('../pages/Acknowledge')).Acknowledge }) },
       { path: '/invite', lazy: async () => ({ Component: (await import('../pages/Invitation')).Invitation }) },
       {
         element: <SessionGate />,

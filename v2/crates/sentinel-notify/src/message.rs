@@ -43,10 +43,23 @@ pub enum Severity {
 }
 
 impl Severity {
-    /// The word used in webhooks.
+    /// Reads the word Sentinel stores.
+    pub fn parse(word: &str) -> Option<Self> {
+        [
+            Self::Info,
+            Self::Warning,
+            Self::Average,
+            Self::High,
+            Self::Disaster,
+        ]
+        .into_iter()
+        .find(|s| s.as_str() == word)
+    }
+
+    /// The word Sentinel stores, also used in webhooks.
     pub fn as_str(self) -> &'static str {
         match self {
-            Self::Info => "info",
+            Self::Info => "information",
             Self::Warning => "warning",
             Self::Average => "average",
             Self::High => "high",

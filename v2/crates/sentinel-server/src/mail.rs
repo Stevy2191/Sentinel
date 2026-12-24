@@ -1,5 +1,5 @@
-//! Sending plain-text email: invitations and password resets (phase 1).
-//! Alert channels come in phase 2.
+//! Sending email: invitations and password resets (plain text) and alerts
+//! (with an HTML version, `alerts::email`).
 //!
 //! The SMTP settings (`smtp.*`) are read on every send, so a change takes
 //! effect at once. `smtp.security` is `starttls` (default), `tls` or
@@ -10,8 +10,8 @@
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use lettre::message::Mailbox;
 use lettre::message::header::ContentType;
+use lettre::message::{Mailbox, MultiPart};
 use lettre::transport::smtp::authentication::Credentials;
 use lettre::{AsyncSmtpTransport, AsyncTransport, Message, Tokio1Executor};
 use secrecy::ExposeSecret;
@@ -31,6 +31,8 @@ pub struct Email {
     pub subject: String,
     /// Plain-text body.
     pub body: String,
+    /// The same as HTML, for mail programs that show it.
+    pub html: Option<String>,
 }
 
 /// Why an email was not sent. Messages are shown to administrators.
@@ -145,13 +147,15 @@ async fn send_smtp(settings: &Settings, to: Mailbox, email: &Email) -> Result<()
         None => None,
     };
 
-    let message = Message::builder()
-        .from(from)
-        .to(to)
-        .subject(&email.subject)
-        .header(ContentType::TEXT_PLAIN)
-        .body(email.body.clone())
-        .map_err(|e| MailError::Send(e.to_string()))?;
+    let message = Message::builder().from(from).to(to).subject(&email.subject);
+    let message = match &email.html {
+        Some(html) => message.multipart(MultiPart::alternative_plain_html(
+            email.body.clone(),
+            html.clone(),
+        )),
+        None => message.header(ContentType::TEXT_PLAIN).body(email.body.clone()),
+    }
+    .map_err(|e| MailError::Send(e.to_string()))?;
 
     let builder = match security.as_str() {
         "tls" => AsyncSmtpTransport::<Tokio1Executor>::relay(&host),

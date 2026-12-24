@@ -4,15 +4,22 @@
 //! is in the database, so a restart loses nothing. Developer notes:
 //! `v2/docs/dev/alerts.md`; user-facing: `v2/help/alerts.md`.
 
+pub mod ack;
 pub mod actions;
+pub mod channels;
 pub mod deliver;
+mod digest;
+pub mod email;
 pub mod media;
 pub mod message;
+pub mod replay;
+pub mod templates;
 
 use std::collections::hash_map::Entry;
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::time::Duration;
 
+use sentinel_notify::Outbound;
 use sentinel_store::alerts::{self as store, Media, NewMessage, Problem};
 use sentinel_store::{Store, StoreError, problems, time_periods, user_groups};
 use serde::Serialize;
@@ -22,6 +29,7 @@ use utoipa::ToSchema;
 
 use self::actions::{Ready, Recipient, Send, Subject, rank};
 use self::message::{Event, Frame};
+use self::templates::Texts;
 use crate::access::{Access, Scope};
 use crate::host_groups::{HostFacts, HostGroups};
 use crate::ingest::rfc3339;
@@ -36,6 +44,10 @@ async fn text_setting(settings: &Settings, key: &str) -> Option<String> {
     v.as_str().map(str::to_owned).filter(|s| !s.is_empty())
 }
 
+async fn number_setting(settings: &Settings, key: &str) -> Option<i64> {
+    settings.get(SettingDef::find(key)?).await.ok()?.as_i64()
+}
+
 async fn server_name(settings: &Settings) -> String {
     text_setting(settings, "general.server_name")
         .await
@@ -47,13 +59,15 @@ struct World {
     actions: Vec<Ready>,
     media: Vec<Media>,
     members: HashMap<i64, BTreeSet<i64>>,
-    /// Channel kinds that work.
-    ready: HashSet<String>,
+    /// Channels that work.
+    ready: HashSet<i64>,
     periods: BTreeSet<i64>,
     facts: HashMap<i64, HostFacts>,
     scopes: HashMap<i64, Scope>,
     server: String,
     url: Option<String>,
+    texts: Texts,
+    now: i64,
 }
 
 impl World {
@@ -73,12 +87,14 @@ impl World {
             HashMap::new()
         };
         let mut ready = HashSet::new();
-        for c in store::channels(conn).await?.into_iter().filter(|c| c.enabled) {
-            let why = media::not_ready(&c.kind, settings, mailer)
-                .await
-                .map_err(|e| as_store(e.to_string()))?;
-            if why.is_none() {
-                ready.insert(c.kind);
+        let mut media = store::media(conn, None, now).await?;
+        let zone = store::default_time_zone(conn).await?;
+        for c in store::channels(conn).await? {
+            if c.enabled && channels::not_ready(&c, settings, mailer).await?.is_none() {
+                ready.insert(c.id);
+            }
+            if channels::is_shared(&c) {
+                media.push(channels::as_media(&c, &zone));
             }
         }
         let mut members: HashMap<i64, BTreeSet<i64>> = HashMap::new();
@@ -87,7 +103,7 @@ impl World {
         }
         Ok(Self {
             actions,
-            media: store::media(conn, None, now).await?,
+            media,
             members,
             ready,
             periods: time_periods::list(conn, now)
@@ -100,6 +116,8 @@ impl World {
             scopes: HashMap::new(),
             server: server_name(settings).await,
             url: text_setting(settings, "general.external_url").await,
+            texts: Texts::load(conn).await?,
+            now,
         })
     }
 
@@ -116,8 +134,12 @@ impl World {
     }
 
     /// Whether a person may see this host. Someone whose access cannot be
-    /// read may not.
+    /// read may not. A channel itself (0) hears of whatever the action is
+    /// about; administrators decide who reads it.
     async fn sees(&mut self, conn: &mut PgConnection, user: i64, folder: i64) -> Result<bool, StoreError> {
+        if user == 0 {
+            return Ok(true);
+        }
         let scope = match self.scopes.entry(user) {
             Entry::Occupied(e) => e.into_mut(),
             Entry::Vacant(e) => e.insert(Access::read(conn, user).await?.scope),
@@ -133,7 +155,7 @@ impl World {
             && m.in_hours
             && m.channel_enabled
             && m.send_to.is_some()
-            && self.ready.contains(&m.channel_kind)
+            && self.ready.contains(&m.channel_id)
             && self.sees(conn, m.user_id, p.folder_id).await?)
     }
 
@@ -143,22 +165,30 @@ impl World {
         conn: &mut PgConnection,
         s: &Send,
         p: &Problem,
-    ) -> Result<(Vec<Media>, &'static str), StoreError> {
-        let named = |user: i64| {
+    ) -> Result<(Vec<Media>, String), StoreError> {
+        let named = |m: &Media| {
+            let person = m.user_id != 0;
+            let by = s.channel_ids.is_empty() || s.channel_ids.contains(&m.channel_id);
             s.to.iter().any(|to| match to {
-                Recipient::Everyone => true,
-                Recipient::Group { id } => self.members.get(id).is_some_and(|g| g.contains(&user)),
-                Recipient::User { id } => *id == user,
+                Recipient::Everyone => person && by,
+                Recipient::Group { id } => by && self.members.get(id).is_some_and(|g| g.contains(&m.user_id)),
+                Recipient::User { id } => by && *id == m.user_id,
+                Recipient::Channel { id } => !person && *id == m.channel_id,
             })
         };
         let theirs: Vec<Media> = self
             .media
             .iter()
-            .filter(|m| !m.user_disabled && named(m.user_id))
-            .filter(|m| s.channel_ids.is_empty() || s.channel_ids.contains(&m.channel_id))
+            .filter(|m| !m.user_disabled && named(m))
             .cloned()
             .collect();
-        let mut why = "There is nobody to tell.";
+        // The reason nearest to a message that would have gone out.
+        let mut why = (0, "There is nobody to tell.".to_owned());
+        let mut because = |rank: u8, reason: String| {
+            if rank > why.0 {
+                why = (rank, reason);
+            }
+        };
         let mut seen = HashSet::new();
         let mut out = Vec::new();
         for m in theirs {
@@ -167,27 +197,26 @@ impl World {
             }
             let wanted = m.enabled && m.in_hours && rank(&p.severity) >= rank(&m.min_severity);
             if !wanted {
-                if why == "There is nobody to tell." {
-                    why = "Nobody wants to hear of this now.";
-                }
-            } else if !m.channel_enabled || !self.ready.contains(&m.channel_kind) {
-                why = "Email is not set up.";
+                because(1, "Nobody wants to hear of this now.".to_owned());
+            } else if !m.channel_enabled {
+                because(3, format!("{} is turned off.", m.channel));
+            } else if !self.ready.contains(&m.channel_id) {
+                because(3, format!("{} is not set up.", m.channel));
             } else if let Some(to) = &m.send_to {
                 if seen.insert((m.channel_id, to.to_lowercase())) {
                     out.push(m);
                 }
-            } else if why != "Email is not set up." {
-                why = "The people to tell have no address.";
+            } else {
+                because(2, "The people to tell have no address.".to_owned());
             }
         }
-        Ok((out, why))
+        Ok((out, why.1))
     }
 }
 
 /// Messages of one problem on their way to the outbox.
 struct Outbox<'a> {
-    world_server: String,
-    url: Option<String>,
+    problem_links: serde_json::Value,
     problem: &'a Problem,
     title: String,
     /// What each address got already in this round.
@@ -199,8 +228,7 @@ struct Outbox<'a> {
 impl<'a> Outbox<'a> {
     fn new(w: &World, problem: &'a Problem) -> Self {
         Self {
-            world_server: w.server.clone(),
-            url: w.url.clone(),
+            problem_links: json!(templates::links(problem, w.url.as_deref())),
             title: message::title(problem),
             problem,
             got: HashSet::new(),
@@ -215,6 +243,7 @@ impl<'a> Outbox<'a> {
     async fn put(
         &mut self,
         conn: &mut PgConnection,
+        w: &World,
         kind: &'static str,
         event: Event<'_>,
         note: &str,
@@ -232,18 +261,21 @@ impl<'a> Outbox<'a> {
             let t = store::local_time(conn, p.opened_at, &to.time_zone).await?;
             self.times.insert(to.time_zone.clone(), t);
         }
-        let (subject, body) = message::compose(
+        let values = message::values(
             p,
             event,
             &Frame {
-                server: &self.world_server,
-                url: self.url.as_deref(),
+                server: &w.server,
+                url: w.url.as_deref(),
+                now: w.now,
                 since: self.times.get(&to.time_zone).map_or("", String::as_str),
                 note,
                 action: &a.action.name,
                 repeats: step.and_then(|(_, r)| r),
             },
         );
+        let (subject, body) = w.texts.get(to.channel_id, event.key());
+        let (subject, body) = message::compose(subject, body, &values);
         store::queue(
             conn,
             &NewMessage {
@@ -259,6 +291,8 @@ impl<'a> Outbox<'a> {
                 step: step.map(|(n, _)| n),
                 subject: &subject,
                 body: &body,
+                links: self.problem_links.clone(),
+                macros: json!(values),
             },
             to,
         )
@@ -268,10 +302,15 @@ impl<'a> Outbox<'a> {
     }
 }
 
-/// `[{"name": "Alex", "channels": ["Email"]}]` for the timeline.
+/// `[{"name": "Alex", "channels": ["Email"]}]` for the timeline. A channel
+/// told itself has no `channels`.
 fn people(media: &[Media]) -> serde_json::Value {
     let mut out: Vec<(i64, &str, Vec<&str>)> = Vec::new();
     for m in media {
+        if m.user_id == 0 {
+            out.push((0, &m.user, vec![]));
+            continue;
+        }
         match out.iter_mut().find(|(id, ..)| *id == m.user_id) {
             Some((.., channels)) => channels.push(&m.channel),
             None => out.push((m.user_id, &m.user, vec![&m.channel])),
@@ -387,7 +426,7 @@ async fn one(conn: &mut PgConnection, w: &mut World, id: i64, now: i64) -> Resul
                 ("problem", Event::Opened)
             };
             let at = Some((step.step, s.repeat_minutes));
-            out.put(conn, kind, event, "", &a, at, m).await?;
+            out.put(conn, w, kind, event, "", &a, at, m).await?;
         }
         told.extend(to.iter().map(|m| m.id));
         if !to.is_empty() || step.done_times == 0 {
@@ -476,7 +515,7 @@ async fn tell_updates(
                 // Sentinel's own severity changes carry what the check said,
                 // which the message has anyway.
                 let note = if u.actor.is_some() { u.text.as_str() } else { "" };
-                out.put(conn, "update", event, note, &a, None, m).await?;
+                out.put(conn, w, "update", event, note, &a, None, m).await?;
             }
         }
     }
@@ -514,7 +553,7 @@ async fn over(
         }
         let lasted = p.closed_at.unwrap_or(now) - p.opened_at;
         for m in &to {
-            out.put(conn, "recovery", Event::Resolved(lasted), "", &a, None, m)
+            out.put(conn, w, "recovery", Event::Resolved(lasted), "", &a, None, m)
                 .await?;
         }
         if !to.is_empty() {
@@ -527,7 +566,7 @@ async fn over(
 
 /// Runs [`tick`] and the delivery every 5 seconds, apart from each other so
 /// that a slow mail server does not hold up escalation.
-pub fn spawn(store_: Store, settings: Settings, mailer: Mailer) {
+pub fn spawn(store_: Store, settings: Settings, mailer: Mailer, outbound: Outbound) {
     let (s, set, m) = (store_.clone(), settings.clone(), mailer.clone());
     tokio::spawn(async move {
         let mut every = tokio::time::interval(TICK);
@@ -544,7 +583,7 @@ pub fn spawn(store_: Store, settings: Settings, mailer: Mailer) {
         every.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         loop {
             every.tick().await;
-            if let Err(e) = deliver::send_due(&store_, &settings, &mailer).await {
+            if let Err(e) = deliver::send_due(&store_, &settings, &mailer, &outbound).await {
                 tracing::warn!(error = %e, "sending alerts failed");
             }
         }

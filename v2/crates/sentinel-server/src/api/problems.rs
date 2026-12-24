@@ -119,6 +119,9 @@ pub struct ProblemView {
     pub id: i64,
     /// Its host.
     pub host: HostRef,
+    /// The host was deleted; this is what it was called. The problem is
+    /// closed and only its history is left.
+    pub host_deleted: bool,
     /// The host's site.
     pub site: Option<SiteRef>,
     /// Service name; empty for the host itself.
@@ -249,6 +252,7 @@ impl From<Row> for ProblemView {
                 id: r.host_id,
                 name: r.host,
             },
+            host_deleted: r.host_deleted,
             site: r.site_id.zip(r.site).map(|(id, name)| SiteRef { id, name }),
             service: r.service,
             service_id: r.service_id,

@@ -99,7 +99,7 @@ Statuses: `todo`, `in progress (PR #n)`, `done`, `dropped (reason)`.
 | B2 | Acknowledge and unacknowledge with a comment: sticky (until OK) or until the next state change, optional "stop escalation", who and when; comments on problems, hosts and services | B1 | done |
 | B3 | Manual close (only where the trigger allows it), change severity with a reason, suppress until a time, ticket number with link | B1 | done |
 | B4 | Problems API: list with filters (state, severity, site, folder, tag, host group, acked, in downtime, text) and paging, live updates, bulk acknowledge, comment and close, durations (time to acknowledge and to resolve) | B2, B3 | done |
-| B5 | Keep a host's outage history after the host is deleted (owner's choice, 2026-12-23): problems, their timeline and who was told stay, under the host's and service's old names; open problems close with a note; deleted hosts stay out of live lists and counts; a new host with the same name starts fresh; people limited to sites still see only theirs; the delete dialog says so | B4 | todo |
+| B5 | Keep a host's outage history after the host is deleted (owner's choice, 2026-12-23): problems, their timeline and who was told stay, under the host's and service's old names; open problems close with a note; deleted hosts stay out of live lists and counts; a new host with the same name starts fresh; people limited to sites still see only theirs; the delete dialog says so | B4 | done |
 
 ### C. Downtime and dependencies
 
@@ -115,15 +115,15 @@ Statuses: `todo`, `in progress (PR #n)`, `done`, `dropped (reason)`.
 | ID | Task | Needs | Status |
 | --- | --- | --- | --- |
 | D1 | `sentinel-notify` crate and the outbox: `notifications` and `delivery_attempts` tables, a worker with 3 retries and backoff, delivery log API; the Email channel reuses the SMTP settings | B1 | done |
-| D2 | Message templates per channel and event (problem, recovery, update) with macros (`{HOST.NAME}`, `{EVENT.SEVERITY}`, `{ITEM.VALUE}`, `{EVENT.DURATION}`, ack link), live preview, safe escaping per channel (HTML, Markdown, plain) | D1 | todo |
+| D2 | Message templates per channel and event (problem, recovery, update) with macros (`{HOST.NAME}`, `{EVENT.SEVERITY}`, `{ITEM.VALUE}`, `{EVENT.DURATION}`, ack link), live preview, safe escaping per channel (HTML, Markdown, plain) | D1 | done (ack link: D10) |
 | D3 | User media: each person's media entries (email address, phone, Teams or Webex address, ntfy topic) with a severity filter and active hours (a time period); profile API; the UI says "media", never "medium" | D1, A3 | done |
 | D4 | Actions: conditions (severity, site, folder, host group, tag, host, service, problem name, time period, acked, in downtime) combined with and/or or a formula; the built-in "Tell the team" action | D3, A4, C1 | done |
 | D5 | Operations and escalation steps (from and to step, step length, stop when acknowledged); recovery and update operations; pause during downtime and for symptoms; database-driven escalation that survives restarts | D4, C4 | done |
-| D6 | Batching and storm guard: a digest per channel every N seconds (default 10); over X alerts in Y minutes collapses into one summary | D5 | todo |
-| D7 | Test and replay: test a channel; replay an action against a past problem to see who would have been told, and when | D5 | todo |
-| D8 | Channels, set 1: Microsoft Teams, Webex messaging, Slack, Discord, ntfy, Pushover, Gotify, generic webhook with a JSON template (see choice 1) | D2 | in progress: Teams, Webex, ntfy, SMS gateway and webhook can send (`sentinel-notify`); settings and the queue follow |
-| D9 | Channels, set 2: SMS (Twilio and email-to-SMS), Telegram, Matrix, Signal, PagerDuty, Opsgenie (see choice 1) | D8 | todo |
-| D10 | Acknowledge from the message: a signed, one-use, expiring ack link in email, Teams and Slack (with MFA if the session is old); Webex "ack" reply | D5, D8 | todo |
+| D6 | Batching and storm guard: a digest per channel every N seconds (default 10); over X alerts in Y minutes collapses into one summary | D5 | done |
+| D7 | Test and replay: test a channel; replay an action against a past problem to see who would have been told, and when | D5 | done |
+| D8 | Channels, set 1: Microsoft Teams, Webex messaging, ntfy, email-to-text, generic webhook with a JSON template; settings, sealed secrets and test (see choice 1) | D2 | done, without a page (E6) |
+| D9 | Channels, set 2 (owner, 2026-12-24): Slack, SIGNL4 and SMS by Twilio and one or two other providers, then Pushover and Apprise (through an Apprise API server the admin runs), then Gotify and PagerDuty (see choice 1) | D8 | todo |
+| D10 | Acknowledge from the message: a signed, one-use, expiring ack link in email, Teams and Slack (with MFA if the session is old); Webex "ack" reply | D5, D8 | done for email, Webex and ntfy with a token. Without a sign-in, instead of "MFA if the session is old": the link can only acknowledge, once, within 24 hours. Shared channels (Teams, Slack) open the problem instead, since the link must say who; a Webex reply needs an address Webex can reach, so it waits |
 | D11 | Webhooks out: problem and change events to any URL, signed with HMAC, with retries and the delivery log | D1 | todo |
 | D12 | Self-monitoring alert: Sentinel pings an outside dead-man's switch (a URL you choose, such as healthchecks.io or your own) so someone notices when Sentinel itself goes down | D1 | todo |
 | D13 | Ticketing connector layer (vendor-neutral, ticket ids kept per problem), with Zoho Desk as the first connector (Zoho Desk API with OAuth): open one ticket per problem, route it to a department and assignee from host tags, update, close and reopen; assign, comment and close in Zoho Desk come back by webhook. PRISM follows in phase 8 on the same layer (owner, 2026-12-23) | D5 | in progress: the Zoho Desk client is ready (`sentinel-tickets`); settings, routing and the queue follow D5 |
@@ -212,8 +212,13 @@ but they can slip to phase 3 without blocking the exit test.
 
 Settled on 2026-12-23.
 
-1. **Alert channels:** email, Teams, Webex, ntfy, SMS by email gateway and
-   webhook first (D8). The rest (D9) come later.
+1. **Alert channels:** email, Teams, Webex (messages and spaces, no calls),
+   ntfy, SMS by email gateway and webhook first (D8); then Slack, SIGNL4,
+   real SMS through more than one provider, Pushover, Apprise, Gotify and
+   PagerDuty (D9). Every one is optional. US carriers are closing their email
+   gateways, so those are not the answer for texts. Not Opsgenie, which shuts
+   down in April 2027. Discord, Telegram, Matrix and Signal are reached
+   through Apprise (owner, 2026-12-24).
 2. **Phone calls:** later; they need a paid voice provider.
 3. **Nagios side by side:** read Nagios's `nagios.log`. Imported plugin
    checks wait for the agent (phase 5).
@@ -253,8 +258,7 @@ Settled on 2026-12-23.
   `in_time_period(id, time)` in the database, `time_periods::contains` in
   Rust. "After hours" is built in too, as the opposite of business hours.
   Refer to periods and groups with `ON DELETE RESTRICT`.
-- **D1, D3, D4, D5:** migration 0035, `docs/dev/alerts.md`. Texts are plain
-  for now (`alerts/message.rs`); D2 replaces them with templates. Senders
+- **D1, D3, D4, D5:** migration 0035, `docs/dev/alerts.md`. Senders
   for new channels go into `alerts/deliver.rs`, new kinds of steps (ticket,
   script) into `alerts/actions.rs`. Steps start after some minutes and
   repeat by themselves, instead of "from step to step".
@@ -262,7 +266,22 @@ Settled on 2026-12-23.
   escapes it itself, so D2 must not escape; links go in `Message.links`.
   `Outbound` is the only way out for new integrations (no redirects, 10 s,
   64 KiB, secrets hidden from the log).
+- **B5:** migration 0036, `docs/dev/problems.md`. Reports about the past must
+  join `problem_hosts`, not `hosts`. Uptime needs the host itself, so it is
+  only there for hosts that still exist.
 - **D13:** `docs/dev/ticketing.md`. The Zoho Desk client is ready
   (`sentinel-tickets`); settings, the action step and what comes back from
   the desk are still to do. The first tests against a real desk use subjects
   that start with "[Sentinel test]".
+- **D2:** migration 0037. `notifications` has `kind`, `severity`, `links` and
+  `macros` for the channels' `Message`; `why` is the macro `ALERT.WHY`.
+  Texts: `GET/PUT/DELETE /alert-templates`, and `/preview` (E6).
+- **D7:** `POST /alert-actions/replay` takes the action as it is in the
+  editor and a problem id (E5). Testing one person's address is
+  `/media/{id}/test`.
+- **D6:** migration 0038. `store::claim` decides what goes out together and
+  when; `LogEntry.together` for the delivery log page.
+- **D10:** migration 0039, `docs/dev/alerts.md`. `KeyRing::sign` and
+  `verify` are there for anything else that needs a signature (D11 uses the
+  webhook's own secret instead). A channel for one person gets the link
+  when `ack::is_private` allows it.

@@ -416,13 +416,13 @@ pub struct Target {
 pub async fn targets(conn: &mut PgConnection, ids: &[i64]) -> Result<Vec<Target>, StoreError> {
     Ok(sqlx::query_as!(
         Target,
-        r#"SELECT p.id, p.host_id, h.name AS host, h.folder_id, p.service, p.trigger,
+        r#"SELECT p.id, p.host_id, h.name AS "host!", h.folder_id AS "folder_id!", p.service, p.trigger,
                   p.closed_at IS NULL AS "open!", p.acked_at IS NOT NULL AS "acked!",
                   p.shown_severity AS severity,
                   coalesce(p.suppressed_until > now(), false) AS "suppressed!",
                   t.id AS "trigger_id?", coalesce(t.manual_close, false) AS "manual_close!"
            FROM problems p
-           JOIN hosts h ON h.id = p.host_id
+           JOIN problem_hosts h ON h.id = p.host_id
            LEFT JOIN triggers t ON p.trigger <> '' AND t.host_id = p.host_id AND t.name = p.trigger
            WHERE p.id = ANY($1) ORDER BY p.id FOR UPDATE OF p"#,
         ids

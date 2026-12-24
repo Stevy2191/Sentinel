@@ -50,6 +50,11 @@ describe('problems', () => {
     expect(event('unsuppressed', 'alex')).toBe('No longer suppressed, by alex')
     expect(event('ticket', 'alex', { ticket: null })).toBe('Ticket removed by alex')
     expect(event('symptom', null, { problem: 3, host: 'core-sw-01' })).toBe('Caused by a problem on core-sw-01')
+    const alex = { name: 'Alex', channels: ['Email', 'Teams'] }
+    expect(event('alert', null, { action: 'Tell the team', step: 1, times: 3, people: [alex] })).toBe('Tell the team told Alex (Email, Teams), 3 times')
+    expect(event('alert', null, { action: 'Tell the team', recovery: true, people: [alex] })).toBe('Told that it is over: Alex (Email, Teams)')
+    expect(event('alert', null, { action: 'Tell the team', people: [], reason: 'No mail server is set.' })).toBe('Nobody was told by Tell the team')
+    expect(event('alert_failed', null, { person: 'Alex', channel: 'Email', error: 'x' })).toBe('Email to Alex could not be delivered')
     // A later version's.
     expect(event('escalation_step')).toBe('Escalation step')
   })

@@ -86,6 +86,7 @@ every host.
 | `downtime_series`, `downtime_series_targets` | Downtime that comes back: the pattern and what it is for | Makes `downtimes` rows a week ahead |
 | `alert_actions` | Which problems people hear of, in which steps ([alerts.md](alerts.md)) | Conditions and steps are JSON with a `kind` |
 | `alert_escalations`, `alert_steps` | How far each action got with a problem | Due steps wait while `alert_pause(problem, time)` gives a reason |
+| `alert_templates` | Texts administrators changed ([alerts.md](alerts.md#what-a-message-says)) | Standard texts are in the code |
 | `alert_updates` | Events people may still have to hear of | A queue, emptied every few seconds |
 | `notifications`, `delivery_attempts` | The outbox and the delivery log | Names are copies; no foreign keys, so it outlives hosts and people |
 
@@ -102,7 +103,8 @@ every host.
 | Table | Holds | Worth knowing |
 | --- | --- | --- |
 | `saved_views` | A person's saved list filters | `query` is the page's query string; at most 50 per page |
-| `alert_channels`, `user_media` | How each person is reached, for what and when ([alerts.md](alerts.md)) | Everyone starts with email to their account's address (a database trigger) |
+| `alert_channels`, `user_media` | How each person is reached, for what and when ([alerts.md](alerts.md)) | Everyone starts with email to their account's address (a database trigger). A channel's secrets are sealed ([alert-channels.md](alert-channels.md)) |
+| `deleted_hosts`, view `problem_hosts` | Name and folder of deleted hosts that had problems ([problems.md](problems.md#deleted-hosts)) | Kept as long as the problems |
 | `user_groups`, `user_group_members` | People that alerts go to together ([time-periods-and-groups.md](time-periods-and-groups.md)) | They give no access |
 | `users` | Accounts | Raising `token_version` ends all of a user's sessions. There is no `is_admin`: an administrator has role 1. `preferences` is JSON checked by `accounts/preferences.rs`; only the web UI reads it |
 | `password_history` | Last five password hashes | |

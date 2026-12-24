@@ -1,0 +1,40 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT channel_id AS \"channel_id!\", count(*) FILTER (WHERE state = 'sent') AS \"sent!\",\n                  count(*) FILTER (WHERE state = 'failed') AS \"failed!\"\n           FROM notifications\n           WHERE channel_id IS NOT NULL AND created_at > now() - interval '7 days'\n           GROUP BY channel_id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "channel_id!",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "notifications",
+            "name": "channel_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "sent!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "failed!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      true,
+      null,
+      null
+    ]
+  },
+  "hash": "3a6d9acc3e6debc92565c4c6fb8018bf6172e1203649f6ac3d59e7884aa3067e"
+}

@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT n.id, to_char(n.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS \"at!\",\n                  n.kind, p.id AS \"problem_id?\", n.problem, n.severity, n.host, n.action, n.step + 1 AS step,\n                  n.recipient, n.channel, n.address, n.subject, n.state, n.attempts,\n                  (SELECT d.answer FROM delivery_attempts d WHERE d.notification_id = n.id\n                   ORDER BY d.id DESC LIMIT 1) AS answer,\n                  to_char(n.finished_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS finished_at,\n                  count(*) OVER () AS \"total!\"\n           FROM notifications n LEFT JOIN problems p ON p.id = n.problem_id\n           WHERE ($1::BIGINT[] IS NULL OR n.folder_id = ANY($1))\n             AND ($2::TEXT IS NULL OR n.state = $2 OR ($2 = 'queued' AND n.state = 'sending'))\n             AND ($3::BIGINT IS NULL OR n.problem_id = $3)\n             AND ($4::TEXT IS NULL OR concat_ws(' ', n.host, n.problem, n.action, n.recipient, n.address, n.channel)\n                                      ILIKE $4)\n           ORDER BY n.id DESC LIMIT $5 OFFSET $6",
+  "query": "SELECT n.id, to_char(n.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS \"at!\",\n                  n.kind, p.id AS \"problem_id?\", n.problem, n.severity, n.host, n.action, n.step + 1 AS step,\n                  n.recipient, n.channel, n.address, n.subject, n.state, n.attempts,\n                  greatest((SELECT count(*) FROM notifications o WHERE o.batch_id = n.batch_id) - 1, 0) AS \"together!\",\n                  (SELECT d.answer FROM delivery_attempts d WHERE d.notification_id = n.id\n                   ORDER BY d.id DESC LIMIT 1) AS answer,\n                  to_char(n.finished_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS finished_at,\n                  count(*) OVER () AS \"total!\"\n           FROM notifications n LEFT JOIN problems p ON p.id = n.problem_id\n           WHERE ($1::BIGINT[] IS NULL OR n.folder_id = ANY($1))\n             AND ($2::TEXT IS NULL OR n.state = $2 OR ($2 = 'queued' AND n.state = 'sending'))\n             AND ($3::BIGINT IS NULL OR n.problem_id = $3)\n             AND ($4::TEXT IS NULL OR concat_ws(' ', n.host, n.problem, n.action, n.recipient, n.address, n.channel)\n                                      ILIKE $4)\n           ORDER BY n.id DESC LIMIT $5 OFFSET $6",
   "describe": {
     "columns": [
       {
@@ -160,18 +160,24 @@
       },
       {
         "ordinal": 15,
+        "name": "together!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 16,
         "name": "answer",
         "type_info": "Text",
         "origin": "Expression"
       },
       {
-        "ordinal": 16,
+        "ordinal": 17,
         "name": "finished_at",
         "type_info": "Text",
         "origin": "Expression"
       },
       {
-        "ordinal": 17,
+        "ordinal": 18,
         "name": "total!",
         "type_info": "Int8",
         "origin": "Expression"
@@ -205,8 +211,9 @@
       false,
       null,
       null,
+      null,
       null
     ]
   },
-  "hash": "604b945695a64c3aebb4df069f058e1e1ffa3917f6e86e79e859da2925960fc4"
+  "hash": "8ee38790ab0277a34ba524c714e51afd45f75ef3342239a3ecc73d82cd1e08b6"
 }

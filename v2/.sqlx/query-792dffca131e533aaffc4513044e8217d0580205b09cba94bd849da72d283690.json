@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT CASE WHEN n.state = 'failed' THEN\n                    (SELECT d.answer FROM delivery_attempts d WHERE d.notification_id = n.id\n                     ORDER BY d.id DESC LIMIT 1) END\n         FROM notifications n\n         WHERE n.channel_id = $1 AND n.state IN ('sent', 'failed') AND n.created_at > now() - interval '7 days'\n         ORDER BY n.finished_at DESC, n.id DESC LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "case",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "792dffca131e533aaffc4513044e8217d0580205b09cba94bd849da72d283690"
+}

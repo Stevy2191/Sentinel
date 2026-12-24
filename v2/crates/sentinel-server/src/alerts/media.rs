@@ -12,27 +12,37 @@ use sqlx::PgConnection;
 use utoipa::ToSchema;
 
 use super::actions::rank;
-use crate::mail::{MailError, Mailer};
+use super::channels;
+use crate::mail::Mailer;
 use crate::settings::Settings;
 
 /// Most media one person can have.
 const MAX_MEDIA: usize = 20;
 /// At most one test message in this many seconds.
-const TEST_EVERY: i64 = 30;
+pub(super) const TEST_EVERY: i64 = 30;
+pub(super) const TOO_SOON: &str = "A test was just sent. Try again in half a minute.";
 
 /// A way to reach people.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
 pub struct ChannelView {
     /// Id.
     pub id: i64,
-    /// `email`.
+    /// `email`, `teams`, `webex`, `ntfy`, `sms` or `webhook`.
     pub kind: String,
     /// Name.
     pub name: String,
     /// It is in use.
     pub enabled: bool,
+    /// People can add it to how they are reached.
+    pub personal: bool,
+    /// An action can send to the channel itself.
+    pub shared: bool,
     /// What keeps it from working, if anything.
     pub not_ready: Option<String>,
+    /// Messages sent in the past 7 days.
+    pub sent: i64,
+    /// Messages given up in the past 7 days.
+    pub failed: i64,
 }
 
 fn yes() -> bool {
@@ -130,36 +140,26 @@ fn wrong(field: &str, why: &str) -> MediaError {
     MediaError::Invalid(BTreeMap::from([(field.to_owned(), why.to_owned())]))
 }
 
-/// What keeps a kind of channel from working.
-pub(super) async fn not_ready(
-    kind: &str,
-    settings: &Settings,
-    mailer: &Mailer,
-) -> Result<Option<String>, MailError> {
-    Ok(match kind {
-        "email" if mailer.is_configured(settings).await? => None,
-        "email" => Some(crate::mail::NOT_SET_UP.to_owned()),
-        _ => Some("This version of Sentinel does not know this kind of channel.".to_owned()),
-    })
-}
-
 /// Every channel, and whether it works.
-pub async fn channels(
+pub async fn list_channels(
     conn: &mut PgConnection,
     settings: &Settings,
     mailer: &Mailer,
 ) -> Result<Vec<ChannelView>, StoreError> {
+    let counts = store::channel_counts(conn).await?;
     let mut out = Vec::new();
     for c in store::channels(conn).await? {
-        let not_ready = not_ready(&c.kind, settings, mailer)
-            .await
-            .map_err(|e| StoreError::Query(sqlx::Error::Protocol(e.to_string())))?;
+        let count = counts.iter().find(|n| n.channel_id == c.id);
         out.push(ChannelView {
             id: c.id,
+            personal: channels::is_personal(&c.kind),
+            shared: channels::is_shared(&c),
+            not_ready: channels::not_ready(&c, settings, mailer).await?,
+            sent: count.map_or(0, |n| n.sent),
+            failed: count.map_or(0, |n| n.failed),
             kind: c.kind,
             name: c.name,
             enabled: c.enabled,
-            not_ready,
         });
     }
     Ok(out)
@@ -178,13 +178,14 @@ pub async fn list(conn: &mut PgConnection, user_id: i64) -> Result<Vec<MediaView
 }
 
 /// Whether a text is one plain email address.
-fn is_email(s: &str) -> bool {
+pub(super) fn is_email(s: &str) -> bool {
     s.len() <= 254 && !s.contains(['<', '>', ',', ';']) && s.parse::<lettre::Address>().is_ok()
 }
 
 /// Gives a person one more way to be reached (`id` `None`), or changes one.
 pub async fn save(
     store_: &Store,
+    settings: &Settings,
     user_id: i64,
     id: Option<i64>,
     input: &MediaInput,
@@ -210,13 +211,17 @@ pub async fn save(
         .find(|c| c.id == input.channel_id)
         .ok_or_else(|| wrong("channel_id", "The channel was not found."))?;
     let address = input.address.as_deref().map(str::trim).filter(|a| !a.is_empty());
+    if !channels::is_personal(&channel.kind) {
+        return Err(wrong(
+            "channel_id",
+            "This channel posts to one place. Choose it in an alert action instead.",
+        ));
+    }
     match address {
-        Some(a) if channel.kind == "email" && !is_email(a) => {
-            return Err(wrong(
-                "address",
-                "Enter an email address, such as alex@example.org.",
-            ));
-        }
+        Some(a) => channels::ready(settings.keys(), &channel)
+            .map_err(|why| wrong("channel_id", &format!("The channel does not work: {why}")))?
+            .check_address(a)
+            .map_err(|why| wrong("address", &why))?,
         None if channel.kind != "email" => return Err(wrong("address", "Enter an address.")),
         _ => {}
     }
@@ -337,22 +342,21 @@ pub async fn test(
     if m.send_to.is_none() {
         return Err(MediaError::NotNow("The account has no email address.".to_owned()));
     }
-    let as_store = |e: MailError| StoreError::Query(sqlx::Error::Protocol(e.to_string()));
-    if let Some(why) = not_ready(&m.channel_kind, settings, mailer)
-        .await
-        .map_err(as_store)?
-    {
-        return Err(MediaError::NotNow(why));
+    for c in store::channels(&mut tx).await? {
+        if c.id == m.channel_id
+            && let Some(why) = channels::not_ready(&c, settings, mailer).await?
+        {
+            return Err(MediaError::NotNow(why));
+        }
     }
     if store::last_test(&mut tx, user_id)
         .await?
         .is_some_and(|s| s < TEST_EVERY)
     {
-        return Err(MediaError::NotNow(
-            "A test was just sent. Try again in half a minute.".to_owned(),
-        ));
+        return Err(MediaError::NotNow(TOO_SOON.to_owned()));
     }
     let server = super::server_name(settings).await;
+    let url = super::text_setting(settings, "general.external_url").await;
     let body = format!(
         "This is a test from {server}, asked for by {}. Alerts will reach you here.",
         actor.name
@@ -363,6 +367,7 @@ pub async fn test(
             kind: "test",
             subject: &format!("[{server}] Test message"),
             body: &body,
+            links: super::templates::test_links(url.as_deref()),
             ..NewMessage::default()
         },
         &m,

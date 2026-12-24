@@ -177,6 +177,8 @@ pub async fn set_folder(conn: &mut PgConnection, id: i64, folder_id: i64) -> Res
 }
 
 /// Deletes a host (with its pauses and settings).
+/// Its problems stay (migration 0036): open ones close, and they keep its
+/// name and folder.
 pub async fn delete(conn: &mut PgConnection, id: i64) -> Result<bool, StoreError> {
     let done = sqlx::query!("DELETE FROM hosts WHERE id = $1", id)
         .execute(&mut *conn)

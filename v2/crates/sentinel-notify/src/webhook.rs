@@ -157,7 +157,10 @@ fn values(to: &str, m: &Message) -> BTreeMap<String, String> {
     .into_iter()
     .map(|(k, v)| (k.to_owned(), v))
     .collect();
-    all.extend(m.values.iter().map(|(k, v)| (k.clone(), clean(v))));
+    // The ones above are for machines; a value for people doesn't replace them.
+    for (k, v) in &m.values {
+        all.entry(k.clone()).or_insert_with(|| clean(v));
+    }
     all.into_iter().map(|(k, v)| (k, cut(&v, VALUE_LIMIT))).collect()
 }
 

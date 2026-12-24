@@ -64,6 +64,8 @@ pub struct Row {
     pub host_id: i64,
     /// The host's name.
     pub host: String,
+    /// The host is gone; this is what it was called.
+    pub host_deleted: bool,
     /// The site the host is in, if any.
     pub site_id: Option<i64>,
     /// That site's name.
@@ -156,7 +158,7 @@ const WHERE: &str = "($1::bigint[] IS NULL OR h.folder_id = ANY($1))
       AND ($12::bool IS NULL OR (p.root_id IS NOT NULL) = $12)";
 
 const FROM: &str = "problems p
-     JOIN hosts h ON h.id = p.host_id
+     JOIN problem_hosts h ON h.id = p.host_id
      JOIN places pl ON pl.id = h.folder_id
      LEFT JOIN services s ON s.host_id = p.host_id AND s.name = p.service";
 
@@ -202,12 +204,12 @@ pub async fn page(
     // cut first, so the counts per row are made for its rows only.
     let sql = format!(
         "WITH {PLACES}, page AS (
-            SELECT row_number() OVER (ORDER BY {order}) AS n, p.id, p.host_id, h.name AS host,
+            SELECT row_number() OVER (ORDER BY {order}) AS n, p.id, p.host_id, h.name AS host, h.deleted AS host_deleted,
                    pl.site_id, pl.site, s.id AS service_id, greatest({seconds}, 0)::bigint AS seconds
             FROM {FROM} WHERE {WHERE} AND ($13::text[] IS NULL OR p.shown_severity = ANY($13))
             ORDER BY {order} LIMIT $14 OFFSET $15
         )
-        SELECT page.id, page.host_id, page.host, page.site_id, page.site, page.service_id, page.seconds,
+        SELECT page.id, page.host_id, page.host, page.host_deleted, page.site_id, page.site, page.service_id, page.seconds,
                p.service, p.trigger, t.id AS trigger_id, coalesce(t.manual_close, false) AS manual_close,
                CASE WHEN p.closed_at IS NULL AND p.trigger = '' THEN lower(cs.state) END AS state,
                p.shown_severity AS severity, CASE WHEN p.own_severity <> p.severity THEN p.severity END AS check_severity,
@@ -231,7 +233,7 @@ pub async fn page(
         FROM page JOIN problems p ON p.id = page.id
         LEFT JOIN triggers t ON p.trigger <> '' AND t.host_id = p.host_id AND t.name = p.trigger
         LEFT JOIN check_status cs ON cs.host_id = p.host_id AND cs.service = p.service
-        LEFT JOIN problems r ON r.id = p.root_id LEFT JOIN hosts rh ON rh.id = r.host_id
+        LEFT JOIN problems r ON r.id = p.root_id LEFT JOIN problem_hosts rh ON rh.id = r.host_id
         LEFT JOIN downtimes dt ON p.closed_at IS NULL AND dt.id = downtime_at(p.host_id, p.service, now())
         ORDER BY page.n"
     );

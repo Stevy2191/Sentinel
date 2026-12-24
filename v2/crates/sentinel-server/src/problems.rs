@@ -80,6 +80,10 @@ pub struct ActionRequest {
     /// Why, or what you found.
     #[serde(default)]
     pub note: String,
+    /// Asked for with the link in an alert, not by someone signed in.
+    #[serde(skip)]
+    #[schema(ignore)]
+    pub by_link: bool,
 }
 
 /// What came of it.
@@ -283,7 +287,7 @@ pub async fn act(
                 action: &format!("problem.{}", req.action.name()),
                 outcome: Outcome::Success,
                 target: (out.changed.len() == 1).then_some(("problem", one.as_str())),
-                detail: detail(&req.action, &note, &out.changed, t),
+                detail: detail(req, &note, &out.changed, t),
             },
         )
         .await?;
@@ -294,7 +298,7 @@ pub async fn act(
 
 /// The audit entry's detail: the problems, what they are about when there is
 /// only one, and what was asked.
-fn detail(action: &Action, note: &str, changed: &[i64], first: &Target) -> Value {
+fn detail(req: &ActionRequest, note: &str, changed: &[i64], first: &Target) -> Value {
     let mut d = json!({"problems": changed});
     if changed.len() == 1 {
         d["about"] = json!(about(first));
@@ -302,7 +306,10 @@ fn detail(action: &Action, note: &str, changed: &[i64], first: &Target) -> Value
     if !note.is_empty() {
         d["note"] = json!(note);
     }
-    match action {
+    if req.by_link {
+        d["via"] = json!("the link in an alert");
+    }
+    match &req.action {
         Action::Severity { severity } => d["severity"] = json!(severity),
         Action::Suppress { until } => d["until"] = json!(until.trim()),
         Action::Ticket { ticket, .. } => d["ticket"] = json!(ticket.trim()),

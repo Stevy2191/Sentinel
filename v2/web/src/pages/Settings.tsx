@@ -25,7 +25,11 @@ const CONCURRENCY = [
   ['scheduler.concurrency_dns', 'DNS and domain checks'],
 ] as const
 const MAIL = ['smtp.host', 'smtp.port', 'smtp.security', 'smtp.username', 'smtp.password', 'smtp.from']
-const KEYS = ['general.server_name', 'general.external_url', 'look.theme', 'look.fun', ...MAIL, ...RETENTION.map(([k]) => k), ...CONCURRENCY.map(([k]) => k)]
+const ALERTS = [
+  ['alerts.digest_seconds', 'Seconds between two messages'],
+  ['alerts.storm_messages', 'Messages in 10 minutes'],
+] as const
+const KEYS = ['general.server_name', 'general.external_url', 'look.theme', 'look.fun', ...ALERTS.map(([k]) => k), 'alerts.ack_link_hours', ...MAIL, ...RETENTION.map(([k]) => k), ...CONCURRENCY.map(([k]) => k)]
 
 /** Everything about the server itself, on one page. */
 export function Settings() {
@@ -49,6 +53,17 @@ export function Settings() {
                 </div>
               </Card>
               <Mail form={form} />
+              <Card title="Many alerts at once" detail="For each address">
+                <div className="grid gap-4 sm:grid-cols-2">
+                  {ALERTS.map(([key, label]) => (
+                    <SettingNumber key={key} form={form} of={key} label={label} />
+                  ))}
+                </div>
+                <p className="mt-3 text-sm text-muted">What comes up in between arrives as one message. After that many messages, one comes every 5 minutes, except for a new Disaster.</p>
+              </Card>
+              <Card title="Acknowledge from a message">
+                <SettingNumber form={form} of="alerts.ack_link_hours" label="Hours the link works" help="0 leaves the link out." />
+              </Card>
             </div>
             <div className="space-y-4">
               <Card title="How long data is kept" detail="In days">

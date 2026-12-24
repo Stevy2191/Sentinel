@@ -204,6 +204,7 @@ impl Accounts {
                     to: email.to_owned(),
                     subject: "You are invited to Sentinel".to_owned(),
                     body,
+                    html: None,
                 },
             )
             .await?;
@@ -390,6 +391,7 @@ impl Accounts {
                     to: email,
                     subject: "Reset your Sentinel password".to_owned(),
                     body,
+                    html: None,
                 },
             )
             .await?;

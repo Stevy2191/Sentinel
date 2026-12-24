@@ -10,18 +10,52 @@ use crate::StoreError;
 
 /// Unique index on action names (any case).
 pub const ACTION_NAME_TAKEN: &str = "alert_actions_name";
+/// Unique index on channel names (any case).
+pub const CHANNEL_NAME_TAKEN: &str = "alert_channels_name";
 
 /// A way to reach people.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Channel {
     /// Id.
     pub id: i64,
-    /// `email`.
+    /// `email`: the one that comes with Sentinel.
+    pub built_in: Option<String>,
+    /// `email`, `teams`, `webex`, `ntfy`, `sms` or `webhook`.
     pub kind: String,
     /// Name.
     pub name: String,
     /// It is in use.
     pub enabled: bool,
+    /// Settings that are not secret, a JSON object.
+    pub settings: Value,
+    /// Its secrets, sealed.
+    pub secrets: Option<Vec<u8>>,
+    /// Where messages to the channel itself go.
+    pub address: Option<String>,
+}
+
+/// What people set for a channel, without its secrets.
+#[derive(Debug, Clone, Copy)]
+pub struct ChannelFields<'a> {
+    /// Name.
+    pub name: &'a str,
+    /// It is in use.
+    pub enabled: bool,
+    /// Settings that are not secret.
+    pub settings: &'a Value,
+    /// Where messages to the channel itself go.
+    pub address: Option<&'a str>,
+}
+
+/// What came of a channel's messages lately.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ChannelCount {
+    /// Channel.
+    pub channel_id: i64,
+    /// Sent.
+    pub sent: i64,
+    /// Given up.
+    pub failed: i64,
 }
 
 /// One of a person's media.
@@ -131,6 +165,8 @@ pub struct Problem {
     pub host_id: i64,
     /// Its name.
     pub host: String,
+    /// Its address, or else its DNS name.
+    pub address: String,
     /// Its folder.
     pub folder_id: i64,
     /// Where it is: `HQ / Network`.
@@ -227,6 +263,25 @@ pub struct NewMessage<'a> {
     pub subject: &'a str,
     /// Text.
     pub body: &'a str,
+    /// `[{"label": "Open the problem", "url": "https://..."}]`.
+    pub links: serde_json::Value,
+    /// What the macros stood for.
+    pub macros: serde_json::Value,
+}
+
+/// A text an administrator wrote for an event.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Template {
+    /// Its channel; `None`: every channel.
+    pub channel_id: Option<i64>,
+    /// The channel's name.
+    pub channel: Option<String>,
+    /// Event.
+    pub event: String,
+    /// Subject.
+    pub subject: String,
+    /// Text.
+    pub body: String,
 }
 
 /// A message to send now.
@@ -234,8 +289,22 @@ pub struct NewMessage<'a> {
 pub struct Outgoing {
     /// Id.
     pub id: i64,
+    /// `problem`, `repeat`, `recovery`, `update` or `test`.
+    pub kind: String,
     /// Its problem.
     pub problem_id: Option<i64>,
+    /// What it is called.
+    pub problem: String,
+    /// Its severity.
+    pub severity: Option<String>,
+    /// Its host.
+    pub host: String,
+    /// The action.
+    pub action: String,
+    /// The person; `None`: a channel itself.
+    pub user_id: Option<i64>,
+    /// Channel.
+    pub channel_id: Option<i64>,
     /// Channel kind.
     pub channel_kind: String,
     /// Channel name.
@@ -248,6 +317,10 @@ pub struct Outgoing {
     pub subject: String,
     /// Text.
     pub body: String,
+    /// `[{"label": "Open the problem", "url": "https://..."}]`.
+    pub links: serde_json::Value,
+    /// What the macros stood for.
+    pub macros: serde_json::Value,
     /// How many tries, with this one.
     pub attempts: i32,
 }
@@ -285,6 +358,8 @@ pub struct Logged {
     pub state: String,
     /// Tries so far.
     pub attempts: i32,
+    /// Other messages it went out with, as one.
+    pub together: i64,
     /// What the last try came to.
     pub answer: Option<String>,
     /// Sent or given up (RFC 3339).
@@ -308,9 +383,111 @@ pub struct LogFilter<'a> {
 pub async fn channels(conn: &mut PgConnection) -> Result<Vec<Channel>, StoreError> {
     Ok(sqlx::query_as!(
         Channel,
-        "SELECT id, kind, name, enabled FROM alert_channels ORDER BY lower(name)"
+        "SELECT id, built_in, kind, name, enabled, settings, secrets, address
+         FROM alert_channels ORDER BY lower(name)"
     )
     .fetch_all(&mut *conn)
+    .await?)
+}
+
+/// Makes a channel, without its secrets; returns its id.
+pub async fn insert_channel(
+    conn: &mut PgConnection,
+    kind: &str,
+    f: &ChannelFields<'_>,
+) -> Result<i64, StoreError> {
+    Ok(sqlx::query_scalar!(
+        "INSERT INTO alert_channels (kind, name, enabled, settings, address)
+         VALUES ($1, $2, $3, $4, $5) RETURNING id",
+        kind,
+        f.name,
+        f.enabled,
+        f.settings,
+        f.address
+    )
+    .fetch_one(&mut *conn)
+    .await?)
+}
+
+/// Changes one, but not its secrets.
+pub async fn update_channel(
+    conn: &mut PgConnection,
+    id: i64,
+    f: &ChannelFields<'_>,
+) -> Result<(), StoreError> {
+    sqlx::query!(
+        "UPDATE alert_channels SET name = $2, enabled = $3, settings = $4, address = $5, updated_at = now()
+         WHERE id = $1",
+        id,
+        f.name,
+        f.enabled,
+        f.settings,
+        f.address
+    )
+    .execute(&mut *conn)
+    .await?;
+    Ok(())
+}
+
+/// Replaces a channel's sealed secrets.
+pub async fn set_channel_secrets(
+    conn: &mut PgConnection,
+    id: i64,
+    sealed: Option<&[u8]>,
+) -> Result<(), StoreError> {
+    sqlx::query!("UPDATE alert_channels SET secrets = $2 WHERE id = $1", id, sealed)
+        .execute(&mut *conn)
+        .await?;
+    Ok(())
+}
+
+/// Deletes one, with the media people made for it.
+pub async fn delete_channel(conn: &mut PgConnection, id: i64) -> Result<(), StoreError> {
+    sqlx::query!("DELETE FROM alert_channels WHERE id = $1", id)
+        .execute(&mut *conn)
+        .await?;
+    Ok(())
+}
+
+/// What came of each channel's messages in the past 7 days.
+pub async fn channel_counts(conn: &mut PgConnection) -> Result<Vec<ChannelCount>, StoreError> {
+    Ok(sqlx::query_as!(
+        ChannelCount,
+        r#"SELECT channel_id AS "channel_id!", count(*) FILTER (WHERE state = 'sent') AS "sent!",
+                  count(*) FILTER (WHERE state = 'failed') AS "failed!"
+           FROM notifications
+           WHERE channel_id IS NOT NULL AND created_at > now() - interval '7 days'
+           GROUP BY channel_id"#
+    )
+    .fetch_all(&mut *conn)
+    .await?)
+}
+
+/// What the last message of a channel in the past 7 days failed with;
+/// `None` when it was sent, or there was none.
+pub async fn last_error(conn: &mut PgConnection, channel_id: i64) -> Result<Option<String>, StoreError> {
+    Ok(sqlx::query_scalar!(
+        "SELECT CASE WHEN n.state = 'failed' THEN
+                    (SELECT d.answer FROM delivery_attempts d WHERE d.notification_id = n.id
+                     ORDER BY d.id DESC LIMIT 1) END
+         FROM notifications n
+         WHERE n.channel_id = $1 AND n.state IN ('sent', 'failed') AND n.created_at > now() - interval '7 days'
+         ORDER BY n.finished_at DESC, n.id DESC LIMIT 1",
+        channel_id
+    )
+    .fetch_optional(&mut *conn)
+    .await?
+    .flatten())
+}
+
+/// The time zone of the top folder, else UTC: for messages to nobody in
+/// particular.
+pub async fn default_time_zone(conn: &mut PgConnection) -> Result<String, StoreError> {
+    Ok(sqlx::query_scalar!(
+        r#"SELECT coalesce((SELECT value #>> '{}' FROM folder_settings
+                            WHERE folder_id = 1 AND key = 'time_zone'), 'UTC') AS "zone!""#
+    )
+    .fetch_one(&mut *conn)
     .await?)
 }
 
@@ -528,9 +705,24 @@ pub async fn work(conn: &mut PgConnection, now: i64) -> Result<Vec<i64>, StoreEr
 /// A problem, locked; `None` when it is gone or someone is working on it
 /// (it comes up again).
 pub async fn lock_problem(conn: &mut PgConnection, id: i64, now: i64) -> Result<Option<Problem>, StoreError> {
+    let locked = sqlx::query_scalar!(
+        "SELECT id FROM problems WHERE id = $1 FOR NO KEY UPDATE SKIP LOCKED",
+        id
+    )
+    .fetch_optional(&mut *conn)
+    .await?;
+    match locked {
+        Some(id) => problem(conn, id, now).await,
+        None => Ok(None),
+    }
+}
+
+/// A problem.
+pub async fn problem(conn: &mut PgConnection, id: i64, now: i64) -> Result<Option<Problem>, StoreError> {
     Ok(sqlx::query_as!(
         Problem,
-        r#"SELECT p.id, p.host_id, h.name AS host, h.folder_id,
+        r#"SELECT p.id, p.host_id, h.name AS "host!", h.folder_id AS "folder_id!",
+                  coalesce((SELECT coalesce(host(x.address), x.dns_name) FROM hosts x WHERE x.id = p.host_id), '') AS "address!",
                   (WITH RECURSIVE up AS (
                        SELECT f.parent_id, f.name, 1 AS n FROM folders f WHERE f.id = h.folder_id
                        UNION ALL
@@ -544,10 +736,46 @@ pub async fn lock_problem(conn: &mut PgConnection, id: i64, now: i64) -> Result<
                   alert_pause(p, to_timestamp($2::BIGINT)) AS pause,
                   CASE WHEN p.closed_at IS NULL AND p.service = '' AND p.trigger = ''
                        THEN (SELECT count(*) FROM hosts_cut_off_by(p.host_id)) ELSE 0 END AS "hosts_cut_off!"
-           FROM problems p JOIN hosts h ON h.id = p.host_id
-           WHERE p.id = $1 FOR NO KEY UPDATE OF p SKIP LOCKED"#,
+           FROM problems p JOIN problem_hosts h ON h.id = p.host_id
+           WHERE p.id = $1"#,
         id,
         now
+    )
+    .fetch_optional(&mut *conn)
+    .await?)
+}
+
+/// What a replay needs to know besides.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Past {
+    /// Acknowledged (Unix seconds).
+    pub acked_at: Option<i64>,
+    /// Another problem caused it.
+    pub symptom: bool,
+}
+
+/// How a problem went.
+pub async fn past(conn: &mut PgConnection, id: i64) -> Result<Option<Past>, StoreError> {
+    Ok(sqlx::query_as!(
+        Past,
+        r#"SELECT CASE WHEN ack_stops_escalation THEN extract(epoch FROM acked_at)::BIGINT END AS acked_at,
+                  root_id IS NOT NULL AS "symptom!"
+           FROM problems WHERE id = $1"#,
+        id
+    )
+    .fetch_optional(&mut *conn)
+    .await?)
+}
+
+/// When the downtime ends that a problem's host or service was in at a
+/// time (Unix seconds).
+pub async fn downtime_until(conn: &mut PgConnection, id: i64, at: i64) -> Result<Option<i64>, StoreError> {
+    Ok(sqlx::query_scalar!(
+        r#"SELECT extract(epoch FROM d.ends_at)::BIGINT AS "t!" FROM problems p
+           JOIN downtimes d ON d.id = downtime_at(p.host_id, p.service, to_timestamp($2::BIGINT))
+           WHERE p.id = $1"#,
+        id,
+        at
     )
     .fetch_optional(&mut *conn)
     .await?)
@@ -657,12 +885,14 @@ pub async fn take_updates(conn: &mut PgConnection, problem_id: i64) -> Result<Ve
     .await?)
 }
 
-/// Media that got (or are about to get) a message that a problem is open.
+/// Media that got (or are about to get) a message that a problem is open. A
+/// message to a channel itself has no media: that is minus the channel's id.
 /// `gone_out`: not those whose message still waits.
 pub async fn told(conn: &mut PgConnection, problem_id: i64, gone_out: bool) -> Result<Vec<i64>, StoreError> {
     Ok(sqlx::query_scalar!(
-        r#"SELECT DISTINCT media_id AS "id!" FROM notifications
-           WHERE problem_id = $1 AND kind IN ('problem', 'repeat') AND media_id IS NOT NULL
+        r#"SELECT DISTINCT coalesce(media_id, -channel_id) AS "id!" FROM notifications
+           WHERE problem_id = $1 AND kind IN ('problem', 'repeat')
+             AND coalesce(media_id, channel_id) IS NOT NULL
              AND (state IN ('sending', 'sent') OR (state = 'queued' AND NOT $2))"#,
         problem_id,
         gone_out
@@ -683,13 +913,16 @@ pub async fn cancel(conn: &mut PgConnection, problem_id: i64) -> Result<(), Stor
     Ok(())
 }
 
-/// Puts a message for one of a person's media into the outbox.
+/// Puts a message for one of a person's media into the outbox. One without a
+/// person (`user_id` 0) or media of theirs (a negative id) goes to the
+/// channel itself.
 pub async fn queue(conn: &mut PgConnection, m: &NewMessage<'_>, to: &Media) -> Result<i64, StoreError> {
     Ok(sqlx::query_scalar!(
         "INSERT INTO notifications (kind, problem_id, problem, severity, host_id, host, folder_id, action_id,
                 action, step, subject, body, user_id, recipient, media_id, channel_id, channel_kind,
-                channel, address)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19)
+                channel, address, links, macros)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19,
+                 coalesce(nullif($20, 'null'::jsonb), '[]'), coalesce(nullif($21, 'null'::jsonb), '{}'))
          RETURNING id",
         m.kind,
         m.problem_id,
@@ -703,13 +936,15 @@ pub async fn queue(conn: &mut PgConnection, m: &NewMessage<'_>, to: &Media) -> R
         m.step,
         m.subject,
         m.body,
-        to.user_id,
+        (to.user_id > 0).then_some(to.user_id),
         to.user,
-        to.id,
+        (to.id > 0).then_some(to.id),
         to.channel_id,
         to.channel_kind,
         to.channel,
-        to.send_to.as_deref().unwrap_or_default()
+        to.send_to.as_deref().unwrap_or_default(),
+        m.links,
+        m.macros
     )
     .fetch_one(&mut *conn)
     .await?)
@@ -727,10 +962,87 @@ pub async fn local_time(conn: &mut PgConnection, at: i64, zone: &str) -> Result<
     .await?)
 }
 
+/// Every text an administrator wrote.
+pub async fn templates(conn: &mut PgConnection) -> Result<Vec<Template>, StoreError> {
+    Ok(sqlx::query_as!(
+        Template,
+        r#"SELECT t.channel_id, c.name AS "channel?", t.event, t.subject, t.body
+           FROM alert_templates t LEFT JOIN alert_channels c ON c.id = t.channel_id
+           ORDER BY t.channel_id NULLS FIRST, t.event"#
+    )
+    .fetch_all(&mut *conn)
+    .await?)
+}
+
+/// Saves the text of an event, for one channel or all.
+pub async fn save_template(
+    conn: &mut PgConnection,
+    channel_id: Option<i64>,
+    event: &str,
+    subject: &str,
+    body: &str,
+) -> Result<(), StoreError> {
+    sqlx::query!(
+        "INSERT INTO alert_templates (channel_id, event, subject, body) VALUES ($1, $2, $3, $4)
+         ON CONFLICT ON CONSTRAINT alert_templates_one
+         DO UPDATE SET subject = excluded.subject, body = excluded.body, updated_at = now()",
+        channel_id,
+        event,
+        subject,
+        body
+    )
+    .execute(&mut *conn)
+    .await?;
+    Ok(())
+}
+
+/// Deletes the text of an event.
+pub async fn delete_template(
+    conn: &mut PgConnection,
+    channel_id: Option<i64>,
+    event: &str,
+) -> Result<(), StoreError> {
+    sqlx::query!(
+        "DELETE FROM alert_templates WHERE channel_id IS NOT DISTINCT FROM $1 AND event = $2",
+        channel_id,
+        event
+    )
+    .execute(&mut *conn)
+    .await?;
+    Ok(())
+}
+
+/// How messages to one address wait for each other. Webhooks, incident
+/// services (each problem is an incident of its own there) and test
+/// messages never do.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Pace {
+    /// Seconds between two messages; those that come up in between go out
+    /// as one.
+    pub every: i32,
+    /// After this many messages in `window` seconds, only one every
+    /// `storm_every` seconds. A new Disaster does not wait that long.
+    pub storm_after: i64,
+    /// See `storm_after`.
+    pub window: i32,
+    /// See `storm_after`.
+    pub storm_every: i32,
+}
+
 /// Takes messages to send now, for `lease` seconds: whoever took them and
 /// does not say what came of it by then lost them, and they are sent again.
-/// Those saying that a problem is open that is not any more are dropped.
-pub async fn claim(conn: &mut PgConnection, limit: i64, lease: i32) -> Result<Vec<Outgoing>, StoreError> {
+/// Those with the same `batch` go out as one; at most `limit` batches.
+/// Messages saying that a problem is open that is not any more are dropped.
+pub async fn claim(
+    conn: &mut PgConnection,
+    limit: i64,
+    lease: i32,
+    pace: Pace,
+) -> Result<Vec<(i64, Outgoing)>, StoreError> {
+    // One at a time, so that nobody takes half of a batch.
+    sqlx::query!("SELECT pg_advisory_xact_lock(hashtext('sentinel alert outbox'))")
+        .execute(&mut *conn)
+        .await?;
     sqlx::query!(
         "UPDATE notifications n SET state = 'canceled', finished_at = now()
          WHERE n.state = 'queued' AND n.due_at <= now() AND n.kind IN ('problem', 'repeat', 'update')
@@ -738,18 +1050,136 @@ pub async fn claim(conn: &mut PgConnection, limit: i64, lease: i32) -> Result<Ve
     )
     .execute(&mut *conn)
     .await?;
-    Ok(sqlx::query_as!(
-        Outgoing,
-        "UPDATE notifications SET state = 'sending', attempts = attempts + 1,
-                due_at = now() + make_interval(secs => $2)
-         WHERE id IN (SELECT id FROM notifications WHERE state IN ('queued', 'sending') AND due_at <= now()
-                      ORDER BY id LIMIT $1 FOR UPDATE SKIP LOCKED)
-         RETURNING id, problem_id, channel_kind, channel, recipient, address, subject, body, attempts",
+    let rows = sqlx::query!(
+        r#"WITH due AS (
+               SELECT id, channel_id, lower(address) AS address, severity, kind,
+                      CASE WHEN kind = 'test' OR channel_kind IN ('webhook', 'signl4', 'pagerduty') OR channel_id IS NULL
+                           THEN id ELSE 0 END AS alone
+               FROM notifications WHERE state IN ('queued', 'sending') AND due_at <= now()
+           ), batches AS (
+               SELECT channel_id, address, alone, min(id) AS first,
+                      bool_or(kind = 'problem' AND severity = 'disaster') AS urgent
+               FROM due GROUP BY channel_id, address, alone
+           ), ready AS (
+               SELECT b.* FROM batches b
+               CROSS JOIN LATERAL (
+                   SELECT max(s.finished_at) AS last, count(DISTINCT s.batch_id) AS n FROM notifications s
+                   WHERE s.channel_id = b.channel_id AND lower(s.address) = b.address
+                     AND s.state = 'sent' AND s.kind <> 'test'
+                     AND s.finished_at > now() - make_interval(secs => $5)
+               ) lately
+               WHERE b.alone <> 0 OR (
+                   coalesce(lately.last <= now() - make_interval(
+                       secs => CASE WHEN lately.n >= $4 AND NOT b.urgent THEN $6::FLOAT8 ELSE $3::FLOAT8 END), true)
+                   AND NOT EXISTS (
+                       SELECT 1 FROM notifications o
+                       WHERE o.state = 'sending' AND o.due_at > now() AND o.kind <> 'test'
+                         AND o.channel_id = b.channel_id AND lower(o.address) = b.address))
+               ORDER BY b.first LIMIT $1
+           )
+           UPDATE notifications n SET state = 'sending', attempts = n.attempts + 1, batch_id = r.first,
+                  due_at = now() + make_interval(secs => $2)
+           FROM due d JOIN ready r ON r.channel_id IS NOT DISTINCT FROM d.channel_id
+                                  AND r.address = d.address AND r.alone = d.alone
+           WHERE n.id = d.id AND n.state IN ('queued', 'sending')
+           RETURNING n.batch_id AS "batch_id!", n.id, n.problem_id, n.problem, n.host, n.action, n.user_id, n.channel_id,
+                     n.channel_kind, n.channel, n.recipient, n.address, n.subject, n.body, n.kind, n.severity,
+                     n.links, n.macros, n.attempts"#,
         limit,
-        f64::from(lease)
+        f64::from(lease),
+        f64::from(pace.every),
+        pace.storm_after,
+        f64::from(pace.window),
+        f64::from(pace.storm_every)
+    )
+    .fetch_all(&mut *conn)
+    .await?;
+    let mut out: Vec<(i64, Outgoing)> = rows
+        .into_iter()
+        .map(|r| {
+            let m = Outgoing {
+                id: r.id,
+                problem_id: r.problem_id,
+                problem: r.problem,
+                host: r.host,
+                action: r.action,
+                user_id: r.user_id,
+                channel_id: r.channel_id,
+                channel_kind: r.channel_kind,
+                channel: r.channel,
+                recipient: r.recipient,
+                address: r.address,
+                subject: r.subject,
+                body: r.body,
+                kind: r.kind,
+                severity: r.severity,
+                links: r.links,
+                macros: r.macros,
+                attempts: r.attempts,
+            };
+            (r.batch_id, m)
+        })
+        .collect();
+    out.sort_by_key(|(batch, m)| (*batch, m.id));
+    Ok(out)
+}
+
+/// A problem that a message was about.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct About {
+    /// Problem.
+    pub id: i64,
+    /// What it is called.
+    pub name: String,
+    /// Severity now.
+    pub severity: String,
+    /// Still open.
+    pub open: bool,
+    /// Someone acknowledged it.
+    pub acked: bool,
+    /// Who.
+    pub acked_by: Option<String>,
+}
+
+/// The problems that went out to a person in one message, by severity.
+pub async fn about(conn: &mut PgConnection, batch: i64, user_id: i64) -> Result<Vec<About>, StoreError> {
+    Ok(sqlx::query_as!(
+        About,
+        r#"SELECT p.id, max(n.problem) AS "name!", p.severity, p.closed_at IS NULL AS "open!",
+                  p.acked_at IS NOT NULL AS "acked!", p.acked_by
+           FROM notifications n JOIN problems p ON p.id = n.problem_id
+           WHERE n.batch_id = $1 AND n.user_id = $2
+           GROUP BY p.id
+           ORDER BY array_position(ARRAY['disaster', 'high', 'average', 'warning', 'information'], p.severity), p.id"#,
+        batch,
+        user_id
     )
     .fetch_all(&mut *conn)
     .await?)
+}
+
+/// Whether a message's link to acknowledge was used.
+pub async fn ack_link_used(conn: &mut PgConnection, batch: i64) -> Result<bool, StoreError> {
+    Ok(sqlx::query_scalar!(
+        "SELECT ack_link_used_at IS NOT NULL FROM notifications WHERE id = $1",
+        batch
+    )
+    .fetch_optional(&mut *conn)
+    .await?
+    .flatten()
+    // The log keeps messages longer than links work.
+    .unwrap_or(true))
+}
+
+/// Uses up a message's link to acknowledge; `false`: it was used before.
+pub async fn use_ack_link(conn: &mut PgConnection, batch: i64) -> Result<bool, StoreError> {
+    let done = sqlx::query!(
+        "UPDATE notifications SET ack_link_used_at = now() WHERE id = $1 AND ack_link_used_at IS NULL",
+        batch
+    )
+    .execute(&mut *conn)
+    .await?;
+    Ok(done.rows_affected() == 1)
 }
 
 /// What came of a try. `retry_in`: seconds until the next one; `None`: this
@@ -849,6 +1279,7 @@ pub async fn log(
         r#"SELECT n.id, to_char(n.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS "at!",
                   n.kind, p.id AS "problem_id?", n.problem, n.severity, n.host, n.action, n.step + 1 AS step,
                   n.recipient, n.channel, n.address, n.subject, n.state, n.attempts,
+                  greatest((SELECT count(*) FROM notifications o WHERE o.batch_id = n.batch_id) - 1, 0) AS "together!",
                   (SELECT d.answer FROM delivery_attempts d WHERE d.notification_id = n.id
                    ORDER BY d.id DESC LIMIT 1) AS answer,
                   to_char(n.finished_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS finished_at,
@@ -888,6 +1319,7 @@ pub async fn log(
             subject: r.subject,
             state: r.state,
             attempts: r.attempts,
+            together: r.together,
             answer: r.answer,
             finished_at: r.finished_at,
         })

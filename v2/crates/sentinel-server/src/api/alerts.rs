@@ -1,5 +1,5 @@
 //! Alerts (phase 2, D1 and D3 to D5): `/api/v2/media` (your own),
-//! `/users/{id}/media`, `/alert-channels`, `/alert-actions`,
+//! `/users/{id}/media`, `/alert-channels`, `/alert-actions`, `/alert-templates`,
 //! `/delivery-log` and `/problems/{id}/alerts`. Developer notes:
 //! `v2/docs/dev/alerts.md`.
 
@@ -13,11 +13,14 @@ use sentinel_store::alerts::{self as store, LogFilter, Logged};
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 
-use super::auth::Caller;
+use super::auth::{Caller, field_error};
 use super::{ApiError, ApiJson, AppState};
 use crate::access::{Permission, Scope};
 use crate::alerts::actions::{self, ActionError, ActionInput, ActionView};
+use crate::alerts::channels::{self as alert_channels, ChannelDetail, ChannelError, ChannelInput};
 use crate::alerts::media::{self, ChannelView, MediaError, MediaInput, MediaView};
+use crate::alerts::replay::{self, Replay, ReplayInput};
+use crate::alerts::templates::{self, Preview, TemplateError, TemplateInput, Templates};
 use crate::alerts::{self, ProblemAlerts};
 use crate::csv::Csv;
 use crate::mail::Mailer;
@@ -37,9 +40,21 @@ pub fn routes() -> Router<AppState> {
             put(change_user_media).delete(remove_user_media),
         )
         .route("/users/{id}/media/{media_id}/test", post(test_user_media))
-        .route("/alert-channels", get(channels))
+        .route("/alert-channels", get(channels).post(create_channel))
+        .route(
+            "/alert-channels/{id}",
+            get(channel).put(update_channel).delete(remove_channel),
+        )
+        .route("/alert-channels/{id}/test", post(test_channel))
         .route("/alert-actions", get(list_actions).post(create_action))
+        .route("/alert-actions/replay", post(replay_action))
         .route("/alert-actions/{id}", put(update_action).delete(remove_action))
+        .route("/alert-templates", get(list_templates))
+        .route(
+            "/alert-templates/{event}",
+            put(save_template).delete(reset_template),
+        )
+        .route("/alert-templates/{event}/preview", post(preview_template))
         .route("/delivery-log", get(log))
         .route("/delivery-log.csv", get(log_csv))
         .route("/problems/{id}/alerts", get(problem_alerts))
@@ -51,6 +66,16 @@ fn media_error(e: MediaError) -> ApiError {
         MediaError::Invalid(fields) => ApiError::Validation(fields),
         MediaError::NotNow(_) => ApiError::Conflict(e.to_string()),
         MediaError::Store(e) => ApiError::internal(e),
+    }
+}
+
+fn channel_error(e: ChannelError) -> ApiError {
+    match e {
+        ChannelError::NotFound => ApiError::NotFound(e.to_string()),
+        ChannelError::Invalid(fields) => ApiError::Validation(fields),
+        ChannelError::NotNow(_) => ApiError::Conflict(e.to_string()),
+        ChannelError::Secrets(e) => ApiError::internal(e),
+        ChannelError::Store(e) => ApiError::internal(e),
     }
 }
 
@@ -75,9 +100,17 @@ async fn save_media(
     id: Option<i64>,
     body: &MediaInput,
 ) -> Result<MediaView, ApiError> {
-    media::save(&state.store, user, id, body, &caller.actor(), &caller.origin())
-        .await
-        .map_err(media_error)
+    media::save(
+        &state.store,
+        &state.settings,
+        user,
+        id,
+        body,
+        &caller.actor(),
+        &caller.origin(),
+    )
+    .await
+    .map_err(media_error)
 }
 
 async fn remove_media(state: &AppState, caller: &Caller, user: i64, id: i64) -> Result<StatusCode, ApiError> {
@@ -258,7 +291,7 @@ pub async fn channels(
     _caller: Caller,
 ) -> Result<Json<Vec<ChannelView>>, ApiError> {
     let mut conn = state.store.pool().acquire().await.map_err(ApiError::internal)?;
-    media::channels(&mut conn, &state.settings, &Mailer::default())
+    media::list_channels(&mut conn, &state.settings, &Mailer::default())
         .await
         .map(Json)
         .map_err(ApiError::internal)
@@ -273,6 +306,233 @@ fn may_manage(caller: &Caller) -> Result<(), ApiError> {
     } else {
         Err(ApiError::Forbidden)
     }
+}
+
+fn template_error(e: TemplateError) -> ApiError {
+    match e {
+        TemplateError::NotFound => ApiError::NotFound(e.to_string()),
+        TemplateError::Invalid(field, m) => field_error(field, &m),
+        TemplateError::Store(e) => ApiError::internal(e),
+    }
+}
+
+/// What alerts say: the texts Sentinel comes with, those an administrator
+/// changed, and the macros they can use.
+#[utoipa::path(get, path = "/api/v2/alert-templates", tag = "alerts",
+    responses((status = 200, body = Templates), (status = 403, body = super::ErrorBody)))]
+pub async fn list_templates(
+    State(state): State<AppState>,
+    caller: Caller,
+) -> Result<Json<Templates>, ApiError> {
+    may_manage(&caller)?;
+    let mut conn = state.store.pool().acquire().await.map_err(ApiError::internal)?;
+    templates::list(&mut conn)
+        .await
+        .map(Json)
+        .map_err(ApiError::internal)
+}
+
+/// Changes what alerts say about an event, for every channel or for one. A
+/// channel's own text wins.
+#[utoipa::path(put, path = "/api/v2/alert-templates/{event}", tag = "alerts", request_body = TemplateInput,
+    params(("event" = String, Path, description = "problem, repeat, recovery, acknowledged, worse or comment")),
+    responses((status = 204), (status = 403, body = super::ErrorBody),
+              (status = 404, body = super::ErrorBody), (status = 422, body = super::ErrorBody)))]
+pub async fn save_template(
+    State(state): State<AppState>,
+    caller: Caller,
+    Path(event): Path<String>,
+    ApiJson(body): ApiJson<TemplateInput>,
+) -> Result<StatusCode, ApiError> {
+    may_manage(&caller)?;
+    let (actor, origin) = (caller.actor(), caller.origin());
+    templates::save(
+        &state.store,
+        &event,
+        body.channel_id,
+        Some(&body),
+        &actor,
+        &origin,
+    )
+    .await
+    .map_err(template_error)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Which of an event's texts.
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct TemplateOf {
+    /// This channel's; left out: the one for every channel.
+    pub channel_id: Option<i64>,
+}
+
+/// Goes back to the text Sentinel comes with (or, for one channel, to the
+/// one for every channel).
+#[utoipa::path(delete, path = "/api/v2/alert-templates/{event}", tag = "alerts",
+    params(("event" = String, Path, description = "The event"), TemplateOf),
+    responses((status = 204), (status = 403, body = super::ErrorBody), (status = 404, body = super::ErrorBody)))]
+pub async fn reset_template(
+    State(state): State<AppState>,
+    caller: Caller,
+    Path(event): Path<String>,
+    of: Result<Query<TemplateOf>, QueryRejection>,
+) -> Result<StatusCode, ApiError> {
+    may_manage(&caller)?;
+    let Query(of) = of.map_err(|e| ApiError::BadRequest(e.body_text()))?;
+    let (actor, origin) = (caller.actor(), caller.origin());
+    templates::save(&state.store, &event, of.channel_id, None, &actor, &origin)
+        .await
+        .map_err(template_error)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Shows a text with an example problem. Nothing is saved or sent.
+#[utoipa::path(post, path = "/api/v2/alert-templates/{event}/preview", tag = "alerts", request_body = TemplateInput,
+    params(("event" = String, Path, description = "The event")),
+    responses((status = 200, body = Preview), (status = 403, body = super::ErrorBody),
+              (status = 404, body = super::ErrorBody), (status = 422, body = super::ErrorBody)))]
+pub async fn preview_template(
+    caller: Caller,
+    Path(event): Path<String>,
+    ApiJson(body): ApiJson<TemplateInput>,
+) -> Result<Json<Preview>, ApiError> {
+    may_manage(&caller)?;
+    templates::preview(&event, &body)
+        .map(Json)
+        .map_err(template_error)
+}
+
+/// Channels hold secrets and decide where alerts go.
+fn may_change_channels(caller: &Caller) -> Result<(), ApiError> {
+    may_manage(caller)?;
+    caller.require_recent_mfa()
+}
+
+/// One channel with its settings; secrets are never shown.
+#[utoipa::path(get, path = "/api/v2/alert-channels/{id}", tag = "alerts",
+    params(("id" = i64, Path, description = "Channel id")),
+    responses((status = 200, body = ChannelDetail), (status = 403, body = super::ErrorBody),
+              (status = 404, body = super::ErrorBody)))]
+pub async fn channel(
+    State(state): State<AppState>,
+    caller: Caller,
+    Path(id): Path<i64>,
+) -> Result<Json<ChannelDetail>, ApiError> {
+    may_manage(&caller)?;
+    let mut conn = state.store.pool().acquire().await.map_err(ApiError::internal)?;
+    alert_channels::get(&mut conn, &state.settings, &Mailer::default(), id)
+        .await
+        .map(Json)
+        .map_err(channel_error)
+}
+
+async fn save_channel(
+    state: &AppState,
+    caller: &Caller,
+    id: Option<i64>,
+    body: &ChannelInput,
+) -> Result<ChannelDetail, ApiError> {
+    may_change_channels(caller)?;
+    alert_channels::save(
+        &state.store,
+        &state.settings,
+        &Mailer::default(),
+        id,
+        body,
+        &caller.actor(),
+        &caller.origin(),
+    )
+    .await
+    .map_err(channel_error)
+}
+
+/// Makes a channel (asks for a recent MFA code).
+#[utoipa::path(post, path = "/api/v2/alert-channels", tag = "alerts", request_body = ChannelInput,
+    responses((status = 201, body = ChannelDetail), (status = 403, body = super::ErrorBody),
+              (status = 409, body = super::ErrorBody), (status = 422, body = super::ErrorBody)))]
+pub async fn create_channel(
+    State(state): State<AppState>,
+    caller: Caller,
+    ApiJson(body): ApiJson<ChannelInput>,
+) -> Result<(StatusCode, Json<ChannelDetail>), ApiError> {
+    let c = save_channel(&state, &caller, None, &body).await?;
+    Ok((StatusCode::CREATED, Json(c)))
+}
+
+/// Changes a channel (asks for a recent MFA code). The request replaces all
+/// of it, except secrets that are left out.
+#[utoipa::path(put, path = "/api/v2/alert-channels/{id}", tag = "alerts", request_body = ChannelInput,
+    params(("id" = i64, Path, description = "Channel id")),
+    responses((status = 200, body = ChannelDetail), (status = 403, body = super::ErrorBody),
+              (status = 404, body = super::ErrorBody), (status = 422, body = super::ErrorBody)))]
+pub async fn update_channel(
+    State(state): State<AppState>,
+    caller: Caller,
+    Path(id): Path<i64>,
+    ApiJson(body): ApiJson<ChannelInput>,
+) -> Result<Json<ChannelDetail>, ApiError> {
+    save_channel(&state, &caller, Some(id), &body).await.map(Json)
+}
+
+/// Deletes a channel, with the media people made for it (asks for a recent
+/// MFA code).
+#[utoipa::path(delete, path = "/api/v2/alert-channels/{id}", tag = "alerts",
+    params(("id" = i64, Path, description = "Channel id")),
+    responses((status = 204), (status = 403, body = super::ErrorBody), (status = 404, body = super::ErrorBody),
+              (status = 409, description = "It is email, or an action uses it", body = super::ErrorBody)))]
+pub async fn remove_channel(
+    State(state): State<AppState>,
+    caller: Caller,
+    Path(id): Path<i64>,
+) -> Result<StatusCode, ApiError> {
+    may_change_channels(&caller)?;
+    alert_channels::delete(
+        &state.store,
+        &state.settings,
+        id,
+        &caller.actor(),
+        &caller.origin(),
+    )
+    .await
+    .map_err(channel_error)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Where a test goes.
+#[derive(Debug, Default, Deserialize, ToSchema)]
+#[serde(default, deny_unknown_fields)]
+pub struct TestInput {
+    /// An address for this channel, such as an email address or a topic.
+    /// Not needed for a channel that says itself where messages go.
+    pub to: Option<String>,
+}
+
+/// Sends a test message over a channel, also one that is turned off.
+#[utoipa::path(post, path = "/api/v2/alert-channels/{id}/test", tag = "alerts", request_body = TestInput,
+    params(("id" = i64, Path, description = "Channel id")),
+    responses((status = 202, body = Queued), (status = 403, body = super::ErrorBody),
+              (status = 404, body = super::ErrorBody),
+              (status = 409, description = "The channel is not set up, or a test was just sent", body = super::ErrorBody),
+              (status = 422, body = super::ErrorBody)))]
+pub async fn test_channel(
+    State(state): State<AppState>,
+    caller: Caller,
+    Path(id): Path<i64>,
+    ApiJson(body): ApiJson<TestInput>,
+) -> Result<(StatusCode, Json<Queued>), ApiError> {
+    may_manage(&caller)?;
+    let id = alert_channels::test(
+        &state.store,
+        &state.settings,
+        &Mailer::default(),
+        id,
+        body.to.as_deref(),
+        (caller.access.user_id, &caller.actor()),
+    )
+    .await
+    .map_err(channel_error)?;
+    Ok((StatusCode::ACCEPTED, Json(Queued { id })))
 }
 
 /// Every action: who is told of which problems, and when.
@@ -320,6 +580,25 @@ pub async fn update_action(
 ) -> Result<Json<ActionView>, ApiError> {
     may_manage(&caller)?;
     actions::save(&state.store, Some(id), &body, &caller.actor(), &caller.origin())
+        .await
+        .map(Json)
+        .map_err(action_error)
+}
+
+/// Shows what an action, saved or not, would have done about a problem:
+/// who is told, when, and what stops it. Nothing is saved or sent.
+#[utoipa::path(post, path = "/api/v2/alert-actions/replay", tag = "alerts", request_body = ReplayInput,
+    responses((status = 200, body = Replay), (status = 403, body = super::ErrorBody),
+              (status = 404, body = super::ErrorBody), (status = 422, body = super::ErrorBody)))]
+pub async fn replay_action(
+    State(state): State<AppState>,
+    caller: Caller,
+    ApiJson(body): ApiJson<ReplayInput>,
+) -> Result<Json<Replay>, ApiError> {
+    may_manage(&caller)?;
+    let (mailer, now) = (Mailer::default(), crate::health::now());
+    let scope = &caller.access.scope;
+    replay::replay(&state.store, &state.settings, &mailer, scope, &body, now)
         .await
         .map(Json)
         .map_err(action_error)
@@ -393,6 +672,8 @@ pub struct LogEntry {
     pub state: String,
     /// Tries so far.
     pub attempts: i32,
+    /// How many other messages it went out with, as one.
+    pub together: i64,
     /// What the last try came to.
     pub answer: Option<String>,
     /// Sent or given up (RFC 3339).
@@ -417,6 +698,7 @@ impl From<Logged> for LogEntry {
             subject: l.subject,
             state: l.state,
             attempts: l.attempts,
+            together: l.together,
             answer: l.answer,
             finished_at: l.finished_at,
         }

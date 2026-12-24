@@ -11,6 +11,8 @@ use axum::extract::ConnectInfo;
 use axum::http::{Request, StatusCode, header};
 use http_body_util::BodyExt;
 use secrecy::SecretString;
+use sentinel_notify::Outbound;
+use sentinel_probes::names::ExactNames;
 use sentinel_server::accounts::breach::BreachChecker;
 use sentinel_server::accounts::password::Hasher;
 use sentinel_server::accounts::{Accounts, NewAccount};
@@ -149,21 +151,30 @@ struct World {
     c: Client,
     mailer: Mailer,
     outbox: Arc<Mutex<Vec<Email>>>,
+    out: Outbound,
     now: i64,
 }
 
 impl World {
     async fn new(db: TestDb) -> Result<Self> {
-        let c = Client::new(&db).await?;
+        let mut c = Client::new(&db).await?;
         sqlx::query("UPDATE users SET email = 'noc@example.org', display_name = 'Alex'")
             .execute(db.store.pool())
             .await?;
+        // Each message by itself, unless a test is about that.
+        c.ok(
+            "PUT",
+            "/api/v2/settings",
+            Some(json!({"changes": {"alerts.digest_seconds": 0, "alerts.storm_messages": 1000}})),
+        )
+        .await?;
         let (mailer, outbox) = Mailer::capture();
         Ok(Self {
             db,
             c,
             mailer,
             outbox,
+            out: Outbound::new(ExactNames)?,
             now: sentinel_server::health::now(),
         })
     }
@@ -225,7 +236,7 @@ impl World {
         self.now += seconds;
         let s = &self.c.state;
         alerts::tick(&s.store, &s.settings, &self.mailer, self.now).await?;
-        deliver::send_due(&s.store, &s.settings, &self.mailer).await?;
+        deliver::send_due(&s.store, &s.settings, &self.mailer, &self.out).await?;
         let mut got: Vec<String> = std::mem::take(&mut *self.outbox.lock().expect("no panic"))
             .into_iter()
             .map(|e| format!("{}: {}", e.to, e.subject))
@@ -686,11 +697,14 @@ async fn failed_messages_are_tried_again() -> Result<()> {
         );
         // Not before its time.
         let s = &w.c.state;
-        assert_eq!(deliver::send_due(&s.store, &s.settings, &w.mailer).await?, 0);
+        assert_eq!(
+            deliver::send_due(&s.store, &s.settings, &w.mailer, &w.out).await?,
+            0
+        );
         sqlx::query("UPDATE notifications SET due_at = now()")
             .execute(w.db.store.pool())
             .await?;
-        deliver::send_due(&s.store, &s.settings, &w.mailer).await?;
+        deliver::send_due(&s.store, &s.settings, &w.mailer, &w.out).await?;
     }
     let events =
         w.c.ok("GET", &format!("/api/v2/problems/{p}/events"), None)
@@ -718,8 +732,825 @@ async fn failed_messages_are_tried_again() -> Result<()> {
     .await?;
     let (mailer, outbox) = Mailer::capture();
     let s = &w.c.state;
-    assert_eq!(deliver::send_due(&s.store, &s.settings, &mailer).await?, 1);
+    assert_eq!(
+        deliver::send_due(&s.store, &s.settings, &mailer, &w.out).await?,
+        1
+    );
     let sent = std::mem::take(&mut *outbox.lock().expect("no panic"));
     assert!(sent[0].body.contains("Host: core-sw-01"), "{}", sent[0].body);
+    Ok(w.db.drop_db().await?)
+}
+
+#[tokio::test]
+async fn a_deleted_host_ends_its_alerts() -> Result<()> {
+    let Some(db) = TestDb::migrated().await? else {
+        return Ok(());
+    };
+    let mut w = World::new(db).await?;
+    let core = w.host("core-sw-01", 1).await?;
+    w.result(core, HostState::Down).await?;
+    assert_eq!(w.later(5).await?.len(), 1);
+    let id = w.problem().await?;
+    w.c.ok("DELETE", &format!("/api/v2/hosts/{core}"), None).await?;
+    assert_eq!(
+        w.later(5).await?,
+        ["noc@example.org: [Sentinel] Resolved: core-sw-01 is down"]
+    );
+    assert_eq!(w.later(120 * MIN).await?, NOBODY);
+    // Who was told is still there.
+    let e =
+        w.c.ok("GET", &format!("/api/v2/problems/{id}/events"), None)
+            .await?;
+    let told = e
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|x| x["kind"] == "alert");
+    assert_eq!(told.count(), 2, "{e}");
+    Ok(w.db.drop_db().await?)
+}
+
+#[tokio::test]
+async fn administrators_change_what_alerts_say() -> Result<()> {
+    let Some(db) = TestDb::migrated().await? else {
+        return Ok(());
+    };
+    let mut w = World::new(db).await?;
+    let all = "/api/v2/alert-templates";
+    let list = w.c.ok("GET", all, None).await?;
+    assert_eq!(list["standard"].as_array().map(Vec::len), Some(6), "{list}");
+    assert_eq!(list["changed"], json!([]));
+
+    let text = json!({"subject": "{HOST.NAME}!", "body": "It said: {ITEM.VALUE}\nOn {SERVICE.NAME}\n<b>{HOST.IP}</b>"});
+    let shown =
+        w.c.ok("POST", &format!("{all}/problem/preview"), Some(text.clone()))
+            .await?;
+    assert_eq!(shown["subject"], "core-sw-01!", "{shown}");
+    assert_eq!(
+        shown["text"],
+        "It said: No answer in 5 seconds\nOn Uplink\n<b>10.20.0.1</b>"
+    );
+    let html = shown["html"].as_str().unwrap_or_default();
+    assert!(
+        html.contains("&lt;b&gt;10.20.0.1&lt;/b&gt;") && !html.contains("<b>"),
+        "{html}"
+    );
+
+    // Mistakes are named; nobody else's business is changed.
+    for (field, subject, body) in [
+        ("subject", " ", "x"),
+        ("subject", "a\nb", "x"),
+        ("subject", "{HOST.NMAE}", "x"),
+        ("body", "x", ""),
+        ("body", "x", "{NOPE}"),
+    ] {
+        let r =
+            w.c.send(
+                "PUT",
+                &format!("{all}/problem"),
+                Some(json!({"subject": subject, "body": body})),
+            )
+            .await?;
+        assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{subject}");
+        assert!(r.body["error"]["fields"][field].is_string(), "{}", r.body);
+    }
+    for path in ["nothing", "nothing/preview"] {
+        let method = if path == "nothing" { "PUT" } else { "POST" };
+        let r =
+            w.c.send(method, &format!("{all}/{path}"), Some(text.clone()))
+                .await?;
+        assert_eq!(r.status, StatusCode::NOT_FOUND, "{path}");
+    }
+
+    // For every channel, then for email only: the channel's own wins.
+    w.c.ok("PUT", &format!("{all}/problem"), Some(text)).await?;
+    let channel = w.c.ok("GET", "/api/v2/alert-channels", None).await?[0]["id"].clone();
+    let own = json!({"channel_id": channel, "subject": "Email: {EVENT.NAME}", "body": "{ITEM.VALUE}"});
+    w.c.ok("PUT", &format!("{all}/problem"), Some(own.clone()))
+        .await?;
+    w.c.ok("PUT", &format!("{all}/problem"), Some(own)).await?;
+    let list = w.c.ok("GET", all, None).await?;
+    assert_eq!(list["changed"].as_array().map(Vec::len), Some(2), "{list}");
+    w.c.ok(
+        "PUT",
+        "/api/v2/settings",
+        Some(json!({"changes": {"general.external_url": "https://monitor.example.org"}})),
+    )
+    .await?;
+    let core = w.host("core-sw-01", 1).await?;
+    w.result(core, HostState::Down).await?;
+    let s = w.c.state.clone();
+    alerts::tick(&s.store, &s.settings, &w.mailer, w.now + 5).await?;
+    deliver::send_due(&s.store, &s.settings, &w.mailer, &w.out).await?;
+    let sent = std::mem::take(&mut *w.outbox.lock().expect("no panic"));
+    assert_eq!(sent[0].subject, "Email: core-sw-01 is down");
+    let link = format!("https://monitor.example.org/problems/{}", w.problem().await?);
+    assert!(
+        sent[0].body.starts_with(&format!(
+            "No answer\n\nOpen the problem: {link}\n\nAcknowledge: https://"
+        )) && sent[0].body.contains("\n\n--\nSent by Sentinel"),
+        "{}",
+        sent[0].body
+    );
+    let html = sent[0].html.clone().unwrap_or_default();
+    assert!(html.contains(&format!("href=\"{link}\"")), "{html}");
+    let macros: Value = sqlx::query_scalar("SELECT macros FROM notifications")
+        .fetch_one(w.db.store.pool())
+        .await?;
+    assert_eq!(macros["HOST.IP"], "10.20.1.5", "{macros}");
+
+    // Back to the one for every channel, and to Sentinel's own.
+    w.c.ok("DELETE", &format!("{all}/problem?channel_id={channel}"), None)
+        .await?;
+    w.c.ok("DELETE", &format!("{all}/problem"), None).await?;
+    let list = w.c.ok("GET", all, None).await?;
+    assert_eq!(list["changed"], json!([]));
+    let changes: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM config_changes WHERE object_type = 'alert_template'")
+            .fetch_one(w.db.store.pool())
+            .await?;
+    assert_eq!(changes, 4, "one that changes nothing is not a change");
+
+    sqlx::query("UPDATE user_roles SET role_id = (SELECT id FROM roles WHERE name = 'Viewer')")
+        .execute(w.db.store.pool())
+        .await?;
+    assert_eq!(w.c.send("GET", all, None).await?.status, StatusCode::FORBIDDEN);
+    Ok(w.db.drop_db().await?)
+}
+
+#[tokio::test]
+async fn an_action_is_tried_on_a_past_problem() -> Result<()> {
+    let Some(db) = TestDb::migrated().await? else {
+        return Ok(());
+    };
+    let mut w = World::new(db).await?;
+    let bo = w.person("bo", None).await?;
+    w.c.ok(
+        "PUT",
+        "/api/v2/settings",
+        Some(json!({"changes": {"smtp.host": "mail.example.org", "smtp.from": "sentinel@example.org"}})),
+    )
+    .await?;
+    let core = w.host("core-sw-01", 1).await?;
+    // Down for two hours, acknowledged after 70 minutes, and in downtime for
+    // the first five.
+    sqlx::query(
+        "WITH p AS (
+             INSERT INTO problems (host_id, service, severity, output, opened_at, last_change_at, announced,
+                                   acked_at, acked_by, closed_at)
+             VALUES ($1, '', 'high', 'No answer', now() - INTERVAL '180 min', now(), true,
+                     now() - INTERVAL '110 min', 'Alex', now() - INTERVAL '60 min')),
+         d AS (INSERT INTO downtimes (reason, starts_at, ends_at, author)
+               VALUES ('Patching', now() - INTERVAL '4 hours', now() - INTERVAL '175 min', 'noc') RETURNING id)
+         INSERT INTO downtime_hosts (downtime_id, host_id, starts_at, ends_at)
+         SELECT id, $1, now() - INTERVAL '4 hours', now() - INTERVAL '175 min' FROM d",
+    )
+    .bind(core)
+    .execute(w.db.store.pool())
+    .await?;
+    let problem = w.problem().await?;
+    let action = json!({
+        "name": "Escalate",
+        "conditions": [{"kind": "severity", "at_least": "high"}],
+        "steps": [
+            {"kind": "send", "to": [{"kind": "user", "id": bo}], "repeat_minutes": 30},
+            {"kind": "send", "after_minutes": 60, "to": [{"kind": "everyone"}]},
+            {"kind": "send", "after_minutes": 90, "to": [{"kind": "everyone"}]},
+        ],
+    });
+    let path = "/api/v2/alert-actions/replay";
+    let body = json!({"problem_id": problem, "action": action});
+    let r = w.c.ok("POST", path, Some(body.clone())).await?;
+    let got: Vec<(i64, &str, i64, usize)> = r["entries"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|e| {
+            (
+                (e["after_seconds"].as_i64().unwrap_or_default() + 30) / MIN,
+                e["kind"].as_str().unwrap_or_default(),
+                e["step"].as_i64().unwrap_or_default(),
+                e["people"].as_array().map_or(0, Vec::len),
+            )
+        })
+        .collect();
+    assert_eq!(
+        got,
+        [
+            (0, "wait", 1, 0),
+            (5, "problem", 1, 1),
+            (35, "repeat", 1, 1),
+            (60, "problem", 2, 2),
+            (65, "repeat", 1, 1),
+            (120, "recovery", 0, 2),
+        ],
+        "{r}"
+    );
+    assert_eq!(r["entries"][0]["reason"], "It is in downtime.");
+    assert_eq!(r["entries"][1]["people"][0]["name"], "bo");
+
+    // Not for this one; nothing was saved or queued; and what does not
+    // exist is said.
+    let mut other = body.clone();
+    other["action"]["conditions"][0]["at_least"] = json!("disaster");
+    let r = w.c.ok("POST", path, Some(other)).await?;
+    assert_eq!(r["matches"], false, "{r}");
+    let left: i64 = sqlx::query_scalar(
+        "SELECT (SELECT count(*) FROM notifications) + (SELECT count(*) FROM alert_escalations)
+                + (SELECT count(*) FROM alert_actions WHERE name = 'Escalate')",
+    )
+    .fetch_one(w.db.store.pool())
+    .await?;
+    assert_eq!(left, 0);
+    let mut other = body.clone();
+    other["problem_id"] = json!(999_999);
+    assert_eq!(
+        w.c.send("POST", path, Some(other)).await?.status,
+        StatusCode::NOT_FOUND
+    );
+    let mut other = body;
+    other["action"]["steps"] = json!([]);
+    assert_eq!(
+        w.c.send("POST", path, Some(other)).await?.status,
+        StatusCode::UNPROCESSABLE_ENTITY
+    );
+    Ok(w.db.drop_db().await?)
+}
+
+#[tokio::test]
+async fn a_flood_arrives_as_a_few_messages() -> Result<()> {
+    let Some(db) = TestDb::migrated().await? else {
+        return Ok(());
+    };
+    let mut w = World::new(db).await?;
+    w.c.ok(
+        "PUT",
+        "/api/v2/settings",
+        Some(
+            json!({"changes": {"alerts.digest_seconds": 60, "alerts.storm_messages": 3, "smtp.host": "mail.example.org",
+                                "smtp.from": "sentinel@example.org",
+                                "general.external_url": "https://monitor.example.org"}}),
+        ),
+    )
+    .await?;
+    let pool = w.db.store.pool().clone();
+    // 500 hosts go down in the same minute.
+    let open = |from: i32, to: i32, severity: &'static str| {
+        let pool = pool.clone();
+        async move {
+            sqlx::query(
+                "WITH h AS (INSERT INTO hosts (folder_id, name, check_mode)
+                            SELECT 1, 'sw-' || n, 'none' FROM generate_series($1, $2) AS n RETURNING id)
+                 INSERT INTO problems (host_id, service, severity, output, opened_at, last_change_at, announced)
+                 SELECT id, '', $3, 'No answer', now(), now(), true FROM h",
+            )
+            .bind(from)
+            .bind(to)
+            .bind(severity)
+            .execute(&pool)
+            .await
+        }
+    };
+    // The address got its last message this many seconds longer ago.
+    let ago = |seconds: i32| {
+        let pool = pool.clone();
+        async move {
+            sqlx::query("UPDATE notifications SET finished_at = finished_at - make_interval(secs => $1)")
+                .bind(f64::from(seconds))
+                .execute(&pool)
+                .await
+        }
+    };
+    open(1, 500, "high").await?;
+    let begun = std::time::Instant::now();
+    assert_eq!(
+        w.later(5).await?,
+        ["noc@example.org: [Sentinel] 500 new problems (worst: High)"]
+    );
+    assert!(
+        begun.elapsed().as_secs() < 60,
+        "500 problems took {:?}",
+        begun.elapsed()
+    );
+    let log = w.c.ok("GET", "/api/v2/delivery-log?q=sw-7", None).await?;
+    assert_eq!(log["items"][0]["together"], 499, "{log}");
+    let told: i64 = sqlx::query_scalar("SELECT count(*) FROM problem_events WHERE kind = 'alert'")
+        .fetch_one(&pool)
+        .await?;
+    assert_eq!(told, 500);
+
+    // The next ones wait a minute for each other.
+    open(501, 501, "high").await?;
+    assert_eq!(w.later(5).await?, NOBODY);
+    open(502, 502, "high").await?;
+    assert_eq!(w.later(5).await?, NOBODY);
+    ago(60).await?;
+    assert_eq!(
+        w.later(5).await?,
+        ["noc@example.org: [Sentinel] 2 new problems (worst: High)"]
+    );
+    // After three messages the wait is five minutes, but not for a
+    // disaster, and what waits goes along.
+    ago(60).await?;
+    open(503, 503, "high").await?;
+    assert_eq!(
+        w.later(5).await?,
+        ["noc@example.org: [Sentinel] High: sw-503 is down"]
+    );
+    ago(60).await?;
+    open(504, 504, "high").await?;
+    assert_eq!(w.later(5).await?, NOBODY);
+    open(505, 505, "disaster").await?;
+    assert_eq!(
+        w.later(5).await?,
+        ["noc@example.org: [Sentinel] 2 new problems (worst: Disaster)"]
+    );
+    // One that is over before its message went out is never heard of.
+    open(506, 506, "high").await?;
+    assert_eq!(w.later(5).await?, NOBODY);
+    sqlx::query("UPDATE problems SET closed_at = now() WHERE id = (SELECT max(id) FROM problems)")
+        .execute(&pool)
+        .await?;
+    ago(300).await?;
+    assert_eq!(w.later(5).await?, NOBODY);
+    // A test message goes out at once.
+    let media = w.c.ok("GET", "/api/v2/media", None).await?;
+    open(507, 507, "high").await?;
+    assert_eq!(w.later(5).await?.len(), 1);
+    w.c.ok("POST", &format!("/api/v2/media/{}/test", id(&media[0])), None)
+        .await?;
+    assert_eq!(w.later(5).await?, ["noc@example.org: [Sentinel] Test message"]);
+    drop(pool);
+    Ok(w.db.drop_db().await?)
+}
+
+/// The token of the link to acknowledge in an email.
+fn ack_token(body: &str) -> Option<String> {
+    let at = body.find("https://monitor.example.org/acknowledge#token=")?;
+    let link = body[at..].split_whitespace().next()?;
+    link.split_once("token=").map(|(_, t)| t.to_owned())
+}
+
+#[tokio::test]
+async fn the_link_in_a_message_acknowledges_once() -> Result<()> {
+    let Some(db) = TestDb::migrated().await? else {
+        return Ok(());
+    };
+    let mut w = World::new(db).await?;
+    w.c.ok(
+        "PUT",
+        "/api/v2/settings",
+        Some(json!({"changes": {"general.external_url": "https://monitor.example.org"}})),
+    )
+    .await?;
+    let bo = w.person("bo", None).await?;
+    let core = w.host("core-sw-01", 1).await?;
+    let mail = async |w: &mut World, seconds: i64| -> Result<Vec<Email>> {
+        w.now += seconds;
+        let s = &w.c.state;
+        alerts::tick(&s.store, &s.settings, &w.mailer, w.now).await?;
+        deliver::send_due(&s.store, &s.settings, &w.mailer, &w.out).await?;
+        Ok(std::mem::take(&mut *w.outbox.lock().expect("no panic")))
+    };
+    w.result(core, HostState::Down).await?;
+    let sent = mail(&mut w, 5).await?;
+    // Bo is a Viewer, who may not acknowledge.
+    let find = |to: &str| sent.iter().find(|e| e.to == to).map(|e| e.body.clone());
+    assert_eq!(ack_token(&find("bo@example.org").unwrap_or_default()), None);
+    let token = ack_token(&find("noc@example.org").unwrap_or_default()).unwrap_or_default();
+    let html = sent.iter().filter_map(|e| e.html.as_deref());
+    assert!(html.into_iter().any(|h| h.contains(">Acknowledge</a>")));
+    let kept: String = sqlx::query_scalar("SELECT string_agg(n::text, '') FROM notifications n")
+        .fetch_one(w.db.store.pool())
+        .await?;
+    assert!(!kept.contains("acknowledge#"), "links are not kept");
+
+    // Nobody needs to be signed in. Looking changes nothing.
+    let cookie = std::mem::take(&mut w.c.cookie);
+    let (path, look) = ("/api/v2/acknowledge", "/api/v2/acknowledge/check");
+    let body = Some(json!({"token": token}));
+    for _ in 0..2 {
+        let v = w.c.ok("POST", look, body.clone()).await?;
+        assert_eq!((&v["person"], &v["open"]), (&json!("Alex"), &json!(1)), "{v}");
+        assert_eq!(v["problems"][0]["name"], "core-sw-01 is down");
+    }
+    // One wrong character, or no token at all.
+    let first = if token.starts_with('A') { "B" } else { "A" };
+    let forged = format!("{first}{}", token.get(1..).unwrap_or_default());
+    for bad in [forged.as_str(), "", "x"] {
+        let r = w.c.send("POST", path, Some(json!({"token": bad}))).await?;
+        assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{bad}");
+    }
+    // Someone who was turned off meanwhile.
+    let turn = async |w: &World, off: bool| {
+        sqlx::query("UPDATE users SET disabled = $1 WHERE username = 'noc'")
+            .bind(off)
+            .execute(w.db.store.pool())
+            .await
+    };
+    turn(&w, true).await?;
+    let r = w.c.send("POST", path, body.clone()).await?;
+    assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY);
+    turn(&w, false).await?;
+
+    let v = w.c.ok("POST", path, body.clone()).await?;
+    assert_eq!(v["open"], 0, "{v}");
+    assert_eq!(v["problems"][0]["state"], "acknowledged");
+    for p in [path, look] {
+        let r = w.c.send("POST", p, body.clone()).await?;
+        assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "it works once");
+        assert!(r.body["error"]["fields"]["token"].is_string(), "{}", r.body);
+    }
+    w.c.cookie = cookie;
+    let (by, via): (String, String) = sqlx::query_as(
+        "SELECT actor_name, detail->>'via' FROM audit_log WHERE action = 'problem.acknowledge'",
+    )
+    .fetch_one(w.db.store.pool())
+    .await?;
+    assert_eq!((by.as_str(), via.as_str()), ("noc", "the link in an alert"));
+
+    // The message that someone is on it has no link, and nobody is told
+    // again.
+    let sent = mail(&mut w, 5).await?;
+    assert!(sent.iter().all(|e| ack_token(&e.body).is_none()), "{sent:?}");
+    assert!(mail(&mut w, 120 * MIN).await?.is_empty());
+
+    // Several in one message are acknowledged together; those someone took
+    // meanwhile stay theirs.
+    w.c.ok(
+        "PUT",
+        "/api/v2/settings",
+        Some(json!({"changes": {"alerts.digest_seconds": 1}})),
+    )
+    .await?;
+    sqlx::query("UPDATE notifications SET finished_at = finished_at - INTERVAL '1 minute'")
+        .execute(w.db.store.pool())
+        .await?;
+    for name in ["edge-01", "edge-02", "edge-03"] {
+        let id = w.host(name, 1).await?;
+        w.result(id, HostState::Down).await?;
+    }
+    let sent = mail(&mut w, 5).await?;
+    let all = sent
+        .iter()
+        .find(|e| e.to == "noc@example.org")
+        .map(|e| e.body.clone())
+        .unwrap_or_default();
+    assert!(all.contains("Acknowledge all 3: https://"), "{all}");
+    sqlx::query(
+        "UPDATE problems SET acked_at = now(), acked_by = 'Bo', acked_by_id = $1
+         WHERE id = (SELECT max(id) FROM problems)",
+    )
+    .bind(bo)
+    .execute(w.db.store.pool())
+    .await?;
+    let body = Some(json!({"token": ack_token(&all)}));
+    let v = w.c.ok("POST", look, body.clone()).await?;
+    assert_eq!((&v["open"], &v["total"]), (&json!(2), &json!(3)), "{v}");
+    assert_eq!(v["problems"][2]["acked_by"], "Bo", "{v}");
+
+    // 0 hours: no links, and those out there stop working.
+    let hours = |n: i64| Some(json!({"changes": {"alerts.ack_link_hours": n}}));
+    w.c.ok("PUT", "/api/v2/settings", hours(0)).await?;
+    let r = w.c.send("POST", path, body.clone()).await?;
+    assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY);
+    w.c.ok("PUT", "/api/v2/settings", hours(24)).await?;
+    w.c.ok("POST", path, body).await?;
+    let mine: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM problems WHERE acked_by = 'Alex' OR acked_by = 'noc'")
+            .fetch_one(w.db.store.pool())
+            .await?;
+    assert_eq!(mine, 3);
+    Ok(w.db.drop_db().await?)
+}
+
+/// What a stand-in for other systems got: path, `Authorization` and body.
+type Got = Arc<Mutex<Vec<(String, String, String)>>>;
+
+/// Answers 503 to `/busy`, 200 to anything else.
+async fn other_system() -> Result<(String, Got)> {
+    let got = Got::default();
+    let keep = got.clone();
+    let router = axum::Router::new().fallback(move |req: Request<Body>| {
+        let keep = keep.clone();
+        async move {
+            let path = req.uri().path().to_owned();
+            let auth = req
+                .headers()
+                .get(header::AUTHORIZATION)
+                .and_then(|v| v.to_str().ok())
+                .unwrap_or_default()
+                .to_owned();
+            let body = req
+                .into_body()
+                .collect()
+                .await
+                .map(|b| b.to_bytes())
+                .unwrap_or_default();
+            let busy = path == "/busy";
+            keep.lock()
+                .expect("no panic")
+                .push((path, auth, String::from_utf8_lossy(&body).into_owned()));
+            if busy {
+                (
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    [(header::RETRY_AFTER, "300")],
+                    "busy",
+                )
+            } else {
+                (StatusCode::OK, [(header::RETRY_AFTER, "0")], "ok")
+            }
+        }
+    });
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+    let url = format!("http://{}", listener.local_addr()?);
+    tokio::spawn(async move { axum::serve(listener, router).await });
+    Ok((url, got))
+}
+
+fn take(got: &Got) -> Vec<(String, String, String)> {
+    std::mem::take(&mut *got.lock().expect("no panic"))
+}
+
+#[tokio::test]
+async fn channels_keep_their_secrets() -> Result<()> {
+    let Some(db) = TestDb::migrated().await? else {
+        return Ok(());
+    };
+    let mut w = World::new(db).await?;
+    let channels = "/api/v2/alert-channels";
+    for (field, body) in [
+        ("kind", json!({"kind": "pigeon", "name": "x"})),
+        ("kind", json!({"kind": "email", "name": "x"})),
+        ("name", json!({"kind": "ntfy", "name": " "})),
+        ("name", json!({"kind": "ntfy", "name": "EMAIL", "settings": {}})),
+        ("url", json!({"kind": "teams", "name": "x"})),
+        (
+            "url",
+            json!({"kind": "teams", "name": "x", "settings": {"url": "http://hooks.example.org/a"}}),
+        ),
+        (
+            "settings",
+            json!({"kind": "webex", "name": "x", "settings": {"token": "t", "colour": "red"}}),
+        ),
+        (
+            "template",
+            json!({"kind": "webhook", "name": "x",
+                   "settings": {"url": "https://a.example.org", "template": "{"}}),
+        ),
+        (
+            "address",
+            json!({"kind": "ntfy", "name": "x", "address": "no/topic"}),
+        ),
+        (
+            "address",
+            json!({"kind": "teams", "name": "x", "address": "a", "settings": {"url": "https://a.example.org"}}),
+        ),
+    ] {
+        let r = w.c.send("POST", channels, Some(body)).await?;
+        assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{field}: {}", r.body);
+        assert!(
+            r.body["error"]["fields"][field].is_string(),
+            "{field}: {}",
+            r.body
+        );
+    }
+
+    let hook = json!({
+        "kind": "webhook", "name": "Chat bot",
+        "settings": {"url": "https://bot.example.org/in/s3cret-path",
+                     "headers": [{"name": "Authorization", "value": "Bearer s3cret-token"}]},
+    });
+    let made = w.c.ok("POST", channels, Some(hook)).await?;
+    let path = format!("{channels}/{}", id(&made));
+    assert_eq!(made["secrets_set"], json!(["headers", "url"]));
+    assert_eq!(made["header_names"], json!(["Authorization"]));
+    assert_eq!(made["server"], "https://bot.example.org");
+    let kept = json!({"kind": "webhook", "name": "Bot", "settings": {
+        "method": "PUT", "headers": [{"name": "Authorization"}]}});
+    w.c.ok("PUT", &path, Some(kept)).await?;
+    // The token cannot be sent elsewhere without knowing it.
+    let away = json!({"kind": "webhook", "name": "Bot", "settings": {
+        "url": "https://evil.example.net", "headers": [{"name": "Authorization"}]}});
+    let r = w.c.send("PUT", &path, Some(away)).await?;
+    assert!(r.body["error"]["fields"]["headers"].is_string(), "{}", r.body);
+    let all = [
+        w.c.ok("GET", &path, None).await?,
+        w.c.ok("GET", channels, None).await?,
+        w.c.ok("GET", "/api/v2/audit?limit=50", None).await?,
+    ];
+    for v in &all {
+        assert!(!v.to_string().contains("s3cret"), "{v}");
+    }
+    assert!(all[2].to_string().contains("alert_channel"), "{}", all[2]);
+    let plain: Vec<u8> = sqlx::query_scalar("SELECT secrets FROM alert_channels WHERE kind = 'webhook'")
+        .fetch_one(w.db.store.pool())
+        .await?;
+    assert!(!String::from_utf8_lossy(&plain).contains("s3cret"));
+
+    // Email stays, and has its settings elsewhere.
+    let email = all[1]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find(|c| c["kind"] == "email")
+        .cloned()
+        .unwrap_or_default();
+    assert_eq!(
+        (&email["personal"], &email["shared"]),
+        (&json!(true), &json!(false))
+    );
+    let r =
+        w.c.send("DELETE", &format!("{channels}/{}", id(&email)), None)
+            .await?;
+    assert_eq!(r.status, StatusCode::CONFLICT);
+    // Nobody can have a webhook as media.
+    let mine = json!({"channel_id": id(&made), "address": "x"});
+    let r = w.c.send("POST", "/api/v2/media", Some(mine)).await?;
+    assert!(r.body["error"]["fields"]["channel_id"].is_string(), "{}", r.body);
+
+    // Changes need a recent MFA code, and settings.manage.
+    sqlx::query("UPDATE sessions SET mfa_at = now() - interval '1 day'")
+        .execute(w.db.store.pool())
+        .await?;
+    assert_eq!(
+        w.c.send("DELETE", &path, None).await?.status,
+        StatusCode::FORBIDDEN
+    );
+    sqlx::query("UPDATE sessions SET mfa_at = now()")
+        .execute(w.db.store.pool())
+        .await?;
+    w.c.ok("DELETE", &path, None).await?;
+    assert_eq!(w.c.send("GET", &path, None).await?.status, StatusCode::NOT_FOUND);
+    sqlx::query("UPDATE user_roles SET role_id = (SELECT id FROM roles WHERE name = 'Viewer')")
+        .execute(w.db.store.pool())
+        .await?;
+    let ntfy = json!({"kind": "ntfy", "name": "Phones"});
+    let r = w.c.send("POST", channels, Some(ntfy)).await?;
+    assert_eq!(r.status, StatusCode::FORBIDDEN);
+    w.c.ok("GET", channels, None).await?;
+    Ok(w.db.drop_db().await?)
+}
+
+#[tokio::test]
+async fn messages_go_out_by_every_channel() -> Result<()> {
+    let Some(db) = TestDb::migrated().await? else {
+        return Ok(());
+    };
+    let mut w = World::new(db).await?;
+    let (url, got) = other_system().await?;
+    sqlx::query(
+        "INSERT INTO settings (key, value) VALUES ('general.external_url', '\"https://monitor.example.org\"')",
+    )
+    .execute(w.db.store.pool())
+    .await?;
+    let channels = "/api/v2/alert-channels";
+    let hook = id(&w
+        .c
+        .ok(
+            "POST",
+            channels,
+            Some(json!({"kind": "webhook", "name": "Chat bot", "settings": {
+                "url": format!("{url}/hook"),
+                "template": r#"{"text": "{HOST.NAME} {EVENT.KIND} {EVENT.SEVERITY} {EVENT.URL}"}"#,
+                "headers": [{"name": "Authorization", "value": "Bearer one"}]}})),
+        )
+        .await?);
+    let ntfy = id(&w
+        .c
+        .ok(
+            "POST",
+            channels,
+            Some(json!({"kind": "ntfy", "name": "Phones", "settings": {"url": url, "token": "tk_two"}})),
+        )
+        .await?);
+    let sms = id(&w
+        .c
+        .ok(
+            "POST",
+            channels,
+            Some(json!({"kind": "sms", "name": "Text", "settings": {"gateway": "sms.example.org"}})),
+        )
+        .await?);
+    for (channel, address) in [(ntfy, "alex-phone"), (sms, "555 123 4567")] {
+        let m = json!({"channel_id": channel, "address": address});
+        w.c.ok("POST", "/api/v2/media", Some(m)).await?;
+    }
+    let bad = json!({"channel_id": sms, "address": "call me"});
+    let r = w.c.send("POST", "/api/v2/media", Some(bad)).await?;
+    assert!(r.body["error"]["fields"]["address"].is_string(), "{}", r.body);
+
+    // An action also tells the webhook itself; ntfy has no topic of its own.
+    let actions = "/api/v2/alert-actions";
+    let mut team = w.c.ok("GET", actions, None).await?[0].clone();
+    let team_path = format!("{actions}/{}", id(&team));
+    team["steps"][0]["to"] = json!([{"kind": "everyone"}, {"kind": "channel", "id": ntfy}]);
+    let r = w.c.send("PUT", &team_path, Some(team.clone())).await?;
+    assert!(r.body["error"]["fields"]["steps"].is_string(), "{}", r.body);
+    team["steps"][0]["to"] = json!([{"kind": "everyone"}, {"kind": "channel", "id": hook}]);
+    w.c.ok("PUT", &team_path, Some(team)).await?;
+    let r = w.c.send("DELETE", &format!("{channels}/{hook}"), None).await?;
+    assert_eq!(r.status, StatusCode::CONFLICT, "{}", r.body);
+
+    let core = w.host("core-sw-01", 1).await?;
+    w.result(core, HostState::Down).await?;
+    // Email, and the text message by the same mail server.
+    assert_eq!(
+        w.later(5).await?,
+        [
+            "5551234567@sms.example.org: ",
+            "noc@example.org: [Sentinel] High: core-sw-01 is down",
+        ]
+    );
+    let p = w.problem().await?;
+    let mut sent = take(&got);
+    sent.sort();
+    assert_eq!(sent.len(), 2, "{sent:?}");
+    let text = |v: &(String, String, String)| serde_json::from_str::<Value>(&v.2).unwrap_or_default();
+    let phone = text(&sent[0]);
+    assert_eq!(sent[0].1, "Bearer tk_two");
+    assert_eq!(phone["topic"], "alex-phone", "{phone}");
+    assert_eq!(phone["title"], "[Sentinel] High: core-sw-01 is down");
+    assert!(!phone["message"].to_string().contains("Sent by"), "{phone}");
+    assert_eq!(
+        (sent[1].0.as_str(), sent[1].1.as_str(), &text(&sent[1])["text"]),
+        (
+            "/hook",
+            "Bearer one",
+            &json!(format!(
+                "core-sw-01 problem high https://monitor.example.org/problems/{p}"
+            ))
+        )
+    );
+    let events =
+        w.c.ok("GET", &format!("/api/v2/problems/{p}/events"), None)
+            .await?;
+    assert!(
+        events
+            .to_string()
+            .contains(r#"{"channels":[],"name":"Chat bot"}"#),
+        "{events}"
+    );
+    // The webhook hears the rest too.
+    w.act(json!({"action": "acknowledge"})).await?;
+    assert_eq!(w.later(5).await?, NOBODY);
+    let sent = take(&got);
+    assert_eq!(sent.len(), 1, "{sent:?}");
+    assert!(sent[0].2.contains("update"), "{sent:?}");
+    w.result(core, HostState::Up).await?;
+    w.later(5).await?;
+    let sent = take(&got);
+    assert_eq!(sent.len(), 2);
+    assert!(
+        sent.iter().any(|s| s.2.contains("core-sw-01 recovery")),
+        "{sent:?}"
+    );
+    let list = w.c.ok("GET", channels, None).await?;
+    let hooks = list
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find(|c| c["id"] == hook)
+        .cloned()
+        .unwrap_or_default();
+    assert_eq!((&hooks["sent"], &hooks["failed"]), (&json!(3), &json!(0)));
+
+    // Busy: tried again when it said, not before. Turned off: a test goes
+    // out all the same.
+    let path = format!("{channels}/{hook}");
+    let busy = json!({"kind": "webhook", "name": "Chat bot", "enabled": false,
+                      "settings": {"url": format!("{url}/busy")}});
+    w.c.ok("PUT", &path, Some(busy)).await?;
+    w.c.ok("POST", &format!("{path}/test"), Some(json!({}))).await?;
+    w.later(5).await?;
+    let sent = take(&got);
+    assert_eq!(sent.len(), 1, "{sent:?}");
+    // The headers were left out of the last change, so they were kept.
+    assert_eq!(sent[0].1, "Bearer one");
+    let wait: i64 = sqlx::query_scalar(
+        "SELECT extract(epoch FROM due_at - now())::BIGINT FROM notifications WHERE kind = 'test' AND state = 'queued'",
+    )
+    .fetch_one(w.db.store.pool())
+    .await?;
+    assert!((250..=300).contains(&wait), "{wait}");
+    // Not twice in half a minute, and a personal channel needs an address.
+    let r = w.c.send("POST", &format!("{path}/test"), Some(json!({}))).await?;
+    assert_eq!(r.status, StatusCode::CONFLICT);
+    let r =
+        w.c.send("POST", &format!("{channels}/{ntfy}/test"), Some(json!({})))
+            .await?;
+    assert!(r.body["error"]["fields"]["to"].is_string(), "{}", r.body);
+
+    // Deleted with a message under way: that one fails, for good.
+    sqlx::query("UPDATE notifications SET due_at = now() WHERE state = 'queued'")
+        .execute(w.db.store.pool())
+        .await?;
+    sqlx::query("DELETE FROM alert_channels WHERE id = $1")
+        .bind(hook)
+        .execute(w.db.store.pool())
+        .await?;
+    w.later(5).await?;
+    let log = w.c.ok("GET", "/api/v2/delivery-log?state=failed", None).await?;
+    assert_eq!(log["items"][0]["answer"], "The channel was deleted.", "{log}");
     Ok(w.db.drop_db().await?)
 }

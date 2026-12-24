@@ -1,0 +1,30 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT CASE WHEN ack_stops_escalation THEN extract(epoch FROM acked_at)::BIGINT END AS acked_at,\n                  root_id IS NOT NULL AS \"symptom!\"\n           FROM problems WHERE id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "acked_at",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "symptom!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      null,
+      null
+    ]
+  },
+  "hash": "e3a129cba5cad01b04588f9ab14fc85e9a249e047bb196f08df84dec560328bb"
+}

@@ -35,6 +35,22 @@ CHECK. An event also announces the host on `sentinel_live`: everything
 worth showing at once is an event, while a trigger's text, which changes
 every 30 seconds, is not.
 
+## Deleted hosts
+
+Problems outlive their host (migration 0036). Before a host row goes, the
+database closes its open problems ("Host deleted") and, if it ever had one,
+keeps its id, name and folder in `deleted_hosts`. The view `problem_hosts` is
+both together. **Looking back reads `problem_hosts`** (the problem list and
+page, the 24 hour chart, messages that it is over); **what is live reads
+`hosts`** (counts, states, noisiest). `Problem.host_deleted` tells the pages
+not to link to it.
+
+`problems.host_id` therefore has no foreign key; the trigger
+`problems_need_host` refuses new problems for a host that is gone, with the
+same error code. Ids are never used twice, so a new host of the same name
+does not get the old problems. A folder that is deleted hands its deleted
+hosts to the folder above.
+
 ## The API
 
 - `GET /problems`: filters, `sort`, paging, `total`, and `severities`

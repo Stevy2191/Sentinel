@@ -1,0 +1,74 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT p.id, max(n.problem) AS \"name!\", p.severity, p.closed_at IS NULL AS \"open!\",\n                  p.acked_at IS NOT NULL AS \"acked!\", p.acked_by\n           FROM notifications n JOIN problems p ON p.id = n.problem_id\n           WHERE n.batch_id = $1 AND n.user_id = $2\n           GROUP BY p.id\n           ORDER BY array_position(ARRAY['disaster', 'high', 'average', 'warning', 'information'], p.severity), p.id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "problems",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "name!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "severity",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "problems",
+            "name": "severity"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "open!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 4,
+        "name": "acked!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 5,
+        "name": "acked_by",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "problems",
+            "name": "acked_by"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      null,
+      false,
+      null,
+      null,
+      true
+    ]
+  },
+  "hash": "35bf159c31e114c5f39ab357b4a19bab71d8f7c757fe5b886b775219114595e3"
+}
