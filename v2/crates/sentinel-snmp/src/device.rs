@@ -256,7 +256,7 @@ impl Device {
     }
 
     /// Reads single values. What the device does not have is not in the
-    /// answer.
+    /// answer. An error means that it refused some and had none of the others.
     ///
     /// Some devices refuse a whole message over one value they do not like,
     /// or over too many. The values are then asked for one at a time. Silence
@@ -265,11 +265,11 @@ impl Device {
     pub async fn get(&mut self, oids: &[Oid]) -> Result<BTreeMap<Oid, Value>, SnmpError> {
         let mut out = BTreeMap::new();
         let mut refused = None;
-        let mut asked_well = false;
+        let mut got_some = false;
         for some in oids.chunks(self.limits.per_get) {
             match self.ask(some).await? {
                 Ok(values) => {
-                    asked_well = true;
+                    got_some |= !values.is_empty();
                     out.extend(values);
                 }
                 Err(why) if some.len() == 1 => refused = refused.or(why),
@@ -277,7 +277,7 @@ impl Device {
                     for one in some {
                         match self.ask(std::slice::from_ref(one)).await? {
                             Ok(values) => {
-                                asked_well = true;
+                                got_some |= !values.is_empty();
                                 out.extend(values);
                             }
                             Err(why) => refused = refused.or(why),
@@ -287,7 +287,7 @@ impl Device {
             }
         }
         match refused {
-            Some(why) if !asked_well => Err(why),
+            Some(why) if !got_some => Err(why),
             _ => Ok(out),
         }
     }
