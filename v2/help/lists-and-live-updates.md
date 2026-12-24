@@ -35,6 +35,10 @@ before it calls something a problem (see
 **Since** is how long it has been in this state, **Checked** when it was
 last looked at. Click a host's name to see its services.
 
+On Hosts, the **Tags** column shows the tags that people set, on the host or
+on a folder above it. Rest the pointer on one to see which. Defaults and what
+Sentinel filled in are on the host's **Settings** tab.
+
 ## Finding something
 
 - **Search** looks at names and addresses; on Hosts also at labels.

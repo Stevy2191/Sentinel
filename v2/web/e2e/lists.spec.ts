@@ -88,6 +88,15 @@ test.describe('hosts', () => {
     expect(readFileSync(await file.path(), 'utf8').trim().split('\r\n')).toHaveLength(4)
   })
 
+  test('shows the tags people set, without defaults', async ({ page }) => {
+    await page.goto('/hosts?q=sql-01')
+    const row = rows(page, 'Hosts').first()
+    await expect(row.getByText('Role: server')).toHaveAttribute('title', 'set on this host')
+    // Every host has these from Sentinel.
+    await expect(row).not.toContainText('Criticality')
+    await expect(row).not.toContainText('Category')
+  })
+
   test('changes many hosts after a preview', async ({ page }) => {
     await page.goto('/hosts?q=ahv')
     await page.getByRole('checkbox', { name: 'Select ahv-01' }).check()

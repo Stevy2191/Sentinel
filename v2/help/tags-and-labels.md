@@ -6,6 +6,25 @@ groups and fills most of them in for you. **Labels** are free `key:value`
 pairs, such as `app:dns` or `rack:B2`, for anything the groups do not
 cover. **Configure > Tags and labels** shows both.
 
+## Tag or label?
+
+| | Tag | Label |
+| --- | --- | --- |
+| **What it is** | One choice from a fixed list, such as Criticality: high | Anything you type, such as `rack:B2` |
+| **Who fills it in** | Sentinel, a folder or you | You; later also Sentinel, for facts it detects |
+| **Alerts, downtimes, ticket rules** | Yes | Only through a [host group](host-groups.md) |
+| **Thresholds and settings, host groups** | Yes | Yes |
+| **Finding hosts** | The **Tags** filter on the Hosts page | The search box on the Hosts page |
+
+**Use a tag** when something should happen because of it, such as who is
+told or which ticket category is filled in. **Use a label** for a detail you
+want to remember or find again. If alerts should follow a label after all,
+make a host group that matches it.
+
+To set them, open the host, choose **Settings**, and then **Change** beside
+**Tags and labels**. To change many hosts at once, use
+[Bulk edit](bulk-edit-and-clone.md).
+
 ## The built-in groups
 
 | Group | Choices | Filled in by | What it drives |

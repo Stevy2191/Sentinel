@@ -1,4 +1,5 @@
 // Answers of /api/v2/status.
+import type { HostTag } from '../tags/host-tags'
 import type { HostState, ServiceState } from './states'
 
 export interface PageOf<T> {
@@ -39,6 +40,8 @@ export interface HostStatus {
   in_downtime: boolean
   /** False: it is checked, but nobody is told about its problems. */
   alerts: boolean
+  /** Those people set, on it or on a folder above it. */
+  tags: HostTag[]
   labels: string[]
   /** The device's own web page. */
   web_link: string | null
