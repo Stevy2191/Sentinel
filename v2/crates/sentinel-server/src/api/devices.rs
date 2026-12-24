@@ -9,8 +9,10 @@ use axum::extract::{Path, State};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use sentinel_probes::dns::{DnsQuery, lookup, record_type};
-use sentinel_profiles::format::HostKind;
-use sentinel_snmp::{Limits, SnmpError};
+use sentinel_profiles::format::{HostKind, Recommend};
+use sentinel_snmp::{Device, Limits, SnmpError};
+use sentinel_state::ServiceState;
+use sentinel_state::threshold::Memory;
 use sentinel_store::audit::{AuditEvent, Outcome};
 use sentinel_store::host_inventory::{self, Facts, ITSELF};
 use sentinel_store::{credentials as saved, snmp_devices};
@@ -23,7 +25,9 @@ use super::auth::{Caller, field_error};
 use super::{ApiError, ApiJson, AppState};
 use crate::access::Permission;
 use crate::credentials::{self, Allowed, At, Named};
+use crate::devices::health::{Health, Sample};
 use crate::devices::look::{self, Found, PROFILES};
+use crate::devices::{ANSWERS, ANSWERS_NAME};
 use crate::folders::Folders;
 
 /// Looks at once, for everyone together.
@@ -154,6 +158,74 @@ pub struct DetectReply {
     pub description: Option<String>,
     /// Seconds since it started.
     pub uptime_seconds: Option<i64>,
+    /// What can be watched, "SNMP answers" first; empty when it does not answer.
+    pub offers: Vec<Offer>,
+}
+
+/// Something of a device that can be watched. To watch it, add a service of
+/// the kind `snmp` with this name and these settings.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct Offer {
+    /// A name for the check. Its last part can be text from the device.
+    pub name: String,
+    /// The settings of the check.
+    #[schema(value_type = Object)]
+    pub params: serde_json::Value,
+    /// `watch`: checked when nobody chooses; `graph`: a graph is enough, and
+    /// it is kept without a check; `offer`: for who wants it.
+    pub recommend: String,
+    /// How it is now, in words.
+    pub now: String,
+    /// `ok`, `warning`, `critical` or `unknown`: how a check would judge that.
+    pub state: String,
+    /// The number, when it is one.
+    pub value: Option<f64>,
+    /// Unit.
+    pub unit: String,
+}
+
+fn offer(s: &Sample) -> Offer {
+    // Levels that need some minutes do not count yet.
+    let (state, now) = s.judge(0, &mut Memory::default());
+    Offer {
+        name: s.name.clone(),
+        params: s.params(),
+        recommend: match s.recommend {
+            Recommend::Watch => "watch",
+            Recommend::Graph => "graph",
+            Recommend::Offer => "offer",
+        }
+        .to_owned(),
+        now,
+        state: match state {
+            ServiceState::Ok | ServiceState::Pending => "ok",
+            ServiceState::Warning => "warning",
+            ServiceState::Critical => "critical",
+            ServiceState::Unknown => "unknown",
+        }
+        .to_owned(),
+        value: s.value,
+        unit: s.unit.clone(),
+    }
+}
+
+/// Everything that a device offers: whether it answers, then its health.
+async fn offers(device: &mut Device, profile: &str) -> Vec<Offer> {
+    let mut out = vec![Offer {
+        name: ANSWERS_NAME.to_owned(),
+        params: json!({ "part": ANSWERS }),
+        recommend: "watch".to_owned(),
+        now: "It answers.".to_owned(),
+        state: "ok".to_owned(),
+        value: None,
+        unit: String::new(),
+    }];
+    if let Some(profile) = PROFILES.get(profile) {
+        // What was read until the time was over is worth showing.
+        let (samples, _) = Health::default().read(device, profile).await;
+        out.extend(samples.iter().map(offer));
+    }
+    out
 }
 
 /// Looks at a device that is not a host yet. It only reads.
@@ -230,6 +302,7 @@ pub async fn detect(
     };
 
     let mut tried = Vec::new();
+    let mut offered = Vec::new();
     let mut found: Option<(i64, Found)> = None;
     let mut why: Option<SnmpError> = None;
     let started = std::time::Instant::now();
@@ -247,7 +320,13 @@ pub async fn detect(
         };
         let got = match credentials::login_of(state.settings.keys(), c) {
             Ok(login) => match state.snmp.device(to, &login, limits).await {
-                Ok(mut device) => look::look(&mut device, &PROFILES).await,
+                Ok(mut device) => match look::look(&mut device, &PROFILES).await {
+                    Ok(f) => {
+                        offered = offers(&mut device, &f.profile).await;
+                        Ok(f)
+                    }
+                    Err(e) => Err(e),
+                },
                 Err(e) => Err(e),
             },
             Err(e) => Err(e),
@@ -319,6 +398,7 @@ pub async fn detect(
         facts,
         description: f.description,
         uptime_seconds: f.uptime,
+        offers: offered,
     }))
 }
 

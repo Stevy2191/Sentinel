@@ -550,6 +550,7 @@ pub struct AppState {
         credentials::TestReply,
         devices::DetectInput,
         devices::DetectReply,
+        devices::Offer,
         devices::TriedCredential,
         devices::HostDevice,
         devices::KnownDevice,

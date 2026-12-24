@@ -6,6 +6,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::Result;
+use sentinel_server::access::Scope;
 use sentinel_server::credentials::{self, CredentialInput};
 use sentinel_server::devices::values::{Reading, Values, graphs};
 use sentinel_server::devices::{ANSWERS_NAME, SnmpCollector, ports};
@@ -15,6 +16,7 @@ use sentinel_server::scheduler::{
     SchedulerConfig,
 };
 use sentinel_server::secrets::{KeyRing, SecretKey};
+use sentinel_server::services::{ServiceError, ServiceInput, Services};
 use sentinel_server::settings::Settings;
 use sentinel_simdevice::{Access, Cell, Device, Serving, serve};
 use sentinel_snmp::Snmp;
@@ -875,6 +877,169 @@ async fn ports_keep_their_history_through_changes() -> Result<()> {
     snmp.collect(&spec, LIMIT).await;
     let now = interfaces::list(&mut conn, lab.host).await?;
     assert_eq!((now.len(), now.iter().filter(|i| i.gone).count()), (52, 0));
+    drop(conn);
+    Ok(lab.db.drop_db().await?)
+}
+
+#[tokio::test]
+async fn health_is_read_as_the_profile_says() -> Result<()> {
+    use sentinel_simdevice::Value as V;
+    let Some(lab) = Lab::new().await? else {
+        return Ok(());
+    };
+    let sim = &lab.sim.device;
+    let set = |oid: &str, v: V| sim.set(oid, Cell::Fixed(v));
+    let named = |oid: &str| {
+        V::ObjectIdentifier(
+            oid.parse()
+                .unwrap_or_else(|_| sentinel_snmp::Oid::from_slice(&[0, 0])),
+        )
+    };
+    // Two cores, a disk nearly full, and RAM.
+    set("1.3.6.1.2.1.25.3.3.1.2.196608", V::Integer(10))?;
+    set("1.3.6.1.2.1.25.3.3.1.2.196609", V::Integer(30))?;
+    for (n, name, kind, size, used) in [(1, "Memory", 2, 1000, 250), (31, "/config", 4, 200, 192)] {
+        let storage = "1.3.6.1.2.1.25.2.3.1";
+        set(
+            &format!("{storage}.2.{n}"),
+            named(&format!("1.3.6.1.2.1.25.2.1.{kind}")),
+        )?;
+        set(&format!("{storage}.3.{n}"), V::from(name))?;
+        set(&format!("{storage}.5.{n}"), V::Integer(size))?;
+        set(&format!("{storage}.6.{n}"), V::Integer(used))?;
+    }
+    // A temperature in tenths, a broken fan, a voltage, a sensor of a module
+    // that is not there, and one of a kind nobody knows.
+    for (n, name, kind, digits, value, status) in [
+        (101, "Temp 1", 8, 1, 415, 1),
+        (102, "Rear fan", 10, 0, 0, 3),
+        (103, "PSU A", 4, 2, 1203, 1),
+        (104, "Temp 2", 8, 0, 0, 2),
+        (105, "Door", 12, 0, 1, 1),
+    ] {
+        let sensor = "1.3.6.1.2.1.99.1.1.1";
+        for (column, v) in [(1, kind), (2, 9), (3, digits), (4, value), (5, status)] {
+            set(&format!("{sensor}.{column}.{n}"), V::Integer(v))?;
+        }
+        set(&format!("1.3.6.1.2.1.47.1.1.1.1.7.{n}"), V::from(name))?;
+    }
+    // Parts that say how they are; the last is an empty slot.
+    for (n, name, class, state) in [
+        (201, "Power supply 1", 6, 3),
+        (202, "Power supply 2", 6, 2),
+        (203, "Slot 3", 9, 1),
+    ] {
+        set(&format!("1.3.6.1.2.1.47.1.1.1.1.5.{n}"), V::Integer(class))?;
+        set(&format!("1.3.6.1.2.1.47.1.1.1.1.7.{n}"), V::from(name))?;
+        set(&format!("1.3.6.1.2.1.131.1.1.1.3.{n}"), V::Integer(state))?;
+    }
+    let mut spec = lab.spec(&[lab.credential("site", "site-ro").await?]);
+    let want = |name: &str, metric: &str, instance: &str| DeviceCheck {
+        name: name.to_owned(),
+        params: json!({"part": "health", "metric": metric, "instance": instance}),
+    };
+    if let Some(d) = spec.device.as_mut().and_then(Arc::get_mut) {
+        d.checks.extend([
+            want("CPU", "cpu_pct", ""),
+            want("Storage /config", "storage_pct", "/config"),
+            want("Fan", "fan_speed", "Rear fan"),
+            want("Supply 1", "part_state", "Power supply 1"),
+            want("Supply 2", "part_state", "Power supply 2"),
+            want("Volts", "voltage", "PSU A"),
+            want("Gone", "temperature", "Temp 9"),
+        ]);
+    }
+    let snmp = lab.collector();
+    let got = snmp.collect(&spec, LIMIT).await;
+    let states: BTreeMap<&str, (String, &str)> = got
+        .results
+        .iter()
+        .map(|r| {
+            (
+                r.service.as_str(),
+                (format!("{:?}", r.verdict), r.output.as_str()),
+            )
+        })
+        .collect();
+    for (name, state, output) in [
+        ("CPU", "Service(Ok)", "20 %."),
+        (
+            "Storage /config",
+            "Service(Critical)",
+            "/config: 96 %, CRIT at 95 %.",
+        ),
+        ("Fan", "Service(Critical)", "Rear fan: broken."),
+        ("Supply 1", "Service(Ok)", "Power supply 1: works."),
+        ("Supply 2", "Service(Critical)", "Power supply 2: does not work."),
+        ("Volts", "Service(Ok)", "PSU A: 12.03 V."),
+        (
+            "Gone",
+            "Service(Unknown)",
+            "The device does not have this any more.",
+        ),
+    ] {
+        assert_eq!(states.get(name), Some(&(state.to_owned(), output)), "{name}");
+    }
+    let graphs: Vec<(&str, &str)> = got
+        .results
+        .iter()
+        .filter(|r| r.service == device_values::DEVICE)
+        .flat_map(|r| &r.values)
+        .map(|v| (v.metric.as_str(), v.instance.as_str()))
+        .collect();
+    assert_eq!(
+        graphs,
+        [
+            ("memory_pct", "Memory"),
+            ("cpu_pct", ""),
+            ("storage_pct", "/config"),
+            ("temperature", "Temp 1"),
+            ("voltage", "PSU A"),
+        ],
+        "a voltage only because a check looks at it"
+    );
+    let mut conn = lab.db.store.pool().acquire().await?;
+    let all = device_values::list(&mut conn, lab.host).await?;
+    let word = all
+        .iter()
+        .find(|v| v.metric == "part_state" && v.instance == "Power supply 2");
+    assert_eq!(word.and_then(|v| v.text.as_deref()), Some("does not work"));
+    drop(conn);
+
+    // Another row: its name is read at once.
+    set("1.3.6.1.2.1.99.1.1.1.1.106", V::Integer(8))?;
+    set("1.3.6.1.2.1.99.1.1.1.4.106", V::Integer(50))?;
+    set("1.3.6.1.2.1.47.1.1.1.1.7.106", V::from("Temp 9"))?;
+    let got = snmp.collect(&spec, LIMIT).await;
+    assert_eq!(of(&got, "Gone"), "Temp 9: 50 C.");
+    Ok(lab.db.drop_db().await?)
+}
+
+#[tokio::test]
+async fn checks_of_a_device_bring_the_one_they_need() -> Result<()> {
+    let Some(lab) = Lab::new().await? else {
+        return Ok(());
+    };
+    let mut conn = lab.db.store.pool().acquire().await?;
+    for s in services::for_host(&mut conn, lab.host).await? {
+        services::delete(&mut conn, s.id).await?;
+    }
+    let services = Services::new(lab.db.store.clone(), lab.settings.key_ring());
+    let (actor, origin) = (Actor::system("test"), Origin::default());
+    let input: ServiceInput = serde_json::from_value(json!({
+        "name": "CPU", "kind": "snmp", "params": {"part": "health", "metric": "cpu_pct", "instance": ""}
+    }))?;
+    let cpu = services
+        .create(&Scope::All, lab.host, &input, &actor, &origin)
+        .await?;
+    let all = services::for_host(&mut conn, lab.host).await?;
+    let answers = all.iter().find(|s| s.name == ANSWERS_NAME).map(|s| s.id);
+    let answers = answers.expect("it came with the first one");
+    assert_eq!(all.len(), 2);
+    let kept = services.delete(&Scope::All, answers, &actor, &origin).await;
+    assert!(matches!(kept, Err(ServiceError::Needed)));
+    services.delete(&Scope::All, cpu.id, &actor, &origin).await?;
+    services.delete(&Scope::All, answers, &actor, &origin).await?;
     drop(conn);
     Ok(lab.db.drop_db().await?)
 }

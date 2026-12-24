@@ -218,6 +218,9 @@ pub struct Read {
     /// What each row is called; without it, its number.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub label: Option<Oid>,
+    /// All rows together make one value: their average.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub average: bool,
     /// Only rows where all of these hold.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub only: Vec<Only>,
@@ -506,11 +509,15 @@ impl Read {
                 ));
             }
         }
-        if table != c.name.contains("{label}") {
-            return Err(if table {
+        if self.average && (!table || self.label.is_some() || !self.states.is_empty()) {
+            return Err("average is for the numbers of a table, without a label".to_owned());
+        }
+        let many = table && !self.average;
+        if many != c.name.contains("{label}") {
+            return Err(if many {
                 "name: a table needs {label} in it, to tell its rows apart"
             } else {
-                "name: {label} is for tables"
+                "name: {label} is for a table with a check for each row"
             }
             .to_owned());
         }

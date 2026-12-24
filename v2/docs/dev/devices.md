@@ -1,4 +1,4 @@
-# Reading devices (developer notes, P3-B3, B4, C2, D1 and D2)
+# Reading devices (developer notes, P3-B3, B4, C2, D1, D2 and E1)
 
 A switch with 52 ports is asked once and not 52 times. One poll of a device
 hands back the results of all its checks and everything it measured. Code:
@@ -123,6 +123,33 @@ kept as graphs, since they follow from the others.
 `GET /api/v2/hosts/{id}/ports`, `/ports/{port}/graph?hours=` and `/values` (All
 data).
 
+## Health
+
+`health::Health` reads what the device's profile lists under `checks`: single
+values in one request, then its tables, then the sensors of ENTITY-SENSOR-MIB.
+
+- **What rarely changes is read every 30 minutes**, or as soon as the rows of a
+  table are others: names, and which rows count. A table that was empty is not
+  asked for in between.
+- **The instance is the row's name** ("Temp 1"), with a number when names repeat,
+  and never its index: a restart may change that. Clone host can copy such checks
+  as they are.
+- A sensor or part that the device says is not there gives no value, so an empty
+  slot is not a problem. One that it says is broken is CRITICAL.
+- Every number is kept as a graph, except voltages, currents and light levels of
+  sensors (a chassis has hundreds) until a check looks at them.
+- A device that goes quiet in the middle leaves what was read. The rest is
+  UNKNOWN, with the reason.
+
+A check of it has `{"part": "health", "metric": "cpu_pct", "instance": ""}`. It is
+judged with the levels of the profile; rules come on top with B5. How long a
+value has been too high is remembered in memory only until then.
+
+`POST /devices/detect` lists the same under `offers`, with the name and the
+settings that a check for each needs. The first check that is read from a device
+brings "SNMP answers" along, and that one cannot be deleted while others are there
+(`Services::create_in`, `delete`).
+
 ## What a device is
 
 `look::look` reads the system group, picks the profile
@@ -144,5 +171,6 @@ told from its parts: a power supply's model is never taken for the switch's.
 
 ## Not here yet
 
-- Health values come with E1, checks of ports with D5.
+- Checks of ports come with D5, levels from rules with B5. The offers of a
+  device have its health, not its ports.
 - `snmp` checks can be made with the API only. The pages come with H2 and H3.
