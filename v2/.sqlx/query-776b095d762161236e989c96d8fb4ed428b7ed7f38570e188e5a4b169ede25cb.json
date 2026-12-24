@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO credential_places (credential_id, folder_id, host_group_id)\n         SELECT $1::BIGINT, f, NULL::BIGINT FROM unnest($2::BIGINT[]) f\n         UNION ALL SELECT $1::BIGINT, NULL::BIGINT, g FROM unnest($3::BIGINT[]) g",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8Array",
+        "Int8Array"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "776b095d762161236e989c96d8fb4ed428b7ed7f38570e188e5a4b169ede25cb"
+}

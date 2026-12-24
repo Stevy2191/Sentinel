@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT c.name FROM credentials c JOIN credential_places p ON p.credential_id = c.id\n         WHERE p.host_group_id = $1 ORDER BY lower(c.name)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "credentials",
+            "name": "name"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "e56f5ebe4539f38e2840ae9d7db7a85019fb40755056661499ee74c84651639b"
+}

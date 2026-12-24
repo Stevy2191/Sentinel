@@ -42,10 +42,9 @@ after the change, or 403 and a rollback. Settings are checked with
 `host_bulk_edit`, before and after snapshots) and one `hosts.bulk_edit`
 audit event with the edit and the preview id.
 
-**Credentials** are part of the feature-list row but do not exist yet:
-they arrive with SNMP in phase 3. When they do, if they are inherited
-settings they are covered already; if they get their own field, add a
-change kind here and a snapshot field.
+**Credentials** are the setting `snmp.credentials`. The preview shows them by
+name, and the edit is refused when one is not meant for a host
+([credentials.md](credentials.md)).
 
 ## Clone host
 
@@ -78,6 +77,6 @@ record, and the answer lists the services as for `POST /hosts`.
   own host are skipped.
 - `expr::without_host` turns `/source/metric` into `metric` in triggers.
 
-Phase 3 adds device profiles and credentials, phase 5 the agent: decide
-then whether a clone copies them (credentials yes, an agent identity
+Phase 3 adds device profiles, phase 5 the agent: decide
+then whether a clone copies them (credentials are, as a setting; an agent identity
 never).

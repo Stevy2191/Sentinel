@@ -50,6 +50,7 @@ const OBJECTS: Record<string, string> = {
   on_call: 'on-call rotation',
   on_call_cover: 'on-call cover',
   webhook: 'webhook',
+  credential: 'credential',
   service_desk: 'service desk',
   user_media: 'media',
   user_access: 'access',
@@ -162,6 +163,7 @@ const RULE_SETS: Record<string, string> = {
   'general.time_zone': 'Time zone',
   'access.web_link': 'Device web page',
   'general.runbook': 'Runbook',
+  'access.snmp': 'SNMP',
 }
 
 export function objectText(e: AuditEntry): string {

@@ -89,6 +89,7 @@ const PERMISSIONS: Record<string, string> = {
   'tools.use': 'Use tools',
   'users.manage': 'Manage users',
   'settings.manage': 'Manage settings',
+  'credentials.manage': 'Manage credentials',
   'audit.view': 'Read the audit log',
   'devices.configure': 'Change network devices',
   'servers.act': 'Act on servers',

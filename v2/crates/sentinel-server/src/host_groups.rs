@@ -48,6 +48,9 @@ pub enum HostGroupError {
     /// A rule matches on the group.
     #[error("A rule ({0}) uses this host group; change that rule first.")]
     InRule(String),
+    /// A credential may be used on the group.
+    #[error("The credential \"{0}\" is meant for this host group; change that credential first.")]
+    InCredential(String),
     /// Database failure.
     #[error(transparent)]
     Store(#[from] StoreError),
@@ -828,6 +831,13 @@ impl HostGroups {
         }
         if let Some(a) = actions::using(&mut tx, &Uses::HostGroup(id)).await? {
             return Err(HostGroupError::InRule(a));
+        }
+        if let Some(c) = sentinel_store::credentials::using_host_group(&mut tx, id)
+            .await?
+            .into_iter()
+            .next()
+        {
+            return Err(HostGroupError::InCredential(c));
         }
         host_groups::delete(&mut tx, id).await?;
         record(

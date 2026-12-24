@@ -34,9 +34,11 @@ pub enum Permission {
     UsersManage,
     /// Server settings and integrations.
     SettingsManage,
+    /// SNMP communities and other sign-ins for devices.
+    CredentialsManage,
     /// Read the audit log.
     AuditView,
-    /// Change network devices: ports, VLANs, configuration (phase 3; also
+    /// Change network devices: ports, VLANs, configuration (phase 8; also
     /// needs the write sign-in).
     DevicesConfigure,
     /// Act on servers through the agent: restart services, run scripts
@@ -108,6 +110,15 @@ pub const PERMISSIONS: &[(Permission, PermissionInfo)] = &[
         },
     ),
     (
+        Permission::CredentialsManage,
+        PermissionInfo {
+            key: "credentials.manage",
+            name: "Manage credentials",
+            description: "Add and change the sign-ins Sentinel uses on devices, and choose where they may be used",
+            on_hosts: false,
+        },
+    ),
+    (
         Permission::AuditView,
         PermissionInfo {
             key: "audit.view",
@@ -121,7 +132,7 @@ pub const PERMISSIONS: &[(Permission, PermissionInfo)] = &[
         PermissionInfo {
             key: "devices.configure",
             name: "Change network devices",
-            description: "Change ports, VLANs and configuration on network devices (from phase 3; also needs the write sign-in)",
+            description: "Change ports, VLANs and configuration on network devices (from phase 8; also needs the write sign-in)",
             on_hosts: true,
         },
     ),

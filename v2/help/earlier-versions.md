@@ -10,6 +10,7 @@ back. Only administrators see this page.
 - Thresholds and settings (rules)
 - Tag groups and their choices
 - Host groups
+- Credentials: their names and where they may be used, not their passwords
 - Time periods
 - Alert channels, alert messages and alert actions
 
@@ -37,6 +38,8 @@ change it makes is in the [audit log](audit-log.md).
 Some things cannot go back. Sentinel lists them with the reason, and does
 the rest:
 
+- A deleted credential does not come back, since its passwords are not kept.
+  One added since then stays.
 - A folder made since then stays while hosts are in it.
 - A deleted channel whose address or token was a secret does not come back.
   Secrets are never saved in versions, so add the channel again.

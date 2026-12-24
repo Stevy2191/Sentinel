@@ -20,6 +20,7 @@ pub(super) const CHANNEL: &str = "channel";
 /// Named by its rule set, a tab and its place.
 pub(super) const RULE: &str = "rule";
 pub(super) const ACTION: &str = "action";
+pub(super) const CREDENTIAL: &str = "credential";
 /// The built-in tag group whose choices are the sites.
 pub(super) const SITE_GROUP: &str = "site_group";
 
@@ -166,6 +167,7 @@ fn word(kind: &str) -> &'static str {
         TIME_PERIOD => "time period",
         USER_GROUP => "user group",
         USER => "person",
+        CREDENTIAL => "credential",
         _ => "channel",
     }
 }
@@ -176,6 +178,44 @@ pub(super) fn id_of(ids: &Ids, kind: &str, name: &str) -> Result<i64, String> {
         let shown = if name.is_empty() { "All hosts" } else { name };
         format!("The {} \"{}\" is gone.", word(kind), shown.replace('\t', ": "))
     })
+}
+
+/// Settings with names: `snmp.credentials` holds ids.
+pub(super) fn settings_to_names(settings: &Map<String, Value>, names: &Names) -> Map<String, Value> {
+    let mut out = settings.clone();
+    if let Some(Value::Array(ids)) = out.get_mut(crate::credentials::SETTING) {
+        for id in ids {
+            if let Some(n) = id.as_i64() {
+                *id = json!(names.or_number(CREDENTIAL, n));
+            }
+        }
+    }
+    out
+}
+
+/// One setting with ids, or why not.
+pub(super) fn setting_to_ids(key: &str, value: &Value, ids: &Ids) -> Result<Value, String> {
+    match value {
+        Value::Array(all) if key == crate::credentials::SETTING => all
+            .iter()
+            .map(|n| id_of(ids, CREDENTIAL, n.as_str().unwrap_or_default()).map(|id| json!(id)))
+            .collect::<Result<Vec<_>, _>>()
+            .map(Value::Array),
+        other => Ok(other.clone()),
+    }
+}
+
+/// Settings of then, with the names credentials have now.
+pub(super) fn settings_renamed(settings: &Map<String, Value>, then: &Ids, now: &Names) -> Map<String, Value> {
+    let mut out = settings.clone();
+    if let Some(Value::Array(all)) = out.get_mut(crate::credentials::SETTING) {
+        for n in all {
+            if let Some(name) = n.as_str() {
+                *n = json!(renamed(CREDENTIAL, name, then, now));
+            }
+        }
+    }
+    out
 }
 
 /// Conditions or steps with ids. With `keep`, a name without an id stays;
@@ -253,6 +293,22 @@ mod tests {
             ])
         );
         assert_eq!(to_ids(&doc, &ids(), false), Ok(api));
+    }
+
+    #[test]
+    fn settings_name_their_credentials() {
+        let mut ids = ids();
+        ids.add(CREDENTIAL, "network-ro".to_owned(), 8);
+        let api = json!({"snmp.credentials": [8, 9], "snmp.port": 161});
+        let doc = settings_to_names(api.as_object().expect("object"), &ids.names());
+        assert_eq!(doc["snmp.credentials"], json!(["network-ro", "#9"]));
+        assert_eq!(doc["snmp.port"], json!(161));
+        let back = |v: Value| setting_to_ids("snmp.credentials", &v, &ids);
+        assert_eq!(back(json!(["network-ro"])), Ok(json!([8])));
+        assert_eq!(
+            back(json!(["old-ro"])),
+            Err("The credential \"old-ro\" is gone.".to_owned())
+        );
     }
 
     #[test]

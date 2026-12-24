@@ -11,6 +11,7 @@ describe('settings', () => {
     expect(settingName('new.setting')).toBe('new.setting')
     expect(settingText('check.max_attempts', 3)).toBe('3')
     expect(settingText('web.link', '')).toBe('None')
+    expect(settingText('snmp.credentials', [])).toBe('None')
   })
   it('sends numbers as numbers, and nonsense as typed for the server to refuse', () => {
     const interval = SETTINGS[0]!

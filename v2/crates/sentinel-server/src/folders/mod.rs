@@ -23,6 +23,7 @@ use sqlx::{Connection as _, PgConnection};
 
 use crate::access::Scope;
 use crate::alerts::actions::{self, Uses};
+use crate::credentials;
 use resolve::{INHERITED, InheritedDef, Layers, Source, ValueKind};
 
 /// Most networks a site lists.
@@ -64,6 +65,9 @@ pub enum FolderError {
     /// A rule matches on this folder.
     #[error("A rule ({0}) uses this folder; change that rule first.")]
     InRule(String),
+    /// A credential may be used in this folder.
+    #[error("The credential \"{0}\" is meant for this folder; change that credential first.")]
+    InCredential(String),
     /// The caller's own access is limited to this folder.
     #[error("Your access is limited to this folder, so you cannot move or delete it.")]
     ScopeRoot,
@@ -609,6 +613,13 @@ impl Folders {
         if let Some(a) = actions::using(&mut tx, &Uses::Folder(id)).await? {
             return Err(FolderError::InRule(a));
         }
+        if let Some(c) = sentinel_store::credentials::using_folder(&mut tx, id)
+            .await?
+            .into_iter()
+            .next()
+        {
+            return Err(FolderError::InCredential(c));
+        }
         folders::delete(&mut tx, id).await?;
         record(
             &mut tx,
@@ -672,6 +683,11 @@ impl Folders {
         let value = check_setting(&mut tx, key, value).await?;
         if folders::get(&mut tx, id).await?.is_none() {
             return Err(FolderError::NotFound);
+        }
+        if key == credentials::SETTING
+            && let Some(why) = credentials::refused_in_folder(&mut tx, id, &value).await?
+        {
+            return Err(FolderError::Invalid("value", why));
         }
         let before = folders::setting(&mut tx, id, key).await?;
         folders::set_setting(&mut tx, id, key, &value).await?;
@@ -791,6 +807,11 @@ pub(crate) async fn check_setting(
             "value",
             "Unknown time zone; use a name such as America/Chicago or Europe/London.",
         ));
+    }
+    if def.kind == ValueKind::Credentials
+        && let Some(why) = credentials::check_value(conn, &value).await?
+    {
+        return Err(FolderError::Invalid("value", why));
     }
     if def.kind == ValueKind::Runbook {
         let slug = value.as_str().unwrap_or_default();

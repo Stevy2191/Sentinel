@@ -101,6 +101,13 @@ pub static RULE_SETS: &[RuleSetDef] = &[
         mode: Mode::Merge,
         settings: &["help.runbook"],
     },
+    RuleSetDef {
+        key: "access.snmp",
+        title: "SNMP",
+        topic: "Access",
+        mode: Mode::Merge,
+        settings: &["snmp.credentials", "snmp.port"],
+    },
 ];
 
 impl RuleSetDef {
@@ -516,6 +523,11 @@ impl Evaluator {
             host_settings,
             names,
         })
+    }
+
+    /// What matchers see of a host.
+    pub(crate) fn facts(&self, host: i64) -> Option<&HostFacts> {
+        self.facts.get(&host)
     }
 
     fn set_rules<'a>(&'a self, set: &'a str) -> impl Iterator<Item = &'a Compiled> + 'a {

@@ -13,6 +13,7 @@ pub mod api_tokens;
 pub mod audit;
 pub mod comments;
 pub mod config_versions;
+pub mod credentials;
 pub mod downtime_series;
 pub mod downtimes;
 pub mod first_run;
