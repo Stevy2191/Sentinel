@@ -5,8 +5,9 @@ Things that look broken but have a simple cause. Look here before you
 
 ## The background of the sign-in page is not moving
 
-Small colored orbs should travel along the lines behind the sign-in (login) box. If
-you see the lines but no orbs, your computer or phone is asking apps and
+Small colored orbs should travel along the lines behind the sign-in (login) box. The
+eye above the box should burn and look around. If
+you see the lines but no orbs, and the eye stands still, your computer or phone is asking apps and
 websites for less motion, and Sentinel respects that. Nothing is wrong
 with the browser or the server. It often works on one device and not on
 another, because each device has its own setting.

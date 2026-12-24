@@ -1,0 +1,85 @@
+/* Percentages are the boxes in scripts/watching-eye.mjs out of 512. Only
+   transforms and opacity move, so the browser never repaints a picture. */
+.watching-eye {
+  position: relative;
+  width: 128px;
+  height: 128px;
+}
+.watching-eye > img:first-child { width: 100%; height: 100%; }
+
+/* A window onto one of the 30 pictures of the fire. */
+.watching-eye-fire {
+  position: absolute;
+  left: 14.0625%;
+  top: 7.8125%;
+  width: 71.875%;
+  height: 53.125%;
+  overflow: hidden;
+}
+.watching-eye-fire img { width: 100%; height: 3000%; max-width: none; }
+
+.watching-eye-iris {
+  position: absolute;
+  left: 37.5%;
+  top: 26.5625%;
+  width: 25%;
+  height: 25%;
+}
+
+.watching-eye-ember {
+  display: none;
+  position: absolute;
+  top: 24%;
+  width: 1.5px;
+  height: 1.5px;
+  border-radius: 50%;
+  background: rgb(var(--warn));
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .watching-eye-fire img { animation: watching-eye-burn 2s steps(30) infinite; will-change: transform; }
+  .watching-eye-iris { animation: watching-eye-look 16s ease-in-out infinite; will-change: transform; }
+  .watching-eye-ember { display: block; animation: watching-eye-rise 4s ease-out infinite both; }
+}
+
+@keyframes watching-eye-burn {
+  to { transform: translateY(-100%); }
+}
+@keyframes watching-eye-rise {
+  from { transform: translate(0, 8px); opacity: 0; }
+  15% { opacity: 1; }
+  50% { transform: translate(3px, -9px); }
+  80%, to { transform: translate(-1px, -24px) scale(0.4); opacity: 0; }
+}
+
+/* As long as one round of the orbs (16s, see SIGNALS in circuit.ts), so each
+   glance goes to where an orb has just come in, and then drifts along with it.
+   Quick jumps and long looks are what make it seem to search. Sideways it
+   narrows a little, as a ball does when it turns. */
+@keyframes watching-eye-look {
+  /* top left */
+  0%, 2% { transform: none; }
+  4%, 9% { transform: translate(-17%, -9%) scaleX(0.9); }
+  /* bottom left */
+  15% { transform: translate(-13%, -3%) scaleX(0.94); }
+  16.5%, 20% { transform: translate(-15%, 9%) scaleX(0.92); }
+  /* right */
+  22.5%, 28% { transform: translate(19%, 1%) scaleX(0.88); }
+  34% { transform: translate(14%, 3%) scaleX(0.93); }
+  /* straight at you */
+  36%, 47% { transform: scale(1.06); }
+  /* top right */
+  50% { transform: scale(1.06); }
+  52%, 57% { transform: translate(16%, -10%) scaleX(0.9); }
+  /* top left */
+  60% { transform: translate(12%, -5%) scaleX(0.94); }
+  62%, 68% { transform: translate(-18%, -7%) scaleX(0.89); }
+  /* top right */
+  70.5%, 77% { transform: translate(14%, -8%) scaleX(0.92); }
+  /* bottom left */
+  81% { transform: translate(9%, -2%) scaleX(0.96); }
+  83%, 88% { transform: translate(-16%, 8%) scaleX(0.91); }
+  /* bottom right */
+  91%, 96% { transform: translate(15%, 9%) scaleX(0.92); }
+  to { transform: none; }
+}

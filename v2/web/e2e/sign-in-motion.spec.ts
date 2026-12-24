@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Locator, type Page } from '@playwright/test'
 
 // Runs in Chromium and Firefox, on a large desktop window. No sign-in needed.
 test.use({ storageState: { cookies: [], origins: [] }, viewport: { width: 2560, height: 1440 } })
@@ -27,21 +27,40 @@ async function changed(page: Page, before: Buffer, after: Buffer) {
   return count
 }
 
-async function twoPictures(page: Page) {
+const eye = (page: Page) => page.getByTestId('watching-eye')
+
+/** How much of the page moves, or with `only` how much of that part. `mask` covers parts up. */
+async function twoPictures(page: Page, { only, mask }: { only?: Locator; mask?: Locator[] } = {}) {
+  const picture = () => (only ? only.screenshot() : page.screenshot({ mask }))
   await page.goto('/login')
   await expect(page.getByLabel('Username')).toBeFocused()
   // By now two or three orbs are on their way.
   await page.waitForTimeout(5_000)
-  const before = await page.screenshot()
+  const before = await picture()
   await page.waitForTimeout(700)
-  const after = await page.screenshot()
+  const after = await picture()
   await test.info().attach('sign-in', { body: after, contentType: 'image/png' })
   return changed(page, before, after)
 }
 
 test('orbs travel along the lines', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'no-preference' })
-  expect(await twoPictures(page)).toBeGreaterThan(300)
+  expect(await twoPictures(page, { mask: [eye(page)] })).toBeGreaterThan(300)
+})
+
+test('the eye burns', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'no-preference' })
+  expect(await twoPictures(page, { only: eye(page) })).toBeGreaterThan(300)
+})
+
+test('the eye looks around', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'no-preference' })
+  await page.goto('/login')
+  const iris = eye(page).locator('.watching-eye-iris')
+  const left = async () => (await iris.boundingBox())?.x ?? 0
+  const first = await left()
+  // It crosses from the left to the right about 3 seconds in.
+  await expect.poll(async () => Math.abs((await left()) - first), { timeout: 10_000 }).toBeGreaterThan(4)
 })
 
 test('nothing moves when the device asks for less motion', async ({ page }) => {
