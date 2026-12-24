@@ -1,9 +1,9 @@
-# Reading devices (developer notes, P3-B3, B4 and C2)
+# Reading devices (developer notes, P3-B3, B4, C2, D1, D2, E1 and E2)
 
 A switch with 52 ports is asked once and not 52 times. One poll of a device
 hands back the results of all its checks and everything it measured. Code:
 `crate::devices`, `crate::scheduler` (`Collector`), `crate::ingest`
-(`submit_all`), migrations 0066 and 0067. Tests: `tests/devices.rs`. How the device is
+(`submit_all`), migrations 0066 to 0070. Tests: `tests/devices.rs`. How the device is
 asked: [snmp.md](snmp.md). What it may be asked with:
 [credentials.md](credentials.md).
 
@@ -51,6 +51,12 @@ Give it a `part`, let `check_params` accept its settings, read it in
 `Shared::poll` after `open`, and judge it in `judge`. A poll has one deadline
 (at most 30 s), so order what is read by how much it matters.
 
+## At the size of D2
+
+500 switches with 50 ports, 50 of them dead, everything read
+([load-test.md](load-test.md#simulated-switches-phase-3-b7)): polls start 24 ms
+late at most, 10 % of one core, 170 MB, 90,000 graphs.
+
 ## What is kept
 
 | What | Where | Notes |
@@ -81,6 +87,90 @@ times (`interfaces::at_number`), because flows and traps say only the number.
 A port is gone only when the device was read to the end without it, and keeps
 its id if it comes back.
 
+## Ports
+
+`port_poll::Ports` is what is remembered of a device's ports between polls.
+
+| What | When |
+| --- | --- |
+| All ports: names, state, speed, duplex, VLANs, traffic, errors, discards | Every 5 minutes, after a restart, and when a port is not where it was |
+| Ports that matter, one by one: state, speed and all 12 counters | Every poll |
+
+Ports that matter are those with a check (`{"part": "port", "instance": id}`)
+and bundles; the port roles (D4) add uplinks and the like. Before a port that is
+read by itself counts, its name is compared: a stack can renumber its ports
+without a restart.
+
+**All ports** get graphs of `port.in`, `port.out`, `port.errors` and
+`port.discards`; **those that matter** of each direction and kind of packet too
+(`traffic::COUNTED`). VLANs and tunnels are in All data, and get graphs only when
+they matter. `port.in_used` and `port.out_used` (percent of the speed) are not
+kept as graphs, since they follow from the others.
+
+### From counters to rates
+
+`traffic::Track` gives a rate only when it is sure (#41):
+
+- The uptime says that the device started again: a gap. An uptime that went
+  around after 497 days is told from that by the clock.
+- A 64-bit counter that goes down began again. A 32-bit one went around only if
+  it was near its top, alone, and the readings are less than 15 minutes apart.
+- When one counter of a port began again, all of them did, even those that are
+  further than before.
+- More than the port can carry is a glitch, unless it happens three times in a
+  row: then the speed is wrong, as with many tunnels. What VLANs and tunnels say
+  of their speed is not used at all.
+- Readings less than 20 seconds apart ("Check now") are skipped, since many
+  devices renew their counters only every few seconds.
+- 64-bit counters that stay at zero while the old ones move are for show.
+
+### Pages
+
+`GET /api/v2/hosts/{id}/ports`, `/ports/{port}/graph?hours=` and `/values` (All
+data).
+
+## Health
+
+`health::Health` reads what the device's profile lists under `checks`: single
+values in one request, then its tables, then the sensors of ENTITY-SENSOR-MIB.
+
+- **What rarely changes is read every 30 minutes**, or as soon as the rows of a
+  table are others: names, and which rows count. A table that was empty is not
+  asked for in between.
+- **The instance is the row's name** ("Temp 1"), with a number when names repeat,
+  and never its index: a restart may change that. Clone host can copy such checks
+  as they are.
+- A sensor or part that the device says is not there gives no value, so an empty
+  slot is not a problem. One that it says is broken is CRITICAL.
+- Every number is kept as a graph, except voltages, currents and light levels of
+  sensors (a chassis has hundreds) until a check looks at them.
+- A device that goes quiet in the middle leaves what was read. The rest is
+  UNKNOWN, with the reason.
+
+A check of it has `{"part": "health", "metric": "cpu_pct", "instance": ""}`. It is
+judged with the levels of the profile; rules come on top with B5. How long a
+value has been too high is remembered in memory only until then.
+
+`POST /devices/detect` lists the same under `offers`, with the name and the
+settings that a check for each needs. The first check that is read from a device
+brings "SNMP answers" along, and that one cannot be deleted while others are there
+(`Services::create_in`, `delete`).
+
+## Restarts
+
+`uptime::tell` compares the uptime with the one in `snmp_devices`, written every
+10 minutes and at a restart. So a restart is noticed after polls that failed and
+after Sentinel was off (#44), and an uptime that went around after 497 days is not
+one.
+
+- The device's own uptime (`hrSystemUptime`) counts where it makes sense, as
+  `sysUpTime` begins again when only the SNMP agent does. When the source
+  changes, nothing is compared.
+- A check with `{"part": "restart"}` is a WARNING for 15 minutes, "Restarted 3
+  minutes ago, after 41 days."
+- After a restart the device is looked at again (it may run a new version), and
+  all its ports are read.
+
 ## What a device is
 
 `look::look` reads the system group, picks the profile
@@ -102,6 +192,6 @@ told from its parts: a power supply's model is never taken for the switch's.
 
 ## Not here yet
 
-- Nothing calls `ports::sync` and `Values` yet: the port and health values come
-  with D1 and E1.
+- Checks of ports come with D5, levels from rules with B5. The offers of a
+  device have its health, not its ports.
 - `snmp` checks can be made with the API only. The pages come with H2 and H3.

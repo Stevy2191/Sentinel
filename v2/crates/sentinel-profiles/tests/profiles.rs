@@ -1,6 +1,6 @@
 //! The format, building on each other, and which profile a device gets.
 
-use sentinel_profiles::format::BuiltIn;
+use sentinel_profiles::format::{BuiltIn, pattern};
 use sentinel_profiles::library::GENERIC;
 use sentinel_profiles::{Library, Oid, Recommend, Source, State, vendors};
 
@@ -178,4 +178,64 @@ fn vendors_by_number() {
     assert_eq!(vendors::vendor(&oid("1.3.6.1.4.1.9.1.2134")), Some("Cisco"));
     assert_eq!(vendors::vendor(&oid("1.3.6.1.4.1.32473")), None);
     assert_eq!(vendors::enterprise(&oid("1.3.6.1.2.1")), None);
+}
+
+#[test]
+fn unifi_is_told_by_its_description() {
+    let lib = Library::new([]).expect("those that ship are fine");
+    let first = |from: &[Source], text: &str| {
+        from.iter().find_map(|s| match s {
+            Source::Description(p) => {
+                let found = pattern(p).ok()?.captures(text)?.get(1)?.as_str().to_owned();
+                Some(found)
+            }
+            _ => None,
+        })
+    };
+    let linux = "1.3.6.1.4.1.8072.3.2.10";
+    for (object, text, profile, model, version) in [
+        (
+            linux,
+            "Ubiquiti UniFi UDM-SE 5.1.33 Linux 4.19.152 al324",
+            "unifi-gateway",
+            "UDM-SE",
+            "5.1.33",
+        ),
+        (
+            linux,
+            "Ubiquiti UniFi UNVR4 5.1.33 Linux 4.19.152 al324",
+            "unifi-console",
+            "UNVR4",
+            "5.1.33",
+        ),
+        (
+            "1.3.6.1.4.1.4413",
+            "USW-Pro-48-PoE, 7.5.15.17146, Linux 3.6.5",
+            "unifi-switch",
+            "USW-Pro-48-PoE",
+            "7.5.15.17146",
+        ),
+        (
+            "1.3.6.1.4.1.41112",
+            "U7-Pro 8.7.11.19419",
+            "unifi-ap",
+            "U7-Pro",
+            "8.7.11.19419",
+        ),
+    ] {
+        let p = lib.pick(Some(&oid(object)), text).expect("a profile").profile;
+        assert_eq!(p.id, profile, "{text}");
+        assert_eq!(first(&p.facts.model, text).as_deref(), Some(model));
+        assert_eq!(first(&p.facts.version, text).as_deref(), Some(version));
+    }
+    // Neither any Linux nor an EdgeSwitch.
+    for (object, text) in [
+        (linux, "Linux fileserver 6.1.0"),
+        ("1.3.6.1.4.1.4413", "EdgeSwitch 48-Port 500W, 1.9.3"),
+    ] {
+        assert_eq!(
+            lib.pick(Some(&oid(object)), text).map(|p| p.profile.id.as_str()),
+            Some(GENERIC)
+        );
+    }
 }

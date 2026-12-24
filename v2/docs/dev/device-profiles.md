@@ -49,6 +49,7 @@ checks:                       # by an id that never changes
 | `free` | What is free: the result is `value / (value + free)` in percent |
 | `scale` | Multiplied with the value, such as `0.1` |
 | `label` | A column with the name of each row, with the same index |
+| `average` | `true`: all rows together make one check with their average, as for the cores of a processor |
 | `only` | Rows to keep: `{ oid, is: [...] }` or `{ oid, is_not: [...] }`, compared as text |
 | `states`, `words` | For a number that is a word: `{ 1: ok, 3: critical, 5: skip }`, and what people call each |
 

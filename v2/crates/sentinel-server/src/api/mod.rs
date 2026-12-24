@@ -29,6 +29,7 @@ pub mod nagios;
 pub mod on_call;
 pub mod overview;
 pub mod passkeys;
+pub mod ports;
 pub mod problems;
 pub mod profile;
 pub mod push;
@@ -281,6 +282,9 @@ pub struct AppState {
         credentials::test,
         devices::detect,
         devices::of_host,
+        ports::ports,
+        ports::graph,
+        ports::values,
         webhooks::list,
         webhooks::read,
         webhooks::create,
@@ -546,12 +550,15 @@ pub struct AppState {
         credentials::TestReply,
         devices::DetectInput,
         devices::DetectReply,
+        devices::Offer,
         devices::TriedCredential,
         devices::HostDevice,
         devices::KnownDevice,
         devices::DeviceFacts,
         devices::DeviceChange,
         devices::ProfileName,
+        ports::Port,
+        ports::DeviceValueView,
         crate::webhooks::WebhookInput,
         crate::webhooks::HeaderInput,
         crate::webhooks::WebhookView,

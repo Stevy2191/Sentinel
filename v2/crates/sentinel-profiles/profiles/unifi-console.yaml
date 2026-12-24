@@ -1,0 +1,20 @@
+# Consoles that run UniFi OS. They have no ENTITY-MIB, so model and version
+# are only in the description: "Ubiquiti UniFi UDM-SE 5.1.33 Linux 4.19 ...".
+format: 1
+id: unifi-console
+name: UniFi console
+about: UniFi OS consoles without a gateway in them, such as recorders and Cloud Keys.
+extends: generic
+match:
+  - object_id: 1.3.6.1.4.1.8072.3.2.10
+    description: "Ubiquiti UniFi "
+facts:
+  vendor:
+    - text: Ubiquiti
+  model:
+    - description: '^Ubiquiti UniFi (\S+)'
+  os:
+    - text: UniFi OS
+  version:
+    - description: '^Ubiquiti UniFi \S+ (\d[\w.]*)'
+  kind: network

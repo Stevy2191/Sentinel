@@ -10,18 +10,26 @@
 //!
 //! [`CheckId::Device`]: crate::scheduler::CheckId::Device
 
+pub mod health;
+pub mod iftable;
 pub mod look;
+pub mod port_poll;
 pub mod ports;
+pub mod traffic;
+pub mod uptime;
 pub mod values;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::net::SocketAddr;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
+use sentinel_profiles::library::GENERIC;
 use sentinel_snmp::{Device, Hello, Limits, Login, Snmp, SnmpError};
 use sentinel_state::ServiceState;
+use sentinel_state::threshold::Memory;
 use sentinel_store::metrics::Kind;
+use sentinel_store::snmp_devices::Uptime;
 use sentinel_store::{Store, StoreError, credentials as saved, snmp_devices};
 use serde_json::Value;
 
@@ -29,12 +37,24 @@ use crate::ingest::{CheckResult, Measured, Verdict};
 use crate::probes::ParamErrors;
 use crate::scheduler::{CheckSpec, CollectFuture, Collected, Collector, DeviceSpec};
 use crate::secrets::KeyRing;
+use health::{Health, Sample};
+use port_poll::Ports;
 use values::{Reading, Values};
 
 /// The part that is whether SNMP answers.
 pub const ANSWERS: &str = "answers";
 /// What that check is called unless someone names it otherwise.
 pub const ANSWERS_NAME: &str = "SNMP answers";
+
+/// The part that is one port: `instance` is its id.
+pub const PORT: &str = "port";
+
+/// The part that is whether it started again.
+pub const RESTART: &str = "restart";
+/// What that check is called unless someone names it otherwise.
+pub const RESTART_NAME: &str = "Restarted";
+/// The part that is one value of its health: `metric` and `instance`.
+pub const HEALTH: &str = "health";
 
 /// "Last worked" and "last failed" of a credential are written this often at
 /// most: many devices use the same one.
@@ -48,7 +68,22 @@ const LOOK_EVERY: Duration = Duration::from_secs(4 * 3600);
 
 /// Checks the settings of an `snmp` check.
 pub fn check_params(params: &Value) -> Result<(), ParamErrors> {
-    let known = params.as_object().is_some_and(|p| p.len() == 1) && part(params) == ANSWERS;
+    let has = |n: usize| params.as_object().is_some_and(|p| p.len() == n);
+    let text = |key: &str| params.get(key).and_then(Value::as_str);
+    let known = match part(params) {
+        ANSWERS | RESTART => has(1),
+        HEALTH => {
+            let is_metric = |m: &str| {
+                (1..=100).contains(&m.len())
+                    && m.bytes()
+                        .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
+            };
+            has(3)
+                && text("metric").is_some_and(is_metric)
+                && text("instance").is_some_and(|i| i.len() <= 200)
+        }
+        _ => false,
+    };
     if known {
         Ok(())
     } else {
@@ -72,6 +107,10 @@ struct Known {
     quiet: u32,
     /// When what it is was read, and how it called itself then.
     looked: Option<(Instant, Hello)>,
+    /// The id of its profile.
+    profile: Option<String>,
+    /// How long it has been up.
+    up: Option<Uptime>,
 }
 
 struct Shared {
@@ -84,6 +123,10 @@ struct Shared {
     /// When something was last written about a credential: worked, failed.
     noted: Mutex<HashMap<(i64, bool), Instant>>,
     values: Values,
+    ports: Mutex<HashMap<i64, Arc<tokio::sync::Mutex<Ports>>>>,
+    health: Mutex<HashMap<i64, Arc<tokio::sync::Mutex<Health>>>>,
+    /// What the levels of a check remember, by host and name.
+    levels: Mutex<HashMap<i64, HashMap<String, Memory>>>,
 }
 
 /// Reads devices over SNMP.
@@ -101,7 +144,20 @@ impl SnmpCollector {
             logins: Mutex::default(),
             noted: Mutex::default(),
             values: Values::default(),
+            ports: Mutex::default(),
+            health: Mutex::default(),
+            levels: Mutex::default(),
         }))
+    }
+}
+
+impl SnmpCollector {
+    /// Makes time go by for the ports of a device, for tests that cannot
+    /// wait for a minute.
+    #[doc(hidden)]
+    pub async fn pass(&self, host: i64, time: Duration) {
+        let ports = lock(&self.0.ports).entry(host).or_default().clone();
+        ports.lock().await.pass(time);
     }
 }
 
@@ -150,20 +206,44 @@ impl Shared {
             }
         }
         let ok = opened.is_ok();
+        let mut readings: Vec<Reading> = Vec::new();
+        let mut samples: Samples = Ok(Vec::new());
         let opened = match opened {
-            Ok((_, mut device, hello)) => {
-                self.look(spec.host_id, &mut device, &hello, at).await;
+            Ok((_, mut reading, hello)) => {
+                self.uptime(spec.host_id, &hello, at).await;
+                self.look(spec.host_id, &mut reading, &hello, at).await;
+                let watched: HashSet<(String, String)> =
+                    device.checks.iter().filter_map(|c| wants(&c.params)).collect();
+                match self.health(spec.host_id, &mut reading).await {
+                    (all, Ok(())) => samples = Ok(all),
+                    (all, Err(e)) => {
+                        tracing::debug!(error = %e, host_id = spec.host_id, "the health of a device was read in part");
+                        samples = Err((all, e.to_string()));
+                    }
+                }
+                let (Ok(all) | Err((all, _))) = &samples;
+                readings
+                    .extend(all.iter().filter_map(|s| {
+                        s.reading(watched.contains(&(s.metric.clone(), s.instance.clone())))
+                    }));
+                readings.extend(self.ports(spec.host_id, &device, &mut reading, &hello, at).await);
                 Ok(hello)
             }
             Err(e) => Err(e),
         };
-        let readings: Vec<Reading> = Vec::new();
         if !readings.is_empty()
             && let Err(e) = self.values.keep(&self.store, spec.host_id, at, &readings).await
         {
             tracing::warn!(error = %e, host_id = spec.host_id, "keeping the values of a device failed");
         }
-        let results = judge(&device, opened)
+        let up = lock(&self.known).get(&spec.host_id).and_then(|k| k.up.clone());
+        let findings = {
+            let mut levels = lock(&self.levels);
+            let levels = levels.entry(spec.host_id).or_default();
+            levels.retain(|name, _| device.checks.iter().any(|c| c.name == *name));
+            judge(&device, opened, &samples, up.as_ref(), at, levels)
+        };
+        let results = findings
             .into_iter()
             .map(|f| CheckResult {
                 host_id: spec.host_id,
@@ -177,6 +257,76 @@ impl Shared {
             .chain(values::graphs(spec.host_id, at, &readings))
             .collect();
         Collected { ok, results }
+    }
+
+    /// Notices when the device started again.
+    async fn uptime(&self, host: i64, hello: &Hello, at: i64) {
+        let told = {
+            let mut all = lock(&self.known);
+            let Some(k) = all.get_mut(&host) else { return };
+            let Some(told) = uptime::tell(k.up.as_ref(), hello, at) else {
+                k.up = None;
+                return;
+            };
+            if told.again {
+                // It may run another version now.
+                k.looked = None;
+            }
+            // What is written down is what the next one is compared with,
+            // so that both see the same.
+            if told.write {
+                k.up = Some(told.now.clone());
+            }
+            told
+        };
+        if !told.write {
+            return;
+        }
+        let written = async {
+            let mut conn = self.store.pool().acquire().await?;
+            snmp_devices::set_uptime(&mut conn, host, &told.now).await
+        };
+        if let Err(e) = written.await {
+            tracing::warn!(error = %e, host_id = host, "keeping the uptime of a device failed");
+        }
+    }
+
+    /// Reads how the device is, as its profile says.
+    async fn health(&self, host: i64, device: &mut Device) -> (Vec<Sample>, Result<(), SnmpError>) {
+        let profile = lock(&self.known).get(&host).and_then(|k| k.profile.clone());
+        let profile = profile.and_then(|p| look::PROFILES.get(&p));
+        let Some(profile) = profile.or_else(|| look::PROFILES.get(GENERIC)) else {
+            return (Vec::new(), Ok(()));
+        };
+        let health = lock(&self.health).entry(host).or_default().clone();
+        let mut health = health.lock().await;
+        health.read(device, profile).await
+    }
+
+    /// Reads the ports.
+    async fn ports(
+        &self,
+        host: i64,
+        spec: &DeviceSpec,
+        device: &mut Device,
+        hello: &Hello,
+        at: i64,
+    ) -> Vec<Reading> {
+        let known = lock(&self.ports).entry(host).or_default().clone();
+        let mut known = known.lock().await;
+        let watched = spec
+            .checks
+            .iter()
+            .filter(|c| part(&c.params) == PORT)
+            .filter_map(|c| c.params.get("instance")?.as_str()?.parse().ok())
+            .collect();
+        match known.poll(&self.store, host, at, device, hello, &watched).await {
+            Ok(readings) => readings,
+            Err(e) => {
+                tracing::warn!(error = %e, host_id = host, "reading the ports of a device failed");
+                Vec::new()
+            }
+        }
     }
 
     /// Reads what the device is, when it is time.
@@ -193,15 +343,17 @@ impl Shared {
             return;
         }
         let kept = match look::look(device, &look::PROFILES).await {
-            Ok(found) => look::keep(&self.store, host, &found, at)
-                .await
-                .map_err(|e| e.to_string()),
+            Ok(found) => {
+                let kept = look::keep(&self.store, host, &found, at).await;
+                kept.map(|()| found.profile).map_err(|e| e.to_string())
+            }
             Err(e) => Err(e.to_string()),
         };
         match kept {
-            Ok(()) => {
+            Ok(profile) => {
                 if let Some(k) = lock(&self.known).get_mut(&host) {
                     k.looked = Some((Instant::now(), hello.clone()));
+                    k.profile = Some(profile);
                 }
             }
             // The next poll tries again.
@@ -213,15 +365,19 @@ impl Shared {
         if let Some(k) = lock(&self.known).get(&host) {
             return k.clone();
         }
-        let credential = async {
+        let kept = async {
             let mut conn = self.store.pool().acquire().await?;
-            snmp_devices::credential(&mut conn, host).await
+            let credential = snmp_devices::credential(&mut conn, host).await?;
+            Ok::<_, StoreError>((credential, snmp_devices::uptime(&mut conn, host).await?))
         };
+        // Without it all are tried: slower, not wrong.
+        let (credential, up) = kept.await.unwrap_or_default();
         let known = Known {
-            // Without it all are tried: slower, not wrong.
-            credential: credential.await.unwrap_or_default(),
+            credential,
+            up,
             quiet: 0,
             looked: None,
+            profile: None,
         };
         lock(&self.known).insert(host, known.clone());
         known
@@ -373,6 +529,16 @@ fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     m.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
+/// What was read of a device's health: all of it, or a part and why not
+/// more.
+type Samples = Result<Vec<Sample>, (Vec<Sample>, Why)>;
+
+/// The metric and the instance that a check of its health is about.
+fn wants(params: &Value) -> Option<(String, String)> {
+    let text = |key: &str| Some(params.get(key)?.as_str()?.to_owned());
+    (part(params) == HEALTH).then(|| Some((text("metric")?, text("instance")?)))?
+}
+
 /// What a poll means for one check.
 struct Finding {
     service: String,
@@ -383,7 +549,14 @@ struct Finding {
 
 /// The findings for all checks of a device. Whether it answers comes first,
 /// so that the others find its problem when they look for their cause.
-fn judge(device: &DeviceSpec, got: Result<Hello, Why>) -> Vec<Finding> {
+fn judge(
+    device: &DeviceSpec,
+    got: Result<Hello, Why>,
+    samples: &Samples,
+    up: Option<&Uptime>,
+    at: i64,
+    levels: &mut HashMap<String, Memory>,
+) -> Vec<Finding> {
     let (answers, others): (Vec<_>, Vec<_>) = device.checks.iter().partition(|c| part(&c.params) == ANSWERS);
     let mut out = Vec::with_capacity(device.checks.len());
     for c in answers {
@@ -414,14 +587,27 @@ fn judge(device: &DeviceSpec, got: Result<Hello, Why>) -> Vec<Finding> {
         });
     }
     for c in others {
-        let output = match &got {
-            Ok(_) => "This version of Sentinel does not know what to read for this check.",
-            Err(_) => "Not known: the device does not answer over SNMP.",
+        let unknown = |text: &str| (ServiceState::Unknown, text.to_owned());
+        let (state, output) = match (&got, wants(&c.params)) {
+            (Err(_), _) => unknown("Not known: the device does not answer over SNMP."),
+            (Ok(_), None) if part(&c.params) == RESTART => uptime::judge(up, at),
+            (Ok(_), None) => unknown("This version of Sentinel does not know what to read for this check."),
+            (Ok(_), Some(want)) => {
+                let (Ok(all) | Err((all, _))) = samples;
+                let sample = all
+                    .iter()
+                    .find(|s| (&s.metric, &s.instance) == (&want.0, &want.1));
+                match (sample, samples) {
+                    (Some(s), _) => s.judge(at, levels.entry(c.name.clone()).or_default()),
+                    (None, Ok(_)) => unknown("The device does not have this any more."),
+                    (None, Err((_, why))) => (ServiceState::Unknown, format!("It could not be read: {why}")),
+                }
+            }
         };
         out.push(Finding {
             service: c.name.clone(),
-            state: ServiceState::Unknown,
-            output: output.to_owned(),
+            state,
+            output,
             values: Vec::new(),
         });
     }
@@ -443,7 +629,7 @@ mod tests {
                 &Known {
                     credential,
                     quiet,
-                    looked: None,
+                    ..Known::default()
                 },
             )
         };
@@ -466,7 +652,14 @@ mod tests {
             checks: vec![check("Interface 1", "port"), check(ANSWERS_NAME, ANSWERS)],
             ..DeviceSpec::default()
         };
-        let got = judge(&device, Err("No answer.".to_owned()));
+        let got = judge(
+            &device,
+            Err("No answer.".to_owned()),
+            &Ok(Vec::new()),
+            None,
+            0,
+            &mut HashMap::new(),
+        );
         assert_eq!(got[0].service, ANSWERS_NAME);
         assert_eq!(
             (got[0].state, got[0].output.as_str()),
@@ -478,10 +671,13 @@ mod tests {
     #[test]
     fn settings() {
         assert!(check_params(&json!({"part": "answers"})).is_ok());
+        assert!(check_params(&json!({"part": "health", "metric": "cpu_pct", "instance": ""})).is_ok());
         for bad in [
             json!({}),
             json!({"part": "x"}),
             json!({"part": "answers", "x": 1}),
+            json!({"part": "health", "metric": "cpu_pct"}),
+            json!({"part": "health", "metric": "CPU load", "instance": ""}),
             json!(3),
         ] {
             assert!(check_params(&bad).is_err(), "{bad}");

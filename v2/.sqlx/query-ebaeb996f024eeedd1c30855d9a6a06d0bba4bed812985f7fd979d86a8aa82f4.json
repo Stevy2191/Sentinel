@@ -1,0 +1,73 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT uptime AS \"ticks!\", uptime_of AS \"of!\", extract(epoch FROM seen_at)::BIGINT AS \"seen_at!\",\n                  extract(epoch FROM coalesce(booted_at, seen_at))::BIGINT AS \"booted_at!\",\n                  extract(epoch FROM restarted_at)::BIGINT AS restarted_at, up_before\n           FROM snmp_devices WHERE host_id = $1 AND uptime IS NOT NULL",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "ticks!",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "snmp_devices",
+            "name": "uptime"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "of!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "snmp_devices",
+            "name": "uptime_of"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "seen_at!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "booted_at!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 4,
+        "name": "restarted_at",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 5,
+        "name": "up_before",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "snmp_devices",
+            "name": "up_before"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      true,
+      true,
+      null,
+      null,
+      null,
+      true
+    ]
+  },
+  "hash": "ebaeb996f024eeedd1c30855d9a6a06d0bba4bed812985f7fd979d86a8aa82f4"
+}

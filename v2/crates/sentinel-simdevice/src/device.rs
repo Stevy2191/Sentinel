@@ -143,6 +143,17 @@ impl Device {
         });
     }
 
+    /// Makes time go by, so that a test need not wait.
+    pub fn pass(&self, time: Duration) {
+        self.write(|d| {
+            if let Some(t) = d.booted.checked_sub(time) {
+                d.booted = t;
+            } else {
+                d.ticks += u64::try_from(time.as_millis() / 10).unwrap_or_default();
+            }
+        });
+    }
+
     /// Requests it was sent so far, also those it did not answer.
     pub fn requests(&self) -> u64 {
         self.read(|d| d.requests)

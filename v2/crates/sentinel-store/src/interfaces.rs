@@ -6,6 +6,37 @@ use sqlx::PgConnection;
 
 use crate::StoreError;
 
+/// What a port is.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Kind {
+    /// It has a connector.
+    Physical,
+    /// Several ports that work as one.
+    Bundle,
+    /// Something inside the device: a VLAN, a tunnel.
+    #[default]
+    Virtual,
+}
+
+impl Kind {
+    /// As it is stored.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Physical => "physical",
+            Self::Bundle => "bundle",
+            Self::Virtual => "virtual",
+        }
+    }
+
+    fn parse(s: &str) -> Self {
+        match s {
+            "physical" => Self::Physical,
+            "bundle" => Self::Bundle,
+            _ => Self::Virtual,
+        }
+    }
+}
+
 /// What a device says about a port.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Seen {
@@ -30,6 +61,14 @@ pub struct Seen {
     /// `up`, `down`, `testing`, `unknown`, `dormant`, `not_present` or
     /// `lower_layer_down`.
     pub oper_status: String,
+    /// What it is.
+    pub kind: Kind,
+    /// `half` or `full`.
+    pub duplex: Option<String>,
+    /// The VLAN of what comes in without a tag.
+    pub vlan: Option<i32>,
+    /// Those it carries with a tag, as in `10,20-30`.
+    pub tagged_vlans: String,
 }
 
 /// A port as it is kept.
@@ -47,7 +86,7 @@ pub struct Interface {
 pub async fn list(conn: &mut PgConnection, host: i64) -> Result<Vec<Interface>, StoreError> {
     Ok(sqlx::query!(
         r#"SELECT id, key, name, long_name, description, mac::TEXT AS mac, if_index, if_type, speed_bps,
-                  admin_status, oper_status
+                  admin_status, oper_status, kind, duplex, vlan, tagged_vlans
            FROM interfaces WHERE host_id = $1 ORDER BY if_index NULLS LAST, key"#,
         host
     )
@@ -68,6 +107,10 @@ pub async fn list(conn: &mut PgConnection, host: i64) -> Result<Vec<Interface>, 
             speed_bps: r.speed_bps,
             admin_status: r.admin_status,
             oper_status: r.oper_status,
+            kind: Kind::parse(&r.kind),
+            duplex: r.duplex,
+            vlan: r.vlan,
+            tagged_vlans: r.tagged_vlans,
         },
     })
     .collect())
@@ -100,9 +143,9 @@ pub async fn release(conn: &mut PgConnection, ids: &[i64], at: i64) -> Result<()
 pub async fn add(conn: &mut PgConnection, host: i64, s: &Seen, at: i64) -> Result<i64, StoreError> {
     let id = sqlx::query_scalar!(
         "INSERT INTO interfaces (host_id, key, name, long_name, description, mac, if_index, if_type, speed_bps,
-                                 admin_status, oper_status, first_seen)
+                                 admin_status, oper_status, first_seen, kind, duplex, vlan, tagged_vlans)
          VALUES ($1, $2, $3, $4, $5, $6::TEXT::MACADDR, $7, $8, $9, $10, $11,
-                 to_timestamp($12::BIGINT))
+                 to_timestamp($12::BIGINT), $13, $14, $15, $16)
          RETURNING id",
         host,
         s.key,
@@ -115,7 +158,11 @@ pub async fn add(conn: &mut PgConnection, host: i64, s: &Seen, at: i64) -> Resul
         s.speed_bps,
         s.admin_status,
         s.oper_status,
-        at
+        at,
+        s.kind.as_str(),
+        s.duplex,
+        s.vlan,
+        s.tagged_vlans
     )
     .fetch_one(&mut *conn)
     .await?;
@@ -134,7 +181,8 @@ pub async fn change(
 ) -> Result<(), StoreError> {
     sqlx::query!(
         "UPDATE interfaces SET key = $2, name = $3, long_name = $4, description = $5, mac = $6::TEXT::MACADDR,
-                if_index = $7, if_type = $8, speed_bps = $9, admin_status = $10, oper_status = $11, gone_at = NULL
+                if_index = $7, if_type = $8, speed_bps = $9, admin_status = $10, oper_status = $11, gone_at = NULL,
+                kind = $12, duplex = $13, vlan = $14, tagged_vlans = $15
          WHERE id = $1",
         id,
         s.key,
@@ -146,13 +194,31 @@ pub async fn change(
         s.if_type,
         s.speed_bps,
         s.admin_status,
-        s.oper_status
+        s.oper_status,
+        s.kind.as_str(),
+        s.duplex,
+        s.vlan,
+        s.tagged_vlans
     )
     .execute(&mut *conn)
     .await?;
     if numbered {
         number(conn, id, s.if_index, at).await?;
     }
+    Ok(())
+}
+
+/// Writes how a port is, and nothing else about it.
+pub async fn status(conn: &mut PgConnection, id: i64, s: &Seen) -> Result<(), StoreError> {
+    sqlx::query!(
+        "UPDATE interfaces SET admin_status = $2, oper_status = $3, speed_bps = $4 WHERE id = $1",
+        id,
+        s.admin_status,
+        s.oper_status,
+        s.speed_bps
+    )
+    .execute(&mut *conn)
+    .await?;
     Ok(())
 }
 

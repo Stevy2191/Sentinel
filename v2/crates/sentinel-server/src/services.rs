@@ -16,6 +16,7 @@ use serde_json::{Value, json};
 use utoipa::ToSchema;
 
 use crate::access::Scope;
+use crate::devices;
 use crate::hosts::HostState;
 use crate::probes::{HTTP_SECRETS, HttpParams, ParamErrors, check_params, secret_context, secret_label};
 use crate::scheduler::ProbeKind;
@@ -218,6 +219,9 @@ pub enum ServiceError {
         "This reminder comes from a custom field. Change the date on the host, or the field under Tags and labels."
     )]
     FromField,
+    /// Others are read from the device too, and need this one.
+    #[error("Other checks of this host are read over SNMP and need this one. Remove them first.")]
+    Needed,
     /// A secret could not be sealed.
     #[error("A secret could not be stored: {0}")]
     Sealing(String),
@@ -241,6 +245,10 @@ fn taken(e: StoreError) -> ServiceError {
         )])),
         _ => e.into(),
     }
+}
+
+fn is_answers(params: &Value) -> bool {
+    params.get("part").and_then(Value::as_str) == Some(devices::ANSWERS)
 }
 
 fn check_name(name: &str, errors: &mut ParamErrors) -> String {
@@ -622,6 +630,9 @@ impl Services {
         if !errors.is_empty() {
             return Err(ServiceError::Invalid(errors));
         }
+        if input.kind == ServiceKind::Snmp && !is_answers(&input.params) {
+            Self::add_answers(&mut *tx, host_id, actor, origin).await?;
+        }
         let id = services::insert(&mut *tx, host_id, &name, input.kind.as_str(), &input.params)
             .await
             .map_err(taken)?;
@@ -662,6 +673,41 @@ impl Services {
             push.path = Some(made.path);
         }
         Ok(after)
+    }
+
+    /// Adds "SNMP answers" to a host without it. What is read from a device
+    /// needs it: it is the one problem when the device goes quiet.
+    async fn add_answers(
+        tx: &mut sqlx::PgConnection,
+        host_id: i64,
+        actor: &Actor,
+        origin: &Origin,
+    ) -> Result<(), ServiceError> {
+        let all = services::for_host(&mut *tx, host_id).await?;
+        if all.iter().any(|s| s.kind == "snmp" && is_answers(&s.params)) {
+            return Ok(());
+        }
+        let params = json!({"part": devices::ANSWERS});
+        let id = services::insert(&mut *tx, host_id, devices::ANSWERS_NAME, "snmp", &params)
+            .await
+            .map_err(taken)?;
+        let s = services::get(&mut *tx, id, false)
+            .await?
+            .ok_or(ServiceError::NotFound)?;
+        let after = Self::view(&mut *tx, s).await?;
+        let none = SecretChanges::new();
+        record(
+            tx,
+            actor,
+            origin,
+            id,
+            ChangeAction::Create,
+            None,
+            Some(&after),
+            &none,
+        )
+        .await?;
+        Ok(())
     }
 
     /// Copies a host's services to a new host (Clone host): settings,
@@ -894,6 +940,12 @@ impl Services {
             return Err(ServiceError::FromField);
         }
         let (host_id, name) = (s.host_id, s.name.clone());
+        if s.kind == "snmp" && is_answers(&s.params) {
+            let all = services::for_host(&mut tx, host_id).await?;
+            if all.iter().any(|o| o.kind == "snmp" && o.id != id) {
+                return Err(ServiceError::Needed);
+            }
+        }
         let before = Self::view(&mut tx, s).await?;
         remove_in(&mut tx, id, host_id, &name, "Service removed").await?;
         record(

@@ -452,6 +452,24 @@ pub async fn check_series(
     .await?)
 }
 
+/// The gauges of a device's port or sensor.
+pub async fn device_series(
+    conn: &mut PgConnection,
+    host_id: i64,
+    instance: &str,
+) -> Result<Vec<CheckSeries>, StoreError> {
+    Ok(sqlx::query_as!(
+        CheckSeries,
+        "SELECT id, metric, instance, unit FROM series
+         WHERE host_id = $1 AND kind = 'gauge' AND service = '@device' AND instance = $2
+         ORDER BY metric LIMIT 50",
+        host_id,
+        instance
+    )
+    .fetch_all(&mut *conn)
+    .await?)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

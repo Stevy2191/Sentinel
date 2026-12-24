@@ -196,8 +196,8 @@ article, loading, empty and error states, and a browser test.
 
 | ID | Task | Needs | Status |
 | --- | --- | --- | --- |
-| D1 | Port values: traffic, packets, errors, discards, utilization, status, speed, duplex, VLANs, description; 64-bit counters, with wraps and restarts told apart (#41) so no graph ever shows a false spike | B4 | todo |
-| D2 | Port identity through renumbering, stack changes and replaced modules (#39), with recordings of each | D1 | todo |
+| D1 | Port values: traffic, packets, errors, discards, utilization, status, speed, duplex, VLANs, description; 64-bit counters, with wraps and restarts told apart (#41) so no graph ever shows a false spike | B4 | done |
+| D2 | Port identity through renumbering, stack changes and replaced modules (#39), with recordings of each | D1 | done |
 | D3 | Neighbors (LLDP and CDP) and link bundles, matched to Sentinel's own hosts, with when each was last seen. Stored so that phase 4's map draws from it | D1 | todo |
 | D4 | Port roles: uplink, network link, WAN, server, access point, phone, access, unused; found from neighbors, bundles and default routes, with the reason shown; one a person set never changes by itself (v1 `portroles`) | D3 | todo |
 | D5 | Port checks: status, utilization, errors and discards per second, speed or duplex change, flapping (v1's tracker); which ports are watched, by role and rule; "shut down on purpose" is OK | D4, B5 | todo |
@@ -208,8 +208,8 @@ article, loading, empty and error states, and a browser test.
 
 | ID | Task | Needs | Status |
 | --- | --- | --- | --- |
-| E1 | CPU, memory, temperature, fans, power supplies, storage, stack members and modules, from the standard tables and the vendor's own where those are missing | C1 | todo |
-| E2 | Restart detection that survives a restart of Sentinel and a missed poll (#44), and tells a restart from the uptime counter wrapping after 497 days | B4 | todo |
+| E1 | CPU, memory, temperature, fans, power supplies, storage, stack members and modules, from the standard tables and the vendor's own where those are missing | C1 | done |
+| E2 | Restart detection that survives a restart of Sentinel and a missed poll (#44), and tells a restart from the uptime counter wrapping after 497 days | B4 | done |
 | E3 | UPS and power: battery, minutes left, load, voltages, on battery, self-test, outlet load; profiles for APC, Eaton and Tripp Lite; v1's `upsmon` rules and tests | E1 | todo |
 | E4 | Printers (Should): toner and drum, page count, jam and door, from the standard printer tables so that any brand works; tested with Brother, HP and Kyocera | E1 | todo |
 
@@ -423,3 +423,25 @@ Work follows the suggested answer unless the owner says otherwise.
   Host kinds `network`, `ups` and `printer` (migration 0068) are in the app's
   list; H2 gives them their form in Add host with `POST /devices/detect`. What a
   device offers is not in that answer yet: E1 adds it.
+- **D1 (2026-12-24):** [devices.md](../dev/devices.md#ports), migration 0069.
+  Ports that matter are only those with a check and bundles so far: D4 adds the
+  roles in `Ports::often`. They keep 14 graphs, not 12: errors and discards of
+  both directions together are kept for every port, so that a port's history goes
+  on when it starts to matter. D5 makes `check_params` accept `part: port` and
+  judges the readings in `judge`. The pages have `GET /hosts/{id}/ports`, a
+  port's graph and `/values`.
+- **D2 (2026-12-24):** `ports_keep_their_history_through_changes`
+  (`tests/devices.rs`) plays a renumbering restart, a stack member that joins
+  without one, a replaced switch and one that leaves, on a recording. A port is a
+  place: the same name on a new switch keeps the history and settings.
+- **E1 (2026-12-24):** [devices.md](../dev/devices.md#health). Vendors' own
+  tables are profile data and come with C4 and E3; stack members and modules say
+  how they are when the device has ENTITY-STATE-MIB, and C5 lists them. B5
+  replaces `Sample::limits` with the levels of rules and keeps what
+  `Shared::levels` remembers with the check. `offers` in `/devices/detect` has no
+  ports yet: D5 adds those worth watching.
+- **E2 (2026-12-24):** [devices.md](../dev/devices.md#restarts), migration 0070.
+  D5 can tell with `snmp_devices::uptime` that ports went down with the device.
+- **C4, begun (2026-12-24):** UniFi consoles, gateways, switches and access
+  points have profiles for what they are, from how version 1 saw them. Their
+  health comes from the standard tables until a real one was read.

@@ -34,6 +34,27 @@ pub fn switch(n: u32, ports: u32) -> Recording {
     put(&SYSTEM, &[4, 0], fixed(text(String::new())));
     put(&SYSTEM, &[5, 0], fixed(text(name)));
     put(&SYSTEM, &[6, 0], fixed(text("Load test".to_owned())));
+    // One processor, and four temperatures and two fans.
+    put(
+        &[1, 3, 6, 1, 2, 1, 25, 3, 3, 1, 2],
+        &[1],
+        fixed(Value::Integer(i32::try_from(10 + n % 50).unwrap_or(10))),
+    );
+    for s in 1..=6 {
+        let (name, kind, value) = if s <= 4 {
+            (format!("Temp {s}"), 8, 30 + s)
+        } else {
+            (format!("Fan {}", s - 4), 10, 4000 + s)
+        };
+        for (column, v) in [(1, kind), (2, 9), (3, 0), (4, value), (5, 1)] {
+            put(
+                &[1, 3, 6, 1, 2, 1, 99, 1, 1, 1],
+                &[column, s],
+                fixed(Value::Integer(v.cast_signed())),
+            );
+        }
+        put(&[1, 3, 6, 1, 2, 1, 47, 1, 1, 1, 1], &[7, s], fixed(text(name)));
+    }
     for p in 1..=ports {
         let up = p % 5 != 0;
         let uplink = p % 24 == 0;

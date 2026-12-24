@@ -649,7 +649,7 @@ pub struct GraphView {
     pub from: i64,
     /// End.
     pub to: i64,
-    /// Up to two lines; none when the check measures nothing.
+    /// Up to two lines for a check, all for a port; none when nothing is measured.
     pub series: Vec<GraphSeries>,
 }
 
@@ -664,28 +664,43 @@ async fn graph(
     service: &str,
     params: Result<Query<GraphParams>, QueryRejection>,
 ) -> Result<Json<GraphView>, ApiError> {
-    let Query(p) = params.map_err(|e| bad(e.body_text()))?;
-    let hours = p.hours.unwrap_or(24);
-    if !(1..=720).contains(&hours) {
-        return Err(bad("hours must be 1 to 720.".to_owned()));
-    }
+    let hours = hours(params)?;
     let mut conn = state.store.pool().acquire().await.map_err(ApiError::internal)?;
     sentinel_store::hosts::get(&mut conn, host_id, false)
         .await
         .map_err(ApiError::internal)?
         .filter(|h| caller.access.scope.sees_folder(h.folder_id))
         .ok_or_else(not_found)?;
+    let of = status::check_series(&mut conn, host_id, service, MAX_SERIES)
+        .await
+        .map_err(ApiError::internal)?;
+    Ok(Json(lines(&mut conn, of, hours).await?))
+}
+
+/// How far back, checked.
+pub(super) fn hours(params: Result<Query<GraphParams>, QueryRejection>) -> Result<i64, ApiError> {
+    let Query(p) = params.map_err(|e| bad(e.body_text()))?;
+    let hours = p.hours.unwrap_or(24);
+    if !(1..=720).contains(&hours) {
+        return Err(bad("hours must be 1 to 720.".to_owned()));
+    }
+    Ok(hours)
+}
+
+/// These series, as far back as asked.
+pub(super) async fn lines(
+    conn: &mut PgConnection,
+    of: Vec<status::CheckSeries>,
+    hours: i64,
+) -> Result<GraphView, ApiError> {
     let to = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX));
     let from = to - hours * 3600;
     let resolution = Resolution::for_span(hours * 3600);
-    let mut series = Vec::new();
-    for s in status::check_series(&mut conn, host_id, service, MAX_SERIES)
-        .await
-        .map_err(ApiError::internal)?
-    {
-        let points = metrics::read(&mut conn, s.id, from, to + 1, resolution)
+    let mut series = Vec::with_capacity(of.len());
+    for s in of {
+        let points = metrics::read(&mut *conn, s.id, from, to + 1, resolution)
             .await
             .map_err(ApiError::internal)?;
         series.push(GraphSeries {
@@ -695,7 +710,7 @@ async fn graph(
             points: points.into_iter().map(|b| (b.at, b.avg)).collect(),
         });
     }
-    Ok(Json(GraphView { from, to, series }))
+    Ok(GraphView { from, to, series })
 }
 
 /// The host check's recent measurements (response time).

@@ -1,0 +1,20 @@
+# "USW-Pro-48-PoE, 7.5.15.17146, Linux 3.6.5". EdgeSwitches share the
+# number and say "EdgeSwitch".
+format: 1
+id: unifi-switch
+name: UniFi switch
+about: Ports and what the standard tables say. More comes with a look at a real one.
+extends: generic
+match:
+  - object_id: 1.3.6.1.4.1.4413
+    description: "USW-"
+facts:
+  vendor:
+    - text: Ubiquiti
+  model:
+    - description: '^(USW-[\w-]+)'
+    - chassis: model
+  version:
+    - description: '^USW-[^,]+, (\d[\w.]*)'
+    - chassis: version
+  kind: network
