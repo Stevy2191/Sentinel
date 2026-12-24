@@ -185,6 +185,14 @@ const NO_RETENTION: &[(&str, &str)] = &[
     ("folder_settings", "configuration"),
     ("hosts", "configuration"),
     ("snmp_devices", "one row per host"),
+    ("interfaces", "one row per port, also of those that are gone"),
+    ("interface_numbers", "a row when a restart renumbers a port"),
+    ("device_values", "purged after a week without a new reading"),
+    ("host_inventory", "one row per part of a device"),
+    (
+        "host_inventory_changes",
+        "hardware and firmware change a few times a year",
+    ),
     ("alert_templates", "configuration"),
     (
         "deleted_hosts",

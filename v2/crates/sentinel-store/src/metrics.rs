@@ -20,7 +20,8 @@ pub enum Kind {
 }
 
 impl Kind {
-    fn as_str(self) -> &'static str {
+    /// The stored word.
+    pub fn as_str(self) -> &'static str {
         match self {
             Self::Gauge => "gauge",
             Self::Counter => "counter",
@@ -65,6 +66,48 @@ pub async fn series(conn: &mut PgConnection, key: &SeriesKey<'_>) -> Result<i64,
     .fetch_one(&mut *conn)
     .await?;
     Ok(id)
+}
+
+/// The ids of several series of a service, in the order asked. Those that
+/// are new are made. Much quicker than one at a time for a device with
+/// hundreds.
+pub async fn series_many(
+    conn: &mut PgConnection,
+    host_id: i64,
+    service: &str,
+    keys: &[SeriesKey<'_>],
+) -> Result<Vec<Option<i64>>, StoreError> {
+    let col = |f: fn(&SeriesKey<'_>) -> String| keys.iter().map(f).collect::<Vec<_>>();
+    let (metrics, instances) = (col(|k| k.metric.to_owned()), col(|k| k.instance.to_owned()));
+    sqlx::query!(
+        "INSERT INTO series (host_id, service, metric, instance, kind, unit)
+         SELECT $1, $2, u.metric, u.instance, u.kind, u.unit
+         FROM unnest($3::TEXT[], $4::TEXT[], $5::TEXT[], $6::TEXT[]) AS u (metric, instance, kind, unit)
+         WHERE NOT EXISTS (SELECT 1 FROM series s WHERE s.host_id = $1 AND s.service = $2
+                             AND s.metric = u.metric AND s.instance = u.instance)
+         ON CONFLICT DO NOTHING",
+        host_id,
+        service,
+        &metrics,
+        &instances,
+        &col(|k| k.kind.as_str().to_owned()),
+        &col(|k| k.unit.to_owned())
+    )
+    .execute(&mut *conn)
+    .await?;
+    Ok(sqlx::query_scalar!(
+        r#"SELECT s.id AS "id?"
+           FROM unnest($3::TEXT[], $4::TEXT[]) WITH ORDINALITY AS u (metric, instance, n)
+           LEFT JOIN series s ON s.host_id = $1 AND s.service = $2 AND s.metric = u.metric
+                             AND s.instance = u.instance
+           ORDER BY u.n"#,
+        host_id,
+        service,
+        &metrics,
+        &instances
+    )
+    .fetch_all(&mut *conn)
+    .await?)
 }
 
 /// One point. `at` is seconds since the Unix epoch.

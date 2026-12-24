@@ -422,7 +422,9 @@ pub struct CheckSeries {
 }
 
 /// The gauges of a check (`service` is empty for the host check), the ones
-/// people look at first.
+/// people look at first. A check read from a device has none of its own: it
+/// points at values of the device with `instance`, and with `metric` at one
+/// of them.
 pub async fn check_series(
     conn: &mut PgConnection,
     host_id: i64,
@@ -432,7 +434,12 @@ pub async fn check_series(
     Ok(sqlx::query_as!(
         CheckSeries,
         "SELECT id, metric, instance, unit FROM series
-         WHERE host_id = $1 AND service = $2 AND kind = 'gauge'
+         WHERE host_id = $1 AND kind = 'gauge'
+           AND (service = $2 OR service = '@device' AND (instance, metric) IN (
+                SELECT v.instance, coalesce(s.params ->> 'metric', v.metric)
+                FROM services s JOIN series v ON v.host_id = s.host_id AND v.service = '@device'
+                                             AND v.instance = s.params ->> 'instance'
+                WHERE s.host_id = $1 AND s.name = $2 AND s.kind = 'snmp'))
          ORDER BY array_position(ARRAY['rtt_avg', 'response_time', 'connect_time', 'days_left', 'loss', 'cpu_pct', 'memory_pct'], metric), id
          LIMIT $3",
         host_id,
