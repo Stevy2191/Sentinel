@@ -48,6 +48,7 @@ export const PAGES: PageDef[] = [
   { path: '/admin/auth', title: 'Authentication', group: 'Admin', help: 'local-accounts', permission: 'settings.manage', load: async () => (await import('../pages/Authentication')).Authentication },
   { path: '/admin/tokens', title: 'API tokens', group: 'Admin', help: 'api-tokens', admin: true, load: async () => (await import('../pages/Tokens')).Tokens },
   { path: '/admin/audit', title: 'Audit log', group: 'Admin', help: 'audit-log', permission: 'audit.view', load: async () => (await import('../pages/Audit')).Audit },
+  { path: '/admin/versions', title: 'Earlier versions', group: 'Admin', help: 'earlier-versions', admin: true, load: async () => (await import('../pages/EarlierVersions')).EarlierVersions },
   { path: '/admin/system', title: 'System health', group: 'Admin', help: 'system-health', permission: 'settings.manage', load: async () => (await import('../pages/System')).System },
   { path: '/admin/settings', title: 'Settings', group: 'Admin', help: 'settings', permission: 'settings.manage', load: async () => (await import('../pages/Settings')).Settings },
   { path: '/help', title: 'Help wiki', group: 'Help', help: 'getting-around', load: async () => (await import('../pages/HelpHome')).HelpHome },

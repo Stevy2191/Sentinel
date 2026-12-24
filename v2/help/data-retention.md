@@ -11,6 +11,7 @@ forever.
 | Hourly averages, lows and highs | 5 years | `retention.metrics_1h_days` |
 | Daily averages, lows and highs | forever | |
 | Messages in the delivery log | 90 days | `retention.delivery_log_days` |
+| [Earlier versions](earlier-versions.md) of the configuration | 1 year, and always the newest 50 | Fixed |
 | State changes of hosts and services | 1 year | `retention.state_history_days` |
 | Problems | forever | |
 | Audit log and change history | forever | |

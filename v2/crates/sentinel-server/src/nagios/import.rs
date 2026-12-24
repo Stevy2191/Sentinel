@@ -348,7 +348,8 @@ impl Import {
                 conditions: Vec::new(),
                 hosts,
             };
-            HostGroups::create_in(&mut *tx, &input, actor, origin)
+            HostGroups::new(self.store.clone())
+                .create_in(&mut *tx, &crate::access::Scope::All, &input, actor, origin)
                 .await
                 .map_err(|e| match e {
                     HostGroupError::Store(e) => e.into(),

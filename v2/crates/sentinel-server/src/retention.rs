@@ -34,6 +34,7 @@ pub async fn apply(store: &Store, settings: &Settings) -> Result<Vec<(&'static s
     sentinel_store::history::purge_state_changes(&mut conn, history).await?;
     let log = days(settings, DELIVERY_LOG).await?;
     sentinel_store::alerts::purge(&mut conn, log).await?;
+    sentinel_store::config_versions::purge(&mut conn).await?;
     Ok(changed)
 }
 

@@ -340,6 +340,8 @@ export function notes(e: AuditEntry): string[] {
     case 'downtime_series.end':
     case 'downtime.end':
       return [String(d.reason)]
+    case 'config_version.restore':
+      return [count(d.changes, 'change'), ...(Array.isArray(d.kept) ? d.kept.map((k) => `Stayed: ${String(k)}`) : [])]
     case 'audit.export':
       return [count(d.entries, 'entry', 'entries')]
     case 'security.breached_list_loaded':

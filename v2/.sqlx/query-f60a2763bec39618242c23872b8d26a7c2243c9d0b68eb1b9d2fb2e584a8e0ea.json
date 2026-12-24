@@ -1,0 +1,30 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT DISTINCT actor_name FROM audit_log\n         WHERE id > $1 AND id <= $2 AND action LIKE ANY($3) ORDER BY actor_name",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "actor_name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "audit_log",
+            "name": "actor_name"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8",
+        "TextArray"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "f60a2763bec39618242c23872b8d26a7c2243c9d0b68eb1b9d2fb2e584a8e0ea"
+}
