@@ -49,6 +49,7 @@ const OBJECTS: Record<string, string> = {
   alert_channel: 'alert channel',
   user_media: 'media',
   user_access: 'access',
+  help_article: 'Help article',
   api_token: 'API token',
   host_setting: 'host setting',
   folder_setting: 'folder setting',

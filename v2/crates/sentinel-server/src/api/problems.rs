@@ -23,6 +23,7 @@ use super::status::{Direction, HostRef, SiteRef, folders, ids};
 use super::{ApiError, ApiJson, AppState};
 use crate::access::Permission;
 use crate::csv::Csv;
+use crate::help::ServiceRunbook;
 use crate::problems::{ActionRequest, ActionResult, ProblemError};
 
 const DEFAULT_LIMIT: i64 = 50;
@@ -38,6 +39,7 @@ pub fn routes() -> Router<AppState> {
         .route("/{id}", get(read))
         .route("/{id}/events", get(events))
         .route("/{id}/symptoms", get(symptoms))
+        .route("/{id}/runbook", get(runbook))
 }
 
 /// The file, beside the routes above.
@@ -557,6 +559,29 @@ pub async fn read(
 ) -> Result<Json<ProblemView>, ApiError> {
     let mut conn = state.store.pool().acquire().await.map_err(ApiError::internal)?;
     Ok(Json(one(&mut conn, &caller, id).await?.into()))
+}
+
+/// The Help article that says what to do about a problem: the service's
+/// own, or the one for its host.
+#[utoipa::path(
+    get, path = "/api/v2/problems/{id}/runbook", tag = "problems",
+    params(("id" = i64, Path, description = "Problem id")),
+    responses(
+        (status = 200, description = "The article, if there is one", body = ServiceRunbook),
+        (status = 404, description = "No such problem", body = super::ErrorBody),
+    )
+)]
+pub async fn runbook(
+    State(state): State<AppState>,
+    caller: Caller,
+    Path(id): Path<i64>,
+) -> Result<Json<ServiceRunbook>, ApiError> {
+    let mut conn = state.store.pool().acquire().await.map_err(ApiError::internal)?;
+    let p = one(&mut conn, &caller, id).await?;
+    crate::help::runbook(&mut conn, p.host_id, p.service_id)
+        .await
+        .map(Json)
+        .map_err(ApiError::internal)
 }
 
 /// What happened to a problem, oldest first (at most 1,000 entries).

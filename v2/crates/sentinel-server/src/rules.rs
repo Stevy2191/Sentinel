@@ -94,6 +94,13 @@ pub static RULE_SETS: &[RuleSetDef] = &[
         mode: Mode::Merge,
         settings: &["web.link"],
     },
+    RuleSetDef {
+        key: "general.runbook",
+        title: "Runbook",
+        topic: "General",
+        mode: Mode::Merge,
+        settings: &["help.runbook"],
+    },
 ];
 
 impl RuleSetDef {

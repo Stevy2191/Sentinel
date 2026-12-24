@@ -10,7 +10,7 @@ export interface ArticleTextProps {
 }
 
 /** An article's body. The HTML comes from the build (v2/help, no raw HTML
- * allowed), never from users or devices. */
+ * allowed), or for your own articles from the server, which makes it safe. */
 export function ArticleText({ article, section, onOpen }: ArticleTextProps) {
   const ref = useRef<HTMLDivElement>(null)
 

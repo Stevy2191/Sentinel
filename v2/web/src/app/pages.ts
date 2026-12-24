@@ -50,6 +50,8 @@ export const PAGES: PageDef[] = [
   { path: '/admin/system', title: 'System health', group: 'Admin', help: 'system-health', permission: 'settings.manage', load: async () => (await import('../pages/System')).System },
   { path: '/admin/settings', title: 'Settings', group: 'Admin', help: 'settings', permission: 'settings.manage', load: async () => (await import('../pages/Settings')).Settings },
   { path: '/help', title: 'Help wiki', group: 'Help', help: 'getting-around', load: async () => (await import('../pages/HelpHome')).HelpHome },
+  { path: '/help/new', title: 'New article', parent: '/help', help: 'your-own-articles', permission: 'settings.manage', load: async () => (await import('../pages/HelpEditor')).HelpEditor },
+  { path: '/help/:article/edit', title: 'Edit article', parent: '/help', help: 'your-own-articles', permission: 'settings.manage', load: async () => (await import('../pages/HelpEditor')).HelpEditor },
   { path: '/help/:article', title: 'Article', parent: '/help', help: 'getting-around', load: async () => (await import('../pages/HelpArticlePage')).HelpArticlePage },
   { path: '/profile', title: 'Your profile', help: 'your-profile', load: async () => (await import('../pages/Profile')).Profile },
 ]

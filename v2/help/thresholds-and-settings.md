@@ -64,6 +64,7 @@ Both are under **Advanced** when you edit a rule.
 | Agent reporting | Agent reports every |
 | Time zone | Time zone |
 | Device web page | The link to a device's own web page (see [Folders and sites](folders-and-sites.md#device-web-page)) |
+| Runbook | The article problems link to (see [Your own articles](your-own-articles.md)) |
 
 Threshold rule sets (interfaces, CPU and memory, file systems and more)
 arrive with the checks they belong to.
