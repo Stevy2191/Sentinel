@@ -319,7 +319,7 @@ after phase 3.
 | I1 † | `sentinel migrate-v1`: reads a v1 database or backup, first a dry run with a report (mapped, merged, skipped and why); sites, devices, ports with roles and notes, monitors, servers as pinged hosts, credentials and channels (needs v1's key), closed incidents, MIB files, front panels. Running it twice changes nothing the second time | H6 | todo |
 | I2 | Map places, hand-drawn links and hidden links from v1's site maps, and the last 90 days of measured values | I1, C3 | todo |
 | I3 | Rehearsal on a copy of the production database: every count compared, a list of differences, how long it takes. Repeated until nothing is unexplained. The copy stays at the owner's site | I2 | todo |
-| I4 | The cut-over, step by step with a way back for each step: v1's network and website checks are paused, not deleted; v1 keeps what v2 does not have yet (choice 2); after 14 quiet days the way back ends | I3, J3 | todo |
+| I4 | The cut-over, step by step with a way back for each step: v1's network and website checks are paused, not deleted; v1 keeps what v2 does not have yet (choice 2); after 14 quiet days the way back ends | I3, J3, J6 | todo |
 
 ### J. Finish
 
@@ -327,9 +327,10 @@ after phase 3.
 | --- | --- | --- | --- |
 | J1 | Map run: all of A2's networks plus 10,000 random ones, and random changes one after another (add, remove, pin, go down) for promises 4 to 6; the drawn page measured in Chromium and Firefox, both themes, zoom 50 to 200 %; 500 devices calculated in under a second. A smaller set runs on every PR | D3 | todo |
 | J2 | **Is the map true?** The owner compares each site's map with the real network. Every missing, extra or wrong link is explained and becomes a test, scrubbed | D2 | todo |
-| J3 | Phase security review: scans, SSH, stored configurations, map text from devices, AD, backups, the migrator; and the outside penetration test the plan asks for before production (choice 5) | all | todo |
+| J3 | Phase security review: scans, SSH, stored configurations, map text from devices, AD, backups, the migrator. Every finding is fixed, or written down with the reason | all | todo |
 | J4 | Scale: phase 3's 500 devices with neighbor and MAC tables, 20,000 end devices, a /16 scan and nightly config backup at the same time, poll lag under 10 seconds | all of B, E, G | todo |
-| J5 | Owner sign-off, once per round; update the "Phases" line in `v2/CLAUDE.md` | J1 to J4 | todo |
+| J5 | Owner sign-off, once per round; update the "Phases" line in `v2/CLAUDE.md` | J1 to J4, J6 | todo |
+| J6 | Security testing before production, on a test install with made-up data (see "Testing security without an outside company") | J3 | todo |
 
 ## Order and parallel work
 
@@ -343,11 +344,40 @@ after phase 3.
    to learn that early.
 4. **Then in parallel:** one thread takes E, one takes G, one takes F.
 5. **Round 4A ends** with J1, J2 and the 4A part of J3 and J4.
-6. **Round 4B:** H4 to H9, then I in order. The penetration test needs to be
-   booked early.
+6. **Round 4B:** H4 to H9, then I in order. J3 and J6 come before the
+   cut-over (I4), with time left to fix what they find.
 
 **Can slip without holding up the cut-over:** C6, E5, E8, F2, F8, F9, F10
 and the Should parts of H8 and H9.
+
+## Testing security without an outside company
+
+J6, all with free tools, before v2 goes into production:
+
+1. **Scans of the running app:** a web scanner (OWASP ZAP) signed out and
+   signed in as each role, the API tested with wrong and random input made
+   from its own description, the image and its packages checked for known
+   holes, and the encryption settings of the web address.
+2. **A full review of the code that guards something**, all phases together
+   and not only what is new: sign-in, sessions, roles and sites, secrets,
+   audit log, outgoing requests, and everything read from devices.
+3. **Hands-on attempts**, from a written list, each kept as a test where
+   possible: get in without the second step, reuse a session or link, see or
+   change another site as a limited user, become an administrator, read a
+   stored password, reach other systems through checks and tools, attack the
+   page through a device's name, trick a scan into giving away a credential,
+   restore a harmful backup.
+4. **Nothing that can change a device is on.** Until phase 8 there is no such
+   feature. From then on each starts switched off, and sign-ins on devices
+   stay read-only until the owner turns one on.
+5. Sentinel is reachable only from the inside, or through a tunnel that asks
+   for a sign-in first.
+
+**What an outside tester would still add:** someone who did not build it. The
+same kind of mind writes and reviews this code, so both can miss the same
+mistake. An experienced tester also chains small faults into a real break-in,
+tests the network around Sentinel and not only the program, and gives a
+report others can rely on. J6 lowers the risk; it does not replace that.
 
 ## Rows that move
 
@@ -443,10 +473,9 @@ Work follows the suggested answer unless the owner says otherwise.
 4. **Who may read configurations?** They hold passwords. Suggested:
    administrators only at first; others see versions and changes with the
    secrets blanked out.
-5. **The outside penetration test.** The plan wants it before v2 goes into
-   production, which is the end of this phase. It costs money and needs
-   booking. Suggested: ask for quotes when phase 3 starts, test after 4A, fix
-   before the cut-over.
+5. **An outside penetration test?** Optional: it costs money, and nothing
+   waits for it. Suggested: leave it out and do J6 before the cut-over
+   instead. It can still be added at any later time; the best moment is before phase 8, when Sentinel can first change switch ports.
 6. **The geographic map uses OpenStreetMap's servers.** They then see the
    area being looked at and the address of whoever looks, and their
    [rules](https://operations.osmfoundation.org/policies/tiles/) need our page

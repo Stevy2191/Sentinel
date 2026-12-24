@@ -159,4 +159,5 @@ spawning, probe input limits, audit chain.
 - Phase 5 (agents): mTLS, enrollment tokens, revoke, agent data untrusted.
 - Phase 8 (port actions): off by default, separate write credentials,
   fixed command templates, MFA step-up, kill switch, full audit.
-- Before production: an outside penetration test.
+- Before production: our own security testing (phase 4 plan, J6); an outside
+  penetration test is optional.
