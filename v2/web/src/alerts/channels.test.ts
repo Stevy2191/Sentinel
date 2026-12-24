@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { newAction, newStep } from './actions'
-import { channelDraft, channelInput, channelState, usedFor, type ChannelDetail } from './channels'
+import { CHANNEL_KINDS, channelDraft, channelInput, channelState, sharedHelp, usedFor, type ChannelDetail } from './channels'
 import type { Channel } from './media'
 
 const saved: ChannelDetail = { id: 4, kind: 'ntfy', built_in: false, name: 'Phones', enabled: true, address: null, settings: { url: 'https://ntfy.example.org' }, secrets_set: ['token'], header_names: [], server: null, not_ready: null, last_error: null }
@@ -25,6 +25,11 @@ describe('channelInput', () => {
     const headers = [...d.headers, { key: 9, name: ' X-New ', value: 'v', saved: false }, { key: 10, name: '', value: '', saved: false }]
     expect(channelInput({ ...d, headers }).settings).toEqual({ method: 'PUT', headers: [{ name: 'X-Key' }, { name: 'X-New', value: 'v' }] })
   })
+})
+
+it('says where people set their own address', () => {
+  expect(sharedHelp(CHANNEL_KINDS.ntfy!)).toContain('Each person’s own topic is set under Users and media.')
+  expect(sharedHelp(CHANNEL_KINDS.webex!)).toContain('own email address in Webex is')
 })
 
 it('sums up a channel', () => {

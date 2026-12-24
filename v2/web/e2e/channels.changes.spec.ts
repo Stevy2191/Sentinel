@@ -6,6 +6,9 @@ test('a webhook is set up, tested, used by an action and deleted', async ({ page
   await expect(table.getByRole('row', { name: /Email/ })).toContainText('not set up')
   await page.getByRole('link', { name: '+ Channel' }).click()
   const form = page.getByRole('form', { name: 'New channel' })
+  // A shared topic is not anyone's own.
+  await form.getByLabel('Kind').selectOption('ntfy')
+  await expect(form.getByLabel('Shared topic (optional)')).toHaveAccessibleDescription(/own topic is set under Users and media/)
   await form.getByLabel('Kind').selectOption('Webhook')
   await form.getByLabel('Name').fill('Chat relay')
   await form.getByLabel('URL').fill('nowhere')

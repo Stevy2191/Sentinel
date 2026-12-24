@@ -78,3 +78,18 @@ test('the overview shows what is wrong and leads there', async ({ page }) => {
   await expect(active).toBeVisible()
   await expect(start).toBeHidden()
 })
+
+test('Enter opens a host that was found while services are still being looked for', async ({ page }) => {
+  await page.goto('/')
+  await expect(page.getByRole('heading', { name: /not up/, level: 1 })).toBeVisible()
+  await page.route('**/status/services?q=*', async (route) => {
+    await new Promise((done) => setTimeout(done, 3_000))
+    await route.continue().catch(() => undefined)
+  })
+  await page.keyboard.press('/')
+  const box = page.getByRole('combobox', { name: 'Search for' })
+  await box.fill('10.20.0.2')
+  await expect(page.getByRole('option').first()).toContainText('core-sw-01')
+  await box.press('Enter')
+  await expect(page).toHaveURL(/\/hosts\/\d+$/, { timeout: 2_000 })
+})
