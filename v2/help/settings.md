@@ -36,6 +36,12 @@ Needed for [invitations and forgotten passwords](invitations-and-password-reset.
 When you change the mail server or turn encryption off, Sentinel asks for
 the password again, so that a saved one is never sent to another server.
 
+## Who watches Sentinel?
+
+An address outside that Sentinel calls every minute while all is well, so
+that someone notices when this server goes down. See
+[Who watches Sentinel?](who-watches-sentinel.md).
+
 ## How long data is kept
 
 See [How long data is kept](data-retention.md) for what each kind is and

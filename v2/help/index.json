@@ -26,6 +26,7 @@
     ["push-checks", "how-to"],
     ["alerts", "how-to"],
     ["alert-channels", "how-to"],
+    ["webhooks", "how-to"],
     ["one-outage-one-alert", "how-to"],
     ["downtime", "how-to"],
     ["triggers", "how-to"],
@@ -55,10 +56,12 @@
     ["settings", "how-to"],
     ["configuration", "reference"],
     ["system-health", "reference"],
+    ["who-watches-sentinel", "how-to"],
     ["reverse-proxy", "how-to"],
     ["database", "reference"],
     ["data-retention", "reference"],
     ["audit-log", "reference"],
+    ["earlier-versions", "how-to"],
     ["api", "reference"],
     ["api-tokens", "how-to"]
   ]

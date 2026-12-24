@@ -43,7 +43,9 @@ pub mod tools;
 pub mod triggers;
 pub mod user_groups;
 pub mod users;
+pub mod versions;
 pub mod views;
+pub mod webhooks;
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -163,6 +165,10 @@ pub struct AppState {
         status::services_csv,
         status::host_graph,
         status::service_graph,
+        versions::list,
+        versions::document,
+        versions::preview,
+        versions::restore,
         views::list,
         views::save,
         views::remove,
@@ -199,6 +205,7 @@ pub struct AppState {
         services::new_push_token,
         system::read,
         system::history,
+        system::heartbeat,
         overview::read,
         surveillance::read,
         problems::list,
@@ -243,6 +250,15 @@ pub struct AppState {
         alerts::log,
         alerts::log_csv,
         alerts::problem_alerts,
+        webhooks::list,
+        webhooks::read,
+        webhooks::create,
+        webhooks::update,
+        webhooks::remove,
+        webhooks::renew_key,
+        webhooks::test,
+        webhooks::deliveries,
+        webhooks::resend,
         time_periods::list,
         time_periods::create,
         time_periods::update,
@@ -393,6 +409,7 @@ pub struct AppState {
         crate::services::PushInfo,
         crate::services::PushToken,
         crate::health::SystemHealth,
+        crate::heartbeat::Heartbeat,
         crate::health::Monitored,
         crate::health::PollLag,
         crate::health::Intake,
@@ -434,6 +451,13 @@ pub struct AppState {
         alerts::LogEntry,
         alerts::LogPage,
         crate::alerts::ProblemAlerts,
+        crate::versions::VersionView,
+        crate::versions::RestorePlan,
+        crate::versions::ConfigChange,
+        crate::versions::Kept,
+        crate::versions::Part,
+        crate::versions::Happened,
+        versions::RestoreRequest,
         crate::help::ArticleInput,
         crate::help::ArticleSource,
         crate::help::ArticleView,
@@ -448,6 +472,11 @@ pub struct AppState {
         crate::alerts::ack::AckView,
         crate::alerts::ack::AckProblem,
         crate::alerts::EscalationView,
+        crate::webhooks::WebhookInput,
+        crate::webhooks::HeaderInput,
+        crate::webhooks::WebhookView,
+        crate::webhooks::WebhookKey,
+        crate::webhooks::DeliveryView,
         crate::alerts::StepView,
         crate::alerts::channels::ChannelInput,
         crate::alerts::channels::ChannelDetail,
@@ -605,12 +634,14 @@ pub struct AppState {
         (name = "problems", description = "Problems across hosts: find them, follow them, work on them"),
         (name = "downtimes", description = "Scheduled downtime: checks go on, nobody is told"),
         (name = "alerts", description = "Who is told of a problem, how, and every message sent"),
+        (name = "webhooks", description = "Problems and changes sent to other systems"),
         (name = "time-periods", description = "Named hours, such as business hours"),
         (name = "user-groups", description = "People alerts go to together"),
         (name = "nagios", description = "Bring over a Nagios setup"),
         (name = "push", description = "Pings from cron jobs, backups and scripts to their push checks (no sign-in: the URL token is the credential)"),
         (name = "setup", description = "First-run setup"),
         (name = "help", description = "Your own Help articles and their pictures"),
+        (name = "config versions", description = "Earlier versions of the configuration, and going back to one"),
         (name = "users", description = "Users, roles, site scopes and invitations"),
         (name = "tokens", description = "API tokens for scripts"),
         (name = "tags", description = "Tag groups, host and folder tags, Needs a look, labels"),
@@ -647,6 +678,7 @@ pub fn routes() -> Router<AppState> {
         .route("/overview", get(overview::read))
         .route("/surveillance", get(surveillance::read))
         .merge(alerts::routes())
+        .merge(webhooks::routes())
         .nest("/problems", problems::routes())
         .nest("/help", help::routes())
         .nest("/acknowledge", links::acknowledge_routes())
@@ -665,6 +697,7 @@ pub fn routes() -> Router<AppState> {
         .nest("/nagios", nagios::routes())
         .nest("/status", status::routes())
         .nest("/views", views::routes())
+        .nest("/config-versions", versions::routes())
         .nest("/users", users::user_routes())
         .nest("/roles", users::role_routes())
         .nest("/permissions", users::permission_routes())

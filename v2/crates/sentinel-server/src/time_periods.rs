@@ -10,7 +10,7 @@ use sentinel_store::time_periods::{self as store, Fields, NAME_TAKEN, TimePeriod
 use sentinel_store::{Store, StoreError, folders};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use sqlx::PgConnection;
+use sqlx::{Connection as _, PgConnection};
 use utoipa::ToSchema;
 
 use crate::alerts::actions::{self, Uses};
@@ -288,23 +288,22 @@ impl TimePeriods<'_> {
         actor: &Actor,
         origin: &Origin,
     ) -> Result<TimePeriodView, TimePeriodError> {
-        let mut tx = self.store.pool().begin().await?;
-        let view = self.save_in(&mut tx, id, input, actor, origin).await?;
-        tx.commit().await?;
-        Ok(view)
+        let mut conn = self.store.pool().acquire().await?;
+        self.save_in(&mut conn, id, input, actor, origin).await
     }
 
-    /// [`TimePeriods::save`] inside a transaction.
+    /// [`Self::save`] on this connection, as part of its transaction if it has one.
     pub(crate) async fn save_in(
         &self,
-        tx: &mut PgConnection,
+        conn: &mut PgConnection,
         id: Option<i64>,
         input: &TimePeriodInput,
         actor: &Actor,
         origin: &Origin,
     ) -> Result<TimePeriodView, TimePeriodError> {
         let p = check(input)?;
-        let all = self.all(&mut *tx).await?;
+        let mut tx = conn.begin().await?;
+        let all = self.all(&mut tx).await?;
         let was = match id {
             None => None,
             Some(id) => Some(all.iter().find(|x| x.id == id).ok_or(TimePeriodError::NotFound)?),
@@ -323,7 +322,7 @@ impl TimePeriods<'_> {
             }
         }
         if let Some(zone) = &p.time_zone
-            && !folders::is_time_zone(&mut *tx, zone).await?
+            && !folders::is_time_zone(&mut tx, zone).await?
         {
             return Err(wrong(
                 "time_zone",
@@ -340,21 +339,21 @@ impl TimePeriods<'_> {
             dates: &dates,
         };
         let saved = match id {
-            None => store::insert(&mut *tx, &fields).await,
-            Some(id) => store::update(&mut *tx, id, &fields).await.map(|()| id),
+            None => store::insert(&mut tx, &fields).await,
+            Some(id) => store::update(&mut tx, id, &fields).await.map(|()| id),
         };
         let saved = saved.map_err(|e| match e.unique_violation() {
             Some(NAME_TAKEN) => TimePeriodError::NameTaken,
             _ => e.into(),
         })?;
-        let after = self.all(&mut *tx).await?;
+        let after = self.all(&mut tx).await?;
         let view = after
             .iter()
             .find(|x| x.id == saved)
             .cloned()
             .ok_or(TimePeriodError::NotFound)?;
         audit::record_change(
-            &mut *tx,
+            &mut tx,
             actor,
             origin,
             &Change {
@@ -370,12 +369,25 @@ impl TimePeriods<'_> {
             },
         )
         .await?;
+        tx.commit().await?;
         Ok(view)
     }
 
     /// Deletes one nothing refers to.
     pub async fn delete(&self, id: i64, actor: &Actor, origin: &Origin) -> Result<(), TimePeriodError> {
-        let mut tx = self.store.pool().begin().await?;
+        let mut conn = self.store.pool().acquire().await?;
+        self.delete_in(&mut conn, id, actor, origin).await
+    }
+
+    /// [`Self::delete`] on this connection, as part of its transaction if it has one.
+    pub(crate) async fn delete_in(
+        &self,
+        conn: &mut PgConnection,
+        id: i64,
+        actor: &Actor,
+        origin: &Origin,
+    ) -> Result<(), TimePeriodError> {
+        let mut tx = conn.begin().await?;
         let all = self.all(&mut tx).await?;
         let was = all.iter().find(|x| x.id == id).ok_or(TimePeriodError::NotFound)?;
         if was.built_in.is_some() {

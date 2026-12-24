@@ -48,6 +48,7 @@ over the variable.)
 | `SENTINEL_SMTP_USERNAME` | `smtp.username` | Sign-in name for the mail server, if it needs one |
 | `SENTINEL_SMTP_PASSWORD` | `smtp.password` | Its password; stored encrypted |
 | `SENTINEL_SMTP_FROM` | `smtp.from` | Sender address, e.g. `sentinel@example.org` |
+| `SENTINEL_HEARTBEAT_URL` | `heartbeat.url` | Address outside that is called every minute while all is well; stored encrypted. See [Who watches Sentinel?](who-watches-sentinel.md) |
 | `SENTINEL_SESSION_IDLE_MINUTES` | `security.session_idle_minutes` | Sign people out after this many minutes without using Sentinel (default 480, 8 hours; 0 = only the 30-day limit). See [Signing in](signing-in.md) |
 | `SENTINEL_BREACHED_PASSWORD_CHECK_ONLINE` | `security.breached_password_check_online` | Check new passwords against the online breach list (default `true`). Set `false` on servers without internet access. See [Local accounts and passwords](local-accounts.md) |
 | `SENTINEL_RETENTION_METRICS_RAW_DAYS` | `retention.metrics_raw_days` | Days to keep every measurement as taken (default 30). See [How long data is kept](data-retention.md) |

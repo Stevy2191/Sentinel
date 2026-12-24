@@ -10,7 +10,7 @@ use sentinel_store::audit::{self, Actor, Change, ChangeAction, Origin};
 use sentinel_store::{Store, StoreError, folders, host_groups, hosts, time_periods, user_groups, users};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use sqlx::PgConnection;
+use sqlx::{Connection as _, PgConnection};
 use utoipa::ToSchema;
 
 use crate::host_groups::{Catalog, ConditionInput as TagInput, HostFacts};
@@ -251,7 +251,7 @@ pub(super) struct Subject<'a> {
 }
 
 /// 0 for information to 4 for disaster.
-pub(super) fn rank(severity: &str) -> Option<usize> {
+pub(crate) fn rank(severity: &str) -> Option<usize> {
     ["information", "warning", "average", "high", "disaster"]
         .iter()
         .position(|s| *s == severity)
@@ -667,7 +667,19 @@ pub async fn save(
     actor: &Actor,
     origin: &Origin,
 ) -> Result<ActionView, ActionError> {
-    let mut tx = store_.pool().begin().await?;
+    let mut conn = store_.pool().acquire().await?;
+    save_in(&mut conn, id, input, actor, origin).await
+}
+
+/// [`save`] on this connection, as part of its transaction if it has one.
+pub(crate) async fn save_in(
+    conn: &mut PgConnection,
+    id: Option<i64>,
+    input: &ActionInput,
+    actor: &Actor,
+    origin: &Origin,
+) -> Result<ActionView, ActionError> {
+    let mut tx = conn.begin().await?;
     store::lock_actions(&mut tx).await?;
     let was = match id {
         None => None,
@@ -728,7 +740,18 @@ pub async fn save(
 
 /// Deletes an action, with what it has under way.
 pub async fn delete(store_: &Store, id: i64, actor: &Actor, origin: &Origin) -> Result<(), ActionError> {
-    let mut tx = store_.pool().begin().await?;
+    let mut conn = store_.pool().acquire().await?;
+    delete_in(&mut conn, id, actor, origin).await
+}
+
+/// [`delete`] on this connection, as part of its transaction if it has one.
+pub(crate) async fn delete_in(
+    conn: &mut PgConnection,
+    id: i64,
+    actor: &Actor,
+    origin: &Origin,
+) -> Result<(), ActionError> {
+    let mut tx = conn.begin().await?;
     store::lock_actions(&mut tx).await?;
     let was = view(&mut tx, id).await?;
     if was.built_in {

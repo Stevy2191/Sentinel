@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE webhooks SET name = $2, enabled = $3, events = $4, min_severity = $5, paused_until = NULL,\n                updated_at = now()\n         WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text",
+        "Bool",
+        "TextArray",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "f9111e065b3ac21eb2f0d921912dc1791d60446ae2b7d93a2e496f3f2561b1cf"
+}

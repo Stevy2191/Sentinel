@@ -202,6 +202,13 @@ pub static REGISTRY: &[SettingDef] = &[
         secret: false,
     },
     SettingDef {
+        key: crate::heartbeat::SETTING,
+        env: Some("SENTINEL_HEARTBEAT_URL"),
+        kind: Kind::Url,
+        default: null,
+        secret: true,
+    },
+    SettingDef {
         key: "security.session_idle_minutes",
         env: Some("SENTINEL_SESSION_IDLE_MINUTES"),
         kind: Kind::Int { min: 0, max: 43_200 },

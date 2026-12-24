@@ -13,7 +13,7 @@ use sentinel_store::audit::{self, Actor, Change, ChangeAction, Origin};
 use sentinel_store::{Store, StoreError};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
-use sqlx::PgConnection;
+use sqlx::{Connection as _, PgConnection};
 use utoipa::ToSchema;
 
 use super::actions::{self, Uses};
@@ -386,7 +386,7 @@ impl From<sqlx::Error> for ChannelError {
     }
 }
 
-fn wrong(field: &str, why: &str) -> ChannelError {
+pub(crate) fn wrong(field: &str, why: &str) -> ChannelError {
     ChannelError::Invalid(BTreeMap::from([(field.to_owned(), why.to_owned())]))
 }
 
@@ -398,7 +398,7 @@ async fn find(conn: &mut PgConnection, id: i64) -> Result<Channel, ChannelError>
         .ok_or(ChannelError::NotFound)
 }
 
-fn header_names(secrets: &Map<String, Value>) -> Vec<String> {
+pub(crate) fn header_names(secrets: &Map<String, Value>) -> Vec<String> {
     secrets
         .get("headers")
         .and_then(Value::as_array)
@@ -409,7 +409,7 @@ fn header_names(secrets: &Map<String, Value>) -> Vec<String> {
 }
 
 /// `https://hooks.example.org` of an address.
-fn server_of(v: Option<&Value>) -> Option<String> {
+pub(crate) fn server_of(v: Option<&Value>) -> Option<String> {
     let url = Url::parse(v?.as_str()?.trim()).ok()?;
     Some(url.origin().ascii_serialization())
 }
@@ -519,6 +519,13 @@ fn merge(
     Ok((open, secrets))
 }
 
+/// The secrets of a webhook of its own ([`crate::webhooks`]): what is new,
+/// and what is kept of the saved ones.
+pub(crate) fn merge_webhook(input: &Object, saved: &Object) -> Result<Object, ChannelError> {
+    let kind = info("webhook").ok_or(ChannelError::NotFound)?;
+    merge(kind, input, &json!({}), saved).map(|(_, secrets)| secrets)
+}
+
 /// Makes a channel (`id` `None`) or changes one.
 pub async fn save(
     store_: &Store,
@@ -529,7 +536,21 @@ pub async fn save(
     actor: &Actor,
     origin: &Origin,
 ) -> Result<ChannelDetail, ChannelError> {
-    let mut tx = store_.pool().begin().await?;
+    let mut conn = store_.pool().acquire().await?;
+    save_in(&mut conn, settings, mailer, id, input, actor, origin).await
+}
+
+/// [`save`] on this connection, as part of its transaction if it has one.
+pub(crate) async fn save_in(
+    conn: &mut PgConnection,
+    settings: &Settings,
+    mailer: &Mailer,
+    id: Option<i64>,
+    input: &ChannelInput,
+    actor: &Actor,
+    origin: &Origin,
+) -> Result<ChannelDetail, ChannelError> {
+    let mut tx = conn.begin().await?;
     // Actions check that their channels exist.
     store::lock_actions(&mut tx).await?;
     let was = match id {
@@ -677,7 +698,19 @@ pub async fn delete(
     actor: &Actor,
     origin: &Origin,
 ) -> Result<(), ChannelError> {
-    let mut tx = store_.pool().begin().await?;
+    let mut conn = store_.pool().acquire().await?;
+    delete_in(&mut conn, settings, id, actor, origin).await
+}
+
+/// [`delete`] on this connection, as part of its transaction if it has one.
+pub(crate) async fn delete_in(
+    conn: &mut PgConnection,
+    settings: &Settings,
+    id: i64,
+    actor: &Actor,
+    origin: &Origin,
+) -> Result<(), ChannelError> {
+    let mut tx = conn.begin().await?;
     store::lock_actions(&mut tx).await?;
     let c = find(&mut tx, id).await?;
     if c.built_in.is_some() {

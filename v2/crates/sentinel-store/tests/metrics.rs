@@ -190,6 +190,10 @@ const NO_RETENTION: &[(&str, &str)] = &[
         "one small row per deleted host that had problems; problems are kept",
     ),
     ("host_settings", "configuration"),
+    (
+        "config_versions",
+        "a year (config_versions::purge), but the newest 50 stay",
+    ),
     ("help_articles", "configuration"),
     ("help_images", "removed when no article shows them"),
     ("services", "configuration"),
@@ -224,6 +228,11 @@ const NO_RETENTION: &[(&str, &str)] = &[
     ("alert_updates", "emptied every few seconds"),
     ("notifications", "purged hourly (`retention.delivery_log_days`)"),
     ("delivery_attempts", "deleted with their message"),
+    ("webhooks", "configuration"),
+    (
+        "webhook_deliveries",
+        "purged hourly (`retention.delivery_log_days`)",
+    ),
     ("user_groups", "configuration"),
     ("user_group_members", "configuration"),
     ("host_groups", "configuration"),

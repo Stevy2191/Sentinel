@@ -4,6 +4,7 @@ import { Link } from 'react-router'
 import { api } from '../api/client'
 import type { EffectiveSetting } from '../api/types'
 import { settingName, settingText } from '../inventory/settings'
+import { HeartbeatCard } from '../settings/HeartbeatCard'
 import { SettingCheck, SettingNumber, SettingSelect, SettingText } from '../settings/fields'
 import type { SettingsForm } from '../settings/form'
 import { MailFields } from '../settings/MailFields'
@@ -30,7 +31,7 @@ const ALERTS = [
   ['alerts.digest_seconds', 'Seconds between two messages'],
   ['alerts.storm_messages', 'Messages in 10 minutes'],
 ] as const
-const KEYS = ['general.server_name', 'general.external_url', 'look.theme', 'look.fun', ...ALERTS.map(([k]) => k), 'alerts.ack_link_hours', ...MAIL, ...RETENTION.map(([k]) => k), ...CONCURRENCY.map(([k]) => k)]
+const KEYS = ['general.server_name', 'general.external_url', 'look.theme', 'look.fun', ...ALERTS.map(([k]) => k), 'alerts.ack_link_hours', ...MAIL, 'heartbeat.url', ...RETENTION.map(([k]) => k), ...CONCURRENCY.map(([k]) => k)]
 
 /** Everything about the server itself, on one page. */
 export function Settings() {
@@ -65,6 +66,7 @@ export function Settings() {
               <Card title="Acknowledge from a message">
                 <SettingNumber form={form} of="alerts.ack_link_hours" label="Hours the link works" help="0 leaves the link out." />
               </Card>
+              <HeartbeatCard form={form} />
             </div>
             <div className="space-y-4">
               <Card title="How long data is kept" detail="In days">

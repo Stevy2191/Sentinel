@@ -47,6 +47,7 @@ const OBJECTS: Record<string, string> = {
   alert_action: 'alert action',
   alert_template: 'alert message',
   alert_channel: 'alert channel',
+  webhook: 'webhook',
   user_media: 'media',
   user_access: 'access',
   help_article: 'Help article',
@@ -125,6 +126,7 @@ const ACTIONS: Record<string, string> = {
   'secrets.key_mismatch': 'Wrong secrets key',
   'security.breached_list_loaded': 'Loaded the breached password list',
   'audit.export': 'Downloaded the audit log',
+  'config_version.restore': 'Went back to an earlier version',
 }
 
 /** What was tried, for what did not work out. */
@@ -153,6 +155,7 @@ const RULE_SETS: Record<string, string> = {
   'checking.agent': 'Agent reporting',
   'general.time_zone': 'Time zone',
   'access.web_link': 'Device web page',
+  'general.runbook': 'Runbook',
 }
 
 export function objectText(e: AuditEntry): string {

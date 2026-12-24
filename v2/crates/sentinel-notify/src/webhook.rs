@@ -82,27 +82,8 @@ impl Settings {
     /// Checks the settings.
     pub fn check(&self) -> Result<(), Invalid> {
         parse_url("url", self.url.expose_secret(), !self.headers.is_empty())?;
-        self.header_map()?;
+        header_map(&self.headers)?;
         self.parsed_template().map(drop)
-    }
-
-    fn header_map(&self) -> Result<HeaderMap, Invalid> {
-        if self.headers.len() > MAX_HEADERS {
-            return Err(Invalid::new("headers", format!("At most {MAX_HEADERS} headers.")));
-        }
-        let mut map = HeaderMap::new();
-        for h in &self.headers {
-            let name = HeaderName::from_bytes(h.name.trim().as_bytes())
-                .map_err(|_| Invalid::new("headers", format!("{:?} is not a header name.", h.name)))?;
-            if RESERVED.contains(&name.as_str()) {
-                return Err(Invalid::new("headers", format!("Sentinel sets {name} itself.")));
-            }
-            let mut value = HeaderValue::from_str(h.value.expose_secret())
-                .map_err(|_| Invalid::new("headers", format!("The value of {name} is not valid.")))?;
-            value.set_sensitive(true);
-            map.append(name, value);
-        }
-        Ok(map)
     }
 
     fn parsed_template(&self) -> Result<Value, Invalid> {
@@ -117,6 +98,26 @@ impl Settings {
             )
         })
     }
+}
+
+/// Extra headers, checked.
+pub(crate) fn header_map(headers: &[Header]) -> Result<HeaderMap, Invalid> {
+    if headers.len() > MAX_HEADERS {
+        return Err(Invalid::new("headers", format!("At most {MAX_HEADERS} headers.")));
+    }
+    let mut map = HeaderMap::new();
+    for h in headers {
+        let name = HeaderName::from_bytes(h.name.trim().as_bytes())
+            .map_err(|_| Invalid::new("headers", format!("{:?} is not a header name.", h.name)))?;
+        if RESERVED.contains(&name.as_str()) {
+            return Err(Invalid::new("headers", format!("Sentinel sets {name} itself.")));
+        }
+        let mut value = HeaderValue::from_str(h.value.expose_secret())
+            .map_err(|_| Invalid::new("headers", format!("The value of {name} is not valid.")))?;
+        value.set_sensitive(true);
+        map.append(name, value);
+    }
+    Ok(map)
 }
 
 /// Sends one message.
@@ -136,7 +137,7 @@ pub async fn send(
         Verb::Post => Method::POST,
         Verb::Put => Method::PUT,
     };
-    call.headers = settings.header_map()?;
+    call.headers = header_map(&settings.headers)?;
     call.secrets
         .extend(settings.headers.iter().map(|h| h.value.expose_secret()));
     Ok(out.call(call).await?.into())

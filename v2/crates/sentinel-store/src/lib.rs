@@ -12,6 +12,7 @@ pub mod alerts;
 pub mod api_tokens;
 pub mod audit;
 pub mod comments;
+pub mod config_versions;
 pub mod downtime_series;
 pub mod downtimes;
 pub mod first_run;
@@ -48,6 +49,7 @@ pub mod triggers;
 pub mod user_groups;
 pub mod users;
 pub mod views;
+pub mod webhooks;
 
 use sqlx::migrate::{MigrateError, Migrator};
 use sqlx::postgres::{PgConnectOptions, PgPool, PgPoolOptions};

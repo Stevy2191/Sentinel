@@ -29,6 +29,7 @@ const SERVER_SETTINGS: Record<string, string> = {
   'smtp.username': 'Mail user name',
   'smtp.password': 'Mail password',
   'smtp.from': 'Mail sender',
+  'heartbeat.url': 'Heartbeat address',
   'security.session_idle_minutes': 'Minutes until people are signed out',
   'security.breached_password_check_online': 'Look up breached passwords online',
   'microsoft.enabled': 'Sign in with Microsoft',
@@ -340,6 +341,8 @@ export function notes(e: AuditEntry): string[] {
     case 'downtime_series.end':
     case 'downtime.end':
       return [String(d.reason)]
+    case 'config_version.restore':
+      return [count(d.changes, 'change'), ...(Array.isArray(d.kept) ? d.kept.map((k) => `Stayed: ${String(k)}`) : [])]
     case 'audit.export':
       return [count(d.entries, 'entry', 'entries')]
     case 'security.breached_list_loaded':

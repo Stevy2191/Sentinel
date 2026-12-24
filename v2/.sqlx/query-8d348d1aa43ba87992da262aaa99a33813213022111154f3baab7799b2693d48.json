@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT CASE WHEN state <> 'sent' THEN answer END FROM webhook_deliveries\n         WHERE webhook_id = $1 AND answer IS NOT NULL AND state <> 'canceled'\n           AND created_at > now() - interval '7 days'\n         ORDER BY coalesce(finished_at, now()) DESC, attempts DESC, id DESC LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "case",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "8d348d1aa43ba87992da262aaa99a33813213022111154f3baab7799b2693d48"
+}
