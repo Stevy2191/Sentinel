@@ -1,8 +1,8 @@
-# Scheduled downtime (developer notes, phase 2 C1)
+# Scheduled downtime (developer notes, phase 2 C1 and C2)
 
-Code: `migrations/0032_downtime.sql`,
-`crates/sentinel-store/src/downtimes.rs`,
-`crates/sentinel-server/src/downtime.rs`, `api/downtimes.rs`. Tests:
+Code: `migrations/0032_downtime.sql`, `0045_recurring_downtime.sql`,
+`crates/sentinel-store/src/downtimes.rs`, `downtime_series.rs`,
+`crates/sentinel-server/src/downtime.rs`, `downtime/series.rs`, `api/downtimes.rs`. Tests:
 `crates/sentinel-server/tests/downtime.rs`. User-facing:
 `v2/help/downtime.md`.
 
@@ -35,6 +35,36 @@ look at `downtime_at` before repeating or escalating it (D5).
 fills it in (`problems_downtime_mark`), and the timeline's `opened` entry
 has it as `detail.downtime`.
 
+## Downtime that comes back
+
+`downtime_series` holds the pattern: daily, weekly on some days, or monthly
+on a weekday ("2nd Tuesday", "last Sunday"), from and to a clock time, in a
+time zone, between a first and an optional last day.
+`downtime_series_targets` is like `downtime_targets`.
+
+The rest of Sentinel knows nothing about it, because a series only **makes
+ordinary `downtimes` rows**, 7 days ahead (`downtime_series::AHEAD`), in the
+same 15 s pass as `refresh`. `downtimes.series_id` and `series_day` say
+where one came from; together they are unique, so a day is never made twice.
+
+- `downtime_series_days(series, from, to)` in the database is the only place
+  that works out days and moments. The clock time is what counts: 22:00
+  stays 22:00 when daylight saving changes. A time that the clock skips that
+  day moves on by the skipped hour, and a downtime with nothing left is left
+  out; a time that comes twice covers both.
+- **Changing** a series removes the coming rows and makes them again. One
+  that goes on now stays as it is.
+- **Skipping** a day (or ending a coming downtime from the list) leaves a
+  canceled row, so the day is not made again, also after a change.
+- **Ending** a series cancels what is to come; one that goes on now ends by
+  itself or by hand.
+
+`GET /downtimes/calendar` puts the rows, and days further ahead that have no
+row yet (`id` is null), in one list. `GET /downtimes/summary` counts recent
+downtimes, the problems that opened in them, and how many were still open at
+the end (`told_after`). Lists take `single=true` to leave out what a series
+has yet to come.
+
 ## Who may
 
 Seeing one needs one of its hosts, or a folder it is for, in scope; targets
@@ -47,7 +77,9 @@ outside it are shown without a name. Planning, changing and ending needs
 - a tag or host group: every site, and `problems.act` everywhere (or, for a
   group, granted on that group).
 
-Changes are audit entries (`downtime.create`, `.update`, `.end`).
+The same goes for a series. Changes are audit entries
+(`downtime.create`, `.update`, `.end`, and `downtime_series.create`,
+`.update`, `.end`, `.skip`, `.unskip`).
 
 ## In the web app
 

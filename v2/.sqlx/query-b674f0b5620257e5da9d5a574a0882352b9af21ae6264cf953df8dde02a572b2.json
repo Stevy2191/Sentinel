@@ -1,0 +1,199 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT s.id, s.reason, s.repeats, s.days, s.week, s.from_time, s.to_time, s.time_zone,\n                  s.first_day::text AS \"first_day!\", s.last_day::text AS last_day, s.author,\n                  extract(epoch FROM s.created_at)::BIGINT AS \"created_at!\",\n                  extract(epoch FROM s.ended_at)::BIGINT AS ended_at, s.ended_by,\n                  a.id AS \"active_id?\", n.day AS \"next_day?\", n.starts_at AS \"next_starts?\", n.ends_at AS \"next_ends?\"\n           FROM downtime_series s\n           LEFT JOIN LATERAL (\n               SELECT d.id FROM downtimes d\n               WHERE d.series_id = s.id AND d.ended_at IS NULL AND d.starts_at <= to_timestamp($3::BIGINT)\n                 AND d.ends_at > to_timestamp($3::BIGINT)\n               ORDER BY d.ends_at DESC LIMIT 1) a ON true\n           LEFT JOIN LATERAL (\n               SELECT o.day::text AS day, extract(epoch FROM o.starts_at)::BIGINT AS starts_at,\n                      extract(epoch FROM o.ends_at)::BIGINT AS ends_at\n               FROM greatest((to_timestamp($3::BIGINT) AT TIME ZONE s.time_zone)::date, s.first_day) AS f (day)\n               CROSS JOIN LATERAL downtime_series_days(s, f.day, f.day + 200) o\n               WHERE s.ended_at IS NULL AND o.starts_at > to_timestamp($3::BIGINT)\n                 AND NOT EXISTS (SELECT 1 FROM downtimes d WHERE d.series_id = s.id AND d.series_day = o.day\n                                   AND d.ended_at IS NOT NULL)\n               ORDER BY o.starts_at LIMIT 1) n ON true\n           WHERE ($1::bigint IS NULL OR s.id = $1)\n             AND ($2::bool IS NULL OR (s.ended_at IS NOT NULL OR (a.id IS NULL AND n.day IS NULL)) = $2)\n           ORDER BY a.id IS NULL, n.starts_at, coalesce(s.ended_at, s.last_day::timestamptz) DESC, s.id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "downtime_series",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "reason",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "downtime_series",
+            "name": "reason"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "repeats",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "downtime_series",
+            "name": "repeats"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "days",
+        "type_info": "TextArray",
+        "origin": {
+          "Table": {
+            "table": "downtime_series",
+            "name": "days"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "week",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "downtime_series",
+            "name": "week"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "from_time",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "downtime_series",
+            "name": "from_time"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "to_time",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "downtime_series",
+            "name": "to_time"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "time_zone",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "downtime_series",
+            "name": "time_zone"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "first_day!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 9,
+        "name": "last_day",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 10,
+        "name": "author",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "downtime_series",
+            "name": "author"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "created_at!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 12,
+        "name": "ended_at",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 13,
+        "name": "ended_by",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "downtime_series",
+            "name": "ended_by"
+          }
+        }
+      },
+      {
+        "ordinal": 14,
+        "name": "active_id?",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "downtimes",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 15,
+        "name": "next_day?",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 16,
+        "name": "next_starts?",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 17,
+        "name": "next_ends?",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Bool",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      true,
+      false,
+      false,
+      false,
+      null,
+      null,
+      false,
+      null,
+      null,
+      true,
+      false,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "b674f0b5620257e5da9d5a574a0882352b9af21ae6264cf953df8dde02a572b2"
+}

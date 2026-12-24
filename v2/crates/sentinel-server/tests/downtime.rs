@@ -510,3 +510,312 @@ async fn people_limited_to_a_site_stay_in_it() -> Result<()> {
     db.drop_db().await?;
     Ok(())
 }
+
+/// `HH:MM` in UTC.
+fn clock(at: i64) -> String {
+    rfc3339(at)[11..16].to_owned()
+}
+
+/// The day in UTC.
+fn day(at: i64) -> String {
+    rfc3339(at)[..10].to_owned()
+}
+
+fn daily(host: i64, from: i64, to: i64) -> Value {
+    json!({"reason": "Nightly backup", "targets": [{"kind": "host", "host_id": host}],
+           "repeats": "daily", "from": clock(from), "to": clock(to), "time_zone": "UTC"})
+}
+
+/// (series, day, ended) of the downtimes made from series, by start.
+async fn made(db: &TestDb) -> Result<Vec<(String, bool)>> {
+    Ok(sqlx::query_as(
+        "SELECT series_day::text, ended_at IS NOT NULL FROM downtimes WHERE series_day IS NOT NULL ORDER BY starts_at",
+    )
+    .fetch_all(db.store.pool())
+    .await?)
+}
+
+const DAY: i64 = 86_400;
+
+#[tokio::test]
+async fn it_comes_back() -> Result<()> {
+    let Some(db) = TestDb::migrated().await? else {
+        return Ok(());
+    };
+    let mut c = Client::new(&db).await?;
+    let nas = host(&mut c, "nas-01", 1).await?;
+    // On the minute, so that clock times are exact.
+    let t = now() / 60 * 60;
+    let (from, to) = (t + 7_200, t + 10_800);
+    let s = c
+        .ok("POST", "/api/v2/downtimes/series", Some(daily(nas, from, to)))
+        .await?;
+    let path = format!("/api/v2/downtimes/series/{}", id(&s));
+    assert_eq!((&s["state"], &s["hosts"]), (&json!("upcoming"), &json!(1)), "{s}");
+    assert_eq!(s["next"]["day"], day(from));
+    assert_eq!(s["next"]["starts_at"], rfc3339(from));
+    assert_eq!(s["next"]["ends_at"], rfc3339(to));
+    // Ordinary downtimes for a week; a list can leave them out.
+    let week: Vec<_> = (0..7).map(|n| (day(from + n * DAY), false)).collect();
+    assert_eq!(made(&db).await?, week);
+    let l = c.ok("GET", "/api/v2/downtimes", None).await?;
+    assert_eq!(l["total"], 7);
+    assert_eq!(
+        (&l["items"][0]["series_id"], &l["items"][0]["series_day"]),
+        (&s["id"], &json!(day(from)))
+    );
+    assert_eq!(
+        c.ok("GET", "/api/v2/downtimes?single=true", None).await?["total"],
+        0
+    );
+
+    // The first one holds back what goes down in it, and tells at the end.
+    downtime::tick(&db.store, t, from + 30).await?;
+    let mut j = Judge::default();
+    j.result(&db.store, &down(nas, from + 60))
+        .await?
+        .map_err(|s| anyhow::anyhow!("{s:?}"))?;
+    assert_eq!(told(&db, nas).await?, vec![(String::new(), false, true)]);
+    assert_eq!(downtime::tick(&db.store, to - 5, to).await?, 1);
+    // As time goes by, the next ones are made, each once.
+    downtime::tick(&db.store, to, to + DAY).await?;
+    downtime::tick(&db.store, to, to + DAY).await?;
+    let made_now = made(&db).await?;
+    assert_eq!(made_now.len(), 9, "{made_now:?}");
+    assert_eq!(made_now[8].0, day(from + 8 * DAY));
+
+    // The calendar goes further than that.
+    let query = |a: i64, b: i64| format!("/api/v2/downtimes/calendar?from={}&to={}", rfc3339(a), rfc3339(b));
+    let cal = c.ok("GET", &query(t, t + 30 * DAY), None).await?;
+    let items = cal["items"].as_array().cloned().unwrap_or_default();
+    assert_eq!((items.len(), &cal["more"]), (30, &json!(false)));
+    assert!(items[8]["id"].is_i64() && items[9]["id"].is_null(), "{cal}");
+    assert_eq!(items[29]["starts_at"], rfc3339(from + 29 * DAY));
+    assert_eq!(items[29]["targets"][0]["name"], "nas-01");
+    let r = c.send("GET", &query(t, t + 101 * DAY), None).await?;
+    assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY);
+
+    // Skipping one of each kind, and taking it back.
+    for n in [3, 20] {
+        let skip = format!("{path}/days/{}", day(from + n * DAY));
+        c.ok("PUT", &skip, Some(json!({"skipped": true}))).await?;
+        let state = |cal: &Value| cal["items"][usize::try_from(n).unwrap_or(0)]["state"].clone();
+        let cal = c.ok("GET", &query(t, t + 30 * DAY), None).await?;
+        assert_eq!(state(&cal), "canceled", "{n}");
+        assert_eq!(cal["items"].as_array().map(Vec::len), Some(30));
+        c.ok("PUT", &skip, Some(json!({"skipped": false}))).await?;
+        let cal = c.ok("GET", &query(t, t + 30 * DAY), None).await?;
+        assert_eq!(state(&cal), "upcoming", "{n}");
+    }
+    // The next time looks past skipped ones; ending the downtime itself
+    // skips it too.
+    let first = c.ok("GET", "/api/v2/downtimes?limit=1", None).await?["items"][0].clone();
+    c.ok("POST", &format!("/api/v2/downtimes/{}/end", id(&first)), None)
+        .await?;
+    let s = c.ok("GET", &path, None).await?;
+    assert_eq!(s["next"]["day"], day(from + DAY));
+
+    // A change makes the coming ones again, but keeps what was skipped.
+    let mut other = daily(nas, from + 600, to + 600);
+    other["last_day"] = json!(day(from + 600 + 4 * DAY));
+    let s = c.ok("PUT", &path, Some(other.clone())).await?;
+    assert_eq!(s["next"]["starts_at"], rfc3339(from + 600 + DAY), "{s}");
+    let after = made(&db).await?;
+    assert_eq!(after.len(), 5, "{after:?}");
+    assert_eq!(after[0], (day(from), true));
+
+    // It has to come back at least once.
+    other["repeats"] = json!("weekly");
+    other["last_day"] = json!(day(from + DAY));
+    other["days"] = json!([]);
+    let r = c.send("PUT", &path, Some(other)).await?;
+    assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert!(r.body["error"]["fields"]["days"].is_string(), "{}", r.body);
+
+    // Ended, it is gone from the list of those that come back.
+    let s = c.ok("POST", &format!("{path}/end"), None).await?;
+    assert_eq!(
+        (&s["state"], &s["ended_by"], &s["next"]),
+        (&json!("ended"), &json!("noc"), &Value::Null)
+    );
+    assert_eq!(made(&db).await?, [(day(from), true)]);
+    assert_eq!(c.ok("GET", "/api/v2/downtimes/series", None).await?, json!([]));
+    let ended = c.ok("GET", "/api/v2/downtimes/series?ended=true", None).await?;
+    assert_eq!(id(&ended[0]), id(&s));
+    let r = c.send("POST", &format!("{path}/end"), None).await?;
+    assert_eq!(r.status, StatusCode::CONFLICT);
+    let log: Vec<String> = sqlx::query_scalar(
+        "SELECT action FROM audit_log WHERE action LIKE 'downtime_series.%' ORDER BY chain_seq",
+    )
+    .fetch_all(db.store.pool())
+    .await?;
+    let expected = ["create", "skip", "unskip", "skip", "unskip", "update", "end"];
+    assert_eq!(log, expected.map(|a| format!("downtime_series.{a}")));
+    db.drop_db().await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn one_that_goes_on_stays_when_the_series_changes() -> Result<()> {
+    let Some(db) = TestDb::migrated().await? else {
+        return Ok(());
+    };
+    let mut c = Client::new(&db).await?;
+    let nas = host(&mut c, "nas-01", 1).await?;
+    let t = now() / 60 * 60;
+    // Began a minute ago, so it holds from now on at once.
+    let mut body = daily(nas, t - 60, t + 3_600);
+    body["first_day"] = json!(day(t - DAY));
+    let s = c.ok("POST", "/api/v2/downtimes/series", Some(body)).await?;
+    let path = format!("/api/v2/downtimes/series/{}", id(&s));
+    assert_eq!(s["state"], "active", "{s}");
+    let one = format!("/api/v2/downtimes/{}", s["active_id"]);
+    let d = c.ok("GET", &one, None).await?;
+    assert!(d["starts_at"].as_str() >= Some(&rfc3339(t)), "{d}");
+
+    let r = c
+        .send(
+            "PUT",
+            &format!("{path}/days/{}", day(t - 60)),
+            Some(json!({"skipped": true})),
+        )
+        .await?;
+    assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", r.body);
+
+    c.ok("PUT", &path, Some(daily(nas, t + 7_200, t + 9_000))).await?;
+    let same = c.ok("GET", &one, None).await?;
+    assert_eq!(
+        (&same["state"], &same["ends_at"]),
+        (&json!("active"), &d["ends_at"])
+    );
+    c.ok("POST", &format!("{path}/end"), None).await?;
+    assert_eq!(c.ok("GET", &one, None).await?["state"], "active");
+    // The summary counts it, with what it held back.
+    let sum = c.ok("GET", "/api/v2/downtimes/summary?days=7", None).await?;
+    assert_eq!(
+        sum,
+        json!({"days": 7, "downtimes": 1, "problems": 0, "told_after": 0})
+    );
+    db.drop_db().await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn the_summary_says_what_was_held_back() -> Result<()> {
+    let Some(db) = TestDb::migrated().await? else {
+        return Ok(());
+    };
+    let mut c = Client::new(&db).await?;
+    let (a, b) = (host(&mut c, "nas-01", 1).await?, host(&mut c, "nas-02", 1).await?);
+    let t0 = now();
+    for h in [a, b] {
+        plan(&mut c, json!([{"kind": "host", "host_id": h}]), None, t0 + 3_600).await?;
+    }
+    let mut j = Judge::default();
+    for h in [a, b] {
+        j.result(&db.store, &down(h, t0 + 1))
+            .await?
+            .map_err(|s| anyhow::anyhow!("{s:?}"))?;
+    }
+    let up = CheckResult {
+        verdict: Verdict::Host(HostState::Up),
+        ..down(b, t0 + 2)
+    };
+    j.result(&db.store, &up)
+        .await?
+        .map_err(|s| anyhow::anyhow!("{s:?}"))?;
+    let sum = c.ok("GET", "/api/v2/downtimes/summary", None).await?;
+    assert_eq!(
+        sum,
+        json!({"days": 30, "downtimes": 2, "problems": 2, "told_after": 0})
+    );
+    // Both end: only the one still broken is told.
+    let l = c.ok("GET", "/api/v2/downtimes", None).await?;
+    sqlx::query("UPDATE problems SET opened_at = opened_at - interval '1 minute'")
+        .execute(db.store.pool())
+        .await?;
+    for d in l["items"].as_array().into_iter().flatten() {
+        c.ok("POST", &format!("/api/v2/downtimes/{}/end", id(d)), None)
+            .await?;
+    }
+    downtime::tick(&db.store, t0, now() + 15).await?;
+    let sum = c.ok("GET", "/api/v2/downtimes/summary", None).await?;
+    assert_eq!(
+        (&sum["problems"], &sum["told_after"]),
+        (&json!(2), &json!(1)),
+        "{sum}"
+    );
+    db.drop_db().await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn recurring_ones_respect_sites() -> Result<()> {
+    let Some(db) = TestDb::migrated().await? else {
+        return Ok(());
+    };
+    let mut c = Client::new(&db).await?;
+    let annex = folder(&mut c, 1, "Annex").await?;
+    let mine = host(&mut c, "annex-sw-01", annex).await?;
+    let theirs = host(&mut c, "core-sw-01", 1).await?;
+    let t = now() / 60 * 60;
+    let of = |targets: Value| {
+        let mut b = daily(0, t + 7_200, t + 10_800);
+        b["targets"] = targets;
+        b
+    };
+    let both = c
+        .ok(
+            "POST",
+            "/api/v2/downtimes/series",
+            Some(of(
+                json!([{"kind": "host", "host_id": mine}, {"kind": "host", "host_id": theirs}]),
+            )),
+        )
+        .await?;
+    c.ok(
+        "POST",
+        "/api/v2/downtimes/series",
+        Some(daily(theirs, t + 7_200, t + 10_800)),
+    )
+    .await?;
+    let mut o = operator(&c, annex).await?;
+    // Only what touches their site, without the names of the rest.
+    let l = o.ok("GET", "/api/v2/downtimes/series", None).await?;
+    assert_eq!(l.as_array().map(Vec::len), Some(1), "{l}");
+    assert_eq!((&l[0]["hosts"], &l[0]["can_change"]), (&json!(1), &json!(false)));
+    assert_eq!(l[0]["targets"][1]["name"], "Something outside your sites");
+    let cal = format!(
+        "/api/v2/downtimes/calendar?from={}&to={}",
+        rfc3339(t),
+        rfc3339(t + 20 * DAY)
+    );
+    let v = o.ok("GET", &cal, None).await?;
+    assert_eq!(v["items"].as_array().map(Vec::len), Some(20), "{v}");
+    assert_eq!(
+        v["items"][19]["targets"][1]["name"],
+        "Something outside your sites"
+    );
+    let r = o
+        .send(
+            "POST",
+            &format!("/api/v2/downtimes/series/{}/end", id(&both)),
+            None,
+        )
+        .await?;
+    assert_eq!(r.status, StatusCode::FORBIDDEN);
+    let r = o
+        .send("POST", "/api/v2/downtimes/series", Some(daily(theirs, t, t + 60)))
+        .await?;
+    assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", r.body);
+    let own = o
+        .ok(
+            "POST",
+            "/api/v2/downtimes/series",
+            Some(of(json!([{"kind": "folder", "folder_id": annex}]))),
+        )
+        .await?;
+    assert_eq!((&own["hosts"], &own["can_change"]), (&json!(1), &json!(true)));
+    db.drop_db().await?;
+    Ok(())
+}

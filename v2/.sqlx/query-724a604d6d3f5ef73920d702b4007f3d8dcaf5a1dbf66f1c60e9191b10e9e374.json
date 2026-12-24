@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE downtime_series SET reason = $2, repeats = $3, days = $4, week = $5, from_time = $6,\n                to_time = $7, time_zone = $8, first_day = $9::text::date, last_day = $10::text::date,\n                changed_at = to_timestamp($11::BIGINT) WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text",
+        "Text",
+        "TextArray",
+        "Int4",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "724a604d6d3f5ef73920d702b4007f3d8dcaf5a1dbf66f1c60e9191b10e9e374"
+}

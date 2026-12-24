@@ -31,7 +31,25 @@ it. It can last a year at most.
 **Downtimes** lists what goes on now and what comes next; **Show: past** has
 the rest. Choose one to see the hosts it covers, change it or end it.
 
-## What happens meanwhile
+## Downtime that comes back
+
+For work at a fixed time, such as patching or a nightly backup, a downtime
+can repeat:
+
+- **daily**
+- **weekly**, on the days you choose
+- **monthly** on a weekday, such as the 2nd Tuesday or the last Sunday
+
+It has a start and an end time, in a time zone, and can stop after a last
+day. 22:00 stays 22:00 when daylight saving time begins or ends. An end that
+is earlier than the start is on the next day.
+
+- **Skip one time** without changing the rest, and take that back later.
+- **Change** it, and every coming downtime follows. One that goes on right
+  now stays as it is.
+- **End** it, and it does not come back. One that goes on right now ends at
+  its usual time, unless you end it too.
+
 
 - Checks go on, and states and problems change as usual. Lists show what is
   in downtime.
@@ -64,4 +82,6 @@ for. People limited to some sites can plan it for hosts, services and
 folders in those sites; tags and host groups can span sites, so those need
 access to every site.
 
-For scripts: `POST /api/v2/downtimes`, see [the API](api.md).
+For scripts: `POST /api/v2/downtimes` for one, `POST
+/api/v2/downtimes/series` for one that comes back, and `GET
+/api/v2/downtimes/calendar`; see [the API](api.md).

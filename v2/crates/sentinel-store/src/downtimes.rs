@@ -25,6 +25,10 @@ pub struct Downtime {
     pub ended_at: Option<i64>,
     /// By.
     pub ended_by: Option<String>,
+    /// The recurring downtime it was made from.
+    pub series_id: Option<i64>,
+    /// The day of that one, `YYYY-MM-DD`; none once the series changed.
+    pub series_day: Option<String>,
 }
 
 /// What a downtime is for.
@@ -70,6 +74,10 @@ pub struct Filter<'a> {
     pub search: Option<&'a str>,
     /// Only this one.
     pub id: Option<i64>,
+    /// Leave out what recurring downtimes are yet to do.
+    pub single: bool,
+    /// Only those that go on at some time between these.
+    pub between: Option<(i64, i64)>,
 }
 
 /// Only one refresh or change at a time.
@@ -142,7 +150,8 @@ pub async fn get(conn: &mut PgConnection, id: i64) -> Result<Option<Downtime>, S
         r#"SELECT id, extract(epoch FROM starts_at)::BIGINT AS "starts_at!",
                   extract(epoch FROM ends_at)::BIGINT AS "ends_at!", reason, author,
                   extract(epoch FROM created_at)::BIGINT AS "created_at!",
-                  extract(epoch FROM ended_at)::BIGINT AS ended_at, ended_by
+                  extract(epoch FROM ended_at)::BIGINT AS ended_at, ended_by,
+                  series_id, series_day::text AS series_day
            FROM downtimes WHERE id = $1 FOR UPDATE"#,
         id
     )
@@ -157,7 +166,8 @@ pub async fn live(conn: &mut PgConnection, now: i64) -> Result<Vec<Downtime>, St
         r#"SELECT id, extract(epoch FROM starts_at)::BIGINT AS "starts_at!",
                   extract(epoch FROM ends_at)::BIGINT AS "ends_at!", reason, author,
                   extract(epoch FROM created_at)::BIGINT AS "created_at!",
-                  extract(epoch FROM ended_at)::BIGINT AS ended_at, ended_by
+                  extract(epoch FROM ended_at)::BIGINT AS ended_at, ended_by,
+                  series_id, series_day::text AS series_day
            FROM downtimes WHERE ended_at IS NULL AND ends_at > to_timestamp($1::BIGINT) ORDER BY id"#,
         now
     )
@@ -175,6 +185,7 @@ pub async fn page(
     offset: i64,
 ) -> Result<(Vec<Downtime>, i64), StoreError> {
     let search = crate::status::like(f.search);
+    let (from, until) = f.between.unzip();
     let rows = sqlx::query!(
         r#"WITH d AS (
                SELECT d.*, coalesce(ended_at, ends_at) AS until,
@@ -186,7 +197,8 @@ pub async fn page(
            SELECT id, extract(epoch FROM starts_at)::BIGINT AS "starts_at!",
                   extract(epoch FROM ends_at)::BIGINT AS "ends_at!", reason, author,
                   extract(epoch FROM created_at)::BIGINT AS "created_at!",
-                  extract(epoch FROM ended_at)::BIGINT AS ended_at, ended_by, count(*) OVER () AS "total!"
+                  extract(epoch FROM ended_at)::BIGINT AS ended_at, ended_by,
+                  series_id, series_day::text AS series_day, count(*) OVER () AS "total!"
            FROM d
            WHERE ($1::bigint[] IS NULL OR EXISTS (
                      SELECT 1 FROM downtime_hosts c JOIN hosts h ON h.id = c.host_id
@@ -200,6 +212,11 @@ pub async fn page(
              AND ($4::text IS NULL OR reason ILIKE $4 OR author ILIKE $4 OR EXISTS (
                      SELECT 1 FROM downtime_targets t WHERE t.downtime_id = d.id AND t.name ILIKE $4))
              AND ($5::bigint IS NULL OR id = $5)
+             AND NOT ($9 AND series_id IS NOT NULL AND state = 'upcoming')
+             AND ($10::bigint IS NULL OR (
+                     starts_at < to_timestamp($11::BIGINT)
+                     -- One that was canceled is shown where it would have been.
+                     AND CASE WHEN ended_at < starts_at THEN ends_at ELSE until END > to_timestamp($10)))
            ORDER BY array_position(ARRAY['active', 'upcoming', 'ended'], state),
                     CASE WHEN state = 'upcoming' THEN starts_at END,
                     CASE WHEN state = 'active' THEN until END, until DESC, id DESC
@@ -211,7 +228,10 @@ pub async fn page(
         f.id,
         now,
         limit,
-        offset
+        offset,
+        f.single,
+        from,
+        until
     )
     .fetch_all(&mut *conn)
     .await?;
@@ -227,6 +247,8 @@ pub async fn page(
             created_at: r.created_at,
             ended_at: r.ended_at,
             ended_by: r.ended_by,
+            series_id: r.series_id,
+            series_day: r.series_day,
         })
         .collect();
     Ok((list, total))

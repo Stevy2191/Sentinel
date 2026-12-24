@@ -6,7 +6,7 @@
 use axum::extract::rejection::QueryRejection;
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
-use axum::routing::{get, post};
+use axum::routing::{get, post, put};
 use axum::{Json, Router};
 use sentinel_store::downtimes::Filter;
 use serde::{Deserialize, Serialize};
@@ -16,12 +16,22 @@ use super::auth::Caller;
 use super::status::HostRef;
 use super::{ApiError, ApiJson, AppState};
 use crate::access::Permission;
-use crate::downtime::{DowntimeError, DowntimePatch, DowntimeRequest, DowntimeView, Downtimes};
+use crate::downtime::{
+    Calendar, DowntimeError, DowntimePatch, DowntimeRequest, DowntimeSummary, DowntimeView, Downtimes,
+    SeriesRequest, SeriesView,
+};
+use crate::problems::parse_time;
 
 /// The `/api/v2/downtimes` routes.
 pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/", get(list).post(create))
+        .route("/calendar", get(calendar))
+        .route("/summary", get(summary))
+        .route("/series", get(list_series).post(create_series))
+        .route("/series/{id}", get(read_series).put(update_series))
+        .route("/series/{id}/end", post(end_series))
+        .route("/series/{id}/days/{day}", put(skip_day))
         .route("/{id}", get(read).patch(update))
         .route("/{id}/hosts", get(places))
         .route("/{id}/end", post(end))
@@ -57,6 +67,9 @@ pub struct DowntimeParams {
     pub host_id: Option<i64>,
     /// Text to find in the reason, the person and what it is for.
     pub q: Option<String>,
+    /// `true`: leave out what recurring downtimes are yet to do, for a list
+    /// that shows those themselves (`/downtimes/series`).
+    pub single: Option<bool>,
     /// Rows to return, 1 to 500 (default 50).
     pub limit: Option<i64>,
     /// Rows to skip.
@@ -117,6 +130,7 @@ pub async fn list(
         states: states.as_deref(),
         host_id: p.host_id,
         search: p.q.as_deref(),
+        single: p.single.unwrap_or(false),
         ..Filter::default()
     };
     let (items, total) = service(&state, &caller)
@@ -245,6 +259,244 @@ pub async fn end(
     caller.require(Permission::ProblemsAct)?;
     service(&state, &caller)
         .end(id, &caller.actor(), &caller.origin())
+        .await
+        .map(Json)
+        .map_err(failed)
+}
+
+/// Which recurring downtimes.
+#[derive(Debug, Default, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+#[serde(default)]
+pub struct SeriesParams {
+    /// `true`: those that do not come back any more, instead of those that
+    /// do.
+    pub ended: bool,
+}
+
+/// Recurring downtimes, soonest first. What they made and are about to
+/// make are ordinary downtimes (`series_id`).
+#[utoipa::path(
+    get, path = "/api/v2/downtimes/series", tag = "downtimes",
+    params(SeriesParams),
+    responses((status = 200, description = "Recurring downtimes", body = [SeriesView]))
+)]
+pub async fn list_series(
+    State(state): State<AppState>,
+    caller: Caller,
+    params: Result<Query<SeriesParams>, QueryRejection>,
+) -> Result<Json<Vec<SeriesView>>, ApiError> {
+    let Query(p) = params.map_err(|e| ApiError::BadRequest(e.body_text()))?;
+    service(&state, &caller)
+        .series(p.ended)
+        .await
+        .map(Json)
+        .map_err(failed)
+}
+
+/// One recurring downtime.
+#[utoipa::path(
+    get, path = "/api/v2/downtimes/series/{id}", tag = "downtimes",
+    params(("id" = i64, Path, description = "Recurring downtime id")),
+    responses(
+        (status = 200, description = "The recurring downtime", body = SeriesView),
+        (status = 404, description = "No such recurring downtime", body = super::ErrorBody),
+    )
+)]
+pub async fn read_series(
+    State(state): State<AppState>,
+    caller: Caller,
+    Path(id): Path<i64>,
+) -> Result<Json<SeriesView>, ApiError> {
+    service(&state, &caller)
+        .one_series(id)
+        .await
+        .map(Json)
+        .map_err(failed)
+}
+
+/// Plans a downtime that comes back every day, every week, or every month
+/// on a day of the week, at local times in a time zone.
+#[utoipa::path(
+    post, path = "/api/v2/downtimes/series", tag = "downtimes",
+    request_body = SeriesRequest,
+    responses(
+        (status = 201, description = "The recurring downtime", body = SeriesView),
+        (status = 403, description = "Needs problems.act on everything it is for", body = super::ErrorBody),
+        (status = 422, description = "Fields need attention", body = super::ErrorBody),
+    )
+)]
+pub async fn create_series(
+    State(state): State<AppState>,
+    caller: Caller,
+    ApiJson(body): ApiJson<SeriesRequest>,
+) -> Result<(StatusCode, Json<SeriesView>), ApiError> {
+    caller.require(Permission::ProblemsAct)?;
+    let s = service(&state, &caller)
+        .create_series(&body, &caller.actor(), &caller.origin())
+        .await
+        .map_err(failed)?;
+    Ok((StatusCode::CREATED, Json(s)))
+}
+
+/// Changes a recurring downtime from its next time on. One that goes on now
+/// stays as it is (change that one itself), skipped days stay skipped, and
+/// changes made to single ones that have not begun are lost.
+#[utoipa::path(
+    put, path = "/api/v2/downtimes/series/{id}", tag = "downtimes",
+    params(("id" = i64, Path, description = "Recurring downtime id")),
+    request_body = SeriesRequest,
+    responses(
+        (status = 200, description = "The recurring downtime", body = SeriesView),
+        (status = 403, description = "Needs problems.act on everything it is for", body = super::ErrorBody),
+        (status = 404, description = "No such recurring downtime", body = super::ErrorBody),
+        (status = 409, description = "It has ended", body = super::ErrorBody),
+        (status = 422, description = "Fields need attention", body = super::ErrorBody),
+    )
+)]
+pub async fn update_series(
+    State(state): State<AppState>,
+    caller: Caller,
+    Path(id): Path<i64>,
+    ApiJson(body): ApiJson<SeriesRequest>,
+) -> Result<Json<SeriesView>, ApiError> {
+    caller.require(Permission::ProblemsAct)?;
+    service(&state, &caller)
+        .update_series(id, &body, &caller.actor(), &caller.origin())
+        .await
+        .map(Json)
+        .map_err(failed)
+}
+
+/// Ends a recurring downtime: it does not come back. One that goes on now
+/// stays until its end, or until it is ended by itself.
+#[utoipa::path(
+    post, path = "/api/v2/downtimes/series/{id}/end", tag = "downtimes",
+    params(("id" = i64, Path, description = "Recurring downtime id")),
+    responses(
+        (status = 200, description = "The recurring downtime", body = SeriesView),
+        (status = 403, description = "Needs problems.act on everything it is for", body = super::ErrorBody),
+        (status = 404, description = "No such recurring downtime", body = super::ErrorBody),
+        (status = 409, description = "It has ended", body = super::ErrorBody),
+    )
+)]
+pub async fn end_series(
+    State(state): State<AppState>,
+    caller: Caller,
+    Path(id): Path<i64>,
+) -> Result<Json<SeriesView>, ApiError> {
+    caller.require(Permission::ProblemsAct)?;
+    service(&state, &caller)
+        .end_series(id, &caller.actor(), &caller.origin())
+        .await
+        .map(Json)
+        .map_err(failed)
+}
+
+/// Whether a day of a recurring downtime is skipped.
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct SkipRequest {
+    /// `true`: not on this day; `false`: on this day after all.
+    pub skipped: bool,
+}
+
+/// Skips one day of a recurring downtime, or takes that back.
+#[utoipa::path(
+    put, path = "/api/v2/downtimes/series/{id}/days/{day}", tag = "downtimes",
+    params(("id" = i64, Path, description = "Recurring downtime id"),
+           ("day" = String, Path, description = "The day it begins, `YYYY-MM-DD`, in its time zone")),
+    request_body = SkipRequest,
+    responses(
+        (status = 200, description = "The recurring downtime", body = SeriesView),
+        (status = 403, description = "Needs problems.act on everything it is for", body = super::ErrorBody),
+        (status = 404, description = "No such recurring downtime", body = super::ErrorBody),
+        (status = 409, description = "It has ended", body = super::ErrorBody),
+        (status = 422, description = "Not a day it comes back on, or it has begun", body = super::ErrorBody),
+    )
+)]
+pub async fn skip_day(
+    State(state): State<AppState>,
+    caller: Caller,
+    Path((id, day)): Path<(i64, String)>,
+    ApiJson(body): ApiJson<SkipRequest>,
+) -> Result<Json<SeriesView>, ApiError> {
+    caller.require(Permission::ProblemsAct)?;
+    service(&state, &caller)
+        .skip_day(id, &day, body.skipped, &caller.actor(), &caller.origin())
+        .await
+        .map(Json)
+        .map_err(failed)
+}
+
+/// Which part of the calendar.
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct CalendarParams {
+    /// From (RFC 3339).
+    pub from: String,
+    /// To, at most 100 days later.
+    pub to: String,
+}
+
+/// Downtimes between two moments, past and to come, with every time that
+/// recurring ones come back.
+#[utoipa::path(
+    get, path = "/api/v2/downtimes/calendar", tag = "downtimes",
+    params(CalendarParams),
+    responses(
+        (status = 200, description = "Downtimes by when they begin", body = Calendar),
+        (status = 400, description = "A parameter is wrong", body = super::ErrorBody),
+        (status = 422, description = "Too long, or the wrong way round", body = super::ErrorBody),
+    )
+)]
+pub async fn calendar(
+    State(state): State<AppState>,
+    caller: Caller,
+    params: Result<Query<CalendarParams>, QueryRejection>,
+) -> Result<Json<Calendar>, ApiError> {
+    let Query(p) = params.map_err(|e| ApiError::BadRequest(e.body_text()))?;
+    let (Some(from), Some(to)) = (parse_time(&p.from), parse_time(&p.to)) else {
+        return Err(ApiError::BadRequest(
+            "from and to must be times such as 2027-01-01T00:00:00Z.".to_owned(),
+        ));
+    };
+    service(&state, &caller)
+        .calendar(from, to)
+        .await
+        .map(Json)
+        .map_err(failed)
+}
+
+/// How far back to sum up.
+#[derive(Debug, Default, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+#[serde(default)]
+pub struct SummaryParams {
+    /// Days, 1 to 366 (default 30).
+    pub days: Option<i64>,
+}
+
+/// How many downtimes there were lately, and what they held back.
+#[utoipa::path(
+    get, path = "/api/v2/downtimes/summary", tag = "downtimes",
+    params(SummaryParams),
+    responses(
+        (status = 200, description = "Counts", body = DowntimeSummary),
+        (status = 400, description = "A parameter is wrong", body = super::ErrorBody),
+    )
+)]
+pub async fn summary(
+    State(state): State<AppState>,
+    caller: Caller,
+    params: Result<Query<SummaryParams>, QueryRejection>,
+) -> Result<Json<DowntimeSummary>, ApiError> {
+    let Query(p) = params.map_err(|e| ApiError::BadRequest(e.body_text()))?;
+    let days = p.days.unwrap_or(30);
+    if !(1..=366).contains(&days) {
+        return Err(ApiError::BadRequest("days must be 1 to 366.".to_owned()));
+    }
+    service(&state, &caller)
+        .summary(days)
         .await
         .map(Json)
         .map_err(failed)
