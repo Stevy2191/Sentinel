@@ -103,8 +103,10 @@ export function SearchDialog({ onClose }: { onClose: () => void }) {
           if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
             e.preventDefault()
             const hit = hits[now]
-            // Not on an answer to what was typed before.
-            if (hit && !busy) go(hit)
+            // Not on an answer to what was typed before, or one that may still
+            // move. Hosts come first, so they need not wait for services.
+            const waiting = hit?.group === 'Hosts' ? query !== asked || hosts.isFetching : busy
+            if (hit && !waiting) go(hit)
           }
           if (e.key === 'Escape') {
             // The browser would only empty the box.
