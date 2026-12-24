@@ -63,7 +63,7 @@ is earlier than the start is on the next day.
 - Nobody is told about a new problem.
 - [Problems](problems.md) lists it with "In downtime until", but the counts in
   the top bar and the menu leave it out, and the [Overview](overview.md) stays
-  green. Hosts still shows the host as down.
+  green. Hosts and Services still show it as down, marked **Planned**.
 - A problem that opened in downtime is marked. It does not count against
   availability in reports.
 

@@ -102,6 +102,9 @@ each series together (`ahead` in `downtime/series.ts`). Recently fixed is
 without what began in downtime; `fix` is the newest comment with
 `fixed: true`. Both take `folder_id`, as everything on the page does.
 
+The chart (`overview::trend`) takes the time in downtime out of each problem,
+its own or its cause's (`root_id`), and counts it in a step when some is left.
+
 The totals count every host and service once, so the parts add up. `downtime`
 wins over the check's own state; `affected` is a check that is not well while
 its cause (`cause_of`) is in downtime. Hosts with `check_mode = 'none'` are `ok`

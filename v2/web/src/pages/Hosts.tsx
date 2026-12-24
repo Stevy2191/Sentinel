@@ -15,6 +15,7 @@ import { TagFilter } from '../list/TagFilter'
 import { LIVE } from '../live/live'
 import { HoverGraph } from '../status/HoverGraph'
 import { ServiceCounts } from '../status/ServiceCounts'
+import { PlannedMark } from '../downtime/PlannedMark'
 import { StateBadge } from '../status/StateBadge'
 import type { HostStatus, PageOf } from '../status/types'
 import { sourceOf } from '../tags/host-tags'
@@ -37,7 +38,19 @@ const STATES = [
 ]
 
 const COLUMNS: DataColumn<HostStatus>[] = [
-  { key: 'state', header: 'State', sortable: true, fixed: true, className: 'w-32', render: (h) => <StateBadge of="host" state={h.state} soft={h.soft} services={h.services} /> },
+  {
+    key: 'state',
+    header: 'State',
+    sortable: true,
+    fixed: true,
+    className: 'w-52',
+    render: (h) => (
+      <span className="flex flex-wrap items-center gap-1.5">
+        <StateBadge of="host" state={h.state} soft={h.soft} services={h.services} />
+        {h.in_downtime && <PlannedMark host={h.id} />}
+      </span>
+    ),
+  },
   {
     key: 'name',
     header: 'Host',

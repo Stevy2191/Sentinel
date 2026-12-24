@@ -7,6 +7,7 @@ import { usePageTitle } from '../app/page-title'
 import { can, useMe } from '../auth/session'
 import { serviceTarget } from '../downtime/downtime'
 import { DowntimeForm } from '../downtime/DowntimeForm'
+import { PlannedMark } from '../downtime/PlannedMark'
 import { ErrorState } from '../feedback/ErrorState'
 import { FormError } from '../feedback/FormError'
 import { Loading } from '../feedback/Loading'
@@ -81,6 +82,7 @@ function Detail({ service, host }: { service: Service; host: Host }) {
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
         {status && <StateBadge of="service" state={status.state} soft={status.soft} />}
         <h1 className="break-all text-2xl font-semibold">{service.name}</h1>
+        {status?.in_downtime && <PlannedMark host={host.id} />}
         <p className="text-sm text-muted">
           on{' '}
           <Link to={`/hosts/${host.id}`} className="text-brand hover:underline">

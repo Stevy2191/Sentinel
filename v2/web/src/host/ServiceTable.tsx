@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Link } from 'react-router'
 import { can, useMe } from '../auth/session'
+import { PlannedMark } from '../downtime/PlannedMark'
 import { ErrorState } from '../feedback/ErrorState'
 import { DeleteServiceDialog } from '../service/DeleteServiceDialog'
 import { useService } from '../service/service'
@@ -44,7 +45,10 @@ export function ServiceTable({ services, times }: ServiceTableProps) {
           {services.map((s) => (
             <tr key={s.id} className="border-b border-line/60 last:border-0">
               <td className="py-2.5 pr-3 align-top">
-                <StateBadge of="service" state={s.state} soft={s.soft} />
+                <span className="flex flex-wrap items-center gap-1.5">
+                  <StateBadge of="service" state={s.state} soft={s.soft} />
+                  {s.in_downtime && <PlannedMark host={s.host.id} />}
+                </span>
               </td>
               <td className="py-2.5 pr-3 align-top">
                 <HoverGraph of={{ service: s.id }}>
