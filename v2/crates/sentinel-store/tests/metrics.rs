@@ -205,6 +205,7 @@ const NO_RETENTION: &[(&str, &str)] = &[
     ("downtimes", "as big as what people plan"),
     ("downtime_targets", "as big as what people plan"),
     ("downtime_series", "configuration"),
+    ("nagios_links", "at most one per host and service"),
     ("downtime_series_targets", "configuration"),
     ("downtime_hosts", "one per downtime and host; reports need them"),
     ("host_parents", "configuration"),

@@ -9,6 +9,7 @@
     ["problems", "how-to"],
     ["problem-page", "how-to"],
     ["add-a-device", "how-to"],
+    ["moving-from-nagios", "how-to"],
     ["hosts", "how-to"],
     ["host-page", "how-to"],
     ["services", "how-to"],

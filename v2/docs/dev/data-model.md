@@ -84,6 +84,7 @@ every host.
 | `downtimes`, `downtime_targets` | Planned downtime and what people picked for it ([downtime.md](downtime.md)) | Targets have no foreign key: history survives a deletion |
 | `downtime_hosts` | What that comes down to, per host or service, with the times it held | Ask through `downtime_at(host, service, time)` |
 | `downtime_series`, `downtime_series_targets` | Downtime that comes back: the pattern and what it is for | Makes `downtimes` rows a week ahead |
+| `nagios_links` | Which host or service each name in Nagios became | Filled by the import; goes with its host or service |
 | `alert_actions` | Which problems people hear of, in which steps ([alerts.md](alerts.md)) | Conditions and steps are JSON with a `kind` |
 | `alert_escalations`, `alert_steps` | How far each action got with a problem | Due steps wait while `alert_pause(problem, time)` gives a reason |
 | `alert_templates` | Texts administrators changed ([alerts.md](alerts.md#what-a-message-says)) | Standard texts are in the code |

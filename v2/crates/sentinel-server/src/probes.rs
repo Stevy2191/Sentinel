@@ -508,7 +508,7 @@ impl Probe for Tcp {
 
 /// Header names that carry secrets. They are refused in plain settings so
 /// a password or token never sits unsealed in `services.params`.
-fn secret_header(name: &str) -> bool {
+pub(crate) fn secret_header(name: &str) -> bool {
     let n = name.to_ascii_lowercase();
     matches!(n.as_str(), "authorization" | "proxy-authorization" | "cookie")
         || [
