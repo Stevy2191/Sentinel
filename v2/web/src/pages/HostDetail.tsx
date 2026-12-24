@@ -5,6 +5,8 @@ import { api } from '../api/client'
 import { useCrumb } from '../app/crumb'
 import { usePageTitle } from '../app/page-title'
 import { can, useMe } from '../auth/session'
+import { hostTarget } from '../downtime/downtime'
+import { DowntimeForm } from '../downtime/DowntimeForm'
 import { ErrorState } from '../feedback/ErrorState'
 import { Loading } from '../feedback/Loading'
 import { reachBy, useHost, useHostServices, useHostStatus, useProblems, type Host } from '../host/host'
@@ -21,7 +23,7 @@ import { Button, Popover, Tabs, buttonClass, useToast } from '../ui'
 
 const TABS = ['overview', 'services', 'triggers', 'history', 'settings'] as const
 type Tab = (typeof TABS)[number]
-type Dialog = 'edit' | 'clone' | 'delete' | 'paused' | 'disabled' | 'service'
+type Dialog = 'downtime' | 'edit' | 'clone' | 'delete' | 'paused' | 'disabled' | 'service'
 
 export function HostDetail() {
   const { id = '' } = useParams()
@@ -43,7 +45,9 @@ export function HostDetail() {
 function Detail({ host }: { host: Host }) {
   const [params, setParams] = useSearchParams()
   const [dialog, setDialog] = useState<Dialog | null>(null)
-  const mayEdit = can(useMe(), 'inventory.edit')
+  const me = useMe()
+  const mayEdit = can(me, 'inventory.edit')
+  const mayAct = can(me, 'problems.act')
   const status = useHostStatus(host.id).data
   const services = useHostServices(host.id)
   const problems = useProblems(host.id)
@@ -58,7 +62,11 @@ function Detail({ host }: { host: Host }) {
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
         {status && <StateBadge of="host" state={status.state} soft={status.soft} services={status.services} />}
         <h1 className="break-all text-2xl font-semibold">{host.name}</h1>
-        {status?.in_downtime && <Chip kind="brand">In downtime</Chip>}
+        {status?.in_downtime && (
+          <Link to={`/downtimes?host_id=${host.id}`} title="Show the downtime">
+            <Chip kind="brand">In downtime</Chip>
+          </Link>
+        )}
         {status?.alerts === false && <Chip kind="plain">Alerts off</Chip>}
         <p className="text-sm text-muted">
           {target &&
@@ -81,13 +89,16 @@ function Detail({ host }: { host: Host }) {
             </>
           )}
         </p>
-        {mayEdit && (
-          <div className="ml-auto flex gap-2">
-            {host.state !== 'enabled' && <TurnOn host={host} />}
-            <Button onClick={() => setDialog('edit')}>Edit</Button>
-            <HostMenu host={host} alerts={status?.alerts} onPick={setDialog} />
-          </div>
-        )}
+        <div className="ml-auto flex gap-2">
+          {mayEdit && host.state !== 'enabled' && <TurnOn host={host} />}
+          {mayAct && !status?.is_sentinel && <Button onClick={() => setDialog('downtime')}>Plan downtime</Button>}
+          {mayEdit && (
+            <>
+              <Button onClick={() => setDialog('edit')}>Edit</Button>
+              <HostMenu host={host} alerts={status?.alerts} onPick={setDialog} />
+            </>
+          )}
+        </div>
       </div>
       {host.state !== 'enabled' && (
         <p className="rounded-xl border border-line bg-surface px-5 py-3 text-sm">
@@ -118,6 +129,7 @@ function Detail({ host }: { host: Host }) {
         {tab === 'settings' && <SettingsTab host={host} onEdit={() => setDialog('edit')} />}
       </Tabs>
       {dialog === 'service' && <ServiceDialog host={host.id} onClose={close} />}
+      {dialog === 'downtime' && <DowntimeForm targets={[hostTarget(host)]} onClose={close} />}
       {dialog === 'edit' && <EditHostDialog host={host} onClose={close} />}
       {dialog === 'clone' && <CloneHostDialog host={host} onClose={close} />}
       {dialog === 'delete' && <DeleteHostDialog host={host} services={list?.length ?? 0} onClose={close} />}

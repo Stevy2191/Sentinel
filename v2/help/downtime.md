@@ -18,6 +18,19 @@ downtime goes on is in it within 15 seconds; one that leaves is out.
 Every downtime has a start, an end and a **reason**, and shows who planned
 it. It can last a year at most.
 
+## Plan one
+
+1. Open **Downtimes** and choose **Schedule downtime**. Or choose **Plan
+   downtime** on a host, a service or a problem: what it applies to is
+   filled in then. For several problems, select them in the list first and
+   open **More**.
+2. Say why, and choose what it applies to.
+3. Set the start and the end, then **Save**. A start that is already past
+   means now.
+
+**Downtimes** lists what goes on now and what comes next; **Show: past** has
+the rest. Choose one to see the hosts it covers, change it or end it.
+
 ## What happens meanwhile
 
 - Checks go on, and states and problems change as usual. Lists show what is

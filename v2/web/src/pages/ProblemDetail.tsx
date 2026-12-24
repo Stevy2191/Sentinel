@@ -5,6 +5,8 @@ import { api } from '../api/client'
 import { useCrumb } from '../app/crumb'
 import { usePageTitle } from '../app/page-title'
 import { can, useMe } from '../auth/session'
+import { problemTargets } from '../downtime/downtime'
+import { DowntimeForm } from '../downtime/DowntimeForm'
 import { ErrorState } from '../feedback/ErrorState'
 import { Loading } from '../feedback/Loading'
 import { hostCheckText, useHost, useHostServices, type Host } from '../host/host'
@@ -48,7 +50,7 @@ export function ProblemDetail() {
 
 function Detail({ problem: p, title }: { problem: Problem; title: string }) {
   const mayAct = can(useMe(), 'problems.act')
-  const [action, setAction] = useState<ProblemAction | null>(null)
+  const [action, setAction] = useState<ProblemAction | 'downtime' | null>(null)
   // Where a graph starts; it must not jump while the page is open.
   const [hours] = useState(() => graphHours(p.opened_at, Date.now()))
   const comment = useRef<HTMLInputElement>(null)
@@ -82,6 +84,7 @@ function Detail({ problem: p, title }: { problem: Problem; title: string }) {
             </>
           )}
           <Button onClick={() => setAction('ticket')}>{p.ticket ? 'Edit ticket' : 'Add ticket'}</Button>
+          {open && <Button onClick={() => setAction('downtime')}>Plan downtime</Button>}
           {open && p.manual_close && <Button onClick={() => setAction('close')}>Close</Button>}
         </div>
       )}
@@ -101,7 +104,8 @@ function Detail({ problem: p, title }: { problem: Problem; title: string }) {
           <OtherProblems problem={p} />
         </div>
       </div>
-      {action && <ActionDialog action={action} ids={[p.id]} problem={p} name={title} onClose={() => setAction(null)} />}
+      {action === 'downtime' && <DowntimeForm targets={problemTargets([p])} onClose={() => setAction(null)} />}
+      {action && action !== 'downtime' && <ActionDialog action={action} ids={[p.id]} problem={p} name={title} onClose={() => setAction(null)} />}
     </div>
   )
 }

@@ -1,15 +1,19 @@
-import { useSyncExternalStore } from 'react'
+import { useCallback, useSyncExternalStore } from 'react'
 
-const query = () => window.matchMedia('(max-width: 767px)')
-
-/** A phone, or a window about as narrow: lists show cards. */
-export function useNarrow(): boolean {
-  return useSyncExternalStore(
-    (changed) => {
-      const q = query()
+function useWindow(media: string): boolean {
+  const watch = useCallback(
+    (changed: () => void) => {
+      const q = window.matchMedia(media)
       q.addEventListener('change', changed)
       return () => q.removeEventListener('change', changed)
     },
-    () => query().matches,
+    [media],
   )
+  return useSyncExternalStore(watch, () => window.matchMedia(media).matches)
 }
+
+/** A phone, or a window about as narrow: lists show cards. */
+export const useNarrow = () => useWindow('(max-width: 767px)')
+
+/** Room for a form beside a list. */
+export const useWide = () => useWindow('(min-width: 1360px)')
