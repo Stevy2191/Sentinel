@@ -160,6 +160,13 @@ pub static REGISTRY: &[SettingDef] = &[
         secret: false,
     },
     SettingDef {
+        key: "look.eye",
+        env: None,
+        kind: Kind::Bool,
+        default: yes,
+        secret: false,
+    },
+    SettingDef {
         key: "smtp.host",
         env: Some("SENTINEL_SMTP_HOST"),
         kind: Kind::Text(253),

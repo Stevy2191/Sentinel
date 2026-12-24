@@ -47,11 +47,13 @@ pub fn routes() -> Router<AppState> {
         .route("/microsoft/groups/{id}", put(change_group).delete(remove_group))
 }
 
-/// Ways to sign in besides a local account.
+/// What the sign-in page needs to know before anyone signs in.
 #[derive(Debug, Serialize, ToSchema)]
 pub struct SignInOptions {
     /// Sign in with Microsoft is set up and on.
     pub microsoft: bool,
+    /// The eye on the sign-in page is alive (`look.eye`).
+    pub eye: bool,
 }
 
 /// What an administrator needs to set it up.
@@ -264,12 +266,15 @@ fn require_admin(caller: &Caller) -> Result<(), ApiError> {
     }
 }
 
-/// Which ways to sign in the sign-in page shows.
+/// Which ways to sign in the sign-in page shows, and whether its eye moves.
 #[utoipa::path(get, path = "/api/v2/auth/options", tag = "auth",
     responses((status = 200, body = SignInOptions)))]
 pub async fn options(State(state): State<AppState>) -> Result<Json<SignInOptions>, ApiError> {
     let microsoft = state.accounts.microsoft().is_on().await.map_err(for_everyone)?;
-    Ok(Json(SignInOptions { microsoft }))
+    Ok(Json(SignInOptions {
+        microsoft,
+        eye: auth::setting(&state, "look.eye").await?,
+    }))
 }
 
 /// What to enter at Microsoft (administrators). The rest are settings,

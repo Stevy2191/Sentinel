@@ -402,7 +402,7 @@ async fn people_come_in_by_their_groups() -> Result<()> {
     let mut b = w.browser();
     assert_eq!(
         b.get("/api/v2/auth/options").await?.body,
-        json!({"microsoft": true})
+        json!({"microsoft": true, "eye": true})
     );
 
     // Nobody gave the group anything yet.
@@ -630,7 +630,7 @@ async fn only_what_microsoft_signed_for_this_browser_counts() -> Result<()> {
     assert_eq!(r.code(), "sign_in_refused");
     assert_eq!(
         b.get("/api/v2/auth/options").await?.body,
-        json!({"microsoft": false})
+        json!({"microsoft": false, "eye": true})
     );
     let r = b
         .send(Method::POST, "/api/v2/auth/microsoft/sign-in", None)

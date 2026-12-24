@@ -69,6 +69,15 @@ good for the second step. An unfinished setup (`GET /setup` says
   `circuit.ts`, the motion is CSS only (`circuit.css`, no timers), and it
   stands still under `prefers-reduced-motion`. First-run setup keeps a plain
   background.
+- `WatchingEye` is the logo above that card, with burning fire and an eye
+  that follows the orbs: its 16 s round in `watching-eye.css` is timed to
+  `SIGNALS`, so change them together. The fire is a strip of 30 pictures, not
+  a live SVG filter, which would cost phones far more. After a logo change,
+  redraw the three `public/eye-*.webp` with `node scripts/watching-eye.mjs`.
+  What it does when people type, sign in, poke it or stay away is in
+  `eye-moods.ts` (the setting `look.eye`, apart from Jokes, turns the whole eye off; `GET /auth/options` tells). It never
+  reads a password, looks the same for every refused sign-in, and nothing
+  waits for it.
 - Tokens in emailed links are after the `#`, so they never reach a server
   log; `useLinkToken` reads one and removes it from the address.
 - The QR code is drawn in the page (`uqr`, SVG): the secret never leaves it.

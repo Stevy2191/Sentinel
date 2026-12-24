@@ -1,13 +1,15 @@
 import { useState, type FormEvent } from 'react'
-import { useMutation, useQuery } from '@tanstack/react-query'
+import { useMutation } from '@tanstack/react-query'
 import { Link, useLocation, useSearchParams } from 'react-router'
 import { ApiError, api } from '../api/client'
 import type { SecondSteps } from '../api/types'
 import { AuthLayout } from '../auth/AuthLayout'
+import { tellEye } from '../auth/eye-moods'
 import { goToMicrosoft, type SignInAnswer } from '../auth/microsoft'
 import { RecoveryCodes } from '../auth/RecoveryCodes'
 import { SecondStepForm } from '../auth/SecondStepForm'
 import { SecondStepSetup } from '../auth/SecondStepSetup'
+import { useSignInOptions } from '../auth/use-sign-in-options'
 import { useSignedIn } from '../auth/use-signed-in'
 import { checkPasskey, passkeysSupported } from '../auth/webauthn'
 import { FormError } from '../feedback/FormError'
@@ -57,11 +59,14 @@ function Password({ notice, next, onNext, onDone }: { notice: string | null; nex
   const signIn = useMutation({
     mutationFn: () => api<SignInAnswer>('POST', '/auth/sign-in', { username: username.trim(), password }),
     onSuccess: onNext,
-    onError: () => setPassword(''),
+    onError: (e) => {
+      setPassword('')
+      tellEye(e)
+    },
   })
   const passkey = useMutation({ mutationFn: () => checkPasskey('/auth/passkey/sign-in'), onSuccess: onDone })
 
-  const options = useQuery({ queryKey: ['sign-in-options'], queryFn: ({ signal }) => api<{ microsoft: boolean }>('GET', '/auth/options', undefined, signal), retry: false })
+  const options = useSignInOptions()
   const microsoft = useMutation({ mutationFn: () => goToMicrosoft('sign-in', next) })
 
   const submit = (e: FormEvent) => {
@@ -98,7 +103,7 @@ function Password({ notice, next, onNext, onDone }: { notice: string | null; nex
             Sign in with a passkey
           </Button>
         )}
-        {options.data?.microsoft && (
+        {options?.microsoft && (
           <>
             <div className="flex items-center gap-3 text-sm text-muted">
               <span className="h-px flex-1 bg-line" />
@@ -136,6 +141,7 @@ function SecondStep({ steps, onDone, onRestart }: { steps: SecondSteps; onDone: 
         steps={steps}
         onDone={onDone}
         onError={(e) => {
+          tellEye(e)
           // The wait for the second step ends after 10 minutes, or after too
           // many wrong codes: then it starts over with the password.
           if (e instanceof ApiError && e.status === 401 && e.code === 'unauthorized') onRestart('That took too long. Sign in again.')
