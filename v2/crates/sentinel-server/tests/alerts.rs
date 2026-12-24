@@ -723,3 +723,32 @@ async fn failed_messages_are_tried_again() -> Result<()> {
     assert!(sent[0].body.contains("Host: core-sw-01"), "{}", sent[0].body);
     Ok(w.db.drop_db().await?)
 }
+
+#[tokio::test]
+async fn a_deleted_host_ends_its_alerts() -> Result<()> {
+    let Some(db) = TestDb::migrated().await? else {
+        return Ok(());
+    };
+    let mut w = World::new(db).await?;
+    let core = w.host("core-sw-01", 1).await?;
+    w.result(core, HostState::Down).await?;
+    assert_eq!(w.later(5).await?.len(), 1);
+    let id = w.problem().await?;
+    w.c.ok("DELETE", &format!("/api/v2/hosts/{core}"), None).await?;
+    assert_eq!(
+        w.later(5).await?,
+        ["noc@example.org: [Sentinel] Resolved: core-sw-01 is down"]
+    );
+    assert_eq!(w.later(120 * MIN).await?, NOBODY);
+    // Who was told is still there.
+    let e =
+        w.c.ok("GET", &format!("/api/v2/problems/{id}/events"), None)
+            .await?;
+    let told = e
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|x| x["kind"] == "alert");
+    assert_eq!(told.count(), 2, "{e}");
+    Ok(w.db.drop_db().await?)
+}

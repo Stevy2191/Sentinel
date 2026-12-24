@@ -99,7 +99,7 @@ Statuses: `todo`, `in progress (PR #n)`, `done`, `dropped (reason)`.
 | B2 | Acknowledge and unacknowledge with a comment: sticky (until OK) or until the next state change, optional "stop escalation", who and when; comments on problems, hosts and services | B1 | done |
 | B3 | Manual close (only where the trigger allows it), change severity with a reason, suppress until a time, ticket number with link | B1 | done |
 | B4 | Problems API: list with filters (state, severity, site, folder, tag, host group, acked, in downtime, text) and paging, live updates, bulk acknowledge, comment and close, durations (time to acknowledge and to resolve) | B2, B3 | done |
-| B5 | Keep a host's outage history after the host is deleted (owner's choice, 2026-12-23): problems, their timeline and who was told stay, under the host's and service's old names; open problems close with a note; deleted hosts stay out of live lists and counts; a new host with the same name starts fresh; people limited to sites still see only theirs; the delete dialog says so | B4 | todo |
+| B5 | Keep a host's outage history after the host is deleted (owner's choice, 2026-12-23): problems, their timeline and who was told stay, under the host's and service's old names; open problems close with a note; deleted hosts stay out of live lists and counts; a new host with the same name starts fresh; people limited to sites still see only theirs; the delete dialog says so | B4 | done |
 
 ### C. Downtime and dependencies
 
@@ -261,3 +261,6 @@ Settled on 2026-12-23.
   escapes it itself, so D2 must not escape; links go in `Message.links`.
   `Outbound` is the only way out for new integrations (no redirects, 10 s,
   64 KiB, secrets hidden from the log).
+- **B5:** migration 0036, `docs/dev/problems.md`. Reports about the past must
+  join `problem_hosts`, not `hosts`. Uptime needs the host itself, so it is
+  only there for hosts that still exist.

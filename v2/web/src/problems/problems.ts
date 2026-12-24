@@ -10,6 +10,8 @@ import type { PageOf, SiteRef } from '../status/types'
 export interface Problem {
   id: number
   host: { id: number; name: string }
+  /** The host is gone; its problems are kept under its old name. */
+  host_deleted: boolean
   site: SiteRef | null
   /** Empty for the host itself. */
   service: string
@@ -142,6 +144,15 @@ export interface ProblemEvent {
 
 const word = (severity: unknown) => SEVERITIES.find((s) => s.value === severity)?.label ?? String(severity)
 
+/** Who was told, by which action, and how often so far. */
+function alertTitle(d: Record<string, unknown>): string {
+  const people = (Array.isArray(d.people) ? d.people : []) as Array<{ name: string; channels: string[] }>
+  if (people.length === 0) return `Nobody was told by ${String(d.action)}`
+  const who = people.map((p) => `${p.name} (${p.channels.join(', ')})`).join(', ')
+  if (d.recovery) return `Told that it is over: ${who}`
+  return `${String(d.action)} told ${who}${Number(d.times) > 1 ? `, ${Number(d.times)} times` : ''}`
+}
+
 /** What happened, in a few words; `text` is what the check or person said. */
 export function eventTitle(e: ProblemEvent): string {
   const by = e.by ? ` by ${e.by}` : ''
@@ -168,6 +179,10 @@ export function eventTitle(e: ProblemEvent): string {
       return 'What caused it is over'
     case 'ticket':
       return e.detail.ticket ? `Ticket ${String(e.detail.ticket)}${by}` : `Ticket removed${by}`
+    case 'alert':
+      return alertTitle(e.detail)
+    case 'alert_failed':
+      return `${String(e.detail.channel)} to ${String(e.detail.person)} could not be delivered`
     default:
       return `${e.kind.charAt(0).toUpperCase()}${e.kind.slice(1).replaceAll('_', ' ')}${by}`
   }

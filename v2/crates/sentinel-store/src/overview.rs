@@ -79,7 +79,7 @@ pub async fn trend(
     let sql = format!(
         "WITH {PLACES}, found AS (
             SELECT p.opened_at, p.closed_at, p.shown_severity
-            FROM problems p JOIN hosts h ON h.id = p.host_id
+            FROM problems p JOIN problem_hosts h ON h.id = p.host_id
             WHERE {IN_REACH}
               AND (p.closed_at IS NULL OR p.closed_at > now() - make_interval(hours => $3))
         )

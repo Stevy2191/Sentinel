@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT p.id, p.host_id, h.name AS host, h.folder_id, p.service, p.trigger,\n                  p.closed_at IS NULL AS \"open!\", p.acked_at IS NOT NULL AS \"acked!\",\n                  p.shown_severity AS severity,\n                  coalesce(p.suppressed_until > now(), false) AS \"suppressed!\",\n                  t.id AS \"trigger_id?\", coalesce(t.manual_close, false) AS \"manual_close!\"\n           FROM problems p\n           JOIN hosts h ON h.id = p.host_id\n           LEFT JOIN triggers t ON p.trigger <> '' AND t.host_id = p.host_id AND t.name = p.trigger\n           WHERE p.id = ANY($1) ORDER BY p.id FOR UPDATE OF p",
+  "query": "SELECT p.id, p.host_id, h.name AS \"host!\", h.folder_id AS \"folder_id!\", p.service, p.trigger,\n                  p.closed_at IS NULL AS \"open!\", p.acked_at IS NOT NULL AS \"acked!\",\n                  p.shown_severity AS severity,\n                  coalesce(p.suppressed_until > now(), false) AS \"suppressed!\",\n                  t.id AS \"trigger_id?\", coalesce(t.manual_close, false) AS \"manual_close!\"\n           FROM problems p\n           JOIN problem_hosts h ON h.id = p.host_id\n           LEFT JOIN triggers t ON p.trigger <> '' AND t.host_id = p.host_id AND t.name = p.trigger\n           WHERE p.id = ANY($1) ORDER BY p.id FOR UPDATE OF p",
   "describe": {
     "columns": [
       {
@@ -27,22 +27,22 @@
       },
       {
         "ordinal": 2,
-        "name": "host",
+        "name": "host!",
         "type_info": "Text",
         "origin": {
           "Table": {
-            "table": "hosts",
+            "table": "problem_hosts",
             "name": "name"
           }
         }
       },
       {
         "ordinal": 3,
-        "name": "folder_id",
+        "name": "folder_id!",
         "type_info": "Int8",
         "origin": {
           "Table": {
-            "table": "hosts",
+            "table": "problem_hosts",
             "name": "folder_id"
           }
         }
@@ -124,8 +124,8 @@
     "nullable": [
       false,
       false,
-      false,
-      false,
+      true,
+      true,
       false,
       false,
       null,
@@ -136,5 +136,5 @@
       null
     ]
   },
-  "hash": "6b059c195f548d6b926fbeae4859a0f0d584979745ab324ef2e8a41095d9ee75"
+  "hash": "0f96eb080c793224e21118edab6b012987705bf03564f7cd3418e0c88df61dd8"
 }

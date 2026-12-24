@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT p.id, p.host_id, h.name AS host, h.folder_id,\n                  (WITH RECURSIVE up AS (\n                       SELECT f.parent_id, f.name, 1 AS n FROM folders f WHERE f.id = h.folder_id\n                       UNION ALL\n                       SELECT f.parent_id, f.name, up.n + 1 FROM up JOIN folders f ON f.id = up.parent_id\n                   ) SELECT coalesce(string_agg(name, ' / ' ORDER BY n DESC) FILTER (WHERE parent_id IS NOT NULL), '')\n                     FROM up) AS \"place!\",\n                  p.service, p.trigger, p.shown_severity AS severity, p.output,\n                  extract(epoch FROM p.opened_at)::BIGINT AS \"opened_at!\",\n                  extract(epoch FROM p.closed_at)::BIGINT AS closed_at, p.close_note,\n                  extract(epoch FROM p.alert_from)::BIGINT AS alert_from,\n                  alert_pause(p, to_timestamp($2::BIGINT)) AS pause,\n                  CASE WHEN p.closed_at IS NULL AND p.service = '' AND p.trigger = ''\n                       THEN (SELECT count(*) FROM hosts_cut_off_by(p.host_id)) ELSE 0 END AS \"hosts_cut_off!\"\n           FROM problems p JOIN hosts h ON h.id = p.host_id\n           WHERE p.id = $1 FOR NO KEY UPDATE OF p SKIP LOCKED",
+  "query": "SELECT p.id, p.host_id, h.name AS \"host!\", h.folder_id AS \"folder_id!\",\n                  (WITH RECURSIVE up AS (\n                       SELECT f.parent_id, f.name, 1 AS n FROM folders f WHERE f.id = h.folder_id\n                       UNION ALL\n                       SELECT f.parent_id, f.name, up.n + 1 FROM up JOIN folders f ON f.id = up.parent_id\n                   ) SELECT coalesce(string_agg(name, ' / ' ORDER BY n DESC) FILTER (WHERE parent_id IS NOT NULL), '')\n                     FROM up) AS \"place!\",\n                  p.service, p.trigger, p.shown_severity AS severity, p.output,\n                  extract(epoch FROM p.opened_at)::BIGINT AS \"opened_at!\",\n                  extract(epoch FROM p.closed_at)::BIGINT AS closed_at, p.close_note,\n                  extract(epoch FROM p.alert_from)::BIGINT AS alert_from,\n                  alert_pause(p, to_timestamp($2::BIGINT)) AS pause,\n                  CASE WHEN p.closed_at IS NULL AND p.service = '' AND p.trigger = ''\n                       THEN (SELECT count(*) FROM hosts_cut_off_by(p.host_id)) ELSE 0 END AS \"hosts_cut_off!\"\n           FROM problems p JOIN problem_hosts h ON h.id = p.host_id\n           WHERE p.id = $1 FOR NO KEY UPDATE OF p SKIP LOCKED",
   "describe": {
     "columns": [
       {
@@ -27,22 +27,22 @@
       },
       {
         "ordinal": 2,
-        "name": "host",
+        "name": "host!",
         "type_info": "Text",
         "origin": {
           "Table": {
-            "table": "hosts",
+            "table": "problem_hosts",
             "name": "name"
           }
         }
       },
       {
         "ordinal": 3,
-        "name": "folder_id",
+        "name": "folder_id!",
         "type_info": "Int8",
         "origin": {
           "Table": {
-            "table": "hosts",
+            "table": "problem_hosts",
             "name": "folder_id"
           }
         }
@@ -148,8 +148,8 @@
     "nullable": [
       false,
       false,
-      false,
-      false,
+      true,
+      true,
       null,
       false,
       false,
@@ -163,5 +163,5 @@
       null
     ]
   },
-  "hash": "659f1e1cf986a62de6e364d568b7e695cd61fb41e37efcf4389dabfd0fcefb8b"
+  "hash": "a56fad234eefa581a4b09c1af85a840722bfba445aa63b27877774c7849fd104"
 }

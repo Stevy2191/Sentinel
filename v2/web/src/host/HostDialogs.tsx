@@ -164,7 +164,7 @@ export function DeleteHostDialog({ host, services, onClose }: DialogProps & { se
     >
       <div className="space-y-3 text-sm">
         <p>
-          This also deletes {services === 0 ? 'its' : services === 1 ? 'its service, and the' : `its ${services} services, and their`} graphs, problems and history. It cannot be undone.
+          This also deletes {services === 0 ? 'its' : services === 1 ? 'its service, and the' : `its ${services} services, and their`} graphs and settings. It cannot be undone. Past problems are kept under its name.
         </p>
         <p className="text-muted">To stop checking it for a while, pause or disable it instead.</p>
         <FormError error={remove.error} />

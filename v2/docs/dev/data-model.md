@@ -102,6 +102,7 @@ every host.
 | --- | --- | --- |
 | `saved_views` | A person's saved list filters | `query` is the page's query string; at most 50 per page |
 | `alert_channels`, `user_media` | How each person is reached, for what and when ([alerts.md](alerts.md)) | Everyone starts with email to their account's address (a database trigger) |
+| `deleted_hosts`, view `problem_hosts` | Name and folder of deleted hosts that had problems ([problems.md](problems.md#deleted-hosts)) | Kept as long as the problems |
 | `user_groups`, `user_group_members` | People that alerts go to together ([time-periods-and-groups.md](time-periods-and-groups.md)) | They give no access |
 | `users` | Accounts | Raising `token_version` ends all of a user's sessions. There is no `is_admin`: an administrator has role 1. `preferences` is JSON checked by `accounts/preferences.rs`; only the web UI reads it |
 | `password_history` | Last five password hashes | |

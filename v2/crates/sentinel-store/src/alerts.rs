@@ -530,7 +530,7 @@ pub async fn work(conn: &mut PgConnection, now: i64) -> Result<Vec<i64>, StoreEr
 pub async fn lock_problem(conn: &mut PgConnection, id: i64, now: i64) -> Result<Option<Problem>, StoreError> {
     Ok(sqlx::query_as!(
         Problem,
-        r#"SELECT p.id, p.host_id, h.name AS host, h.folder_id,
+        r#"SELECT p.id, p.host_id, h.name AS "host!", h.folder_id AS "folder_id!",
                   (WITH RECURSIVE up AS (
                        SELECT f.parent_id, f.name, 1 AS n FROM folders f WHERE f.id = h.folder_id
                        UNION ALL
@@ -544,7 +544,7 @@ pub async fn lock_problem(conn: &mut PgConnection, id: i64, now: i64) -> Result<
                   alert_pause(p, to_timestamp($2::BIGINT)) AS pause,
                   CASE WHEN p.closed_at IS NULL AND p.service = '' AND p.trigger = ''
                        THEN (SELECT count(*) FROM hosts_cut_off_by(p.host_id)) ELSE 0 END AS "hosts_cut_off!"
-           FROM problems p JOIN hosts h ON h.id = p.host_id
+           FROM problems p JOIN problem_hosts h ON h.id = p.host_id
            WHERE p.id = $1 FOR NO KEY UPDATE OF p SKIP LOCKED"#,
         id,
         now

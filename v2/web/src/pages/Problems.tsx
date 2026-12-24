@@ -16,6 +16,7 @@ import { SavedViews } from '../list/SavedViews'
 import { TagFilter } from '../list/TagFilter'
 import { LIVE } from '../live/live'
 import { ActionDialog } from '../problems/ActionDialog'
+import { HostName } from '../problems/HostName'
 import { causes, PROBLEM_FILTERS, PROBLEM_SORTS, problemQuery, problemTitle, type Problem, type ProblemAction, type ProblemPage } from '../problems/problems'
 import { SeverityBadge } from '../status/SeverityBadge'
 import { Lasted } from '../time/Lasted'
@@ -53,11 +54,7 @@ const COLUMNS: DataColumn<Problem>[] = [
     className: 'min-w-32',
     sortable: true,
     fixed: true,
-    render: (p) => (
-      <Link to={`/hosts/${p.host.id}`} className="break-words font-medium text-brand hover:underline">
-        {p.host.name}
-      </Link>
-    ),
+    render: (p) => <HostName of={p} className="break-words font-medium" />,
   },
   { key: 'site', header: 'Site', render: (p) => p.site?.name ?? '—' },
   { key: 'problem', header: 'Problem', opens: true, fixed: true, className: 'w-full', render: (p) => <What problem={p} /> },

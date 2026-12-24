@@ -17,6 +17,7 @@ import { LIVE } from '../live/live'
 import { ActionDialog } from '../problems/ActionDialog'
 import { useEvents } from '../problems/events'
 import { Facts } from '../problems/Facts'
+import { HostName } from '../problems/HostName'
 import { OtherProblems } from '../problems/OtherProblems'
 import { fullTitle, graphHours, type Problem, type ProblemAction } from '../problems/problems'
 import { Symptoms } from '../problems/Symptoms'
@@ -55,7 +56,7 @@ function Detail({ problem: p, title }: { problem: Problem; title: string }) {
   // Where a graph starts; it must not jump while the page is open.
   const [hours] = useState(() => graphHours(p.opened_at, Date.now()))
   const comment = useRef<HTMLInputElement>(null)
-  const host = useHost(p.host.id).data
+  const host = useHost(p.host.id, !p.host_deleted).data
   const services = useHostServices(p.host.id).data?.items
   const service = useService(p.service_id ?? 0, p.service_id !== null).data
   const open = !p.closed_at
@@ -132,7 +133,7 @@ function WhatHappened({ problem: p, host, service }: { problem: Problem; host: H
   const triggers = useQuery({
     queryKey: ['host', p.host.id, 'triggers'],
     queryFn: ({ signal }) => api<Trigger[]>('GET', `/hosts/${p.host.id}/triggers`, undefined, signal),
-    enabled: p.trigger !== '',
+    enabled: p.trigger !== '' && !p.host_deleted,
     meta: LIVE,
   })
   const trigger = triggers.data?.find((t) => t.id === p.trigger_id)
@@ -144,9 +145,7 @@ function WhatHappened({ problem: p, host, service }: { problem: Problem; host: H
           [
             'Host',
             <>
-              <Link to={`/hosts/${p.host.id}`} className="text-brand hover:underline">
-                {p.host.name}
-              </Link>
+              <HostName of={p} />
               {address && ` (${address})`}
               {p.site && ` at ${p.site.name}`}
             </>,

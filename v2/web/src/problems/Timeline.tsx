@@ -61,6 +61,8 @@ function Event({ event: e }: { event: ProblemEvent }) {
             </>
           )}
         </p>
+        {typeof e.detail.reason === 'string' && <p className="text-muted">{e.detail.reason}</p>}
+        {typeof e.detail.error === 'string' && <p className="break-words text-muted">{e.detail.error}</p>}
         {/* From the device or a person: always plain text. */}
         {e.text && <p className="whitespace-pre-wrap break-words text-muted">{e.text}</p>}
       </div>

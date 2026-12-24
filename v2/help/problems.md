@@ -69,3 +69,11 @@ alone, and Sentinel says why.
 Everyone who can see a host sees its problems. Working on them needs the
 **Work on problems** permission for that host. Everything people do is kept
 with the problem and in the [audit log](audit-log.md).
+
+## Deleted hosts
+
+When a host is deleted, its open problems close with the note "Host
+deleted". Its past problems stay under its old name, marked **(deleted)**,
+with everything that happened and who was told. Set **Show** to closed
+problems to find them. The same people as before can see them. A new host
+with the same name starts fresh.

@@ -559,3 +559,115 @@ async fn the_overview_counts_what_the_caller_sees() -> Result<()> {
     );
     Ok(db.drop_db().await?)
 }
+
+#[tokio::test]
+async fn a_deleted_hosts_problems_stay() -> Result<()> {
+    let Some(db) = TestDb::migrated().await? else {
+        return Ok(());
+    };
+    let mut c = Client::new(&db).await?;
+    let pool = db.store.pool().clone();
+    let site: i64 = sqlx::query_scalar(
+        "INSERT INTO folders (parent_id, name, is_site) VALUES (1, 'Annex', true) RETURNING id",
+    )
+    .fetch_one(&pool)
+    .await?;
+    let closet: i64 =
+        sqlx::query_scalar("INSERT INTO folders (parent_id, name) VALUES ($1, 'Closet') RETURNING id")
+            .bind(site)
+            .fetch_one(&pool)
+            .await?;
+    let sw = host(&mut c, "annex-dist-01", closet).await?;
+    let quiet = host(&mut c, "quiet-01", closet).await?;
+    let down = open(&db, sw, "", "", "high").await?;
+    let ping = open(&db, sw, "Ping", "", "warning").await?;
+    act(
+        &mut c,
+        json!({"ids": [ping], "action": "comment", "note": "Bad patch cable"}),
+    )
+    .await?;
+
+    for id in [sw, quiet] {
+        c.ok("DELETE", &format!("/api/v2/hosts/{id}"), None).await?;
+    }
+    // Nothing is open; the history has the old names, the place and what
+    // people wrote.
+    assert_eq!(ids(&mut c, "state=open").await?, [0_i64; 0]);
+    let mut closed = ids(&mut c, "state=closed&q=annex-dist").await?;
+    closed.sort_unstable();
+    assert_eq!(closed, [down, ping]);
+    let p = c.ok("GET", &format!("/api/v2/problems/{ping}"), None).await?;
+    assert_eq!(
+        (
+            &p["host"]["name"],
+            &p["host_deleted"],
+            &p["service"],
+            &p["site"]["name"],
+            &p["close_note"]
+        ),
+        (
+            &json!("annex-dist-01"),
+            &json!(true),
+            &json!("Ping"),
+            &json!("Annex"),
+            &json!("Host deleted")
+        ),
+        "{p}"
+    );
+    assert_eq!(timeline(&mut c, ping).await?, ["opened", "comment", "closed"]);
+    act(
+        &mut c,
+        json!({"ids": [ping], "action": "comment", "note": "Replaced"}),
+    )
+    .await?;
+
+    // Live figures do not know it; only the past 24 hours do.
+    let o = c.ok("GET", "/api/v2/overview", None).await?;
+    assert_eq!((&o["hosts"], &o["noisiest"]), (&json!({}), &json!([])), "{o}");
+    assert_eq!(
+        o["trend"][23]["problems"],
+        json!({"high": 1, "warning": 1}),
+        "{o}"
+    );
+
+    // A host without problems leaves nothing. A new one of the same name
+    // starts fresh, and nothing new opens for one that is gone.
+    let kept: Vec<i64> = sqlx::query_scalar("SELECT id FROM deleted_hosts")
+        .fetch_all(&pool)
+        .await?;
+    assert_eq!(kept, [sw]);
+    let new = host(&mut c, "annex-dist-01", closet).await?;
+    assert_eq!(
+        ids(&mut c, &format!("state=all&host_id={new}")).await?,
+        [0_i64; 0]
+    );
+    let late = open(&db, sw, "", "", "high").await;
+    assert!(late.is_err_and(|e| {
+        e.downcast_ref::<sentinel_store::StoreError>()
+            .is_some_and(sentinel_store::StoreError::foreign_key_violation)
+    }));
+
+    // Its folder goes too: the people of the folder above still see it, and
+    // others never do.
+    c.ok("DELETE", &format!("/api/v2/hosts/{new}"), None).await?;
+    c.ok("DELETE", &format!("/api/v2/folders/{closet}"), None).await?;
+    sqlx::query("UPDATE user_roles SET role_id = (SELECT id FROM roles WHERE name = 'Viewer')")
+        .execute(&pool)
+        .await?;
+    sqlx::query("INSERT INTO user_scopes (user_id, folder_id) SELECT id, $1 FROM users")
+        .bind(site)
+        .execute(&pool)
+        .await?;
+    assert_eq!(ids(&mut c, "state=closed").await?.len(), 2);
+    let lab: i64 = sqlx::query_scalar("INSERT INTO folders (parent_id, name) VALUES (1, 'Lab') RETURNING id")
+        .fetch_one(&pool)
+        .await?;
+    sqlx::query("UPDATE user_scopes SET folder_id = $1")
+        .bind(lab)
+        .execute(&pool)
+        .await?;
+    assert_eq!(ids(&mut c, "state=closed").await?, [0_i64; 0]);
+    let r = c.send("GET", &format!("/api/v2/problems/{ping}"), None).await?;
+    assert_eq!(r.status, StatusCode::NOT_FOUND);
+    Ok(db.drop_db().await?)
+}
