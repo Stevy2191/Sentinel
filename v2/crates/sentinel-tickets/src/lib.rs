@@ -1,0 +1,73 @@
+//! Ticketing systems Sentinel can open tickets in. Zoho Desk is the first.
+//!
+//! Like `sentinel-notify`, this crate only talks to the other system. Which
+//! problem gets a ticket, when it closes and what happens after a failure is
+//! the server's business. The types here fit any desk; only the module of a
+//! desk knows its API. Developer notes: `v2/docs/dev/ticketing.md`.
+
+pub mod zoho;
+
+pub use sentinel_notify::{Retry, SendError, Severity};
+
+/// A ticket to open. All text is plain text; the desk's module escapes it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NewTicket {
+    /// Subject, one line.
+    pub subject: String,
+    /// What is wrong, one or more lines.
+    pub text: String,
+    /// The problem in Sentinel.
+    pub link: Option<String>,
+    /// Severity of the problem; becomes the ticket's priority.
+    pub severity: Severity,
+    /// Where it goes.
+    pub route: Route,
+}
+
+/// Who gets a ticket.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Route {
+    /// Id of the department or queue.
+    pub department: String,
+    /// Id of the person, if one is chosen.
+    pub assignee: Option<String>,
+}
+
+/// What a ticket's status means, whatever the desk calls it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum State {
+    /// Someone has to do something.
+    Open,
+    /// Waiting.
+    OnHold,
+    /// Done.
+    Closed,
+}
+
+/// A ticket as the desk has it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Ticket {
+    /// Id for the desk's API.
+    pub id: String,
+    /// Number people use.
+    pub number: String,
+    /// The ticket's page, if the desk gave a usable address.
+    pub url: Option<String>,
+    /// Subject.
+    pub subject: String,
+    /// The desk's own word for the status.
+    pub status: String,
+    /// What that status means.
+    pub state: State,
+    /// Id of the person it is assigned to.
+    pub assignee: Option<String>,
+}
+
+/// Something to choose from in the settings: a department or a person.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Choice {
+    /// Id for the desk's API.
+    pub id: String,
+    /// Name to show.
+    pub name: String,
+}

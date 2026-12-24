@@ -3441,6 +3441,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "sentinel-tickets"
+version = "0.1.0"
+dependencies = [
+ "reqwest",
+ "secrecy",
+ "sentinel-notify",
+ "serde",
+ "serde_json",
+ "tokio",
+ "url",
+]
+
+[[package]]
 name = "serde"
 version = "1.0.230"
 source = "registry+https://github.com/rust-lang/crates.io-index"

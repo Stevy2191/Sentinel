@@ -89,6 +89,7 @@ Never run npm as root. Simulator for SNMP work: `deploy/snmpsim` (`SNMPSIM_VERSI
 | `crates/sentinel-server` | Central server (axum) |
 | `crates/sentinel-probes` | Network checks that measure (ICMP, TCP, HTTP, TLS certificates, DNS, domain expiry over RDAP/WHOIS); states are judged in `sentinel-server/src/probes.rs` (see `docs/dev/probes.md`) |
 | `crates/sentinel-notify` | Alert channels: Teams, Webex, ntfy, SMS by email gateway, webhook. Sends one message and says whether to retry; no database (see `docs/dev/alert-channels.md`) |
+| `crates/sentinel-tickets` | Ticketing connectors: Zoho Desk first (see `docs/dev/ticketing.md`) |
 | `crates/sentinel-state` | State engine: states, thresholds, soft/hard, flapping, stale, trigger expressions (pure; see `docs/dev/state-engine.md`, `docs/dev/triggers.md`) |
 | `crates/sentinel-store` | Database: sqlx pool, migration runner, queries (see `docs/dev/database.md`) |
 | `migrations/` | SQL migrations `NNNN_name.sql`; never edit one already on `v2` |

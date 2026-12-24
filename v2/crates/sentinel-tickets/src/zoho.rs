@@ -1,0 +1,781 @@
+//! Zoho Desk, over its REST API with OAuth.
+//!
+//! The administrator makes a "Self Client" in Zoho's API console and pastes
+//! its id, its secret and a one-time code. [`connect`] trades the code for
+//! a refresh token, which stays valid until someone revokes it.
+//! [`ZohoDesk`] gets hour-long access tokens with it as needed.
+
+use std::time::{Duration, Instant};
+
+use reqwest::header::{AUTHORIZATION, HeaderMap, HeaderValue};
+use reqwest::{Method, Url};
+use secrecy::{ExposeSecret, SecretString};
+use sentinel_notify::outbound::{Answer, Call};
+use sentinel_notify::{Invalid, Outbound, Retry, SendError, Severity};
+use serde::Deserialize;
+use serde_json::{Map, Value, json};
+use tokio::sync::Mutex;
+
+use crate::{Choice, NewTicket, State, Ticket};
+
+const NAME: &str = "Zoho Desk";
+/// What the Self Client's code must allow.
+pub const SCOPES: &str = "Desk.tickets.ALL,Desk.search.READ,Desk.basic.READ,Desk.contacts.CREATE";
+
+/// Zoho's own limits.
+const SUBJECT_LIMIT: usize = 255;
+const TEXT_LIMIT: usize = 65_535;
+const COMMENT_LIMIT: usize = 32_000;
+/// Most departments or people listed.
+const PAGE: usize = 200;
+const MAX_PAGES: usize = 10;
+/// Zoho gives out ten access tokens per ten minutes, then none for ten.
+const TOKEN_PAUSE: Duration = Duration::from_secs(600);
+/// Get a new access token this long before the old one ends.
+const TOKEN_MARGIN: Duration = Duration::from_secs(120);
+
+/// Where the organization's Zoho data lives. Accounts and tokens of one
+/// data center don't work in another.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum DataCenter {
+    /// United States.
+    #[default]
+    Us,
+    /// Europe.
+    Eu,
+    /// India.
+    In,
+    /// Australia.
+    Au,
+    /// Canada.
+    Ca,
+    /// Japan.
+    Jp,
+    /// China.
+    Cn,
+    /// Saudi Arabia.
+    Sa,
+    /// Singapore.
+    Sg,
+    /// United Arab Emirates.
+    Ae,
+}
+
+/// The two servers of a data center, without a final slash.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Servers {
+    /// Gives out tokens.
+    pub accounts: String,
+    /// The Desk API.
+    pub desk: String,
+}
+
+impl DataCenter {
+    /// Its servers.
+    pub fn servers(self) -> Servers {
+        let domain = match self {
+            Self::Us => "zoho.com",
+            Self::Eu => "zoho.eu",
+            Self::In => "zoho.in",
+            Self::Au => "zoho.com.au",
+            Self::Ca => "zohocloud.ca",
+            Self::Jp => "zoho.jp",
+            Self::Cn => "zoho.com.cn",
+            Self::Sa => "zoho.sa",
+            Self::Sg => "zoho.sg",
+            Self::Ae => "zoho.ae",
+        };
+        Servers {
+            accounts: format!("https://accounts.{domain}"),
+            desk: format!("https://desk.{domain}"),
+        }
+    }
+}
+
+/// The Self Client.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Client {
+    /// Client ID.
+    pub id: String,
+    /// Client secret.
+    pub secret: SecretString,
+}
+
+fn open() -> String {
+    "Open".to_owned()
+}
+
+fn closed() -> String {
+    "Closed".to_owned()
+}
+
+/// Settings of the connection.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Settings {
+    /// Data center.
+    #[serde(default)]
+    pub data_center: DataCenter,
+    /// The Self Client.
+    pub client: Client,
+    /// From [`connect`].
+    pub refresh_token: SecretString,
+    /// Organization, for accounts that belong to several.
+    #[serde(default)]
+    pub organization: Option<String>,
+    /// Email of the contact the tickets are filed under. Zoho needs one and
+    /// makes it when it doesn't exist.
+    pub contact_email: String,
+    /// The status of an open ticket, if renamed.
+    #[serde(default = "open")]
+    pub open_status: String,
+    /// The status of a closed ticket, if renamed.
+    #[serde(default = "closed")]
+    pub closed_status: String,
+}
+
+impl Settings {
+    /// Checks the settings.
+    pub fn check(&self) -> Result<(), Invalid> {
+        let bad = |field, message: &str| {
+            Err(Invalid {
+                field,
+                message: message.to_owned(),
+            })
+        };
+        if let Some(org) = &self.organization
+            && !is_id(org)
+        {
+            return bad("organization", "Choose an organization.");
+        }
+        let email = self.contact_email.trim();
+        let fine = email
+            .split_once('@')
+            .is_some_and(|(name, domain)| !name.is_empty() && domain.contains('.') && !domain.contains('@'))
+            && !email.contains(char::is_whitespace);
+        if !fine {
+            return bad("contact_email", "Enter an email address.");
+        }
+        if self.open_status.trim().is_empty() {
+            return bad("open_status", "Enter the name of the status.");
+        }
+        if self.closed_status.trim().is_empty() {
+            return bad("closed_status", "Enter the name of the status.");
+        }
+        Ok(())
+    }
+}
+
+/// Trades the Self Client's one-time code for a refresh token. The code
+/// works once, for the few minutes chosen when it was made.
+pub async fn connect(
+    out: &Outbound,
+    servers: &Servers,
+    client: &Client,
+    code: &SecretString,
+) -> Result<SecretString, SendError> {
+    let code = code.expose_secret().trim();
+    let v = token_call(out, servers, client, ("code", code), "authorization_code").await?;
+    v.get("refresh_token")
+        .and_then(Value::as_str)
+        .map(|t| SecretString::from(t.to_owned()))
+        .ok_or_else(|| SendError::not_sent("Zoho gave no lasting token. Make a new code and try again."))
+}
+
+async fn token_call(
+    out: &Outbound,
+    servers: &Servers,
+    client: &Client,
+    (kind, value): (&str, &str),
+    grant: &str,
+) -> Result<Value, SendError> {
+    let secret = client.secret.expose_secret().trim();
+    // In the body, not in the address: addresses end up in proxy logs.
+    let form = url::form_urlencoded::Serializer::new(String::new())
+        .append_pair("grant_type", grant)
+        .append_pair("client_id", client.id.trim())
+        .append_pair("client_secret", secret)
+        .append_pair(kind, value)
+        .finish();
+    let answer = out
+        .call(Call {
+            system: "Zoho's sign-in",
+            method: Method::POST,
+            url: address(&servers.accounts, &["oauth", "v2", "token"])?,
+            headers: HeaderMap::new(),
+            body: Some(("application/x-www-form-urlencoded", form.into_bytes())),
+            secrets: vec![secret, value],
+        })
+        .await;
+    let (status, body) = match answer {
+        Ok(a) => (a.status, a.body),
+        // Zoho explains some refusals with a 400, others with a 200.
+        Err(e) if e.status == Some(400) => (400, e.answer.into_bytes()),
+        Err(e) => return Err(e),
+    };
+    let v: Value = serde_json::from_slice(&body).unwrap_or_default();
+    let error = v.get("error").and_then(Value::as_str);
+    if error.is_none() && status == 200 {
+        return Ok(v);
+    }
+    let (message, retry) = match error.unwrap_or_default() {
+        "invalid_code" | "invalid_grant" if kind == "code" => (
+            "Zoho did not accept the code. It works once and only for a few minutes: make a new one."
+                .to_owned(),
+            Retry::No,
+        ),
+        "invalid_code" | "invalid_grant" => (
+            "Zoho no longer accepts Sentinel's sign-in. Connect Zoho Desk again.".to_owned(),
+            Retry::No,
+        ),
+        "invalid_client" | "invalid_client_secret" => (
+            "Zoho does not know this client. Check the client ID, the client secret and the data center."
+                .to_owned(),
+            Retry::No,
+        ),
+        "Access Denied" | "access_denied" => (
+            "Zoho paused sign-ins after too many in a short time.".to_owned(),
+            Retry::After(TOKEN_PAUSE),
+        ),
+        "" => ("Zoho's sign-in gave an unexpected answer.".to_owned(), Retry::Yes),
+        other => (format!("Zoho refused the sign-in: {other}."), Retry::No),
+    };
+    Err(SendError {
+        message,
+        status: Some(status),
+        // The answer can hold a token, so it stays out of the log.
+        answer: String::new(),
+        retry,
+        maybe_done: false,
+    })
+}
+
+struct Access {
+    token: SecretString,
+    until: Instant,
+}
+
+/// A change to a ticket. What is `None` stays as it is.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Change {
+    /// Severity of the problem, for the priority.
+    pub severity: Option<Severity>,
+    /// Id of the person to assign it to.
+    pub assignee: Option<String>,
+    /// Text for the Resolution field, plain text.
+    pub resolution: Option<String>,
+    /// Open again, or close.
+    pub state: Option<NewState>,
+}
+
+/// The states Sentinel sets.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NewState {
+    /// Open, or open again.
+    Open,
+    /// Closed. The contact gets no email about it.
+    Closed,
+}
+
+/// A connection to Zoho Desk. Keep one, so its access token is reused.
+pub struct ZohoDesk {
+    out: Outbound,
+    servers: Servers,
+    settings: Settings,
+    access: Mutex<Option<Access>>,
+}
+
+impl std::fmt::Debug for ZohoDesk {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ZohoDesk")
+            .field("servers", &self.servers)
+            .finish_non_exhaustive()
+    }
+}
+
+impl ZohoDesk {
+    /// A connection with these settings. Nothing is sent yet.
+    pub fn new(out: Outbound, settings: Settings) -> Self {
+        let servers = settings.data_center.servers();
+        Self::with_servers(out, settings, servers)
+    }
+
+    /// A connection to other servers, for tests.
+    pub fn with_servers(out: Outbound, settings: Settings, servers: Servers) -> Self {
+        Self {
+            out,
+            servers,
+            settings,
+            access: Mutex::new(None),
+        }
+    }
+
+    /// The organizations this account belongs to.
+    pub async fn organizations(&self) -> Result<Vec<Choice>, SendError> {
+        let v = self.request(Method::GET, &["organizations"], &[], None).await?;
+        Ok(rows(&v)
+            .filter_map(|r| choice(r, &["companyName", "portalName"]))
+            .collect())
+    }
+
+    /// The departments that are in use.
+    pub async fn departments(&self) -> Result<Vec<Choice>, SendError> {
+        let all = self.all(&["departments"], &[("isEnabled", "true")]).await?;
+        Ok(all.iter().filter_map(|r| choice(r, &["name"])).collect())
+    }
+
+    /// The people of a department who can be assigned a ticket.
+    pub async fn agents(&self, department: &str) -> Result<Vec<Choice>, SendError> {
+        id("department", department)?;
+        let all = self
+            .all(
+                &["agents"],
+                &[("departmentIds", department), ("status", "ACTIVE")],
+            )
+            .await?;
+        Ok(all
+            .iter()
+            .filter_map(|r| {
+                choice(r, &["name"]).or_else(|| {
+                    let part = |k| r.get(k).and_then(Value::as_str).unwrap_or_default();
+                    let name = format!("{} {}", part("firstName"), part("lastName"));
+                    Some(Choice {
+                        id: text_id(r.get("id")?)?,
+                        name: name.trim().to_owned(),
+                    })
+                })
+            })
+            .collect())
+    }
+
+    /// Opens a ticket. After an error with `maybe_done`, look with
+    /// [`ZohoDesk::opened_since`] before trying again.
+    pub async fn open(&self, new: &NewTicket) -> Result<Ticket, SendError> {
+        id("department", &new.route.department)?;
+        let mut body = json!({
+            "subject": subject(&new.subject),
+            "description": html(&new.text, new.link.as_deref()),
+            "departmentId": new.route.department,
+            "contact": { "lastName": "Sentinel", "email": self.settings.contact_email.trim() },
+            "priority": priority(new.severity),
+            "status": self.settings.open_status.trim(),
+        });
+        if let Some(a) = &new.route.assignee {
+            id("assignee", a)?;
+            body["assigneeId"] = json!(a);
+        }
+        let v = self.request(Method::POST, &["tickets"], &[], Some(&body)).await?;
+        ticket(&v).ok_or_else(|| SendError {
+            maybe_done: true,
+            ..unexpected()
+        })
+    }
+
+    /// The tickets with this subject opened in a department since a time
+    /// (`2027-03-02T14:05:11.000Z`, both ends), newest first. Zoho's search
+    /// runs a little behind, so a new ticket can take a minute to show.
+    pub async fn opened_since(
+        &self,
+        department: &str,
+        wanted: &str,
+        (from, to): (&str, &str),
+    ) -> Result<Vec<Ticket>, SendError> {
+        id("department", department)?;
+        let range = format!("{from},{to}");
+        let query = [
+            ("departmentId", department),
+            ("createdTimeRange", &range),
+            ("sortBy", "-createdTime"),
+            ("limit", "100"),
+        ];
+        let v = self
+            .request(Method::GET, &["tickets", "search"], &query, None)
+            .await?;
+        // Compared here: Zoho's own text search reads some characters as
+        // wildcards.
+        let wanted = subject(wanted);
+        Ok(rows(&v)
+            .filter_map(ticket)
+            .filter(|t| t.subject.trim() == wanted)
+            .collect())
+    }
+
+    /// Reads a ticket.
+    pub async fn get(&self, ticket_id: &str) -> Result<Ticket, SendError> {
+        id("ticket", ticket_id)?;
+        let v = self
+            .request(Method::GET, &["tickets", ticket_id], &[], None)
+            .await?;
+        ticket(&v).ok_or_else(unexpected)
+    }
+
+    /// Adds an internal comment, which the contact doesn't see.
+    pub async fn comment(&self, ticket_id: &str, text: &str) -> Result<(), SendError> {
+        id("ticket", ticket_id)?;
+        let body = json!({
+            "content": shorten(text, COMMENT_LIMIT),
+            "contentType": "plainText",
+            "isPublic": false,
+        });
+        self.request(
+            Method::POST,
+            &["tickets", ticket_id, "comments"],
+            &[],
+            Some(&body),
+        )
+        .await
+        .map(drop)
+    }
+
+    /// Changes a ticket. Doing it twice does no harm.
+    pub async fn change(&self, ticket_id: &str, change: &Change) -> Result<Ticket, SendError> {
+        id("ticket", ticket_id)?;
+        let mut body = Map::new();
+        if let Some(s) = change.severity {
+            body.insert("priority".to_owned(), json!(priority(s)));
+        }
+        if let Some(a) = &change.assignee {
+            id("assignee", a)?;
+            body.insert("assigneeId".to_owned(), json!(a));
+        }
+        if let Some(r) = &change.resolution {
+            body.insert("resolution".to_owned(), json!(html(r, None)));
+        }
+        if let Some(s) = change.state {
+            let name = match s {
+                NewState::Open => &self.settings.open_status,
+                NewState::Closed => &self.settings.closed_status,
+            };
+            body.insert("status".to_owned(), json!(name.trim()));
+        }
+        if body.is_empty() {
+            return self.get(ticket_id).await;
+        }
+        let quiet: &[(&str, &str)] = match change.state {
+            Some(NewState::Closed) => &[("disableClosureNotification", "true")],
+            _ => &[],
+        };
+        let v = self
+            .request(
+                Method::PATCH,
+                &["tickets", ticket_id],
+                quiet,
+                Some(&Value::Object(body)),
+            )
+            .await?;
+        ticket(&v).ok_or_else(unexpected)
+    }
+
+    /// All pages of a list.
+    async fn all(&self, path: &[&str], query: &[(&str, &str)]) -> Result<Vec<Value>, SendError> {
+        let mut found = Vec::new();
+        for page in 0..MAX_PAGES {
+            let from = (page * PAGE).to_string();
+            let limit = PAGE.to_string();
+            let mut query = query.to_vec();
+            query.extend([("from", from.as_str()), ("limit", limit.as_str())]);
+            let v = self.request(Method::GET, path, &query, None).await?;
+            let before = found.len();
+            found.extend(rows(&v).cloned());
+            if found.len() - before < PAGE {
+                break;
+            }
+        }
+        Ok(found)
+    }
+
+    /// One request, with one more try after a refused access token.
+    async fn request(
+        &self,
+        method: Method,
+        path: &[&str],
+        query: &[(&str, &str)],
+        body: Option<&Value>,
+    ) -> Result<Value, SendError> {
+        let mut url = address(&self.servers.desk, &[&["api", "v1"], path].concat())?;
+        if !query.is_empty() {
+            url.query_pairs_mut().extend_pairs(query);
+        }
+        let token = self.token(None).await?;
+        let answer = match self.once(&method, &url, body, &token).await {
+            Err(e) if e.status == Some(401) => {
+                let token = self.token(Some(&token)).await?;
+                self.once(&method, &url, body, &token).await
+            }
+            other => other,
+        }
+        .map_err(explain)?;
+        // "Nothing found" is an empty 204.
+        Ok(serde_json::from_slice(&answer.body).unwrap_or_default())
+    }
+
+    async fn once(
+        &self,
+        method: &Method,
+        url: &Url,
+        body: Option<&Value>,
+        token: &SecretString,
+    ) -> Result<Answer, SendError> {
+        let token = token.expose_secret();
+        let mut headers = HeaderMap::new();
+        let mut auth =
+            HeaderValue::from_str(&format!("Zoho-oauthtoken {token}")).map_err(|_| unexpected())?;
+        auth.set_sensitive(true);
+        headers.insert(AUTHORIZATION, auth);
+        if let Some(org) = &self.settings.organization {
+            headers.insert("orgId", HeaderValue::from_str(org).map_err(|_| unexpected())?);
+        }
+        self.out
+            .call(Call {
+                system: NAME,
+                method: method.clone(),
+                url: url.clone(),
+                headers,
+                body: body.map(|b| ("application/json", b.to_string().into_bytes())),
+                secrets: vec![token],
+            })
+            .await
+    }
+
+    /// An access token that works, other than the `refused` one. The lock is
+    /// held while a new one is fetched, so many requests at once fetch one.
+    async fn token(&self, refused: Option<&SecretString>) -> Result<SecretString, SendError> {
+        let mut access = self.access.lock().await;
+        if let Some(a) = access.as_ref()
+            && Instant::now() < a.until
+            && refused.is_none_or(|r| r.expose_secret() != a.token.expose_secret())
+        {
+            return Ok(a.token.clone());
+        }
+        *access = None;
+        let v = token_call(
+            &self.out,
+            &self.servers,
+            &self.settings.client,
+            (
+                "refresh_token",
+                self.settings.refresh_token.expose_secret().trim(),
+            ),
+            "refresh_token",
+        )
+        .await?;
+        let token = v
+            .get("access_token")
+            .and_then(Value::as_str)
+            .map(|t| SecretString::from(t.to_owned()))
+            .ok_or_else(unexpected)?;
+        let life = Duration::from_secs(v.get("expires_in").and_then(Value::as_u64).unwrap_or(3600));
+        *access = Some(Access {
+            token: token.clone(),
+            until: Instant::now() + life.saturating_sub(TOKEN_MARGIN),
+        });
+        Ok(token)
+    }
+}
+
+fn unexpected() -> SendError {
+    SendError::not_sent("Zoho Desk gave an unexpected answer.")
+}
+
+/// Zoho's error codes in words.
+fn explain(mut e: SendError) -> SendError {
+    let v: Value = serde_json::from_str(&e.answer).unwrap_or_default();
+    match v.get("errorCode").and_then(Value::as_str).unwrap_or_default() {
+        "SCOPE_MISMATCH" => {
+            e.message =
+                format!("The Zoho sign-in allows too little. Connect again with the scopes {SCOPES}.");
+        }
+        "OAUTH_ORG_MISMATCH" => {
+            e.message = "The Zoho sign-in belongs to another organization.".to_owned();
+        }
+        "INVALID_DATA" | "UNPROCESSABLE_ENTITY" => {
+            let fields: Vec<&str> = v
+                .get("errors")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+                .filter_map(|x| x.get("fieldName")?.as_str())
+                .map(|f| f.trim_start_matches('/'))
+                .collect();
+            if !fields.is_empty() {
+                e.message = format!("Zoho Desk did not accept: {}.", fields.join(", "));
+            }
+        }
+        _ if e.status == Some(404) => {
+            e.message = "Zoho Desk does not have this any more (404).".to_owned();
+        }
+        _ => {}
+    }
+    e
+}
+
+/// `base` plus path parts, each escaped.
+fn address(base: &str, parts: &[&str]) -> Result<Url, SendError> {
+    let mut url = sentinel_notify::outbound::parse_url("url", base, true)?;
+    url.path_segments_mut()
+        .map_err(|()| unexpected())?
+        .pop_if_empty()
+        .extend(parts);
+    Ok(url)
+}
+
+fn is_id(text: &str) -> bool {
+    !text.is_empty() && text.len() <= 20 && text.bytes().all(|b| b.is_ascii_digit())
+}
+
+fn id(what: &str, text: &str) -> Result<(), SendError> {
+    if is_id(text) {
+        Ok(())
+    } else {
+        Err(SendError::not_sent(format!(
+            "{text:?} is not the id of a Zoho Desk {what}."
+        )))
+    }
+}
+
+/// Ids are texts in most answers and numbers in some.
+fn text_id(v: &Value) -> Option<String> {
+    match v {
+        Value::String(s) if is_id(s) => Some(s.clone()),
+        Value::Number(n) => Some(n.to_string()).filter(|s| is_id(s)),
+        _ => None,
+    }
+}
+
+fn rows(v: &Value) -> impl Iterator<Item = &Value> {
+    v.get("data").and_then(Value::as_array).into_iter().flatten()
+}
+
+fn choice(v: &Value, names: &[&str]) -> Option<Choice> {
+    Some(Choice {
+        id: text_id(v.get("id")?)?,
+        name: names
+            .iter()
+            .find_map(|k| v.get(k)?.as_str().filter(|s| !s.trim().is_empty()))?
+            .to_owned(),
+    })
+}
+
+fn ticket(v: &Value) -> Option<Ticket> {
+    let text = |k: &str| v.get(k).and_then(Value::as_str).map(str::to_owned);
+    let status = text("status").unwrap_or_default();
+    let state = match text("statusType").as_deref() {
+        Some("Closed") => State::Closed,
+        Some("On Hold") => State::OnHold,
+        Some(_) => State::Open,
+        None if status == "Closed" => State::Closed,
+        None => State::Open,
+    };
+    Some(Ticket {
+        id: text_id(v.get("id")?)?,
+        number: v.get("ticketNumber").and_then(text_id).unwrap_or_default(),
+        // Shown as a link in Sentinel, so nothing but https.
+        url: text("webUrl").filter(|u| u.starts_with("https://")),
+        subject: text("subject").unwrap_or_default(),
+        status,
+        state,
+        assignee: v.get("assigneeId").and_then(text_id),
+    })
+}
+
+fn priority(s: Severity) -> &'static str {
+    match s {
+        Severity::Disaster | Severity::High => "High",
+        Severity::Average | Severity::Warning => "Medium",
+        Severity::Info => "Low",
+    }
+}
+
+fn subject(text: &str) -> String {
+    let one_line = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    shorten(&one_line, SUBJECT_LIMIT)
+}
+
+fn shorten(text: &str, max: usize) -> String {
+    if text.len() <= max {
+        return text.to_owned();
+    }
+    let end = text.floor_char_boundary(max - 3);
+    format!("{}...", text[..end].trim_end())
+}
+
+/// Plain text as the HTML Zoho keeps, with nothing in it but line breaks and
+/// the link to the problem.
+fn html(text: &str, link: Option<&str>) -> String {
+    let link = link.map_or_else(String::new, |l| {
+        let l = escape(l);
+        format!(r#"<br><br><a href="{l}">{l}</a>"#)
+    });
+    let room = TEXT_LIMIT - link.len().min(TEXT_LIMIT);
+    let mut take = text.len().min(room);
+    loop {
+        let body = escape(&shorten(text, take.max(3)))
+            .replace("\r\n", "\n")
+            .replace('\n', "<br>");
+        // Escaping makes text longer: shorten until it fits.
+        if body.len() <= room || take <= 3 {
+            return body + &link;
+        }
+        take = take * 3 / 4;
+    }
+}
+
+fn escape(text: &str) -> String {
+    text.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
+        .replace('\'', "&#39;")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn descriptions_hold_no_markup_of_others() {
+        assert_eq!(
+            html(
+                "a <script>\n\"b\" & c",
+                Some("https://sentinel.example.org/p/1?a=1&b=2")
+            ),
+            "a &lt;script&gt;<br>&quot;b&quot; &amp; c<br><br>\
+             <a href=\"https://sentinel.example.org/p/1?a=1&amp;b=2\">\
+             https://sentinel.example.org/p/1?a=1&amp;b=2</a>"
+        );
+        let long = html(&"<é".repeat(60_000), Some("https://sentinel.example.org/p/1"));
+        assert!(
+            long.len() <= TEXT_LIMIT && long.ends_with("</a>"),
+            "{}",
+            long.len()
+        );
+    }
+
+    #[test]
+    fn subjects_are_one_short_line() {
+        assert_eq!(subject(" a\n b "), "a b");
+        let s = subject(&"é".repeat(300));
+        assert!(s.len() <= SUBJECT_LIMIT && s.ends_with("..."));
+    }
+
+    #[test]
+    fn tickets_are_read_with_text_or_number_ids() {
+        let t = ticket(&json!({ "id": 12, "ticketNumber": "101", "status": "Waiting",
+            "statusType": "On Hold", "assigneeId": null, "webUrl": "javascript:alert(1)" }));
+        assert_eq!(
+            t,
+            Some(Ticket {
+                id: "12".to_owned(),
+                number: "101".to_owned(),
+                url: None,
+                subject: String::new(),
+                status: "Waiting".to_owned(),
+                state: State::OnHold,
+                assignee: None,
+            })
+        );
+        assert_eq!(ticket(&json!({ "id": "../x" })), None);
+    }
+}
