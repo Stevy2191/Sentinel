@@ -12,7 +12,7 @@ use tokio::sync::Semaphore;
 
 use crate::{Api, Opts};
 
-/// What `seed-devices` makes, and `cleanup` finds again.
+/// The folder that `seed-devices` makes, and the credential it looks for.
 const NAME: &str = "lt-devices";
 /// The community of the simulated switches.
 const COMMUNITY: &str = "lt-public";
@@ -60,21 +60,19 @@ pub async fn serve(o: &Opts) -> Result<()> {
     }
 }
 
-/// Adds the switches: a folder with their credential and port, a host for
-/// each, and its "SNMP answers".
+/// Adds the switches: a folder that says how they are asked, a host for each, and its "SNMP answers".
 pub async fn seed(o: &Opts) -> Result<()> {
     let api = Api::new(&o.need("url")?, &o.need("token")?)?;
     let count = u32::try_from(o.num("devices", 500)?)?;
     let first: Ipv4Addr = o.str("address", "127.1.0.1").parse().context("--address")?;
     let port = o.num("port", 21_610)?;
     let started = Instant::now();
+    // A token may not add credentials, so a person does it.
+    let all = api.ok(Method::GET, "/api/v2/credentials", None).await?;
+    let credential = named(&all).next().ok_or_else(|| {
+        anyhow!("add a credential first, on Configure > Credentials: name {NAME}, SNMP v2c, community {COMMUNITY}, used everywhere")
+    })?;
     let folder = made(&api, "/api/v2/folders", &json!({"name": NAME, "parent_id": 1})).await?;
-    let credential = made(
-        &api,
-        "/api/v2/credentials",
-        &json!({"name": NAME, "kind": "snmp_v2c", "community": COMMUNITY, "folders": [folder]}),
-    )
-    .await?;
     for (key, value) in [
         ("snmp.credentials", json!([credential])),
         ("snmp.port", json!(port)),
@@ -121,16 +119,20 @@ async fn made(api: &Api, path: &str, body: &Value) -> Result<i64> {
     v["id"].as_i64().ok_or_else(|| anyhow!("no id: {v}"))
 }
 
-/// Removes the folder and the credential, after the hosts.
+/// Ids of what is called [`NAME`] in a list.
+fn named(all: &Value) -> impl Iterator<Item = i64> {
+    let rows = all.as_array().into_iter().flatten();
+    rows.filter(|v| v["name"] == NAME)
+        .filter_map(|v| v["id"].as_i64())
+}
+
+/// Removes the folder, after the hosts.
 pub async fn cleanup(api: &Api) -> Result<()> {
-    for path in ["/api/v2/credentials", "/api/v2/folders"] {
-        let all = api.ok(Method::GET, path, None).await?;
-        let rows = all.as_array().or_else(|| all["items"].as_array());
-        for v in rows.into_iter().flatten().filter(|v| v["name"] == NAME) {
-            let Some(id) = v["id"].as_i64() else { continue };
-            api.ok(Method::DELETE, &format!("{path}/{id}"), None).await?;
-            println!("cleanup: removed {path}/{id}");
-        }
+    let all = api.ok(Method::GET, "/api/v2/folders", None).await?;
+    for id in named(&all) {
+        api.ok(Method::DELETE, &format!("/api/v2/folders/{id}"), None)
+            .await?;
+        println!("cleanup: removed the folder {NAME}; its credential of the same name is yours to delete");
     }
     Ok(())
 }

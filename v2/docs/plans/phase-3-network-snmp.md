@@ -179,7 +179,7 @@ article, loading, empty and error states, and a browser test.
 | B4 | Storage: `interfaces` with their past numbers, `device_values` (All data), `@device` series, `host_inventory` with history; retention or a reason for each (#26); page queries read a check's graph through the value it points at | B3 | done |
 | B5 | Threshold rules: a levels value for settings, rules that match on check type, check name and port role, Rule explain for one check, device profile defaults filled in; checks judged with `Thresholds` | B4 | todo |
 | B6 | Newer threshold kinds: time left ("full in 5 days", on by default for disks and storage) and relative change ("half of what it was", "half of the usual level"), with re-arm | B5 | todo |
-| B7 | Load test tool: simulated devices (500 with 25,000 ports), so every later task can be measured early, not only in J1 | B3 | todo |
+| B7 | Load test tool: simulated devices (500 with 25,000 ports), so every later task can be measured early, not only in J1 | B3 | done |
 
 ### C. What a device is and what it offers
 
@@ -412,3 +412,6 @@ Work follows the suggested answer unless the owner says otherwise.
   D1 calls `ports::sync` in a transaction and uses the ids as instances. Pass
   `complete: false` after a walk that was cut short. Clone host must leave out
   checks with `params.instance`, or find the same port on the copy (D5).
+- **B7 (2026-12-24):** `sentinel-loadtest devices` and `seed-devices`
+  ([load-test.md](../dev/load-test.md#simulated-switches-phase-3-b7)). D1, D5
+  and E1: add your checks to `seed-devices` and note the numbers there.
