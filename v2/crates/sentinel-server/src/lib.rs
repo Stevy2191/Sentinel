@@ -34,7 +34,9 @@ pub mod services;
 pub mod settings;
 pub mod setup;
 pub mod tags;
+pub mod time_periods;
 pub mod triggers;
+pub mod user_groups;
 pub mod web;
 
 pub use api::{AppState, app};

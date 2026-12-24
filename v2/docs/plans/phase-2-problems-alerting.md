@@ -87,9 +87,9 @@ Statuses: `todo`, `in progress (PR #n)`, `done`, `dropped (reason)`.
 | A0 | Copy the phase 2 page designs from the canvas into `v2/docs/mockups/phase-2/`, with names scrubbed as in phase 1 | none | done |
 | A1 | Per-address sign-in limit (threat model findings 4 and 5): failed sign-ins per client address per 10 minutes, then 429 with Retry-After, before any hashing | none | todo |
 | A2 | API access off by default: a new `api.use` permission; tokens of users without it are refused; existing admins keep it | none | todo |
-| A3 | Time periods: named periods (business hours, after hours, holidays) with weekly ranges, dates and a time zone; API, audit, `in_period(at)` helper; built-in "Always" and "Business hours" | none | todo |
+| A3 | Time periods: named periods (business hours, after hours, holidays) with weekly ranges, dates and a time zone; API, audit, `in_period(at)` helper; built-in "Always" and "Business hours" | none | done |
 | A5 | Sentinel server's own CPU, memory and disk (owner request, 2026-12-23): the self-monitoring sampler also reads the machine's CPU, memory, load and free disk (from `/proc` and the data folders, which works inside the container) and stores them as metrics on the "sentinel" host; System health gets CPU, Memory and Disk tiles with 24 h sparklines; the same numbers feed the Overview server health tiles (E3); default triggers warn at 80 % disk and are high at 90 % (and when the disk fills in under 7 days at the current rate), plus memory over 90 % for 10 minutes | none | done |
-| A4 | User groups: groups of users (Network team, Server team, Management) that actions and on-call target; API, audit; shown under Admin > Users and roles | none | todo |
+| A4 | User groups: groups of users (Network team, Server team, Management) that actions and on-call target; API, audit; shown under Admin > Users and roles | none | done |
 
 ### B. Problems
 
@@ -244,3 +244,7 @@ Settled on 2026-12-23.
 - **C4:** same migration and notes. Before repeating or escalating, D5 must
   check `root_id`, `downtime_at` and `hosts.alerts`. Pages to set parents,
   dependencies and alerts off are still to come.
+- **A3, A4:** migration 0034, `docs/dev/time-periods-and-groups.md`.
+  `in_time_period(id, time)` in the database, `time_periods::contains` in
+  Rust. "After hours" is built in too, as the opposite of business hours.
+  Refer to periods and groups with `ON DELETE RESTRICT`.
