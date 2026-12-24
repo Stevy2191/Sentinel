@@ -18,7 +18,7 @@
 }
 .watching-eye-fire img { width: 100%; height: 3000%; max-width: none; }
 
-.watching-eye-iris {
+.watching-eye-gaze {
   position: absolute;
   left: 37.5%;
   top: 26.5625%;
@@ -38,8 +38,70 @@
 
 @media (prefers-reduced-motion: no-preference) {
   .watching-eye-fire img { animation: watching-eye-burn 2s steps(30) infinite; will-change: transform; }
-  .watching-eye-iris { animation: watching-eye-look 16s ease-in-out infinite; will-change: transform; }
+  .watching-eye-gaze { animation: watching-eye-look 16s ease-in-out infinite; will-change: transform; }
+  .watching-eye-lid { animation: watching-eye-blink 9s ease-in-out infinite; will-change: transform; }
   .watching-eye-ember { display: block; animation: watching-eye-rise 4s ease-out infinite both; }
+}
+
+/* What the eye does when something happens, set by eye-moods.ts. It has no
+   lids: to shut, the iris squeezes to a line and the fire closes over it. */
+.watching-eye[data-mood]:not([data-mood='idle']) .watching-eye-gaze { animation: none; }
+.watching-eye[data-mood]:not([data-mood='idle'], [data-mood='read']) .watching-eye-lid { animation: none; }
+
+.watching-eye[data-mood='read'] .watching-eye-gaze {
+  transform: translate(calc(var(--along) * 36% - 18%), 13%);
+  transition: transform 0.15s;
+}
+.watching-eye[data-mood='shut'] .watching-eye-lid,
+.watching-eye[data-mood='poke'] .watching-eye-lid,
+.watching-eye[data-mood='asleep'] .watching-eye-lid { transform: scale(1.7, 0.12); }
+.watching-eye[data-mood='shut'] .watching-eye-fire { transform: scale(0.96, 0.9); }
+.watching-eye[data-mood='poke'] .watching-eye-fire { transform: scale(1.06, 0.8); }
+.watching-eye[data-mood='asleep'] .watching-eye-fire { transform: scale(0.8, 0.65); opacity: 0.7; }
+
+.watching-eye[data-mood='peek'] .watching-eye-gaze { transform: translate(6%, 13%); }
+.watching-eye[data-mood='peek'] .watching-eye-lid { transform: scaleY(0.38); }
+
+.watching-eye[data-mood='wrong'] .watching-eye-gaze { animation: watching-eye-no 0.8s ease-in-out 2; }
+.watching-eye[data-mood='wrong'] .watching-eye-lid,
+.watching-eye[data-mood='angry'] .watching-eye-lid { transform: scale(1.05, 0.5); }
+/* Red in a flash, and slowly back to its own colors: a red copy of the fire
+   fades in over the first. */
+.watching-eye-fire { transition: filter 0.9s ease-out; }
+.watching-eye-fire .watching-eye-red { position: absolute; inset: 0; opacity: 0; filter: url('#watching-eye-red'); transition: opacity 0.9s ease-out; }
+.watching-eye:is([data-mood='wrong'], [data-mood='roll'], [data-mood='angry']) .watching-eye-fire {
+  transform: scale(1.22);
+  filter: drop-shadow(0 0 7px rgb(var(--crit) / 0.7));
+  transition-duration: 0.12s;
+}
+.watching-eye:is([data-mood='wrong'], [data-mood='roll'], [data-mood='angry']) .watching-eye-red {
+  opacity: 1;
+  transition-duration: 0.12s;
+}
+.watching-eye[data-mood='roll'] .watching-eye-gaze { animation: watching-eye-roll 1.6s ease-in-out; }
+
+.watching-eye[data-mood='startled'] .watching-eye-lid { transform: scale(1.2); }
+.watching-eye[data-mood='startled'] .watching-eye-fire { transform: scale(1.15); }
+.watching-eye[data-mood='in'] .watching-eye-lid { transform: scale(1.3); }
+.watching-eye[data-mood='in'] .watching-eye-fire { transform: scale(1.3); }
+
+/* One blink, then two quick ones. 9s, so they fall on different looks. */
+@keyframes watching-eye-blink {
+  0%, 21.5%, 25%, 69%, 72%, 74.5%, to { transform: none; }
+  23%, 70.5%, 73.2% { transform: scale(1.7, 0.12); }
+}
+@keyframes watching-eye-no {
+  0%, to { transform: none; }
+  25% { transform: translateX(-16%) scaleX(0.92); }
+  75% { transform: translateX(16%) scaleX(0.92); }
+}
+@keyframes watching-eye-roll {
+  0%, to { transform: none; }
+  18% { transform: translate(-17%, -2%); }
+  34% { transform: translate(-12%, -13%); }
+  50% { transform: translate(0, -17%); }
+  66% { transform: translate(12%, -13%); }
+  82% { transform: translate(17%, -2%); }
 }
 
 @keyframes watching-eye-burn {

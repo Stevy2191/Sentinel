@@ -857,7 +857,10 @@ pub struct ServerLook {
     pub fun: bool,
 }
 
-async fn setting<T: serde::de::DeserializeOwned>(state: &AppState, key: &str) -> Result<T, ApiError> {
+pub(super) async fn setting<T: serde::de::DeserializeOwned>(
+    state: &AppState,
+    key: &str,
+) -> Result<T, ApiError> {
     let def = SettingDef::find(key).ok_or_else(|| ApiError::internal(format!("{key} is not registered")))?;
     let value = state.settings.get(def).await.map_err(ApiError::internal)?;
     serde_json::from_value(value).map_err(ApiError::internal)

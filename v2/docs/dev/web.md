@@ -74,6 +74,10 @@ good for the second step. An unfinished setup (`GET /setup` says
   `SIGNALS`, so change them together. The fire is a strip of 30 pictures, not
   a live SVG filter, which would cost phones far more. After a logo change,
   redraw the three `public/eye-*.webp` with `node scripts/watching-eye.mjs`.
+  What it does when people type, sign in, poke it or stay away is in
+  `eye-moods.ts` (off with Jokes, which `GET /auth/options` tells). It never
+  reads a password, looks the same for every refused sign-in, and nothing
+  waits for it.
 - Tokens in emailed links are after the `#`, so they never reach a server
   log; `useLinkToken` reads one and removes it from the address.
 - The QR code is drawn in the page (`uqr`, SVG): the secret never leaves it.

@@ -108,7 +108,7 @@ test.describe('at the sign-in page', () => {
   test('back from Microsoft, to the page that was asked for', async ({ page }) => {
     let sent: unknown
     let signedIn = false
-    await page.route('**/api/v2/auth/options', (r) => r.fulfill({ json: { microsoft: true } }))
+    await page.route('**/api/v2/auth/options', (r) => r.fulfill({ json: { microsoft: true, fun: true } }))
     await page.route('**/api/v2/auth/microsoft/sign-in', (r) => r.fulfill({ json: { url: '/sign-in/microsoft?code=c&state=s' } }))
     await page.route('**/api/v2/auth/microsoft/finish', (r) => {
       sent = r.request().postDataJSON()

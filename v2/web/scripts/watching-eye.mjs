@@ -107,6 +107,14 @@ async function draw({ master, FRAMES, FIRE, IRIS }) {
     out.drawImage(halo, 0, frame * height)
     out.globalAlpha = 1
     out.drawImage(big, 0, frame * height, width, height)
+    // A hot, soft middle: it shows when the iris looks aside or shuts.
+    const [mx, my] = [cx / 4, frame * height + cy / 4]
+    const core = out.createRadialGradient(mx, my, 0, mx, my, 27)
+    core.addColorStop(0, 'rgb(255 244 180)')
+    core.addColorStop(0.45, 'rgb(254 214 92 / 0.9)')
+    core.addColorStop(1, 'rgb(251 170 36 / 0)')
+    out.fillStyle = core
+    out.fillRect(mx - 27, my - 27, 54, 54)
   }
   return {
     'eye-tower': tower.toDataURL('image/webp', 0.9),

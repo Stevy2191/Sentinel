@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router'
 import { api } from '../api/client'
 import { ME_KEY } from '../api/query-client'
 import type { Me, SetupStatus } from '../api/types'
+import { tellEye } from './eye-moods'
 import { safeNext } from './session'
 
 /** Goes on after signing in: to `next`, or the page they start on. */
@@ -10,6 +11,7 @@ export function useSignedIn(): (next: string | null) => Promise<void> {
   const client = useQueryClient()
   const navigate = useNavigate()
   return async (next) => {
+    tellEye('in')
     await client.resetQueries({ queryKey: ME_KEY })
     // The first admin who left halfway goes back to the rest of setup.
     const setup = await api<SetupStatus>('GET', '/setup').catch(() => null)

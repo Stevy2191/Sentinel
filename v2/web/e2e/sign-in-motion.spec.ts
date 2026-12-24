@@ -56,7 +56,7 @@ test('the eye burns', async ({ page }) => {
 test('the eye looks around', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'no-preference' })
   await page.goto('/login')
-  const iris = eye(page).locator('.watching-eye-iris')
+  const iris = eye(page).locator('.watching-eye-gaze')
   const left = async () => (await iris.boundingBox())?.x ?? 0
   const first = await left()
   // It crosses from the left to the right about 3 seconds in.
@@ -66,4 +66,49 @@ test('the eye looks around', async ({ page }) => {
 test('nothing moves when the device asks for less motion', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' })
   expect(await twoPictures(page)).toBe(0)
+})
+
+test('the eye reacts to signing in', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'no-preference' })
+  await page.route('**/api/v2/auth/sign-in', (r) => r.fulfill({ status: 401, json: { error: { code: 'unauthorized', message: 'Wrong username or password.' } } }))
+  await page.goto('/login')
+  const mood = (name: string) => expect(eye(page)).toHaveAttribute('data-mood', name)
+  const password = page.getByLabel('Password', { exact: true })
+
+  await page.getByLabel('Username').pressSequentially('alex')
+  await mood('read')
+  await password.fill('a wrong one')
+  await mood('shut')
+  await page.getByRole('button', { name: 'Show the password' }).click()
+  await mood('peek')
+  await page.getByRole('button', { name: 'Hide the password' }).click()
+  await mood('shut')
+  for (const reaction of ['wrong', 'wrong', 'roll']) {
+    await password.fill('a wrong one')
+    await mood('shut')
+    await password.press('Enter')
+    await mood(reaction)
+  }
+  // It keeps its eye shut again while the password is typed.
+  await mood('shut')
+})
+
+test('the eye minds its own business when jokes are off', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'no-preference' })
+  await page.route('**/api/v2/auth/options', (r) => r.fulfill({ json: { microsoft: false, fun: false } }))
+  await page.goto('/login')
+  await page.getByLabel('Password', { exact: true }).fill('something')
+  await page.waitForTimeout(300)
+  await expect(eye(page)).not.toHaveAttribute('data-mood')
+})
+
+test('the eye falls asleep and wakes up', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'no-preference' })
+  await page.clock.install()
+  await page.goto('/login')
+  await expect(page.getByLabel('Username')).toBeFocused()
+  await page.clock.fastForward(61_000)
+  await expect(eye(page)).toHaveAttribute('data-mood', 'asleep')
+  await page.mouse.move(200, 200)
+  await expect(eye(page)).toHaveAttribute('data-mood', 'startled')
 })

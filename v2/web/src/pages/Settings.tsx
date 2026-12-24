@@ -90,7 +90,7 @@ export function Settings() {
                       { value: 'system', label: 'Follow each computer' },
                     ]}
                   />
-                  <SettingCheck form={form} of="look.fun" label="Jokes" help="In loading messages and other harmless places. Never in problems, alerts or reports. People can pick for themselves." />
+                  <SettingCheck form={form} of="look.fun" label="Jokes" help="In loading messages, on the sign-in page and in other harmless places. Never in problems, alerts or reports. People can pick for themselves." />
                 </div>
               </Card>
               <Card title="Changes">
