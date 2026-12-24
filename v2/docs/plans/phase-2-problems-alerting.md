@@ -120,7 +120,7 @@ Statuses: `todo`, `in progress (PR #n)`, `done`, `dropped (reason)`.
 | D5 | Operations and escalation steps (from and to step, step length, stop when acknowledged); recovery and update operations; pause during downtime and for symptoms; database-driven escalation that survives restarts | D4, C4 | todo |
 | D6 | Batching and storm guard: a digest per channel every N seconds (default 10); over X alerts in Y minutes collapses into one summary | D5 | todo |
 | D7 | Test and replay: test a channel; replay an action against a past problem to see who would have been told, and when | D5 | todo |
-| D8 | Channels, set 1: Microsoft Teams, Webex messaging, Slack, Discord, ntfy, Pushover, Gotify, generic webhook with a JSON template (see choice 1) | D2 | todo |
+| D8 | Channels, set 1: Microsoft Teams, Webex messaging, Slack, Discord, ntfy, Pushover, Gotify, generic webhook with a JSON template (see choice 1) | D2 | in progress: Teams, Webex, ntfy, SMS gateway and webhook can send (`sentinel-notify`); settings and the queue follow D1 |
 | D9 | Channels, set 2: SMS (Twilio and email-to-SMS), Telegram, Matrix, Signal, PagerDuty, Opsgenie (see choice 1) | D8 | todo |
 | D10 | Acknowledge from the message: a signed, one-use, expiring ack link in email, Teams and Slack (with MFA if the session is old); Webex "ack" reply | D5, D8 | todo |
 | D11 | Webhooks out: problem and change events to any URL, signed with HMAC, with retries and the delivery log | D1 | todo |
@@ -251,3 +251,7 @@ Settled on 2026-12-23.
   `in_time_period(id, time)` in the database, `time_periods::contains` in
   Rust. "After hours" is built in too, as the opposite of business hours.
   Refer to periods and groups with `ON DELETE RESTRICT`.
+- **D8:** `docs/dev/alert-channels.md`. `Channel::send` takes plain text and
+  escapes it itself, so D2 must not escape; links go in `Message.links`.
+  `Outbound` is the only way out for new integrations (no redirects, 10 s,
+  64 KiB, secrets hidden from the log).
