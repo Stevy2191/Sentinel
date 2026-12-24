@@ -74,7 +74,12 @@ test('Zoho Desk is connected, told where tickets go, and tested', async ({ page 
   await expect(form.getByRole('button', { name: /Send a test ticket/ })).toBeDisabled()
   await form.getByRole('button', { name: '+ Rule' }).click()
   const rule = form.getByRole('listitem', { name: 'Rule 1' })
-  await rule.getByRole('combobox').first().selectOption({ label: 'Severity' })
+  await rule.getByRole('combobox').first().selectOption({ label: 'Host' })
+  await rule.getByRole('button', { name: 'Choose hosts' }).click()
+  const hosts = page.getByRole('dialog', { name: 'Hosts' })
+  await hosts.getByLabel('Search hosts').fill('core-sw')
+  await hosts.getByRole('button', { name: 'core-sw-01' }).click()
+  await page.keyboard.press('Escape')
   await rule.getByLabel('Department').selectOption('Network')
   await rule.getByLabel('Person').selectOption('Alex Morgan')
   await rule.getByRole('button', { name: /Fill in fields/ }).click()
@@ -96,7 +101,7 @@ test('Zoho Desk is connected, told where tickets go, and tested', async ({ page 
   expect(saved).toHaveLength(1)
   expect(saved[0]).toMatchObject({
     wait_from: 'high',
-    routes: [{ to: { department: { id: '11' }, assignee: { id: '55', name: 'Alex Morgan' }, fields: [{ id: 'cf_area', name: 'Area', value: 'Network' }, { id: 'cf_kind', value: 'Wired' }] } }],
+    routes: [{ when: { kind: 'host', ids: [expect.any(Number)] }, to: { department: { id: '11' }, assignee: { id: '55', name: 'Alex Morgan' }, fields: [{ id: 'cf_area', name: 'Area', value: 'Network' }, { id: 'cf_kind', value: 'Wired' }] } }],
     fields: [{ id: 'cf_type', name: 'Type', value: 'Outage' }],
     otherwise: { department: { id: '12', name: 'Help desk' }, assignee: null },
   })

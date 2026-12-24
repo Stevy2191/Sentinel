@@ -29,6 +29,13 @@ test('a host says what it is reached through, and what is behind it', async ({ p
   await back.getByRole('button', { name: 'backup-01' }).click()
   await back.getByRole('button', { name: 'Save' }).click()
   await expect(back.getByRole('alert')).toBeVisible()
+  await back.getByRole('button', { name: 'Cancel' }).click()
+
+  // From the other side; this list can be much longer.
+  await place.getByRole('button', { name: 'Change what is under "Behind it"' }).click()
+  const behind = page.getByRole('dialog', { name: 'What is behind core-sw-01?' })
+  await behind.getByRole('searchbox').fill('sql')
+  await expect(behind.getByRole('button', { name: 'sql-01' })).toBeVisible()
 })
 
 test('a service says what it depends on, and a host can be kept quiet', async ({ page }) => {
