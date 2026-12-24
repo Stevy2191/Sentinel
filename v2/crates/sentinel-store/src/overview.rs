@@ -32,27 +32,66 @@ async fn states(
         .await?)
 }
 
-/// How many hosts are in each state, as the Hosts page names them.
+// Whether the check of host `h.id` and `{service}` is only not well because of
+// something else that is in downtime: the host above it, or a service it
+// depends on. Asked only for checks that are not well.
+fn planned_cause(service: &str) -> String {
+    format!(
+        "EXISTS (SELECT 1 FROM problems r WHERE r.id = cause_of(h.id, {service})
+                 AND downtime_at(r.host_id, r.service, now()) IS NOT NULL)"
+    )
+}
+
+// Every service in reach as the totals count it.
+fn counted_services() -> String {
+    format!(
+        "counted_services AS (
+            SELECT s.host_id, CASE WHEN h.state <> 'enabled' THEN h.state
+                                   WHEN s.state <> 'enabled' THEN s.state
+                                   WHEN downtime_at(h.id, s.name, now()) IS NOT NULL THEN 'downtime'
+                                   WHEN cs.state IN ('CRITICAL', 'WARNING', 'UNKNOWN') AND {} THEN 'affected'
+                                   ELSE lower(coalesce(cs.state, 'PENDING')) END AS state
+            FROM services s JOIN hosts h ON h.id = s.host_id
+            LEFT JOIN check_status cs ON cs.host_id = s.host_id AND cs.service = s.name
+            WHERE {IN_REACH}
+        )",
+        planned_cause("s.name")
+    )
+}
+
+/// How many hosts are in each state, each counted once. Beside the states of
+/// the Hosts page there are `downtime` (in downtime now, however it is),
+/// `affected` (unreachable because of something in downtime) and, for hosts
+/// without a check of their own, `ok` and `trouble`, as their services are;
+/// `none` has no services either.
 pub async fn hosts(conn: &mut PgConnection, reach: Reach<'_>) -> Result<Vec<(String, i64)>, StoreError> {
     let sql = format!(
-        "WITH {PLACES} SELECT CASE WHEN h.state <> 'enabled' THEN h.state
-                                   WHEN h.check_mode = 'none' THEN 'none'
-                                   ELSE lower(coalesce(cs.state, 'PENDING')) END, count(*)
+        "WITH {PLACES}, {}
+         SELECT CASE WHEN h.state <> 'enabled' THEN h.state
+                     WHEN downtime_at(h.id, '', now()) IS NOT NULL THEN 'downtime'
+                     WHEN h.check_mode = 'none' THEN
+                         coalesce((SELECT CASE WHEN bool_or(c.state IN ('critical', 'warning', 'unknown')) THEN 'trouble'
+                                               WHEN bool_or(c.state = 'pending') THEN 'pending' ELSE 'ok' END
+                                   FROM counted_services c
+                                   WHERE c.host_id = h.id AND c.state NOT IN ('paused', 'disabled')
+                                   HAVING count(*) > 0), 'none')
+                     WHEN cs.state = 'UNREACHABLE' AND {} THEN 'affected'
+                     ELSE lower(coalesce(cs.state, 'PENDING')) END, count(*)
          FROM hosts h LEFT JOIN check_status cs ON cs.host_id = h.id AND cs.service = ''
-         WHERE {IN_REACH} GROUP BY 1"
+         WHERE {IN_REACH} GROUP BY 1",
+        counted_services(),
+        planned_cause("''")
     );
     states(conn, reach, sql).await
 }
 
-/// How many services are in each state, as the Services page names them.
+/// How many services are in each state, each counted once. Beside the states
+/// of the Services page there are `downtime` and `affected`, as for
+/// [`hosts`].
 pub async fn services(conn: &mut PgConnection, reach: Reach<'_>) -> Result<Vec<(String, i64)>, StoreError> {
     let sql = format!(
-        "WITH {PLACES} SELECT CASE WHEN h.state <> 'enabled' THEN h.state
-                                   WHEN s.state <> 'enabled' THEN s.state
-                                   ELSE lower(coalesce(cs.state, 'PENDING')) END, count(*)
-         FROM services s JOIN hosts h ON h.id = s.host_id
-         LEFT JOIN check_status cs ON cs.host_id = s.host_id AND cs.service = s.name
-         WHERE {IN_REACH} GROUP BY 1"
+        "WITH {PLACES}, {} SELECT state, count(*) FROM counted_services GROUP BY 1",
+        counted_services()
     );
     states(conn, reach, sql).await
 }
