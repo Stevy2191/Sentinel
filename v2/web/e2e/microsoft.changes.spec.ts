@@ -57,7 +57,7 @@ test('an administrator sets up Microsoft and says who gets in', async ({ page })
   })
   await page.route('**/api/v2/auth/microsoft/test', (r) => r.fulfill({ json: { url: `https://login.microsoftonline.com/${TENANT}/oauth2/v2.0/authorize?client_id=${CLIENT}` } }))
   await card.getByRole('button', { name: 'Test sign-in' }).click()
-  await expect(page.getByRole('heading', { name: 'Microsoft' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Microsoft', exact: true })).toBeVisible()
   expect(asked.searchParams.get('client_id')).toBe(CLIENT)
 })
 
