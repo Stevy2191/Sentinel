@@ -2,7 +2,6 @@ import { useQuery } from '@tanstack/react-query'
 import { api } from '../api/client'
 import { SEVERITIES } from '../host/triggers'
 import type { Severity } from '../host/host'
-import { LIVE } from '../live/live'
 
 /** One way a person is reached. */
 export interface Media {
@@ -41,7 +40,7 @@ export const mediaPath = (user?: number): string => (user === undefined ? '/medi
 
 export const useMedia = (user?: number) => useQuery({ queryKey: ['media', user ?? 'mine'], queryFn: ({ signal }) => api<Media[]>('GET', mediaPath(user), undefined, signal) })
 
-export const useChannels = () => useQuery({ queryKey: ['alert-channels'], meta: LIVE, queryFn: ({ signal }) => api<Channel[]>('GET', '/alert-channels', undefined, signal) })
+export const useChannels = (enabled = true) => useQuery({ queryKey: ['alert-channels'], enabled, queryFn: ({ signal }) => api<Channel[]>('GET', '/alert-channels', undefined, signal), refetchInterval: 30_000 })
 
 /** "High and up". */
 export function andUp(severity: Severity): string {
@@ -77,6 +76,15 @@ export interface Delivery {
   attempts: number
   answer: string | null
 }
+
+/** What came of a message that was just sent; waits until it is known. */
+export const useOutcome = (id: number | null) =>
+  useQuery({
+    queryKey: ['delivery-log', 'outcome', id],
+    enabled: id !== null,
+    queryFn: async ({ signal }) => (await api<DeliveryPage>('GET', '/delivery-log?limit=20', undefined, signal)).items.find((d) => d.id === id) ?? null,
+    refetchInterval: (q) => (q.state.data?.state === 'sent' || q.state.data?.state === 'failed' ? false : 1_000),
+  })
 
 export interface DeliveryPage {
   items: Delivery[]

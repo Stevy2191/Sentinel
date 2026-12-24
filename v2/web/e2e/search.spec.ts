@@ -42,9 +42,9 @@ test('the overview shows what is wrong and leads there', async ({ page }) => {
   await page.setViewportSize({ width: 1200, height: 750 })
   await page.goto('/')
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(/hosts? (is|are) not up, \d+ services? (is|are) in trouble$/)
-  // The demo has one user: two of three steps are done.
+  // The demo has one user and no way to send: two of four steps are done.
   const start = page.getByRole('region', { name: 'Getting started' })
-  await expect(start).toContainText('of 3 done')
+  await expect(start).toContainText('of 4 done')
   const active = page.getByRole('region', { name: 'Active problems' })
   await expect(active.getByRole('listitem').first()).toContainText('Disaster')
   // Acknowledged: somebody is on it.

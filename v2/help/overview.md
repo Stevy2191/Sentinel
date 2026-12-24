@@ -34,7 +34,8 @@ to the page and to how it is done:
 1. [Add something to monitor](add-a-device.md).
 2. [Make folders](folders-and-sites.md) for your places, such as a site or
    a server room.
-3. [Invite your team](users-and-roles.md), if you manage users.
+3. [Set up alerts](alert-channels.md), if you manage settings.
+4. [Invite your team](users-and-roles.md), if you manage users.
 
 A step is checked off when it is done, and the card goes away with the last
 one. **Hide** puts it away sooner, for you only. People who cannot add
