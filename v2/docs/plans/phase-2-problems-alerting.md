@@ -120,7 +120,7 @@ Statuses: `todo`, `in progress (PR #n)`, `done`, `dropped (reason)`.
 | D4 | Actions: conditions (severity, site, folder, host group, tag, host, service, problem name, time period, acked, in downtime) combined with and/or or a formula; the built-in "Tell the team" action | D3, A4, C1 | done |
 | D5 | Operations and escalation steps (from and to step, step length, stop when acknowledged); recovery and update operations; pause during downtime and for symptoms; database-driven escalation that survives restarts | D4, C4 | done |
 | D6 | Batching and storm guard: a digest per channel every N seconds (default 10); over X alerts in Y minutes collapses into one summary | D5 | todo |
-| D7 | Test and replay: test a channel; replay an action against a past problem to see who would have been told, and when | D5 | todo |
+| D7 | Test and replay: test a channel; replay an action against a past problem to see who would have been told, and when | D5 | done |
 | D8 | Channels, set 1: Microsoft Teams, Webex messaging, Slack, Discord, ntfy, Pushover, Gotify, generic webhook with a JSON template (see choice 1) | D2 | in progress: Teams, Webex, ntfy, SMS gateway and webhook can send (`sentinel-notify`); settings and the queue follow |
 | D9 | Channels, set 2: SMS (Twilio and email-to-SMS), Telegram, Matrix, Signal, PagerDuty, Opsgenie (see choice 1) | D8 | todo |
 | D10 | Acknowledge from the message: a signed, one-use, expiring ack link in email, Teams and Slack (with MFA if the session is old); Webex "ack" reply | D5, D8 | todo |
@@ -270,3 +270,6 @@ Settled on 2026-12-23.
 - **D2:** migration 0037. `notifications` has `kind`, `severity`, `links` and
   `macros` for the channels' `Message`; `why` is the macro `ALERT.WHY`.
   Texts: `GET/PUT/DELETE /alert-templates`, and `/preview` (E6).
+- **D7:** `POST /alert-actions/replay` takes the action as it is in the
+  editor and a problem id (E5). Testing one person's address is
+  `/media/{id}/test`.

@@ -557,6 +557,20 @@ pub async fn work(conn: &mut PgConnection, now: i64) -> Result<Vec<i64>, StoreEr
 /// A problem, locked; `None` when it is gone or someone is working on it
 /// (it comes up again).
 pub async fn lock_problem(conn: &mut PgConnection, id: i64, now: i64) -> Result<Option<Problem>, StoreError> {
+    let locked = sqlx::query_scalar!(
+        "SELECT id FROM problems WHERE id = $1 FOR NO KEY UPDATE SKIP LOCKED",
+        id
+    )
+    .fetch_optional(&mut *conn)
+    .await?;
+    match locked {
+        Some(id) => problem(conn, id, now).await,
+        None => Ok(None),
+    }
+}
+
+/// A problem.
+pub async fn problem(conn: &mut PgConnection, id: i64, now: i64) -> Result<Option<Problem>, StoreError> {
     Ok(sqlx::query_as!(
         Problem,
         r#"SELECT p.id, p.host_id, h.name AS "host!", h.folder_id AS "folder_id!",
@@ -575,9 +589,45 @@ pub async fn lock_problem(conn: &mut PgConnection, id: i64, now: i64) -> Result<
                   CASE WHEN p.closed_at IS NULL AND p.service = '' AND p.trigger = ''
                        THEN (SELECT count(*) FROM hosts_cut_off_by(p.host_id)) ELSE 0 END AS "hosts_cut_off!"
            FROM problems p JOIN problem_hosts h ON h.id = p.host_id
-           WHERE p.id = $1 FOR NO KEY UPDATE OF p SKIP LOCKED"#,
+           WHERE p.id = $1"#,
         id,
         now
+    )
+    .fetch_optional(&mut *conn)
+    .await?)
+}
+
+/// What a replay needs to know besides.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Past {
+    /// Acknowledged (Unix seconds).
+    pub acked_at: Option<i64>,
+    /// Another problem caused it.
+    pub symptom: bool,
+}
+
+/// How a problem went.
+pub async fn past(conn: &mut PgConnection, id: i64) -> Result<Option<Past>, StoreError> {
+    Ok(sqlx::query_as!(
+        Past,
+        r#"SELECT CASE WHEN ack_stops_escalation THEN extract(epoch FROM acked_at)::BIGINT END AS acked_at,
+                  root_id IS NOT NULL AS "symptom!"
+           FROM problems WHERE id = $1"#,
+        id
+    )
+    .fetch_optional(&mut *conn)
+    .await?)
+}
+
+/// When the downtime ends that a problem's host or service was in at a
+/// time (Unix seconds).
+pub async fn downtime_until(conn: &mut PgConnection, id: i64, at: i64) -> Result<Option<i64>, StoreError> {
+    Ok(sqlx::query_scalar!(
+        r#"SELECT extract(epoch FROM d.ends_at)::BIGINT AS "t!" FROM problems p
+           JOIN downtimes d ON d.id = downtime_at(p.host_id, p.service, to_timestamp($2::BIGINT))
+           WHERE p.id = $1"#,
+        id,
+        at
     )
     .fetch_optional(&mut *conn)
     .await?)

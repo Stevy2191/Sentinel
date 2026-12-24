@@ -860,3 +860,102 @@ async fn administrators_change_what_alerts_say() -> Result<()> {
     assert_eq!(w.c.send("GET", all, None).await?.status, StatusCode::FORBIDDEN);
     Ok(w.db.drop_db().await?)
 }
+
+#[tokio::test]
+async fn an_action_is_tried_on_a_past_problem() -> Result<()> {
+    let Some(db) = TestDb::migrated().await? else {
+        return Ok(());
+    };
+    let mut w = World::new(db).await?;
+    let bo = w.person("bo", None).await?;
+    w.c.ok(
+        "PUT",
+        "/api/v2/settings",
+        Some(json!({"changes": {"smtp.host": "mail.example.org", "smtp.from": "sentinel@example.org"}})),
+    )
+    .await?;
+    let core = w.host("core-sw-01", 1).await?;
+    // Down for two hours, acknowledged after 70 minutes, and in downtime for
+    // the first five.
+    sqlx::query(
+        "WITH p AS (
+             INSERT INTO problems (host_id, service, severity, output, opened_at, last_change_at, announced,
+                                   acked_at, acked_by, closed_at)
+             VALUES ($1, '', 'high', 'No answer', now() - INTERVAL '180 min', now(), true,
+                     now() - INTERVAL '110 min', 'Alex', now() - INTERVAL '60 min')),
+         d AS (INSERT INTO downtimes (reason, starts_at, ends_at, author)
+               VALUES ('Patching', now() - INTERVAL '4 hours', now() - INTERVAL '175 min', 'noc') RETURNING id)
+         INSERT INTO downtime_hosts (downtime_id, host_id, starts_at, ends_at)
+         SELECT id, $1, now() - INTERVAL '4 hours', now() - INTERVAL '175 min' FROM d",
+    )
+    .bind(core)
+    .execute(w.db.store.pool())
+    .await?;
+    let problem = w.problem().await?;
+    let action = json!({
+        "name": "Escalate",
+        "conditions": [{"kind": "severity", "at_least": "high"}],
+        "steps": [
+            {"kind": "send", "to": [{"kind": "user", "id": bo}], "repeat_minutes": 30},
+            {"kind": "send", "after_minutes": 60, "to": [{"kind": "everyone"}]},
+            {"kind": "send", "after_minutes": 90, "to": [{"kind": "everyone"}]},
+        ],
+    });
+    let path = "/api/v2/alert-actions/replay";
+    let body = json!({"problem_id": problem, "action": action});
+    let r = w.c.ok("POST", path, Some(body.clone())).await?;
+    let got: Vec<(i64, &str, i64, usize)> = r["entries"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|e| {
+            (
+                (e["after_seconds"].as_i64().unwrap_or_default() + 30) / MIN,
+                e["kind"].as_str().unwrap_or_default(),
+                e["step"].as_i64().unwrap_or_default(),
+                e["people"].as_array().map_or(0, Vec::len),
+            )
+        })
+        .collect();
+    assert_eq!(
+        got,
+        [
+            (0, "wait", 1, 0),
+            (5, "problem", 1, 1),
+            (35, "repeat", 1, 1),
+            (60, "problem", 2, 2),
+            (65, "repeat", 1, 1),
+            (120, "recovery", 0, 2),
+        ],
+        "{r}"
+    );
+    assert_eq!(r["entries"][0]["reason"], "It is in downtime.");
+    assert_eq!(r["entries"][1]["people"][0]["name"], "bo");
+
+    // Not for this one; nothing was saved or queued; and what does not
+    // exist is said.
+    let mut other = body.clone();
+    other["action"]["conditions"][0]["at_least"] = json!("disaster");
+    let r = w.c.ok("POST", path, Some(other)).await?;
+    assert_eq!(r["matches"], false, "{r}");
+    let left: i64 = sqlx::query_scalar(
+        "SELECT (SELECT count(*) FROM notifications) + (SELECT count(*) FROM alert_escalations)
+                + (SELECT count(*) FROM alert_actions WHERE name = 'Escalate')",
+    )
+    .fetch_one(w.db.store.pool())
+    .await?;
+    assert_eq!(left, 0);
+    let mut other = body.clone();
+    other["problem_id"] = json!(999_999);
+    assert_eq!(
+        w.c.send("POST", path, Some(other)).await?.status,
+        StatusCode::NOT_FOUND
+    );
+    let mut other = body;
+    other["action"]["steps"] = json!([]);
+    assert_eq!(
+        w.c.send("POST", path, Some(other)).await?.status,
+        StatusCode::UNPROCESSABLE_ENTITY
+    );
+    Ok(w.db.drop_db().await?)
+}

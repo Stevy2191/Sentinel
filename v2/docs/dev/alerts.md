@@ -75,6 +75,15 @@ A channel's sender goes into `deliver::one` by `channel_kind`, and
 `media::not_ready` says what it needs. An answer that will not change by
 trying again (a bad address) fails at once.
 
+## Trying an action
+
+`replay.rs` (`POST /alert-actions/replay`) runs an action from the editor
+over one problem: it loads the engine's `World` as of each moment a step was
+due, so hours, conditions, scope and channels follow the same rules. It
+knows when the problem opened, was acknowledged and closed, and its
+downtime; not earlier severities, suppression or flapping. A new rule in the
+engine that holds a step back belongs here too.
+
 ## New kinds
 
 Conditions, steps and recipients are JSON with a `kind`, read into the enums
@@ -94,4 +103,4 @@ Alerts never quote secrets; what a check says is untrusted text, and
 
 ## Not yet
 
-Digests and the storm guard (D6), replay (D7), acknowledging from the message (D10).
+Digests and the storm guard (D6), acknowledging from the message (D10).

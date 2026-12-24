@@ -9,6 +9,7 @@ pub mod deliver;
 pub mod email;
 pub mod media;
 pub mod message;
+pub mod replay;
 pub mod templates;
 
 use std::collections::hash_map::Entry;

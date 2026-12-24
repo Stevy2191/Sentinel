@@ -100,6 +100,10 @@ A new or changed action looks at problems from then on, so a change never
 sets off messages about old ones. Turning an action off ends what it has
 under way.
 
+Before you save an action you can **try it on a problem of the past**: it
+shows who would have been told, when, and what would have held it back.
+Nothing is sent. It uses the people, settings and severity of today.
+
 ## Delivery log
 
 Every message is in the delivery log: to whom, by what, about which problem,

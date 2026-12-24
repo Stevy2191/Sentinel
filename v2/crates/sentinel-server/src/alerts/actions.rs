@@ -509,7 +509,7 @@ impl Known {
 }
 
 /// Trims and checks; a map of what is wrong otherwise.
-async fn check(conn: &mut PgConnection, input: &ActionInput) -> Result<ActionInput, ActionError> {
+pub(super) async fn check(conn: &mut PgConnection, input: &ActionInput) -> Result<ActionInput, ActionError> {
     let mut a = input.clone();
     let mut e = BTreeMap::new();
     a.name = a.name.trim().to_owned();

@@ -18,6 +18,7 @@ use super::{ApiError, ApiJson, AppState};
 use crate::access::{Permission, Scope};
 use crate::alerts::actions::{self, ActionError, ActionInput, ActionView};
 use crate::alerts::media::{self, ChannelView, MediaError, MediaInput, MediaView};
+use crate::alerts::replay::{self, Replay, ReplayInput};
 use crate::alerts::templates::{self, Preview, TemplateError, TemplateInput, Templates};
 use crate::alerts::{self, ProblemAlerts};
 use crate::csv::Csv;
@@ -40,6 +41,7 @@ pub fn routes() -> Router<AppState> {
         .route("/users/{id}/media/{media_id}/test", post(test_user_media))
         .route("/alert-channels", get(channels))
         .route("/alert-actions", get(list_actions).post(create_action))
+        .route("/alert-actions/replay", post(replay_action))
         .route("/alert-actions/{id}", put(update_action).delete(remove_action))
         .route("/alert-templates", get(list_templates))
         .route(
@@ -422,6 +424,25 @@ pub async fn update_action(
 ) -> Result<Json<ActionView>, ApiError> {
     may_manage(&caller)?;
     actions::save(&state.store, Some(id), &body, &caller.actor(), &caller.origin())
+        .await
+        .map(Json)
+        .map_err(action_error)
+}
+
+/// Shows what an action, saved or not, would have done about a problem:
+/// who is told, when, and what stops it. Nothing is saved or sent.
+#[utoipa::path(post, path = "/api/v2/alert-actions/replay", tag = "alerts", request_body = ReplayInput,
+    responses((status = 200, body = Replay), (status = 403, body = super::ErrorBody),
+              (status = 404, body = super::ErrorBody), (status = 422, body = super::ErrorBody)))]
+pub async fn replay_action(
+    State(state): State<AppState>,
+    caller: Caller,
+    ApiJson(body): ApiJson<ReplayInput>,
+) -> Result<Json<Replay>, ApiError> {
+    may_manage(&caller)?;
+    let (mailer, now) = (Mailer::default(), crate::health::now());
+    let scope = &caller.access.scope;
+    replay::replay(&state.store, &state.settings, &mailer, scope, &body, now)
         .await
         .map(Json)
         .map_err(action_error)
