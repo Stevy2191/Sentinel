@@ -26,6 +26,8 @@ Saving a webhook or testing it ends the pause.
 
 ## Security
 
+- Someone limited to some sites can neither see nor change webhooks
+  (`alerts::may_manage`): they carry problems and changes from everywhere.
 - The address, headers and key are one JSON object sealed for
   `webhook:<id>`. The API shows only the server and the header names.
 - As with alert channels (`channels::merge_webhook`), saved headers are never

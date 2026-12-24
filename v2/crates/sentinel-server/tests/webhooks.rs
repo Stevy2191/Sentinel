@@ -450,5 +450,32 @@ async fn settings_are_checked() -> Result<()> {
         .await?;
     let r = c.send("GET", HOOKS, None).await?;
     assert_eq!(r.status, StatusCode::FORBIDDEN);
+    // Nor has someone who manages settings but is limited to one site.
+    for q in [
+        "INSERT INTO role_grants (role_id, permissions, everywhere) SELECT id, '{settings.manage}', true FROM roles WHERE name = 'Viewer'",
+        "INSERT INTO folders (parent_id, name) VALUES (1, 'Annex')",
+    ] {
+        sqlx::query(q).execute(db.store.pool()).await?;
+    }
+    c.ok("GET", HOOKS, None).await?;
+    sqlx::query(
+        "INSERT INTO user_scopes (user_id, folder_id)
+         SELECT u.id, f.id FROM users u, folders f WHERE f.name = 'Annex'",
+    )
+    .execute(db.store.pool())
+    .await?;
+    for (method, path, body) in [
+        ("GET", HOOKS.to_owned(), None),
+        ("GET", path.clone(), None),
+        ("GET", format!("{path}/deliveries"), None),
+        ("POST", HOOKS.to_owned(), Some(with("name", json!("Mine")))),
+        ("PUT", path.clone(), Some(with("name", json!("Mine")))),
+        ("POST", format!("{path}/key"), Some(json!({}))),
+        ("POST", format!("{path}/test"), Some(json!({}))),
+        ("DELETE", path.clone(), None),
+    ] {
+        let r = c.send(method, &path, body).await?;
+        assert_eq!(r.status, StatusCode::FORBIDDEN, "{method} {path}: {}", r.body);
+    }
     Ok(db.drop_db().await?)
 }

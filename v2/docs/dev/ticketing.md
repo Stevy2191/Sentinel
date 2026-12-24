@@ -54,6 +54,9 @@ settings, `text.rs` what tickets say, `work.rs` the worker),
 `api/tickets.rs`, `crates/sentinel-store/src/tickets.rs`, migration 0055.
 User-facing: `v2/help/zoho-desk.md`.
 
+Settings need `settings.manage` and no limit to some sites (`alerts::may_manage`),
+because the desk hears of problems everywhere.
+
 **One ticket per problem.** `tickets::start` runs inside the transaction of
 the alert step or of the action `open_ticket`. It makes the `tickets` row
 (`new`), or takes the ticket of the same check from less than `reuse_hours`

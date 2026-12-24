@@ -795,5 +795,36 @@ async fn tests_say_so_and_secrets_stay_secret() -> Result<()> {
         (&json!(false), &json!("sentinel@example.org")),
         "{v}"
     );
+
+    // Someone limited to one site manages settings there at most, and this
+    // is about every site.
+    for q in [
+        "UPDATE sessions SET mfa_at = now()",
+        "UPDATE user_roles SET role_id = (SELECT id FROM roles WHERE name = 'Viewer')",
+        "INSERT INTO role_grants (role_id, permissions, everywhere) SELECT id, '{settings.manage}', true FROM roles WHERE name = 'Viewer'",
+    ] {
+        sqlx::query(q).execute(s.db.store.pool()).await?;
+    }
+    s.c.ok("GET", DESK, None).await?;
+    sqlx::query(
+        "INSERT INTO user_scopes (user_id, folder_id)
+         SELECT u.id, (SELECT max(id) FROM folders) FROM users u",
+    )
+    .execute(s.db.store.pool())
+    .await?;
+    let connect = json!({"data_center": "us", "client_id": "a", "client_secret": "b", "code": "c"});
+    for (method, path, body) in [
+        ("GET", "", None),
+        ("PUT", "", Some(json!({"enabled": true}))),
+        ("DELETE", "", None),
+        ("POST", "/connect", Some(connect)),
+        ("POST", "/test", Some(json!({}))),
+        ("GET", "/organizations", None),
+        ("GET", "/departments", None),
+        ("GET", "/departments/11/people", None),
+    ] {
+        let r = s.c.send(method, &format!("{DESK}{path}"), body).await?;
+        assert_eq!(r.status, StatusCode::FORBIDDEN, "{method} {path}: {}", r.body);
+    }
     Ok(s.db.drop_db().await?)
 }

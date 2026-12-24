@@ -4,7 +4,7 @@ Sentinel can open a ticket in Zoho Desk for a problem, keep it up to date,
 and close it with a report when the problem is over. Each problem gets one
 ticket, however often people are alerted.
 
-You need the **Manage settings** permission.
+You need the **Manage settings** permission, and access to every site.
 
 ## Connect
 

@@ -10,7 +10,6 @@ use sentinel_probes::names::ExactNames;
 
 use super::auth::Caller;
 use super::{ApiError, ApiJson, AppState};
-use crate::access::Permission;
 use crate::tickets::{Choice, ConnectInput, DeskError, DeskInput, DeskView, TestInput, TestTicket, Tickets};
 
 /// Routes nested under `/api/v2/ticketing`.
@@ -35,7 +34,7 @@ fn error(e: DeskError) -> ApiError {
 }
 
 fn service(state: &AppState, caller: &Caller) -> Result<Tickets, ApiError> {
-    caller.require(Permission::SettingsManage)?;
+    super::alerts::may_manage(caller)?;
     let out = Outbound::new(ExactNames).map_err(ApiError::internal)?;
     Ok(Tickets::new(state.store.clone(), state.settings.clone(), out))
 }
