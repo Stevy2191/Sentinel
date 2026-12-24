@@ -66,6 +66,19 @@ Statuses: `todo`, `in progress (PR #n)`, `done`, `dropped (reason)`.
 - **A device that answers with an error is reachable** (v1's Tripp Lite
   lesson). One refused value never loses the rest of the poll.
 
+- **A FortiSwitch is read from the switch itself, also when a FortiGate
+  manages it (FortiLink).** Through the FortiGate, Fortinet documents only
+  CPU, memory and whether a port is up for each managed switch, and no
+  traffic. So a managed switch is a host of its own, with the FortiGate as
+  its parent. SNMP is then set on the FortiGate, which passes it to the
+  switches, and the FortiGate needs a policy that lets Sentinel reach them;
+  the Help article shows both. Where the switch cannot be reached, the
+  FortiGate's values are used and the page says that traffic is missing.
+  This is from the documentation
+  ([managed switches](https://docs.fortinet.com/document/fortiswitch/7.2.4/fortilink-guide/173288),
+  [values on the FortiGate](https://docs.fortinet.com/document/fortigate/7.0.0/new-features/265675));
+  C4 checks it on real devices first.
+
 ### Storing
 
 - **Measured values belong to the device, not to a check.** Checks can be
@@ -166,7 +179,7 @@ article, loading, empty and error states, and a browser test.
 | C1 | Device profiles: the file format (YAML, versioned), matching on sysObjectID and sysDescr with the most specific winning, building on each other (generic, vendor, model), and what each offers, recommends and sets as thresholds. The same format must later describe an agent's checks (phase 5) | B4 | todo |
 | C2 | Detected facts: vendor, model, OS and version, serial, name, location, contact, uptime; a suggested name from reverse DNS (NetBIOS names and vendors looked up by MAC address come with the phase 4 scan); automatic labels (`vendor:`, `os:`, `model:`), the Role tag when sure and Needs a look when not; new host kinds (network device, UPS, printer) | C1 | todo |
 | C3 | Service discovery: what a device offers now against what is watched; new, gone and changed, every 4 hours; accept, or ignore with a reason; a "services changed" notice; a problem whose sensor is gone closes (#40) | C1 | todo |
-| C4 | Shipped profiles for switches, routers and firewalls: generic; Cisco IOS and IOS-XE (Catalyst 2960, 3850, 4500 and 9300 families, stacks and chassis) and NX-OS; Ubiquiti EdgeSwitch (24 and 48 port, 16 XG) and UniFi switches; FortiGate; HP and Aruba. Access points (UniFi) get up or down, uptime and traffic; Wi-Fi clients and channels stay Later. Numeric OIDs for Cisco: its MIB files cannot be shipped. One PR per vendor | C1, E1 | todo |
+| C4 | Shipped profiles for switches, routers and firewalls: generic; Cisco IOS and IOS-XE (Catalyst 2960, 3850, 4500 and 9300 families, stacks and chassis) and NX-OS; Ubiquiti EdgeSwitch (24 and 48 port, 16 XG) and UniFi switches; FortiGate, from small desktop models to rack models, alone and as a pair; FortiSwitch, on its own and managed by a FortiGate (see Collecting); HP and Aruba. Access points (UniFi) get up or down, uptime and traffic; Wi-Fi clients and channels stay Later. Numeric OIDs for Cisco: its MIB files cannot be shipped. One PR per vendor | C1, E1 | todo |
 | C5 | Hardware inventory: chassis, modules, power supplies, fans and SFPs with part and serial numbers; every change kept with its date ("firmware 17.6.4 to 17.9.3 on Nov 2") | C2 | todo |
 | C6 | Import and export as files: profiles, folders, rules and actions, in the format phase 2's snapshots use (F2); every import shows a preview with the safety check, which hosts it would match and what it would collect; never contains secrets | C1 | todo |
 
@@ -294,7 +307,7 @@ groups on a site, Retired hosts, Custom fields.
 
 | Help article | Covers |
 | --- | --- |
-| `add-a-network-device.md` | Turning on SNMP on the device, adding it, what gets watched |
+| `add-a-network-device.md` | Turning on SNMP on the device (per vendor, with FortiSwitch behind a FortiGate), adding it, what gets watched |
 | `snmp-credentials.md` | Which kind to use, who can use it, Test |
 | `ports.md`, `port-roles.md`, `front-panels.md` | Ports, uplinks, thresholds, 95th percentile |
 | `device-health.md`, `ups.md`, `printers.md` | Health values and what the alerts mean |
@@ -332,8 +345,7 @@ Work follows the suggested answer unless the owner says otherwise.
    redundancy groups (phase 3) build on it. Suggested: phase 3.
 6. **Outage history of a deleted host.** Decided 2026-12-23: keep it under
    the host's old name, built in phase 2.
-7. **Which models come first.** Answered in chat; C4, E3 and E4 cover them.
-   Firewall models are still open.
+7. **Which vendors come first.** Settled; the order is not written here.
 
 ## Notes for later tasks
 
