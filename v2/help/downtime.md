@@ -31,14 +31,20 @@ it. It can last a year at most.
 **Downtimes** lists what goes on now and what comes next; **Show: past** has
 the rest. Choose one to see the hosts it covers, change it or end it.
 
+**Calendar** shows a month at a time, past and to come. Below the list is
+what downtime held back in the past 30 days.
+
 ## Downtime that comes back
 
 For work at a fixed time, such as patching or a nightly backup, a downtime
-can repeat:
+can repeat. Choose how often under **Repeat** when you schedule it:
 
 - **daily**
 - **weekly**, on the days you choose
 - **monthly** on a weekday, such as the 2nd Tuesday or the last Sunday
+
+It is one row in the list, with its next time. Choose it to see the times to
+come, and to skip one, change it or end it.
 
 It has a start and an end time, in a time zone, and can stop after a last
 day. 22:00 stays 22:00 when daylight saving time begins or ends. An end that
@@ -50,6 +56,7 @@ is earlier than the start is on the next day.
 - **End** it, and it does not come back. One that goes on right now ends at
   its usual time, unless you end it too.
 
+## What happens meanwhile
 
 - Checks go on, and states and problems change as usual. Lists show what is
   in downtime.
