@@ -5,6 +5,8 @@ import { api } from '../api/client'
 import { useCrumb } from '../app/crumb'
 import { usePageTitle } from '../app/page-title'
 import { can, useMe } from '../auth/session'
+import { serviceTarget } from '../downtime/downtime'
+import { DowntimeForm } from '../downtime/DowntimeForm'
 import { ErrorState } from '../feedback/ErrorState'
 import { FormError } from '../feedback/FormError'
 import { Loading } from '../feedback/Loading'
@@ -25,7 +27,7 @@ import { StateBadge } from '../status/StateBadge'
 import { Time } from '../time/Time'
 import { Button, Card, Modal, Popover, buttonClass, useToast } from '../ui'
 
-type Dialog = 'edit' | 'paused' | 'disabled' | 'delete' | 'push'
+type Dialog = 'downtime' | 'edit' | 'paused' | 'disabled' | 'delete' | 'push'
 
 export function ServiceDetail() {
   const { id = '' } = useParams()
@@ -98,6 +100,7 @@ function Detail({ service, host }: { service: Service; host: Host }) {
               Check now
             </Button>
           )}
+          {can(me, 'problems.act') && service.kind !== 'self' && <Button onClick={() => setDialog('downtime')}>Plan downtime</Button>}
           {mayEdit && (
             <>
               {service.state !== 'enabled' && (
@@ -158,6 +161,7 @@ function Detail({ service, host }: { service: Service; host: Host }) {
       <Card title="Problems" detail="open ones first">
         <ProblemTable host={service.host_id} service={service.id} />
       </Card>
+      {dialog === 'downtime' && <DowntimeForm targets={[serviceTarget(service.id, host.name, service.name)]} onClose={close} />}
       {dialog === 'edit' && <ServiceDialog host={service.host_id} service={service} onClose={close} />}
       {(dialog === 'paused' || dialog === 'disabled') && <OnOffDialog path={`/services/${service.id}`} name={service.name} to={dialog} onClose={close} />}
       {dialog === 'delete' && <DeleteServiceDialog service={service} host={host.name} onClose={close} onDeleted={() => navigate(`/hosts/${host.id}?tab=services`)} />}

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { useHost } from '../host/host'
 import { folderPath, useFolders } from '../inventory/queries'
 
 const CONTROL = 'h-10 rounded-md border border-line bg-bg px-3 text-sm text-fg'
@@ -59,4 +60,16 @@ export function SelectFilter({ label, value, onChange, options, none = 'any' }: 
 export function SiteFilter({ value, onChange }: { value: string; onChange: (v: string) => void }) {
   const sites = useFolders().data?.filter((f) => f.site) ?? []
   return <SelectFilter label="Site" value={value} onChange={onChange} options={sites.map((f) => ({ value: String(f.id), label: folderPath(f) }))} />
+}
+
+/** The host a list is limited to, from a link; a click shows all again. */
+export function HostFilter({ id, onClear, clear }: { id: string; onClear: () => void; clear: string }) {
+  const host = useHost(Number(id), /^\d+$/.test(id))
+  if (!id) return null
+  return (
+    <button type="button" onClick={onClear} aria-label={clear} className="flex h-10 items-center gap-2 rounded-md bg-nav-active px-3 text-sm hover:bg-nav-active/80">
+      Host: {host.data?.name ?? '…'}
+      <span aria-hidden>✕</span>
+    </button>
+  )
 }

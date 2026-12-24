@@ -48,3 +48,10 @@ outside it are shown without a name. Planning, changing and ending needs
   group, granted on that group).
 
 Changes are audit entries (`downtime.create`, `.update`, `.end`).
+
+## In the web app
+
+`pages/Downtimes.tsx` is the list. `downtime/DowntimeForm.tsx` plans and
+changes one, over the page or (in a wide window) beside the list; the host,
+service and problem pages open it with targets filled in. `Targets.tsx`
+chooses hosts, services, folders, tags and host groups.
