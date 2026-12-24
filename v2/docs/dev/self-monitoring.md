@@ -70,9 +70,10 @@ Default triggers (users can edit or remove them like any other):
 | Server disk almost full | `avg(disk_used_pct, 5m) > 90` | `< 88` | High |
 | Server disk full within a week | `trendline(disk_used_pct, 3d, 7d) > 100`, with 2 days of samples | `< 95` | High |
 | Server memory almost full | `avg(memory_pct, 10m) > 90` | `< 85` | Warning |
+| Server CPU busy | `avg(cpu_pct, 10m) > 90` | `< 80` | Warning |
 
-Migration 0030 gave the last four to servers from before them; a test
-checks that it and `DEFAULT_TRIGGERS` agree.
+Migrations 0030 (disk and memory) and 0064 (CPU) gave the `Server` ones to
+servers from before them; a test checks that they and `DEFAULT_TRIGGERS` agree.
 
 A unit test checks that each default parses and reads only metrics the
 sampler records.

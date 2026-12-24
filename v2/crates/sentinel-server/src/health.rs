@@ -133,6 +133,12 @@ pub const DEFAULT_TRIGGERS: &[(&str, &str, &str, &str)] = &[
         "avg(memory_pct, 10m) < 85",
         "warning",
     ),
+    (
+        "Server CPU busy",
+        "avg(cpu_pct, 10m) > 90",
+        "avg(cpu_pct, 10m) < 80",
+        "warning",
+    ),
 ];
 
 fn started() -> &'static Instant {
