@@ -1,8 +1,8 @@
-# Alerts (developer notes, phase 2 D1 to D5)
+# Alerts (developer notes, phase 2 D1 to D7)
 
 Code: `migrations/0035_alerts.sql`, `crates/sentinel-store/src/alerts.rs`,
 `crates/sentinel-server/src/alerts/` (`mod.rs` the engine, `actions.rs`,
-`media.rs`, `message.rs`, `templates.rs`, `email.rs`, `deliver.rs`), `api/alerts.rs`. Tests:
+`media.rs`, `message.rs`, `templates.rs`, `email.rs`, `digest.rs`, `replay.rs`, `deliver.rs`), `api/alerts.rs`. Tests:
 `crates/sentinel-server/tests/alerts.rs`. User-facing: `v2/help/alerts.md`.
 
 ## From problem to message
@@ -84,6 +84,21 @@ knows when the problem opened, was acknowledged and closed, and its
 downtime; not earlier severities, suppression or flapping. A new rule in the
 engine that holds a step back belongs here too.
 
+## Many at once
+
+`store::claim` takes messages by address: everything due for one address
+goes out as one batch, `digest::merge` makes one message of it, and the
+answer is written down for each. Rows stay single, with `batch_id` for those
+that went together, so the log and the timeline say who was told of what.
+
+An address waits `alerts.digest_seconds` after its last message. After
+`alerts.storm_messages` in 10 minutes it waits 5 minutes, unless a new
+Disaster is among them. Messages that wait are canceled when their problem
+closes, so a flood that passes ends in few messages. Webhooks, incident
+services (SIGNL4, PagerDuty) and tests are
+never merged and never wait. A new channel for machines belongs in the list
+in `claim`.
+
 ## New kinds
 
 Conditions, steps and recipients are JSON with a `kind`, read into the enums
@@ -103,4 +118,4 @@ Alerts never quote secrets; what a check says is untrusted text, and
 
 ## Not yet
 
-Digests and the storm guard (D6), acknowledging from the message (D10).
+Acknowledging from the message (D10).

@@ -95,6 +95,14 @@ fn hourly_days() -> Value {
 fn state_history_days() -> Value {
     json!(365)
 }
+fn digest_seconds() -> Value {
+    Value::from(10)
+}
+
+fn storm_messages() -> Value {
+    Value::from(20)
+}
+
 fn delivery_log_days() -> Value {
     json!(90)
 }
@@ -231,6 +239,20 @@ pub static REGISTRY: &[SettingDef] = &[
         env: Some("SENTINEL_RETENTION_DELIVERY_LOG_DAYS"),
         kind: Kind::Int { min: 7, max: 3650 },
         default: delivery_log_days,
+        secret: false,
+    },
+    SettingDef {
+        key: "alerts.digest_seconds",
+        env: Some("SENTINEL_ALERTS_DIGEST_SECONDS"),
+        kind: Kind::Int { min: 0, max: 600 },
+        default: digest_seconds,
+        secret: false,
+    },
+    SettingDef {
+        key: "alerts.storm_messages",
+        env: Some("SENTINEL_ALERTS_STORM_MESSAGES"),
+        kind: Kind::Int { min: 3, max: 1000 },
+        default: storm_messages,
         secret: false,
     },
     SettingDef {

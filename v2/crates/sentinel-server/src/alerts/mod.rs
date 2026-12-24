@@ -6,6 +6,7 @@
 
 pub mod actions;
 pub mod deliver;
+mod digest;
 pub mod email;
 pub mod media;
 pub mod message;

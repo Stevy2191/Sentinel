@@ -154,10 +154,17 @@ struct World {
 
 impl World {
     async fn new(db: TestDb) -> Result<Self> {
-        let c = Client::new(&db).await?;
+        let mut c = Client::new(&db).await?;
         sqlx::query("UPDATE users SET email = 'noc@example.org', display_name = 'Alex'")
             .execute(db.store.pool())
             .await?;
+        // Each message by itself, unless a test is about that.
+        c.ok(
+            "PUT",
+            "/api/v2/settings",
+            Some(json!({"changes": {"alerts.digest_seconds": 0, "alerts.storm_messages": 1000}})),
+        )
+        .await?;
         let (mailer, outbox) = Mailer::capture();
         Ok(Self {
             db,
@@ -957,5 +964,112 @@ async fn an_action_is_tried_on_a_past_problem() -> Result<()> {
         w.c.send("POST", path, Some(other)).await?.status,
         StatusCode::UNPROCESSABLE_ENTITY
     );
+    Ok(w.db.drop_db().await?)
+}
+
+#[tokio::test]
+async fn a_flood_arrives_as_a_few_messages() -> Result<()> {
+    let Some(db) = TestDb::migrated().await? else {
+        return Ok(());
+    };
+    let mut w = World::new(db).await?;
+    w.c.ok(
+        "PUT",
+        "/api/v2/settings",
+        Some(
+            json!({"changes": {"alerts.digest_seconds": 60, "alerts.storm_messages": 3, "smtp.host": "mail.example.org",
+                                "smtp.from": "sentinel@example.org",
+                                "general.external_url": "https://monitor.example.org"}}),
+        ),
+    )
+    .await?;
+    let pool = w.db.store.pool().clone();
+    // 500 hosts go down in the same minute.
+    let open = |from: i32, to: i32, severity: &'static str| {
+        let pool = pool.clone();
+        async move {
+            sqlx::query(
+                "WITH h AS (INSERT INTO hosts (folder_id, name, check_mode)
+                            SELECT 1, 'sw-' || n, 'none' FROM generate_series($1, $2) AS n RETURNING id)
+                 INSERT INTO problems (host_id, service, severity, output, opened_at, last_change_at, announced)
+                 SELECT id, '', $3, 'No answer', now(), now(), true FROM h",
+            )
+            .bind(from)
+            .bind(to)
+            .bind(severity)
+            .execute(&pool)
+            .await
+        }
+    };
+    // The address got its last message this many seconds longer ago.
+    let ago = |seconds: i32| {
+        let pool = pool.clone();
+        async move {
+            sqlx::query("UPDATE notifications SET finished_at = finished_at - make_interval(secs => $1)")
+                .bind(f64::from(seconds))
+                .execute(&pool)
+                .await
+        }
+    };
+    open(1, 500, "high").await?;
+    let begun = std::time::Instant::now();
+    assert_eq!(
+        w.later(5).await?,
+        ["noc@example.org: [Sentinel] 500 new problems (worst: High)"]
+    );
+    assert!(
+        begun.elapsed().as_secs() < 60,
+        "500 problems took {:?}",
+        begun.elapsed()
+    );
+    let log = w.c.ok("GET", "/api/v2/delivery-log?q=sw-7", None).await?;
+    assert_eq!(log["items"][0]["together"], 499, "{log}");
+    let told: i64 = sqlx::query_scalar("SELECT count(*) FROM problem_events WHERE kind = 'alert'")
+        .fetch_one(&pool)
+        .await?;
+    assert_eq!(told, 500);
+
+    // The next ones wait a minute for each other.
+    open(501, 501, "high").await?;
+    assert_eq!(w.later(5).await?, NOBODY);
+    open(502, 502, "high").await?;
+    assert_eq!(w.later(5).await?, NOBODY);
+    ago(60).await?;
+    assert_eq!(
+        w.later(5).await?,
+        ["noc@example.org: [Sentinel] 2 new problems (worst: High)"]
+    );
+    // After three messages the wait is five minutes, but not for a
+    // disaster, and what waits goes along.
+    ago(60).await?;
+    open(503, 503, "high").await?;
+    assert_eq!(
+        w.later(5).await?,
+        ["noc@example.org: [Sentinel] High: sw-503 is down"]
+    );
+    ago(60).await?;
+    open(504, 504, "high").await?;
+    assert_eq!(w.later(5).await?, NOBODY);
+    open(505, 505, "disaster").await?;
+    assert_eq!(
+        w.later(5).await?,
+        ["noc@example.org: [Sentinel] 2 new problems (worst: Disaster)"]
+    );
+    // One that is over before its message went out is never heard of.
+    open(506, 506, "high").await?;
+    assert_eq!(w.later(5).await?, NOBODY);
+    sqlx::query("UPDATE problems SET closed_at = now() WHERE id = (SELECT max(id) FROM problems)")
+        .execute(&pool)
+        .await?;
+    ago(300).await?;
+    assert_eq!(w.later(5).await?, NOBODY);
+    // A test message goes out at once.
+    let media = w.c.ok("GET", "/api/v2/media", None).await?;
+    open(507, 507, "high").await?;
+    assert_eq!(w.later(5).await?.len(), 1);
+    w.c.ok("POST", &format!("/api/v2/media/{}/test", id(&media[0])), None)
+        .await?;
+    assert_eq!(w.later(5).await?, ["noc@example.org: [Sentinel] Test message"]);
+    drop(pool);
     Ok(w.db.drop_db().await?)
 }

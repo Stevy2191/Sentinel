@@ -119,7 +119,7 @@ Statuses: `todo`, `in progress (PR #n)`, `done`, `dropped (reason)`.
 | D3 | User media: each person's media entries (email address, phone, Teams or Webex address, ntfy topic) with a severity filter and active hours (a time period); profile API; the UI says "media", never "medium" | D1, A3 | done |
 | D4 | Actions: conditions (severity, site, folder, host group, tag, host, service, problem name, time period, acked, in downtime) combined with and/or or a formula; the built-in "Tell the team" action | D3, A4, C1 | done |
 | D5 | Operations and escalation steps (from and to step, step length, stop when acknowledged); recovery and update operations; pause during downtime and for symptoms; database-driven escalation that survives restarts | D4, C4 | done |
-| D6 | Batching and storm guard: a digest per channel every N seconds (default 10); over X alerts in Y minutes collapses into one summary | D5 | todo |
+| D6 | Batching and storm guard: a digest per channel every N seconds (default 10); over X alerts in Y minutes collapses into one summary | D5 | done |
 | D7 | Test and replay: test a channel; replay an action against a past problem to see who would have been told, and when | D5 | done |
 | D8 | Channels, set 1: Microsoft Teams, Webex messaging, Slack, Discord, ntfy, Pushover, Gotify, generic webhook with a JSON template (see choice 1) | D2 | in progress: Teams, Webex, ntfy, SMS gateway and webhook can send (`sentinel-notify`); settings and the queue follow |
 | D9 | Channels, set 2: SMS (Twilio and email-to-SMS), Telegram, Matrix, Signal, PagerDuty, Opsgenie (see choice 1) | D8 | todo |
@@ -273,3 +273,5 @@ Settled on 2026-12-23.
 - **D7:** `POST /alert-actions/replay` takes the action as it is in the
   editor and a problem id (E5). Testing one person's address is
   `/media/{id}/test`.
+- **D6:** migration 0038. `store::claim` decides what goes out together and
+  when; `LogEntry.together` for the delivery log page.

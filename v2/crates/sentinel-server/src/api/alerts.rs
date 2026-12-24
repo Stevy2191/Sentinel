@@ -516,6 +516,8 @@ pub struct LogEntry {
     pub state: String,
     /// Tries so far.
     pub attempts: i32,
+    /// How many other messages it went out with, as one.
+    pub together: i64,
     /// What the last try came to.
     pub answer: Option<String>,
     /// Sent or given up (RFC 3339).
@@ -540,6 +542,7 @@ impl From<Logged> for LogEntry {
             subject: l.subject,
             state: l.state,
             attempts: l.attempts,
+            together: l.together,
             answer: l.answer,
             finished_at: l.finished_at,
         }

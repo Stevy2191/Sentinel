@@ -53,6 +53,16 @@ A line whose macros are all empty is left out, so `Service: {SERVICE.NAME}`
 is not there when the host itself is down. The link to the problem is added
 by itself. A preview shows the result with an example before you save.
 
+## Many at once
+
+What comes up within a few seconds reaches you as **one message** that lists
+it all, worst first: what is new, still open, changed and over.
+
+If something big breaks, an address gets at most 20 messages in 10 minutes.
+After that one comes every 5 minutes, with everything since the last. A new
+**Disaster** does not wait. You can change both numbers in
+**Admin > Settings**. Webhooks always get each alert by itself.
+
 ## When nobody is told
 
 - The host or service is in [downtime](downtime.md), or alerts are off for

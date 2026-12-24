@@ -257,6 +257,8 @@ pub struct Outgoing {
     pub id: i64,
     /// Its problem.
     pub problem_id: Option<i64>,
+    /// What the problem is called.
+    pub problem: String,
     /// Channel kind.
     pub channel_kind: String,
     /// Channel name.
@@ -314,6 +316,8 @@ pub struct Logged {
     pub state: String,
     /// Tries so far.
     pub attempts: i32,
+    /// Other messages it went out with, as one.
+    pub together: i64,
     /// What the last try came to.
     pub answer: Option<String>,
     /// Sent or given up (RFC 3339).
@@ -860,10 +864,37 @@ pub async fn delete_template(
     Ok(())
 }
 
+/// How messages to one address wait for each other. Webhooks, incident
+/// services (each problem is an incident of its own there) and test
+/// messages never do.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Pace {
+    /// Seconds between two messages; those that come up in between go out
+    /// as one.
+    pub every: i32,
+    /// After this many messages in `window` seconds, only one every
+    /// `storm_every` seconds. A new Disaster does not wait that long.
+    pub storm_after: i64,
+    /// See `storm_after`.
+    pub window: i32,
+    /// See `storm_after`.
+    pub storm_every: i32,
+}
+
 /// Takes messages to send now, for `lease` seconds: whoever took them and
 /// does not say what came of it by then lost them, and they are sent again.
-/// Those saying that a problem is open that is not any more are dropped.
-pub async fn claim(conn: &mut PgConnection, limit: i64, lease: i32) -> Result<Vec<Outgoing>, StoreError> {
+/// Those with the same `batch` go out as one; at most `limit` batches.
+/// Messages saying that a problem is open that is not any more are dropped.
+pub async fn claim(
+    conn: &mut PgConnection,
+    limit: i64,
+    lease: i32,
+    pace: Pace,
+) -> Result<Vec<(i64, Outgoing)>, StoreError> {
+    // One at a time, so that nobody takes half of a batch.
+    sqlx::query!("SELECT pg_advisory_xact_lock(hashtext('sentinel alert outbox'))")
+        .execute(&mut *conn)
+        .await?;
     sqlx::query!(
         "UPDATE notifications n SET state = 'canceled', finished_at = now()
          WHERE n.state = 'queued' AND n.due_at <= now() AND n.kind IN ('problem', 'repeat', 'update')
@@ -871,19 +902,74 @@ pub async fn claim(conn: &mut PgConnection, limit: i64, lease: i32) -> Result<Ve
     )
     .execute(&mut *conn)
     .await?;
-    Ok(sqlx::query_as!(
-        Outgoing,
-        "UPDATE notifications SET state = 'sending', attempts = attempts + 1,
-                due_at = now() + make_interval(secs => $2)
-         WHERE id IN (SELECT id FROM notifications WHERE state IN ('queued', 'sending') AND due_at <= now()
-                      ORDER BY id LIMIT $1 FOR UPDATE SKIP LOCKED)
-         RETURNING id, problem_id, channel_kind, channel, recipient, address, subject, body, kind, severity,
-                   links, macros, attempts",
+    let rows = sqlx::query!(
+        r#"WITH due AS (
+               SELECT id, channel_id, lower(address) AS address, severity, kind,
+                      CASE WHEN kind = 'test' OR channel_kind IN ('webhook', 'signl4', 'pagerduty') OR channel_id IS NULL
+                           THEN id ELSE 0 END AS alone
+               FROM notifications WHERE state IN ('queued', 'sending') AND due_at <= now()
+           ), batches AS (
+               SELECT channel_id, address, alone, min(id) AS first,
+                      bool_or(kind = 'problem' AND severity = 'disaster') AS urgent
+               FROM due GROUP BY channel_id, address, alone
+           ), ready AS (
+               SELECT b.* FROM batches b
+               CROSS JOIN LATERAL (
+                   SELECT max(s.finished_at) AS last, count(DISTINCT s.batch_id) AS n FROM notifications s
+                   WHERE s.channel_id = b.channel_id AND lower(s.address) = b.address
+                     AND s.state = 'sent' AND s.kind <> 'test'
+                     AND s.finished_at > now() - make_interval(secs => $5)
+               ) lately
+               WHERE b.alone <> 0 OR (
+                   coalesce(lately.last <= now() - make_interval(
+                       secs => CASE WHEN lately.n >= $4 AND NOT b.urgent THEN $6::FLOAT8 ELSE $3::FLOAT8 END), true)
+                   AND NOT EXISTS (
+                       SELECT 1 FROM notifications o
+                       WHERE o.state = 'sending' AND o.due_at > now() AND o.kind <> 'test'
+                         AND o.channel_id = b.channel_id AND lower(o.address) = b.address))
+               ORDER BY b.first LIMIT $1
+           )
+           UPDATE notifications n SET state = 'sending', attempts = n.attempts + 1, batch_id = r.first,
+                  due_at = now() + make_interval(secs => $2)
+           FROM due d JOIN ready r ON r.channel_id IS NOT DISTINCT FROM d.channel_id
+                                  AND r.address = d.address AND r.alone = d.alone
+           WHERE n.id = d.id AND n.state IN ('queued', 'sending')
+           RETURNING n.batch_id AS "batch_id!", n.id, n.problem_id, n.problem, n.channel_kind, n.channel,
+                     n.recipient, n.address, n.subject, n.body, n.kind, n.severity, n.links, n.macros,
+                     n.attempts"#,
         limit,
-        f64::from(lease)
+        f64::from(lease),
+        f64::from(pace.every),
+        pace.storm_after,
+        f64::from(pace.window),
+        f64::from(pace.storm_every)
     )
     .fetch_all(&mut *conn)
-    .await?)
+    .await?;
+    let mut out: Vec<(i64, Outgoing)> = rows
+        .into_iter()
+        .map(|r| {
+            let m = Outgoing {
+                id: r.id,
+                problem_id: r.problem_id,
+                problem: r.problem,
+                channel_kind: r.channel_kind,
+                channel: r.channel,
+                recipient: r.recipient,
+                address: r.address,
+                subject: r.subject,
+                body: r.body,
+                kind: r.kind,
+                severity: r.severity,
+                links: r.links,
+                macros: r.macros,
+                attempts: r.attempts,
+            };
+            (r.batch_id, m)
+        })
+        .collect();
+    out.sort_by_key(|(batch, m)| (*batch, m.id));
+    Ok(out)
 }
 
 /// What came of a try. `retry_in`: seconds until the next one; `None`: this
@@ -983,6 +1069,7 @@ pub async fn log(
         r#"SELECT n.id, to_char(n.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS "at!",
                   n.kind, p.id AS "problem_id?", n.problem, n.severity, n.host, n.action, n.step + 1 AS step,
                   n.recipient, n.channel, n.address, n.subject, n.state, n.attempts,
+                  greatest((SELECT count(*) FROM notifications o WHERE o.batch_id = n.batch_id) - 1, 0) AS "together!",
                   (SELECT d.answer FROM delivery_attempts d WHERE d.notification_id = n.id
                    ORDER BY d.id DESC LIMIT 1) AS answer,
                   to_char(n.finished_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS finished_at,
@@ -1022,6 +1109,7 @@ pub async fn log(
             subject: r.subject,
             state: r.state,
             attempts: r.attempts,
+            together: r.together,
             answer: r.answer,
             finished_at: r.finished_at,
         })
