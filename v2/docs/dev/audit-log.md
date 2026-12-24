@@ -95,6 +95,12 @@ unit test reads the source and fails when one is missing. Give it words in
   and bump `v`** (old rows keep verifying with their version's fields).
 - `chain_seq` exists because identity ids are assigned before the lock, so
   ids can commit out of order; the chain follows `chain_seq`.
+- That lock is held until the end of the transaction, so it must be the
+  last one a transaction takes. Lock what you change first and record at
+  the end. Work that records in between (the Nagios import, going back to a
+  version) calls `sentinel_store::locks::configuration` before its first
+  entry; a new configuration lock belongs in there too. Otherwise two
+  changes can wait for each other and PostgreSQL ends one of them.
 - `audit_log_verify()` walks the chain and returns the first break:
   `gap` (a row is missing), `link` (a row does not follow the one before:
   an earlier row was rewritten with a recomputed hash) or `hash` (the row

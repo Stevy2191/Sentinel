@@ -12,7 +12,7 @@ use std::time::Duration;
 
 use sentinel_store::audit::{self, Actor, AuditEvent, Origin, Outcome};
 use sentinel_store::config_versions::{self as store, NewVersion, Version};
-use sentinel_store::{Store, StoreError};
+use sentinel_store::{Store, StoreError, locks};
 use serde::Serialize;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -219,6 +219,8 @@ async fn go_back(
     who: Who<'_>,
 ) -> Result<(RestorePlan, Captured), VersionError> {
     store::lock(conn).await?;
+    // Before the first audit entry, or two changes wait for each other.
+    locks::configuration(conn).await?;
     let content = store::content(conn, id).await?.ok_or(VersionError::NotFound)?;
     let to = Captured::saved(&content).map_err(VersionError::Unreadable)?;
     let before = Captured::read(conn).await?;

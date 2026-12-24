@@ -70,6 +70,23 @@ pub async fn people(conn: &mut PgConnection) -> Result<Vec<Person>, StoreError> 
     .await?)
 }
 
+/// Holds off changes and deletes of these until the transaction ends.
+pub async fn hold(conn: &mut PgConnection, hosts: &[i64], services: &[i64]) -> Result<(), StoreError> {
+    sqlx::query!(
+        "SELECT id FROM hosts WHERE id = ANY($1) ORDER BY id FOR KEY SHARE",
+        hosts
+    )
+    .fetch_all(&mut *conn)
+    .await?;
+    sqlx::query!(
+        "SELECT id FROM services WHERE id = ANY($1) ORDER BY id FOR KEY SHARE",
+        services
+    )
+    .fetch_all(&mut *conn)
+    .await?;
+    Ok(())
+}
+
 /// Remembers what a host or service was called in Nagios. A name that is
 /// there already now means this one.
 pub async fn link(
