@@ -49,6 +49,7 @@ flowchart TD
 | `sentinel-core` | Types that cross the wire between server and agent. Today: `Health`, `VERSION` | Depend on anything heavy: the agent carries it |
 | `sentinel-state` | States, thresholds, soft and hard, flapping, stale ([state-engine.md](state-engine.md)) | Do I/O or read the clock. Callers pass the time in |
 | `sentinel-probes` | Measures: ping, TCP, HTTP, certificates, DNS, domain expiry ([probes.md](probes.md)) | Know about hosts, services, settings or states |
+| `sentinel-notify` | Sends one message through one channel: Teams, Webex, ntfy, SMS gateway, webhook ([alert-channels.md](alert-channels.md)) | Know about problems, people or the queue, or retry |
 | `sentinel-store` | The pool, the migrations and the SQL ([database.md](database.md)) | Decide things. Checks and permissions belong to the server |
 | `sentinel-server` | Everything else: API, accounts, inventory, scheduler, ingest, judging | |
 | `sentinel-agent` | A stub that prints its version. Phase 5 builds it | |
