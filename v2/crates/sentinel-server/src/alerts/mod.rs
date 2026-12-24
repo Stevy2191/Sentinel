@@ -6,6 +6,7 @@
 
 pub mod ack;
 pub mod actions;
+mod behind;
 pub mod channels;
 pub mod deliver;
 mod digest;
@@ -21,7 +22,7 @@ use std::time::Duration;
 
 use sentinel_notify::Outbound;
 use sentinel_store::alerts::{self as store, Media, NewMessage, Problem};
-use sentinel_store::{Store, StoreError, problems, time_periods, user_groups};
+use sentinel_store::{Store, StoreError, host_parents, problems, time_periods, user_groups};
 use serde::Serialize;
 use serde_json::json;
 use sqlx::PgConnection;
@@ -64,6 +65,8 @@ struct World {
     periods: BTreeSet<i64>,
     facts: HashMap<i64, HostFacts>,
     scopes: HashMap<i64, Scope>,
+    /// How hosts are connected.
+    links: Vec<host_parents::Link>,
     server: String,
     url: Option<String>,
     texts: Texts,
@@ -114,6 +117,7 @@ impl World {
                 .collect(),
             facts,
             scopes: HashMap::new(),
+            links: host_parents::links(conn).await?,
             server: server_name(settings).await,
             url: text_setting(settings, "general.external_url").await,
             texts: Texts::load(conn).await?,
@@ -140,11 +144,32 @@ impl World {
         if user == 0 {
             return Ok(true);
         }
-        let scope = match self.scopes.entry(user) {
-            Entry::Occupied(e) => e.into_mut(),
-            Entry::Vacant(e) => e.insert(Access::read(conn, user).await?.scope),
-        };
-        Ok(scope.sees_folder(folder))
+        if let Entry::Vacant(e) = self.scopes.entry(user) {
+            e.insert(Access::read(conn, user).await?.scope);
+        }
+        Ok(self.scopes.get(&user).is_some_and(|s| s.sees_folder(folder)))
+    }
+
+    /// The hosts a problem cuts off, those this person may see.
+    async fn cut_off(
+        &mut self,
+        conn: &mut PgConnection,
+        user: i64,
+        p: &Problem,
+    ) -> Result<Vec<String>, StoreError> {
+        if p.closed_at.is_some() || !p.service.is_empty() || !p.trigger.is_empty() {
+            return Ok(Vec::new());
+        }
+        let mut names = Vec::new();
+        for i in behind::cut_off(&self.links, p.host_id, p.opened_at) {
+            let Some((folder, name)) = self.links.get(i).map(|l| (l.folder_id, l.host.clone())) else {
+                continue;
+            };
+            if self.sees(conn, user, folder).await? {
+                names.push(name);
+            }
+        }
+        Ok(names)
     }
 
     /// Media that can be used now: the account and the channel work, the
@@ -222,6 +247,8 @@ struct Outbox<'a> {
     /// What each address got already in this round.
     got: HashSet<(i64, &'static str)>,
     times: HashMap<String, String>,
+    /// The hosts it cuts off, by who reads about them.
+    cut_off: HashMap<i64, Vec<String>>,
     queued: usize,
 }
 
@@ -233,6 +260,7 @@ impl<'a> Outbox<'a> {
             problem,
             got: HashSet::new(),
             times: HashMap::new(),
+            cut_off: HashMap::new(),
             queued: 0,
         }
     }
@@ -243,7 +271,7 @@ impl<'a> Outbox<'a> {
     async fn put(
         &mut self,
         conn: &mut PgConnection,
-        w: &World,
+        w: &mut World,
         kind: &'static str,
         event: Event<'_>,
         note: &str,
@@ -261,6 +289,9 @@ impl<'a> Outbox<'a> {
             let t = store::local_time(conn, p.opened_at, &to.time_zone).await?;
             self.times.insert(to.time_zone.clone(), t);
         }
+        if let Entry::Vacant(e) = self.cut_off.entry(to.user_id) {
+            e.insert(w.cut_off(conn, to.user_id, p).await?);
+        }
         let values = message::values(
             p,
             event,
@@ -272,6 +303,7 @@ impl<'a> Outbox<'a> {
                 note,
                 action: &a.action.name,
                 repeats: step.and_then(|(_, r)| r),
+                cut_off: self.cut_off.get(&to.user_id).map_or(&[], Vec::as_slice),
             },
         );
         let (subject, body) = w.texts.get(to.channel_id, event.key());

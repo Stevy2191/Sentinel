@@ -59,7 +59,7 @@ for one. Macros such as `{HOST.NAME}` stand for the details:
 | `{EVENT.SEVERITY}`, `{EVENT.STARTED}`, `{EVENT.DURATION}` | Its severity, when it began, how long it has lasted |
 | `{HOST.NAME}`, `{HOST.IP}`, `{HOST.PLACE}`, `{SERVICE.NAME}` | Where it is |
 | `{ITEM.VALUE}` | What the check says |
-| `{EVENT.AFFECTED}` | How many other hosts it cuts off |
+| `{EVENT.AFFECTED}` | How many other hosts it cuts off, and the first ten by name |
 | `{USER.NAME}`, `{UPDATE.NOTE}` | Who acknowledged or commented, and what they wrote |
 | `{EVENT.CLOSE.NOTE}` | Why it closed, if there is a note |
 | `{EVENT.URL}`, `{EVENT.ID}` | Its page and its number |
