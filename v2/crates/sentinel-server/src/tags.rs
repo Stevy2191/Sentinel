@@ -257,9 +257,9 @@ pub async fn resolved(conn: &mut PgConnection) -> Result<HashMap<(i64, i64), i64
     Ok(out)
 }
 
-/// Every host's choice in a built-in tag group, by name. Hosts without one
-/// are left out.
-pub async fn by_built_in(conn: &mut PgConnection, group: &str) -> Result<HashMap<i64, String>, TagError> {
+/// Every host's choice in a built-in tag group. Hosts without one are left
+/// out.
+pub async fn by_built_in(conn: &mut PgConnection, group: &str) -> Result<HashMap<i64, TagChoice>, TagError> {
     let snap = Snapshot::load(conn, None).await?;
     let Some(g) = snap.groups.iter().find(|g| g.built_in.as_deref() == Some(group)) else {
         return Ok(HashMap::new());
@@ -269,7 +269,7 @@ pub async fn by_built_in(conn: &mut PgConnection, group: &str) -> Result<HashMap
         .into_iter()
         .filter_map(|h| {
             let (choice, _) = snap.resolve(h.id, h.folder_id, g)?;
-            Some((h.id, snap.choice(choice)?.name.clone()))
+            Some((h.id, snap.choice(choice)?.clone()))
         })
         .collect())
 }

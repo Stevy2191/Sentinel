@@ -100,3 +100,12 @@ Only a trigger's problem, and only with `triggers.manual_close`: a check's
 problem would open again at its next result. Closing sets
 `trigger_state.dismissed`; the evaluator then opens nothing until the
 expression was false once.
+
+## Surveillance
+
+`GET /surveillance` (`api/surveillance.rs`, `overview::health`) sums hosts up
+per site and category, and servers by role. A host is as bad as the worst of
+its own check and its services; what is in downtime does not count. The page
+is `surveillance/Board.tsx`, inside the shell (`pages/Dashboards.tsx`) and
+alone (`pages/Tv.tsx`, `/tv`). TV mode sizes the root font to the screen, and
+asks every minute, which also keeps its session from idling out.

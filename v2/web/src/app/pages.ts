@@ -18,8 +18,8 @@ export interface PageDef {
   load?: () => Promise<ComponentType>
 }
 
-export type NavGroup = 'Monitor' | 'Configure' | 'Admin' | 'Help'
-export const NAV_GROUPS: NavGroup[] = ['Monitor', 'Configure', 'Admin', 'Help']
+export type NavGroup = 'Monitor' | 'Visualize' | 'Configure' | 'Admin' | 'Help'
+export const NAV_GROUPS: NavGroup[] = ['Monitor', 'Visualize', 'Configure', 'Admin', 'Help']
 
 /** Every page with a place in the shell. Later phases add their own here;
  * don't list a page before its phase. */
@@ -32,6 +32,7 @@ export const PAGES: PageDef[] = [
   { path: '/services', title: 'Services', group: 'Monitor', help: 'lists-and-live-updates', load: async () => (await import('../pages/Services')).Services },
   { path: '/services/:id', title: 'Service', parent: '/hosts', help: 'service-page', load: async () => (await import('../pages/ServiceDetail')).ServiceDetail },
   { path: '/downtimes', title: 'Downtimes', group: 'Monitor', help: 'downtime', load: async () => (await import('../pages/Downtimes')).Downtimes },
+  { path: '/dashboards', title: 'Dashboards', group: 'Visualize', help: 'surveillance', load: async () => (await import('../pages/Dashboards')).Dashboards },
   { path: '/config/hosts/new', title: 'Add host', group: 'Configure', help: 'add-a-device', permission: 'inventory.edit', load: async () => (await import('../pages/AddHost')).AddHost },
   { path: '/config/folders', title: 'Folders and sites', group: 'Configure', help: 'folders-and-sites', load: async () => (await import('../pages/Folders')).Folders },
   { path: '/config/rules', title: 'Thresholds and settings', group: 'Configure', help: 'thresholds-and-settings', load: async () => (await import('../pages/Rules')).Rules },

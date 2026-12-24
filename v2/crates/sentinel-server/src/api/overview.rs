@@ -207,7 +207,7 @@ pub async fn read(
             .collect(),
         availability: Availability {
             sites: grouped(&uptimes, |h| h.site.as_deref()),
-            categories: grouped(&uptimes, |h| categories.get(&h.host_id).map(String::as_str)),
+            categories: grouped(&uptimes, |h| categories.get(&h.host_id).map(|c| c.name.as_str())),
         },
     }))
 }
