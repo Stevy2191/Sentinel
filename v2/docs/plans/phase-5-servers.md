@@ -607,11 +607,10 @@ Work follows the suggested answer unless the owner says otherwise.
     cluster and a read-only account on it.
 11. **Reports first?** Suggested: start H1 to H4 at the same time as the
     agent, since they do not depend on it.
-12. **When to build the security view.** Suggested: at the end of this phase,
-    because it needs the package and update lists first. It can also be a
-    phase of its own right after, if phase 5 has to finish sooner.
-13. **Who sees vulnerabilities.** Suggested: administrators at first, and you
-    give the permission to others.
+12. **When to build the security view.** Decided 2026-12-24: at the end of
+    this phase, because it needs the package and update lists first.
+13. **Who sees vulnerabilities.** Decided 2026-12-24: administrators at
+    first; they give the permission to others.
 
 ## Notes for later tasks
 
