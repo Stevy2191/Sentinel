@@ -227,7 +227,7 @@ article, loading, empty and error states, and a browser test.
 | ID | Task | Design | Needs | Status |
 | --- | --- | --- | --- | --- |
 | H1 | Credentials | Credentials | B1 | todo |
-| H2 | Add host, "A network device": address, detect, choose what to watch with the recommended items checked, where and tags, save; the same for a UPS and a printer | Add device | C2, E1 for a first version with the generic profile; C4, D5 to finish | todo |
+| H2 | Add host, "A network device": address, detect, choose what to watch with the recommended items checked, where and tags, save; the same for a UPS and a printer. A host that is only pinged today can be given SNMP later, from its page, and keeps its history | Add device | C2, E1 for a first version with the generic profile; C4, D5 to finish | todo |
 | H3 | Host page for a device: tiles, what's monitored, uplink traffic, neighbors, front panel, quick actions (SNMP test); only what this kind of host has | Host detail | H2, E1 | todo |
 | H4 | Interfaces tab and the port page: traffic, errors, 95th percentile, neighbor, VLANs, optic, identity, thresholds and where they come from | Interface detail; the tab is to be drawn | D5, D6 | todo |
 | H5 | Front panels, realistic and simple, with live port state and the layout editor (v1's drawings and model table) | Host detail, v1 | H4 | todo |
