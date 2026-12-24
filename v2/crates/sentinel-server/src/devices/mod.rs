@@ -10,6 +10,7 @@
 //!
 //! [`CheckId::Device`]: crate::scheduler::CheckId::Device
 
+pub mod look;
 pub mod ports;
 pub mod values;
 
@@ -41,6 +42,9 @@ const NOTE_EVERY: Duration = Duration::from_secs(60);
 /// A quiet device that has accepted a credential is asked with only that one,
 /// except every so many polls.
 const TRY_ALL_EVERY: u32 = 10;
+/// What a device is is read again this often, and when it says that it is
+/// another.
+const LOOK_EVERY: Duration = Duration::from_secs(4 * 3600);
 
 /// Checks the settings of an `snmp` check.
 pub fn check_params(params: &Value) -> Result<(), ParamErrors> {
@@ -61,11 +65,13 @@ fn part(params: &Value) -> &str {
 
 /// What is remembered of a device between polls. The credential is in the
 /// database too, for after a restart.
-#[derive(Debug, Clone, Copy, Default)]
+#[derive(Debug, Clone, Default)]
 struct Known {
     credential: Option<i64>,
     /// Polls without an answer in a row.
     quiet: u32,
+    /// When what it is was read, and how it called itself then.
+    looked: Option<(Instant, Hello)>,
 }
 
 struct Shared {
@@ -110,7 +116,7 @@ impl Collector for SnmpCollector {
 /// first. While the device is quiet it is the only one: a dead device costs
 /// one wait instead of one for each. Now and then all are tried, as the
 /// community may have been changed.
-fn order(usable: &[i64], known: Known) -> Vec<i64> {
+fn order(usable: &[i64], known: &Known) -> Vec<i64> {
     let Some(first) = known.credential.filter(|c| usable.contains(c)) else {
         return usable.to_vec();
     };
@@ -132,27 +138,32 @@ impl Shared {
             .unwrap_or_default();
         let device = spec.device.clone().unwrap_or_default();
         let known = self.known(spec.host_id).await;
-        let opened = self.open(spec, &device, known, timeout).await;
+        let opened = self.open(spec, &device, &known, timeout).await;
         if let Ok(mut all) = self.known.lock() {
             let k = all.entry(spec.host_id).or_default();
             match &opened {
                 Ok((credential, ..)) => {
-                    *k = Known {
-                        credential: Some(*credential),
-                        quiet: 0,
-                    };
+                    k.credential = Some(*credential);
+                    k.quiet = 0;
                 }
                 Err(_) => k.quiet = k.quiet.saturating_add(1),
             }
         }
         let ok = opened.is_ok();
+        let opened = match opened {
+            Ok((_, mut device, hello)) => {
+                self.look(spec.host_id, &mut device, &hello, at).await;
+                Ok(hello)
+            }
+            Err(e) => Err(e),
+        };
         let readings: Vec<Reading> = Vec::new();
         if !readings.is_empty()
             && let Err(e) = self.values.keep(&self.store, spec.host_id, at, &readings).await
         {
             tracing::warn!(error = %e, host_id = spec.host_id, "keeping the values of a device failed");
         }
-        let results = judge(&device, opened.map(|(_, _, hello)| hello))
+        let results = judge(&device, opened)
             .into_iter()
             .map(|f| CheckResult {
                 host_id: spec.host_id,
@@ -168,9 +179,39 @@ impl Shared {
         Collected { ok, results }
     }
 
+    /// Reads what the device is, when it is time.
+    async fn look(&self, host: i64, device: &mut Device, hello: &Hello, at: i64) {
+        let due = lock(&self.known)
+            .get(&host)
+            .and_then(|k| k.looked.as_ref())
+            .is_none_or(|(when, then)| {
+                when.elapsed() >= LOOK_EVERY
+                    || (&then.object_id, &then.description, &then.name)
+                        != (&hello.object_id, &hello.description, &hello.name)
+            });
+        if !due {
+            return;
+        }
+        let kept = match look::look(device, &look::PROFILES).await {
+            Ok(found) => look::keep(&self.store, host, &found, at)
+                .await
+                .map_err(|e| e.to_string()),
+            Err(e) => Err(e.to_string()),
+        };
+        match kept {
+            Ok(()) => {
+                if let Some(k) = lock(&self.known).get_mut(&host) {
+                    k.looked = Some((Instant::now(), hello.clone()));
+                }
+            }
+            // The next poll tries again.
+            Err(e) => tracing::warn!(error = %e, host_id = host, "reading what a device is failed"),
+        }
+    }
+
     async fn known(&self, host: i64) -> Known {
         if let Some(k) = lock(&self.known).get(&host) {
-            return *k;
+            return k.clone();
         }
         let credential = async {
             let mut conn = self.store.pool().acquire().await?;
@@ -180,8 +221,9 @@ impl Shared {
             // Without it all are tried: slower, not wrong.
             credential: credential.await.unwrap_or_default(),
             quiet: 0,
+            looked: None,
         };
-        lock(&self.known).insert(host, known);
+        lock(&self.known).insert(host, known.clone());
         known
     }
 
@@ -191,7 +233,7 @@ impl Shared {
         &self,
         spec: &CheckSpec,
         device: &DeviceSpec,
-        known: Known,
+        known: &Known,
         timeout: Duration,
     ) -> Result<(i64, Device, Hello), Why> {
         let target = spec
@@ -395,7 +437,16 @@ mod tests {
 
     #[test]
     fn a_quiet_device_is_asked_once() {
-        let of = |credential, quiet| order(&[3, 5, 9], Known { credential, quiet });
+        let of = |credential, quiet| {
+            order(
+                &[3, 5, 9],
+                &Known {
+                    credential,
+                    quiet,
+                    looked: None,
+                },
+            )
+        };
         assert_eq!(of(None, 0), [3, 5, 9]);
         assert_eq!(of(None, 7), [3, 5, 9]);
         assert_eq!(of(Some(5), 0), [5]);

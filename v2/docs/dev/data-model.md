@@ -98,7 +98,7 @@ every host.
 | `tickets`, `ticket_problems` | Tickets that Sentinel opened, and the problems each is about | `problems.ticket` is what people see, also when they entered it |
 | `ticket_jobs`, `ticket_comments` | What the desk still has to hear; which of its comments were read | The database itself queues events, except those from the desk |
 | `credentials`, `credential_places` | Sign-ins for devices, and the folders and host groups each may be used in ([credentials.md](credentials.md)) | Secrets are sealed. Which ones a host tries is the setting `snmp.credentials` (ids) |
-| `snmp_devices` | The credential a device accepted last ([devices.md](devices.md)) | One row per host; goes with it |
+| `snmp_devices` | The credential a device accepted last, its profile, description and start ([devices.md](devices.md)) | One row per host; goes with it |
 | `interfaces`, `interface_numbers` | Ports of devices, and which number each had when ([devices.md](devices.md#what-is-kept)) | Ids never change; a port that is gone stays |
 | `device_values` | Every value read from a device, as it is now | Unlogged: empty after a crash until the next polls |
 | `host_inventory`, `host_inventory_changes` | Hardware, serials and versions, and each change with its date | Changes are kept for as long as the host |

@@ -1,11 +1,13 @@
-//! Sentinel 2 load test harness (task G1). Five commands:
+//! Sentinel 2 load test harness (task G1). Its commands:
 //!
 //! - `targets`: TCP and HTTP responders for the checks to hit.
 //! - `seed`: adds hosts named `lt-NNNN` and their services through the API.
 //! - `push`: sends every push check its ping, on time.
 //! - `report`: samples `GET /api/v2/system/health` (and the server's CPU
 //!   and memory from `/proc`) into a CSV and prints a summary.
-//! - `cleanup`: removes the `lt-` hosts.
+//! - `devices`: hundreds of simulated switches that answer SNMP.
+//! - `seed-devices`: adds them as hosts named `lt-sw-NNNN`.
+//! - `cleanup`: removes the `lt-` hosts, and what `seed-devices` made.
 //!
 //! Run it only against a test server: it adds thousands of checks. How to
 //! run a full test: `v2/docs/dev/load-test.md`.
@@ -21,6 +23,7 @@ use serde_json::{Value, json};
 use tokio::io::AsyncWriteExt;
 use tokio::sync::Semaphore;
 
+mod devices;
 mod stats;
 
 const USAGE: &str = "\
@@ -30,6 +33,9 @@ Sentinel load test harness (run against a test server only)
   sentinel-loadtest seed    --url URL --token TOKEN [--hosts 300] [--services 20000]
                             [--address 127.0.0.1] [--http-port 20999] [--tcp-base 21000] [--tcp-ports 100]
                             [--push-share 5] [--http-share 30] [--push-period 300] [--pushes pushes.txt] [--first 0]
+  sentinel-loadtest devices [--devices 500] [--ports 50] [--bind 127.1.0.1] [--port 21610] [--dead 0]
+                            [--delay-ms 2]
+  sentinel-loadtest seed-devices --url URL --token TOKEN [--devices 500] [--address 127.1.0.1] [--port 21610]
   sentinel-loadtest push    --url URL [--pushes pushes.txt] [--period 300]
   sentinel-loadtest report  --url URL --token TOKEN [--minutes 4320] [--every 60] [--pid PID] [--csv report.csv]
   sentinel-loadtest cleanup --url URL --token TOKEN
@@ -50,6 +56,8 @@ async fn main() -> Result<()> {
     match cmd.as_str() {
         "targets" => targets(&opts).await,
         "seed" => seed(&opts).await,
+        "devices" => devices::serve(&opts).await,
+        "seed-devices" => devices::seed(&opts).await,
         "push" => push(&opts).await,
         "report" => report(&opts).await,
         "cleanup" => cleanup(&opts).await,
@@ -447,6 +455,7 @@ async fn cleanup(o: &Opts) -> Result<()> {
             .await?;
     }
     println!("cleanup: removed {} hosts", ids.len());
+    devices::cleanup(&api).await?;
     Ok(())
 }
 

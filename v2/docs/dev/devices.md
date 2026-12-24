@@ -1,4 +1,4 @@
-# Reading devices (developer notes, P3-B3 and B4)
+# Reading devices (developer notes, P3-B3, B4 and C2)
 
 A switch with 52 ports is asked once and not 52 times. One poll of a device
 hands back the results of all its checks and everything it measured. Code:
@@ -81,8 +81,27 @@ times (`interfaces::at_number`), because flows and traps say only the number.
 A port is gone only when the device was read to the end without it, and keeps
 its id if it comes back.
 
+## What a device is
+
+`look::look` reads the system group, picks the profile
+([device-profiles.md](device-profiles.md)) and finds vendor, model, OS, version
+and serial number where the profile says. In ENTITY-MIB the device itself is
+told from its parts: a power supply's model is never taken for the switch's.
+
+- **After a poll**, at the first one, every 4 hours, and at once when the
+  device's name, description or `sysObjectID` changed. `look::keep` writes the
+  facts to `host_inventory` (item `device`, so each change has a date), the rest
+  to `snmp_devices`, the labels `vendor:`, `model:` and `os:`, and the Role tag
+  when the profile is sure and the host has none. Without that, the guess from
+  the name stays in "Needs a look". The kind of a host is never changed.
+- **Before there is a host**: `POST /api/v2/devices/detect` with an address and
+  a folder. It takes the permission to add hosts, since adding one sends the same
+  credentials to the same place, and tries only what may be used in that folder.
+  It suggests a name from reverse DNS, or else the device's own.
+- `GET /api/v2/hosts/{id}/device` is all of it for the host's page.
+
 ## Not here yet
 
-- Nothing calls `ports::sync`, `Values` or `host_inventory::sync` yet: the port
-  and health values come with D1, C2 and E1.
+- Nothing calls `ports::sync` and `Values` yet: the port and health values come
+  with D1 and E1.
 - `snmp` checks can be made with the API only. The pages come with H2 and H3.

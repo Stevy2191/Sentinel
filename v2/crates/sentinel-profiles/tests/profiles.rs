@@ -1,0 +1,181 @@
+//! The format, building on each other, and which profile a device gets.
+
+use sentinel_profiles::format::BuiltIn;
+use sentinel_profiles::library::GENERIC;
+use sentinel_profiles::{Library, Oid, Recommend, Source, State, vendors};
+
+const MAKER: &str = r#"
+format: 1
+id: example-switch
+name: Example switch
+extends: generic
+match:
+  - object_id: 1.3.6.1.4.1.32473.1
+facts:
+  vendor: [{ text: Example }]
+  version: [{ description: 'Version (\S+)' }, { chassis: version }]
+  kind: network
+checks:
+  processor:                 # not on these
+  cpu:
+    name: CPU
+    metric: cpu_pct
+    unit: "%"
+    recommend: watch
+    snmp: { value: 1.3.6.1.4.1.32473.1.1.0 }
+    thresholds: { high: { warning: 80, critical: 95 }, for_minutes: 5 }
+  storage:
+    recommend: watch
+  fans:
+    name: "Fan {label}"
+    metric: fan_state
+    snmp:
+      value: 1.3.6.1.4.1.32473.1.2.1.3
+      states: { 1: ok, 2: critical, 5: skip }
+      words: { 1: normal }
+"#;
+
+const SYSTEM_TWO: &str = r#"
+format: 1
+id: example-two
+name: Example with system 2
+extends: example-switch
+match:
+  - object_id: 1.3.6.1.4.1.32473
+    description: "System 2"
+checks:
+  cpu:
+    thresholds: { high: { warning: 70 } }
+"#;
+
+fn oid(s: &str) -> Oid {
+    s.parse().expect("an OID")
+}
+
+fn why(own: &str) -> String {
+    match Library::new([own]) {
+        Ok(_) => String::new(),
+        Err(e) => e.to_string(),
+    }
+}
+
+#[test]
+fn profiles_build_on_each_other() {
+    let lib = Library::new([SYSTEM_TWO, MAKER]).expect("both are fine");
+    let p = lib.get("example-two").expect("there");
+    assert_eq!(lib.ancestors("example-two"), ["example-switch", GENERIC]);
+    // From the one it builds on, but not who that is for.
+    assert_eq!(p.facts.vendor, [Source::Text("Example".to_owned())]);
+    assert_eq!(p.matches.len(), 1);
+    assert_eq!(p.checks["answers"].built_in, Some(BuiltIn::Answers));
+    assert!(!p.checks.contains_key("processor"), "taken away");
+    assert_eq!(p.checks["storage"].recommend, Recommend::Watch);
+    assert!(p.checks["storage"].snmp.is_some());
+    let high = p.checks["cpu"]
+        .thresholds
+        .and_then(|t| t.high)
+        .unwrap_or_default();
+    assert_eq!((high.warning, high.critical), (Some(70.0), Some(95.0)));
+    let fans = p.checks["fans"].snmp.as_ref().expect("read over SNMP");
+    assert_eq!(fans.states["2"], State::Critical);
+    let t = p.checks["cpu"].thresholds.unwrap_or_default().thresholds("%");
+    assert_eq!((t.for_seconds, t.unit.as_str()), (300, " %"));
+}
+
+#[test]
+fn the_most_specific_profile_is_picked() {
+    let model = r"
+format: 1
+id: example-model
+name: One model
+extends: generic
+match: [{ object_id: 1.3.6.1.4.1.32473.1.7 }, { description: Oddball }]
+";
+    let lib = Library::new([MAKER, SYSTEM_TWO, model]).expect("all are fine");
+    let pick = |o: &str, d: &str| lib.pick(Some(&oid(o)), d).map(|p| p.profile.id.clone());
+    let id = |s: &str| Some(s.to_owned());
+    assert_eq!(pick("1.3.6.1.4.1.32473.1.2", "Version 1"), id("example-switch"));
+    // It builds on the other, so its shorter OID does not matter.
+    assert_eq!(
+        pick("1.3.6.1.4.1.32473.1.2", "runs system 2, x"),
+        id("example-two")
+    );
+    assert_eq!(pick("1.3.6.1.4.1.32473.1.7", ""), id("example-model"));
+    // 1.70 is not below 1.7.
+    assert_eq!(pick("1.3.6.1.4.1.32473.1.70", ""), id("example-switch"));
+    assert_eq!(pick("1.3.6.1.4.1.8072.3.2.10", "Linux"), id(GENERIC));
+    assert_eq!(
+        lib.pick(None, "oddball 3").map(|p| p.profile.id.as_str()),
+        Some("example-model")
+    );
+    assert!(lib.pick(None, "").is_some_and(|p| p.by.is_none()));
+}
+
+#[test]
+fn mistakes_are_named() {
+    let with = |s: &str| format!("format: 1\nid: x\nname: X\n{s}");
+    for (text, part) in [
+        ("[1, 2]".to_owned(), "not a profile"),
+        ("name: X".to_owned(), "id is missing"),
+        ("format: 2\nid: x\nname: X".to_owned(), "reads format 1"),
+        ("format: 1\nid: generic\nname: X".to_owned(), "already"),
+        (with("command: rm"), "unknown field `command`"),
+        (with("extends: nobody"), "no profile \"nobody\""),
+        (with("extends: x"), "builds on itself"),
+        (with("match: [{}]"), "match 1: give"),
+        (with("match: [{ object_id: 1.3.x }]"), "is not an OID"),
+        (with("facts: { model: [{ description: '(' }] }"), "facts: model"),
+        (with("facts: { model: [{ description: 'v1' }] }"), "group"),
+        (with("facts: { model: [{ value: 1.3.6 }] }"), "single value"),
+        (with("checks: { a: { name: A } }"), "either built_in or snmp"),
+        (
+            with("checks: { a: { name: A, metric: a, snmp: { value: 1.3.6 } } }"),
+            "{label}",
+        ),
+        (
+            with("checks: { a: { name: A, metric: a, snmp: { value: 1.3.0, of: 1.3.6 } } }"),
+            "only single values",
+        ),
+        (
+            with("checks: { a: { name: '@a', metric: a, snmp: { value: 1.3.0 } } }"),
+            "not starting with @",
+        ),
+        (
+            with(
+                "checks: { a: { name: A, built_in: ports, thresholds: { high: { warning: 9, critical: 1 } } } }",
+            ),
+            "warning comes before critical",
+        ),
+        (
+            with("checks: { a: { name: A, built_in: ports }, b: { name: a, built_in: ups } }"),
+            "another check is called",
+        ),
+        (with("name: Y"), "name"),
+        (format!("about: {}", "x".repeat(70_000)), "larger than 64 KB"),
+    ] {
+        let got = why(&text);
+        assert!(got.contains(part), "{text:.80}: {got}");
+    }
+    // Aliases that grow into millions of values.
+    let mut bomb = String::from("a: &a [x,x,x,x,x,x,x,x,x]\n");
+    for (up, down) in [
+        ('b', 'a'),
+        ('c', 'b'),
+        ('d', 'c'),
+        ('e', 'd'),
+        ('f', 'e'),
+        ('g', 'f'),
+        ('h', 'g'),
+    ] {
+        let all = vec![format!("*{down}"); 9].join(",");
+        bomb.push_str(&format!("{up}: &{up} [{all}]\n"));
+    }
+    assert!(!why(&with(&bomb)).is_empty());
+}
+
+#[test]
+fn vendors_by_number() {
+    assert_eq!(vendors::vendor(&oid("1.3.6.1.4.1.9.1.2134")), Some("Cisco"));
+    assert_eq!(vendors::vendor(&oid("1.3.6.1.4.1.32473")), None);
+    assert_eq!(vendors::enterprise(&oid("1.3.6.1.2.1")), None);
+}

@@ -14,6 +14,7 @@ pub mod auth;
 pub mod changes;
 pub mod credentials;
 pub mod custom_fields;
+pub mod devices;
 pub mod downtimes;
 pub mod error;
 pub mod folders;
@@ -279,6 +280,8 @@ pub struct AppState {
         credentials::update,
         credentials::remove,
         credentials::test,
+        devices::detect,
+        devices::of_host,
         webhooks::list,
         webhooks::read,
         webhooks::create,
@@ -545,6 +548,14 @@ pub struct AppState {
         crate::credentials::Named,
         credentials::TestInput,
         credentials::TestReply,
+        devices::DetectInput,
+        devices::DetectReply,
+        devices::TriedCredential,
+        devices::HostDevice,
+        devices::KnownDevice,
+        devices::DeviceFacts,
+        devices::DeviceChange,
+        devices::ProfileName,
         crate::webhooks::WebhookInput,
         crate::webhooks::HeaderInput,
         crate::webhooks::WebhookView,
@@ -721,6 +732,7 @@ pub struct AppState {
         (name = "downtimes", description = "Scheduled downtime: checks go on, nobody is told"),
         (name = "alerts", description = "Who is told of a problem, how, and every message sent"),
         (name = "ticketing", description = "Tickets at the service desk"),
+        (name = "devices", description = "What a device is, read over SNMP"),
         (name = "credentials", description = "Sign-ins for devices, and where they may be used"),
         (name = "webhooks", description = "Problems and changes sent to other systems"),
         (name = "time-periods", description = "Named hours, such as business hours"),
@@ -771,6 +783,7 @@ pub fn routes() -> Router<AppState> {
         .merge(alerts::routes())
         .nest("/ticketing", tickets::routes())
         .merge(credentials::routes())
+        .merge(devices::routes())
         .merge(webhooks::routes())
         .nest("/problems", problems::routes())
         .nest("/help", help::routes())

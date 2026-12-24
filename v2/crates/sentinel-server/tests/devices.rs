@@ -205,9 +205,11 @@ async fn the_credential_that_worked_is_kept() -> Result<()> {
     assert_eq!(last, [(old, false, true), (right, true, false)]);
 
     // After a restart the wrong one is not sent any more.
-    let before = lab.sim.device.requests();
+    let failed = "SELECT last_failed_at::TEXT FROM credentials WHERE last_failed_at IS NOT NULL";
+    let before: String = sqlx::query_scalar(failed).fetch_one(lab.db.store.pool()).await?;
     assert!(lab.collector().collect(&spec, LIMIT).await.ok);
-    assert_eq!(lab.sim.device.requests(), before + 1);
+    let after: String = sqlx::query_scalar(failed).fetch_one(lab.db.store.pool()).await?;
+    assert_eq!(after, before);
 
     // Without any there is nothing to try, and it says so.
     let got = lab.collector().collect(&lab.spec(&[]), LIMIT).await;
@@ -456,6 +458,57 @@ async fn changes_of_hardware_have_a_date() -> Result<()> {
             .iter()
             .all(|i| !i.gone)
     );
+    drop(conn);
+    Ok(lab.db.drop_db().await?)
+}
+
+#[tokio::test]
+async fn a_poll_finds_out_what_the_device_is() -> Result<()> {
+    use sentinel_simdevice::Cell;
+    let Some(lab) = Lab::new().await? else {
+        return Ok(());
+    };
+    let spec = lab.spec(&[lab.credential("site", "site-ro").await?]);
+    let snmp = lab.collector();
+    snmp.collect(&spec, LIMIT).await;
+    let mut conn = lab.db.store.pool().acquire().await?;
+    let known = sentinel_store::snmp_devices::get(&mut conn, lab.host)
+        .await?
+        .unwrap_or_default();
+    assert_eq!(known.profile.as_deref(), Some("generic"));
+    assert_eq!(known.credential.map(|c| c.1).as_deref(), Some("site"));
+    assert!(known.booted_at < known.looked_at);
+    let labels = sentinel_store::labels::list(&mut conn, Some(lab.host)).await?;
+    let labels: Vec<_> = labels
+        .iter()
+        .map(|l| (l.key.as_str(), l.value.as_str(), l.automatic))
+        .collect();
+    assert_eq!(
+        labels,
+        [("model", "ES-48-500W", true), ("vendor", "Ubiquiti", true)]
+    );
+
+    // The same device again: only the poll itself is asked for.
+    let before = lab.sim.device.requests();
+    snmp.collect(&spec, LIMIT).await;
+    assert_eq!(lab.sim.device.requests(), before + 1);
+
+    // Another serial number behind the same name: it is noticed as soon as
+    // something else about it changes, here the firmware in its description.
+    let text = |s: &str| Cell::Fixed(sentinel_simdevice::Value::from(s));
+    lab.sim
+        .device
+        .set("1.3.6.1.2.1.1.1.0", text("EdgeSwitch 48-Port 500W, 2.0.0"))?;
+    lab.sim
+        .device
+        .set("1.3.6.1.2.1.47.1.1.1.1.11.1", text("SIMSERIAL009"))?;
+    snmp.collect(&spec, LIMIT).await;
+    let changes = host_inventory::changes(&mut conn, lab.host, 10).await?;
+    let told: Vec<_> = changes
+        .iter()
+        .map(|c| (c.field.as_str(), c.before.as_deref(), c.after.as_deref()))
+        .collect();
+    assert_eq!(told, [("serial", Some("SIMSERIAL001"), Some("SIMSERIAL009"))]);
     drop(conn);
     Ok(lab.db.drop_db().await?)
 }
