@@ -128,7 +128,7 @@ Sentinel holds a login for every device and can change switch ports, so it is tr
 - **Small attack surface.** The web UI listens only on the management network over HTTPS (TLS 1.2+). Agents connect out to the server with mutual TLS and a per-agent certificate that can be revoked; agents open no listening port and run remote commands only if an admin turns that on. Agent updates are signed.
 - **Device data is untrusted.** Names, descriptions, syslog and trap text from devices can carry attacks (a switch port named with script code), so everything is escaped in the UI and length-limited. Inbound webhooks need a signed token and are rate limited.
 - **Hardened build.** Rust for memory safety; runs as a non-root user with a read-only filesystem and no shell in the image; dependencies pinned and scanned on every build (cargo audit and cargo deny, npm audit); signed releases with a bill of materials.
-- **Checked, not assumed.** A threat model kept up to date in the dev docs; a security review at the end of every phase; an outside penetration test before Sentinel 2 goes into production and before write features are switched on; a way to report vulnerabilities.
+- **Checked, not assumed.** A threat model kept up to date in the dev docs; a security review at the end of every phase; our own security testing before Sentinel 2 goes into production and again before write features are switched on (phase 4 plan, J6), with an outside penetration test as an option; a way to report vulnerabilities.
 
 ## Core object model
 
