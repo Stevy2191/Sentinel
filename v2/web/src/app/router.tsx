@@ -28,6 +28,7 @@ export const router = createBrowserRouter([
         element: <SessionGate />,
         children: [
           { path: '/new-password', lazy: async () => ({ Component: (await import('../pages/RequiredPassword')).RequiredPassword }) },
+          { path: '/tv', errorElement: <RouteError />, lazy: async () => ({ Component: (await import('../pages/Tv')).Tv }) },
           { element: <Shell />, children: [...pages, { path: '*', element: <NotFound /> }] },
         ],
       },

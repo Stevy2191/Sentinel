@@ -51,7 +51,7 @@ test('the overview shows what is wrong and leads there', async ({ page }) => {
   await expect(active).not.toContainText('Certificate')
   await expect(page.getByRole('list', { name: 'Open problems over time' }).getByRole('listitem')).toHaveCount(24)
   await expect(page.getByRole('table', { name: 'Noisiest checks' }).getByRole('row').nth(1)).toContainText('core-sw-01: SSH')
-  await expect(page.getByRole('table', { name: 'Availability' })).toContainText('Annex')
+  await expect(page.getByRole('table', { name: 'Availability' })).toContainText('Network')
   await expect(page.getByRole('heading', { name: 'Sentinel server health' })).toBeVisible()
   expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0)
   await page.getByRole('button', { name: '30 d' }).click()

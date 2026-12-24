@@ -30,6 +30,7 @@ pub mod services;
 pub mod settings;
 pub mod setup;
 pub mod status;
+pub mod surveillance;
 pub mod system;
 pub mod tags;
 pub mod time_periods;
@@ -172,6 +173,7 @@ pub struct AppState {
         system::read,
         system::history,
         overview::read,
+        surveillance::read,
         problems::list,
         problems::csv,
         problems::read,
@@ -333,6 +335,9 @@ pub struct AppState {
         overview::NoisyCheck,
         overview::Availability,
         overview::AvailabilityOf,
+        surveillance::SurveillanceView,
+        surveillance::SiteHealth,
+        surveillance::HealthCell,
         problems::ProblemPage,
         problems::ProblemView,
         problems::Acknowledged,
@@ -507,6 +512,7 @@ pub fn routes() -> Router<AppState> {
         )
         .merge(problems::csv_routes())
         .route("/overview", get(overview::read))
+        .route("/surveillance", get(surveillance::read))
         .nest("/problems", problems::routes())
         .nest("/time-periods", time_periods::routes())
         .nest("/user-groups", user_groups::routes())

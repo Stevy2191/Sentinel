@@ -559,3 +559,133 @@ async fn the_overview_counts_what_the_caller_sees() -> Result<()> {
     );
     Ok(db.drop_db().await?)
 }
+
+#[tokio::test]
+async fn surveillance_sums_up_every_site() -> Result<()> {
+    let Some(db) = TestDb::migrated().await? else {
+        return Ok(());
+    };
+    let mut c = Client::new(&db).await?;
+    let pool = db.store.pool().clone();
+    sqlx::query("INSERT INTO folders (parent_id, name, is_site) VALUES (1, 'Annex', true), (1, 'HQ', true)")
+        .execute(&pool)
+        .await?;
+    let mut site = Vec::new();
+    for name in ["Annex", "HQ"] {
+        site.push(
+            sqlx::query_scalar::<_, i64>("SELECT id FROM folders WHERE name = $1")
+                .bind(name)
+                .fetch_one(&pool)
+                .await?,
+        );
+    }
+    let sw = host(&mut c, "annex-sw-01", site[0]).await?;
+    let ap = host(&mut c, "annex-ap-01", site[0]).await?;
+    let db_1 = host(&mut c, "sql-01", site[1]).await?;
+    let db_2 = host(&mut c, "sql-02", site[1]).await?;
+    let lone = host(&mut c, "lone-01", 1).await?;
+    sqlx::query("UPDATE hosts SET check_mode = 'icmp', address = '10.20.0.2'")
+        .execute(&pool)
+        .await?;
+    sqlx::query(
+        "INSERT INTO host_tags (host_id, group_id, choice_id, source)
+         SELECT v.h, g.id, c.id, 'manual' FROM (VALUES
+            ($1, 'category', 'network'), ($2, 'category', 'network'),
+            ($3, 'category', 'servers'), ($4, 'category', 'servers'),
+            ($3, 'role', 'server'), ($4, 'role', 'storage')) AS v(h, g, c)
+         JOIN tag_groups g ON g.built_in = v.g
+         JOIN tag_choices c ON c.group_id = g.id AND c.built_in = v.c
+         ON CONFLICT (host_id, group_id) DO UPDATE SET choice_id = excluded.choice_id",
+    )
+    .bind(sw)
+    .bind(ap)
+    .bind(db_1)
+    .bind(db_2)
+    .execute(&pool)
+    .await?;
+    for (id, state) in [
+        (sw, "DOWN"),
+        (ap, "UP"),
+        (db_1, "UP"),
+        (db_2, "UP"),
+        (lone, "UNREACHABLE"),
+    ] {
+        sqlx::query(
+            "INSERT INTO check_status (host_id, service, state, state_type, output, status)
+             VALUES ($1, '', $2, 'hard', '', '{}') ON CONFLICT (host_id, service) DO UPDATE SET state = $2",
+        )
+        .bind(id)
+        .bind(state)
+        .execute(&pool)
+        .await?;
+    }
+    let s = c.ok("GET", "/api/v2/surveillance", None).await?;
+    let cell = |v: &Value| {
+        (
+            v["name"].clone(),
+            v["hosts"].clone(),
+            v["bad"].clone(),
+            v["state"].clone(),
+        )
+    };
+    let expect = |n: Value, hosts: i64, bad: i64, state: &str| (n, json!(hosts), json!(bad), json!(state));
+    assert_eq!(s["sites"].as_array().map(Vec::len), Some(3), "{s}");
+    assert_eq!(s["sites"][0]["name"], "Annex", "{s}");
+    assert_eq!(
+        cell(&s["sites"][0]["cells"][0]),
+        expect(json!("Network"), 2, 1, "critical"),
+        "{s}"
+    );
+    assert_eq!(
+        cell(&s["sites"][1]["cells"][0]),
+        expect(json!("Servers"), 2, 0, "ok"),
+        "{s}"
+    );
+    assert_eq!(s["sites"][2]["name"], Value::Null, "{s}");
+    assert_eq!(
+        cell(&s["sites"][2]["cells"][0]),
+        expect(Value::Null, 1, 1, "unknown"),
+        "{s}"
+    );
+    assert_eq!(cell(&s["servers"][0]), expect(json!("server"), 1, 0, "ok"), "{s}");
+    assert_eq!(
+        cell(&s["servers"][1]),
+        expect(json!("storage"), 1, 0, "ok"),
+        "{s}"
+    );
+
+    // One host in downtime no longer counts; with the whole site in it, the
+    // site says until when.
+    for (id, hours, downtime) in [(sw, 2, false), (ap, 1, true)] {
+        let ends = time_in(&pool, hours).await?;
+        c.ok(
+            "POST",
+            "/api/v2/downtimes",
+            Some(
+                json!({"ends_at": ends, "reason": "Patching", "targets": [{"kind": "host", "host_id": id}]}),
+            ),
+        )
+        .await?;
+        let s = c.ok("GET", "/api/v2/surveillance", None).await?;
+        let annex = &s["sites"][0];
+        let state = if downtime { "downtime" } else { "ok" };
+        assert_eq!(
+            cell(&annex["cells"][0]),
+            expect(json!("Network"), 2, 0, state),
+            "{s}"
+        );
+        let until = if downtime { json!(ends) } else { Value::Null };
+        assert_eq!(annex["downtime_until"], until, "{s}");
+    }
+    Ok(db.drop_db().await?)
+}
+
+/// The time in some hours, as the API writes it.
+async fn time_in(pool: &sqlx::PgPool, hours: i32) -> Result<String> {
+    Ok(sqlx::query_scalar(
+        r#"SELECT to_char((now() + make_interval(hours => $1)) AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')"#,
+    )
+    .bind(hours)
+    .fetch_one(pool)
+    .await?)
+}
