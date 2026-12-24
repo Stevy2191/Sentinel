@@ -74,6 +74,11 @@ and physical access.
   hash and so answered faster).
 - MFA is always on for local accounts (TOTP or passkey, recovery codes);
   changes to MFA, tokens and roles need a recent second step (step-up).
+- Sign in with Microsoft (`microsoft-sign-in.md`): code flow with PKCE,
+  state and nonce sealed in the browser's own cookie; signature, issuer,
+  tenant and audience checked; people matched by tenant and object id,
+  never by name or email; only listed groups get in; 12-hour sessions; at
+  least one local administrator stays.
 - Session cookie: random 256-bit token, `HttpOnly; SameSite=Strict`,
   `__Host-` prefix and `Secure` over HTTPS; 30 days sliding, idle timeout
   (`security.session_idle_minutes`, default 8 h); sign-out everywhere and
@@ -143,6 +148,7 @@ and physical access.
 | 5 | A flood of sign-ins queues behind the hashing lanes and slows real sign-ins | Low | Fixed with 4: refused before any hashing |
 | 6 | Root on the host can read the secret key | Accepted | Documented; a hardware or OS keystore is a "Later" idea |
 | 7 | Sessions last 30 days sliding | Accepted | Idle timeout (8 h default) bounds it; admins can shorten it |
+| 8 | A right password cleared the count of wrong second steps, so someone who knew the password could try codes without end | Medium | Fixed in phase 2 (P2-F1): only a right second step clears it, with a test |
 
 Checked and found sound: auth on every route, permission and scope
 checks, cookie flags, CSRF layer, CSP, token storage (hashes only, shown
@@ -152,7 +158,7 @@ spawning, probe input limits, audit chain.
 ## Before each later phase
 
 - Phase 2 (problems, notifications, Entra sign-in): per-address sign-in
-  limiter; OIDC state/nonce/PKCE; notification channels hold secrets
+  limiter and OIDC state/nonce/PKCE (done); notification channels hold secrets
   (seal them); outbound webhooks must not follow redirects to other hosts.
 - Phase 3-4 (SNMP, network): SNMP communities and v3 keys sealed;
   trap/syslog listeners are unauthenticated UDP: rate limit and size cap.

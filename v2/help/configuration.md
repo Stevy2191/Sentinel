@@ -63,8 +63,14 @@ over the variable.)
 | `SENTINEL_CONCURRENCY_HTTP` | `scheduler.concurrency_http` | Most website and certificate checks running at once (default 128) |
 | `SENTINEL_CONCURRENCY_DNS` | `scheduler.concurrency_dns` | Most DNS and domain expiry checks running at once (default 32) |
 
-Two more have no variable: `look.theme` (`dark`, `light` or `system`) and
-`look.fun` (jokes), under **Look** in [Settings](settings.md).
+Some have no variable:
+
+- `look.theme` (`dark`, `light` or `system`) and `look.fun` (jokes), under
+  **Look** in [Settings](settings.md).
+- `microsoft.enabled`, `microsoft.tenant_id`, `microsoft.client_id`,
+  `microsoft.client_secret` (stored encrypted) and
+  `microsoft.always_second_step`, in **Admin > Authentication**. See
+  [Sign in with Microsoft](sign-in-with-microsoft.md).
 
 ## The secret key
 

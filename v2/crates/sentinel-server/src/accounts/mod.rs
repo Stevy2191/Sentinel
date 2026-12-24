@@ -21,6 +21,7 @@ use sentinel_store::{Store, StoreError};
 use serde_json::json;
 
 use crate::mail::{Email, MailError, Mailer};
+use crate::microsoft::Microsoft;
 use crate::settings::{SettingDef, Settings};
 use address_limit::{AddressLimit, Attempt, Blocked, FAILURES, WINDOW};
 use breach::{BreachChecker, BreachStatus};
@@ -134,6 +135,7 @@ pub struct Accounts {
     breach: BreachChecker,
     mailer: Mailer,
     addresses: AddressLimit,
+    microsoft: Microsoft,
 }
 
 impl Accounts {
@@ -145,6 +147,7 @@ impl Accounts {
     /// The service with a given hasher and breach checker (tests).
     pub fn with(store: Store, settings: Settings, hasher: Hasher, breach: BreachChecker) -> Self {
         Self {
+            microsoft: Microsoft::new(store.clone(), settings.clone()),
             store,
             settings,
             hasher,
@@ -152,6 +155,18 @@ impl Accounts {
             mailer: Mailer::default(),
             addresses: AddressLimit::default(),
         }
+    }
+
+    /// Sign in with Microsoft.
+    pub fn microsoft(&self) -> &Microsoft {
+        &self.microsoft
+    }
+
+    /// The same service with another address for Microsoft (tests).
+    #[must_use]
+    pub fn with_microsoft_at(mut self, authority: &str) -> Self {
+        self.microsoft = self.microsoft.at(authority);
+        self
     }
 
     /// Sends one email with the saved mail settings.

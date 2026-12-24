@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM microsoft_group_folders WHERE group_id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "fed2132e6187f9f338fa1a75af851f02f4d2a0a877cd3c644c5a5e3f8cdaaeaa"
+}

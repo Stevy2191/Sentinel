@@ -3375,6 +3375,7 @@ dependencies = [
  "ammonia",
  "anyhow",
  "argon2",
+ "aws-lc-rs",
  "axum",
  "base64 0.22.1",
  "futures-util",

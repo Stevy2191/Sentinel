@@ -161,7 +161,10 @@ pub async fn find(conn: &mut PgConnection, token_hash: &[u8; 32]) -> Result<Opti
                   u.must_change_password, u.disabled, u.token_version
            FROM api_tokens t JOIN users u ON u.id = t.user_id
            WHERE t.token_hash = $1 AND t.revoked_at IS NULL AND t.expires_at > now()
-             AND NOT u.disabled"#,
+             AND NOT u.disabled
+             -- Nobody tells Sentinel when someone leaves the organization:
+             -- without a sign-in, their tokens stop too.
+             AND (u.source <> 'entra' OR u.last_sign_in_at > now() - interval '30 days')"#,
         token_hash.as_slice()
     )
     .fetch_optional(&mut *conn)

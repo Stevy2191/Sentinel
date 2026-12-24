@@ -2,8 +2,8 @@
 
 Local accounts are a normal way to sign in to Sentinel, for homelabs and
 for teams without Active Directory. They keep working when the directory
-is down. Active Directory and Microsoft sign-in are optional and are set
-up later in Configure > Integrations.
+is down. [Sign in with Microsoft](sign-in-with-microsoft.md) is optional
+and can be set up later; Active Directory comes in a later version.
 
 **Admin > Authentication** shows the rules below in short, and has the two
 things you can choose: whether new passwords are checked online, and how

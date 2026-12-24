@@ -107,6 +107,7 @@ every host.
 | `deleted_hosts`, view `problem_hosts` | Name and folder of deleted hosts that had problems ([problems.md](problems.md#deleted-hosts)) | Kept as long as the problems |
 | `user_groups`, `user_group_members` | People that alerts go to together ([time-periods-and-groups.md](time-periods-and-groups.md)) | They give no access |
 | `users` | Accounts | Raising `token_version` ends all of a user's sessions. There is no `is_admin`: an administrator has role 1. `preferences` is JSON checked by `accounts/preferences.rs`; only the web UI reads it |
+| `microsoft_groups`, `microsoft_group_roles`, `microsoft_group_folders`, `microsoft_group_members` | What each Entra group gives, and who was in it at their last sign-in | See [microsoft-sign-in.md](microsoft-sign-in.md) |
 | `password_history` | Last five password hashes | |
 | `breached_passwords` | Optional offline list | Loaded by an admin |
 | `sessions` | Signed-in browsers | Only the token's SHA-256 is stored |

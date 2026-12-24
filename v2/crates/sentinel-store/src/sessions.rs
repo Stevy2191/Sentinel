@@ -126,11 +126,12 @@ impl Store {
         }))
     }
 
-    /// Marks a session as used now and extends it by `ttl_seconds`.
-    pub async fn touch_session(&self, id: i64, ttl_seconds: i64) -> Result<(), StoreError> {
+    /// Marks a session as used now and, with `ttl_seconds`, extends it by
+    /// that.
+    pub async fn touch_session(&self, id: i64, ttl_seconds: Option<i64>) -> Result<(), StoreError> {
         sqlx::query!(
             "UPDATE sessions SET last_seen_at = now(),
-                    expires_at = now() + make_interval(secs => $2::bigint::double precision)
+                    expires_at = coalesce(now() + make_interval(secs => $2::bigint::double precision), expires_at)
              WHERE id = $1",
             id,
             ttl_seconds,

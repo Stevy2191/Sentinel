@@ -32,6 +32,8 @@ pub enum Kind {
     Url,
     /// Text up to this many characters.
     Text(usize),
+    /// An id such as `3f0a7c1e-52b8-4d6f-9c3a-1b2c3d4e5f60`.
+    Guid,
     /// A TCP port, 1 to 65535.
     Port,
     /// `true` or `false`.
@@ -67,6 +69,9 @@ fn null() -> Value {
 }
 fn yes() -> Value {
     Value::Bool(true)
+}
+fn no() -> Value {
+    Value::Bool(false)
 }
 fn idle_minutes() -> Value {
     json!(480)
@@ -211,6 +216,41 @@ pub static REGISTRY: &[SettingDef] = &[
         secret: false,
     },
     SettingDef {
+        key: "microsoft.enabled",
+        env: None,
+        kind: Kind::Bool,
+        default: no,
+        secret: false,
+    },
+    SettingDef {
+        key: "microsoft.tenant_id",
+        env: None,
+        kind: Kind::Guid,
+        default: null,
+        secret: false,
+    },
+    SettingDef {
+        key: "microsoft.client_id",
+        env: None,
+        kind: Kind::Guid,
+        default: null,
+        secret: false,
+    },
+    SettingDef {
+        key: "microsoft.client_secret",
+        env: None,
+        kind: Kind::Text(1024),
+        default: null,
+        secret: true,
+    },
+    SettingDef {
+        key: "microsoft.always_second_step",
+        env: None,
+        kind: Kind::Bool,
+        default: no,
+        secret: false,
+    },
+    SettingDef {
         key: "retention.metrics_raw_days",
         env: Some("SENTINEL_RETENTION_METRICS_RAW_DAYS"),
         kind: Kind::Int { min: 3, max: 3650 },
@@ -336,6 +376,15 @@ impl SettingDef {
                 }
                 Ok(json!(raw))
             }
+            Kind::Guid => {
+                if crate::microsoft::groups::is_guid(raw) {
+                    Ok(json!(raw.to_ascii_lowercase()))
+                } else {
+                    Err(format!(
+                        "{shown} is not an ID such as 3f0a7c1e-52b8-4d6f-9c3a-1b2c3d4e5f60"
+                    ))
+                }
+            }
             Kind::Port => match raw.parse::<u16>() {
                 Ok(p) if p > 0 => Ok(json!(p)),
                 _ => Err(format!("{shown} is not a port number (1 to 65535)")),
@@ -366,7 +415,7 @@ impl SettingDef {
             (_, Value::Null) => Ok(Value::Null),
             (Kind::Port | Kind::Int { .. }, Value::Number(n)) => self.parse(&n.to_string()),
             (Kind::Bool, Value::Bool(b)) => Ok(json!(b)),
-            (Kind::Url | Kind::Text(_) | Kind::Choice(_), Value::String(s)) => self.parse(s),
+            (Kind::Url | Kind::Text(_) | Kind::Guid | Kind::Choice(_), Value::String(s)) => self.parse(s),
             _ => Err("has the wrong type".to_owned()),
         }
     }
@@ -374,9 +423,11 @@ impl SettingDef {
     /// Only an Administrator may change it, even though others may hold
     /// *Manage settings*: password reset links are built from the address
     /// and sent through the mail server, so whoever sets those could
-    /// collect the links.
+    /// collect the links; and Microsoft decides who gets in as whom.
     pub fn admin_only(&self) -> bool {
-        self.key == "general.external_url" || self.key.starts_with("smtp.")
+        self.key == "general.external_url"
+            || self.key.starts_with("smtp.")
+            || self.key.starts_with("microsoft.")
     }
 
     fn context(&self) -> String {

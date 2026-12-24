@@ -24,6 +24,9 @@ See [Two-step sign-in](two-step-sign-in.md).
 **Sign in with a passkey** skips the password altogether; see
 [Passkeys](passkeys.md). The passkey buttons show only over HTTPS.
 
+**Sign in with Microsoft** is there when an administrator set it up; see
+[Sign in with Microsoft](sign-in-with-microsoft.md).
+
 Afterwards you land on the page you asked for, or on the start page you
 picked in [Your profile](your-profile.md).
 
@@ -33,7 +36,8 @@ The orbs behind the sign-in box do not move? See
 ## How long you stay signed in
 
 - **Sliding 30 days.** Each time you use Sentinel, your sign-in on that
-  browser is extended to 30 days from now.
+  browser is extended to 30 days from now. A Microsoft sign-in lasts 12
+  hours and is not extended.
 - **Idle timeout.** If you do not use Sentinel for a while, you are signed
   out. The default is 8 hours; an admin sets it with **Session idle
   timeout** (`security.session_idle_minutes`, 0 turns it off). See

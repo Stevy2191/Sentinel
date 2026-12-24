@@ -33,6 +33,9 @@ pub enum PasskeyError {
     /// Passkeys cannot work at this address.
     #[error("{0}")]
     NotAvailable(String),
+    /// The account belongs to a directory.
+    #[error("Sign in with Microsoft first. Your passkey is only a second step here.")]
+    NotLocal,
     /// The browser's answer did not verify, or the challenge expired.
     #[error("The passkey could not be verified. Try again.")]
     Rejected,
@@ -479,6 +482,20 @@ impl Accounts {
             .await?;
             return Ok(PasswordSignIn::Failed);
         };
+        // Their directory decides whether they may still come in, so a
+        // passkey can only be their second step.
+        if user.source != "local" {
+            audit_passkey(
+                &mut conn,
+                &actor,
+                origin,
+                Outcome::Denied,
+                "auth.passkey_sign_in",
+                "not_local",
+            )
+            .await?;
+            return Err(PasskeyError::NotLocal);
+        }
         if let Some(seconds) = users::locked_for_seconds(&mut conn, user.id).await? {
             audit_passkey(
                 &mut conn,

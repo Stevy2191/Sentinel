@@ -43,6 +43,8 @@ describe('audit entries in words', () => {
     const wrong = entry({ action: 'auth.password', outcome: 'failure', detail: { reason: 'wrong_password' } })
     expect([actionText(wrong), detailText(wrong)]).toEqual(['Password', 'Wrong password'])
     expect(detailText(entry({ action: 'auth.passkey_sign_in', detail: { method: 'passkey', reason: 'ok' } }))).toBe('')
+    const microsoft = entry({ action: 'auth.microsoft', outcome: 'denied', detail: { reason: 'no_group', second_step: true } })
+    expect([actionText(microsoft), detailText(microsoft)]).toEqual(['Sign-in with Microsoft', 'In no group that gives access'])
     expect(detailText(entry({ action: 'auth.lockout', detail: { failures: 5, seconds: 900 } }))).toBe('For 15 min, after 5 wrong passwords')
     expect(detailText(entry({ action: 'auth.address_blocked', detail: { failures: 30, minutes: 10 } }))).toBe('30 failed sign-ins in 10 min')
     expect(detailText(entry({ action: 'user.password_set', detail: { by_self: true, must_change: false } }))).toBe('Their own password')

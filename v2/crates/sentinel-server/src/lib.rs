@@ -21,6 +21,7 @@ pub mod live;
 pub mod machine;
 pub mod mail;
 pub mod markdown;
+pub mod microsoft;
 pub mod parents;
 pub mod probes;
 pub mod problems;

@@ -271,10 +271,12 @@ pub async fn record_mfa_success(conn: &mut PgConnection, id: i64) -> Result<(), 
     Ok(())
 }
 
-/// Records a successful sign-in: clears the failure counts.
+/// Records a right password (or what stands in for it): clears the count
+/// of wrong ones. Wrong second steps keep counting, or signing in again
+/// would give unlimited tries at the code.
 pub async fn record_sign_in(conn: &mut PgConnection, id: i64) -> Result<(), StoreError> {
     sqlx::query!(
-        "UPDATE users SET failed_passwords = 0, failed_mfa = 0, locked_until = NULL,
+        "UPDATE users SET failed_passwords = 0, locked_until = NULL,
                           last_sign_in_at = now()
          WHERE id = $1",
         id
