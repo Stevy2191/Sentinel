@@ -347,7 +347,8 @@ vulnerabilities" below.
 | K3 | Matching for Linux, with each distribution's own fixed versions and its own way of comparing versions; the kernel that is running, not only the one installed | K2, D4 | M | todo |
 | K4 | Matching for Windows: the build that is running against the build that fixes it, and the waiting updates of F2 | K2, F2 | M | todo |
 | K5 | Findings: opened and closed with dates, exploited ones first, accept one with a reason and an end date, new permission, one check per host, one message for a new exploited one | K3 or K4 | M | todo |
-| K6 | Basic settings (see the table below), each with why it matters and how to fix it | D3, D5, D6 | S | todo |
+| K6 | System out of support, also for servers without an agent | K5 | M | todo |
+| K7 | The other basic settings (see the table below), each with why it matters and how to fix it | D3, D5, D6 | S | todo |
 
 ### I. Pages
 
@@ -457,7 +458,7 @@ data files instead of asking a website about each package.
 So it answers "are we behind on known holes?" It does not replace a
 vulnerability scanner that tests from outside, or a penetration test.
 
-**Basic settings (K6)**, read cheaply by the agent, no changes made:
+**Basic settings (K6, K7)**, read cheaply by the agent, no changes made:
 
 | Check | Linux | Windows |
 | --- | --- | --- |
@@ -467,6 +468,13 @@ vulnerability scanner that tests from outside, or a penetration test.
 | Old file sharing (SMBv1) on | no | yes |
 | SSH lets root in with a password | yes | no |
 | Antivirus off or its data older than 7 days | no | yes (Defender) |
+
+**Out of support also without an agent.** The first check in the table works
+for every server whose system Sentinel knows: from the agent, SNMP, the
+hypervisor, or what a person entered. The end dates ship with Sentinel and
+are updated with it. Paid extended support can be noted per server with its
+own end date. Without an agent the page shows this and says that the
+vulnerabilities themselves were "not checked".
 
 **With network devices in phase 9:** one database and one Security page.
 Phase 9 adds the makers' own advisories for switches and firewalls, matched
@@ -485,10 +493,10 @@ a good base for that.
    - reports: H1 to H4, I7. Needs nothing from this phase except A1's
      findings, so it can also **start first** if leadership reports are
      wanted sooner.
-4. **Then the security view:** K1 to K5 and I9, once D4, F1 and F2 are in. It
+4. **Then the security view:** K1 to K6 and I9, once D4, F1 and F2 are in. It
    comes at the end of this phase, so it does not hold up the first servers.
 5. **E7 last of the Musts**, after its threat model.
-6. **Shoulds** (D10, E5, E8, G6, G8, H5, H6, K6) fill gaps
+6. **Shoulds** (D10, E5, E8, G6, G8, H5, H6, K7) fill gaps
    and can slip without holding up J.
 
 J2 needs 7 days on real servers and J1 four days on a test machine. Start J2
@@ -539,6 +547,7 @@ gaps, a shared link's page.
 | --- | --- |
 | `install-the-agent.md`, `agent-group-policy.md` | Windows, Linux, many servers at once, behind a proxy or tunnel |
 | `agents.md`, `agent-not-reporting.md`, `remove-an-agent.md` | Approval, revoke, updates, what to do when one is silent |
+| `old-windows-servers.md` | Watching servers that cannot run the agent |
 | `server-checks.md`, `windows-roles.md`, `docker.md`, `database-checks.md` | What is watched and what the alerts mean |
 | `local-checks.md`, `nagios-plugins.md`, `server-actions.md` | Your own scripts, and turning on changes |
 | `os-updates.md`, `patch-rounds.md` | Waiting updates, change tickets |
@@ -563,9 +572,15 @@ Work follows the suggested answer unless the owner says otherwise.
 4. **Nutanix only through Prism Central.** Suggested: yes. A cluster without
    Prism Central then gets SNMP and ping only.
 5. **Servers older than Windows Server 2016.** The agent cannot run there.
-   Suggested: watch those with ping, ports and SNMP, and do not build the
+   Suggested: watch those with ping, ports and SNMP. CPU, memory and disk
+   space come along without new code: Windows has its own SNMP service, which
+   phase 3 reads like any other device, and for a virtual machine the
+   hypervisor reports CPU and memory (G2, G3). That SNMP service only speaks
+   the unencrypted version 2c, so set it to read only and to answer
+   Sentinel's address alone; the Help article shows how. Do not build the
    sign-in from outside (WinRM), which needs a powerful password stored in
-   Sentinel. The WinRM row moves to Later.
+   Sentinel; that row moves to Later. The security view marks them as out of
+   support.
 6. **Signing the Windows installer.** Unsigned, Windows warns when someone
    opens it. Suggested: unsigned in the homelab, and signed before it goes on
    work servers, with Microsoft's signing service (about $10 a month) or
