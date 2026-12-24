@@ -164,7 +164,7 @@ Statuses: `todo`, `in progress (PR #n)`, `done`, `dropped (reason)`.
 
 | ID | Task | Needs | Status |
 | --- | --- | --- | --- |
-| H1 | Exit test: a synthetic core switch with 40 children; pulling its uplink sends exactly one alert listing the suppressed hosts; an unacknowledged problem escalates at 10 minutes; the alert storm guard holds at 500 problems in one minute | D6, C4 | todo |
+| H1 | Exit test: a synthetic core switch with 40 children; pulling its uplink sends exactly one alert listing the suppressed hosts; an unacknowledged problem escalates at 10 minutes; the alert storm guard holds at 500 problems in one minute | D6, C4 | done: `tests/alerts.rs`, `a_pulled_uplink_is_one_alert_and_goes_up_after_ten_minutes` and `a_flood_arrives_as_a_few_messages` |
 | H2 | Phase security review: update the threat model (channels, webhooks, ack links, Entra, Zoho Desk, script operations), `npm audit`, review sealed secrets | all | todo |
 | H3 | Owner sign-off: walk through every phase 2 page in the homelab; update the "Phases" line in `v2/CLAUDE.md` | H1, H2 | todo |
 

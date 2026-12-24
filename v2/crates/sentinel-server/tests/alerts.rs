@@ -1084,6 +1084,102 @@ async fn a_flood_arrives_as_a_few_messages() -> Result<()> {
     Ok(w.db.drop_db().await?)
 }
 
+/// The exit test of phase 2 (H1); its third part is
+/// `a_flood_arrives_as_a_few_messages`.
+#[tokio::test]
+async fn a_pulled_uplink_is_one_alert_and_goes_up_after_ten_minutes() -> Result<()> {
+    let Some(db) = TestDb::migrated().await? else {
+        return Ok(());
+    };
+    let mut w = World::new(db).await?;
+    let boss = w.person("boss", None).await?;
+    let noc: i64 = sqlx::query_scalar("SELECT id FROM users WHERE username = 'noc'")
+        .fetch_one(w.db.store.pool())
+        .await?;
+    let id_of_first = id(&w.c.ok("GET", "/api/v2/alert-actions", None).await?[0]);
+    w.c.ok(
+        "PUT",
+        &format!("/api/v2/alert-actions/{id_of_first}"),
+        Some(json!({
+            "name": "Tell the team",
+            "conditions": [{"kind": "severity", "at_least": "high"}],
+            "steps": [
+                {"kind": "send", "to": [{"kind": "user", "id": noc}]},
+                {"kind": "send", "after_minutes": 10, "to": [{"kind": "user", "id": boss}]},
+            ],
+        })),
+    )
+    .await?;
+
+    let core = w.host("core-sw-01", 1).await?;
+    w.result(core, HostState::Up).await?;
+    let mut children = Vec::new();
+    for n in 1..=40 {
+        let child = w.host(&format!("access-sw-{n:02}"), 1).await?;
+        let body = json!({"parents": [core]});
+        w.c.ok("PUT", &format!("/api/v2/hosts/{child}/relatives"), Some(body))
+            .await?;
+        w.result(child, HostState::Up).await?;
+        children.push(child);
+    }
+    assert_eq!(w.later(5).await?, NOBODY);
+
+    // The uplink is pulled. Some of the switches behind it are found down
+    // before the core is.
+    w.now += 60;
+    for child in &children[..20] {
+        w.result(*child, HostState::Down).await?;
+    }
+    assert_eq!(w.later(1).await?, NOBODY, "nobody hears of a switch behind it");
+    w.result(core, HostState::Down).await?;
+    for child in &children[20..] {
+        w.result(*child, HostState::Down).await?;
+    }
+    let s = w.c.state.clone();
+    alerts::tick(&s.store, &s.settings, &w.mailer, w.now + 5).await?;
+    deliver::send_due(&s.store, &s.settings, &w.mailer, &w.out).await?;
+    let sent = std::mem::take(&mut *w.outbox.lock().expect("no panic"));
+    let subjects: Vec<_> = sent.iter().map(|e| (e.to.as_str(), e.subject.as_str())).collect();
+    assert_eq!(
+        subjects,
+        [("noc@example.org", "[Sentinel] High: core-sw-01 is down")]
+    );
+    assert!(
+        sent[0]
+            .body
+            .contains("40 other hosts cannot be reached because of it: access-sw-01, access-sw-02, "),
+        "{}",
+        sent[0].body
+    );
+    assert!(
+        sent[0].body.contains(" access-sw-10 and 30 more."),
+        "{}",
+        sent[0].body
+    );
+
+    // Nobody acknowledges it.
+    assert_eq!(w.later(9 * MIN).await?, NOBODY);
+    assert_eq!(
+        w.later(MIN + 5).await?,
+        ["boss@example.org: [Sentinel] High: core-sw-01 is down"]
+    );
+
+    // Plugged in again: both hear that it is over, and of nothing else.
+    w.result(core, HostState::Up).await?;
+    for child in &children {
+        w.result(*child, HostState::Up).await?;
+    }
+    assert_eq!(
+        w.later(5).await?,
+        [
+            "boss@example.org: [Sentinel] Resolved: core-sw-01 is down",
+            "noc@example.org: [Sentinel] Resolved: core-sw-01 is down",
+        ]
+    );
+    assert_eq!(w.later(120 * MIN).await?, NOBODY);
+    Ok(w.db.drop_db().await?)
+}
+
 /// The token of the link to acknowledge in an email.
 fn ack_token(body: &str) -> Option<String> {
     let at = body.find("https://monitor.example.org/acknowledge#token=")?;

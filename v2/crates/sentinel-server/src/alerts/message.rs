@@ -5,6 +5,7 @@
 //! of the subject line.
 
 use std::collections::BTreeMap;
+use std::sync::LazyLock;
 
 use sentinel_store::alerts::Problem;
 use serde::Serialize;
@@ -127,10 +128,7 @@ pub const MACROS: &[Macro] = &[
     m("EVENT.SEVERITY", "Its severity"),
     m("EVENT.STARTED", "When it began, in the reader's time zone"),
     m("EVENT.DURATION", "How long it has lasted"),
-    m(
-        "EVENT.AFFECTED",
-        "How many other hosts it cuts off; empty when none",
-    ),
+    m("EVENT.AFFECTED", "The other hosts it cuts off; empty when none"),
     m(
         "EVENT.CLOSE.NOTE",
         "Why it closed, when someone or something closed it",
@@ -168,7 +166,12 @@ pub struct Frame<'a> {
     pub action: &'a str,
     /// Said again this often until someone acknowledges it.
     pub repeats: Option<u32>,
+    /// The hosts it cuts off, those the reader may see.
+    pub cut_off: &'a [String],
 }
+
+/// Hosts a message names as cut off; more are counted.
+const HOSTS_NAMED: usize = 10;
 
 /// Characters that hide or reorder text.
 fn hides(c: char) -> bool {
@@ -231,6 +234,25 @@ pub fn page(p: &Problem, url: Option<&str>) -> Option<String> {
     url.map(|u| format!("{u}/problems/{}", p.id))
 }
 
+/// `3 other hosts cannot be reached because of it: ap-01, ap-02 and ap-03.`
+fn affected(hosts: &[String]) -> String {
+    let mut out = match hosts.len() {
+        0 => return String::new(),
+        1 => "1 other host cannot be reached because of it: ".to_owned(),
+        n => format!("{n} other hosts cannot be reached because of it: "),
+    };
+    let mut names: Vec<String> = hosts.iter().take(HOSTS_NAMED).map(|n| line(n, 100)).collect();
+    let last = match hosts.len() - names.len() {
+        0 => names.pop().unwrap_or_default(),
+        more => format!("{more} more"),
+    };
+    out += &names.join(", ");
+    if !names.is_empty() {
+        out += " and ";
+    }
+    out + &last + "."
+}
+
 /// What each macro stands for.
 pub fn values(p: &Problem, event: Event<'_>, f: &Frame<'_>) -> BTreeMap<&'static str, String> {
     let (who, seconds) = match event {
@@ -238,11 +260,7 @@ pub fn values(p: &Problem, event: Event<'_>, f: &Frame<'_>) -> BTreeMap<&'static
         Event::StillOpen(s) | Event::Resolved(s) => ("", s),
         Event::Opened | Event::Worse => ("", f.now - p.opened_at),
     };
-    let affected = match p.hosts_cut_off {
-        ..=0 => String::new(),
-        1 => "1 other host cannot be reached because of it.".to_owned(),
-        n => format!("{n} other hosts cannot be reached because of it."),
-    };
+    let affected = affected(f.cut_off);
     let mut why = format!(
         "Sent by {} because of the alert action \"{}\".",
         line(f.server, 64),
@@ -349,6 +367,9 @@ pub fn compose(subject: &str, body: &str, values: &BTreeMap<&'static str, String
     (subject, text(&out, 12_000))
 }
 
+static EXAMPLE_HOSTS: LazyLock<Vec<String>> =
+    LazyLock::new(|| (1..=14).map(|n| format!("access-sw-{n:02}")).collect());
+
 /// The problem and the rest that previews show.
 pub fn example() -> (Problem, Frame<'static>) {
     let now = 1_797_000_000;
@@ -368,7 +389,6 @@ pub fn example() -> (Problem, Frame<'static>) {
         close_note: String::new(),
         alert_from: None,
         pause: None,
-        hosts_cut_off: 14,
     };
     let f = Frame {
         server: "Sentinel",
@@ -378,6 +398,7 @@ pub fn example() -> (Problem, Frame<'static>) {
         note: "Replacing the patch cable.",
         action: "Tell the team",
         repeats: Some(30),
+        cut_off: &EXAMPLE_HOSTS,
     };
     (p, f)
 }
@@ -403,7 +424,9 @@ mod tests {
         assert_eq!(
             body,
             "core-sw-01 is down.\n\nNo answer\nBcc: someone@example.org\n\n\
-             14 other hosts cannot be reached because of it.\n\n\
+             14 other hosts cannot be reached because of it: access-sw-01, access-sw-02, access-sw-03, \
+             access-sw-04, access-sw-05, access-sw-06, access-sw-07, access-sw-08, access-sw-09, \
+             access-sw-10 and 4 more.\n\n\
              Host: core-sw-01\nWhere: HQ / Network\nSeverity: High\nSince: Wed, Dec 23, 5:42 PM"
         );
         p.close_note = "Host paused".to_owned();
@@ -449,6 +472,20 @@ mod tests {
             (s.as_str(), b.as_str()),
             ("core-sw-01: Uplink", "a {b} {\n\nc {HOST.NAME")
         );
+    }
+
+    #[test]
+    fn names_the_hosts_cut_off() {
+        let names = |n: usize| (1..=n).map(|n| format!("sw-{n}")).collect::<Vec<_>>();
+        let says = "other hosts cannot be reached because of it: sw-1";
+        assert_eq!(affected(&[]), "");
+        assert_eq!(
+            affected(&names(1)),
+            "1 other host cannot be reached because of it: sw-1."
+        );
+        assert_eq!(affected(&names(2)), format!("2 {says} and sw-2."));
+        assert_eq!(affected(&names(3)), format!("3 {says}, sw-2 and sw-3."));
+        assert!(affected(&names(12)).ends_with(", sw-10 and 2 more."));
     }
 
     #[test]

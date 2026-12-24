@@ -2,7 +2,7 @@
 
 Code: `migrations/0035_alerts.sql`, `crates/sentinel-store/src/alerts.rs`,
 `crates/sentinel-server/src/alerts/` (`mod.rs` the engine, `actions.rs`,
-`ack.rs`, `media.rs`, `channels.rs`, `message.rs`, `templates.rs`, `email.rs`,
+`ack.rs`, `behind.rs`, `media.rs`, `channels.rs`, `message.rs`, `templates.rs`, `email.rs`,
 `digest.rs`, `replay.rs`, `deliver.rs`), `api/alerts.rs`. Tests:
 `crates/sentinel-server/tests/alerts.rs`. User-facing: `v2/help/alerts.md`.
 
@@ -84,6 +84,13 @@ that was deleted or turned off) fails at once.
 
 `links` holds what a channel shows as buttons; `email.rs` adds them and the
 "Sent by" line to an email.
+
+## Which hosts it cuts off
+
+`{EVENT.AFFECTED}` names the other hosts an outage cuts off. The first alert
+goes out before most of them were checked again, so `behind.rs` follows the
+parents instead of asking for their state. Hosts that answered since the
+problem began don't count, and each reader gets only those they may see.
 
 ## Acknowledge from the message
 
