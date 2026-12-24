@@ -8,6 +8,7 @@ import { Time } from '../time/Time'
 import { Button, Modal, ScrollBox, useToast } from '../ui'
 import type { Downtime } from './downtime'
 import { DowntimeForm } from './DowntimeForm'
+import { SeriesDialog } from './SeriesDialog'
 import { StateChip } from './StateChip'
 import { When } from './When'
 
@@ -21,7 +22,7 @@ interface Place {
 export function DowntimeDialog({ of: d, onClose }: { of: Downtime; onClose: () => void }) {
   const client = useQueryClient()
   const toast = useToast()
-  const [step, setStep] = useState<'look' | 'change' | 'end'>('look')
+  const [step, setStep] = useState<'look' | 'change' | 'end' | 'series'>('look')
   const places = useQuery({ queryKey: ['downtimes', d.id, 'hosts'], queryFn: ({ signal }) => api<Place[]>('GET', `/downtimes/${d.id}/hosts`, undefined, signal), meta: LIVE })
   const begun = d.state === 'active'
   const end = useMutation({
@@ -33,6 +34,7 @@ export function DowntimeDialog({ of: d, onClose }: { of: Downtime; onClose: () =
     },
     onError: (e) => toast.push({ kind: 'error', title: 'Could not end it', detail: e.message }),
   })
+  if (step === 'series' && d.series_id !== null) return <SeriesDialog id={d.series_id} onClose={onClose} />
   if (step === 'change') return <DowntimeForm of={d} onClose={onClose} />
   if (step === 'end')
     return (
@@ -40,12 +42,12 @@ export function DowntimeDialog({ of: d, onClose }: { of: Downtime; onClose: () =
         open
         onClose={onClose}
         size="sm"
-        title={begun ? 'End this downtime now?' : 'Cancel this downtime?'}
+        title={begun ? 'End this downtime now?' : d.series_id === null ? 'Cancel this downtime?' : 'Skip this time?'}
         footer={
           <>
             <Button onClick={() => setStep('look')}>Back</Button>
             <Button variant="danger" busy={end.isPending} onClick={() => end.mutate()}>
-              {begun ? 'End it now' : 'Cancel the downtime'}
+              {begun ? 'End it now' : d.series_id === null ? 'Cancel the downtime' : 'Skip it'}
             </Button>
           </>
         }
@@ -62,7 +64,7 @@ export function DowntimeDialog({ of: d, onClose }: { of: Downtime; onClose: () =
         <>
           {d.can_change && (d.state === 'active' || d.state === 'upcoming') && (
             <>
-              <Button onClick={() => setStep('end')}>{begun ? 'End now' : 'Cancel downtime'}</Button>
+              <Button onClick={() => setStep('end')}>{begun ? 'End now' : d.series_id === null ? 'Cancel downtime' : 'Skip this time'}</Button>
               <Button onClick={() => setStep('change')}>Change</Button>
             </>
           )}
@@ -77,6 +79,14 @@ export function DowntimeDialog({ of: d, onClose }: { of: Downtime; onClose: () =
           rows={[
             ['State', <StateChip state={d.state} />],
             ['When', <When of={d} />],
+            [
+              'Comes back',
+              d.series_id !== null && (
+                <button type="button" onClick={() => setStep('series')} className="text-brand hover:underline">
+                  Show the recurring downtime
+                </button>
+              ),
+            ],
             ['Applies to', d.targets.map((t) => t.name).join(', ')],
             ['Planned by', <>{d.by}, <Time at={d.created_at} /></>],
             [d.state === 'canceled' ? 'Canceled by' : 'Ended early by', d.ended_by],

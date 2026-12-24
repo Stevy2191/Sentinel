@@ -24,6 +24,8 @@ export interface Downtime {
   created_at: string
   ended_at: string | null
   ended_by: string | null
+  /** The recurring downtime it is one of. */
+  series_id: number | null
   targets: TargetView[]
   /** Whole hosts it covers. */
   hosts: number
@@ -78,16 +80,16 @@ export function problemTargets(problems: Array<{ host: { id: number; name: strin
 const count = (n: number, noun: string) => `${n.toLocaleString('en-US')} ${noun}${n === 1 ? '' : 's'}`
 
 /** "Role: core, nas-01 and 3 more". */
-export function appliesTo(d: Downtime, most = 3): string {
+export function appliesTo(d: Pick<Downtime, 'targets'>, most = 3): string {
   const names = d.targets.map((t) => t.name)
   return names.length <= most ? names.join(', ') : `${names.slice(0, most - 1).join(', ')} and ${names.length - most + 1} more`
 }
 
 /** "12 hosts", when the names do not say so. */
-export function covers(d: Downtime): string {
+export function covers(d: Pick<Downtime, 'targets' | 'hosts' | 'services'>): string {
   if (d.targets.every((t) => t.kind === 'host' || t.kind === 'service')) return ''
   return [count(d.hosts, 'host'), d.services > 0 && count(d.services, 'service')].filter(Boolean).join(', ')
 }
 
 /** When it was or will be over. */
-export const endOf = (d: Downtime): string => d.ended_at ?? d.ends_at
+export const endOf = (d: { ends_at: string; ended_at?: string | null }): string => d.ended_at ?? d.ends_at
