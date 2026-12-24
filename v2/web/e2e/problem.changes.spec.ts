@@ -22,4 +22,13 @@ test('works on a problem from its own page', async ({ page }) => {
   await expect(timeline.getByText('Old backups <b>removed</b>.')).toBeVisible()
   await expect(page.getByLabel('Comment', { exact: true })).toHaveValue('')
   await expect(page.getByRole('checkbox', { name: 'This fixed it' })).not.toBeChecked()
+
+  await page.getByRole('button', { name: 'Link existing ticket' }).click()
+  const link = page.getByRole('dialog', { name: /^Link an existing ticket to/ })
+  await expect(link).toContainText('won’t update or close it')
+  await link.getByRole('textbox', { name: 'Ticket' }).fill('4711')
+  await link.getByRole('button', { name: 'Link ticket' }).click()
+  await expect(link).toBeHidden()
+  await page.getByRole('button', { name: 'Edit ticket' }).click()
+  await expect(page.getByRole('dialog', { name: /^Ticket for/ })).toContainText('won’t update or close it')
 })

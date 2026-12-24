@@ -50,6 +50,7 @@ sign in should use their own user or a recovery code.
 | `src/prefs/` | Per-user preferences (`usePrefs`), kept on the server and loaded with `/auth/me`. `update` shows a change at once; `save` is for forms |
 | `src/time/` | `<Time at=…>` and `useTimeZone` |
 | `src/host/` | A host's and a service's page: tabs, dialogs, quick actions, history: see [host-pages.md](host-pages.md) |
+| `src/update/` | "Sentinel was updated. Reload": see [live-and-lists.md](live-and-lists.md#after-an-update) |
 | `src/live/`, `src/list/`, `src/status/` | Live updates, server-paged lists, state badges and small graphs: see [live-and-lists.md](live-and-lists.md) |
 | `src/feedback/` | `FormError` (what the server refused, minus reasons shown at a field; use with `fieldError`), `Loading`, `ErrorState`, `EmptyState`, `UnsavedGuard`, the jokes |
 | `src/help/`, `build/help*.ts` | The Help wiki (below) |

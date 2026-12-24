@@ -20,8 +20,10 @@ started more than 27 days ago.
 ## Working on it
 
 The buttons at the top do the same as [in the list](problems.md): take the
-problem, change its severity, suppress it, or note its ticket. **Open
-ticket** is there when Sentinel can open one in [Zoho Desk](zoho-desk.md).
+problem, change its severity or suppress it. **Open ticket** is there when
+Sentinel can open one in [Zoho Desk](zoho-desk.md) and keep it up to date.
+**Link existing ticket** notes the number of a ticket that you opened
+yourself; Sentinel does not update or close that one.
 **Close** is there only for triggers that allow closing by hand.
 
 Write what you find under the timeline and press **Post**. You can still add

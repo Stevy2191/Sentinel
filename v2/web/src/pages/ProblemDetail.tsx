@@ -101,7 +101,7 @@ function Detail({ problem: p, title }: { problem: Problem; title: string }) {
             </>
           )}
           {ticket?.can_open && <Button onClick={() => setAction('open_ticket')}>Open ticket</Button>}
-          <Button onClick={() => setAction('ticket')}>{p.ticket ? 'Edit ticket' : 'Add ticket'}</Button>
+          <Button onClick={() => setAction('ticket')}>{p.ticket ? 'Edit ticket' : 'Link existing ticket'}</Button>
           {open && <Button onClick={() => setAction('downtime')}>Plan downtime</Button>}
           {open && p.manual_close && <Button onClick={() => setAction('close')}>Close</Button>}
         </div>

@@ -30,6 +30,25 @@ row changes -> trigger -> NOTIFY sentinel_live '<host id>'
 - On shutdown `Change::Closing` ends the streams; without it graceful
   shutdown would wait for them.
 
+## After an update
+
+An open tab keeps running the old web app. An update restarts the server and
+so ends every stream; on each `ready` (and every 30 s without a stream)
+`checkForUpdate` (`src/update/`) loads `/` and compares the hashed files it
+asks for with those this tab was started from. Other files mean another web
+app, so the top bar and TV mode offer a reload. Nothing reloads by itself: a
+half-filled form would be lost. Only a page titled "Sentinel" counts, so a
+proxy's error or sign-in page is no update.
+
+The image holds only the new files, so an old tab gets a 404 for the code of
+a page it has not opened yet. `lazyPage` (`src/app/lazy-page.ts`) catches
+that, checks too, and `ErrorState` then offers the reload instead of "Try
+again". Every lazy route goes through it: when a route's `lazy` fails, React
+Router leaves the whole window empty. Code loaded elsewhere, such as Help,
+is covered by Vite's `vite:preloadError`.
+
+## Making a page live
+
 To make a page live, give its query the meta:
 
 ```tsx

@@ -153,6 +153,9 @@ Sentinel upgrades its database by itself when it starts. An upgraded
 database cannot go back to an older Sentinel, which is why you take the
 backup first.
 
+Pages that were open during the update say **Sentinel was updated. Reload**
+(see [Lists and live updates](lists-and-live-updates.md#when-sentinel-was-updated)).
+
 ## Removing Sentinel
 
 - `docker compose down` stops it and keeps all data.
