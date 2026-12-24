@@ -41,6 +41,7 @@ pub mod tags;
 pub mod time_periods;
 pub mod triggers;
 pub mod user_groups;
+pub mod versions;
 pub mod web;
 
 pub use api::{AppState, app};

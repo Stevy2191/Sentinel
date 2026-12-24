@@ -59,6 +59,7 @@
     ["database", "reference"],
     ["data-retention", "reference"],
     ["audit-log", "reference"],
+    ["earlier-versions", "how-to"],
     ["api", "reference"],
     ["api-tokens", "how-to"]
   ]

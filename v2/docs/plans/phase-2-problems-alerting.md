@@ -149,7 +149,7 @@ Statuses: `todo`, `in progress (PR #n)`, `done`, `dropped (reason)`.
 | ID | Task | Needs | Status |
 | --- | --- | --- | --- |
 | F1 | Sign in with Microsoft (Entra ID, OIDC with PKCE, state and nonce): the button shows only when configured; roles from Entra groups; MFA comes from Microsoft; local accounts keep working (see choice 4) | A1 | done |
-| F2 | Config snapshots with rollback: every settings change is saved, and an admin can restore an earlier snapshot (MFA, audit); covers folders, rules, tags, actions and channels | D5 | todo |
+| F2 | Config snapshots with rollback: every settings change is saved, and an admin can restore an earlier snapshot (MFA, audit); covers folders, rules, tags, actions and channels | D5 | done |
 | F3 | Pending changes (Should): big edits (bulk, imports, rule changes) are staged, shown as a diff, then activated together; optional "review every change" mode, off by default | F2 | todo |
 | F4 | Your own Help articles: admins write Markdown runbooks with images (sanitized), private to the install and included in backups; runbook links from services, rules and profiles to a problem | E2 | done; profiles come with phase 3 |
 
@@ -298,5 +298,9 @@ Settled on 2026-12-23.
   webhook's own secret instead). A channel for one person gets the link
   when `ack::is_private` allows it.
 - **F4:** migration 0060, `docs/dev/help.md`. Device profiles (phase 3) can
-  give a runbook through the inherited setting `help.runbook`. F2 has to
-  carry the articles and their pictures, by slug.
+  give a runbook through the inherited setting `help.runbook`.
+  Articles are not part of the versions of F2.
+- **F2:** migration 0061, `docs/dev/config-versions.md`. The document is the
+  format for config as code (phase 3). The `..._in` functions of folders,
+  rules, tags, host groups, time periods and alerting take a connection, so
+  F3 can do several changes in one transaction and try them out first.
