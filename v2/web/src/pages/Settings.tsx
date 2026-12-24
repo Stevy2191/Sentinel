@@ -4,8 +4,9 @@ import { Link } from 'react-router'
 import { api } from '../api/client'
 import type { EffectiveSetting } from '../api/types'
 import { settingName, settingText } from '../inventory/settings'
-import { SettingCheck, SettingNumber, SettingSecret, SettingSelect, SettingText } from '../settings/fields'
+import { SettingCheck, SettingNumber, SettingSelect, SettingText } from '../settings/fields'
 import type { SettingsForm } from '../settings/form'
+import { MailFields } from '../settings/MailFields'
 import { SettingsPage } from '../settings/SettingsPage'
 import { TestMail } from '../settings/TestMail'
 import { TimePeriods } from '../settings/TimePeriods'
@@ -116,25 +117,7 @@ function Mail({ form }: { form: SettingsForm }) {
   return (
     <Card title="Mail" detail="For invitations and forgotten passwords" actions={mayTest && form.setting('smtp.host')?.value ? <Button size="sm" onClick={() => setTesting(true)}>Send a test…</Button> : undefined}>
       <div className="space-y-4">
-        <div className="grid gap-4 sm:grid-cols-[1fr_7rem]">
-          <SettingText form={form} of="smtp.host" label="Mail server" placeholder="mail.example.org" />
-          <SettingNumber form={form} of="smtp.port" label="Port" />
-        </div>
-        <SettingSelect
-          form={form}
-          of="smtp.security"
-          label="Encryption"
-          options={[
-            { value: 'starttls', label: 'STARTTLS (usually port 587)' },
-            { value: 'tls', label: 'TLS from the start (usually port 465)' },
-            { value: 'none', label: 'None (only for a relay on your own network)' },
-          ]}
-        />
-        <SettingText form={form} of="smtp.from" label="Sender" placeholder="Sentinel <sentinel@example.org>" />
-        <div className="grid gap-4 sm:grid-cols-2">
-          <SettingText form={form} of="smtp.username" label="User name" help="If the server wants one." />
-          <SettingSecret form={form} of="smtp.password" label="Password" />
-        </div>
+        <MailFields form={form} />
         {!mayTest && <p className="text-sm text-muted">Only an Administrator can change the mail server and the address people use, because password reset links go through them.</p>}
       </div>
       {testing && <TestMail onClose={() => setTesting(false)} />}

@@ -4,10 +4,10 @@ import { steps } from './steps'
 const done = (f: Parameters<typeof steps>[0]) => steps(f).map((s) => s.done)
 
 it('does not count what is there from the start', () => {
-  expect(done({ hosts: ['sentinel'], folders: 1, users: 1 })).toEqual([false, false, false])
-  expect(done({ hosts: ['core-sw-01', 'sentinel'], folders: 2, users: 2 })).toEqual([true, true, true])
+  expect(done({ hosts: ['sentinel'], folders: 1, users: 1, alerts: false })).toEqual([false, false, false, false])
+  expect(done({ hosts: ['core-sw-01', 'sentinel'], folders: 2, users: 2, alerts: true })).toEqual([true, true, true, true])
 })
 
-it('leaves out inviting for those who may not', () => {
-  expect(done({ hosts: [], folders: 1, users: null })).toEqual([false, false])
+it('leaves out what someone may not do', () => {
+  expect(done({ hosts: [], folders: 1, users: null, alerts: null })).toEqual([false, false])
 })
