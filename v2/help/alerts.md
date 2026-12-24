@@ -1,7 +1,8 @@
 # Alerts
 
-Sentinel tells people about problems by email, and by Teams, Webex, ntfy,
-text message or webhook if you add an [alert channel](alert-channels.md).
+Sentinel tells people about problems by email, and by chat, push or text
+message if you add an [alert channel](alert-channels.md) such as Teams, Slack
+or ntfy.
 
 ## Turn them on
 

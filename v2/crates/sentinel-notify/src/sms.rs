@@ -2,7 +2,8 @@
 //! service turns an email to `5551234567@sms.example.org` into a text.
 //!
 //! Several US carriers have closed or are closing their free gateways, so
-//! this is for services that offer one. Nothing is sent here: [`email`]
+//! this is for services that offer one; [`crate::texting`] sends through a
+//! provider instead. Nothing is sent here: [`email`]
 //! gives the email, and the caller sends it with its own mail settings.
 
 use serde::Deserialize;
@@ -84,11 +85,18 @@ fn is_domain(text: &str) -> bool {
         })
 }
 
-/// The email to send. The first link is kept whole when it fits next to
-/// the subject; the text fills what is left.
+/// The email to send.
 pub fn email(settings: &Settings, to: &str, m: &Message) -> Result<GatewayEmail, Invalid> {
     settings.check()?;
-    let to = settings.address(to)?;
+    Ok(GatewayEmail {
+        to: settings.address(to)?,
+        text: text(m),
+    })
+}
+
+/// The message as one text message. The first link is kept whole when it
+/// fits next to the subject; the text fills what is left.
+pub(crate) fn text(m: &Message) -> String {
     let link = m.links.first().map(|l| clean(&l.url)).unwrap_or_default();
     let subject = m.clean_subject();
     let link = if !link.is_empty() && link.len() <= LIMIT / 2 {
@@ -102,10 +110,7 @@ pub fn email(settings: &Settings, to: &str, m: &Message) -> Result<GatewayEmail,
     } else {
         format!("{subject}\n{words}")
     };
-    Ok(GatewayEmail {
-        to,
-        text: format!("{}{link}", cut_ascii(&body, LIMIT - link.len())),
-    })
+    format!("{}{link}", cut_ascii(&body, LIMIT - link.len()))
 }
 
 /// Like [`cut`], but with "..": one "…" makes the phone network switch to
@@ -133,6 +138,7 @@ mod tests {
                 label: "Open".to_owned(),
                 url: "https://sentinel.example.org/problems/1".to_owned(),
             }],
+            key: None,
             values: Default::default(),
         }
     }

@@ -267,6 +267,8 @@ pub struct NewMessage<'a> {
     pub links: serde_json::Value,
     /// What the macros stood for.
     pub macros: serde_json::Value,
+    /// An update that says that someone took the problem.
+    pub acknowledged: bool,
 }
 
 /// A text an administrator wrote for an event.
@@ -321,6 +323,8 @@ pub struct Outgoing {
     pub links: serde_json::Value,
     /// What the macros stood for.
     pub macros: serde_json::Value,
+    /// As in [`NewMessage`].
+    pub acknowledged: bool,
     /// How many tries, with this one.
     pub attempts: i32,
 }
@@ -920,9 +924,9 @@ pub async fn queue(conn: &mut PgConnection, m: &NewMessage<'_>, to: &Media) -> R
     Ok(sqlx::query_scalar!(
         "INSERT INTO notifications (kind, problem_id, problem, severity, host_id, host, folder_id, action_id,
                 action, step, subject, body, user_id, recipient, media_id, channel_id, channel_kind,
-                channel, address, links, macros)
+                channel, address, links, macros, acknowledged)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19,
-                 coalesce(nullif($20, 'null'::jsonb), '[]'), coalesce(nullif($21, 'null'::jsonb), '{}'))
+                 coalesce(nullif($20, 'null'::jsonb), '[]'), coalesce(nullif($21, 'null'::jsonb), '{}'), $22)
          RETURNING id",
         m.kind,
         m.problem_id,
@@ -944,7 +948,8 @@ pub async fn queue(conn: &mut PgConnection, m: &NewMessage<'_>, to: &Media) -> R
         to.channel,
         to.send_to.as_deref().unwrap_or_default(),
         m.links,
-        m.macros
+        m.macros,
+        m.acknowledged
     )
     .fetch_one(&mut *conn)
     .await?)
@@ -1054,6 +1059,8 @@ pub async fn claim(
         r#"WITH due AS (
                SELECT id, channel_id, lower(address) AS address, severity, kind,
                       CASE WHEN kind = 'test' OR channel_kind IN ('webhook', 'signl4', 'pagerduty') OR channel_id IS NULL
+                           -- It sounds until the end of this one problem stops it.
+                           OR (channel_kind = 'pushover' AND severity = 'disaster')
                            THEN id ELSE 0 END AS alone
                FROM notifications WHERE state IN ('queued', 'sending') AND due_at <= now()
            ), batches AS (
@@ -1084,7 +1091,7 @@ pub async fn claim(
            WHERE n.id = d.id AND n.state IN ('queued', 'sending')
            RETURNING n.batch_id AS "batch_id!", n.id, n.problem_id, n.problem, n.host, n.action, n.user_id, n.channel_id,
                      n.channel_kind, n.channel, n.recipient, n.address, n.subject, n.body, n.kind, n.severity,
-                     n.links, n.macros, n.attempts"#,
+                     n.links, n.macros, n.acknowledged, n.attempts"#,
         limit,
         f64::from(lease),
         f64::from(pace.every),
@@ -1115,6 +1122,7 @@ pub async fn claim(
                 severity: r.severity,
                 links: r.links,
                 macros: r.macros,
+                acknowledged: r.acknowledged,
                 attempts: r.attempts,
             };
             (r.batch_id, m)

@@ -7,7 +7,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use reqwest::Url;
-use sentinel_notify::{Channel as Sender, Invalid, ntfy, sms, teams, webex, webhook};
+use sentinel_notify::{Channel as Sender, Invalid, sms};
 use sentinel_store::alerts::{self as store, Channel, ChannelFields, Media, NewMessage};
 use sentinel_store::audit::{self, Actor, Change, ChangeAction, Origin};
 use sentinel_store::{Store, StoreError};
@@ -38,7 +38,7 @@ struct KindInfo {
     fixed: bool,
 }
 
-const KINDS: [KindInfo; 6] = [
+const KINDS: [KindInfo; 16] = [
     KindInfo {
         kind: "email",
         secrets: &[],
@@ -61,9 +61,58 @@ const KINDS: [KindInfo; 6] = [
         fixed: false,
     },
     KindInfo {
+        kind: "slack",
+        secrets: &["url"],
+        server: None,
+        personal: false,
+        fixed: true,
+    },
+    KindInfo {
+        kind: "discord",
+        secrets: &["url"],
+        server: None,
+        personal: false,
+        fixed: true,
+    },
+    KindInfo {
         kind: "ntfy",
         secrets: &["token"],
         server: Some("url"),
+        personal: true,
+        fixed: false,
+    },
+    KindInfo {
+        kind: "pushover",
+        secrets: &["token"],
+        server: Some("api_url"),
+        personal: true,
+        fixed: false,
+    },
+    KindInfo {
+        kind: "gotify",
+        secrets: &["token"],
+        server: Some("url"),
+        personal: false,
+        fixed: true,
+    },
+    KindInfo {
+        kind: "twilio",
+        secrets: &["secret"],
+        server: Some("api_url"),
+        personal: true,
+        fixed: false,
+    },
+    KindInfo {
+        kind: "telnyx",
+        secrets: &["token"],
+        server: Some("api_url"),
+        personal: true,
+        fixed: false,
+    },
+    KindInfo {
+        kind: "plivo",
+        secrets: &["secret"],
+        server: Some("api_url"),
         personal: true,
         fixed: false,
     },
@@ -73,6 +122,27 @@ const KINDS: [KindInfo; 6] = [
         server: None,
         personal: true,
         fixed: false,
+    },
+    KindInfo {
+        kind: "signl4",
+        secrets: &["secret"],
+        server: Some("api_url"),
+        personal: false,
+        fixed: true,
+    },
+    KindInfo {
+        kind: "pagerduty",
+        secrets: &["key"],
+        server: Some("api_url"),
+        personal: false,
+        fixed: true,
+    },
+    KindInfo {
+        kind: "apprise",
+        secrets: &["key", "password"],
+        server: Some("url"),
+        personal: false,
+        fixed: true,
     },
     KindInfo {
         kind: "webhook",
@@ -100,26 +170,23 @@ pub(super) enum Ready {
 
 impl Ready {
     fn parse(kind: &str, settings: Value) -> Result<Self, Invalid> {
-        fn read<T: for<'a> Deserialize<'a>>(v: Value) -> Result<T, Invalid> {
-            // The text can quote a value, so it is not passed on.
-            serde_json::from_value(v).map_err(|_| Invalid {
-                field: "settings",
-                message: "A setting is missing, unknown or of the wrong type.".to_owned(),
-            })
-        }
+        // The error can quote a value, so it is not passed on.
+        let unreadable = || Invalid {
+            field: "settings",
+            message: "A setting is missing, unknown or of the wrong type.".to_owned(),
+        };
         let ready = match kind {
             "email" => Self::Email,
-            "sms" => Self::Sms(read::<sms::Settings>(settings)?),
-            "teams" => Self::Http(Sender::Teams(read::<teams::Settings>(settings)?)),
-            "webex" => Self::Http(Sender::Webex(read::<webex::Settings>(settings)?)),
-            "ntfy" => Self::Http(Sender::Ntfy(read::<ntfy::Settings>(settings)?)),
-            "webhook" => Self::Http(Sender::Webhook(read::<webhook::Settings>(settings)?)),
-            _ => {
-                return Err(Invalid {
-                    field: "kind",
-                    message: "This version of Sentinel does not know this kind of channel.".to_owned(),
-                });
-            }
+            "sms" => Self::Sms(serde_json::from_value(settings).map_err(|_| unreadable())?),
+            _ => match Sender::read(kind, settings) {
+                Some(sender) => Self::Http(sender.map_err(|_| unreadable())?),
+                None => {
+                    return Err(Invalid {
+                        field: "kind",
+                        message: "This version of Sentinel does not know this kind of channel.".to_owned(),
+                    });
+                }
+            },
         };
         match &ready {
             Self::Email => {}
@@ -224,7 +291,9 @@ fn yes() -> bool {
 #[derive(Debug, Clone, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ChannelInput {
-    /// `teams`, `webex`, `ntfy`, `sms` or `webhook`. It stays what it is.
+    /// `teams`, `webex`, `slack`, `discord`, `ntfy`, `pushover`, `gotify`,
+    /// `twilio`, `telnyx`, `plivo`, `sms` (texts by an email gateway),
+    /// `signl4`, `pagerduty`, `apprise` or `webhook`. It stays what it is.
     pub kind: String,
     /// Name (1 to 64 characters; unique, any case).
     pub name: String,
@@ -232,16 +301,29 @@ pub struct ChannelInput {
     #[serde(default = "yes")]
     pub enabled: bool,
     /// Where messages to the channel itself go, so that an action can post
-    /// there: the id of a Webex space, an ntfy topic, a phone number.
+    /// there: the id of a Webex space, an ntfy topic, a Pushover group, a
+    /// phone number. Not for kinds whose settings already say it.
     #[serde(default)]
     pub address: Option<String>,
-    /// By kind. `teams`: `url`. `webex`: `token`, `api_url`. `ntfy`: `url`,
-    /// `token`. `sms`: `gateway`. `webhook`: `url`, `method` (`POST` or
-    /// `PUT`), `headers` (`[{"name", "value"}]`), `template`.
+    /// By kind; an asterisk marks a secret:
     ///
-    /// The tokens, the header values and the address of Teams and webhooks
-    /// are secrets: leave one out (or null) to keep it, and send `""` to
-    /// remove it. All other settings are replaced.
+    /// - `teams`, `slack`, `discord`: `url`*
+    /// - `webex`: `token`*, `api_url`
+    /// - `ntfy`: `url`, `token`*
+    /// - `pushover`: `token`*, `emergency`
+    /// - `gotify`: `url`, `token`*
+    /// - `twilio`: `account`, `api_key`, `secret`*, `from`
+    /// - `telnyx`: `token`*, `from`
+    /// - `plivo`: `account`, `secret`*, `from`
+    /// - `sms`: `gateway`
+    /// - `signl4`: `secret`*
+    /// - `pagerduty`: `key`*, `api_url` (for the EU)
+    /// - `apprise`: `url`, `key`*, `tag`, `user`, `password`*
+    /// - `webhook`: `url`*, `method` (`POST` or `PUT`), `headers`
+    ///   (`[{"name", "value"}]`, the values are secret), `template`
+    ///
+    /// Leave a secret out (or null) to keep it, and send `""` to remove it.
+    /// All other settings are replaced.
     #[serde(default)]
     #[schema(value_type = std::collections::HashMap<String, Value>)]
     pub settings: Map<String, Value>,
@@ -252,7 +334,7 @@ pub struct ChannelInput {
 pub struct ChannelDetail {
     /// Id.
     pub id: i64,
-    /// `email`, `teams`, `webex`, `ntfy`, `sms` or `webhook`.
+    /// `email`, or a kind as in `ChannelInput`.
     pub kind: String,
     /// It comes with Sentinel and cannot be deleted; its settings are the
     /// mail settings.
@@ -270,7 +352,7 @@ pub struct ChannelDetail {
     pub secrets_set: Vec<String>,
     /// Names of a webhook's headers.
     pub header_names: Vec<String>,
-    /// The server that Teams and webhook messages go to.
+    /// The server a secret address (Teams, Slack, Discord, webhook) is on.
     pub server: Option<String>,
     /// What keeps it from working, if anything.
     pub not_ready: Option<String>,
@@ -427,11 +509,7 @@ fn merge(
         let now = server_of(secrets.get(field).or_else(|| open.get(field)));
         let before = server_of(saved.get(field).or_else(|| saved_open.get(field)));
         if now != before {
-            let what = if kept == "headers" {
-                "header values"
-            } else {
-                "token"
-            };
+            let what = if kept == "headers" { "header values" } else { kept };
             return Err(wrong(
                 kept,
                 &format!("Enter the {what} again, since the address is on another server."),
@@ -463,7 +541,7 @@ pub async fn save(
         }
         None => None,
     };
-    let kind = info(&input.kind).ok_or_else(|| wrong("kind", "Use teams, webex, ntfy, sms or webhook."))?;
+    let kind = info(&input.kind).ok_or_else(|| wrong("kind", "There is no such kind of channel."))?;
     match &was {
         Some(w) if w.kind != kind.kind => return Err(wrong("kind", "The kind of a channel stays.")),
         None if kind.kind == "email" => {
@@ -579,8 +657,14 @@ pub async fn save(
 
 fn required(kind: &str) -> &'static [&'static str] {
     match kind {
-        "teams" | "webhook" => &["url"],
-        "webex" => &["token"],
+        "teams" | "slack" | "discord" | "webhook" => &["url"],
+        "webex" | "pushover" => &["token"],
+        "gotify" => &["url", "token"],
+        "twilio" | "plivo" => &["account", "secret", "from"],
+        "telnyx" => &["token", "from"],
+        "signl4" => &["secret"],
+        "pagerduty" => &["key"],
+        "apprise" => &["url", "key"],
         _ => &[],
     }
 }
@@ -726,6 +810,27 @@ mod tests {
             Err(ChannelError::Invalid(e)) => Err(e.into_keys().collect()),
             Err(e) => Err(e.to_string()),
         }
+    }
+
+    #[test]
+    fn every_kind_can_be_set_up() -> Result<(), Invalid> {
+        for k in &KINDS {
+            let mut all = Map::new();
+            for name in required(k.kind) {
+                let v = match (k.kind, *name) {
+                    (_, "url") => "https://a.example.org",
+                    (_, "from") => "555-123-4567",
+                    ("twilio", "account") => "AC0123456789",
+                    ("pagerduty", _) => "0123456789abcdef0123456789abcdef",
+                    _ => "abcdefghij0123456789abcdefghij",
+                };
+                all.insert((*name).to_owned(), json!(v));
+            }
+            Ready::parse(k.kind, Value::Object(all))?;
+            // A setting that holds a secret must be known as one.
+            assert!(k.server.is_none_or(|s| s.ends_with("url")), "{}", k.kind);
+        }
+        Ok(())
     }
 
     #[test]

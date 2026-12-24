@@ -1496,7 +1496,7 @@ async fn messages_go_out_by_every_channel() -> Result<()> {
     assert_eq!(w.later(5).await?, NOBODY);
     let sent = take(&got);
     assert_eq!(sent.len(), 1, "{sent:?}");
-    assert!(sent[0].2.contains("update"), "{sent:?}");
+    assert!(sent[0].2.contains("core-sw-01 acknowledged"), "{sent:?}");
     w.result(core, HostState::Up).await?;
     w.later(5).await?;
     let sent = take(&got);

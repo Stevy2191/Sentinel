@@ -130,7 +130,7 @@ fn markdown(subject: &str, text: &str, m: &Message) -> String {
 
 /// Plain text as Markdown: no links, no formatting, and above all no
 /// mentions (`<@all>` would notify the whole space).
-fn escape(line: &str) -> String {
+pub(crate) fn escape(line: &str) -> String {
     let mut out = String::with_capacity(line.len() + 8);
     let body = line.trim_start();
     // Headings, lists, quotes and rules only count at the start of a line.
@@ -196,6 +196,7 @@ mod tests {
                 label: "Open".to_owned(),
                 url: "https://sentinel.example.org/problems/1".to_owned(),
             }],
+            key: None,
             values: Default::default(),
         };
         let b = body("alex@example.org", &m);

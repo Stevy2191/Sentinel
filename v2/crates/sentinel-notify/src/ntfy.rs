@@ -88,7 +88,7 @@ pub async fn send(
 fn body(topic: &str, m: &Message) -> Value {
     let (priority, tag) = match (m.kind, m.severity) {
         (Kind::Recovery, _) => (3, "white_check_mark"),
-        (Kind::Update | Kind::Test, _) => (3, "information_source"),
+        (Kind::Acknowledged | Kind::Update | Kind::Test, _) => (3, "information_source"),
         (_, Severity::Disaster) => (5, "rotating_light"),
         (_, Severity::High) => (4, "rotating_light"),
         (_, Severity::Average | Severity::Warning) => (3, "warning"),
