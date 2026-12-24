@@ -41,6 +41,9 @@ once. If your new role only lets you look, your tokens stop working, reading
 included, until your role lets you change something again. If your account is disabled, your tokens stop working; if you must
 choose a new password, they wait until you have.
 
+If you sign in with Microsoft, your tokens also stop when you have not
+signed in for 30 days, until you do again.
+
 Some actions always need a person: making tokens, and the changes that ask
 for your second step again (such as changing someone's role). Tokens are
 refused for those, whatever their scope.

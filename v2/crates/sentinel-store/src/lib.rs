@@ -25,6 +25,7 @@ pub mod labels;
 pub mod links;
 pub mod metrics;
 pub mod mfa;
+pub mod microsoft;
 pub mod overview;
 pub mod passkeys;
 pub mod problem_list;

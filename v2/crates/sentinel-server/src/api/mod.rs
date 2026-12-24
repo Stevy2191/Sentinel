@@ -19,6 +19,7 @@ pub mod host_groups;
 pub mod hosts;
 pub mod links;
 pub mod live;
+pub mod microsoft;
 pub mod overview;
 pub mod passkeys;
 pub mod problems;
@@ -95,6 +96,16 @@ pub struct AppState {
     paths(
         health,
         auth::sign_in,
+        microsoft::options,
+        microsoft::setup,
+        microsoft::sign_in,
+        microsoft::confirm,
+        microsoft::test,
+        microsoft::finish,
+        microsoft::groups,
+        microsoft::add_group,
+        microsoft::change_group,
+        microsoft::remove_group,
         auth::sign_out,
         auth::sign_out_everywhere,
         auth::me,
@@ -315,6 +326,15 @@ pub struct AppState {
         Health,
         HealthState,
         auth::SignInRequest,
+        auth::MfaView,
+        microsoft::SignInOptions,
+        microsoft::MicrosoftSetup,
+        microsoft::TripView,
+        microsoft::FinishRequest,
+        microsoft::FinishView,
+        microsoft::MicrosoftTest,
+        microsoft::MicrosoftGroupView,
+        microsoft::MicrosoftGroupRequest,
         auth::SessionView,
         auth::MeView,
         auth::AccessView,

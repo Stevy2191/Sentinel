@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT count(*) AS \"n!\" FROM users u\n           WHERE NOT u.disabled AND u.id <> $1\n             AND EXISTS (SELECT 1 FROM user_roles r WHERE r.user_id = u.id AND r.role_id = 1)",
+  "query": "SELECT count(*) AS \"n!\" FROM users u\n           WHERE NOT u.disabled AND u.id <> $1 AND u.source = 'local'\n             AND EXISTS (SELECT 1 FROM user_roles r WHERE r.user_id = u.id AND r.role_id = 1)",
   "describe": {
     "columns": [
       {
@@ -19,5 +19,5 @@
       null
     ]
   },
-  "hash": "819c43f52549744059333a25e9d30275d7e7efff32b72b685f0538099ce77551"
+  "hash": "ecf86dbacdfca5c9cebaedc9ab7ad7744683c1a61ba1f8c434fc3f2300af8534"
 }

@@ -54,6 +54,9 @@ only look or measure, so they are not enough. For everyone else:
   can revoke them.
 - They can still list and revoke their own through the API.
 
+Tokens of someone from Microsoft are refused when they have not signed in
+for 30 days (`microsoft-sign-in.md`).
+
 `/auth/me` says it as `access.tokens`, so the page does not repeat the rule.
 
 ## Never more than the owner

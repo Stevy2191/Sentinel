@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT EXISTS (SELECT 1 FROM users WHERE id = $1 AND source = 'entra' AND external_id = $2) AS \"is!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "is!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "242d049a7c3efdc17304c1ce28fed3d9890827d26666f03c9a7b7e1bfa179796"
+}

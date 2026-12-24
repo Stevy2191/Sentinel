@@ -20,7 +20,7 @@ interface Props {
 const keyOf = (r: Recipient) => (r.kind === 'everyone' ? 'everyone' : `${r.kind}:${r.id}`)
 function recipient(key: string): Recipient {
   const [kind, id] = key.split(':')
-  return kind === 'group' || kind === 'user' ? { kind, id: Number(id) } : { kind: 'everyone' }
+  return kind === 'group' || kind === 'user' || kind === 'channel' ? { kind, id: Number(id) } : { kind: 'everyone' }
 }
 
 /** One step, read as a sentence. */
@@ -31,9 +31,12 @@ export function StepLine({ index, value: s, onChange, onRemove, channels, names 
   const who = [
     { key: 'everyone', name: 'Everyone' },
     ...(groups.data ?? []).map((g) => ({ key: `group:${g.id}`, name: `${g.name} (group)` })),
+    ...channels.filter((c) => c.shared).map((c) => ({ key: `channel:${c.id}`, name: `${c.name} (channel)` })),
     ...(people.data ?? []).filter((p) => !p.disabled).map((p) => ({ key: `user:${p.id}`, name: p.display_name || p.username })),
   ]
   const nameOf = (r: Recipient) => (r.kind === 'everyone' ? 'Everyone' : (names[r.kind](r.id) ?? '…'))
+  // A channel is told by itself, whatever media people have.
+  const persons = s.to.length === 0 || s.to.some((r) => r.kind !== 'channel')
   const repeats = s.repeat_minutes !== null
   return (
     <li aria-label={`Step ${index + 1}`} className="flex gap-3 py-3 text-sm">
@@ -48,14 +51,18 @@ export function StepLine({ index, value: s, onChange, onRemove, channels, names 
           </label>
           min tell
           <Choose title="People and groups" none="Choose who" picked={s.to.map((r) => ({ key: keyOf(r), name: nameOf(r) }))} onChange={(p) => set({ to: p.map((x) => recipient(x.key)) })} rows={who} error={groups.error} />
-          via
-          <Choose
-            title="Media"
-            none="all their media"
-            picked={s.channel_ids.map((id) => ({ key: String(id), name: channels.find((c) => c.id === id)?.name ?? 'Deleted' }))}
-            onChange={(p) => set({ channel_ids: p.map((x) => Number(x.key)) })}
-            rows={channels.map((c) => ({ key: String(c.id), name: c.name }))}
-          />
+          {persons && (
+            <>
+              via
+              <Choose
+                title="Media"
+                none="all their media"
+                picked={s.channel_ids.map((id) => ({ key: String(id), name: channels.find((c) => c.id === id)?.name ?? 'Deleted' }))}
+                onChange={(p) => set({ channel_ids: p.map((x) => Number(x.key)) })}
+                rows={channels.filter((c) => c.personal).map((c) => ({ key: String(c.id), name: c.name }))}
+              />
+            </>
+          )}
         </div>
         <div className="flex min-h-10 flex-wrap items-center gap-2">
           <label className="flex items-center gap-2">

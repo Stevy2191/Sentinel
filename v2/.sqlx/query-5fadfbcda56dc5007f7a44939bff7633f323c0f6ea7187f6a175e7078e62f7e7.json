@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE sessions SET last_seen_at = now(),\n                    expires_at = coalesce(now() + make_interval(secs => $2::bigint::double precision), expires_at)\n             WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "5fadfbcda56dc5007f7a44939bff7633f323c0f6ea7187f6a175e7078e62f7e7"
+}

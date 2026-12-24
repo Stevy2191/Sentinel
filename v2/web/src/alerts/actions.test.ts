@@ -8,6 +8,7 @@ const n: Names = {
   time_period: () => 'After hours',
   group: () => 'Network team',
   user: () => 'Alex Morgan',
+  channel: () => 'IT space',
 }
 
 describe('an action in words', () => {

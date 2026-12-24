@@ -189,8 +189,6 @@ pub struct Problem {
     pub alert_from: Option<i64>,
     /// Why nobody is told for now (`alert_pause`).
     pub pause: Option<String>,
-    /// Hosts that cannot be reached because of it.
-    pub hosts_cut_off: i64,
 }
 
 /// An action at work on a problem.
@@ -737,9 +735,7 @@ pub async fn problem(conn: &mut PgConnection, id: i64, now: i64) -> Result<Optio
                   extract(epoch FROM p.opened_at)::BIGINT AS "opened_at!",
                   extract(epoch FROM p.closed_at)::BIGINT AS closed_at, p.close_note,
                   extract(epoch FROM p.alert_from)::BIGINT AS alert_from,
-                  alert_pause(p, to_timestamp($2::BIGINT)) AS pause,
-                  CASE WHEN p.closed_at IS NULL AND p.service = '' AND p.trigger = ''
-                       THEN (SELECT count(*) FROM hosts_cut_off_by(p.host_id)) ELSE 0 END AS "hosts_cut_off!"
+                  alert_pause(p, to_timestamp($2::BIGINT)) AS pause
            FROM problems p JOIN problem_hosts h ON h.id = p.host_id
            WHERE p.id = $1"#,
         id,

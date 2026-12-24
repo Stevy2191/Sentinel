@@ -2,7 +2,7 @@
 
 Code: `migrations/0035_alerts.sql`, `crates/sentinel-store/src/alerts.rs`,
 `crates/sentinel-server/src/alerts/` (`mod.rs` the engine, `actions.rs`,
-`ack.rs`, `media.rs`, `channels.rs`, `message.rs`, `templates.rs`, `email.rs`,
+`ack.rs`, `behind.rs`, `media.rs`, `channels.rs`, `message.rs`, `templates.rs`, `email.rs`,
 `digest.rs`, `replay.rs`, `deliver.rs`), `api/alerts.rs`. Tests:
 `crates/sentinel-server/tests/alerts.rs`. User-facing: `v2/help/alerts.md`.
 
@@ -85,6 +85,13 @@ that was deleted or turned off) fails at once.
 `links` holds what a channel shows as buttons; `email.rs` adds them and the
 "Sent by" line to an email.
 
+## Which hosts it cuts off
+
+`{EVENT.AFFECTED}` names the other hosts an outage cuts off. The first alert
+goes out before most of them were checked again, so `behind.rs` follows the
+parents instead of asking for their state. Hosts that answered since the
+problem began don't count, and each reader gets only those they may see.
+
 ## Acknowledge from the message
 
 `ack.rs` adds a link to messages that only one person reads
@@ -154,6 +161,14 @@ is in the address (`?action=`). `actions.ts` has the types and puts an action
 in words. A new kind of condition needs `KINDS`, `emptyCondition` and
 `conditionText` there, and a case in `ConditionLine.tsx`; a new kind of step
 needs one in `StepLine.tsx`.
+
+`pages/Integrations.tsx` lists the channels; `pages/AlertChannels.tsx` has
+`ChannelEditor.tsx` (`?channel=`). A new kind of channel needs an entry in
+`CHANNEL_KINDS` (`channels.ts`): its settings, and what people and actions
+enter as an address. Secrets are never sent back, so an empty field means
+"keep it". `MessageTexts.tsx` edits the texts; its unsaved ones are kept in
+the channel's form (`texts.ts`), which saves both. The preview is the plain
+text: the page's CSP rightly blocks the styles inside the email.
 
 ## Not yet
 

@@ -5,6 +5,7 @@ import type { MfaStatus } from '../api/types'
 import { ErrorState } from '../feedback/ErrorState'
 import { Loading } from '../feedback/Loading'
 import { Modal } from '../ui'
+import { ConfirmWithMicrosoft } from './ConfirmWithMicrosoft'
 import { SecondStepForm } from './SecondStepForm'
 import { StepUpContext, type StepUp } from './step-up'
 
@@ -58,7 +59,13 @@ export function StepUpProvider({ children }: { children: ReactNode }) {
 function ConfirmForm({ onDone }: { onDone: () => void }) {
   const mfa = useQuery({ queryKey: ['step-up', 'mfa'], queryFn: ({ signal }) => api<MfaStatus>('GET', '/auth/mfa', undefined, signal), gcTime: 0 })
   if (mfa.data) {
-    return <SecondStepForm path="/auth/mfa/step-up" steps={{ authenticator: mfa.data.authenticator, passkey: mfa.data.passkeys > 0 }} onDone={onDone} />
+    const own = mfa.data.authenticator || mfa.data.passkeys > 0
+    return (
+      <div className="space-y-4">
+        {own && <SecondStepForm path="/auth/mfa/step-up" steps={{ authenticator: mfa.data.authenticator, passkey: mfa.data.passkeys > 0 }} onDone={onDone} />}
+        {mfa.data.microsoft && <ConfirmWithMicrosoft primary={!own} onDone={onDone} />}
+      </div>
+    )
   }
   if (mfa.error) return <ErrorState error={mfa.error} what="your second steps" onRetry={() => void mfa.refetch()} />
   return <Loading />

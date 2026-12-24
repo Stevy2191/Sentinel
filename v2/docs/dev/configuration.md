@@ -45,7 +45,8 @@ Admin-facing reference: `v2/help/configuration.md`. Code:
   stores the default for `null` or empty text. It refuses a new
   `smtp.host`, or `smtp.security = none`, without the password in the same
   request: a saved password goes only to the server it was typed for.
-- `SettingDef::admin_only`: `general.external_url` and `smtp.*`. Reset links
+- `SettingDef::admin_only`: `general.external_url`, `smtp.*` and
+  `microsoft.*`. Reset links
   go through them, so *Manage settings* alone is not enough.
 - A test fails if a registry key or env var is missing from
   `help/configuration.md`.
