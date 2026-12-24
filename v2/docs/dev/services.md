@@ -59,6 +59,10 @@ field fails to open. Only `http` services have secrets today
   certificate must match its key (`http::check_identity`, which opens the
   stored key when only the certificate changes). Errors are
   `secrets.<field>`.
+- A stored `password` or `token` stays with its server (`check_server`,
+  P2-H2): when the origin of the address changes, a needed one has to be
+  sent again (`secrets.<field>`), and one that is no longer used is
+  removed.
 - Create seals after the insert (the id is part of the context), in the
   same transaction.
 - History: `before`/`after` carry `secrets_set`; `after` also gets

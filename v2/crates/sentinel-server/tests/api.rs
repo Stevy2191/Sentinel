@@ -167,6 +167,60 @@ async fn openapi_describes_the_api_and_every_documented_path_is_served() -> Resu
     Ok(())
 }
 
+/// A new endpoint needs a sign-in, or a line here and in the threat model.
+#[tokio::test]
+async fn everything_but_a_few_needs_a_sign_in() -> Result<()> {
+    const OPEN: [&str; 18] = [
+        "get /api/v2/health",
+        "get /api/v2/setup",
+        "post /api/v2/setup/account",
+        "get /api/v2/auth/options",
+        "post /api/v2/auth/sign-in",
+        "post /api/v2/auth/sign-out",
+        "post /api/v2/auth/passkey/sign-in/start",
+        "post /api/v2/auth/passkey/sign-in/finish",
+        "post /api/v2/auth/microsoft/sign-in",
+        "post /api/v2/auth/microsoft/finish",
+        "post /api/v2/auth/password-reset",
+        "post /api/v2/auth/password-reset/check",
+        "post /api/v2/auth/password-reset/finish",
+        "post /api/v2/auth/invitation/check",
+        "post /api/v2/auth/invitation/accept",
+        "post /api/v2/acknowledge/check",
+        "post /api/v2/acknowledge",
+        "post /api/v2/push/{token}",
+    ];
+    // These two refuse the empty body first; the session comes after.
+    const BODY_FIRST: [&str; 2] = [
+        "post /api/v2/auth/mfa/passkey/finish",
+        "post /api/v2/auth/passkeys/register/finish",
+    ];
+    let doc = serde_json::to_value(sentinel_server::api::openapi())?;
+    let mut open = Vec::new();
+    for (path, ops) in doc["paths"].as_object().into_iter().flatten() {
+        for method in ops.as_object().into_iter().flat_map(|o| o.keys()) {
+            let at: String = path
+                .split('/')
+                .map(|p| if p.starts_with('{') { "1" } else { p })
+                .collect::<Vec<_>>()
+                .join("/");
+            let mut req = Request::builder().method(method.to_uppercase().as_str()).uri(at);
+            if method != "get" {
+                req = req.header(header::CONTENT_TYPE, "application/json");
+            }
+            let (status, ..) = send(router()?, req.body(Body::from("{}"))?).await?;
+            if status != StatusCode::UNAUTHORIZED {
+                open.push(format!("{method} {path}"));
+            }
+        }
+    }
+    let mut expected: Vec<String> = OPEN.iter().chain(&BODY_FIRST).map(|s| (*s).to_owned()).collect();
+    expected.sort();
+    open.sort();
+    assert_eq!(open, expected);
+    Ok(())
+}
+
 #[tokio::test]
 async fn web_ui_serves_pages_assets_and_404s() -> Result<()> {
     let dir = tempfile::tempdir()?;

@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useMutation } from '@tanstack/react-query'
 import { api } from '../api/client'
+import { useStepUp } from '../auth/step-up'
 import { ErrorState } from '../feedback/ErrorState'
 import { Button, cx, useToast } from '../ui'
 import { andUp, blocked, mediaPath, useChannels, useMedia, type Media } from './media'
@@ -12,8 +13,9 @@ export function MediaCard({ title, user, className }: { title: string; user?: nu
   const channels = useChannels()
   const toast = useToast()
   const [open, setOpen] = useState<Media | 'new' | null>(null)
+  const guard = useStepUp()
   const test = useMutation({
-    mutationFn: (m: Media) => api('POST', `${mediaPath(user)}/${m.id}/test`),
+    mutationFn: (m: Media) => guard(() => api('POST', `${mediaPath(user)}/${m.id}/test`)),
     onSuccess: (_, m) => toast.push({ kind: 'success', title: 'Test message on its way', detail: `To ${m.send_to}` }),
     onError: (e) => toast.push({ kind: 'error', title: 'Could not send a test', detail: e.message }),
   })

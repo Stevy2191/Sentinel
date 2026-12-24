@@ -165,7 +165,7 @@ Statuses: `todo`, `in progress (PR #n)`, `done`, `dropped (reason)`.
 | ID | Task | Needs | Status |
 | --- | --- | --- | --- |
 | H1 | Exit test: a synthetic core switch with 40 children; pulling its uplink sends exactly one alert listing the suppressed hosts; an unacknowledged problem escalates at 10 minutes; the alert storm guard holds at 500 problems in one minute | D6, C4 | done: `tests/alerts.rs`, `a_pulled_uplink_is_one_alert_and_goes_up_after_ten_minutes` and `a_flood_arrives_as_a_few_messages` |
-| H2 | Phase security review: update the threat model (channels, webhooks, ack links, Entra, Zoho Desk, script operations), `npm audit`, review sealed secrets | all | todo |
+| H2 | Phase security review: update the threat model (channels, webhooks, ack links, Entra, Zoho Desk, script operations), `npm audit`, review sealed secrets | all | done: `docs/dev/threat-model.md`, "H2 review results". Script operations were not built |
 | H3 | Owner sign-off: walk through every phase 2 page in the homelab; update the "Phases" line in `v2/CLAUDE.md` | H1, H2 | todo |
 
 ## Order and parallel work
@@ -309,3 +309,7 @@ Settled on 2026-12-23.
   own. Changes of a single host never wait, also not with "review every
   change". Assistants (phase 6) leave their proposals here: what was not left
   by a person needs the second step to activate.
+- **H2:** `docs/dev/threat-model.md`. Use `Caller::require_all_sites` for
+  whatever covers every site. A new endpoint without a sign-in fails
+  `tests/api.rs` until it is listed there. An action that opens something
+  for another person goes through `Roles::may_change`.

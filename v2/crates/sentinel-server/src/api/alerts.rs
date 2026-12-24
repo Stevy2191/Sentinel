@@ -25,6 +25,7 @@ use crate::alerts::templates::{self, Preview, TemplateError, TemplateInput, Temp
 use crate::alerts::{self, ProblemAlerts};
 use crate::csv::Csv;
 use crate::mail::Mailer;
+use crate::roles::Roles;
 
 /// The most messages in one download.
 const MAX_EXPORT: i64 = 100_000;
@@ -68,6 +69,17 @@ fn media_error(e: MediaError) -> ApiError {
         MediaError::NotNow(_) => ApiError::Conflict(e.to_string()),
         MediaError::Store(e) => ApiError::internal(e),
     }
+}
+
+/// Whether the caller may change where this person's alerts go. Whoever
+/// reads them sees what that person may see, and can acknowledge in their
+/// name, so it takes the same as changing their account.
+async fn may_change_media(state: &AppState, caller: &Caller, user: i64) -> Result<(), ApiError> {
+    super::users::may_change(caller)?;
+    Roles::new(state.store.clone())
+        .may_change(&caller.access, user)
+        .await
+        .map_err(super::users::role_error)
 }
 
 pub(super) fn channel_error(e: ChannelError) -> ApiError {
@@ -235,7 +247,7 @@ pub async fn add_user_media(
     Path(id): Path<i64>,
     ApiJson(body): ApiJson<MediaInput>,
 ) -> Result<(StatusCode, Json<MediaView>), ApiError> {
-    caller.require(Permission::UsersManage)?;
+    may_change_media(&state, &caller, id).await?;
     let m = save_media(&state, &caller, id, None, &body).await?;
     Ok((StatusCode::CREATED, Json(m)))
 }
@@ -251,7 +263,7 @@ pub async fn change_user_media(
     Path((id, media_id)): Path<(i64, i64)>,
     ApiJson(body): ApiJson<MediaInput>,
 ) -> Result<Json<MediaView>, ApiError> {
-    caller.require(Permission::UsersManage)?;
+    may_change_media(&state, &caller, id).await?;
     save_media(&state, &caller, id, Some(media_id), &body)
         .await
         .map(Json)
@@ -266,7 +278,7 @@ pub async fn remove_user_media(
     caller: Caller,
     Path((id, media_id)): Path<(i64, i64)>,
 ) -> Result<StatusCode, ApiError> {
-    caller.require(Permission::UsersManage)?;
+    may_change_media(&state, &caller, id).await?;
     remove_media(&state, &caller, id, media_id).await
 }
 
@@ -280,7 +292,7 @@ pub async fn test_user_media(
     caller: Caller,
     Path((id, media_id)): Path<(i64, i64)>,
 ) -> Result<(StatusCode, Json<Queued>), ApiError> {
-    caller.require(Permission::UsersManage)?;
+    may_change_media(&state, &caller, id).await?;
     test_media(&state, &caller, id, media_id).await
 }
 
@@ -302,12 +314,7 @@ pub async fn channels(
 /// service desk hear of problems everywhere, so someone limited to some sites
 /// may not read or change them.
 pub(super) fn may_manage(caller: &Caller) -> Result<(), ApiError> {
-    caller.require(Permission::SettingsManage)?;
-    if caller.access.scope.is_all() {
-        Ok(())
-    } else {
-        Err(ApiError::Forbidden)
-    }
+    caller.require_all_sites(Permission::SettingsManage)
 }
 
 pub(super) fn template_error(e: TemplateError) -> ApiError {

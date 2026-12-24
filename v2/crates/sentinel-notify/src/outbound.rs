@@ -310,6 +310,13 @@ impl Hide {
 
     fn new(call: &Call<'_>) -> Self {
         let mut all: Vec<String> = call.secrets.iter().map(|s| (*s).to_owned()).collect();
+        // A server may repeat the headers it got.
+        for value in call.headers.values().filter(|v| v.is_sensitive()) {
+            if let Ok(text) = value.to_str() {
+                all.push(text.rsplit(' ').next().unwrap_or(text).to_owned());
+                all.push(text.to_owned());
+            }
+        }
         // Webhook addresses carry their secret in the path or the query.
         if call.url.path().len() > 1 {
             all.push(call.url.path().to_owned());
@@ -379,6 +386,18 @@ mod tests {
         assert!(!ok("ftp://example.org/", false));
         assert!(!ok("file:///etc/passwd", false));
         assert!(!ok("example.org", false));
+    }
+
+    #[test]
+    fn a_repeated_authorization_header_stays_out_of_the_log() -> Result<(), Box<dyn std::error::Error>> {
+        let url = Url::parse("https://example.org/")?;
+        let mut call = Call::json("Example", url, &Value::Null);
+        call.headers
+            .insert(reqwest::header::AUTHORIZATION, basic("noc", "s3cret-pw")?);
+        // noc:s3cret-pw
+        let text = Hide::new(&call).apply("got Authorization: Basic bm9jOnMzY3JldC1wdw==");
+        assert_eq!(text, "got Authorization: ***");
+        Ok(())
     }
 
     #[test]

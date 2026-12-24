@@ -35,8 +35,8 @@ fn version_error(e: VersionError) -> ApiError {
 
 /// It touches everything these two cover, at every site.
 fn may(caller: &Caller) -> Result<(), ApiError> {
-    caller.require_everywhere(Permission::InventoryEdit)?;
-    caller.require_everywhere(Permission::SettingsManage)
+    caller.require_all_sites(Permission::InventoryEdit)?;
+    caller.require_all_sites(Permission::SettingsManage)
 }
 
 /// Which page.

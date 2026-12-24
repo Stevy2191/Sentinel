@@ -346,6 +346,16 @@ impl Caller {
         }
     }
 
+    /// Refuses unless the permission covers everything and the person is not
+    /// limited to some sites. For what shows or changes every site at once.
+    pub fn require_all_sites(&self, p: Permission) -> Result<(), ApiError> {
+        if self.access.can_everywhere(p) && self.access.scope.is_all() {
+            Ok(())
+        } else {
+            Err(ApiError::Forbidden)
+        }
+    }
+
     /// Refuses unless the permission covers this host: 404 when the host
     /// does not exist or is out of scope, 403 when no grant reaches it.
     pub async fn require_on_host(

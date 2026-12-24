@@ -67,6 +67,9 @@ pub async fn update(State(s): State<AppState>, user: Caller, ...) -> Result<...,
     several. Group membership comes from `HostGroups::membership`.
   - `user.require_everywhere(p)` for changes that reach many hosts:
     folders, folder tags, host groups.
+  - `user.require_all_sites(p)` for what shows or changes every site at
+    once, such as alert channels and earlier versions: also refuses people
+    who are limited to some sites.
   - `user.require(p)` = the permission anywhere (for lists and
     pages that then filter).
   - `Hosts::create` checks after the insert, in the same transaction, that

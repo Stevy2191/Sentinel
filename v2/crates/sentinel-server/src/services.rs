@@ -300,6 +300,38 @@ fn check_secrets(kind: ServiceKind, changes: &SecretChanges, errors: &mut ParamE
     }
 }
 
+/// A stored password or token goes only to the server it was typed for.
+/// Otherwise someone could read it by pointing the check at their own. One
+/// that the new settings do not use goes, or turning the sign-in off and on
+/// again would get around this. Returns the changes with those removals.
+fn check_server(was: &Service, input: &ServiceUpdate, errors: &mut ParamErrors) -> SecretChanges {
+    let mut changes = input.secrets.clone();
+    let Ok(new) = HttpParams::parse(&input.params) else {
+        return changes;
+    };
+    if HttpParams::parse(&was.params).is_ok_and(|old| old.server() == new.server()) {
+        return changes;
+    }
+    // A certificate's key is never sent.
+    for field in HTTP_SECRETS.into_iter().filter(|f| *f != "client_key") {
+        if was.secrets.get(field).is_none() || changes.contains_key(field) {
+            continue;
+        }
+        if new.secrets_needed().contains(&field) {
+            errors.insert(
+                format!("secrets.{field}"),
+                format!(
+                    "Enter the {} again, since the address is on another server.",
+                    secret_label(field)
+                ),
+            );
+        } else {
+            changes.insert(field.to_owned(), None);
+        }
+    }
+    changes
+}
+
 /// The secret names stored after `changes`.
 fn merged_names(stored: &Value, changes: &SecretChanges) -> Vec<String> {
     let mut names: Vec<String> = stored
@@ -721,8 +753,13 @@ impl Services {
         if !errors.is_empty() {
             return Err(ServiceError::Invalid(errors));
         }
-        let sealed = self.apply_secrets(id, kind, &input.params, &s.secrets, &input.secrets, &mut errors)?;
-        if name == s.name && input.params == s.params && input.secrets.is_empty() {
+        let secrets = if kind == ServiceKind::Http {
+            check_server(&s, input, &mut errors)
+        } else {
+            input.secrets.clone()
+        };
+        let sealed = self.apply_secrets(id, kind, &input.params, &s.secrets, &secrets, &mut errors)?;
+        if name == s.name && input.params == s.params && secrets.is_empty() {
             return Self::view(&mut tx, s).await;
         }
         let host_id = s.host_id;
@@ -731,7 +768,7 @@ impl Services {
         services::update(&mut tx, id, &name, &input.params)
             .await
             .map_err(taken)?;
-        if !input.secrets.is_empty() {
+        if !secrets.is_empty() {
             services::set_secrets(&mut tx, id, &sealed).await?;
         }
         if name != old_name {
@@ -749,7 +786,7 @@ impl Services {
             ChangeAction::Update,
             Some(&before),
             Some(&after),
-            &input.secrets,
+            &secrets,
         )
         .await?;
         tx.commit().await?;

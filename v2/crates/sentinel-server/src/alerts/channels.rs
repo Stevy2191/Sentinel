@@ -17,7 +17,7 @@ use sqlx::{Connection as _, PgConnection};
 use utoipa::ToSchema;
 
 use super::actions::{self, Uses};
-use super::media::{TEST_EVERY, is_email};
+use super::media::is_email;
 use crate::mail::{MailError, Mailer};
 use crate::secrets::KeyRing;
 use crate::settings::Settings;
@@ -799,13 +799,10 @@ pub async fn test(
         None if !is_shared(&c) => return Err(wrong("to", "Enter where to send the test.")),
         None => {}
     }
-    // The log says who asked, and `last_test` counts by person.
+    // The log says who asked, and `test_refused` counts by person.
     media.user_id = user_id;
-    if store::last_test(&mut tx, user_id)
-        .await?
-        .is_some_and(|s| s < TEST_EVERY)
-    {
-        return Err(ChannelError::NotNow(super::media::TOO_SOON.to_owned()));
+    if let Some(why) = super::media::test_refused(&mut tx, user_id).await? {
+        return Err(ChannelError::NotNow(why.to_owned()));
     }
     let server = super::server_name(settings).await;
     let url = super::text_setting(settings, "general.external_url").await;
