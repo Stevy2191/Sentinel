@@ -13,6 +13,8 @@ this state.
   with. **Set on this service** means someone chose it here; **Default**
   means nobody did. How often it runs comes from the host, a rule or a
   folder; see [Thresholds and settings](thresholds-and-settings.md).
+- **Depends on**: services it cannot work without, such as its database. See
+  [One outage, one alert](one-outage-one-alert.md).
 - **State changes** and **Problems**: its past.
 
 ## Add a service

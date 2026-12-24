@@ -136,6 +136,10 @@ export async function seed(): Promise<void> {
     }
   }
   sql(readFileSync(join(HERE, 'demo-states.sql'), 'utf8'))
+  // The annex hangs on one switch.
+  const hosts = await c.call<{ items: Array<{ id: number; name: string }> }>('GET', '/status/hosts?limit=100')
+  const idOf = (name: string) => hosts.items.find((h) => h.name === name)?.id
+  await c.call('PUT', `/hosts/${idOf('annex-dist-01')}/relatives`, { parents: [idOf('core-sw-01')], children: [idOf('annex-acc-01'), idOf('annex-fs-01')] })
   const { items } = await c.call<{ items: Array<{ id: number; service: string }> }>('GET', '/problems?q=certificate')
   await c.call('POST', '/problems/actions', { ids: items.map((p) => p.id), action: 'acknowledge', note: 'New certificate ordered.' })
 

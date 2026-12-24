@@ -82,3 +82,7 @@ WHERE h.name = 'core-sw-01';
 
 -- The demo was set up long ago, so that availability has its 30 days.
 UPDATE hosts SET created_at = now() - interval '90 days';
+
+-- Problems of its services are symptoms of a host that is down.
+UPDATE problems s SET root_id = r.id FROM problems r
+WHERE r.host_id = s.host_id AND r.service = '' AND r.closed_at IS NULL AND s.service <> '' AND s.closed_at IS NULL;

@@ -16,6 +16,7 @@ import { useEvents } from '../problems/events'
 import { Facts } from '../problems/Facts'
 import { OtherProblems } from '../problems/OtherProblems'
 import { fullTitle, graphHours, type Problem, type ProblemAction } from '../problems/problems'
+import { Symptoms } from '../problems/Symptoms'
 import { Timeline } from '../problems/Timeline'
 import { kindDef, paramText } from '../service/kinds'
 import { useService, type Service } from '../service/service'
@@ -95,7 +96,10 @@ function Detail({ problem: p, title }: { problem: Problem; title: string }) {
       {hours !== null && p.service === '' && host && !['none', 'self'].includes(host.check_mode) && <CheckGraphs of={`hosts/${host.id}`} start={hours} trouble={trouble} />}
       <div className="grid items-start gap-5 lg:grid-cols-2">
         <Timeline problem={p.id} comment={mayAct ? comment : undefined} />
-        <OtherProblems problem={p} />
+        <div className="grid min-w-0 gap-5">
+          {p.symptoms + p.hosts_cut_off > 0 && <Symptoms problem={p.id} />}
+          <OtherProblems problem={p} />
+        </div>
       </div>
       {action && <ActionDialog action={action} ids={[p.id]} problem={p} name={title} onClose={() => setAction(null)} />}
     </div>
@@ -192,6 +196,15 @@ function Status({ problem: p }: { problem: Problem }) {
               <span className="text-muted">{p.closed_at ? 'No' : 'Not yet'}</span>
             ),
           ],
+          [
+            'Caused by',
+            p.root && (
+              <Link to={`/problems/${p.root.id}`} className="text-brand hover:underline">
+                a problem on {p.root.host.name}
+              </Link>
+            ),
+          ],
+          ['In downtime until', p.downtime && <Time at={p.downtime.until} />],
           ['Suppressed until', p.suppressed_until && <Time at={p.suppressed_until} />],
           ['Severity', p.check_severity && <>Set by hand; the check says <SeverityBadge severity={p.check_severity} /></>],
           [

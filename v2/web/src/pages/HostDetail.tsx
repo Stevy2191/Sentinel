@@ -16,6 +16,7 @@ import { TriggersTab } from '../host/TriggersTab'
 import { ServiceDialog } from '../service/ServiceDialog'
 import { StateBadge } from '../status/StateBadge'
 import { Time } from '../time/Time'
+import { Chip } from '../ui/Chip'
 import { Button, Popover, Tabs, buttonClass, useToast } from '../ui'
 
 const TABS = ['overview', 'services', 'triggers', 'history', 'settings'] as const
@@ -57,6 +58,8 @@ function Detail({ host }: { host: Host }) {
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
         {status && <StateBadge of="host" state={status.state} soft={status.soft} services={status.services} />}
         <h1 className="break-all text-2xl font-semibold">{host.name}</h1>
+        {status?.in_downtime && <Chip kind="brand">In downtime</Chip>}
+        {status?.alerts === false && <Chip kind="plain">Alerts off</Chip>}
         <p className="text-sm text-muted">
           {target &&
             (host.web_link ? (
@@ -82,7 +85,7 @@ function Detail({ host }: { host: Host }) {
           <div className="ml-auto flex gap-2">
             {host.state !== 'enabled' && <TurnOn host={host} />}
             <Button onClick={() => setDialog('edit')}>Edit</Button>
-            <HostMenu host={host} onPick={setDialog} />
+            <HostMenu host={host} alerts={status?.alerts} onPick={setDialog} />
           </div>
         )}
       </div>
@@ -123,7 +126,17 @@ function Detail({ host }: { host: Host }) {
   )
 }
 
-function HostMenu({ host, onPick }: { host: Host; onPick: (d: Dialog) => void }) {
+function HostMenu({ host, alerts, onPick }: { host: Host; alerts?: boolean; onPick: (d: Dialog) => void }) {
+  const client = useQueryClient()
+  const toast = useToast()
+  const tell = useMutation({
+    mutationFn: (on: boolean) => api('PUT', `/hosts/${host.id}/alerts`, { on }),
+    onSuccess: async (_, on) => {
+      await client.invalidateQueries()
+      toast.push({ kind: 'success', title: on ? 'Alerts are on' : 'Alerts are off', detail: on ? undefined : 'It is still checked, but nobody is told about its problems.' })
+    },
+    onError: (e) => toast.push({ kind: 'error', title: 'Could not change the alerts', detail: e.message }),
+  })
   const items: Array<{ key: Dialog; label: string }> = [
     { key: 'clone', label: 'Clone…' },
     ...(host.state !== 'paused' ? [{ key: 'paused' as const, label: 'Pause…' }] : []),
@@ -148,6 +161,20 @@ function HostMenu({ host, onPick }: { host: Host; onPick: (d: Dialog) => void })
               </button>
             </li>
           ))}
+          {alerts !== undefined && (
+            <li>
+              <button
+                type="button"
+                className="w-full rounded-md px-3 py-2 text-left text-sm hover:bg-raised"
+                onClick={() => {
+                  close()
+                  tell.mutate(!alerts)
+                }}
+              >
+                {alerts ? 'Turn alerts off' : 'Turn alerts on'}
+              </button>
+            </li>
+          )}
         </ul>
       )}
     </Popover>

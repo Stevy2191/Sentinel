@@ -14,11 +14,12 @@ import { SavedViews } from '../list/SavedViews'
 import { TagFilter } from '../list/TagFilter'
 import { LIVE } from '../live/live'
 import { ActionDialog } from '../problems/ActionDialog'
-import { PROBLEM_FILTERS, PROBLEM_SORTS, problemQuery, problemTitle, type Problem, type ProblemAction, type ProblemPage } from '../problems/problems'
+import { causes, PROBLEM_FILTERS, PROBLEM_SORTS, problemQuery, problemTitle, type Problem, type ProblemAction, type ProblemPage } from '../problems/problems'
 import { SeverityBadge } from '../status/SeverityBadge'
 import { Lasted } from '../time/Lasted'
 import { Time } from '../time/Time'
 import { Button, Checkbox, Popover, buttonClass } from '../ui'
+import { Chip } from '../ui/Chip'
 
 /** The most problems one action takes. */
 const MAX_AT_ONCE = 500
@@ -70,8 +71,27 @@ function What({ problem: p }: { problem: Problem }) {
       <Link to={`/problems/${p.id}`} className="font-medium text-brand hover:underline">
         {problemTitle(p)}
       </Link>
+      {p.symptoms + p.hosts_cut_off > 0 && (
+        <>
+          {' '}
+          <Chip kind="brand">{causes(p)}</Chip>
+        </>
+      )}
       {/* From the device: always plain text. */}
       <span className="line-clamp-2 break-words text-muted">{p.output}</span>
+      {p.root && (
+        <span className="block text-xs text-muted">
+          Caused by{' '}
+          <Link to={`/problems/${p.root.id}`} className="text-brand hover:underline">
+            a problem on {p.root.host.name}
+          </Link>
+        </span>
+      )}
+      {p.downtime && (
+        <span className="block text-xs text-muted">
+          In downtime until <Time at={p.downtime.until} />
+        </span>
+      )}
       {p.suppressed_until && (
         <span className="block text-xs text-muted">
           Suppressed until <Time at={p.suppressed_until} />
@@ -187,6 +207,7 @@ export function Problems() {
         )}
         <Checkbox label="Show acknowledged" className="px-1" checked={f.acked !== 'no'} onChange={(e) => setFilters({ acked: e.target.checked ? '' : 'no' })} />
         {f.state !== 'closed' && <Checkbox label="Show suppressed" className="px-1" checked={f.suppressed === 'yes'} onChange={(e) => setFilters({ suppressed: e.target.checked ? 'yes' : '' })} />}
+        {f.state !== 'closed' && <Checkbox label="Show symptoms" className="px-1" checked={f.symptoms === 'yes'} onChange={(e) => setFilters({ symptoms: e.target.checked ? 'yes' : '' })} />}
         <div className="flex flex-wrap gap-2 sm:ml-auto">
           <ColumnPicker columns={COLUMNS} hidden={hidden} onToggle={toggle} />
           <SavedViews page="problems" current={current} onPick={setAll} />

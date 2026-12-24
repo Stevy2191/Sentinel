@@ -32,6 +32,10 @@ that is over.
 - **Show acknowledged** and **Show suppressed** decide whether those are in
   the list.
   Suppressed problems are left out unless you tick the box.
+- **Show symptoms** adds problems that another one causes, such as the
+  services of a host that is down. Without them the list has only what needs
+  fixing, and says what each is the **root cause** of. See
+  [One outage, one alert](one-outage-one-alert.md).
 
 Sorting, saved views, the CSV file and live updates work as in
 [every list](lists-and-live-updates.md).

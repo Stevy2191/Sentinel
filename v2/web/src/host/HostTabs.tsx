@@ -15,6 +15,7 @@ import { hostKind } from './host-kinds'
 import { PastBox } from './PastBox'
 import { ProblemTable } from './Problems'
 import { QuickActions } from './QuickActions'
+import { RelativesCard } from './RelativesCard'
 import { ServiceTable } from './ServiceTable'
 import { SettingsCard } from './SettingsCard'
 import { RecentEvents, StateChanges } from './StateChanges'
@@ -68,6 +69,7 @@ export function OverviewTab({ host, services, onTab, onAdd }: { host: Host; serv
         <QuickActions host={host} services={services} />
         {host.check_mode !== 'none' && <HostGraph host={host.id} />}
         <AboutCard host={host} />
+        {!['none', 'self'].includes(host.check_mode) && <RelativesCard host={host} />}
         <TagsCard host={host.id} />
       </div>
     </div>
