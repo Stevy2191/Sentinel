@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useState } from 'react'
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from 'react-router'
 import { api } from '../api/client'
@@ -7,8 +7,9 @@ import { ErrorState } from '../feedback/ErrorState'
 import { FormError } from '../feedback/FormError'
 import { Loading } from '../feedback/Loading'
 import { folderPath, useFolders, type Folder } from '../inventory/queries'
+import { FileChooser } from '../nagios/FileChooser'
 import { HostsTab } from '../nagios/HostsTab'
-import { count, MAX_BYTES, noChoices, nothingToDo, type Choices, type ImportFile, type Plan } from '../nagios/plan'
+import { count, noChoices, nothingToDo, type Choices, type ImportFile, type Plan } from '../nagios/plan'
 import { CommandsTab, GroupsTab, PeopleTab, PeriodsTab, UnreadTab } from '../nagios/tabs'
 import { usePeople } from '../users/access'
 import { Button, Card, Checkbox, Modal, Select, Tabs, buttonClass, cx } from '../ui'
@@ -60,14 +61,29 @@ function Import({ folders, top }: { folders: Folder[]; top: number }) {
       <PageHeader
         title="Nagios import"
         actions={
-          p && (
-            <Button variant="primary" disabled={plan.isFetching || plan.isError || nothingToDo(p)} title={nothingToDo(p) ? 'There is nothing new in these files' : undefined} onClick={() => setAsking(true)}>
-              Import…
-            </Button>
-          )
+          <>
+            <Link to="/config/nagios/compare" className={buttonClass('secondary')}>
+              Side by side
+            </Link>
+            {p && (
+              <Button variant="primary" disabled={plan.isFetching || plan.isError || nothingToDo(p)} title={nothingToDo(p) ? 'There is nothing new in these files' : undefined} onClick={() => setAsking(true)}>
+                Import…
+              </Button>
+            )}
+          </>
         }
       />
-      <Chooser
+      <FileChooser
+        title="Nagios files"
+        hint={
+          <>
+            <code>objects.cache</code> from the Nagios server is enough.{' '}
+            <Link to="/help/moving-from-nagios#get-the-file-from-nagios" className="text-brand hover:underline">
+              Where to find it
+            </Link>
+          </>
+        }
+        tooLarge="These files are over 30 MB together. objects.cache alone is enough."
         files={files?.list}
         onFiles={(list) => {
           setFiles({ id: (files?.id ?? 0) + 1, list })
@@ -118,68 +134,6 @@ function Import({ folders, top }: { folders: Folder[]; top: number }) {
         </Modal>
       )}
     </div>
-  )
-}
-
-function Chooser({ files, onFiles }: { files?: ImportFile[]; onFiles: (files: ImportFile[]) => void }) {
-  const input = useRef<HTMLInputElement>(null)
-  const [error, setError] = useState<string | null>(null)
-  const choose = async (list: FileList | null) => {
-    if (!list || list.length === 0) return
-    const chosen = Array.from(list)
-    if (chosen.reduce((n, f) => n + f.size, 0) > MAX_BYTES) {
-      setError('These files are over 30 MB together. objects.cache alone is enough.')
-      return
-    }
-    try {
-      const read = await Promise.all(chosen.map(async (f) => ({ name: f.name, text: await f.text() })))
-      setError(null)
-      onFiles(read)
-    } catch {
-      setError('A file could not be read. Choose the files again.')
-    }
-  }
-  return (
-    <Card title="Nagios files">
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
-        <Button variant={files ? 'secondary' : 'primary'} onClick={() => input.current?.click()}>
-          {files ? 'Choose other files' : 'Choose files'}
-        </Button>
-        <input
-          ref={input}
-          type="file"
-          multiple
-          hidden
-          aria-label="Nagios files"
-          onChange={(e) => {
-            void choose(e.target.files)
-            // The same file can be chosen again after a change.
-            e.target.value = ''
-          }}
-        />
-        <p className="min-w-0 break-words text-muted">
-          {files ? (
-            files.length > 4 ? (
-              count(files.length, 'file')
-            ) : (
-              files.map((f) => f.name).join(', ')
-            )
-          ) : (
-            <>
-              <code>objects.cache</code> from the Nagios server is enough.{' '}
-              <Link to="/help/moving-from-nagios" className="text-brand hover:underline">
-                Where to find it
-              </Link>
-            </>
-          )}
-        </p>
-      </div>
-      {error && (
-        <p role="alert" className="mt-3 text-sm text-crit">
-          {error}
-        </p>
-      )}
-    </Card>
   )
 }
 

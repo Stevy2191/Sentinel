@@ -1,0 +1,63 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT h.id AS \"host_id!\", h.name AS \"host!\", NULL::bigint AS service_id, NULL::text AS service,\n                  coalesce(l.nagios_host, h.name) AS \"nagios_host!\", NULL::text AS nagios_service,\n                  extract(epoch FROM h.created_at)::bigint AS \"since!\"\n           FROM hosts h LEFT JOIN nagios_links l ON l.host_id = h.id AND l.service_id IS NULL\n           WHERE h.check_mode NOT IN ('none', 'self')\n           UNION ALL\n           SELECT h.id, h.name, s.id, s.name, coalesce(l.nagios_host, h.name), coalesce(l.nagios_service, s.name),\n                  extract(epoch FROM s.created_at)::bigint\n           FROM services s JOIN hosts h ON h.id = s.host_id\n           LEFT JOIN nagios_links l ON l.service_id = s.id\n           WHERE s.kind <> 'self'",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "host_id!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "host!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "service_id",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "service",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 4,
+        "name": "nagios_host!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 5,
+        "name": "nagios_service",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 6,
+        "name": "since!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "2dfe41f4f381236b8a93a09740911ae3ac81971e24c9e3e97cf6abfbb22fcc58"
+}

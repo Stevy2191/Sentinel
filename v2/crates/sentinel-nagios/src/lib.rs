@@ -6,6 +6,7 @@
 //! `v2/docs/dev/nagios-import.md`.
 
 mod command;
+pub mod log;
 mod objects;
 mod options;
 mod read;

@@ -107,6 +107,39 @@ Import the same files again when a later version brings them.
 **Alerting > Actions**. While both run, you can keep Sentinel's actions off
 until you trust it.
 
+## Side by side
+
+While both run, see where they disagree. Open **Configure > Add host**,
+**Import its hosts and checks**, then **Side by side**, and choose Nagios's
+log:
+
+- `nagios.log`, in the same folder as `objects.cache` or in
+  `/var/log/nagios`.
+- For the days before, the files in the `archives` folder beside it. Choose
+  as many as you like, all at once.
+
+The page lists every outage that only one of them found. Look at the ones
+that lasted longest first:
+
+| Only... | Often means |
+| --- | --- |
+| **Nagios** | Sentinel's limits are looser, or its check asks something else. Open the check and compare the settings |
+| **Sentinel** | A short outage between two checks of Nagios, or limits that are tighter here |
+
+- Only the final state counts, after all the retries. That is when Nagios
+  tells people.
+- Two outages are the same when they are at most 15 minutes apart.
+- Only times both were watching count: from when the host was added to
+  Sentinel, not while it was paused, and not while Nagios was stopped or a
+  log file is missing. The page shows which times these are.
+- **Only in Nagios** at the bottom lists what Sentinel does not check yet.
+- If Sentinel itself was off for a while, Nagios finds more. See
+  [System health](system-health.md).
+
+A few weeks with nothing under **Only Nagios** that matters is a good moment
+to turn on Sentinel's alerts and turn off Nagios's. The log is not kept, so
+choose it again next time.
+
 ## The Nagios server itself
 
 Nagios watches its own machine as `localhost`. In Sentinel that would be

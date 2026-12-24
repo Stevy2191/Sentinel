@@ -1,5 +1,6 @@
-//! `/api/v2/nagios` (phase 2, G1): bringing over a Nagios setup. It makes
-//! hosts, groups of people and time periods, so it needs `inventory.edit`
+//! `/api/v2/nagios` (phase 2, G1 and G2): bringing over a Nagios setup, and
+//! laying its log beside Sentinel's problems. An import makes hosts, groups
+//! of people and time periods, so all of it needs `inventory.edit`
 //! everywhere, `users.manage` and `settings.manage`. Developer notes:
 //! `v2/docs/dev/nagios-import.md`.
 
@@ -12,6 +13,7 @@ use utoipa::ToSchema;
 use super::auth::{Caller, field_error};
 use super::{ApiError, ApiJson, AppState};
 use crate::access::Permission;
+use crate::nagios::compare::{self, CompareRequest, CompareView};
 use crate::nagios::{Import, ImportError, ImportRequest, PlanView};
 
 /// Files are large: `objects.cache` of a few hundred hosts is a few MB.
@@ -22,6 +24,7 @@ pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/preview", post(preview))
         .route("/import", post(import))
+        .route("/compare", post(compare))
         .layer(DefaultBodyLimit::max(MAX_FILES_BODY))
 }
 
@@ -94,4 +97,22 @@ pub async fn import(
         .map_err(failed)?;
     super::services::nudge(&state).await;
     Ok(Json(done))
+}
+
+/// Lays Nagios's log beside Sentinel's problems: what both found, and what
+/// only one of them did. Keeps nothing.
+#[utoipa::path(post, path = "/api/v2/nagios/compare", tag = "nagios", request_body = CompareRequest,
+    responses((status = 200, description = "Side by side", body = CompareView),
+              (status = 403, body = super::ErrorBody), (status = 413, body = super::ErrorBody)))]
+pub async fn compare(
+    State(state): State<AppState>,
+    caller: Caller,
+    request: Request,
+) -> Result<Json<CompareView>, ApiError> {
+    allowed(&caller)?;
+    let ApiJson(body) = ApiJson::<CompareRequest>::from_request(request, &state).await?;
+    compare::run(&state.store, body)
+        .await
+        .map(Json)
+        .map_err(ApiError::internal)
 }
