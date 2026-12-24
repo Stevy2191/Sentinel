@@ -15,6 +15,7 @@ sentinel-store = { path = "crates/sentinel-store" }
 sentinel-state = { path = "crates/sentinel-state" }
 sentinel-probes = { path = "crates/sentinel-probes" }
 sentinel-notify = { path = "crates/sentinel-notify" }
+sentinel-nagios = { path = "crates/sentinel-nagios" }
 anyhow = "1"
 thiserror = "2"
 serde = { version = "1", features = ["derive"] }

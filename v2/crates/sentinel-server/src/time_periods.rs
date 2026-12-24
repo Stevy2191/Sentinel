@@ -184,7 +184,7 @@ pub(crate) fn is_time(s: &str, end: bool) -> bool {
 const TIMES: &str = "Enter times as HH:MM.";
 
 /// Trims and checks what does not need the database. Pure.
-fn check(p: &TimePeriodInput) -> Result<TimePeriodInput, TimePeriodError> {
+pub(crate) fn check(p: &TimePeriodInput) -> Result<TimePeriodInput, TimePeriodError> {
     let mut p = p.clone();
     p.name = p.name.trim().to_owned();
     p.description = p.description.trim().to_owned();
@@ -288,9 +288,23 @@ impl TimePeriods<'_> {
         actor: &Actor,
         origin: &Origin,
     ) -> Result<TimePeriodView, TimePeriodError> {
-        let p = check(input)?;
         let mut tx = self.store.pool().begin().await?;
-        let all = self.all(&mut tx).await?;
+        let view = self.save_in(&mut tx, id, input, actor, origin).await?;
+        tx.commit().await?;
+        Ok(view)
+    }
+
+    /// [`TimePeriods::save`] inside a transaction.
+    pub(crate) async fn save_in(
+        &self,
+        tx: &mut PgConnection,
+        id: Option<i64>,
+        input: &TimePeriodInput,
+        actor: &Actor,
+        origin: &Origin,
+    ) -> Result<TimePeriodView, TimePeriodError> {
+        let p = check(input)?;
+        let all = self.all(&mut *tx).await?;
         let was = match id {
             None => None,
             Some(id) => Some(all.iter().find(|x| x.id == id).ok_or(TimePeriodError::NotFound)?),
@@ -309,7 +323,7 @@ impl TimePeriods<'_> {
             }
         }
         if let Some(zone) = &p.time_zone
-            && !folders::is_time_zone(&mut tx, zone).await?
+            && !folders::is_time_zone(&mut *tx, zone).await?
         {
             return Err(wrong(
                 "time_zone",
@@ -326,21 +340,21 @@ impl TimePeriods<'_> {
             dates: &dates,
         };
         let saved = match id {
-            None => store::insert(&mut tx, &fields).await,
-            Some(id) => store::update(&mut tx, id, &fields).await.map(|()| id),
+            None => store::insert(&mut *tx, &fields).await,
+            Some(id) => store::update(&mut *tx, id, &fields).await.map(|()| id),
         };
         let saved = saved.map_err(|e| match e.unique_violation() {
             Some(NAME_TAKEN) => TimePeriodError::NameTaken,
             _ => e.into(),
         })?;
-        let after = self.all(&mut tx).await?;
+        let after = self.all(&mut *tx).await?;
         let view = after
             .iter()
             .find(|x| x.id == saved)
             .cloned()
             .ok_or(TimePeriodError::NotFound)?;
         audit::record_change(
-            &mut tx,
+            &mut *tx,
             actor,
             origin,
             &Change {
@@ -356,7 +370,6 @@ impl TimePeriods<'_> {
             },
         )
         .await?;
-        tx.commit().await?;
         Ok(view)
     }
 

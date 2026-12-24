@@ -20,6 +20,7 @@ pub mod hosts;
 pub mod links;
 pub mod live;
 pub mod microsoft;
+pub mod nagios;
 pub mod overview;
 pub mod passkeys;
 pub mod problems;
@@ -96,6 +97,8 @@ pub struct AppState {
     paths(
         health,
         auth::sign_in,
+        nagios::preview,
+        nagios::import,
         microsoft::options,
         microsoft::setup,
         microsoft::sign_in,
@@ -327,6 +330,9 @@ pub struct AppState {
         HealthState,
         auth::SignInRequest,
         auth::MfaView,
+        nagios::ImportRunRequest,
+        crate::nagios::ImportRequest,
+        crate::nagios::PlanView,
         microsoft::SignInOptions,
         microsoft::MicrosoftSetup,
         microsoft::TripView,
@@ -575,6 +581,7 @@ pub struct AppState {
         (name = "alerts", description = "Who is told of a problem, how, and every message sent"),
         (name = "time-periods", description = "Named hours, such as business hours"),
         (name = "user-groups", description = "People alerts go to together"),
+        (name = "nagios", description = "Bring over a Nagios setup"),
         (name = "push", description = "Pings from cron jobs, backups and scripts to their push checks (no sign-in: the URL token is the credential)"),
         (name = "setup", description = "First-run setup"),
         (name = "users", description = "Users, roles, site scopes and invitations"),
@@ -627,6 +634,7 @@ pub fn routes() -> Router<AppState> {
         .nest("/push", push::routes())
         .nest("/setup", setup::routes())
         .nest("/live", live::routes())
+        .nest("/nagios", nagios::routes())
         .nest("/status", status::routes())
         .nest("/views", views::routes())
         .nest("/users", users::user_routes())

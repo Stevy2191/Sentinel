@@ -157,7 +157,7 @@ Statuses: `todo`, `in progress (PR #n)`, `done`, `dropped (reason)`.
 
 | ID | Task | Needs | Status |
 | --- | --- | --- | --- |
-| G1 | Nagios import: parse a Nagios configuration (hosts, host groups, services, commands, contacts, time periods, dependencies); a review screen shows what mapped cleanly, what needs a decision and what didn't carry over, and nothing is saved until you confirm | C4, D4, A3 | todo |
+| G1 | Nagios import: parse a Nagios configuration (hosts, host groups, services, commands, contacts, time periods, dependencies); a review screen shows what mapped cleanly, what needs a decision and what didn't carry over, and nothing is saved until you confirm | C4, D4, A3 | done |
 | G2 | Side-by-side run: for a set period, list every disagreement (Nagios alerted and Sentinel didn't, or the other way round) so Nagios can be retired with confidence (see choice 3) | G1, D5 | todo |
 
 ### H. Finish
@@ -199,7 +199,7 @@ builder, not text for the page: the owner wants pages without filler.
 | Surveillance dashboard | [surveillance.png](../mockups/phase-2/surveillance.png), [dashboards.png](../mockups/phase-2/dashboards.png) | tv-wall.md |
 | Sign in with Microsoft | [auth.png](../mockups/phase-2/auth.png), [login.png](../mockups/phase-2/login.png) | sign-in-with-microsoft.md |
 | First-run setup, step 4 | [setup.png](../mockups/phase-2/setup.png) | first-run-setup.md (update) |
-| Nagios import | Settings or Integrations (to be drawn, see choice 3) | moving-from-nagios.md |
+| Nagios import | Nagios import (from Add host) | moving-from-nagios.md |
 
 ## Should and Could items (after the Musts, if time allows)
 
@@ -279,6 +279,10 @@ Settled on 2026-12-23.
 - **A2:** no migration: administrators hold every permission, and no other
   role gets `api.use` by itself. It replaces the earlier rule that anyone
   who could change something could have tokens.
+- **G1:** migration 0050 (`nagios_links`: which host or service each Nagios
+  name became, for G2), crate `sentinel-nagios`, `docs/dev/nagios-import.md`.
+  SNMP checks and plugins are reported as waiting; add what phases 3 and 5
+  bring in `nagios/checks.rs`.
 - **D2:** migration 0037. `notifications` has `kind`, `severity`, `links` and
   `macros` for the channels' `Message`; `why` is the macro `ALERT.WHY`.
   Texts: `GET/PUT/DELETE /alert-templates`, and `/preview` (E6).

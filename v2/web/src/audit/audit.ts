@@ -87,6 +87,7 @@ const ACTIONS: Record<string, string> = {
   'invitation.revoke': 'Took back an invitation',
   'hosts.clone': 'Cloned a host',
   'hosts.bulk_edit': 'Changed several hosts',
+  'hosts.nagios_import': 'Imported from Nagios',
   'host_bulk_edit.update': 'Changed several hosts',
   'labels.host.set': 'Set labels',
   'tags.host.set': 'Changed a tag',

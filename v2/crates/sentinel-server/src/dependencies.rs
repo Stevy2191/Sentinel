@@ -125,38 +125,52 @@ pub async fn set(
     actor: &Actor,
     origin: &Origin,
 ) -> Result<DependenciesView, DependencyError> {
+    let mut tx = store_.pool().begin().await?;
+    let out = set_in(&mut tx, scope, service, depends_on, actor, origin).await?;
+    tx.commit().await?;
+    Ok(out)
+}
+
+/// [`set`] inside a transaction.
+pub(crate) async fn set_in(
+    tx: &mut PgConnection,
+    scope: &Scope,
+    service: i64,
+    depends_on: &[i64],
+    actor: &Actor,
+    origin: &Origin,
+) -> Result<DependenciesView, DependencyError> {
     if depends_on.len() > MAX {
         return Err(DependencyError::Invalid("Choose 20 services at most.".to_owned()));
     }
-    let mut tx = store_.pool().begin().await?;
-    store::lock(&mut tx).await?;
-    let own = seen(&mut tx, scope, service)
+    store::lock(&mut *tx).await?;
+    let own = seen(&mut *tx, scope, service)
         .await?
         .ok_or(DependencyError::NotFound)?;
-    let before = names(&mut tx, service).await?;
+    let before = names(&mut *tx, service).await?;
     let wanted: BTreeSet<i64> = depends_on.iter().copied().collect();
-    let (now, _) = split(scope, store::list(&mut tx, service, false).await?);
+    let (now, _) = split(scope, store::list(&mut *tx, service, false).await?);
     for d in now.iter().filter(|d| !wanted.contains(&d.id)) {
-        store::remove(&mut tx, service, d.id).await?;
+        store::remove(&mut *tx, service, d.id).await?;
     }
     for on in wanted {
-        let Some(s) = seen(&mut tx, scope, on).await? else {
+        let Some(s) = seen(&mut *tx, scope, on).await? else {
             return Err(DependencyError::Invalid("A service was not found.".to_owned()));
         };
-        if store::depends(&mut tx, on, service).await? {
+        if store::depends(&mut *tx, on, service).await? {
             return Err(DependencyError::Invalid(format!(
                 "{} would depend on itself.",
                 s.name
             )));
         }
-        store::add(&mut tx, service, on).await?;
+        store::add(&mut *tx, service, on).await?;
     }
-    let after = names(&mut tx, service).await?;
+    let after = names(&mut *tx, service).await?;
     if after != before {
         let side =
             |on: Vec<String>| Some(json!({"name": own.name, "host_id": own.host_id, "depends_on": on}));
         audit::record_change(
-            &mut tx,
+            &mut *tx,
             actor,
             origin,
             &Change {
@@ -169,8 +183,7 @@ pub async fn set(
         )
         .await?;
     }
-    let out = get(&mut tx, scope, service).await?;
-    tx.commit().await?;
+    let out = get(&mut *tx, scope, service).await?;
     Ok(out)
 }
 

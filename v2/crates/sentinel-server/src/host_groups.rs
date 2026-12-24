@@ -705,15 +705,27 @@ impl HostGroups {
     ) -> Result<HostGroupView, HostGroupError> {
         unscoped(scope)?;
         let mut tx = self.store.pool().begin().await?;
-        host_groups::lock(&mut tx).await?;
-        let (name, description, conditions, picked) = check(&mut tx, input).await?;
-        let id = host_groups::insert(&mut tx, &name, &description)
+        let id = Self::create_in(&mut tx, input, actor, origin).await?;
+        tx.commit().await?;
+        self.get(scope, id).await
+    }
+
+    /// [`HostGroups::create`] inside a transaction; returns its id.
+    pub(crate) async fn create_in(
+        tx: &mut PgConnection,
+        input: &HostGroupInput,
+        actor: &Actor,
+        origin: &Origin,
+    ) -> Result<i64, HostGroupError> {
+        host_groups::lock(&mut *tx).await?;
+        let (name, description, conditions, picked) = check(&mut *tx, input).await?;
+        let id = host_groups::insert(&mut *tx, &name, &description)
             .await
             .map_err(taken)?;
-        host_groups::replace_members(&mut tx, id, &conditions, &picked).await?;
+        host_groups::replace_members(&mut *tx, id, &conditions, &picked).await?;
         let after = stored(&name, &description, &conditions, &picked);
         record(
-            &mut tx,
+            &mut *tx,
             actor,
             origin,
             id,
@@ -722,8 +734,7 @@ impl HostGroups {
             Some(after),
         )
         .await?;
-        tx.commit().await?;
-        self.get(scope, id).await
+        Ok(id)
     }
 
     /// Changes a group: name, description, conditions and picked hosts.
