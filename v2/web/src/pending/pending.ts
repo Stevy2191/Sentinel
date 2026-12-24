@@ -16,7 +16,7 @@ export interface Waiting {
 
 export interface PendingPlan {
   changes: Array<Waiting & { entries: AuditEntry[]; more: number; why: string | null }>
-  hosts: Array<{ host_id: number; name: string; settings: Array<{ key: string; before: unknown; after: unknown }> }>
+  hosts: Array<{ host_id: number; name: string; settings: Array<{ check?: string | null; key: string; before: unknown; after: unknown }> }>
   hosts_changed: number
   based_on: string
 }
@@ -35,4 +35,4 @@ const WILL: Record<string, string> = { Added: 'Add', Changed: 'Change', Deleted:
 /** What the audit log will call "Added rule", before it is done. */
 export const willText = (e: AuditEntry) => (e.action === 'host_bulk_edit.update' ? 'Change host' : actionText(e)).replace(/^\w+/, (verb) => WILL[verb] ?? verb)
 
-export const becomesText = (s: PendingPlan['hosts'][number]['settings'][number]) => `${settingName(s.key)}: ${settingText(s.key, s.before)} → ${settingText(s.key, s.after)}`
+export const becomesText = (s: PendingPlan['hosts'][number]['settings'][number]) => `${s.check ? `${s.check}, ` : ''}${settingName(s.key)}: ${settingText(s.key, s.before)} → ${settingText(s.key, s.after)}`

@@ -421,3 +421,26 @@ async fn every_change_can_wait() -> Result<()> {
     db.drop_db().await?;
     Ok(())
 }
+
+/// A rule for some checks changes nothing of their host, and that is said.
+#[tokio::test]
+async fn a_rule_for_some_checks_says_which() -> Result<()> {
+    let Some(db) = TestDb::migrated().await? else {
+        return Ok(());
+    };
+    let mut c = Client::new(&db).await?;
+    let host = json!({ "name": "core-sw-01", "folder_id": 1, "address": "10.20.0.1" });
+    let host = id(&c.ok("POST", "/api/v2/hosts", Some(host)).await?);
+    let path = format!("/api/v2/hosts/{host}/services");
+    for (name, port) in [("Web page", 443), ("Mail", 25)] {
+        let service = json!({ "name": name, "kind": "tcp", "params": { "port": port } });
+        c.ok("POST", &path, Some(service)).await?;
+    }
+    let slower = json!({ "check_name": "^web", "check_types": ["tcp"], "settings": { "check.interval_seconds": 300 } });
+    c.leave("POST", RULES, Some(slower)).await?;
+    assert_eq!(
+        c.preview().await?["hosts"][0]["settings"],
+        json!([{ "check": "Web page", "key": "check.interval_seconds", "before": 60, "after": 300 }])
+    );
+    Ok(db.drop_db().await?)
+}

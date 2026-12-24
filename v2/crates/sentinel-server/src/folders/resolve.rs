@@ -9,6 +9,7 @@
 //! with C5 and device profiles with phase 3; each fills its layer of
 //! [`Layers`] and nothing else changes.
 
+use sentinel_profiles::format::Limits;
 use serde::Serialize;
 use serde_json::{Value, json};
 
@@ -34,6 +35,23 @@ pub enum ValueKind {
     /// Credentials to try, in order: a list of ids (checked against the
     /// database).
     Credentials,
+    /// From when on a value is WARNING or CRITICAL ([`Limits`]). `null`, the
+    /// global default, leaves that to the device's profile; levels without a
+    /// number mean never.
+    Levels {
+        /// Smallest level accepted.
+        min: i32,
+        /// Largest level accepted.
+        max: i32,
+    },
+}
+
+const fn levels(key: &'static str, min: i32, max: i32) -> InheritedDef {
+    InheritedDef {
+        key,
+        kind: ValueKind::Levels { min, max },
+        default: || Value::Null,
+    }
 }
 
 /// Most credentials a host tries. Each wrong one costs a wait.
@@ -97,6 +115,14 @@ pub static INHERITED: &[InheritedDef] = &[
         kind: ValueKind::Int { min: 1, max: 65_535 },
         default: || json!(161),
     },
+    // `levels.` and the metric: see `crate::rules::Evaluator::levels`.
+    levels("levels.cpu_pct", 0, 100),
+    levels("levels.memory_pct", 0, 100),
+    levels("levels.storage_pct", 0, 100),
+    levels("levels.temperature", -100, 300),
+    levels("levels.humidity", 0, 100),
+    levels("levels.fan_speed", 0, 100_000),
+    levels("levels.power", 0, 1_000_000),
 ];
 
 impl InheritedDef {
@@ -135,6 +161,21 @@ impl InheritedDef {
                         "must be a list of at most {MAX_CREDENTIALS} different credentials"
                     )),
                 }
+            }
+            (ValueKind::Levels { min, max }, v) => {
+                let limits: Limits = serde_json::from_value(v.clone())
+                    .ok()
+                    .filter(|_| v.is_object())
+                    .ok_or("must be levels: high and low with warning and critical, and for_minutes")?;
+                if let Some(wrong) = limits.wrong() {
+                    return Err(wrong.to_owned());
+                }
+                let pairs = [limits.high, limits.low].into_iter().flatten();
+                let mut numbers = pairs.flat_map(|p| [p.warning, p.critical]).flatten();
+                if !numbers.all(|n| (f64::from(min)..=f64::from(max)).contains(&n)) {
+                    return Err(format!("needs levels from {min} to {max}"));
+                }
+                Ok(json!(limits))
             }
         }
     }
@@ -198,6 +239,8 @@ pub fn web_link(template: &str, address: Option<&str>, dns_name: Option<&str>) -
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, utoipa::ToSchema)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Source {
+    /// Set on the check itself.
+    Check,
     /// Set on the host itself.
     Host,
     /// From a rule.
@@ -214,8 +257,8 @@ pub enum Source {
     },
     /// The device profile's default.
     Profile {
-        /// The profile.
-        profile_id: i64,
+        /// Its name.
+        profile: String,
     },
     /// The global default.
     Global,
@@ -231,7 +274,7 @@ pub struct Layers {
     /// Set on folders, nearest first: (folder id, name, value).
     pub folders: Vec<(i64, String, Value)>,
     /// The device profile's default.
-    pub profile: Option<(i64, Value)>,
+    pub profile: Option<(String, Value)>,
     /// The global default.
     pub global: Value,
 }
@@ -253,8 +296,8 @@ pub fn resolve(layers: Layers) -> (Value, Source) {
             },
         );
     }
-    if let Some((profile_id, v)) = layers.profile {
-        return (v, Source::Profile { profile_id });
+    if let Some((profile, v)) = layers.profile {
+        return (v, Source::Profile { profile });
     }
     (layers.global, Source::Global)
 }
@@ -276,7 +319,7 @@ mod tests {
             host: Some(json!(10)),
             rules: vec![(7, json!(20)), (8, json!(25))],
             folders: folders(),
-            profile: Some((3, json!(40))),
+            profile: Some(("Cisco Catalyst".to_owned(), json!(40))),
             global: json!(60),
         };
         assert_eq!(resolve(all.clone()), (json!(10), Source::Host));
@@ -302,7 +345,12 @@ mod tests {
         };
         assert_eq!(
             resolve(no_folder.clone()),
-            (json!(40), Source::Profile { profile_id: 3 })
+            (
+                json!(40),
+                Source::Profile {
+                    profile: "Cisco Catalyst".to_owned()
+                }
+            )
         );
         let none = Layers {
             profile: None,
@@ -334,6 +382,24 @@ mod tests {
             json!([1, 2, 3, 4, 5, 6]),
         ] {
             assert!(list.check(&bad).is_err(), "{bad}");
+        }
+        let cpu = InheritedDef::find("levels.cpu_pct").expect("registered");
+        assert_eq!(
+            cpu.check(&json!({"high": {"warning": 80, "critical": 95}, "for_minutes": 5})),
+            Ok(json!({"high": {"warning": 80.0, "critical": 95.0}, "for_minutes": 5}))
+        );
+        assert_eq!(cpu.check(&json!({})), Ok(json!({"for_minutes": 0})), "never");
+        for bad in [
+            json!(null),
+            json!([]),
+            json!({"high": {}}),
+            json!({"high": {"warning": 95, "critical": 80}}),
+            json!({"high": {"warning": 80, "critical": 120}}),
+            json!({"high": {"warning": "80"}}),
+            json!({"for_minutes": 100_000}),
+            json!({"above": 5}),
+        ] {
+            assert!(cpu.check(&bad).is_err(), "{bad}");
         }
         let web = InheritedDef::find("web.link").expect("registered");
         for ok in [

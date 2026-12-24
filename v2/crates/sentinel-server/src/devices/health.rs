@@ -57,8 +57,9 @@ impl Sample {
         serde_json::json!({"part": super::HEALTH, "metric": self.metric, "instance": self.instance})
     }
 
-    /// What it means for a check. `mem` is what the levels remember.
-    pub fn judge(&self, at: i64, mem: &mut Memory) -> (ServiceState, String) {
+    /// What it means for a check. `limits` are its own levels, instead of
+    /// those of the profile; `mem` is what they remember.
+    pub fn judge(&self, at: i64, limits: Option<Limits>, mem: &mut Memory) -> (ServiceState, String) {
         let say = |text: String| {
             if self.instance.is_empty() {
                 text
@@ -78,7 +79,7 @@ impl Sample {
         let Some(value) = self.value else {
             return (ServiceState::Unknown, say("The device gave no value.".to_owned()));
         };
-        let limits = self.limits.unwrap_or_default().thresholds(&self.unit);
+        let limits = limits.or(self.limits).unwrap_or_default().thresholds(&self.unit);
         let at = Timestamp(at);
         let sample = threshold::Sample {
             at,

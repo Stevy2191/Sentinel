@@ -67,7 +67,7 @@ clean them up. `crate::services` does both in one transaction. Never write
 | `host_labels` | Free `key:value` pairs | One value per key |
 | `host_groups`, `host_group_conditions`, `host_group_hosts` | Named sets of hosts, by condition or picked by hand | Membership is computed when asked, never stored |
 | `time_periods` | Named hours, such as business hours ([time-periods-and-groups.md](time-periods-and-groups.md)) | Ask through `in_time_period(id, time)` |
-| `rules`, `rule_conditions` | "Thresholds and settings" | Rule sets are code (`rules::RULE_SETS`), not rows |
+| `rules`, `rule_conditions` | "Thresholds and settings" | Rule sets are code (`rules::RULE_SETS`), not rows. `check_name` and `check_types`: only for those checks of a host |
 
 A folder, tag group or host group that a rule, group, role grant or
 someone's scope uses cannot be deleted (`ON DELETE RESTRICT`, or a check in

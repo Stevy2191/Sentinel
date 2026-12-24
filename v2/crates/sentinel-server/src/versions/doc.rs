@@ -124,6 +124,10 @@ pub(super) struct CredentialDoc {
 pub(super) struct RuleDoc {
     pub conditions: Value,
     pub host_name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub check_name: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub check_types: Vec<String>,
     pub settings: Map<String, Value>,
     pub enabled: bool,
     pub expires_at: Option<String>,
@@ -307,6 +311,8 @@ impl Captured {
             set.push(RuleDoc {
                 conditions: names::to_names(&serde_json::to_value(of).map_err(odd)?, &known),
                 host_name: r.host_name,
+                check_name: r.check_name,
+                check_types: r.check_types,
                 settings: names::settings_to_names(&object(r.settings), &known),
                 enabled: r.enabled,
                 expires_at: r.expires_at,

@@ -15,6 +15,8 @@ const rule: Rule = {
   position: 0,
   conditions,
   host_name: '^sw-',
+  check_name: '^shop',
+  check_types: ['http', 'tls'],
   settings: { 'check.interval_seconds': 300 },
   enabled: true,
   expires_at: null,
@@ -27,6 +29,7 @@ const set: RuleSet = {
   title: 'Intervals and attempts',
   topic: 'Checking',
   mode: 'merge',
+  checks: true,
   settings: [
     { key: 'check.interval_seconds', default: 60 },
     { key: 'check.max_attempts', default: 3 },
@@ -43,6 +46,8 @@ it('puts alternatives of the same thing together', () => {
     { thing: 'Label', any: ['app:web:8080'] },
     { thing: 'Host group', any: ['Payroll'] },
     { thing: 'Host name', any: ['^sw-'] },
+    { thing: 'Type of check', any: ['Website', 'Certificate'] },
+    { thing: 'Check', any: ['^shop'] },
   ])
 })
 

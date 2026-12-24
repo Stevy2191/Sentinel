@@ -28,6 +28,10 @@ pub struct Rule {
     pub position: i32,
     /// Regular expression on the host name.
     pub host_name: Option<String>,
+    /// Regular expression on the name of a check.
+    pub check_name: Option<String>,
+    /// Only checks of these kinds; all when empty.
+    pub check_types: Vec<String>,
     /// Setting key to value.
     pub settings: Value,
     /// Turned on.
@@ -47,6 +51,10 @@ pub struct Rule {
 pub struct RuleFields<'a> {
     /// Regular expression on the host name.
     pub host_name: Option<&'a str>,
+    /// Regular expression on the name of a check.
+    pub check_name: Option<&'a str>,
+    /// Only checks of these kinds; all when empty.
+    pub check_types: &'a [String],
     /// Setting key to value (an object).
     pub settings: &'a Value,
     /// Turned on.
@@ -65,6 +73,8 @@ struct Row {
     rule_set: String,
     position: i32,
     host_name: Option<String>,
+    check_name: Option<String>,
+    check_types: Vec<String>,
     settings: Value,
     enabled: bool,
     expires_at: Option<String>,
@@ -109,7 +119,7 @@ impl ConditionRow {
 pub async fn list(conn: &mut PgConnection, set: Option<&str>) -> Result<Vec<Rule>, StoreError> {
     let rows = sqlx::query_as!(
         Row,
-        r#"SELECT id, rule_set, position, host_name, settings, enabled, note,
+        r#"SELECT id, rule_set, position, host_name, check_name, check_types, settings, enabled, note,
                   to_char(expires_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS expires_at,
                   (expires_at IS NOT NULL AND expires_at <= now()) AS "expired!"
            FROM rules WHERE $1::TEXT IS NULL OR rule_set = $1
@@ -141,6 +151,8 @@ pub async fn list(conn: &mut PgConnection, set: Option<&str>) -> Result<Vec<Rule
                 rule_set: r.rule_set,
                 position: r.position,
                 host_name: r.host_name,
+                check_name: r.check_name,
+                check_types: r.check_types,
                 settings: r.settings,
                 enabled: r.enabled,
                 expires_at: r.expires_at,
@@ -173,16 +185,19 @@ pub async fn is_time(conn: &mut PgConnection, text: &str) -> Result<bool, StoreE
 /// Adds a rule at the end of its set; returns its id.
 pub async fn insert(conn: &mut PgConnection, set: &str, f: &RuleFields<'_>) -> Result<i64, StoreError> {
     let id = sqlx::query_scalar!(
-        "INSERT INTO rules (rule_set, position, host_name, settings, enabled, expires_at, note)
+        "INSERT INTO rules (rule_set, position, host_name, settings, enabled, expires_at, note,
+                            check_name, check_types)
          VALUES ($1, (SELECT COALESCE(max(position) + 1, 0) FROM rules WHERE rule_set = $1),
-                 $2, $3, $4, $5::TEXT::TIMESTAMPTZ, $6)
+                 $2, $3, $4, $5::TEXT::TIMESTAMPTZ, $6, $7, $8)
          RETURNING id",
         set,
         f.host_name,
         f.settings,
         f.enabled,
         f.expires_at,
-        f.note
+        f.note,
+        f.check_name,
+        f.check_types
     )
     .fetch_one(&mut *conn)
     .await?;
@@ -194,14 +209,17 @@ pub async fn insert(conn: &mut PgConnection, set: &str, f: &RuleFields<'_>) -> R
 pub async fn update(conn: &mut PgConnection, id: i64, f: &RuleFields<'_>) -> Result<(), StoreError> {
     sqlx::query!(
         "UPDATE rules SET host_name = $2, settings = $3, enabled = $4,
-                expires_at = $5::TEXT::TIMESTAMPTZ, note = $6, updated_at = now()
+                expires_at = $5::TEXT::TIMESTAMPTZ, note = $6, check_name = $7, check_types = $8,
+                updated_at = now()
          WHERE id = $1",
         id,
         f.host_name,
         f.settings,
         f.enabled,
         f.expires_at,
-        f.note
+        f.note,
+        f.check_name,
+        f.check_types
     )
     .execute(&mut *conn)
     .await?;

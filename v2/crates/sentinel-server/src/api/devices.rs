@@ -186,7 +186,7 @@ pub struct Offer {
 
 fn offer(s: &Sample) -> Offer {
     // Levels that need some minutes do not count yet.
-    let (state, now) = s.judge(0, &mut Memory::default());
+    let (state, now) = s.judge(0, None, &mut Memory::default());
     Offer {
         name: s.name.clone(),
         params: s.params(),

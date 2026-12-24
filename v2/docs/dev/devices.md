@@ -164,7 +164,8 @@ values in one request, then its tables, then the sensors of ENTITY-SENSOR-MIB.
   UNKNOWN, with the reason.
 
 A check of it has `{"part": "health", "metric": "cpu_pct", "instance": ""}`. It is
-judged with the levels of the profile; rules come on top with B5. How long a
+judged with the levels set for the check, or else those of the profile
+([rules.md](rules.md#levels-levels)). How long a
 value has been too high is remembered in memory only until then.
 
 `POST /devices/detect` lists the same under `offers`, with the name and the
@@ -208,5 +209,5 @@ told from its parts: a power supply's model is never taken for the switch's.
 
 ## Not here yet
 
-- Checks of ports come with D5, levels from rules with B5. The offers of a
+- Checks of ports come with D5. The offers of a
   device have its health, not its ports.

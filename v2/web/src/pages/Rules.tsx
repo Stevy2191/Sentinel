@@ -103,7 +103,7 @@ function SetRules({ set, rules, shown }: { set: RuleSet; rules: Rule[]; shown: R
   // It opens the review, which says what it does to which hosts.
   const remove = useMutation({ mutationFn: (id: number) => api('DELETE', `/rules/${id}`, undefined, undefined, 'now') })
   const ids = rules.map((r) => r.id)
-  const defaults = settingsText(Object.fromEntries(set.settings.map((s) => [s.key, s.default])))
+  const defaults = set.settings.every((s) => s.default === null) ? ['As the device’s profile says'] : settingsText(Object.fromEntries(set.settings.map((s) => [s.key, s.default])))
   return (
     <section aria-labelledby="set-title" className="min-w-0 rounded-xl border border-line bg-surface">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2 p-5 pb-3">

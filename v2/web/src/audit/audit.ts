@@ -163,6 +163,7 @@ export const OUTCOMES = { success: null, failure: 'Failed', denied: 'Refused' } 
 /** The kinds of rules, as the Thresholds and settings page calls them. */
 const RULE_SETS: Record<string, string> = {
   'checking.intervals': 'Intervals and attempts',
+  'thresholds.device': 'Processor, memory, storage and sensors',
   'checking.agent': 'Agent reporting',
   'general.time_zone': 'Time zone',
   'access.web_link': 'Device web page',

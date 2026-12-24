@@ -7,7 +7,7 @@ import { useCredentialNames } from '../credentials/credentials'
 import { FormError } from '../feedback/FormError'
 import type { EffectiveSetting } from '../host/settings-source'
 import { SettingDialog } from '../inventory/SettingDialog'
-import { SETTINGS, isEditable, settingName, settingText } from '../inventory/settings'
+import { SETTINGS, isListed, settingName, settingText } from '../inventory/settings'
 import { folderPath, useTagGroups, type Folder } from '../inventory/queries'
 import { Button, Modal, Select, buttonClass } from '../ui'
 import { DeleteFolderDialog, FolderDialog, MoveFolderDialog } from './FolderDialogs'
@@ -113,7 +113,7 @@ function FolderSettings({ folder, folders, mayEdit }: { folder: Folder; folders:
           </tr>
         </thead>
         <tbody>
-          {settings.data.filter((s) => isEditable(s.key)).map((s) => (
+          {settings.data.filter(isListed).map((s) => (
             <tr key={s.key} className="border-b border-line/60">
               <td className="py-2 pr-3">{settingName(s.key)}</td>
               <td className={s.set_here ? 'break-all py-2 pr-3 font-medium' : 'break-all py-2 pr-3'}>{settingText(s.key, s.value, names)}</td>

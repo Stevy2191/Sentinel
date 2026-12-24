@@ -7,9 +7,20 @@ export interface SettingDef {
   /** What it does, in a sentence. */
   about: string
   /** Seconds and counts are numbers. */
-  kind: 'seconds' | 'count' | 'time_zone' | 'link' | 'runbook' | 'credentials'
+  kind: 'seconds' | 'count' | 'time_zone' | 'link' | 'runbook' | 'credentials' | 'levels'
   min?: number
   max?: number
+  /** Of levels: what they are in, and which side is asked for. */
+  unit?: string
+  side?: 'high' | 'low' | 'both'
+}
+
+/** From when on a value is a problem, as the API takes it. Without a level
+ * it never is. */
+export interface Levels {
+  high?: { warning?: number; critical?: number }
+  low?: { warning?: number; critical?: number }
+  for_minutes?: number
 }
 
 export const SETTINGS: SettingDef[] = [
@@ -22,7 +33,21 @@ export const SETTINGS: SettingDef[] = [
   { key: 'help.runbook', name: 'Runbook', about: 'The article of your own that problems link to.', kind: 'runbook' },
   { key: 'snmp.credentials', name: 'SNMP credentials', about: 'Tried in this order until the device accepts one.', kind: 'credentials' },
   { key: 'snmp.port', name: 'SNMP port', about: 'The UDP port that devices answer SNMP on.', kind: 'count', min: 1, max: 65_535 },
+  { key: 'levels.cpu_pct', name: 'Processor', about: '', kind: 'levels', unit: '%', side: 'high' },
+  { key: 'levels.memory_pct', name: 'Memory', about: '', kind: 'levels', unit: '%', side: 'high' },
+  { key: 'levels.storage_pct', name: 'Storage', about: '', kind: 'levels', unit: '%', side: 'high' },
+  { key: 'levels.temperature', name: 'Temperature', about: '', kind: 'levels', unit: '°C', side: 'both' },
+  { key: 'levels.humidity', name: 'Humidity', about: '', kind: 'levels', unit: '%', side: 'both' },
+  { key: 'levels.fan_speed', name: 'Fan speed', about: '', kind: 'levels', unit: 'rpm', side: 'low' },
+  { key: 'levels.power', name: 'Power draw', about: '', kind: 'levels', unit: 'W', side: 'high' },
 ]
+
+/** Whether a page with everything lists it: levels only once they are set
+ * somewhere, as rules are the place for them. */
+export const isListed = (s: { key: string; source: { kind: string } }) => {
+  const def = SETTINGS.find((d) => d.key === s.key)
+  return !!def && (def.kind !== 'levels' || s.source.kind !== 'global')
+}
 
 /** Whether there is an editor for it. */
 export const isEditable = (key: string) => SETTINGS.some((s) => s.key === key)
@@ -38,6 +63,26 @@ export function duration(seconds: number): string {
   return `${seconds} s`
 }
 
+const isLevels = (value: unknown): value is Levels => typeof value === 'object' && value !== null && !Array.isArray(value)
+
+/** "warning at 80 %, critical at 95 %, after 5 min". */
+export function levelsText(value: unknown, unit = ''): string {
+  if (!isLevels(value)) return 'As the device’s profile says'
+  const at = (word: string, level: number | undefined, less: string) => (level === undefined ? [] : [`${word} at ${level}${unit && ` ${unit}`}${less}`])
+  const parts = [
+    ...at('warning', value.high?.warning, ''),
+    ...at('critical', value.high?.critical, ''),
+    ...at('warning', value.low?.warning, ' or less'),
+    ...at('critical', value.low?.critical, ' or less'),
+  ]
+  if (parts.length === 0) return 'Never a problem'
+  if (value.for_minutes) parts.push(`after ${duration(value.for_minutes * 60)}`)
+  return parts.join(', ')
+}
+
+/** A value as the form has it: text. */
+export const settingInput = (value: unknown) => (isLevels(value) ? JSON.stringify(value) : String(value ?? ''))
+
 /** The credentials of a list of ids, by name where the names are known. */
 const credentialsText = (ids: unknown[], names?: ReadonlyMap<number, string>) =>
   // Earlier versions have them by name.
@@ -47,6 +92,7 @@ export function settingText(key: string, value: unknown, credentials?: ReadonlyM
   const def = SETTINGS.find((s) => s.key === key)
   if (def?.kind === 'seconds' && typeof value === 'number') return duration(value)
   if (def?.kind === 'credentials' && Array.isArray(value)) return credentialsText(value, credentials)
+  if (def?.kind === 'levels') return levelsText(value, def.unit)
   if (Array.isArray(value)) return value.map(String).join(', ') || 'None'
   if (value === '' || value === null || value === undefined) return 'None'
   return String(value)
@@ -58,6 +104,7 @@ export const idsOf = (text: string) => (text === '' ? [] : text.split(',').map(N
 /** What someone typed, as the API wants it. The server checks the limits. */
 export function parseSetting(def: SettingDef, text: string): unknown {
   if (def.kind === 'credentials') return idsOf(text)
+  if (def.kind === 'levels') return text === '' ? {} : JSON.parse(text)
   if (def.kind !== 'seconds' && def.kind !== 'count') return text.trim()
   const n = Number(text)
   return text.trim() === '' || !Number.isFinite(n) ? text : n

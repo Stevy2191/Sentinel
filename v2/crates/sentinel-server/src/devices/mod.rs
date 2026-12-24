@@ -24,17 +24,20 @@ use std::net::SocketAddr;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
+use sentinel_profiles::format::Limits;
 use sentinel_profiles::library::GENERIC;
-use sentinel_snmp::{Device, Hello, Limits, Login, Snmp, SnmpError};
-use sentinel_state::ServiceState;
+use sentinel_snmp::{self as snmp, Device, Hello, Login, Snmp, SnmpError};
 use sentinel_state::threshold::Memory;
+use sentinel_state::{ServiceState, Timestamp};
 use sentinel_store::metrics::Kind;
 use sentinel_store::snmp_devices::Uptime;
-use sentinel_store::{Store, StoreError, credentials as saved, snmp_devices};
+use sentinel_store::{Store, StoreError, credentials as saved, problems, snmp_devices};
 use serde_json::Value;
 
+use crate::folders::resolve::InheritedDef;
 use crate::ingest::{CheckResult, Measured, Verdict};
 use crate::probes::ParamErrors;
+use crate::rules::{self, Check, Evaluator};
 use crate::scheduler::{CheckSpec, CollectFuture, Collected, Collector, DeviceSpec};
 use crate::secrets::KeyRing;
 use health::{Health, Sample};
@@ -66,6 +69,15 @@ const TRY_ALL_EVERY: u32 = 10;
 /// another.
 const LOOK_EVERY: Duration = Duration::from_secs(4 * 3600);
 
+/// Longer than any level waits, in seconds.
+const LONG_AGO: i64 = 2 * 86_400;
+
+/// The check that says how often a device is asked, for all of them.
+pub const ASKED: Check<'static> = Check {
+    name: ANSWERS_NAME,
+    kind: "snmp",
+};
+
 /// Checks the settings of an `snmp` check.
 pub fn check_params(params: &Value) -> Result<(), ParamErrors> {
     let has = |n: usize| params.as_object().is_some_and(|p| p.len() == n);
@@ -78,7 +90,12 @@ pub fn check_params(params: &Value) -> Result<(), ParamErrors> {
                     && m.bytes()
                         .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
             };
-            has(3)
+            let own = match params.get("levels") {
+                None => Ok(false),
+                Some(v) => own_levels(text("metric"), v).map(|()| true),
+            };
+            let own = own.map_err(|m| ParamErrors::from([("levels".to_owned(), m)]))?;
+            has(3 + usize::from(own))
                 && text("metric").is_some_and(is_metric)
                 && text("instance").is_some_and(|i| i.len() <= 200)
         }
@@ -92,6 +109,47 @@ pub fn check_params(params: &Value) -> Result<(), ParamErrors> {
             "Choose what to read.".to_owned(),
         )]))
     }
+}
+
+/// Checks levels that a check has of its own.
+fn own_levels(metric: Option<&str>, levels: &Value) -> Result<(), String> {
+    // Of a metric that has a setting they have to be possible too.
+    if let Some(def) = metric.and_then(|m| InheritedDef::find(&rules::levels_key(m))) {
+        return def
+            .check(levels)
+            .map(drop)
+            .map_err(|m| format!("The levels: {m}."));
+    }
+    let limits: Limits =
+        serde_json::from_value(levels.clone()).map_err(|_| "These are not levels.".to_owned())?;
+    limits
+        .wrong()
+        .map_or(Ok(()), |w| Err(format!("The levels: {w}.")))
+}
+
+/// The metric whose levels a check is judged by.
+pub fn metric(params: &Value) -> Option<&str> {
+    (part(params) == HEALTH).then(|| params.get("metric")?.as_str())?
+}
+
+/// The levels of a check, unless they are left to the device's profile: its
+/// own, or else what is set for it.
+pub fn levels(eval: &Evaluator, host: i64, check: Check<'_>, params: &Value) -> Option<Limits> {
+    let metric = metric(params)?;
+    match params.get("levels") {
+        Some(own) => serde_json::from_value(own.clone()).ok(),
+        None => eval.levels(host, check, metric),
+    }
+}
+
+/// The levels that a profile has for a metric, and its name.
+pub fn profile_levels(profile: Option<&str>, metric: Option<&str>) -> Option<(String, Limits)> {
+    let profile = look::PROFILES.get(profile.unwrap_or(GENERIC))?;
+    let mut checks = profile
+        .checks
+        .values()
+        .filter(|c| Some(c.metric.as_str()) == metric);
+    Some((profile.name.clone(), checks.find_map(|c| c.thresholds)?))
 }
 
 fn part(params: &Value) -> &str {
@@ -237,6 +295,7 @@ impl Shared {
             tracing::warn!(error = %e, host_id = spec.host_id, "keeping the values of a device failed");
         }
         let up = lock(&self.known).get(&spec.host_id).and_then(|k| k.up.clone());
+        self.recall(spec.host_id, at).await;
         let findings = {
             let mut levels = lock(&self.levels);
             let levels = levels.entry(spec.host_id).or_default();
@@ -257,6 +316,39 @@ impl Shared {
             .chain(values::graphs(spec.host_id, at, &readings))
             .collect();
         Collected { ok, results }
+    }
+
+    /// Before the first poll after a start: a check that was in trouble is
+    /// so still, without waiting out its minutes again.
+    async fn recall(&self, host: i64, at: i64) {
+        if lock(&self.levels).contains_key(&host) {
+            return;
+        }
+        let kept = async {
+            let mut conn = self.store.pool().acquire().await?;
+            problems::troubled(&mut conn, host).await
+        };
+        let kept = match kept.await {
+            Ok(kept) => kept,
+            Err(e) => {
+                tracing::warn!(error = %e, host_id = host, "reading how checks were failed");
+                return;
+            }
+        };
+        let state = |word: &str| match word {
+            "WARNING" => Some(ServiceState::Warning),
+            "CRITICAL" => Some(ServiceState::Critical),
+            _ => None,
+        };
+        let memory = kept.into_iter().filter_map(|(name, word)| {
+            let memory = Memory {
+                level_state: Some(state(&word)?),
+                breach_since: Some(Timestamp(at - LONG_AGO)),
+                ..Memory::default()
+            };
+            Some((name, memory))
+        });
+        lock(&self.levels).entry(host).or_insert(memory.collect());
     }
 
     /// Notices when the device started again.
@@ -418,10 +510,10 @@ impl Shared {
         for id in &order {
             let Some(login) = logins.get(id) else { continue };
             let left = timeout.saturating_sub(started.elapsed() + Duration::from_secs(1));
-            let limits = Limits {
+            let limits = snmp::Limits {
                 retries,
-                deadline: left.min(Limits::default().deadline),
-                ..Limits::default()
+                deadline: left.min(snmp::Limits::default().deadline),
+                ..snmp::Limits::default()
             };
             let got = match login {
                 Ok(login) => self.greet(to, login, limits).await,
@@ -455,7 +547,7 @@ impl Shared {
         &self,
         to: SocketAddr,
         login: &Login,
-        limits: Limits,
+        limits: snmp::Limits,
     ) -> Result<(Device, Hello), SnmpError> {
         let mut device = self.snmp.device(to, login, limits).await?;
         let hello = match device.hello().await {
@@ -598,7 +690,7 @@ fn judge(
                     .iter()
                     .find(|s| (&s.metric, &s.instance) == (&want.0, &want.1));
                 match (sample, samples) {
-                    (Some(s), _) => s.judge(at, levels.entry(c.name.clone()).or_default()),
+                    (Some(s), _) => s.judge(at, c.levels, levels.entry(c.name.clone()).or_default()),
                     (None, Ok(_)) => unknown("The device does not have this any more."),
                     (None, Err((_, why))) => (ServiceState::Unknown, format!("It could not be read: {why}")),
                 }
@@ -647,6 +739,7 @@ mod tests {
         let check = |name: &str, part: &str| DeviceCheck {
             name: name.to_owned(),
             params: json!({ "part": part }),
+            levels: None,
         };
         let device = DeviceSpec {
             checks: vec![check("Interface 1", "port"), check(ANSWERS_NAME, ANSWERS)],
@@ -672,12 +765,20 @@ mod tests {
     fn settings() {
         assert!(check_params(&json!({"part": "answers"})).is_ok());
         assert!(check_params(&json!({"part": "health", "metric": "cpu_pct", "instance": ""})).is_ok());
+        for levels in [json!({}), json!({"high": {"warning": 70}, "for_minutes": 5})] {
+            let params = json!({"part": "health", "metric": "cpu_pct", "instance": "", "levels": levels});
+            assert!(check_params(&params).is_ok(), "{params}");
+        }
         for bad in [
             json!({}),
             json!({"part": "x"}),
             json!({"part": "answers", "x": 1}),
             json!({"part": "health", "metric": "cpu_pct"}),
             json!({"part": "health", "metric": "CPU load", "instance": ""}),
+            json!({"part": "health", "metric": "cpu_pct", "instance": "", "levels": {"high": {"warning": 120}}}),
+            json!({"part": "health", "metric": "cpu_pct", "instance": "", "levels": null}),
+            json!({"part": "health", "metric": "voltage", "instance": "", "levels": {"high": {}}}),
+            json!({"part": "answers", "levels": {}}),
             json!(3),
         ] {
             assert!(check_params(&bad).is_err(), "{bad}");

@@ -312,7 +312,8 @@ impl Limits {
         }
     }
 
-    fn wrong(&self) -> Option<&'static str> {
+    /// What is wrong with them, if anything.
+    pub fn wrong(&self) -> Option<&'static str> {
         let all = |p: Option<Pair>| p.map(|p| (p.warning, p.critical));
         for (levels, high) in [(all(self.high), true), (all(self.low), false)] {
             let Some((w, c)) = levels else { continue };

@@ -2,6 +2,7 @@ import { useQueries, useQuery } from '@tanstack/react-query'
 import { api } from '../api/client'
 import type { Me } from '../api/types'
 import { canEverywhere } from '../auth/session'
+import { kindDef } from '../service/kinds'
 import { settingName, settingText, SETTINGS, parseSetting } from '../inventory/settings'
 
 export interface RuleSet {
@@ -9,6 +10,8 @@ export interface RuleSet {
   title: string
   topic: string
   mode: 'merge' | 'first_match'
+  /** Its rules can be for some checks of a host only. */
+  checks: boolean
   settings: Array<{ key: string; default: unknown }>
   rules: number
 }
@@ -33,6 +36,8 @@ export interface Rule {
   position: number
   conditions: ConditionView[]
   host_name: string | null
+  check_name: string | null
+  check_types: string[]
   settings: Record<string, unknown>
   enabled: boolean
   expires_at: string | null
@@ -63,7 +68,7 @@ const belowRoot = (path: string) => path.replace(/^[^/]+ \/ /, '')
 
 /** What a rule applies to: things that must all match, each with its
  * alternatives. Empty: every host. */
-export function appliesTo(rule: Pick<Rule, 'conditions' | 'host_name'>): Array<{ thing: string; any: string[] }> {
+export function appliesTo(rule: Pick<Rule, 'conditions' | 'host_name' | 'check_name' | 'check_types'>): Array<{ thing: string; any: string[] }> {
   const out = new Map<string, { thing: string; any: string[] }>()
   const add = (key: string, thing: string, value: string) => {
     const group = out.get(key) ?? { thing, any: [] }
@@ -77,6 +82,8 @@ export function appliesTo(rule: Pick<Rule, 'conditions' | 'host_name'>): Array<{
     else add('host_group', 'Host group', c.host_group)
   }
   if (rule.host_name) add('name', 'Host name', rule.host_name)
+  for (const kind of rule.check_types) add('type', 'Type of check', kindDef(kind)?.name ?? kind)
+  if (rule.check_name) add('check', 'Check', rule.check_name)
   return [...out.values()]
 }
 

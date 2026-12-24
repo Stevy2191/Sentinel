@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT id, rule_set, position, host_name, settings, enabled, note,\n                  to_char(expires_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS expires_at,\n                  (expires_at IS NOT NULL AND expires_at <= now()) AS \"expired!\"\n           FROM rules WHERE $1::TEXT IS NULL OR rule_set = $1\n           ORDER BY rule_set, position, id",
+  "query": "SELECT id, rule_set, position, host_name, check_name, check_types, settings, enabled, note,\n                  to_char(expires_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS expires_at,\n                  (expires_at IS NOT NULL AND expires_at <= now()) AS \"expired!\"\n           FROM rules WHERE $1::TEXT IS NULL OR rule_set = $1\n           ORDER BY rule_set, position, id",
   "describe": {
     "columns": [
       {
@@ -49,6 +49,28 @@
       },
       {
         "ordinal": 4,
+        "name": "check_name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "rules",
+            "name": "check_name"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "check_types",
+        "type_info": "TextArray",
+        "origin": {
+          "Table": {
+            "table": "rules",
+            "name": "check_types"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
         "name": "settings",
         "type_info": "Jsonb",
         "origin": {
@@ -59,7 +81,7 @@
         }
       },
       {
-        "ordinal": 5,
+        "ordinal": 7,
         "name": "enabled",
         "type_info": "Bool",
         "origin": {
@@ -70,7 +92,7 @@
         }
       },
       {
-        "ordinal": 6,
+        "ordinal": 8,
         "name": "note",
         "type_info": "Text",
         "origin": {
@@ -81,13 +103,13 @@
         }
       },
       {
-        "ordinal": 7,
+        "ordinal": 9,
         "name": "expires_at",
         "type_info": "Text",
         "origin": "Expression"
       },
       {
-        "ordinal": 8,
+        "ordinal": 10,
         "name": "expired!",
         "type_info": "Bool",
         "origin": "Expression"
@@ -103,6 +125,8 @@
       false,
       false,
       true,
+      true,
+      false,
       false,
       false,
       false,
@@ -110,5 +134,5 @@
       null
     ]
   },
-  "hash": "3882cc42de1a8288adc1bc1637b7227823ac98ce45dd7133baca9192f41d0a68"
+  "hash": "292ecb909b8a2794a73df95a8379847a38ab0fef90d6ead739f88a0542cf9b10"
 }

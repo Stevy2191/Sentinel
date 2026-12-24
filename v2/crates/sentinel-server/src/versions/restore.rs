@@ -570,6 +570,8 @@ impl Restore<'_> {
         let input = RuleInput {
             conditions: read(names::to_ids(&r.conditions, ids, false)?)?,
             host_name: r.host_name.clone(),
+            check_name: r.check_name.clone(),
+            check_types: r.check_types.clone(),
             settings: r
                 .settings
                 .iter()

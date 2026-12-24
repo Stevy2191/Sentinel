@@ -159,7 +159,7 @@ export const KINDS: KindDef[] = [
 const SELF: KindDef = { kind: 'self', name: 'Part of Sentinel', about: 'Sentinel checks this part of itself every minute.', article: 'system-health', fields: [] }
 
 /** Read from a device, with others of its host in one go. What it is about cannot be changed. */
-const SNMP: KindDef = { kind: 'snmp', name: 'SNMP', about: 'Sentinel reads this from the device over SNMP.', article: 'check-scheduling', fields: [] }
+export const SNMP: KindDef = { kind: 'snmp', name: 'SNMP', about: 'Sentinel reads this from the device over SNMP.', article: 'check-scheduling', fields: [] }
 
 /** A reminder before a date in a custom field, which adds and removes it. */
 const DATE: KindDef = { kind: 'date', name: 'Reminder', about: 'How long until a date in a custom field?', article: 'custom-fields', fields: [

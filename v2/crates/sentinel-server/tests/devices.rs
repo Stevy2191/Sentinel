@@ -6,11 +6,12 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::Result;
+use sentinel_profiles::format::{Limits, Pair};
 use sentinel_server::access::Scope;
 use sentinel_server::credentials::{self, CredentialInput};
 use sentinel_server::devices::values::{Reading, Values, graphs};
 use sentinel_server::devices::{ANSWERS_NAME, SnmpCollector, ports};
-use sentinel_server::ingest::{Ingest, IngestConfig, Judge, Skipped};
+use sentinel_server::ingest::{Ingest, IngestConfig, Judge, Skipped, Verdict};
 use sentinel_server::scheduler::{
     CheckId, CheckSpec, Collected, Collector, DeviceCheck, DeviceSpec, ProbeKind, Probes, Scheduler,
     SchedulerConfig,
@@ -20,6 +21,7 @@ use sentinel_server::services::{ServiceError, ServiceInput, Services};
 use sentinel_server::settings::Settings;
 use sentinel_simdevice::{Access, Cell, Device, Serving, serve};
 use sentinel_snmp::Snmp;
+use sentinel_state::ServiceState;
 use sentinel_store::audit::{Actor, Origin};
 use sentinel_store::host_inventory::{self, Facts, ITSELF};
 use sentinel_store::hosts::{self, HostFields};
@@ -101,6 +103,7 @@ impl Lab {
         let check = |name: &str, part: &str| DeviceCheck {
             name: name.to_owned(),
             params: json!({ "part": part }),
+            levels: None,
         };
         CheckSpec {
             id: CheckId::Device(self.host),
@@ -937,6 +940,7 @@ async fn health_is_read_as_the_profile_says() -> Result<()> {
     let want = |name: &str, metric: &str, instance: &str| DeviceCheck {
         name: name.to_owned(),
         params: json!({"part": "health", "metric": metric, "instance": instance}),
+        levels: None,
     };
     if let Some(d) = spec.device.as_mut().and_then(Arc::get_mut) {
         d.checks.extend([
@@ -1012,6 +1016,48 @@ async fn health_is_read_as_the_profile_says() -> Result<()> {
     set("1.3.6.1.2.1.47.1.1.1.1.7.106", V::from("Temp 9"))?;
     let got = snmp.collect(&spec, LIMIT).await;
     assert_eq!(of(&got, "Gone"), "Temp 9: 50 C.");
+
+    // Levels of its own come before those of the profile, and wait.
+    let limits = |warning, for_minutes| Limits {
+        high: Some(Pair {
+            warning: Some(warning),
+            critical: None,
+        }),
+        low: None,
+        for_minutes,
+    };
+    if let Some(d) = spec.device.as_mut().and_then(Arc::get_mut) {
+        for c in &mut d.checks {
+            match c.name.as_str() {
+                "CPU" => c.levels = Some(limits(15.0, 10)),
+                "Storage /config" => c.levels = Some(Limits::default()),
+                _ => {}
+            }
+        }
+    }
+    let got = snmp.collect(&spec, LIMIT).await;
+    assert_eq!(of(&got, "Storage /config"), "/config: 96 %.", "never a problem");
+    assert_eq!(of(&got, "CPU"), "20 %, WARN at 15 % (for 0 of 10 min so far).");
+    // Another Sentinel does not wait again for what was a problem already.
+    let services = Services::new(lab.db.store.clone(), lab.settings.key_ring());
+    let input: ServiceInput = serde_json::from_value(json!({
+        "name": "CPU", "kind": "snmp", "params": {"part": "health", "metric": "cpu_pct", "instance": ""}
+    }))?;
+    let (actor, origin) = (Actor::system("test"), Origin::default());
+    services
+        .create(&Scope::All, lab.host, &input, &actor, &origin)
+        .await?;
+    let mut warned = got
+        .results
+        .iter()
+        .find(|r| r.service == "CPU")
+        .cloned()
+        .expect("judged");
+    warned.verdict = Verdict::Service(ServiceState::Warning);
+    let judged = Judge::default().result(&lab.db.store, &warned).await?;
+    assert!(judged.is_ok(), "{judged:?}");
+    let got = lab.collector().collect(&spec, LIMIT).await;
+    assert_eq!(of(&got, "CPU"), "20 %, WARN at 15 %.");
     Ok(lab.db.drop_db().await?)
 }
 
@@ -1054,6 +1100,7 @@ async fn a_restart_is_noticed_after_sentinel_was_off() -> Result<()> {
         d.checks.push(DeviceCheck {
             name: "Restarted".to_owned(),
             params: json!({"part": "restart"}),
+            levels: None,
         });
     }
     let got = lab.collector().collect(&spec, LIMIT).await;

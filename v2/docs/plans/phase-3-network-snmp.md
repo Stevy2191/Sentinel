@@ -177,7 +177,7 @@ article, loading, empty and error states, and a browser test.
 | B2 | `sentinel-snmp`: GET, GETBULK walks, one-value-at-a-time fallback, tables, contexts, a deadline per poll (#42), a limit per device, retries set by us, clear errors ("wrong password" against "no answer"); read only | A1, A2 | done |
 | B3 | Collectors: a job per device in the scheduler with its own pool and backoff for a dead device; one transaction per device's results instead of one per result; the stale sweep asks the database for quiet checks only; "SNMP answers" check and its automatic dependency; Check now on any SNMP check polls the device | B2 | done |
 | B4 | Storage: `interfaces` with their past numbers, `device_values` (All data), `@device` series, `host_inventory` with history; retention or a reason for each (#26); page queries read a check's graph through the value it points at | B3 | done |
-| B5 | Threshold rules: a levels value for settings, rules that match on check type, check name and port role, Rule explain for one check, device profile defaults filled in; checks judged with `Thresholds` | B4 | todo |
+| B5 | Threshold rules: a levels value for settings, rules that match on check type, check name and port role, Rule explain for one check, device profile defaults filled in; checks judged with `Thresholds` | B4 | done |
 | B6 | Newer threshold kinds: time left ("full in 5 days", on by default for disks and storage) and relative change ("half of what it was", "half of the usual level"), with re-arm | B5 | todo |
 | B7 | Load test tool: simulated devices (500 with 25,000 ports), so every later task can be measured early, not only in J1 | B3 | done |
 
@@ -445,3 +445,8 @@ Work follows the suggested answer unless the owner says otherwise.
 - **C4, begun (2026-12-24):** UniFi consoles, gateways, switches and access
   points have profiles for what they are, from how version 1 saw them. Their
   health comes from the standard tables until a real one was read.
+- **B5 (2026-12-24):** [rules.md](../dev/rules.md#levels-levels), migration 0071.
+  Rules match on a check's name and kind; by port role with D4, which adds the
+  column. D5 adds `levels.` settings for ports and F3 for UPSes, each with a line
+  in `INHERITED`. Levels have no recovery level yet: B6. The levels of ping,
+  website and other checks stay on the check itself.

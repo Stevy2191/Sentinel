@@ -1,8 +1,9 @@
 export type Source =
+  | { kind: 'check' }
   | { kind: 'host' }
   | { kind: 'rule'; rule_id: number }
   | { kind: 'folder'; folder_id: number; folder_name: string }
-  | { kind: 'profile'; profile_id: number }
+  | { kind: 'profile'; profile: string }
   | { kind: 'global' }
 
 export interface EffectiveSetting {
@@ -22,6 +23,8 @@ export interface RuleSetExplain {
 /** Where a setting's value comes from, in words. */
 export function sourceText(source: Source, sets: RuleSetExplain[] = []): string {
   switch (source.kind) {
+    case 'check':
+      return 'Set on this service'
     case 'host':
       return 'Set on this host'
     case 'rule': {
@@ -32,7 +35,7 @@ export function sourceText(source: Source, sets: RuleSetExplain[] = []): string 
     case 'folder':
       return `Folder ${source.folder_name}`
     case 'profile':
-      return 'Its device profile'
+      return `Device profile ${source.profile}`
     case 'global':
       return 'Default for everything'
   }

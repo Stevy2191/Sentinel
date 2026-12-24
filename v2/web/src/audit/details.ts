@@ -73,6 +73,8 @@ const NAMES: Record<string, string> = {
   expression: 'problem when',
   expires_at: 'ends',
   host_name: 'host name',
+  check_name: 'check name',
+  check_types: 'types of check',
   object_id: 'object ID',
   conditions: 'applies to',
 }
@@ -415,7 +417,8 @@ export function lines(e: AuditEntry): string[] {
   if (e.action === 'user_access.create') return changed.map((c) => (c.name === 'where' ? sentence(c.after) : c.after))
   if (e.action === 'rule.create' || e.action === 'rule.delete') {
     const say = (name: string) => changed.filter((c) => c.name === name).map((c) => (verb === 'create' ? c.after : c.before))
-    return [...say('settings'), ...say('applies to').map((t) => `On ${t}`)]
+    const only = (name: string, words: string) => say(name).filter((t) => t !== 'nothing').map((t) => `${words} ${t}`)
+    return [...say('settings'), ...only('applies to', 'On'), ...only('host name', 'Hosts named'), ...only('check name', 'Checks named'), ...only('types of check', 'Checks of the type')]
   }
   if (verb === 'create' || verb === 'delete') return []
   if (e.target_type === 'rule_set') return ['New order']

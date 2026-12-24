@@ -27,6 +27,9 @@ A setting comes from the first of these that has it:
 
 **host > rule > folder (nearest first) > device profile > global default**
 
+A value of a device can also have levels on the service itself, and those
+come before all of these.
+
 Within a rule set, for each setting **the first matching rule that sets it
 wins**. A rule lower down can still give a setting the rules above it
 leave out.
@@ -45,9 +48,32 @@ off", "Expired"), what each rule gave it, and where every value came from.
 | **Host group** | Hosts in the [host group](host-groups.md) (offered once there is one) |
 | **Host name** (under Advanced) | Hosts whose name matches a pattern (a regular expression, any case), such as `^core-sw-` |
 
+| **Check name** (under Advanced) | Only these checks of the hosts, such as `^Storage /var` |
+| **Type of check** (under Advanced) | Only checks of these types, such as Website |
+
+The last two are there for intervals and for warning levels. A device that is
+read over SNMP is asked for everything at once, as often as its **SNMP answers**
+check says.
+
 As with host groups, conditions on the same thing are alternatives (folder
 HQ *or* folder Annex), and different things must all match (folder HQ
 *and* tag Role core). A rule with no conditions matches every host.
+
+## Warning levels of devices
+
+**Processor, memory, storage and sensors** says from when on a value that is
+read over SNMP is a problem. Sentinel comes with levels that suit most
+devices, so there is nothing to do until one is too loud or too quiet.
+
+- **Warning at** and **Critical at** count from that value on. Temperature and
+  humidity can also be too low.
+- **Only after (minutes)** waits: a processor that is busy for a moment is no
+  problem.
+- **Never a problem** keeps measuring and tells nobody. Use it for a disk that
+  is always full, with its name under **Check name matches**.
+
+To change one check only, open the service and choose **Edit**. Its page shows
+the levels it is judged by and where they come from.
 
 ## Turning rules off and expiring them
 
@@ -63,14 +89,14 @@ Both are under **Advanced** when you edit a rule.
 | Rule set | Settings |
 | --- | --- |
 | Intervals and attempts | Check every, check again after, tries before it is a problem |
+| Processor, memory, storage and sensors | From when on a value of a device is a problem |
 | Agent reporting | Agent reports every |
 | Time zone | Time zone |
 | Device web page | The link to a device's own web page (see [Folders and sites](folders-and-sites.md#device-web-page)) |
 | Runbook | The article problems link to (see [Your own articles](your-own-articles.md)) |
 | SNMP | [Credentials](credentials.md) to try, and the port |
 
-Threshold rule sets (interfaces, CPU and memory, file systems and more)
-arrive with the checks they belong to.
+Levels for ports and for UPSes arrive with the checks they belong to.
 
 ## Who can change rules
 

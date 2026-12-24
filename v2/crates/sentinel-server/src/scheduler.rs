@@ -41,8 +41,9 @@ use tokio::time::Instant;
 use utoipa::ToSchema;
 
 use crate::credentials::Places;
+use crate::devices;
 use crate::ingest::{CheckResult, Ingest, Measured, Verdict};
-use crate::rules::Evaluator;
+use crate::rules::{self, Evaluator};
 use crate::settings::{SettingDef, Settings};
 
 /// Which check: a host's own check or a service.
@@ -220,6 +221,9 @@ pub struct DeviceCheck {
     pub name: String,
     /// What of the device it is about.
     pub params: Value,
+    /// From when on it is a problem, if that is set on the check, its host
+    /// or a folder, or by a rule. If not, the device's profile says.
+    pub levels: Option<sentinel_profiles::format::Limits>,
 }
 
 /// What one poll of a device came back with.
@@ -643,20 +647,19 @@ pub fn specs(
     eval: &Evaluator,
     places: &Places,
 ) -> Vec<CheckSpec> {
-    let int = |host: i64, key: &str, default: u32| {
-        eval.value(host, key)
+    let of = |host: i64, check: Option<rules::Check<'_>>, key: &str, default: u32| {
+        eval.value_of(host, check, key)
             .and_then(|v| v.as_u64())
             .and_then(|v| u32::try_from(v).ok())
             .unwrap_or(default)
     };
-    let timing = |host: i64, kind: ProbeKind| {
+    let timing = |host: i64, kind: ProbeKind, check: Option<rules::Check<'_>>| {
+        let int = |key: &str, default: u32| of(host, check, key, default);
         let (min_interval, min_retry) = kind.min_timing();
         (
-            int(host, "check.interval_seconds", 60).max(min_interval),
-            int(host, "check.retry_interval_seconds", 60).max(min_retry),
-            u8::try_from(int(host, "check.max_attempts", 3))
-                .unwrap_or(3)
-                .max(1),
+            int("check.interval_seconds", 60).max(min_interval),
+            int("check.retry_interval_seconds", 60).max(min_retry),
+            u8::try_from(int("check.max_attempts", 3)).unwrap_or(3).max(1),
         )
     };
     let mut out = Vec::with_capacity(hosts.len() + services.len());
@@ -664,7 +667,7 @@ pub fn specs(
         let Some(kind) = ProbeKind::parse(&h.check_mode) else {
             continue; // agent heartbeat (stale sweep) or none
         };
-        let (interval, retry_interval, max_attempts) = timing(h.host_id, kind);
+        let (interval, retry_interval, max_attempts) = timing(h.host_id, kind, None);
         let params = match h.check_port {
             Some(port) => serde_json::json!({ "port": port }),
             None => serde_json::json!({}),
@@ -691,20 +694,33 @@ pub fn specs(
         };
         if kind == ProbeKind::Snmp {
             let device = devices.entry(s.host_id).or_insert((s.target, Vec::new()));
+            let check = rules::Check {
+                name: &s.name,
+                kind: &s.kind,
+            };
+            let levels = devices::levels(eval, s.host_id, check, &s.params);
             device.1.push(DeviceCheck {
                 name: s.name,
                 params: s.params,
+                levels,
             });
             continue;
         }
-        let (interval, retry_interval, max_attempts) = timing(s.host_id, kind);
+        let (interval, retry_interval, max_attempts) = timing(
+            s.host_id,
+            kind,
+            Some(rules::Check {
+                name: &s.name,
+                kind: &s.kind,
+            }),
+        );
         let mut params = s.params;
         // A date begins at midnight where the host is.
         if kind == ProbeKind::Date
             && let Some(p) = params.as_object_mut()
-            && let Some(zone) = eval.value(s.host_id, "general.time_zone")
+            && let Some(zone) = eval.value(s.host_id, "time_zone")
         {
-            p.insert("time_zone".to_owned(), zone.clone());
+            p.insert("time_zone".to_owned(), zone);
         }
         out.push(CheckSpec {
             id: CheckId::Service(s.id),
@@ -721,7 +737,7 @@ pub fn specs(
         });
     }
     for (host_id, (target, checks)) in devices {
-        let (interval, retry_interval, max_attempts) = timing(host_id, ProbeKind::Snmp);
+        let (interval, retry_interval, max_attempts) = timing(host_id, ProbeKind::Snmp, Some(devices::ASKED));
         out.push(CheckSpec {
             id: CheckId::Device(host_id),
             host_id,
@@ -734,7 +750,7 @@ pub fn specs(
             retry_interval,
             max_attempts,
             device: Some(Arc::new(DeviceSpec {
-                port: u16::try_from(int(host_id, "snmp.port", 161)).unwrap_or(161),
+                port: u16::try_from(of(host_id, None, "snmp.port", 161)).unwrap_or(161),
                 credentials: places.usable(eval, host_id),
                 checks,
             })),

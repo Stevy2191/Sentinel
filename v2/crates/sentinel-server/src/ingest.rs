@@ -36,8 +36,9 @@ use sqlx::PgConnection;
 use tokio::sync::{mpsc, oneshot};
 use utoipa::ToSchema;
 
+use crate::devices;
 use crate::parents;
-use crate::rules::Evaluator;
+use crate::rules::{Check, Evaluator};
 use crate::scheduler::ProbeKind;
 
 /// What a check found.
@@ -306,6 +307,16 @@ pub enum Skipped {
     Mismatch,
 }
 
+/// The check whose timing one has: a device is asked for all of its checks
+/// at once.
+fn timed_as<'a>(service: &'a str, kind: &'a str) -> Check<'a> {
+    if kind == devices::ASKED.kind {
+        devices::ASKED
+    } else {
+        Check { name: service, kind }
+    }
+}
+
 impl Judge {
     async fn evaluator(&mut self, conn: &mut PgConnection) -> Result<Arc<Evaluator>, StoreError> {
         let ttl = self.ttl.unwrap_or(Duration::from_secs(5));
@@ -319,11 +330,24 @@ impl Judge {
         }
     }
 
-    /// The engine settings for a host, from its inherited settings.
-    async fn config(&mut self, conn: &mut PgConnection, host_id: i64) -> Result<Config, StoreError> {
+    /// The engine settings for a host or one of its checks, from its
+    /// inherited settings. `kind`: the check's, when it is known already.
+    async fn config(
+        &mut self,
+        conn: &mut PgConnection,
+        host_id: i64,
+        service: &str,
+        kind: Option<&str>,
+    ) -> Result<Config, StoreError> {
         let eval = self.evaluator(conn).await?;
+        let kind = match kind {
+            // Only then the kind matters.
+            None if !service.is_empty() && eval.by_check() => services::kind(conn, host_id, service).await?,
+            kind => kind.map(str::to_owned),
+        };
+        let check = kind.as_deref().map(|kind| timed_as(service, kind));
         let int = |key: &str, default: u32| {
-            eval.value(host_id, key)
+            eval.value_of(host_id, check, key)
                 .and_then(|v| v.as_u64())
                 .and_then(|v| u32::try_from(v).ok())
                 .unwrap_or(default)
@@ -400,7 +424,7 @@ impl Judge {
         if r.service.is_empty() && host.check_mode == "none" {
             return Ok(Err(Skipped::NoHostCheck));
         }
-        let mut cfg = self.config(&mut *tx, r.host_id).await?;
+        let mut cfg = self.config(&mut *tx, r.host_id, &r.service, None).await?;
         if r.passive {
             cfg.max_attempts = 1;
         }
@@ -441,9 +465,7 @@ impl Judge {
         let limit =
             |interval: u32| i64::from(interval) * i64::from(Config::default().stale_after_intervals.max(1));
         let shortest = eval
-            .hosts()
-            .filter_map(|h| eval.value(h, "check.interval_seconds")?.as_u64())
-            .min()
+            .shortest_interval()
             .and_then(|n| u32::try_from(n).ok())
             .unwrap_or(1);
         let rows = services::quiet(&mut conn, now - limit(shortest)).await?;
@@ -462,8 +484,9 @@ impl Judge {
             // Most have a longer interval than the shortest one: no need to
             // look closer.
             if q.kind.as_deref() != Some("push") {
+                let check = q.kind.as_deref().map(|kind| timed_as(&service, kind));
                 let every = eval
-                    .value(host_id, "check.interval_seconds")
+                    .value_of(host_id, check, "check.interval_seconds")
                     .and_then(|v| v.as_u64())
                     .and_then(|n| u32::try_from(n).ok())
                     .unwrap_or(1);
@@ -489,7 +512,9 @@ impl Judge {
             }
             let cfg = Config {
                 max_attempts: 1,
-                ..self.config(&mut tx, host_id).await?
+                ..self
+                    .config(&mut tx, host_id, &service, svc.map(|s| s.kind.as_str()))
+                    .await?
             };
             let Some(stored) = problems::status(&mut tx, host_id, &service).await? else {
                 continue;
