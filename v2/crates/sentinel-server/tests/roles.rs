@@ -921,7 +921,7 @@ async fn settings_are_changed_together_and_secrets_stay_secret() -> Result<()> {
     let me = noc.send("GET", "/api/v2/auth/me", None).await?;
     assert_eq!(
         me.body["server"],
-        json!({"name": "HQ monitor", "theme": "light", "fun": true})
+        json!({"name": "HQ monitor", "theme": "light", "fun": true, "eye": true})
     );
 
     // The saved password is not sent to another server, or in the clear.

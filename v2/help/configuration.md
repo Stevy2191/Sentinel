@@ -68,7 +68,7 @@ over the variable.)
 Some have no variable:
 
 - `look.theme` (`dark`, `light` or `system`), `look.fun` (jokes) and
-  `look.eye` (the living eye on the sign-in page), under **Look** in [Settings](settings.md).
+  `look.eye` (the living eye), under **Look** in [Settings](settings.md).
 - `microsoft.enabled`, `microsoft.tenant_id`, `microsoft.client_id`,
   `microsoft.client_secret` (stored encrypted) and
   `microsoft.always_second_step`, in **Admin > Authentication**. See

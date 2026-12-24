@@ -110,10 +110,10 @@ Never run npm as root. Simulator for SNMP work: `deploy/snmpsim` (`SNMPSIM_VERSI
 - Component files export components only; hooks and helpers go in `.ts` files.
 - Status is never color alone: icon or word as well.
 - Logo: the "watchtower eye", a flaming eye with a small network in its pupil,
-  between two flared spires. `web/public/logo.svg` is the simple version (32 px
-  and under, browser tab), `web/public/logo-large.webp` the detailed one; the
+  between two flared spires. `web/public/logo.svg` is the simple version (browser
+  tab, 32 px and under), `web/public/logo-large.webp` the detailed one; the
   master is `docs/assets/sentinel-logo.svg`. Keep it our own drawing: no film art.
-  The sign-in page's moving eye is made from the master too (`web/scripts/watching-eye.mjs`).
+  The moving eyes of the sign-in page and the sidebar are made from the master too (`web/scripts/watching-eye.mjs`).
   No `<use>` in the SVGs: dashboards such as Homarr strip it.
 
 ## Phases (short)

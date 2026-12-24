@@ -45,6 +45,8 @@ export interface ServerLook {
   name: string
   theme: 'dark' | 'light' | 'system'
   fun: boolean
+  /** The eye in the logo moves. */
+  eye: boolean
 }
 
 /** What the user picked for themselves; null is the default. */

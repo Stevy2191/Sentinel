@@ -794,6 +794,7 @@ pub async fn me(State(state): State<AppState>, session: SignedIn) -> Result<Json
             name: setting(&state, "general.server_name").await?,
             theme: setting(&state, "look.theme").await?,
             fun: setting(&state, "look.fun").await?,
+            eye: setting(&state, "look.eye").await?,
         },
     }))
 }
@@ -855,6 +856,8 @@ pub struct ServerLook {
     pub theme: String,
     /// Jokes, for people who did not choose.
     pub fun: bool,
+    /// The eye in the logo moves (`look.eye`).
+    pub eye: bool,
 }
 
 pub(super) async fn setting<T: serde::de::DeserializeOwned>(

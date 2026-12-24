@@ -23,7 +23,7 @@ const SERVER_SETTINGS: Record<string, string> = {
   'general.external_url': 'Web address',
   'look.theme': 'Theme',
   'look.fun': 'Jokes',
-  'look.eye': 'Living eye on the sign-in page',
+  'look.eye': 'Living eye',
   'smtp.host': 'Mail server',
   'smtp.port': 'Mail port',
   'smtp.security': 'Mail encryption',
