@@ -306,6 +306,7 @@ const NO_RETENTION: &[(&str, &str)] = &[
     ("table_reads", "one row per VLAN of a device"),
     ("links", "as many as there are cables; gone after 7 days unseen"),
     ("links_changed", "one row"),
+    ("station_names", "one row per address"),
     ("sentinel_place", "one row"),
     ("parent_proposals", "a few rows per host"),
     ("parents_declined", "a few rows per host"),

@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT host(a.address) AS \"a!\" FROM (SELECT DISTINCT address FROM arp_stays WHERE until IS NULL) AS a\n           LEFT JOIN station_names n ON n.address = a.address\n           WHERE (a.address <<= '10.0.0.0/8' OR a.address <<= '172.16.0.0/12' OR a.address <<= '192.168.0.0/16'\n                  OR a.address <<= 'fc00::/7')\n             AND (n.asked_at IS NULL OR n.asked_at < to_timestamp($1::BIGINT) - INTERVAL '1 day')\n           ORDER BY n.asked_at NULLS FIRST, a.address LIMIT $2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "a!",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "a4188ca9fd8bd15cd27f7d1e29fddbf6204771676afa9e4553cc6aa53b3e0c45"
+}

@@ -13,6 +13,7 @@ pub mod audit;
 pub mod auth;
 pub mod changes;
 pub mod circuits;
+pub mod connected;
 pub mod credentials;
 pub mod custom_fields;
 pub mod device_profiles;
@@ -303,6 +304,7 @@ pub struct AppState {
         ports::months,
         ports::set_role,
         ports::neighbors,
+        connected::connected,
         ports::values,
         webhooks::list,
         webhooks::read,
@@ -611,6 +613,9 @@ pub struct AppState {
         ports::RoleRequest,
         ports::PortRef,
         ports::NeighborView,
+        connected::Connected,
+        connected::Station,
+        connected::StationAddress,
         ports::Bundle,
         ports::BundlePort,
         ports::Neighbors,

@@ -4,6 +4,7 @@
 use std::time::Duration;
 
 use anyhow::Result;
+use sentinel_server::api::connected;
 use sentinel_server::devices::ports;
 use sentinel_server::devices::tables::{self, Ask};
 use sentinel_simdevice::{Access, Cell, Device, Serving, Value, serve};
@@ -538,6 +539,106 @@ async fn sentinel_finds_where_it_is() -> Result<()> {
     let mut conn = db.store.pool().acquire().await?;
     sentinel_store::found_parents::set_place(&mut conn, core, "person").await?;
     assert_eq!(find().await?, Some((core, "person".to_owned())));
+    drop(conn);
+    Ok(db.drop_db().await?)
+}
+
+/// Port, last number of the station, how, through what, and its first
+/// address with its names.
+async fn on(db: &TestDb, host: i64, at: i64) -> Result<Vec<String>> {
+    let mut conn = db.store.pool().acquire().await?;
+    let all = connected::stations(&mut conn, host, at, &|_| true).await?;
+    Ok(all
+        .iter()
+        .map(|s| {
+            let a = s.addresses.first();
+            let words = [
+                s.port.as_ref().map_or("?", |p| p.name.as_str()),
+                s.mac.get(15..).unwrap_or(""),
+                s.how.as_str(),
+                s.via.as_deref().unwrap_or(""),
+                s.host.as_ref().map_or("", |h| h.name.as_str()),
+                a.map_or("", |a| a.address.as_str()),
+                a.and_then(|a| a.dns.as_deref().or(a.netbios.as_deref()))
+                    .unwrap_or(""),
+            ];
+            let words: Vec<&str> = words.into_iter().filter(|w| !w.is_empty()).collect();
+            words.join(" ")
+        })
+        .collect())
+}
+
+#[tokio::test]
+async fn what_is_connected_to_a_device() -> Result<()> {
+    let Some(db) = TestDb::migrated().await? else {
+        return Ok(());
+    };
+    let core = host(&db, "core-sw-01", "10.20.0.1").await?;
+    let sw = host(&db, "sw-01", "10.20.0.2").await?;
+    let far = host(&db, "sw-far", "10.20.0.3").await?;
+    let (c, s) = (with_ports(&db, core, 4).await?, with_ports(&db, sw, 4).await?);
+    let mac = |n: u8| format!("02:00:00:00:00:{n:02x}");
+    // 0/1 of the core leads to sw-01, 0/2 to a switch that cannot be read,
+    // and an access point is on 0/3 of sw-01.
+    hears(&db, core, &[(c[0], sw, Some(s[3])), (c[1], far, None)], T0).await?;
+    let ap = Heard {
+        interface_id: Some(s[2]),
+        protocol: "lldp".to_owned(),
+        key: "ap".to_owned(),
+        name: "ap-lobby".to_owned(),
+        kind: "access_point".to_owned(),
+        ..Heard::default()
+    };
+    let up = Heard {
+        interface_id: Some(s[3]),
+        protocol: "lldp".to_owned(),
+        key: "core".to_owned(),
+        kind: "switch".to_owned(),
+        peer_id: Some(core),
+        ..Heard::default()
+    };
+    let mut tx = db.store.pool().begin().await?;
+    neighbors::sync(&mut tx, sw, &[ap, up], true, T0).await?;
+    let arp: Vec<HasAddress> = [(1, 1), (7, 7)]
+        .iter()
+        .map(|(n, a)| {
+            Ok::<_, anyhow::Error>(HasAddress {
+                interface_id: Some(c[3]),
+                address: format!("10.20.5.{a}").parse()?,
+                mac: mac(*n),
+            })
+        })
+        .collect::<Result<_>>()?;
+    stations::sync_arp(&mut tx, core, &arp, true, T0).await?;
+    sentinel_store::connected::named(&mut tx, "10.20.5.1", Some("pc-0042.example.org"), None, T0).await?;
+    sentinel_store::connected::named(&mut tx, "10.20.5.7", None, Some("NAS"), T0).await?;
+    tx.commit().await?;
+    has(&db, core, &[(c[0], mac(1)), (c[0], mac(2)), (c[1], mac(3))], T0).await?;
+    has(&db, sw, &[(s[0], mac(1)), (s[2], mac(2)), (s[3], mac(3))], T0).await?;
+    links(&db, T0).await?;
+
+    assert_eq!(
+        on(&db, sw, T0 + 60).await?,
+        [
+            "0/1 01 port 10.20.5.1 pc-0042.example.org",
+            "0/3 02 access_point ap-lobby"
+        ]
+    );
+    // What is closer to sw-01 is not on the list of the core.
+    assert_eq!(
+        on(&db, core, T0 + 60).await?,
+        ["0/2 03 switch sw-far", "0/4 07 arp 10.20.5.7 NAS"]
+    );
+    // Not seen for a day: not there.
+    assert_eq!(on(&db, far, T0).await?, Vec::<String>::new());
+    let mut conn = db.store.pool().acquire().await?;
+    let none = connected::stations(&mut conn, core, T0 + 60, &|_| false).await?;
+    assert_eq!(none[0].via, None, "the name of a host that may not be seen");
+    // Names are asked for once a day.
+    let ask = sentinel_store::connected::nameless(&mut conn, T0 + 60, 10).await?;
+    assert_eq!(ask, Vec::<String>::new());
+    let ask = sentinel_store::connected::nameless(&mut conn, T0 + 90_000, 10).await?;
+    assert_eq!(ask, ["10.20.5.1", "10.20.5.7"]);
     drop(conn);
     Ok(db.drop_db().await?)
 }

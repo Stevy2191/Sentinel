@@ -135,3 +135,28 @@ parents nobody typed in.
 | `GET /parents/found` | `{place_known, items}`: what waits, by parent |
 | `POST /parents/found/accept`, `/decline` | `{"items": [{"host_id": 7, "parent_id": 3}]}`; what no longer waits is left out |
 | `GET`, `PUT /system/place` | `{"host_id": 3}`, or `null` to let Sentinel look |
+
+## What is connected to a device (B3)
+
+`GET /hosts/{id}/connected` (`api::connected`) works it out when asked; nothing is
+stored but names. `connections::place` holds the rules, without a database.
+
+A station is in the MAC tables of all switches on its way. It is shown on the one it
+is closest to:
+
+| `how` | Means |
+| --- | --- |
+| `port` | On this port |
+| `access_point` | Through the access point on this port |
+| `switch` | Somewhere behind the switch on this port, which Sentinel cannot read. `via` says which one, if it is known; with more than 8 stations and nobody who says what it is, there must be one |
+| `arp` | Only the ARP table of this device has it, and no switch |
+
+Of several ports of the same kind it is the one with the fewest stations of the last
+day. Where it was more than 15 minutes before it was seen last does not count.
+
+- **Makers** come from the IEEE's list (`assets/oui.tsv.gz`, the same as in
+  Sentinel 1). An address the device made up itself has none (`made_up`), as phones do.
+- **Names** (`connections::station_names`, table `station_names`): the name in DNS, or
+  else what the device calls itself over NetBIOS. Only private addresses are asked for,
+  once a day each, eight at a time and at most 100 a minute. NetBIOS is one packet to
+  UDP 137; a firewall between Sentinel and a network may note it.

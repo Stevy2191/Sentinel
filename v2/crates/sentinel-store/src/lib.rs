@@ -15,6 +15,7 @@ pub mod backups;
 pub mod circuits;
 pub mod comments;
 pub mod config_versions;
+pub mod connected;
 pub mod credentials;
 pub mod custom_fields;
 pub mod device_offers;

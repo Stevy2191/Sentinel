@@ -1,0 +1,36 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT interface_id, count(DISTINCT mac) AS \"n!\" FROM mac_stays\n           WHERE interface_id = ANY($1)\n             AND coalesce(until, to_timestamp($2::BIGINT)) > to_timestamp($2::BIGINT) - INTERVAL '1 day'\n           GROUP BY interface_id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "interface_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "mac_stays",
+            "name": "interface_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "n!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8Array",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      null
+    ]
+  },
+  "hash": "7d569a81d25befe962ad68a3d903445115776074e6dc64c2334a41760d7eb4bf"
+}
