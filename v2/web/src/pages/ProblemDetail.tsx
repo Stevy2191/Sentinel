@@ -25,9 +25,11 @@ import { OtherProblems } from '../problems/OtherProblems'
 import { fullTitle, graphHours, type Problem, type ProblemAction } from '../problems/problems'
 import { Symptoms } from '../problems/Symptoms'
 import { Timeline } from '../problems/Timeline'
-import { kindDef, paramText } from '../service/kinds'
+import { isMeasured, kindDef, paramText } from '../service/kinds'
 import { useService, type Service } from '../service/service'
 import { CheckGraphs } from '../service/ServiceGraphs'
+import { UsualCard } from '../service/UsualCard'
+import { GroupCard } from '../sites/GroupCard'
 import { SeverityBadge } from '../status/SeverityBadge'
 import { ticketText, useTicketState } from '../tickets/desk'
 import { Lasted } from '../time/Lasted'
@@ -107,13 +109,15 @@ function Detail({ problem: p, title }: { problem: Problem; title: string }) {
         </div>
       )}
       <div className="grid items-start gap-5 lg:grid-cols-3">
-        <div className="min-w-0 lg:col-span-2">
+        <div className="grid min-w-0 gap-5 lg:col-span-2">
           <WhatHappened problem={p} host={host} service={service} />
+          {p.service_id !== null && service?.kind === 'group' && <GroupCard id={Number(service.params.group)} />}
+          {p.service_id !== null && service && <UsualCard service={service} />}
         </div>
         <Status problem={p} />
       </div>
       {host && services && <QuickActions host={host} services={services} />}
-      {hours !== null && p.service_id !== null && service && service.kind !== 'self' && <CheckGraphs of={`services/${service.id}`} service={service} start={hours} trouble={trouble} />}
+      {hours !== null && p.service_id !== null && service && isMeasured(service) && <CheckGraphs of={`services/${service.id}`} service={service} start={hours} trouble={trouble} />}
       {hours !== null && p.service === '' && host && !['none', 'self'].includes(host.check_mode) && <CheckGraphs of={`hosts/${host.id}`} start={hours} trouble={trouble} />}
       <div className="grid items-start gap-5 lg:grid-cols-2">
         <Timeline problem={p.id} comment={mayAct ? comment : undefined} />

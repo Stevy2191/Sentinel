@@ -72,6 +72,8 @@ test('the eye reacts to signing in', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'no-preference' })
   await page.route('**/api/v2/auth/sign-in', (r) => r.fulfill({ status: 401, json: { error: { code: 'unauthorized', message: 'Wrong username or password.' } } }))
   await page.goto('/login')
+  // It only sees what happens once it is awake.
+  await expect(eye(page)).toHaveAttribute('data-alive', 'true')
   const mood = (name: string) => expect(eye(page)).toHaveAttribute('data-mood', name)
   const password = page.getByLabel('Password', { exact: true })
 

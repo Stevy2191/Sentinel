@@ -1,4 +1,8 @@
+import { useQuery } from '@tanstack/react-query'
+import { api } from '../api/client'
+import { LIVE } from '../live/live'
 import { SERVICE_STATES, type StateLook } from '../status/states'
+import { count } from '../system/health'
 
 /** `GET /surveillance`. */
 export interface Surveillance {
@@ -49,3 +53,10 @@ export function hostsOf(c: Cell, site: number | null = null): string {
   if (c.tag !== null) q.set('tag', String(c.tag))
   return `/hosts?${q}`
 }
+
+/** The same in words. */
+export const inWords = (c: Cell) => `${c.name ?? 'Other'}: ${c.bad > 0 ? `${c.bad} of ${count(c.hosts, 'host')} need a look, the worst is ${look(c.state).name.toLowerCase()}` : `${count(c.hosts, 'host')}, ${look(c.state).name.toLowerCase()}`}`
+
+/** `every`: ask that often even when nothing changes. */
+export const useSurveillance = (every: number | false = false) =>
+  useQuery({ queryKey: ['surveillance'], queryFn: ({ signal }) => api<Surveillance>('GET', '/surveillance', undefined, signal), meta: LIVE, refetchInterval: every })

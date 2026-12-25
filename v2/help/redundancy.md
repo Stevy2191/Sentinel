@@ -16,11 +16,20 @@ that there is nothing left to fall back on.
 Each is a **primary** or a **backup**. Two lines that are used at the same time
 are both primary.
 
+## Make a group
+
+1. Open **Visualize > Sites** and click the site.
+2. On the **Redundancy** card, choose **+ Group** and give it a name.
+3. Under **Add**, pick a circuit, and it is in the group. If you pick a device, also choose
+   a port or leave **The whole device**, then choose **Add**.
+4. Set each to **Primary** or **Backup**.
+5. Choose how bad each state is, and the site that is cut off when all are down.
+
 ## How a group can be
 
 | State | What it means | Usual severity |
 |---|---|---|
-| OK | Everything is up | |
+| All up | Everything is up | |
 | One is down | One is lost, but a primary still works | Warning |
 | On backup | No primary works, a backup does | Warning |
 | All down | Nothing works | High or Disaster |
@@ -61,10 +70,16 @@ These checks are offered when a device has them; you find them under **Watch mor
 on the page of the host. What a check sees first is how it should be. Anything else
 is a **Warning**, "Traffic is on a backup path", and ends when it is back.
 
+Did you change it on purpose, such as a new provider? Open the check or its problem and
+choose **This is how it should be**. The next check writes down what it sees then.
+
 If a group has the port with the default route, the group says it too: "Running on the
 backup, though Fiber is up."
 
 ## Where you find it
+
+The page of a site shows how each group is and what is in use. The page of a problem
+also shows how each part is.
 
 Each group has its own check, on the device of its first primary. It has the
 history, the problems and the alerts, and you can use it in rules and downtimes as
@@ -72,5 +87,5 @@ any other. You change or delete it only through its group.
 
 You need the **Edit inventory** permission to change groups.
 
-See also [One outage, one alert](one-outage-one-alert.md) and
+See also [Sites](sites.md), [One outage, one alert](one-outage-one-alert.md) and
 [Folders and sites](folders-and-sites.md).

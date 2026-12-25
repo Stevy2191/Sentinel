@@ -70,7 +70,7 @@ fn and(names: &[&str]) -> String {
 
 /// Nothing that matters is down, but the traffic goes over a backup: the
 /// default route goes out there, and not of a primary that is up.
-fn over_backup(members: &[Member]) -> Option<String> {
+pub fn over_backup(members: &[Member]) -> Option<String> {
     let up = |backup: bool, way_out: bool| -> Vec<&str> {
         let is = |m: &&Member| {
             member_state(m) == "up" && (m.used_for == "backup") == backup && m.way_out == way_out

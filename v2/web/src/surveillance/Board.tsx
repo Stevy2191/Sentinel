@@ -9,7 +9,8 @@ import { count } from '../system/health'
 import { Lasted } from '../time/Lasted'
 import { Time } from '../time/Time'
 import { cx } from '../ui'
-import { byNeed, cellCount, hostsOf, look, worst, type Cell, type Site, type Surveillance } from './surveillance'
+import { CellChip } from './CellChip'
+import { byNeed, hostsOf, inWords, look, worst, type Cell, useSurveillance, type Site } from './surveillance'
 
 const BAR: Record<Tone, string> = { ok: 'bg-ok', warn: 'bg-warn', crit: 'bg-crit', unkn: 'bg-unkn', muted: 'bg-muted/50' }
 const EDGE: Record<Tone, string> = { ok: 'border-ok/50', warn: 'border-warn', crit: 'border-crit', unkn: 'border-unkn', muted: 'border-line' }
@@ -20,7 +21,7 @@ const WALL = 60_000
 
 /** Every site, the servers and what is wrong. It fills its place. */
 export function Board({ wall }: { wall?: boolean }) {
-  const board = useQuery({ queryKey: ['surveillance'], queryFn: ({ signal }) => api<Surveillance>('GET', '/surveillance', undefined, signal), meta: LIVE, refetchInterval: wall ? WALL : false })
+  const board = useSurveillance(wall ? WALL : false)
   const sites = board.data && byNeed(board.data.sites)
   return (
     <div className="grid min-h-0 flex-1 gap-5 lg:grid-cols-2">
@@ -56,17 +57,6 @@ function SiteRow({ site }: { site: Site }) {
         )}
       </span>
     </li>
-  )
-}
-
-const inWords = (c: Cell) => `${c.name ?? 'Other'}: ${c.bad > 0 ? `${c.bad} of ${count(c.hosts, 'host')} need a look, the worst is ${look(c.state).name.toLowerCase()}` : `${count(c.hosts, 'host')}, ${look(c.state).name.toLowerCase()}`}`
-
-function CellChip({ cell: c, site }: { cell: Cell; site: number | null }) {
-  const { icon, tone } = look(c.state)
-  return (
-    <Link to={hostsOf(c, site)} aria-label={inWords(c)} title={inWords(c)} className={cx('whitespace-nowrap rounded-full px-3 py-1 text-sm font-medium tabular-nums hover:brightness-125', TONES[tone])}>
-      <span aria-hidden>{icon}</span> {c.name ?? 'Other'} {cellCount(c)}
-    </Link>
   )
 }
 

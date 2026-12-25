@@ -245,7 +245,7 @@ article, loading, empty and error states, and a browser test.
 | H8 | Graphs: the Graphs tab with a default layout from the profile; zoom by dragging, compare with the period before, problems and downtime as bands, export PNG and CSV; graph builder for any values across hosts, saved | Graph builder to be drawn | D1 | done (the layout comes from what is measured, not from the profile) |
 | H9 | Device profiles (advanced): list, test on a host, clone, edit (Should), import with preview, export | Device profiles | C6 | done |
 | H10 | Custom SNMP checks, and the full tree under Advanced with the SNMP tool | Custom SNMP checks, Browse tree | G2, G4 | todo |
-| H11 | Sites: circuits, redundancy groups and "on backup" on the site; problem detail for a failover | Site detail, Firewall failover | F3 | todo |
+| H11 | Sites: circuits, redundancy groups and "on backup" on the site; problem detail for a failover | Site detail, Firewall failover | F3 | done |
 | H12 | On-call page, with rotations off: groups, day and night, claim and escalate, who's on what, "Who watches Sentinel?" (phase 2 built the outside heartbeat; the rest of the engine is I5) | On-call | I5 | done |
 
 ### I. Smaller features

@@ -353,6 +353,7 @@ pub struct AppState {
         circuits::remove,
         redundancy::list,
         redundancy::create,
+        redundancy::read,
         redundancy::update,
         redundancy::remove,
         snmp_checks::look,
