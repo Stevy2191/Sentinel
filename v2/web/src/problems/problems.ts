@@ -5,6 +5,7 @@ import { SEVERITIES } from '../host/triggers'
 import { listQuery, type ListState } from '../list/list-state'
 import { LIVE } from '../live/live'
 import type { PageOf, SiteRef } from '../status/types'
+import type { SortState } from '../ui'
 
 /** A problem, as `/problems` gives it. */
 export interface Problem {
@@ -70,6 +71,10 @@ export const PROBLEM_FILTERS = ['q', 'severity', 'folder_id', 'tag', 'state', 'a
 export const PROBLEM_SORTS = ['severity', 'opened', 'host', 'duration']
 export type ProblemFilter = (typeof PROBLEM_FILTERS)[number]
 
+/** History opens with the newest first. Otherwise the API's own order: open
+ * ones first, the worst on top. */
+export const usualSort = (f: Record<ProblemFilter, string>): SortState | null => (f.state === 'closed' ? { key: 'opened', dir: 'desc' } : null)
+
 /** The same with the host in it, for a page of its own. */
 export function fullTitle(p: Pick<Problem, 'service' | 'trigger'>, host: string): string {
   return p.trigger || p.service ? `${host}: ${problemTitle(p)}` : `${host} is down`
@@ -84,7 +89,7 @@ export const causes = (p: Pick<Problem, 'symptoms' | 'hosts_cut_off'>) => `root 
  * with `suppressed=yes` and `symptoms=yes`. */
 export function problemQuery(s: ListState<ProblemFilter>): string {
   const { state, acked, suppressed, symptoms, ...rest } = s.filters
-  const out = new URLSearchParams(listQuery({ ...s, filters: rest }))
+  const out = new URLSearchParams(listQuery({ ...s, filters: rest, sort: s.sort ?? usualSort(s.filters) }))
   if (state === 'recent') {
     out.set('state', 'all')
     out.set('hours', '24')
