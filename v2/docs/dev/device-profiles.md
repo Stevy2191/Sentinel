@@ -147,6 +147,16 @@ temperatures, fans and power supplies only as traps, so those wait for phase 7.
 
 Both are written from Fortinet's documentation and not read from a real one yet.
 
+## HP and Aruba
+
+`hp-switch` is for ArubaOS-Switch, which was ProVision on ProCurve switches: CPU,
+memory, temperature, and the health of fans and power supplies as the switch judges
+it. `aruba-cx` is for AOS-CX, which has other tables for the same. An empty place
+for a power supply is not offered.
+
+Written from HP's published MIBs and not read from a real one yet. HP switches with
+Comware (numbers below 1.3.6.1.4.1.25506) get `generic`.
+
 ## Changing the format
 
 `format` is 1. A new optional field keeps it. Anything an older Sentinel would

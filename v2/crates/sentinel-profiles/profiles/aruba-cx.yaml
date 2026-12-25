@@ -1,0 +1,105 @@
+format: 1
+id: aruba-cx
+name: Aruba CX switch
+about: Switches with AOS-CX, such as the 6000, 6300 and 8300.
+extends: generic
+match:
+  - object_id: 1.3.6.1.4.1.47196.4.1.1.1
+facts:
+  os:
+    - text: AOS-CX
+  version:
+    # "Aruba JL635A  GL.10.06.0110"
+    - description: '\b([A-Z]{2}\.\d+\.\d+\.\w+)'
+    - chassis: version
+  kind: network
+
+checks:
+  # One for each module, or for each switch of a stack.
+  processor:
+    name: "CPU {label}"
+    snmp:
+      value: 1.3.6.1.4.1.47196.4.1.1.3.22.1.0.1.1.3
+      average: null
+  memory:
+    recommend: watch
+    snmp:
+      value: 1.3.6.1.4.1.47196.4.1.1.3.22.1.0.1.1.4
+      of: null
+      label: null
+      only: null
+    thresholds:
+      high: { warning: 90, critical: 97 }
+      for_minutes: 15
+
+  temperature_state:
+    name: "Temperature state {label}"
+    metric: temperature_state
+    recommend: watch
+    snmp:
+      value: 1.3.6.1.4.1.47196.4.1.1.3.11.3.1.1.6
+      label: 1.3.6.1.4.1.47196.4.1.1.3.11.3.1.1.5
+      # The switch says it in words.
+      states:
+        normal: ok
+        min: ok
+        max: warning
+        warning: warning
+        low_critical: critical
+        critical: critical
+        emergency: critical
+        fault: critical
+        absent: skip
+        not_present: skip
+        not_applicable: skip
+        uninitialized: skip
+      words:
+        normal: Normal
+        min: Low
+        max: High
+        warning: Too warm
+        low_critical: Much too cold
+        critical: Much too hot
+        emergency: So hot that it shuts down
+        fault: The sensor does not work
+  temperature:
+    name: "Temperature {label}"
+    metric: temperature
+    unit: C
+    recommend: graph
+    snmp:
+      value: 1.3.6.1.4.1.47196.4.1.1.3.11.3.1.1.7
+      label: 1.3.6.1.4.1.47196.4.1.1.3.11.3.1.1.5
+      scale: 0.001
+  fans:
+    name: "Fan {label}"
+    metric: fan_state
+    recommend: watch
+    snmp:
+      value: 1.3.6.1.4.1.47196.4.1.1.3.11.5.1.1.10
+      label: 1.3.6.1.4.1.47196.4.1.1.3.11.5.1.1.4
+      states: { 1: unknown, 2: skip, 3: skip, 4: ok, 5: critical }
+      words: { 1: The switch does not know, 4: Works, 5: Failed }
+  power_supplies:
+    name: "Power supply {label}"
+    metric: power_supply_state
+    recommend: watch
+    snmp:
+      value: 1.3.6.1.4.1.47196.4.1.1.3.11.2.1.1.11
+      label: 1.3.6.1.4.1.47196.4.1.1.3.11.2.1.1.3
+      # 2 and 12: an empty place. 11: it is starting.
+      states:
+        { 1: ok, 2: skip, 3: critical, 4: critical, 5: critical, 6: critical, 7: warning, 8: unknown, 9: warning, 10: warning, 11: ok, 12: skip, 13: critical, 14: warning }
+      words:
+        1: Works
+        3: Gets no power
+        4: Gives no power
+        5: Its PoE part failed
+        6: Failed for good
+        7: Has an alert
+        8: The switch does not know
+        9: Does not fit this switch
+        10: Not as it should be
+        11: Starting
+        13: Its air goes the wrong way
+        14: Is not enough to go without the other one
