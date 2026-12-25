@@ -210,6 +210,8 @@ jobs:
       - run: npm ci --no-audit --no-fund
       - run: npx vite build --logLevel error
       - run: npx playwright install --with-deps chromium-headless-shell firefox
+      # As the packages and Docker do it: the network tools send real pings.
+      - run: sudo sysctl -w net.ipv4.ping_group_range="0 2147483647"
       - run: npx playwright test
       - name: What the page and the server said
         if: failure()
