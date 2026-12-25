@@ -33,7 +33,8 @@ test('what is on the ports of a switch, and what a port is for', async ({ page }
   await page.getByLabel('Role').selectOption('Phone')
   await expect(ports.locator('tbody tr:has(td)')).toHaveCount(1)
   await ports.getByText('0/4', { exact: true }).click()
-  const port = page.getByRole('dialog', { name: '0/4' })
+  await expect(page.getByRole('heading', { name: '0/4', level: 1 })).toBeVisible()
+  const port = page.getByRole('region', { name: 'Details' })
   await expect(port).toContainText('SEP001122334455')
   const role = port.getByLabel('Role')
   await expect(role.locator('option:checked')).toHaveText('Automatic: Phone')
@@ -45,7 +46,8 @@ test('what is on the ports of a switch, and what a port is for', async ({ page }
   // Someone wants to hear about this one too.
   await port.getByRole('button', { name: 'Turn on' }).click()
   await expect(port.getByRole('link', { name: 'Its check' })).toBeVisible()
-  await page.keyboard.press('Escape')
+  await expect(page.getByRole('table', { name: 'Thresholds' })).toBeVisible()
+  await page.goBack()
   await page.getByLabel('Role').selectOption('Any')
   await expect(ports.locator('tbody tr').filter({ hasText: 'SEP001122334455' })).toContainText('On')
 

@@ -1,4 +1,3 @@
-import { useState } from 'react'
 import { Link } from 'react-router'
 import { can, useMe } from '../auth/session'
 import { EmptyState } from '../feedback/EmptyState'
@@ -9,9 +8,8 @@ import type { Host } from '../host/host'
 import { Time } from '../time/Time'
 import { Button, Card, Table, buttonClass, cx, type Column } from '../ui'
 import { Chip } from '../ui/Chip'
-import { PortDialog } from './PortDialog'
 import { addLink, bundleSpeed, useNeighbors, whatIs, type Bundle, type Neighbor } from './neighbors'
-import { portState, usePorts } from './ports'
+import { portPath, portState, usePorts } from './ports'
 
 const LINK = 'text-left font-medium text-brand hover:underline'
 
@@ -20,12 +18,10 @@ export function NeighborsTab({ host }: { host: Host }) {
   const all = useNeighbors(host.id)
   const ports = usePorts(host.id).data
   const mayAdd = can(useMe(), 'inventory.edit')
-  const [open, setOpen] = useState<number | null>(null)
   if (!all.data && all.isError) return <ErrorState error={all.error} what="the neighbors" onRetry={() => void all.refetch()} />
   const bundles = all.data?.bundles.filter((b) => b.ports.length > 0) ?? []
   const rows = all.data?.neighbors ?? []
   const here = rows.filter((n) => !n.gone).length
-  const shown = ports?.find((p) => p.id === open)
   // Behind a port that is down it may still be there: nobody can hear it.
   const unheard = (n: Neighbor) => {
     const port = !n.gone && ports?.find((p) => p.id === n.port?.id)
@@ -38,9 +34,9 @@ export function NeighborsTab({ host }: { host: Host }) {
       header: 'Port',
       render: (n) =>
         n.port ? (
-          <button type="button" className={LINK} onClick={() => setOpen(n.port?.id ?? null)}>
+          <Link to={portPath(host.id, n.port.id)} className={LINK}>
             {n.port.name}
-          </button>
+          </Link>
         ) : (
           '—'
         ),
@@ -111,7 +107,7 @@ export function NeighborsTab({ host }: { host: Host }) {
   }
   return (
     <div className="flex h-[calc(100dvh-14.5rem)] min-h-[32rem] flex-col gap-4">
-      {bundles.length > 0 && <Bundles bundles={bundles} onOpen={setOpen} />}
+      {bundles.length > 0 && <Bundles bundles={bundles} host={host.id} />}
       <div className="min-h-0 flex-1">
         <Table
           label="Neighbors"
@@ -130,14 +126,13 @@ export function NeighborsTab({ host }: { host: Host }) {
           </Button>
         </div>
       )}
-      {shown && <PortDialog host={host.id} port={shown} onClose={() => setOpen(null)} />}
     </div>
   )
 }
 
 const toldBy = (n: Neighbor) => n.told_by.map((t) => t.toUpperCase()).join(', ')
 
-function Bundles({ bundles, onOpen }: { bundles: Bundle[]; onOpen: (port: number) => void }) {
+function Bundles({ bundles, host }: { bundles: Bundle[]; host: number }) {
   return (
     <Card tight title="Link bundles">
       <div className="max-h-48 overflow-auto">
@@ -163,9 +158,9 @@ function Bundles({ bundles, onOpen }: { bundles: Bundle[]; onOpen: (port: number
                     </Chip>
                   </td>
                   <td className="py-2 pr-4">
-                    <button type="button" className={LINK} onClick={() => onOpen(b.port.id)}>
+                    <Link to={portPath(host, b.port.id)} className={LINK}>
                       {b.port.name}
-                    </button>
+                    </Link>
                   </td>
                   <td className="break-words py-2 pr-4">
                     {b.to ? (
@@ -181,9 +176,9 @@ function Bundles({ bundles, onOpen }: { bundles: Bundle[]; onOpen: (port: number
                     {b.ports.map((p, i) => (
                       <span key={p.id}>
                         {i > 0 && ', '}
-                        <button type="button" className={LINK} onClick={() => onOpen(p.id)}>
+                        <Link to={portPath(host, p.id)} className={LINK}>
                           {p.name}
-                        </button>
+                        </Link>
                         {!p.up && <span className="text-muted"> down</span>}
                       </span>
                     ))}

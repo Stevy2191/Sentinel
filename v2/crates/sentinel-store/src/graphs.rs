@@ -34,6 +34,8 @@ pub struct Find<'a> {
     pub folders: Option<&'a [i64]>,
     /// Only of this host.
     pub host: Option<i64>,
+    /// Only of this port.
+    pub port: Option<i64>,
     /// Exactly these, also when their service is gone.
     pub ids: Option<&'a [i64]>,
     /// Every word is in the names, as `LIKE` patterns.
@@ -68,6 +70,7 @@ pub async fn values(conn: &mut PgConnection, find: &Find<'_>) -> Result<Vec<Valu
                WHERE s.kind = 'gauge'
                  AND ($1::BIGINT[] IS NULL OR h.folder_id = ANY($1))
                  AND ($2::BIGINT IS NULL OR s.host_id = $2)
+                 AND ($6::BIGINT IS NULL OR (s.service = '@device' AND s.metric LIKE 'port.%' AND s.instance = $6::BIGINT::TEXT))
                  AND CASE WHEN $3::BIGINT[] IS NOT NULL THEN s.id = ANY($3)
                           ELSE s.service IN ('', '@device')
                                OR EXISTS (SELECT 1 FROM services c WHERE c.host_id = s.host_id AND c.name = s.service)
@@ -85,7 +88,8 @@ pub async fn values(conn: &mut PgConnection, find: &Find<'_>) -> Result<Vec<Valu
         find.host,
         find.ids,
         find.words,
-        find.limit
+        find.limit,
+        find.port
     )
     .fetch_all(&mut *conn)
     .await?)

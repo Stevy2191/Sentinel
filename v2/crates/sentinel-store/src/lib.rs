@@ -43,6 +43,7 @@ pub mod on_call;
 pub mod overview;
 pub mod passkeys;
 pub mod pending_changes;
+pub mod port_traffic;
 pub mod problem_list;
 pub mod problems;
 pub mod retired;

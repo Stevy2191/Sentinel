@@ -9,7 +9,7 @@ the page, in saved graphs and in the API.
 
 | Request | What |
 | --- | --- |
-| `GET /graphs/values?q=` | At most 50 values whose names have all the words. `host=` lists all of a host, `ids=` names those of a graph |
+| `GET /graphs/values?q=` | At most 50 values whose names have all the words. `host=` lists all of a host, `port=` those of one of its ports, `ids=` names those of a graph |
 | `GET /graphs/data?ids=&from=&to=` | Up to 8 values between two moments, their lowest, average, highest and 95th percentile, and the problems and downtimes of their hosts |
 | `GET, POST /graphs`, `PUT, DELETE /graphs/{id}` | Saved graphs: your own and the shared ones |
 

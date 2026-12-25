@@ -1,17 +1,14 @@
-import { useState } from 'react'
+import { Link } from 'react-router'
 import { bits } from '../status/graph'
 import { Card } from '../ui'
 import { Load } from './Load'
-import { PortDialog } from './PortDialog'
-import { busiest, loadOf, trafficOf, usePorts } from './ports'
+import { busiest, loadOf, portPath, trafficOf, usePorts } from './ports'
 
 /** The ports with the most traffic right now. */
 export function BusiestPorts({ host, onAll }: { host: number; onAll: () => void }) {
   const ports = usePorts(host).data ?? []
-  const [open, setOpen] = useState<number | null>(null)
   if (ports.length === 0) return null
   const top = busiest(ports, 5)
-  const shown = ports.find((p) => p.id === open)
   return (
     <Card
       tight
@@ -39,9 +36,9 @@ export function BusiestPorts({ host, onAll }: { host: number; onAll: () => void 
             {top.map((p) => (
               <tr key={p.id} className="border-b border-line/60 last:border-0">
                 <td className="py-1.5 pr-3">
-                  <button type="button" className="text-left font-medium text-brand hover:underline" onClick={() => setOpen(p.id)}>
+                  <Link to={portPath(host, p.id)} className="font-medium text-brand hover:underline">
                     {p.name}
-                  </button>
+                  </Link>
                   {p.description && <span className="block truncate text-xs text-muted" title={p.description}>{p.description}</span>}
                 </td>
                 <td className="whitespace-nowrap py-1.5 pr-3 text-right tabular-nums">{bits(p.values['port.in'] ?? 0)}</td>
@@ -54,7 +51,6 @@ export function BusiestPorts({ host, onAll }: { host: number; onAll: () => void 
           </tbody>
         </table>
       )}
-      {shown && <PortDialog host={host} port={shown} onClose={() => setOpen(null)} />}
     </Card>
   )
 }

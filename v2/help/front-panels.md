@@ -1,8 +1,8 @@
 # Front panels
 
 The **Overview** of a switch or router shows its front, with every port as it
-is now. Point at a port for its speed and traffic, and click it for its
-graphs.
+is now. Point at a port for its speed and traffic, and click it for
+[its own page](ports.md).
 
 ## Two views
 
