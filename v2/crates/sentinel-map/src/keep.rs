@@ -127,6 +127,10 @@ pub struct Places {
     /// Where a pinned box was before.
     #[serde(default)]
     pub homes: BTreeMap<i64, Slot>,
+    /// How wide it was there, in half columns. Elsewhere its lines may need
+    /// more.
+    #[serde(default)]
+    pub home_units: BTreeMap<i64, i32>,
 }
 
 /// Why something cannot be put on the map.
@@ -254,9 +258,10 @@ impl Area {
     }
 
     /// Makes a box wider. What is to the right of it goes along when there
-    /// is no room; nothing changes order.
-    fn widen(&mut self, place: usize, units: i32) {
-        let Some(p) = self.places.get(place) else { return };
+    /// is no room; nothing changes order. Returns from which column on
+    /// everything moved, and how far.
+    fn widen(&mut self, place: usize, units: i32) -> Option<(i32, i32)> {
+        let p = self.places.get(place)?;
         let (from, more) = (p.slot.column + p.units, units - p.units);
         let beside = Slot {
             row: p.slot.row,
@@ -268,7 +273,8 @@ impl Area {
             .iter()
             .any(|z| inside(z) && from + more > z.slot.column + z.units);
         let strange = self.zones.iter().any(|z| !inside(z) && z.meets(beside, more));
-        if edge || strange || !self.free(beside, more, true) {
+        let moves = edge || strange || !self.free(beside, more, true);
+        if moves {
             for q in &mut self.places {
                 if q.slot.column >= from {
                     q.slot.column += more;
@@ -292,6 +298,7 @@ impl Area {
             p.units = units;
         }
         self.grow();
+        moves.then_some((from, more))
     }
 
     /// Finds another slot for a box that has to be wider, unless somebody put
@@ -692,7 +699,17 @@ impl Places {
         for (cell, need) in plan.needs().into_iter().enumerate() {
             let (a, p) = of[cell];
             if self.areas[a].places[p].units < need && !(fresh && self.areas[a].replace(p, need)) {
-                self.areas[a].widen(p, need);
+                let Some((from, more)) = self.areas[a].widen(p, need) else {
+                    continue;
+                };
+                // Where a pinned box was before goes along with the rest.
+                for q in self.areas[a].places.iter().filter(|q| q.pinned) {
+                    for device in &q.devices {
+                        if let Some(home) = self.homes.get_mut(device).filter(|h| h.column >= from) {
+                            home.column += more;
+                        }
+                    }
+                }
             }
         }
     }
@@ -743,6 +760,7 @@ impl Places {
         } else {
             if !place.pinned {
                 self.homes.insert(device, place.slot);
+                self.home_units.insert(device, place.units);
             }
             area.places.remove(p);
         }
@@ -769,6 +787,7 @@ impl Places {
         }
         if !place.pinned {
             self.homes.insert(device, place.slot);
+            self.home_units.insert(device, place.units);
             place.pinned = true;
         }
         // No row has such a number, and no two devices share one.
@@ -783,8 +802,10 @@ impl Places {
         };
         let area = &mut self.areas[a];
         let mut place = area.places.remove(p);
+        let units = self.home_units.remove(&device);
         if let Some(home) = self.homes.remove(&device) {
             place.pinned = false;
+            place.units = units.filter(|u| area.free(home, *u, true)).unwrap_or(place.units);
             place.slot = if home.row >= LONE && area.free(home, place.units, true) {
                 home
             } else if home.row >= LONE {

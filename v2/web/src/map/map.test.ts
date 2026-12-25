@@ -50,6 +50,10 @@ describe('lines', () => {
     const looks = [['ok'], ['crit'], ['ok'], ['muted'], ['warn']].map(([tone]) => ({ tone: tone as 'ok', dash: null, words: [] }))
     expect(inOrder([line([1]), line([2], 7), line([3], 7), line([4]), line([5])], looks)).toEqual([[3], [0], [4], [2, 1]])
   })
+  it('of a trunk that are not certain do not hide one that is', () => {
+    const looks = (['guess', null, 'guess'] as const).map((dash, i) => ({ tone: i === 0 ? ('warn' as const) : ('ok' as const), dash, words: [] }))
+    expect(inOrder([line([1], 7), line([2], 7), line([3], 7)], looks)).toEqual([[2, 0, 1]])
+  })
   it('that were drawn are blue, or as their service', () => {
     const drawn = (more: Partial<MapLink> = {}) => link(1, 1, 2, { line: true, label: 'Replication', speed_bps: null, used: null, read_at: null, ...more })
     expect(lineLook([drawn()], 'use', NOW)).toEqual({ tone: 'drawn', dash: 'drawn', words: ['Replication'] })
@@ -82,6 +86,8 @@ describe('boxes', () => {
   })
   it('shorten names in the middle, other words at the end', () => {
     expect([cutName('library-acc-02', 60, 12), cutName('sw', 60, 12), cut('unreachable', 60, 12)]).toEqual(['libr…c-02', 'sw', 'unreacha…'])
+    // Wide letters need more room, and no letter is cut in two.
+    expect([cutName('WWWWWWWW-01', 60, 12), cutName('本社ネットワーク', 60, 12), cut('📡📡📡📡📡📡', 60, 12)]).toEqual(['WWW…01', '本社…ーク', '📡📡📡📡…'])
   })
 })
 
