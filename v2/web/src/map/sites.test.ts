@@ -23,6 +23,7 @@ const cable = (id: number, a: number, b: number, more: Partial<MapLink> = {}): M
   label: null,
   line: false,
   service: null,
+  redundancy: null,
   ...more,
 })
 const circuit = (id: number, site_id: number, more: Partial<SiteCircuit> = {}): SiteCircuit => ({ id, site_id, name: 'MPLS', provider: 'Provider A', used_for: 'primary', state: 'up', speed_bps: 2e8, used: 20, host_id: null, host: null, port: null, link_id: null, ...more })

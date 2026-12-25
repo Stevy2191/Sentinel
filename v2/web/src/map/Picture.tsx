@@ -1,7 +1,7 @@
 import { memo, useMemo, type KeyboardEvent, type ReactNode, type RefObject } from 'react'
 import { cx } from '../ui'
 import type { Tone } from '../status/states'
-import { boxLook, count, cut, cutName, deviceLook, fitting, inOrder, isDown, lineLook, nameOf, pathOf, width, worstTone, type BoxLook, type Chosen, type LineLook, type MapChange, type MapDevice, type MapView, type NetworkMap, type Node, type Rect } from './map'
+import { boxLook, count, cut, cutName, deviceLook, fitting, inOrder, isDown, lineLook, nameOf, pathOf, waits, width, worstTone, type BoxLook, type Chosen, type LineLook, type MapChange, type MapDevice, type MapView, type NetworkMap, type Node, type Rect } from './map'
 import type { Camera } from './use-zoom'
 
 const STROKE: Record<Tone, string> = { ok: 'stroke-ok', warn: 'stroke-warn', crit: 'stroke-crit', unkn: 'stroke-unkn', muted: 'stroke-muted' }
@@ -88,6 +88,10 @@ const Drawn = memo(function Drawn({ map, view, level, scale, chosen, found, onCh
     const links = new Map(map.links.map((l) => [l.id, l]))
     return d.lines.map((l) => lineLook(l.links.flatMap((id) => links.get(id) ?? []), view.color, map.now))
   }, [d.lines, map.links, map.now, view.color])
+  const thin = useMemo(() => {
+    const links = new Map(map.links.map((l) => [l.id, l]))
+    return d.lines.map((l) => waits(l, l.links.map((id) => links.get(id))))
+  }, [d.lines, map.links])
   const groups = useMemo(() => inOrder(d.lines, looks), [d.lines, looks])
   const has = (n: Node) => chosen !== null && 'device' in chosen && n.devices.includes(chosen.device)
   const names = new Map(map.sites.map((s) => [s.id, nameOf(s)]))
@@ -117,7 +121,7 @@ const Drawn = memo(function Drawn({ map, view, level, scale, chosen, found, onCh
             <path key={i} d={pathOf(d.lines[i]?.path ?? [])} fill="none" className="stroke-bg" strokeWidth={7} strokeLinejoin="round" />
           ))}
           {g.map((i) => (
-            <LineShape key={i} path={pathOf(d.lines[i]?.path ?? [])} look={looks[i]} thin={Boolean(d.lines[i]?.standby || d.lines[i]?.pair)} scale={scale} />
+            <LineShape key={i} path={pathOf(d.lines[i]?.path ?? [])} look={looks[i]} thin={Boolean(thin[i])} scale={scale} />
           ))}
         </g>
       ))}
@@ -134,7 +138,7 @@ const Drawn = memo(function Drawn({ map, view, level, scale, chosen, found, onCh
           </g>
         )
       })}
-      {level === 'all' && !found && d.lines.map((l, i) => l.label && looks[i] && <Words key={l.links[0]} at={l.label} look={looks[i]} size={sized(10, scale, 12)} plain={l.standby || l.pair} pair={l.pair} />)}
+      {level === 'all' && !found && d.lines.map((l, i) => l.label && looks[i] && <Words key={l.links[0]} at={l.label} look={looks[i]} size={sized(10, scale, 12)} plain={Boolean(thin[i])} pair={l.pair} />)}
       {level !== 'far' &&
         frames.map((f) => {
           const { site } = f
@@ -223,7 +227,7 @@ function Words({ at, look, size, plain, pair }: { at: Rect; look: LineLook; size
   return (
     <g pointerEvents="none">
       <rect x={at.x} y={at.y} width={at.w} height={at.h} rx={at.h / 2} className="fill-surface stroke-line" />
-      <text x={at.x + at.w / 2} y={at.y + at.h / 2 + size * 0.36} fontSize={size} textAnchor="middle" className={plain ? 'fill-muted' : FILL[look.tone]}>
+      <text x={at.x + at.w / 2} y={at.y + at.h / 2 + size * 0.36} fontSize={size} textAnchor="middle" className={plain && look.tone === 'ok' ? 'fill-muted' : FILL[look.tone]}>
         {words}
       </text>
     </g>

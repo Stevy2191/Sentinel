@@ -179,6 +179,7 @@ function EndName({ map, link, end, portOnly }: { map: NetworkMap; link: MapLink;
   )
 }
 
+const REDUNDANCY = { pair: 'Keeps the pair in step', standby: 'Backup, waiting', in_use: 'Backup, in use now' }
 const STATES = { up: 'Up', down: 'Down', unknown: 'Not known' }
 
 function LinkCard({ map, links, close }: { map: NetworkMap; links: MapLink[]; close: ReactNode }) {
@@ -196,6 +197,7 @@ function LinkCard({ map, links, close }: { map: NetworkMap; links: MapLink[]; cl
               <span className={cx(l.state === 'down' && 'font-semibold text-crit')}>{STATES[l.state]}</span>
               {l.speed_bps !== null && `, ${bits(l.speed_bps)}`}
             </Row>
+            {l.redundancy && <Row name="Redundancy">{REDUNDANCY[l.redundancy]}</Row>}
             {l.forward_bps !== null && l.back_bps !== null && (
               <Row name="Traffic">
                 {bits(l.forward_bps)} to {name(l.b, l)}, {bits(l.back_bps)} back

@@ -97,6 +97,7 @@ const asLink = (c: SiteCircuit, now: number): MapLink => ({
   label: null,
   line: false,
   service: null,
+  redundancy: null,
 })
 
 /** One link between two sites: a cable, a circuit, or both. */

@@ -451,6 +451,93 @@ async fn links_carry_their_traffic_and_state() -> Result<()> {
 }
 
 #[tokio::test]
+async fn standby_links_and_pairs_come_from_the_redundancy_groups() -> Result<()> {
+    let Some(db) = TestDb::migrated().await? else {
+        return Ok(());
+    };
+    let mut c = Client::new(&db, "noc", 1).await?;
+    let m = campus(&mut c).await?;
+    let h = m.hosts.clone();
+    let pool = c.state.store.pool().clone();
+    let path = format!("/api/v2/maps/{}", m.main);
+    // A second firewall beside the first one, and a ring between switches.
+    let fw2: i64 = sqlx::query_scalar(
+        "INSERT INTO hosts (folder_id, kind, name, address, check_mode)
+         VALUES ($1, 'network', 'fw-02', '10.20.0.99', 'none') RETURNING id",
+    )
+    .bind(m.main)
+    .fetch_one(&pool)
+    .await?;
+    connect(&c, h[FW], fw2).await?;
+    connect(&c, h[CORE], fw2).await?;
+    let sw2 = h[SW1 + 1];
+    let (_, ring) = connect(&c, h[SW1], sw2).await?;
+    connect(&c, h[ANNEX], fw2).await?;
+    let part = |v: &Value, a: i64, b: i64| -> Value {
+        let ends = |l: &&Value| {
+            let (x, y) = (&l["a"]["host_id"], &l["b"]["host_id"]);
+            (*x == a && *y == b) || (*x == b && *y == a)
+        };
+        v["links"].as_array().unwrap().iter().find(ends).unwrap()["redundancy"].clone()
+    };
+    let flags = |v: &Value| -> (usize, usize) {
+        let lines = v["drawing"]["lines"].as_array().unwrap();
+        let count = |what: &str| lines.iter().filter(|l| l[what] == true).count();
+        (count("standby"), count("pair"))
+    };
+    let v = c.ok("GET", &path, None).await?;
+    assert_eq!(part(&v, h[FW], fw2), Value::Null);
+    assert_eq!(flags(&v), (0, 0));
+
+    let group = |name: &'static str| {
+        sqlx::query_scalar::<_, i64>(
+            "INSERT INTO redundancy_groups (folder_id, name, all_down) VALUES ($1, $2, 'high') RETURNING id",
+        )
+        .bind(m.main)
+        .bind(name)
+        .fetch_one(&pool)
+    };
+    let (firewalls, uplinks) = (group("Firewalls").await?, group("Uplinks of sw-02").await?);
+    sqlx::query(
+        "INSERT INTO redundancy_members (group_id, place, used_for, host_id, interface_id)
+         SELECT $1, 1, 'primary', $3, NULL::BIGINT UNION ALL SELECT $1, 2, 'backup', $4, NULL
+         UNION ALL SELECT $2, 1, 'primary', NULL, id FROM interfaces WHERE host_id = $5 AND name = 'to' || $6
+         UNION ALL SELECT $2, 2, 'backup', NULL, $7",
+    )
+    .bind(firewalls)
+    .bind(uplinks)
+    .bind(h[FW])
+    .bind(fw2)
+    .bind(sw2)
+    .bind(h[CORE])
+    .bind(ring)
+    .execute(&pool)
+    .await?;
+    let v = c.ok("GET", &path, None).await?;
+    assert_eq!(part(&v, h[FW], fw2), "pair");
+    assert_eq!(part(&v, h[CORE], fw2), "standby");
+    assert_eq!(part(&v, h[SW1], sw2), "standby");
+    // The primary ones say nothing, and neither does the only way to a
+    // device, though it is on the backup.
+    assert_eq!(part(&v, h[CORE], h[FW]), Value::Null);
+    assert_eq!(part(&v, h[CORE], sw2), Value::Null);
+    assert_eq!(flags(&v), (2, 1));
+    let all = c.ok("GET", &format!("/api/v2/maps/{}", m.all), None).await?;
+    assert_eq!(part(&all, fw2, h[ANNEX]), Value::Null);
+
+    // It carries the traffic now: nothing moves.
+    sqlx::query("UPDATE redundancy_groups SET state = 'on_backup' WHERE id = $1")
+        .bind(uplinks)
+        .execute(&pool)
+        .await?;
+    let now = c.ok("GET", &path, None).await?;
+    assert_eq!(part(&now, h[SW1], sw2), "in_use");
+    assert_eq!(part(&now, h[CORE], fw2), "standby");
+    assert_eq!(now["drawing"], v["drawing"]);
+    Ok(())
+}
+
+#[tokio::test]
 async fn things_stay_and_tidying_can_be_taken_back() -> Result<()> {
     let Some(db) = TestDb::migrated().await? else {
         return Ok(());
@@ -749,6 +836,8 @@ async fn a_drawn_cable_replaces_a_link_that_is_not_certain() -> Result<()> {
         .ok("POST", &format!("{path}/changes/preview"), Some(body.clone()))
         .await?;
     assert_eq!(between(&tried), ["person"]);
+    let ports = tried["links"].as_array().unwrap().iter();
+    assert_eq!(ports.filter(|l| l["b"]["port_id"] == port).count(), 1);
     assert_eq!(between(&c.ok("GET", &path, None).await?), ["worked_out"]);
     let saved = c.ok("POST", &format!("{path}/changes"), Some(body)).await?;
     assert_eq!(between(&saved), ["person"]);

@@ -1,4 +1,4 @@
-import type { ChangeKind, Drawing, Grid, Ground, MapChange, NetworkMap, Point, Rect } from './map'
+import type { ChangeKind, Drawing, Grid, Ground, MapChange, MapLink, NetworkMap, Point, Rect } from './map'
 
 /** What the server takes (`POST /maps/{id}/changes`). */
 export type Change =
@@ -39,6 +39,10 @@ export function withMore(p: Pending, ...more: Change[]): Pending {
   }
   return { ...p, add }
 }
+
+/** Draws a link that was only worked out as the cable it is. */
+export const confirmed = ({ a, b }: MapLink): Change[] =>
+  a.host_id === null || b.host_id === null ? [] : [{ kind: 'link', from: a.host_id, to: b.host_id, label: '', cable: true, ...(a.port_id !== null && { from_port: a.port_id }), ...(b.port_id !== null && { to_port: b.port_id }) }]
 
 /** Without this one. */
 export function without(p: Pending, id: number): Pending {

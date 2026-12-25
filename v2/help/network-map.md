@@ -62,9 +62,15 @@ the most cables.
 | Red, dashed line | Down, or a device on it is down |
 | Gray line | Nothing was read in the last 15 minutes |
 | Dotted line with **?** | Not certain: worked out from MAC tables only |
+| Thin, dashed line | Standby: a backup that waits. When it is in use, it looks like any other line |
+| Thin, dashed line with **HA** | Between the two devices of a pair |
 | Blue, long dashes | Drawn by hand |
 | **2×10G** | Two cables of 10 Gb/s |
 | **+ 6 more** | Devices in the same place, folded into one box. It turns red when one of them is down |
+
+Sentinel does not guess what is a backup. Add a [redundancy group](redundancy.md)
+on the page of the site: the links of its backups are standby, and a link between
+two devices of the same group is that of a pair.
 
 **Links: errors** colors the lines by errors per second instead.
 
@@ -125,6 +131,7 @@ shows at once, but only to you, until you press **Save layout**.
 | Move a device | Drag it, or click it and use the arrow keys. It stays where you put it, also after **Tidy up**. Drop it on another device and the two change places. It cannot leave the frame of its site |
 | Let it go back | Click it, then **Unpin** |
 | Draw a link | **Draw link**, then click the two devices |
+| Confirm a dotted link | Click it, then **Confirm link**. It counts as a cable that you drew. To choose other ports, draw the link instead: it takes the place of the dotted one |
 | Write a note | **Add note**, then click where it goes. Drag it to move it |
 | Name a part of a site | **Add zone**, then drag over the devices |
 | Rename a device or a site | Click it. The name is for this map only |
@@ -133,8 +140,7 @@ shows at once, but only to you, until you press **Save layout**.
 A drawn link is one of two things:
 
 - **A cable** that Sentinel did not find. Check **This is a cable** and choose the
-  ports. It then counts as a real link, on every map with both devices. This is
-  also how you confirm a dotted link: the cable takes its place.
+  ports. It then counts as a real link, on every map with both devices.
 - **Anything else**, such as replication between two servers. It is on this map
   only. Under **Color it by**, choose a check: the line turns red when that check
   is critical.

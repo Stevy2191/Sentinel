@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { again, area, cleared, describe as said, gridAt, isUnsaved, moves, NOTHING, slotAt, withMore, without, type Change } from './edit'
-import type { Drawing, MapChange, Node } from './map'
+import { again, area, cleared, confirmed, describe as said, gridAt, isUnsaved, moves, NOTHING, slotAt, withMore, without, type Change } from './edit'
+import type { Drawing, MapChange, MapLink, Node } from './map'
 
 const HALF = 88
 const node = (id: number, row: number, column: number): Node => ({ devices: [id], tier: 'access', rect: { x: 40 + column * HALF, y: 100 + row * 90, w: 2 * HALF - 32, h: 44 } })
@@ -68,4 +68,10 @@ describe('the list', () => {
     expect(again(change({ kind: 'note', words: 'a', spot }), 'b')).toEqual({ kind: 'note', ground: 'shared', row: 1, column: 2, text: 'b' })
     expect(again(change({}), 'b')).toBeNull()
   })
+})
+
+it('a link that was worked out is confirmed with the ports that are known', () => {
+  const end = (host_id: number | null, port_id: number | null) => ({ host_id, port_id, port: null, description: null })
+  expect(confirmed({ a: end(1, 11), b: end(2, null) } as MapLink)).toEqual([{ kind: 'link', from: 1, to: 2, label: '', cable: true, from_port: 11 }])
+  expect(confirmed({ a: end(1, 11), b: end(null, null) } as MapLink)).toEqual([])
 })
