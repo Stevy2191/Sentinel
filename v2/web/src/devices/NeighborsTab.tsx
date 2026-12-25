@@ -1,4 +1,6 @@
+import { useState } from 'react'
 import { Link } from 'react-router'
+import { AddSeveralDialog } from '../add/AddSeveralDialog'
 import { can, useMe } from '../auth/session'
 import { EmptyState } from '../feedback/EmptyState'
 import { ErrorState } from '../feedback/ErrorState'
@@ -8,7 +10,7 @@ import type { Host } from '../host/host'
 import { Time } from '../time/Time'
 import { Button, Card, Table, buttonClass, cx, type Column } from '../ui'
 import { Chip } from '../ui/Chip'
-import { addLink, bundleSpeed, useNeighbors, whatIs, type Bundle, type Neighbor } from './neighbors'
+import { addLink, bundleSpeed, canAdd, hostKindOf, useNeighbors, whatIs, type Bundle, type Neighbor } from './neighbors'
 import { portPath, portState, usePorts } from './ports'
 
 const LINK = 'text-left font-medium text-brand hover:underline'
@@ -18,9 +20,13 @@ export function NeighborsTab({ host }: { host: Host }) {
   const all = useNeighbors(host.id)
   const ports = usePorts(host.id).data
   const mayAdd = can(useMe(), 'inventory.edit')
+  const [picked, setPicked] = useState<ReadonlySet<string>>(new Set())
+  const [adding, setAdding] = useState(false)
   if (!all.data && all.isError) return <ErrorState error={all.error} what="the neighbors" onRetry={() => void all.refetch()} />
   const bundles = all.data?.bundles.filter((b) => b.ports.length > 0) ?? []
   const rows = all.data?.neighbors ?? []
+  // One that is heard on two ports is still one host.
+  const wanted = [...new Map(rows.filter((n) => picked.has(keyOf(n))).filter(canAdd).map((n) => [n.address, n])).values()]
   const here = rows.filter((n) => !n.gone).length
   // Behind a port that is down it may still be there: nobody can hear it.
   const unheard = (n: Neighbor) => {
@@ -113,7 +119,8 @@ export function NeighborsTab({ host }: { host: Host }) {
           label="Neighbors"
           columns={columns}
           rows={rows}
-          rowKey={(n) => `${n.port?.id} ${n.name} ${n.its_port} ${n.told_by.join()} ${n.gone}`}
+          rowKey={keyOf}
+          selection={mayAdd && rows.some(canAdd) ? { selected: picked, onChange: setPicked, nameOf: (n) => n.name, can: canAdd } : undefined}
           loading={all.isPending}
           empty={<EmptyState title="No neighbors heard">Switches, access points and phones that speak LLDP or CDP show here. Both can be turned off on a device.</EmptyState>}
         />
@@ -121,14 +128,33 @@ export function NeighborsTab({ host }: { host: Host }) {
       {rows.length > 0 && (
         <div className="flex items-center justify-between gap-3 text-sm text-muted">
           {[here === 1 ? '1 neighbor' : `${here} neighbors`, rows.length > here && `${rows.length - here} gone`].filter(Boolean).join(', ')}
-          <Button size="sm" onClick={exportCsv}>
-            Export CSV
-          </Button>
+          <span className="ml-auto flex gap-2">
+            {wanted.length > 0 && (
+              <Button size="sm" variant="primary" onClick={() => setAdding(true)}>
+                {wanted.length === 1 ? 'Add 1 host' : `Add ${wanted.length} hosts`}
+              </Button>
+            )}
+            <Button size="sm" onClick={exportCsv}>
+              Export CSV
+            </Button>
+          </span>
         </div>
+      )}
+      {adding && (
+        <AddSeveralDialog
+          candidates={wanted.map((n) => ({ key: n.address, name: n.name, address: n.address, kind: hostKindOf(n) }))}
+          folder={host.folder_id}
+          onClose={() => {
+            setAdding(false)
+            setPicked(new Set())
+          }}
+        />
       )}
     </div>
   )
 }
+
+const keyOf = (n: Neighbor) => `${n.port?.id} ${n.name} ${n.its_port} ${n.told_by.join()} ${n.gone}`
 
 const toldBy = (n: Neighbor) => n.told_by.map((t) => t.toUpperCase()).join(', ')
 
