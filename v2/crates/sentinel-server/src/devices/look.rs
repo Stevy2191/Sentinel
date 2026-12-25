@@ -73,7 +73,7 @@ pub struct Parts {
 }
 
 /// One line without control characters, or nothing.
-pub(super) fn clean(text: &str) -> Option<String> {
+pub(crate) fn clean(text: &str) -> Option<String> {
     let words: Vec<&str> = text
         .split(|c: char| c.is_control() || c.is_whitespace())
         .filter(|w| !w.is_empty())

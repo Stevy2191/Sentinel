@@ -215,7 +215,7 @@ pub(super) fn offer(s: &Sample) -> Offer {
 }
 
 /// Everything that a device offers: whether it answers, then its health.
-async fn offers(device: &mut Device, profile: &str, up: Option<i64>) -> Vec<Offer> {
+pub(crate) async fn offers(device: &mut Device, profile: &str, up: Option<i64>) -> Vec<Offer> {
     let own = |name: &str, part: &str, now: String| Offer {
         name: name.to_owned(),
         params: json!({ "part": part }),
@@ -435,7 +435,7 @@ pub struct HostDevice {
 }
 
 /// The type of a host, as hosts have it.
-const fn kind_word(kind: HostKind) -> &'static str {
+pub(crate) const fn kind_word(kind: HostKind) -> &'static str {
     match kind {
         HostKind::Network => "network",
         HostKind::Ups => "ups",

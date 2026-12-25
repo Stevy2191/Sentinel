@@ -67,6 +67,7 @@ const OBJECTS: Record<string, string> = {
   device_profile: 'device profile',
   mib: 'MIB file',
   circuit: 'circuit',
+  detection_policy: 'detection policy',
   redundancy_group: 'redundancy group',
   microsoft_group: 'Microsoft group',
 }
@@ -120,6 +121,8 @@ const ACTIONS: Record<string, string> = {
   'credential.detect': 'Looked for a device to add to',
   'device.offers_ignore': 'Ignored what a device offers',
   'device.offers_restore': 'Stopped ignoring what a device offers',
+  'scan.start': 'Started scan',
+  'scan.stop': 'Stopped scan',
   'place.set': 'Said that Sentinel is plugged into',
   'place.forget': 'Let Sentinel find out where it is plugged in',
   'tools.ping': 'Pinged',

@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM found_devices WHERE last_seen < to_timestamp($1::BIGINT)\n             - CASE WHEN ignored_at IS NULL THEN INTERVAL '30 days' ELSE INTERVAL '1 year' END",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "1804740ff4c97e4ed312153c99afd873bd60a3f3c65716eae15201fe936b2e5f"
+}
