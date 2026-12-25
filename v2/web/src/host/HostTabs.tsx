@@ -2,6 +2,10 @@ import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router'
 import { api } from '../api/client'
 import { can, useMe } from '../auth/session'
+import { BusiestPorts } from '../devices/BusiestPorts'
+import { DeviceTiles } from '../devices/DeviceTiles'
+import { modelText, versionText } from '../devices/devices'
+import type { KnownDevice } from '../devices/ports'
 import { EmptyState } from '../feedback/EmptyState'
 import { ErrorState } from '../feedback/ErrorState'
 import { HostFieldsCard } from '../fields/HostFieldsCard'
@@ -12,7 +16,7 @@ import type { GraphData, ServiceStatus } from '../status/types'
 import { Time } from '../time/Time'
 import { Button, Card } from '../ui'
 import { changeLines, hostCheckText, type ConfigChange, type Host } from './host'
-import { hostKind } from './host-kinds'
+import { hostKind, isDevice } from './host-kinds'
 import { PastBox } from './PastBox'
 import { ProblemTable } from './Problems'
 import { QuickActions } from './QuickActions'
@@ -25,55 +29,75 @@ import { TagsCard } from './TagsCard'
 /** Services shown on the Overview, the worst first. */
 const FEW = 12
 
-export function OverviewTab({ host, services, onTab, onAdd }: { host: Host; services: ServiceStatus[] | undefined; onTab: (tab: string) => void; onAdd?: () => void }) {
+interface OverviewTabProps {
+  host: Host
+  services: ServiceStatus[] | undefined
+  /** What it says of itself, when it is read over SNMP. */
+  device: KnownDevice | null | undefined
+  onTab: (tab: string) => void
+  onAdd?: () => void
+  /** Reads it over SNMP, or more of it. */
+  onSnmp?: () => void
+}
+
+export function OverviewTab({ host, services, device, onTab, onAdd, onSnmp }: OverviewTabProps) {
   return (
-    <div className="grid items-start gap-5 xl:grid-cols-2">
-      <div className="grid min-w-0 gap-5">
-        <Card
-          title="What’s monitored"
-          detail={services && `${services.length} ${services.length === 1 ? 'service' : 'services'}`}
-          actions={
-            <>
-              {services && services.length > FEW && (
-                <button type="button" className="text-brand hover:underline" onClick={() => onTab('services')}>
-                  Show all
-                </button>
-              )}
-              {onAdd && (
-                <button type="button" className="text-brand hover:underline" onClick={onAdd}>
-                  Add service
-                </button>
-              )}
-            </>
-          }
-        >
-          {!services ? (
-            <div className="h-24 animate-pulse rounded bg-raised" />
-          ) : services.length === 0 ? (
-            <p className="text-sm text-muted">Nothing but the host check so far.</p>
-          ) : (
-            <ServiceTable services={services.slice(0, FEW)} />
-          )}
-        </Card>
-        <Card
-          title="Recent events"
-          actions={
-            <button type="button" className="text-brand hover:underline" onClick={() => onTab('history')}>
-              All history
-            </button>
-          }
-        >
-          <RecentEvents host={host.id} />
-        </Card>
+    <div className="grid gap-5">
+      {device && <DeviceTiles host={host.id} device={device} />}
+      <div className="grid items-start gap-5 xl:grid-cols-2">
+        <div className="grid min-w-0 gap-5">
+          <Card
+            title="What’s monitored"
+            detail={services && `${services.length} ${services.length === 1 ? 'service' : 'services'}`}
+            actions={
+              <>
+                {services && services.length > FEW && (
+                  <button type="button" className="text-brand hover:underline" onClick={() => onTab('services')}>
+                    Show all
+                  </button>
+                )}
+                {onSnmp && (
+                  <button type="button" className="text-brand hover:underline" onClick={onSnmp}>
+                    {services?.some((s) => s.kind === 'snmp') ? 'Watch more' : 'Read over SNMP'}
+                  </button>
+                )}
+                {onAdd && (
+                  <button type="button" className="text-brand hover:underline" onClick={onAdd}>
+                    Add service
+                  </button>
+                )}
+              </>
+            }
+          >
+            {!services ? (
+              <div className="h-24 animate-pulse rounded bg-raised" />
+            ) : services.length === 0 ? (
+              <p className="text-sm text-muted">Nothing but the host check so far.</p>
+            ) : (
+              <ServiceTable services={services.slice(0, FEW)} />
+            )}
+          </Card>
+          <Card
+            title="Recent events"
+            actions={
+              <button type="button" className="text-brand hover:underline" onClick={() => onTab('history')}>
+                All history
+              </button>
+            }
+          >
+            <RecentEvents host={host.id} />
+          </Card>
+        </div>
+        <div className="grid min-w-0 gap-5">
+          <QuickActions host={host} services={services} />
+          {device && <BusiestPorts host={host.id} onAll={() => onTab('interfaces')} />}
+          {host.check_mode !== 'none' && <HostGraph host={host.id} />}
+          <AboutCard host={host} device={device} />
+          {!['none', 'self'].includes(host.check_mode) && <RelativesCard host={host} />}
+          <TagsCard host={host.id} />
+          <HostFieldsCard host={host.id} />
       </div>
-      <div className="grid min-w-0 gap-5">
-        <QuickActions host={host} services={services} />
-        {host.check_mode !== 'none' && <HostGraph host={host.id} />}
-        <AboutCard host={host} />
-        {!['none', 'self'].includes(host.check_mode) && <RelativesCard host={host} />}
-        <TagsCard host={host.id} />
-        <HostFieldsCard host={host.id} />
-      </div>
+    </div>
     </div>
   )
 }
@@ -101,15 +125,19 @@ function HostGraph({ host }: { host: number }) {
   )
 }
 
-function AboutCard({ host, onEdit }: { host: Host; onEdit?: () => void }) {
+function AboutCard({ host, device, onEdit }: { host: Host; device?: KnownDevice | null; onEdit?: () => void }) {
   const rows: Array<[string, string | null]> = [
     ['Type', hostKind(host.kind).title],
+    ['Model', device ? modelText(device.facts) || null : null],
+    ['Version', device ? versionText(device.facts) || null : null],
+    ['Serial number', device?.facts.serial ?? null],
+    ['Location', device?.facts.location ?? null],
     ['Address', host.address],
     ['DNS name', host.dns_name],
     ['More addresses', host.addresses.join(', ') || null],
     ['Folder', host.folder_path.join(' / ') || 'All hosts'],
     // Only news for a device.
-    ['Host check', host.kind !== 'device' && host.check_mode === 'none' ? null : hostCheckText(host)],
+    ['Host check', !isDevice(host.kind) && host.check_mode === 'none' ? null : hostCheckText(host)],
   ]
   return (
     <Card

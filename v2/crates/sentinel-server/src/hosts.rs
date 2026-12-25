@@ -33,7 +33,7 @@ const WEB_LINK: &str = "web.link";
 /// Most extra addresses on a host.
 pub const MAX_ADDRESSES: usize = 32;
 /// Most services added together with a host.
-pub const MAX_NEW_SERVICES: usize = 50;
+pub const MAX_NEW_SERVICES: usize = 200;
 /// Most links on a host.
 pub const MAX_LINKS: usize = 20;
 
@@ -466,8 +466,8 @@ enum With<'a> {
     /// Nothing, and many more hosts are to come: spares looking up what
     /// only its page shows.
     Many,
-    /// These services (Add host).
-    New(&'a Services, &'a [ServiceInput]),
+    /// These services, and the credential that its device accepts (Add host).
+    New(&'a Services, &'a [ServiceInput], Option<i64>),
     /// All that another host has (Clone host).
     Copy(&'a Services, &'a HostView, &'a Repoint),
 }
@@ -485,7 +485,7 @@ async fn add_services(
     if inputs.len() > MAX_NEW_SERVICES {
         return Err(invalid(
             "services",
-            "At most 50 services can be added with a host.",
+            "At most 200 services can be added with a host.",
         ));
     }
     let mut made = Vec::new();
@@ -800,11 +800,11 @@ impl Hosts {
         access: &crate::access::Access,
         folder_id: i64,
         input: &HostInput,
-        services: (&Services, &[ServiceInput]),
+        (services, credential): ((&Services, &[ServiceInput]), Option<i64>),
         actor: &Actor,
         origin: &Origin,
     ) -> Result<(HostView, Vec<ServiceView>), HostError> {
-        let with = With::New(services.0, services.1);
+        let with = With::New(services.0, services.1, credential);
         self.create_from(access, folder_id, input, with, actor, origin)
             .await
     }
@@ -996,7 +996,12 @@ impl Hosts {
         }
         let made = match with {
             With::Nothing | With::Many => Vec::new(),
-            With::New(maker, inputs) => add_services(&mut *tx, maker, id, inputs, actor, origin).await?,
+            With::New(maker, inputs, credential) => {
+                if let Some(credential) = credential {
+                    Self::use_credential(&mut *tx, scope, id, credential, actor, origin).await?;
+                }
+                add_services(&mut *tx, maker, id, inputs, actor, origin).await?
+            }
             With::Copy(maker, source, repoint) => {
                 let made = maker
                     .copy_in(&mut *tx, source.id, id, repoint, with_secrets, actor, origin)
@@ -1295,6 +1300,29 @@ impl Hosts {
         };
         record_setting(&mut *tx, actor, origin, (id, key), action, before, Some(value)).await?;
         Ok(())
+    }
+
+    /// Has a new host try the credential that its device accepts, unless its
+    /// folder or a rule already says so.
+    async fn use_credential(
+        tx: &mut sqlx::PgConnection,
+        scope: &Scope,
+        id: i64,
+        credential: i64,
+        actor: &Actor,
+        origin: &Origin,
+    ) -> Result<(), HostError> {
+        let key = crate::credentials::SETTING;
+        let tried = crate::rules::Evaluator::load(&mut *tx).await?.value(id, key);
+        if tried.is_some_and(|v| crate::credentials::ids_in(&v).contains(&credential)) {
+            return Ok(());
+        }
+        Self::set_setting_in(tx, scope, id, (key, &json!([credential])), actor, origin)
+            .await
+            .map_err(|e| match e {
+                HostError::Invalid(_, why) => HostError::Invalid("credential_id", why),
+                e => e,
+            })
     }
 
     /// Removes an override, so the host inherits again. Returns false if

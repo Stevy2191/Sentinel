@@ -665,6 +665,46 @@ async fn a_device_says_what_it_is_before_it_is_added() -> Result<()> {
         .await?;
     assert_eq!(logged, 2);
 
+    // Added with what was found, the host tries the credential that worked.
+    let site = made[1];
+    let add = |name: &str, folder: i64| {
+        Some(
+            json!({"name": name, "kind": "network", "address": "10.20.0.9", "folder_id": folder,
+            "credential_id": site, "services": [
+                {"kind": "snmp", "name": "CPU", "params": {"part": "health", "metric": "cpu_pct", "instance": ""}}]}),
+        )
+    };
+    let new = c.ok("POST", "/api/v2/hosts", add("dist-sw-01", hq)).await?;
+    let own = format!("/api/v2/hosts/{}/settings", id(&new));
+    let tries = |all: &Value| {
+        let found = all
+            .as_array()
+            .and_then(|a| a.iter().find(|s| s["key"] == "snmp.credentials"));
+        found.map(|s| (s["value"].clone(), s["set_here"].clone()))
+    };
+    let set = c.ok("GET", &own, None).await?;
+    assert_eq!(tries(&set), Some((json!([site]), json!(true))));
+    // "SNMP answers" came along.
+    let services = c
+        .ok("GET", &format!("/api/v2/hosts/{}/services", id(&new)), None)
+        .await?;
+    assert_eq!(services.as_array().map(Vec::len), Some(2));
+    // Nothing is added where it may not be used.
+    let refused = c.send("POST", "/api/v2/hosts", add("annex-sw-01", annex)).await?;
+    assert!(
+        refused.body["error"]["fields"]["credential_id"].is_string(),
+        "{}",
+        refused.body
+    );
+    // A folder that tries it anyway is enough.
+    let of_hq = format!("/api/v2/folders/{hq}/settings/snmp.credentials");
+    c.ok("PUT", &of_hq, Some(json!({"value": made}))).await?;
+    let new = c.ok("POST", "/api/v2/hosts", add("dist-sw-02", hq)).await?;
+    let set = c
+        .ok("GET", &format!("/api/v2/hosts/{}/settings", id(&new)), None)
+        .await?;
+    assert_eq!(tries(&set), Some((json!(made), json!(false))));
+
     // A host that was never read.
     let sw = host(&mut c, "core-sw-01", hq).await?;
     let known = c.ok("GET", &format!("/api/v2/hosts/{sw}/device"), None).await?;

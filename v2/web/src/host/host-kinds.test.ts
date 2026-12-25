@@ -2,11 +2,8 @@ import { describe, expect, it } from 'vitest'
 import { WHATS } from '../add/whats'
 import { HOST_KINDS, actionsOf, hostKind, settingFits, siteUrl } from './host-kinds'
 
-// Those read over SNMP get theirs with "A network device" (H2).
-const LATER = ['network', 'ups', 'printer']
-
 it('has a form for every kind', () => {
-  expect(WHATS.map((w) => [w.id, w.title])).toEqual(HOST_KINDS.filter((k) => !LATER.includes(k.kind)).map((k) => [k.kind, k.title]))
+  expect(WHATS.map((w) => [w.id, w.title])).toEqual(HOST_KINDS.map((k) => [k.kind, k.title]))
 })
 
 describe('quick actions', () => {

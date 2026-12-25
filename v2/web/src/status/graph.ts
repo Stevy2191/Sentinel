@@ -11,6 +11,17 @@ const NAMES: Record<string, string> = {
   disk_used_pct: 'Disk used',
   disk_free_bytes: 'Disk free',
   load_1m: 'Load, 1 minute',
+  storage_pct: 'Storage',
+  part_state: 'Parts',
+  fan_speed: 'Fan speed',
+  'port.in': 'In',
+  'port.out': 'Out',
+  'port.in_used': 'In, share of its speed',
+  'port.out_used': 'Out, share of its speed',
+  'port.in_errors': 'Errors in',
+  'port.out_errors': 'Errors out',
+  'port.in_discards': 'Discards in',
+  'port.out_discards': 'Discards out',
 }
 
 /** `response_time` -> "Response time". */
@@ -27,8 +38,26 @@ export function formatValue(v: number, unit: string): string {
 /** A number as it is, such as a step of an axis. */
 export function withUnit(n: number, unit: string): string {
   if (unit === 'B') return bytes(n)
+  if (unit === 'bps') return bits(n)
   const text = n.toLocaleString('en-US')
+  if (unit === 'C') return `${text} °C`
+  if (unit === '/s') return `${text}/s`
   return unit === '%' ? `${text}%` : unit ? `${text} ${unit}` : text
+}
+
+const BITS = ['b/s', 'kb/s', 'Mb/s', 'Gb/s', 'Tb/s']
+
+/** 1_240_000 -> "1.24 Mb/s", as network people count: in thousands. */
+export function bits(n: number): string {
+  let unit = 0
+  let size = Math.abs(n)
+  // 999_999 would show as "1000 kb/s".
+  while (size >= 999.5 && unit < BITS.length - 1) {
+    size /= 1000
+    unit++
+  }
+  const digits = unit === 0 || size >= 99.95 ? 0 : size >= 9.995 ? 1 : 2
+  return `${n < 0 ? '-' : ''}${Number(size.toFixed(digits))} ${BITS[unit]}`
 }
 
 export interface Plot {

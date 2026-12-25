@@ -1,0 +1,30 @@
+import { expect, test } from './test'
+
+test('the page of a switch shows its health and its ports', async ({ page }) => {
+  await page.goto('/hosts?q=core-sw-02')
+  await page.getByRole('link', { name: 'core-sw-02', exact: true }).first().click()
+  await expect(page.getByText('Example ES-26 · ExampleOS 2.4.1').first()).toBeVisible()
+  await expect(page.getByRole('term').filter({ hasText: 'Temperature' })).toBeVisible()
+  await expect(page.getByText('Temp 1, 24 h high 41 °C')).toBeVisible()
+  const top = page.getByRole('table', { name: 'Busiest ports' })
+  await expect(top.locator('tbody tr').first()).toContainText('Uplink to core-sw-01')
+  await expect(top.locator('tbody tr').first()).toContainText('6.2 Gb/s')
+
+  await page.getByRole('button', { name: 'All interfaces' }).click()
+  const ports = page.getByRole('table', { name: 'Interfaces' })
+  await expect(ports.locator('tbody tr')).toHaveCount(26)
+  await page.getByLabel('Show').selectOption('Ports, VLANs and tunnels')
+  await expect(ports.locator('tbody tr')).toHaveCount(27)
+  await page.getByLabel('State').selectOption('Turned off')
+  await expect(ports.locator('tbody tr')).toHaveCount(1)
+  await page.getByLabel('State').selectOption('Any')
+  await page.getByRole('searchbox', { name: 'Search' }).fill('camera')
+  await ports.getByText('0/2', { exact: true }).click()
+  const port = page.getByRole('dialog', { name: '0/2' })
+  await expect(port).toContainText('1 Gb/s, full duplex')
+  // Traffic, and the errors because there are some.
+  await expect(port.getByText('Errors in')).toBeVisible()
+  await expect(port.getByText('Errors out')).toBeHidden()
+  await page.keyboard.press('Escape')
+  await expect(port).toBeHidden()
+})

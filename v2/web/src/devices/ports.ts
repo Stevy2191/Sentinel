@@ -1,0 +1,91 @@
+import { useQuery } from '@tanstack/react-query'
+import { api } from '../api/client'
+import { LIVE } from '../live/live'
+import type { DeviceFacts } from './devices'
+
+export interface Port {
+  /** Stays when the device gives it another number. */
+  id: number
+  name: string
+  long_name: string
+  description: string
+  kind: 'physical' | 'bundle' | 'virtual'
+  number: number | null
+  gone: boolean
+  mac: string | null
+  speed_bps: number | null
+  duplex: 'half' | 'full' | null
+  vlan: number | null
+  /** As in `10,20-30`. */
+  tagged_vlans: string
+  admin_status: string
+  oper_status: string
+  /** How much goes through now, by metric. */
+  values: Record<string, number | undefined>
+  read_at: number | null
+}
+
+export interface DeviceValue {
+  metric: string
+  instance: string
+  label: string
+  unit: string
+  value: number | null
+  text: string | null
+  low: number | null
+  high: number | null
+  at: number
+}
+
+export interface KnownDevice {
+  profile: { id: string; name: string } | null
+  credential: { id: number; name: string } | null
+  facts: DeviceFacts
+  description: string | null
+  booted_at: number | null
+  restarted_at: number | null
+  looked_at: number | null
+}
+
+export const useDevice = (host: number, enabled: boolean) =>
+  useQuery({ enabled, queryKey: ['host', host, 'device'], queryFn: ({ signal }) => api<{ device: KnownDevice | null }>('GET', `/hosts/${host}/device`, undefined, signal), select: (d) => d.device, meta: LIVE })
+
+export const usePorts = (host: number, enabled = true) =>
+  useQuery({ enabled, queryKey: ['host', host, 'ports'], queryFn: ({ signal }) => api<Port[]>('GET', `/hosts/${host}/ports`, undefined, signal), meta: LIVE })
+
+export const useDeviceValues = (host: number) =>
+  useQuery({ queryKey: ['host', host, 'values'], queryFn: ({ signal }) => api<DeviceValue[]>('GET', `/hosts/${host}/values`, undefined, signal), meta: LIVE })
+
+export type PortState = 'up' | 'down' | 'off' | 'gone'
+
+/** `off` is on purpose: someone turned it off on the device. */
+export function portState(p: Pick<Port, 'gone' | 'admin_status' | 'oper_status'>): PortState {
+  if (p.gone) return 'gone'
+  if (p.admin_status === 'down') return 'off'
+  return p.oper_status === 'up' ? 'up' : 'down'
+}
+
+/** The busier direction, in percent of its speed. */
+export function loadOf(p: Pick<Port, 'values'>): number | null {
+  const used = [p.values['port.in_used'], p.values['port.out_used']].filter((v) => v !== undefined)
+  return used.length ? Math.max(...used) : null
+}
+
+const sum = (p: Pick<Port, 'values'>, metrics: string[]) => {
+  const all = metrics.map((m) => p.values[m]).filter((v) => v !== undefined)
+  return all.length ? all.reduce((a, b) => a + b, 0) : null
+}
+
+/** Errors and discards of both directions, each second. */
+export const errorsOf = (p: Pick<Port, 'values'>) => sum(p, ['port.in_errors', 'port.out_errors', 'port.in_discards', 'port.out_discards'])
+export const trafficOf = (p: Pick<Port, 'values'>) => sum(p, ['port.in', 'port.out'])
+
+/** With a connector, or bundles of those: not VLANs and tunnels. */
+export const isReal = (p: Pick<Port, 'kind'>) => p.kind !== 'virtual'
+
+/** The busiest of the ports, those that carry anything. */
+export const busiest = (ports: Port[], most: number) =>
+  ports
+    .filter((p) => !p.gone && isReal(p) && (trafficOf(p) ?? 0) > 0)
+    .sort((a, b) => (trafficOf(b) ?? 0) - (trafficOf(a) ?? 0))
+    .slice(0, most)

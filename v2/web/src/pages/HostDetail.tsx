@@ -7,9 +7,14 @@ import { usePageTitle } from '../app/page-title'
 import { can, useMe } from '../auth/session'
 import { hostTarget } from '../downtime/downtime'
 import { DowntimeForm } from '../downtime/DowntimeForm'
+import { InterfacesTab } from '../devices/InterfacesTab'
+import { SnmpDialog } from '../devices/SnmpDialog'
+import { modelText, versionText } from '../devices/devices'
+import { useDevice, usePorts } from '../devices/ports'
 import { ErrorState } from '../feedback/ErrorState'
 import { Loading } from '../feedback/Loading'
 import { reachBy, useHost, useHostServices, useHostStatus, useProblems, type Host } from '../host/host'
+import { isDevice } from '../host/host-kinds'
 import { CloneHostDialog, DeleteHostDialog, EditHostDialog } from '../host/HostDialogs'
 import { HistoryTab, OverviewTab, ServicesTab, SettingsTab } from '../host/HostTabs'
 import { OnOffDialog } from '../host/OnOffDialog'
@@ -21,9 +26,9 @@ import { Time } from '../time/Time'
 import { Chip } from '../ui/Chip'
 import { Button, Popover, Tabs, buttonClass, useToast } from '../ui'
 
-const TABS = ['overview', 'services', 'triggers', 'history', 'settings'] as const
+const TABS = ['overview', 'services', 'interfaces', 'triggers', 'history', 'settings'] as const
 type Tab = (typeof TABS)[number]
-type Dialog = 'downtime' | 'edit' | 'clone' | 'delete' | 'paused' | 'disabled' | 'service'
+type Dialog = 'downtime' | 'edit' | 'clone' | 'delete' | 'paused' | 'disabled' | 'service' | 'snmp'
 
 export function HostDetail() {
   const { id = '' } = useParams()
@@ -54,9 +59,14 @@ function Detail({ host }: { host: Host }) {
   const tab = TABS.find((t) => t === params.get('tab')) ?? 'overview'
   const setTab = (t: string) => setParams(t === 'overview' ? {} : { tab: t }, { replace: true })
   const list = services.data?.items
+  // What it says of itself over SNMP, when it is read that way.
+  const device = useDevice(host.id, isDevice(host.kind)).data
+  const ports = usePorts(host.id, !!device).data
+  const model = device && [modelText(device.facts), versionText(device.facts)].filter(Boolean).join(' · ')
   const target = reachBy(host)
   const close = () => setDialog(null)
   const onAdd = mayEdit ? () => setDialog('service') : undefined
+  const onSnmp = mayEdit && target && isDevice(host.kind) && !status?.is_sentinel ? () => setDialog('snmp') : undefined
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
@@ -78,6 +88,7 @@ function Detail({ host }: { host: Host }) {
               target
             ))}
           {target && ' · '}
+          {model && `${model} · `}
           {status?.is_sentinel && 'This Sentinel server · '}
           <Link to={`/hosts?folder_id=${host.folder_id}`} title="Hosts in this folder" className="hover:text-fg hover:underline">
             {host.folder_path.join(' / ') || 'All hosts'}
@@ -117,18 +128,21 @@ function Detail({ host }: { host: Host }) {
         items={[
           { key: 'overview', label: 'Overview' },
           { key: 'services', label: 'Services', count: list?.length },
+          ...(ports?.length ? [{ key: 'interfaces' as const, label: 'Interfaces', count: ports.filter((p) => !p.gone).length }] : []),
           { key: 'triggers', label: 'Triggers' },
           { key: 'history', label: 'History' },
           { key: 'settings', label: 'Settings' },
         ]}
       >
-        {tab === 'overview' && <OverviewTab host={host} services={list} onTab={setTab} onAdd={onAdd} />}
+        {tab === 'overview' && <OverviewTab host={host} services={list} device={device} onTab={setTab} onAdd={onAdd} onSnmp={onSnmp} />}
         {tab === 'services' && <ServicesTab services={list} error={services.error} onRetry={() => void services.refetch()} onAdd={onAdd} />}
+        {tab === 'interfaces' && <InterfacesTab host={host.id} />}
         {tab === 'triggers' && <TriggersTab host={host.id} services={list?.map((s) => s.name) ?? []} />}
         {tab === 'history' && <HistoryTab host={host.id} />}
         {tab === 'settings' && <SettingsTab host={host} onEdit={() => setDialog('edit')} />}
       </Tabs>
       {dialog === 'service' && <ServiceDialog host={host.id} onClose={close} />}
+      {dialog === 'snmp' && <SnmpDialog host={host} onClose={close} />}
       {dialog === 'downtime' && <DowntimeForm targets={[hostTarget(host)]} onClose={close} />}
       {dialog === 'edit' && <EditHostDialog host={host} onClose={close} />}
       {dialog === 'clone' && <CloneHostDialog host={host} onClose={close} />}

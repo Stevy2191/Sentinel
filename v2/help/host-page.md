@@ -12,6 +12,9 @@ Problems that are open right now are listed above the tabs.
   check said. Rest the pointer on a name to see its last 24 hours. **Edit**
   and **Delete** beside a service change or remove that check; **Add
   service** adds one.
+- **Read over SNMP** (devices only): asks the device what it is and offers its
+  health to watch. The host keeps its checks and history. Once it is read this
+  way, **Watch more** offers what is not watched yet.
 - **Recent events**: when something changed state.
 - **Quick actions**: see below.
 - **Place in the network**: what the host is reached through and what is
@@ -19,6 +22,29 @@ Problems that are open right now are listed above the tabs.
 - **About**, **Tags and labels**, **Custom fields**: what you know about it.
 
 The page updates by itself; there is no need to reload it.
+
+A device that is read over SNMP also shows, as far as it tells:
+
+- Its maker, model and version, beside its address.
+- **CPU**, **Memory**, **Temperature** (the hottest sensor), **Ports up** and
+  **Uptime**.
+- **Busiest ports**: those with the most traffic right now.
+
+## Interfaces
+
+Every port of the device, with its state, speed, traffic, load (the busier
+direction, in percent of its speed) and errors. VLANs and tunnels are left out
+until you choose them under **Show**. Click a port for its graphs.
+
+| State | Means |
+| --- | --- |
+| Up | Something is connected and works |
+| Down | Nothing answers at the other end; most often there is no cable |
+| Off | Someone turned the port off on the device |
+| Gone | The device does not have it any more, such as a removed module |
+
+Traffic is read every 5 minutes, so a new device shows it after about ten.
+A port keeps its history when a restart gives it another number.
 
 ## Quick actions
 
@@ -28,6 +54,8 @@ from before Sentinel asked is a device unless it was plainly something else.
 
 | Type | Buttons |
 | --- | --- |
+| Network device, UPS | Check now, Ping, Traceroute, SNMP test, Copy SSH command, Remote Desktop file, Open SSH |
+| Printer | Check now, Ping, Traceroute, SNMP test |
 | Device on the network | Check now, Ping, Traceroute, Copy SSH command, Remote Desktop file, Open SSH |
 | Website | Check now, Open website, Ping, Traceroute |
 | Certificate, Port | Check now, Ping, Traceroute |
@@ -43,6 +71,7 @@ below the buttons.
 | Open website | Opens the page that is checked, in a new tab. |
 | Ping | Sends 5 pings and shows how many came back and how fast. |
 | Traceroute | Shows each router on the way to the host, with its answer times. A `*` is a router that did not answer, which is common and harmless. |
+| SNMP test | Asks the device over SNMP and shows which credential it accepts. Shows for hosts that are read this way. Needs the **Edit inventory** permission. |
 | Copy SSH command | Copies `ssh` and the address, for your terminal. |
 | Remote Desktop file | Downloads a small `.rdp` file that opens Remote Desktop to the host. |
 | Open SSH | Opens the SSH app of your computer, if it has one for `ssh://` links. |

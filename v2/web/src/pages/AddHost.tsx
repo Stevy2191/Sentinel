@@ -9,9 +9,13 @@ import { api, ApiError } from '../api/client'
 import { fieldError } from '../api/field-error'
 import { PageHeader } from '../app/PageHeader'
 import { can, useMe } from '../auth/session'
+import { DetectPanel } from '../devices/DetectPanel'
+import { OfferList } from '../devices/OfferList'
+import { offerKey, recommended, toCheck, type Detected } from '../devices/devices'
 import { FormError } from '../feedback/FormError'
 import { UnsavedGuard } from '../feedback/UnsavedGuard'
 import type { CheckMode, Host } from '../host/host'
+import { hostKind, readsSnmp } from '../host/host-kinds'
 import { folderPath, useFolders, useTagGroups } from '../inventory/queries'
 import { KINDS, kindDef } from '../service/kinds'
 import { PushUrlsDialog } from '../service/PushUrlsDialog'
@@ -92,28 +96,40 @@ function AddForm({ what }: { what: What }) {
   const [tags, setTags] = useState<Record<number, string>>({})
   const [made, setMade] = useState<{ host: Made; again: boolean } | null>(null)
   const [saved, setSaved] = useState(false)
+  // For what is read over SNMP: what it said, and what to watch of that.
+  const snmp = readsSnmp(what.id)
+  const [found, setFound] = useState<Detected | null>(null)
+  const [chosen, setChosen] = useState<Set<string>>(new Set())
+  const onFound = (d: Detected | null) => {
+    setFound(d)
+    setChosen(d ? recommended(d.offers) : new Set())
+  }
 
   const { address, dns_name } = targetOf(what, target)
-  const shownName = name ?? proposedName(what, target)
+  const folderId = folder ? Number(folder) : folders.data?.[0]?.id
+  const shownName = name ?? (proposedName(what, target) || (found?.suggested_name ?? ''))
   const filled = main && mainOf(what, main, target)
   const mainDef = main && kindDef(main.kind)
   const offered = fitting(what, picks, target)
   // The main check goes first: refusals name a check by its place.
   const going = [...(filled ? [filled] : []), ...offered.filter((p) => p.on)]
+  const read = found?.offers.filter((o) => chosen.has(offerKey(o.params))) ?? []
+  const count = going.length + read.length
   const change = (id: string, part: Partial<Pick>) => setPicks((all) => all.map((p) => (p.id === id ? { ...p, ...part } : p)))
 
   const save = useMutation({
     mutationFn: async (again: boolean) => {
       const n = Number(port)
       const host = await api<Made>('POST', '/hosts', {
-        folder_id: folder ? Number(folder) : (folders.data?.[0]?.id ?? undefined),
+        folder_id: folderId,
         name: shownName.trim(),
-        kind: what.id,
+        kind: found?.kind ?? what.id,
         address,
         dns_name,
         check_mode: mode,
         check_port: mode === 'tcp' && Number.isInteger(n) && n > 0 && n < 65_536 ? n : null,
-        services: going.map(toService),
+        credential_id: found?.credential?.id,
+        services: [...going.map(toService), ...read.map(toCheck)],
       })
       // The device is in: a tag that fails is set on its page instead.
       const set = await Promise.allSettled(Object.entries(tags).flatMap(([group, choice]) => (choice ? [api('PUT', `/hosts/${host.id}/tags/${group}`, { choice_id: Number(choice) })] : [])))
@@ -135,6 +151,7 @@ function AddForm({ what }: { what: What }) {
       // The next one is often alike: same folder, tags and checks.
       setTarget('')
       setName(null)
+      onFound(null)
       setPicks((all) => all.map((p) => ({ ...p, secrets: {}, open: false })))
       setMain((m) => m && { ...m, secrets: {} })
       save.reset()
@@ -147,8 +164,21 @@ function AddForm({ what }: { what: What }) {
 
   const taken = save.error instanceof ApiError && save.error.status === 409 ? `${save.error.message} Choose another, or add a service to that host instead.` : undefined
   const shown = save.error instanceof ApiError ? Object.keys(save.error.fields).filter((f) => ['name', 'address', 'dns_name', 'check_mode', 'check_port', 'folder_id'].includes(f) || f.startsWith('services.')) : []
-  const wrong = going.filter((_, n) => errorOf(save.error, n))
+  const wrong = [...going.map(titleOf), ...read.map((o) => o.name)].filter((_, n) => errorOf(save.error, n))
   const mainError = main ? errorOf(save.error, 0) : null
+  const where = (
+    <Select
+      label="Folder"
+      value={String(folderId ?? '')}
+      onChange={(e) => {
+        setFolder(e.target.value)
+        if (found) onFound(null)
+      }}
+      options={(folders.data ?? []).map((f) => ({ value: String(f.id), label: folderPath(f) }))}
+      help="It takes its settings, such as how often to check, from here."
+      error={fieldError(save.error, 'folder_id')}
+    />
+  )
   const about = (
     <Card title={what.title}>
       <div className={cx('grid gap-4 sm:grid-cols-2', !main && 'xl:grid-cols-[2fr_2fr_1fr_auto]')}>
@@ -160,7 +190,17 @@ function AddForm({ what }: { what: What }) {
             autoCapitalize="none"
             spellCheck={false}
             value={target}
-            onChange={(e) => setTarget(e.target.value)}
+            onChange={(e) => {
+              setTarget(e.target.value)
+              if (found) onFound(null)
+            }}
+            onKeyDown={(e) => {
+              // First see what is there.
+              const look = e.key === 'Enter' && snmp && !found && form.current?.querySelector<HTMLButtonElement>('[data-detect]')
+              if (!look) return
+              e.preventDefault()
+              look.click()
+            }}
             placeholder={what.target.example}
             help={what.target.hint}
             error={(what.into && fieldError(mainError, `params.${what.into}`)) || (fieldError(save.error, 'address') ?? fieldError(save.error, 'dns_name'))}
@@ -182,6 +222,15 @@ function AddForm({ what }: { what: What }) {
         )}
         {mode === 'tcp' && <TextInput label="Port to try" required inputMode="numeric" value={port} onChange={(e) => setPort(e.target.value)} placeholder="22" error={fieldError(save.error, 'check_port')} />}
       </div>
+      {snmp && (
+        <div className="mt-4 grid gap-4 border-t border-line pt-4 sm:grid-cols-[1fr_2fr]">
+          {where}
+          <div className="space-y-2">
+            <DetectPanel address={address ?? dns_name ?? ''} folder={folderId} found={found} onFound={onFound} />
+            {found?.kind && found.kind !== what.id && <p className="text-sm">It says what it is, so it is added as: {hostKind(found.kind).title}.</p>}
+          </div>
+        </div>
+      )}
       {main && mainDef && (
         <div className="mt-4 space-y-4">
           <ServiceFields
@@ -219,7 +268,15 @@ function AddForm({ what }: { what: What }) {
         <div className="grid gap-5">
           {main && about}
           {what.id !== 'job' && (
-            <Card title={main ? 'Also watch' : 'What should Sentinel watch?'} detail={main ? (what.also ?? 'if you like') : 'the recommended one is checked'}>
+            <Card title={main ? 'Also watch' : 'What should Sentinel watch?'} detail={main ? (what.also ?? 'if you like') : snmp ? 'the recommended ones are checked' : 'the recommended one is checked'}>
+              {snmp && !found?.ok && <p className="mb-3 text-sm text-muted">What it has to offer over SNMP shows here once it answers. You can also add it now and do that later, on its page.</p>}
+              {found?.ok && (
+                <div className="mb-4">
+                  <OfferList offers={found.offers} chosen={chosen} onChange={setChosen} />
+                  {(found.kind ?? what.id) === 'network' && <p className="mt-3 text-sm text-muted">The traffic, errors and state of every port are always kept for its Interfaces page.</p>}
+                  <h3 className="mb-1 mt-4 text-xs font-semibold text-muted">Over the network</h3>
+                </div>
+              )}
               <ul aria-label="Checks">
                 {offered.map((p) => (
                   <PickRow key={p.id} pick={p} onChange={(part) => change(p.id, part)} onRemove={() => setPicks(picks.filter((x) => x.id !== p.id))} error={errorOf(save.error, going.indexOf(p))} />
@@ -251,16 +308,9 @@ function AddForm({ what }: { what: What }) {
             </Card>
           )}
         </div>
-        <Card title="Where it goes">
+        <Card title={snmp ? 'Finish' : 'Where it goes'}>
           <div className="space-y-4">
-            <Select
-              label="Folder"
-              value={folder || String(folders.data?.[0]?.id ?? '')}
-              onChange={(e) => setFolder(e.target.value)}
-              options={(folders.data ?? []).map((f) => ({ value: String(f.id), label: folderPath(f) }))}
-              help="It takes its settings, such as how often to check, from here."
-              error={fieldError(save.error, 'folder_id')}
-            />
+            {!snmp && where}
             <details className="rounded-lg border border-line px-4 py-3">
               <summary className="cursor-pointer text-sm font-medium">Tags</summary>
               <div className="mt-4 grid gap-4 sm:grid-cols-2">
@@ -276,12 +326,12 @@ function AddForm({ what }: { what: What }) {
               </div>
             </details>
             <p className="rounded-lg bg-raised px-4 py-3 text-sm">
-              <strong className="font-semibold">On save:</strong> {summary(mode !== 'none', going.length)}
+              <strong className="font-semibold">On save:</strong> {summary(mode !== 'none', count)}
             </p>
             {!taken && <FormError error={save.error} shown={shown} />}
             {wrong.length > 0 && (
               <p role="alert" className="text-sm text-crit">
-                Look at the settings of {wrong.map(titleOf).join(', ')}. Nothing was added yet.
+                Look at the settings of {wrong.join(', ')}. Nothing was added yet.
               </p>
             )}
             <div className="flex flex-wrap justify-end gap-2">
