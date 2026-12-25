@@ -183,3 +183,10 @@ FROM (VALUES
     (5, 'cdp', 'old-sw-07', 'Gi0/24', 'Example 2960', '10.20.4.77', 'switch', interval '9 days')) v (n, protocol, name, port, what, address, kind, ago)
 JOIN hosts h ON h.name = 'core-sw-02' JOIN interfaces i ON i.host_id = h.id AND i.if_index = v.n
 LEFT JOIN hosts p ON p.name = v.name;
+
+-- What it offers to be watched: a second sensor that is new since yesterday.
+INSERT INTO device_offers (host_id, metric, instance, name, recommend, is_new, first_seen)
+SELECT h.id, v.metric, v.instance, v.name, v.recommend, v.metric = 'temperature' AND v.instance = 'Temp 2', now() - interval '1 day'
+FROM hosts h CROSS JOIN (VALUES ('cpu_pct', '', 'CPU', 'watch'), ('memory_pct', '', 'Memory', 'watch'),
+    ('temperature', 'Temp 1', 'Temperature Temp 1', 'watch'), ('temperature', 'Temp 2', 'Temperature Temp 2', 'watch')) v (metric, instance, name, recommend)
+WHERE h.name = 'core-sw-02';
