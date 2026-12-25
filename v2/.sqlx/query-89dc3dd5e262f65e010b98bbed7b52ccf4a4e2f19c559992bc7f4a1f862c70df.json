@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE notifications SET state = 'canceled', finished_at = now() WHERE state IN ('queued', 'sending')",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "89dc3dd5e262f65e010b98bbed7b52ccf4a4e2f19c559992bc7f4a1f862c70df"
+}

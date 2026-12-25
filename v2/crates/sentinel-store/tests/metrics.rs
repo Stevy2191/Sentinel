@@ -181,6 +181,7 @@ async fn retention_can_be_changed() -> Result<()> {
 const NO_RETENTION: &[(&str, &str)] = &[
     // Configuration: as big as what people set up.
     ("backup_runs", "purged after 400 days (backups::purge)"),
+    ("restores", "one row per restore"),
     ("settings", "configuration"),
     ("folders", "configuration"),
     ("folder_settings", "configuration"),

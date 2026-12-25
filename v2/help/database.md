@@ -51,5 +51,5 @@ URL is never written to the log.
 | `could not connect to the database` | Check the host, port, password and firewall |
 | `TimescaleDB is not installed` | Install TimescaleDB for PostgreSQL 16, or use the `timescale/timescaledb` image |
 | `TimescaleDB is installed but not loaded` | Add `timescaledb` to `shared_preload_libraries` and restart PostgreSQL |
-| `upgraded by a newer Sentinel` | You started an older version on a database a newer one already upgraded. Run the newer version, or restore a backup taken before the upgrade |
+| `upgraded by a newer Sentinel` | You started an older version on a database a newer one already upgraded. Run the newer version, or [go back to the version before](restore.md#go-back-to-the-version-before-an-update) |
 | `was changed after it was applied` | The build is broken. Do not use it; report it |

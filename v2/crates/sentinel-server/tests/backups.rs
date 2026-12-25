@@ -93,7 +93,14 @@ async fn one_every_night_and_no_more() -> Result<()> {
     s.backups.nightly().await?;
     assert!(s.backups.shelf().list().unwrap_or_default().is_empty());
 
+    // A server that nobody has set up yet has nothing to lose.
     change(&s, "backup.nightly", json!(true)).await?;
+    s.backups.nightly().await?;
+    assert!(s.backups.shelf().list().unwrap_or_default().is_empty());
+
+    sqlx::query("INSERT INTO users (username, display_name, password_hash) VALUES ('kim', 'Kim', 'x')")
+        .execute(s.db.store.pool())
+        .await?;
     change(&s, "backup.contents", json!("settings")).await?;
     s.backups.nightly().await?;
     s.backups.nightly().await?;

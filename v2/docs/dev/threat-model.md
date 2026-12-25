@@ -121,7 +121,7 @@ and physical access.
   run, and expressions (triggers, rules) are parsed by our own parser with
   no code execution.
 - No external processes: ping, traceroute, DNS and HTTP are done in Rust.
-  The one exception is PostgreSQL's own `pg_dump` for backups, in one
+  The one exception is PostgreSQL's own `pg_dump` and `pg_restore` for backups, in one
   module, without a shell and with fixed arguments; `clippy.toml` refuses
   `Command` anywhere else ([backups.md](backups.md)).
 - Certificate checking is on by default; turning it off is per check and

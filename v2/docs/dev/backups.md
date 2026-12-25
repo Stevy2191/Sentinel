@@ -1,15 +1,17 @@
-# Backups (developer notes, P4-H1)
+# Backups (developer notes, P4-H1 and H2)
 
 | Where | What |
 | --- | --- |
-| `crates/sentinel-backup` | No database, no async. `key` (the backup key), `file` (the encrypted format), `shelf` (folder, names, which to keep), `pg` (`pg_dump`) |
+| `crates/sentinel-backup` | No database, no async. `key` (the backup key), `file` (the encrypted format), `shelf` (folder, names, which to keep), `pg` (`pg_dump`, `pg_restore`) |
 | `crates/sentinel-server/src/backups/` | When: nightly, before an update, on request. Records each in `backup_runs` (migration 0110), removes old ones |
-| `sentinel-server backup`, `backups`, `backup-key` | Commands, in `main.rs` |
-| User-facing | `v2/help/backups.md` |
+| `crates/sentinel-server/src/backups/restore.rs` | A restore from start to end |
+| `crates/sentinel-store/src/restore.rs` | Its part on the database server: the second database, the swap, the way back |
+| `sentinel-server backup`, `backups`, `backup-key`, `restore` | Commands, in `main.rs` |
+| User-facing | `v2/help/backups.md`, `v2/help/restore.md` |
 
 ## The one place that starts programs
 
-`pg.rs` runs PostgreSQL's own `pg_dump`. Nothing else in Sentinel may start a
+`pg.rs` runs PostgreSQL's own `pg_dump` and `pg_restore`. Nothing else in Sentinel may start a
 program: `clippy.toml` refuses `Command` everywhere, and only `pg.rs` has the
 exception. The arguments are fixed, there is no shell, the environment is
 emptied first, and the password goes in the environment, never the arguments.
@@ -69,8 +71,47 @@ server's own command line they do anyway.
 - A lock on `.lock` in the folder keeps two from running at once, also a
   command beside the server.
 
+## Restore
+
+1. The key is tried on the file before anything else. A schema newer than
+   this version's is refused; an older one is migrated in step 4.
+2. The backup's keys are laid beside the ones in use (`master.key.<id>`,
+   `backup.key.<id>`).
+3. `<db>_restoring` is made with the TimescaleDB version of the backup.
+   `pg_restore` gets the decrypted dump through a pipe. The dump counts only
+   once its last chunk was checked.
+4. In the new database: `timescaledb_post_restore`, empty chunks dropped
+   (settings only), migrations, the averages worked out up to the backup (the
+   policies look back an hour only, so there would be a gap), `ANALYZE`.
+5. Checks: the key fits the database; the audit chain is reported.
+6. `settle_restored`: queued messages, webhooks and ticket jobs are canceled,
+   and the restore is recorded (`restores`, migration 0111) and audited.
+7. The swap: connections to both databases are refused and ended, the names
+   change in one transaction, and `<db>` opens again. The old one is
+   `<db>_before_restore`, closed; it is dropped after 7 days or by the next
+   restore. `restore --undo` swaps them back.
+
+Until step 7 a failure drops `<db>_restoring` and the keys of step 2.
+
+**The running server** is not told; it notices. All connections of a pool must
+go to the same database (its oid, `one_database` in the store). The first new
+connection after a swap does not, so `Store::replaced` fires, the server ends,
+and Docker starts it again: nothing old stays in memory (#28).
+
+**Which keys count** is in the database (`secrets.key_id`, `backup.key_id`).
+At the start `secrets::adopt` takes the matching ones into use and keeps the
+others beside them. That is why going back needs no special case.
+
+**TimescaleDB's worker** of a database ends with its connections and does not
+come back after a rename. `Store::ensure_worker` starts it, after the swap and
+at every start of the server; without it nothing would be compressed or removed any more.
+
+**Alerts:** `alert_pause` says `restored` for a problem from the backup until
+its check has run after the restore, at most 15 minutes.
+
 ## Tests
 
-`cargo test -p sentinel-backup`, and `tests/backups.rs` against a real
-database (needs `pg_dump` 16 on the `PATH`). CI's image job makes a backup
-inside the finished container.
+`cargo test -p sentinel-backup`, and `tests/backups.rs` and `tests/restore.rs`
+against a real database (needs `pg_dump` 16 on the `PATH`). CI's image job makes a backup
+inside the finished container, throws the server and its database away, and
+restores onto a new one.

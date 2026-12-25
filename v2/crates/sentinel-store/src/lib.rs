@@ -6,6 +6,7 @@
 //! Developer notes: `v2/docs/dev/database.md`.
 
 use std::str::FromStr;
+use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
 pub mod alerts;
@@ -48,6 +49,7 @@ pub mod pending_changes;
 pub mod port_traffic;
 pub mod problem_list;
 pub mod problems;
+pub mod restore;
 pub mod retired;
 pub mod roles;
 pub mod rules;
@@ -101,6 +103,17 @@ impl DbConfig {
             max_connections: 20,
             wait: Duration::from_secs(60),
         }
+    }
+
+    fn options(&self) -> Result<PgConnectOptions, StoreError> {
+        let options = PgConnectOptions::from_str(&self.url)
+            // sqlx's parse errors can quote the URL; keep only the kind.
+            .map_err(|e| StoreError::BadUrl(url_error_kind(&e)))?
+            .application_name("sentinel");
+        Ok(match &self.password {
+            Some(password) => options.password(password),
+            None => options,
+        })
     }
 
     /// `host:port/database`, without user or password, for messages.
@@ -211,31 +224,49 @@ impl From<MigrateError> for StoreError {
 #[derive(Clone, Debug)]
 pub struct Store {
     pool: PgPool,
+    replaced: tokio::sync::watch::Receiver<bool>,
+}
+
+/// Pool options whose connections all go to one and the same database. A
+/// restore puts another one in its place under the same name and ends every
+/// connection; what this process still knows is about the old one, so it
+/// gets no new connection and has to start anew. Says when that happens.
+fn one_database(max_connections: u32) -> (PgPoolOptions, tokio::sync::watch::Receiver<bool>) {
+    let (tell, replaced) = tokio::sync::watch::channel(false);
+    let (tell, first) = (Arc::new(tell), Arc::new(OnceLock::<i64>::new()));
+    let options = PgPoolOptions::new()
+        .max_connections(max_connections)
+        .acquire_timeout(Duration::from_secs(10))
+        .after_connect(move |conn, _| {
+            let (tell, first) = (tell.clone(), first.clone());
+            Box::pin(async move {
+                let id: i64 = sqlx::query_scalar(
+                    "SELECT oid::bigint FROM pg_database WHERE datname = current_database()",
+                )
+                .fetch_one(conn)
+                .await?;
+                if *first.get_or_init(|| id) == id {
+                    return Ok(());
+                }
+                tell.send_replace(true);
+                Err(sqlx::Error::PoolClosed)
+            })
+        });
+    (options, replaced)
 }
 
 impl Store {
     /// Opens the pool, retrying until [`DbConfig::wait`] runs out.
     pub async fn connect(config: &DbConfig) -> Result<Self, StoreError> {
-        let mut options = PgConnectOptions::from_str(&config.url)
-            // sqlx's parse errors can quote the URL; keep only the kind.
-            .map_err(|e| StoreError::BadUrl(url_error_kind(&e)))?
-            .application_name("sentinel");
-        if let Some(password) = &config.password {
-            options = options.password(password);
-        }
+        let options = config.options()?;
         let target = config.describe();
         let started = Instant::now();
         let mut last_log = None::<Instant>;
         loop {
-            let attempt = PgPoolOptions::new()
-                .max_connections(config.max_connections)
-                .acquire_timeout(Duration::from_secs(10))
-                .connect_with(options.clone())
-                .await;
-            match attempt {
-                Ok(pool) => {
+            match Self::from_options(options.clone(), config.max_connections).await {
+                Ok(store) => {
                     tracing::info!(%target, "connected to the database");
-                    return Ok(Self { pool });
+                    return Ok(store);
                 }
                 Err(source) if started.elapsed() >= config.wait => {
                     return Err(StoreError::Connect {
@@ -257,7 +288,24 @@ impl Store {
 
     /// Wraps an existing pool (tests and tools).
     pub fn from_pool(pool: PgPool) -> Self {
-        Self { pool }
+        let (_, replaced) = tokio::sync::watch::channel(false);
+        Self { pool, replaced }
+    }
+
+    async fn from_options(options: PgConnectOptions, max_connections: u32) -> Result<Self, sqlx::Error> {
+        let (pool, replaced) = one_database(max_connections);
+        let pool = pool.connect_with(options).await?;
+        Ok(Self { pool, replaced })
+    }
+
+    /// Returns once a restore has put another database in the place of this
+    /// one. This store cannot be used any more then.
+    pub async fn replaced(&self) {
+        let mut replaced = self.replaced.clone();
+        if replaced.wait_for(|r| *r).await.is_err() {
+            // Nobody left who could say so.
+            std::future::pending::<()>().await;
+        }
     }
 
     /// The connection pool, for queries in this crate's later modules.
