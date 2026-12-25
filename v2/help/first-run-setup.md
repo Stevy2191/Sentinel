@@ -22,6 +22,12 @@ sentinel-server setup-code
 Once the admin account exists there is no code, and `/setup` sends people
 to sign in instead.
 
+## Bring over another Sentinel
+
+If you have a backup of another Sentinel, choose **Have a backup of another
+Sentinel? Restore it instead** under the first step. It takes the place of the
+rest of setup: see [The server is gone](restore.md#the-server-is-gone).
+
 ## 1. Your account
 
 A **local account** on this Sentinel: your name, a user name, an email

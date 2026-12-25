@@ -155,6 +155,11 @@ its check has run after the restore, at most 15 minutes.
   Anyone could make a file with a key of their own, administrators in it
   included, and a restore runs what is in the file as the owner of the
   database. Another key needs the command, on the server.
+- **An empty server takes a backup of any key** on its setup page
+  (`/setup/restore`): there is nothing on it yet to protect. The setup code
+  starts the upload; from then on its id, 128 random bits, is enough. Every
+  request checks that there is still no account. After the restore the server
+  no longer knows the id and answers 404, so the page goes to sign-in.
 - **Uploads come in parts** of 16 MB (32 at most): proxies in front refuse
   large requests, Cloudflare from 100 MB. `POST uploads` gives an id,
   `PUT uploads/{id}?at=` takes the parts in order (the last one may come

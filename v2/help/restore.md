@@ -57,23 +57,22 @@ You need a copy of a backup, and the [backup key](backups.md#save-the-backup-key
 1. Install Sentinel on the new machine: steps 1 to 3 of
    [Install with Docker Compose](install-with-docker-compose.md). A new
    database password is fine. Do not create an account.
-2. Put the backup next to `compose.yaml`, and copy it in:
-
-   ```
-   chmod 644 NAME
-   docker compose cp NAME sentinel:/var/lib/sentinel/backups/
-   ```
-
-3. Restore it:
-
-   ```
-   docker compose exec sentinel /usr/bin/sentinel-server restore NAME
-   ```
-
-   Type `yes`, then the backup key.
-
+2. Open it in a browser. On the setup page choose **Have a backup of another
+   Sentinel? Restore it instead**.
+3. Enter the [setup code](first-run-setup.md#the-setup-code), choose the backup
+   file, enter the backup key, and choose **Restore**.
 4. Sign in with your old account. The new server now also uses the old
    backup key, so the one you saved stays the right one.
+
+Or without a browser: put the backup next to `compose.yaml`, then
+
+```
+chmod 644 NAME
+docker compose cp NAME sentinel:/var/lib/sentinel/backups/
+docker compose exec sentinel /usr/bin/sentinel-server restore NAME
+```
+
+Type `yes`, then the backup key.
 
 ## Go back to the version before an update
 

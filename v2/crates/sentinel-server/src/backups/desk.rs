@@ -7,6 +7,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use sentinel_backup::BackupError;
 use sentinel_backup::file::{Contents, Header, Reason};
+use sentinel_backup::key::BackupKey;
 use sentinel_store::StoreError;
 use sentinel_store::audit::{Actor, AuditEvent, Origin, Outcome};
 use serde::Serialize;
@@ -55,12 +56,22 @@ pub enum Fit {
     Newer,
 }
 
+/// The backup sent to an empty server.
+#[derive(Debug)]
+struct First {
+    /// The id of its upload.
+    id: String,
+    /// The file, once it is complete.
+    file: Option<PathBuf>,
+}
+
 /// See the module's documentation. Cheap to clone.
 #[derive(Debug, Clone)]
 pub struct Desk {
     backups: Backups,
     config: Arc<Config>,
     job: Arc<Mutex<Option<Job>>>,
+    first: Arc<Mutex<Option<First>>>,
 }
 
 impl Desk {
@@ -70,6 +81,7 @@ impl Desk {
             backups,
             config,
             job: Arc::default(),
+            first: Arc::default(),
         }
     }
 
@@ -139,6 +151,16 @@ impl Desk {
         let Some(key) = restore::known_key(&self.config, &header)? else {
             return Err(RestoreFailed::KeyNeeded(header.backup_key_id));
         };
+        self.restore_with(file, key, actor, origin).await
+    }
+
+    async fn restore_with(
+        &self,
+        file: PathBuf,
+        key: BackupKey,
+        actor: Actor,
+        origin: Origin,
+    ) -> Result<(), RestoreFailed> {
         self.begin(Work::Restore)?;
         // In the database that is about to go, which stays for a week; the
         // new one gets its own entry.
@@ -167,6 +189,65 @@ impl Desk {
             }
         });
         Ok(())
+    }
+
+    /// Begins an upload to a server without accounts; whoever asks has shown
+    /// the setup code. From then on its id, which nobody can guess, is enough.
+    pub fn first_upload(&self) -> Result<String, BackupsError> {
+        let id = self.start_upload()?;
+        *self.first.lock().unwrap_or_else(PoisonError::into_inner) = Some(First {
+            id: id.clone(),
+            file: None,
+        });
+        Ok(id)
+    }
+
+    /// Whether this is the upload that [`Desk::first_upload`] began.
+    pub fn is_first(&self, id: &str) -> bool {
+        let first = self.first.lock().unwrap_or_else(PoisonError::into_inner);
+        first.as_ref().is_some_and(|f| f.id == id)
+    }
+
+    /// Restores it with a key of another server. There is nothing here yet
+    /// that the backup's maker could get at (see [`Fit::OtherKey`]).
+    pub async fn restore_first(
+        &self,
+        id: &str,
+        key: BackupKey,
+        actor: Actor,
+        origin: Origin,
+    ) -> Result<(), RestoreFailed> {
+        let shelf = self.backups.shelf();
+        let file = {
+            let mut first = self.first.lock().unwrap_or_else(PoisonError::into_inner);
+            let first = first
+                .as_mut()
+                .filter(|f| f.id == id)
+                .ok_or(BackupError::NotABackup)?;
+            match &first.file {
+                // A second try, after one that failed.
+                Some(file) => file.clone(),
+                None => {
+                    let name = shelf.finish_upload(id)?;
+                    first.file.insert(shelf.dir().join(name)).clone()
+                }
+            }
+        };
+        let header = restore::look(&file)?;
+        if key.id() != header.backup_key_id {
+            return Err(BackupError::WrongKeyOrDamaged.into());
+        }
+        self.restore_with(file, key, actor, origin).await
+    }
+
+    /// Begins an upload and gives its id.
+    pub fn start_upload(&self) -> Result<String, BackupsError> {
+        let mut bytes = [0_u8; 16];
+        getrandom::fill(&mut bytes).map_err(|e| BackupError::Random(e.to_string()))?;
+        let id: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
+        let shelf = self.backups.shelf();
+        shelf.start_upload(&id).map_err(BackupsError::NoPlace)?;
+        Ok(id)
     }
 
     /// Writes to the audit log.

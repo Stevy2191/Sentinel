@@ -28,7 +28,7 @@ use crate::settings::SettingDef;
 
 /// Largest part of an upload. Proxies refuse large requests (Cloudflare over
 /// 100 MB), so a file comes in many.
-const MAX_PART: usize = 32 * 1024 * 1024;
+pub(super) const MAX_PART: usize = 32 * 1024 * 1024;
 /// Which key the administrators said they keep a copy of.
 const KEY_SAVED: &str = "backup.key_saved";
 
@@ -51,7 +51,7 @@ pub fn routes() -> Router<AppState> {
 }
 
 /// Missing where the server runs without them, as in most tests.
-type Found = Option<Extension<Desk>>;
+pub(super) type Found = Option<Extension<Desk>>;
 
 fn desk(found: Found, caller: &Caller) -> Result<Desk, ApiError> {
     if !caller.access.admin {
@@ -62,7 +62,7 @@ fn desk(found: Found, caller: &Caller) -> Result<Desk, ApiError> {
         .ok_or_else(|| ApiError::NotFound("This server makes no backups.".to_owned()))
 }
 
-fn backups_error(e: BackupsError) -> ApiError {
+pub(super) fn backups_error(e: BackupsError) -> ApiError {
     match e {
         BackupsError::Busy | BackupsError::NoPlace(_) | BackupsError::Empty => {
             ApiError::Conflict(sentence(&e))
@@ -72,7 +72,7 @@ fn backups_error(e: BackupsError) -> ApiError {
     }
 }
 
-fn file_error(e: BackupError) -> ApiError {
+pub(super) fn file_error(e: BackupError) -> ApiError {
     match e {
         // The page shows why: it is the server's own disk.
         BackupError::Random(_) => ApiError::internal(e),
@@ -80,7 +80,7 @@ fn file_error(e: BackupError) -> ApiError {
     }
 }
 
-fn restore_error(e: RestoreFailed) -> ApiError {
+pub(super) fn restore_error(e: RestoreFailed) -> ApiError {
     match e {
         RestoreFailed::Other(e) => backups_error(e),
         RestoreFailed::Backup(e) => file_error(e),
@@ -454,13 +454,7 @@ pub struct UploadView {
     responses((status = 201, body = UploadView), (status = 403, body = super::ErrorBody), (status = 409, body = super::ErrorBody)))]
 pub async fn upload_start(caller: Caller, found: Found) -> Result<(StatusCode, Json<UploadView>), ApiError> {
     let desk = desk(found, &caller)?;
-    let mut bytes = [0_u8; 16];
-    getrandom::fill(&mut bytes).map_err(ApiError::internal)?;
-    let id: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
-    desk.backups()
-        .shelf()
-        .start_upload(&id)
-        .map_err(|e| backups_error(BackupsError::NoPlace(e)))?;
+    let id = desk.start_upload().map_err(backups_error)?;
     Ok((StatusCode::CREATED, Json(UploadView { id })))
 }
 

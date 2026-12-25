@@ -12,6 +12,7 @@ use axum::extract::ConnectInfo;
 use axum::http::{Request, StatusCode, header};
 use http_body_util::BodyExt;
 use secrecy::SecretString;
+use sentinel_backup::key::BackupKey;
 use sentinel_server::accounts::breach::BreachChecker;
 use sentinel_server::accounts::password::Hasher;
 use sentinel_server::accounts::{Accounts, NewAccount};
@@ -22,6 +23,7 @@ use sentinel_server::backups::restore::db_config;
 use sentinel_server::config::Config;
 use sentinel_server::secrets::{KeyRing, load_or_create_key};
 use sentinel_server::settings::Settings;
+use sentinel_server::setup::Setup;
 use sentinel_server::{AppState, app};
 use sentinel_store::Store;
 use sentinel_store::audit::{Actor, Origin};
@@ -97,6 +99,10 @@ impl Server {
 
 /// A server with the administrator `noc` and the viewer `kim`.
 async fn server(db: &TestDb) -> Result<Server> {
+    server_with(db, &["noc", "kim"]).await
+}
+
+async fn server_with(db: &TestDb, people: &[&str]) -> Result<Server> {
     let dir = tempfile::tempdir()?;
     let path = |name: &str| dir.path().join(name).display().to_string();
     // CI has the image's own programs here; the ones on its PATH are newer.
@@ -122,7 +128,7 @@ async fn server(db: &TestDb) -> Result<Server> {
         BreachChecker::with_api("http://127.0.0.1:1"),
     );
     let password = SecretString::from(PASSWORD);
-    for username in ["noc", "kim"] {
+    for username in people {
         let account = NewAccount {
             username,
             display_name: "",
@@ -251,19 +257,7 @@ async fn from_a_backup_to_a_restore() -> Result<()> {
         .send("POST", &format!("/backups/{uploaded}/restore"), None)
         .await?;
     assert_eq!(status, StatusCode::ACCEPTED, "{said}");
-    let old = s.state.store.clone();
-    // A server at work asks its database all the time, and so notices.
-    let work = async {
-        loop {
-            let _ = old.ping().await;
-            tokio::time::sleep(Duration::from_millis(100)).await;
-        }
-    };
-    tokio::select! {
-        () = old.replaced() => {}
-        () = work => {}
-        () = tokio::time::sleep(Duration::from_secs(60)) => anyhow::bail!("no restore in a minute"),
-    }
+    replaced(&s).await?;
     let new = Store::connect(&db_config(&s.config, 1)).await?;
     let names: i64 = sqlx::query_scalar("SELECT count(*) FROM users WHERE display_name = 'Later'")
         .fetch_one(new.pool())
@@ -368,6 +362,138 @@ async fn what_is_refused() -> Result<()> {
     let name = page["backups"][0]["name"].as_str().context("no name")?;
     let (status, said) = s.send("POST", &format!("/backups/{name}/restore"), None).await?;
     assert_eq!(status, StatusCode::CONFLICT, "{said}");
+    s.state.store.pool().close().await;
+    db.drop_db().await?;
+    Ok(())
+}
+
+/// Until the database is replaced, as a server at work notices.
+async fn replaced(s: &Server) -> Result<()> {
+    let old = s.state.store.clone();
+    let work = async {
+        loop {
+            let _ = old.ping().await;
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+    };
+    tokio::select! {
+        () = old.replaced() => Ok(()),
+        () = work => Ok(()),
+        () = tokio::time::sleep(Duration::from_secs(60)) => anyhow::bail!("no restore in a minute"),
+    }
+}
+
+#[tokio::test]
+async fn an_empty_server_takes_the_backup_of_another() -> Result<()> {
+    let (Some(old_db), Some(db)) = (TestDb::migrated().await?, TestDb::migrated().await?) else {
+        return Ok(());
+    };
+    let mut old = server(&old_db).await?;
+    old.sign_in("noc").await?;
+    old.send("POST", "/backups", None).await?;
+    let page = old.done().await?;
+    let name = page["backups"][0]["name"].as_str().context("no name")?;
+    let file = format!("/backups/{name}/file");
+    let (_, bytes) = old.raw("GET", &file, JSON, Body::empty()).await?;
+    let key = old.desk.backups().key().to_text();
+    // Where somebody has an account, not even the right code opens it.
+    let begin = "/setup/restore/uploads";
+    let (status, _) = old
+        .send("POST", begin, Some(json!({"code": "K7QM-3XPA"})))
+        .await?;
+    assert_eq!(status, StatusCode::CONFLICT);
+
+    let mut s = server_with(&db, &[]).await?;
+    let code = Setup::new(s.state.store.clone())
+        .new_code()
+        .await?
+        .context("no code")?;
+    let (status, said) = s.send("POST", begin, Some(json!({"code": "WRONG"}))).await?;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert!(said["error"]["fields"]["code"].is_string(), "{said}");
+    let octets = "application/octet-stream";
+    // Nobody can guess an upload, and there is none yet.
+    let guess = format!("{begin}/00000000000000000000000000000000");
+    let (status, _) = s
+        .raw("PUT", &format!("{guess}?at=0"), octets, Body::from("x"))
+        .await?;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    assert_eq!(s.send("GET", &guess, None).await?.0, StatusCode::NOT_FOUND);
+
+    let (status, up) = s.send("POST", begin, Some(json!({"code": code}))).await?;
+    assert_eq!(status, StatusCode::CREATED, "{up}");
+    let id = up["id"].as_str().context("no id")?.to_owned();
+    let (status, _) = s
+        .raw("PUT", &format!("{begin}/{id}?at=0"), octets, Body::from(bytes))
+        .await?;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    assert_eq!(
+        s.send("GET", &format!("{begin}/{id}"), None).await?,
+        (StatusCode::OK, Value::Null)
+    );
+    // A key that is none, one of another server, and then the right one.
+    let other = BackupKey::generate()?.to_text();
+    for (key, why) in [
+        ("hush", "This is not a backup key."),
+        (other.as_str(), "This key does not belong to the backup."),
+    ] {
+        let (status, said) = s
+            .send("POST", "/setup/restore", Some(json!({"upload": id, "key": key})))
+            .await?;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(said["error"]["fields"]["key"], why);
+    }
+    let body = json!({"upload": id, "key": key.as_str()});
+    let (status, said) = s.send("POST", "/setup/restore", Some(body)).await?;
+    assert_eq!(status, StatusCode::ACCEPTED, "{said}");
+    replaced(&s).await?;
+    let new = Store::connect(&db_config(&s.config, 1)).await?;
+    assert_eq!(new.user_count().await?, 2);
+    assert_eq!(Setup::new(new.clone()).new_code().await?, None);
+    new.pool().close().await;
+    old.state.store.pool().close().await;
+    old_db.drop_db().await?;
+    db.drop_db().await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn an_empty_server_takes_nothing_else() -> Result<()> {
+    let Some(db) = TestDb::migrated().await? else {
+        return Ok(());
+    };
+    let mut s = server_with(&db, &[]).await?;
+    let setup = Setup::new(s.state.store.clone());
+    let begin = "/setup/restore/uploads";
+    let upload = async |s: &mut Server| {
+        let code = setup.new_code().await?.context("no code")?;
+        let (_, up) = s.send("POST", begin, Some(json!({"code": code}))).await?;
+        let id = up["id"].as_str().context("no id")?.to_owned();
+        let part = format!("{begin}/{id}?at=0");
+        Ok::<_, anyhow::Error>((id, part))
+    };
+    let octets = "application/octet-stream";
+    let (id, part) = upload(&mut s).await?;
+    s.raw("PUT", &part, octets, Body::from("holiday photos")).await?;
+    let body = json!({"upload": id, "key": BackupKey::generate()?.to_text().as_str()});
+    let (status, said) = s.send("POST", "/setup/restore", Some(body)).await?;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(
+        said["error"]["fields"]["file"],
+        "This file is not a Sentinel backup."
+    );
+    assert_eq!(std::fs::read_dir(&s.config.backup_dir)?.count(), 0);
+
+    // An account made meanwhile closes it.
+    let (id, part) = upload(&mut s).await?;
+    sqlx::query("INSERT INTO users (username, display_name, password_hash) VALUES ('kim', 'Kim', 'x')")
+        .execute(s.state.store.pool())
+        .await?;
+    let (status, _) = s.raw("PUT", &part, octets, Body::from("x")).await?;
+    assert_eq!(status, StatusCode::CONFLICT);
+    let body = json!({"upload": id, "key": BackupKey::generate()?.to_text().as_str()});
+    let (status, _) = s.send("POST", "/setup/restore", Some(body)).await?;
+    assert_eq!(status, StatusCode::CONFLICT);
     s.state.store.pool().close().await;
     db.drop_db().await?;
     Ok(())

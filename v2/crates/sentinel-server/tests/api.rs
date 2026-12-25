@@ -171,10 +171,14 @@ async fn openapi_describes_the_api_and_every_documented_path_is_served() -> Resu
 /// A new endpoint needs a sign-in, or a line here and in the threat model.
 #[tokio::test]
 async fn everything_but_a_few_needs_a_sign_in() -> Result<()> {
-    const OPEN: [&str; 18] = [
+    const OPEN: [&str; 22] = [
         "get /api/v2/health",
         "get /api/v2/setup",
         "post /api/v2/setup/account",
+        "post /api/v2/setup/restore/uploads",
+        "put /api/v2/setup/restore/uploads/{id}",
+        "get /api/v2/setup/restore/uploads/{id}",
+        "post /api/v2/setup/restore",
         "get /api/v2/auth/options",
         "post /api/v2/auth/sign-in",
         "post /api/v2/auth/sign-out",

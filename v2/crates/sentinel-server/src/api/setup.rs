@@ -3,20 +3,26 @@
 //! need that admin, fully signed in (second step set up). Developer
 //! notes: `v2/docs/dev/first-run-setup.md`.
 
-use axum::extract::State;
+use axum::extract::{Path, Query, Request, State};
 use axum::http::header::{SET_COOKIE, USER_AGENT};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{get, post};
+use axum::routing::{get, post, put};
 use axum::{Json, Router};
-use secrecy::SecretString;
+use secrecy::{ExposeSecret, SecretString};
+use sentinel_backup::BackupError;
+use sentinel_backup::key::BackupKey;
+use sentinel_store::audit::Actor;
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
 use super::auth::{CurrentUser, NextStep, SecondSteps, SignInView, Stage, field_error, start_session};
+use super::backups::{Found, MAX_PART, PartParams, UploadView, backups_error, file_error, restore_error};
 use super::security::ClientInfo;
 use super::{ApiError, ApiJson, AppState};
 use crate::accounts::AccountError;
+use crate::backups::desk::{Desk, Job};
+use crate::backups::restore::RestoreFailed;
 use crate::setup::{AdminInput, BasicsInput, Setup, SetupError, SetupStep};
 
 /// The `/api/v2/setup` routes.
@@ -24,6 +30,9 @@ pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/", get(status))
         .route("/account", post(account))
+        .route("/restore", post(restore))
+        .route("/restore/uploads", post(restore_start))
+        .route("/restore/uploads/{id}", put(restore_part).get(restore_state))
         .route("/basics", post(basics))
         .route("/finish", post(finish))
 }
@@ -146,6 +155,137 @@ pub async fn account(
         .into_response();
     res.headers_mut().append(SET_COOKIE, cookie);
     Ok(res)
+}
+
+fn desk(found: Found) -> Result<Desk, ApiError> {
+    found
+        .map(|axum::Extension(d)| d)
+        .ok_or_else(|| ApiError::NotFound("This server makes no backups.".to_owned()))
+}
+
+fn first(desk: &Desk, id: &str) -> Result<(), ApiError> {
+    if desk.is_first(id) {
+        return Ok(());
+    }
+    Err(ApiError::NotFound(
+        "This upload is no longer there. Begin again.".to_owned(),
+    ))
+}
+
+/// Starts to restore a backup of another server.
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct RestoreStartRequest {
+    /// The setup code from the server's log.
+    pub code: String,
+}
+
+/// Begins to upload a backup to a server without accounts, instead of
+/// creating the first admin.
+#[utoipa::path(post, path = "/api/v2/setup/restore/uploads", tag = "setup",
+    request_body = RestoreStartRequest,
+    responses(
+        (status = 201, body = UploadView),
+        (status = 409, description = "Already set up, or no place for backups", body = super::ErrorBody),
+        (status = 422, description = "Wrong setup code (`fields.code`)", body = super::ErrorBody)))]
+pub async fn restore_start(
+    State(state): State<AppState>,
+    axum::Extension(client): axum::Extension<ClientInfo>,
+    found: Found,
+    ApiJson(body): ApiJson<RestoreStartRequest>,
+) -> Result<(StatusCode, Json<UploadView>), ApiError> {
+    let desk = desk(found)?;
+    Setup::new(state.store)
+        .may_restore(&body.code, &client.audit_origin())
+        .await
+        .map_err(setup_error)?;
+    let id = desk.first_upload().map_err(backups_error)?;
+    Ok((StatusCode::CREATED, Json(UploadView { id })))
+}
+
+/// A part of the file, up to 32 MB, as `application/octet-stream`.
+#[utoipa::path(put, path = "/api/v2/setup/restore/uploads/{id}", tag = "setup",
+    params(("id" = String, Path, description = "The upload"),
+           ("at" = u64, Query, description = "How much came before it, in bytes")),
+    responses((status = 204), (status = 404, body = super::ErrorBody), (status = 409, body = super::ErrorBody)))]
+pub async fn restore_part(
+    State(state): State<AppState>,
+    found: Found,
+    Path(id): Path<String>,
+    Query(params): Query<PartParams>,
+    req: Request,
+) -> Result<StatusCode, ApiError> {
+    // Nobody has signed in: before anything of it is read.
+    let desk = desk(found)?;
+    first(&desk, &id)?;
+    Setup::new(state.store).still_empty().await.map_err(setup_error)?;
+    let part = axum::body::to_bytes(req.into_body(), MAX_PART)
+        .await
+        .map_err(|_| ApiError::Conflict("The part is too large or broke off.".to_owned()))?;
+    tokio::task::spawn_blocking(move || desk.add_part(&id, params.at, &part))
+        .await
+        .map_err(ApiError::internal)?
+        .map_err(file_error)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// The backup to restore.
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct RestoreRequest {
+    /// The complete upload.
+    pub upload: String,
+    /// The backup key of the server it was made on.
+    #[schema(value_type = String, format = Password)]
+    pub key: SecretString,
+}
+
+/// Restores the uploaded backup, with its own backup key. When it succeeds
+/// the server starts anew and knows the upload no more; when it fails,
+/// nothing has changed.
+#[utoipa::path(post, path = "/api/v2/setup/restore", tag = "setup", request_body = RestoreRequest,
+    responses(
+        (status = 202, description = "Started; ask for the upload how it goes"),
+        (status = 404, body = super::ErrorBody),
+        (status = 409, body = super::ErrorBody),
+        (status = 422, description = "Not a backup (`fields.file`) or not its key (`fields.key`)", body = super::ErrorBody)))]
+pub async fn restore(
+    State(state): State<AppState>,
+    axum::Extension(client): axum::Extension<ClientInfo>,
+    found: Found,
+    ApiJson(body): ApiJson<RestoreRequest>,
+) -> Result<StatusCode, ApiError> {
+    let desk = desk(found)?;
+    first(&desk, &body.upload)?;
+    Setup::new(state.store).still_empty().await.map_err(setup_error)?;
+    let key = BackupKey::parse(body.key.expose_secret())
+        .map_err(|_| field_error("key", "This is not a backup key."))?;
+    desk.restore_first(
+        &body.upload,
+        key,
+        Actor::system("first-run setup"),
+        client.audit_origin(),
+    )
+    .await
+    .map_err(|e| match e {
+        RestoreFailed::Backup(BackupError::WrongKeyOrDamaged) => {
+            field_error("key", "This key does not belong to the backup.")
+        }
+        RestoreFailed::Backup(BackupError::NotABackup) => {
+            field_error("file", "This file is not a Sentinel backup.")
+        }
+        e => restore_error(e),
+    })?;
+    Ok(StatusCode::ACCEPTED)
+}
+
+/// How the restore goes.
+#[utoipa::path(get, path = "/api/v2/setup/restore/uploads/{id}", tag = "setup",
+    params(("id" = String, Path, description = "The upload")),
+    responses((status = 200, description = "Null before it started", body = Option<Job>),
+              (status = 404, description = "The server has started anew", body = super::ErrorBody)))]
+pub async fn restore_state(found: Found, Path(id): Path<String>) -> Result<Json<Option<Job>>, ApiError> {
+    let desk = desk(found)?;
+    first(&desk, &id)?;
+    Ok(Json(desk.job()))
 }
 
 /// Step 2: server name, address and time zone.
