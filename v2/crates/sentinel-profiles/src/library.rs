@@ -53,6 +53,26 @@ pub struct Picked<'a> {
 pub struct Library {
     profiles: BTreeMap<String, Profile>,
     shipped: BTreeSet<String>,
+    /// No device gets these by itself.
+    hidden: BTreeSet<String>,
+}
+
+/// A profile of people's own.
+#[derive(Debug, Clone, Copy)]
+pub struct Own<'a> {
+    /// The text of its file.
+    pub source: &'a str,
+    /// No device gets it by itself.
+    pub hidden: bool,
+}
+
+/// One of people's own that does not work.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Broken {
+    /// Its id; empty when not even that could be read.
+    pub id: String,
+    /// Why.
+    pub error: String,
 }
 
 impl Library {
@@ -78,7 +98,87 @@ impl Library {
             p.check()?;
             profiles.insert(id.clone(), p);
         }
-        Ok(Self { profiles, shipped })
+        Ok(Self {
+            profiles,
+            shipped,
+            hidden: BTreeSet::new(),
+        })
+    }
+
+    /// The same, but one that does not work is left out instead of an error
+    /// for all, together with those that build on it. An update of Sentinel
+    /// can break one: it may ship a profile with the same id.
+    pub fn with_own<'a>(own: impl IntoIterator<Item = Own<'a>>) -> (Self, Vec<Broken>) {
+        let mut broken = Vec::new();
+        let mut lib = Self::new([]).unwrap_or_default();
+        let mut files = BTreeMap::new();
+        for text in SHIPPED {
+            if let Ok((id, v)) = parse(text) {
+                files.insert(id, v);
+            }
+        }
+        let mut mine = Vec::new();
+        for o in own {
+            let read = parse(o.source).and_then(|(id, v)| {
+                if files.contains_key(&id) {
+                    return Err(ProfileError::new(&id, "there is a profile with this id already"));
+                }
+                files.insert(id.clone(), v);
+                Ok(id)
+            });
+            match read {
+                Ok(id) => mine.push((id, o.hidden)),
+                Err(e) => broken.push(Broken {
+                    id: if e.profile == "file" {
+                        String::new()
+                    } else {
+                        e.profile
+                    },
+                    error: e.what,
+                }),
+            }
+        }
+        for (id, hidden) in mine {
+            let made = build(&files, &id, 0).and_then(|whole| {
+                let p: Profile =
+                    serde_json::from_value(whole).map_err(|e| ProfileError::new(&id, e.to_string()))?;
+                p.check()?;
+                Ok(p)
+            });
+            match made {
+                Ok(p) => {
+                    if hidden {
+                        lib.hidden.insert(id.clone());
+                    }
+                    lib.profiles.insert(id, p);
+                }
+                Err(e) => broken.push(Broken { id, error: e.what }),
+            }
+        }
+        // Then those that build on a broken one, and those on them.
+        while let Some((id, up)) = lib.profiles.values().find_map(|p| {
+            let up = p.extends.as_ref().filter(|up| !lib.profiles.contains_key(*up))?;
+            Some((p.id.clone(), up.clone()))
+        }) {
+            lib.profiles.remove(&id);
+            lib.hidden.remove(&id);
+            let error = format!("it builds on {up}, which does not work");
+            broken.push(Broken { id, error });
+        }
+        (lib, broken)
+    }
+
+    /// The file of a profile that ships.
+    pub fn shipped_source(id: &str) -> Option<&'static str> {
+        SHIPPED
+            .iter()
+            .find(|text| parse(text).is_ok_and(|(i, _)| i == id))
+            .copied()
+    }
+
+    /// Whether no device gets it by itself.
+    pub fn is_hidden(&self, id: &str) -> bool {
+        self.hidden.contains(id)
     }
 
     /// A profile.
@@ -91,9 +191,14 @@ impl Library {
         self.profiles.values().map(|p| (p, self.shipped.contains(&p.id)))
     }
 
+    /// Those that a device can get.
+    fn seen(&self) -> impl Iterator<Item = &Profile> {
+        self.profiles.values().filter(|p| !self.hidden.contains(&p.id))
+    }
+
     /// What profiles want to know of a device before one is picked.
     pub fn asks(&self) -> BTreeSet<&Oid> {
-        let all = self.profiles.values().flat_map(|p| &p.matches);
+        let all = self.seen().flat_map(|p| &p.matches);
         all.filter_map(|m| m.answers.as_ref()).collect()
     }
 
@@ -120,8 +225,7 @@ impl Library {
             )
         };
         let found: Vec<(&Profile, &Match)> = self
-            .profiles
-            .values()
+            .seen()
             .filter_map(|p| {
                 let best = p.matches.iter().filter(|m| fits(m)).max_by_key(|m| weight(m))?;
                 Some((p, best))
@@ -148,6 +252,11 @@ impl Library {
         }
         out
     }
+}
+
+/// The id that a file gives itself.
+pub fn id_of(text: &str) -> Result<String, ProfileError> {
+    parse(text).map(|(id, _)| id)
 }
 
 /// Reads a file, without what it builds on.

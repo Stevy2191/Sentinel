@@ -241,6 +241,7 @@ const NO_RETENTION: &[(&str, &str)] = &[
         "front_panels",
         "configuration (one per device model, at most 500)",
     ),
+    ("device_profiles", "configuration (at most 200)"),
     ("saved_graphs", "configuration (at most 200 per person)"),
     ("alert_channels", "configuration"),
     ("alert_actions", "configuration"),

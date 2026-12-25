@@ -17,6 +17,7 @@ pub mod config_versions;
 pub mod credentials;
 pub mod custom_fields;
 pub mod device_offers;
+pub mod device_profiles;
 pub mod device_values;
 pub mod downtime_series;
 pub mod downtimes;
