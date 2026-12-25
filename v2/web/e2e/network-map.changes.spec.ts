@@ -78,6 +78,8 @@ test('a map is changed by hand, saved together, and put back', async ({ page }) 
     await expect(list.getByRole('listitem')).toHaveCount(left)
   }
   await save.click()
+  // The map looked like that before it was saved, too.
+  await expect(page.getByRole('button', { name: 'Edit layout' })).toBeVisible()
   await expect(map.getByRole('button', { name: /^core-sw-01,/ })).toBeVisible()
   await expect(map.getByRole('button', { name: /Replication/ })).toHaveCount(0)
 })
