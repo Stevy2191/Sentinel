@@ -63,8 +63,8 @@ For each group, the first of these that is set wins:
    group from Role).
 4. **Default:** the group's default (normal, production).
 
-The host page shows each tag and where it came from. Clearing a host's own
-tag lets the folder or automatic value apply again.
+The host page shows each tag. Rest the pointer on one to see where it came
+from. Clearing a host's own tag lets the folder or automatic value apply again.
 
 ## Needs a look
 

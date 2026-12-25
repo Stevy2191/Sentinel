@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM front_panels WHERE model_key = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "5c725c0a2f85748e83d1ba2f333977ea2a72f65fef4c86ad532ee89ac0c131bb"
+}

@@ -9,6 +9,8 @@ import { bytes, checkRate, count, fullness, lag, usedPct, type SystemHealth } fr
 const LEVEL = { ok: '', warn: 'text-warn', crit: 'text-crit' }
 
 interface TileProps {
+  /** For a page with much below it. */
+  small?: boolean
   name: string
   value: string
   level?: keyof typeof LEVEL
@@ -17,12 +19,12 @@ interface TileProps {
 }
 
 /** One number about Sentinel, inside a `dl`. */
-export function Tile({ name, value, level = 'ok', graph, children }: TileProps) {
+export function Tile({ name, value, level = 'ok', small, graph, children }: TileProps) {
   return (
-    <div className="min-w-0 rounded-xl border border-line bg-surface p-5">
+    <div className={cx('min-w-0 rounded-xl border border-line bg-surface', small ? 'px-4 py-3' : 'p-5')}>
       <dt className="text-sm text-muted">{name}</dt>
       <dd>
-        <span className={cx('block text-3xl font-semibold tabular-nums', LEVEL[level])}>
+        <span className={cx('block font-semibold tabular-nums', small ? 'text-xl' : 'text-3xl', LEVEL[level])}>
           {level !== 'ok' && <span aria-hidden>▲ </span>}
           {value}
         </span>

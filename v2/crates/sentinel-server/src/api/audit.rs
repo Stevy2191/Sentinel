@@ -73,6 +73,7 @@ fn actions(kind: &str) -> Option<&'static [&'static str]> {
             "host_group",
             "tags",
             "custom_field",
+            "front_panel",
             "rule",
             "rule_set",
             "pending_change",

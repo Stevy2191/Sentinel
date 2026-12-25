@@ -22,6 +22,7 @@ export function TagsCard({ host, className }: { host: number; className?: string
   const loaded = tags.data && labels.data
   return (
     <Card
+      tight
       title="Tags and labels"
       className={className}
       actions={
@@ -38,15 +39,13 @@ export function TagsCard({ host, className }: { host: number; className?: string
       ) : !loaded ? (
         <div className="h-16 animate-pulse rounded bg-raised" />
       ) : (
-        <div className="space-y-4">
+        <div className="space-y-3">
           <Part title="Tags">
             <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-1.5 text-sm">
               {set.map((t) => (
                 <div key={t.group_id} className="contents">
                   <dt className="text-muted">{t.group}</dt>
-                  <dd>
-                    {t.choice} <span className="text-xs text-muted">{sourceOf(t)}</span>
-                  </dd>
+                  <dd title={sourceOf(t)}>{t.choice}</dd>
                 </div>
               ))}
             </dl>

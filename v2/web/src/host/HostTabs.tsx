@@ -11,11 +11,12 @@ import { ErrorState } from '../feedback/ErrorState'
 import { HostFieldsCard } from '../fields/HostFieldsCard'
 import { LIVE } from '../live/live'
 import { settingName } from '../inventory/settings'
+import { FrontPanel } from '../panel/FrontPanel'
 import { MiniGraph } from '../status/MiniGraph'
 import type { GraphData, ServiceStatus } from '../status/types'
 import { Time } from '../time/Time'
 import { Button, Card } from '../ui'
-import { changeLines, hostCheckText, type ConfigChange, type Host } from './host'
+import { changeLines, hostCheckText, reachBy, type ConfigChange, type Host } from './host'
 import { hostKind, isDevice } from './host-kinds'
 import { PastBox } from './PastBox'
 import { ProblemTable } from './Problems'
@@ -42,11 +43,14 @@ interface OverviewTabProps {
 
 export function OverviewTab({ host, services, device, onTab, onAdd, onSnmp }: OverviewTabProps) {
   return (
-    <div className="grid gap-5">
+    <div className="grid gap-4">
+      <QuickActions host={host} services={services} />
       {device && <DeviceTiles host={host.id} device={device} />}
-      <div className="grid items-start gap-5 xl:grid-cols-2">
-        <div className="grid min-w-0 gap-5">
+      {device && host.kind === 'network' && <FrontPanel host={host} device={device} />}
+      <div className="grid items-start gap-4 lg:grid-cols-2 xl:grid-cols-[5fr_4fr_3fr]">
+        <div className="grid min-w-0 gap-4">
           <Card
+            tight
             title="What’s monitored"
             detail={services && `${services.length} ${services.length === 1 ? 'service' : 'services'}`}
             actions={
@@ -78,6 +82,7 @@ export function OverviewTab({ host, services, device, onTab, onAdd, onSnmp }: Ov
             )}
           </Card>
           <Card
+            tight
             title="Recent events"
             actions={
               <button type="button" className="text-brand hover:underline" onClick={() => onTab('history')}>
@@ -88,16 +93,17 @@ export function OverviewTab({ host, services, device, onTab, onAdd, onSnmp }: Ov
             <RecentEvents host={host.id} />
           </Card>
         </div>
-        <div className="grid min-w-0 gap-5">
-          <QuickActions host={host} services={services} />
+        <div className="grid min-w-0 gap-4">
           {device && <BusiestPorts host={host.id} onAll={() => onTab('interfaces')} />}
           {host.check_mode !== 'none' && <HostGraph host={host.id} />}
-          <AboutCard host={host} device={device} />
-          {!['none', 'self'].includes(host.check_mode) && <RelativesCard host={host} />}
+        </div>
+        <div className="grid min-w-0 gap-4 lg:col-span-2 lg:grid-cols-2 xl:col-span-1 xl:grid-cols-1">
+          <AboutCard host={host} device={device} short />
           <TagsCard host={host.id} />
+          {!['none', 'self'].includes(host.check_mode) && <RelativesCard host={host} />}
           <HostFieldsCard host={host.id} />
+        </div>
       </div>
-    </div>
     </div>
   )
 }
@@ -107,7 +113,7 @@ function HostGraph({ host }: { host: number }) {
   const graph = useQuery({ queryKey: ['graph', path], queryFn: ({ signal }) => api<GraphData>('GET', path, undefined, signal), staleTime: 60_000, meta: LIVE })
   const drawn = graph.data?.series.filter((s) => s.points.length > 0) ?? []
   return (
-    <Card title="Host check, last 24 hours">
+    <Card tight title="Host check, last 24 hours">
       {graph.isPending ? (
         <div className="h-20 animate-pulse rounded bg-raised" />
       ) : graph.isError ? (
@@ -125,22 +131,24 @@ function HostGraph({ host }: { host: number }) {
   )
 }
 
-function AboutCard({ host, device, onEdit }: { host: Host; device?: KnownDevice | null; onEdit?: () => void }) {
+/** `short` leaves out what the top of the page says. */
+function AboutCard({ host, device, short, onEdit }: { host: Host; device?: KnownDevice | null; short?: boolean; onEdit?: () => void }) {
   const rows: Array<[string, string | null]> = [
     ['Type', hostKind(host.kind).title],
-    ['Model', device ? modelText(device.facts) || null : null],
-    ['Version', device ? versionText(device.facts) || null : null],
+    ['Model', device && !short ? modelText(device.facts) || null : null],
+    ['Version', device && !short ? versionText(device.facts) || null : null],
     ['Serial number', device?.facts.serial ?? null],
     ['Location', device?.facts.location ?? null],
-    ['Address', host.address],
-    ['DNS name', host.dns_name],
+    ['Address', short && reachBy(host) === host.address ? null : host.address],
+    ['DNS name', short && reachBy(host) === host.dns_name ? null : host.dns_name],
     ['More addresses', host.addresses.join(', ') || null],
-    ['Folder', host.folder_path.join(' / ') || 'All hosts'],
+    ['Folder', short ? null : host.folder_path.join(' / ') || 'All hosts'],
     // Only news for a device.
     ['Host check', !isDevice(host.kind) && host.check_mode === 'none' ? null : hostCheckText(host)],
   ]
   return (
     <Card
+      tight={short}
       title="About"
       actions={
         onEdit && (

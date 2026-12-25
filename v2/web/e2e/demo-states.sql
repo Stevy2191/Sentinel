@@ -115,7 +115,7 @@ INSERT INTO snmp_devices (host_id, profile, description, booted_at, looked_at)
 SELECT id, 'generic', 'Example switch, version 2.4.1', now() - interval '41 days 7 hours', now() FROM hosts WHERE name = 'core-sw-02';
 
 INSERT INTO host_inventory (host_id, item, facts)
-SELECT id, 'device', '{"vendor": "Example", "model": "ES-26", "os": "ExampleOS", "version": "2.4.1", "serial": "EX0002"}' FROM hosts WHERE name = 'core-sw-02';
+SELECT id, 'device', '{"vendor": "Ubiquiti", "model": "ES-24-250W", "os": "ExampleOS", "version": "2.4.1", "serial": "EX0002"}' FROM hosts WHERE name = 'core-sw-02';
 
 INSERT INTO interfaces (host_id, key, name, long_name, description, if_index, kind, speed_bps, duplex, vlan, admin_status, oper_status)
 SELECT h.id, v.name, v.name, v.long, v.description, v.n, v.kind, v.speed, CASE WHEN v.kind = 'physical' THEN 'full' END, v.vlan, v.admin, v.oper

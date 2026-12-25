@@ -1,0 +1,69 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT model_key, model, groups AS \"groups: Json<serde_json::Value>\", saved_by,\n                  extract(epoch FROM saved_at)::BIGINT AS \"saved_at!\"\n           FROM front_panels ORDER BY model_key",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "model_key",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "front_panels",
+            "name": "model_key"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "model",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "front_panels",
+            "name": "model"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "groups: Json<serde_json::Value>",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "front_panels",
+            "name": "groups"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "saved_by",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "front_panels",
+            "name": "saved_by"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "saved_at!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      null
+    ]
+  },
+  "hash": "6d92cc6fd5594e176867d5af31113d9c3b38deb5e474e818bffc553b2cb5006f"
+}

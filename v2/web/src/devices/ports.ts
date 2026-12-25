@@ -95,3 +95,8 @@ export const busiest = (ports: Port[], most: number) =>
     .filter((p) => !p.gone && (trafficOf(p) ?? 0) > 0)
     .sort((a, b) => (trafficOf(b) ?? 0) - (trafficOf(a) ?? 0))
     .slice(0, most)
+
+/** Worth a look: it is up, and loses packets to errors or is nearly full. */
+export function isTroubled(p: Port): boolean {
+  return portState(p) === 'up' && ((sum(p, ['port.in_errors', 'port.out_errors']) ?? 0) >= 0.1 || (loadOf(p) ?? 0) >= 90)
+}

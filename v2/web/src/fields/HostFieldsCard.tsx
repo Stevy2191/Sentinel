@@ -17,6 +17,7 @@ export function HostFieldsCard({ host }: { host: number }) {
   if (!fields.isError && (!fields.data?.length || (filled.length === 0 && !mayEdit))) return null
   return (
     <Card
+      tight
       title="Custom fields"
       actions={
         mayEdit &&
