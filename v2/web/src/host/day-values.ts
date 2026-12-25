@@ -8,6 +8,8 @@ const MOST = 4
 const OF: Partial<Record<HostKind, string[]>> = {
   ups: ['battery_charge', 'ups_load', 'input_voltage'],
   network: ['cpu_pct', 'memory_pct', 'temperature'],
+  // A page count only climbs: nothing to see in a day.
+  printer: [],
 }
 const ANY = ['cpu_pct', 'memory_pct', 'temperature', 'storage_pct']
 

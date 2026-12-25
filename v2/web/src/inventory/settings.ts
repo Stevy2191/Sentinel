@@ -43,6 +43,7 @@ export const SETTINGS: SettingDef[] = [
   { key: 'levels.battery_charge', name: 'Battery charge', about: '', kind: 'levels', unit: '%', side: 'low' },
   { key: 'levels.battery_minutes', name: 'Battery minutes left', about: '', kind: 'levels', unit: 'min', side: 'low' },
   { key: 'levels.ups_load', name: 'UPS load', about: '', kind: 'levels', unit: '%', side: 'high' },
+  { key: 'levels.supply_pct', name: 'Toner, drum and other supplies', about: '', kind: 'levels', unit: '%', side: 'low' },
   { key: 'levels.port_used', name: 'Port traffic', about: '', kind: 'levels', unit: '%', side: 'high' },
   { key: 'levels.port_errors', name: 'Port errors', about: '', kind: 'levels', unit: 'per second', side: 'high' },
   { key: 'levels.port_discards', name: 'Port discards', about: '', kind: 'levels', unit: 'per second', side: 'high' },

@@ -1,0 +1,46 @@
+# Every printer and copier that knows the standard Printer-MIB (RFC 3805),
+# whoever made it.
+format: 1
+id: printer
+name: Printer
+about: Toner, drum and other supplies, jams, paper, doors and the page count, from the standard Printer-MIB.
+extends: generic
+match:
+  # prtGeneralConfigChanges of the first device, which every printer has.
+  - answers: 1.3.6.1.2.1.43.5.1.1.1.1
+facts:
+  model:
+    # hrDeviceDescr
+    - value: 1.3.6.1.2.1.25.3.2.1.3.1
+  serial:
+    # prtGeneralSerialNumber
+    - value: 1.3.6.1.2.1.43.5.1.1.17.1
+  kind: printer
+
+checks:
+  # Printers fill their memory on purpose, and their processor is busy with
+  # every page.
+  processor:
+  memory:
+  storage:
+  state:
+    name: Printer
+    metric: printer_state
+    recommend: watch
+    built_in: printer_state
+  supplies:
+    name: Supplies
+    metric: supply_pct
+    unit: "%"
+    recommend: watch
+    built_in: printer_supplies
+    thresholds:
+      low: { warning: 10, critical: 3 }
+  pages:
+    name: "Pages printed {label}"
+    metric: page_count
+    unit: pages
+    recommend: graph
+    snmp:
+      # prtMarkerLifeCount
+      value: 1.3.6.1.2.1.43.10.2.1.4

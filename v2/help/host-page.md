@@ -86,6 +86,17 @@ device.
 What is measured on the host, over the last hour up to a year. Drag over a
 piece of a graph to look closer. See [Graphs](graphs.md).
 
+## Inventory
+
+What the device consists of: chassis, modules, power supplies, fans and optics,
+with model, serial number and version, as far as the device tells. Parts that
+were taken out stay in the list, marked **Gone**. **Export CSV** has everything
+for a spreadsheet.
+
+**Changes** lists what changed and when it was noticed, such as new software,
+another serial number or an optic that was swapped. The first look at a device
+is not a change.
+
 ## All data
 
 Everything a device tells over SNMP, except its ports: how it is now, and the

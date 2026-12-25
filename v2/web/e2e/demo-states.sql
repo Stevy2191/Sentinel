@@ -122,6 +122,22 @@ SELECT id, 'generic', 'Example switch, version 2.4.1', now() - interval '41 days
 INSERT INTO host_inventory (host_id, item, facts)
 SELECT id, 'device', '{"vendor": "Ubiquiti", "model": "ES-24-250W", "os": "ExampleOS", "version": "2.4.1", "serial": "EX0002"}' FROM hosts WHERE name = 'core-sw-02';
 
+INSERT INTO host_inventory (host_id, item, facts, first_seen, gone_at)
+SELECT h.id, v.item, v.facts::jsonb, now() - interval '40 days', v.gone
+FROM hosts h CROSS JOIN (VALUES
+    ('Switch', '{"kind": "chassis", "maker": "Ubiquiti", "model": "ES-24-250W", "serial": "EX0002", "version": "2.4.1"}', NULL),
+    ('Power supply 1', '{"kind": "power_supply", "model": "PSU-250", "serial": "EX0101"}', NULL),
+    ('0/25', '{"kind": "optic", "model": "SFP-10G-SR", "serial": "EX0201"}', NULL),
+    ('0/26', '{"kind": "optic", "model": "SFP-10G-LR", "serial": "EX0202"}', now() - interval '3 days')) v (item, facts, gone)
+WHERE h.name = 'core-sw-02';
+
+INSERT INTO host_inventory_changes (host_id, item, field, before, after, at)
+SELECT h.id, v.item, v.field, v.before, v.after, now() - v.ago
+FROM hosts h CROSS JOIN (VALUES
+    ('0/26', '', 'SFP-10G-LR, EX0202', NULL, interval '3 days'),
+    ('device', 'version', '2.3.9', '2.4.1', interval '20 days')) v (item, field, before, after, ago)
+WHERE h.name = 'core-sw-02';
+
 INSERT INTO interfaces (host_id, key, name, long_name, description, if_index, kind, speed_bps, duplex, vlan, admin_status, oper_status)
 SELECT h.id, v.name, v.name, v.long, v.description, v.n, v.kind, v.speed, CASE WHEN v.kind = 'physical' THEN 'full' END, v.vlan, v.admin, v.oper
 FROM hosts h CROSS JOIN (
@@ -239,3 +255,30 @@ INSERT INTO check_status (host_id, service, state, state_type, output, last_chec
 SELECT h.id, v.n, 'OK', 'hard', v.o, now() - interval '40 seconds', jsonb_build_object('last_change', extract(epoch FROM now() - interval '9 days')::bigint) FROM hosts h CROSS JOIN (VALUES
  ('SNMP answers','OK: answered in 12 ms.'),('Power','OK: On utility power.'),('Battery','OK: The battery is fine.'),('Battery charge','OK: 100 % (warning below 50 %).'),('Battery minutes left','OK: 17 min (warning below 10 min).'),('Battery temperature','OK: 27 °C (warning at 40 °C).'),('Load','OK: 37 % (warning at 80 %).'),('Input voltage','OK: 121 V.'),('Output voltage','OK: 121 V.'),('Self-test','OK: The last test passed.'),('Uptime','OK: 63 days.')) v (n, o) WHERE h.name = 'ups-hq-b'
 ON CONFLICT DO NOTHING;
+
+-- A printer that is low on one color, read over SNMP.
+UPDATE hosts SET kind = 'printer' WHERE name = 'print-hq-01';
+INSERT INTO snmp_devices (host_id, profile, description, booted_at, looked_at)
+SELECT id, 'printer', 'Example color printer', now() - interval '12 days 3 hours', now() FROM hosts WHERE name = 'print-hq-01';
+INSERT INTO host_inventory (host_id, item, facts)
+SELECT id, 'device', '{"vendor": "Example", "model": "ColorJet 4500", "serial": "EX4500", "location": "HQ, second floor"}' FROM hosts WHERE name = 'print-hq-01';
+INSERT INTO device_values (host_id, metric, instance, label, kind, unit, value, low, high, at)
+SELECT h.id, v.metric, v.instance, v.instance, 'gauge', v.unit, v.value, v.value, v.value + 1, now() - interval '1 minute' FROM hosts h CROSS JOIN (VALUES
+ ('page_count', '', 'pages', 48213), ('supply_pct', 'Black toner', '%', 62), ('supply_pct', 'Cyan toner', '%', 48), ('supply_pct', 'Magenta toner', '%', 8),
+ ('supply_pct', 'Yellow toner', '%', 55), ('supply_pct', 'Drum', '%', 71)) v (metric, instance, unit, value) WHERE h.name = 'print-hq-01';
+INSERT INTO device_values (host_id, metric, instance, label, kind, text, at)
+SELECT h.id, v.metric, v.instance, v.instance, 'text', v.text, now() FROM hosts h CROSS JOIN (VALUES
+ ('printer_state', '', 'A paper tray is empty, Paper is low'), ('supply_pct', 'Room for waste toner', 'Some left')) v (metric, instance, text) WHERE h.name = 'print-hq-01';
+INSERT INTO series (host_id, service, metric, instance, kind, unit)
+SELECT host_id, '@device', metric, instance, 'gauge', unit FROM device_values v JOIN hosts h ON h.id = v.host_id WHERE v.kind = 'gauge' AND h.name = 'print-hq-01';
+INSERT INTO metrics (series_id, at, value)
+SELECT s.id, now() - n * interval '5 minutes', v.value - CASE s.metric WHEN 'page_count' THEN n * 2 ELSE -n / 100 END
+FROM series s JOIN device_values v ON v.host_id = s.host_id AND v.metric = s.metric AND v.instance = s.instance JOIN hosts h ON h.id = s.host_id
+CROSS JOIN generate_series(0, 287) n WHERE s.service = '@device' AND h.name = 'print-hq-01';
+INSERT INTO series (host_id, service, metric, kind, unit) SELECT h.id, '', m.metric, 'gauge', m.unit FROM hosts h CROSS JOIN (VALUES ('rtt_avg', 'ms'), ('loss', '%')) m (metric, unit) WHERE h.name = 'print-hq-01' ON CONFLICT DO NOTHING;
+INSERT INTO metrics (series_id, at, value)
+SELECT s.id, now() - n * interval '5 minutes', CASE s.metric WHEN 'rtt_avg' THEN 3 + sin(n / 17.0) + random() ELSE 0 END
+FROM series s JOIN hosts h ON h.id = s.host_id CROSS JOIN generate_series(0, 287) n WHERE s.service = '' AND h.name = 'print-hq-01' ON CONFLICT DO NOTHING;
+INSERT INTO services (host_id, name, kind, params) SELECT h.id, v.n, 'snmp', jsonb_build_object('part', 'health', 'metric', v.m, 'instance', v.i)
+FROM hosts h CROSS JOIN (VALUES ('Printer', 'printer_state', ''), ('Black toner', 'supply_pct', 'Black toner'), ('Cyan toner', 'supply_pct', 'Cyan toner'), ('Magenta toner', 'supply_pct', 'Magenta toner'),
+ ('Yellow toner', 'supply_pct', 'Yellow toner'), ('Drum', 'supply_pct', 'Drum')) v (n, m, i) WHERE h.name = 'print-hq-01';

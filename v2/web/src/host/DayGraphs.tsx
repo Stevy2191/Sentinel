@@ -30,7 +30,8 @@ export function DayGraphs({ host, kind, roomy, onAll }: DayGraphsProps) {
     <Card
       tight
       title="Last 24 hours"
-      className="flex flex-1 flex-col"
+      // With nothing to draw it stays small.
+      className={cx('flex flex-col', (loading || drawn.length > 0) && 'flex-1')}
       actions={
         <button type="button" className="text-brand hover:underline" onClick={onAll}>
           All graphs
@@ -44,7 +45,7 @@ export function DayGraphs({ host, kind, roomy, onAll }: DayGraphsProps) {
       ) : drawn.length === 0 ? (
         <p className="text-sm text-muted">Nothing measured yet.</p>
       ) : (
-        <div className={cx('grid flex-1 auto-rows-fr gap-x-6 gap-y-4', drawn.length > 1 && 'sm:grid-cols-2', drawn.length === 3 ? 'xl:grid-cols-3' : !roomy && drawn.length > 3 && 'xl:grid-cols-4')}>
+        <div className={cx('grid flex-1 auto-rows-fr gap-x-6 gap-y-4', drawn.length > 1 ? 'sm:grid-cols-2' : 'max-h-72', drawn.length === 3 ? 'xl:grid-cols-3' : !roomy && drawn.length > 3 && 'xl:grid-cols-4')}>
           {drawn.map((l) => (
             <MiniGraph key={l.id} series={{ ...l, instance: '' }} from={from} to={to} label={l.service && !l.device ? `${l.service}: ${metricName({ metric: l.metric, instance: '' }).toLowerCase()}` : undefined} fill />
           ))}
