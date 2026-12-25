@@ -20,6 +20,7 @@ match:                        # any of these; within one, everything must fit
   - object_id: 1.3.6.1.4.1.32473.1        # sysObjectID is this or below
   - object_id: 1.3.6.1.4.1.32473
     description: "System 2"               # sysDescr contains it, in any case
+  - answers: 1.3.6.1.4.1.32473.1.1.0      # it has a value here
 facts:                        # for each, the first source that gives something
   vendor: [{ text: Example }]
   version: [{ description: 'Version (\S+)' }, { chassis: version }]
@@ -53,8 +54,11 @@ checks:                       # by an id that never changes
 | `only` | Rows to keep: `{ oid, is: [...] }` or `{ oid, is_not: [...] }`, compared as text |
 | `states`, `words` | For a number that is a word: `{ 1: ok, 3: critical, 5: skip }`, and what people call each |
 
-`built_in` is for what a file cannot describe: `answers`, `restart`, `ports`,
-`sensors` (ENTITY-SENSOR-MIB) and `ups` (UPS-MIB).
+A table with one row and no `label` needs no number: "Load {label}" is then
+"Load".
+
+`built_in` is for what a file cannot describe: `answers`, `restart`, `ports` and
+`sensors` (ENTITY-SENSOR-MIB).
 
 ## Building on each other
 
@@ -69,6 +73,22 @@ as a whole. `null` takes something away.
 3. Of what is left, the longest `object_id`, then the longest `description`,
    then people's own before ours.
 4. None: `generic`.
+
+## UPSes
+
+`ups` is any UPS that knows the UPS-MIB (RFC 1628). Nothing in its number or its
+text says that it is one, so the match is `answers`: before a profile is picked, a
+device is asked for all of those in one message (`Library::asks`). `tripp-lite-ups`
+and `eaton-ups` add what their own tables say of the battery. `apc-ups` reads
+PowerNet-MIB instead, as older cards know nothing else. All use the same metrics
+(`power_source`, `battery_charge`, `battery_minutes`, `ups_load`, ...), so rules and
+pages need not know the maker.
+
+On battery is CRITICAL: the power is out. The check then says how long it will last
+(`health::more`). Levels: rule set `thresholds.ups`.
+
+Tested with a recording of a Tripp Lite card. Eaton and APC are written from their
+MIB files and have not met a real one yet.
 
 ## Changing the format
 

@@ -1,0 +1,32 @@
+# Eaton network cards speak the UPS-MIB. XUPS-MIB says more of the battery.
+format: 1
+id: eaton-ups
+name: Eaton UPS
+about: What every UPS says, and what its battery care finds.
+extends: ups
+match:
+  - object_id: 1.3.6.1.4.1.534.1
+facts:
+  vendor:
+    - text: Eaton
+  model:
+    # xupsIdentModel
+    - value: 1.3.6.1.4.1.534.1.1.2.0
+    - value: 1.3.6.1.2.1.33.1.1.2.0
+checks:
+  battery_care:
+    name: Battery care
+    metric: battery_care
+    recommend: watch
+    snmp:
+      # xupsBatteryAbmStatus
+      value: 1.3.6.1.4.1.534.1.2.5.0
+      states: { 1: ok, 2: ok, 3: ok, 4: ok, 5: skip, 6: critical, 7: ok, 8: critical }
+      words:
+        1: Charging
+        2: Discharging
+        3: Floating
+        4: Resting
+        6: The battery is not connected
+        7: Under test
+        8: The battery has to be checked

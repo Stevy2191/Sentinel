@@ -26,6 +26,7 @@
     ["certificate-checks", "reference"],
     ["dns-checks", "reference"],
     ["domain-expiry", "reference"],
+    ["ups", "how-to"],
     ["push-checks", "how-to"],
     ["alerts", "how-to"],
     ["on-call", "how-to"],

@@ -80,6 +80,10 @@ pub struct Match {
     /// `sysDescr` contains this, in any case.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
+    /// It has a value here, for what no number and no text gives away, such
+    /// as being a UPS.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub answers: Option<Oid>,
 }
 
 /// Where a fact comes from.
@@ -167,8 +171,6 @@ pub enum BuiltIn {
     Ports,
     /// Every sensor of ENTITY-SENSOR-MIB: temperature, fans, voltage, optics.
     Sensors,
-    /// UPS-MIB (RFC 1628).
-    Ups,
 }
 
 /// One thing that can be watched.
@@ -404,8 +406,14 @@ impl Profile {
             return err("about: 2,000 characters at most".to_owned());
         }
         for (n, m) in self.matches.iter().enumerate() {
-            if m.object_id.is_none() && m.description.is_none() {
-                return err(format!("match {}: give object_id or description", n + 1));
+            if m.object_id.is_none() && m.description.is_none() && m.answers.is_none() {
+                return err(format!("match {}: give object_id, description or answers", n + 1));
+            }
+            if let Some(o) = m.answers.as_ref().filter(|o| !o.is_single()) {
+                return err(format!(
+                    "match {}: {o} is not a single value (they end in .0)",
+                    n + 1
+                ));
             }
             if m.description.as_deref().is_some_and(|d| !plain(d, 200)) {
                 return err(format!("match {}: description: 1 to 200 characters", n + 1));
