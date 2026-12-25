@@ -249,6 +249,8 @@ fn one_database(max_connections: u32) -> (PgPoolOptions, tokio::sync::watch::Rec
                     return Ok(());
                 }
                 tell.send_replace(true);
+                // The pool tries again at once, and logs it every time.
+                tokio::time::sleep(Duration::from_secs(1)).await;
                 Err(sqlx::Error::PoolClosed)
             })
         });
