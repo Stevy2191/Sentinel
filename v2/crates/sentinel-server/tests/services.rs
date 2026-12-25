@@ -640,7 +640,7 @@ async fn a_host_and_its_services_are_added_together_or_not_at_all() -> Result<()
     assert_eq!(changes["total"], 3, "{changes}");
     assert!(!changes.to_string().contains("sntp_"));
 
-    let many: Vec<Value> = (0..51)
+    let many: Vec<Value> = (0..=sentinel_server::hosts::MAX_NEW_SERVICES)
         .map(|n| json!({"name": format!("Port {n}"), "kind": "tcp", "params": {"port": 22}}))
         .collect();
     let r = c
