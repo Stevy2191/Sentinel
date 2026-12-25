@@ -323,6 +323,8 @@ impl Ports {
             }
         }
         heard::sync(&mut tx, host, &said.heard, said.complete, at).await?;
+        // Others may have heard this one before its ports were known.
+        neighbors::recognize(&mut tx, host).await?;
         // Half of the neighbors would make uplinks look like other ports.
         let mut roles: BTreeMap<i64, String> = known.values().map(|p| (p.id, p.role.clone())).collect();
         if said.complete {
