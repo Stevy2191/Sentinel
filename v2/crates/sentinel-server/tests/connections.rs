@@ -10,6 +10,9 @@ use sentinel_simdevice::{Access, Cell, Device, Serving, Value, serve};
 use sentinel_snmp::{Login, Oid, Snmp};
 use sentinel_store::hosts::{self, HostFields};
 use sentinel_store::interfaces::{Kind, Seen};
+use sentinel_store::links_between;
+use sentinel_store::neighbors::{self, Heard};
+use sentinel_store::stations::{self, HasAddress, OnPort, Whole};
 use sentinel_store::testing::TestDb;
 use serde_json::json;
 
@@ -321,5 +324,179 @@ async fn others_get_their_turn_while_a_long_table_is_read() -> Result<()> {
     assert!(read?);
     assert!(waited? < Duration::from_secs(4));
     assert_eq!(stays(&db).await?.len(), 5_000);
+    Ok(db.drop_db().await?)
+}
+
+/// What a device hears: its port, the other host, and that one's port.
+async fn hears(db: &TestDb, host: i64, all: &[(i64, i64, Option<i64>)], at: i64) -> Result<()> {
+    let all: Vec<Heard> = all
+        .iter()
+        .map(|(port, peer, peer_port)| Heard {
+            interface_id: Some(*port),
+            protocol: "lldp".to_owned(),
+            key: format!("host {peer}"),
+            kind: "switch".to_owned(),
+            peer_id: Some(*peer),
+            peer_port_id: *peer_port,
+            ..Heard::default()
+        })
+        .collect();
+    let mut tx = db.store.pool().begin().await?;
+    neighbors::sync(&mut tx, host, &all, true, at).await?;
+    tx.commit().await?;
+    Ok(())
+}
+
+async fn has(db: &TestDb, switch: i64, all: &[(i64, String)], at: i64) -> Result<()> {
+    let all: Vec<OnPort> = all
+        .iter()
+        .map(|(port, mac)| OnPort {
+            interface_id: *port,
+            vlan: 1,
+            mac: mac.clone(),
+        })
+        .collect();
+    let mut tx = db.store.pool().begin().await?;
+    stations::sync_macs(&mut tx, switch, &all, &Whole::All, at).await?;
+    tx.commit().await?;
+    Ok(())
+}
+
+/// The links after working them out, and the number of changes.
+async fn links(db: &TestDb, at: i64) -> Result<(Vec<String>, i64)> {
+    sentinel_server::connections::work_out(&db.store, at).await?;
+    let mut conn = db.store.pool().acquire().await?;
+    let port = async |id: Option<i64>| -> Result<String> {
+        Ok(
+            sqlx::query_scalar("SELECT coalesce((SELECT name FROM interfaces WHERE id = $1), '?')")
+                .bind(id)
+                .fetch_one(db.store.pool())
+                .await?,
+        )
+    };
+    let mut out = Vec::new();
+    for l in links_between::list(&mut conn).await? {
+        let (a, b) = (port(l.a.port_id).await?, port(l.b.port_id).await?);
+        let faded = if l.faded { " faded" } else { "" };
+        out.push(format!(
+            "{} {a} - {} {b} {}{faded}",
+            l.a.host_id,
+            l.b.host_id,
+            l.basis.as_str()
+        ));
+    }
+    Ok((out, links_between::changed(&mut conn).await?))
+}
+
+#[tokio::test]
+async fn links_from_neighbors_and_mac_tables() -> Result<()> {
+    let Some(db) = TestDb::migrated().await? else {
+        return Ok(());
+    };
+    let core = host(&db, "core-sw-01", "10.20.0.1").await?;
+    let sw = host(&db, "sw-01", "10.20.0.2").await?;
+    let srv = host(&db, "srv-01", "10.20.0.9").await?;
+    let (c, s) = (with_ports(&db, core, 4).await?, with_ports(&db, sw, 4).await?);
+    assert_eq!(links(&db, T0).await?, (vec![], 0));
+
+    hears(&db, core, &[(c[0], sw, Some(s[3]))], T0).await?;
+    hears(&db, sw, &[(s[3], core, None)], T0).await?;
+    // The server says nothing. Its address is known from the ARP table, and
+    // the switch has that station on a port of its own.
+    let server = "02:00:00:00:00:09".to_owned();
+    let mut tx = db.store.pool().begin().await?;
+    let arp = HasAddress {
+        interface_id: Some(c[2]),
+        address: "10.20.0.9".parse()?,
+        mac: server.clone(),
+    };
+    stations::sync_arp(&mut tx, core, &[arp], true, T0).await?;
+    tx.commit().await?;
+    has(&db, core, &[(c[0], server.clone())], T0).await?;
+    has(&db, sw, &[(s[1], server.clone())], T0).await?;
+    let all = vec![
+        format!("{core} 0/1 - {sw} 0/4 both_ends"),
+        format!("{sw} 0/2 - {srv} ? worked_out"),
+    ];
+    assert_eq!(links(&db, T0 + 60).await?, (all.clone(), 2));
+
+    // Seen again: no change for the map, though the time is written down.
+    hears(&db, core, &[(c[0], sw, Some(s[3]))], T0 + 300).await?;
+    hears(&db, sw, &[(s[3], core, None)], T0 + 300).await?;
+    has(&db, core, &[(c[0], server.clone())], T0 + 300).await?;
+    has(&db, sw, &[(s[1], server.clone())], T0 + 300).await?;
+    assert_eq!(links(&db, T0 + 360).await?, (all.clone(), 2));
+    let seen: i64 = sqlx::query_scalar("SELECT extract(epoch FROM min(last_seen))::BIGINT FROM links")
+        .fetch_one(db.store.pool())
+        .await?;
+    assert_eq!(seen, T0 + 300);
+
+    // The switch is down for a month: the core hears nothing, all stays.
+    sqlx::query(
+        "INSERT INTO check_status (host_id, service, state, state_type, output, status)
+         VALUES ($1, '', 'DOWN', 'hard', '', '{}')",
+    )
+    .bind(sw)
+    .execute(db.store.pool())
+    .await?;
+    let month = T0 + 30 * 86_400;
+    for at in [T0 + 600, T0 + 86_400 * 2, month] {
+        hears(&db, core, &[], at).await?;
+        has(&db, core, &[], at).await?;
+        assert_eq!(links(&db, at).await?, (all.clone(), 2));
+    }
+
+    // It is back and hears nothing on that port: a day later they fade, and
+    // a week later they are gone.
+    sqlx::query("UPDATE check_status SET state = 'UP'")
+        .execute(db.store.pool())
+        .await?;
+    let read = async |at: i64| -> Result<(Vec<String>, i64)> {
+        hears(&db, core, &[], at).await?;
+        hears(&db, sw, &[], at).await?;
+        has(&db, sw, &[], at).await?;
+        links(&db, at).await
+    };
+    assert_eq!(read(month + 300).await?, (all, 2));
+    let (now, n) = read(month + 300 + 86_400).await?;
+    assert_eq!(n, 4);
+    assert!(now.iter().all(|l| l.ends_with(" faded")), "{now:?}");
+    assert_eq!(read(month + 300 + 7 * 86_400).await?, (vec![], 6));
+    Ok(db.drop_db().await?)
+}
+
+#[tokio::test]
+async fn a_hidden_link_stays_hidden() -> Result<()> {
+    let Some(db) = TestDb::migrated().await? else {
+        return Ok(());
+    };
+    let a = host(&db, "sw-01", "10.20.0.1").await?;
+    let b = host(&db, "sw-02", "10.20.0.2").await?;
+    let (p, q) = (with_ports(&db, a, 2).await?, with_ports(&db, b, 2).await?);
+    hears(&db, a, &[(p[0], b, None)], T0).await?;
+    assert_eq!(links(&db, T0).await?.0, [format!("{a} 0/1 - {b} ? one_end")]);
+    sqlx::query("UPDATE links SET hidden = true")
+        .execute(db.store.pool())
+        .await?;
+    // Two at once do not make two of it.
+    hears(&db, b, &[(q[1], a, Some(p[0]))], T0 + 60).await?;
+    let (x, y) = tokio::join!(links(&db, T0 + 60), links(&db, T0 + 60));
+    assert_eq!(x?.0, [format!("{a} 0/1 - {b} 0/2 both_ends")]);
+    y?;
+    let hidden: Vec<bool> = sqlx::query_scalar("SELECT hidden FROM links")
+        .fetch_all(db.store.pool())
+        .await?;
+    assert_eq!(hidden, [true]);
+
+    // A port that is deleted leaves the link, a host that is deleted does not.
+    sqlx::query("DELETE FROM interfaces WHERE id = $1")
+        .bind(q[1])
+        .execute(db.store.pool())
+        .await?;
+    sqlx::query("DELETE FROM hosts WHERE id = $1")
+        .bind(b)
+        .execute(db.store.pool())
+        .await?;
+    assert_eq!(links(&db, T0 + 120).await?.0, Vec::<String>::new());
     Ok(db.drop_db().await?)
 }

@@ -301,6 +301,8 @@ const NO_RETENTION: &[(&str, &str)] = &[
     ("mac_stays", "purged hourly (30 days)"),
     ("arp_stays", "purged hourly (30 days)"),
     ("table_reads", "one row per VLAN of a device"),
+    ("links", "as many as there are cables; gone after 7 days unseen"),
+    ("links_changed", "one row"),
     ("passkey_ceremonies", "purged hourly"),
     ("invitations", "purged hourly"),
     ("password_resets", "purged hourly"),

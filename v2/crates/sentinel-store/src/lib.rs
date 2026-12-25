@@ -33,6 +33,7 @@ pub mod hosts;
 pub mod interfaces;
 pub mod labels;
 pub mod links;
+pub mod links_between;
 pub mod locks;
 pub mod metrics;
 pub mod mfa;

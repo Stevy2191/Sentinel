@@ -130,7 +130,8 @@ pub async fn sync_macs(
     mark_read(conn, host, "mac", &read.into_iter().collect::<Vec<_>>(), at).await
 }
 
-async fn mark_read(
+/// Notes when something was read of a device to its end.
+pub(crate) async fn mark_read(
     conn: &mut PgConnection,
     host: i64,
     kind: &str,

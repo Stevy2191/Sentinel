@@ -1,0 +1,102 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT n.host_id, n.interface_id AS port_id, n.protocol, n.kind, n.peer_id, n.peer_port_id,\n                  extract(epoch FROM n.first_seen)::BIGINT AS \"first_seen!\",\n                  extract(epoch FROM n.last_seen)::BIGINT AS \"last_seen!\"\n           FROM neighbors n\n           JOIN hosts h ON h.id = n.host_id\n           LEFT JOIN table_reads r ON r.host_id = n.host_id AND r.kind = 'neighbors' AND r.vlan = 0\n           LEFT JOIN check_status cs ON cs.host_id = h.id AND cs.service = ''\n           WHERE n.gone_at IS NULL\n             AND n.last_seen >= coalesce(r.at, to_timestamp($1::BIGINT) - INTERVAL '2 hours')\n             AND (greatest(r.at, n.last_seen) > to_timestamp($1::BIGINT) - INTERVAL '7 days' OR h.state <> 'enabled'\n                  OR cs.state IN ('DOWN', 'UNREACHABLE'))\n           ORDER BY n.id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "host_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "neighbors",
+            "name": "host_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "port_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "neighbors",
+            "name": "interface_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "protocol",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "neighbors",
+            "name": "protocol"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "kind",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "neighbors",
+            "name": "kind"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "peer_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "neighbors",
+            "name": "peer_id"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "peer_port_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "neighbors",
+            "name": "peer_port_id"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "first_seen!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 7,
+        "name": "last_seen!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      true,
+      false,
+      false,
+      true,
+      true,
+      null,
+      null
+    ]
+  },
+  "hash": "b8583fdbe1a3b5b1a0825e17ec0cd4b391448b6be83eab6980412c3f00a03f9c"
+}
