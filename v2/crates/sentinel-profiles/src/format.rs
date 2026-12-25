@@ -230,6 +230,10 @@ pub struct Read {
     /// All rows together make one value: their average.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub average: bool,
+    /// All rows together make one check: the state of the worst, with the
+    /// names of those that are not fine.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub worst: bool,
     /// Only rows where all of these hold.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub only: Vec<Only>,
@@ -245,7 +249,7 @@ pub struct Read {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Only {
-    /// The column.
+    /// The column; or a single value, which then goes for the whole table.
     pub oid: Oid,
     /// One of these, as text.
     #[serde(default)]
@@ -518,8 +522,9 @@ impl Read {
 
     fn check(&self, c: &Check) -> Result<(), String> {
         let table = self.is_table();
+        let single_too = |o: &Oid| self.only.iter().any(|c| c.oid == *o);
         for o in self.oids() {
-            if o.is_single() == table {
+            if o.is_single() == table && !single_too(o) {
                 return Err(format!(
                     "{o}: take only single values (they end in .0) or only columns"
                 ));
@@ -528,7 +533,10 @@ impl Read {
         if self.average && (!table || self.label.is_some() || !self.states.is_empty()) {
             return Err("average is for the numbers of a table, without a label".to_owned());
         }
-        let many = table && !self.average;
+        if self.worst && (!table || self.average || self.states.is_empty()) {
+            return Err("worst is for the states of a table".to_owned());
+        }
+        let many = table && !self.average && !self.worst;
         if many != c.name.contains("{label}") {
             return Err(if many {
                 "name: a table needs {label} in it, to tell its rows apart"

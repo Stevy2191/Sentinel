@@ -19,6 +19,8 @@ const SHIPPED: &[&str] = &[
     include_str!("../profiles/broadcom-switch.yaml"),
     include_str!("../profiles/eaton-ups.yaml"),
     include_str!("../profiles/edgeswitch.yaml"),
+    include_str!("../profiles/fortigate.yaml"),
+    include_str!("../profiles/fortiswitch.yaml"),
     include_str!("../profiles/generic.yaml"),
     include_str!("../profiles/tripp-lite-ups.yaml"),
     include_str!("../profiles/unifi-ap.yaml"),

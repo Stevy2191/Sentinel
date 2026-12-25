@@ -478,3 +478,9 @@ Work follows the suggested answer unless the owner says otherwise.
   [device-profiles.md](../dev/device-profiles.md#switches). EdgeSwitch and UniFi
   switches say CPU, memory, temperature, fans, power supplies and PoE. To be checked
   against a real one. PoE of a single port (`agentPethOutputPower`) is not read yet.
+- **C4, Fortinet (2026-12-25):** [device-profiles.md](../dev/device-profiles.md#fortinet).
+  FortiGate alone and as a pair, and FortiSwitch (always asked itself). To be
+  checked against real ones, first the numbers of `fgHaSystemMode` and
+  `fgHaStatsSyncStatus`. A failover shows as another serial number in the
+  history of the host; an alert for it is not made yet. A `worst` check speaks for
+  a whole table.
