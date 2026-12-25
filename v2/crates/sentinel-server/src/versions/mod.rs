@@ -7,6 +7,7 @@
 mod doc;
 mod names;
 mod restore;
+mod share;
 
 use std::time::Duration;
 
@@ -23,6 +24,7 @@ use doc::{Captured, diff, odd};
 pub use doc::{ConfigChange, Happened, Part};
 pub use restore::Kept;
 use restore::Restore;
+pub use share::{ImportPlan, RuleReach, Section, export, import, preview_import};
 
 use crate::settings::Settings;
 
@@ -95,7 +97,11 @@ pub(crate) async fn state(conn: &mut PgConnection) -> Result<String, StoreError>
 }
 
 fn fingerprint(c: &Captured) -> Result<String, StoreError> {
-    let text = serde_json::to_string(&(&c.doc, &c.ids)).map_err(odd)?;
+    digest(&(&c.doc, &c.ids))
+}
+
+fn digest(of: &impl Serialize) -> Result<String, StoreError> {
+    let text = serde_json::to_string(of).map_err(odd)?;
     Ok(Sha256::digest(text.as_bytes())
         .iter()
         .map(|b| format!("{b:02x}"))
@@ -236,6 +242,7 @@ async fn go_back(
         to: &to,
         actor: who.actor,
         origin: who.origin,
+        only_add: false,
     }
     .run(conn)
     .await?;

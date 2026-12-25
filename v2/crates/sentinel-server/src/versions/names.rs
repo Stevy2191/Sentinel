@@ -176,7 +176,7 @@ fn word(kind: &str) -> &'static str {
 pub(super) fn id_of(ids: &Ids, kind: &str, name: &str) -> Result<i64, String> {
     ids.get(kind, name).ok_or_else(|| {
         let shown = if name.is_empty() { "All hosts" } else { name };
-        format!("The {} \"{}\" is gone.", word(kind), shown.replace('\t', ": "))
+        format!("There is no {} \"{}\".", word(kind), shown.replace('\t', ": "))
     })
 }
 
@@ -307,7 +307,7 @@ mod tests {
         assert_eq!(back(json!(["network-ro"])), Ok(json!([8])));
         assert_eq!(
             back(json!(["old-ro"])),
-            Err("The credential \"old-ro\" is gone.".to_owned())
+            Err("There is no credential \"old-ro\".".to_owned())
         );
     }
 
@@ -316,7 +316,7 @@ mod tests {
         let doc = json!([{"kind": "tag", "tag_group": "Role", "choice": "edge"}]);
         assert_eq!(
             to_ids(&doc, &ids(), false),
-            Err("The tag \"Role: edge\" is gone.".to_owned())
+            Err("There is no tag \"Role: edge\".".to_owned())
         );
         let kept = to_ids(&doc, &ids(), true).expect("known names");
         assert_eq!(to_names(&kept, &ids().names()), doc);

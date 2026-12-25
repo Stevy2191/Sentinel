@@ -1,7 +1,8 @@
 # Earlier versions of the configuration
 
 Code: `crate::versions` (`doc.rs` the document and comparing two,
-`names.rs` names for ids and back, `restore.rs` going back),
+`names.rs` names for ids and back, `restore.rs` going back, `share.rs`
+files),
 `sentinel_store::config_versions`, migration 0061, API
 `/api/v2/config-versions`, page `web/src/pages/EarlierVersions.tsx`. Tests:
 `crates/sentinel-server/tests/versions.rs`. Help: `earlier-versions.md`.
@@ -21,8 +22,8 @@ host changes the document but is not a difference, so it makes no version.
 
 `sentinel-config`, version 1. Everything refers to everything else **by
 name**, a folder by its path (`HQ/Server room`, empty for All hosts), and no
-ids or secrets are in it, so that it can be read, compared, and later used
-to import into another install (phase 3, config as code).
+ids or secrets are in it, so that it can be read, compared, and imported
+into another install ([files](#files)).
 
 | Key | What |
 | --- | --- |
@@ -71,10 +72,34 @@ So the same checks hold and the audit log has every change.
 - It needs *Edit inventory*, *Manage settings* and *Manage credentials* everywhere, and a second
   step of the last 5 minutes. API tokens can look, not restore.
 
+## Files
+
+`share.rs`, `GET /config-versions/export`, `POST /config-versions/import` and
+`/import/preview`. Help: `import-export.md`. A file is the same document,
+whole or some `Section`s of it. With only some, the host groups, tag groups
+and time periods they refer to come along (`only`).
+
+An import is a `Restore` with `only_add` and no ids, so everything is found
+by name:
+
+- The file is first laid over what is here (`laid_over`): settings and tags of
+  a folder, choices and picked hosts that it does not mention stay. Nothing is
+  removed.
+- Rules have no name. One that says the same as a rule here is that rule;
+  others are added at the end of their set, so rules here win. Each is made
+  once, also when a later round finds it written another way.
+- Credentials and channels in a file (a downloaded version has them) are
+  skipped. A file must not say where a credential may be used.
+- The preview is the real thing, rolled back; `based_on` covers the file too.
+- At most 1,000 things and 4 MB. Same permissions and second step as going
+  back.
+
 ## Adding something to versions
 
 1. Give it a struct in `doc.rs`, read it in `Captured::read`, and add it to
    `items`, `in_terms_of` (if it refers to other things) and `Part`.
 2. Give it a `put` and a `remove` in `restore.rs`, and a place in `PARTS`.
-3. Add its audit actions to `ABOUT`, words to `web/src/audit/versions.ts`,
+3. Add it to `Section`, `only` and `read` in `share.rs`, or not, if it has
+   secrets.
+4. Add its audit actions to `ABOUT`, words to `web/src/audit/versions.ts`,
    and a line to the Help article.
