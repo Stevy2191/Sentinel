@@ -503,3 +503,7 @@ Work follows the suggested answer unless the owner says otherwise.
 - **C5 (2026-12-25):** [devices.md](../dev/devices.md#what-a-device-is). For H7:
   `GET /hosts/{id}/inventory` (`parts` with `kind`, those that are gone have
   `gone_at`; `changes`, where an empty `field` means that the part came or went).
+- **UniFi gateway (2026-12-25):** a Dream Machine SE with UniFi OS 6 was compared too.
+  CPU, memory, load, temperatures and fan speeds come from Net-SNMP's own tables; it has
+  neither HOST-RESOURCES-MIB nor ENTITY-SENSOR-MIB
+  ([device-profiles.md](../dev/device-profiles.md#unifi-consoles-and-gateways)).
