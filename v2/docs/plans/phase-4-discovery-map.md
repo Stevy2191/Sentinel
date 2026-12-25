@@ -249,7 +249,7 @@ after phase 3.
 | C3 | Staying put: stored places, spare slots, a removed device's place kept for 7 days, pins, notes and zones as obstacles, "Tidy up" to start over (with undo) | C2 | done (PR #274) |
 | C4 | Organization view, both layouts, with a box per site on its main switch | C2, B4 | todo |
 | C5 | API and live updates: places from the store, states and rates over the live stream, own sites only; a new layout is calculated only when the network changed, away from the main threads and with a time limit; checker and fallback in production | C3 | done (PR #282) |
-| C6 | Fast numbers (Should): while someone looks at a map, its links are read every 10 seconds instead of every minute, at most 64 ports per device; stops a minute after the last viewer leaves | C5 | todo |
+| C6 | Fast numbers (Should): while someone looks at a map, its links are read every 10 seconds instead of every minute, at most 64 ports per device; stops a minute after the last viewer leaves | C5 | in progress (PR #301) |
 
 ### D. Map pages
 
