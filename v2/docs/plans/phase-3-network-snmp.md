@@ -188,7 +188,7 @@ article, loading, empty and error states, and a browser test.
 | C1 | Device profiles: the file format (YAML, versioned), matching on sysObjectID and sysDescr with the most specific winning, building on each other (generic, vendor, model), and what each offers, recommends and sets as thresholds. The same format must later describe an agent's checks (phase 5) | B4 | done |
 | C2 | Detected facts: vendor, model, OS and version, serial, name, location, contact, uptime; a suggested name from reverse DNS (NetBIOS names and vendors looked up by MAC address come with the phase 4 scan); automatic labels (`vendor:`, `os:`, `model:`), the Role tag when sure and Needs a look when not; new host kinds (network device, UPS, printer) | C1 | done |
 | C3 | Service discovery: what a device offers now against what is watched; new, gone and changed, every 4 hours; accept, or ignore with a reason; a "services changed" notice; a problem whose sensor is gone closes (#40) | C1 | done |
-| C4 | Shipped profiles for switches, routers and firewalls: generic; Cisco IOS and IOS-XE (Catalyst 2960, 3850, 4500 and 9300 families, stacks and chassis) and NX-OS; Ubiquiti EdgeSwitch (24 and 48 port, 16 XG) and UniFi switches; FortiGate, from small desktop models to rack models, alone and as a pair; FortiSwitch, on its own and managed by a FortiGate (see Collecting); HP and Aruba. Access points (UniFi) get up or down, uptime and traffic; Wi-Fi clients and channels stay Later. Numeric OIDs for Cisco: its MIB files cannot be shipped. One PR per vendor | C1, E1 | todo |
+| C4 | Shipped profiles for switches, routers and firewalls: generic; Cisco IOS and IOS-XE (Catalyst 2960, 3850, 4500 and 9300 families, stacks and chassis) and NX-OS; Ubiquiti EdgeSwitch (24 and 48 port, 16 XG) and UniFi switches; FortiGate, from small desktop models to rack models, alone and as a pair; FortiSwitch, on its own and managed by a FortiGate (see Collecting); HP and Aruba. Access points (UniFi) get up or down, uptime and traffic; Wi-Fi clients and channels stay Later. Numeric OIDs for Cisco: its MIB files cannot be shipped. One PR per vendor | C1, E1 | done, not yet tried on real devices |
 | C5 | Hardware inventory: chassis, modules, power supplies, fans and SFPs with part and serial numbers; every change kept with its date ("firmware 17.6.4 to 17.9.3 on Nov 2") | C2 | todo |
 | C6 | Import and export as files: profiles, folders, rules and actions, in the format phase 2's snapshots use (F2); every import shows a preview with the safety check, which hosts it would match and what it would collect; never contains secrets | C1 | todo |
 
@@ -487,3 +487,8 @@ Work follows the suggested answer unless the owner says otherwise.
 - **C4, Cisco (2026-12-25):** [device-profiles.md](../dev/device-profiles.md#cisco).
   IOS, IOS XE and NX-OS, with stacks. Tested with made-up devices only. Not read
   yet: the redundancy of two supervisors (CISCO-RF-MIB) and StackPower.
+- **C4, HP and Aruba (2026-12-25):**
+  [device-profiles.md](../dev/device-profiles.md#hp-and-aruba). ArubaOS-Switch and
+  AOS-CX; Comware gets `generic`. The pair of two AOS-CX switches (VSX) is not read
+  yet. With this C4 is built; what is left is reading real devices, best with the
+  scrub tool (A2), so that a recording can become a test.

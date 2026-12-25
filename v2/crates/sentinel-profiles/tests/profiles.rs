@@ -268,6 +268,16 @@ fn unifi_is_told_by_its_description() {
             "Cisco IOS Software, C2960X Software, Version 15.2(7)E8",
             "cisco-ios",
         ),
+        (
+            "1.3.6.1.4.1.11.2.3.7.11.152",
+            "HP J9729A 2920-48G-POE+ Switch, revision WB.16.02.0014, ROM WB.16.03",
+            "hp-switch",
+        ),
+        (
+            "1.3.6.1.4.1.47196.4.1.1.1.50",
+            "Aruba JL635A  GL.10.06.0110",
+            "aruba-cx",
+        ),
         ("1.3.6.1.4.1.9.6.1.83", "24-Port Gigabit Managed Switch", GENERIC),
     ] {
         assert_eq!(

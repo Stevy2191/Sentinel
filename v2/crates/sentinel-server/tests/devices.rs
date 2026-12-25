@@ -1917,3 +1917,98 @@ async fn cisco_switches_tell_of_themselves() -> Result<()> {
     assert!(!has(&now, "part_power_state Switch 1 - Inlet"), "{now:#?}");
     Ok(lab.db.drop_db().await?)
 }
+
+/// A ProCurve, and then an Aruba CX at the same address (C4).
+#[tokio::test]
+async fn hp_and_aruba_switches_tell_of_themselves() -> Result<()> {
+    use sentinel_simdevice::Value as V;
+    let Some(lab) = Lab::new().await? else {
+        return Ok(());
+    };
+    let sim = &lab.sim.device;
+    let is = |object: &str, text: &str| -> Result<()> {
+        sim.set(
+            "1.3.6.1.2.1.1.2.0",
+            Cell::Fixed(V::ObjectIdentifier(object.parse()?)),
+        )?;
+        sim.set("1.3.6.1.2.1.1.1.0", Cell::Fixed(V::from(text)))?;
+        Ok(())
+    };
+    let hp = |oid: &str, v: V| sim.set(&format!("1.3.6.1.4.1.11.2.14.11.{oid}"), Cell::Fixed(v));
+    let cx = |oid: &str, v: V| sim.set(&format!("1.3.6.1.4.1.47196.4.1.1.3.{oid}"), Cell::Fixed(v));
+    let facts = async || -> Result<BTreeMap<String, String>> {
+        let mut conn = lab.db.store.pool().acquire().await?;
+        let parts = host_inventory::list(&mut conn, lab.host).await?;
+        let own = parts.into_iter().find(|i| i.item == ITSELF);
+        Ok(own.map(|i| i.facts.into_iter().collect()).unwrap_or_default())
+    };
+    let spec = lab.spec(&[lab.credential("site", "site-ro").await?]);
+
+    is(
+        "1.3.6.1.4.1.11.2.3.7.11.152",
+        "HP J9729A 2920-48G-POE+ Switch, revision WB.16.02.0014, ROM WB.16.03",
+    )?;
+    hp("5.1.9.6.1.0", V::Integer(12))?;
+    hp("5.1.1.2.1.1.1.6.1", V::Integer(75_000_000))?;
+    hp("5.1.1.2.1.1.1.7.1", V::Integer(25_000_000))?;
+    for (n, name, state) in [
+        (1, "Fan Sensor", 4),
+        (2, "Power Supply Sensor", 2),
+        (3, "Redundant Power Supply Sensor", 5),
+    ] {
+        hp(&format!("1.2.6.1.7.{n}"), V::from(name))?;
+        hp(&format!("1.2.6.1.4.{n}"), V::Integer(state))?;
+    }
+    hp("1.2.8.1.1.2.0", V::from("Chassis"))?;
+    hp("1.2.8.1.1.3.0", V::from("21C"))?;
+    assert!(lab.collector().collect(&spec, LIMIT).await.ok);
+    let own = facts().await?;
+    assert_eq!(own.get("model").map(String::as_str), Some("J9729A 2920-48G-POE+"));
+    assert_eq!(own.get("version").map(String::as_str), Some("WB.16.02.0014"));
+    let now = said(&lab).await?;
+    for want in [
+        "cpu_pct : 12",
+        "memory_pct : 25",
+        "sensor_state Fan Sensor: Good",
+        "sensor_state Power Supply Sensor: Bad",
+        "temperature Chassis: 21",
+    ] {
+        assert!(now.iter().any(|s| s == want), "{want}: {now:#?}");
+    }
+    assert!(!now.iter().any(|s| s.contains("Redundant")), "{now:#?}");
+
+    is("1.3.6.1.4.1.47196.4.1.1.1.50", "Aruba JL635A  GL.10.06.0110")?;
+    // Its rows are counted by the names of the modules.
+    cx("22.1.0.1.1.3.1.49.1.49", V::Gauge32(9))?;
+    cx("22.1.0.1.1.4.1.49.1.49", V::Gauge32(33))?;
+    cx("11.3.1.1.5.1.1.1.1", V::from("1/1-PHY-01"))?;
+    cx("11.3.1.1.6.1.1.1.1", V::from("max"))?;
+    cx("11.3.1.1.7.1.1.1.1", V::Integer(28_500))?;
+    cx("11.5.1.1.4.1.1.1", V::from("1/1/1"))?;
+    cx("11.5.1.1.10.1.1.1", V::Integer(5))?;
+    for (n, state) in [(1, 1), (2, 2)] {
+        cx(&format!("11.2.1.1.3.1.{n}"), V::from(format!("1/{n}")))?;
+        cx(&format!("11.2.1.1.11.1.{n}"), V::Integer(state))?;
+    }
+    assert!(lab.collector().collect(&spec, LIMIT).await.ok);
+    assert_eq!(
+        facts().await?.get("version").map(String::as_str),
+        Some("GL.10.06.0110")
+    );
+    let now = said(&lab).await?;
+    for want in [
+        "cpu_pct : 9",
+        "memory_pct : 33",
+        "temperature_state 1/1-PHY-01: High",
+        "temperature 1/1-PHY-01: 28.5",
+        "fan_state 1/1/1: Failed",
+        "power_supply_state 1/1: Works",
+    ] {
+        assert!(now.iter().any(|s| s == want), "{want}: {now:#?}");
+    }
+    assert!(
+        !now.iter().any(|s| s.starts_with("power_supply_state 1/2")),
+        "{now:#?}"
+    );
+    Ok(lab.db.drop_db().await?)
+}
