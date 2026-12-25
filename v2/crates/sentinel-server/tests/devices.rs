@@ -33,6 +33,7 @@ use serde_json::{Value, json};
 
 const SWITCH: &str = include_str!("../../sentinel-simdevice/devices/edgeswitch.snmprec");
 const UPS: &str = include_str!("../../sentinel-simdevice/devices/ups.snmprec");
+const UNIFI: &str = include_str!("../../sentinel-simdevice/devices/unifi-switch.snmprec");
 const LIMIT: Duration = Duration::from_secs(20);
 
 struct Lab {
@@ -906,7 +907,6 @@ async fn a_ups_says_when_the_power_is_out() -> Result<()> {
         return Ok(());
     };
     let set = |oid: &str, n: i32| lab.sim.device.set(oid, Cell::Fixed(V::Integer(n)));
-    set("1.3.6.1.4.1.850.1.1.3.1.3.1.5.1.1.1.1", 1)?;
     let mut spec = lab.spec(&[lab.credential("site", "site-ro").await?]);
     if let Some(d) = spec.device.as_mut().and_then(Arc::get_mut) {
         let want = |(name, metric): (&str, &str)| DeviceCheck {
@@ -921,6 +921,8 @@ async fn a_ups_says_when_the_power_is_out() -> Result<()> {
             ("Battery minutes left", "battery_minutes"),
             ("Load", "ups_load"),
             ("Battery pack", "battery_pack"),
+            ("Self-test", "self_test"),
+            ("UPS temperature", "case_temperature"),
         ];
         d.checks.extend(all.map(want));
     }
@@ -938,6 +940,8 @@ async fn a_ups_says_when_the_power_is_out() -> Result<()> {
         ("Battery minutes left", "41 min."),
         ("Load", "34 %."),
         ("Battery pack", "Good."),
+        ("Self-test", "Passed."),
+        ("UPS temperature", "37.5 C."),
     ] {
         assert_eq!(state(&got, name), is(ServiceState::Ok, text), "{name}");
     }
@@ -953,6 +957,9 @@ async fn a_ups_says_when_the_power_is_out() -> Result<()> {
         .facts;
     assert_eq!(facts.get("model").map(String::as_str), Some("SMART1500RM2UN"));
     assert_eq!(facts.get("version").map(String::as_str), Some("20.2.1"));
+    let serial = facts.get("serial").map(String::as_str);
+    assert_eq!(serial, Some("0000AA0AA000000001"));
+    assert!(said(&lab).await?.iter().any(|s| s == "output_power : 460"));
     // The power goes out.
     set("1.3.6.1.2.1.33.1.4.1.0", 5)?;
     set("1.3.6.1.2.1.33.1.2.4.0", 40)?;
@@ -1725,6 +1732,47 @@ async fn an_edgeswitch_tells_of_its_parts() -> Result<()> {
         assert!(said.iter().any(|s| s == want), "{want}: {said:#?}");
     }
     drop(conn);
+    Ok(lab.db.drop_db().await?)
+}
+
+/// A UniFi switch says nothing of its PoE.
+#[tokio::test]
+async fn a_unifi_switch_tells_of_its_parts() -> Result<()> {
+    let Some(lab) = Lab::with(UNIFI).await? else {
+        return Ok(());
+    };
+    let spec = lab.spec(&[lab.credential("site", "site-ro").await?]);
+    assert!(lab.collector().collect(&spec, LIMIT).await.ok);
+    let mut conn = lab.db.store.pool().acquire().await?;
+    let device = sentinel_store::snmp_devices::get(&mut conn, lab.host).await?;
+    assert_eq!(device.and_then(|d| d.profile).as_deref(), Some("unifi-switch"));
+    let parts = host_inventory::list(&mut conn, lab.host).await?;
+    let facts = parts.iter().find(|i| i.item == ITSELF).map(|i| &i.facts);
+    let fact = |f: &str| facts.and_then(|all| all.get(f)).map(String::as_str);
+    assert_eq!(fact("model"), Some("USW-Pro-48-PoE"));
+    assert_eq!(fact("version"), Some("7.6.11.17272"));
+    drop(conn);
+    assert_eq!(
+        said(&lab).await?,
+        [
+            "cpu_pct : 19.5",
+            "fan_speed 1: 4680",
+            "fan_speed 2: 4790",
+            "fan_state 1: Works",
+            "fan_state 2: Works",
+            "memory_pct : 66",
+            "power_supply_state : Works",
+            "temperature 1: 36",
+            "temperature 2: 41",
+            "temperature 3: 26",
+            "temperature 4: 43",
+            "temperature 5: 37",
+            "temperature 6: 39",
+            "temperature 7: 43",
+            "temperature 8: 46",
+            "temperature_state : Normal",
+        ]
+    );
     Ok(lab.db.drop_db().await?)
 }
 

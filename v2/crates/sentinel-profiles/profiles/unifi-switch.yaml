@@ -3,7 +3,7 @@
 format: 1
 id: unifi-switch
 name: UniFi switch
-about: Written from the MIB files. How much a switch says differs by model and version.
+about: CPU, memory, temperature, fans and power supplies. No PoE; these switches do not give it over SNMP.
 extends: broadcom-switch
 match:
   - object_id: 1.3.6.1.4.1.4413

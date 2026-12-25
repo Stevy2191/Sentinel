@@ -492,3 +492,11 @@ Work follows the suggested answer unless the owner says otherwise.
   AOS-CX; Comware gets `generic`. The pair of two AOS-CX switches (VSX) is not read
   yet. With this C4 is built; what is left is reading real devices, best with the
   scrub tool (A2), so that a recording can become a test.
+- **First real devices (2026-12-25):** a UniFi Pro switch with PoE and a Tripp Lite
+  UPS with a PowerAlert card were compared with their profiles. The switch
+  gives CPU, memory, eight temperatures, both fans and the power supply as written.
+  It has neither the standard PoE table (105.1.3) nor Broadcom's (4413.1.1.15.1): its
+  PoE is only in the UniFi controller. The UPS card leaves the battery temperature
+  and the self-test out of the UPS-MIB, so both now come from Tripp Lite's tables,
+  with the serial number. Its battery dates are those of the day the card was set up
+  until someone enters the real ones, so nothing is built on them.

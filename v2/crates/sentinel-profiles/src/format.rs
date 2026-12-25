@@ -94,6 +94,8 @@ pub enum Source {
     Text(String),
     /// A single value of the device.
     Value(Oid),
+    /// The first row of a column, for what a device keeps in a table of one.
+    First(Oid),
     /// The first group of a pattern in `sysDescr`.
     Description(String),
     /// The device's own row in ENTITY-MIB: `model`, `serial` or `version`.
@@ -477,6 +479,11 @@ impl Profile {
                     Source::Value(o) if !o.is_single() => {
                         return Err(format!(
                             "facts: {name}: {o} is not a single value (they end in .0)"
+                        ));
+                    }
+                    Source::First(o) if o.is_single() => {
+                        return Err(format!(
+                            "facts: {name}: {o} is not a column (those do not end in .0)"
                         ));
                     }
                     Source::Description(p) => {
