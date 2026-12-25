@@ -505,6 +505,7 @@ async fn a_poll_finds_out_what_the_device_is() -> Result<()> {
 
     // The same device again: only the poll itself is asked for, its CPU and
     // memory, and its uplink in three questions.
+    snmp.tables_read(lab.host).await;
     let before = lab.sim.device.requests();
     snmp.collect(&spec, LIMIT).await;
     assert_eq!(lab.sim.device.requests(), before + 5);

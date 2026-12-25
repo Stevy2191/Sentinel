@@ -19,7 +19,9 @@ use sentinel_server::api::security::default_trusted_proxies;
 use sentinel_server::secrets::{KeyRing, SecretKey};
 use sentinel_server::settings::Settings;
 use sentinel_server::{AppState, app};
+use sentinel_simdevice::{Access, Device, serve};
 use sentinel_store::audit::{Actor, Origin};
+use sentinel_store::snmp_devices;
 use sentinel_store::testing::TestDb;
 use serde_json::{Value, json};
 use tower::ServiceExt;
@@ -272,6 +274,87 @@ async fn files_are_added_looked_up_and_deleted() -> Result<()> {
         .find(|f| f["file"] == "products.my")
         .context("there")?;
     let r = c.send("DELETE", &format!("{URL}/{}", left["id"]), None).await?;
+    assert_eq!(r.status, StatusCode::FORBIDDEN);
+    Ok(())
+}
+
+/// Adds a host whose device is `sim` and has answered before.
+async fn host(c: &mut Client, db: &TestDb, port: u16) -> Result<i64> {
+    let id = |v: Value| v["id"].as_i64().context("an id");
+    let new =
+        json!({"name": "core-sw-01", "folder_id": 1, "address": "10.20.0.7", "check": {"mode": "icmp"}});
+    let host = id(c.ok("POST", "/api/v2/hosts", Some(new)).await?)?;
+    let site = json!({"name": "site", "kind": "snmp_v2c", "community": "site-ro", "folders": [1]});
+    let credential = id(c.ok("POST", "/api/v2/credentials", Some(site)).await?)?;
+    c.ok(
+        "PUT",
+        &format!("/api/v2/hosts/{host}/settings/snmp.port"),
+        Some(json!({ "value": port })),
+    )
+    .await?;
+    let mut conn = db.store.pool().acquire().await?;
+    sqlx::query("UPDATE hosts SET address = '127.0.0.1' WHERE id = $1")
+        .bind(host)
+        .execute(&mut *conn)
+        .await?;
+    snmp_devices::answered(&mut conn, host, credential).await?;
+    Ok(host)
+}
+
+#[tokio::test]
+async fn a_device_is_asked_by_name() -> Result<()> {
+    let Some(db) = TestDb::migrated().await? else {
+        return Ok(());
+    };
+    let mut c = Client::new(&db).await?;
+    let sim = Device::from_text(include_str!(
+        "../../sentinel-simdevice/devices/edgeswitch.snmprec"
+    ))?;
+    let sim = serve("127.0.0.1:0".parse()?, sim, Access::community("site-ro")).await?;
+    let host = host(&mut c, &db, sim.addr.port()).await?;
+    let url = format!("/api/v2/hosts/{host}/tools/snmp");
+
+    let r = c.ok("POST", &url, Some(json!({"at": "sysName"}))).await?;
+    assert_eq!(
+        (&r["ok"], &r["credential"]),
+        (&json!(true), &json!("site")),
+        "{r:#}"
+    );
+    assert_eq!(r["values"][0]["name"], "SNMPv2-MIB::sysName.0");
+    assert_eq!(r["message"], "core-sw-01 gave 1 value.");
+    let r = c
+        .ok("POST", &url, Some(json!({"at": "ifOperStatus", "walk": true})))
+        .await?;
+    assert_eq!(r["more"], false);
+    let first = &r["values"][0];
+    assert!(
+        first["name"]
+            .as_str()
+            .unwrap_or_default()
+            .starts_with("IF-MIB::ifOperStatus."),
+        "{first}"
+    );
+    assert!(
+        ["up (1)", "down (2)"].iter().any(|v| first["value"] == *v),
+        "{first}"
+    );
+    let r = c.ok("POST", &url, Some(json!({"at": "ifOperStatus"}))).await?;
+    assert_eq!(
+        (&r["ok"], &r["values"]),
+        (&json!(true), &json!([])),
+        "a column has no value itself"
+    );
+
+    let r = c.send("POST", &url, Some(json!({"at": "noSuchName"}))).await?;
+    assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY);
+    let asked: i64 = sqlx::query_scalar("SELECT count(*) FROM audit_log WHERE action = 'tools.snmp'")
+        .fetch_one(db.store.pool())
+        .await?;
+    assert_eq!(asked, 3);
+    sqlx::query("UPDATE user_roles SET role_id = (SELECT id FROM roles WHERE name = 'Viewer')")
+        .execute(db.store.pool())
+        .await?;
+    let r = c.send("POST", &url, Some(json!({"at": "sysName"}))).await?;
     assert_eq!(r.status, StatusCode::FORBIDDEN);
     Ok(())
 }
