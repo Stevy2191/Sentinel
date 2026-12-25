@@ -61,6 +61,9 @@ export interface KnownDevice {
 export const useDevice = (host: number, enabled: boolean) =>
   useQuery({ enabled, queryKey: ['host', host, 'device'], queryFn: ({ signal }) => api<{ device: KnownDevice | null }>('GET', `/hosts/${host}/device`, undefined, signal), select: (d) => d.device, meta: LIVE })
 
+/** A check of a port, as it is added. */
+export const portCheck = (p: Pick<Port, 'id' | 'name'>) => ({ name: `Interface ${p.name}`, kind: 'snmp', params: { part: 'port', instance: String(p.id) } })
+
 export const usePorts = (host: number, enabled = true) =>
   useQuery({ enabled, queryKey: ['host', host, 'ports'], queryFn: ({ signal }) => api<Port[]>('GET', `/hosts/${host}/ports`, undefined, signal), meta: LIVE })
 

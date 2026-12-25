@@ -50,6 +50,8 @@ with uplinks on top. Click a port for its graphs.
 links to other switches and internet ports are on by themselves; for any other
 port, click it and choose **Turn on**.
 
+To change several ports, tick them and choose **Change role or alerts**.
+
 **Role** is what a port is for. Sentinel works it out from what is connected,
 and says why when you click the port. Choose another there if it is wrong, or
 **Automatic** to leave it to Sentinel again, which takes up to five minutes.

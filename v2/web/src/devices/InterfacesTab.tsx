@@ -1,12 +1,14 @@
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router'
+import { can, useMe } from '../auth/session'
 import { EmptyState } from '../feedback/EmptyState'
 import { ErrorState } from '../feedback/ErrorState'
 import { PORT_ROLES } from '../inventory/settings'
 import { bits, formatValue } from '../status/graph'
-import { Select, Table, TextInput, type Column } from '../ui'
+import { Button, Select, Table, TextInput, type Column } from '../ui'
 import { Load } from './Load'
 import { PortDialog } from './PortDialog'
+import { PortsDialog } from './PortsDialog'
 import { PortState } from './PortState'
 import { byPort, useNeighbors, type Neighbor } from './neighbors'
 import { errorsOf, loadOf, portState, realPorts, usePorts, type Port, type Role } from './ports'
@@ -76,6 +78,9 @@ export function InterfacesTab({ host }: { host: number }) {
   const [role, setRole] = useState('')
   const [kind, setKind] = useState<'real' | 'all'>('real')
   const [open, setOpen] = useState<number | null>(null)
+  const mayEdit = can(useMe(), 'inventory.edit')
+  const [ticked, setTicked] = useState<ReadonlySet<string>>(new Set())
+  const [changing, setChanging] = useState(false)
   const rows = useMemo(() => {
     const typed = q.trim().toLowerCase()
     const all = ports.data ?? []
@@ -95,6 +100,8 @@ export function InterfacesTab({ host }: { host: number }) {
   const watched = (p: Port) => alone.has(p.id) || (p.bundle !== null && alone.has(p.bundle))
   const columns = columnsOf(on, watched).filter((c) => !empty.includes(c.key))
   const roles = [...new Set((ports.data ?? []).map((p) => p.role))]
+  // Only what is on the screen is changed.
+  const chosen = rows.filter((p) => !p.gone && ticked.has(String(p.id)))
   const shown = ports.data?.find((p) => p.id === open)
   return (
     <div className="flex h-[calc(100dvh-14.5rem)] min-h-96 flex-col gap-4">
@@ -133,11 +140,32 @@ export function InterfacesTab({ host }: { host: number }) {
             ]}
           />
         )}
-        <p className="ml-auto pb-2 text-sm text-muted">{ports.data && `${rows.length} of ${ports.data.length}`}</p>
+        {chosen.length > 0 ? (
+          <div className="ml-auto flex items-center gap-2 text-sm">
+            <span className="text-muted">{chosen.length} selected</span>
+            <Button variant="ghost" onClick={() => setTicked(new Set())}>
+              Clear
+            </Button>
+            <Button onClick={() => setChanging(true)}>Change role or alerts</Button>
+          </div>
+        ) : (
+          <p className="ml-auto pb-2 text-sm text-muted">{ports.data && `${rows.length} of ${ports.data.length}`}</p>
+        )}
       </div>
       <div className="min-h-0 flex-1">
-        <Table label="Interfaces" columns={columns} rows={rows} groups={roles.length > 1 ? groups : undefined} rowKey={(p) => String(p.id)} loading={ports.isPending} onRowClick={(p) => setOpen(p.id)} empty={<EmptyState title="No interfaces match">Clear the search or choose another state.</EmptyState>} />
+        <Table label="Interfaces" columns={columns} rows={rows} groups={roles.length > 1 ? groups : undefined} selection={mayEdit ? { selected: ticked, onChange: setTicked, nameOf: (p) => p.name } : undefined} rowKey={(p) => String(p.id)} loading={ports.isPending} onRowClick={(p) => setOpen(p.id)} empty={<EmptyState title="No interfaces match">Clear the search or choose another state.</EmptyState>} />
       </div>
+      {changing && (
+        <PortsDialog
+          host={host}
+          ports={chosen}
+          onClose={() => setChanging(false)}
+          onDone={() => {
+            setChanging(false)
+            setTicked(new Set())
+          }}
+        />
+      )}
       {shown && <PortDialog host={host} port={shown} onClose={() => setOpen(null)} />}
     </div>
   )
