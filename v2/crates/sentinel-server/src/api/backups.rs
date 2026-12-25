@@ -221,6 +221,9 @@ pub async fn read(
     found: Found,
 ) -> Result<Json<BackupsView>, ApiError> {
     let desk = desk(found, &caller)?;
+    // Before the list: a backup that ends in between must not be missing from
+    // a page that says nothing runs.
+    let job = desk.job();
     let backups = desk.backups();
     let no_place = backups.check_place().err().map(|e| sentence(&e));
     let kept = if no_place.is_none() {
@@ -242,7 +245,7 @@ pub async fn read(
     Ok(Json(BackupsView {
         no_place,
         key_saved: saved == Some(json!(backups.key().id())),
-        job: desk.job(),
+        job,
         last: last.into_iter().next().map(|r| RunView {
             reason: r.reason,
             started_at: r.started_at,
