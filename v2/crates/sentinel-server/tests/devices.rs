@@ -32,6 +32,7 @@ use sentinel_store::{device_values, problems, services, status};
 use serde_json::{Value, json};
 
 const SWITCH: &str = include_str!("../../sentinel-simdevice/devices/edgeswitch.snmprec");
+const UPS: &str = include_str!("../../sentinel-simdevice/devices/ups.snmprec");
 const LIMIT: Duration = Duration::from_secs(20);
 
 struct Lab {
@@ -45,11 +46,16 @@ impl Lab {
     /// A switch that takes the community `site-ro`, as a host with "SNMP
     /// answers" and a check of a port.
     async fn new() -> Result<Option<Self>> {
+        Self::with(SWITCH).await
+    }
+
+    /// The same with another device.
+    async fn with(device: &str) -> Result<Option<Self>> {
         let Some(db) = TestDb::migrated().await? else {
             return Ok(None);
         };
         let settings = Settings::new(db.store.clone(), Arc::new(KeyRing::new(SecretKey::generate()?)));
-        let sim = Device::from_text(SWITCH)?;
+        let sim = Device::from_text(device)?;
         let sim = serve("127.0.0.1:0".parse()?, sim, Access::community("site-ro")).await?;
         let mut conn = db.store.pool().acquire().await?;
         let host = hosts::insert(
@@ -883,6 +889,77 @@ async fn ports_keep_their_history_through_changes() -> Result<()> {
     snmp.collect(&spec, LIMIT).await;
     let now = interfaces::list(&mut conn, lab.host).await?;
     assert_eq!((now.len(), now.iter().filter(|i| i.gone).count()), (52, 0));
+    drop(conn);
+    Ok(lab.db.drop_db().await?)
+}
+
+#[tokio::test]
+async fn a_ups_says_when_the_power_is_out() -> Result<()> {
+    use sentinel_simdevice::Value as V;
+    let Some(lab) = Lab::with(UPS).await? else {
+        return Ok(());
+    };
+    let set = |oid: &str, n: i32| lab.sim.device.set(oid, Cell::Fixed(V::Integer(n)));
+    set("1.3.6.1.4.1.850.1.1.3.1.3.1.5.1.1.1.1", 1)?;
+    let mut spec = lab.spec(&[lab.credential("site", "site-ro").await?]);
+    if let Some(d) = spec.device.as_mut().and_then(Arc::get_mut) {
+        let want = |(name, metric): (&str, &str)| DeviceCheck {
+            name: name.to_owned(),
+            params: json!({"part": "health", "metric": metric, "instance": ""}),
+            levels: Default::default(),
+        };
+        let all = [
+            ("Power", "power_source"),
+            ("Battery", "battery_status"),
+            ("Battery charge", "battery_charge"),
+            ("Battery minutes left", "battery_minutes"),
+            ("Load", "ups_load"),
+            ("Battery pack", "battery_pack"),
+        ];
+        d.checks.extend(all.map(want));
+    }
+    let snmp = lab.collector();
+    let state = |got: &Collected, service: &str| {
+        let r = got.results.iter().find(|r| r.service == service);
+        r.map(|r| (r.verdict, r.output.clone()))
+    };
+    let is = |state: ServiceState, text: &str| Some((Verdict::Service(state), text.to_owned()));
+    let got = snmp.collect(&spec, LIMIT).await;
+    for (name, text) in [
+        ("Power", "On utility power."),
+        ("Battery", "Normal."),
+        ("Battery charge", "96 %."),
+        ("Battery minutes left", "41 min."),
+        ("Load", "34 %."),
+        ("Battery pack", "Good."),
+    ] {
+        assert_eq!(state(&got, name), is(ServiceState::Ok, text), "{name}");
+    }
+    let mut conn = lab.db.store.pool().acquire().await?;
+    let device = sentinel_store::snmp_devices::get(&mut conn, lab.host).await?;
+    let profile = device.and_then(|d| d.profile);
+    assert_eq!(profile.as_deref(), Some("tripp-lite-ups"));
+    let parts = host_inventory::list(&mut conn, lab.host).await?;
+    let facts = &parts
+        .iter()
+        .find(|i| i.item == ITSELF)
+        .expect("it is known")
+        .facts;
+    assert_eq!(facts.get("model").map(String::as_str), Some("SMART1500RM2UN"));
+    assert_eq!(facts.get("version").map(String::as_str), Some("20.2.1"));
+    // The power goes out.
+    set("1.3.6.1.2.1.33.1.4.1.0", 5)?;
+    set("1.3.6.1.2.1.33.1.2.4.0", 40)?;
+    set("1.3.6.1.2.1.33.1.2.3.0", 12)?;
+    let got = snmp.collect(&spec, LIMIT).await;
+    assert_eq!(
+        state(&got, "Power"),
+        is(ServiceState::Critical, "On battery, 40 % charged, 12 min left.")
+    );
+    assert_eq!(
+        state(&got, "Battery charge").map(|s| s.0),
+        Some(Verdict::Service(ServiceState::Warning))
+    );
     drop(conn);
     Ok(lab.db.drop_db().await?)
 }

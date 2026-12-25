@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { bits } from '../status/graph'
 import { groupOffers, modelText, offerKey, recommended, type DeviceFacts, type Offer } from './devices'
 import { busiest, errorsOf, loadOf, portState, realPorts, type Port } from './ports'
-import { highest } from './values'
+import { highest, powerWord } from './values'
 
 const NONE: DeviceFacts = { vendor: null, model: null, os: null, version: null, serial: null, name: null, location: null, contact: null }
 
@@ -20,6 +20,10 @@ it('leaves out bundles that nobody uses', () => {
   const down = { kind: 'bundle', oper_status: 'down' } as const
   const all = [port({ id: 1, bundle: 7 }), port({ id: 7, ...down }), port({ id: 8, ...down }), port({ id: 9, kind: 'bundle' }), port({ id: 10, kind: 'virtual' })]
   expect(realPorts(all).map((p) => p.id)).toEqual([1, 7, 9])
+})
+
+it('says what a UPS runs on', () => {
+  expect(['On battery', 'On utility power, raised because it is low', 'On bypass, so an outage would not be covered', 'No power comes out'].map(powerWord)).toEqual(['Battery', 'Utility', 'Bypass', 'Off'])
 })
 
 it('says a maker once', () => {

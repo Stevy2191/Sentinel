@@ -1,0 +1,95 @@
+# APC Network Management Cards. Older ones do not know the UPS-MIB, so
+# everything is from APC's own PowerNet-MIB.
+format: 1
+id: apc-ups
+name: APC UPS
+about: Smart-UPS and others with a Network Management Card.
+extends: ups
+match:
+  # upsBasicBatteryStatus. APC's power strips share the vendor number.
+  - object_id: 1.3.6.1.4.1.318
+    answers: 1.3.6.1.4.1.318.1.1.1.2.1.1.0
+facts:
+  vendor:
+    - text: APC
+  model:
+    - value: 1.3.6.1.4.1.318.1.1.1.1.1.1.0
+  version:
+    - value: 1.3.6.1.4.1.318.1.1.1.1.2.1.0
+  serial:
+    - value: 1.3.6.1.4.1.318.1.1.1.1.2.3.0
+checks:
+  power_source:
+    snmp:
+      value: 1.3.6.1.4.1.318.1.1.1.4.1.1.0
+      states:
+        1: unknown
+        2: ok
+        3: critical
+        4: ok
+        5: critical
+        6: warning
+        7: critical
+        8: warning
+        9: warning
+        10: critical
+        11: critical
+        12: ok
+      words:
+        1: The UPS does not know what it runs on
+        2: On utility power
+        3: On battery
+        4: On utility power, raised because it is low
+        5: Off for a set time
+        6: On bypass, so an outage would not be covered
+        7: Switched off
+        8: Starting again
+        9: On bypass, so an outage would not be covered
+        10: On bypass because something in it broke
+        11: Off until the power is back
+        12: On utility power, lowered because it is high
+  battery_status:
+    snmp:
+      value: 1.3.6.1.4.1.318.1.1.1.2.1.1.0
+      words: { 4: Has a fault }
+  battery_charge:
+    snmp:
+      value: 1.3.6.1.4.1.318.1.1.1.2.2.1.0
+  battery_minutes:
+    snmp:
+      # In hundredths of a second.
+      value: 1.3.6.1.4.1.318.1.1.1.2.2.3.0
+      scale: 0.000166666666667
+  battery_temperature:
+    snmp:
+      value: 1.3.6.1.4.1.318.1.1.1.2.2.2.0
+  battery_voltage:
+    snmp:
+      value: 1.3.6.1.4.1.318.1.1.1.2.2.8.0
+      scale: 1
+  battery_replace:
+    name: Battery replacement
+    metric: battery_replace
+    recommend: watch
+    snmp:
+      # upsAdvBatteryReplaceIndicator
+      value: 1.3.6.1.4.1.318.1.1.1.2.2.4.0
+      states: { 1: ok, 2: critical }
+      words: { 1: Not needed, 2: The battery has to be replaced }
+  load:
+    name: Load
+    snmp:
+      value: 1.3.6.1.4.1.318.1.1.1.4.2.3.0
+  input_voltage:
+    name: Input voltage
+    snmp:
+      value: 1.3.6.1.4.1.318.1.1.1.3.2.1.0
+  output_voltage:
+    name: Output voltage
+    snmp:
+      value: 1.3.6.1.4.1.318.1.1.1.4.2.1.0
+  self_test:
+    snmp:
+      value: 1.3.6.1.4.1.318.1.1.1.7.2.3.0
+      states: { 1: ok, 2: critical, 3: skip, 4: ok }
+      words: { 2: Failed, 4: Running }

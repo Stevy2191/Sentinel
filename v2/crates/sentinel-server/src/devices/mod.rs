@@ -799,7 +799,8 @@ fn judge(
                 match (sample, samples) {
                     (Some(s), _) => {
                         let own = c.levels.get(&want.0).copied();
-                        s.judge(at, own, levels.entry(c.name.clone()).or_default())
+                        let (state, output) = s.judge(at, own, levels.entry(c.name.clone()).or_default());
+                        (state, health::more(s, output, all))
                     }
                     (None, Ok(_)) => unknown("The device does not have this any more."),
                     (None, Err((_, why))) => (ServiceState::Unknown, format!("It could not be read: {why}")),

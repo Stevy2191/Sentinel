@@ -92,7 +92,7 @@ extends: generic
 match: [{ object_id: 1.3.6.1.4.1.32473.1.7 }, { description: Oddball }]
 ";
     let lib = Library::new([MAKER, SYSTEM_TWO, model]).expect("all are fine");
-    let pick = |o: &str, d: &str| lib.pick(Some(&oid(o)), d).map(|p| p.profile.id.clone());
+    let pick = |o: &str, d: &str| lib.pick(Some(&oid(o)), d, &[]).map(|p| p.profile.id.clone());
     let id = |s: &str| Some(s.to_owned());
     assert_eq!(pick("1.3.6.1.4.1.32473.1.2", "Version 1"), id("example-switch"));
     // It builds on the other, so its shorter OID does not matter.
@@ -105,10 +105,10 @@ match: [{ object_id: 1.3.6.1.4.1.32473.1.7 }, { description: Oddball }]
     assert_eq!(pick("1.3.6.1.4.1.32473.1.70", ""), id("example-switch"));
     assert_eq!(pick("1.3.6.1.4.1.8072.3.2.10", "Linux"), id(GENERIC));
     assert_eq!(
-        lib.pick(None, "oddball 3").map(|p| p.profile.id.as_str()),
+        lib.pick(None, "oddball 3", &[]).map(|p| p.profile.id.as_str()),
         Some("example-model")
     );
-    assert!(lib.pick(None, "").is_some_and(|p| p.by.is_none()));
+    assert!(lib.pick(None, "", &[]).is_some_and(|p| p.by.is_none()));
 }
 
 #[test]
@@ -147,7 +147,7 @@ fn mistakes_are_named() {
             "warning comes before critical",
         ),
         (
-            with("checks: { a: { name: A, built_in: ports }, b: { name: a, built_in: ups } }"),
+            with("checks: { a: { name: A, built_in: ports }, b: { name: a, built_in: sensors } }"),
             "another check is called",
         ),
         (with("name: Y"), "name"),
@@ -223,7 +223,10 @@ fn unifi_is_told_by_its_description() {
             "8.7.11.19419",
         ),
     ] {
-        let p = lib.pick(Some(&oid(object)), text).expect("a profile").profile;
+        let p = lib
+            .pick(Some(&oid(object)), text, &[])
+            .expect("a profile")
+            .profile;
         assert_eq!(p.id, profile, "{text}");
         assert_eq!(first(&p.facts.model, text).as_deref(), Some(model));
         assert_eq!(first(&p.facts.version, text).as_deref(), Some(version));
@@ -234,8 +237,38 @@ fn unifi_is_told_by_its_description() {
         ("1.3.6.1.4.1.4413", "EdgeSwitch 48-Port 500W, 1.9.3"),
     ] {
         assert_eq!(
-            lib.pick(Some(&oid(object)), text).map(|p| p.profile.id.as_str()),
+            lib.pick(Some(&oid(object)), text, &[])
+                .map(|p| p.profile.id.as_str()),
             Some(GENERIC)
         );
     }
+}
+
+#[test]
+fn any_ups_is_known_by_what_it_answers() {
+    let lib = Library::new([]).expect("those that ship are fine");
+    let standard = oid("1.3.6.1.2.1.33.1.4.1.0");
+    let apc = oid("1.3.6.1.4.1.318.1.1.1.2.1.1.0");
+    assert!(lib.asks().contains(&standard) && lib.asks().contains(&apc));
+    for (object, has, profile) in [
+        ("1.3.6.1.4.1.850.1.1.1", vec![standard.clone()], "tripp-lite-ups"),
+        ("1.3.6.1.4.1.850.1.1.1", vec![], GENERIC),
+        ("1.3.6.1.4.1.32473.1", vec![standard.clone()], "ups"),
+        ("1.3.6.1.4.1.534.1", vec![standard.clone()], "eaton-ups"),
+        (
+            "1.3.6.1.4.1.318.1.3.2.7",
+            vec![apc.clone(), standard.clone()],
+            "apc-ups",
+        ),
+        ("1.3.6.1.4.1.318.1.3.2.7", vec![apc], "apc-ups"),
+        ("1.3.6.1.4.1.318.1.3.4.5", vec![], GENERIC),
+    ] {
+        let p = lib.pick(Some(&oid(object)), "", &has).expect("a profile").profile;
+        assert_eq!(p.id, profile, "{object}");
+    }
+    let p = lib.get("apc-ups").expect("it ships");
+    assert_eq!(
+        p.checks["load"].metric, "ups_load",
+        "the rest is from the one below"
+    );
 }

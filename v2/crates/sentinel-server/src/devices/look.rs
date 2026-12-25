@@ -135,7 +135,15 @@ pub async fn look(device: &mut Device, library: &Library) -> Result<Found, SnmpE
         _ => None,
     };
     let object: Option<ProfileOid> = object_id.as_deref().and_then(|o| o.parse().ok());
-    let picked = library.pick(object.as_ref(), &description);
+    let asks = library.asks();
+    let ask: Vec<Oid> = asks.iter().map(|o| oid(o)).collect();
+    let got = optional(device.get(&ask).await)?.unwrap_or_default();
+    let has: Vec<ProfileOid> = asks
+        .into_iter()
+        .filter(|o| got.contains_key(&oid(o)))
+        .cloned()
+        .collect();
+    let picked = library.pick(object.as_ref(), &description, &has);
     let (profile, by) = match picked {
         Some(p) => (p.profile, p.by.cloned()),
         None => {

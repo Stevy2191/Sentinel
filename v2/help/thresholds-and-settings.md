@@ -113,6 +113,7 @@ Both are under **Advanced** when you edit a rule.
 | --- | --- |
 | Intervals and attempts | Check every, check again after, tries before it is a problem |
 | Processor, memory, storage and sensors | From when on a value of a device is a problem |
+| UPSes: battery and load | From when on charge, minutes left and load are a problem (see [UPSes](ups.md)) |
 | Ports: traffic, errors and discards | From when on a port is too full or has too many errors |
 | Ports that are watched | Which ports get a check by themselves |
 | Agent reporting | Agent reports every |
@@ -120,8 +121,6 @@ Both are under **Advanced** when you edit a rule.
 | Device web page | The link to a device's own web page (see [Folders and sites](folders-and-sites.md#device-web-page)) |
 | Runbook | The article problems link to (see [Your own articles](your-own-articles.md)) |
 | SNMP | [Credentials](credentials.md) to try, and the port |
-
-Levels for UPSes arrive with the checks they belong to.
 
 ## Who can change rules
 

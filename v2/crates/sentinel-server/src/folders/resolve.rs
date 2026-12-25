@@ -137,6 +137,9 @@ pub static INHERITED: &[InheritedDef] = &[
     levels("levels.humidity", 0, 100),
     levels("levels.fan_speed", 0, 100_000),
     levels("levels.power", 0, 1_000_000),
+    levels("levels.battery_charge", 0, 100),
+    levels("levels.battery_minutes", 0, 100_000),
+    levels("levels.ups_load", 0, 1000),
     InheritedDef {
         key: "levels.port_used",
         kind: ValueKind::Levels { min: 0, max: 100 },
