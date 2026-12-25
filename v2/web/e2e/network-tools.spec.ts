@@ -44,7 +44,7 @@ test('past runs, and what each tool found', async ({ page }) => {
 test('a target that is not allowed', async ({ page }) => {
   await page.goto('/tools/network?tool=ports')
   await page.getByRole('textbox', { name: 'Host' }).fill('192.0.2.10')
-  await page.getByRole('button', { name: 'Run' }).click()
+  await page.getByRole('button', { name: 'Run', exact: true }).click()
   await expect(page.getByText('This tool only asks hosts in Sentinel')).toBeVisible()
 })
 
@@ -53,7 +53,7 @@ test('a run is shown while it goes on, and can be stopped', async ({ page }) => 
   await page.goto('/tools/network?tool=ping')
   await page.getByRole('textbox', { name: 'Host' }).fill('core-sw-02')
   await page.getByRole('spinbutton', { name: 'Pings' }).fill('60')
-  await page.getByRole('button', { name: 'Run' }).click()
+  await page.getByRole('button', { name: 'Run', exact: true }).click()
   const result = page.getByRole('region', { name: 'Result' })
   await expect(result).toContainText('Running')
   await result.getByRole('button', { name: 'Stop' }).click()

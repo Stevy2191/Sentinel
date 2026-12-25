@@ -23,7 +23,7 @@ export function SubMenu({ label, groups, current }: SubMenuProps) {
   const { prefs, update } = usePrefs()
   const toggle = (key: string) => update({ closedGroups: prefs.closedGroups.includes(key) ? prefs.closedGroups.filter((g) => g !== key) : [...prefs.closedGroups, key] })
   return (
-    <nav aria-label={label} className="grid shrink-0 content-start gap-3 overflow-y-auto rounded-xl border border-line bg-surface p-2.5 sm:grid-cols-2 md:grid-cols-4 lg:w-60 lg:grid-cols-1">
+    <nav aria-label={label} className="grid shrink-0 grid-cols-2 content-start gap-x-1 gap-y-3 overflow-y-auto rounded-xl border border-line bg-surface p-2.5 md:grid-cols-4 lg:w-60 lg:grid-cols-1">
       {groups.map((g) => {
         const key = `${label}/${g.name}`
         return (
