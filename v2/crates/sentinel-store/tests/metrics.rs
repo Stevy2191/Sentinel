@@ -187,6 +187,7 @@ const NO_RETENTION: &[(&str, &str)] = &[
     ("snmp_devices", "one row per host"),
     ("interfaces", "one row per port, also of those that are gone"),
     ("interface_numbers", "a row when a restart renumbers a port"),
+    ("neighbors", "purged 90 days after they were last heard"),
     ("device_values", "purged after a week without a new reading"),
     ("host_inventory", "one row per part of a device"),
     (

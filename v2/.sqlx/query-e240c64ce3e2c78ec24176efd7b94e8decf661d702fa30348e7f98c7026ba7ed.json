@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO neighbors AS n (host_id, interface_id, protocol, key, name, port, port_label, description,\n                                     address, kind, peer_id, peer_port_id, first_seen, last_seen)\n         SELECT $1, r.interface_id, r.protocol, r.key, r.name, r.port, r.port_label, r.description,\n                r.address, r.kind, r.peer_id, r.peer_port_id, to_timestamp($3::BIGINT), to_timestamp($3::BIGINT)\n         FROM jsonb_to_recordset($2) AS r (interface_id BIGINT, protocol TEXT, key TEXT, name TEXT, port TEXT,\n              port_label TEXT, description TEXT, address INET, kind TEXT, peer_id BIGINT, peer_port_id BIGINT)\n         ON CONFLICT (host_id, interface_id, protocol, key) DO UPDATE\n         SET name = EXCLUDED.name, port = EXCLUDED.port, port_label = EXCLUDED.port_label,\n             description = EXCLUDED.description, address = EXCLUDED.address, kind = EXCLUDED.kind,\n             peer_id = EXCLUDED.peer_id, peer_port_id = EXCLUDED.peer_port_id,\n             first_seen = CASE WHEN n.gone_at IS NULL THEN n.first_seen ELSE EXCLUDED.first_seen END,\n             last_seen = EXCLUDED.last_seen, gone_at = NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Jsonb",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "e240c64ce3e2c78ec24176efd7b94e8decf661d702fa30348e7f98c7026ba7ed"
+}

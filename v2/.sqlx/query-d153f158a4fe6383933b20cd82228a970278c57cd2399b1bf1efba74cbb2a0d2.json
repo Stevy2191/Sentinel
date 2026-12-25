@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT id, key, name, long_name, description, mac::TEXT AS mac, if_index, if_type, speed_bps,\n                  admin_status, oper_status, kind, duplex, vlan, tagged_vlans\n           FROM interfaces WHERE host_id = $1 ORDER BY if_index NULLS LAST, key",
+  "query": "SELECT id, key, name, long_name, description, mac::TEXT AS mac, if_index, if_type, speed_bps,\n                  admin_status, oper_status, kind, duplex, vlan, tagged_vlans, bundle_id,\n                  extract(epoch FROM down_since)::BIGINT AS down_since, role, role_reason, role_set\n           FROM interfaces WHERE host_id = $1 ORDER BY if_index NULLS LAST, key",
   "describe": {
     "columns": [
       {
@@ -162,6 +162,56 @@
             "name": "tagged_vlans"
           }
         }
+      },
+      {
+        "ordinal": 15,
+        "name": "bundle_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "interfaces",
+            "name": "bundle_id"
+          }
+        }
+      },
+      {
+        "ordinal": 16,
+        "name": "down_since",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 17,
+        "name": "role",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "interfaces",
+            "name": "role"
+          }
+        }
+      },
+      {
+        "ordinal": 18,
+        "name": "role_reason",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "interfaces",
+            "name": "role_reason"
+          }
+        }
+      },
+      {
+        "ordinal": 19,
+        "name": "role_set",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "interfaces",
+            "name": "role_set"
+          }
+        }
       }
     ],
     "parameters": {
@@ -184,8 +234,13 @@
       false,
       true,
       true,
+      false,
+      true,
+      null,
+      false,
+      false,
       false
     ]
   },
-  "hash": "c4231f70e73e1bff0d309c4ff5ff7cc8057063e3bb62f9bba221cd9150a5e63e"
+  "hash": "d153f158a4fe6383933b20cd82228a970278c57cd2399b1bf1efba74cbb2a0d2"
 }

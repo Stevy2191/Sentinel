@@ -198,8 +198,8 @@ article, loading, empty and error states, and a browser test.
 | --- | --- | --- | --- |
 | D1 | Port values: traffic, packets, errors, discards, utilization, status, speed, duplex, VLANs, description; 64-bit counters, with wraps and restarts told apart (#41) so no graph ever shows a false spike | B4 | done |
 | D2 | Port identity through renumbering, stack changes and replaced modules (#39), with recordings of each | D1 | done |
-| D3 | Neighbors (LLDP and CDP) and link bundles, matched to Sentinel's own hosts, with when each was last seen. Stored so that phase 4's map draws from it | D1 | todo |
-| D4 | Port roles: uplink, network link, WAN, server, access point, phone, access, unused; found from neighbors, bundles and default routes, with the reason shown; one a person set never changes by itself (v1 `portroles`) | D3 | todo |
+| D3 | Neighbors (LLDP and CDP) and link bundles, matched to Sentinel's own hosts, with when each was last seen. Stored so that phase 4's map draws from it | D1 | done |
+| D4 | Port roles: uplink, network link, WAN, server, access point, phone, access, unused; found from neighbors, bundles and default routes, with the reason shown; one a person set never changes by itself (v1 `portroles`) | D3 | done |
 | D5 | Port checks: status, utilization, errors and discards per second, speed or duplex change, flapping (v1's tracker); which ports are watched, by role and rule; "shut down on purpose" is OK | D4, B5 | todo |
 | D6 | 95th percentile and totals per port and per group of ports, by month, from the 5-minute averages, in the site's time zone | D1 | todo |
 | D7 | Optics (light levels and temperature, with the module's own limits) and, as a Should, PoE per port and per switch | D1 | todo |
@@ -450,3 +450,10 @@ Work follows the suggested answer unless the owner says otherwise.
   column. D5 adds `levels.` settings for ports and F3 for UPSes, each with a line
   in `INHERITED`. Levels have no recovery level yet: B6. The levels of ping,
   website and other checks stay on the check itself.
+- **D3, D4 (2026-12-24):** [devices.md](../dev/devices.md#neighbors), migration
+  0072. H7 has `GET /hosts/{id}/neighbors`; ports have a role, its reason and
+  their bundle, and `PUT /hosts/{id}/ports/{port}/role`. A role for a port comes
+  from what its neighbor says, so a rule for `uplink` ports finds the right ones
+  by itself (D5 adds the condition). Phase 4: both ends of a link are two rows of
+  `neighbors`, one for each host; `peer_port_id` is the other end. Finding the way
+  up by the MAC address of the gateway needs the address tables (phase 4).

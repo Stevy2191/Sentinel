@@ -13,8 +13,10 @@
 pub mod health;
 pub mod iftable;
 pub mod look;
+pub mod neighbors;
 pub mod port_poll;
 pub mod ports;
+pub mod roles;
 pub mod traffic;
 pub mod uptime;
 pub mod values;
@@ -41,7 +43,7 @@ use crate::rules::{self, Check, Evaluator};
 use crate::scheduler::{CheckSpec, CollectFuture, Collected, Collector, DeviceSpec};
 use crate::secrets::KeyRing;
 use health::{Health, Sample};
-use port_poll::Ports;
+use port_poll::{Asked, Ports};
 use values::{Reading, Values};
 
 /// The part that is whether SNMP answers.
@@ -412,7 +414,13 @@ impl Shared {
             .filter(|c| part(&c.params) == PORT)
             .filter_map(|c| c.params.get("instance")?.as_str()?.parse().ok())
             .collect();
-        match known.poll(&self.store, host, at, device, hello, &watched).await {
+        let profile = lock(&self.known).get(&host).and_then(|k| k.profile.clone());
+        let role = profile.and_then(|p| look::PROFILES.get(&p)?.facts.role.clone());
+        let gateway = role.is_some_and(|r| r == "firewall" || r == "router");
+        match known
+            .poll(&self.store, host, at, device, hello, &Asked { watched, gateway })
+            .await
+        {
             Ok(readings) => readings,
             Err(e) => {
                 tracing::warn!(error = %e, host_id = host, "reading the ports of a device failed");

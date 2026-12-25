@@ -6,12 +6,15 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::time::{Duration, Instant};
 
-use sentinel_snmp::{Device, Hello, SnmpError};
-use sentinel_store::interfaces::{self, Kind, Seen};
+use sentinel_snmp::{Device, Hello, Oid, SnmpError, Value};
+use sentinel_store::interfaces::{self, Interface, Kind, Seen};
+use sentinel_store::neighbors as heard;
 use sentinel_store::{Store, StoreError};
 
 use super::iftable::{self, Port, Quick};
+use super::neighbors;
 use super::ports;
+use super::roles::{self, Around};
 use super::traffic::{COUNTED, Counts, Rates, Read, Track, restarted, utilization};
 use super::values::Reading;
 
@@ -30,12 +33,23 @@ pub enum PortError {
     Store(#[from] StoreError),
 }
 
+/// What is asked of the ports of a device.
+#[derive(Debug, Default)]
+pub struct Asked {
+    /// The ids of ports that a check looks at.
+    pub watched: BTreeSet<i64>,
+    /// Its profile says that it is a router or a firewall.
+    pub gateway: bool,
+}
+
 /// A port between polls.
 #[derive(Debug, Clone)]
 struct Known {
     id: i64,
     seen: Seen,
     named: bool,
+    /// Its role says to read it at every poll.
+    matters: bool,
 }
 
 /// The ports of a device between polls.
@@ -59,7 +73,7 @@ impl Ports {
         self.ahead += time;
     }
 
-    /// Reads what is due. `watched`: the ids of ports that a check looks at.
+    /// Reads what is due.
     pub async fn poll(
         &mut self,
         store: &Store,
@@ -67,8 +81,9 @@ impl Ports {
         at: i64,
         device: &mut Device,
         hello: &Hello,
-        watched: &BTreeSet<i64>,
+        spec: &Asked,
     ) -> Result<Vec<Reading>, PortError> {
+        let watched = &spec.watched;
         let started = Instant::now() + self.ahead;
         let again = match (self.uptime, hello.uptime) {
             (Some((before, when)), Some(now)) => restarted(before, now, started - when),
@@ -85,6 +100,10 @@ impl Ports {
         if full {
             let (now, complete) = iftable::ports(device, hello.object_id.as_ref()).await?;
             self.keep(store, host, at, now, complete).await?;
+            // What is around the ports is not worth losing their values for.
+            if let Err(e) = self.around(store, host, at, device, hello, spec.gateway).await {
+                tracing::debug!(error = %e, host_id = host, "neighbors of a device were not read");
+            }
             // Asked again, as their numbers may be others now.
             let often = self.often(watched);
             quick = iftable::quick(device, &often).await?;
@@ -117,7 +136,7 @@ impl Ports {
     fn often(&self, watched: &BTreeSet<i64>) -> Vec<(u32, bool)> {
         self.now
             .iter()
-            .filter(|(_, k)| k.seen.kind == Kind::Bundle || watched.contains(&k.id))
+            .filter(|(_, k)| k.matters || k.seen.kind == Kind::Bundle || watched.contains(&k.id))
             .map(|(n, k)| (*n, k.named))
             .collect()
     }
@@ -148,12 +167,96 @@ impl Ports {
             .filter_map(|(n, p)| {
                 let id = *ids.get(&i64::from(n))?;
                 let (seen, named) = (p.seen, p.named);
-                Some((n, Known { id, seen, named }))
+                // Until its neighbors were read again.
+                let matters = self.now.values().any(|k| k.id == id && k.matters);
+                Some((
+                    n,
+                    Known {
+                        id,
+                        seen,
+                        named,
+                        matters,
+                    },
+                ))
             })
             .collect();
         if complete {
             let there: BTreeSet<i64> = self.now.values().map(|k| k.id).collect();
             self.tracks.retain(|id, _| there.contains(id));
+        }
+        Ok(())
+    }
+
+    /// Reads what is on the other end of the ports, and finds out from that
+    /// what each is for.
+    async fn around(
+        &mut self,
+        store: &Store,
+        host: i64,
+        at: i64,
+        device: &mut Device,
+        hello: &Hello,
+        gateway: bool,
+    ) -> Result<(), PortError> {
+        let list = async || -> Result<BTreeMap<u32, Interface>, StoreError> {
+            let mut conn = store.pool().acquire().await?;
+            let all = interfaces::list(&mut conn, host).await?.into_iter();
+            Ok(all
+                .filter(|p| !p.gone)
+                .filter_map(|p| Some((u32::try_from(p.seen.if_index).ok()?, p)))
+                .collect())
+        };
+        let mut known = list().await?;
+        if first_down(store, device, hello, &known, at).await? {
+            known = list().await?;
+        }
+        let mut said = neighbors::read(device, &known).await?;
+        let bundles = roles::bundles(device, &known).await?;
+        let ways = roles::ways(device).await?;
+
+        let mut tx = store.pool().begin().await.map_err(StoreError::from)?;
+        heard::itself(&mut tx, host, hello.name.as_deref(), said.chassis.as_deref()).await?;
+        if !said.heard.is_empty() {
+            let [chassis, macs, addresses, names] = neighbors::clues(&said.heard);
+            let ours = heard::candidates(&mut tx, host, &chassis, &macs, &addresses, &names).await?;
+            let mut theirs: BTreeMap<i64, Vec<Interface>> = BTreeMap::new();
+            for h in &mut said.heard {
+                let Some(peer) = neighbors::host_of(h, &ours) else {
+                    continue;
+                };
+                h.peer_id = Some(peer);
+                if let std::collections::btree_map::Entry::Vacant(e) = theirs.entry(peer) {
+                    e.insert(interfaces::list(&mut tx, peer).await?);
+                }
+                h.peer_port_id = theirs.get(&peer).and_then(|t| neighbors::port_of(h, t));
+            }
+        }
+        heard::sync(&mut tx, host, &said.heard, said.complete, at).await?;
+        // Half of the neighbors would make uplinks look like other ports.
+        let mut roles: BTreeMap<i64, String> = known.values().map(|p| (p.id, p.role.clone())).collect();
+        if said.complete {
+            let around = Around {
+                ports: known,
+                bundles,
+                heard: &said.heard,
+                ways,
+                gateway,
+            };
+            let changes = roles::decide(&around, at);
+            interfaces::place(&mut tx, &changes).await?;
+            let chosen: BTreeSet<i64> = around
+                .ports
+                .values()
+                .filter(|p| p.role_set)
+                .map(|p| p.id)
+                .collect();
+            for c in changes.iter().filter(|c| !chosen.contains(&c.id)) {
+                roles.insert(c.id, c.role.to_owned());
+            }
+        }
+        tx.commit().await.map_err(StoreError::from)?;
+        for k in self.now.values_mut() {
+            k.matters = roles.get(&k.id).is_some_and(|r| roles::matters(r));
         }
         Ok(())
     }
@@ -184,6 +287,44 @@ impl Ports {
             counts,
         })
     }
+}
+
+/// Asks since when ports are down that were just seen for the first time
+/// (`ifLastChange`), so that ports without a cable are known as such at once.
+async fn first_down(
+    store: &Store,
+    device: &mut Device,
+    hello: &Hello,
+    ports: &BTreeMap<u32, Interface>,
+    at: i64,
+) -> Result<bool, PortError> {
+    const LAST_CHANGE: [u32; 10] = [1, 3, 6, 1, 2, 1, 2, 2, 1, 9];
+    let Some(up) = hello.uptime else {
+        return Ok(false);
+    };
+    let of = |n: u32| Oid::from_slice(&LAST_CHANGE).child(n);
+    let new: Vec<(u32, i64)> = ports
+        .iter()
+        .filter(|(_, p)| p.down_since == Some(at))
+        .map(|(n, p)| (*n, p.id))
+        .collect();
+    if new.is_empty() {
+        return Ok(false);
+    }
+    let ask: Vec<Oid> = new.iter().map(|(n, _)| of(*n)).collect();
+    let said = device.get(&ask).await?;
+    let since: Vec<(i64, i64)> = new
+        .iter()
+        .filter_map(|(n, id)| {
+            let when = said.get(&of(*n)).and_then(Value::int)?;
+            // Later than now: the uptime went around since.
+            let ago = i64::from(up).checked_sub(when).filter(|a| *a >= 0)? / 100;
+            Some((*id, at - ago))
+        })
+        .collect();
+    let mut conn = store.pool().acquire().await.map_err(StoreError::from)?;
+    interfaces::were_down(&mut conn, &since, at).await?;
+    Ok(true)
 }
 
 /// The values of a port. Kept as graphs are traffic, errors and discards;

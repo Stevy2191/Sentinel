@@ -105,6 +105,7 @@ const ACTIONS: Record<string, string> = {
   'tags.group.update': 'Changed tag group',
   'tags.group.delete': 'Deleted tag group',
   'tags.reset': 'Reset the built-in tags',
+  'port.update': 'Changed what a port is for:',
   'credential.test': 'Tried a credential on',
   'credential.detect': 'Looked for a device to add to',
   'tools.ping': 'Pinged',

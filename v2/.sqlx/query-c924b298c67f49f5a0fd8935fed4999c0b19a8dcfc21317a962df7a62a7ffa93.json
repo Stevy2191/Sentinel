@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE interfaces SET bundle_id = $2, role = CASE WHEN role_set THEN role ELSE $3 END,\n                    role_reason = CASE WHEN role_set THEN role_reason ELSE left($4, 500) END\n             WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "c924b298c67f49f5a0fd8935fed4999c0b19a8dcfc21317a962df7a62a7ffa93"
+}

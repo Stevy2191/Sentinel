@@ -72,7 +72,7 @@ pub struct Seen {
 }
 
 /// A port as it is kept.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Interface {
     /// Id: never changes.
     pub id: i64,
@@ -80,13 +80,25 @@ pub struct Interface {
     pub seen: Seen,
     /// The device does not have it any more.
     pub gone: bool,
+    /// The bundle it is part of.
+    pub bundle_id: Option<i64>,
+    /// Since when it is down (Unix seconds).
+    pub down_since: Option<i64>,
+    /// `uplink`, `network_link`, `wan`, `server`, `access_point`, `phone`,
+    /// `access` or `unused`.
+    pub role: String,
+    /// Why, in words.
+    pub role_reason: String,
+    /// A person chose the role.
+    pub role_set: bool,
 }
 
 /// The ports of a host, those that are gone too, by number and then name.
 pub async fn list(conn: &mut PgConnection, host: i64) -> Result<Vec<Interface>, StoreError> {
     Ok(sqlx::query!(
         r#"SELECT id, key, name, long_name, description, mac::TEXT AS mac, if_index, if_type, speed_bps,
-                  admin_status, oper_status, kind, duplex, vlan, tagged_vlans
+                  admin_status, oper_status, kind, duplex, vlan, tagged_vlans, bundle_id,
+                  extract(epoch FROM down_since)::BIGINT AS down_since, role, role_reason, role_set
            FROM interfaces WHERE host_id = $1 ORDER BY if_index NULLS LAST, key"#,
         host
     )
@@ -96,6 +108,11 @@ pub async fn list(conn: &mut PgConnection, host: i64) -> Result<Vec<Interface>, 
     .map(|r| Interface {
         id: r.id,
         gone: r.if_index.is_none(),
+        bundle_id: r.bundle_id,
+        down_since: r.down_since,
+        role: r.role,
+        role_reason: r.role_reason,
+        role_set: r.role_set,
         seen: Seen {
             key: r.key,
             name: r.name,
@@ -143,9 +160,11 @@ pub async fn release(conn: &mut PgConnection, ids: &[i64], at: i64) -> Result<()
 pub async fn add(conn: &mut PgConnection, host: i64, s: &Seen, at: i64) -> Result<i64, StoreError> {
     let id = sqlx::query_scalar!(
         "INSERT INTO interfaces (host_id, key, name, long_name, description, mac, if_index, if_type, speed_bps,
-                                 admin_status, oper_status, first_seen, kind, duplex, vlan, tagged_vlans)
+                                 admin_status, oper_status, first_seen, kind, duplex, vlan, tagged_vlans,
+                                 down_since)
          VALUES ($1, $2, $3, $4, $5, $6::TEXT::MACADDR, $7, $8, $9, $10, $11,
-                 to_timestamp($12::BIGINT), $13, $14, $15, $16)
+                 to_timestamp($12::BIGINT), $13, $14, $15, $16,
+                 CASE WHEN $11 IN ('up', 'unknown') THEN NULL ELSE to_timestamp($12::BIGINT) END)
          RETURNING id",
         host,
         s.key,
@@ -182,7 +201,9 @@ pub async fn change(
     sqlx::query!(
         "UPDATE interfaces SET key = $2, name = $3, long_name = $4, description = $5, mac = $6::TEXT::MACADDR,
                 if_index = $7, if_type = $8, speed_bps = $9, admin_status = $10, oper_status = $11, gone_at = NULL,
-                kind = $12, duplex = $13, vlan = $14, tagged_vlans = $15
+                kind = $12, duplex = $13, vlan = $14, tagged_vlans = $15,
+                down_since = CASE WHEN $11 IN ('up', 'unknown') THEN NULL
+                                  ELSE coalesce(down_since, to_timestamp($16::BIGINT)) END
          WHERE id = $1",
         id,
         s.key,
@@ -198,7 +219,8 @@ pub async fn change(
         s.kind.as_str(),
         s.duplex,
         s.vlan,
-        s.tagged_vlans
+        s.tagged_vlans,
+        at
     )
     .execute(&mut *conn)
     .await?;
@@ -211,11 +233,75 @@ pub async fn change(
 /// Writes how a port is, and nothing else about it.
 pub async fn status(conn: &mut PgConnection, id: i64, s: &Seen) -> Result<(), StoreError> {
     sqlx::query!(
-        "UPDATE interfaces SET admin_status = $2, oper_status = $3, speed_bps = $4 WHERE id = $1",
+        "UPDATE interfaces SET admin_status = $2, oper_status = $3, speed_bps = $4,
+                down_since = CASE WHEN $3 IN ('up', 'unknown') THEN NULL ELSE coalesce(down_since, now()) END
+         WHERE id = $1",
         id,
         s.admin_status,
         s.oper_status,
         s.speed_bps
+    )
+    .execute(&mut *conn)
+    .await?;
+    Ok(())
+}
+
+/// Since when ports are down that were down when they were first seen, for
+/// a device that says so.
+pub async fn were_down(conn: &mut PgConnection, ports: &[(i64, i64)], at: i64) -> Result<(), StoreError> {
+    let (ids, since): (Vec<i64>, Vec<i64>) = ports.iter().copied().unzip();
+    sqlx::query!(
+        "UPDATE interfaces i SET down_since = to_timestamp(p.since)
+         FROM unnest($1::BIGINT[], $2::BIGINT[]) AS p (id, since)
+         WHERE i.id = p.id AND i.first_seen = to_timestamp($3::BIGINT) AND i.down_since > to_timestamp(p.since)",
+        &ids,
+        &since,
+        at
+    )
+    .execute(&mut *conn)
+    .await?;
+    Ok(())
+}
+
+/// What was found out about a port from what is around it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Place {
+    /// The port.
+    pub id: i64,
+    /// The bundle it is part of.
+    pub bundle_id: Option<i64>,
+    /// What it is for.
+    pub role: &'static str,
+    /// Why.
+    pub reason: String,
+}
+
+/// Writes these down. A role that a person chose stays.
+pub async fn place(conn: &mut PgConnection, ports: &[Place]) -> Result<(), StoreError> {
+    for p in ports {
+        sqlx::query!(
+            "UPDATE interfaces SET bundle_id = $2, role = CASE WHEN role_set THEN role ELSE $3 END,
+                    role_reason = CASE WHEN role_set THEN role_reason ELSE left($4, 500) END
+             WHERE id = $1",
+            p.id,
+            p.bundle_id,
+            p.role,
+            p.reason
+        )
+        .execute(&mut *conn)
+        .await?;
+    }
+    Ok(())
+}
+
+/// A person says what a port is for, or (`None`) leaves it to Sentinel
+/// again, which finds out at the next look at all ports.
+pub async fn set_role(conn: &mut PgConnection, id: i64, role: Option<&str>) -> Result<(), StoreError> {
+    sqlx::query!(
+        "UPDATE interfaces SET role = coalesce($2, 'access'), role_set = $2 IS NOT NULL, role_reason = ''
+         WHERE id = $1",
+        id,
+        role as Option<&str>
     )
     .execute(&mut *conn)
     .await?;

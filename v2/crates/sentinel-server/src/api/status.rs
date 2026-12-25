@@ -242,7 +242,7 @@ pub struct ServiceStatusView {
 }
 
 /// A host, briefly.
-#[derive(Debug, Serialize, ToSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
 pub struct HostRef {
     /// Id.
     pub id: i64,

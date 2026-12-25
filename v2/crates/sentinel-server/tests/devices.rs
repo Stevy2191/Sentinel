@@ -26,6 +26,7 @@ use sentinel_store::audit::{Actor, Origin};
 use sentinel_store::host_inventory::{self, Facts, ITSELF};
 use sentinel_store::hosts::{self, HostFields};
 use sentinel_store::interfaces::{self, Kind, Seen};
+use sentinel_store::neighbors::{self, Neighbor};
 use sentinel_store::testing::TestDb;
 use sentinel_store::{device_values, problems, services, status};
 use serde_json::{Value, json};
@@ -493,10 +494,11 @@ async fn a_poll_finds_out_what_the_device_is() -> Result<()> {
         [("model", "ES-48-500W", true), ("vendor", "Ubiquiti", true)]
     );
 
-    // The same device again: only the poll itself is asked for.
+    // The same device again: only the poll itself is asked for, and its
+    // uplink in three questions.
     let before = lab.sim.device.requests();
     snmp.collect(&spec, LIMIT).await;
-    assert_eq!(lab.sim.device.requests(), before + 1);
+    assert_eq!(lab.sim.device.requests(), before + 4);
 
     // Another serial number behind the same name: it is noticed as soon as
     // something else about it changes, here the firmware in its description.
@@ -1122,6 +1124,183 @@ async fn a_restart_is_noticed_after_sentinel_was_off() -> Result<()> {
     let known = sentinel_store::snmp_devices::get(&mut conn, lab.host).await?;
     let booted = known.and_then(|k| k.booted_at);
     assert!(up.is_some_and(|u| u.restarted_at == booted));
+    drop(conn);
+    Ok(lab.db.drop_db().await?)
+}
+
+/// A second switch as a host, known by its LLDP chassis id and with ports.
+async fn core(lab: &Lab) -> Result<(i64, i64)> {
+    let mut conn = lab.db.store.pool().acquire().await?;
+    let fields = HostFields {
+        kind: "network",
+        name: "core-sw-01.example.org",
+        dns_name: None,
+        address: Some("10.20.0.1/32".parse()?),
+        addresses: &[],
+        check_mode: "none",
+        check_port: None,
+        check_target: "address",
+        notes: "",
+        links: &json!([]),
+    };
+    let id = hosts::insert(&mut conn, 1, &fields).await?;
+    neighbors::itself(&mut conn, id, Some("sim-core"), Some("24:5a:4c:0a:0b:0c")).await?;
+    let ids = ports::sync(&mut conn, id, vec![port(7, "0/1"), port(8, "0/2")], true, 1000).await?;
+    Ok((id, ids[&7]))
+}
+
+#[tokio::test]
+async fn neighbors_are_found_and_kept() -> Result<()> {
+    use sentinel_simdevice::Value as V;
+    let Some(lab) = Lab::new().await? else {
+        return Ok(());
+    };
+    let (core, its_port) = core(&lab).await?;
+    let credential = lab.credential("site", "site-ro").await?;
+    let snmp = lab.collector();
+    let spec = lab.spec(&[credential]);
+    let sim = &lab.sim.device;
+    let set = |oid: String, v: V| sim.set(&oid, Cell::Fixed(v));
+    let text = |s: &str| V::OctetString(s.as_bytes().to_vec().into());
+    // The same switch over CDP on port 48, and a phone on port 3.
+    let cdp = "1.3.6.1.4.1.9.9.23.1.2.1.1";
+    for (n, name, platform, does, last) in [
+        (48, "sim-core(ABC123)", "example EX-9500", 0x28, 1),
+        (3, "SEP001122334455", "Example IP Phone", 0x90, 77),
+    ] {
+        set(format!("{cdp}.3.{n}.1"), V::Integer(1))?;
+        set(
+            format!("{cdp}.4.{n}.1"),
+            V::OctetString(vec![10, 20, 0, last].into()),
+        )?;
+        set(format!("{cdp}.6.{n}.1"), text(name))?;
+        set(format!("{cdp}.7.{n}.1"), text("0/1"))?;
+        set(format!("{cdp}.8.{n}.1"), text(platform))?;
+        set(
+            format!("{cdp}.9.{n}.1"),
+            V::OctetString(vec![0, 0, 0, does].into()),
+        )?;
+    }
+    for n in [3, 48] {
+        set(format!("1.3.6.1.2.1.2.2.1.8.{n}"), V::Integer(1))?;
+    }
+    snmp.collect(&spec, LIMIT).await;
+    let mut conn = lab.db.store.pool().acquire().await?;
+    let known = interfaces::list(&mut conn, lab.host).await?;
+    let on = |n: i64| known.iter().find(|p| p.seen.if_index == n).map_or(0, |p| p.id);
+    let all = neighbors::list(&mut conn, lab.host).await?;
+    let told = |n: &Neighbor| {
+        (
+            n.interface_id,
+            n.protocol.clone(),
+            n.kind.clone(),
+            n.peer_id,
+            n.peer_port_id,
+        )
+    };
+    let us = |s: &str| s.to_owned();
+    assert_eq!(
+        all.iter().map(told).collect::<Vec<_>>(),
+        [
+            (Some(on(3)), us("cdp"), us("phone"), None, None),
+            (Some(on(48)), us("lldp"), us("switch"), Some(core), Some(its_port)),
+            (Some(on(48)), us("cdp"), us("switch"), Some(core), Some(its_port)),
+        ]
+    );
+    let role = |all: &[interfaces::Interface], n: i64| {
+        let p = all.iter().find(|p| p.seen.if_index == n);
+        p.map(|p| (p.role.clone(), p.role_reason.clone()))
+            .unwrap_or_default()
+    };
+    assert_eq!(
+        role(&known, 48),
+        (us("uplink"), us("Connected to sim-core, port 0/1 (LLDP)"))
+    );
+    assert_eq!(role(&known, 3).0, "phone");
+
+    // An uplink is read at every poll without a check of it.
+    pass(&lab, &snmp, 60).await;
+    let got = snmp.collect(&spec, LIMIT).await;
+    assert!(measured(&got, on(48), "port.in").is_some());
+    assert!(measured(&got, on(3), "port.in").is_none());
+
+    // The phone is unplugged and its port in use by something else: gone.
+    // The uplink goes down: it still leads to the core.
+    sim.change(|t| {
+        t.retain(|oid, _| !oid.to_string().starts_with(cdp) && !oid.to_string().starts_with("1.0.8802"))
+    });
+    set("1.3.6.1.2.1.2.2.1.8.48".to_owned(), V::Integer(2))?;
+    // Another second, as that is what times are kept in.
+    tokio::time::sleep(Duration::from_millis(1100)).await;
+    pass(&lab, &snmp, 300).await;
+    snmp.collect(&spec, LIMIT).await;
+    let all = neighbors::list(&mut conn, lab.host).await?;
+    assert_eq!(
+        all.iter().map(|n| n.gone).collect::<Vec<_>>(),
+        [true, false, false]
+    );
+    let known = interfaces::list(&mut conn, lab.host).await?;
+    assert_eq!(role(&known, 48).0, "uplink");
+    assert_eq!(role(&known, 3).0, "access");
+    assert!(
+        known
+            .iter()
+            .any(|p| p.seen.if_index == 48 && p.down_since.is_some())
+    );
+
+    // The core goes: what was heard stays, without a host.
+    hosts::delete(&mut conn, core).await?;
+    let all = neighbors::list(&mut conn, lab.host).await?;
+    assert!(
+        all.iter()
+            .all(|n| n.peer_id.is_none() && n.peer_port_id.is_none())
+    );
+    drop(conn);
+    Ok(lab.db.drop_db().await?)
+}
+
+#[tokio::test]
+async fn bundles_and_empty_ports_are_known_at_once() -> Result<()> {
+    use sentinel_simdevice::Value as V;
+    let Some(lab) = Lab::new().await? else {
+        return Ok(());
+    };
+    let spec = lab.spec(&[lab.credential("site", "site-ro").await?]);
+    let sim = &lab.sim.device;
+    stack(sim)?;
+    let set = |oid: &str, v: V| sim.set(oid, Cell::Fixed(v));
+    let text = |s: &str| V::OctetString(s.as_bytes().to_vec().into());
+    // Two bundles: one with a protocol, one without.
+    for (n, name) in [(101, "Po1"), (102, "Po2")] {
+        set(
+            &format!("1.3.6.1.2.1.2.2.1.2.{n}"),
+            text(&format!("Port-channel{}", n - 100)),
+        )?;
+        set(&format!("1.3.6.1.2.1.2.2.1.3.{n}"), V::Integer(53))?;
+        set(&format!("1.3.6.1.2.1.2.2.1.8.{n}"), V::Integer(1))?;
+        set(&format!("1.3.6.1.2.1.31.1.1.1.1.{n}"), text(name))?;
+    }
+    for (n, to) in [(1, 101), (2, 101), (4, 0), (5, 5)] {
+        set(&format!("1.2.840.10006.300.43.1.2.1.1.13.{n}"), V::Integer(to))?;
+    }
+    for (above, below) in [(101, 7), (102, 4), (102, 5), (0, 102), (4, 0)] {
+        set(&format!("1.3.6.1.2.1.31.1.2.1.3.{above}.{below}"), V::Integer(1))?;
+    }
+    // Up for 20 days. Port 3 was never used, port 6 until yesterday.
+    let day = 8_640_000;
+    set("1.3.6.1.2.1.1.3.0", V::TimeTicks(20 * day))?;
+    set("1.3.6.1.2.1.2.2.1.9.3", V::TimeTicks(0))?;
+    set("1.3.6.1.2.1.2.2.1.9.6", V::TimeTicks(19 * day))?;
+    lab.collector().collect(&spec, LIMIT).await;
+    let mut conn = lab.db.store.pool().acquire().await?;
+    let known = interfaces::list(&mut conn, lab.host).await?;
+    let of = |n: i64| known.iter().find(|p| p.seen.if_index == n);
+    let bundle = |n: i64| of(n).and_then(|p| p.bundle_id);
+    let id = |n: i64| of(n).map(|p| p.id);
+    assert_eq!((bundle(1), bundle(2), bundle(7)), (id(101), id(101), None));
+    assert_eq!((bundle(4), bundle(5)), (id(102), id(102)));
+    assert_eq!(of(3).map(|p| p.role.as_str()), Some("unused"));
+    assert_eq!(of(6).map(|p| p.role.as_str()), Some("access"));
     drop(conn);
     Ok(lab.db.drop_db().await?)
 }

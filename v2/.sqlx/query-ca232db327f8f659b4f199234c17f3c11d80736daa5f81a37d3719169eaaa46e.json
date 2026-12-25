@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM neighbors WHERE last_seen < now() - INTERVAL '90 days'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "ca232db327f8f659b4f199234c17f3c11d80736daa5f81a37d3719169eaaa46e"
+}

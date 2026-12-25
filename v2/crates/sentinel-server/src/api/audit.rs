@@ -59,6 +59,7 @@ fn actions(kind: &str) -> Option<&'static [&'static str]> {
             "host_setting",
             "host_bulk_edit",
             "service",
+            "port",
             "trigger",
             "labels",
             "custom_fields",
