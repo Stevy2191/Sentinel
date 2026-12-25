@@ -1,0 +1,63 @@
+# What IOS, IOS XE and NX-OS have in common.
+format: 1
+id: cisco
+name: Cisco
+about: CPU, sensors and stacks, from Cisco's own tables.
+extends: generic
+facts:
+  version:
+    - description: 'Version ([^,\s]+)'
+    - chassis: version
+  kind: network
+
+checks:
+  # One for each switch of a stack.
+  processor:
+    name: "CPU {label}"
+    snmp:
+      # The average of five minutes.
+      value: 1.3.6.1.4.1.9.9.109.1.1.1.1.8
+      average: null
+  memory: null
+  # Hundreds on a chassis; the fans and power supplies have their own checks.
+  sensors:
+    recommend: graph
+    built_in: cisco_sensors
+
+  stack_members:
+    name: "Stack member {label}"
+    metric: stack_member_state
+    recommend: watch
+    snmp:
+      value: 1.3.6.1.4.1.9.9.500.1.2.1.1.6
+      label: 1.3.6.1.4.1.9.9.500.1.2.1.1.1
+      only:
+        - oid: 1.3.6.1.4.1.9.9.500.1.2.1.1.1
+          rows: 2
+      states:
+        { 1: warning, 2: warning, 3: warning, 4: ok, 5: critical, 6: critical, 7: critical, 8: warning, 9: critical, 10: critical, 11: critical }
+      words:
+        1: Waits for the others
+        2: Is joining
+        3: Was added
+        4: Ready
+        5: Its SDM template is another one
+        6: Its software version is another one
+        7: Its features are other ones
+        8: Is being set up by the new active switch
+        9: Is configured but not there
+        10: Cannot be used
+        11: Was removed
+  stack_cables:
+    name: Stack cables
+    metric: stack_cable_state
+    recommend: watch
+    snmp:
+      value: 1.3.6.1.4.1.9.9.500.1.2.2.1.1
+      label: 1.3.6.1.2.1.31.1.1.1.1
+      worst: true
+      only:
+        - oid: 1.3.6.1.4.1.9.9.500.1.2.1.1.1
+          rows: 2
+      states: { 1: ok, 2: warning, 3: warning }
+      words: { 1: All connected, 2: Down, 3: Turned off }

@@ -52,16 +52,17 @@ checks:                       # by an id that never changes
 | `number` | For a number in a text: a pattern with the number in its first group, `'60 Secs \(\s*([\d.]+)'` |
 | `scale` | Multiplied with the value, such as `0.1` |
 | `label` | A column with the name of each row, with the same index |
+| `label_without` | A pattern that is cut out of each label, for devices that write the state behind the name: "Sensor 1, GREEN" |
 | `average` | `true`: all rows together make one check with their average, as for the cores of a processor |
 | `worst` | `true`: all rows together make one check, with the state of the worst and the names of those that are not fine. For long lists, such as 40 sensors with an alarm each |
-| `only` | Rows to keep: `{ oid, is: [...] }` or `{ oid, is_not: [...] }`, compared as text. A single value there goes for the whole table |
+| `only` | Rows to keep: `{ oid, is: [...] }` or `{ oid, is_not: [...] }`, compared as text. A single value there goes for the whole table. `{ oid, rows: 2 }`: the whole table, when that column has two rows or more |
 | `states`, `words` | For a number that is a word: `{ 1: ok, 3: critical, 5: skip }`, and what people call each |
 
 A table with one row and no `label` needs no number: "Load {label}" is then
 "Load".
 
 `built_in` is for what a file cannot describe: `answers`, `restart`, `ports` and
-`sensors` (ENTITY-SENSOR-MIB).
+`sensors` (ENTITY-SENSOR-MIB), or `cisco_sensors` for Cisco's own copy of it.
 
 ## Building on each other
 
@@ -104,6 +105,25 @@ by model; the degrees are a graph.
 Written from the MIB files and not read from a real one yet. Makers that moved
 these tables below their own number (Dell, Netgear) use other numbers for some
 states, so do not reuse the profile for them unchecked.
+
+## Cisco
+
+`cisco` holds what IOS, IOS XE and NX-OS have in common: CPU, sensors and stacks.
+It fits by the maker's number and one of those names in the description; other
+Cisco devices (small business switches, phones) get `generic`. Cisco's MIB files
+may not be shipped, so all numbers are written out, taken from version 1 and
+Cisco's published MIBs.
+
+- **IOS and IOS XE:** memory of the "Processor" pool, and on IOS XE that of the whole
+  system. Temperature, fans and power supplies come from CISCO-ENVMON-MIB, where
+  the switch judges them itself. Many models write the state into the name
+  ("SW#1, Sensor#1, GREEN"); it is cut out, or a warm switch would lose its sensor
+  and gain another. Some models say "normal" for a power supply without power.
+- **NX-OS:** fans and power from CISCO-ENTITY-FRU-CONTROL-MIB. An empty place says
+  `offEnvOther` and is not offered. A supply that is pulled out later says the same:
+  then it is gone, and "SNMP answers" says so.
+- **Stacks:** the state of each member, and the stack cables as one check. Both only
+  when there are two switches or more.
 
 ## Fortinet
 

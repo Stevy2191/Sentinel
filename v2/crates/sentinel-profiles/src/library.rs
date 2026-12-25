@@ -17,6 +17,10 @@ const MAX_DEPTH: usize = 6;
 const SHIPPED: &[&str] = &[
     include_str!("../profiles/apc-ups.yaml"),
     include_str!("../profiles/broadcom-switch.yaml"),
+    include_str!("../profiles/cisco.yaml"),
+    include_str!("../profiles/cisco-ios.yaml"),
+    include_str!("../profiles/cisco-ios-xe.yaml"),
+    include_str!("../profiles/cisco-nx-os.yaml"),
     include_str!("../profiles/eaton-ups.yaml"),
     include_str!("../profiles/edgeswitch.yaml"),
     include_str!("../profiles/fortigate.yaml"),

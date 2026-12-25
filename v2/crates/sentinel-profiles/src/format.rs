@@ -171,6 +171,8 @@ pub enum BuiltIn {
     Ports,
     /// Every sensor of ENTITY-SENSOR-MIB: temperature, fans, voltage, optics.
     Sensors,
+    /// The same from Cisco's own table, which is laid out alike.
+    CiscoSensors,
 }
 
 /// One thing that can be watched.
@@ -227,6 +229,10 @@ pub struct Read {
     /// What each row is called; without it, its number.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub label: Option<Oid>,
+    /// What does not belong to a name: a pattern that is cut out of each, for
+    /// devices that write the state behind it ("Sensor 1, GREEN").
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label_without: Option<String>,
     /// All rows together make one value: their average.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub average: bool,
@@ -257,6 +263,9 @@ pub struct Only {
     /// None of these.
     #[serde(default)]
     pub is_not: Vec<String>,
+    /// Or instead: the column has at least this many rows, of any table.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rows: Option<usize>,
 }
 
 /// What a word means.
@@ -385,12 +394,17 @@ fn is_id(s: &str, dash: char, max: usize) -> bool {
 /// A pattern of a profile. It runs on text from devices; its size and the
 /// time it takes are bounded.
 pub fn pattern(p: &str) -> Result<Regex, String> {
-    let r = RegexBuilder::new(p).size_limit(1 << 20).build();
-    let r = r.map_err(|e| e.to_string())?;
+    let r = cut(p)?;
     if r.captures_len() < 2 {
         return Err("needs a group in ( ) around the part to take".to_owned());
     }
     Ok(r)
+}
+
+/// A pattern for what is cut out of a text, with the same bounds.
+pub fn cut(p: &str) -> Result<Regex, String> {
+    let r = RegexBuilder::new(p).size_limit(1 << 20).build();
+    r.map_err(|e| e.to_string())
 }
 
 fn plain(s: &str, max: usize) -> bool {
@@ -557,6 +571,12 @@ impl Read {
         if self.left && self.of.is_none() {
             return Err("left needs of, the whole".to_owned());
         }
+        if let Some(p) = &self.label_without {
+            if self.label.is_none() {
+                return Err("label_without needs a label".to_owned());
+            }
+            cut(p).map_err(|e| format!("label_without: {e}"))?;
+        }
         if let Some(p) = &self.number {
             pattern(p).map_err(|e| format!("number: {e}"))?;
             if !self.states.is_empty() {
@@ -564,8 +584,9 @@ impl Read {
             }
         }
         for o in &self.only {
-            if o.is.is_empty() == o.is_not.is_empty() {
-                return Err(format!("only {}: give either is or is_not", o.oid));
+            let given = [!o.is.is_empty(), !o.is_not.is_empty(), o.rows.is_some()];
+            if given.iter().filter(|g| **g).count() != 1 || (o.rows.is_some() && o.oid.is_single()) {
+                return Err(format!("only {}: give one of is, is_not and rows", o.oid));
             }
         }
         if !self.states.is_empty() && (c.thresholds.is_some() || self.of.is_some() || self.free.is_some()) {
