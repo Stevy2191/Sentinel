@@ -3,6 +3,9 @@ import type { GraphSeries } from './types'
 
 const NAMES: Record<string, string> = {
   rtt_avg: 'Round trip',
+  rtt_median: 'Typical round trip',
+  rtt_min: 'Fastest round trip',
+  rtt_max: 'Slowest round trip',
   loss: 'Packet loss',
   days_left: 'Days left',
   db_size_bytes: 'Database size',
@@ -18,6 +21,12 @@ const NAMES: Record<string, string> = {
   supply_pct: 'Supplies',
   page_count: 'Pages printed',
   printer_state: 'Printer',
+  tunnel_state: 'VPN tunnel',
+  tunnel_in: 'In through the tunnel',
+  tunnel_out: 'Out through the tunnel',
+  tunnel_gateway: 'Other end',
+  tunnel_local: 'This end',
+  tunnel_networks: 'Networks behind it',
   'port.in': 'In',
   'port.out': 'Out',
   'port.in_used': 'In, share of its speed',

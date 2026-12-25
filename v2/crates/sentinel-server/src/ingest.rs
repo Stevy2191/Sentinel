@@ -643,19 +643,20 @@ impl Judge {
     }
 }
 
-/// The settings with the kind's interval floor, as the scheduler uses
-/// them (`ProbeKind::min_timing`).
+/// The settings with the times of the kind, as the scheduler uses them
+/// (`ProbeKind::timing`).
 fn floored(cfg: Config, kind: &str) -> Config {
-    let (interval, retry) = if kind == "self" {
+    let (interval, retry) = (cfg.check_interval, cfg.retry_interval);
+    let (check_interval, retry_interval) = if kind == "self" {
         // Sentinel's own parts are judged with every sample.
         let every = u32::try_from(crate::health::SAMPLE_EVERY.as_secs()).unwrap_or(60);
-        (every, every)
+        (interval.max(every), retry.max(every))
     } else {
-        ProbeKind::parse(kind).map_or((1, 1), ProbeKind::min_timing)
+        ProbeKind::parse(kind).map_or((interval, retry), |k| k.timing(interval, retry))
     };
     Config {
-        check_interval: cfg.check_interval.max(interval),
-        retry_interval: cfg.retry_interval.max(retry),
+        check_interval,
+        retry_interval,
         ..cfg
     }
 }

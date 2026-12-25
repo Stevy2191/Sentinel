@@ -47,7 +47,7 @@ impl PingOptions {
         self.timeout = self
             .timeout
             .clamp(Duration::from_millis(100), Duration::from_secs(10));
-        self.gap = self.gap.min(Duration::from_secs(1));
+        self.gap = self.gap.min(Duration::from_secs(3));
         self
     }
 
@@ -87,6 +87,19 @@ impl PingReport {
     /// Slowest round trip (ms).
     pub fn max(&self) -> Option<f64> {
         self.rtts.iter().copied().reduce(f64::max)
+    }
+
+    /// The round trip in the middle (ms): half are faster, half slower. One
+    /// slow answer does not move it.
+    pub fn median(&self) -> Option<f64> {
+        let mut all = self.rtts.clone();
+        all.sort_by(f64::total_cmp);
+        let upper = *all.get(all.len() / 2)?;
+        Some(if all.len().is_multiple_of(2) {
+            f64::midpoint(all[all.len() / 2 - 1], upper)
+        } else {
+            upper
+        })
     }
 
     /// Average round trip (ms).
@@ -234,11 +247,14 @@ mod tests {
         let r = report(&[1.0, 3.0, 2.0, 6.0], 5);
         assert_eq!(r.loss_pct(), 20.0);
         assert_eq!((r.min(), r.max(), r.avg()), (Some(1.0), Some(6.0), Some(3.0)));
+        assert_eq!(r.median(), Some(2.5));
+        assert_eq!(report(&[9.0, 1.0, 2.0], 3).median(), Some(2.0));
         // |3-1| + |2-3| + |6-2| = 7 over 3 gaps
         assert!((r.jitter().unwrap_or_default() - 7.0 / 3.0).abs() < 1e-9);
         let lost = report(&[], 5);
         assert_eq!(lost.loss_pct(), 100.0);
         assert_eq!((lost.avg(), lost.jitter()), (None, None));
+        assert_eq!(lost.median(), None);
         assert_eq!(report(&[4.0], 1).jitter(), None);
     }
 

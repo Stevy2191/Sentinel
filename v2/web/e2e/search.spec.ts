@@ -76,7 +76,7 @@ test('the overview shows what is wrong and leads there', async ({ page }) => {
   await expect(page.getByRole('heading', { name: 'sql-01: SQL', level: 1 })).toBeVisible()
 
   await page.goto('/')
-  await page.getByRole('link', { name: '8 not OK' }).click()
+  await page.getByRole('link', { name: '9 not OK' }).click()
   await expect(page).toHaveURL('/services?state=critical,warning,unknown')
 
   await page.goto('/')

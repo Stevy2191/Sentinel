@@ -76,7 +76,8 @@ Beside `snmp`, a check can say:
 
 `built_in` is for what a file cannot describe: `answers`, `restart`, `ports`,
 `default_route` and `sensors` (ENTITY-SENSOR-MIB), or `cisco_sensors` for Cisco's own
-copy of it, and for printers `printer_state`, `printer_supplies` and `brother_supplies`.
+copy of it, and for printers `printer_state`, `printer_supplies` and `brother_supplies`. `fortinet_tunnels` reads the
+[VPN tunnels](vpn-tunnels.md) of a FortiGate.
 
 ## Starting from a LibreNMS definition
 
@@ -212,7 +213,7 @@ other's. A member that is lost is gone from the list, and "SNMP answers" says so
 Alone, a FortiGate has none of this.
 
 Tunnels are offered and not recommended: many only come up when something uses
-them.
+them ([vpn-tunnels.md](vpn-tunnels.md)).
 
 `fortiswitch` is for a FortiSwitch on its own and for one that a FortiGate manages:
 both are asked themselves. It gives CPU, memory and disk. Its MIB has

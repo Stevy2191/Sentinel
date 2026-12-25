@@ -41,7 +41,8 @@ pub fn all(keys: Arc<KeyRing>) -> Probes {
         .register(ProbeKind::Tls, Arc::new(Tls))
         .register(ProbeKind::Dns, Arc::new(Dns))
         .register(ProbeKind::Domain, Arc::new(Domain::new()))
-        .register(ProbeKind::Date, Arc::new(DateLeft));
+        .register(ProbeKind::Date, Arc::new(DateLeft))
+        .register(ProbeKind::Latency, Arc::new(Latency::default()));
     p
 }
 
@@ -343,6 +344,181 @@ impl Probe for Icmp {
             match pinger.ping(address, params.options(timeout)).await {
                 Ok(r) => params.judge(&r, host_check),
                 // No permission or no socket: Sentinel cannot tell.
+                Err(e) => unknown(e.to_string()),
+            }
+        })
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Latency
+
+/// Pings in a run of a latency check, and the time from one to the next:
+/// they fill most of a minute, so a short break is not missed.
+const LATENCY_PINGS: u8 = 20;
+const LATENCY_GAP: Duration = Duration::from_millis(2500);
+/// An answer that takes longer counts as lost.
+const LATENCY_WAIT: Duration = Duration::from_secs(2);
+
+/// Settings of a `latency` service.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LatencyParams {
+    /// Whom to ask when it is not the host itself: the router of a provider,
+    /// seen from the firewall in front of it.
+    pub target: Option<String>,
+    /// The circuit it shows.
+    pub circuit: Option<i64>,
+    /// Typical round trip for WARNING (ms, default 100).
+    pub warn_rtt_ms: u64,
+    /// Typical round trip for CRITICAL (ms, default 500).
+    pub crit_rtt_ms: u64,
+    /// Loss for WARNING (%, default 10).
+    pub warn_loss_pct: u64,
+    /// Loss for CRITICAL (%, default 50).
+    pub crit_loss_pct: u64,
+}
+
+impl LatencyParams {
+    /// Reads and checks the settings.
+    pub fn parse(params: &Value) -> Result<Self, ParamErrors> {
+        let mut e = ParamErrors::new();
+        unknown_keys(
+            params,
+            &[
+                "target",
+                "circuit",
+                "warn_rtt_ms",
+                "crit_rtt_ms",
+                "warn_loss_pct",
+                "crit_loss_pct",
+            ],
+            &mut e,
+        );
+        let target = text(params, "target", 253, &mut e).map(|t| t.trim().to_lowercase());
+        if let Some(t) = &target {
+            let known = match t.parse::<std::net::IpAddr>() {
+                Ok(ip) => !crate::tools::targets::never(ip),
+                Err(_) => crate::hosts::dns_name(Some(t)).is_ok_and(|n| n.is_some()),
+            };
+            if !known {
+                e.insert("target".to_owned(), "Enter an address or a DNS name.".to_owned());
+            }
+        }
+        let circuit = params.get("circuit").filter(|v| !v.is_null()).map(|v| {
+            v.as_i64().filter(|id| *id > 0).unwrap_or_else(|| {
+                e.insert("circuit".to_owned(), "Choose a circuit.".to_owned());
+                0
+            })
+        });
+        let p = Self {
+            target,
+            circuit,
+            warn_rtt_ms: int(params, "warn_rtt_ms", 1, 2_000, 100, &mut e),
+            crit_rtt_ms: int(params, "crit_rtt_ms", 1, 2_000, 500, &mut e),
+            warn_loss_pct: int(params, "warn_loss_pct", 1, 100, 10, &mut e),
+            crit_loss_pct: int(params, "crit_loss_pct", 1, 100, 50, &mut e),
+        };
+        if p.warn_rtt_ms > p.crit_rtt_ms {
+            e.insert(
+                "warn_rtt_ms".to_owned(),
+                "Must not be above the critical time.".to_owned(),
+            );
+        }
+        if p.warn_loss_pct > p.crit_loss_pct {
+            e.insert(
+                "warn_loss_pct".to_owned(),
+                "Must not be above the critical loss.".to_owned(),
+            );
+        }
+        if e.is_empty() { Ok(p) } else { Err(e) }
+    }
+
+    /// Judges the pings of a minute, and boils them down to five numbers.
+    pub fn judge(&self, r: &PingReport) -> ProbeOutput {
+        let loss = r.loss_pct();
+        let mut values = vec![Measured {
+            unit: "%".to_owned(),
+            value: Some(loss),
+            ..named("loss", ms(0.0))
+        }];
+        for (name, v) in [
+            ("rtt_median", r.median()),
+            ("rtt_min", r.min()),
+            ("rtt_max", r.max()),
+            ("jitter", r.jitter()),
+        ] {
+            if let Some(v) = v {
+                values.push(named(name, ms(v)));
+            }
+        }
+        let (Some(typical), Some(best), Some(worst)) = (r.median(), r.min(), r.max()) else {
+            return ProbeOutput {
+                state: ServiceState::Critical,
+                output: format!("CRITICAL: No answer from {} to {} pings.", r.address, r.sent),
+                values,
+            };
+        };
+        #[expect(clippy::cast_precision_loss, reason = "small limits")]
+        let over = |limit: u64, v: f64| v >= limit as f64;
+        let lost = |limit: u64| format!("{loss:.0}% lost (limit {limit}%). ");
+        let slow = |limit: u64| format!("{} ms is slow (limit {limit} ms). ", short(typical));
+        let (state, why) = if over(self.crit_loss_pct, loss) {
+            (ServiceState::Critical, lost(self.crit_loss_pct))
+        } else if over(self.crit_rtt_ms, typical) {
+            (ServiceState::Critical, slow(self.crit_rtt_ms))
+        } else if over(self.warn_loss_pct, loss) {
+            (ServiceState::Warning, lost(self.warn_loss_pct))
+        } else if over(self.warn_rtt_ms, typical) {
+            (ServiceState::Warning, slow(self.warn_rtt_ms))
+        } else {
+            (ServiceState::Ok, String::new())
+        };
+        ProbeOutput {
+            state,
+            output: format!(
+                "{}: {why}Typically {} ms ({} to {} ms), {} of {} answered.",
+                word(state),
+                short(typical),
+                short(best),
+                short(worst),
+                r.received,
+                r.sent
+            ),
+            values,
+        }
+    }
+}
+
+/// Pings a target all through the minute.
+#[derive(Debug, Default)]
+pub struct Latency {
+    pinger: Arc<Pinger>,
+}
+
+impl Probe for Latency {
+    fn run(&self, spec: &CheckSpec, timeout: Duration) -> ProbeFuture {
+        let pinger = self.pinger.clone();
+        let spec = spec.clone();
+        Box::pin(async move {
+            let params = match LatencyParams::parse(&spec.params) {
+                Ok(p) => p,
+                Err(e) => return bad_params(&e),
+            };
+            let Some(target) = params.target.as_deref().or(spec.target.as_deref()) else {
+                return unknown("The host has no address or DNS name to ping.");
+            };
+            let address = match sentinel_probes::resolve(target, Duration::from_secs(5).min(timeout)).await {
+                Ok(a) => a,
+                Err(e) => return ProbeOutput::new(ServiceState::Critical, format!("CRITICAL: {e}.")),
+            };
+            let options = PingOptions {
+                count: LATENCY_PINGS,
+                gap: LATENCY_GAP,
+                timeout: LATENCY_WAIT,
+                ..PingOptions::default()
+            };
+            match pinger.ping(address, options).await {
+                Ok(r) => params.judge(&r),
                 Err(e) => unknown(e.to_string()),
             }
         })
@@ -1952,6 +2128,7 @@ pub fn check_params(kind: ProbeKind, params: &Value) -> Result<(), ParamErrors> 
         ProbeKind::Domain => DomainParams::parse(params).map(|_| ()),
         ProbeKind::Snmp => crate::devices::check_params(params),
         ProbeKind::Date => DateParams::parse(params).map(|_| ()),
+        ProbeKind::Latency => LatencyParams::parse(params).map(|_| ()),
     }
 }
 
@@ -1969,6 +2146,49 @@ mod tests {
             received: u8::try_from(rtts.len()).unwrap_or(0),
             rtts: rtts.to_vec(),
         }
+    }
+
+    #[test]
+    fn latency_in_five_numbers() {
+        let p = LatencyParams::parse(&json!({})).unwrap_or_else(|e| panic!("{e:?}"));
+        // 20 pings fill the minute and leave time to look up a name.
+        let longest = LATENCY_GAP * u32::from(LATENCY_PINGS - 1) + LATENCY_WAIT + Duration::from_secs(5);
+        assert!(longest < Duration::from_secs(58), "{longest:?}");
+        let out = p.judge(&report(&[4.0, 5.0, 30.0], 3));
+        assert_eq!(
+            (out.state, out.output.as_str()),
+            (
+                ServiceState::Ok,
+                "OK: Typically 5.0 ms (4.0 to 30 ms), 3 of 3 answered."
+            )
+        );
+        let names: Vec<_> = out.values.iter().map(|v| v.metric.as_str()).collect();
+        assert_eq!(names, vec!["loss", "rtt_median", "rtt_min", "rtt_max", "jitter"]);
+        let out = p.judge(&report(&[4.0; 17], 20));
+        assert_eq!(out.state, ServiceState::Warning);
+        assert!(
+            out.output.starts_with("WARNING: 15% lost (limit 10%). "),
+            "{}",
+            out.output
+        );
+        assert_eq!(p.judge(&report(&[150.0, 160.0], 2)).state, ServiceState::Warning);
+        let out = p.judge(&report(&[], 20));
+        assert_eq!((out.state, out.values.len()), (ServiceState::Critical, 1));
+
+        let e = LatencyParams::parse(&json!({
+            "target": "169.254.169.254", "circuit": "a", "warn_loss_pct": 60, "colour": 1
+        }))
+        .err()
+        .unwrap_or_default();
+        assert_eq!(
+            e.keys().map(String::as_str).collect::<Vec<_>>(),
+            vec!["circuit", "colour", "target", "warn_loss_pct"]
+        );
+        let own = LatencyParams::parse(&json!({"target": " GW.example.net ", "circuit": 3}));
+        assert_eq!(
+            own.map(|p| (p.target, p.circuit)),
+            Ok((Some("gw.example.net".to_owned()), Some(3)))
+        );
     }
 
     #[test]

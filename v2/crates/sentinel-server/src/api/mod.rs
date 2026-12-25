@@ -31,6 +31,7 @@ pub mod help;
 pub mod history;
 pub mod host_groups;
 pub mod hosts;
+pub mod latency;
 pub mod links;
 pub mod live;
 pub mod maps;
@@ -68,6 +69,7 @@ pub mod time_periods;
 pub mod tokens;
 pub mod tools;
 pub mod triggers;
+pub mod tunnels;
 pub mod user_groups;
 pub mod users;
 pub mod versions;
@@ -347,6 +349,7 @@ pub struct AppState {
         ports::set_role,
         ports::neighbors,
         connected::connected,
+        tunnels::list,
         find::search,
         find::list,
         find::details,
@@ -372,6 +375,7 @@ pub struct AppState {
         found::add,
         found::ignore,
         found::restore,
+        circuits::choices,
         discovery::policies,
         discovery::create_policy,
         discovery::update_policy,
@@ -413,6 +417,8 @@ pub struct AppState {
         front_panels::list,
         front_panels::save,
         front_panels::remove,
+        latency::list,
+        latency::read,
         graphs::values,
         graphs::data,
         graphs::list,
@@ -721,6 +727,7 @@ pub struct AppState {
         ports::PortRef,
         ports::NeighborView,
         connected::Connected,
+        tunnels::VpnTunnel,
         find::FoundDevices,
         find::FoundDevice,
         find::FoundPlace,
@@ -789,6 +796,10 @@ pub struct AppState {
         front_panels::FrontPanelRequest,
         front_panels::PortGroup,
         front_panels::Connector,
+        latency::LatencyPoint,
+        latency::LatencyLimits,
+        latency::LatencyTarget,
+        latency::LatencyList,
         graphs::GraphValue,
         graphs::GraphLine,
         graphs::GraphSpan,
@@ -954,6 +965,7 @@ pub struct AppState {
         (name = "device-profiles", description = "What is known about kinds of devices, and people's own profiles"),
         (name = "front-panels", description = "How the ports of a device model are drawn"),
         (name = "graphs", description = "Values of any hosts over time, and graphs people saved"),
+        (name = "latency", description = "Latency targets: time and loss of 20 pings a minute"),
         (name = "custom-fields", description = "What people write down about hosts, and reminders before a date"),
         (name = "on-call", description = "Who of a user group is on duty"),
         (name = "nagios", description = "Bring over a Nagios setup"),
@@ -1021,6 +1033,7 @@ pub fn routes() -> Router<AppState> {
         .nest("/front-panels", front_panels::routes())
         .nest("/find", find::routes())
         .nest("/graphs", graphs::routes())
+        .nest("/latency", latency::routes())
         .nest("/maps", maps::routes())
         .nest("/custom-fields", custom_fields::routes())
         .nest("/on-call", on_call::routes())

@@ -209,6 +209,8 @@ pub enum BuiltIn {
     BrotherSupplies,
     /// Where the default route goes, on a device that passes traffic on.
     DefaultRoute,
+    /// Site-to-site VPN tunnels of a FortiGate, with what goes through.
+    FortinetTunnels,
 }
 
 /// One thing that can be watched.
@@ -657,7 +659,9 @@ impl Check {
             return Err("usual is for a word or a text, without a unit and thresholds".to_owned());
         }
         let read = match (&self.built_in, &self.snmp) {
-            (Some(BuiltIn::DefaultRoute), None) if !is_id(&self.metric, '_', 60) => {
+            (Some(BuiltIn::DefaultRoute | BuiltIn::FortinetTunnels), None)
+                if !is_id(&self.metric, '_', 60) =>
+            {
                 return Err("metric: use lower-case letters, digits and _".to_owned());
             }
             (Some(_), None) => return Ok(()),

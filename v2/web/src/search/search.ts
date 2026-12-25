@@ -20,6 +20,7 @@ const ALSO: Record<string, string> = {
   '/hosts': 'devices servers switches',
   '/services': 'checks monitors',
   '/tools/find': 'where is mac address port plugged serial number maker',
+  '/latency': 'ping packet loss jitter round trip smokeping',
   '/tools/network': 'ping mtr traceroute dns lookup port scan tls ssl certificate subnet calculator mac vendor oui',
   '/config/hosts/new': 'new device create server switch website domain certificate port dns backup job monitor',
   '/config/folders': 'locations',

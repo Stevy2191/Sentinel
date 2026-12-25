@@ -76,6 +76,8 @@ pub enum ProbeKind {
     Snmp,
     /// Days until a date in a custom field.
     Date,
+    /// Pings all through the minute.
+    Latency,
 }
 
 impl ProbeKind {
@@ -91,6 +93,7 @@ impl ProbeKind {
             "domain" => Self::Domain,
             "snmp" => Self::Snmp,
             "date" => Self::Date,
+            "latency" => Self::Latency,
             _ => return None,
         })
     }
@@ -106,6 +109,7 @@ impl ProbeKind {
             Self::Domain => "domain",
             Self::Snmp => "snmp",
             Self::Date => "date",
+            Self::Latency => "latency",
         }
     }
 
@@ -117,6 +121,7 @@ impl ProbeKind {
             Self::Http | Self::Tls => Pool::Http,
             Self::Dns | Self::Domain | Self::Date => Pool::Dns,
             Self::Snmp => Pool::Snmp,
+            Self::Latency => Pool::Latency,
         }
     }
 
@@ -131,6 +136,17 @@ impl ProbeKind {
             Self::Date => (3_600, 60),
             _ => (1, 1),
         }
+    }
+
+    /// The interval and retry interval (seconds) that count, given those of
+    /// the settings.
+    pub fn timing(self, interval: u32, retry: u32) -> (u32, u32) {
+        if self == Self::Latency {
+            // One run is the pings of a minute; the next begins where it ends.
+            return (60, 60);
+        }
+        let (min_interval, min_retry) = self.min_timing();
+        (interval.max(min_interval), retry.max(min_retry))
     }
 }
 
@@ -147,11 +163,20 @@ pub enum Pool {
     Dns,
     /// Devices read over SNMP.
     Snmp,
+    /// Latency targets: each has its place nearly all the time.
+    Latency,
 }
 
 impl Pool {
     /// Every pool.
-    pub const ALL: [Pool; 5] = [Pool::Icmp, Pool::Tcp, Pool::Http, Pool::Dns, Pool::Snmp];
+    pub const ALL: [Pool; 6] = [
+        Pool::Icmp,
+        Pool::Tcp,
+        Pool::Http,
+        Pool::Dns,
+        Pool::Snmp,
+        Pool::Latency,
+    ];
 
     /// The setting with its limit.
     pub fn setting(self) -> &'static str {
@@ -161,6 +186,7 @@ impl Pool {
             Self::Http => "scheduler.concurrency_http",
             Self::Dns => "scheduler.concurrency_dns",
             Self::Snmp => "scheduler.concurrency_snmp",
+            Self::Latency => "scheduler.concurrency_latency",
         }
     }
 
@@ -171,6 +197,7 @@ impl Pool {
             Self::Http => 2,
             Self::Dns => 3,
             Self::Snmp => 4,
+            Self::Latency => 5,
         }
     }
 }
@@ -658,10 +685,13 @@ pub fn specs(
     };
     let timing = |host: i64, kind: ProbeKind, check: Option<rules::Check<'_>>| {
         let int = |key: &str, default: u32| of(host, check, key, default);
-        let (min_interval, min_retry) = kind.min_timing();
+        let (interval, retry) = kind.timing(
+            int("check.interval_seconds", 60),
+            int("check.retry_interval_seconds", 60),
+        );
         (
-            int("check.interval_seconds", 60).max(min_interval),
-            int("check.retry_interval_seconds", 60).max(min_retry),
+            interval,
+            retry,
             u8::try_from(int("check.max_attempts", 3)).unwrap_or(3).max(1),
         )
     };
@@ -903,13 +933,13 @@ impl std::fmt::Debug for Scheduler {
 }
 
 struct Limits {
-    pools: [Arc<Semaphore>; 5],
-    limits: [usize; 5],
+    pools: [Arc<Semaphore>; Pool::ALL.len()],
+    limits: [usize; Pool::ALL.len()],
 }
 
 impl Limits {
     fn new() -> Self {
-        let start = [64, 128, 128, 32, 64];
+        let start = [64, 128, 128, 32, 64, 500];
         Self {
             pools: start.map(|n| Arc::new(Semaphore::new(n))),
             limits: start,
@@ -1528,7 +1558,7 @@ mod tests {
         assert_eq!(ProbeKind::parse("push"), None);
         assert_eq!(ProbeKind::parse("agent"), None);
         assert_eq!(ProbeKind::parse("tls").map(ProbeKind::pool), Some(Pool::Http));
-        for k in ["icmp", "tcp", "http", "tls", "dns", "domain"] {
+        for k in ["icmp", "tcp", "http", "tls", "dns", "domain", "latency"] {
             assert_eq!(ProbeKind::parse(k).map(ProbeKind::as_str), Some(k));
         }
         for p in Pool::ALL {
@@ -1538,5 +1568,8 @@ mod tests {
         assert_eq!(timeout_for(3600), MAX_TIMEOUT);
         assert_eq!(ProbeKind::Domain.min_timing(), (43_200, 3_600));
         assert_eq!(ProbeKind::Http.min_timing(), (1, 1));
+        assert_eq!(ProbeKind::Http.timing(300, 30), (300, 30));
+        assert_eq!(ProbeKind::Domain.timing(300, 30), (43_200, 3_600));
+        assert_eq!(ProbeKind::Latency.timing(300, 10), (60, 60));
     }
 }

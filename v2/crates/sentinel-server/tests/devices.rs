@@ -2207,8 +2207,19 @@ async fn a_fortigate_tells_of_itself_and_its_pair() -> Result<()> {
     set("1.4.8.2.1.2.1", V::from("wan1"))?;
     set("1.4.8.2.1.3.1", V::Integer(0))?;
     set("1.4.8.2.1.4.1", V::from("8.512"))?;
-    set("1.12.2.2.1.3.1", V::from("to-annex"))?;
-    set("1.12.2.2.1.20.1", V::Integer(1))?;
+    // Two phase 2 of one tunnel, both down.
+    for (n, part) in [(1, "lan"), (2, "phones")] {
+        let set = |column: u32, v: V| set(&format!("1.12.2.2.1.{column}.1.{n}"), v);
+        set(2, V::from("to-annex"))?;
+        set(3, V::from(part))?;
+        set(4, V::IpAddress([203, 0, 113, 20]))?;
+        set(6, V::IpAddress([198, 51, 100, 2]))?;
+        set(11, V::IpAddress([10, 20, 40 + 4 * n, 0]))?;
+        set(12, V::IpAddress([10, 20, 43 + 4 * n, 255]))?;
+        set(18, V::Counter64(1000))?;
+        set(19, V::Counter64(0))?;
+        set(20, V::Integer(1))?;
+    }
     // Alone, it is the only member and in sync with nobody.
     set("1.13.1.1.0", V::Integer(1))?;
     set("1.13.2.1.1.11.1", V::from("fw-01"))?;
@@ -2233,6 +2244,9 @@ async fn a_fortigate_tells_of_itself_and_its_pair() -> Result<()> {
         "link_monitor_state wan1: Alive",
         "link_monitor_latency wan1: 8.512",
         "tunnel_state to-annex: Down",
+        "tunnel_gateway to-annex: 203.0.113.20",
+        "tunnel_local to-annex: 198.51.100.2",
+        "tunnel_networks to-annex: 10.20.44.0/22, 10.20.48.0/22",
     ] {
         assert!(now.iter().any(|s| s == want), "{want}: {now:#?}");
     }
@@ -2247,12 +2261,14 @@ async fn a_fortigate_tells_of_itself_and_its_pair() -> Result<()> {
     set("1.13.2.1.1.12.1", V::Integer(1))?;
     set("1.13.2.1.1.11.2", V::from("fw-02"))?;
     set("1.13.2.1.1.12.2", V::Integer(0))?;
+    set("1.12.2.2.1.20.1.1", V::Integer(2))?;
     assert!(lab.collector().collect(&spec, LIMIT).await.ok);
     let now = said(&lab).await?;
     for want in [
         "ha_sync_state fw-01: In sync",
         "ha_sync_state fw-02: Not the same as on the other member",
         "ha_unit : FGT-SIM-1",
+        "tunnel_state to-annex: Up, but not for phones",
     ] {
         assert!(now.iter().any(|s| s == want), "{want}: {now:#?}");
     }

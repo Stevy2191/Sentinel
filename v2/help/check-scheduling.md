@@ -61,6 +61,7 @@ stop pings from running:
 | `scheduler.concurrency_http` | 128 | Websites and certificates |
 | `scheduler.concurrency_dns` | 32 | DNS and domain expiry |
 | `scheduler.concurrency_snmp` | 64 | Network devices read over SNMP |
+| `scheduler.concurrency_latency` | 500 | [Latency](latency.md) targets: each takes one all the time |
 
 Raise a limit if **System health** shows the poll lag growing (checks
 starting later than they are due). Lower one if a firewall or a small DNS

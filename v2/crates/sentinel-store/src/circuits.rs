@@ -181,6 +181,37 @@ pub async fn list(
     Ok(rows.into_iter().map(Circuit::from).collect())
 }
 
+/// A circuit to choose from a list.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Choice {
+    /// Id.
+    pub id: i64,
+    /// Name.
+    pub name: String,
+    /// Its site.
+    pub site: String,
+    /// The device it is plugged into.
+    pub host_id: Option<i64>,
+    /// That device's folder.
+    pub host_folder_id: Option<i64>,
+}
+
+/// The circuits of these sites (all when `None`), by site and name.
+pub async fn choices(conn: &mut PgConnection, folders: Option<&[i64]>) -> Result<Vec<Choice>, StoreError> {
+    Ok(sqlx::query_as!(
+        Choice,
+        r#"SELECT c.id, c.name, f.name AS site, h.id AS "host_id?", h.folder_id AS "host_folder_id?"
+           FROM circuits c JOIN folders f ON f.id = c.folder_id
+           LEFT JOIN interfaces i ON i.id = c.interface_id
+           LEFT JOIN hosts h ON h.id = i.host_id
+           WHERE $1::BIGINT[] IS NULL OR c.folder_id = ANY($1)
+           ORDER BY lower(f.name), lower(c.name)"#,
+        folders
+    )
+    .fetch_all(&mut *conn)
+    .await?)
+}
+
 /// The site of a circuit; it stays as it is until the transaction ends.
 pub async fn site(conn: &mut PgConnection, id: i64) -> Result<Option<i64>, StoreError> {
     Ok(

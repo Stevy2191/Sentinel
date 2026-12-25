@@ -416,3 +416,53 @@ FROM (VALUES
      '{"kind":"ping","asked":20,"answers":[{"n":1,"ms":0.9},{"n":2,"ms":0.8},{"n":3,"ms":1.1},{"n":4,"ms":0.9},{"n":5,"ms":4.6},{"n":6,"ms":0.8},{"n":7,"ms":null},{"n":8,"ms":1.0},{"n":9,"ms":0.9},{"n":10,"ms":0.8},{"n":11,"ms":0.9},{"n":12,"ms":1.2},{"n":13,"ms":0.9},{"n":14,"ms":2.7},{"n":15,"ms":0.8},{"n":16,"ms":0.9},{"n":17,"ms":1.0},{"n":18,"ms":0.9},{"n":19,"ms":0.8},{"n":20,"ms":0.9}]}', '19 of 20 answered, 1.2 ms')) v (tool, target, address, options, ago, found, summary)
 CROSS JOIN (SELECT id, username FROM users ORDER BY id LIMIT 1) u LEFT JOIN hosts h ON h.name = v.target
 ORDER BY v.ago::interval DESC;
+
+-- Latency targets (Visualize > Latency): a calm fiber line, a cable line that
+-- is busy in the day and lost packets for a while, and a server far away.
+CREATE TEMP TABLE targets AS SELECT h.id AS host_id, v.* FROM (VALUES
+    ('Provider A router', '198.51.100.1', 'Fiber', 4.2, 0.6),
+    ('Provider B router', '203.0.113.1', 'Cable', 14.0, 9.0),
+    ('Cloud backup', 'backup.example.org', NULL, 38.0, 4.0)) v (name, target, circuit, ms, spread) JOIN hosts h ON h.name = 'fw-hq-01';
+INSERT INTO services (host_id, name, kind, params)
+SELECT t.host_id, t.name, 'latency', jsonb_strip_nulls(jsonb_build_object('target', t.target, 'circuit', (SELECT id FROM circuits c WHERE c.name = t.circuit))) FROM targets t;
+INSERT INTO check_status (host_id, service, state, state_type, output, last_check, status)
+SELECT host_id, name, 'OK', 'hard', 'OK: 20 of 20 replies, typically ' || ms || ' ms.', now(), jsonb_build_object('last_change', extract(epoch FROM now())::bigint - 86400 * 9) FROM targets;
+INSERT INTO series (host_id, service, metric, kind, unit)
+SELECT t.host_id, t.name, m.metric, 'gauge', m.unit FROM targets t CROSS JOIN (VALUES ('loss', '%'), ('rtt_min', 'ms'), ('rtt_median', 'ms'), ('rtt_max', 'ms'), ('jitter', 'ms')) m (metric, unit);
+INSERT INTO metrics (series_id, at, value)
+SELECT s.id, date_trunc('minute', now()) - n * interval '1 minute',
+       CASE s.metric WHEN 'loss' THEN CASE WHEN t.name = 'Provider B router' AND n BETWEEN 300 AND 345 THEN 5 * (1 + (n * 7) % 5) WHEN t.name = 'Cloud backup' AND n = 700 THEN 5 ELSE 0 END
+            WHEN 'jitter' THEN round((t.spread * busy * 0.3)::numeric, 2)
+            ELSE round((t.ms + t.spread * busy * CASE s.metric WHEN 'rtt_min' THEN 0 WHEN 'rtt_median' THEN 0.3 ELSE 1 + random() * 0.5 END)::numeric, 2) END
+FROM series s JOIN targets t ON t.host_id = s.host_id AND t.name = s.service
+CROSS JOIN generate_series(1, 1439) n CROSS JOIN LATERAL (SELECT 0.35 + 0.65 * (1 + sin(n / 230.0)) / 2 + 0.1 * sin(n / 13.0) AS busy) b;
+
+-- VPN tunnels of the firewall: two up, one down that somebody watches, and a
+-- backup that only comes up when it is needed.
+INSERT INTO snmp_devices (host_id, profile, description, booted_at, looked_at)
+SELECT id, 'fortigate', 'Example firewall', now() - interval '84 days 2 hours', now() FROM hosts WHERE name = 'fw-hq-01';
+CREATE TEMP TABLE tunnels AS SELECT h.id AS host_id, v.* FROM (VALUES
+    ('annex-vpn', 'Down', '10.20.40.2', '10.20.40.0/22', 0, 0, 42),
+    ('dc-primary', 'Up', '203.0.113.30', '10.20.60.0/22, 10.20.64.0/24', 310e6, 96e6, 120960),
+    ('shop-vpn', 'Up', '203.0.113.44', '10.20.70.0/24', 42e6, 8.1e6, 17280),
+    ('dc-backup', 'Down', '203.0.113.31', '10.20.60.0/22', 0, 0, NULL)) v (name, word, gateway, networks, coming, going, minutes) JOIN hosts h ON h.name = 'fw-hq-01';
+INSERT INTO device_values (host_id, metric, instance, label, kind, text, at)
+SELECT host_id, m.metric, name, name, 'text', m.text, now() FROM tunnels CROSS JOIN LATERAL (VALUES
+    ('tunnel_state', word), ('tunnel_gateway', gateway), ('tunnel_local', '198.51.100.2'), ('tunnel_networks', networks)) m (metric, text);
+INSERT INTO device_values (host_id, metric, instance, label, kind, unit, value, low, high, at)
+SELECT host_id, m.metric, name, name, 'gauge', 'bps', m.value, m.value * 0.3, m.value * 1.4, now() FROM tunnels CROSS JOIN LATERAL (VALUES
+    ('tunnel_in', coming), ('tunnel_out', going)) m (metric, value);
+INSERT INTO device_offers (host_id, metric, instance, name, recommend, is_new, first_seen)
+SELECT host_id, 'tunnel_state', name, 'VPN tunnel ' || name, 'offer', false, now() - interval '20 days' FROM tunnels;
+INSERT INTO services (host_id, name, kind, params)
+SELECT host_id, 'VPN tunnel ' || name, 'snmp', jsonb_build_object('part', 'health', 'metric', 'tunnel_state', 'instance', name) FROM tunnels WHERE minutes IS NOT NULL;
+INSERT INTO check_status (host_id, service, state, state_type, output, last_check, status)
+SELECT host_id, 'VPN tunnel ' || name, CASE word WHEN 'Up' THEN 'OK' ELSE 'CRITICAL' END, 'hard', CASE word WHEN 'Up' THEN 'OK: ' ELSE 'CRITICAL: ' END || name || ': ' || word || '.', now(),
+       jsonb_build_object('last_change', extract(epoch FROM now())::bigint - 60 * minutes) FROM tunnels WHERE minutes IS NOT NULL;
+INSERT INTO series (host_id, service, metric, instance, kind, unit)
+SELECT host_id, '@device', m.metric, name, 'gauge', 'bps' FROM tunnels CROSS JOIN (VALUES ('tunnel_in'), ('tunnel_out')) m (metric);
+INSERT INTO metrics (series_id, at, value)
+SELECT s.id, now() - n * interval '5 minutes',
+       round((CASE s.metric WHEN 'tunnel_in' THEN t.coming ELSE t.going END * (0.65 + 0.35 * cos(n / 30.0) + 0.12 * sin(n / 3.0)))::numeric)
+FROM series s JOIN tunnels t ON t.host_id = s.host_id AND t.name = s.instance CROSS JOIN generate_series(0, 287) n
+WHERE s.service = '@device' AND s.metric IN ('tunnel_in', 'tunnel_out') AND t.word = 'Up';
