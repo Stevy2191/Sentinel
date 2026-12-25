@@ -58,6 +58,20 @@ jobs:
           done
           echo "TimescaleDB did not become ready" >&2
           exit 1
+      - name: More background workers
+        # TimescaleDB runs one for each database, and allows 16. The tests make
+        # more databases than that, and test that a restored one has its own.
+        run: |
+          db="${{ job.services.db.id }}"
+          docker exec "$db" psql -q -U sentinel -d sentinel \
+            -c "ALTER SYSTEM SET timescaledb.max_background_workers = 100" \
+            -c "ALTER SYSTEM SET max_worker_processes = 130"
+          docker restart "$db"
+          for _ in $(seq 1 60); do
+            docker exec "$db" pg_isready -q -h 127.0.0.1 -U sentinel && exit 0
+            sleep 0.5
+          done
+          exit 1
       - uses: actions/cache@v4
         with:
           path: |
