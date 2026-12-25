@@ -13,6 +13,7 @@ test('a site shows its circuits, and one is added, changed and deleted', async (
   const dialog = page.getByRole('dialog', { name: 'Add a circuit to HQ' })
   await dialog.getByRole('textbox', { name: 'Name' }).fill('Cable')
   await dialog.getByRole('combobox', { name: 'Used for' }).selectOption('Backup')
+  await dialog.getByRole('combobox', { name: 'Leads to' }).selectOption('Data center')
   await dialog.getByRole('combobox', { name: 'Device' }).selectOption('core-sw-02')
   await dialog.getByRole('combobox', { name: 'Port' }).selectOption({ label: '0/3' })
   await dialog.getByRole('textbox', { name: 'Speed in, Mb/s' }).fill('300')
@@ -27,6 +28,7 @@ test('a site shows its circuits, and one is added, changed and deleted', async (
 
   await page.getByRole('button', { name: 'Edit Cellular' }).click()
   const edit = page.getByRole('dialog', { name: 'Edit Cellular' })
+  await expect(edit.getByRole('combobox', { name: 'Leads to' }).locator('option:checked')).toHaveText('Data center')
   await expect(edit.getByRole('combobox', { name: 'Port' }).locator('option:checked')).toHaveText('0/3')
   await edit.getByRole('textbox', { name: 'Speed in, Mb/s' }).fill('fast')
   await edit.getByRole('button', { name: 'Save' }).click()

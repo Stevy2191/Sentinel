@@ -25,11 +25,13 @@ what you need when it is down: who to call, and which number they ask for.
 
 1. Choose **+ Circuit**.
 2. Give it a **Name**, and say if it is the primary or a backup.
-3. Choose the **Device** and the **Port** it is plugged in to. The list has the
+3. If it goes to another site, choose that under **Leads to**. It then shows on the
+   [map of the sites](network-map.md#several-sites-at-once). Write it down at one end only.
+4. Choose the **Device** and the **Port** it is plugged in to. The list has the
    network devices, those of this site first.
-4. Fill in the **Speed** you pay for, in Mb/s. Without it, Sentinel uses the
+5. Fill in the **Speed** you pay for, in Mb/s. Without it, Sentinel uses the
    speed of the port. A 200 Mb/s line on a 1 Gb/s port would then never look busy.
-5. Fill in the provider, the circuit or account number, and the phone number.
+6. Fill in the provider, the circuit or account number, and the phone number.
 
 | Column | What it says |
 | --- | --- |

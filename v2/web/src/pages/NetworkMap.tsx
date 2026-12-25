@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react'
 import { useSearchParams } from 'react-router'
 import { useCrumb } from '../app/crumb'
 import { PageHeader } from '../app/PageHeader'
@@ -15,7 +15,10 @@ import { count, downOn, find, lineOf, nodeOf, openWhich, useMapChoices, useNetwo
 import { Legend } from '../map/Legend'
 import { Held } from '../map/Held'
 import { MapSettings } from '../map/MapSettings'
+import { Organization } from '../map/Organization'
+import { showsOf } from '../map/sites'
 import { Picture } from '../map/Picture'
+import { Switch } from '../map/Switch'
 import { useEditing } from '../map/use-editing'
 import { useGrab, type Grab } from '../map/use-grab'
 import { useMapView } from '../map/use-map-view'
@@ -30,7 +33,7 @@ const CONTROL = 'h-10 rounded-md border border-line bg-bg px-3 text-sm text-fg'
 
 export function NetworkMap() {
   const [params, setParams] = useSearchParams()
-  const { view: own, folder: last, change, opened } = useMapView()
+  const { view: own, folder: last, shows: kept, change, opened, show } = useMapView()
   const tv = useTv()
   const choices = useMapChoices()
   const wanted = Number(params.get('folder')) || null
@@ -39,7 +42,8 @@ export function NetworkMap() {
   const named = params.has('host')
   const view = named && !own.access ? { ...own, access: true } : own
   const which = choices.data && openWhich(choices.data, wanted, last)
-  const map = useNetworkMap(which?.id, view, true)
+  const shows = named ? 'devices' : showsOf(which?.sites ?? 0, params.get('view'), kept)
+  const map = useNetworkMap(shows === 'devices' ? which?.id : undefined, view, true)
   useCrumb(which?.name)
 
   if (choices.isError && !choices.data) return <ErrorState error={choices.error} what="the network map" onRetry={() => void choices.refetch()} full />
@@ -59,6 +63,15 @@ export function NetworkMap() {
     opened(id)
     setParams({ folder: String(id) })
   }
+  const switcher = which.sites > 1 && (
+    <Switch
+      value={shows}
+      onChange={(next) => {
+        show(next)
+        setParams({ folder: String(which.id), view: next })
+      }}
+    />
+  )
   return (
     <div className="flex h-full min-h-[34rem] flex-col gap-4">
       <PageHeader
@@ -72,17 +85,21 @@ export function NetworkMap() {
                 </option>
               ))}
             </select>
-            <select aria-label="Color of links" className={CONTROL} value={view.color} onChange={(e) => settings({ color: e.target.value as MapView['color'] })}>
-              <option value="use">Links: utilization</option>
-              <option value="errors">Links: errors</option>
-            </select>
-            <Button onClick={() => tv(`/tv/map?folder=${which.id}`)}>TV mode</Button>
+            {shows !== 'links' && (
+              <select aria-label="Color of links" className={CONTROL} value={view.color} onChange={(e) => settings({ color: e.target.value as MapView['color'] })}>
+                <option value="use">Links: utilization</option>
+                <option value="errors">Links: errors</option>
+              </select>
+            )}
+            <Button onClick={() => tv(`/tv/map?folder=${which.id}${which.sites > 1 ? `&view=${shows === 'links' ? 'sites' : shows}` : ''}`)}>TV mode</Button>
           </>
         }
       />
-      {map.data ? (
+      {shows !== 'devices' ? (
+        <Organization key={which.id} folder={which.id} shows={shows} color={view.color} switcher={switcher} />
+      ) : map.data ? (
         // Another map starts from the beginning, not at the same corner.
-        <Whole key={map.data.id} map={map.data} view={view} old={map.isError} updated={map.dataUpdatedAt} onChange={settings} />
+        <Whole key={map.data.id} switcher={switcher} map={map.data} view={view} old={map.isError} updated={map.dataUpdatedAt} onChange={settings} />
       ) : map.isError ? (
         <ErrorState error={map.error} what="the network map" onRetry={() => void map.refetch()} />
       ) : (
@@ -93,6 +110,7 @@ export function NetworkMap() {
 }
 
 interface WholeProps {
+  switcher: ReactNode
   map: Shown
   view: MapView
   /** The last try to load it failed. */
@@ -101,7 +119,7 @@ interface WholeProps {
   onChange: (view: Partial<MapView>) => void
 }
 
-function Whole({ map: loaded, view, old, updated, onChange }: WholeProps) {
+function Whole({ switcher, map: loaded, view, old, updated, onChange }: WholeProps) {
   const editing = useEditing(loaded, view)
   const { map } = editing
   const on = editing.editing
@@ -242,6 +260,7 @@ function Whole({ map: loaded, view, old, updated, onChange }: WholeProps) {
       <UnsavedGuard dirty={editing.dirty} query />
       {on && <EditBar editing={editing} tool={tool} first={map.devices.find((x) => x.id === first)} onTool={choice} onZoom={zoom.zoom} onFit={zoom.fit} />}
       <div className={cx('flex-wrap items-center gap-3 border-b border-line px-4 py-2.5 text-sm', on ? 'hidden' : 'flex')}>
+        {switcher}
         <input
           type="search"
           aria-label="Find on map"

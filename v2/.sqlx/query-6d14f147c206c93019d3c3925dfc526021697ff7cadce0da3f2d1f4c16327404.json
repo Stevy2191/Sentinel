@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT c.id, c.folder_id, c.name, c.provider, c.reference, c.phone, c.used_for, c.down_bps, c.up_bps,\n                  c.interface_id, c.notes,\n                  i.name AS \"port_name?\", h.id AS \"host_id?\", h.name AS \"host_name?\", h.folder_id AS \"host_folder_id?\",\n                  i.admin_status AS \"admin_status?\", i.oper_status AS \"oper_status?\",\n                  coalesce(i.gone_at IS NOT NULL, false) AS \"gone!\", i.speed_bps AS \"speed_bps?\",\n                  hs.state AS \"host_state?\",\n                  (SELECT cs.state FROM services s\n                   JOIN check_status cs ON cs.host_id = s.host_id AND cs.service = s.name\n                   WHERE s.host_id = h.id AND s.kind = 'snmp' AND s.params ->> 'part' = 'answers'\n                     AND s.state = 'enabled' LIMIT 1) AS answers,\n                  (SELECT v.value FROM device_values v WHERE v.host_id = h.id AND v.metric = 'port.in'\n                     AND v.instance = i.id::TEXT AND v.at > now() - INTERVAL '15 minutes') AS in_bps,\n                  (SELECT v.value FROM device_values v WHERE v.host_id = h.id AND v.metric = 'port.out'\n                     AND v.instance = i.id::TEXT AND v.at > now() - INTERVAL '15 minutes') AS out_bps\n           FROM circuits c\n           LEFT JOIN interfaces i ON i.id = c.interface_id\n           LEFT JOIN hosts h ON h.id = i.host_id\n           LEFT JOIN check_status hs ON hs.host_id = h.id AND hs.service = ''\n           WHERE c.folder_id = $1 AND ($2::BIGINT IS NULL OR c.id = $2)\n           ORDER BY c.used_for = 'backup', lower(c.name)",
+  "query": "SELECT c.id, c.folder_id, c.name, c.provider, c.reference, c.phone, c.used_for, c.down_bps, c.up_bps,\n                  c.interface_id, c.leads_to, c.notes,\n                  i.name AS \"port_name?\", h.id AS \"host_id?\", h.name AS \"host_name?\", h.folder_id AS \"host_folder_id?\",\n                  i.admin_status AS \"admin_status?\", i.oper_status AS \"oper_status?\",\n                  coalesce(i.gone_at IS NOT NULL, false) AS \"gone!\", i.speed_bps AS \"speed_bps?\",\n                  hs.state AS \"host_state?\",\n                  (SELECT cs.state FROM services s\n                   JOIN check_status cs ON cs.host_id = s.host_id AND cs.service = s.name\n                   WHERE s.host_id = h.id AND s.kind = 'snmp' AND s.params ->> 'part' = 'answers'\n                     AND s.state = 'enabled' LIMIT 1) AS answers,\n                  (SELECT v.value FROM device_values v WHERE v.host_id = h.id AND v.metric = 'port.in'\n                     AND v.instance = i.id::TEXT AND v.at > now() - INTERVAL '15 minutes') AS in_bps,\n                  (SELECT v.value FROM device_values v WHERE v.host_id = h.id AND v.metric = 'port.out'\n                     AND v.instance = i.id::TEXT AND v.at > now() - INTERVAL '15 minutes') AS out_bps\n           FROM circuits c\n           LEFT JOIN interfaces i ON i.id = c.interface_id\n           LEFT JOIN hosts h ON h.id = i.host_id\n           LEFT JOIN check_status hs ON hs.host_id = h.id AND hs.service = ''\n           WHERE ($1::BIGINT IS NULL OR c.folder_id = $1) AND ($2::BIGINT IS NULL OR c.id = $2)\n           ORDER BY c.used_for = 'backup', lower(c.name)",
   "describe": {
     "columns": [
       {
@@ -115,6 +115,17 @@
       },
       {
         "ordinal": 10,
+        "name": "leads_to",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "circuits",
+            "name": "leads_to"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
         "name": "notes",
         "type_info": "Text",
         "origin": {
@@ -125,7 +136,7 @@
         }
       },
       {
-        "ordinal": 11,
+        "ordinal": 12,
         "name": "port_name?",
         "type_info": "Text",
         "origin": {
@@ -136,7 +147,7 @@
         }
       },
       {
-        "ordinal": 12,
+        "ordinal": 13,
         "name": "host_id?",
         "type_info": "Int8",
         "origin": {
@@ -147,7 +158,7 @@
         }
       },
       {
-        "ordinal": 13,
+        "ordinal": 14,
         "name": "host_name?",
         "type_info": "Text",
         "origin": {
@@ -158,7 +169,7 @@
         }
       },
       {
-        "ordinal": 14,
+        "ordinal": 15,
         "name": "host_folder_id?",
         "type_info": "Int8",
         "origin": {
@@ -169,7 +180,7 @@
         }
       },
       {
-        "ordinal": 15,
+        "ordinal": 16,
         "name": "admin_status?",
         "type_info": "Text",
         "origin": {
@@ -180,7 +191,7 @@
         }
       },
       {
-        "ordinal": 16,
+        "ordinal": 17,
         "name": "oper_status?",
         "type_info": "Text",
         "origin": {
@@ -191,13 +202,13 @@
         }
       },
       {
-        "ordinal": 17,
+        "ordinal": 18,
         "name": "gone!",
         "type_info": "Bool",
         "origin": "Expression"
       },
       {
-        "ordinal": 18,
+        "ordinal": 19,
         "name": "speed_bps?",
         "type_info": "Int8",
         "origin": {
@@ -208,7 +219,7 @@
         }
       },
       {
-        "ordinal": 19,
+        "ordinal": 20,
         "name": "host_state?",
         "type_info": "Text",
         "origin": {
@@ -219,19 +230,19 @@
         }
       },
       {
-        "ordinal": 20,
+        "ordinal": 21,
         "name": "answers",
         "type_info": "Text",
         "origin": "Expression"
       },
       {
-        "ordinal": 21,
+        "ordinal": 22,
         "name": "in_bps",
         "type_info": "Float8",
         "origin": "Expression"
       },
       {
-        "ordinal": 22,
+        "ordinal": 23,
         "name": "out_bps",
         "type_info": "Float8",
         "origin": "Expression"
@@ -254,6 +265,7 @@
       true,
       true,
       true,
+      true,
       false,
       false,
       false,
@@ -269,5 +281,5 @@
       null
     ]
   },
-  "hash": "afeb0129f5cd89cc54e05784d928c2d08b6494d788435d6a2b3cdd15723d0e60"
+  "hash": "6d14f147c206c93019d3c3925dfc526021697ff7cadce0da3f2d1f4c16327404"
 }

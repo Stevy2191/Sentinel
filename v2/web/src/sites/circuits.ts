@@ -13,6 +13,8 @@ export interface Circuit {
   used_for: 'primary' | 'backup'
   state: 'up' | 'down' | 'off' | 'unknown'
   port: { id: number; name: string; host_id: number; host_name: string } | null
+  /** The site at the other end, or null for the internet. */
+  leads_to: number | null
   /** It has one, on a device this person may not see. */
   port_hidden: boolean
   down_bps: number | null
@@ -45,6 +47,8 @@ export interface CircuitDraft {
   used_for: Circuit['used_for']
   host: string
   port: string
+  /** The site at the other end; '' for the internet. */
+  to: string
   /** In Mb/s, as typed. */
   down: string
   up: string
@@ -71,6 +75,7 @@ export function circuitDraft(c?: Circuit): CircuitDraft {
     used_for: c?.used_for ?? 'primary',
     host: String(c?.port?.host_id ?? ''),
     port: String(c?.port?.id ?? ''),
+    to: String(c?.leads_to ?? ''),
     down: typed(c?.down_bps ?? null),
     up: typed(c?.up_bps ?? null),
     notes: c?.notes ?? '',
@@ -85,6 +90,7 @@ export function circuitInput(d: CircuitDraft) {
     phone: d.phone,
     used_for: d.used_for,
     port_id: d.port === '' ? null : Number(d.port),
+    leads_to: d.to === '' ? null : Number(d.to),
     down_bps: speed(d.down),
     up_bps: speed(d.up),
     notes: d.notes,

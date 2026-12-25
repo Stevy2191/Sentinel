@@ -67,6 +67,9 @@ pub struct CircuitView {
     pub port: Option<CircuitPortView>,
     /// It has a port, on a device that you may not see.
     pub port_hidden: bool,
+    /// The site at the other end; `null` for the internet, or one that you
+    /// may not see.
+    pub leads_to: Option<i64>,
     /// What was ordered toward the site (bits per second).
     pub down_bps: Option<i64>,
     /// And away from it, when that differs.
@@ -103,6 +106,9 @@ pub struct CircuitRequest {
     /// The id of its port, on any device that you may see; `null` for none.
     #[serde(default)]
     pub port_id: Option<i64>,
+    /// The site at the other end; `null` for the internet.
+    #[serde(default)]
+    pub leads_to: Option<i64>,
     /// See the circuit.
     #[serde(default)]
     pub down_bps: Option<i64>,
@@ -130,7 +136,7 @@ pub(crate) fn state(port: Option<&CircuitPort>) -> &'static str {
 
 /// How busy, in percent: `in` is toward the site when the port is on a
 /// device there, which is where a circuit is plugged in.
-fn load(f: &CircuitFields, p: &CircuitPort) -> Option<f64> {
+pub(super) fn load(f: &CircuitFields, p: &CircuitPort) -> Option<f64> {
     let down = f.down_bps.or(p.speed_bps).filter(|b| *b > 0)?;
     let up = f.up_bps.unwrap_or(down);
     #[allow(clippy::cast_precision_loss)]
@@ -149,6 +155,7 @@ fn view(caller: &Caller, c: Circuit) -> CircuitView {
     CircuitView {
         id: c.id,
         state: state.to_owned(),
+        leads_to: c.fields.leads_to.filter(|f| caller.access.scope.sees_folder(*f)),
         port_hidden: c.port.as_ref().is_some_and(|p| !seen(p)),
         speed_bps: c.fields.down_bps.or(c.port.as_ref().and_then(|p| p.speed_bps)),
         in_bps: live.and_then(|p| p.in_bps),
@@ -218,6 +225,7 @@ fn fields(body: CircuitRequest) -> Result<CircuitFields, ApiError> {
         down_bps: body.down_bps,
         up_bps: body.up_bps,
         interface_id: body.port_id,
+        leads_to: body.leads_to,
         notes,
     })
 }
@@ -258,18 +266,36 @@ async fn port_is_seen(conn: &mut PgConnection, caller: &Caller, port: Option<i64
     Err(super::auth::field_error("port_id", "There is no such port."))
 }
 
+/// The other end has to be another site that the caller sees.
+async fn end_is_seen(
+    conn: &mut PgConnection,
+    caller: &Caller,
+    from: i64,
+    to: Option<i64>,
+) -> Result<(), ApiError> {
+    let Some(to) = to else { return Ok(()) };
+    if to == from {
+        return Err(super::auth::field_error("leads_to", "Choose another site."));
+    }
+    let found = folders::get(conn, to).await.map_err(ApiError::internal)?;
+    if found.is_some_and(|f| f.is_site && caller.access.scope.sees_folder(f.id)) {
+        return Ok(());
+    }
+    Err(super::auth::field_error("leads_to", "There is no such site."))
+}
+
 /// As the audit log has it.
 fn logged(c: &Circuit) -> Value {
     let f = &c.fields;
     json!({
         "site": c.folder_id, "name": f.name, "provider": f.provider, "reference": f.reference, "phone": f.phone,
-        "used_for": f.used_for, "down_bps": f.down_bps, "up_bps": f.up_bps, "notes": f.notes,
+        "used_for": f.used_for, "down_bps": f.down_bps, "up_bps": f.up_bps, "notes": f.notes, "leads_to": f.leads_to,
         "port": c.port.as_ref().map(|p| format!("{} {}", p.host_name, p.name)),
     })
 }
 
 async fn one(conn: &mut PgConnection, folder: i64, id: i64) -> Result<Circuit, ApiError> {
-    let all = circuits::list(conn, folder, Some(id))
+    let all = circuits::list(conn, Some(folder), Some(id))
         .await
         .map_err(ApiError::internal)?;
     all.into_iter().next().ok_or_else(not_found)
@@ -307,7 +333,7 @@ pub async fn list(
 ) -> Result<Json<Vec<CircuitView>>, ApiError> {
     let mut conn = state.store.pool().acquire().await.map_err(ApiError::internal)?;
     site(&mut conn, &caller, id).await?;
-    let all = circuits::list(&mut conn, id, None)
+    let all = circuits::list(&mut conn, Some(id), None)
         .await
         .map_err(ApiError::internal)?;
     Ok(Json(all.into_iter().map(|c| view(&caller, c)).collect()))
@@ -331,6 +357,7 @@ pub async fn create(
     site(&mut tx, &caller, id).await?;
     let fields = fields(body)?;
     port_is_seen(&mut tx, &caller, fields.interface_id).await?;
+    end_is_seen(&mut tx, &caller, id, fields.leads_to).await?;
     let new = circuits::insert(&mut tx, id, &fields, MAX)
         .await
         .map_err(taken)?
@@ -381,6 +408,15 @@ pub async fn update(
     }
     if fields.interface_id != was.fields.interface_id {
         port_is_seen(&mut tx, &caller, fields.interface_id).await?;
+    }
+    if fields.leads_to.is_none() {
+        // One that the caller does not see stays.
+        fields.leads_to = was
+            .fields
+            .leads_to
+            .filter(|f| !caller.access.scope.sees_folder(*f));
+    } else if fields.leads_to != was.fields.leads_to {
+        end_is_seen(&mut tx, &caller, was.folder_id, fields.leads_to).await?;
     }
     circuits::update(&mut tx, id, &fields).await.map_err(taken)?;
     let now = one(&mut tx, was.folder_id, id).await?;

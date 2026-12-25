@@ -142,6 +142,26 @@ pub async fn has_port(conn: &mut PgConnection, host: i64, port: i64) -> Result<b
     .await?)
 }
 
+/// How long a ping of these hosts took last, in milliseconds, when that was
+/// in the last 15 minutes. The host check goes first.
+pub async fn latencies(conn: &mut PgConnection, hosts: &[i64]) -> Result<Vec<(i64, f64)>, StoreError> {
+    Ok(sqlx::query!(
+        r#"SELECT DISTINCT ON (s.host_id) s.host_id, m.value AS "ms!"
+           FROM series s
+           CROSS JOIN LATERAL (SELECT value FROM metrics
+                               WHERE series_id = s.id AND at > now() - INTERVAL '15 minutes' AND value IS NOT NULL
+                               ORDER BY at DESC LIMIT 1) m
+           WHERE s.host_id = ANY($1) AND s.metric = 'rtt_avg'
+           ORDER BY s.host_id, s.service <> '', s.id"#,
+        hosts
+    )
+    .fetch_all(&mut *conn)
+    .await?
+    .into_iter()
+    .map(|r| (r.host_id, r.ms))
+    .collect())
+}
+
 /// How many stations each host has on ports that lead to no other device of
 /// the network.
 pub async fn stations(conn: &mut PgConnection, hosts: &[i64]) -> Result<Vec<(i64, i64)>, StoreError> {

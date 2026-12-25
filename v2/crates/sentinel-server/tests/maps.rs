@@ -838,3 +838,126 @@ async fn the_geographic_map_knows_the_links_between_sites() -> Result<()> {
     assert_eq!(r.status, StatusCode::FORBIDDEN);
     Ok(())
 }
+
+#[tokio::test]
+async fn a_map_with_one_box_per_site() -> Result<()> {
+    let Some(db) = TestDb::migrated().await? else {
+        return Ok(());
+    };
+    let pool = db.store.pool();
+    let mut c = Client::new(&db, "noc", 1).await?;
+    let m = campus(&mut c).await?;
+    let site = |v: &Value, id: i64| {
+        let all = v["sites"].as_array().unwrap().clone();
+        all.into_iter().find(|s| s["id"] == id).unwrap()
+    };
+    let v = c.ok("GET", "/api/v2/maps/1/sites", None).await?;
+    assert_eq!(v["sites"].as_array().unwrap().len(), 3);
+    assert_eq!(
+        (v["links"].as_array().unwrap().len(), &v["drawing"]["main"]),
+        (2, &json!(m.main))
+    );
+    assert_eq!(v["drawing"]["internet"], Value::Null);
+    let ends = v["hosts"].as_array().unwrap();
+    assert!(
+        ends.iter()
+            .any(|h| h["id"] == m.hosts[ANNEX] && h["site_id"] == m.annex)
+    );
+    let main = site(&v, m.main);
+    assert_eq!(
+        (&main["head"], &main["devices"]),
+        (&json!("core-sw-01"), &json!(4))
+    );
+    // In the folder of the campus, the far office is not there.
+    let campus_only = c
+        .ok("GET", &format!("/api/v2/maps/{}/sites", m.all), None)
+        .await?;
+    assert_eq!(campus_only["sites"].as_array().unwrap().len(), 2);
+    assert!(!campus_only.to_string().contains("Far office"));
+
+    // A line to the internet, and how long a ping takes.
+    sqlx::query(
+        "UPDATE interfaces SET role = 'wan' WHERE id = (SELECT min(id) FROM interfaces WHERE host_id = $1)",
+    )
+    .bind(m.hosts[FW])
+    .execute(pool)
+    .await?;
+    sqlx::query("UPDATE hosts SET check_mode = 'icmp' WHERE id = $1")
+        .bind(m.hosts[ANNEX])
+        .execute(pool)
+        .await?;
+    sqlx::query(
+        "INSERT INTO check_status (host_id, service, state, state_type, output, status, last_check)
+         VALUES ($1, '', 'UP', 'hard', '', '{}', now())",
+    )
+    .bind(m.hosts[ANNEX])
+    .execute(pool)
+    .await?;
+    sqlx::query(
+        "WITH s AS (INSERT INTO series (host_id, service, metric, kind) VALUES ($1, '', 'rtt_avg', 'gauge')
+                    RETURNING id)
+         INSERT INTO metrics (series_id, at, value) SELECT id, now(), 4.5 FROM s",
+    )
+    .bind(m.hosts[ANNEX])
+    .execute(pool)
+    .await?;
+    let v = c.ok("GET", "/api/v2/maps/1/sites", None).await?;
+    assert!(v["drawing"]["internet"].is_object());
+    assert_eq!(v["internet"].as_array().unwrap().len(), 1);
+    assert_eq!(site(&v, m.annex)["latency_ms"], 4.5);
+
+    // A site with no cable that anyone knows of: a circuit leads there.
+    let depot = c
+        .ok(
+            "POST",
+            "/api/v2/folders",
+            Some(json!({"parent_id": 1, "name": "Depot", "site": {}})),
+        )
+        .await?["id"]
+        .as_i64()
+        .unwrap();
+    let circuits = format!("/api/v2/folders/{depot}/circuits");
+    let add = |name: &str, to: Value, used_for: &str| json!({"name": name, "used_for": used_for, "leads_to": to, "down_bps": 200_000_000});
+    let r = c
+        .send("POST", &circuits, Some(add("Itself", json!(depot), "primary")))
+        .await?;
+    assert!(r.body["error"]["fields"]["leads_to"].is_string(), "{}", r.body);
+    let r = c
+        .send("POST", &circuits, Some(add("No site", json!(m.all), "primary")))
+        .await?;
+    assert!(r.body["error"]["fields"]["leads_to"].is_string(), "{}", r.body);
+    let made = c
+        .ok("POST", &circuits, Some(add("MPLS", json!(m.main), "primary")))
+        .await?;
+    assert_eq!(made["leads_to"], m.main);
+    let v = c.ok("GET", "/api/v2/maps/1/sites", None).await?;
+    let links = v["links"].as_array().unwrap();
+    let mpls = links.iter().find(|l| l["b"] == depot).unwrap();
+    assert_eq!(
+        (&mpls["a"], &mpls["circuits"][0]["name"]),
+        (&json!(m.main), &json!("MPLS"))
+    );
+    assert_eq!(mpls["circuits"][0]["speed_bps"], 200_000_000);
+    assert_eq!(mpls["links"], json!([]));
+    assert_eq!(site(&v, depot)["head"], Value::Null);
+
+    // Who sees only the annex learns of nothing else.
+    let mut viewer = Client::new(&db, "annex", 2).await?;
+    sqlx::query(
+        "INSERT INTO user_scopes (user_id, folder_id) SELECT id, $1 FROM users WHERE username = 'annex'",
+    )
+    .bind(m.annex)
+    .execute(pool)
+    .await?;
+    let r = viewer.send("GET", "/api/v2/maps/1/sites", None).await?;
+    assert_eq!(r.status, StatusCode::NOT_FOUND);
+    let v = viewer
+        .ok("GET", &format!("/api/v2/maps/{}/sites", m.annex), None)
+        .await?;
+    assert_eq!(
+        (v["sites"].as_array().unwrap().len(), &v["links"]),
+        (1, &json!([]))
+    );
+    assert!(!v.to_string().contains("core-sw-01"));
+    Ok(())
+}

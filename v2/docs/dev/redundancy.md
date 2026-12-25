@@ -15,6 +15,8 @@ provider, circuit or account number, phone number, what was ordered.
   `unknown`, not the last that was seen.
 - **Speed**: what was ordered, else that of the port. `load_pct` is the busier
   direction. In is toward the site, as the port is on the site's own device.
+- **`leads_to`** is the site at the other end, or `NULL` for the internet (migration 0102). It is
+  written down at one end only, and draws a line on the [map of the sites](network-map.md#the-organization-view-c4-d2).
 - **The port can be on a device of another site**, such as the core switch at the
   other end. Who may not see that device gets `port_hidden` instead of its name,
   and the port stays when that person saves something else.

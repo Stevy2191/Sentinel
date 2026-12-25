@@ -56,6 +56,7 @@ pub mod services;
 pub mod settings;
 pub mod setup;
 pub mod several;
+pub mod site_map;
 pub mod snmp_checks;
 pub mod snmp_tool;
 pub mod status;
@@ -267,7 +268,8 @@ pub struct AppState {
         overview::read,
         surveillance::read,
         maps::list,
-        maps::places,
+        site_map::places,
+        site_map::read,
         maps::of_host,
         maps::read,
         maps::tidy,
@@ -601,8 +603,12 @@ pub struct AppState {
         overview::Availability,
         overview::AvailabilityOf,
         maps::MapChoice,
-        maps::Places,
-        maps::SiteLink,
+        site_map::Places,
+        site_map::SiteLink,
+        site_map::SiteCircuit,
+        site_map::SitesMap,
+        site_map::SiteOnMap,
+        site_map::LinkEnd,
         crate::maps::tiles::Tiles,
         maps::HostMap,
         maps::MapView,
