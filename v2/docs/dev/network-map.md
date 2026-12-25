@@ -1,0 +1,78 @@
+# The network map
+
+Crate `sentinel-map`: from devices and the cables between them to a drawing
+in pixels. It has no database, no network and no clock. The browser draws
+what comes out and decides nothing about places, so everyone sees the same
+map.
+
+The promises the map makes are in
+[the phase 4 plan](../plans/phase-4-discovery-map.md#the-network-map-what-rock-solid-means).
+
+## Steps
+
+| Step | Module | What it decides |
+| --- | --- | --- |
+| Plan | `plan` | The row (tier) of each device, what is folded into "+ N more", and one line for all cables between two boxes |
+| Place | `place` | A slot for each box: a row, and a column counted in halves, so that a switch can stand in the middle above two others |
+| Page | `layout` | Which frames stand next to each other. Several shapes are tried; the one that is largest on a screen wins, and rows are only taken apart for a clear gain |
+| Lines | `route` | The way of every line, and the room for its words |
+| Check | `check` | Whether the result keeps promises 1 to 3 |
+
+`layout()` does all of it. When `check` finds a fault, or no way was found
+for a line, it returns `plain()`: a grid of boxes per site, without lines
+and with `plain: true`.
+
+## Why nothing can overlap
+
+- Two boxes never get the same slot, and a slot is wider than its box.
+- The page is a stack of rows with a **channel** above each and one below the
+  last. A line runs sideways only in a channel, on a **track** of its own
+  when it would meet another there.
+- A line goes up or down at one x: from a box, or past a row where nothing
+  stands. No two lines take the same x in a row. From outside, a band of
+  frames is passed at one go, between two frames.
+- In a channel, one line can come from above at the same x at which another
+  leaves below. Then the first has to turn higher up (`meetings`). When lines
+  wait for each other in a circle, one of them moves (`untangle`).
+- Channels get as high as their tracks and words need, at the very end. So
+  there is always room.
+- Every x is a multiple of 8.
+
+## Rules worth knowing
+
+- **Names are not in the input.** A new name can never move anything.
+- **Everything is sorted by id first**, so the order of the data does not
+  matter. Never iterate over a hash map here.
+- **Rows:** what the Role tag says, else the kind, else the distance from the
+  edge. Without anything known, the way to other sites is on top, or the
+  device with the most cables.
+- **What all sites share** (the internet in no site, and the upper rows when
+  only one site has any) stands above the frames, without one.
+- **Trunks:** more than 3 lines from a box to the next rows share the way, and
+  so do all lines to access switches. Standby lines never share one with the
+  others.
+- **Words:** a line gets room for them right above the box it leads to, except
+  to access switches. The room is the same whatever the words are.
+
+## The checker
+
+`check` shares no code with the layout and looks only at the numbers that
+will be drawn. `tests/checker.rs` puts faults in on purpose and expects each
+to be found. When you add something to `Drawing`, teach the checker about it
+first.
+
+## Trying it
+
+```
+cargo test -p sentinel-map                              # hard networks and 300 random ones
+MAP_RUNS=10000 cargo test --release -p sentinel-map     # before a change of the layout goes in
+cargo run --release -p sentinel-map --example drawings -- /tmp/maps          # look at the hard ones
+cargo run --release -p sentinel-map --example drawings -- /tmp/maps 711 23   # or at random ones by number
+```
+
+Never put the map of a real network into the repo, not even without names.
+
+## Not here yet
+
+- Places that are kept, pins, notes and zones (C3).
+- The organization view (C4), the API and the store (C5), the page (D1).
