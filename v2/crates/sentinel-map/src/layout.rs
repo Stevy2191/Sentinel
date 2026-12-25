@@ -4,7 +4,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::check::check;
-use crate::drawing::{Caption, Drawing, Frame, Line, Node, Point, Rect, Zoned};
+use crate::drawing::{Caption, Drawing, Frame, Line, Node, Noted, Point, Rect, Sign, Zoned};
 use crate::keep::{Area, LONE, Places, Slot};
 use crate::network::{Network, Tier};
 use crate::place::{Placed, Shape, place};
@@ -703,7 +703,10 @@ impl Stack {
             });
         }
         for (id, from, to, row) in &self.notes {
-            d.notes.push((*id, Rect::new(*from, top(*row), to - from, BOX)));
+            d.notes.push(Noted {
+                id: *id,
+                rect: Rect::new(*from, top(*row), to - from, BOX),
+            });
         }
         for (id, from, to, first, last) in &self.zones {
             let (y, end) = (top(*first), top(*last) + BOX);
@@ -715,8 +718,10 @@ impl Stack {
         }
         for (c, x, w, row) in &self.captions {
             let height = self.rows.get(*row).map_or(16, |r| r.height);
-            d.captions
-                .push((*c, Rect::new(*x, top(*row) + (height - 16) / 2, *w, 16)));
+            d.captions.push(Sign {
+                caption: *c,
+                rect: Rect::new(*x, top(*row) + (height - 16) / 2, *w, 16),
+            });
         }
         for (c, cell) in plan.cells.iter().enumerate() {
             let Some(s) = self.spots.get(&c) else { continue };
@@ -892,6 +897,15 @@ fn connect(plan: &Plan, stack: &Stack, before: &BTreeSet<(i64, u8, bool)>) -> Co
         net += 1;
     }
     (wires, bridges, (drawn, of_bridges), trunks)
+}
+
+/// The row each device belongs in.
+pub fn tiers(network: &Network) -> BTreeMap<i64, Tier> {
+    survey(network, None)
+        .devices
+        .iter()
+        .map(|d| (d.id, d.tier))
+        .collect()
 }
 
 /// Boxes in a grid, site by site, and no lines: true, but no map.

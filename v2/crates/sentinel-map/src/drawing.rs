@@ -7,6 +7,7 @@ use crate::network::Tier;
 
 /// A point.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct Point {
     /// From the left.
     pub x: i32,
@@ -16,6 +17,7 @@ pub struct Point {
 
 /// A rectangle.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct Rect {
     /// Left edge.
     pub x: i32,
@@ -48,6 +50,7 @@ impl Rect {
 
 /// The frame around a site.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct Frame {
     /// The site; `None` for devices without one.
     pub site: Option<i64>,
@@ -59,6 +62,7 @@ pub struct Frame {
 
 /// A box: one device, or several that are folded.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct Node {
     /// The devices: more than one is "+ N more".
     pub devices: Vec<i64>,
@@ -70,6 +74,7 @@ pub struct Node {
 
 /// Words on the map that belong to no box.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[serde(rename_all = "snake_case")]
 pub enum Caption {
     /// The name of a row.
@@ -78,8 +83,29 @@ pub enum Caption {
     NotLinked,
 }
 
+/// A caption, and its room.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct Sign {
+    /// What it says.
+    pub caption: Caption,
+    /// Where it is.
+    pub rect: Rect,
+}
+
+/// A note, and its room.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct Noted {
+    /// Which one.
+    pub id: i64,
+    /// Where it is.
+    pub rect: Rect,
+}
+
 /// A line between two boxes. It stands for every cable between them.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct Line {
     /// The cables.
     pub links: Vec<i64>,
@@ -103,6 +129,7 @@ pub struct Line {
 
 /// A part of a frame with a name of its own: a tint, without an edge.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct Zoned {
     /// Which one.
     pub id: i64,
@@ -114,6 +141,7 @@ pub struct Zoned {
 
 /// The finished map.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct Drawing {
     /// Its size.
     pub width: i32,
@@ -126,10 +154,10 @@ pub struct Drawing {
     /// The lines.
     pub lines: Vec<Line>,
     /// Words that belong to no box, and their room.
-    pub captions: Vec<(Caption, Rect)>,
+    pub captions: Vec<Sign>,
     /// What somebody wrote on it: which note, and its room.
     #[serde(default)]
-    pub notes: Vec<(i64, Rect)>,
+    pub notes: Vec<Noted>,
     /// Parts with a name.
     #[serde(default)]
     pub zones: Vec<Zoned>,

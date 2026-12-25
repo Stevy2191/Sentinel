@@ -1,0 +1,480 @@
+//! The network map (phase 4, C5): which devices and links belong on the map
+//! of a folder, and keeping its drawing up to date. The drawing itself is
+//! made in `sentinel_map`. Developer notes: `v2/docs/dev/network-map.md`.
+
+use std::collections::{BTreeMap, HashMap};
+use std::time::Duration;
+
+use sentinel_map::network::{Device, Kind, Link, Site, Tier};
+use sentinel_map::{Drawing, Network, Options, Places};
+use sentinel_store::links_between::{self, Link as Cable};
+use sentinel_store::maps::{self as store, Candidate, Drawn};
+use sentinel_store::{Store, StoreError};
+use sha2::{Digest, Sha256};
+use sqlx::PgConnection;
+
+/// The box of the internet, and that of everything outside the map.
+pub const INTERNET: i64 = -1;
+/// All other sites together, without a name.
+pub const ELSEWHERE: i64 = -2;
+/// When the way things are drawn changes, this goes up, and every map is
+/// drawn again from the places it remembers.
+const DRAWING: u32 = 1;
+/// A drawing takes a few milliseconds. This is for one that never ends.
+const LIMIT: Duration = Duration::from_secs(10);
+/// How often maps that people look at are brought up to date without them:
+/// one change at a time keeps more in its place than a month of them.
+const EVERY: Duration = Duration::from_secs(60);
+
+/// What someone wants to see.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct View {
+    /// Switches with only end devices below them.
+    pub access: bool,
+    /// Access points.
+    pub aps: bool,
+    /// Servers, hypervisors and storage.
+    pub servers: bool,
+    /// A row longer than this ends in "+ N more".
+    pub fold: usize,
+}
+
+/// The rows that can be chosen.
+pub const FOLDS: [usize; 3] = [3, 6, 12];
+
+impl View {
+    /// As it is stored.
+    pub fn variant(self) -> String {
+        let on = |b: bool, c: &'static str| if b { c } else { "" };
+        format!(
+            "{}{}{}-{}",
+            on(self.access, "a"),
+            on(self.aps, "p"),
+            on(self.servers, "s"),
+            self.fold
+        )
+    }
+
+    /// The reverse.
+    pub fn from_variant(s: &str) -> Option<Self> {
+        let (on, fold) = s.split_once('-')?;
+        Some(Self {
+            access: on.contains('a'),
+            aps: on.contains('p'),
+            servers: on.contains('s'),
+            fold: fold.parse().ok().filter(|f| FOLDS.contains(f))?,
+        })
+    }
+}
+
+/// What a host is on the map.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Sort {
+    Network(Kind, Option<Tier>),
+    AccessPoint,
+    Server,
+}
+
+fn sort(role: Option<&str>, kind: &str) -> Option<Sort> {
+    Some(match role {
+        Some("core") => Sort::Network(Kind::Switch, Some(Tier::Core)),
+        Some("distribution") => Sort::Network(Kind::Switch, Some(Tier::Distribution)),
+        Some("access") => Sort::Network(Kind::Switch, Some(Tier::Access)),
+        Some("router") => Sort::Network(Kind::Router, None),
+        Some("firewall") => Sort::Network(Kind::Firewall, None),
+        Some("wireless_ap") => Sort::AccessPoint,
+        Some("server" | "hypervisor" | "storage") => Sort::Server,
+        // A person chose "Network device" when adding it.
+        None if kind == "network" => Sort::Network(Kind::Switch, None),
+        _ => return None,
+    })
+}
+
+/// Everything a map is made from, read once.
+#[derive(Debug, Clone)]
+pub struct World {
+    /// Every host, with what is in the folder marked.
+    pub hosts: BTreeMap<i64, Candidate>,
+    /// The built-in Role of those that have one.
+    pub roles: HashMap<i64, String>,
+    /// All links that nobody hid.
+    pub links: Vec<Cable>,
+    /// Ports to the internet: host and port.
+    pub internet: Vec<(i64, i64)>,
+}
+
+impl World {
+    /// Reads it for a folder.
+    pub async fn read(conn: &mut PgConnection, folder: i64) -> Result<Self, StoreError> {
+        let roles = crate::tags::by_built_in(conn, "role")
+            .await
+            .map_err(|e| match e {
+                crate::tags::TagError::Store(e) => e,
+                other => StoreError::Query(sqlx::Error::Protocol(other.to_string())),
+            })?;
+        Ok(Self {
+            hosts: store::candidates(conn, folder)
+                .await?
+                .into_iter()
+                .map(|c| (c.id, c))
+                .collect(),
+            roles: roles
+                .into_iter()
+                .filter_map(|(h, c)| Some((h, c.built_in?)))
+                .collect(),
+            links: links_between::list(conn)
+                .await?
+                .into_iter()
+                .filter(|l| !l.hidden)
+                .collect(),
+            internet: store::internet_ports(conn).await?,
+        })
+    }
+
+    fn sort(&self, host: i64) -> Option<Sort> {
+        let h = self.hosts.get(&host)?;
+        sort(self.roles.get(&host).map(String::as_str), &h.kind)
+    }
+
+    /// Every router, firewall and switch.
+    pub fn devices(&self) -> impl Iterator<Item = &Candidate> {
+        self.hosts
+            .values()
+            .filter(|h| matches!(self.sort(h.id), Some(Sort::Network(..))))
+    }
+
+    /// Whether a host is an access point.
+    pub fn is_access_point(&self, host: i64) -> bool {
+        self.sort(host) == Some(Sort::AccessPoint)
+    }
+
+    /// The devices and links of a map. The id of a link to the internet is
+    /// that of its port, below zero.
+    pub fn network(&self, view: View) -> Network {
+        let mut out = Network::default();
+        for h in self.hosts.values().filter(|h| h.inside) {
+            let (kind, tier) = match self.sort(h.id) {
+                Some(Sort::Network(kind, tier)) => (kind, tier),
+                Some(Sort::AccessPoint) if view.aps => (Kind::Other, None),
+                Some(Sort::Server) if view.servers => (Kind::Other, None),
+                _ => continue,
+            };
+            out.devices.push(Device {
+                id: h.id,
+                site: h.site_id,
+                kind,
+                tier,
+            });
+        }
+        let on: BTreeMap<i64, Option<i64>> = out.devices.iter().map(|d| (d.id, d.site)).collect();
+        let link = |id, a, b| Link {
+            id,
+            a,
+            b,
+            standby: false,
+            pair: false,
+        };
+        for l in &self.links {
+            let (a, b) = (l.a.host_id, l.b.host_id);
+            let away = |h: i64| {
+                self.hosts.get(&h).is_some_and(|h| !h.inside)
+                    && matches!(self.sort(h), Some(Sort::Network(..)))
+            };
+            match (on.contains_key(&a), on.contains_key(&b)) {
+                (true, true) => out.links.push(link(l.id, a, b)),
+                (true, false) if away(b) => out.links.push(link(l.id, ELSEWHERE, a)),
+                (false, true) if away(a) => out.links.push(link(l.id, ELSEWHERE, b)),
+                _ => {}
+            }
+        }
+        for (host, port) in self.internet.iter().filter(|(h, _)| on.contains_key(h)) {
+            out.links.push(link(-port, INTERNET, *host));
+        }
+        if !view.access {
+            hide_access(&mut out);
+        }
+        for cloud in [INTERNET, ELSEWHERE] {
+            if out.links.iter().any(|l| l.a == cloud) {
+                out.devices.push(Device {
+                    id: cloud,
+                    site: None,
+                    kind: Kind::Internet,
+                    tier: None,
+                });
+            }
+        }
+        out.sites = sites(&out);
+        out
+    }
+
+    /// Links from a device on the map to access points and to servers that
+    /// are not on it: how many of each.
+    pub fn behind(&self, network: &Network) -> HashMap<i64, (usize, usize)> {
+        let on: std::collections::BTreeSet<i64> = network.devices.iter().map(|d| d.id).collect();
+        let mut out: HashMap<i64, (std::collections::BTreeSet<i64>, std::collections::BTreeSet<i64>)> =
+            HashMap::new();
+        for l in &self.links {
+            for (a, b) in [(l.a.host_id, l.b.host_id), (l.b.host_id, l.a.host_id)] {
+                if !on.contains(&a) || on.contains(&b) {
+                    continue;
+                }
+                match self.sort(b) {
+                    Some(Sort::AccessPoint) => out.entry(a).or_default().0.insert(b),
+                    Some(Sort::Server) => out.entry(a).or_default().1.insert(b),
+                    _ => false,
+                };
+            }
+        }
+        out.into_iter()
+            .map(|(h, (a, s))| (h, (a.len(), s.len())))
+            .collect()
+    }
+}
+
+/// Leaves out switches at the end, and what hangs from them.
+fn hide_access(net: &mut Network) {
+    let tiers = sentinel_map::tiers(net);
+    net.devices
+        .retain(|d| tiers.get(&d.id).is_some_and(|t| *t < Tier::Access));
+    let on: std::collections::BTreeSet<i64> = net
+        .devices
+        .iter()
+        .map(|d| d.id)
+        .chain([INTERNET, ELSEWHERE])
+        .collect();
+    net.links.retain(|l| on.contains(&l.a) && on.contains(&l.b));
+}
+
+/// The sites on a map. The main one is that with the most links to others,
+/// then the one with the most devices.
+fn sites(net: &Network) -> Vec<Site> {
+    let of: BTreeMap<i64, Option<i64>> = net.devices.iter().map(|d| (d.id, d.site)).collect();
+    let mut count: BTreeMap<i64, (usize, usize)> = BTreeMap::new();
+    for d in &net.devices {
+        if let Some(s) = d.site {
+            count.entry(s).or_default().1 += 1;
+        }
+    }
+    for l in net.links.iter().filter(|l| l.a > 0) {
+        let (a, b) = (of.get(&l.a).copied().flatten(), of.get(&l.b).copied().flatten());
+        if a != b {
+            for s in [a, b].into_iter().flatten() {
+                count.entry(s).or_default().0 += 1;
+            }
+        }
+    }
+    let main = count
+        .iter()
+        .max_by_key(|(id, n)| (**n, std::cmp::Reverse(**id)))
+        .map(|(id, _)| *id);
+    count
+        .keys()
+        .map(|id| Site {
+            id: *id,
+            main: Some(*id) == main,
+        })
+        .collect()
+}
+
+/// A map that is ready to be shown.
+#[derive(Debug, Clone)]
+pub struct Map {
+    /// The drawing.
+    pub drawing: Drawing,
+    /// Goes up with every new drawing.
+    pub version: i64,
+    /// Since when places can be taken back, and who tidied up.
+    pub tidied: Option<(i64, String)>,
+}
+
+/// Why there is no map.
+#[derive(Debug, thiserror::Error)]
+pub enum MapError {
+    /// The database.
+    #[error(transparent)]
+    Store(#[from] StoreError),
+    /// What was stored cannot be read, or not be written.
+    #[error("a stored map is not readable: {0}")]
+    Json(#[from] serde_json::Error),
+    /// Its folder is gone.
+    #[error("the folder is gone")]
+    Gone,
+    /// Nobody tidied up.
+    #[error("there is nothing to go back to")]
+    Nothing,
+}
+
+impl From<sqlx::Error> for MapError {
+    fn from(e: sqlx::Error) -> Self {
+        Self::Store(StoreError::Query(e))
+    }
+}
+
+/// What to do with the places.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Do {
+    /// Keep them, and find some for what is new.
+    Keep,
+    /// Lay out all but what is pinned again; by whom.
+    Tidy(String),
+    /// Go back to those from before.
+    Undo,
+}
+
+fn signature(net: &Network) -> Result<String, serde_json::Error> {
+    let mut hash = Sha256::new();
+    hash.update(DRAWING.to_be_bytes());
+    hash.update(serde_json::to_vec(net)?);
+    Ok(hash.finalize().iter().map(|b| format!("{b:02x}")).collect())
+}
+
+/// Brings a map up to date. When the network is as it was, that is one read.
+pub async fn draw(
+    s: &Store,
+    folder: i64,
+    view: View,
+    net: Network,
+    what: Do,
+    now: i64,
+) -> Result<Map, MapError> {
+    let variant = view.variant();
+    let signature = signature(&net)?;
+    // One that failed is tried again now and then: the server may have been
+    // too busy.
+    let fresh =
+        |m: &store::Stored| m.signature == signature && what == Do::Keep && (m.fault.is_none() || m.recent);
+    let ready = |m: store::Stored| -> Result<Map, MapError> {
+        Ok(Map {
+            drawing: serde_json::from_value(m.drawing.0)?,
+            version: m.version,
+            tidied: m.tidied_at.zip(m.tidied_by),
+        })
+    };
+    let mut conn = s.pool().acquire().await?;
+    if let Some(m) = store::get(&mut conn, folder, &variant).await?.filter(fresh) {
+        return ready(m);
+    }
+    drop(conn);
+
+    let mut tx = s.pool().begin().await?;
+    store::lock(&mut tx, folder).await?;
+    let stored = store::get(&mut tx, folder, &variant).await?;
+    // Someone else may have drawn it while this waited.
+    if let Some(m) = stored.clone().filter(fresh) {
+        return ready(m);
+    }
+    let mut places: Option<Places> = match &stored {
+        Some(m) => Some(serde_json::from_value(m.places.0.clone())?),
+        None => None,
+    };
+    match &what {
+        Do::Keep => {}
+        Do::Tidy(by) => {
+            store::keep_places(&mut tx, folder, &variant, by).await?;
+        }
+        Do::Undo => {
+            let before = store::take_places_before(&mut tx, folder, &variant)
+                .await?
+                .ok_or(MapError::Nothing)?;
+            places = Some(serde_json::from_value(before)?);
+        }
+    }
+    let ((drawing, places), fault) = in_time(net, places, view.fold, matches!(what, Do::Tidy(_)), now).await;
+    if let Some(fault) = &fault {
+        tracing::error!(folder, variant, fault, "the network map is only a grid of boxes");
+    }
+    let version = store::save(
+        &mut tx,
+        folder,
+        &variant,
+        Drawn {
+            signature: &signature,
+            places: &serde_json::to_value(places)?,
+            drawing: &serde_json::to_value(&drawing)?,
+            fault: fault.as_deref(),
+        },
+    )
+    .await?
+    .ok_or(MapError::Gone)?;
+    let tidied = store::get(&mut tx, folder, &variant)
+        .await?
+        .and_then(|m| m.tidied_at.zip(m.tidied_by));
+    tx.commit().await?;
+    Ok(Map {
+        drawing,
+        version,
+        tidied,
+    })
+}
+
+/// Draws on a thread of its own, and gives up after a while. Also returns
+/// why it is only a grid, if it is.
+async fn in_time(
+    net: Network,
+    old: Option<Places>,
+    fold: usize,
+    tidy: bool,
+    now: i64,
+) -> ((Drawing, Places), Option<String>) {
+    let options = Options { fold };
+    let (n, o) = (net.clone(), old.clone());
+    let work = tokio::task::spawn_blocking(move || {
+        let again = tidy
+            .then(|| sentinel_map::tidy(&n, o.as_ref(), options))
+            .flatten()
+            .filter(|l| sentinel_map::check(&n, &l.0).is_empty());
+        again.unwrap_or_else(|| sentinel_map::layout(&n, o.as_ref(), options, now))
+    });
+    match tokio::time::timeout(LIMIT, work).await {
+        Ok(Ok(done)) => {
+            let fault = done
+                .0
+                .plain
+                .then(|| "No drawing without a fault was found.".to_owned());
+            (done, fault)
+        }
+        late => {
+            let why = match late {
+                Err(_) => format!("Drawing it took more than {} seconds.", LIMIT.as_secs()),
+                Ok(_) => "Drawing it failed.".to_owned(),
+            };
+            ((sentinel_map::plain(&net), old.unwrap_or_default()), Some(why))
+        }
+    }
+}
+
+/// Keeps the maps that people look at up to date.
+pub fn spawn(s: Store) {
+    tokio::spawn(async move {
+        let mut every = tokio::time::interval(EVERY);
+        every.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        loop {
+            every.tick().await;
+            if let Err(e) = keep_up(&s, crate::triggers::now()).await {
+                tracing::warn!(error = %e, "bringing the network maps up to date failed");
+            }
+        }
+    });
+}
+
+/// Brings every map in use up to date.
+pub async fn keep_up(s: &Store, now: i64) -> Result<(), MapError> {
+    let mut conn = s.pool().acquire().await?;
+    let maps = store::in_use(&mut conn).await?;
+    let mut world: Option<(i64, World)> = None;
+    for (folder, variant) in maps {
+        let Some(view) = View::from_variant(&variant) else {
+            continue;
+        };
+        if world.as_ref().is_none_or(|w| w.0 != folder) {
+            world = Some((folder, World::read(&mut conn, folder).await?));
+        }
+        if let Some((_, w)) = &world {
+            match draw(s, folder, view, w.network(view), Do::Keep, now).await {
+                Ok(_) | Err(MapError::Gone) => {}
+                Err(e) => return Err(e),
+            }
+        }
+    }
+    Ok(())
+}

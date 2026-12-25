@@ -1,0 +1,307 @@
+//! What the network map shows, and where everything stands on it (migration
+//! 0100). What belongs on a map is decided in `sentinel_server::maps`.
+//! Developer notes: `v2/docs/dev/network-map.md`.
+
+use serde_json::Value;
+use sqlx::types::Json;
+use sqlx::{AssertSqlSafe, PgConnection};
+
+use crate::StoreError;
+use crate::status::PLACES;
+
+/// A host that may be on a map.
+#[derive(Debug, Clone, sqlx::FromRow)]
+pub struct Candidate {
+    /// Host id.
+    pub id: i64,
+    /// Its name.
+    pub name: String,
+    /// `network`, `device` and so on.
+    pub kind: String,
+    /// Its address.
+    pub address: Option<String>,
+    /// The folder it is in.
+    pub folder_id: i64,
+    /// In the folder of the map, or below it.
+    pub inside: bool,
+    /// Its site.
+    pub site_id: Option<i64>,
+    /// That site's name.
+    pub site: Option<String>,
+    /// `up`, `down`, `unreachable`, `pending`, `paused`, `disabled`, or
+    /// `none` when it is not checked.
+    pub state: String,
+    /// Since when (Unix seconds).
+    pub since: Option<i64>,
+}
+
+/// Every host but Sentinel's own, by id.
+pub async fn candidates(conn: &mut PgConnection, folder: i64) -> Result<Vec<Candidate>, StoreError> {
+    let sql = format!(
+        "WITH {PLACES}
+         SELECT h.id, h.name, h.kind, host(h.address) AS address, h.folder_id,
+                h.folder_id IN (SELECT id FROM below) AS inside, p.site_id, p.site,
+                CASE WHEN h.state <> 'enabled' THEN h.state
+                     WHEN h.check_mode = 'none' THEN 'none'
+                     ELSE lower(coalesce(cs.state, 'PENDING')) END AS state,
+                CASE WHEN h.state <> 'enabled' THEN extract(epoch FROM h.state_since)::BIGINT
+                     ELSE (cs.status->>'last_change')::BIGINT END AS since
+         FROM hosts h JOIN places p ON p.id = h.folder_id
+         LEFT JOIN check_status cs ON cs.host_id = h.id AND cs.service = ''
+         WHERE h.check_mode <> 'self' AND $1::BIGINT[] IS NULL
+         ORDER BY h.id"
+    );
+    Ok(sqlx::query_as(AssertSqlSafe(sql))
+        // The fragment counts its folder as the second.
+        .bind(None::<Vec<i64>>)
+        .bind(folder)
+        .fetch_all(&mut *conn)
+        .await?)
+}
+
+/// Ports that lead to the internet: host and port.
+pub async fn internet_ports(conn: &mut PgConnection) -> Result<Vec<(i64, i64)>, StoreError> {
+    Ok(sqlx::query!(
+        "SELECT host_id, id FROM interfaces
+         WHERE role = 'wan' AND gone_at IS NULL AND admin_status <> 'down' ORDER BY id"
+    )
+    .fetch_all(&mut *conn)
+    .await?
+    .into_iter()
+    .map(|r| (r.host_id, r.id))
+    .collect())
+}
+
+/// A port at the end of a link, and what goes through it now.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Port {
+    /// Its id.
+    pub id: i64,
+    /// Short name.
+    pub name: String,
+    /// What people wrote on the device.
+    pub description: String,
+    /// Bits per second.
+    pub speed_bps: Option<i64>,
+    /// `up`, `down` and so on.
+    pub oper_status: String,
+    /// The bundle it is in.
+    pub bundle_id: Option<i64>,
+    /// Bits per second that come in.
+    pub coming: Option<f64>,
+    /// And go out.
+    pub going: Option<f64>,
+    /// Errors per second.
+    pub errors: Option<f64>,
+    /// When this was read (Unix seconds).
+    pub read_at: Option<i64>,
+}
+
+/// These ports.
+pub async fn ports(conn: &mut PgConnection, ids: &[i64]) -> Result<Vec<Port>, StoreError> {
+    Ok(sqlx::query_as!(
+        Port,
+        r#"SELECT i.id, i.name, i.description, i.speed_bps, i.oper_status, i.bundle_id,
+                  max(v.value) FILTER (WHERE v.metric = 'port.in') AS coming,
+                  max(v.value) FILTER (WHERE v.metric = 'port.out') AS going,
+                  max(v.value) FILTER (WHERE v.metric = 'port.errors') AS errors,
+                  extract(epoch FROM max(v.at) FILTER (WHERE v.metric IN ('port.in', 'port.out')))::BIGINT AS read_at
+           FROM interfaces i
+           LEFT JOIN device_values v ON v.host_id = i.host_id AND v.instance = i.id::TEXT
+                                    AND v.metric IN ('port.in', 'port.out', 'port.errors')
+           WHERE i.id = ANY($1) GROUP BY i.id ORDER BY i.id"#,
+        ids
+    )
+    .fetch_all(&mut *conn)
+    .await?)
+}
+
+/// How many stations each host has on ports that lead to no other device of
+/// the network.
+pub async fn stations(conn: &mut PgConnection, hosts: &[i64]) -> Result<Vec<(i64, i64)>, StoreError> {
+    Ok(sqlx::query!(
+        r#"SELECT s.host_id, count(DISTINCT s.mac) AS "n!"
+           FROM mac_stays s JOIN interfaces i ON i.id = s.interface_id
+           WHERE s.until IS NULL AND s.host_id = ANY($1) AND i.role NOT IN ('uplink', 'network_link', 'wan')
+           GROUP BY s.host_id"#,
+        hosts
+    )
+    .fetch_all(&mut *conn)
+    .await?
+    .into_iter()
+    .map(|r| (r.host_id, r.n))
+    .collect())
+}
+
+/// A map as it was drawn last.
+#[derive(Debug, Clone)]
+pub struct Stored {
+    /// It was drawn in the last ten minutes.
+    pub recent: bool,
+    /// What was drawn.
+    pub signature: String,
+    /// What it remembers.
+    pub places: Json<Value>,
+    /// The drawing.
+    pub drawing: Json<Value>,
+    /// Goes up with every new drawing.
+    pub version: i64,
+    /// Why it is only a grid.
+    pub fault: Option<String>,
+    /// There are places to go back to, from before someone tidied up then
+    /// (Unix seconds).
+    pub tidied_at: Option<i64>,
+    /// Who did.
+    pub tidied_by: Option<String>,
+}
+
+/// The map of a folder. After [`lock`], nobody else changes it until the
+/// transaction ends.
+pub async fn get(conn: &mut PgConnection, folder: i64, variant: &str) -> Result<Option<Stored>, StoreError> {
+    Ok(sqlx::query_as!(
+        Stored,
+        r#"SELECT signature, places AS "places: Json<Value>", drawing AS "drawing: Json<Value>", version, fault,
+                  drawn_at > now() - INTERVAL '10 minutes' AS "recent!",
+                  extract(epoch FROM tidied_at)::BIGINT AS tidied_at, tidied_by
+           FROM maps WHERE folder_id = $1 AND variant = $2"#,
+        folder,
+        variant
+    )
+    .fetch_optional(&mut *conn)
+    .await?)
+}
+
+/// One drawing of a folder at a time, until the transaction ends.
+pub async fn lock(conn: &mut PgConnection, folder: i64) -> Result<(), StoreError> {
+    sqlx::query!(
+        "SELECT pg_advisory_xact_lock(7335, ($1::BIGINT % 2147483647)::INTEGER)",
+        folder
+    )
+    .execute(&mut *conn)
+    .await?;
+    Ok(())
+}
+
+/// A drawing to keep.
+#[derive(Debug, Clone, Copy)]
+pub struct Drawn<'a> {
+    /// What was drawn.
+    pub signature: &'a str,
+    /// What it remembers.
+    pub places: &'a Value,
+    /// The drawing.
+    pub drawing: &'a Value,
+    /// Why it is only a grid.
+    pub fault: Option<&'a str>,
+}
+
+/// Keeps a drawing in place of the one before, and returns its version.
+/// `None` when the folder was deleted meanwhile.
+pub async fn save(
+    conn: &mut PgConnection,
+    folder: i64,
+    variant: &str,
+    d: Drawn<'_>,
+) -> Result<Option<i64>, StoreError> {
+    Ok(sqlx::query_scalar!(
+        "INSERT INTO maps (folder_id, variant, signature, places, drawing, fault)
+         SELECT id, $2, $3, $4, $5, $6 FROM folders WHERE id = $1
+         ON CONFLICT (folder_id, variant) DO UPDATE
+         SET signature = EXCLUDED.signature, places = EXCLUDED.places, drawing = EXCLUDED.drawing,
+             fault = EXCLUDED.fault, version = maps.version + 1, drawn_at = now()
+         RETURNING version",
+        folder,
+        variant,
+        d.signature,
+        d.places,
+        d.drawing,
+        d.fault
+    )
+    .fetch_optional(&mut *conn)
+    .await?)
+}
+
+/// Remembers the places as they are now, before someone tidies up.
+pub async fn keep_places(
+    conn: &mut PgConnection,
+    folder: i64,
+    variant: &str,
+    by: &str,
+) -> Result<bool, StoreError> {
+    let done = sqlx::query!(
+        "UPDATE maps SET places_before = places, tidied_at = now(), tidied_by = $3
+         WHERE folder_id = $1 AND variant = $2",
+        folder,
+        variant,
+        by
+    )
+    .execute(&mut *conn)
+    .await?;
+    Ok(done.rows_affected() > 0)
+}
+
+/// Goes back to the places from before, which then are gone. `None` when
+/// there were none.
+pub async fn take_places_before(
+    conn: &mut PgConnection,
+    folder: i64,
+    variant: &str,
+) -> Result<Option<Value>, StoreError> {
+    let before = sqlx::query_scalar!(
+        "SELECT places_before FROM maps WHERE folder_id = $1 AND variant = $2 FOR UPDATE",
+        folder,
+        variant
+    )
+    .fetch_optional(&mut *conn)
+    .await?
+    .flatten();
+    if before.is_some() {
+        sqlx::query!(
+            "UPDATE maps SET places_before = NULL, tidied_at = NULL, tidied_by = NULL
+             WHERE folder_id = $1 AND variant = $2",
+            folder,
+            variant
+        )
+        .execute(&mut *conn)
+        .await?;
+    }
+    Ok(before)
+}
+
+/// Someone looks at it. Written at most once an hour.
+pub async fn looked(conn: &mut PgConnection, folder: i64, variant: &str) -> Result<(), StoreError> {
+    sqlx::query!(
+        "UPDATE maps SET looked_at = now()
+         WHERE folder_id = $1 AND variant = $2 AND looked_at < now() - INTERVAL '1 hour'",
+        folder,
+        variant
+    )
+    .execute(&mut *conn)
+    .await?;
+    Ok(())
+}
+
+/// The maps someone looked at in the last 90 days: folder and variant.
+pub async fn in_use(conn: &mut PgConnection) -> Result<Vec<(i64, String)>, StoreError> {
+    Ok(sqlx::query!(
+        "SELECT folder_id, variant FROM maps WHERE looked_at > now() - INTERVAL '90 days' ORDER BY 1, 2"
+    )
+    .fetch_all(&mut *conn)
+    .await?
+    .into_iter()
+    .map(|r| (r.folder_id, r.variant))
+    .collect())
+}
+
+/// Maps that are only a grid: the name of the folder, and why.
+pub async fn faults(conn: &mut PgConnection) -> Result<Vec<(String, String)>, StoreError> {
+    Ok(sqlx::query!(
+        r#"SELECT f.name, m.fault AS "fault!" FROM maps m JOIN folders f ON f.id = m.folder_id
+           WHERE m.fault IS NOT NULL ORDER BY 1"#
+    )
+    .fetch_all(&mut *conn)
+    .await?
+    .into_iter()
+    .map(|r| (r.name, r.fault))
+    .collect())
+}

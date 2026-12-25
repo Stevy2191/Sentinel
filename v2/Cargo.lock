@@ -3422,6 +3422,7 @@ dependencies = [
  "serde",
  "serde_json",
  "thiserror 2.0.21",
+ "utoipa",
 ]
 
 [[package]]
@@ -3503,6 +3504,7 @@ dependencies = [
  "secrecy",
  "sentinel-backup",
  "sentinel-core",
+ "sentinel-map",
  "sentinel-nagios",
  "sentinel-notify",
  "sentinel-probes",

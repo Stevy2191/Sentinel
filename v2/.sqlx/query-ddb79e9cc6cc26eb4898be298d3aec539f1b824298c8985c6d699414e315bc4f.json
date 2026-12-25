@@ -1,0 +1,33 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO maps (folder_id, variant, signature, places, drawing, fault)\n         SELECT id, $2, $3, $4, $5, $6 FROM folders WHERE id = $1\n         ON CONFLICT (folder_id, variant) DO UPDATE\n         SET signature = EXCLUDED.signature, places = EXCLUDED.places, drawing = EXCLUDED.drawing,\n             fault = EXCLUDED.fault, version = maps.version + 1, drawn_at = now()\n         RETURNING version",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "version",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "maps",
+            "name": "version"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text",
+        "Text",
+        "Jsonb",
+        "Jsonb",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "ddb79e9cc6cc26eb4898be298d3aec539f1b824298c8985c6d699414e315bc4f"
+}

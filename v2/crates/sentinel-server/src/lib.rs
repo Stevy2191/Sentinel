@@ -27,6 +27,7 @@ pub mod labels;
 pub mod live;
 pub mod machine;
 pub mod mail;
+pub mod maps;
 pub mod markdown;
 pub mod microsoft;
 pub mod nagios;
