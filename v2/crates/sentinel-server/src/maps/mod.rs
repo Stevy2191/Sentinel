@@ -4,6 +4,7 @@
 
 pub mod fast;
 pub mod hand;
+pub mod tiles;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::time::Duration;

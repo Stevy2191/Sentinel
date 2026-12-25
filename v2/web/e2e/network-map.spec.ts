@@ -108,6 +108,7 @@ test('a host and its problem lead to the map', async ({ page }) => {
   // A server is on no map by itself.
   await page.goto('/hosts?q=dc01')
   await page.getByRole('table', { name: 'Hosts' }).getByRole('link', { name: 'dc01', exact: true }).click()
+  // Not "Edit Ping", which comes a moment later.
   await expect(page.getByRole('button', { name: 'Ping', exact: true })).toBeVisible()
   await expect(page.getByRole('link', { name: 'Show on map' })).toHaveCount(0)
 })

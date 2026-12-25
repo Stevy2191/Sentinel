@@ -758,3 +758,82 @@ async fn only_what_makes_sense_can_be_changed() -> Result<()> {
     assert_eq!(r.status, StatusCode::FORBIDDEN);
     Ok(())
 }
+
+#[tokio::test]
+async fn the_geographic_map_knows_the_links_between_sites() -> Result<()> {
+    let Some(db) = TestDb::migrated().await? else {
+        return Ok(());
+    };
+    let mut c = Client::new(&db, "noc", 1).await?;
+    let m = campus(&mut c).await?;
+    let v = c.ok("GET", "/api/v2/maps/places", None).await?;
+    assert_eq!(v["tiles"], Value::Null, "off until somebody turns it on");
+    let links = v["links"].as_array().unwrap();
+    // Main to Annex, and Main to the far office; not the cables within one.
+    assert_eq!(links.len(), 2, "{v}");
+    let annex = links.iter().find(|l| l["b"] == m.annex).unwrap();
+    assert_eq!(annex["a"], m.main);
+    assert_eq!(annex["links"].as_array().unwrap().len(), 1);
+    assert_eq!(annex["links"][0]["state"], "up");
+
+    // A switch that is down counts, but not in downtime or elsewhere.
+    sqlx::query("UPDATE hosts SET check_mode = 'icmp' WHERE id = $1")
+        .bind(m.hosts[ANNEX])
+        .execute(db.store.pool())
+        .await?;
+    sqlx::query(
+        "INSERT INTO check_status (host_id, service, state, state_type, output, status, last_check)
+         VALUES ($1, '', 'DOWN', 'hard', '', '{}', now())",
+    )
+    .bind(m.hosts[ANNEX])
+    .execute(db.store.pool())
+    .await?;
+    let list = c.ok("GET", "/api/v2/maps", None).await?;
+    let down = |id: i64| {
+        let all = list.as_array().unwrap();
+        all.iter().find(|f| f["id"] == id).unwrap()["down"].as_i64()
+    };
+    assert_eq!(
+        (down(m.all), down(m.annex), down(m.main)),
+        (Some(1), Some(1), Some(0))
+    );
+
+    // Its own map server needs an address, and only a plain one.
+    let put = |changes: Value| Some(json!({ "changes": changes }));
+    for bad in [
+        json!({"maps.tiles": "own"}),
+        json!({"maps.tiles": "own", "maps.tiles_url": "https://a; script-src */{z}/{x}/{y}.png"}),
+    ] {
+        let r = c.send("PUT", "/api/v2/settings", put(bad)).await?;
+        assert!(r.status.is_client_error(), "{}", r.body);
+        assert!(
+            r.body["error"]["fields"]["maps.tiles_url"].is_string(),
+            "{}",
+            r.body
+        );
+    }
+    c.ok(
+        "PUT",
+        "/api/v2/settings",
+        put(json!({"maps.tiles": "own", "maps.tiles_url": "https://maps.example.org/{z}/{x}/{y}.png"})),
+    )
+    .await?;
+    let v = c.ok("GET", "/api/v2/maps/places", None).await?;
+    assert_eq!(v["tiles"]["url"], "https://maps.example.org/{z}/{x}/{y}.png");
+
+    // Someone who sees only the annex learns of no other site.
+    let mut viewer = Client::new(&db, "annex", 2).await?;
+    sqlx::query(
+        "INSERT INTO user_scopes (user_id, folder_id) SELECT id, $1 FROM users WHERE username = 'annex'",
+    )
+    .bind(m.annex)
+    .execute(db.store.pool())
+    .await?;
+    let v = viewer.ok("GET", "/api/v2/maps/places", None).await?;
+    assert_eq!(v["links"], json!([]));
+    let r = viewer
+        .send("PUT", "/api/v2/settings", put(json!({"maps.tiles": "off"})))
+        .await?;
+    assert_eq!(r.status, StatusCode::FORBIDDEN);
+    Ok(())
+}

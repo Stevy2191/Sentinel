@@ -153,6 +153,12 @@ pub const UI_CSP: &str = "default-src 'self'; script-src 'self'; style-src 'self
 img-src 'self' data:; font-src 'self'; connect-src 'self'; object-src 'none'; \
 base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
 
+/// [`UI_CSP`], with pictures from one more server: that of the geographic
+/// map's background.
+pub fn ui_csp_with_pictures_from(origin: &str) -> String {
+    UI_CSP.replace("img-src 'self' data:", &format!("img-src 'self' data: {origin}"))
+}
+
 /// The Content-Security-Policy for API answers: nothing may load.
 pub const API_CSP: &str = "default-src 'none'; frame-ancestors 'none'";
 
@@ -165,7 +171,11 @@ pub async fn headers_layer(req: Request, next: Next) -> Response {
     let set = |h: &mut HeaderMap, name: &'static str, value: &'static str| {
         h.insert(HeaderName::from_static(name), HeaderValue::from_static(value));
     };
-    set(h, "content-security-policy", if api { API_CSP } else { UI_CSP });
+    // The page itself may already have one that lets the maps load their
+    // background.
+    if !h.contains_key(header::CONTENT_SECURITY_POLICY) {
+        set(h, "content-security-policy", if api { API_CSP } else { UI_CSP });
+    }
     set(h, "x-content-type-options", "nosniff");
     set(h, "x-frame-options", "DENY");
     set(h, "referrer-policy", "same-origin");

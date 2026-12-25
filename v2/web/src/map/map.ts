@@ -3,6 +3,7 @@ import { api } from '../api/client'
 import { LIVE } from '../live/live'
 import { HOST_STATES, type HostState, type StateLook, type Tone } from '../status/states'
 import { relative } from '../time/format'
+import type { Tiles } from './geo'
 
 /** `GET /maps`. */
 export interface MapChoice {
@@ -13,6 +14,8 @@ export interface MapChoice {
   above: string[]
   sites: number
   devices: number
+  /** How many of them are down or cut off. */
+  down: number
 }
 
 export interface Point {
@@ -196,7 +199,19 @@ const EVERY = 60_000
 const OFTEN = 10_000
 
 export const useMapChoices = () =>
-  useQuery({ queryKey: ['maps'], queryFn: ({ signal }) => api<MapChoice[]>('GET', '/maps', undefined, signal), refetchInterval: EVERY })
+  useQuery({ queryKey: ['maps'], queryFn: ({ signal }) => api<MapChoice[]>('GET', '/maps', undefined, signal), refetchInterval: EVERY, meta: LIVE })
+
+/** `GET /maps/places`. */
+export interface Places {
+  /** Null: no background. */
+  tiles: Tiles | null
+  /** The cables between two sites. */
+  links: Array<{ a: number; b: number; links: MapLink[] }>
+  now: number
+}
+
+export const usePlaces = () =>
+  useQuery({ queryKey: ['maps', 'places'], queryFn: ({ signal }) => api<Places>('GET', '/maps/places', undefined, signal), refetchInterval: EVERY, meta: LIVE })
 
 export const mapKey = (folder: number, view: MapView) => ['maps', folder, viewQuery(view)]
 

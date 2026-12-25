@@ -90,3 +90,7 @@
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 1ms !important; transition-duration: 1ms !important; }
 }
+
+/* Map servers only have a light map: in the dark theme it is turned around,
+ * and its colors stay what they are. */
+[data-theme='dark'] .map-tiles { filter: invert(1) hue-rotate(180deg) brightness(0.9) contrast(0.85); }
