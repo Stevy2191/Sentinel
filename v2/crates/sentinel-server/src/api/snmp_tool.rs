@@ -30,9 +30,6 @@ static SLOTS: Semaphore = Semaphore::const_new(2);
 const LONGEST: Duration = Duration::from_secs(25);
 /// Values in an answer.
 const MOST: usize = 2_000;
-/// Where devices keep their own passwords: the communities of others, and
-/// those of a switch for each VLAN.
-const SECRET: [&[u32]; 2] = [&[1, 3, 6, 1, 6, 3, 18], &[1, 3, 6, 1, 2, 1, 47, 1, 2, 1, 1, 4]];
 
 /// Routes nested under `/api/v2/hosts`.
 pub fn host_routes() -> Router<AppState> {
@@ -125,7 +122,7 @@ pub(super) fn show(library: &Mibs, oid: &[u32], value: &Value) -> SnmpValue {
             _ => (hex(b), "bytes"),
         },
     };
-    let hidden = SECRET.iter().any(|s| oid.starts_with(s));
+    let hidden = crate::devices::single::SECRET.iter().any(|s| oid.starts_with(s));
     let entry = library.entry_of(oid);
     SnmpValue {
         oid: oid.iter().map(ToString::to_string).collect::<Vec<_>>().join("."),

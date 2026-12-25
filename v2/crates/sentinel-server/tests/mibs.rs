@@ -345,6 +345,29 @@ async fn a_device_is_asked_by_name() -> Result<()> {
         "a column has no value itself"
     );
 
+    // A check of one value takes the name too, and keeps the number.
+    let checks = format!("/api/v2/hosts/{host}/services");
+    let up = |oid: &str| {
+        json!({"name": "Up for", "kind": "snmp",
+               "params": {"part": "value", "oid": oid, "warn_low": 30_000}})
+    };
+    for (oid, says) in [
+        ("noSuchName.0", "a name from a MIB file"),
+        ("1.3.6.1.6.3.18.1.1.1.2.1", "a password"),
+    ] {
+        let r = c.send("POST", &checks, Some(up(oid))).await?;
+        assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert!(r.body.to_string().contains(says), "{}", r.body);
+    }
+    let made = c.ok("POST", &checks, Some(up("sysUpTime.0"))).await?;
+    assert_eq!(made["params"]["oid"], "1.3.6.1.2.1.1.3.0", "{made:#}");
+    let change = json!({"name": "Name", "params": {"part": "value", "oid": "SNMPv2-MIB::sysName.0",
+                        "expect": "core-sw-01", "compare": "is"}});
+    let made = c
+        .ok("PUT", &format!("/api/v2/services/{}", made["id"]), Some(change))
+        .await?;
+    assert_eq!(made["params"]["oid"], "1.3.6.1.2.1.1.5.0", "{made:#}");
+
     let r = c.send("POST", &url, Some(json!({"at": "noSuchName"}))).await?;
     assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY);
     let asked: i64 = sqlx::query_scalar("SELECT count(*) FROM audit_log WHERE action = 'tools.snmp'")

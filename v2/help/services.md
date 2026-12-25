@@ -17,8 +17,9 @@ On the host’s page press **Add service** and pick:
   example [Ping and port checks](ping-and-port-checks.md),
   [Website checks](website-checks.md),
   [Certificate checks](certificate-checks.md),
-  [DNS checks](dns-checks.md), [Domain expiry](domain-expiry.md) and
-  [Push checks](push-checks.md).
+  [DNS checks](dns-checks.md), [Domain expiry](domain-expiry.md),
+  [Push checks](push-checks.md) and
+  [single SNMP values](snmp-values.md).
 
 Settings are checked when you save: a wrong value is pointed out field by
 field, and nothing is saved until all are right.

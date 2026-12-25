@@ -527,7 +527,7 @@ pub async fn module(
 }
 
 /// A number, or the number of a name.
-pub(super) fn number(library: &Mibs, at: &str) -> Option<Vec<u32>> {
+pub(crate) fn number(library: &Mibs, at: &str) -> Option<Vec<u32>> {
     let at = at.trim().trim_start_matches('.');
     if at.is_empty() {
         return Some(Vec::new());
