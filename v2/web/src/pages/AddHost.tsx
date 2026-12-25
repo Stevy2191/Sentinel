@@ -12,6 +12,7 @@ import { can, useMe } from '../auth/session'
 import { DetectPanel } from '../devices/DetectPanel'
 import { OfferList } from '../devices/OfferList'
 import { offerKey, recommended, toCheck, type Detected } from '../devices/devices'
+import { useDetect } from '../devices/use-detect'
 import { FormError } from '../feedback/FormError'
 import { UnsavedGuard } from '../feedback/UnsavedGuard'
 import type { CheckMode, Host } from '../host/host'
@@ -117,8 +118,13 @@ function AddForm({ what }: { what: What }) {
   const count = going.length + read.length
   const change = (id: string, part: Partial<Pick>) => setPicks((all) => all.map((p) => (p.id === id ? { ...p, ...part } : p)))
 
+  const detect = useDetect({ address: address ?? dns_name ?? '', folder: folderId, found, onFound, enabled: snmp })
+  // Nobody has looked yet, so saving looks first. No answer: they are told,
+  // and saving again adds it without SNMP.
+  const lookFirst = snmp && !found && !detect.look.isError && detect.ready
+
   const save = useMutation({
-    mutationFn: async (again: boolean) => {
+    mutationFn: async ({ again, found, read }: { again: boolean; found: Detected | null; read: Detected['offers'] }) => {
       const n = Number(port)
       const host = await api<Made>('POST', '/hosts', {
         folder_id: folderId,
@@ -144,6 +150,14 @@ function AddForm({ what }: { what: What }) {
     },
   })
 
+  const submit = async (again: boolean) => {
+    if (!lookFirst) return save.mutate({ again, found, read })
+    const d = await detect.look.mutateAsync().catch(() => null)
+    if (!d?.ok) return
+    const wanted = recommended(d.offers)
+    save.mutate({ again, found: d, read: d.offers.filter((o) => wanted.has(offerKey(o.params))) })
+  }
+
   const finish = async (host: Made, again: boolean) => {
     toast.push({ kind: 'success', title: `${host.name} was added`, detail: again ? undefined : 'First results show here in about a minute.' })
     setMade(null)
@@ -162,6 +176,7 @@ function AddForm({ what }: { what: What }) {
     await navigate(`/hosts/${host.id}`)
   }
 
+  const busy = save.isPending || detect.look.isPending
   const taken = save.error instanceof ApiError && save.error.status === 409 ? `${save.error.message} Choose another, or add a service to that host instead.` : undefined
   const shown = save.error instanceof ApiError ? Object.keys(save.error.fields).filter((f) => ['name', 'address', 'dns_name', 'check_mode', 'check_port', 'folder_id'].includes(f) || f.startsWith('services.')) : []
   const wrong = [...going.map(titleOf), ...read.map((o) => o.name)].filter((_, n) => errorOf(save.error, n))
@@ -172,7 +187,9 @@ function AddForm({ what }: { what: What }) {
       value={String(folderId ?? '')}
       onChange={(e) => {
         setFolder(e.target.value)
-        if (found) onFound(null)
+        // What answered stays; what did not can with this folder's credentials.
+        if (!found?.ok) onFound(null)
+        detect.look.reset()
       }}
       options={(folders.data ?? []).map((f) => ({ value: String(f.id), label: folderPath(f) }))}
       help="It takes its settings, such as how often to check, from here."
@@ -193,6 +210,7 @@ function AddForm({ what }: { what: What }) {
             onChange={(e) => {
               setTarget(e.target.value)
               if (found) onFound(null)
+              detect.look.reset()
             }}
             onKeyDown={(e) => {
               // First see what is there.
@@ -226,7 +244,7 @@ function AddForm({ what }: { what: What }) {
         <div className="mt-4 grid gap-4 border-t border-line pt-4 sm:grid-cols-[1fr_2fr]">
           {where}
           <div className="space-y-2">
-            <DetectPanel address={address ?? dns_name ?? ''} folder={folderId} found={found} onFound={onFound} />
+            <DetectPanel detect={detect} found={found} />
             {found?.kind && found.kind !== what.id && <p className="text-sm">It says what it is, so it is added as: {hostKind(found.kind).title}.</p>}
           </div>
         </div>
@@ -251,7 +269,7 @@ function AddForm({ what }: { what: What }) {
       className="grid gap-5"
       onSubmit={(e) => {
         e.preventDefault()
-        save.mutate(false)
+        void submit(false)
       }}
     >
       <PageHeader
@@ -326,7 +344,8 @@ function AddForm({ what }: { what: What }) {
               </div>
             </details>
             <p className="rounded-lg bg-raised px-4 py-3 text-sm">
-              <strong className="font-semibold">On save:</strong> {summary(mode !== 'none', count)}
+              <strong className="font-semibold">On save:</strong> {lookFirst ? 'Sentinel asks the device what it is, and starts the recommended checks.' : summary(mode !== 'none', count)}
+              {snmp && !lookFirst && !found?.ok && ' It will not be read over SNMP.'}
             </p>
             {!taken && <FormError error={save.error} shown={shown} />}
             {wrong.length > 0 && (
@@ -335,10 +354,10 @@ function AddForm({ what }: { what: What }) {
               </p>
             )}
             <div className="flex flex-wrap justify-end gap-2">
-              <Button busy={save.isPending && save.variables} disabled={save.isPending} onClick={() => form.current?.reportValidity() && save.mutate(true)}>
+              <Button busy={save.isPending && save.variables.again} disabled={busy || !!detect.barred} onClick={() => form.current?.reportValidity() && void submit(true)}>
                 Save and add another
               </Button>
-              <Button variant="primary" type="submit" busy={save.isPending && !save.variables} disabled={save.isPending}>
+              <Button variant="primary" type="submit" busy={save.isPending && !save.variables.again} disabled={busy || !!detect.barred}>
                 Save
               </Button>
             </div>

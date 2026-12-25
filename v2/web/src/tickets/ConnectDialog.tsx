@@ -65,8 +65,8 @@ export function ConnectDialog({ desk, onClose }: { desk: Desk; onClose: () => vo
           </li>
         </ol>
         <TextInput label="Client ID" required spellCheck={false} value={id} onChange={(e) => setId(e.target.value)} error={error('client_id')} />
-        <PasswordInput label="Client secret" required autoComplete="new-password" value={secret} onChange={(e) => setSecret(e.target.value)} error={error('client_secret')} />
-        <PasswordInput label="Code" required autoComplete="new-password" value={code} onChange={(e) => setCode(e.target.value)} error={error('code')} help="It works once." />
+        <PasswordInput label="Client secret" required autoComplete="off" value={secret} onChange={(e) => setSecret(e.target.value)} error={error('client_secret')} />
+        <PasswordInput label="Code" required autoComplete="off" value={code} onChange={(e) => setCode(e.target.value)} error={error('code')} help="It works once." />
         <FormError error={save.error} shown={['data_center', 'client_id', 'client_secret', 'code']} />
       </form>
     </Modal>

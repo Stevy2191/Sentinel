@@ -59,7 +59,7 @@ export function SettingSecret({ form, of, label, help }: SettingProps) {
     <PasswordInput
       label={label}
       help={help}
-      autoComplete="new-password"
+      autoComplete="off"
       placeholder={setting?.set ? 'Saved. Type to replace it' : undefined}
       disabled={!setting?.editable}
       value={String(form.value(of))}

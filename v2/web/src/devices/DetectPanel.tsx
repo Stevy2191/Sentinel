@@ -1,38 +1,24 @@
 import { useState } from 'react'
-import { useMutation } from '@tanstack/react-query'
-import { api } from '../api/client'
 import { can, useMe } from '../auth/session'
-import { useCredentialChoices, type ChosenFor } from '../credentials/credentials'
 import { NewCredentialDialog } from '../credentials/NewCredentialDialog'
 import { FormError } from '../feedback/FormError'
 import { uptime } from '../system/health'
 import { Button, Select } from '../ui'
 import { Chip } from '../ui/Chip'
 import { modelText, versionText, type Detected } from './devices'
+import type { Detecting } from './use-detect'
 
 interface DetectPanelProps {
-  /** Where to look. Empty: nothing to look at yet. */
-  address: string
-  /** The folder it is or will be in: it decides which credentials fit. */
-  folder: number | undefined
+  /** From `useDetect`. */
+  detect: Detecting
   found: Detected | null
-  onFound: (found: Detected | null) => void
 }
 
 /** Asks a device what it is, and says so. */
-export function DetectPanel({ address, folder, found, onFound }: DetectPanelProps) {
+export function DetectPanel({ detect, found }: DetectPanelProps) {
   const me = useMe()
-  const at: ChosenFor = { folder }
-  const choices = useCredentialChoices(at, folder !== undefined)
-  const usable = choices.data?.filter((c) => c.allowed === 'yes')
-  const [credential, setCredential] = useState('')
+  const { usable, credential, setCredential, look, barred } = detect
   const [adding, setAdding] = useState(false)
-  const picked = usable?.some((c) => String(c.id) === credential) ? credential : ''
-  const look = useMutation({
-    mutationFn: () => api<Detected>('POST', '/devices/detect', { address, folder_id: folder, credential_ids: picked ? [Number(picked)] : [] }),
-    onMutate: () => onFound(null),
-    onSuccess: onFound,
-  })
   const manages = can(me, 'credentials.manage')
   const none = usable?.length === 0
   return (
@@ -47,20 +33,17 @@ export function DetectPanel({ address, folder, found, onFound }: DetectPanelProp
           <div className="w-full sm:w-64">
             <Select
               label="Read it with"
-              value={picked}
-              onChange={(e) => {
-                setCredential(e.target.value)
-                onFound(null)
-              }}
+              value={credential}
+              onChange={(e) => setCredential(e.target.value)}
               options={[{ value: '', label: 'The credential that works' }, ...(usable ?? []).map((c) => ({ value: String(c.id), label: c.name }))]}
             />
           </div>
           {/* Add host presses it on Enter in the address. */}
-          <Button variant={found?.ok ? 'secondary' : 'primary'} data-detect busy={look.isPending} disabled={!address || folder === undefined || !usable} onClick={() => look.mutate()}>
+          <Button variant={found?.ok ? 'secondary' : 'primary'} data-detect busy={look.isPending} disabled={!detect.ready} onClick={() => look.mutate()}>
             {found ? 'Look again' : 'Find out what it is'}
           </Button>
           {manages && (
-            <Button variant="ghost" onClick={() => setAdding(true)}>
+            <Button onClick={() => setAdding(true)}>
               Add a credential
             </Button>
           )}
@@ -75,6 +58,11 @@ export function DetectPanel({ address, folder, found, onFound }: DetectPanelProp
         {look.isPending && <p className="text-muted">Asking the device. This can take 20 seconds.</p>}
         {look.isError && <FormError error={look.error} shown={[]} />}
         {found?.ok && <About found={found} />}
+        {barred && (
+          <p role="alert" className="rounded-md border border-warn/40 bg-warn/10 px-3 py-2">
+            {barred} may not be used in this folder, so the device could not be read there. Choose another folder or credential{manages ? ', or allow it under Credentials' : ''}.
+          </p>
+        )}
         {found && !found.ok && <NoAnswer found={found} />}
       </div>
       {adding && (
@@ -83,7 +71,6 @@ export function DetectPanel({ address, folder, found, onFound }: DetectPanelProp
           onSaved={(id) => {
             setAdding(false)
             setCredential(String(id))
-            onFound(null)
           }}
         />
       )}

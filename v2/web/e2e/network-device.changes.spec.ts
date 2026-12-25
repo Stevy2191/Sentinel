@@ -85,3 +85,60 @@ test('a switch says what it is, and is added with what was chosen', async ({ pag
   await page.getByRole('dialog').getByRole('button', { name: /^Delete/ }).click()
   await expect(page.getByRole('heading', { name: 'Hosts', level: 1 })).toBeVisible()
 })
+
+test('changing the folder keeps what was found, and saving looks first', async ({ page }) => {
+  await page.setViewportSize({ width: 1512, height: 860 })
+  let credential = { id: 0, name: '' }
+  let answers = true
+  await page.route('**/api/v2/devices/detect', (route) =>
+    route.fulfill({ json: answers ? { ...FOUND, kind: 'ups', suggested_name: 'hq-ups-07', credential } : { ...FOUND, ok: false, message: 'No answer.', credential: null, suggested_name: null, kind: null, profile: null, offers: [], facts: {} } }),
+  )
+  await page.goto('/config/hosts/new?what=ups')
+  await page.getByLabel('Address or DNS name').fill('10.20.0.78')
+  await page.getByRole('button', { name: 'Add a credential' }).click()
+  const dialog = page.getByRole('dialog', { name: 'New credential' })
+  await dialog.getByLabel('Name').fill('ups-ro')
+  await dialog.getByLabel('Kind').selectOption('SNMPv2c')
+  await dialog.getByLabel('Community').fill('not-a-real-one')
+  // Not a password to a password manager.
+  await expect(dialog.getByLabel('Community')).toHaveAttribute('type', 'text')
+  await expect(dialog.getByLabel('Community')).toHaveCSS('-webkit-text-security', 'disc')
+  // The whole list shows, and the dialog does not scroll for it.
+  await dialog.getByRole('button', { name: 'All hosts' }).click()
+  const list = page.getByRole('dialog', { name: 'Folders and sites' })
+  await expect(list).toBeInViewport({ ratio: 1 })
+  expect(await dialog.evaluate((d) => [...d.querySelectorAll('.overflow-y-auto')].filter((e) => !e.matches('[popover] *, [popover]') && e.scrollHeight > e.clientHeight).length)).toBe(0)
+  await page.keyboard.press('Escape')
+  await expect(list).toBeHidden()
+  await expect(dialog).toBeVisible()
+  const saved = page.waitForResponse((r) => r.request().method() === 'POST' && r.url().endsWith('/credentials'))
+  await dialog.getByRole('button', { name: 'Save' }).click()
+  credential = (await (await saved).json()) as typeof credential
+
+  await page.getByRole('button', { name: 'Find out what it is' }).click()
+  await expect(page.getByText('It answers to ups-ro')).toBeVisible()
+  await page.getByLabel('Folder').selectOption({ index: 1 })
+  await expect(page.getByText('It answers to ups-ro')).toBeVisible()
+  await expect(page.getByRole('checkbox', { name: 'CPU' })).toBeChecked()
+
+  // Nobody pressed Find out: no answer is said first.
+  answers = false
+  await page.getByLabel('Address or DNS name').fill('10.20.0.79')
+  const name = page.getByRole('textbox', { name: 'Name' }).last()
+  await name.fill('hq-ups-07')
+  const save = page.getByRole('button', { name: 'Save', exact: true })
+  await save.click()
+  await expect(page.getByRole('alert')).toContainText('No answer.')
+  await expect(page.getByText('It will not be read over SNMP.')).toBeVisible()
+  // With one it is saved with the recommended checks.
+  answers = true
+  await page.getByLabel('Address or DNS name').fill('10.20.0.78')
+  await save.click()
+  await expect(page.getByRole('heading', { name: 'hq-ups-07', level: 1 })).toBeVisible()
+  await expect(page.getByRole('table', { name: 'Services' })).toContainText('SNMP answers')
+
+  await page.getByRole('button', { name: 'More', exact: true }).click()
+  await page.getByRole('button', { name: 'Delete…' }).click()
+  await page.getByRole('dialog').getByRole('button', { name: /^Delete/ }).last().click()
+  await expect(page.getByRole('heading', { name: 'Hosts', level: 1 })).toBeVisible()
+})

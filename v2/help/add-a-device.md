@@ -59,8 +59,12 @@ If it does not answer:
   is wrong.
 - Does it use another port? Set **SNMP port** on the folder.
 
-You can save it anyway. It is then watched by ping, and **Read over SNMP** on
-its page does the rest later.
+**Save** asks the device by itself when you have not. If it does not answer,
+you see why; press **Save** once more to add it anyway. It is then watched by
+ping, and **Read over SNMP** on its page does the rest later.
+
+You can still change the folder after the device was found. If its credential
+may not be used in the new folder, Sentinel says so.
 
 ## A website, domain, certificate, port, DNS record or job
 

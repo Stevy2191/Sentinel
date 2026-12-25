@@ -38,7 +38,7 @@ export function ServiceFields({ def, value, onChange, secrets, onSecrets, secret
                 error: fieldError(error, `secrets.${s.key}`),
               }
               const set = (v: string) => onSecrets({ ...secrets, [s.key]: v })
-              return s.area ? <Area key={s.key} {...props} onChange={set} /> : <PasswordInput key={s.key} {...props} autoComplete="new-password" onChange={(e) => set(e.target.value)} />
+              return s.area ? <Area key={s.key} {...props} onChange={set} /> : <PasswordInput key={s.key} {...props} autoComplete="off" onChange={(e) => set(e.target.value)} />
             })}
           </div>
         </details>

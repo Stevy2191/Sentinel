@@ -6,6 +6,7 @@ import { reachBy, type Host } from '../host/host'
 import type { Service } from '../service/service'
 import { Button, Modal, useToast } from '../ui'
 import { DetectPanel } from './DetectPanel'
+import { useDetect } from './use-detect'
 import { offerKey, recommended, toCheck, type Detected } from './devices'
 import { OfferList } from './OfferList'
 
@@ -24,6 +25,17 @@ export function SnmpDialog({ host, onClose }: SnmpDialogProps) {
   const services = useQuery({ queryKey: ['host', host.id, 'services'], queryFn: ({ signal }) => api<Service[]>('GET', `/hosts/${host.id}/services`, undefined, signal) })
   const here = new Set(services.data?.filter((s) => s.kind === 'snmp').map((s) => offerKey(s.params)))
   const isNew = (o: { params: Record<string, unknown> }) => !here.has(offerKey(o.params))
+  const detect = useDetect({
+    address: reachBy(host) ?? '',
+    folder: host.folder_id,
+    found,
+    onFound: (d) => {
+      setFound(d)
+      const fresh = d?.offers.filter(isNew) ?? []
+      // With checks already chosen, a person picks what else.
+      setChosen(here.size ? new Set() : recommended(fresh))
+    },
+  })
   const offers = found?.offers.filter(isNew) ?? []
   const going = offers.filter((o) => chosen.has(offerKey(o.params)))
   const save = useMutation({
@@ -61,17 +73,7 @@ export function SnmpDialog({ host, onClose }: SnmpDialogProps) {
       }
     >
       <div className="space-y-5">
-        <DetectPanel
-          address={reachBy(host) ?? ''}
-          folder={host.folder_id}
-          found={found}
-          onFound={(d) => {
-            setFound(d)
-            const fresh = d?.offers.filter(isNew) ?? []
-            // With checks already chosen, a person picks what else.
-            setChosen(here.size ? new Set() : recommended(fresh))
-          }}
-        />
+        <DetectPanel detect={detect} found={found} />
         {found?.ok && (offers.length ? <OfferList offers={offers} chosen={chosen} onChange={setChosen} /> : <p className="text-sm">Everything it has to offer is watched already.</p>)}
         {save.isError && (
           <p role="alert" className="text-sm text-crit">
