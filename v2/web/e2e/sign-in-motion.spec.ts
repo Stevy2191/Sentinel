@@ -94,6 +94,20 @@ test('the eye reacts to signing in', async ({ page }) => {
   await mood('shut')
 })
 
+test('the eye wakes to what is typed already', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'no-preference' })
+  let answer = () => {}
+  const typed = new Promise<void>((done) => (answer = done))
+  await page.route('**/api/v2/auth/options', async (r) => {
+    await typed
+    await r.fulfill({ json: { microsoft: false, eye: true } })
+  })
+  await page.goto('/login')
+  await page.getByLabel('Password', { exact: true }).fill('something')
+  answer()
+  await expect(eye(page)).toHaveAttribute('data-mood', 'shut')
+})
+
 test('the eye stands still when its setting is off', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'no-preference' })
   await page.route('**/api/v2/auth/options', (r) => r.fulfill({ json: { microsoft: false, eye: false } }))
