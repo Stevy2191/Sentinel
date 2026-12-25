@@ -4,35 +4,34 @@ import { fullTitle } from '../problems/problems'
 import { Card, ScrollBox, STICKY_HEAD, cx } from '../ui'
 import { percent, type Figures } from './figures'
 
-/** The checks that raised the most problems: ones to fix or tune. */
+/** The checks that raised the most problems, ten at most: ones to fix or
+ * tune. */
 export function Noisiest({ rows }: { rows: Figures['noisiest'] }) {
   return (
     <Card title="Noisiest" detail="last 7 days">
       {rows.length === 0 ? (
         <p className="text-sm text-muted">Nothing was raised.</p>
       ) : (
-        <ScrollBox label="Noisiest checks">
-          <table className="w-full text-sm" aria-label="Noisiest checks">
-            <thead className={STICKY_HEAD}>
-              <tr>
-                <th className="py-2 pr-3 font-medium">Check</th>
-                <th className="whitespace-nowrap py-2 text-right font-medium">Times fired</th>
+        <table className="w-full text-sm" aria-label="Noisiest checks">
+          <thead className={STICKY_HEAD}>
+            <tr>
+              <th className="py-2 pr-3 font-medium">Check</th>
+              <th className="whitespace-nowrap py-2 text-right font-medium">Times fired</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((n) => (
+              <tr key={n.problem_id} className="border-b border-line/60 last:border-0">
+                <td className="break-words py-2 pr-3">
+                  <Link to={`/problems/${n.problem_id}`} className="hover:text-brand hover:underline">
+                    {fullTitle(n, n.host.name)}
+                  </Link>
+                </td>
+                <td className="py-2 text-right tabular-nums">{n.times.toLocaleString('en-US')}</td>
               </tr>
-            </thead>
-            <tbody>
-              {rows.map((n) => (
-                <tr key={n.problem_id} className="border-b border-line/60 last:border-0">
-                  <td className="break-words py-2 pr-3">
-                    <Link to={`/problems/${n.problem_id}`} className="hover:text-brand hover:underline">
-                      {fullTitle(n, n.host.name)}
-                    </Link>
-                  </td>
-                  <td className="py-2 text-right tabular-nums">{n.times.toLocaleString('en-US')}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </ScrollBox>
+            ))}
+          </tbody>
+        </table>
       )}
     </Card>
   )
@@ -43,13 +42,16 @@ const BY = [
   { key: 'sites', label: 'Site', none: 'No site' },
 ] as const
 
-/** How much of the time hosts were up, by category or site. */
-export function AvailabilityCard({ of }: { of: Figures['availability'] }) {
+/** How much of the time hosts were up, by category or site. `hosts` is how
+ * many there are in all: those that are not counted get a row, so the
+ * numbers add up to the top line. */
+export function AvailabilityCard({ of, hosts }: { of: Figures['availability']; hosts: number }) {
   const [chosen, setChosen] = useState<(typeof BY)[number]['key'] | null>(null)
   const categorized = of.categories.some((c) => c.name !== null)
   const key = categorized ? (chosen ?? 'categories') : 'sites'
   const by = BY.find((b) => b.key === key) ?? BY[0]
   if (of.sites.length === 0) return null
+  const left = hosts - of[key].reduce((n, a) => n + a.hosts, 0)
   return (
     <Card
       title="Availability"
@@ -91,6 +93,14 @@ export function AvailabilityCard({ of }: { of: Figures['availability'] }) {
                 <td className="py-2 text-right">{percent(a.month_pct)}</td>
               </tr>
             ))}
+            {left > 0 && (
+              <tr className="text-muted">
+                <td className="py-2 pr-3">Not counted</td>
+                <td className="py-2 pr-3 text-right">{left.toLocaleString('en-US')}</td>
+                <td className="py-2 pr-3 text-right">–</td>
+                <td className="py-2 text-right">–</td>
+              </tr>
+            )}
           </tbody>
         </table>
       </ScrollBox>
