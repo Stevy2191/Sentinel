@@ -102,7 +102,7 @@ struct Row {
 impl From<Row> for Circuit {
     fn from(r: Row) -> Self {
         let host_down = matches!(r.host_state.as_deref(), Some("DOWN" | "UNREACHABLE"));
-        let known = !host_down && !matches!(r.answers.as_deref(), Some("CRITICAL" | "UNKNOWN"));
+        let known = !host_down && matches!(r.answers.as_deref(), Some("OK" | "WARNING"));
         let port = r
             .interface_id
             .zip(r.host_id)

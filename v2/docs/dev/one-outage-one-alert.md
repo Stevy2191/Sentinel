@@ -26,6 +26,9 @@ are DOWN or UNREACHABLE (`host_cut_off`); a host without any never is.
 `parents::judged` turns a host check's DOWN into UNREACHABLE when the host is
 cut off. UNREACHABLE opens no problem and leaves an open one as it is.
 
+A host is also cut off while every link of its site is down
+([redundancy.md](redundancy.md#a-site-that-is-cut-off)).
+
 ## Service dependencies and alerts off
 
 `service_dependencies` (`GET/PUT /services/{id}/dependencies`): while a

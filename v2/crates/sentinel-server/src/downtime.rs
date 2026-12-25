@@ -556,7 +556,10 @@ async fn check_awaited(
     now: i64,
 ) -> Result<(), StoreError> {
     let mut conn = store_.pool().acquire().await?;
-    let hosts = telling::waiting(&mut conn, now).await?;
+    let mut hosts = telling::waiting(&mut conn, now).await?;
+    hosts.extend(sentinel_store::redundancy::awaited_devices(&mut conn).await?);
+    hosts.sort_unstable();
+    hosts.dedup();
     drop(conn);
     for h in hosts {
         checks.check_now(h).await;

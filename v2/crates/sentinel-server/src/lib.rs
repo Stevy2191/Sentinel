@@ -35,6 +35,7 @@ pub mod parents;
 pub mod probes;
 pub mod problems;
 pub mod push;
+pub mod redundancy;
 pub mod repoint;
 pub mod retention;
 pub mod retired;

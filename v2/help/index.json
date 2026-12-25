@@ -37,6 +37,7 @@
     ["webhooks", "how-to"],
     ["zoho-desk", "how-to"],
     ["one-outage-one-alert", "how-to"],
+    ["redundancy", "how-to"],
     ["downtime", "how-to"],
     ["triggers", "how-to"],
     ["trigger-expressions", "reference"],
