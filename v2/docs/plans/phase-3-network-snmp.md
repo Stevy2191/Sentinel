@@ -237,9 +237,9 @@ article, loading, empty and error states, and a browser test.
 | --- | --- | --- | --- | --- |
 | H1 | Credentials | Credentials | B1 | done |
 | H2 | Add host, "A network device": address, detect, choose what to watch with the recommended items checked, where and tags, save; the same for a UPS and a printer. A host that is only pinged today can be given SNMP later, from its page, and keeps its history | Add device | C2, E1 for a first version with the generic profile; C4, D5 to finish | first version done; ports to choose from come with D5 |
-| H3 | Host page for a device: tiles, what's monitored, uplink traffic, neighbors, front panel, quick actions (SNMP test); only what this kind of host has | Host detail | H2, E1 | first version done, with a list of ports; uplink and neighbors come with D3 and D5, the front panel with H5 |
+| H3 | Host page for a device: tiles, what's monitored, uplink traffic, neighbors, front panel, quick actions (SNMP test); only what this kind of host has | Host detail | H2, E1 | first version done, with a list of ports; uplink and neighbors come with D3 and D5, the front panel is done (H5) |
 | H4 | Interfaces tab and the port page: traffic, errors, 95th percentile, neighbor, VLANs, optic, identity, thresholds and where they come from | Interface detail; the tab is to be drawn | D5, D6 | todo |
-| H5 | Front panels, realistic and simple, with live port state and the layout editor (v1's drawings and model table) | Host detail, v1 | H4 | todo |
+| H5 | Front panels, realistic and simple, with live port state and the layout editor (v1's drawings and model table) | Host detail, v1 | H4 | done |
 | H6 | All data tab with Monitor and Graph per value, and service changes to accept or ignore | Host: All data | C3 | todo |
 | H7 | Inventory and Neighbors tabs, inventory changes in the host's history | To be drawn | C5, D3 | todo |
 | H8 | Graphs: the Graphs tab with a default layout from the profile; zoom by dragging, compare with the period before, problems and downtime as bands, export PNG and CSV; graph builder for any values across hosts, saved | Graph builder to be drawn | D1 | done (the layout comes from what is measured, not from the profile) |

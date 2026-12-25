@@ -18,6 +18,7 @@ pub mod devices;
 pub mod downtimes;
 pub mod error;
 pub mod folders;
+pub mod front_panels;
 pub mod graphs;
 pub mod help;
 pub mod history;
@@ -306,6 +307,9 @@ pub struct AppState {
         user_groups::create,
         user_groups::update,
         user_groups::remove,
+        front_panels::list,
+        front_panels::save,
+        front_panels::remove,
         graphs::values,
         graphs::data,
         graphs::list,
@@ -614,6 +618,10 @@ pub struct AppState {
         crate::user_groups::UserGroupInput,
         crate::user_groups::UserGroupView,
         crate::user_groups::GroupMember,
+        front_panels::FrontPanel,
+        front_panels::FrontPanelRequest,
+        front_panels::PortGroup,
+        front_panels::Connector,
         graphs::GraphValue,
         graphs::GraphLine,
         graphs::GraphSpan,
@@ -766,6 +774,7 @@ pub struct AppState {
         (name = "webhooks", description = "Problems and changes sent to other systems"),
         (name = "time-periods", description = "Named hours, such as business hours"),
         (name = "user-groups", description = "People alerts go to together"),
+        (name = "front-panels", description = "How the ports of a device model are drawn"),
         (name = "graphs", description = "Values of any hosts over time, and graphs people saved"),
         (name = "custom-fields", description = "What people write down about hosts, and reminders before a date"),
         (name = "on-call", description = "Who of a user group is on duty"),
@@ -820,6 +829,7 @@ pub fn routes() -> Router<AppState> {
         .nest("/acknowledge", links::acknowledge_routes())
         .nest("/time-periods", time_periods::routes())
         .nest("/user-groups", user_groups::routes())
+        .nest("/front-panels", front_panels::routes())
         .nest("/graphs", graphs::routes())
         .nest("/custom-fields", custom_fields::routes())
         .nest("/on-call", on_call::routes())

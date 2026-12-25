@@ -235,6 +235,10 @@ const NO_RETENTION: &[(&str, &str)] = &[
     ("on_call_covers", "removed a month after they end (add_cover)"),
     ("custom_fields", "configuration (at most 50)"),
     ("host_custom_fields", "configuration (one per host and field)"),
+    (
+        "front_panels",
+        "configuration (one per device model, at most 500)",
+    ),
     ("saved_graphs", "configuration (at most 200 per person)"),
     ("alert_channels", "configuration"),
     ("alert_actions", "configuration"),

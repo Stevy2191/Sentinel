@@ -63,6 +63,7 @@ const OBJECTS: Record<string, string> = {
   rule_set: 'order of rules',
   tag_group: 'tag group',
   custom_field: 'custom field',
+  front_panel: 'front panel',
   microsoft_group: 'Microsoft group',
 }
 

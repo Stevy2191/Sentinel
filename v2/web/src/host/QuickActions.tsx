@@ -4,7 +4,7 @@ import { api } from '../api/client'
 import { can, useMe } from '../auth/session'
 import type { Detected } from '../devices/devices'
 import { Time } from '../time/Time'
-import { Button, Card, buttonClass, useToast } from '../ui'
+import { Button, buttonClass, useToast } from '../ui'
 import { copyText } from '../ui/copy'
 import type { Service } from '../service/service'
 import { LIVE } from '../live/live'
@@ -91,35 +91,37 @@ export function QuickActions({ host, services }: { host: Host; services: Service
   const tools = fits.includes('ping') && can(me, 'tools.use') && (!!target || !itself)
   const site = fits.includes('site')
   const snmp = !!target && !!services?.some((s) => s.kind === 'snmp') && can(me, 'inventory.edit')
-  const remote = fits.includes('remote') && target
+  const remote = fits.includes('ssh') && target
+  const desktop = fits.includes('desktop') && target
   if (!check && !tools && !snmp && !site && !remote) return null
   return (
-    <Card title="Quick actions" detail="from the Sentinel server; the result shows below">
+    <section aria-label="Quick actions">
       <div className="flex flex-wrap gap-2">
         {check && (
-          <Button variant="primary" busy={busy('check')} disabled={run.isPending} onClick={() => run.mutate('check')}>
+          <Button size="sm" variant="primary" busy={busy('check')} disabled={run.isPending} onClick={() => run.mutate('check')}>
             Check now
           </Button>
         )}
         {site && <OpenSite host={host} />}
         {tools && (
           <>
-            <Button busy={busy('ping')} disabled={off} onClick={() => run.mutate('ping')}>
+            <Button size="sm" busy={busy('ping')} disabled={off} onClick={() => run.mutate('ping')}>
               Ping
             </Button>
-            <Button busy={busy('traceroute')} disabled={off} onClick={() => run.mutate('traceroute')}>
+            <Button size="sm" busy={busy('traceroute')} disabled={off} onClick={() => run.mutate('traceroute')}>
               Traceroute
             </Button>
           </>
         )}
         {snmp && (
-          <Button busy={busy('snmp')} disabled={off} onClick={() => run.mutate('snmp')}>
+          <Button size="sm" busy={busy('snmp')} disabled={off} onClick={() => run.mutate('snmp')}>
             SNMP test
           </Button>
         )}
         {remote && (
           <>
             <Button
+              size="sm"
               onClick={() =>
                 void copyText(command).then((done) =>
                   toast.push(done ? { kind: 'success', title: 'Copied', detail: command } : { kind: 'info', title: 'Type this in a terminal', detail: command }),
@@ -128,20 +130,22 @@ export function QuickActions({ host, services }: { host: Host; services: Service
             >
               Copy SSH command
             </Button>
-            <a href={`data:application/x-rdp;charset=utf-8,${encodeURIComponent(rdpFile(remote))}`} download={`${host.name}.rdp`} className={buttonClass()}>
-              Remote Desktop file
-            </a>
-            <a href={sshLink(remote)} className={buttonClass()} title="Opens the SSH app of your computer, if it has one">
+            <a href={sshLink(remote)} className={buttonClass('secondary', 'sm')} title="Opens the SSH app of your computer, if it has one">
               Open SSH
             </a>
           </>
+        )}
+        {desktop && (
+          <a href={`data:application/x-rdp;charset=utf-8,${encodeURIComponent(rdpFile(desktop))}`} download={`${host.name}.rdp`} className={buttonClass('secondary', 'sm')}>
+            Remote Desktop file
+          </a>
         )}
       </div>
       <div aria-live="polite">
         {run.isPending && <p className="mt-3 text-sm text-muted">{run.variables === 'traceroute' ? 'Following the path. This can take ten seconds.' : 'Working…'}</p>}
         {run.isError && <p className="mt-3 rounded-md border border-crit/40 bg-crit/10 px-3 py-2 text-sm">{run.error.message}</p>}
         {result && (
-          <div className="mt-3 rounded-md border border-line bg-bg px-4 py-3">
+          <div className="mt-3 rounded-md border border-line bg-surface px-4 py-3">
             <p className="flex items-baseline justify-between gap-3 text-sm">
               <strong className="font-semibold">{result.title}</strong>
               <span className="text-xs text-muted">
@@ -152,7 +156,7 @@ export function QuickActions({ host, services }: { host: Host; services: Service
           </div>
         )}
       </div>
-    </Card>
+    </section>
   )
 }
 
@@ -161,7 +165,7 @@ function OpenSite({ host }: { host: Host }) {
   const url = services.data && siteUrl(host, services.data)
   if (!url) return null
   return (
-    <a href={url} target="_blank" rel="noopener noreferrer" className={buttonClass()}>
+    <a href={url} target="_blank" rel="noopener noreferrer" className={buttonClass('secondary', 'sm')}>
       Open website <span aria-hidden>↗</span>
     </a>
   )

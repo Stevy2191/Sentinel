@@ -41,6 +41,7 @@ export function RelativesCard({ host }: { host: Host }) {
     <div>
       <div className="mb-1 flex items-baseline gap-3">
         <h3 className="text-sm text-muted">{TEXTS[side].title}</h3>
+        {next.data?.[side].length === 0 && <p className="text-sm">{side === 'parents' ? 'Directly' : 'Nothing'}</p>}
         {mayEdit && next.data && (
           <button type="button" aria-label={`Change what is under "${TEXTS[side].title}"`} className="ml-auto text-sm text-brand hover:underline" onClick={() => setEditing(side)}>
             Change
@@ -48,7 +49,7 @@ export function RelativesCard({ host }: { host: Host }) {
         )}
       </div>
       {next.data?.[side].length === 0 ? (
-        <p className="text-sm">{side === 'parents' ? 'Directly' : 'Nothing'}</p>
+        null
       ) : (
         <ScrollBox label={TEXTS[side].title}>
           <ul className="space-y-1.5 text-sm">
@@ -66,14 +67,14 @@ export function RelativesCard({ host }: { host: Host }) {
     </div>
   )
   return (
-    <Card title="Place in the network">
+    <Card tight title="Place in the network">
       {next.isError && !next.data ? (
         <p className="text-sm text-muted">Could not load it: {next.error.message}</p>
       ) : !next.data ? (
         <div className="h-16 animate-pulse rounded bg-raised" />
       ) : (
         <>
-          <div className="grid gap-5 sm:grid-cols-2">
+          <div className="grid gap-3">
             {list('parents')}
             {list('children')}
           </div>

@@ -8,7 +8,8 @@ it('has a form for every kind', () => {
 
 describe('quick actions', () => {
   it('fit what the host is', () => {
-    expect(actionsOf({ kind: 'device', check_mode: 'icmp' }, [])).toContain('remote')
+    expect(actionsOf({ kind: 'device', check_mode: 'icmp' }, [])).toContain('desktop')
+    expect(actionsOf({ kind: 'network', check_mode: 'icmp' }, [])).not.toContain('desktop')
     expect(actionsOf({ kind: 'domain', check_mode: 'icmp' }, [{ kind: 'domain' }])).toEqual(['check'])
     expect(actionsOf({ kind: 'website', check_mode: 'none' }, undefined)).toEqual(['check', 'site', 'ping', 'traceroute'])
   })

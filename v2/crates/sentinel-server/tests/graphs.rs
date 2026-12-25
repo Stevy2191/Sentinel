@@ -350,3 +350,40 @@ async fn graphs_are_saved_and_shared() -> Result<()> {
     );
     Ok(())
 }
+
+#[tokio::test]
+async fn front_panels_are_put_right_by_model() -> Result<()> {
+    let Some(db) = TestDb::migrated().await? else {
+        return Ok(());
+    };
+    let mut c = Client::new(&db, "noc", 1).await?;
+    let mut v = Client::new(&db, "guest", 3).await?;
+    const PATH: &str = "/api/v2/front-panels";
+    let panel = |model: &str, last: u32| json!({"model": model, "groups": [{"first": 1, "last": last, "kind": "sfp", "rows": 2}]});
+    assert_eq!(
+        v.send("PUT", PATH, Some(panel("ES-16", 12))).await?.status,
+        StatusCode::FORBIDDEN
+    );
+    c.ok("PUT", PATH, Some(panel("ES-16", 12))).await?;
+    // The same model, whatever its case.
+    c.ok("PUT", PATH, Some(panel("es-16", 16))).await?;
+    let all = v.ok("GET", PATH, None).await?;
+    assert_eq!(all.as_array().map(Vec::len), Some(1), "{all}");
+    assert_eq!(
+        (&all[0]["groups"][0]["last"], &all[0]["saved_by"]),
+        (&json!(16), &json!("noc"))
+    );
+    for bad in [panel("", 12), panel("ES-16", 0)] {
+        let r = c.send("PUT", PATH, Some(bad)).await?;
+        assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", r.body);
+    }
+    let one = format!("{PATH}?model=Es-16");
+    assert_eq!(v.send("DELETE", &one, None).await?.status, StatusCode::FORBIDDEN);
+    c.ok("DELETE", &one, None).await?;
+    assert_eq!(c.send("DELETE", &one, None).await?.status, StatusCode::NOT_FOUND);
+    let told: i64 = sqlx::query_scalar("SELECT count(*) FROM audit_log WHERE action LIKE 'front_panel.%'")
+        .fetch_one(db.store.pool())
+        .await?;
+    assert_eq!(told, 3);
+    Ok(())
+}

@@ -39,7 +39,7 @@ test('a host is cloned, changed, paused and deleted', async ({ page }) => {
   await dialog.getByRole('button', { name: 'Save' }).click()
   await expect(dialog).toBeHidden()
   await expect(page.getByRole('region', { name: 'About' }).locator('strong')).toHaveText('unit')
-  await expect(page.getByRole('region', { name: 'About' })).toContainText('Annex')
+  await expect(page.getByRole('main')).toContainText('· Annex')
 
   await page.getByRole('tab', { name: 'Settings' }).click()
   await page.getByRole('button', { name: 'Change Check every' }).click()
@@ -59,7 +59,7 @@ test('a host is cloned, changed, paused and deleted', async ({ page }) => {
   await dialog.getByLabel('Criticality').selectOption({ index: 1 })
   await dialog.getByLabel('Labels as key:value').fill('rack:B7')
   await dialog.getByRole('button', { name: 'Save' }).click()
-  await expect(page.getByRole('region', { name: 'Tags and labels' })).toContainText('set on this host')
+  await expect(page.getByRole('region', { name: 'Tags and labels' }).getByTitle('set on this host').first()).toBeVisible()
   await expect(dialog).toBeHidden()
   await expect(page.getByRole('region', { name: 'Labels', exact: true })).toContainText('rack:B7')
 

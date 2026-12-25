@@ -20,6 +20,7 @@ pub mod downtime_series;
 pub mod downtimes;
 pub mod first_run;
 pub mod folders;
+pub mod front_panels;
 pub mod graphs;
 pub mod health;
 pub mod help;

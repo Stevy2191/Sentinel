@@ -3,7 +3,7 @@ import { expect, test } from './test'
 test('the page of a switch shows its health and its ports', async ({ page }) => {
   await page.goto('/hosts?q=core-sw-02')
   await page.getByRole('link', { name: 'core-sw-02', exact: true }).first().click()
-  await expect(page.getByText('Example ES-26 · ExampleOS 2.4.1').first()).toBeVisible()
+  await expect(page.getByText('Ubiquiti ES-24-250W · ExampleOS 2.4.1').first()).toBeVisible()
   await expect(page.getByRole('term').filter({ hasText: 'Temperature' })).toBeVisible()
   await expect(page.getByText('Temp 1, 24 h high 41 °C')).toBeVisible()
   const top = page.getByRole('table', { name: 'Busiest ports' })

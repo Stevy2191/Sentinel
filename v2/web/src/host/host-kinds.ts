@@ -5,8 +5,8 @@ import type { ServiceStatus } from '../status/types'
 
 export type HostKind = 'device' | 'network' | 'ups' | 'printer' | 'website' | 'domain' | 'certificate' | 'port' | 'dns' | 'job'
 
-/** `site`: open the website. `remote`: SSH and Remote Desktop. */
-export type HostAction = 'check' | 'site' | 'ping' | 'traceroute' | 'remote'
+/** `site`: open the website. `desktop`: Remote Desktop. */
+export type HostAction = 'check' | 'site' | 'ping' | 'traceroute' | 'ssh' | 'desktop'
 
 export interface HostKindDef {
   kind: HostKind
@@ -17,10 +17,10 @@ export interface HostKindDef {
 
 /** In the order they are offered. */
 export const HOST_KINDS: HostKindDef[] = [
-  { kind: 'network', title: 'Network device', actions: ['check', 'ping', 'traceroute', 'remote'] },
-  { kind: 'ups', title: 'UPS', actions: ['check', 'ping', 'traceroute', 'remote'] },
+  { kind: 'network', title: 'Network device', actions: ['check', 'ping', 'traceroute', 'ssh'] },
+  { kind: 'ups', title: 'UPS', actions: ['check', 'ping', 'traceroute', 'ssh'] },
   { kind: 'printer', title: 'Printer', actions: ['check', 'ping', 'traceroute'] },
-  { kind: 'device', title: 'Device on the network', actions: ['check', 'ping', 'traceroute', 'remote'] },
+  { kind: 'device', title: 'Device on the network', actions: ['check', 'ping', 'traceroute', 'ssh', 'desktop'] },
   { kind: 'website', title: 'Website', actions: ['check', 'site', 'ping', 'traceroute'] },
   { kind: 'domain', title: 'Domain name', actions: ['check'] },
   { kind: 'certificate', title: 'Certificate', actions: ['check', 'ping', 'traceroute'] },

@@ -26,6 +26,7 @@ The page updates by itself; there is no need to reload it.
 A device that is read over SNMP also shows, as far as it tells:
 
 - Its maker, model and version, beside its address.
+- Its [front panel](front-panels.md), if it is a switch or a router.
 - **CPU**, **Memory**, **Temperature** (the hottest sensor), **Ports up** and
   **Uptime**.
 - **Busiest ports**: those with the most traffic right now.
@@ -59,9 +60,9 @@ from before Sentinel asked is a device unless it was plainly something else.
 
 | Type | Buttons |
 | --- | --- |
-| Network device, UPS | Check now, Ping, Traceroute, SNMP test, Copy SSH command, Remote Desktop file, Open SSH |
+| Network device, UPS | Check now, Ping, Traceroute, SNMP test, Copy SSH command, Open SSH |
 | Printer | Check now, Ping, Traceroute, SNMP test |
-| Device on the network | Check now, Ping, Traceroute, Copy SSH command, Remote Desktop file, Open SSH |
+| Device on the network | Check now, Ping, Traceroute, Copy SSH command, Open SSH, Remote Desktop file |
 | Website | Check now, Open website, Ping, Traceroute |
 | Certificate, Port | Check now, Ping, Traceroute |
 | Domain name, DNS record | Check now |
