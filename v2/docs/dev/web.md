@@ -27,7 +27,7 @@ cd web && npx tsc --noEmit && npx eslint src build e2e --max-warnings 0 && npx v
 npx vite build && npx playwright test     # starts demo.sh itself
 ```
 
-`sign-in-motion.spec.ts` also runs in Firefox, so install both browsers:
+`sign-in-motion.spec.ts` and `scrollbars.spec.ts` also run in Firefox, so install both browsers:
 `npx playwright install chromium-headless-shell firefox`.
 
 Unit tests (`src/**/*.test.ts`) are for logic; each page gets a Playwright
@@ -101,6 +101,8 @@ good for the second step. An unfinished setup (`GET /setup` says
 - The CSP has no `'unsafe-inline'` and no `data:` fonts, which is why Vite
   inlines nothing (`assetsInlineLimit: 0`). A smoke test fails on any
   console error, CSP violations included.
+- Scrollbars are styled once, in `src/theme/theme.css` (`--scroll`), for every
+  box. Don't style them in a component.
 - Jokes go in `src/feedback/fun.ts` and respect `useFun()`.
 
 ## Sensitive actions
