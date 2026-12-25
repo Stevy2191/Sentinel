@@ -116,8 +116,8 @@ pub struct ProfileCheck {
     pub thresholds: Option<serde_json::Value>,
     /// The state comes from the device itself, not from a number.
     pub states: bool,
-    /// `answers`, `restart`, `ports` or `sensors`, for what Sentinel reads in
-    /// its own way.
+    /// `answers`, `restart`, `ports`, `sensors`, `printer` or `supplies`, for
+    /// what Sentinel reads in its own way.
     pub built_in: Option<String>,
     /// What is asked for.
     pub reads: Vec<String>,
@@ -229,6 +229,8 @@ fn checks(p: &Profile) -> Vec<ProfileCheck> {
                     BuiltIn::Restart => "restart",
                     BuiltIn::Ports => "ports",
                     BuiltIn::Sensors | BuiltIn::CiscoSensors => "sensors",
+                    BuiltIn::PrinterState => "printer",
+                    BuiltIn::PrinterSupplies | BuiltIn::BrotherSupplies => "supplies",
                 }
                 .to_owned()
             }),

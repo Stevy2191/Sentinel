@@ -19,6 +19,7 @@ pub mod port_check;
 pub mod port_extras;
 pub mod port_poll;
 pub mod ports;
+pub mod printer;
 pub mod profiles;
 pub mod roles;
 pub mod traffic;

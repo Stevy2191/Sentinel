@@ -27,6 +27,14 @@ impl Oid {
         self.0.starts_with(&under.0)
     }
 
+    /// Something that can be asked for by itself: a single value, or the
+    /// first row of a table.
+    pub fn is_value(&self) -> bool {
+        // A column that ends in 1 is the number of the row, which nobody
+        // wants to read.
+        matches!(self.0.last(), Some(0 | 1))
+    }
+
     /// A single value, not the column of a table: those never end in 0.
     pub fn is_single(&self) -> bool {
         self.0.last() == Some(&0)
@@ -175,6 +183,12 @@ pub enum BuiltIn {
     Sensors,
     /// The same from Cisco's own table, which is laid out alike.
     CiscoSensors,
+    /// What a printer complains about: jams, paper, doors.
+    PrinterState,
+    /// Toner, drum and the like of a printer, each with what is left.
+    PrinterSupplies,
+    /// The same from Brother's own list, which has the percent.
+    BrotherSupplies,
 }
 
 /// One thing that can be watched.
@@ -436,9 +450,9 @@ impl Profile {
             if m.object_id.is_none() && m.description.is_none() && m.answers.is_none() {
                 return err(format!("match {}: give object_id, description or answers", n + 1));
             }
-            if let Some(o) = m.answers.as_ref().filter(|o| !o.is_single()) {
+            if let Some(o) = m.answers.as_ref().filter(|o| !o.is_value()) {
                 return err(format!(
-                    "match {}: {o} is not a single value (they end in .0)",
+                    "match {}: {o} is not a single value (they end in .0, or in .1 for the first row of a table)",
                     n + 1
                 ));
             }
@@ -476,9 +490,9 @@ impl Profile {
                     Source::Text(t) if !plain(t, 100) => {
                         return Err(format!("facts: {name}: 1 to 100 characters"));
                     }
-                    Source::Value(o) if !o.is_single() => {
+                    Source::Value(o) if !o.is_value() => {
                         return Err(format!(
-                            "facts: {name}: {o} is not a single value (they end in .0)"
+                            "facts: {name}: {o} is not a single value (they end in .0, or in .1 for the first row of a table)"
                         ));
                     }
                     Source::First(o) if o.is_single() => {

@@ -52,10 +52,10 @@ test('a service says what it depends on, and a host can be kept quiet', async ({
   await expect(page.getByRole('region', { name: 'Depends on' })).toContainText('Needed by')
 
   await open(page, 'print-hq-01')
-  await page.getByRole('button', { name: 'More' }).click()
+  await page.getByRole('button', { name: 'More', exact: true }).click()
   await page.getByRole('button', { name: 'Turn alerts off' }).click()
   await expect(page.getByText('Alerts off', { exact: true })).toBeVisible()
-  await page.getByRole('button', { name: 'More' }).click()
+  await page.getByRole('button', { name: 'More', exact: true }).click()
   await page.getByRole('button', { name: 'Turn alerts on' }).click()
   await expect(page.getByText('Alerts off', { exact: true })).toBeHidden()
 })

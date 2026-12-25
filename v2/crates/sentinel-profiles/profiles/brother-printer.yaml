@@ -1,0 +1,13 @@
+# Brother printers say in the standard tables only that there is some toner
+# left. In their own they say how much.
+format: 1
+id: brother-printer
+name: Brother printer
+about: As any printer, with the percent of toner, drum, belt and fuser that Brother tells in its own way.
+extends: printer
+match:
+  - object_id: 1.3.6.1.4.1.2435.2.3.9
+    answers: 1.3.6.1.2.1.43.5.1.1.1.1
+checks:
+  supplies:
+    built_in: brother_supplies

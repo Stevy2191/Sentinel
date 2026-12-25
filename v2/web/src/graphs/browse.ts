@@ -26,7 +26,7 @@ export interface Browse {
 }
 
 /** What people look for on a device, the first first. */
-const HEALTH = ['cpu_pct', 'memory_pct', 'temperature', 'battery_charge', 'battery_minutes', 'ups_load', 'input_voltage', 'output_power', 'storage_pct', 'fan_speed', 'supply_pct', 'pages_printed', 'wifi_clients']
+const HEALTH = ['cpu_pct', 'memory_pct', 'temperature', 'battery_charge', 'battery_minutes', 'ups_load', 'input_voltage', 'output_power', 'storage_pct', 'fan_speed', 'supply_pct', 'page_count', 'wifi_clients']
 /** Said twice, or only a state. */
 const NEVER = new Set(['port.in_used', 'port.out_used', 'part_state'])
 

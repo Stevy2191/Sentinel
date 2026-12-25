@@ -63,7 +63,7 @@ test('a host goes into downtime from its page', async ({ page }) => {
 test('selected problems get a downtime for their services', async ({ page }) => {
   await page.goto('/problems?q=core-sw-02')
   await page.getByRole('checkbox', { name: /on core-sw-02/ }).first().check()
-  await page.getByRole('button', { name: 'More' }).click()
+  await page.getByRole('button', { name: 'More', exact: true }).click()
   await page.getByRole('button', { name: 'Plan downtime…' }).click()
   await expect(page.getByRole('dialog', { name: 'Schedule downtime' }).getByRole('list', { name: 'Chosen' })).toContainText('core-sw-02')
 })
