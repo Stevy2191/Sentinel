@@ -17,7 +17,8 @@ back; deleting the setting brings it back at the next start.
 
 With every sample, `health::report` judges the host (`UP`: it is running)
 and each part's service from the same `Component` the System health page
-shows: `ok` is OK, `slow` WARNING, `down` CRITICAL, `off` UNKNOWN. It calls
+shows: `ok` is OK, `slow` and `failing` WARNING, `down` and `late` CRITICAL,
+`off` UNKNOWN (backups that are turned off: OK). It calls
 `Judge::result` itself instead of going through ingest, so a full queue
 cannot hide that it is full. States confirm over `check.max_attempts`
 samples and open problems like any check.

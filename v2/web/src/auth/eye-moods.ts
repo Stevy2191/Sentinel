@@ -78,6 +78,9 @@ export function wakeEye(eye: HTMLElement): () => void {
 
   // After React has shown or hidden the password, hence the wait.
   const later = (target: EventTarget | null, typed: boolean) => window.setTimeout(() => !stop.signal.aborted && look(target, typed))
+  // It may wake after somebody began to type.
+  const active = document.activeElement
+  later(active, active instanceof HTMLInputElement && active.value !== '')
   document.addEventListener('focusin', (e) => later(e.target, false), on)
   document.addEventListener('focusout', (e) => e.relatedTarget === null && later(null, false), on)
   document.addEventListener('input', (e) => later(e.target, true), on)

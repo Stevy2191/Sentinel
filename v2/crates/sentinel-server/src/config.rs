@@ -54,7 +54,7 @@ const VARS: &[&str] = &[
 ];
 
 /// A setting's first value, taken from its environment variable.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct Seed {
     /// The setting.
     pub def: &'static SettingDef,
@@ -64,6 +64,7 @@ pub struct Seed {
 }
 
 /// A seed's value, kept secret where the setting is.
+#[derive(Clone)]
 pub enum SeedValue {
     /// A plain setting's JSON value.
     Plain(Value),
@@ -81,7 +82,7 @@ impl std::fmt::Debug for SeedValue {
 }
 
 /// The server's startup configuration.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct Config {
     /// `SENTINEL_DATABASE_URL`. Holds a password; never print it.
     pub database_url: SecretString,

@@ -4,6 +4,7 @@ use std::fs::{self, File, OpenOptions};
 use std::path::{Path, PathBuf};
 
 use jiff::Timestamp;
+use jiff::civil::DateTime;
 use jiff::tz::TimeZone;
 
 use crate::BackupError;
@@ -12,6 +13,7 @@ use crate::file::{self, Header, Reason};
 const START: &str = "sentinel-";
 const END: &str = ".backup";
 const PARTIAL: &str = ".partial";
+const UPLOAD: &str = ".upload-";
 /// How many of each kind that nobody scheduled stay (by hand, before an
 /// update).
 pub const KEEP_OTHERS: usize = 5;
@@ -155,6 +157,50 @@ impl Shelf {
         })
     }
 
+    /// Where an upload with this id collects. The id is only letters and
+    /// digits.
+    pub fn upload(&self, id: &str) -> Option<PathBuf> {
+        let ok = (1..=64).contains(&id.len()) && id.bytes().all(|b| b.is_ascii_alphanumeric());
+        ok.then(|| self.dir.join(format!("{UPLOAD}{id}")))
+    }
+
+    /// Starts an upload, readable by nobody else. An earlier one that was
+    /// not finished goes.
+    pub fn start_upload(&self, id: &str) -> Result<(), BackupError> {
+        self.check()?;
+        for f in fs::read_dir(&self.dir)
+            .map_err(BackupError::io("read", &self.dir))?
+            .flatten()
+        {
+            if f.file_name().to_string_lossy().starts_with(UPLOAD) {
+                let _ = fs::remove_file(f.path());
+            }
+        }
+        let path = self.upload(id).ok_or(BackupError::NotABackup)?;
+        private(&path)
+            .map_err(BackupError::io("write", &path))
+            .map(|_| ())
+    }
+
+    /// Gives a complete upload the name of the backup it is. One that is
+    /// here already stays as it is.
+    pub fn finish_upload(&self, id: &str) -> Result<String, BackupError> {
+        let path = self.upload(id).ok_or(BackupError::NotABackup)?;
+        let opened = File::open(&path).map_err(BackupError::io("read", &path))?;
+        let header = match file::peek(opened) {
+            Ok(h) => h,
+            Err(e) => {
+                let _ = fs::remove_file(&path);
+                return Err(e);
+            }
+        };
+        let draft = self.start(header.created_at, header.reason)?;
+        let first = draft.name.clone();
+        fs::rename(&path, &draft.partial).map_err(BackupError::io("write", &draft.partial))?;
+        draft.keep()?;
+        Ok(first)
+    }
+
     /// The path of a backup, if there is one of that name.
     pub fn path(&self, name: &str) -> Option<PathBuf> {
         is_name(name).then(|| self.dir.join(name)).filter(|p| p.is_file())
@@ -178,7 +224,7 @@ impl Shelf {
         }
         out.sort_by(|a, b| {
             let at = |k: &Kept| k.header.as_ref().map(|h| h.created_at);
-            at(b).cmp(&at(a)).then_with(|| b.name.cmp(&a.name))
+            at(b).cmp(&at(a)).then_with(|| nth(&b.name).cmp(&nth(&a.name)))
         });
         Ok(out)
     }
@@ -211,30 +257,60 @@ fn private(path: &Path) -> std::io::Result<File> {
     opts.open(path)
 }
 
+/// Orders names of the same second: the first has no number, the next is `-2`.
+fn nth(name: &str) -> (usize, &str) {
+    (name.len(), name)
+}
+
+/// When and why a backup was made, as its name says.
+pub fn dated(name: &str) -> Option<(i64, Reason)> {
+    let rest = name.strip_prefix(START)?.strip_suffix(END)?;
+    let mut parts = rest.splitn(3, '-');
+    let when = format!("{}{}", parts.next()?, parts.next()?);
+    let when = DateTime::strptime("%Y%m%d%H%M%S", when).ok()?;
+    // After it, the number of one that was made in the same second.
+    let word = parts.next()?.split('-').next()?;
+    let reason = [Reason::Nightly, Reason::Manual, Reason::Update]
+        .into_iter()
+        .find(|r| r.word() == word)?;
+    let at = when
+        .to_zoned_datetime(TimeZone::UTC)
+        .ok()?
+        .timestamp()
+        .as_second();
+    Some((at, reason))
+}
+
 /// Which backups may go. Never one that cannot be read, which somebody should
 /// look at, and never the newest. Pure.
 pub fn surplus(kept: &[Kept], keep: Keep, zone: &TimeZone) -> Vec<String> {
-    let mut all: Vec<(&str, &Header)> = kept
-        .iter()
-        .filter_map(|k| k.header.as_ref().map(|h| (k.name.as_str(), h)))
-        .collect();
-    all.sort_by_key(|(_, h)| std::cmp::Reverse(h.created_at));
-    let mut stay: Vec<&str> = all.first().map(|(n, _)| *n).into_iter().collect();
+    let of = |k: &Kept| {
+        k.header
+            .as_ref()
+            .map(|h| (k.name.clone(), h.created_at, h.reason))
+    };
+    surplus_of(kept.iter().filter_map(of).collect(), keep, zone)
+}
+
+/// The same for names, with when and why each was made.
+pub fn surplus_of(mut all: Vec<(String, i64, Reason)>, keep: Keep, zone: &TimeZone) -> Vec<String> {
+    all.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| nth(&b.0).cmp(&nth(&a.0))));
+    let mut stay: Vec<&str> = all.first().map(|(n, ..)| n.as_str()).into_iter().collect();
     for reason in [Reason::Manual, Reason::Update] {
-        let of_kind = all.iter().filter(|(_, h)| h.reason == reason);
-        stay.extend(of_kind.take(KEEP_OTHERS).map(|(n, _)| *n));
+        let of_kind = all.iter().filter(|(_, _, r)| *r == reason);
+        stay.extend(of_kind.take(KEEP_OTHERS).map(|(n, ..)| n.as_str()));
     }
-    let date = |h: &Header| {
-        Timestamp::from_second(h.created_at)
+    let date = |at: i64| {
+        Timestamp::from_second(at)
             .unwrap_or_default()
             .to_zoned_datetime(zone.clone())
             .date()
     };
-    let nightly: Vec<_> = all.iter().filter(|(_, h)| h.reason == Reason::Nightly).collect();
-    let mut newest_of_each = |limit: usize, period: &dyn Fn(&Header) -> (i16, i8, i8)| {
+    let nightly: Vec<_> = all.iter().filter(|(_, _, r)| *r == Reason::Nightly).collect();
+    let mut newest_of_each = |limit: usize, period: &dyn Fn(i64) -> (i16, i8, i8)| {
         let mut seen = Vec::new();
-        for (name, h) in &nightly {
-            let p = period(h);
+        for (name, at, _) in &nightly {
+            let p = period(*at);
             if seen.last() == Some(&p) {
                 continue;
             }
@@ -245,21 +321,21 @@ pub fn surplus(kept: &[Kept], keep: Keep, zone: &TimeZone) -> Vec<String> {
             stay.push(name);
         }
     };
-    newest_of_each(keep.daily, &|h| {
-        let d = date(h);
+    newest_of_each(keep.daily, &|at| {
+        let d = date(at);
         (d.year(), d.month(), d.day())
     });
-    newest_of_each(keep.weekly, &|h| {
-        let w = date(h).iso_week_date();
+    newest_of_each(keep.weekly, &|at| {
+        let w = date(at).iso_week_date();
         (w.year(), w.week(), 0)
     });
-    newest_of_each(keep.monthly, &|h| {
-        let d = date(h);
+    newest_of_each(keep.monthly, &|at| {
+        let d = date(at);
         (d.year(), d.month(), 0)
     });
     all.iter()
-        .filter(|(n, _)| !stay.contains(n))
-        .map(|(n, _)| (*n).to_owned())
+        .filter(|(n, ..)| !stay.contains(&n.as_str()))
+        .map(|(n, ..)| n.clone())
         .collect()
 }
 
@@ -269,6 +345,47 @@ mod tests {
 
     use super::*;
     use crate::file::{Contents, FORMAT};
+
+    #[test]
+    fn of_two_in_one_second_the_later_is_the_newest() -> Result<(), Box<dyn std::error::Error>> {
+        let dir = tempfile::tempdir()?;
+        let shelf = Shelf::new(dir.path());
+        let mut made = Vec::new();
+        for _ in 0..11 {
+            made.push(shelf.start(NOW, Reason::Manual)?.keep()?);
+        }
+        made.reverse();
+        let listed: Vec<String> = shelf.list()?.into_iter().map(|k| k.name).collect();
+        assert_eq!(listed, made);
+        let all = made.iter().map(|n| (n.clone(), NOW, Reason::Manual)).collect();
+        let keep = Keep {
+            daily: 1,
+            weekly: 0,
+            monthly: 0,
+        };
+        assert_eq!(surplus_of(all, keep, &TimeZone::UTC), made[KEEP_OTHERS..]);
+        Ok(())
+    }
+
+    #[test]
+    fn what_a_name_says() {
+        let at = NOW + 61;
+        for (tail, reason) in [
+            ("nightly", Reason::Nightly),
+            ("manual-2", Reason::Manual),
+            ("update", Reason::Update),
+        ] {
+            let name = format!("sentinel-20261225-080101-{tail}.backup");
+            assert_eq!(dated(&name), Some((at, reason)), "{name}");
+        }
+        for name in [
+            "sentinel-20261225-080101.backup",
+            "sentinel-x-y-nightly.backup",
+            "other",
+        ] {
+            assert_eq!(dated(name), None, "{name}");
+        }
+    }
 
     const DAY: i64 = 86_400;
     /// 2026-12-25 08:00 UTC, a Friday.

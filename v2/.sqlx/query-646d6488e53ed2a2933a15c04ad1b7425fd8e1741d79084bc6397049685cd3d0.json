@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO backup_copies (place, ok_at, files, bytes) VALUES ($1, now(), $2, $3)\n         ON CONFLICT (one) DO UPDATE\n         SET place = excluded.place, ok_at = excluded.ok_at, files = excluded.files,\n             bytes = excluded.bytes, failing_since = NULL, error = NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "646d6488e53ed2a2933a15c04ad1b7425fd8e1741d79084bc6397049685cd3d0"
+}

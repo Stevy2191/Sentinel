@@ -90,6 +90,8 @@ jobs:
           docker cp "$id:/out" "$RUNNER_TEMP/pg"
           docker rm "$id"
           echo "SENTINEL_PG_DIR=$RUNNER_TEMP/pg" >> "$GITHUB_ENV"
+      - name: A share and S3 storage, for the copies of backups
+        run: ./scripts/offsite-servers.sh >> "$GITHUB_ENV"
       - run: cargo test --locked
 
   sqlx:
