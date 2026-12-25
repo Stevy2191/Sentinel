@@ -631,7 +631,7 @@ async fn a_device_says_what_it_is_before_it_is_added() -> Result<()> {
     assert_eq!(r["ok"], true, "{r:#}");
     assert_eq!(r["credential"]["name"], "site");
     assert_eq!(r["tried"][0]["name"], "a-wrong");
-    assert_eq!(r["profile"]["id"], "generic");
+    assert_eq!(r["profile"]["id"], "cisco-ios");
     let facts = &r["facts"];
     assert_eq!(
         (&facts["vendor"], &facts["model"]),

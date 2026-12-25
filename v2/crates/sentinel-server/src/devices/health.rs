@@ -6,7 +6,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::time::{Duration, Instant};
 
-use sentinel_profiles::format::{BuiltIn, Check, Limits, Read, Recommend, State, pattern};
+use sentinel_profiles::format::{BuiltIn, Check, Limits, Read, Recommend, State, cut, pattern};
 use sentinel_profiles::{Oid as ProfileOid, Profile};
 use sentinel_snmp::{Device, Oid, SnmpError, Value};
 use sentinel_state::threshold::{self, Memory};
@@ -23,6 +23,8 @@ const MAX_ROWS: usize = 500;
 
 /// `entPhySensorTable`: type, scale, precision, value, status.
 const SENSORS: [u32; 10] = [1, 3, 6, 1, 2, 1, 99, 1, 1, 1];
+/// `entSensorValueEntry` of Cisco: the same columns, kinds and states.
+const CISCO_SENSORS: [u32; 13] = [1, 3, 6, 1, 4, 1, 9, 9, 91, 1, 1, 1, 1];
 /// `entPhysicalTable`, where they have their names: description, name.
 const ENTITY: [u32; 11] = [1, 3, 6, 1, 2, 1, 47, 1, 1, 1, 1];
 
@@ -434,12 +436,13 @@ impl Health {
         for (id, c, r) in reads().filter(|(.., r)| r.is_table()) {
             self.table(device, id, c, r, out).await?;
         }
-        let sensors = profile
-            .checks
-            .iter()
-            .find(|(_, c)| c.built_in == Some(BuiltIn::Sensors));
-        if let Some((id, c)) = sensors {
-            self.sensors(device, id, c, out).await?;
+        let sensors = profile.checks.iter().find_map(|(id, c)| match c.built_in? {
+            BuiltIn::Sensors => Some((id, c, &SENSORS[..])),
+            BuiltIn::CiscoSensors => Some((id, c, &CISCO_SENSORS[..])),
+            _ => None,
+        });
+        if let Some((id, c, table)) = sensors {
+            self.sensors(device, id, c, table, out).await?;
         }
         Ok(())
     }
@@ -488,16 +491,27 @@ impl Health {
                     continue;
                 }
                 let is = column(device, &only.oid).await?;
+                if let Some(rows) = only.rows {
+                    if is.len() < rows {
+                        counts.clear();
+                    }
+                    continue;
+                }
                 counts.retain(|n| fits(is.get(n)));
             }
             let labels = match &r.label {
                 Some(l) if !counts.is_empty() => column(device, l).await?,
                 _ => Column::new(),
             };
+            let without = r.label_without.as_deref().and_then(|p| cut(p).ok());
             fresh.label = counts
                 .into_iter()
                 .map(|n| {
-                    let label = labels.get(&n).and_then(Value::text).and_then(|t| clean(&t));
+                    let text = labels.get(&n).map(|v| v.text().unwrap_or_else(|| as_text(v)));
+                    let label = text.and_then(|t| match &without {
+                        Some(w) => clean(&w.replace_all(&t, "")),
+                        None => clean(&t),
+                    });
                     (n, label)
                 })
                 .collect();
@@ -548,6 +562,7 @@ impl Health {
         device: &mut Device,
         id: &str,
         c: &Check,
+        table: &[u32],
         out: &mut Vec<Sample>,
     ) -> Result<(), SnmpError> {
         let now = Instant::now();
@@ -556,7 +571,7 @@ impl Health {
         if self.sensors.rows.is_empty() && !due {
             return Ok(());
         }
-        let values = match asked(device, &entry(&SENSORS, 4)).await? {
+        let values = match asked(device, &entry(table, 4)).await? {
             Err(e) if !self.sensors.rows.is_empty() => {
                 self.refused = Some(e);
                 return Ok(());
@@ -569,7 +584,7 @@ impl Health {
                 about.push(if values.is_empty() {
                     Column::new()
                 } else {
-                    column(device, &entry(&SENSORS, c)).await?
+                    column(device, &entry(table, c)).await?
                 });
             }
             let (mut named, mut described) = (Column::new(), Column::new());
@@ -605,7 +620,7 @@ impl Health {
         if self.sensors.known.is_empty() {
             return Ok(());
         }
-        let status = column(device, &entry(&SENSORS, 5)).await?;
+        let status = column(device, &entry(table, 5)).await?;
         let labels = self
             .sensors
             .known

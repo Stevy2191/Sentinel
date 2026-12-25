@@ -484,3 +484,6 @@ Work follows the suggested answer unless the owner says otherwise.
   `fgHaStatsSyncStatus`. A failover shows as another serial number in the
   history of the host; an alert for it is not made yet. A `worst` check speaks for
   a whole table.
+- **C4, Cisco (2026-12-25):** [device-profiles.md](../dev/device-profiles.md#cisco).
+  IOS, IOS XE and NX-OS, with stacks. Tested with made-up devices only. Not read
+  yet: the redundancy of two supervisors (CISCO-RF-MIB) and StackPower.

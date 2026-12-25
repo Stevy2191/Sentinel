@@ -154,6 +154,12 @@ fn mistakes_are_named() {
             with("checks: { a: { name: A, metric: a, snmp: { value: 1.3.6, worst: true } } }"),
             "worst is for the states",
         ),
+        (
+            with(
+                "checks: { a: { name: 'A {label}', metric: a, snmp: { value: 1.3.6, only: [{ oid: 1.3.7, is: ['1'], rows: 2 }] } } }",
+            ),
+            "give one of is",
+        ),
         (with("name: Y"), "name"),
         (format!("about: {}", "x".repeat(70_000)), "larger than 64 KB"),
     ] {
@@ -247,6 +253,22 @@ fn unifi_is_told_by_its_description() {
         ("1.3.6.1.4.1.4413", "Example 24, 3.4.1", "broadcom-switch"),
         ("1.3.6.1.4.1.12356.101.1.2005", "", "fortigate"),
         ("1.3.6.1.4.1.12356.106.1.4486", "", "fortiswitch"),
+        (
+            "1.3.6.1.4.1.9.1.1745",
+            "Cisco IOS Software, IOS-XE Software, Catalyst L3 Switch Software, Version 03.06.08E",
+            "cisco-ios-xe",
+        ),
+        (
+            "1.3.6.1.4.1.9.1.2494",
+            "Cisco IOS Software [Cupertino], Catalyst L3 Switch Software, Version 17.9.4",
+            "cisco-ios-xe",
+        ),
+        (
+            "1.3.6.1.4.1.9.1.1208",
+            "Cisco IOS Software, C2960X Software, Version 15.2(7)E8",
+            "cisco-ios",
+        ),
+        ("1.3.6.1.4.1.9.6.1.83", "24-Port Gigabit Managed Switch", GENERIC),
     ] {
         assert_eq!(
             lib.pick(Some(&oid(object)), text, &[])

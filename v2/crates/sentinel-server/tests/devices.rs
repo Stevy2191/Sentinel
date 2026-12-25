@@ -1822,3 +1822,98 @@ async fn a_fortigate_tells_of_itself_and_its_pair() -> Result<()> {
     }
     Ok(lab.db.drop_db().await?)
 }
+
+/// Cisco: a stack with IOS, one of its switches lost, and a Nexus (C4).
+#[tokio::test]
+async fn cisco_switches_tell_of_themselves() -> Result<()> {
+    use sentinel_simdevice::Value as V;
+    let recording = include_str!("../../sentinel-simdevice/devices/cisco.snmprec");
+    let Some(lab) = Lab::with(recording).await? else {
+        return Ok(());
+    };
+    let set = |oid: &str, v: V| {
+        lab.sim
+            .device
+            .set(&format!("1.3.6.1.4.1.9.9.{oid}"), Cell::Fixed(v))
+    };
+    // The state is part of the name, as on a real one.
+    set("13.1.3.1.2.1", V::from("SW#1, Sensor#1, GREEN "))?;
+    set("13.1.3.1.6.1", V::Integer(1))?;
+    set("13.1.5.1.2.1", V::from("Sw1, PS1 Normal, RPS NotExist"))?;
+    // It is alone, so its stack ports have nobody to talk to.
+    set("500.1.2.1.1.1.1000", V::Integer(1))?;
+    set("500.1.2.1.1.6.1000", V::Integer(4))?;
+    for port in [1, 2] {
+        set(&format!("500.1.2.2.1.1.{port}"), V::Integer(2))?;
+    }
+
+    let snmp = lab.collector();
+    let spec = lab.spec(&[lab.credential("site", "site-ro").await?]);
+    let profile = async || -> Result<Option<String>> {
+        let mut conn = lab.db.store.pool().acquire().await?;
+        let device = sentinel_store::snmp_devices::get(&mut conn, lab.host).await?;
+        Ok(device.and_then(|d| d.profile))
+    };
+    assert!(snmp.collect(&spec, LIMIT).await.ok);
+    assert_eq!(profile().await?.as_deref(), Some("cisco-ios"));
+    let now = said(&lab).await?;
+    for want in [
+        "cpu_pct 1: 23",
+        "memory_pct : 60",
+        "temperature_state SW#1, Sensor#1: Normal",
+        "temperature SW#1, Sensor#1: 31",
+        "temperature Switch 1 - Inlet Temp Sensor: 41.5",
+        "fan_state Switch 1 Fan 1: Works",
+        "fan_state Switch 1 Fan 2: Failed",
+        "power_supply_state Sw1, PS1, RPS: Works",
+    ] {
+        assert!(now.iter().any(|s| s == want), "{want}: {now:#?}");
+    }
+    let has = |all: &[String], start: &str| all.iter().any(|s| s.starts_with(start));
+    assert!(
+        !has(&now, "stack_") && !has(&now, "power_supply_state Switch 1 PS B"),
+        "{now:#?}"
+    );
+    drop(snmp);
+
+    // Warmer, with another switch that has gone since.
+    set("13.1.3.1.2.1", V::from("SW#1, Sensor#1, YELLOW "))?;
+    set("13.1.3.1.6.1", V::Integer(2))?;
+    set("500.1.2.1.1.1.2000", V::Integer(2))?;
+    set("500.1.2.1.1.6.2000", V::Integer(11))?;
+    let snmp = lab.collector();
+    assert!(snmp.collect(&spec, LIMIT).await.ok);
+    let now = said(&lab).await?;
+    for want in [
+        "temperature_state SW#1, Sensor#1: Too warm",
+        "stack_member_state 1: Ready",
+        "stack_member_state 2: Was removed",
+        "stack_cable_state : Gi1/0/1: Down, Gi1/0/2: Down",
+    ] {
+        assert!(now.iter().any(|s| s == want), "{want}: {now:#?}");
+    }
+    drop(snmp);
+
+    let text = "Cisco NX-OS(tm) n9000, Software (n9000-dk9), Version 9.3(5), RELEASE SOFTWARE";
+    lab.sim
+        .device
+        .set("1.3.6.1.2.1.1.1.0", Cell::Fixed(V::from(text)))?;
+    set("109.1.1.1.1.12.1", V::Gauge32(6_000_000))?;
+    set("109.1.1.1.1.13.1", V::Gauge32(18_000_000))?;
+    // An empty place for a power supply, and one that failed.
+    set("117.1.1.2.1.2.1010", V::Integer(1))?;
+    set("117.1.1.2.1.2.1011", V::Integer(8))?;
+    assert!(lab.collector().collect(&spec, LIMIT).await.ok);
+    assert_eq!(profile().await?.as_deref(), Some("cisco-nx-os"));
+    let now = said(&lab).await?;
+    for want in [
+        "memory_pct : 25",
+        "fan_state Switch 1 - FAN-T1: Works",
+        "part_power_state Switch 1 - Power Supply A: On",
+        "part_power_state Switch 1 - 12V Rail: Failed",
+    ] {
+        assert!(now.iter().any(|s| s == want), "{want}: {now:#?}");
+    }
+    assert!(!has(&now, "part_power_state Switch 1 - Inlet"), "{now:#?}");
+    Ok(lab.db.drop_db().await?)
+}

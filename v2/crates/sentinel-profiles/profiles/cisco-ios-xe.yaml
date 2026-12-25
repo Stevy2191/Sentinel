@@ -1,0 +1,30 @@
+format: 1
+id: cisco-ios-xe
+name: Cisco IOS XE
+about: Catalyst 3850, 9300 and others with IOS XE.
+extends: cisco-ios
+match:
+  - object_id: 1.3.6.1.4.1.9
+    description: "IOS-XE"
+  - object_id: 1.3.6.1.4.1.9
+    description: "IOS XE"
+  # Since version 16 with the name of the release: "Cisco IOS Software [Cupertino]".
+  - object_id: 1.3.6.1.4.1.9
+    description: "Cisco IOS Software ["
+facts:
+  os:
+    - text: Cisco IOS XE
+
+checks:
+  # The memory above is that of IOS alone, which is one program here.
+  system_memory:
+    name: "System memory {label}"
+    metric: system_memory_pct
+    unit: "%"
+    recommend: watch
+    snmp:
+      value: 1.3.6.1.4.1.9.9.109.1.1.1.1.12
+      free: 1.3.6.1.4.1.9.9.109.1.1.1.1.13
+    thresholds:
+      high: { warning: 90, critical: 97 }
+      for_minutes: 15
