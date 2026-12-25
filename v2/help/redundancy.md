@@ -70,10 +70,16 @@ These checks are offered when a device has them; you find them under **Watch mor
 on the page of the host. What a check sees first is how it should be. Anything else
 is a **Warning**, "Traffic is on a backup path", and ends when it is back.
 
+Did you change it on purpose, such as a new provider? Open the check or its problem and
+choose **This is how it should be**. The next check writes down what it sees then.
+
 If a group has the port with the default route, the group says it too: "Running on the
 backup, though Fiber is up."
 
 ## Where you find it
+
+The page of a site shows how each group is and what is in use. The page of a problem
+also shows how each part is.
 
 Each group has its own check, on the device of its first primary. It has the
 history, the problems and the alerts, and you can use it in rules and downtimes as

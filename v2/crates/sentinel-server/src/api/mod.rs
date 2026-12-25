@@ -327,6 +327,7 @@ pub struct AppState {
         circuits::remove,
         redundancy::list,
         redundancy::create,
+        redundancy::read,
         redundancy::update,
         redundancy::remove,
         device_profiles::list,

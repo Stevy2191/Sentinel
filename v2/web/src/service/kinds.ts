@@ -173,6 +173,12 @@ const GROUP: KindDef = { kind: 'group', name: 'Redundancy', about: 'Is everythin
 /** Sentinel adds these itself, so nobody edits or deletes them. */
 export const ownKind = (kind: string) => kind === 'date' || kind === 'group'
 
+/** What it usually is, for a check that says which way traffic goes. */
+export const usualOf = (s: { kind: string; params: Record<string, unknown> }) => (s.kind === 'snmp' && typeof s.params.usual === 'string' ? s.params.usual : null)
+
+/** Whether it has numbers to draw. */
+export const isMeasured = (s: { kind: string; params: Record<string, unknown> }) => s.kind !== 'self' && s.kind !== 'group' && usualOf(s) === null
+
 export const kindDef = (kind: string) => (kind === 'self' ? SELF : kind === 'snmp' ? SNMP : kind === 'date' ? DATE : kind === 'group' ? GROUP : KINDS.find((k) => k.kind === kind))
 
 /** Typed values; switches are "true" or "false". Empty takes the default. */

@@ -15,6 +15,7 @@ export interface GroupMember {
 /** What backs each other up. */
 export interface Group {
   id: number
+  site_id: number
   name: string
   state: 'ok' | 'one_down' | 'on_backup' | 'all_down' | 'unknown'
   /** Unix seconds. */
@@ -28,6 +29,16 @@ export interface Group {
 }
 
 export const useGroups = (site: number) => useQuery({ queryKey: ['redundancy', site], queryFn: ({ signal }) => api<Group[]>('GET', `/folders/${site}/redundancy`, undefined, signal), meta: LIVE, refetchInterval: 60_000 })
+
+/** The group that a check of the kind `group` is about. */
+export const useGroup = (id: number) => useQuery({ queryKey: ['redundancy', 'one', id], queryFn: ({ signal }) => api<Group>('GET', `/redundancy/${id}`, undefined, signal), meta: LIVE, refetchInterval: 60_000 })
+
+export const MEMBER_STATES: Record<Group['members'][number]['state'], StateLook> = {
+  up: { icon: '✓', word: 'UP', name: 'Up', tone: 'ok' },
+  down: { icon: '▼', word: 'DOWN', name: 'Down', tone: 'crit' },
+  off: { icon: '–', word: 'OFF', name: 'Turned off on the device', tone: 'muted' },
+  unknown: { icon: '?', word: 'UNKNOWN', name: 'Its device does not answer', tone: 'unkn' },
+}
 
 export const GROUP_STATES: Record<Group['state'], StateLook> = {
   ok: { icon: '✓', word: 'ALL UP', name: 'Everything is up', tone: 'ok' },

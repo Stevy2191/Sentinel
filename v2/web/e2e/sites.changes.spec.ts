@@ -76,8 +76,35 @@ test('lines that back each other up are put in a group', async ({ page }) => {
 
   await row.getByRole('link', { name: 'Link to Annex', exact: true }).click()
   await expect(page.getByRole('heading', { name: 'Link to Annex' })).toBeVisible()
-  await page.goBack()
+  const parts = page.getByRole('list', { name: 'In the group' }).getByRole('listitem')
+  await expect(parts.filter({ hasText: 'Dark fiber' })).toContainText('In use')
+  await expect(parts.filter({ hasText: 'Radio link' })).toContainText('DOWN')
+  await expect(parts.filter({ hasText: 'Radio link' })).not.toContainText('In use')
+  await page.getByRole('link', { name: 'Open the site' }).click()
   await page.getByRole('button', { name: 'Delete group Link to Annex' }).click()
   await page.getByRole('dialog', { name: 'Delete Link to Annex?' }).getByRole('button', { name: 'Delete group' }).click()
   await expect(page.getByText('No groups yet.')).toBeVisible()
+})
+
+test('a backup path can become the usual one', async ({ page }) => {
+  // The demo has no such device, so a check is changed on its way.
+  let sent: { params: Record<string, unknown> } | undefined
+  await page.route(/\/api\/v2\/services\/\d+$/, async (route) => {
+    if (route.request().method() === 'PUT') {
+      sent = route.request().postDataJSON() as typeof sent
+      return route.fulfill({ json: {} })
+    }
+    const r = await route.fetch()
+    const service = (await r.json()) as { params: object; status: object }
+    return route.fulfill({ json: { ...service, params: { part: 'health', metric: 'default_route', instance: '', ...(sent ? {} : { usual: 'wan1' }) }, status: { ...service.status, state: 'WARNING', output: 'WARNING: wan2, usually wan1. Traffic is on a backup path.' } } })
+  })
+  await page.goto('/services?q=SNMP answers')
+  await page.getByRole('table', { name: 'Services' }).getByRole('row').filter({ hasText: 'core-sw-02' }).getByRole('link', { name: 'SNMP answers' }).click()
+  const card = page.getByRole('region', { name: 'How it usually is' })
+  await expect(card).toContainText('wan1')
+  await expect(page.getByRole('heading', { name: 'Graphs' })).toHaveCount(0)
+  await card.getByRole('button', { name: 'This is how it should be' }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Yes, from now on' }).click()
+  await expect(card).toHaveCount(0)
+  expect(sent?.params).toEqual({ part: 'health', metric: 'default_route', instance: '' })
 })

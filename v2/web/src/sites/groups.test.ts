@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest'
 import { groupDraft, groupInput, withMember, type Group } from './groups'
 
-const group: Group = { id: 1, name: 'Internet', state: 'ok', since: 0, members: [{ kind: 'circuit', id: 4, name: 'Fiber', used_for: 'primary', host_id: 3, state: 'up', in_use: true }], one_down: null, on_backup: 'warning', all_down: 'high', cuts_off: 9, service_id: 5 }
+const group: Group = { id: 1, site_id: 2, name: 'Internet', state: 'ok', since: 0, members: [{ kind: 'circuit', id: 4, name: 'Fiber', used_for: 'primary', host_id: 3, state: 'up', in_use: true }], one_down: null, on_backup: 'warning', all_down: 'high', cuts_off: 9, service_id: 5 }
 
 test('a group stays the same through the form', () => {
   expect(groupInput(groupDraft(group))).toEqual({ name: 'Internet', members: [{ kind: 'circuit', id: 4, used_for: 'primary' }], one_down: null, on_backup: 'warning', all_down: 'high', cuts_off: 9 })

@@ -91,6 +91,9 @@ The profiles have checks for which way traffic goes (`usual` and `lost`,
   A provider's changes by itself.
 - Bundles that miss a port and the sync of a FortiGate pair have their own checks
   ([devices.md](devices.md#port-checks)).
+- **In the web app:** `UsualCard` (service and problem page) shows `params.usual` and has
+  the button that saves without it; `GroupCard` shows the parts of a group, from
+  `GET /redundancy/{id}`. `in_use` follows the default route, as the state does.
 
 Not covered: BGP over IPv6, and SD-WAN rules of a firewall, which are in no
 standard table.

@@ -589,6 +589,17 @@ async fn one_line_down_is_a_warning_and_all_are_one_problem_for_the_site() -> Re
         output,
         "Running on the backup, fw-hq-01 wan2, though Fiber is up."
     );
+    let own = format!("/api/v2/redundancy/{id}");
+    let now = c.ok("GET", &own, None).await?;
+    assert_eq!(now["state"], "on_backup");
+    assert_eq!(now["site_id"], p.hq);
+    let used = |v: &Value| -> Vec<Value> {
+        let all = v["members"].as_array().into_iter().flatten();
+        all.filter(|m| m["in_use"] == true)
+            .map(|m| m["name"].clone())
+            .collect()
+    };
+    assert_eq!(used(&now), ["fw-hq-01 wan2"], "and not Fiber, which is up");
     sqlx::query(way).bind("wan1").execute(db.store.pool()).await?;
     w.pass(1).await?;
     assert_eq!(open(&db).await?, [""; 0]);
@@ -597,7 +608,6 @@ async fn one_line_down_is_a_warning_and_all_are_one_problem_for_the_site() -> Re
     let mut other = group;
     other["name"] = json!("Annex");
     other["on_backup"] = Value::Null;
-    let own = format!("/api/v2/redundancy/{id}");
     let r = c.ok("PUT", &own, Some(other)).await?;
     assert_eq!(r["service_id"], check, "the same check");
     w.port("wan1", "down").await?;

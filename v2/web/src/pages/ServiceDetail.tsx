@@ -18,13 +18,15 @@ import { StateChanges } from '../host/StateChanges'
 import { TriggersTab } from '../host/TriggersTab'
 import { DependenciesCard } from '../service/DependenciesCard'
 import { DeleteServiceDialog } from '../service/DeleteServiceDialog'
-import { kindDef, ownKind } from '../service/kinds'
+import { isMeasured, kindDef, ownKind } from '../service/kinds'
 import { LimitsCard } from '../service/LimitsCard'
 import { RunbookCard } from '../service/RunbookCard'
 import { PushUrl } from '../service/PushUrl'
 import { useService, useServiceStatus, type Service } from '../service/service'
 import { ServiceDialog } from '../service/ServiceDialog'
 import { ServiceGraphs } from '../service/ServiceGraphs'
+import { UsualCard } from '../service/UsualCard'
+import { GroupCard } from '../sites/GroupCard'
 import { StateBadge } from '../status/StateBadge'
 import { Time } from '../time/Time'
 import { Button, Card, Modal, Popover, buttonClass, useToast } from '../ui'
@@ -150,7 +152,9 @@ function Detail({ service, host }: { service: Service; host: Host }) {
           <p className="mt-2 text-sm text-muted">{service.push?.last_ping ? <>Last report: <Time at={service.push.last_ping} /></> : 'The job has not reported yet.'}</p>
         )}
       </Card>
-      {!['self', 'group'].includes(service.kind) && <ServiceGraphs service={service} />}
+      {service.kind === 'group' && <GroupCard id={Number(service.params.group)} />}
+      <UsualCard service={service} />
+      {isMeasured(service) && <ServiceGraphs service={service} />}
       <TriggersTab host={service.host_id} services={[service.name]} only={service.name} />
       <div className="grid items-start gap-5 xl:grid-cols-2">
         <div className="grid min-w-0 gap-5">

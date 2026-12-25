@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
-use axum::routing::{get, put};
+use axum::routing::get;
 use axum::{Json, Router};
 use sentinel_store::audit::{self, Change, ChangeAction};
 use sentinel_store::redundancy::{self as store, Group, GroupFields, Member, Thing};
@@ -21,7 +21,7 @@ use super::circuits::site;
 use super::{ApiError, ApiJson, AppState};
 use crate::access::Permission;
 use crate::ingest::Judge;
-use crate::redundancy::{self, member_state};
+use crate::redundancy::{self, member_state, over_backup};
 
 /// Most groups of a site.
 const MAX: i64 = 50;
@@ -33,7 +33,7 @@ const SEVERITIES: [&str; 5] = ["information", "warning", "average", "high", "dis
 pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/folders/{id}/redundancy", get(list).post(create))
-        .route("/redundancy/{id}", put(update).delete(remove))
+        .route("/redundancy/{id}", get(read).put(update).delete(remove))
 }
 
 /// Something in a group: a circuit, a port or a host.
@@ -61,6 +61,8 @@ pub struct GroupMemberView {
 pub struct GroupView {
     /// Id.
     pub id: i64,
+    /// Its site.
+    pub site_id: i64,
     /// Name.
     pub name: String,
     /// `ok` (all up), `one_down`, `on_backup`, `all_down` or `unknown` (the
@@ -131,6 +133,7 @@ fn view(caller: &Caller, g: Group, members: Vec<Member>) -> GroupView {
     // Without a primary that is up, it is a backup that is used.
     let up = |m: &Member| member_state(m) == "up";
     let primary = members.iter().any(|m| up(m) && m.used_for == "primary");
+    let diverted = over_backup(&members).is_some();
     let member = |m: Member| {
         let (kind, id) = thing(m.thing);
         let seen = sees(caller, &m);
@@ -138,7 +141,12 @@ fn view(caller: &Caller, g: Group, members: Vec<Member>) -> GroupView {
             kind: kind.to_owned(),
             id,
             state: member_state(&m).to_owned(),
-            in_use: up(&m) && (m.used_for == "primary") == primary,
+            in_use: up(&m)
+                && if diverted {
+                    m.way_out && m.used_for == "backup"
+                } else {
+                    (m.used_for == "primary") == primary
+                },
             host_id: m.device_id.filter(|_| seen),
             name: (seen || kind == "circuit").then_some(m.name),
             used_for: m.used_for,
@@ -146,6 +154,7 @@ fn view(caller: &Caller, g: Group, members: Vec<Member>) -> GroupView {
     };
     GroupView {
         id: g.id,
+        site_id: g.folder_id,
         name: g.fields.name,
         state: if g.known { g.state } else { "unknown".to_owned() },
         since: g.since,
@@ -403,6 +412,23 @@ async fn locked(conn: &mut PgConnection, caller: &Caller, id: i64) -> Result<(Gr
         .filter(|f| caller.access.scope.sees_folder(*f))
         .ok_or_else(not_found)?;
     one(conn, id).await
+}
+
+/// One group, and how it is.
+#[utoipa::path(get, path = "/api/v2/redundancy/{id}", tag = "folders",
+    params(("id" = i64, Path, description = "Group id")),
+    responses((status = 200, body = GroupView), (status = 404, body = super::ErrorBody)))]
+pub async fn read(
+    State(state): State<AppState>,
+    caller: Caller,
+    Path(id): Path<i64>,
+) -> Result<Json<GroupView>, ApiError> {
+    let mut conn = state.store.pool().acquire().await.map_err(ApiError::internal)?;
+    let (group, members) = one(&mut conn, id).await?;
+    if !caller.access.scope.sees_folder(group.folder_id) {
+        return Err(not_found());
+    }
+    Ok(Json(view(&caller, group, members)))
 }
 
 /// Changes a group; everything is replaced by what is given. When the
