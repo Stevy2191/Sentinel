@@ -170,7 +170,7 @@ function LineShape({ path, look, thin, scale }: { path: string; look: LineLook |
   return (
     <>
       {/* What is under a dashed line does not shine through. */}
-      {dash && <path d={path} fill="none" className="stroke-bg" strokeWidth={wide + 1} strokeLinejoin="round" />}
+      {dash && <path d={path} fill="none" className="stroke-bg" strokeWidth={wide + 2 / Math.min(1, scale)} strokeLinejoin="round" />}
       <path d={path} fill="none" className={STROKE[tone]} strokeWidth={wide} strokeLinejoin="round" strokeDasharray={dash} />
     </>
   )
