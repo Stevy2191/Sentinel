@@ -230,10 +230,11 @@ pub async fn create(
     State(state): State<AppState>,
     user: Caller,
     Path(id): Path<i64>,
-    ApiJson(body): ApiJson<ServiceInput>,
+    ApiJson(mut body): ApiJson<ServiceInput>,
 ) -> Result<(StatusCode, Json<ServiceView>), ApiError> {
     user.require_on_host(&state.store, Permission::InventoryEdit, id)
         .await?;
+    name_to_number(&state, &mut body.params).await?;
     let view = Services::new(state.store.clone(), state.settings.key_ring())
         .create(&user.access.scope, id, &body, &user.actor(), &user.origin())
         .await
@@ -264,6 +265,29 @@ pub async fn read(
     ))
 }
 
+/// A value of a device can be given by its name in a MIB; its number is
+/// kept. A name nobody knows stays, and the settings are refused.
+async fn name_to_number(state: &AppState, params: &mut serde_json::Value) -> Result<(), ApiError> {
+    use crate::devices::single;
+    if params.get("part").and_then(|p| p.as_str()) != Some(single::VALUE) {
+        return Ok(());
+    }
+    let Some(at) = params.get("oid").and_then(|o| o.as_str()) else {
+        return Ok(());
+    };
+    if single::numbers(at).is_some() {
+        return Ok(());
+    }
+    let library = crate::mibs::current(&state.store)
+        .await
+        .map_err(super::mibs::failed)?;
+    if let Some(oid) = super::mibs::number(&library, at) {
+        let oid: Vec<String> = oid.iter().map(ToString::to_string).collect();
+        params["oid"] = serde_json::Value::from(oid.join("."));
+    }
+    Ok(())
+}
+
 /// Renames a service or replaces its settings.
 #[utoipa::path(
     put, path = "/api/v2/services/{id}", tag = "services",
@@ -280,11 +304,12 @@ pub async fn update(
     State(state): State<AppState>,
     user: Caller,
     Path(id): Path<i64>,
-    ApiJson(body): ApiJson<ServiceUpdate>,
+    ApiJson(mut body): ApiJson<ServiceUpdate>,
 ) -> Result<Json<ServiceView>, ApiError> {
     let host = host_of(&state, id).await?;
     user.require_on_host(&state.store, Permission::InventoryEdit, host)
         .await?;
+    name_to_number(&state, &mut body.params).await?;
     let view = Services::new(state.store.clone(), state.settings.key_ring())
         .update(&user.access.scope, id, &body, &user.actor(), &user.origin())
         .await

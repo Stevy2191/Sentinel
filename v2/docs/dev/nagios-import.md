@@ -50,6 +50,14 @@ checks take about 18 seconds in a debug build (`tests/nagios.rs`).
 `nagios_links` keeps which host or service each Nagios name became, those
 that were here before too. The comparison with `nagios.log` (G2) reads it.
 
+## `check_snmp`
+
+It becomes a check of one value (`devices/single.rs`). Names are looked up in the
+MIB library (`World.mibs`), so the check holds only numbers. Nagios' ranges mean
+"outside of", ours "from", hence one more or less for whole numbers without a
+factor. Communities, users and passwords are never read out of the command line.
+Other SNMP plugins stay `Waits::Snmp`: the device's profile covers what they do.
+
 ## Adding a check
 
 When Sentinel learns something new, map its plugins in `named` in

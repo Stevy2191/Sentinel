@@ -76,6 +76,7 @@
     ["data-retention", "reference"],
     ["audit-log", "reference"],
     ["earlier-versions", "how-to"],
+    ["snmp-values", "how-to"],
     ["import-export", "how-to"],
     ["pending-changes", "how-to"],
     ["api", "reference"],

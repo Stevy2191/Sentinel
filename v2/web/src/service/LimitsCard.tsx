@@ -11,7 +11,7 @@ const TIMING = ['check.interval_seconds', 'check.retry_interval_seconds', 'check
 
 /** How the check decides, and where each value comes from. */
 export function LimitsCard({ service }: { service: Service }) {
-  const def = kindDef(service.kind)
+  const def = kindDef(service.kind, service.params)
   const sets = useQuery({
     queryKey: ['host', service.host_id, 'rules', service.id],
     queryFn: ({ signal }) => api<RuleSetExplain[]>('GET', `/hosts/${service.host_id}/rules?service_id=${service.id}`, undefined, signal),

@@ -91,10 +91,18 @@ only what is new is added.
 Limits for warning and critical come along where the check has the same
 ones. When something differs, the check says so in the list.
 
+`check_snmp` becomes [a single SNMP value](snmp-values.md). Its community or
+user is not taken over: give the host, or its folder, an SNMP
+[credential](credentials.md). A check that names its value, such as
+`upsBatteryStatus.0`, needs that MIB file in Sentinel first. Nagios warns
+*above* a limit and Sentinel *from* it, so `-w 70` becomes 71. Checks that
+read several values at once are left out; add one for each.
+
 ## What waits
 
-- **Checks over SNMP**, such as `check_snmp` and switch ports, come with
-  network device monitoring in a later version.
+- **Other checks over SNMP**, such as those of switch ports, printers and
+  UPSes: Sentinel finds these by itself. Give the host an SNMP credential
+  and see [Add a network device](add-a-device.md).
 - **Checks inside a server**, such as `check_nrpe`, NSClient, disk and
   processor load, and your own plugins, come with the server agent in a
   later version.

@@ -22,6 +22,7 @@ pub mod ports;
 pub mod printer;
 pub mod profiles;
 pub mod roles;
+pub mod single;
 pub mod tables;
 pub mod traffic;
 pub mod uptime;
@@ -118,6 +119,7 @@ pub fn check_params(params: &Value) -> Result<(), ParamErrors> {
     let text = |key: &str| params.get(key).and_then(Value::as_str);
     let known = match part(params) {
         ANSWERS | RESTART => has(1),
+        single::VALUE => return single::Settings::parse(params).map(drop),
         HEALTH => {
             let is_metric = |m: &str| {
                 (1..=100).contains(&m.len())
@@ -280,6 +282,8 @@ struct Shared {
     ports: Mutex<HashMap<i64, Arc<tokio::sync::Mutex<Ports>>>>,
     health: Mutex<HashMap<i64, Arc<tokio::sync::Mutex<Health>>>>,
     extras: Mutex<HashMap<i64, Arc<tokio::sync::Mutex<Extras>>>>,
+    /// For values someone chose.
+    counters: Mutex<HashMap<i64, single::Counters>>,
     /// What is remembered of the checks of a host.
     checks: Mutex<HashMap<i64, Remembered>>,
     /// Checks that got another name, by the one they had, until the
@@ -345,6 +349,7 @@ impl SnmpCollector {
             ports: Mutex::default(),
             health: Mutex::default(),
             extras: Mutex::default(),
+            counters: Mutex::default(),
             checks: Mutex::default(),
             renamed: Mutex::default(),
             offered: Mutex::default(),
@@ -424,6 +429,7 @@ impl Shared {
         let mut readings: Vec<Reading> = Vec::new();
         let mut samples: Samples = Ok(Vec::new());
         let mut ports = Ok(HashMap::new());
+        let mut single = Ok(HashMap::new());
         let opened = match opened {
             Ok((_, mut reading, hello)) => {
                 self.uptime(spec.host_id, &hello, at).await;
@@ -447,6 +453,7 @@ impl Shared {
                     .extend(all.iter().filter_map(|s| {
                         s.reading(watched.contains(&(s.metric.clone(), s.instance.clone())))
                     }));
+                single = self.single(spec.host_id, &device, &mut reading).await;
                 ports = match self.ports(spec.host_id, &device, &mut reading, &hello, at).await {
                     Ok(polled) => {
                         readings.extend(polled.readings);
@@ -486,6 +493,7 @@ impl Shared {
             let read = Read {
                 samples: &samples,
                 ports: &ports,
+                single: &single,
                 up: up.as_ref(),
                 lost: &self.lost(spec.host_id),
             };
@@ -691,6 +699,27 @@ impl Shared {
         let health = lock(&self.health).entry(host).or_default().clone();
         let mut health = health.lock().await;
         health.read(device, profile).await
+    }
+
+    /// Reads the values that someone chose.
+    async fn single(
+        &self,
+        host: i64,
+        spec: &DeviceSpec,
+        device: &mut Device,
+    ) -> Result<HashMap<String, single::Got>, Why> {
+        let checks: Vec<(String, single::Settings)> = spec
+            .checks
+            .iter()
+            .filter(|c| part(&c.params) == single::VALUE)
+            .filter_map(|c| Some((c.name.clone(), single::Settings::parse(&c.params).ok()?)))
+            .collect();
+        let mut counters = lock(&self.counters).remove(&host).unwrap_or_default();
+        let got = single::read(device, &checks, &mut counters).await;
+        if !counters.is_empty() {
+            lock(&self.counters).insert(host, counters);
+        }
+        got.map_err(|e| e.to_string())
     }
 
     /// Reads the ports.
@@ -1064,6 +1093,7 @@ struct Read<'a> {
     samples: &'a Samples,
     /// Those that a check looks at, by id.
     ports: &'a Result<HashMap<i64, Option<port_check::PortNow>>, Why>,
+    single: &'a Result<HashMap<String, single::Got>, Why>,
     up: Option<&'a Uptime>,
     /// What it means when something is not listed any more, by metric.
     lost: &'a HashMap<String, ServiceState>,
@@ -1123,6 +1153,7 @@ fn judge(
         // `None` when this poll cannot say.
         let mut there = Some(true);
         let mut lost = None;
+        let mut values = Vec::new();
         let unknown = |text: &str| (ServiceState::Unknown, text.to_owned());
         let (state, output) = match (&got, wants(&c.params)) {
             (Err(_), _) => {
@@ -1148,6 +1179,20 @@ fn judge(
                     (ServiceState::Unknown, format!("It could not be read: {why}"))
                 }
             },
+            (Ok(_), None) if part(&c.params) == single::VALUE => {
+                match (read.single, single::Settings::parse(&c.params)) {
+                    (Ok(all), Ok(s)) => {
+                        let mem = levels.entry(c.name.clone()).or_default();
+                        let Some((state, output, kept)) = single::judge(&s, all.get(&c.name), at, mem) else {
+                            continue;
+                        };
+                        values = kept;
+                        (state, output)
+                    }
+                    (Err(why), _) => (ServiceState::Unknown, format!("It could not be read: {why}")),
+                    (_, Err(_)) => unknown("Its settings are not right. Edit the service."),
+                }
+            }
             (Ok(_), None) => unknown("This version of Sentinel does not know what to read for this check."),
             (Ok(_), Some(want)) => {
                 let (Ok(all) | Err((all, _))) = samples;
@@ -1204,7 +1249,7 @@ fn judge(
             service: c.name.clone(),
             verdict,
             output,
-            values: Vec::new(),
+            values,
         });
     }
     if !gone.is_empty() {
@@ -1269,6 +1314,7 @@ mod tests {
             &Read {
                 samples: &Ok(Vec::new()),
                 ports: &Ok(HashMap::new()),
+                single: &Ok(HashMap::new()),
                 up: None,
                 lost: &HashMap::new(),
             },
