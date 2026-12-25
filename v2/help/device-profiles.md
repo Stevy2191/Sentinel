@@ -68,7 +68,8 @@ checks:
 | `states` | For a number that is a word: `{ 1: ok, 2: warning, 3: critical }` |
 | `thresholds` | `high` or `low`, each with `warning` and `critical` |
 
-The numbers are in the MIB files of the maker. The profiles that came with
+The numbers are in the MIB files of the maker. With such a file you do not have to
+write this by hand: [Custom SNMP checks](custom-snmp-checks.md) makes the profile. The profiles that came with
 Sentinel are good examples: open one and choose **Export**.
 
 ## Share one

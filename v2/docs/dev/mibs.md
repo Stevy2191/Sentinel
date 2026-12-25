@@ -92,3 +92,18 @@ model, with thresholds, rules and graphs.
 - *Units*: `0.1 Volt DC` becomes V with a scale of 0.1.
 - *Rows* are named by the column of the same table whose name has `name`, `descr` or
   `label` in it.
+
+## The pages
+
+`web/src/pages/SnmpChecks.tsx` and `SnmpTree.tsx`, with `web/src/snmp/`.
+
+- **A host, not a model, is asked.** Which hosts are of the same model is known from the
+  preview of the profile, and shown before anything is saved.
+- **Starting** (`StartDialog`) saves the profile, then goes host by host: `/device-profiles/test`
+  says what the device has, and `POST /hosts/{id}/services` adds what is not there yet. A
+  host that fails does not stop the others. A check is found again by the number it
+  reads (`metricsOf`), as the server picks the metric.
+- **A word without a meaning** has to be answered before anything starts.
+- **`usual`** (warn when it changes) works next to `states`, on words that are fine.
+  The sentence about a backup path is only for the metrics in `PATHS` (`devices/health.rs`).
+- What traps do waits for the event rules (phase 7); they are only listed.
