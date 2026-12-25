@@ -64,6 +64,7 @@ over the variable.)
 | `SENTINEL_CHANGES_REVIEW_ALL` | `changes.review_all` | `true` keeps [every change of the configuration](pending-changes.md) until somebody activates it (default `false`) |
 | `SENTINEL_ALERTS_STORM_MESSAGES` | `alerts.storm_messages` | After this many messages to one address in 10 minutes, one every 5 minutes (default 20) |
 | `SENTINEL_ALERTS_ACK_LINK_HOURS` | `alerts.ack_link_hours` | How long the Acknowledge button in a message works (default 24 hours, 0 = no button). See [Alerts](alerts.md#acknowledge-from-the-message) |
+| `SENTINEL_TOOLS_TARGETS` | `tools.targets` | What port and certificate checks may ask besides hosts in Sentinel, e.g. `10.20.0.0/16, *.example.org` (default: nothing). See [Network tools](network-tools.md#what-tools-may-ask) |
 | `SENTINEL_RETENTION_STATE_HISTORY_DAYS` | `retention.state_history_days` | Days to keep the state changes of hosts and services (default 365) |
 | `SENTINEL_HOSTS_RETIRED_AFTER_DAYS` | `hosts.retired_after_days` | Days a host is down until Sentinel asks whether to remove it (default 30). See [Retired hosts](retired-hosts.md) |
 | `SENTINEL_BACKUP_NIGHTLY` | `backup.nightly` | A backup every night (default `true`). See [Backups](backups.md) |

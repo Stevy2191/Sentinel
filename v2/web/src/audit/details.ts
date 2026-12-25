@@ -325,7 +325,11 @@ export function notes(e: AuditEntry): string[] {
       return [...(d.to ? [`To ${String(d.to)}`] : []), ...(d.error ? [String(d.error)] : [])]
     case 'tools.ping':
     case 'tools.traceroute':
-      return d.to ? [`To ${String(d.to)}`] : []
+    case 'tools.mtr':
+    case 'tools.dns':
+    case 'tools.ports':
+    case 'tools.certificate':
+      return [...(d.to ? [`To ${String(d.to)}`] : []), ...(d.why ? [String(d.why)] : [])]
     case 'problem.acknowledge':
     case 'problem.unacknowledge':
     case 'problem.comment':

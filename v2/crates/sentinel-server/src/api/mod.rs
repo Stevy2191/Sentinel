@@ -35,6 +35,7 @@ pub mod maps;
 pub mod mibs;
 pub mod microsoft;
 pub mod nagios;
+pub mod net_tools;
 pub mod offers;
 pub mod on_call;
 pub mod overview;
@@ -111,6 +112,8 @@ pub struct AppState {
     pub live: crate::live::Live,
     /// Asks network devices.
     pub snmp: sentinel_snmp::Snmp,
+    /// The network tools that run.
+    pub tools: crate::tools::Tools,
 }
 
 /// The OpenAPI document. Add every new handler to `paths(...)`.
@@ -194,6 +197,11 @@ pub struct AppState {
         tools::ping,
         tools::traceroute,
         snmp_tool::ask,
+        net_tools::start,
+        net_tools::list,
+        net_tools::read,
+        net_tools::stop,
+        net_tools::makers,
         status::hosts,
         status::services,
         status::hosts_csv,
@@ -690,6 +698,20 @@ pub struct AppState {
         find::FoundDetails,
         find::WasThere,
         find::WayStep,
+        net_tools::ToolAsk,
+        net_tools::ToolRun,
+        net_tools::ToolRunDetails,
+        net_tools::ToolRuns,
+        net_tools::ToolStarted,
+        net_tools::MacMaker,
+        crate::tools::job::Tool,
+        crate::tools::job::With,
+        crate::tools::job::Options,
+        crate::tools::found::Found,
+        crate::tools::found::PingAnswer,
+        crate::tools::found::PathStep,
+        crate::tools::found::PortFound,
+        crate::tools::found::CertificateFound,
         connected::Station,
         connected::StationAddress,
         ports::Bundle,
@@ -892,6 +914,7 @@ pub struct AppState {
         (name = "alerts", description = "Who is told of a problem, how, and every message sent"),
         (name = "ticketing", description = "Tickets at the service desk"),
         (name = "devices", description = "What a device is, read over SNMP"),
+        (name = "tools", description = "Ping, path, DNS, port and certificate checks from the server, and what was run"),
         (name = "credentials", description = "Sign-ins for devices, and where they may be used"),
         (name = "webhooks", description = "Problems and changes sent to other systems"),
         (name = "time-periods", description = "Named hours, such as business hours"),
@@ -958,6 +981,7 @@ pub fn routes() -> Router<AppState> {
         .nest("/time-periods", time_periods::routes())
         .nest("/user-groups", user_groups::routes())
         .nest("/snmp-checks", snmp_checks::routes())
+        .nest("/tools", net_tools::routes())
         .nest("/mibs", mibs::routes())
         .nest("/device-profiles", device_profiles::routes())
         .nest("/front-panels", front_panels::routes())

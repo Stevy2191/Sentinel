@@ -31,7 +31,7 @@ A role is a list of **grants**. Each grant gives some permissions either
 | --- | --- | --- |
 | **Edit inventory** | Add and change hosts, their settings, tags and labels; everywhere: also folders, sites and host groups | yes |
 | **Work on problems** | Acknowledge, comment, schedule downtime and check now | yes |
-| **Use tools** | Tools such as ping and traceroute | yes |
+| **Use tools** | [Network tools](network-tools.md) such as ping, traceroute and port checks | yes |
 | **Change network devices** | Run commands on and push configuration to switches, routers and firewalls | yes |
 | **Act on servers** | Run actions and scripts on servers | yes |
 | **Manage users** | Invite people and set their roles and site scopes; edit roles | everywhere only |

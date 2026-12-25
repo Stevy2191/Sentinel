@@ -48,6 +48,12 @@ that someone notices when this server goes down. See
 See [How long data is kept](data-retention.md) for what each kind is and
 how much disk it takes. **A shorter time deletes the older data for good.**
 
+## Network tools
+
+What port and certificate checks may ask besides hosts in Sentinel. Only an
+Administrator can change it. See
+[Network tools](network-tools.md#what-tools-may-ask).
+
 ## Time periods
 
 Named hours that alerts use, such as Business hours. See

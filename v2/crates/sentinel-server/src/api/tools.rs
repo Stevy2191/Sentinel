@@ -1,30 +1,22 @@
 //! `/api/v2/hosts/{id}/tools/*`: ping and traceroute from the Sentinel
-//! server to a host. They need `tools.use` on the host, only ever go to
-//! the address or DNS name stored on it (never to one from the request),
-//! run a few at a time and are written to the audit log. Developer notes:
-//! `v2/docs/dev/host-pages.md`.
-
-use std::net::IpAddr;
-use std::time::Duration;
+//! server to a host, for the buttons on its page. They need `tools.use` on
+//! the host, only ever go to the address or DNS name stored on it (never to
+//! one from the request), and are runs like all others (`net_tools`).
+//! Developer notes: `v2/docs/dev/network-tools.md`.
 
 use axum::extract::{Path, State};
 use axum::routing::post;
 use axum::{Json, Router};
-use sentinel_probes::icmp::{PingOptions, Pinger};
-use sentinel_probes::trace::{TraceOptions, trace};
-use sentinel_store::audit::{AuditEvent, Outcome};
 use serde::Serialize;
-use serde_json::json;
-use tokio::sync::{Semaphore, SemaphorePermit};
 use utoipa::ToSchema;
 
 use super::auth::Caller;
+use super::net_tools::{ToolAsk, begin};
 use super::{ApiError, AppState};
 use crate::access::Permission;
 use crate::hosts::Hosts;
-
-/// Tools running at once, for everyone together.
-static SLOTS: Semaphore = Semaphore::const_new(4);
+use crate::tools::found::Found;
+use crate::tools::job::{Options, Tool};
 
 /// Routes nested under `/api/v2/hosts`.
 pub fn host_routes() -> Router<AppState> {
@@ -74,14 +66,14 @@ pub struct TracerouteReply {
     pub hops: Vec<HopView>,
 }
 
-/// Checks the permission, finds the host's address, takes a slot and writes
-/// the audit entry.
-async fn start(
+/// Runs a tool on the host's own address or DNS name and waits for its end.
+async fn run(
     state: &AppState,
     caller: &Caller,
     id: i64,
-    action: &str,
-) -> Result<(IpAddr, SemaphorePermit<'static>), ApiError> {
+    tool: Tool,
+    options: Options,
+) -> Result<(String, Found), ApiError> {
     caller
         .require_on_host(&state.store, Permission::ToolsUse, id)
         .await?;
@@ -93,27 +85,22 @@ async fn start(
         .address
         .or(host.dns_name)
         .ok_or_else(|| ApiError::Conflict("The host has no address or DNS name.".to_owned()))?;
-    let slot = SLOTS.try_acquire().map_err(|_| {
-        ApiError::Unavailable("Other tools are still running. Try again in a few seconds.".to_owned())
+    let ask = ToolAsk {
+        tool,
+        target: target.clone(),
+        options,
+    };
+    let (_, end) = begin(state, caller, &ask).await.map_err(|e| match e {
+        ApiError::Validation(why) => ApiError::Conflict(why.into_values().next().unwrap_or_default()),
+        e => e,
     })?;
-    state
-        .store
-        .audit(
-            &caller.actor(),
-            &caller.origin(),
-            &AuditEvent {
-                action,
-                outcome: Outcome::Success,
-                target: Some(("host", &id.to_string())),
-                detail: json!({ "to": target }),
-            },
-        )
+    let end = end
         .await
-        .map_err(ApiError::internal)?;
-    let address = sentinel_probes::resolve(&target, Duration::from_secs(5))
-        .await
-        .map_err(|e| ApiError::Conflict(format!("{e}.")))?;
-    Ok((address, slot))
+        .map_err(|_| ApiError::Unavailable("Sentinel is stopping.".to_owned()))?;
+    match end.error {
+        Some(e) => Err(ApiError::Unavailable(e)),
+        None => Ok((target, end.found)),
+    }
 }
 
 /// Pings the host from the Sentinel server.
@@ -133,19 +120,25 @@ pub async fn ping(
     caller: Caller,
     Path(id): Path<i64>,
 ) -> Result<Json<PingReply>, ApiError> {
-    let (address, _slot) = start(&state, &caller, id, "tools.ping").await?;
-    let r = Pinger::new()
-        .ping(address, PingOptions::default())
-        .await
-        .map_err(|e| ApiError::Unavailable(e.to_string()))?;
+    let options = Options {
+        count: Some(5),
+        every_ms: Some(200),
+        ..Options::default()
+    };
+    let (address, found) = run(&state, &caller, id, Tool::Ping, options).await?;
+    let Found::Ping { answers, .. } = found else {
+        return Err(ApiError::internal("a ping found something else"));
+    };
+    let times: Vec<f64> = answers.iter().filter_map(|a| a.ms).collect();
+    let (sent, received) = (answers.len(), times.len());
     Ok(Json(PingReply {
-        address: address.to_string(),
-        sent: r.sent,
-        received: r.received,
-        loss_pct: r.loss_pct(),
-        min_ms: r.min(),
-        avg_ms: r.avg(),
-        max_ms: r.max(),
+        address,
+        sent: u8::try_from(sent).unwrap_or(u8::MAX),
+        received: u8::try_from(received).unwrap_or(u8::MAX),
+        loss_pct: (sent - received) as f64 * 100.0 / sent.max(1) as f64,
+        min_ms: times.iter().copied().reduce(f64::min),
+        avg_ms: (received > 0).then(|| times.iter().sum::<f64>() / received as f64),
+        max_ms: times.iter().copied().reduce(f64::max),
     }))
 }
 
@@ -166,20 +159,19 @@ pub async fn traceroute(
     caller: Caller,
     Path(id): Path<i64>,
 ) -> Result<Json<TracerouteReply>, ApiError> {
-    let (address, _slot) = start(&state, &caller, id, "tools.traceroute").await?;
-    let r = trace(address, TraceOptions::default())
-        .await
-        .map_err(|e| ApiError::Unavailable(format!("The trace could not be sent: {e}.")))?;
+    let (address, found) = run(&state, &caller, id, Tool::Traceroute, Options::default()).await?;
+    let Found::Path { reached, steps, .. } = found else {
+        return Err(ApiError::internal("a traceroute found something else"));
+    };
     Ok(Json(TracerouteReply {
-        address: address.to_string(),
-        reached: r.reached,
-        hops: r
-            .hops
+        address,
+        reached,
+        hops: steps
             .into_iter()
-            .map(|h| HopView {
-                number: h.number,
-                address: h.address.map(|a| a.to_string()),
-                times_ms: h.times_ms,
+            .map(|s| HopView {
+                number: s.number,
+                address: s.addresses.into_iter().next(),
+                times_ms: s.times_ms.into_iter().flatten().collect(),
             })
             .collect(),
     }))

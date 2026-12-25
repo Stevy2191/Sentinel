@@ -75,6 +75,7 @@ pub mod telling;
 pub mod testing;
 pub mod tickets;
 pub mod time_periods;
+pub mod tool_runs;
 pub mod triggers;
 pub mod user_groups;
 pub mod users;

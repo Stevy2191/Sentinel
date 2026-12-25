@@ -201,6 +201,7 @@ async fn main() -> anyhow::Result<()> {
     let watched = store.clone();
     let live = sentinel_server::live::Live::default();
     live.listen(&store);
+    sentinel_store::tool_runs::interrupted(&mut *store.pool().acquire().await?).await?;
     let state = AppState {
         accounts,
         store,
@@ -211,6 +212,7 @@ async fn main() -> anyhow::Result<()> {
         push,
         live: live.clone(),
         snmp,
+        tools: sentinel_server::tools::Tools::default(),
     };
 
     // Loopback by default; a reverse proxy or an explicit address exposes it.
