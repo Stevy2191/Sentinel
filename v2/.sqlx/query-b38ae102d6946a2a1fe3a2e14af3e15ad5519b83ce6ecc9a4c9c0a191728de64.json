@@ -1,0 +1,47 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT s.host_id, s.interface_id,\n                  (SELECT count(DISTINCT o.mac) FROM mac_stays o WHERE o.interface_id = s.interface_id AND o.until IS NULL)\n                    AS \"stations!\"\n           FROM mac_stays s JOIN interfaces i ON i.id = s.interface_id AND i.kind <> 'virtual'\n           WHERE s.until IS NULL AND s.mac IN (SELECT mac FROM arp_stays WHERE host(address) = $1 AND until IS NULL)\n           GROUP BY s.host_id, s.interface_id ORDER BY 3, 1 LIMIT 2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "host_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "mac_stays",
+            "name": "host_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "interface_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "mac_stays",
+            "name": "interface_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "stations!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      null
+    ]
+  },
+  "hash": "b38ae102d6946a2a1fe3a2e14af3e15ad5519b83ce6ecc9a4c9c0a191728de64"
+}

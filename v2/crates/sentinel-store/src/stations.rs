@@ -249,6 +249,11 @@ pub async fn sync_arp(
 /// Removes what nobody has seen for 30 days.
 pub async fn purge(conn: &mut PgConnection) -> Result<u64, StoreError> {
     let mut gone = 0;
+    // Addresses that nobody has any more are not asked for again.
+    gone += sqlx::query!("DELETE FROM station_names WHERE asked_at < now() - INTERVAL '30 days'")
+        .execute(&mut *conn)
+        .await?
+        .rows_affected();
     gone += sqlx::query!("DELETE FROM mac_stays WHERE until < now() - INTERVAL '30 days'")
         .execute(&mut *conn)
         .await?

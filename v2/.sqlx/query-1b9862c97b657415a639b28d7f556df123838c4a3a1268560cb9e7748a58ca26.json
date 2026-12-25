@@ -1,0 +1,21 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT host(h.address) AS \"a!\" FROM hosts h JOIN snmp_devices d ON d.host_id = h.id\n           WHERE h.address IS NOT NULL AND h.state = 'enabled' ORDER BY d.answered_at DESC NULLS LAST LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "a!",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "1b9862c97b657415a639b28d7f556df123838c4a3a1268560cb9e7748a58ca26"
+}

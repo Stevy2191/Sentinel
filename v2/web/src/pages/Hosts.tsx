@@ -5,6 +5,7 @@ import { api } from '../api/client'
 import { PageHeader } from '../app/PageHeader'
 import { can, useMe } from '../auth/session'
 import { EmptyState } from '../feedback/EmptyState'
+import { useFoundParents } from '../host/found-parents'
 import { useRetired } from '../host/retired'
 import { BulkEditDialog } from '../inventory/BulkEditDialog'
 import { useHiddenColumns } from '../list/columns'
@@ -110,6 +111,7 @@ export function Hosts() {
   const toast = useToast()
   const mayEdit = can(useMe(), 'inventory.edit')
   const retired = useRetired(mayEdit).data
+  const unsure = useFoundParents(mayEdit).data?.items.length ?? 0
   const [selected, setSelected] = useState<ReadonlySet<number>>(new Set())
   const [editing, setEditing] = useState(false)
   // By site unless they say otherwise; the site with the worst host is first.
@@ -164,6 +166,14 @@ export function Hosts() {
           {retired.items.length === 1 ? '1 host has' : `${retired.items.length.toLocaleString('en-US')} hosts have`} been down for {retired.days} days or longer.{' '}
           <Link to="/hosts/retired" className="text-brand hover:underline">
             Still in use?
+          </Link>
+        </p>
+      )}
+      {unsure > 0 && (
+        <p className="text-sm">
+          Sentinel found what {unsure === 1 ? '1 host is' : `${unsure.toLocaleString('en-US')} hosts are`} reached through, and is not certain.{' '}
+          <Link to="/hosts/reached-through" className="text-brand hover:underline">
+            Check
           </Link>
         </p>
       )}

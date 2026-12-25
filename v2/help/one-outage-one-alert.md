@@ -21,6 +21,9 @@ the router there.
   host that then does not answer is down itself.
 - A parent that is paused, disabled or has no check of its own is left out.
 
+Sentinel fills many of these in by itself: see
+[Parents found for you](parents-found-for-you.md).
+
 To set this, open the host and press **Change** in **Place in the network**:
 beside **Reached through** for its parents, or beside **Behind it** for
 everything that hangs on this host, which is quicker for a switch.

@@ -10,6 +10,7 @@ pub mod domain;
 pub mod http;
 pub mod icmp;
 pub mod names;
+pub mod netbios;
 pub mod tcp;
 pub mod trace;
 
