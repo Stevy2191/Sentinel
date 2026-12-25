@@ -1,0 +1,84 @@
+# Discovery
+
+Sentinel can look through your subnets and find the devices in them. What it
+finds waits in an inbox. **Nothing is monitored until you add it**, and a scan
+looks only at the ranges you give it.
+
+**Configure > Discovery** has four tabs.
+
+| Tab | What it shows |
+| --- | --- |
+| Inbox | Devices that a scan found and that are not hosts yet |
+| Scans | Where Sentinel looks, when, and how the last run went |
+| Service changes | Hosts whose device has a new part or sensor, or lost one |
+| Ignored | Devices you do not want to hear about again |
+
+## Start a scan
+
+1. Choose **Scan subnets**.
+2. Type the **subnets and ranges**, such as `10.20.50.0/24` or
+   `10.20.51.10-10.20.51.200`. Under **Except**, type what to leave alone. One
+   scan can have up to 65,536 addresses.
+3. Check the **credentials to try**. Without one, devices are not asked over
+   SNMP, and Sentinel can say much less about them.
+4. Choose a **detection policy**: what to look for (see below).
+5. Choose **Save and start**, or set **Run** to every day, every week or every
+   few hours.
+
+Scan only networks that are yours. For addresses of the internet, Sentinel
+asks you to confirm that. A firewall or an intrusion detection system may
+report a scan, so tell whoever looks after it.
+
+You can stop a scan at any time. After a restart of Sentinel it goes on where it
+was.
+
+### What happens to your credentials
+
+A credential is sent only to addresses that answer, only if you checked it for
+the scan, and only where the [credential](credentials.md) may be used. SNMP
+version 3 is tried first, because it does not send its passwords. Versions 1 and
+2c send their community in readable form, so check those only for ranges where
+you trust every device.
+
+### From neighbor to neighbor
+
+Under **Advanced**, **How** has a second way to look: Sentinel starts with what
+your devices know about their neighbors (LLDP, CDP and ARP) and goes on from
+there. It is much faster in a large range, but it misses devices that nobody
+has talked to lately. It too stays within the ranges.
+
+## Add what was found
+
+Each device in the inbox shows its address, its name, what it says it is, and
+what Sentinel will monitor.
+
+- Check one or more and choose **Add hosts**. Each gets the checks that are
+  shown.
+- **Review** opens one device. You can change its name, type, folder and
+  checks before you add it.
+- **Ignore** takes devices out of the inbox, with a reason if you like. Later
+  scans do not propose them again. To undo it, open **Ignored** and choose
+  **Do not ignore**.
+
+A device goes into the site whose networks have its address (see
+[Folders and sites](folders-and-sites.md)). If there is none, it goes into the
+folder that is set for the scan.
+
+A device with many addresses, such as a router, is listed once.
+
+## Detection policies
+
+A policy says which services a scan looks for, and which of those get a check.
+Three come with Sentinel: **Office**, **Servers** and **Network devices**.
+Choose **Detection policies** to change them or to make your own. A policy that
+a scan uses cannot be deleted.
+
+## Who can use it
+
+You need the **Edit hosts** permission. People who are limited to some sites see the
+devices that would go there. Scans and policies need the permission for all
+sites.
+
+You already have a list of your devices? See
+[Add several hosts](add-several.md). For scripts: `/api/v2/discovery`, see
+[the API](api.md).
