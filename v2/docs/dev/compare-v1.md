@@ -41,16 +41,17 @@ public issue.
   out. Model and serial number, where Sentinel 1 knows them.
 - **Ports** by `ifIndex`: speed, description, up or down right now, and ports only one
   of them has.
-- **Values** as averages by the hour: traffic, errors and discards of
-  both directions together (by the minute there, by the second here), the UPS values, CPU, memory and temperatures. The table `SAME` says which is which and how near is
-  near enough. Two hours agree within a tenth, or within that value's fixed amount; a
-  value agrees when at most a tenth of its hours do not, since one burst can fall
-  between two polls. It takes three hours in both.
+- **Values** as averages by the hour: traffic, errors and discards of both directions
+  together (by the minute there, by the second here), the UPS values, CPU, memory and
+  temperatures. The table `SAME` says which is which and how near is near enough. Two
+  hours agree within a tenth, or within that value's fixed amount; a value agrees when
+  at most a tenth of its hours do not, since one burst can fall between two polls. It
+  takes three hours in both.
 
-Not compared: how busy a port is, which is its traffic by its speed; battery status, which is a word here; fans and power supplies, which
-are checks here and no graph. Those are looked at by hand. Values without a twin are
-listed under "Not compared" with their number, such as those of a port or sensor that
-only Sentinel 1 has.
+Not compared: how busy a port is, which is its traffic by its speed; battery status,
+which is a word here; fans and power supplies, which are checks here and no graph.
+Those are looked at by hand. Values without a twin are listed under "Not compared" with
+their number, such as those of a port or sensor that only Sentinel 1 has.
 
 The test (`tests/compare_v1.rs`) makes a database with Sentinel 1's own migrations, so a
 change of its tables is noticed.
