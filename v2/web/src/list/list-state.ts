@@ -45,13 +45,19 @@ export function listQuery<F extends string>(s: ListState<F>): string {
   return out.toString()
 }
 
-/** A click on a column: ascending, then descending, then the usual order. */
-export function nextSort(now: SortState | null, key: string): SortState | null {
-  if (now?.key !== key) return { key, dir: 'asc' }
-  return now.dir === 'asc' ? { key, dir: 'desc' } : null
+/** A click on a column: ascending, then descending, then the usual order.
+ * When the usual order is one of the columns, `usual` says which, so that
+ * every click on that column changes something. */
+export function nextSort(now: SortState | null, key: string, usual: SortState | null = null): SortState | null {
+  const shown = now ?? usual
+  if (shown?.key !== key) return { key, dir: 'asc' }
+  if (shown.dir === 'desc') return usual?.key === key ? { key, dir: 'asc' } : null
+  return usual?.key === key && usual.dir === 'desc' ? null : { key, dir: 'desc' }
 }
 
-export function useListState<F extends string>(filters: readonly F[], sorts: readonly string[]) {
+/** `usual` is the column a list is sorted by until someone picks one, if it is
+ * a column. It must not change between renders. */
+export function useListState<F extends string>(filters: readonly F[], sorts: readonly string[], usual?: (filters: Record<F, string>) => SortState | null) {
   const [params, setParams] = useSearchParams()
   const state = useMemo(() => readList(params, filters, sorts), [params, filters, sorts])
 
@@ -67,7 +73,7 @@ export function useListState<F extends string>(filters: readonly F[], sorts: rea
     (f: Partial<Record<F, string>>) => change((s) => ({ ...s, filters: { ...s.filters, ...f }, page: 1 }), true),
     [change],
   )
-  const setSort = useCallback((key: string) => change((s) => ({ ...s, sort: nextSort(s.sort, key), page: 1 }), true), [change])
+  const setSort = useCallback((key: string) => change((s) => ({ ...s, sort: nextSort(s.sort, key, usual?.(s.filters)), page: 1 }), true), [change, usual])
   const setPage = useCallback((page: number) => change((s) => ({ ...s, page })), [change])
   /** Shows a saved view (a query string), or everything. */
   const setAll = useCallback((query: string) => setParams(writeList(readList(new URLSearchParams(query), filters, sorts))), [setParams, filters, sorts])

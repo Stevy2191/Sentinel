@@ -28,7 +28,7 @@ that is over.
   ticket.
 - **Severity** leaves out the lesser ones.
 - **Show** switches between open problems, everything of the last 24 hours,
-  and history.
+  and history. History lists every problem that is over, the newest first.
 - Problems marked **Needs a fix note** are over, but their
   [ticket](zoho-desk.md) stays open until someone says what fixed them. Open
   one, write a comment and tick **This fixed it**. They come last in the list

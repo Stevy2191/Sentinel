@@ -17,7 +17,7 @@ import { TagFilter } from '../list/TagFilter'
 import { LIVE } from '../live/live'
 import { ActionDialog } from '../problems/ActionDialog'
 import { HostName } from '../problems/HostName'
-import { causes, PROBLEM_FILTERS, PROBLEM_SORTS, problemQuery, problemTitle, type Problem, type ProblemAction, type ProblemPage } from '../problems/problems'
+import { causes, PROBLEM_FILTERS, PROBLEM_SORTS, problemQuery, problemTitle, usualSort, type Problem, type ProblemAction, type ProblemPage } from '../problems/problems'
 import { SeverityBadge } from '../status/SeverityBadge'
 import { Lasted } from '../time/Lasted'
 import { Time } from '../time/Time'
@@ -133,7 +133,7 @@ function Ticket({ of: { ticket } }: { of: Problem }) {
 }
 
 export function Problems() {
-  const { state, setFilters, setSort, setPage, setAll } = useListState(PROBLEM_FILTERS, PROBLEM_SORTS)
+  const { state, setFilters, setSort, setPage, setAll } = useListState(PROBLEM_FILTERS, PROBLEM_SORTS, usualSort)
   const { hidden, toggle } = useHiddenColumns('problems', ['site', 'ticket'])
   const mayAct = can(useMe(), 'problems.act')
   const [selected, setSelected] = useState<ReadonlySet<number>>(new Set())
@@ -240,7 +240,7 @@ export function Problems() {
           rows={problems.data?.items}
           total={problems.data?.total}
           rowKey={(p) => p.id}
-          sort={state.sort}
+          sort={state.sort ?? usualSort(f)}
           onSort={setSort}
           page={state.page}
           onPage={setPage}

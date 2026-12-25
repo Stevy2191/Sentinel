@@ -16,7 +16,8 @@ describe('problems', () => {
 
   it('looks back', () => {
     expect(query('state=recent&suppressed=yes')).toBe('limit=50&state=all&hours=24&symptoms=false')
-    expect(query('state=closed')).toBe('limit=50&state=closed')
+    expect(query('state=closed')).toBe('sort=opened&dir=desc&limit=50&state=closed')
+    expect(query('state=closed&sort=severity')).toBe('sort=severity&limit=50&state=closed')
   })
 
   it('names a problem', () => {
