@@ -152,6 +152,12 @@ FROM hosts h CROSS JOIN (
 ) v
 WHERE h.name = 'core-sw-02' ORDER BY v.n;
 
+-- It answers, or nothing about its ports would count.
+INSERT INTO services (host_id, name, kind, params) SELECT id, 'SNMP answers', 'snmp', '{"part": "answers"}' FROM hosts WHERE name = 'core-sw-02';
+INSERT INTO check_status (host_id, service, state, state_type, output, last_check, status)
+SELECT id, 'SNMP answers', 'OK', 'hard', 'OK: answered in 9 ms.', now() - interval '40 seconds', jsonb_build_object('last_change', extract(epoch FROM now() - interval '9 days')::bigint) FROM hosts WHERE name = 'core-sw-02'
+ON CONFLICT DO NOTHING;
+
 -- What goes through its ports, now and over the last day.
 INSERT INTO device_values (host_id, metric, instance, kind, unit, value, low, high, at)
 SELECT i.host_id, m.metric, i.id::text, 'gauge', m.unit, m.value, 0, m.value * 1.6, now() - interval '3 minutes'
@@ -282,3 +288,14 @@ FROM series s JOIN hosts h ON h.id = s.host_id CROSS JOIN generate_series(0, 287
 INSERT INTO services (host_id, name, kind, params) SELECT h.id, v.n, 'snmp', jsonb_build_object('part', 'health', 'metric', v.m, 'instance', v.i)
 FROM hosts h CROSS JOIN (VALUES ('Printer', 'printer_state', ''), ('Black toner', 'supply_pct', 'Black toner'), ('Cyan toner', 'supply_pct', 'Cyan toner'), ('Magenta toner', 'supply_pct', 'Magenta toner'),
  ('Yellow toner', 'supply_pct', 'Yellow toner'), ('Drum', 'supply_pct', 'Drum')) v (n, m, i) WHERE h.name = 'print-hq-01';
+
+-- The lines of HQ, plugged in on core-sw-02.
+INSERT INTO circuits (folder_id, name, provider, reference, phone, used_for, down_bps, up_bps, interface_id)
+SELECT h.folder_id, v.name, v.provider, v.reference, v.phone, v.used, v.down, v.up, i.id
+FROM hosts h JOIN (VALUES
+    ('Fiber', 'Provider A', '0000-A', '555-0100', 'primary', 1000000000, 1000000000, '0/5'),
+    ('Cable', 'Provider B', '0000-B', '555-0101', 'backup', 500000000, 50000000, '0/6'),
+    ('Dark fiber to Annex', '', '', '', 'primary', NULL, NULL, '0/25'),
+    ('Radio link to Annex', '', '', '', 'backup', 500000000, NULL, '0/20')) v (name, provider, reference, phone, used, down, up, port) ON true
+JOIN interfaces i ON i.host_id = h.id AND i.name = v.port
+WHERE h.name = 'core-sw-02';

@@ -22,6 +22,13 @@ provider, circuit or account number, phone number, what was ordered.
   for the site itself. A folder that stops being a site keeps its circuits; they are
   back when it is one again.
 
+### Pages
+
+`web/src/pages/Sites.tsx` (`/sites`) and `SiteDetail.tsx` (`/sites/:id`); circuits and groups in
+`web/src/sites/`. How a site is comes from `GET /surveillance`, the same as on the
+TV wall. Speeds are typed in Mb/s and kept in bit/s. Browser test:
+`web/e2e/sites.changes.spec.ts`.
+
 ## Redundancy groups
 
 Code: `migrations/0077_redundancy_groups.sql`, `sentinel_store::redundancy`,

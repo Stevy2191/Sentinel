@@ -150,11 +150,11 @@ function Detail({ service, host }: { service: Service; host: Host }) {
           <p className="mt-2 text-sm text-muted">{service.push?.last_ping ? <>Last report: <Time at={service.push.last_ping} /></> : 'The job has not reported yet.'}</p>
         )}
       </Card>
-      {service.kind !== 'self' && <ServiceGraphs service={service} />}
+      {!['self', 'group'].includes(service.kind) && <ServiceGraphs service={service} />}
       <TriggersTab host={service.host_id} services={[service.name]} only={service.name} />
       <div className="grid items-start gap-5 xl:grid-cols-2">
         <div className="grid min-w-0 gap-5">
-          <LimitsCard service={service} />
+          {service.kind !== 'group' && <LimitsCard service={service} />}
           {service.kind !== 'self' && <DependenciesCard service={service} />}
           <RunbookCard service={service} />
         </div>
