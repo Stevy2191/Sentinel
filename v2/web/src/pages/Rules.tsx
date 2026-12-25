@@ -1,8 +1,10 @@
 import { useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { Link, useSearchParams } from 'react-router'
+import { useSearchParams } from 'react-router'
 import { api, HeldError } from '../api/client'
+import type { MenuIcon } from '../app/NavIcon'
 import { PageHeader } from '../app/PageHeader'
+import { SubMenu } from '../app/SubMenu'
 import { useCrumb } from '../app/crumb'
 import { useMe } from '../auth/session'
 import { useCredentialNames } from '../credentials/credentials'
@@ -53,7 +55,7 @@ export function Rules() {
       ) : !sets.data || !all.rules ? (
         <div className="h-96 animate-pulse rounded-xl bg-surface" />
       ) : (
-        <div className="grid flex-1 gap-4 lg:grid-cols-[minmax(14rem,18rem)_1fr]">
+        <div className="grid flex-1 gap-4 lg:grid-cols-[auto_minmax(0,1fr)]">
           <SetList sets={listed} picked={picked?.key} count={(s) => shown(s).length} />
           {picked ? (
             <SetRules key={picked.key} set={picked} rules={all.rules.get(picked.key) ?? []} shown={shown(picked)} />
@@ -66,28 +68,15 @@ export function Rules() {
   )
 }
 
+const ICONS: Record<string, MenuIcon> = { Checking: 'checking', Thresholds: 'thresholds', Access: 'access' }
+
 function SetList({ sets, picked, count }: { sets: RuleSet[]; picked?: string; count: (s: RuleSet) => number }) {
-  const topics = [...new Set(sets.map((s) => s.topic))]
-  return (
-    <nav aria-label="Rule sets" className="min-w-0 rounded-xl border border-line bg-surface p-3 text-sm">
-      {topics.map((topic) => (
-        <div key={topic} className="mb-3">
-          <h2 className="px-3 py-1.5 text-xs font-semibold uppercase tracking-wide text-muted">{topic}</h2>
-          <ul>
-            {sets
-              .filter((s) => s.topic === topic)
-              .map((s) => (
-                <li key={s.key}>
-                  <Link to={`?set=${s.key}`} aria-current={s.key === picked || undefined} className={cx('block rounded-md px-3 py-1.5', s.key === picked ? 'bg-nav-active font-medium' : 'hover:bg-raised')}>
-                    {s.title} <span className={cx('tabular-nums', s.key === picked ? 'text-fg/80' : 'text-muted')}>{count(s) || ''}</span>
-                  </Link>
-                </li>
-              ))}
-          </ul>
-        </div>
-      ))}
-    </nav>
-  )
+  const groups = [...new Set(sets.map((s) => s.topic))].map((topic) => ({
+    name: topic,
+    icon: ICONS[topic] ?? 'general',
+    items: sets.filter((s) => s.topic === topic).map((s) => ({ key: s.key, name: s.title, to: `?set=${s.key}`, count: count(s) })),
+  }))
+  return <SubMenu label="Rule sets" groups={groups} current={picked} />
 }
 
 function SetRules({ set, rules, shown }: { set: RuleSet; rules: Rule[]; shown: Rule[] }) {

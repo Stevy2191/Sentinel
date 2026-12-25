@@ -193,6 +193,7 @@ const NO_RETENTION: &[(&str, &str)] = &[
     ("interface_numbers", "a row when a restart renumbers a port"),
     ("neighbors", "purged 90 days after they were last heard"),
     ("device_offers", "purged 30 days after the device lost it"),
+    ("tool_runs", "purged after 90 days (tool_runs::purge)"),
     ("device_values", "purged after a week without a new reading"),
     ("maps", "one row per folder and way of looking at it"),
     ("map_changes", "as big as what people change by hand"),

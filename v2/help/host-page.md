@@ -165,7 +165,8 @@ below the buttons.
 | Open SSH | Opens the SSH app of your computer, if it has one for `ssh://` links. |
 
 Ping and Traceroute need the **Use tools** permission, and are written to
-the audit log. They only go to the address stored on the host.
+the audit log. They only go to the address stored on the host. **Open in Network
+tools** below the answer leads to [more tools](network-tools.md) for this host.
 
 If a traceroute stops before the host, that does not mean the host is down.
 Firewalls often drop the packets it uses. Try Ping as well.

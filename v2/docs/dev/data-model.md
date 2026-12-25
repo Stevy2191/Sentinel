@@ -196,6 +196,7 @@ retention policy, or a line with a reason in `NO_RETENTION`
 | Password reset links; invitations nobody accepted | 1 day; 30 days after they expire | The same |
 | `notifications`, `delivery_attempts` | 90 days | `retention::apply`, hourly, `retention.delivery_log_days` |
 | `state_changes` | 1 year | `retention::apply`, hourly, `retention.state_history_days` |
+| `tool_runs` | 90 days | `retention::apply`, hourly |
 | `pending_changes` | 1 year after they are decided | `retention::apply`, hourly |
 | `config_versions` | 1 year, and always the newest 50 | `retention::apply`, hourly |
 | `help_images` no article uses | 1 day | `sweep_images`, when an article is saved or deleted |

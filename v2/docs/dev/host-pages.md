@@ -113,10 +113,11 @@ like problems and series: renaming a service renames them
   `tools.traceroute` to the audit log before anything is sent;
 - go only to the address or DNS name stored on the host. The request
   carries no target, so the tools cannot be used to scan;
-- run four at a time for everyone together (503 beyond that).
+- are runs of the [network tools](network-tools.md): the same limits (503
+  beyond them) and the same history.
 
-`trace()` sends UDP packets with a growing hop limit and reads the ICMP
-answers from each socket's error queue (`IP_RECVERR`), through `nix`. That
+`trace()` sends pings, or UDP where they are not allowed, with a growing hop
+limit and reads the ICMP answers from each socket's error queue (`IP_RECVERR`), through `nix`. That
 needs no privileges, unlike raw ICMP. Six hops are asked at once; it stops
 at the host, at 30 hops, or when 12 hops in a row say nothing.
 

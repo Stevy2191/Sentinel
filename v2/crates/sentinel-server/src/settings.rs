@@ -40,6 +40,8 @@ pub enum Kind {
     Port,
     /// `true` or `false`.
     Bool,
+    /// A list of addresses, networks and DNS names ([`crate::tools::targets`]).
+    Targets,
     /// One of these words (lowercase).
     Choice(&'static [&'static str]),
     /// A whole number from `min` to `max`.
@@ -513,6 +515,13 @@ pub static REGISTRY: &[SettingDef] = &[
         secret: false,
     },
     SettingDef {
+        key: crate::tools::targets::SETTING,
+        env: Some("SENTINEL_TOOLS_TARGETS"),
+        kind: Kind::Targets,
+        default: null,
+        secret: false,
+    },
+    SettingDef {
         key: "scheduler.concurrency_icmp",
         env: Some("SENTINEL_CONCURRENCY_ICMP"),
         kind: Kind::Int { min: 1, max: 1024 },
@@ -594,6 +603,8 @@ impl SettingDef {
                 }
                 Ok(json!(raw))
             }
+            Kind::Targets if raw.len() > 4000 => Err("the list is longer than 4000 characters".to_owned()),
+            Kind::Targets => crate::tools::targets::Targets::read(raw).map(|t| json!(t.text())),
             Kind::Guid => {
                 if crate::microsoft::groups::is_guid(raw) {
                     Ok(json!(raw.to_ascii_lowercase()))
@@ -645,9 +656,10 @@ impl SettingDef {
             (_, Value::Null) => Ok(Value::Null),
             (Kind::Port | Kind::Int { .. }, Value::Number(n)) => self.parse(&n.to_string()),
             (Kind::Bool, Value::Bool(b)) => Ok(json!(b)),
-            (Kind::Url | Kind::Text(_) | Kind::Guid | Kind::Time | Kind::Choice(_), Value::String(s)) => {
-                self.parse(s)
-            }
+            (
+                Kind::Url | Kind::Text(_) | Kind::Guid | Kind::Time | Kind::Targets | Kind::Choice(_),
+                Value::String(s),
+            ) => self.parse(s),
             _ => Err("has the wrong type".to_owned()),
         }
     }
@@ -655,14 +667,16 @@ impl SettingDef {
     /// Only an Administrator may change it, even though others may hold
     /// *Manage settings*: password reset links are built from the address
     /// and sent through the mail server, so whoever sets those could
-    /// collect the links; Microsoft decides who gets in as whom; backups
-    /// are for administrators altogether; and the maps' background lets
-    /// everyone's browser load pictures from another server.
+    /// collect the links; Microsoft decides who gets in as whom; backups are
+    /// for administrators altogether; the targets of the network tools guard
+    /// what is next to this server; and the maps' background lets everyone's
+    /// browser load pictures from another server.
     pub fn admin_only(&self) -> bool {
         self.key == "general.external_url"
             || self.key.starts_with("smtp.")
             || self.key.starts_with("microsoft.")
             || self.key.starts_with("backup.")
+            || self.key == crate::tools::targets::SETTING
             || self.key.starts_with("maps.")
     }
 

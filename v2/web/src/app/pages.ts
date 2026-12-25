@@ -43,6 +43,7 @@ export const PAGES: PageDef[] = [
   { path: '/sites/:id', title: 'Site', parent: '/sites', help: 'sites', load: async () => (await import('../pages/SiteDetail')).SiteDetail },
   { path: '/graphs', title: 'Graphs', group: 'Visualize', help: 'graphs', load: async () => (await import('../pages/Graphs')).Graphs },
   { path: '/tools/find', title: 'Find a device', group: 'Tools', help: 'find-a-device', load: async () => (await import('../pages/FindDevice')).FindDevice },
+  { path: '/tools/network', title: 'Network tools', group: 'Tools', help: 'network-tools', permission: 'tools.use', load: async () => (await import('../pages/NetworkTools')).NetworkTools },
   { path: '/config/hosts/new', title: 'Add host', group: 'Configure', help: 'add-a-device', permission: 'inventory.edit', load: async () => (await import('../pages/AddHost')).AddHost },
   { path: '/config/nagios', title: 'Nagios import', parent: '/config/hosts/new', help: 'moving-from-nagios', permission: 'settings.manage', load: async () => (await import('../pages/NagiosImport')).NagiosImport },
   { path: '/config/nagios/compare', title: 'Nagios side by side', parent: '/config/nagios', help: 'moving-from-nagios', permission: 'settings.manage', load: async () => (await import('../pages/NagiosCompare')).NagiosCompare },

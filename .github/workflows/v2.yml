@@ -80,6 +80,8 @@ jobs:
             ~/.cargo/git
             v2/target
           key: v2-${{ runner.os }}-${{ hashFiles('v2/Cargo.lock') }}
+      # As the packages and Docker do it: the tests of the tools send pings.
+      - run: sudo sysctl -w net.ipv4.ping_group_range="0 2147483647"
       - run: cargo fmt --all --check
       - run: cargo clippy --all-targets --locked -- -D warnings
       - name: PostgreSQL's programs, as in the image
@@ -210,6 +212,8 @@ jobs:
       - run: npm ci --no-audit --no-fund
       - run: npx vite build --logLevel error
       - run: npx playwright install --with-deps chromium-headless-shell firefox
+      # As the packages and Docker do it: the network tools send real pings.
+      - run: sudo sysctl -w net.ipv4.ping_group_range="0 2147483647"
       - run: npx playwright test
       - name: What the page and the server said
         if: failure()

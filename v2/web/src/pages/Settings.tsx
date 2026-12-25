@@ -32,7 +32,7 @@ const ALERTS = [
   ['alerts.digest_seconds', 'Seconds between two messages'],
   ['alerts.storm_messages', 'Messages in 10 minutes'],
 ] as const
-const KEYS = ['changes.review_all', 'general.server_name', 'general.external_url', 'look.theme', 'look.fun', 'look.eye', 'maps.tiles', 'maps.tiles_url', 'maps.tiles_credit', ...ALERTS.map(([k]) => k), 'alerts.ack_link_hours', ...MAIL, 'heartbeat.url', ...RETENTION.map(([k]) => k), ...CONCURRENCY.map(([k]) => k)]
+const KEYS = ['changes.review_all', 'general.server_name', 'general.external_url', 'look.theme', 'look.fun', 'look.eye', 'maps.tiles', 'maps.tiles_url', 'maps.tiles_credit', ...ALERTS.map(([k]) => k), 'alerts.ack_link_hours', 'tools.targets', ...MAIL, 'heartbeat.url', ...RETENTION.map(([k]) => k), ...CONCURRENCY.map(([k]) => k)]
 
 /** Everything about the server itself, on one page. */
 export function Settings() {
@@ -98,6 +98,9 @@ export function Settings() {
               <Background form={form} />
               <Card title="Changes">
                 <SettingCheck form={form} of="changes.review_all" label="Review every change" help="Changes of folders, rules, tags, host groups, time periods and alerting wait until somebody activates them. Hosts can still be added and changed directly." />
+              </Card>
+              <Card title="Network tools">
+                <SettingText form={form} of="tools.targets" label="Port and certificate checks may also ask" placeholder="10.20.0.0/16, *.example.org" help="Addresses, networks and DNS names. Hosts in Sentinel can always be asked." />
               </Card>
               <TimePeriods />
               <Defaults />
