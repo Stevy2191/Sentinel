@@ -75,7 +75,7 @@ impl Default for ViewRequest {
             access: true,
             access_points: false,
             servers: false,
-            fold: 12,
+            fold: 6,
         }
     }
 }
