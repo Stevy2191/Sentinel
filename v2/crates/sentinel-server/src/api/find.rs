@@ -529,6 +529,17 @@ async fn look_up(
         .collect())
 }
 
+/// These stations, by MAC address.
+pub(super) async fn stations(
+    conn: &mut PgConnection,
+    macs: &[String],
+    scope: &Scope,
+    at: i64,
+) -> Result<HashMap<String, FoundDevice>, StoreError> {
+    let about = About::load(conn, scope, macs, at).await?;
+    Ok(macs.iter().map(|m| (m.clone(), about.device(m))).collect())
+}
+
 /// What each line of a list is.
 ///
 /// # Errors

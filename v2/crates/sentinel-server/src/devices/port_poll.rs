@@ -6,10 +6,11 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::time::{Duration, Instant};
 
+use ipnet::Ipv4Net;
 use sentinel_snmp::{Device, Hello, Oid, SnmpError, Value};
 use sentinel_store::interfaces::{self, Interface, Kind, Seen};
 use sentinel_store::neighbors as heard;
-use sentinel_store::{Store, StoreError};
+use sentinel_store::{Store, StoreError, address_use};
 
 use super::iftable::{self, Port, Quick};
 use super::neighbors;
@@ -311,8 +312,15 @@ impl Ports {
             .filter_map(|n| known.get(n).map(|p| p.id))
             .collect();
 
+        let own: Vec<(i64, Ipv4Net)> = ways
+            .own
+            .iter()
+            .filter_map(|(n, a)| Some((known.get(n).filter(|p| !made_up(&p.seen.name))?.id, *a)))
+            .collect();
+
         let mut tx = store.pool().begin().await.map_err(StoreError::from)?;
         interfaces::set_default_route(&mut tx, host, &out).await?;
+        address_use::sync_own(&mut tx, host, &own, at).await?;
         heard::itself(&mut tx, host, hello.name.as_deref(), said.chassis.as_deref()).await?;
         if !said.heard.is_empty() {
             let [chassis, macs, addresses, names] = neighbors::clues(&said.heard);
@@ -393,6 +401,16 @@ impl Ports {
             counts,
         })
     }
+}
+
+/// A bridge that a server has for its own containers and virtual machines: its
+/// subnet is only inside of that server.
+fn made_up(port: &str) -> bool {
+    let of = |start: &str| port.strip_prefix(start);
+    ["docker", "virbr", "lxcbr", "lxdbr", "podman", "veth", "cni"]
+        .iter()
+        .any(|s| of(s).is_some())
+        || of("br-").is_some_and(|id| id.len() == 12 && id.chars().all(|c| c.is_ascii_hexdigit()))
 }
 
 /// Asks since when ports are down that were just seen for the first time

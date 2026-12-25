@@ -82,6 +82,7 @@ fn actions(kind: &str) -> Option<&'static [&'static str]> {
             "mib",
             "detection_policy",
             "scan",
+            "subnet",
             "rule",
             "rule_set",
             "pending_change",

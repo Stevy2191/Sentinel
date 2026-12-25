@@ -1,0 +1,33 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT DISTINCT host(s.address) AS \"address!\", m.vlan FROM arp_stays s JOIN mac_stays m ON m.mac = s.mac\n           WHERE s.until IS NULL AND m.until IS NULL AND m.vlan > 0 AND family(s.address) = 4",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "address!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "vlan",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "mac_stays",
+            "name": "vlan"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      null,
+      false
+    ]
+  },
+  "hash": "5b7f5d52a695a1da05f5002dac417aaa48113a34f608373777f14fdf70a6b1f0"
+}

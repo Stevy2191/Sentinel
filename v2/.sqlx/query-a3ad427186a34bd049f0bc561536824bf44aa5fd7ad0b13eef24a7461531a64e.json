@@ -1,0 +1,40 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT host(address) AS \"address!\", dns AS \"name!\", ARRAY(SELECT host(p) FROM unnest(points_to) AS p) AS \"points_to!\"\n           FROM station_names WHERE dns IS NOT NULL AND cardinality(points_to) > 0 AND NOT (address = ANY(points_to))\n             AND family(address) = 4",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "address!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "name!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "station_names",
+            "name": "dns"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "points_to!",
+        "type_info": "TextArray",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      null,
+      true,
+      null
+    ]
+  },
+  "hash": "a3ad427186a34bd049f0bc561536824bf44aa5fd7ad0b13eef24a7461531a64e"
+}

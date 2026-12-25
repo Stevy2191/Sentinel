@@ -1,0 +1,38 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH ours AS MATERIALIZED (\n               SELECT id, address FROM hosts WHERE $2::BIGINT[] IS NULL OR folder_id = ANY($2)\n           ), seen AS (\n               SELECT s.address, s.mac, coalesce(s.until, greatest(r.at, s.since), s.since) AS at\n               FROM arp_stays s JOIN ours o ON o.id = s.host_id\n               LEFT JOIN table_reads r ON r.host_id = s.host_id AND r.kind = 'arp' AND r.vlan = 0\n               UNION ALL\n               SELECT host(a.address)::INET, i.mac, a.at\n               FROM interface_addresses a JOIN ours o ON o.id = a.host_id JOIN interfaces i ON i.id = a.interface_id\n               UNION ALL\n               SELECT host(o.address)::INET, NULL, CASE WHEN c.state = 'UP' THEN c.last_check END\n               FROM ours o LEFT JOIN check_status c ON c.host_id = o.id AND c.service = '' WHERE o.address IS NOT NULL\n               UNION ALL\n               SELECT host(a)::INET, f.mac, f.last_seen FROM found_devices f CROSS JOIN LATERAL unnest(f.address || f.addresses) AS a\n               WHERE f.last_seen > now() - INTERVAL '30 days' AND ($2::BIGINT[] IS NULL OR f.folder_id = ANY($2))\n           )\n           SELECT host(address) AS \"address!\", mac::TEXT AS mac, extract(epoch FROM max(at))::BIGINT AS at\n           FROM seen WHERE family(address) = 4 AND ($1::TEXT IS NULL OR address <<= $1::TEXT::CIDR)\n           GROUP BY address, mac ORDER BY address, max(at) DESC NULLS LAST",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "address!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "mac",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "at",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Int8Array"
+      ]
+    },
+    "nullable": [
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "48504b0eada253d691151b7d891aa0751925279e8f959d8bd3bdccfa9a52ed89"
+}

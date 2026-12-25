@@ -49,6 +49,18 @@ checks:
     snmp:
       value: 1.3.6.1.4.1.12356.101.4.1.8.0
 
+  # One number for all of its DHCP servers, by virtual domain.
+  dhcp_leases:
+    name: "DHCP addresses in use {label}"
+    metric: dhcp_usage
+    unit: "%"
+    recommend: offer
+    snmp:
+      value: 1.3.6.1.4.1.12356.101.23.2.1.1.2
+      label: 1.3.6.1.4.1.12356.101.3.2.1.1.2
+    thresholds:
+      high: { warning: 85, critical: 95 }
+
   # Temperatures, fans, voltages and power supplies, each with an alarm.
   hardware:
     name: Hardware sensors

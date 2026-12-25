@@ -8,6 +8,7 @@
 //!   `/api/v2/openapi.json` describes the whole API. A test checks that
 //!   every documented path is served.
 
+pub mod address_use;
 pub mod alerts;
 pub mod audit;
 pub mod auth;
@@ -417,6 +418,11 @@ pub struct AppState {
         front_panels::list,
         front_panels::save,
         front_panels::remove,
+        address_use::list,
+        address_use::look,
+        address_use::read,
+        address_use::write,
+        address_use::remove,
         latency::list,
         latency::read,
         graphs::values,
@@ -796,6 +802,16 @@ pub struct AppState {
         front_panels::FrontPanelRequest,
         front_panels::PortGroup,
         front_panels::Connector,
+        address_use::SubnetView,
+        address_use::SubnetRouter,
+        address_use::DhcpUse,
+        address_use::SubnetPart,
+        address_use::SubnetDetails,
+        address_use::AddressView,
+        address_use::AddressDevice,
+        address_use::NameElsewhere,
+        address_use::NeedsLook,
+        address_use::SubnetRequest,
         latency::LatencyPoint,
         latency::LatencyLimits,
         latency::LatencyTarget,
@@ -965,6 +981,7 @@ pub struct AppState {
         (name = "device-profiles", description = "What is known about kinds of devices, and people's own profiles"),
         (name = "front-panels", description = "How the ports of a device model are drawn"),
         (name = "graphs", description = "Values of any hosts over time, and graphs people saved"),
+        (name = "address use", description = "Subnets, and which of their addresses are in use"),
         (name = "latency", description = "Latency targets: time and loss of 20 pings a minute"),
         (name = "custom-fields", description = "What people write down about hosts, and reminders before a date"),
         (name = "on-call", description = "Who of a user group is on duty"),
@@ -1033,6 +1050,7 @@ pub fn routes() -> Router<AppState> {
         .nest("/front-panels", front_panels::routes())
         .nest("/find", find::routes())
         .nest("/graphs", graphs::routes())
+        .nest("/address-use", address_use::routes())
         .nest("/latency", latency::routes())
         .nest("/maps", maps::routes())
         .nest("/custom-fields", custom_fields::routes())
