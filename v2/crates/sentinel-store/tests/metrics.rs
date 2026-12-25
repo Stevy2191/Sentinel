@@ -331,6 +331,7 @@ const NO_RETENTION: &[(&str, &str)] = &[
     ("links_changed", "one row"),
     ("station_names", "one row per address"),
     ("subnets", "written by people"),
+    ("wall_jacks", "one row per port; written by people"),
     ("interface_addresses", "the addresses that routers have now"),
     ("sentinel_place", "one row"),
     ("parent_proposals", "a few rows per host"),

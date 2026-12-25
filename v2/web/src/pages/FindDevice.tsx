@@ -1,14 +1,16 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import { PageHeader } from '../app/PageHeader'
+import { portPath } from '../devices/ports'
 import { EmptyState } from '../feedback/EmptyState'
 import { ErrorState } from '../feedback/ErrorState'
 import { FormError } from '../feedback/FormError'
 import { Loading } from '../feedback/Loading'
 import { FoundDetail } from '../find/FoundDetail'
 import { FoundList, LineList } from '../find/FoundList'
+import { jackText, type Jack } from '../jacks/jacks'
 import { linesOf, MOST_LINES, useFind, useFindList, type Line } from '../find/find'
-import { Button, Field, Modal } from '../ui'
+import { Button, Field, Modal, buttonClass, cx } from '../ui'
 
 /** Where is it plugged in, and where was it before? */
 export function FindDevice() {
@@ -40,7 +42,7 @@ export function FindDevice() {
           maxLength={200}
           value={typed}
           onChange={(e) => setTyped(e.target.value)}
-          placeholder="Name, address, MAC address or its last 4 characters, maker or serial number"
+          placeholder="Name, address, MAC address or its last 4 characters, maker, serial number, room or wall jack"
           className="h-11 min-w-0 flex-1 basis-72 rounded-md border border-line bg-bg px-3 text-base text-fg placeholder:text-sm placeholder:text-muted/70"
         />
         <Button type="submit" variant="primary" className="h-11">
@@ -49,6 +51,9 @@ export function FindDevice() {
         <Button className="h-11" onClick={() => setPasting(true)}>
           Paste a list
         </Button>
+        <Link to="/tools/find/jacks" className={cx(buttonClass(), 'h-11')}>
+          Wall jacks
+        </Link>
       </form>
       {lines && !q ? <LineList lines={lines} /> : q && <Results q={q} mac={mac} />}
       {pasting && (
@@ -73,11 +78,13 @@ export function FindDevice() {
 function Results({ q, mac }: { q: string; mac: string | null }) {
   const found = useFind(q)
   const all = found.data?.devices
+  const jacks = found.data?.jacks ?? []
   if (!all) return found.isError ? <ErrorState error={found.error} what="the devices" onRetry={() => void found.refetch()} /> : <Loading />
   const one = all.length === 1 ? all[0] : all.find((d) => d.mac !== null && d.mac === mac)
   if (one)
     return (
       <>
+        <JacksFound jacks={jacks} />
         {all.length > 1 && (
           <Link to={`/tools/find?${new URLSearchParams({ q })}`} className="self-start text-sm text-brand hover:underline">
             All {all.length} that fit
@@ -86,8 +93,45 @@ function Results({ q, mac }: { q: string; mac: string | null }) {
         <FoundDetail key={one.mac ?? one.host?.id} found={one} back={`/tools/find?${new URLSearchParams({ q, ...(one.mac && { mac: one.mac }) })}`} />
       </>
     )
+  if (all.length === 0 && jacks.length > 0)
+    return (
+      <>
+        <JacksFound jacks={jacks} />
+        <EmptyState title="Nothing is plugged in there now" />
+      </>
+    )
   if (all.length === 0) return <EmptyState title="Nothing found">No switch or router has seen it in the last 30 days, and no host in Sentinel is called that.</EmptyState>
-  return <FoundList devices={all} more={found.data?.more ?? false} q={q} />
+  return (
+    <>
+      <JacksFound jacks={jacks} />
+      <FoundList devices={all} more={found.data?.more ?? false} q={q} />
+    </>
+  )
+}
+
+/** The wall jacks that fit, with their ports; a few of them, as the devices
+ * are what people look for. */
+function JacksFound({ jacks }: { jacks: Jack[] }) {
+  if (jacks.length === 0) return null
+  return (
+    <ul aria-label="Wall jacks that fit" className="flex flex-wrap gap-x-6 gap-y-1 text-sm">
+      {jacks.slice(0, 5).map((j) => (
+        <li key={j.port.id}>
+          {jackText(j)}:{' '}
+          <Link to={portPath(j.host.id, j.port.id)} className="text-brand hover:underline">
+            {j.host.name} {j.port.name}
+          </Link>
+        </li>
+      ))}
+      {jacks.length > 5 && (
+        <li>
+          <Link to="/tools/find/jacks" className="text-brand hover:underline">
+            All wall jacks
+          </Link>
+        </li>
+      )}
+    </ul>
+  )
 }
 
 function PasteDialog({ onClose, onFound }: { onClose: () => void; onFound: (lines: Line[]) => void }) {

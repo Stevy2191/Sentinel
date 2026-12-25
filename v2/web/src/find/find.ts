@@ -1,6 +1,7 @@
 import { keepPreviousData, useMutation, useQuery } from '@tanstack/react-query'
 import { api } from '../api/client'
 import type { Station } from '../devices/connected'
+import type { Jack, WallJack } from '../jacks/jacks'
 import { LIVE } from '../live/live'
 
 interface Ref {
@@ -19,6 +20,7 @@ export interface Place {
   via: string | null
   since: number
   seen: number
+  jack: WallJack | null
 }
 
 /** A device that was found. Names are from the network. */
@@ -38,6 +40,7 @@ export interface Found {
 export interface Been {
   on: Ref | null
   port: Ref | null
+  jack: WallJack | null
   vlans: number[]
   how: How
   via: string | null
@@ -70,7 +73,7 @@ export const useFind = (q: string) =>
   useQuery({
     enabled: q !== '',
     queryKey: ['find', q],
-    queryFn: ({ signal }) => api<{ devices: Found[]; more: boolean }>('GET', `/find?q=${encodeURIComponent(q)}`, undefined, signal),
+    queryFn: ({ signal }) => api<{ devices: Found[]; more: boolean; jacks: Jack[] }>('GET', `/find?q=${encodeURIComponent(q)}`, undefined, signal),
     placeholderData: q ? keepPreviousData : undefined,
     meta: LIVE,
   })

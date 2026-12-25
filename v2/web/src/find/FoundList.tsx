@@ -89,12 +89,12 @@ export function LineList({ lines }: { lines: Line[] }) {
   )
 }
 
-const HEAD = ['Name', 'Addresses', 'MAC address', 'Maker', 'Serial number', 'Plugged into', 'How', 'VLAN', 'There since (UTC)', 'Last seen (UTC)']
+const HEAD = ['Name', 'Addresses', 'MAC address', 'Maker', 'Serial number', 'Plugged into', 'How', 'Room', 'Wall jack', 'VLAN', 'There since (UTC)', 'Last seen (UTC)']
 
 function cells(d: Found): string[] {
   const time = (at: number | undefined) => (at === undefined ? '' : new Date(at * 1000).toISOString().slice(0, 19).replace('T', ' '))
   const p = d.place
-  return [nameOf(d) ?? '', d.addresses.map((a) => a.address).join(' '), d.mac ?? '', d.maker ?? '', d.serial ?? '', placeText(p), p ? wayTo(p) : '', p?.vlan ? String(p.vlan) : '', time(p?.since), time(p?.seen)]
+  return [nameOf(d) ?? '', d.addresses.map((a) => a.address).join(' '), d.mac ?? '', d.maker ?? '', d.serial ?? '', placeText(p), p ? wayTo(p) : '', p?.jack?.room ?? '', p?.jack?.jack ?? '', p?.vlan ? String(p.vlan) : '', time(p?.since), time(p?.seen)]
 }
 
 function Frame<T>({ label, rows, columns, rowKey, count, first, csv }: { label: string; rows: T[]; columns: Column<T>[]; rowKey: (row: T) => string; count: string; first?: string; csv: () => string[][] }) {

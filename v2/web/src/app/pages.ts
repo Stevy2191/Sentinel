@@ -45,6 +45,7 @@ export const PAGES: PageDef[] = [
   { path: '/latency', title: 'Latency', group: 'Visualize', help: 'latency', load: async () => (await import('../pages/Latency')).Latency },
   { path: '/latency/:id', title: 'Latency target', parent: '/latency', help: 'latency', load: async () => (await import('../pages/LatencyTarget')).LatencyTarget },
   { path: '/tools/find', title: 'Find a device', group: 'Tools', help: 'find-a-device', load: async () => (await import('../pages/FindDevice')).FindDevice },
+  { path: '/tools/find/jacks', title: 'Wall jacks', parent: '/tools/find', help: 'wall-jacks', load: async () => (await import('../pages/WallJacks')).WallJacks },
   { path: '/tools/network', title: 'Network tools', group: 'Tools', help: 'network-tools', permission: 'tools.use', load: async () => (await import('../pages/NetworkTools')).NetworkTools },
   { path: '/tools/addresses', title: 'Address use', group: 'Tools', help: 'address-use', load: async () => (await import('../pages/AddressUse')).AddressUse },
   { path: '/tools/addresses/:subnet', title: 'Subnet', parent: '/tools/addresses', help: 'address-use', load: async () => (await import('../pages/SubnetDetail')).SubnetDetail },

@@ -66,4 +66,3 @@ With 20,000 stations in the tables one search takes about 0.1 s and a list of
 ## Not here yet
 
 - Who is signed in on it (phase 7) and port actions (phase 8).
-- The wall jack (F2).

@@ -63,7 +63,7 @@ fn is_start_of_address(text: &str) -> bool {
 }
 
 /// Without a meaning for `LIKE`.
-fn escaped(text: &str) -> String {
+pub fn escaped(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     for c in text.chars() {
         if matches!(c, '\\' | '%' | '_') {
