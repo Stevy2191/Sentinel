@@ -465,7 +465,7 @@ async fn an_empty_server_takes_nothing_else() -> Result<()> {
     let mut s = server_with(&db, &[]).await?;
     let setup = Setup::new(s.state.store.clone());
     let begin = "/setup/restore/uploads";
-    let mut upload = async |s: &mut Server| {
+    let upload = async |s: &mut Server| {
         let code = setup.new_code().await?.context("no code")?;
         let (_, up) = s.send("POST", begin, Some(json!({"code": code}))).await?;
         let id = up["id"].as_str().context("no id")?.to_owned();
