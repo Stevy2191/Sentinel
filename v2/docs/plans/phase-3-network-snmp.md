@@ -563,3 +563,6 @@ Work follows the suggested answer unless the owner says otherwise.
 - **Scale run (J1):** results in [load-test.md](../dev/load-test.md). `cause_of` and what it
   calls are PL/pgSQL now, for its kept plans (0121). Rates of ports are rounded before they
   are kept; do the same for other values that come out of a division. Migrations up to 0122.
+- **From the owner's test (2026-12-25):** links to a gateway or switch that says too little
+  of itself have alerts too, by the Role of our own host (`known_as`). Linux servers and NAS
+  devices count as servers and stay off the map (`heard_as_servers`).

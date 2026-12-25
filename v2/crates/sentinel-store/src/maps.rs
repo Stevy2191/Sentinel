@@ -59,6 +59,17 @@ pub async fn candidates(conn: &mut PgConnection, folder: i64) -> Result<Vec<Cand
         .await?)
 }
 
+/// Hosts that say they are servers to those next to them.
+pub async fn heard_as_servers(conn: &mut PgConnection) -> Result<Vec<i64>, StoreError> {
+    Ok(sqlx::query_scalar!(
+        r#"SELECT DISTINCT peer_id AS "id!" FROM neighbors
+           WHERE peer_id IS NOT NULL AND gone_at IS NULL
+           GROUP BY peer_id HAVING bool_and(kind = 'server') ORDER BY 1"#
+    )
+    .fetch_all(&mut *conn)
+    .await?)
+}
+
 /// Ports that lead to the internet: host and port.
 pub async fn internet_ports(conn: &mut PgConnection) -> Result<Vec<(i64, i64)>, StoreError> {
     Ok(sqlx::query!(

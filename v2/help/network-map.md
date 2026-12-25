@@ -8,6 +8,10 @@ cables between them. Sentinel draws it by itself and keeps it up to date.
 - Hosts with the role **core**, **distribution**, **access**, **router** or
   **firewall**, and hosts added as a network device. Set the role on the host's
   page, under **Tags**.
+- Servers, NAS devices, cameras, printers and phones are not on it. You can add
+  servers under **Map settings**. A NAS or server that tells the switch what it
+  is counts as a server even if it was added as a network device. If one still
+  shows, set its role to **server** or **storage**.
 - Links come from LLDP and CDP, which devices use to say what they are connected
   to, and from the MAC tables of switches. Turn LLDP on where you can: without
   it, some links are missing or not certain.

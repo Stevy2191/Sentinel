@@ -186,6 +186,12 @@ and protocol. The API makes one of a neighbor that speaks both.
   (`recognize`), so "Add host" goes away at once.
 - **Which port of that host** (`port_of`): by name, by what people wrote on it, by
   the printed number ("Port 5"), or by its MAC address when one port has it.
+- **What it is** (`kind`): from what it says it does and from its description. A
+  Linux server or NAS is known by the name of its system. UniFi OS says "Debian"
+  whether it is a gateway or a recorder, so that alone says nothing, and UniFi
+  switches do not pass on what a neighbor does. For `other` and `server`, the Role
+  and type of our own host decide instead (`known_as`): that is how the port to a
+  UniFi gateway becomes an uplink, with alerts.
 - `gone_at` is set when a port is up and the neighbor is not there any more. While
   a port is down nothing is known of what is behind it, so the neighbor stays and
   only its `last_seen` gets older. After 90 days it is deleted.
