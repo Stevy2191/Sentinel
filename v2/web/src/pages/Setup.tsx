@@ -16,6 +16,7 @@ import { ErrorState } from '../feedback/ErrorState'
 import { FormError } from '../feedback/FormError'
 import { Loading } from '../feedback/Loading'
 import { AlertsStep } from '../setup/AlertsStep'
+import { RestoreStep } from '../setup/RestoreStep'
 import { timeZones } from '../time/zones'
 import { Button, Select, TextInput, cx } from '../ui'
 
@@ -31,6 +32,7 @@ export function Setup() {
   const navigate = useNavigate()
   // Where this visit is; until it moves, the server says where to start.
   const [stage, setStage] = useState<Stage | null>(null)
+  const [restoring, setRestoring] = useState(false)
   const status = useQuery({
     queryKey: ['setup'],
     queryFn: ({ signal }) => api<SetupStatus>('GET', '/setup', undefined, signal),
@@ -75,20 +77,22 @@ export function Setup() {
         <div className="flex flex-col items-center gap-5">
           <Logo large />
           <h1 className="text-2xl font-bold">Welcome to Sentinel</h1>
-          <ol aria-label="Setup steps" className="flex flex-wrap justify-center gap-2 text-sm">
-            {STEPS.map((name, i) => (
-              <li
-                key={name}
-                aria-current={i === step ? 'step' : undefined}
-                className={cx('rounded-full px-3 py-1 font-medium', i === step ? 'bg-nav-active text-brand' : 'bg-raised text-muted')}
-              >
-                {i < step ? '✓' : i + 1} {name}
-              </li>
-            ))}
-          </ol>
+          {!restoring && (
+            <ol aria-label="Setup steps" className="flex flex-wrap justify-center gap-2 text-sm">
+              {STEPS.map((name, i) => (
+                <li
+                  key={name}
+                  aria-current={i === step ? 'step' : undefined}
+                  className={cx('rounded-full px-3 py-1 font-medium', i === step ? 'bg-nav-active text-brand' : 'bg-raised text-muted')}
+                >
+                  {i < step ? '✓' : i + 1} {name}
+                </li>
+              ))}
+            </ol>
+          )}
         </div>
         <section className="rounded-xl border border-line bg-surface p-6">
-          {current.at === 'account' && <Account onDone={() => setStage({ at: 'second' })} />}
+          {current.at === 'account' && (restoring ? <RestoreStep onBack={() => setRestoring(false)} /> : <Account onDone={() => setStage({ at: 'second' })} />)}
           {current.at === 'second' && (
             <Narrow title="Second step at sign-in">
               <SecondStepSetup onDone={(codes) => setStage({ at: 'codes', codes })} />
@@ -116,7 +120,16 @@ export function Setup() {
             </StepUpProvider>
           )}
         </section>
-        {current.at === 'account' && <ComingUp />}
+        {current.at === 'account' && !restoring && (
+          <>
+            <p className="text-center text-sm">
+              <button type="button" onClick={() => setRestoring(true)} className="text-brand hover:underline">
+                Have a backup of another Sentinel? Restore it instead
+              </button>
+            </p>
+            <ComingUp />
+          </>
+        )}
         {skipAll && (
           <div className="space-y-3 text-center text-sm text-muted">
             <FormError error={finish.error} />

@@ -232,6 +232,15 @@ test('first-run setup, passkeys and your profile', async ({ page, context, brows
 
   await page.goto(base)
   await expect(page).toHaveURL(`${base}/setup`)
+  const code = setupCode(join(dirname(fileURLToPath(import.meta.url)), SETUP_STATE)).toLowerCase()
+  await page.getByRole('button', { name: /Restore it instead/ }).click()
+  await page.getByLabel('Setup code').fill(code)
+  await page.getByLabel('Backup file').setInputFiles({ name: 'photos.backup', mimeType: 'application/octet-stream', buffer: Buffer.from('holiday photos') })
+  await page.getByLabel('Backup key').fill('0000')
+  await page.getByRole('button', { name: 'Restore' }).click()
+  await expect(page.getByText('This is not a backup key.')).toBeVisible()
+  await page.getByRole('button', { name: 'Set up a new Sentinel instead' }).click()
+
   await page.getByLabel('Setup code').fill('AAAA-AAAA')
   await page.getByLabel('Your name').fill('Alex Morgan')
   await page.getByLabel('Username').fill('alex')
@@ -239,7 +248,7 @@ test('first-run setup, passkeys and your profile', async ({ page, context, brows
   await page.getByLabel('Email').fill('alex@example.org')
   await page.getByRole('button', { name: 'Next' }).click()
   await expect(page.getByLabel('Setup code')).toHaveAttribute('aria-invalid', 'true')
-  await page.getByLabel('Setup code').fill(setupCode(join(dirname(fileURLToPath(import.meta.url)), SETUP_STATE)).toLowerCase())
+  await page.getByLabel('Setup code').fill(code)
   await page.getByRole('button', { name: 'Next' }).click()
 
   // Leaving halfway: signing in continues where it stopped.

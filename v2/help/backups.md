@@ -102,6 +102,7 @@ the new one; your settings are in `.env` and stay:
 cd ~/sentinel
 cp compose.yaml compose.old.yaml
 curl -fsSLO https://raw.githubusercontent.com/Stevy2191/Sentinel/v2/v2/deploy/compose.yaml
+docker compose pull
 docker compose up -d
 ```
 

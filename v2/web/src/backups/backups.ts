@@ -29,6 +29,8 @@ export interface Backups {
   backups: Backup[]
 }
 
+export type Job = NonNullable<Backups['job']>
+
 export const BACKUPS_KEY = ['backups']
 
 /** Asks often while something runs. */
@@ -68,14 +70,20 @@ export function parts(size: number, part = PART): number[] {
   return Array.from({ length: Math.ceil(size / part) }, (_, i) => i * part)
 }
 
-/** Sends a backup file in parts; `onDone` gets how much of it is there, from
- * 0 to 1. */
-export async function upload(file: File, onDone: (share: number) => void, signal: AbortSignal): Promise<Backup> {
-  const { id } = await api<{ id: string }>('POST', '/backups/uploads', undefined, signal)
+/** Sends a file in parts to an upload that `begin` starts, and gives its id;
+ * `onDone` gets how much of it is there, from 0 to 1. */
+export async function sendParts(path: string, begin: unknown, file: File, onDone: (share: number) => void, signal: AbortSignal): Promise<string> {
+  const { id } = await api<{ id: string }>('POST', path, begin, signal)
   for (const at of parts(file.size)) {
-    await send(`/api/v2/backups/uploads/${id}?at=${at}`, file.slice(at, at + PART), signal)
+    await send(`/api/v2${path}/${id}?at=${at}`, file.slice(at, at + PART), signal)
     onDone(Math.min(1, (at + PART) / file.size))
   }
+  return id
+}
+
+/** Puts a backup file with the others on the server. */
+export async function upload(file: File, onDone: (share: number) => void, signal: AbortSignal): Promise<Backup> {
+  const id = await sendParts('/backups/uploads', undefined, file, onDone, signal)
   return api<Backup>('POST', `/backups/uploads/${id}`, {}, signal)
 }
 

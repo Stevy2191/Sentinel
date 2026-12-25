@@ -174,6 +174,79 @@ impl Setup {
         Ok(Some(code))
     }
 
+    /// Checks the setup code, and that there is no account yet; holds the row
+    /// lock. A wrong code is audited as `action`.
+    async fn with_code(
+        &self,
+        code: &str,
+        action: &'static str,
+        origin: &Origin,
+    ) -> Result<sqlx::Transaction<'static, sqlx::Postgres>, SetupError> {
+        let mut tx = self.store.pool().begin().await?;
+        let s = first_run::get(&mut tx, true).await?;
+        if s.account_created || s.any_users {
+            return Err(SetupError::Closed);
+        }
+        let right = s
+            .code_hash
+            .as_deref()
+            .is_some_and(|h| h == code_hash(code).as_slice());
+        if right {
+            return Ok(tx);
+        }
+        let failures = first_run::add_failed_code(&mut tx).await?;
+        audit::audit(
+            &mut tx,
+            &actor(),
+            origin,
+            &AuditEvent {
+                action,
+                outcome: Outcome::Denied,
+                target: None,
+                detail: json!({ "reason": "wrong setup code" }),
+            },
+        )
+        .await?;
+        if failures >= MAX_CODE_FAILURES {
+            let code = new_code()?;
+            first_run::set_code(&mut tx, &code_hash(&code)).await?;
+            tracing::warn!(
+                setup_code = %code,
+                "too many wrong setup codes; this is the new code for /setup"
+            );
+        }
+        tx.commit().await?;
+        Err(SetupError::WrongCode)
+    }
+
+    /// Whether whoever has `code` may restore a backup instead of creating
+    /// the first admin. The same limits as for that.
+    pub async fn may_restore(&self, code: &str, origin: &Origin) -> Result<(), SetupError> {
+        let mut tx = self.with_code(code, "backup.upload", origin).await?;
+        audit::audit(
+            &mut tx,
+            &actor(),
+            origin,
+            &AuditEvent {
+                action: "backup.upload",
+                outcome: Outcome::Success,
+                target: None,
+                detail: json!({}),
+            },
+        )
+        .await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
+    /// Refuses once there is an account.
+    pub async fn still_empty(&self) -> Result<(), SetupError> {
+        match self.step().await? {
+            SetupStep::Account => Ok(()),
+            _ => Err(SetupError::Closed),
+        }
+    }
+
     /// Creates the first admin. Refused once any account exists, or with
     /// a wrong setup code; after [`MAX_CODE_FAILURES`] wrong codes a new
     /// code replaces the current one and is written to the log.
@@ -185,40 +258,7 @@ impl Setup {
     ) -> Result<User, SetupError> {
         // The row lock is held while the account is created, so a second
         // request waits and then finds setup closed.
-        let mut tx = self.store.pool().begin().await?;
-        let s = first_run::get(&mut tx, true).await?;
-        if s.account_created || s.any_users {
-            return Err(SetupError::Closed);
-        }
-        let right = s
-            .code_hash
-            .as_deref()
-            .is_some_and(|h| h == code_hash(input.code).as_slice());
-        if !right {
-            let failures = first_run::add_failed_code(&mut tx).await?;
-            audit::audit(
-                &mut tx,
-                &actor(),
-                origin,
-                &AuditEvent {
-                    action: "setup.admin_create",
-                    outcome: Outcome::Denied,
-                    target: None,
-                    detail: json!({ "reason": "wrong setup code" }),
-                },
-            )
-            .await?;
-            if failures >= MAX_CODE_FAILURES {
-                let code = new_code()?;
-                first_run::set_code(&mut tx, &code_hash(&code)).await?;
-                tracing::warn!(
-                    setup_code = %code,
-                    "too many wrong setup codes; this is the new code for /setup"
-                );
-            }
-            tx.commit().await?;
-            return Err(SetupError::WrongCode);
-        }
+        let mut tx = self.with_code(input.code, "setup.admin_create", origin).await?;
         let (user, _) = accounts
             .create_local(
                 &NewAccount {

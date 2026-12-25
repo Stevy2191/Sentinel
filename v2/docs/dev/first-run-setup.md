@@ -26,6 +26,11 @@ log the new one; every wrong try is audited (`setup.admin_create`,
 `denied`). This stops whoever reaches a new server first from claiming
 it; no account exists yet, so there is nothing else to check.
 
+## A backup instead
+
+`POST /setup/restore/uploads` takes the code, with the same limits, and begins
+the upload of a backup; see [backups.md](backups.md#the-page).
+
 ## Creating the admin
 
 `Setup::create_admin` locks the `first_run` row, refuses if any user

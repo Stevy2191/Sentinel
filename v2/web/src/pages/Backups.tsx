@@ -6,6 +6,7 @@ import { BackupTable } from '../backups/BackupTable'
 import { BACKUPS_KEY, keeps, took, useBackups, type Backup, type Backups as State } from '../backups/backups'
 import { RestoreDialog } from '../backups/RestoreDialog'
 import { CopiesDialog } from '../backups/CopiesDialog'
+import { Restoring } from '../backups/Restoring'
 import { ScheduleDialog } from '../backups/ScheduleDialog'
 import { UploadDialog } from '../backups/UploadDialog'
 import { ErrorState } from '../feedback/ErrorState'
@@ -91,17 +92,6 @@ function Problem({ children }: { children: ReactNode }) {
     <p role="alert" className="rounded-md border border-crit/40 bg-crit/10 px-3 py-2 text-sm">
       {children}
     </p>
-  )
-}
-
-/** The page asks on; when the server is back, it asks to sign in. */
-function Restoring() {
-  return (
-    <div role="status" className="flex flex-1 flex-col items-center justify-center gap-4 text-center">
-      <span className="h-8 w-8 animate-spin rounded-full border-4 border-brand border-r-transparent" aria-hidden />
-      <p className="text-lg font-semibold">Restoring…</p>
-      <p className="text-sm text-muted">Sentinel starts again by itself. Then sign in.</p>
-    </div>
   )
 }
 
