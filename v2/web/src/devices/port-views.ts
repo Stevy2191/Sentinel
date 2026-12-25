@@ -3,7 +3,7 @@ import type { Port } from './ports'
 
 /** One way to look at a port over time: values with one unit. */
 export interface PortView {
-  key: 'bits' | 'share' | 'trouble' | 'packets'
+  key: 'bits' | 'share' | 'trouble' | 'packets' | 'light' | 'optic' | 'power'
   name: string
   values: GraphValue[]
 }
@@ -25,6 +25,9 @@ export function views(values: GraphValue[], port: Pick<Port, 'speed_bps' | 'kind
     { key: 'share', name: 'Percent of its speed', values: port.speed_bps && port.kind !== 'virtual' ? traffic : [] },
     { key: 'trouble', name: 'Errors and discards', values: trouble.length ? trouble : of(TROUBLE_IN_ALL) },
     { key: 'packets', name: 'Packets per second', values: of(PACKETS) },
+    { key: 'light', name: 'Light of the optic', values: of(['port.light_in', 'port.light_out']) },
+    { key: 'optic', name: 'Temperature of the optic', values: of(['port.optic_temp']) },
+    { key: 'power', name: 'Power over Ethernet', values: of(['port.poe_power']) },
   ]
   return all.filter((v) => v.values.length > 0)
 }

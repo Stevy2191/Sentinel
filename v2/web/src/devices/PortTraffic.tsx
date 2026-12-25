@@ -27,7 +27,7 @@ export function PortTraffic({ host, port }: { host: number; port: Port }) {
   const measured = lines.some((l) => l.points.length > 0)
   return (
     <Card
-      title="Traffic"
+      title={view && ['light', 'optic', 'power'].includes(view.key) ? view.name : 'Traffic'}
       actions={
         ids.length > 0 && (
           <Link to={`/graphs?values=${ids.join()}&${between ? `from=${from}&to=${to}` : `hours=${hours}`}`} className="text-brand hover:underline">
@@ -60,7 +60,7 @@ export function PortTraffic({ host, port }: { host: number; port: Port }) {
         <p className="flex h-60 items-center justify-center text-sm text-muted">Nothing measured in this time. A new port shows its first traffic after about ten minutes.</p>
       ) : (
         <div className={cx(data.isPlaceholderData && 'opacity-60')}>
-          <Chart title={port.name} lines={lines} from={data.data.from} to={data.data.to} step={data.data.step} spans={data.data.spans} draw={view?.key === 'bits' ? 'area' : 'line'} onZoom={(a, b) => setBetween([a, b])} />
+          <Chart title={port.name} lines={lines} from={data.data.from} to={data.data.to} step={data.data.step} spans={data.data.spans} draw={view?.key === 'bits' ? 'area' : 'line'} fit={view?.key === 'light' || view?.key === 'optic'} onZoom={(a, b) => setBetween([a, b])} />
           <ul className="mt-2 flex flex-wrap gap-x-5 gap-y-1 text-xs text-muted">
             {lines.map((l, i) => (
               <li key={l.id} className="flex items-center gap-1.5">

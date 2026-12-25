@@ -79,7 +79,9 @@ the levels it is judged by and where they come from.
 Sentinel finds out what each port is for from what is connected to it. Uplinks,
 links to other switches and routers, and ports to the internet get a check by
 themselves within five minutes, so there is nothing to set up. The check is
-called **Interface** and the name of the port, and it is a problem when the port:
+called **Interface** and the name of the port, with the port's description on the
+device behind it: **Interface 0/26 (Kitchen camera)**. It follows the description when
+that changes, unless you gave the check a name yourself. It is a problem when the port:
 
 | What | Severity |
 | --- | --- |

@@ -217,6 +217,9 @@ the port dialog read it. `addLink` fills in the Add host form from the address:
 - `PUT /hosts/{id}/ports/{port}/role` sets one by hand (`role_set`). It then never
   changes by itself, until `null` gives it back.
 - When neighbors were read only in part, roles stay as they were.
+- **Pages show a role only when a person set it** (`role_set`; the owner's choice,
+  2026-12-25): Sentinel must not tell people what it guessed. The others decide how
+  often a port is read and which ports get a check.
 
 ## Port checks
 
@@ -252,7 +255,47 @@ speaks for them. No check is ever taken away when a role changes. Deleting one s
 `interfaces.watch` to false, so it stays away; adding one by hand sets it to true.
 A clone of a host gets no port checks, as ports are of one device.
 
+**What they are called.** "Interface 0/26 (Kitchen camera)", with `ifAlias` in brackets
+unless it only repeats the port (`full_port_name`). After each full read `name_ports`
+renames the checks whose name is still the one Sentinel gave (`interfaces.check_name`,
+or "Interface" and the port's name when that is NULL), as a person would: history,
+problems and audit log go with it. Until the scheduler has the new name, `renamed`
+translates. Rules and alert actions that name a check without the brackets still fit
+(`bare_port_name`).
+
 Rules in `thresholds.port` can have `port_roles`.
+
+## Optics and power over Ethernet
+
+`port_extras::Extras` reads them each time all ports are read (every five
+minutes) and gives values of the port: `port.light_in`, `port.light_out` (dBm),
+`port.optic_temp` (°C), each with `_low` and `_high` when the optic names its
+limits, `port.poe` (a word) and `port.poe_power` (W). An error there never costs
+the ports their values. What a device can tell is looked for every 30 minutes and
+when its ports change.
+
+| Maker | Optics | Watts of a port |
+| --- | --- | --- |
+| Cisco | `CISCO-ENTITY-SENSOR-MIB`, limits of severity major and up from `entSensorThresholdTable`; else as below | `cpeExtPsePortPwrConsumption`; the port through `cpeExtPsePortEntPhyIndex` |
+| HP, Aruba (ProCurve) | `hpicfXcvrInfoTable`, by ifIndex, with alarm limits | `hpicfPoePethPsePortActualPower` |
+| Broadcom FASTPATH (EdgeSwitch) | `boxServicesFiberPortsOpticsTable`, no limits | `agentPethOutputPower` |
+| All others | `ENTITY-SENSOR-MIB`: dBm, or watts named after a direction | none; `pethPsePortDetectionStatus` gives on, waiting or fault |
+
+Which port a sensor belongs to: its name has the whole name of the port in it, or
+it is inside a part that `entAliasMappingIdentifier` ties to the port. A sensor
+that does not say "receive" or "transmit" is left out.
+
+**Better nothing than the wrong port.** FASTPATH does not say that its fiber
+port numbers are those of `ifIndex`. They are used when every one is a physical
+port; if they start at 1 and are fewer than the ports, only while no optic gets
+light in a port that is down. PoE rows are used when no port number comes twice,
+which leaves out stacks that count from 1 on each unit.
+
+`PortNow::trouble` carries what is wrong to the check of the port: a WARNING
+while it is up, more words behind "Down" otherwise. The API leaves these values
+out when they are 30 minutes older than the rest, as for an optic that was taken
+out. All of this comes from the makers' documents and was tested with made-up
+devices only.
 
 ## Health
 
@@ -349,6 +392,10 @@ told from its parts: a power supply's model is never taken for the switch's.
   credentials to the same place, and tries only what may be used in that folder.
   It suggests a name from reverse DNS, or else the device's own.
 - `GET /api/v2/hosts/{id}/device` is all of it for the host's page.
+
+**Type of host.** `GET /hosts/{id}/device` has `kind`, from `facts.kind` of the
+profile (`null` for `generic`). When the host was added as another type, its page
+offers to change it (`host/TypeOffer.tsx`); nothing is changed without a person.
 
 ## Not here yet
 

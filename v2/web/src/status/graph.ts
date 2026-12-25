@@ -30,13 +30,18 @@ const NAMES: Record<string, string> = {
   'port.out_multicast': 'Multicast out',
   'port.in_broadcast': 'Broadcast in',
   'port.out_broadcast': 'Broadcast out',
+  'port.light_in': 'Light in',
+  'port.light_out': 'Light out',
+  'port.optic_temp': 'Temperature of the optic',
+  'port.poe_power': 'Power over Ethernet',
 }
 
 /** `response_time` -> "Response time". */
 export function metricName(s: Pick<GraphSeries, 'metric' | 'instance'>): string {
   const words = s.metric.replaceAll('_', ' ')
   const name = NAMES[s.metric] ?? words.charAt(0).toUpperCase() + words.slice(1)
-  return s.instance ? `${name} (${s.instance})` : name
+  // The instance of a port is a number of ours that says nothing to people.
+  return s.instance && !s.metric.startsWith('port.') ? `${name} (${s.instance})` : name
 }
 
 export function formatValue(v: number, unit: string): string {

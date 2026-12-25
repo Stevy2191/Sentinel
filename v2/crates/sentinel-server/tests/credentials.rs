@@ -709,6 +709,13 @@ async fn a_device_says_what_it_is_before_it_is_added() -> Result<()> {
     let sw = host(&mut c, "core-sw-01", hq).await?;
     let known = c.ok("GET", &format!("/api/v2/hosts/{sw}/device"), None).await?;
     assert_eq!(known, json!({"device": null, "changes": []}));
+    // Read, it says what type of host it is.
+    sqlx::query("INSERT INTO snmp_devices (host_id, profile) VALUES ($1, 'ups')")
+        .bind(sw)
+        .execute(db.store.pool())
+        .await?;
+    let known = c.ok("GET", &format!("/api/v2/hosts/{sw}/device"), None).await?;
+    assert_eq!(known["device"]["kind"], "ups");
     sqlx::query("UPDATE user_roles SET role_id = (SELECT id FROM roles WHERE name = 'Viewer')")
         .execute(db.store.pool())
         .await?;

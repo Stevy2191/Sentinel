@@ -264,7 +264,8 @@ fn worked_out(read: &Read, value: f64, of: Option<f64>, free: Option<f64>) -> Op
         let whole = value + free?;
         (whole > 0.0).then_some(value / whole * 100.0)?
     } else {
-        value * read.scale.unwrap_or(1.0)
+        let v = value * read.scale.unwrap_or(1.0);
+        if read.left { 100.0 - v } else { v }
     };
     // Tidy, so that a value that stands still is seen to.
     let v = (v * 1000.0).round() / 1000.0;
@@ -275,13 +276,14 @@ fn worked_out(read: &Read, value: f64, of: Option<f64>, free: Option<f64>) -> Op
 /// when labels repeat, or its place in the table. The row's number in the
 /// device is not used, as a restart can change it.
 fn instances(rows: &BTreeMap<Index, Option<String>>) -> BTreeMap<Index, String> {
-    let mut seen: HashMap<&str, usize> = HashMap::new();
+    // Without regard to case, as the names of checks are.
+    let mut seen: HashMap<String, usize> = HashMap::new();
     let mut taken: BTreeSet<String> = BTreeSet::new();
     let mut out = BTreeMap::new();
     for (place, (index, label)) in rows.iter().enumerate() {
         let mut name = match label.as_deref() {
             Some(l) => {
-                let n = seen.entry(l).or_default();
+                let n = seen.entry(l.to_lowercase()).or_default();
                 *n += 1;
                 if *n == 1 {
                     l.to_owned()
@@ -291,7 +293,7 @@ fn instances(rows: &BTreeMap<Index, Option<String>>) -> BTreeMap<Index, String> 
             }
             None => (place + 1).to_string(),
         };
-        while !taken.insert(name.clone()) {
+        while !taken.insert(name.to_lowercase()) {
             name.push('\'');
         }
         out.insert(index.clone(), name);
@@ -698,6 +700,8 @@ mod tests {
         let of = read("      of: 1.3.6.1.4.1.2.0\n");
         assert_eq!(worked_out(&of, 1.0, Some(3.0), None), Some(33.333));
         assert_eq!(worked_out(&of, 1.0, Some(0.0), None), None);
+        let idle = read("      left: true\n");
+        assert_eq!(worked_out(&idle, 69.0, None, None), Some(31.0));
         let free = read("      free: 1.3.6.1.4.1.2.0\n");
         assert_eq!(worked_out(&free, 30.0, None, Some(10.0)), Some(75.0));
         assert_eq!(worked_out(&free, 0.0, None, Some(0.0)), None);
@@ -757,10 +761,10 @@ mod tests {
     #[test]
     fn rows_have_names_of_their_own() {
         let l = |s: &str| Some(s.to_owned());
-        let rows = [l("Fan"), l("Fan"), None, l("3"), l("Fan (2)")];
+        let rows = [l("Fan"), l("fan"), None, l("3"), l("Fan (2)")];
         let rows = (1..).zip(rows).map(|(n, l)| (vec![n], l)).collect();
         let all: Vec<String> = instances(&rows).into_values().collect();
-        assert_eq!(all, ["Fan", "Fan (2)", "3", "3'", "Fan (2)'"]);
+        assert_eq!(all, ["Fan", "fan (2)", "3", "3'", "Fan (2)'"]);
     }
 
     #[test]

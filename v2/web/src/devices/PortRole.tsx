@@ -6,7 +6,8 @@ import { PORT_ROLES } from '../inventory/settings'
 import { Select } from '../ui'
 import type { Port, Role } from './ports'
 
-/** What a port is for: Sentinel works it out, and a person knows better. */
+/** What a port is for, as a person said it. What Sentinel makes of it for
+ * itself is not shown: it can be wrong. */
 export function PortRole({ host, port }: { host: number; port: Port }) {
   const client = useQueryClient()
   const mayEdit = can(useMe(), 'inventory.edit')
@@ -15,7 +16,7 @@ export function PortRole({ host, port }: { host: number; port: Port }) {
     onSuccess: () => client.invalidateQueries({ queryKey: ['host', host, 'ports'] }),
   })
   if (!mayEdit)
-    return (
+    return port.role_set && (
       <p className="text-sm">
         <span className="text-muted">Role</span> {PORT_ROLES[port.role]}
       </p>
@@ -27,8 +28,7 @@ export function PortRole({ host, port }: { host: number; port: Port }) {
         value={port.role_set ? port.role : ''}
         disabled={set.isPending}
         onChange={(e) => set.mutate((e.target.value || null) as Role | null)}
-        help={port.role_set ? 'Chosen by a person.' : port.role_reason}
-        options={[{ value: '', label: port.role_set ? 'Automatic' : `Automatic: ${PORT_ROLES[port.role]}` }, ...(Object.keys(PORT_ROLES) as Role[]).map((r) => ({ value: r, label: PORT_ROLES[r] ?? r }))]}
+        options={[{ value: '', label: 'Not set' }, ...(Object.keys(PORT_ROLES) as Role[]).map((r) => ({ value: r, label: PORT_ROLES[r] ?? r }))]}
       />
       <FormError error={set.error} shown={[]} />
     </div>

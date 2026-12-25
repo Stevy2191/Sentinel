@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { api } from '../api/client'
+import type { HostKind } from '../host/host-kinds'
 import { LIVE } from '../live/live'
 import type { DeviceFacts } from './devices'
 
@@ -35,6 +36,8 @@ export interface Port {
   bundle: number | null
   /** How much goes through now, by metric. */
   values: Record<string, number | undefined>
+  /** Power over Ethernet; `null` when the device does not say. */
+  poe: 'on' | 'waiting' | 'off' | 'fault' | 'test' | null
   read_at: number | null
 }
 
@@ -51,6 +54,8 @@ export interface DeviceValue {
 }
 
 export interface KnownDevice {
+  /** The type of host it is, as its profile says. */
+  kind: HostKind | null
   profile: { id: string; name: string } | null
   credential: { id: number; name: string } | null
   facts: DeviceFacts

@@ -351,9 +351,9 @@ pub async fn unwatched(
     conn: &mut PgConnection,
     host: i64,
     roles: &[String],
-) -> Result<Vec<(i64, String)>, StoreError> {
+) -> Result<Vec<Named>, StoreError> {
     Ok(sqlx::query!(
-        "SELECT id, name FROM interfaces i
+        "SELECT id, name, long_name, description FROM interfaces i
          WHERE host_id = $1 AND role = ANY($2) AND if_index IS NOT NULL AND watch IS NOT false
            AND admin_status <> 'down' AND bundle_id IS NULL
            AND NOT EXISTS (SELECT 1 FROM services s WHERE s.host_id = $1 AND s.kind = 'snmp'
@@ -365,8 +365,63 @@ pub async fn unwatched(
     .fetch_all(&mut *conn)
     .await?
     .into_iter()
-    .map(|r| (r.id, r.name))
+    .map(|r| Named {
+        id: r.id,
+        name: r.name,
+        long_name: r.long_name,
+        description: r.description,
+        ..Named::default()
+    })
     .collect())
+}
+
+/// What a port is called.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Named {
+    /// The port's id.
+    pub id: i64,
+    /// `ifName`.
+    pub name: String,
+    /// `ifDescr`.
+    pub long_name: String,
+    /// What people wrote on it (`ifAlias`).
+    pub description: String,
+    /// Its check, and what that is called.
+    pub check: Option<(i64, String)>,
+    /// The name that Sentinel gave the check, with a description.
+    pub check_name: Option<String>,
+}
+
+/// The ports of a host that have a check.
+pub async fn with_check(conn: &mut PgConnection, host: i64) -> Result<Vec<Named>, StoreError> {
+    Ok(sqlx::query!(
+        r#"SELECT i.id, i.name, i.long_name, i.description, i.check_name, s.id AS service, s.name AS service_name
+           FROM interfaces i
+           JOIN services s ON s.host_id = i.host_id AND s.kind = 'snmp' AND s.params ->> 'part' = 'port'
+                          AND s.params ->> 'instance' = i.id::TEXT
+           WHERE i.host_id = $1 ORDER BY i.id"#,
+        host
+    )
+    .fetch_all(&mut *conn)
+    .await?
+    .into_iter()
+    .map(|r| Named {
+        id: r.id,
+        name: r.name,
+        long_name: r.long_name,
+        description: r.description,
+        check: Some((r.service, r.service_name)),
+        check_name: r.check_name,
+    })
+    .collect())
+}
+
+/// Writes down the name that Sentinel gave the check of a port.
+pub async fn set_check_name(conn: &mut PgConnection, id: i64, name: &str) -> Result<(), StoreError> {
+    sqlx::query!("UPDATE interfaces SET check_name = $2 WHERE id = $1", id, name)
+        .execute(&mut *conn)
+        .await?;
+    Ok(())
 }
 
 async fn number(conn: &mut PgConnection, id: i64, if_index: i64, at: i64) -> Result<(), StoreError> {

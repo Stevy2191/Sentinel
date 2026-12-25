@@ -14,6 +14,7 @@ use sentinel_store::{Store, StoreError};
 use super::iftable::{self, Port, Quick};
 use super::neighbors;
 use super::port_check::{DISCARDS, ERRORS, Flaps, PortNow, USED};
+use super::port_extras::{Place, Places};
 use super::ports;
 use super::roles::{self, Around};
 use super::traffic::{COUNTED, Counts, Rates, Read, Track, restarted, utilization};
@@ -92,6 +93,17 @@ impl Ports {
     /// Makes time go by, for tests that cannot wait for a minute.
     pub fn pass(&mut self, time: Duration) {
         self.ahead += time;
+    }
+
+    /// The ports there are now, by their number.
+    pub fn places(&self) -> Places {
+        let place = |k: &Known| Place {
+            id: k.id,
+            names: [k.seen.name.clone(), k.seen.long_name.clone()],
+            physical: k.seen.kind == Kind::Physical,
+            up: k.seen.oper_status == "up",
+        };
+        self.now.iter().map(|(n, k)| (*n, place(k))).collect()
     }
 
     /// Reads what is due.
@@ -425,6 +437,7 @@ fn now(k: &Known, rates: &Rates, changes: usize) -> PortNow {
         changes,
         usual_bps: k.usual,
         members: None,
+        trouble: Vec::new(),
     }
 }
 

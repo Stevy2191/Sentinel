@@ -18,9 +18,40 @@ closer. **Show** changes what is drawn:
 | **Percent of its speed** | The same, compared with the speed the port has now |
 | **Errors and discards** | Packets that arrived broken, and packets the device had to drop. Errors often mean a bad cable or optic, discards a port that is too busy |
 | **Packets per second** | Normal, multicast and broadcast packets, for ports that are read often |
+| **Light of the optic** | How much light the optic gets and sends, in dBm. Closer to 0 is more light: -20 is much less than -5 |
+| **Temperature of the optic** | How warm it is |
+| **Power over Ethernet** | The watts the port gives to what is plugged in |
+
+The last three only show for ports and devices that measure them.
 
 Uplinks, internet ports, servers and every port with alerts are read each time
 the host is checked. All other ports are read every 5 minutes.
+
+## Optic
+
+For a fiber port with an optic that measures itself: the light it gets
+(**Light in**) and sends (**Light out**), and its temperature. Next to each is
+the range its maker calls fine, when the device tells it. EdgeSwitch and other
+switches with Broadcom's software do not tell the range.
+
+| What you see | What to look at |
+| --- | --- |
+| **Light in** is too low or **None** | A dirty connector, a bend or break in the fiber, or trouble at the other end. Look at **Light out** there |
+| **Light out** is too low | This optic is wearing out |
+| **Light in** is too high | A strong optic on a short fiber. It may need an attenuator |
+
+A port with alerts warns when a value is beyond its range. It is read every
+5 minutes. For an optic with several lanes, the darkest and the warmest lane
+count.
+
+## Power over Ethernet
+
+**Details** shows whether the port gives power, and how much. The **PoE** column
+of the **Interfaces** tab shows it for all ports. A port with alerts warns when
+the switch reports a fault, such as a short circuit or a device that wants more
+than the port may give. The watts need a switch from Cisco, HP or Aruba, or
+one with Broadcom's software such as EdgeSwitch. Others may only tell on or
+off, or nothing at all: UniFi switches keep it to their controller.
 
 ## By month
 
@@ -43,8 +74,9 @@ out.
 
 ## Role and alerts
 
-**Role** is what the port is for. Sentinel works it out from what is connected
-and says why. Choose another there if it is wrong.
+**Role** is what the port is for, such as a server or an uplink. Sentinel does not
+guess it: it is empty until you choose one. You can then filter by it in the
+**Interfaces** tab, and use it in [thresholds](thresholds-and-settings.md).
 
 **Alerts** says whether you are told when the port is in trouble. **Turn on**
 adds a check for it. Its thresholds, and where each one comes from, then show

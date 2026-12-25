@@ -13,6 +13,7 @@ use serde_json::{Value, json};
 use sqlx::{Connection as _, PgConnection};
 use utoipa::ToSchema;
 
+use crate::devices;
 use crate::host_groups::{Catalog, ConditionInput as TagInput, HostFacts};
 
 /// Most conditions (they are named by letter) and most steps.
@@ -339,7 +340,10 @@ impl Condition {
                 .facts
                 .and_then(|f| f.tags.get(group_id))
                 .is_some_and(|c| choice_ids.contains(c)),
-            ConditionKind::Service { names } => names.iter().any(|n| glob(n, s.service)),
+            ConditionKind::Service { names } => {
+                let bare = devices::bare_port_name(s.service);
+                names.iter().any(|n| glob(n, s.service) || glob(n, bare))
+            }
             ConditionKind::Problem { text } => {
                 let text = text.to_lowercase();
                 [s.service, s.trigger, s.output]
