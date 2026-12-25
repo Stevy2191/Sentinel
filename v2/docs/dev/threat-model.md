@@ -104,6 +104,11 @@ and physical access.
   per-session sign-out. Password reset ends every session.
 - Setup code: printed in the server log only, hashed at rest, five wrong
   tries replace it; setup closes once the first admin exists.
+- The setup code can also restore a backup of another Sentinel, whose key
+  comes with it (`/setup/restore`). It opens one upload; from then on the
+  upload's id, 128 random bits, is enough. Each part and the restore itself
+  are refused once an account exists, before the part is read. A wrong code
+  and each upload are in the audit log.
 
 ### CSRF and browser hardening
 
