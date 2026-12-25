@@ -286,6 +286,7 @@ pub struct AppState {
         credentials::test,
         devices::detect,
         devices::of_host,
+        devices::inventory,
         offers::list,
         offers::decide,
         offers::changed,

@@ -21,8 +21,10 @@ pub struct Item {
     pub item: String,
     /// What is known of it.
     pub facts: Facts,
-    /// It is not there any more.
-    pub gone: bool,
+    /// When it was seen first (Unix seconds).
+    pub first_seen: i64,
+    /// Since when it is not there any more (Unix seconds).
+    pub gone_at: Option<i64>,
 }
 
 /// A change of one fact.
@@ -51,7 +53,9 @@ fn facts_of(v: &Value) -> Facts {
 /// The parts of a device, by name, those that are gone too.
 pub async fn list(conn: &mut PgConnection, host: i64) -> Result<Vec<Item>, StoreError> {
     Ok(sqlx::query!(
-        r#"SELECT item, facts, gone_at IS NOT NULL AS "gone!" FROM host_inventory WHERE host_id = $1 ORDER BY item"#,
+        r#"SELECT item, facts, extract(epoch FROM first_seen)::BIGINT AS "first_seen!",
+                  extract(epoch FROM gone_at)::BIGINT AS gone_at
+           FROM host_inventory WHERE host_id = $1 ORDER BY item"#,
         host
     )
     .fetch_all(&mut *conn)
@@ -60,7 +64,8 @@ pub async fn list(conn: &mut PgConnection, host: i64) -> Result<Vec<Item>, Store
     .map(|r| Item {
         item: r.item,
         facts: facts_of(&r.facts),
-        gone: r.gone,
+        first_seen: r.first_seen,
+        gone_at: r.gone_at,
     })
     .collect())
 }
@@ -113,7 +118,7 @@ pub fn compare(was: &[Item], now: &BTreeMap<String, Facts>, complete: bool, at: 
     for (item, facts) in now {
         match was.iter().find(|w| w.item == *item) {
             Some(w) => {
-                if w.gone {
+                if w.gone_at.is_some() {
                     note(item, "", None, Some(&what(item, facts)));
                 }
                 for (field, after) in facts {
@@ -127,7 +132,7 @@ pub fn compare(was: &[Item], now: &BTreeMap<String, Facts>, complete: bool, at: 
         }
     }
     for w in was {
-        if complete && !w.gone && w.item != ITSELF && !now.contains_key(&w.item) {
+        if complete && w.gone_at.is_none() && w.item != ITSELF && !now.contains_key(&w.item) {
             note(&w.item, "", Some(&what(&w.item, &w.facts)), None);
         }
     }
@@ -200,7 +205,8 @@ mod tests {
         Item {
             item: name.to_owned(),
             facts: facts(all),
-            gone,
+            first_seen: 0,
+            gone_at: gone.then_some(1),
         }
     }
 

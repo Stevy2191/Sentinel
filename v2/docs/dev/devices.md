@@ -337,6 +337,13 @@ told from its parts: a power supply's model is never taken for the switch's.
   to `snmp_devices`, the labels `vendor:`, `model:` and `os:`, and the Role tag
   when the profile is sure and the host has none. Without that, the guess from
   the name stays in "Needs a look". The kind of a host is never changed.
+- **What it consists of** (`parts.rs`): the same look reads chassis, modules, power
+  supplies, fans and optics from ENTITY-MIB, each an item of `host_inventory` under
+  its own name with part and serial number. Built-in parts without a number are left
+  out. A part that is not in the table is gone, but only when the table was read to
+  its end and the device is up for 15 minutes: modules start later than the switch.
+  A change between two looks (4 hours) that is undone again is not seen.
+  `GET /api/v2/hosts/{id}/inventory` lists parts and changes.
 - **Before there is a host**: `POST /api/v2/devices/detect` with an address and
   a folder. It takes the permission to add hosts, since adding one sends the same
   credentials to the same place, and tries only what may be used in that folder.

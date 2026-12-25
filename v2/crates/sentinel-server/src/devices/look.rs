@@ -8,11 +8,12 @@ use regex::Regex;
 use sentinel_profiles::format::{ChassisFact, HostKind, Match, Source, pattern};
 use sentinel_profiles::library::GENERIC;
 use sentinel_profiles::{Library, Oid as ProfileOid, Profile, vendors};
-use sentinel_snmp::{Device, Oid, SnmpError, Value};
+use sentinel_snmp::{Device, Oid, SnmpError, Table, Value};
 use sentinel_store::host_inventory::{self, Facts, ITSELF};
 use sentinel_store::snmp_devices::{self, SnmpDevice};
 use sentinel_store::{Store, StoreError, labels, tags as saved_tags};
 
+use super::parts;
 use crate::tags::{self, TagError};
 
 /// The profiles that ship. A test makes sure that they can be read.
@@ -33,6 +34,9 @@ const PARTS: [i64; 3] = [6, 7, 8];
 /// The labels that are filled in by themselves.
 const LABELS: [&str; 3] = ["vendor", "model", "os"];
 const MAX_FACT: usize = 128;
+/// So soon after a restart (seconds) modules can still be starting: what is
+/// missing then is not gone.
+const STARTING: i64 = 900;
 
 /// A model code in a description: "Example, Inc. EX-C4500X-16 2 slot switch".
 static MODEL_IN_TEXT: LazyLock<Option<Regex>> =
@@ -63,6 +67,17 @@ pub struct Found {
     pub kind: Option<HostKind>,
     /// The Role tag, when there is no doubt.
     pub role: Option<String>,
+    /// What it consists of ([`parts`]), when it was asked and told.
+    pub parts: Option<Parts>,
+}
+
+/// The parts of a device.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Parts {
+    /// By name.
+    pub all: BTreeMap<String, Facts>,
+    /// The device told all of them: what is not here is gone.
+    pub complete: bool,
 }
 
 /// One line without control characters, or nothing.
@@ -87,6 +102,8 @@ fn system(n: u32) -> Oid {
 /// What the row of the device itself says.
 #[derive(Debug, Default, PartialEq, Eq)]
 struct Chassis {
+    /// Its row.
+    index: Option<Vec<u32>>,
     model: Option<String>,
     serial: Option<String>,
     version: Option<String>,
@@ -95,38 +112,40 @@ struct Chassis {
 /// Finds the device among its parts: the first chassis with a model, then a
 /// chassis whose description has one (some leave the name empty), then
 /// anything with a model that is no part.
-fn chassis(rows: &BTreeMap<Vec<u32>, BTreeMap<u32, Value>>) -> Chassis {
+fn chassis(rows: &parts::Rows) -> Chassis {
     let text = |r: &BTreeMap<u32, Value>, c: u32| r.get(&c).and_then(Value::text).and_then(|t| clean(&t));
     let class = |r: &BTreeMap<u32, Value>| r.get(&5).and_then(Value::int);
-    let of = |r: &BTreeMap<u32, Value>, model: Option<String>| Chassis {
+    let of = |(n, r): (&Vec<u32>, &BTreeMap<u32, Value>), model: Option<String>| Chassis {
+        index: Some(n.clone()),
         model,
         serial: text(r, 11),
         version: text(r, 10),
     };
-    let main = || rows.values().filter(|r| class(r) == Some(CHASSIS));
-    if let Some(r) = main().find(|r| text(r, 13).is_some()) {
-        return of(r, text(r, 13));
+    let main = || rows.iter().filter(|(_, r)| class(r) == Some(CHASSIS));
+    if let Some(r) = main().find(|(_, r)| text(r, 13).is_some()) {
+        return of(r, text(r.1, 13));
     }
     let coded = |r: &BTreeMap<u32, Value>| {
         let description = text(r, 2)?;
         let code = MODEL_IN_TEXT.as_ref()?.find(&description)?;
         Some(code.as_str().to_owned())
     };
-    if let Some((r, m)) = main().find_map(|r| coded(r).map(|m| (r, m))) {
+    if let Some((r, m)) = main().find_map(|r| coded(r.1).map(|m| (r, m))) {
         return of(r, Some(m));
     }
     if let Some(r) = rows
-        .values()
-        .find(|r| !class(r).is_some_and(|c| PARTS.contains(&c)) && text(r, 13).is_some())
+        .iter()
+        .find(|(_, r)| !class(r).is_some_and(|c| PARTS.contains(&c)) && text(r, 13).is_some())
     {
-        return of(r, text(r, 13));
+        return of(r, text(r.1, 13));
     }
     main().next().map(|r| of(r, None)).unwrap_or_default()
 }
 
 /// Looks at a device. Only when it says nothing at all is it an error: what
-/// it does not know is left out.
-pub async fn look(device: &mut Device, library: &Library) -> Result<Found, SnmpError> {
+/// it does not know is left out. `with_parts`: also what it consists of,
+/// which takes a while on a large chassis.
+pub async fn look(device: &mut Device, library: &Library, with_parts: bool) -> Result<Found, SnmpError> {
     let said = device.get(&[1, 2, 3, 4, 5, 6].map(system)).await?;
     let text = |n: u32| said.get(&system(n)).and_then(Value::text);
     let description = text(1).unwrap_or_default();
@@ -176,15 +195,27 @@ pub async fn look(device: &mut Device, library: &Library) -> Result<Found, SnmpE
             }
         }
     }
-    let needs_rows = sources
-        .iter()
-        .any(|(_, s)| s.iter().any(|s| matches!(s, Source::Chassis(_))));
-    let itself = if needs_rows {
-        let table = device.table(&Oid::from_slice(&ENTITY), &COLUMNS).await;
-        optional(table)?.map(|t| chassis(&t.rows)).unwrap_or_default()
+    let needs_rows = with_parts
+        || sources
+            .iter()
+            .any(|(_, s)| s.iter().any(|s| matches!(s, Source::Chassis(_))));
+    let table = if needs_rows {
+        let mut columns = COLUMNS.to_vec();
+        if with_parts {
+            columns.extend(parts::COLUMNS);
+        }
+        let table = device.table(&Oid::from_slice(&ENTITY), &columns).await;
+        optional(table)?.unwrap_or_default()
     } else {
-        Chassis::default()
+        Table::default()
     };
+    let itself = chassis(&table.rows);
+    let uptime = said.get(&system(3)).and_then(Value::int).map(|t| t / 100);
+    // An empty table is not proof that everything was taken out.
+    let parts = (with_parts && !table.rows.is_empty()).then(|| Parts {
+        all: parts::parts(&table.rows, itself.index.as_ref()),
+        complete: table.complete && uptime.is_none_or(|u| u >= STARTING),
+    });
     let mut facts = Facts::new();
     for (name, from) in sources {
         let value = from.iter().find_map(|s| match s {
@@ -224,10 +255,11 @@ pub async fn look(device: &mut Device, library: &Library) -> Result<Found, SnmpE
         name: text(5).and_then(|t| clean(&t)),
         location: text(6).and_then(|t| clean(&t)),
         contact: text(4).and_then(|t| clean(&t)),
-        uptime: said.get(&system(3)).and_then(Value::int).map(|t| t / 100),
+        uptime,
         facts,
         kind: profile.facts.kind,
         role: profile.facts.role.clone(),
+        parts,
     })
 }
 
@@ -275,14 +307,12 @@ pub async fn keep(store: &Store, host: i64, found: &Found, at: i64) -> Result<()
             facts.insert(name.to_owned(), v.clone());
         }
     }
-    host_inventory::sync(
-        &mut tx,
-        host,
-        &BTreeMap::from([(ITSELF.to_owned(), facts)]),
-        false,
-        at,
-    )
-    .await?;
+    let (mut all, complete) = match &found.parts {
+        Some(p) => (p.all.clone(), p.complete),
+        None => (BTreeMap::new(), false),
+    };
+    all.insert(ITSELF.to_owned(), facts);
+    host_inventory::sync(&mut tx, host, &all, complete, at).await?;
     for key in LABELS {
         // One that is not given this time stays.
         if let Some(v) = found.facts.get(key) {
