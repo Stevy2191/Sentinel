@@ -283,6 +283,97 @@ async fn values_are_found_and_drawn() -> Result<()> {
     Ok(())
 }
 
+/// Two ports at the end of a month, in a time zone of its own.
+#[tokio::test]
+async fn ports_are_added_up_by_month() -> Result<()> {
+    let Some(db) = TestDb::migrated().await? else {
+        return Ok(());
+    };
+    let mut c = Client::new(&db, "noc", 1).await?;
+    let (hosts, _) = measured(&mut c).await?;
+    c.ok(
+        "PUT",
+        &format!("/api/v2/hosts/{}/settings/time_zone", hosts[0]),
+        Some(json!({"value": "America/Chicago"})),
+    )
+    .await?;
+    // At the end of a month these are older than single readings are kept.
+    sqlx::query("SELECT remove_retention_policy('metrics')")
+        .execute(c.state.store.pool())
+        .await?;
+    // The second port misses every other 5 minutes, as when polls drift.
+    // All of it is in the last 100 hours of last month in Chicago, the last of
+    // them being this month in UTC.
+    let ports: Vec<i64> = sqlx::query_scalar(
+        "WITH port AS (
+             INSERT INTO interfaces (host_id, key, name, long_name, description, if_index, if_type, admin_status, oper_status, kind)
+             SELECT $1, n::TEXT, n::TEXT, '', '', n, 6, 'up', 'up', 'physical' FROM generate_series(11, 12) n RETURNING id, if_index
+         ), made AS (
+             INSERT INTO series (host_id, service, metric, instance, kind, unit)
+             SELECT $1, '@device', m, id::TEXT, 'gauge', 'bps' FROM port, unnest(ARRAY['port.in', 'port.out']) m
+             RETURNING id, metric, instance
+         ), month AS (SELECT date_trunc('month', now() AT TIME ZONE 'America/Chicago') AT TIME ZONE 'America/Chicago' AS at
+         ), kept AS (
+             INSERT INTO metrics (series_id, at, value)
+             SELECT s.id, month.at - interval '100 hours' + n * interval '5 minutes' + interval '7 seconds',
+                    CASE WHEN s.metric = 'port.out' THEN 800 WHEN n % 100 < 96 THEN 8000 ELSE 80000 END
+             FROM made s JOIN port p ON p.id::TEXT = s.instance, month, generate_series(0, 1199) n
+             WHERE p.if_index = 11 OR n % 2 = 0)
+         SELECT id FROM port ORDER BY if_index",
+    )
+    .bind(hosts[0])
+    .fetch_all(c.state.store.pool())
+    .await?;
+    // The database's own job may have been there before the readings.
+    let mut tries = 0;
+    while let Err(e) =
+        sqlx::query("CALL refresh_continuous_aggregate('metrics_5m', NULL, now() - interval '1 hour')")
+            .execute(c.state.store.pool())
+            .await
+    {
+        tries += 1;
+        if tries > 20 || !e.to_string().contains("concurrent refresh") {
+            return Err(e.into());
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+    }
+    let path = format!("/api/v2/hosts/{}/ports/months?ports=", hosts[0]);
+    let one = c.ok("GET", &format!("{path}{}", ports[0]), None).await?;
+    assert_eq!(one["time_zone"], "America/Chicago");
+    assert_eq!(one["months"].as_array().map(Vec::len), Some(1), "{one}");
+    let m = &one["months"][0];
+    // 4 of 100 are above it, so they do not count for the 95th percentile.
+    assert_eq!((&m["in_p95"], &m["out_p95"]), (&json!(8000.0), &json!(800.0)));
+    assert_eq!(
+        m["in_bytes"],
+        json!((1152.0 * 8000.0 + 48.0 * 80000.0) * 300.0 / 8.0)
+    );
+    assert_eq!(m["out_bytes"], json!(1200.0 * 800.0 * 300.0 / 8.0));
+    let share = m["measured"].as_f64().unwrap_or_default();
+    assert!((100.0 / 745.0..=100.0 / 670.0).contains(&share), "{share}");
+    // The gaps of the other one are filled, but for the very last.
+    let both = c
+        .ok("GET", &format!("{path}{},{}", ports[1], ports[0]), None)
+        .await?;
+    assert_eq!(both["months"][0]["in_p95"], 16000.0, "{both}");
+    assert_eq!(
+        both["months"][0]["out_bytes"],
+        json!(2399.0 * 800.0 * 300.0 / 8.0),
+        "{both}"
+    );
+    let bad = c.send("GET", &format!("{path}x"), None).await?;
+    assert_eq!(bad.status, StatusCode::BAD_REQUEST);
+    // Ports of another host say nothing.
+    let other = format!("/api/v2/hosts/{}/ports/months?ports={}", hosts[1], ports[0]);
+    assert_eq!(c.ok("GET", &other, None).await?["months"], json!([]));
+    let values = format!("/api/v2/graphs/values?host={}&port={}", hosts[0], ports[0]);
+    assert_eq!(
+        c.ok("GET", &values, None).await?.as_array().map(Vec::len),
+        Some(2)
+    );
+    Ok(())
+}
+
 #[tokio::test]
 async fn graphs_are_saved_and_shared() -> Result<()> {
     let Some(db) = TestDb::migrated().await? else {

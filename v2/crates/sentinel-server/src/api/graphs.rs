@@ -71,6 +71,8 @@ pub struct ValueParams {
     pub q: Option<String>,
     /// Only of this host.
     pub host: Option<i64>,
+    /// Only of this port of the host.
+    pub port: Option<i64>,
     /// Exactly these, as in `12,15`.
     pub ids: Option<String>,
 }
@@ -136,6 +138,7 @@ pub async fn values(
         &Find {
             folders: folders(&caller.access.scope).as_deref(),
             host: p.host,
+            port: p.port,
             ids: asked.as_deref(),
             words: &store::words(q),
             limit: if p.host.is_some() { OF_HOST } else { FOUND },

@@ -124,12 +124,33 @@ kept as graphs, since they follow from the others.
   devices renew their counters only every few seconds.
 - 64-bit counters that stay at zero while the old ones move are for show.
 
+### By month
+
+`GET /hosts/{id}/ports/months?ports=` (`port_traffic::months`, D6) gives the 95th
+percentile and the bytes of a port for this month and the 11 before it.
+
+- It reads the 5-minute averages, which are kept for a year. Nothing is stored
+  by month, so a changed time zone counts for the past too. One port with a year of
+  readings takes about 0.4 s, 12 ports about 3 s; that is why 12 is the most.
+- Months begin at midnight in the host's `time_zone`.
+- A port that is read every 5 minutes misses a slot now and then. A gap of up to
+  two slots goes on with the value before it, a longer one is a gap: `measured`
+  tells how much of the month there is, and nothing is made up for the rest.
+- Several ports are added up slot by slot first. The page leaves out ports of a
+  bundle that is ticked too (`notTwice`); the API adds up what it is asked for.
+- The series are looked up first and given as ids. A join would make the
+  database read the pieces of every series there is.
+
+Not built: groups of ports that are saved, or that span several devices.
+
 ### Pages
 
 `web/src/devices/`: `DetectPanel` asks a device what it is and `OfferList` lets
 people choose; Add host uses both, and `SnmpDialog` does the same for a host that
 is there already. `DeviceTiles`, `BusiestPorts` and `InterfacesTab` are the parts
-of the host's page; none shows what the device does not say. An offer and a check
+of the host's page; none shows what the device does not say. The page of a
+port is `pages/PortDetail.tsx`; everything that shows a port links to it with
+`portPath`. An offer and a check
 are the same when part, metric and instance are (`offerKey`).
 
 `POST /hosts` takes `credential_id`, the one that worked: the new host gets it as

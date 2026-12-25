@@ -22,6 +22,8 @@ export interface Port {
   tagged_vlans: string
   admin_status: string
   oper_status: string
+  /** Since when it is down. */
+  down_since: number | null
   /** The check that watches it. */
   service_id: number | null
   role: Role
@@ -66,6 +68,32 @@ export const portCheck = (p: Pick<Port, 'id' | 'name'>) => ({ name: `Interface $
 
 export const usePorts = (host: number, enabled = true) =>
   useQuery({ enabled, queryKey: ['host', host, 'ports'], queryFn: ({ signal }) => api<Port[]>('GET', `/hosts/${host}/ports`, undefined, signal), meta: LIVE })
+
+export interface PortMonth {
+  /** `2026-12`. */
+  month: string
+  in_p95: number | null
+  out_p95: number | null
+  in_bytes: number | null
+  out_bytes: number | null
+  /** How much of the month, up to now, was measured: 0 to 1. */
+  measured: number
+}
+
+/** So many can be added up. */
+export const MAX_TOGETHER = 12
+
+/** Traffic by month, the latest first; of several ports together. */
+export const usePortMonths = (host: number, ports: number[]) =>
+  useQuery({ queryKey: ['host', host, 'months', ports.join()], queryFn: ({ signal }) => api<{ time_zone: string; months: PortMonth[] }>('GET', `/hosts/${host}/ports/months?ports=${ports.join()}`, undefined, signal), staleTime: 300_000 })
+
+/** `2026-12` -> "December 2026". */
+export const monthName = (month: string) => new Date(`${month}-15T12:00:00Z`).toLocaleDateString('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' })
+
+/** Without ports of a bundle that is there too: it counts what they carry. */
+export const notTwice = <P extends Pick<Port, 'id' | 'bundle'>>(ports: P[]): P[] => ports.filter((p) => !ports.some((b) => b.id === p.bundle))
+
+export const portPath = (host: number, port: number) => `/hosts/${host}/ports/${port}`
 
 export const useDeviceValues = (host: number) =>
   useQuery({ queryKey: ['host', host, 'values'], queryFn: ({ signal }) => api<DeviceValue[]>('GET', `/hosts/${host}/values`, undefined, signal), meta: LIVE })

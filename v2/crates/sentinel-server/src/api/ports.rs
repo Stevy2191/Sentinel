@@ -10,11 +10,11 @@ use axum::{Json, Router};
 use sentinel_store::audit::{self, Change, ChangeAction};
 use sentinel_store::interfaces::{self, Interface};
 use sentinel_store::neighbors::{self, Neighbor};
-use sentinel_store::{device_values, services, status};
+use sentinel_store::{device_values, port_traffic, services, status};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sqlx::PgConnection;
-use utoipa::ToSchema;
+use utoipa::{IntoParams, ToSchema};
 
 use super::auth::Caller;
 use super::status::{GraphParams, GraphView, HostRef, hours, lines};
@@ -23,11 +23,13 @@ use crate::access::Permission;
 use crate::devices;
 use crate::devices::neighbors::short;
 use crate::folders::resolve::PORT_ROLES;
+use crate::rules::Evaluator;
 
 /// Routes of one host.
 pub fn host_routes() -> Router<AppState> {
     Router::new()
         .route("/{id}/ports", get(ports))
+        .route("/{id}/ports/months", get(months))
         .route("/{id}/ports/{port}/graph", get(graph))
         .route("/{id}/ports/{port}/role", put(set_role))
         .route("/{id}/neighbors", get(neighbors))
@@ -200,6 +202,96 @@ pub async fn graph(
         .await
         .map_err(ApiError::internal)?;
     Ok(Json(lines(&mut conn, of, hours).await?))
+}
+
+/// Ports in one sum: a year of 5-minute averages of each is read for it.
+const MAX_TOGETHER: usize = 12;
+
+/// Which ports.
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct MonthsParams {
+    /// Up to 12 ids, as in `12,15`. Several are added up. A bundle counts
+    /// what its ports carry, so ask for one or the other.
+    pub ports: String,
+}
+
+/// What went through ports in a month.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct PortMonth {
+    /// `2026-12`.
+    pub month: String,
+    /// 95 percent of the 5-minute averages are at or below this (bits per
+    /// second), as internet providers bill.
+    pub in_p95: Option<f64>,
+    /// The same for what went out.
+    pub out_p95: Option<f64>,
+    /// Bytes that came in.
+    pub in_bytes: Option<f64>,
+    /// Bytes that went out.
+    pub out_bytes: Option<f64>,
+    /// How much of the month, up to now, was measured: 0 to 1. The bytes
+    /// are those of the time that was.
+    pub measured: f64,
+}
+
+/// Traffic by month.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct PortMonths {
+    /// The time zone in which months begin: that of the host.
+    pub time_zone: String,
+    /// At most 12, the latest first.
+    pub months: Vec<PortMonth>,
+}
+
+/// The 95th percentile and the total of one or more ports, by month.
+#[utoipa::path(get, path = "/api/v2/hosts/{id}/ports/months", tag = "devices",
+    params(("id" = i64, Path, description = "Host id"), MonthsParams),
+    responses((status = 200, body = PortMonths), (status = 400, body = super::ErrorBody),
+              (status = 404, body = super::ErrorBody)))]
+pub async fn months(
+    State(state): State<AppState>,
+    caller: Caller,
+    Path(id): Path<i64>,
+    params: Result<Query<MonthsParams>, QueryRejection>,
+) -> Result<Json<PortMonths>, ApiError> {
+    let Query(p) = params.map_err(|e| ApiError::BadRequest(e.body_text()))?;
+    let mut ports: Vec<i64> = p
+        .ports
+        .split(',')
+        .map(|n| n.trim().parse())
+        .collect::<Result<_, _>>()
+        .map_err(|_| ApiError::BadRequest("ports must be numbers with commas between them.".to_owned()))?;
+    ports.sort_unstable();
+    ports.dedup();
+    if ports.len() > MAX_TOGETHER {
+        return Err(ApiError::BadRequest(format!(
+            "ports can be at most {MAX_TOGETHER}."
+        )));
+    }
+    let mut conn = state.store.pool().acquire().await.map_err(ApiError::internal)?;
+    seen(&mut conn, &caller, id).await?;
+    let time_zone = Evaluator::load(&mut conn)
+        .await
+        .map_err(ApiError::internal)?
+        .value(id, "time_zone")
+        .and_then(|v| v.as_str().map(str::to_owned))
+        .unwrap_or_else(|| "UTC".to_owned());
+    let months = port_traffic::months(&mut conn, id, &ports, &time_zone)
+        .await
+        .map_err(ApiError::internal)?;
+    let view = |m: port_traffic::Month| PortMonth {
+        month: m.month,
+        in_p95: m.in_p95,
+        out_p95: m.out_p95,
+        in_bytes: m.in_bytes,
+        out_bytes: m.out_bytes,
+        measured: m.measured,
+    };
+    Ok(Json(PortMonths {
+        time_zone,
+        months: months.into_iter().map(view).collect(),
+    }))
 }
 
 /// One value of a device.

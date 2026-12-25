@@ -157,6 +157,14 @@ FROM series s JOIN device_values v ON v.host_id = s.host_id AND v.metric = s.met
 CROSS JOIN generate_series(0, 287) n
 WHERE s.service = '@device';
 
+-- An uplink for longer, for its months.
+INSERT INTO metrics (series_id, at, value)
+SELECT s.id, now() - n * interval '5 minutes', v.value * (1 + 0.5 * sin(n / 31.0 + s.id))
+FROM series s JOIN device_values v ON v.host_id = s.host_id AND v.metric = s.metric AND v.instance = s.instance
+JOIN interfaces i ON i.id::text = s.instance AND i.name = '0/25'
+CROSS JOIN generate_series(288, 6900) n
+WHERE s.service = '@device' AND s.metric IN ('port.in', 'port.out');
+
 -- What is on its ports: two uplinks as one, an access point nobody watches,
 -- a phone, and a switch that is gone.
 INSERT INTO interfaces (host_id, key, name, long_name, description, if_index, kind, speed_bps, admin_status, oper_status)

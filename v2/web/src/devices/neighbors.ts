@@ -16,6 +16,7 @@ export interface Neighbor {
   host: Ref | null
   in_sentinel: boolean
   its_port: string
+  its_port_id: number | null
   kind: 'switch' | 'router' | 'access_point' | 'phone' | 'server' | 'other'
   description: string
   address: string | null

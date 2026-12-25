@@ -1,7 +1,7 @@
 import { useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useNavigate } from 'react-router'
 import { can, useMe } from '../auth/session'
-import { PortDialog } from '../devices/PortDialog'
-import { usePorts, type KnownDevice, type Port } from '../devices/ports'
+import { portPath, usePorts, type KnownDevice, type Port } from '../devices/ports'
 import { useHostStatus, type Host } from '../host/host'
 import { Time } from '../time/Time'
 import { Card } from '../ui'
@@ -26,7 +26,7 @@ export function FrontPanel({ host, device }: { host: Host; device: KnownDevice }
   const saved = useSavedPanel(device.facts.model)
   const mayFix = can(useMe(), 'settings.manage')
   const [realistic, setRealistic] = useRealistic()
-  const [open, setOpen] = useState<number | null>(null)
+  const navigate = useNavigate()
   const [fixing, setFixing] = useState(false)
   const [box, width] = useWidth()
   const units = useMemo(() => panelOf(ports ?? [], { model: device.facts.model, description: device.description, saved: saved?.groups }), [ports, device, saved])
@@ -41,8 +41,7 @@ export function FrontPanel({ host, device }: { host: Host; device: KnownDevice }
   const read = Math.max(0, ...ports.map((p) => p.read_at ?? 0))
   const silent = host.state !== 'enabled' || state === 'down' || state === 'unreachable'
   const dark = silent || (read > 0 && Date.now() / 1000 - read > OLD)
-  const shown = ports.find((p) => p.id === open)
-  const onOpen = (p: Port) => setOpen(p.id)
+  const onOpen = (p: Port) => void navigate(portPath(host.id, p.id))
   const possible = units.map(drawingOf)
   const drawn = realistic ? possible : units.map(() => null)
   return (
@@ -86,7 +85,6 @@ export function FrontPanel({ host, device }: { host: Host; device: KnownDevice }
         })}
       </div>
       {drawn.includes(null) && !dark && <PanelLegend />}
-      {shown && <PortDialog host={host.id} port={shown} onClose={() => setOpen(null)} />}
       {fixing && device.facts.model && <LayoutDialog model={device.facts.model} device={device} ports={ports} saved={saved} onClose={() => setFixing(false)} />}
     </Card>
   )

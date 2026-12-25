@@ -1,23 +1,32 @@
 import { useMemo, useState } from 'react'
-import { Link } from 'react-router'
+import { Link, useNavigate } from 'react-router'
 import { can, useMe } from '../auth/session'
 import { EmptyState } from '../feedback/EmptyState'
 import { ErrorState } from '../feedback/ErrorState'
 import { PORT_ROLES } from '../inventory/settings'
+import { useListState } from '../list/list-state'
 import { bits, formatValue } from '../status/graph'
 import { Button, Select, Table, TextInput, type Column } from '../ui'
 import { Load } from './Load'
-import { PortDialog } from './PortDialog'
+import { MonthsDialog } from './MonthsDialog'
 import { PortsDialog } from './PortsDialog'
 import { PortState } from './PortState'
 import { byPort, useNeighbors, type Neighbor } from './neighbors'
-import { errorsOf, loadOf, portState, realPorts, usePorts, type Port, type Role } from './ports'
+import { MAX_TOGETHER, errorsOf, loadOf, notTwice, portPath, portState, realPorts, usePorts, type Port, type Role } from './ports'
 
 const rate = (v: number | null | undefined) => (v === null || v === undefined ? '—' : <span className="whitespace-nowrap">{bits(v)}</span>)
 
-const columnsOf = (near: Map<number, Neighbor[]>, watched: (p: Port) => boolean): Column<Port>[] => [
+const columnsOf = (host: number, near: Map<number, Neighbor[]>, watched: (p: Port) => boolean): Column<Port>[] => [
   { key: 'state', header: 'State', width: 'w-28', sortValue: portState, render: (p) => <PortState state={portState(p)} /> },
-  { key: 'name', header: 'Port', render: (p) => <span className="font-medium text-brand">{p.name}</span> },
+  {
+    key: 'name',
+    header: 'Port',
+    render: (p) => (
+      <Link to={portPath(host, p.id)} className="font-medium text-brand hover:underline" onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
+        {p.name || p.long_name}
+      </Link>
+    ),
+  },
   { key: 'description', header: 'Description', sortValue: (p) => p.description, render: (p) => <span className="line-clamp-2 break-words">{p.description || '—'}</span> },
   {
     key: 'connected',
@@ -68,19 +77,21 @@ const GROUPS: Array<{ title: string; roles: Role[] }> = [
 ]
 const groups = GROUPS.map((g) => ({ title: g.title, has: (p: Port) => g.roles.includes(p.role) }))
 
+// The tab itself is in the address too.
+const FILTERS = ['tab', 'q', 'state', 'role', 'show'] as const
+
 /** The ports of a device: whether they are up, and what goes through them. */
 export function InterfacesTab({ host }: { host: number }) {
   const ports = usePorts(host)
-  const [q, setQ] = useState('')
+  const navigate = useNavigate()
+  const { state: list, setFilters } = useListState(FILTERS, [])
+  const { q, state, role } = list.filters
+  const kind = list.filters.show === 'all' ? 'all' : 'real'
   const near = useNeighbors(host).data
   const on = useMemo(() => byPort(near?.neighbors ?? []), [near])
-  const [state, setState] = useState('')
-  const [role, setRole] = useState('')
-  const [kind, setKind] = useState<'real' | 'all'>('real')
-  const [open, setOpen] = useState<number | null>(null)
   const mayEdit = can(useMe(), 'inventory.edit')
   const [ticked, setTicked] = useState<ReadonlySet<string>>(new Set())
-  const [changing, setChanging] = useState(false)
+  const [dialog, setDialog] = useState<'change' | 'months' | null>(null)
   const rows = useMemo(() => {
     const typed = q.trim().toLowerCase()
     const all = ports.data ?? []
@@ -98,21 +109,21 @@ export function InterfacesTab({ host }: { host: number }) {
   // A bundle speaks for its ports.
   const alone = new Set((ports.data ?? []).filter((p) => p.service_id !== null).map((p) => p.id))
   const watched = (p: Port) => alone.has(p.id) || (p.bundle !== null && alone.has(p.bundle))
-  const columns = columnsOf(on, watched).filter((c) => !empty.includes(c.key))
+  const columns = columnsOf(host, on, watched).filter((c) => !empty.includes(c.key))
   const roles = [...new Set((ports.data ?? []).map((p) => p.role))]
   // Only what is on the screen is changed.
   const chosen = rows.filter((p) => !p.gone && ticked.has(String(p.id)))
-  const shown = ports.data?.find((p) => p.id === open)
+  const together = notTwice(chosen)
   return (
     <div className="flex h-[calc(100dvh-14.5rem)] min-h-96 flex-col gap-4">
       <div className="flex flex-wrap items-end gap-3">
         <div className="w-full sm:w-64">
-          <TextInput label="Search" type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Port, description or neighbor" />
+          <TextInput label="Search" type="search" value={q} onChange={(e) => setFilters({ q: e.target.value })} placeholder="Port, description or neighbor" />
         </div>
         <Select
           label="State"
           value={state}
-          onChange={(e) => setState(e.target.value)}
+          onChange={(e) => setFilters({ state: e.target.value })}
           options={[
             { value: '', label: 'Any' },
             { value: 'up', label: 'Up' },
@@ -125,7 +136,7 @@ export function InterfacesTab({ host }: { host: number }) {
           <Select
             label="Role"
             value={role}
-            onChange={(e) => setRole(e.target.value)}
+            onChange={(e) => setFilters({ role: e.target.value })}
             options={[{ value: '', label: 'Any' }, ...(Object.keys(PORT_ROLES) as Role[]).filter((r) => roles.includes(r)).map((r) => ({ value: r, label: PORT_ROLES[r] ?? r }))]}
           />
         )}
@@ -133,7 +144,7 @@ export function InterfacesTab({ host }: { host: number }) {
           <Select
             label="Show"
             value={kind}
-            onChange={(e) => setKind(e.target.value as 'real' | 'all')}
+            onChange={(e) => setFilters({ show: e.target.value === 'all' ? 'all' : '' })}
             options={[
               { value: 'real', label: 'Ports' },
               { value: 'all', label: 'Ports, VLANs and tunnels' },
@@ -146,27 +157,30 @@ export function InterfacesTab({ host }: { host: number }) {
             <Button variant="ghost" onClick={() => setTicked(new Set())}>
               Clear
             </Button>
-            <Button onClick={() => setChanging(true)}>Change role or alerts</Button>
+            <Button disabled={together.length > MAX_TOGETHER} title={together.length > MAX_TOGETHER ? `At most ${MAX_TOGETHER} ports` : undefined} onClick={() => setDialog('months')}>
+              Traffic by month
+            </Button>
+            {mayEdit && <Button onClick={() => setDialog('change')}>Change role or alerts</Button>}
           </div>
         ) : (
           <p className="ml-auto pb-2 text-sm text-muted">{ports.data && `${rows.length} of ${ports.data.length}`}</p>
         )}
       </div>
       <div className="min-h-0 flex-1">
-        <Table label="Interfaces" columns={columns} rows={rows} groups={roles.length > 1 ? groups : undefined} selection={mayEdit ? { selected: ticked, onChange: setTicked, nameOf: (p) => p.name } : undefined} rowKey={(p) => String(p.id)} loading={ports.isPending} onRowClick={(p) => setOpen(p.id)} empty={<EmptyState title="No interfaces match">Clear the search or choose another state.</EmptyState>} />
+        <Table label="Interfaces" columns={columns} rows={rows} groups={roles.length > 1 ? groups : undefined} selection={{ selected: ticked, onChange: setTicked, nameOf: (p) => p.name }} rowKey={(p) => String(p.id)} loading={ports.isPending} onRowClick={(p) => navigate(portPath(host, p.id))} empty={<EmptyState title="No interfaces match">Clear the search or choose another state.</EmptyState>} />
       </div>
-      {changing && (
+      {dialog === 'change' && (
         <PortsDialog
           host={host}
           ports={chosen}
-          onClose={() => setChanging(false)}
+          onClose={() => setDialog(null)}
           onDone={() => {
-            setChanging(false)
+            setDialog(null)
             setTicked(new Set())
           }}
         />
       )}
-      {shown && <PortDialog host={host} port={shown} onClose={() => setOpen(null)} />}
+      {dialog === 'months' && <MonthsDialog host={host} ports={together} onClose={() => setDialog(null)} />}
     </div>
   )
 }

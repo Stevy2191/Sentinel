@@ -2,7 +2,7 @@ import { expect, it } from 'vitest'
 import { csvTable } from '../graphs/csv'
 import { addLink, bundleSpeed, byPort, whatIs, type Neighbor } from './neighbors'
 
-const near = (more: Partial<Neighbor> = {}): Neighbor => ({ port: { id: 1, name: '0/1' }, name: 'ap-hq-12', host: null, in_sentinel: false, its_port: 'eth0', kind: 'access_point', description: '', address: '10.20.30.12', told_by: ['lldp'], last_seen: 0, gone: false, ...more })
+const near = (more: Partial<Neighbor> = {}): Neighbor => ({ port: { id: 1, name: '0/1' }, name: 'ap-hq-12', host: null, in_sentinel: false, its_port_id: null, its_port: 'eth0', kind: 'access_point', description: '', address: '10.20.30.12', told_by: ['lldp'], last_seen: 0, gone: false, ...more })
 
 it('offers to add what nobody watches yet', () => {
   expect(addLink(near(), 7)).toBe('/config/hosts/new?what=network&folder=7&address=10.20.30.12&name=ap-hq-12')

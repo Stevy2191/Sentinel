@@ -36,7 +36,7 @@ A device that is read over SNMP also shows, as far as it tells:
 Every port of the device, with its state, speed, traffic, load (the busier
 direction, in percent of its speed) and errors. VLANs and tunnels are left out
 until you choose them under **Show**. They are grouped by what they are for,
-with uplinks on top. Click a port for its graphs.
+with uplinks on top. Click a port for [its own page](ports.md) with its graphs.
 
 | State | Means |
 | --- | --- |
@@ -51,6 +51,7 @@ links to other switches and internet ports are on by themselves; for any other
 port, click it and choose **Turn on**.
 
 To change several ports, tick them and choose **Change role or alerts**.
+**Traffic by month** adds up the ports you ticked.
 
 **Role** is what a port is for. Sentinel works it out from what is connected,
 and says why when you click the port. Choose another there if it is wrong, or

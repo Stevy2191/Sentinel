@@ -22,6 +22,14 @@ const NAMES: Record<string, string> = {
   'port.out_errors': 'Errors out',
   'port.in_discards': 'Discards in',
   'port.out_discards': 'Discards out',
+  'port.errors': 'Errors',
+  'port.discards': 'Discards',
+  'port.in_unicast': 'Packets in',
+  'port.out_unicast': 'Packets out',
+  'port.in_multicast': 'Multicast in',
+  'port.out_multicast': 'Multicast out',
+  'port.in_broadcast': 'Broadcast in',
+  'port.out_broadcast': 'Broadcast out',
 }
 
 /** `response_time` -> "Response time". */
@@ -46,19 +54,25 @@ export function withUnit(n: number, unit: string): string {
 }
 
 const BITS = ['b/s', 'kb/s', 'Mb/s', 'Gb/s', 'Tb/s']
+const AMOUNTS = ['B', 'kB', 'MB', 'GB', 'TB', 'PB']
 
-/** 1_240_000 -> "1.24 Mb/s", as network people count: in thousands. */
-export function bits(n: number): string {
+function inThousands(n: number, units: string[]): string {
   let unit = 0
   let size = Math.abs(n)
   // 999_999 would show as "1000 kb/s".
-  while (size >= 999.5 && unit < BITS.length - 1) {
+  while (size >= 999.5 && unit < units.length - 1) {
     size /= 1000
     unit++
   }
   const digits = unit === 0 || size >= 99.95 ? 0 : size >= 9.995 ? 1 : 2
-  return `${n < 0 ? '-' : ''}${Number(size.toFixed(digits))} ${BITS[unit]}`
+  return `${n < 0 ? '-' : ''}${Number(size.toFixed(digits))} ${units[unit]}`
 }
+
+/** 1_240_000 -> "1.24 Mb/s", as network people count: in thousands. */
+export const bits = (n: number) => inThousands(n, BITS)
+
+/** Bytes that went over a line: 1_240_000 -> "1.24 MB", as providers count. */
+export const amount = (n: number) => inThousands(n, AMOUNTS)
 
 export interface Plot {
   /** SVG path; broken where nothing was measured. */

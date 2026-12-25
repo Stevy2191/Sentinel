@@ -11,8 +11,8 @@ test('the front panel shows the ports, and its layout can be put right', async (
   await second.hover()
   await expect(page.getByRole('tooltip')).toContainText('1 Gb/s')
   await second.click()
-  await expect(page.getByRole('dialog', { name: '0/2' })).toBeVisible()
-  await page.keyboard.press('Escape')
+  await expect(page.getByRole('heading', { name: '0/2', level: 1 })).toBeVisible()
+  await page.goBack()
   await expect(panel.getByRole('button', { name: /^0\// })).toHaveCount(26)
   await expect(panel.getByText('Errors or nearly full')).toBeHidden()
 
