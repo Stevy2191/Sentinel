@@ -3,8 +3,8 @@ import { expect, test } from './test'
 
 test('found parents are checked, and Sentinel is told where it is', async ({ page }) => {
   sql(`
-    INSERT INTO hosts (folder_id, name, address, kind) SELECT 1, 'found-sw-0' || n, ('10.20.77.' || n)::inet, 'network' FROM generate_series(1, 2) n;
-    INSERT INTO hosts (folder_id, name, address) SELECT 1, 'found-srv-0' || n, ('10.20.78.' || n)::inet FROM generate_series(1, 4) n;
+    INSERT INTO hosts (folder_id, name, address, kind) SELECT 1, 'found-sw-0' || n, ('10.20.94.' || n)::inet, 'network' FROM generate_series(1, 2) n;
+    INSERT INTO hosts (folder_id, name, address) SELECT 1, 'found-srv-0' || n, ('10.20.95.' || n)::inet FROM generate_series(1, 4) n;
     INSERT INTO links (a_host_id, b_host_id, basis, sources, first_seen, last_seen)
     SELECT a.id, b.id, v.basis, ARRAY[v.source], now(), now()
     FROM (VALUES ('found-sw-01', 'found-sw-02', 'both_ends', 'lldp'), ('found-sw-01', 'found-srv-01', 'one_end', 'lldp'),
