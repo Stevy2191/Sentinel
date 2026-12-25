@@ -192,18 +192,22 @@ export const viewQuery = (v: MapView) => new URLSearchParams(Object.entries(view
 
 /** Traffic is read once a minute, and nothing announces it. */
 const EVERY = 60_000
+/** On a map that somebody watches, more often. */
+const OFTEN = 10_000
 
 export const useMapChoices = () =>
   useQuery({ queryKey: ['maps'], queryFn: ({ signal }) => api<MapChoice[]>('GET', '/maps', undefined, signal), refetchInterval: EVERY })
 
 export const mapKey = (folder: number, view: MapView) => ['maps', folder, viewQuery(view)]
 
-export const useNetworkMap = (folder: number | undefined, view: MapView) =>
+/** `watching`: the whole page is this map, so its numbers come faster. A
+ * hidden tab asks for nothing, and the server stops by itself then. */
+export const useNetworkMap = (folder: number | undefined, view: MapView, watching = false) =>
   useQuery({
     enabled: folder !== undefined,
     queryKey: mapKey(folder ?? 0, view),
-    queryFn: ({ signal }) => api<NetworkMap>('GET', `/maps/${folder}?${viewQuery(view)}`, undefined, signal),
-    refetchInterval: EVERY,
+    queryFn: ({ signal }) => api<NetworkMap>('GET', `/maps/${folder}?${viewQuery(view)}${watching ? '&watching=true' : ''}`, undefined, signal),
+    refetchInterval: watching ? OFTEN : EVERY,
     placeholderData: keepPreviousData,
     meta: LIVE,
   })

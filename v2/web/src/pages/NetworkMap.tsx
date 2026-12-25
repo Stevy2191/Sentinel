@@ -39,7 +39,7 @@ export function NetworkMap() {
   const named = params.has('host')
   const view = named && !own.access ? { ...own, access: true } : own
   const which = choices.data && openWhich(choices.data, wanted, last)
-  const map = useNetworkMap(which?.id, view)
+  const map = useNetworkMap(which?.id, view, true)
   useCrumb(which?.name)
 
   if (choices.isError && !choices.data) return <ErrorState error={choices.error} what="the network map" onRetry={() => void choices.refetch()} full />

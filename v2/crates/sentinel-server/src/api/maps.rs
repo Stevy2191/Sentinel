@@ -8,7 +8,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use axum::extract::rejection::QueryRejection;
 use axum::extract::{Path, Query, State};
 use axum::routing::{get, post};
-use axum::{Json, Router};
+use axum::{Extension, Json, Router};
 use sentinel_map::keep::Refused;
 use sentinel_map::network::Kind;
 use sentinel_map::{Drawing, Ground, Network, Put};
@@ -27,6 +27,7 @@ use super::auth::{Caller, field_error};
 use super::status::folders as scoped;
 use super::{ApiError, ApiJson, AppState};
 use crate::access::{Permission, Scope};
+use crate::maps::fast::{Fast, Wanted};
 use crate::maps::hand::{self, Drawn, Spot};
 use crate::maps::{Do, FOLDS, INTERNET, Map, MapError, View, World, draw, preview as try_out};
 
@@ -77,6 +78,9 @@ pub struct ViewRequest {
     /// How many switches below the same one before the rest are "+ N more":
     /// 3, 6 or 12.
     pub fold: usize,
+    /// Somebody looks at the map right now: read its ports every ten
+    /// seconds, until a minute after the last request that says so.
+    pub watching: bool,
 }
 
 impl Default for ViewRequest {
@@ -86,6 +90,7 @@ impl Default for ViewRequest {
             access_points: false,
             servers: false,
             fold: 6,
+            watching: false,
         }
     }
 }
@@ -821,7 +826,16 @@ pub async fn preview(
     let now = crate::triggers::now();
     let (view, t) = attempt(&state, &caller, id, p, now).await?;
     let mut conn = state.store.pool().acquire().await.map_err(ApiError::internal)?;
-    answer(&mut conn, &caller, t.folder, view, (&t.world, &t.net, t.map), now).await
+    answer(
+        &mut conn,
+        &caller,
+        t.folder,
+        view,
+        (&t.world, &t.net, t.map),
+        None,
+        now,
+    )
+    .await
 }
 
 /// Changes a map by hand, for everyone: all of it, or, when somebody else
@@ -878,7 +892,7 @@ pub async fn save(
     .await
     .map_err(ApiError::internal)?;
     tx.commit().await.map_err(ApiError::internal)?;
-    show(&state, &caller, id, view, Do::Keep).await
+    show(&state, &caller, id, view, Do::Keep, None).await
 }
 
 /// The map of a folder, as it is now.
@@ -890,10 +904,12 @@ pub async fn read(
     State(state): State<AppState>,
     caller: Caller,
     Path(id): Path<i64>,
+    fast: Option<Extension<Fast>>,
     params: Result<Query<ViewRequest>, QueryRejection>,
 ) -> Result<Json<MapView>, ApiError> {
     let Query(p) = params.map_err(|e| ApiError::BadRequest(e.body_text()))?;
-    show(&state, &caller, id, p.view()?, Do::Keep).await
+    let fast = fast.map(|Extension(f)| f).filter(|_| p.watching);
+    show(&state, &caller, id, p.view()?, Do::Keep, fast.as_ref()).await
 }
 
 /// Lays a map out again, all but what is pinned. It can be taken back.
@@ -945,7 +961,7 @@ async fn change(
     if !may_edit(caller) {
         return Err(ApiError::Forbidden);
     }
-    let out = show(state, caller, id, view, what).await?;
+    let out = show(state, caller, id, view, what, None).await?;
     let mut tx = state.store.pool().begin().await.map_err(ApiError::internal)?;
     audit::audit(
         &mut tx,
@@ -970,6 +986,7 @@ async fn show(
     id: i64,
     view: View,
     what: Do,
+    fast: Option<&Fast>,
 ) -> Result<Json<MapView>, ApiError> {
     let now = crate::triggers::now();
     let mut conn = state.store.pool().acquire().await.map_err(ApiError::internal)?;
@@ -981,7 +998,7 @@ async fn show(
         .await
         .map_err(failed)?;
     let mut conn = state.store.pool().acquire().await.map_err(ApiError::internal)?;
-    answer(&mut conn, caller, folder, view, (&world, &net, map), now).await
+    answer(&mut conn, caller, folder, view, (&world, &net, map), fast, now).await
 }
 
 /// Puts names, states and traffic to a drawing.
@@ -991,6 +1008,7 @@ async fn answer(
     folder: folders::Folder,
     view: View,
     (world, net, map): (&World, &Network, Map),
+    fast: Option<&Fast>,
     now: i64,
 ) -> Result<Json<MapView>, ApiError> {
     let id = folder.id;
@@ -1020,7 +1038,7 @@ async fn answer(
         .collect();
     let ids: Vec<i64> = net.devices.iter().map(|d| d.id).filter(|d| *d > 0).collect();
     let stations = store::stations(conn, &ids).await.map_err(ApiError::internal)?;
-    let links = links(conn, world, net).await?;
+    let links = links(conn, world, net, fast).await?;
     Ok(Json(MapView {
         id,
         name: folder.name,
@@ -1143,8 +1161,37 @@ fn devices(
         .collect()
 }
 
+/// The ports to read often: those of devices that are up.
+fn watched(world: &World, ports: &HashMap<i64, Port>) -> Vec<Wanted> {
+    let on = |p: &&Port| {
+        let host = world.hosts.get(&p.host_id);
+        host.is_some_and(|h| matches!(h.state.as_str(), "up" | "none"))
+    };
+    let mut all: Vec<Wanted> = ports
+        .values()
+        .filter(on)
+        .filter_map(|p| {
+            Some(Wanted {
+                host: p.host_id,
+                port: p.id,
+                number: u32::try_from(p.if_index?).ok()?,
+                name: p.name.clone(),
+                speed: p.speed_bps,
+            })
+        })
+        .collect();
+    // The same ones every time, when a device has too many.
+    all.sort_by_key(|w| w.port);
+    all
+}
+
 /// The links of the drawing, with what goes through them.
-async fn links(conn: &mut PgConnection, world: &World, net: &Network) -> Result<Vec<MapLink>, ApiError> {
+async fn links(
+    conn: &mut PgConnection,
+    world: &World,
+    net: &Network,
+    fast: Option<&Fast>,
+) -> Result<Vec<MapLink>, ApiError> {
     let cables: HashMap<i64, &Cable> = world.links.iter().map(|l| (l.id, l)).collect();
     let on: BTreeSet<i64> = net.devices.iter().map(|d| d.id).collect();
     let internet: HashMap<i64, i64> = world.internet.iter().map(|(h, p)| (*p, *h)).collect();
@@ -1159,12 +1206,23 @@ async fn links(conn: &mut PgConnection, world: &World, net: &Network) -> Result<
         }
     }
     let ids: Vec<i64> = ids.into_iter().collect();
-    let ports: HashMap<i64, Port> = store::ports(conn, &ids)
+    let mut ports: HashMap<i64, Port> = store::ports(conn, &ids)
         .await
         .map_err(ApiError::internal)?
         .into_iter()
         .map(|p| (p.id, p))
         .collect();
+    if let Some(fast) = fast {
+        fast.look(watched(world, &ports));
+        for p in ports.values_mut() {
+            let Some(n) = fast.numbers(p.host_id, p.id) else {
+                continue;
+            };
+            if p.read_at.is_none_or(|at| at <= n.at) {
+                (p.coming, p.going, p.errors, p.read_at) = (n.coming, n.going, n.errors, Some(n.at));
+            }
+        }
+    }
     let follow: Vec<i64> = world.hand.iter().filter_map(|c| c.service_id).collect();
     let mut services: HashMap<i64, Followed> = HashMap::new();
     if !follow.is_empty() {

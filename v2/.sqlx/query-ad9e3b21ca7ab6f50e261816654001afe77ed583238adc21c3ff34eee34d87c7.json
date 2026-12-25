@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT i.id, i.name, i.description, i.speed_bps, i.oper_status, i.bundle_id,\n                  max(v.value) FILTER (WHERE v.metric = 'port.in') AS coming,\n                  max(v.value) FILTER (WHERE v.metric = 'port.out') AS going,\n                  max(v.value) FILTER (WHERE v.metric = 'port.errors') AS errors,\n                  extract(epoch FROM max(v.at) FILTER (WHERE v.metric IN ('port.in', 'port.out')))::BIGINT AS read_at\n           FROM interfaces i\n           LEFT JOIN device_values v ON v.host_id = i.host_id AND v.instance = i.id::TEXT\n                                    AND v.metric IN ('port.in', 'port.out', 'port.errors')\n           WHERE i.id = ANY($1) GROUP BY i.id ORDER BY i.id",
+  "query": "SELECT i.id, i.host_id, i.if_index, i.name, i.description, i.speed_bps, i.oper_status, i.bundle_id,\n                  max(v.value) FILTER (WHERE v.metric = 'port.in') AS coming,\n                  max(v.value) FILTER (WHERE v.metric = 'port.out') AS going,\n                  max(v.value) FILTER (WHERE v.metric = 'port.errors') AS errors,\n                  extract(epoch FROM max(v.at) FILTER (WHERE v.metric IN ('port.in', 'port.out')))::BIGINT AS read_at\n           FROM interfaces i\n           LEFT JOIN device_values v ON v.host_id = i.host_id AND v.instance = i.id::TEXT\n                                    AND v.metric IN ('port.in', 'port.out', 'port.errors')\n           WHERE i.id = ANY($1) GROUP BY i.id ORDER BY i.id",
   "describe": {
     "columns": [
       {
@@ -16,6 +16,28 @@
       },
       {
         "ordinal": 1,
+        "name": "host_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "interfaces",
+            "name": "host_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "if_index",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "interfaces",
+            "name": "if_index"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
         "name": "name",
         "type_info": "Text",
         "origin": {
@@ -26,7 +48,7 @@
         }
       },
       {
-        "ordinal": 2,
+        "ordinal": 4,
         "name": "description",
         "type_info": "Text",
         "origin": {
@@ -37,7 +59,7 @@
         }
       },
       {
-        "ordinal": 3,
+        "ordinal": 5,
         "name": "speed_bps",
         "type_info": "Int8",
         "origin": {
@@ -48,7 +70,7 @@
         }
       },
       {
-        "ordinal": 4,
+        "ordinal": 6,
         "name": "oper_status",
         "type_info": "Text",
         "origin": {
@@ -59,7 +81,7 @@
         }
       },
       {
-        "ordinal": 5,
+        "ordinal": 7,
         "name": "bundle_id",
         "type_info": "Int8",
         "origin": {
@@ -70,25 +92,25 @@
         }
       },
       {
-        "ordinal": 6,
+        "ordinal": 8,
         "name": "coming",
         "type_info": "Float8",
         "origin": "Expression"
       },
       {
-        "ordinal": 7,
+        "ordinal": 9,
         "name": "going",
         "type_info": "Float8",
         "origin": "Expression"
       },
       {
-        "ordinal": 8,
+        "ordinal": 10,
         "name": "errors",
         "type_info": "Float8",
         "origin": "Expression"
       },
       {
-        "ordinal": 9,
+        "ordinal": 11,
         "name": "read_at",
         "type_info": "Int8",
         "origin": "Expression"
@@ -102,6 +124,8 @@
     "nullable": [
       false,
       false,
+      true,
+      false,
       false,
       true,
       false,
@@ -112,5 +136,5 @@
       null
     ]
   },
-  "hash": "782f72cf8a2158119aa2e05a2681bfc88e0345072813e99a8fa5e8a19fecebd6"
+  "hash": "ad9e3b21ca7ab6f50e261816654001afe77ed583238adc21c3ff34eee34d87c7"
 }

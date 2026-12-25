@@ -121,7 +121,7 @@ Never put the map of a real network into the repo, not even without names.
 | Request | What it does |
 | --- | --- |
 | `GET /api/v2/maps` | The folders with a map: sites, folders with several sites, and the highest one the caller can see |
-| `GET /api/v2/maps/{folder}` | The drawing, and the devices, links and sites on it. `access`, `access_points`, `servers` and `fold` say what to show; each combination has places of its own |
+| `GET /api/v2/maps/{folder}` | The drawing, and the devices, links and sites on it. `access`, `access_points`, `servers` and `fold` say what to show; each combination has places of its own. `watching=true`: somebody looks at it now |
 | `GET /api/v2/hosts/{id}/map` | `{"folder": 3}`: the smallest map with this host that the caller can see, or null. One that somebody hid there is looked for on the maps above |
 | `POST /api/v2/maps/{folder}/tidy` | A new layout for all but what is pinned. Needs `inventory.edit` everywhere, as a map is the same for all |
 | `DELETE /api/v2/maps/{folder}/tidy` | Back to the places from before |
@@ -174,6 +174,24 @@ States come from the checks, traffic from the last reading of each port
 (`device_values`). Both ends of a link count the same traffic; the newer
 reading is shown.
 
+### Fast numbers (C6)
+
+`maps/fast.rs`. A request with `watching=true` names the ports on the map; each host
+among them gets a task that reads those ports every 10 seconds, until nobody has
+asked for them for a minute. The page and TV mode ask every 10 seconds, but only
+while their tab can be seen.
+
+- **At most 64 ports per device**, and only traffic and errors: one question per
+  port. A device that does not answer rests for a minute.
+- **Polls come first.** Only one reader at a time talks to a device, so a reading takes 5
+  seconds at most, and is left out while a poll is at work.
+- **A rate covers 30 seconds**, because many devices renew their counters only every
+  few seconds. Three `Track`s take turns, so there is a new rate every 10 seconds,
+  with the same rules about restarts and counters that go around as in a poll.
+- **Nothing is stored.** The numbers replace those of the last poll in the answer when
+  they are newer. Graphs, checks and alerts only know the polls.
+- With `SENTINEL_CHECKS` off there is no such task.
+
 ## The page
 
 `web/src/map/` with `pages/NetworkMap.tsx`. It draws the numbers of the
@@ -191,7 +209,8 @@ drawing as SVG and never moves anything.
   drawing as you zoom out, up to the room they have, so that they stay
   readable. `Drawn` is memoized: moving the map draws nothing anew.
 - **Fresh:** the query has the `LIVE` meta, so a changed state loads the map
-  again, and it loads once a minute for the traffic. When that fails, the map
+  again, and it loads every 10 seconds for the traffic (once a minute on a site's
+  page). When that fails, the map
   turns gray and says since when.
 - **Editing** (`use-editing.ts`): every step is sent to `changes/preview`, and what
   comes back is shown. The browser only finds the slot under the pointer, from
