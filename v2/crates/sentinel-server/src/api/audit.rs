@@ -83,6 +83,7 @@ fn actions(kind: &str) -> Option<&'static [&'static str]> {
         "server" => &[
             "help_article",
             "config_version",
+            "place",
             "setting",
             "time_period",
             "alert_action",

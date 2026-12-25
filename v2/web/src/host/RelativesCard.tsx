@@ -16,6 +16,7 @@ interface Relative {
   id: number
   name: string
   state: HostState | null
+  source: 'person' | 'links' | 'traceroute'
 }
 
 interface Relatives {
@@ -59,6 +60,7 @@ export function RelativesCard({ host }: { host: Host }) {
                   {r.name}
                 </Link>
                 {r.state && r.state !== 'up' && <StateBadge of="host" state={r.state} />}
+                {side === 'parents' && r.source !== 'person' && <span className="ml-auto shrink-0 text-xs text-muted">Found by Sentinel</span>}
               </li>
             ))}
           </ul>

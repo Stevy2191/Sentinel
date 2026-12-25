@@ -33,6 +33,7 @@ pub mod nagios;
 pub mod offers;
 pub mod on_call;
 pub mod overview;
+pub mod parents;
 pub mod passkeys;
 pub mod ports;
 pub mod problems;
@@ -225,6 +226,11 @@ pub struct AppState {
         system::read,
         system::history,
         system::heartbeat,
+        parents::place,
+        parents::set_place,
+        parents::list,
+        parents::accept,
+        parents::decline,
         overview::read,
         surveillance::read,
         problems::list,
@@ -661,6 +667,14 @@ pub struct AppState {
         crate::custom_fields::ChoiceInput,
         crate::custom_fields::HostFieldView,
         custom_fields::HostFieldsRequest,
+        parents::NamedHost,
+        parents::FoundParent,
+        parents::FoundParents,
+        parents::ParentPair,
+        parents::ParentAnswer,
+        parents::Answered,
+        parents::PlaceView,
+        parents::PlaceRequest,
         retired::RetiredView,
         retired::RetiredList,
         retired::RetiredRequest,
@@ -868,7 +882,8 @@ pub fn routes() -> Router<AppState> {
         .nest("/comments", problems::comment_routes())
         .nest("/services", services::routes())
         .nest("/triggers", triggers::routes())
-        .nest("/system", system::routes())
+        .nest("/system", system::routes().merge(parents::place_routes()))
+        .nest("/parents", parents::routes())
         .nest("/audit", audit::routes())
         .nest("/settings", settings::routes())
         .nest("/push", push::routes())

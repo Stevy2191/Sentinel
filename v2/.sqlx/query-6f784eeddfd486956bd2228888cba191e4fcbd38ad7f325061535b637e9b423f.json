@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO paths_traced (host_id, at) SELECT id, to_timestamp($2::BIGINT) FROM hosts WHERE id = $1\n         ON CONFLICT (host_id) DO UPDATE SET at = EXCLUDED.at",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "6f784eeddfd486956bd2228888cba191e4fcbd38ad7f325061535b637e9b423f"
+}

@@ -500,3 +500,44 @@ async fn a_hidden_link_stays_hidden() -> Result<()> {
     assert_eq!(links(&db, T0 + 120).await?.0, Vec::<String>::new());
     Ok(db.drop_db().await?)
 }
+
+#[tokio::test]
+async fn sentinel_finds_where_it_is() -> Result<()> {
+    let Some(db) = TestDb::migrated().await? else {
+        return Ok(());
+    };
+    let core = host(&db, "core-sw-01", "10.20.0.1").await?;
+    let sw = host(&db, "sw-01", "10.20.0.2").await?;
+    let (c, s) = (with_ports(&db, core, 4).await?, with_ports(&db, sw, 4).await?);
+    let own = Some("10.20.0.50".parse()?);
+    let find = async || -> Result<Option<(i64, String)>> {
+        links(&db, T0).await?;
+        sentinel_server::connections::parents::work_out(&db.store, own, T0).await?;
+        let mut conn = db.store.pool().acquire().await?;
+        let place = sentinel_store::found_parents::place(&mut conn).await?;
+        Ok(place.map(|p| (p.host_id, p.found_by)))
+    };
+    assert_eq!(find().await?, None);
+    let me = "02:00:00:00:00:50".to_owned();
+    let arp = HasAddress {
+        interface_id: None,
+        address: "10.20.0.50".parse()?,
+        mac: me.clone(),
+    };
+    let mut tx = db.store.pool().begin().await?;
+    stations::sync_arp(&mut tx, core, &[arp], true, T0).await?;
+    tx.commit().await?;
+    // As few on both ports: nobody can say which.
+    has(&db, core, &[(c[0], me.clone())], T0).await?;
+    has(&db, sw, &[(s[1], me.clone())], T0).await?;
+    assert_eq!(find().await?, None);
+    let other = "02:00:00:00:00:51".to_owned();
+    has(&db, core, &[(c[0], me.clone()), (c[0], other)], T0 + 60).await?;
+    assert_eq!(find().await?, Some((sw, "mac_table".to_owned())));
+    // A person knows better.
+    let mut conn = db.store.pool().acquire().await?;
+    sentinel_store::found_parents::set_place(&mut conn, core, "person").await?;
+    assert_eq!(find().await?, Some((core, "person".to_owned())));
+    drop(conn);
+    Ok(db.drop_db().await?)
+}

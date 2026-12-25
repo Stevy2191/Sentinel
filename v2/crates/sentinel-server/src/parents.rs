@@ -8,7 +8,7 @@ use std::collections::BTreeSet;
 use sentinel_state::HostState;
 use sentinel_store::audit::{self, Actor, Change, ChangeAction, Origin};
 use sentinel_store::host_parents::{self as store, Relative};
-use sentinel_store::{Store, StoreError, hosts};
+use sentinel_store::{Store, StoreError, found_parents, hosts};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sqlx::PgConnection;
@@ -43,6 +43,9 @@ pub struct RelativeView {
     /// `up`, `down`, `unreachable` or `pending`; null when it has no check
     /// of its own.
     pub state: Option<String>,
+    /// Who says that one is behind the other: `person`, `links` (Sentinel
+    /// found it from the links between devices) or `traceroute`.
+    pub source: String,
 }
 
 /// New parents or children; what is left out stays.
@@ -115,6 +118,7 @@ fn view(r: Relative) -> RelativeView {
         id: r.id,
         name: r.name,
         state: r.state,
+        source: r.source,
     }
 }
 
@@ -208,6 +212,7 @@ pub(crate) async fn set_in(
         let (now, _) = split(scope, store::parents(&mut *tx, host).await?);
         for p in now.iter().filter(|p| !wanted.contains(&p.id)) {
             store::remove(&mut *tx, host, p.id).await?;
+            not_again(&mut *tx, host, p.id, &p.source).await?;
         }
         add.extend(wanted.into_iter().map(|p| ("parents", host, p, p)));
     }
@@ -216,6 +221,7 @@ pub(crate) async fn set_in(
         let (now, _) = split(scope, store::children(&mut *tx, host).await?);
         for c in now.iter().filter(|c| !wanted.contains(&c.id)) {
             store::remove(&mut *tx, c.id, host).await?;
+            not_again(&mut *tx, c.id, host, &c.source).await?;
         }
         add.extend(wanted.into_iter().map(|c| ("children", c, host, c)));
     }
@@ -236,6 +242,7 @@ pub(crate) async fn set_in(
         if is == was {
             continue;
         }
+        found_parents::by_person(&mut *tx, h).await?;
         let Some(row) = hosts::get(&mut *tx, h, false).await? else {
             continue;
         };
@@ -257,7 +264,15 @@ pub(crate) async fn set_in(
     Ok(out)
 }
 
-async fn names(conn: &mut PgConnection, host: i64) -> Result<Vec<String>, StoreError> {
+/// One that Sentinel found and a person takes away does not come back.
+async fn not_again(conn: &mut PgConnection, host: i64, parent: i64, source: &str) -> Result<(), StoreError> {
+    if source != "person" {
+        found_parents::decline(conn, host, parent).await?;
+    }
+    Ok(())
+}
+
+pub(crate) async fn names(conn: &mut PgConnection, host: i64) -> Result<Vec<String>, StoreError> {
     Ok(store::parents(conn, host)
         .await?
         .into_iter()

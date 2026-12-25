@@ -6,6 +6,7 @@ use std::time::Duration;
 use sentinel_store::{Store, StoreError, links_between as store};
 
 pub mod links;
+pub mod parents;
 
 /// How often it is worked out. It only reads the database, and a device is
 /// read every five minutes.
@@ -18,8 +19,13 @@ pub fn spawn(store: Store) {
         every.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         loop {
             every.tick().await;
-            if let Err(e) = work_out(&store, crate::triggers::now()).await {
+            let at = crate::triggers::now();
+            if let Err(e) = work_out(&store, at).await {
                 tracing::warn!(error = %e, "working out the links between devices failed");
+                continue;
+            }
+            if let Err(e) = parents::round(&store, at).await {
+                tracing::warn!(error = %e, "working out what hosts are reached through failed");
             }
         }
     });

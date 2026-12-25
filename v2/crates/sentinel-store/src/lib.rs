@@ -24,6 +24,7 @@ pub mod downtime_series;
 pub mod downtimes;
 pub mod first_run;
 pub mod folders;
+pub mod found_parents;
 pub mod front_panels;
 pub mod graphs;
 pub mod health;
