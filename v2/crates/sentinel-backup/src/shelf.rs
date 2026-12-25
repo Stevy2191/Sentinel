@@ -224,7 +224,7 @@ impl Shelf {
         }
         out.sort_by(|a, b| {
             let at = |k: &Kept| k.header.as_ref().map(|h| h.created_at);
-            at(b).cmp(&at(a)).then_with(|| b.name.cmp(&a.name))
+            at(b).cmp(&at(a)).then_with(|| nth(&b.name).cmp(&nth(&a.name)))
         });
         Ok(out)
     }
@@ -255,6 +255,11 @@ fn private(path: &Path) -> std::io::Result<File> {
     #[cfg(unix)]
     std::os::unix::fs::OpenOptionsExt::mode(&mut opts, 0o600);
     opts.open(path)
+}
+
+/// Orders names of the same second: the first has no number, the next is `-2`.
+fn nth(name: &str) -> (usize, &str) {
+    (name.len(), name)
 }
 
 /// When and why a backup was made, as its name says.
@@ -289,7 +294,7 @@ pub fn surplus(kept: &[Kept], keep: Keep, zone: &TimeZone) -> Vec<String> {
 
 /// The same for names, with when and why each was made.
 pub fn surplus_of(mut all: Vec<(String, i64, Reason)>, keep: Keep, zone: &TimeZone) -> Vec<String> {
-    all.sort_by_key(|(_, at, _)| std::cmp::Reverse(*at));
+    all.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| nth(&b.0).cmp(&nth(&a.0))));
     let mut stay: Vec<&str> = all.first().map(|(n, ..)| n.as_str()).into_iter().collect();
     for reason in [Reason::Manual, Reason::Update] {
         let of_kind = all.iter().filter(|(_, _, r)| *r == reason);
@@ -340,6 +345,27 @@ mod tests {
 
     use super::*;
     use crate::file::{Contents, FORMAT};
+
+    #[test]
+    fn of_two_in_one_second_the_later_is_the_newest() -> Result<(), Box<dyn std::error::Error>> {
+        let dir = tempfile::tempdir()?;
+        let shelf = Shelf::new(dir.path());
+        let mut made = Vec::new();
+        for _ in 0..11 {
+            made.push(shelf.start(NOW, Reason::Manual)?.keep()?);
+        }
+        made.reverse();
+        let listed: Vec<String> = shelf.list()?.into_iter().map(|k| k.name).collect();
+        assert_eq!(listed, made);
+        let all = made.iter().map(|n| (n.clone(), NOW, Reason::Manual)).collect();
+        let keep = Keep {
+            daily: 1,
+            weekly: 0,
+            monthly: 0,
+        };
+        assert_eq!(surplus_of(all, keep, &TimeZone::UTC), made[KEEP_OTHERS..]);
+        Ok(())
+    }
 
     #[test]
     fn what_a_name_says() {
