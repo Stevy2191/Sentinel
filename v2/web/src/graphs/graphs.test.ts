@@ -14,9 +14,13 @@ it('adds up values that were read at slightly different moments', () => {
   const a: Array<[number, number]> = [[0, 1], [60, 2], [120, 3], [180, 4]]
   const b: Array<[number, number]> = [[10, 10], [70, 20], [250, 50]]
   expect(together([a, b], 0)).toEqual({ at: [0, 60, 120, 180, 240], values: [[1, 2, 3, 4, 4], [10, 20, 20, null, 50]] })
-  expect(total([a, b], 60)).toEqual([[0, 11], [60, 22], [120, 23], [180, 4], [240, 54]])
+  expect(total([a, b], 60)).toEqual([[0, 11], [60, 22], [120, 23], [180, 24], [240, 54]])
   expect(stacked([a, b], 60)[1]).toEqual(total([a, b], 60))
   expect(total([[], []], 0)).toEqual([])
+  // One is read every minute, the other every 5 minutes, and then not at all.
+  const often: Array<[number, number]> = Array.from({ length: 41 }, (_, i) => [i * 60, 1])
+  const seldom: Array<[number, number]> = [0, 300, 600, 900, 2100, 2400].map((t) => [t, 10])
+  expect(total([often, seldom], 0).filter((p) => p[1] === 1).map((p) => p[0])).toEqual(Array.from({ length: 18 }, (_, i) => 1020 + i * 60))
 })
 
 it('writes a table a spreadsheet cannot run', () => {

@@ -16,6 +16,11 @@ the page, in saved graphs and in the API.
 - `Resolution::for_span` decides how fine the points are; an old piece of time
   never asks for raw points, which are gone after 30 days. The 95th percentile
   always comes from the 5-minute averages, whatever is drawn.
+- **Uneven points.** The ports of a device are read every 5 minutes, those that
+  matter or have alerts at every check, and that changes when a port gets alerts.
+  So a line breaks where a step is three times what is usual around it, not in the
+  whole graph (`breaks`), sums keep a value between its readings (`filled`), and an
+  average counts each 5 minutes the same.
 - Values outside the caller's folders are left out of the answer without an
   error, so a shared graph shows each person what they may see.
 - Sharing needs `inventory.edit`. The owner changes a graph, and whoever has
