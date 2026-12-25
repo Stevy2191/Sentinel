@@ -70,6 +70,7 @@ fn actions(kind: &str) -> Option<&'static [&'static str]> {
         "organizing" => &[
             "folder",
             "folder_setting",
+            "map",
             "circuit",
             "redundancy_group",
             "host_group",
