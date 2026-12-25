@@ -27,6 +27,7 @@ use base64::Engine;
 use base64::engine::general_purpose::STANDARD as B64;
 use hmac::{Hmac, Mac};
 use secrecy::{ExposeSecret, SecretString};
+use sentinel_backup::key::BackupKey;
 use sha2::{Digest, Sha256};
 use zeroize::{Zeroize, Zeroizing};
 
@@ -47,6 +48,12 @@ pub enum SecretsError {
     /// `SENTINEL_SECRET_KEY` or the key file is not 32 bytes of base64.
     #[error("{source_name} is not a valid key: it must be 32 random bytes in base64 (44 characters)")]
     BadKey {
+        /// Where the key came from (env var name or file path).
+        source_name: String,
+    },
+    /// `SENTINEL_BACKUP_KEY` or its file is not a backup key.
+    #[error("{source_name} is not a backup key: it has 56 letters and digits, in 14 groups of four")]
+    BadBackupKey {
         /// Where the key came from (env var name or file path).
         source_name: String,
     },
@@ -177,11 +184,16 @@ fn io_err(action: &'static str, path: &Path) -> impl FnOnce(std::io::Error) -> S
 }
 
 fn read_key_file(path: &Path) -> Result<SecretKey, SecretsError> {
+    SecretKey::from_base64(&read_private(path)?, &path.display().to_string())
+}
+
+/// A file only we can read.
+fn read_private(path: &Path) -> Result<Zeroizing<String>, SecretsError> {
     let mut file = File::open(path).map_err(io_err("read", path))?;
     check_private(&file, path)?;
     let mut text = Zeroizing::new(String::new());
     file.read_to_string(&mut text).map_err(io_err("read", path))?;
-    SecretKey::from_base64(&text, &path.display().to_string())
+    Ok(text)
 }
 
 #[cfg(unix)]
@@ -207,17 +219,59 @@ fn check_private(_file: &File, _path: &Path) -> Result<(), SecretsError> {
     Ok(())
 }
 
+/// File name of the backup key inside the secrets directory.
+pub const BACKUP_KEY_FILE: &str = "backup.key";
+
+/// Loads the key backups are encrypted with: from `env_key` (the value of
+/// `SENTINEL_BACKUP_KEY`) if given, otherwise from the file in `dir`,
+/// making it if missing.
+pub fn load_or_create_backup_key(
+    env_key: Option<&SecretString>,
+    dir: &Path,
+) -> Result<BackupKey, SecretsError> {
+    let parse = |text: &str, source_name: String| {
+        BackupKey::parse(text).map_err(|_| SecretsError::BadBackupKey { source_name })
+    };
+    if let Some(k) = env_key {
+        return parse(k.expose_secret(), "SENTINEL_BACKUP_KEY".to_owned());
+    }
+    let path = dir.join(BACKUP_KEY_FILE);
+    let read = || parse(&read_private(&path)?, path.display().to_string());
+    match read() {
+        Err(SecretsError::Io { source, .. }) if source.kind() == ErrorKind::NotFound => {
+            let key = BackupKey::generate().map_err(|e| SecretsError::Random(e.to_string()))?;
+            if create_private_file(dir, &path, &key.to_text())? {
+                Ok(key)
+            } else {
+                read()
+            }
+        }
+        other => other,
+    }
+}
+
 /// Writes a new key without ever leaving a partial or world-readable file:
 /// it goes to a private temporary file first, is synced, and is then
 /// hard-linked into place, which fails if another server won the race (we
 /// then use that server's key).
 fn create_key_file(dir: &Path, path: &Path) -> Result<(SecretKey, KeySource), SecretsError> {
-    create_private_dir(dir)?;
     let key = SecretKey::generate()?;
+    if create_private_file(dir, path, &key.to_base64())? {
+        Ok((key, KeySource::Generated(path.to_path_buf())))
+    } else {
+        Ok((read_key_file(path)?, KeySource::File(path.to_path_buf())))
+    }
+}
+
+/// Writes `text` to a new file only we can read; `false` when there is one
+/// already.
+fn create_private_file(dir: &Path, path: &Path, text: &str) -> Result<bool, SecretsError> {
+    create_private_dir(dir)?;
     let mut tag = [0u8; 8];
     getrandom::fill(&mut tag).map_err(|e| SecretsError::Random(e.to_string()))?;
     let tag: String = tag.iter().map(|b| format!("{b:02x}")).collect();
-    let tmp = dir.join(format!(".{KEY_FILE}.{tag}.tmp"));
+    let name = path.file_name().unwrap_or_default().to_string_lossy();
+    let tmp = dir.join(format!(".{name}.{tag}.tmp"));
     let mut opts = OpenOptions::new();
     opts.write(true).create_new(true);
     #[cfg(unix)]
@@ -227,7 +281,6 @@ fn create_key_file(dir: &Path, path: &Path) -> Result<(SecretKey, KeySource), Se
     }
     // Write the private temporary file; on failure, remove it and stop.
     let written = opts.open(&tmp).and_then(|mut f| {
-        let text = key.to_base64();
         f.write_all(text.as_bytes())?;
         f.write_all(b"\n")?;
         f.sync_all()
@@ -243,11 +296,9 @@ fn create_key_file(dir: &Path, path: &Path) -> Result<(SecretKey, KeySource), Se
             if let Ok(d) = File::open(dir) {
                 let _ = d.sync_all();
             }
-            Ok((key, KeySource::Generated(path.to_path_buf())))
+            Ok(true)
         }
-        Err(e) if e.kind() == ErrorKind::AlreadyExists => {
-            Ok((read_key_file(path)?, KeySource::File(path.to_path_buf())))
-        }
+        Err(e) if e.kind() == ErrorKind::AlreadyExists => Ok(false),
         Err(e) => Err(io_err("create", path)(e)),
     }
 }
@@ -283,6 +334,12 @@ impl KeyRing {
     pub fn new(key: SecretKey) -> Self {
         let cipher = Aes256Gcm::new(&Key::<Aes256Gcm>::from(*key.0));
         Self { key, cipher }
+    }
+
+    /// The key as base64, to seal it into an encrypted backup: without it the
+    /// passwords in the database could not be read after a restore.
+    pub(crate) fn for_backup(&self) -> Zeroizing<String> {
+        self.key.to_base64()
     }
 
     /// The key's fingerprint, stored in the database to catch a wrong key.

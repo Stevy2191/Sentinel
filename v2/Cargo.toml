@@ -10,6 +10,7 @@ repository = "https://github.com/Stevy2191/Sentinel"
 rust-version = "1.100"
 
 [workspace.dependencies]
+sentinel-backup = { path = "crates/sentinel-backup" }
 sentinel-core = { path = "crates/sentinel-core" }
 sentinel-store = { path = "crates/sentinel-store" }
 sentinel-state = { path = "crates/sentinel-state" }

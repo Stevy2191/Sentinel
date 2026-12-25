@@ -3377,6 +3377,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "sentinel-backup"
+version = "0.1.0"
+dependencies = [
+ "aes-gcm",
+ "anyhow",
+ "getrandom 0.4.4",
+ "hmac",
+ "jiff 1.1.1",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tempfile",
+ "thiserror 2.0.21",
+ "url",
+ "zeroize",
+]
+
+[[package]]
 name = "sentinel-core"
 version = "0.1.0"
 dependencies = [
@@ -3474,6 +3492,7 @@ dependencies = [
  "rustix",
  "rustls",
  "secrecy",
+ "sentinel-backup",
  "sentinel-core",
  "sentinel-nagios",
  "sentinel-notify",

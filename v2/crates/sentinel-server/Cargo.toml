@@ -8,6 +8,7 @@ repository.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+sentinel-backup.workspace = true
 sentinel-core = { workspace = true, features = ["openapi"] }
 sentinel-store.workspace = true
 sentinel-nagios.workspace = true

@@ -65,6 +65,7 @@
     ["settings", "how-to"],
     ["configuration", "reference"],
     ["system-health", "reference"],
+    ["backups", "how-to"],
     ["who-watches-sentinel", "how-to"],
     ["reverse-proxy", "how-to"],
     ["database", "reference"],

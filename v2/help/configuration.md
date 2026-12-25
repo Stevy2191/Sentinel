@@ -20,10 +20,14 @@ problem at once, each naming its variable.
 | `SENTINEL_WEB_DIR` | `/usr/share/sentinel/web` | Folder with the built web interface. Without it, Sentinel serves only the API |
 | `SENTINEL_TRUSTED_PROXIES` | `127.0.0.0/8, ::1` | Reverse proxies whose `X-Forwarded-*` headers are believed. See [Running behind a reverse proxy](reverse-proxy.md) |
 | `SENTINEL_CHECKS` | `on` | Set to `off` to open Sentinel without running any check or trigger, for example to look around in a restored copy |
+| `SENTINEL_BACKUP_DIR` | `/var/lib/sentinel/backups` | Folder for [backups](backups.md) (absolute path) |
+| `SENTINEL_BACKUP_BEFORE_UPDATE` | `on` | Set to `off` to update without making a backup first |
+| `SENTINEL_BACKUP_KEY` | (none) | The backup key itself, instead of the key file `backup.key` in the secrets folder |
+| `SENTINEL_PG_DIR` | (none) | Folder with `bin/pg_dump` and `bin/pg_restore`. Set in Sentinel's image; elsewhere they are looked up on the `PATH` |
 | `SENTINEL_SECRET_KEY` | (none) | The secret key itself, instead of the key file. See below |
 
-`SENTINEL_DATABASE_URL`, `SENTINEL_DATABASE_PASSWORD` and
-`SENTINEL_SECRET_KEY` can also be read from a file, for Docker or
+`SENTINEL_DATABASE_URL`, `SENTINEL_DATABASE_PASSWORD`,
+`SENTINEL_BACKUP_KEY` and `SENTINEL_SECRET_KEY` can also be read from a file, for Docker or
 Kubernetes secrets: add `_FILE` to the name and set it to the file's path
 (not both forms at once).
 
@@ -61,6 +65,12 @@ over the variable.)
 | `SENTINEL_ALERTS_ACK_LINK_HOURS` | `alerts.ack_link_hours` | How long the Acknowledge button in a message works (default 24 hours, 0 = no button). See [Alerts](alerts.md#acknowledge-from-the-message) |
 | `SENTINEL_RETENTION_STATE_HISTORY_DAYS` | `retention.state_history_days` | Days to keep the state changes of hosts and services (default 365) |
 | `SENTINEL_HOSTS_RETIRED_AFTER_DAYS` | `hosts.retired_after_days` | Days a host is down until Sentinel asks whether to remove it (default 30). See [Retired hosts](retired-hosts.md) |
+| `SENTINEL_BACKUP_NIGHTLY` | `backup.nightly` | A backup every night (default `true`). See [Backups](backups.md) |
+| `SENTINEL_BACKUP_TIME` | `backup.time` | When, such as `02:00` (the default) |
+| `SENTINEL_BACKUP_CONTENTS` | `backup.contents` | `full` (default) or `settings` |
+| `SENTINEL_BACKUP_KEEP_DAILY` | `backup.keep_daily` | Days to keep a nightly backup of (default 14) |
+| `SENTINEL_BACKUP_KEEP_WEEKLY` | `backup.keep_weekly` | Weeks to keep one of (default 8) |
+| `SENTINEL_BACKUP_KEEP_MONTHLY` | `backup.keep_monthly` | Months to keep one of (default 12) |
 | `SENTINEL_CONCURRENCY_ICMP` | `scheduler.concurrency_icmp` | Most ping checks running at once (default 64). See [How checks are scheduled](check-scheduling.md) |
 | `SENTINEL_CONCURRENCY_TCP` | `scheduler.concurrency_tcp` | Most TCP port checks running at once (default 128) |
 | `SENTINEL_CONCURRENCY_HTTP` | `scheduler.concurrency_http` | Most website and certificate checks running at once (default 128) |
