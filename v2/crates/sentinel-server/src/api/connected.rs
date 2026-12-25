@@ -48,6 +48,8 @@ pub struct Station {
     pub host: Option<HostRef>,
     /// It is a host in Sentinel, also when the caller may not see which.
     pub in_sentinel: bool,
+    /// What it calls itself over LLDP or CDP.
+    pub says: Option<String>,
     /// Its addresses.
     pub addresses: Vec<StationAddress>,
     /// The port of this device; null when it does not say.
@@ -220,6 +222,11 @@ pub async fn stations(
             netbios: a.netbios,
         });
     }
+    let said: HashMap<String, String> = store::said_at(conn, &shown)
+        .await?
+        .into_iter()
+        .map(|s| (s.address, s.name))
+        .collect();
     let own = interfaces::list(conn, host).await?;
     let order: HashMap<i64, (usize, &str)> = own
         .iter()
@@ -228,8 +235,15 @@ pub async fn stations(
         .collect();
     let mut out: Vec<(usize, Station)> = found
         .into_iter()
-        .map(|(mac, f)| {
+        .map(|(mac, mut f)| {
             let owner = owners.get(&mac);
+            let addresses = addresses.remove(&mac).unwrap_or_default();
+            let says = addresses.iter().find_map(|a| said.get(&a.address)).cloned();
+            // The access point or the switch on the port is not behind itself.
+            if says.is_some() && says == f.via {
+                f.how = How::Port.as_str();
+                f.via = None;
+            }
             let port = f.port.and_then(|p| Some((p, order.get(&p)?)));
             let station = Station {
                 maker: maker::maker(&mac).map(str::to_owned),
@@ -239,7 +253,8 @@ pub async fn stations(
                     name: o.name.clone(),
                 }),
                 in_sentinel: owner.is_some(),
-                addresses: addresses.remove(&mac).unwrap_or_default(),
+                says,
+                addresses,
                 port: port.map(|(id, (_, name))| PortRef {
                     id,
                     name: (*name).to_owned(),

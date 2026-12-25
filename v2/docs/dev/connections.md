@@ -156,6 +156,8 @@ day. Where it was more than 15 minutes before it was seen last does not count.
 
 - **Makers** come from the IEEE's list (`assets/oui.tsv.gz`, the same as in
   Sentinel 1). An address the device made up itself has none (`made_up`), as phones do.
+- **`says`** is what a station calls itself over LLDP or CDP, matched by its address. The
+  access point or switch on a port is so on the port, not behind itself.
 - **Names** (`connections::station_names`, table `station_names`): the name in DNS, or
   else what the device calls itself over NetBIOS. Only private addresses are asked for,
   once a day each, eight at a time and at most 100 a minute. NetBIOS is one packet to

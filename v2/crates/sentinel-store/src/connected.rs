@@ -144,6 +144,30 @@ pub async fn addresses(
     .await?)
 }
 
+/// What the device with an address calls itself over LLDP or CDP.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SaysItIs {
+    /// The address.
+    pub address: String,
+    /// Its name.
+    pub name: String,
+}
+
+/// The names that these stations tell switches, by address. An address that
+/// two of them claim has none.
+pub async fn said_at(conn: &mut PgConnection, macs: &[String]) -> Result<Vec<SaysItIs>, StoreError> {
+    Ok(sqlx::query_as!(
+        SaysItIs,
+        r#"SELECT host(n.address) AS "address!", min(n.name) AS "name!" FROM neighbors n
+           WHERE n.gone_at IS NULL AND n.name <> ''
+             AND n.address IN (SELECT address FROM arp_stays WHERE mac = ANY($1::TEXT[]::MACADDR[]))
+           GROUP BY n.address HAVING count(DISTINCT n.name) = 1"#,
+        macs
+    )
+    .fetch_all(&mut *conn)
+    .await?)
+}
+
 /// The host that each of these stations is, by the MAC addresses of its ports
 /// or by the address that routers have for it. One that two hosts have is
 /// none of them.

@@ -587,6 +587,7 @@ async fn what_is_connected_to_a_device() -> Result<()> {
         key: "ap".to_owned(),
         name: "ap-lobby".to_owned(),
         kind: "access_point".to_owned(),
+        address: Some("10.20.5.9".parse()?),
         ..Heard::default()
     };
     let up = Heard {
@@ -599,7 +600,7 @@ async fn what_is_connected_to_a_device() -> Result<()> {
     };
     let mut tx = db.store.pool().begin().await?;
     neighbors::sync(&mut tx, sw, &[ap, up], true, T0).await?;
-    let arp: Vec<HasAddress> = [(1, 1), (7, 7)]
+    let arp: Vec<HasAddress> = [(1, 1), (7, 7), (9, 9)]
         .iter()
         .map(|(n, a)| {
             Ok::<_, anyhow::Error>(HasAddress {
@@ -612,16 +613,25 @@ async fn what_is_connected_to_a_device() -> Result<()> {
     stations::sync_arp(&mut tx, core, &arp, true, T0).await?;
     sentinel_store::connected::named(&mut tx, "10.20.5.1", Some("pc-0042.example.org"), None, T0).await?;
     sentinel_store::connected::named(&mut tx, "10.20.5.7", None, Some("NAS"), T0).await?;
+    sentinel_store::connected::named(&mut tx, "10.20.5.9", None, None, T0).await?;
     tx.commit().await?;
     has(&db, core, &[(c[0], mac(1)), (c[0], mac(2)), (c[1], mac(3))], T0).await?;
-    has(&db, sw, &[(s[0], mac(1)), (s[2], mac(2)), (s[3], mac(3))], T0).await?;
+    has(
+        &db,
+        sw,
+        &[(s[0], mac(1)), (s[2], mac(2)), (s[2], mac(9)), (s[3], mac(3))],
+        T0,
+    )
+    .await?;
     links(&db, T0).await?;
 
     assert_eq!(
         on(&db, sw, T0 + 60).await?,
         [
             "0/1 01 port 10.20.5.1 pc-0042.example.org",
-            "0/3 02 access_point ap-lobby"
+            "0/3 02 access_point ap-lobby",
+            // The access point itself.
+            "0/3 09 port 10.20.5.9",
         ]
     );
     // What is closer to sw-01 is not on the list of the core.
@@ -638,7 +648,7 @@ async fn what_is_connected_to_a_device() -> Result<()> {
     let ask = sentinel_store::connected::nameless(&mut conn, T0 + 60, 10).await?;
     assert_eq!(ask, Vec::<String>::new());
     let ask = sentinel_store::connected::nameless(&mut conn, T0 + 90_000, 10).await?;
-    assert_eq!(ask, ["10.20.5.1", "10.20.5.7"]);
+    assert_eq!(ask, ["10.20.5.1", "10.20.5.7", "10.20.5.9"]);
     drop(conn);
     Ok(db.drop_db().await?)
 }
