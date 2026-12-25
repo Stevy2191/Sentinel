@@ -56,3 +56,51 @@ test('a port has its traffic by month, alone and with others', async ({ page }) 
   await details.getByRole('link', { name: '3/1' }).click()
   await expect(details.getByRole('link', { name: '0/26' })).toBeVisible()
 })
+
+test('a port tells of its optic and of the power it gives', async ({ page }) => {
+  await page.goto('/hosts?q=core-sw-02')
+  await page.getByRole('link', { name: 'core-sw-02', exact: true }).first().click()
+  await page.getByRole('tab', { name: /^Interfaces/ }).click()
+  const ports = page.getByRole('table', { name: 'Interfaces' })
+  await expect(ports.getByRole('row').filter({ has: page.getByRole('link', { name: '0/3', exact: true }) })).toContainText('5.3 W')
+  await ports.getByRole('link', { name: '0/3', exact: true }).click()
+  await expect(page.getByRole('region', { name: 'Details' })).toContainText('Power over EthernetOn, 5.3 W')
+  await expect(page.getByRole('region', { name: 'Optic' })).toHaveCount(0)
+  await page.goBack()
+
+  await ports.getByRole('link', { name: '0/26', exact: true }).click()
+  const optic = page.getByRole('region', { name: 'Optic', exact: true })
+  await expect(optic).toContainText('-17.3 dBm')
+  await expect(optic).toContainText('Fine from -14.4 dBm to 0.5 dBm')
+  await page.getByRole('region', { name: 'Traffic', exact: true }).getByLabel('Show').selectOption('Light of the optic')
+  await expect(page.getByRole('region', { name: 'Light of the optic' }).getByText(/^Light in: average -\d/)).toBeVisible()
+})
+
+test('a host saved as another type is offered the right one', async ({ page }) => {
+  await page.route(/\/api\/v2\/hosts\/\d+\/device$/, async (route) => {
+    const reply = await route.fetch()
+    const body = (await reply.json()) as { device: object }
+    await route.fulfill({ json: { ...body, device: { ...body.device, kind: 'ups' } } })
+  })
+  let sent: Record<string, unknown> = {}
+  await page.route(/\/api\/v2\/hosts\/\d+$/, async (route) => {
+    if (route.request().method() !== 'PUT') return route.fallback()
+    sent = route.request().postDataJSON() as Record<string, unknown>
+    await route.fulfill({ json: {} })
+  })
+  await page.goto('/hosts?q=core-sw-02')
+  await page.getByRole('link', { name: 'core-sw-02', exact: true }).first().click()
+  const offer = page.getByRole('group', { name: 'Type of this host' })
+  await expect(offer).toContainText('This is a UPS, but its type is Network device.')
+  await offer.getByRole('button', { name: 'Change to UPS' }).click()
+  await expect(page.getByText('Type changed')).toBeVisible()
+  expect(sent).toMatchObject({ kind: 'ups', name: 'core-sw-02' })
+
+  // Its owner knows better, and is not asked again.
+  await offer.getByRole('button', { name: 'Keep it' }).click()
+  await expect(offer).toBeHidden()
+  await page.reload()
+  await expect(page.getByRole('heading', { name: 'core-sw-02', level: 1 })).toBeVisible()
+  await expect(page.getByText('ES-24-250W').first()).toBeVisible()
+  await expect(offer).toBeHidden()
+})

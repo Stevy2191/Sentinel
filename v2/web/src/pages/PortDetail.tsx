@@ -8,6 +8,7 @@ import { PortRole } from '../devices/PortRole'
 import { PortState } from '../devices/PortState'
 import { PortTraffic } from '../devices/PortTraffic'
 import { useNeighbors } from '../devices/neighbors'
+import { opticOf, poeOf } from '../devices/optic'
 import { monthName, portPath, portState, usePortMonths, usePorts, type Port } from '../devices/ports'
 import { ErrorState } from '../feedback/ErrorState'
 import { Loading } from '../feedback/Loading'
@@ -18,7 +19,7 @@ import { useService } from '../service/service'
 import { bits, formatValue } from '../status/graph'
 import { Tile } from '../system/Tiles'
 import { Time } from '../time/Time'
-import { Card, buttonClass } from '../ui'
+import { Card, buttonClass, cx } from '../ui'
 
 const number = (s: string | undefined) => (s && /^\d+$/.test(s) ? Number(s) : 0)
 
@@ -92,9 +93,11 @@ function Detail({ host, port, ports }: { host: Host; port: Port; ports: Port[] }
     ['Ports in it', members.length > 0 && list(members)],
     ['VLAN', port.vlan],
     ['Tagged VLANs', port.tagged_vlans],
+    ['Power over Ethernet', poeOf(port)],
     ['MAC address', port.mac],
     ['Down since', state === 'down' && port.down_since && <Time at={port.down_since} />],
   ]
+  const optic = opticOf(port)
   const known = rows.filter(([, v]) => v)
   return (
     <div className="grid gap-4">
@@ -137,6 +140,22 @@ function Detail({ host, port, ports }: { host: Host; port: Port; ports: Port[] }
               </div>
             </div>
           </Card>
+          {optic.length > 0 && (
+            <Card title="Optic">
+              <dl className="grid grid-cols-[auto_auto_1fr] gap-x-6 gap-y-1.5 text-sm">
+                {optic.map((o) => (
+                  <div key={o.name} className="contents">
+                    <dt className="text-muted">{o.name}</dt>
+                    <dd className={cx('tabular-nums', o.beyond && 'font-medium text-warn')}>
+                      {o.beyond && <span aria-hidden>▲ </span>}
+                      {o.value}
+                    </dd>
+                    <dd className="text-muted">{o.range}</dd>
+                  </div>
+                ))}
+              </dl>
+            </Card>
+          )}
           {check && <LimitsCard service={check} />}
         </div>
       </div>

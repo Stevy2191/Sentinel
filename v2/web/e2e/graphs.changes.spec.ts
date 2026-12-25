@@ -7,7 +7,7 @@ test('a graph of two values is put together, zoomed, exported and saved', async 
   await add.fill('core-sw-02 0/25')
   await page.getByRole('option', { name: '0/25 in', exact: false }).first().click()
   await add.fill('core-sw-02 temp 1')
-  await expect(page.getByRole('listbox', { name: 'Values found' }).getByRole('option')).toHaveText(['core-sw-02Temperature, Temp 1'])
+  await expect(page.getByRole('listbox', { name: 'Values found' }).getByRole('option').first()).toHaveText('core-sw-02Temperature, Temp 1')
   await add.press('Enter')
   await add.fill('')
   const values = page.getByRole('list', { name: 'Values in the graph' })

@@ -24,6 +24,7 @@ import { CloneHostDialog, DeleteHostDialog, EditHostDialog } from '../host/HostD
 import { HistoryTab, OverviewTab, ServicesTab, SettingsTab } from '../host/HostTabs'
 import { OnOffDialog } from '../host/OnOffDialog'
 import { OpenProblems } from '../host/Problems'
+import { TypeOffer } from '../host/TypeOffer'
 import { TriggersTab } from '../host/TriggersTab'
 import { ServiceDialog } from '../service/ServiceDialog'
 import { StateBadge } from '../status/StateBadge'
@@ -130,6 +131,7 @@ function Detail({ host }: { host: Host }) {
         <p className="rounded-xl border border-crit/50 bg-surface px-5 py-3 text-sm">{status.output}</p>
       )}
       {problems.data && tab !== 'history' && <OpenProblems problems={problems.data} />}
+      {mayEdit && device?.kind && device.kind !== host.kind && <TypeOffer key={device.kind} host={host} kind={device.kind} />}
       <Tabs<Tab>
         label="About this host"
         value={tab}

@@ -395,14 +395,7 @@ pub async fn detect(
         credential: credential.map(|id| Named { id, name: name(id) }),
         tried,
         suggested_name: reverse.or_else(|| facts.name.as_deref().and_then(first_label)),
-        kind: f.kind.map(|k| {
-            match k {
-                HostKind::Network => "network",
-                HostKind::Ups => "ups",
-                HostKind::Printer => "printer",
-            }
-            .to_owned()
-        }),
+        kind: f.kind.map(|k| kind_word(k).to_owned()),
         role: f.role,
         profile: ok.then(|| ProfileName::of(f.profile)),
         facts,
@@ -438,9 +431,21 @@ pub struct HostDevice {
     pub changes: Vec<DeviceChange>,
 }
 
+/// The type of a host, as hosts have it.
+const fn kind_word(kind: HostKind) -> &'static str {
+    match kind {
+        HostKind::Network => "network",
+        HostKind::Ups => "ups",
+        HostKind::Printer => "printer",
+    }
+}
+
 /// A device that was read.
 #[derive(Debug, Serialize, ToSchema)]
 pub struct KnownDevice {
+    /// The type of host it is, as its profile says: `network`, `ups` or
+    /// `printer`. The host itself may have been added as another.
+    pub kind: Option<String>,
     /// Its profile.
     pub profile: Option<ProfileName>,
     /// The credential it accepts.
@@ -504,6 +509,12 @@ pub async fn of_host(
     let facts = parts.into_iter().find(|p| p.item == ITSELF).map(|p| p.facts);
     Ok(Json(HostDevice {
         device: known.map(|d| KnownDevice {
+            kind: d
+                .profile
+                .as_deref()
+                .and_then(|p| PROFILES.get(p))
+                .and_then(|p| p.facts.kind)
+                .map(|k| kind_word(k).to_owned()),
             profile: d.profile.map(ProfileName::of),
             credential: d.credential.map(|(id, name)| Named { id, name }),
             facts: facts.unwrap_or_default().into(),

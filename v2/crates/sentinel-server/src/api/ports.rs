@@ -87,12 +87,23 @@ pub struct Port {
     pub service_id: Option<i64>,
     /// How much goes through now, by metric: `port.in` and `port.out` in
     /// bits per second, `port.in_used` and `port.out_used` in percent of its
-    /// speed, `port.errors` and `port.discards` per second. What is not
-    /// known is not here.
+    /// speed, `port.errors` and `port.discards` per second. Of its optic:
+    /// `port.light_in` and `port.light_out` in dBm and `port.optic_temp` in
+    /// °C, each with the limits of its maker as `_low` and `_high`; and
+    /// `port.poe_power`, the watts it gives. What is not known is not here.
     pub values: BTreeMap<String, f64>,
+    /// Power over Ethernet: `on`, `waiting` (nothing takes power), `off`,
+    /// `fault` or `test`; `null` when the device does not say.
+    pub poe: Option<String>,
     /// When they were read (Unix seconds).
     pub read_at: Option<i64>,
 }
+
+/// Values that a port does not always have, and how much older than the
+/// others they may be (seconds): they are read every five minutes, and
+/// written every ten when they stay the same.
+const EXTRAS: [&str; 3] = ["port.light_", "port.optic_", "port.poe"];
+const STALE: i64 = 1800;
 
 fn not_found() -> ApiError {
     ApiError::NotFound("The host was not found.".to_owned())
@@ -133,6 +144,7 @@ fn port(i: Interface) -> Port {
         usual_speed_bps: i.usual_speed_bps,
         service_id: None,
         values: BTreeMap::new(),
+        poe: None,
         read_at: None,
     }
 }
@@ -169,15 +181,22 @@ pub async fn ports(
             all[*n].service_id = Some(s.id);
         }
     }
-    for v in device_values::list(&mut conn, id)
+    let kept = device_values::list(&mut conn, id)
         .await
-        .map_err(ApiError::internal)?
-    {
+        .map_err(ApiError::internal)?;
+    let last = kept.iter().map(|v| v.at).max().unwrap_or_default();
+    for v in kept {
+        // An optic that was taken out leaves its last values behind.
+        if v.at < last - STALE && EXTRAS.iter().any(|m| v.metric.starts_with(m)) {
+            continue;
+        }
         let at = place.get(&v.instance).filter(|_| v.metric.starts_with("port."));
         if let (Some(n), Some(value)) = (at, v.value) {
             let p = &mut all[*n];
             p.read_at = p.read_at.max(Some(v.at));
             p.values.insert(v.metric, value);
+        } else if let (Some(n), "port.poe") = (at, v.metric.as_str()) {
+            all[*n].poe = v.text;
         }
     }
     Ok(Json(all))

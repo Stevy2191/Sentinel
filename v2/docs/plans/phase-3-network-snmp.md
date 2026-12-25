@@ -202,7 +202,7 @@ article, loading, empty and error states, and a browser test.
 | D4 | Port roles: uplink, network link, WAN, server, access point, phone, access, unused; found from neighbors, bundles and default routes, with the reason shown; one a person set never changes by itself (v1 `portroles`) | D3 | done |
 | D5 | Port checks: status, utilization, errors and discards per second, speed or duplex change, flapping (v1's tracker); which ports are watched, by role and rule; "shut down on purpose" is OK | D4, B5 | done |
 | D6 | 95th percentile and totals per port and per group of ports, by month, from the 5-minute averages, in the site's time zone | D1 | done |
-| D7 | Optics (light levels and temperature, with the module's own limits) and, as a Should, PoE per port and per switch | D1 | todo |
+| D7 | Optics (light levels and temperature, with the module's own limits) and, as a Should, PoE per port and per switch | D1 | done |
 
 ### E. Health, power and printers
 
@@ -238,7 +238,7 @@ article, loading, empty and error states, and a browser test.
 | H1 | Credentials | Credentials | B1 | done |
 | H2 | Add host, "A network device": address, detect, choose what to watch with the recommended items checked, where and tags, save; the same for a UPS and a printer. A host that is only pinged today can be given SNMP later, from its page, and keeps its history | Add device | C2, E1 for a first version with the generic profile; C4, D5 to finish | first version done; ports to choose from come with D5 |
 | H3 | Host page for a device: tiles, what's monitored, uplink traffic, neighbors, front panel, quick actions (SNMP test); only what this kind of host has | Host detail | H2, E1 | done (uplinks are on top of the Interfaces tab) |
-| H4 | Interfaces tab and the port page: traffic, errors, 95th percentile, neighbor, VLANs, optic, identity, thresholds and where they come from | Interface detail; the tab is to be drawn | D5, D6 | done (the optic comes with D7) |
+| H4 | Interfaces tab and the port page: traffic, errors, 95th percentile, neighbor, VLANs, optic, identity, thresholds and where they come from | Interface detail; the tab is to be drawn | D5, D6 | done |
 | H5 | Front panels, realistic and simple, with live port state and the layout editor (v1's drawings and model table) | Host detail, v1 | H4 | done |
 | H6 | All data tab with Monitor and Graph per value, and service changes to accept or ignore | Host: All data | C3 | done |
 | H7 | Inventory and Neighbors tabs, inventory changes in the host's history | [Neighbors](../mockups/phase-3/neighbors.png), [Inventory](../mockups/phase-3/inventory.png) | C5, D3 | Neighbors done; Inventory comes with C5 |
@@ -477,7 +477,7 @@ Work follows the suggested answer unless the owner says otherwise.
 - **C4, Ubiquiti switches (2026-12-25):**
   [device-profiles.md](../dev/device-profiles.md#switches). EdgeSwitch and UniFi
   switches say CPU, memory, temperature, fans, power supplies and PoE. To be checked
-  against a real one. PoE of a single port (`agentPethOutputPower`) is not read yet.
+  against a real one. PoE of a single port came with D7.
 - **C4, Fortinet (2026-12-25):** [device-profiles.md](../dev/device-profiles.md#fortinet).
   FortiGate alone and as a pair, and FortiSwitch (always asked itself). To be
   checked against real ones, first the numbers of `fgHaSystemMode` and

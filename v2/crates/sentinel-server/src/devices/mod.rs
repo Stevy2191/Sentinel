@@ -16,6 +16,7 @@ pub mod look;
 pub mod neighbors;
 mod parts;
 pub mod port_check;
+pub mod port_extras;
 pub mod port_poll;
 pub mod ports;
 pub mod roles;
@@ -50,6 +51,7 @@ use crate::secrets::KeyRing;
 use crate::services::{ServiceInput, ServiceKind, Services};
 use health::{Health, Sample};
 use port_check::METRICS;
+use port_extras::Extras;
 use port_poll::{Asked, Polled, Ports};
 use values::{Reading, Values};
 
@@ -230,6 +232,7 @@ struct Shared {
     values: Values,
     ports: Mutex<HashMap<i64, Arc<tokio::sync::Mutex<Ports>>>>,
     health: Mutex<HashMap<i64, Arc<tokio::sync::Mutex<Health>>>>,
+    extras: Mutex<HashMap<i64, Arc<tokio::sync::Mutex<Extras>>>>,
     /// What is remembered of the checks of a host.
     checks: Mutex<HashMap<i64, Remembered>>,
     offered: Mutex<HashMap<i64, Offers>>,
@@ -269,6 +272,7 @@ impl SnmpCollector {
             values: Values::default(),
             ports: Mutex::default(),
             health: Mutex::default(),
+            extras: Mutex::default(),
             checks: Mutex::default(),
             offered: Mutex::default(),
         }))
@@ -562,7 +566,25 @@ impl Shared {
         let role = profile.and_then(|p| look::PROFILES.get(&p)?.facts.role.clone());
         let gateway = role.is_some_and(|r| r == "firewall" || r == "router");
         let asked = Asked { watched, gateway };
-        known.poll(&self.store, host, at, device, hello, &asked).await
+        let mut polled = known.poll(&self.store, host, at, device, hello, &asked).await?;
+        let extras = lock(&self.extras).entry(host).or_default().clone();
+        let mut extras = extras.lock().await;
+        if polled.all {
+            // Not worth losing the ports for.
+            match extras
+                .read(device, hello.object_id.as_ref(), &known.places())
+                .await
+            {
+                Ok(readings) => polled.readings.extend(readings),
+                Err(e) => tracing::debug!(error = %e, host_id = host, "optics and PoE were not read"),
+            }
+        }
+        for (id, now) in &mut polled.now {
+            if let Some(now) = now {
+                now.trouble = extras.trouble(*id);
+            }
+        }
+        Ok(polled)
     }
 
     /// Gives a check to ports that are for something that matters. None is

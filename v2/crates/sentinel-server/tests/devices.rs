@@ -2061,6 +2061,200 @@ async fn hp_and_aruba_switches_tell_of_themselves() -> Result<()> {
     Ok(lab.db.drop_db().await?)
 }
 
+/// Values of a port by metric, words too.
+async fn port_values(lab: &Lab, name: &str) -> Result<BTreeMap<String, String>> {
+    let mut conn = lab.db.store.pool().acquire().await?;
+    let ports = interfaces::list(&mut conn, lab.host).await?;
+    let id = ports.iter().find(|p| p.seen.name == name).map_or(0, |p| p.id);
+    let all = device_values::list(&mut conn, lab.host).await?.into_iter();
+    Ok(all
+        .filter(|v| v.instance == id.to_string())
+        .map(|v| {
+            let value = v.value.map(|n| n.to_string()).or(v.text);
+            (v.metric, value.unwrap_or_default())
+        })
+        .collect())
+}
+
+fn has(got: &BTreeMap<String, String>, want: &[(&str, &str)]) {
+    for (metric, value) in want {
+        assert_eq!(
+            got.get(*metric).map(String::as_str),
+            Some(*value),
+            "{metric}: {got:#?}"
+        );
+    }
+}
+
+/// Optics and power over Ethernet in Broadcom's tables (D7).
+#[tokio::test]
+async fn an_edgeswitch_tells_of_optics_and_power() -> Result<()> {
+    use sentinel_simdevice::Value as V;
+    let Some(lab) = Lab::new().await? else {
+        return Ok(());
+    };
+    let set = |oid: &str, v: i32| lab.sim.device.set(oid, Cell::Fixed(V::Integer(v)));
+    for (column, v) in [(2, 415), (5, -245), (6, -612)] {
+        set(&format!("1.3.6.1.4.1.4413.1.1.43.1.18.1.{column}.2"), v)?;
+        // An optic that does not measure.
+        set(&format!("1.3.6.1.4.1.4413.1.1.43.1.18.1.{column}.3"), 0)?;
+    }
+    for (port, status, milliwatts) in [(1, 3, 6_400), (2, 2, 0), (3, 4, 0)] {
+        set(&format!("1.3.6.1.2.1.105.1.1.1.6.1.{port}"), status)?;
+        set(&format!("1.3.6.1.4.1.4413.1.1.15.1.1.1.2.1.{port}"), milliwatts)?;
+    }
+    let credential = lab.credential("site", "site-ro").await?;
+    let snmp = lab.collector();
+    snmp.collect(&lab.spec(&[credential]), LIMIT).await;
+    has(
+        &port_values(&lab, "0/2").await?,
+        &[
+            ("port.optic_temp", "41.5"),
+            ("port.light_out", "-2.45"),
+            ("port.light_in", "-6.12"),
+            ("port.poe", "waiting"),
+        ],
+    );
+    has(
+        &port_values(&lab, "0/1").await?,
+        &[("port.poe", "on"), ("port.poe_power", "6.4")],
+    );
+    let third = port_values(&lab, "0/3").await?;
+    assert!(!third.contains_key("port.light_in"));
+
+    // The check of a port says that its power has a fault.
+    let mut conn = lab.db.store.pool().acquire().await?;
+    let ports = interfaces::list(&mut conn, lab.host).await?;
+    let id = ports.iter().find(|p| p.seen.name == "0/3").map_or(0, |p| p.id);
+    drop(conn);
+    let spec = watching(&lab, &[credential], id);
+    pass(&lab, &snmp, 60).await;
+    let got = snmp.collect(&spec, LIMIT).await;
+    let said = of(&got, "Interface 0/1");
+    assert!(said.contains("its power over Ethernet has a fault"), "{said}");
+    Ok(lab.db.drop_db().await?)
+}
+
+/// Optics as sensors with limits, and power by part (D7).
+#[tokio::test]
+async fn a_cisco_switch_tells_of_optics_and_power() -> Result<()> {
+    use sentinel_simdevice::Value as V;
+    let Some(lab) = Lab::with(include_str!("../../sentinel-simdevice/devices/cisco.snmprec")).await? else {
+        return Ok(());
+    };
+    let set = |oid: &str, v: V| lab.sim.device.set(oid, Cell::Fixed(v));
+    let entity = "1.3.6.1.2.1.47.1.1.1.1";
+    let sensor = "1.3.6.1.4.1.9.9.91.1.1.1.1";
+    let limit = "1.3.6.1.4.1.9.9.91.1.2.1.1";
+    // The port, the module in it, and its sensors. The last sensor does not
+    // name the port: it is in the module.
+    let port = V::ObjectIdentifier("1.3.6.1.2.1.2.2.1.1.25".parse()?);
+    set("1.3.6.1.2.1.47.1.3.2.1.2.1060.0", port)?;
+    for (n, name, inside, kind, value) in [
+        (1061, "SFP-10G-LR", 1060, 0, 0),
+        (1062, "GigabitEthernet1/0/25 Receive Power Sensor", 1061, 14, -173),
+        (1063, "GigabitEthernet1/0/25 Transmit Power Sensor", 1061, 14, -23),
+        (1064, "Module Temperature Sensor", 1061, 8, 312),
+    ] {
+        set(&format!("{entity}.4.{n}"), V::Integer(inside))?;
+        set(&format!("{entity}.7.{n}"), V::from(name))?;
+        if kind != 0 {
+            for (column, v) in [(1, kind), (2, 9), (3, 1), (4, value), (5, 1)] {
+                set(&format!("{sensor}.{column}.{n}"), V::Integer(v))?;
+            }
+        }
+    }
+    // High alarm, high warning, low warning, low alarm.
+    for (n, severity, relation, value) in [(1, 20, 4, 10), (2, 10, 4, 5), (3, 10, 2, -141), (4, 20, 2, -161)]
+    {
+        for (column, v) in [(2, severity), (3, relation), (4, value)] {
+            set(&format!("{limit}.{column}.1062.{n}"), V::Integer(v))?;
+        }
+    }
+    set(
+        "1.3.6.1.2.1.47.1.3.2.1.2.1005.0",
+        V::ObjectIdentifier("1.3.6.1.2.1.2.2.1.1.2".parse()?),
+    )?;
+    set("1.3.6.1.2.1.105.1.1.1.6.1.9", V::Integer(3))?;
+    set("1.3.6.1.4.1.9.9.402.1.2.1.11.1.9", V::Integer(1005))?;
+    set("1.3.6.1.4.1.9.9.402.1.2.1.9.1.9", V::Integer(15_400))?;
+
+    let credential = lab.credential("site", "site-ro").await?;
+    let snmp = lab.collector();
+    snmp.collect(&lab.spec(&[credential]), LIMIT).await;
+    let mut conn = lab.db.store.pool().acquire().await?;
+    let ports = interfaces::list(&mut conn, lab.host).await?;
+    drop(conn);
+    let by_number = |n: i64| ports.iter().find(|p| p.seen.if_index == n).expect("a port");
+    let optic = by_number(25);
+    has(
+        &port_values(&lab, &optic.seen.name).await?,
+        &[
+            ("port.light_in", "-17.3"),
+            ("port.light_in_low", "-16.1"),
+            ("port.light_in_high", "1"),
+            ("port.light_out", "-2.3"),
+            ("port.optic_temp", "31.2"),
+        ],
+    );
+    has(
+        &port_values(&lab, &by_number(2).seen.name).await?,
+        &[("port.poe", "on"), ("port.poe_power", "15.4")],
+    );
+    let spec = watching(&lab, &[credential], optic.id);
+    pass(&lab, &snmp, 60).await;
+    let got = snmp.collect(&spec, LIMIT).await;
+    let said = of(&got, "Interface 0/1");
+    assert!(
+        said.contains("its optic gets too little light (-17.3 dBm, limit -16.1 dBm)"),
+        "{said}"
+    );
+    Ok(lab.db.drop_db().await?)
+}
+
+/// Optics and power in the tables of HP and Aruba (D7).
+#[tokio::test]
+async fn an_hp_switch_tells_of_optics_and_power() -> Result<()> {
+    use sentinel_simdevice::Value as V;
+    let Some(lab) = Lab::new().await? else {
+        return Ok(());
+    };
+    let set = |oid: &str, v: i32| lab.sim.device.set(oid, Cell::Fixed(V::Integer(v)));
+    let hp = V::ObjectIdentifier("1.3.6.1.4.1.11.2.3.7.11.181".parse()?);
+    lab.sim.device.set("1.3.6.1.2.1.1.2.0", Cell::Fixed(hp))?;
+    for (column, v) in [
+        (11, 38_500),
+        (14, -2_100),
+        (15, -99_999_999),
+        (18, 75_000),
+        (19, -5_000),
+        (34, 15_849),
+        (35, 158),
+    ] {
+        set(&format!("1.3.6.1.4.1.11.2.14.11.5.1.82.1.1.1.1.{column}.4"), v)?;
+    }
+    set("1.3.6.1.2.1.105.1.1.1.6.1.5", 3)?;
+    set("1.3.6.1.4.1.11.2.14.11.1.9.1.1.1.8.1.5", 3_200)?;
+    let credential = lab.credential("site", "site-ro").await?;
+    lab.collector().collect(&lab.spec(&[credential]), LIMIT).await;
+    has(
+        &port_values(&lab, "0/4").await?,
+        &[
+            ("port.light_in", "-40"),
+            ("port.light_in_low", "-18.01"),
+            ("port.light_in_high", "2"),
+            ("port.light_out", "-2.1"),
+            ("port.optic_temp", "38.5"),
+            ("port.optic_temp_high", "75"),
+        ],
+    );
+    has(
+        &port_values(&lab, "0/5").await?,
+        &[("port.poe", "on"), ("port.poe_power", "3.2")],
+    );
+    Ok(lab.db.drop_db().await?)
+}
+
 /// Parts come, go and are replaced, each with its date (C5).
 #[tokio::test]
 async fn parts_are_kept_with_every_change() -> Result<()> {
