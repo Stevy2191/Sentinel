@@ -24,7 +24,7 @@ fn clean(name: &str, most: usize) -> Option<String> {
 }
 
 /// Both names of an address.
-async fn ask(address: IpAddr) -> (Option<String>, Option<String>) {
+pub(crate) async fn ask(address: IpAddr) -> (Option<String>, Option<String>) {
     let query = dns::DnsQuery {
         name: address.to_string(),
         rtype: match dns::record_type("PTR") {

@@ -1,0 +1,31 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE found_devices SET address = $2::TEXT::INET, addresses = $3::TEXT[]::INET[],\n                    mac = $4::TEXT::MACADDR, serial = $5, chassis = $6, dns = $7, netbios = $8, facts = $9, kind = $10,\n                    profile = $11, credential_id = (SELECT id FROM credentials WHERE id = $12), services = $13,\n                    checks = $14, via = $15, folder_id = (SELECT id FROM folders WHERE id = $16),\n                    scan_id = (SELECT id FROM scans WHERE id = $17), last_seen = to_timestamp($18::BIGINT)\n             WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text",
+        "TextArray",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Jsonb",
+        "Text",
+        "Text",
+        "Int8",
+        "TextArray",
+        "Jsonb",
+        "TextArray",
+        "Int8",
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "c75bde53a780172f0992fc535e1dff71506f2cbcae43fdc039b62e94b3695b1c"
+}

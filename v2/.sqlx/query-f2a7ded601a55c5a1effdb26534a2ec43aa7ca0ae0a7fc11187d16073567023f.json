@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE scan_runs SET state = 'stopped', ended_at = to_timestamp($2::BIGINT)\n         WHERE scan_id = $1 AND ended_at IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "f2a7ded601a55c5a1effdb26534a2ec43aa7ca0ae0a7fc11187d16073567023f"
+}

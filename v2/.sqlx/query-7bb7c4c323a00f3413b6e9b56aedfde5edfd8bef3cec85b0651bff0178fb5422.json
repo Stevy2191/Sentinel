@@ -1,0 +1,170 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT r.id AS \"id!\", r.scan_id AS \"scan_id!\", r.state AS \"state!\", r.plan AS \"plan!\", r.total AS \"total!\",\n                  r.position AS \"position!\", r.answered AS \"answered!\", r.known AS \"known!\", r.found AS \"found!\",\n                  r.asked_by AS \"asked_by!\", extract(epoch FROM r.queued_at)::BIGINT AS \"queued_at!\",\n                  extract(epoch FROM r.started_at)::BIGINT AS started_at,\n                  extract(epoch FROM r.ended_at)::BIGINT AS ended_at, r.error\n           FROM scans s CROSS JOIN LATERAL\n                (SELECT * FROM scan_runs WHERE scan_id = s.id ORDER BY id DESC LIMIT $2) r\n           WHERE $1::BIGINT IS NULL OR s.id = $1 ORDER BY r.id DESC",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id!",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "scan_runs",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "scan_id!",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "scan_runs",
+            "name": "scan_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "state!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "scan_runs",
+            "name": "state"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "plan!",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "scan_runs",
+            "name": "plan"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "total!",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "scan_runs",
+            "name": "total"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "position!",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "scan_runs",
+            "name": "position"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "answered!",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "scan_runs",
+            "name": "answered"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "known!",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "scan_runs",
+            "name": "known"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "found!",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "scan_runs",
+            "name": "found"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "asked_by!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "scan_runs",
+            "name": "asked_by"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "queued_at!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 11,
+        "name": "started_at",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 12,
+        "name": "ended_at",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 13,
+        "name": "error",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "scan_runs",
+            "name": "error"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      null,
+      null,
+      null,
+      true
+    ]
+  },
+  "hash": "7bb7c4c323a00f3413b6e9b56aedfde5edfd8bef3cec85b0651bff0178fb5422"
+}

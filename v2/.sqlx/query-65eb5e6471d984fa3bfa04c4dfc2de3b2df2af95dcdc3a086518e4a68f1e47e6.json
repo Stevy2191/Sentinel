@@ -1,0 +1,33 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT h.id, host(a.address) AS \"address!\" FROM hosts h\n           CROSS JOIN LATERAL unnest(h.addresses || h.address) AS a (address) WHERE a.address IS NOT NULL",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "hosts",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "address!",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false,
+      null
+    ]
+  },
+  "hash": "65eb5e6471d984fa3bfa04c4dfc2de3b2df2af95dcdc3a086518e4a68f1e47e6"
+}

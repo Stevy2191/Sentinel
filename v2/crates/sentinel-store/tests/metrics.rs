@@ -197,6 +197,13 @@ const NO_RETENTION: &[(&str, &str)] = &[
     ("maps", "one row per folder and way of looking at it"),
     ("map_changes", "as big as what people change by hand"),
     ("map_revisions", "one row per folder"),
+    ("detection_policies", "configuration"),
+    ("scans", "configuration"),
+    ("scan_runs", "purged after 90 days (discovery::purge)"),
+    (
+        "found_devices",
+        "purged 30 days after they were last seen, a year when ignored (discovery::purge)",
+    ),
     ("host_inventory", "one row per part of a device"),
     (
         "host_inventory_changes",
