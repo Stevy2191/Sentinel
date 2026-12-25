@@ -297,3 +297,70 @@ fn zips() {
         [("half.zip".to_owned(), "The zip cannot be opened.".to_owned())]
     );
 }
+
+#[test]
+fn garbled_files_do_not_stop_the_reader() {
+    use sentinel_simdevice::nonsense::{Dice, garble, rounds};
+    let ups =
+        include_str!("../ietf/UPS-MIB.txt").replacen("UPS-MIB DEFINITIONS", "MY-UPS-MIB DEFINITIONS", 1);
+    let entity = include_str!("../ietf/ENTITY-MIB.txt").replacen("ENTITY-MIB DEF", "MY-ENTITY-MIB DEF", 1);
+    let start = Instant::now();
+    let mut read = 0;
+    for seed in 0..rounds(150) {
+        let mut dice = Dice::new(seed);
+        let mut bytes = [VENDOR, &ups, &entity][dice.below(3)].as_bytes().to_vec();
+        garble(&mut bytes, &mut dice);
+        let Ok(t) = text(&bytes) else { continue };
+        let Ok(modules) = modules_in(&t) else { continue };
+        let new = Text {
+            file: "x.mib".to_owned(),
+            modules: modules.clone(),
+            text: t.into(),
+        };
+        // It may be refused as a whole, but not take the reader down.
+        let Ok(mibs) = Mibs::read(&[new]) else { continue };
+        read += 1;
+        mibs.problems(&modules);
+        for m in &modules {
+            for e in mibs.of_module(m).0 {
+                let oid: Vec<u32> = e.oid.split('.').filter_map(|a| a.parse().ok()).collect();
+                mibs.children(&oid);
+                mibs.show_number(&oid, i64::MIN);
+                mibs.show_bytes(&oid, &[0xff; 40]);
+                mibs.show_bytes(&oid, &[]);
+            }
+        }
+    }
+    assert!(read > rounds(75), "{read}");
+    assert!(
+        start.elapsed() < Duration::from_secs(120),
+        "{:?}",
+        start.elapsed()
+    );
+}
+
+#[test]
+fn garbled_zips_do_not_stop_the_reader() {
+    use sentinel_simdevice::nonsense::{Dice, garble, rounds};
+    let mut w = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+    for name in ["a.mib", "b.mib"] {
+        w.start_file(name, zip::write::SimpleFileOptions::default())
+            .expect("a file");
+        w.write_all(VENDOR.as_bytes()).expect("its content");
+    }
+    let good = w.finish().expect("a zip").into_inner();
+    let limits = Limits {
+        files: 5,
+        file: 1 << 20,
+        total: 1 << 20,
+    };
+    for seed in 0..rounds(2_000) {
+        let mut dice = Dice::new(seed);
+        let mut bytes = good.clone();
+        garble(&mut bytes, &mut dice);
+        let mut out = Unpacked::default();
+        unpack("x.zip", bytes, limits, &mut out);
+        let total: usize = out.files.iter().map(|(_, f)| f.len()).sum();
+        assert!(out.files.len() <= limits.files && total <= limits.total);
+    }
+}

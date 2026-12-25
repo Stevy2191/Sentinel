@@ -264,7 +264,7 @@ article, loading, empty and error states, and a browser test.
 | --- | --- | --- | --- |
 | J1 | Scale run: 500 simulated devices and 25,000 ports for 72 hours: lag under 10 seconds, memory level, database growth against the plan's estimate, and a dead site of 50 devices that does not slow the rest | all of B, D, E | todo |
 | J2 | Side by side with v1: a script reads v1's values with a read-only database user, compares them with v2's for 7 days and lists every difference; each is fixed, or explained | all of C to E | todo |
-| J3 | Phase security review: threat model for SNMP, credentials, MIB uploads and imports; fuzz tests for answers and files; `cargo audit`, `cargo deny`, `npm audit` | all | todo |
+| J3 | Phase security review: threat model for SNMP, credentials, MIB uploads and imports; fuzz tests for answers and files; `cargo audit`, `cargo deny`, `npm audit` | all | done |
 | J4 | Owner sign-off: walk through every phase 3 page with real devices; update the "Phases" line in `v2/CLAUDE.md` | J1 to J3 | todo |
 
 ## Order and parallel work
@@ -556,3 +556,5 @@ Work follows the suggested answer unless the owner says otherwise.
 - **LibreNMS (A3):** the converter makes drafts and none of their files is in the
   repository. Their row names are MIB names, so a draft needs the MIB, or a person,
   for its `label`.
+- **Security review (J3):** results in `docs/dev/threat-model.md`. New readers of
+  devices or files go into a "nonsense" test (`sentinel_simdevice::nonsense`).

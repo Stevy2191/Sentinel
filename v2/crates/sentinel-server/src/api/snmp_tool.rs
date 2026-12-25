@@ -104,6 +104,17 @@ fn is_text(bytes: &[u8]) -> bool {
     })
 }
 
+/// In the names of values that are passwords.
+const PASSWORDS: [&str; 7] = [
+    "community",
+    "password",
+    "passwd",
+    "passphrase",
+    "secret",
+    "presharedkey",
+    "privatekey",
+];
+
 /// A value as a person wants to see it, and its kind.
 pub(super) fn show(library: &Mibs, oid: &[u32], value: &Value) -> SnmpValue {
     let number = |n: i64| library.show_number(oid, n).unwrap_or_else(|| n.to_string());
@@ -122,8 +133,16 @@ pub(super) fn show(library: &Mibs, oid: &[u32], value: &Value) -> SnmpValue {
             _ => (hex(b), "bytes"),
         },
     };
-    let hidden = crate::devices::single::SECRET.iter().any(|s| oid.starts_with(s));
     let entry = library.entry_of(oid);
+    let secret = sentinel_profiles::format::secret(oid);
+    // Makers have places of their own for them, which only their names tell.
+    let called = |e: &sentinel_mibs::Entry| {
+        let name = e.name.to_lowercase();
+        PASSWORDS.iter().any(|p| name.contains(p))
+    };
+    let hidden = secret.is_some() || matches!(value, Value::Bytes(_)) && entry.as_ref().is_some_and(called);
+    // The row can be called by the password.
+    let oid = secret.unwrap_or(oid);
     SnmpValue {
         oid: oid.iter().map(ToString::to_string).collect::<Vec<_>>().join("."),
         name: library.name(oid).to_string(),
@@ -320,9 +339,21 @@ mod tests {
             is("Fan 1", "", "text")
         );
         // The communities of a device are nobody's business.
-        for at in ["1.3.6.1.6.3.18.1.1.1.2.65", "1.3.6.1.2.1.47.1.2.1.1.4.1"] {
+        for at in [
+            "1.3.6.1.6.3.18.1.1.1.2.65",
+            "1.3.6.1.6.3.16.1.2.1.3.2.65",
+            "1.3.6.1.2.1.47.1.2.1.1.4.1",
+        ] {
             let (value, ..) = shown(at, Value::Bytes(b"public@10".to_vec()));
             assert!(!value.contains("public"), "{value}");
         }
+        // Nor what a row of such a table is called: "A" is 65.
+        let at = "1.3.6.1.6.3.18.1.1.1.2.65".parse::<Oid>().expect("an OID");
+        let s = show(&library, at.arcs(), &Value::Int(4));
+        assert_eq!(
+            (s.oid.as_str(), s.value.contains("hidden")),
+            ("1.3.6.1.6.3.18", true)
+        );
+        assert!(!s.name.contains("65"), "{}", s.name);
     }
 }

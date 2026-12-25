@@ -78,6 +78,24 @@ impl<'de> Deserialize<'de> for Oid {
     }
 }
 
+/// Where devices keep passwords. They are never read for a check nor shown.
+const SECRET: [&[u32]; 5] = [
+    // SNMP's own modules: communities, and what is called by one: the
+    // targets of traps, users, and who may see what.
+    &[1, 3, 6, 1, 6, 3, 12],
+    &[1, 3, 6, 1, 6, 3, 15],
+    &[1, 3, 6, 1, 6, 3, 16],
+    &[1, 3, 6, 1, 6, 3, 18],
+    // ENTITY-MIB: the community of each part of a device.
+    &[1, 3, 6, 1, 2, 1, 47, 1, 2, 1, 1, 4],
+];
+
+/// The part of an OID below which passwords may be, if it is in one. What
+/// comes after it may be one too: some tables are sorted by them.
+pub fn secret(oid: &[u32]) -> Option<&'static [u32]> {
+    SECRET.into_iter().find(|s| oid.starts_with(s))
+}
+
 /// When a device has this profile: everything given here must fit.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -585,6 +603,11 @@ impl Profile {
             ("serial", &f.serial),
         ] {
             for s in sources {
+                if let Source::Value(o) | Source::First(o) = s
+                    && secret(&o.0).is_some()
+                {
+                    return Err(format!("facts: {name}: {o}: devices keep passwords there"));
+                }
                 match s {
                     Source::Text(t) if !plain(t, 100) => {
                         return Err(format!("facts: {name}: 1 to 100 characters"));
@@ -667,6 +690,9 @@ impl Read {
         let table = self.is_table();
         let single_too = |o: &Oid| self.only.iter().any(|c| c.oid == *o);
         for o in self.oids() {
+            if secret(&o.0).is_some() {
+                return Err(format!("{o}: devices keep passwords there"));
+            }
             if o.is_single() == table && !single_too(o) {
                 return Err(format!(
                     "{o}: take only single values (they end in .0) or only columns"

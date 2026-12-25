@@ -321,3 +321,49 @@ async fn a_long_table_is_read_in_pieces() -> Result<()> {
     assert!(!part.complete && next.is_none() && part.values.len() == 5);
     Ok(())
 }
+
+/// Whatever comes back, a poll ends in time and without a panic.
+#[tokio::test]
+async fn garbled_answers_end_a_poll_in_time() -> Result<()> {
+    use sentinel_simdevice::nonsense::{Dice, garble};
+    let socket = tokio::net::UdpSocket::bind(any()).await?;
+    let addr = socket.local_addr()?;
+    let device = Sim::from_text(SWITCH)?;
+    let garbler = tokio::spawn(async move {
+        let mut dice = Dice::new(7);
+        let mut buffer = vec![0; 65_536];
+        while let Ok((n, from)) = socket.recv_from(&mut buffer).await {
+            let asked = buffer[..n].to_vec().into();
+            let good = sentinel_simdevice::serve::answer(&device, &Access::community("public"), asked);
+            let mut answer = good.map(|a| a.to_vec()).unwrap_or_default();
+            if !dice.one_in(3) {
+                garble(&mut answer, &mut dice);
+            }
+            for _ in 0..=dice.below(2) {
+                socket.send_to(&answer, from).await.ok();
+            }
+        }
+    });
+    let snmp = Snmp::default();
+    let limits = Limits {
+        timeout: Duration::from_millis(20),
+        deadline: Duration::from_millis(400),
+        ..limits()
+    };
+    let start = Instant::now();
+    let (mut fine, polls) = (0, 60);
+    for _ in 0..polls {
+        let mut d = snmp.device(addr, &Login::v2c("public"), limits).await?;
+        fine += u32::from(d.hello().await.is_ok());
+        d.walk(&if_entry()).await.ok();
+        d.get(&[oid("1.3.6.1.2.1.1.1.0"), oid("1.3.6.1.2.1.1.5.0")])
+            .await
+            .ok();
+        d.table(&if_entry(), &[2, 8]).await.ok();
+    }
+    assert!(start.elapsed() < Duration::from_secs(45), "{:?}", start.elapsed());
+    // Good answers still get through between the bad ones.
+    assert!(fine > 0 && fine < polls, "{fine}");
+    garbler.abort();
+    Ok(())
+}

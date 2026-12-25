@@ -2752,3 +2752,100 @@ async fn single_values_are_checked() -> Result<()> {
     );
     Ok(lab.db.drop_db().await?)
 }
+
+/// What is written to the log.
+#[derive(Clone, Default)]
+struct Log(Arc<std::sync::Mutex<Vec<u8>>>);
+
+impl Log {
+    /// What was written since the last time.
+    fn take(&self) -> String {
+        let mut all = self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        String::from_utf8_lossy(&std::mem::take(&mut *all)).into_owned()
+    }
+}
+
+impl std::io::Write for Log {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        self.0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .extend_from_slice(bytes);
+        Ok(bytes.len())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+/// A device may say anything. What it says is kept as far as it makes sense,
+/// and never costs a whole poll, the database or other devices.
+#[tokio::test]
+async fn nonsense_is_survived() -> Result<()> {
+    use sentinel_simdevice::nonsense::{Dice, rounds, spoil};
+    const DEVICES: [&str; 7] = [
+        SWITCH,
+        UPS,
+        GATEWAY,
+        UNIFI,
+        include_str!("../../sentinel-simdevice/devices/cisco.snmprec"),
+        include_str!("../../sentinel-simdevice/devices/printer.snmprec"),
+        include_str!("../../sentinel-simdevice/devices/radio.snmprec"),
+    ];
+    // Its name, number and uptime stay, or it would not be read any further.
+    let system: &[u32] = &[1, 3, 6, 1, 2, 1, 1];
+    let Some(lab) = Lab::new().await? else {
+        return Ok(());
+    };
+    let log = Log::default();
+    let to = log.clone();
+    let _heard = tracing::subscriber::set_default(
+        tracing_subscriber::fmt()
+            .with_max_level(tracing::Level::WARN)
+            .with_ansi(false)
+            .with_writer(move || to.clone())
+            .finish(),
+    );
+    let spec = lab.spec(&[lab.credential("site", "site-ro").await?]);
+    tracing::warn!("this is heard");
+    assert!(log.take().contains("this is heard"));
+    let mut kept = 0;
+    for seed in 0..rounds(21) {
+        let mut dice = Dice::new(seed);
+        let good = Device::from_text(DEVICES[usize::try_from(seed)? % DEVICES.len()])?;
+        let mut tree = sentinel_simdevice::Tree::new();
+        good.change(|t| tree = t.clone());
+        let mut bad = tree.clone();
+        let share = [2, 5, 20][dice.below(3)];
+        spoil(&mut bad, &mut dice, share);
+        for (oid, cell) in &tree {
+            if oid.arcs().starts_with(system) {
+                bad.insert(oid.clone(), cell.clone());
+            }
+        }
+        lab.sim.device.change(|t| *t = bad.clone());
+        // Another start, so that it is looked at anew.
+        let snmp = lab.collector();
+        for _ in 0..2 {
+            let got = snmp.collect(&spec, LIMIT).await;
+            assert!(got.ok, "round {seed}: {got:?}");
+            let said = log.take();
+            assert!(said.is_empty(), "round {seed}: {said}");
+            // Then other nonsense, with counters that jump.
+            spoil(&mut bad, &mut dice, 30);
+            lab.sim.device.change(|t| {
+                for (oid, cell) in &bad {
+                    if !oid.arcs().starts_with(system) {
+                        t.insert(oid.clone(), cell.clone());
+                    }
+                }
+            });
+            pass(&lab, &snmp, 300).await;
+        }
+        let mut conn = lab.db.store.pool().acquire().await?;
+        kept += device_values::list(&mut conn, lab.host).await?.len();
+    }
+    // What does make sense is not lost over the rest.
+    assert!(kept > 1_000, "{kept}");
+    Ok(lab.db.drop_db().await?)
+}
