@@ -15,6 +15,8 @@ export interface Station {
   made_up: boolean
   /** The host it is, for those who may see that. */
   host: Ref | null
+  /** More hosts with its address. */
+  also: Ref[]
   in_sentinel: boolean
   /** What it calls itself over LLDP or CDP. */
   says: string | null
@@ -55,7 +57,7 @@ export function wayTo(s: Station, onPort: number): string {
 export function finds(s: Station, typed: string): boolean {
   const text = typed.trim().toLowerCase()
   if (!text) return true
-  const words = [s.port?.name, nameOf(s), s.maker, s.via, ...s.addresses.flatMap((a) => [a.address, a.dns, a.netbios])]
+  const words = [s.port?.name, nameOf(s), ...s.also.map((h) => h.name), s.maker, s.via, ...s.addresses.flatMap((a) => [a.address, a.dns, a.netbios])]
   if (words.some((w) => w?.toLowerCase().includes(text))) return true
   const mac = text.replace(/[:.\-\s]/g, '')
   return /^[0-9a-f]{4,12}$/.test(mac) && s.mac.replaceAll(':', '').includes(mac)

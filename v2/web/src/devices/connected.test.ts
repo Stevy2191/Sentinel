@@ -2,7 +2,7 @@ import { expect, it } from 'vitest'
 import { addStationLink, finds, nameOf, onEachPort, wayTo, type Station } from './connected'
 
 const station = (more: Partial<Station> = {}): Station => ({
-  mac: '02:00:00:aa:0b:1c', maker: 'Example', made_up: false, host: null, in_sentinel: false, says: null,
+  mac: '02:00:00:aa:0b:1c', maker: 'Example', made_up: false, host: null, also: [], in_sentinel: false, says: null,
   addresses: [{ address: '10.20.30.40', dns: 'cam-07.example.org', netbios: 'CAM-07' }],
   port: { id: 7, name: '0/7' }, vlan: 30, how: 'port', via: null, since: 0, seen: 0, ...more,
 })
@@ -26,6 +26,7 @@ it('says how it is reached without guessing', () => {
 
 it('finds a MAC address in any way of writing it', () => {
   for (const typed of ['', '0/7', 'cam-07', '30.40', 'example', '02:00:00:AA', '0200.00aa.0b1c', '00-AA-0B', '0b1c']) expect(finds(station(), typed), typed).toBe(true)
+  expect(finds(station({ host: { id: 1, name: 'app-01' }, also: [{ id: 2, name: 'app-01 website' }] }), 'website')).toBe(true)
   for (const typed of ['printer', 'beef', '1c0b']) expect(finds(station(), typed), typed).toBe(false)
 })
 

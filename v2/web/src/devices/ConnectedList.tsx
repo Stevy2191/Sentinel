@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactNode } from 'react'
+import { Fragment, useMemo, useState, type ReactNode } from 'react'
 import { Link } from 'react-router'
 import { AddSeveralDialog } from '../add/AddSeveralDialog'
 import { can, useMe } from '../auth/session'
@@ -54,9 +54,16 @@ export function ConnectedList({ host, picker }: { host: Host; picker: ReactNode 
       sortValue: nameOf,
       render: (s) =>
         s.host ? (
-          <Link to={`/hosts/${s.host.id}`} className={LINK}>
-            {s.host.name}
-          </Link>
+          <span className="break-words">
+            {[s.host, ...s.also].map((h, i) => (
+              <Fragment key={h.id}>
+                {i > 0 && ', '}
+                <Link to={`/hosts/${h.id}`} className={LINK}>
+                  {h.name}
+                </Link>
+              </Fragment>
+            ))}
+          </span>
         ) : (
           <span className="break-words">{nameOf(s) ?? <span className="text-muted">No name</span>}</span>
         ),
@@ -93,7 +100,7 @@ export function ConnectedList({ host, picker }: { host: Host; picker: ReactNode 
     const time = (at: number) => new Date(at * 1000).toISOString().slice(0, 19).replace('T', ' ')
     const table = [
       ['Port', 'How', 'Name', 'Addresses', 'Maker', 'MAC address', 'VLAN', 'There since (UTC)', 'Last seen (UTC)'],
-      ...rows.map((s) => [s.port?.name ?? '', way(s), nameOf(s) ?? '', s.addresses.map((a) => a.address).join(' '), s.maker ?? '', s.mac, s.vlan === null ? '' : String(s.vlan), time(s.since), time(s.seen)]),
+      ...rows.map((s) => [s.port?.name ?? '', way(s), s.host ? [s.host, ...s.also].map((h) => h.name).join(', ') : (nameOf(s) ?? ''), s.addresses.map((a) => a.address).join(' '), s.maker ?? '', s.mac, s.vlan === null ? '' : String(s.vlan), time(s.since), time(s.seen)]),
     ]
     saveFile(`${fileName(`${host.name} connected devices`)}.csv`, new Blob([csvTable(table)], { type: 'text/csv;charset=utf-8' }))
   }
