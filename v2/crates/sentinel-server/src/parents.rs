@@ -87,6 +87,9 @@ pub(crate) async fn judged(
     if state != HostState::Down || !store::cut_off(conn, host).await? {
         return Ok((state, output));
     }
+    if let Some(site) = store::site_cut_off(conn, host).await? {
+        return Ok((HostState::Unreachable, format!("{site} is unreachable. {output}")));
+    }
     let names: Vec<String> = store::parents(conn, host)
         .await?
         .into_iter()

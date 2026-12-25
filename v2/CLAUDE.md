@@ -10,8 +10,8 @@ never only in a chat.
   the next `todo` task, one task per PR, follow its "How to work this plan").
   Phases 1 and 2 are done: `phase-1-core-model.md`,
   `phase-2-problems-alerting.md`.
-- **Next phase:** `v2/docs/plans/phase-4-discovery-map.md` (build nothing from
-  it until the owner has tried phase 3).
+- **Next phase:** `v2/docs/plans/phase-4-discovery-map.md` (started
+  2026-12-24 with the owner's go, next to the last tasks of phase 3).
 - **Look ahead:** `v2/docs/plans/look-ahead.md` (what phases 4 to 9 need from
   earlier ones; read it before writing or changing a phase plan).
 - **Page designs:** `v2/docs/mockups/phase-N/` (renders of the locked mockups).

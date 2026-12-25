@@ -2,6 +2,7 @@ import { Link } from 'react-router'
 import { can, useMe } from '../auth/session'
 import { BusiestPorts } from '../devices/BusiestPorts'
 import { DeviceTiles } from '../devices/DeviceTiles'
+import { SuppliesCard } from '../devices/SuppliesCard'
 import { modelText, versionText } from '../devices/devices'
 import type { KnownDevice } from '../devices/ports'
 import { EmptyState } from '../feedback/EmptyState'
@@ -43,11 +44,12 @@ export function OverviewTab({ host, services, device, onTab, onAdd, onSnmp }: Ov
   return (
     <div className="grid gap-4">
       <QuickActions host={host} services={services} />
-      {device && <DeviceTiles host={host.id} device={device} />}
+      {device && <DeviceTiles host={host.id} device={device} printer={host.kind === 'printer'} />}
       {device && host.kind === 'network' && <FrontPanel host={host} device={device} />}
       <div className="grid gap-4 xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
         {/* As tall as the cards beside it: the graphs take what is left. */}
         <div className="flex min-w-0 flex-col gap-4">
+          {device && host.kind === 'printer' && <SuppliesCard host={host.id} />}
           <DayGraphs host={host.id} kind={host.kind} roomy={services !== undefined && services.length <= ROOMY} onAll={() => onTab('graphs')} />
           <Card
             tight

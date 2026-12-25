@@ -3,11 +3,11 @@ import { uptime } from '../system/health'
 import { Tile } from '../system/Tiles'
 import { formatValue } from '../status/graph'
 import { Time } from '../time/Time'
-import { highest, powerWord, sensorName } from './values'
+import { highest, powerWord, printerWord, sensorName } from './values'
 import { portState, useDeviceValues, usePorts, type DeviceValue, type KnownDevice } from './ports'
 
 /** A device at a glance: only what it says. */
-export function DeviceTiles({ host, device }: { host: number; device: KnownDevice }) {
+export function DeviceTiles({ host, device, printer }: { host: number; device: KnownDevice; printer?: boolean }) {
   const values = useDeviceValues(host).data
   const ports = usePorts(host).data?.filter((p) => p.kind === 'physical' && !p.gone) ?? []
   const up = ports.filter((p) => portState(p) === 'up').length
@@ -26,8 +26,20 @@ export function DeviceTiles({ host, device }: { host: number; device: KnownDevic
   const now = (metric: string) => formatValue(Math.round(of(metric)?.value ?? 0), of(metric)?.unit ?? '')
   const power = values?.find((v) => v.metric === 'power_source' && v.text)
   const which = (v: DeviceValue) => (v.label || v.instance ? `${sensorName(v.label || v.instance)}, ` : '')
+  const state = values?.find((v) => v.metric === 'printer_state' && v.text)
+  const says = state && printerWord(state.text ?? '')
   return (
     <dl className="grid gap-3 empty:hidden grid-cols-2 sm:grid-cols-3 xl:grid-flow-col xl:auto-cols-fr xl:grid-cols-none">
+      {says && (
+        <Tile small name="Printer" value={says.word} level={says.word === 'Ready' ? 'ok' : 'warn'}>
+          {says.more}
+        </Tile>
+      )}
+      {of('page_count') && (
+        <Tile small name="Pages printed" value={(of('page_count')?.value ?? 0).toLocaleString('en-US')}>
+          {''}
+        </Tile>
+      )}
       {power && (
         <Tile small name="Power" value={powerWord(power.text ?? '')}>
           {/^On (utility power|battery)$/.test(power.text ?? '') ? '' : power.text}
@@ -42,7 +54,7 @@ export function DeviceTiles({ host, device }: { host: number; device: KnownDevic
       {worst('CPU', 'cpu_pct')}
       {worst('Memory', 'memory_pct')}
       {worst('Temperature', 'temperature', which)}
-      {ports.length > 1 && (
+      {ports.length > 1 && !printer && (
         <Tile small name="Ports up" value={String(up)}>
           of {ports.length}
         </Tile>

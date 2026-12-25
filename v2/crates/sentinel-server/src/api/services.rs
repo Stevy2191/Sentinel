@@ -35,9 +35,10 @@ pub(super) fn service_error(e: ServiceError) -> ApiError {
     match e {
         ServiceError::NotFound => ApiError::NotFound(e.to_string()),
         ServiceError::Invalid(fields) => ApiError::Validation(fields),
-        ServiceError::NameTaken | ServiceError::FromField | ServiceError::Needed => {
-            ApiError::Conflict(e.to_string())
-        }
+        ServiceError::NameTaken
+        | ServiceError::FromField
+        | ServiceError::FromGroup
+        | ServiceError::Needed => ApiError::Conflict(e.to_string()),
         ServiceError::Sealing(_) => ApiError::internal(e),
         ServiceError::Store(e) => ApiError::internal(e),
     }

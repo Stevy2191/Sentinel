@@ -1,0 +1,180 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT g.id, g.folder_id, g.name, g.one_down, g.on_backup, g.all_down, g.cuts_off,\n                  f.name AS \"cuts_off_name?\", g.service_id, s.host_id AS \"check_host?\", s.name AS \"check_name?\",\n                  g.state, g.known, extract(epoch FROM g.since)::BIGINT AS \"since!\"\n           FROM redundancy_groups g\n           LEFT JOIN folders f ON f.id = g.cuts_off\n           LEFT JOIN services s ON s.id = g.service_id\n           WHERE ($1::BIGINT IS NULL OR g.folder_id = $1) AND ($2::BIGINT IS NULL OR g.id = $2)\n           ORDER BY lower(g.name), g.id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "redundancy_groups",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "folder_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "redundancy_groups",
+            "name": "folder_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "redundancy_groups",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "one_down",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "redundancy_groups",
+            "name": "one_down"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "on_backup",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "redundancy_groups",
+            "name": "on_backup"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "all_down",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "redundancy_groups",
+            "name": "all_down"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "cuts_off",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "redundancy_groups",
+            "name": "cuts_off"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "cuts_off_name?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "folders",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "service_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "redundancy_groups",
+            "name": "service_id"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "check_host?",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "services",
+            "name": "host_id"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "check_name?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "services",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "state",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "redundancy_groups",
+            "name": "state"
+          }
+        }
+      },
+      {
+        "ordinal": 12,
+        "name": "known",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "redundancy_groups",
+            "name": "known"
+          }
+        }
+      },
+      {
+        "ordinal": 13,
+        "name": "since!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      true,
+      true,
+      false,
+      true,
+      false,
+      true,
+      false,
+      false,
+      false,
+      false,
+      null
+    ]
+  },
+  "hash": "d81a3938c0a725ca814fcdce638e51d6fbd359fe2fb4f95b535519cb19316be1"
+}

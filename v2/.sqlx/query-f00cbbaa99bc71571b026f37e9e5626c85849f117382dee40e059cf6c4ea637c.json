@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM mac_stays s USING table_reads r\n         WHERE s.until IS NULL AND r.host_id = s.host_id AND r.kind = 'mac' AND r.vlan = s.vlan\n           AND r.at < now() - INTERVAL '30 days' AND s.since < now() - INTERVAL '30 days'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "f00cbbaa99bc71571b026f37e9e5626c85849f117382dee40e059cf6c4ea637c"
+}

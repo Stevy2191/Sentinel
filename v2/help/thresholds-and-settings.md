@@ -116,6 +116,7 @@ Both are under **Advanced** when you edit a rule.
 | Intervals and attempts | Check every, check again after, tries before it is a problem |
 | Processor, memory, storage and sensors | From when on a value of a device is a problem |
 | UPSes: battery and load | From when on charge, minutes left and load are a problem (see [UPSes](ups.md)) |
+| Printers: toner and other supplies | From when on too little is left (see [Printers](printers.md)) |
 | Ports: traffic, errors and discards | From when on a port is too full or has too many errors |
 | Ports that are watched | Which ports get a check by themselves |
 | Agent reporting | Agent reports every |

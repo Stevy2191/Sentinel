@@ -63,7 +63,7 @@ test('a graph of two values is put together, zoomed, exported and saved', async 
   await page.reload()
   await expect(values.getByRole('listitem')).toHaveCount(1)
 
-  await page.getByRole('button', { name: 'More' }).click()
+  await page.getByRole('button', { name: 'More', exact: true }).click()
   await page.getByRole('button', { name: 'Delete…' }).click()
   await page.getByRole('dialog', { name: 'Delete graph' }).getByRole('button', { name: 'Delete' }).click()
   await expect(page).toHaveURL(/\/graphs$/)

@@ -1,0 +1,19 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH new AS (\n                 SELECT * FROM unnest($2::BIGINT[], $3::TEXT[]::INET[], $4::TEXT[]::MACADDR[]) AS n (port, address, mac)\n             ), last AS (\n                 SELECT DISTINCT ON (s.interface_id, s.address) s.id, s.interface_id, s.address, s.mac, s.until\n                 FROM arp_stays s WHERE s.host_id = $1 AND s.address = ANY($3::TEXT[]::INET[]) AND s.until IS NOT NULL\n                 ORDER BY s.interface_id, s.address, s.until DESC, s.id DESC\n             ), back AS (\n                 UPDATE arp_stays s SET until = NULL FROM last l JOIN new n\n                     ON n.port IS NOT DISTINCT FROM l.interface_id AND n.address = l.address AND n.mac = l.mac\n                 WHERE s.id = l.id AND l.until > to_timestamp($5::BIGINT - $6::BIGINT)\n                 RETURNING s.interface_id, s.address\n             )\n             INSERT INTO arp_stays (host_id, interface_id, address, mac, since)\n             SELECT $1, n.port, n.address, n.mac, to_timestamp($5::BIGINT) FROM new n\n             WHERE NOT EXISTS (SELECT 1 FROM back b\n                               WHERE b.interface_id IS NOT DISTINCT FROM n.port AND b.address = n.address)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8Array",
+        "TextArray",
+        "TextArray",
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "a6fc4fbecf9c468bf86dbe62826f4003d79693af2c059061d982663ef4e73bb3"
+}

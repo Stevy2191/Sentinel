@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT cs.host_id, cs.service, s.kind AS \"kind?\",\n                  extract(epoch FROM cs.last_check)::BIGINT AS \"last_check!\"\n           FROM check_status cs\n           JOIN hosts h ON h.id = cs.host_id AND h.state = 'enabled'\n           LEFT JOIN services s ON s.host_id = cs.host_id AND s.name = cs.service AND s.state = 'enabled'\n           WHERE cs.last_check IS NOT NULL\n             AND CASE WHEN cs.service = '' THEN h.check_mode = 'agent' ELSE s.id IS NOT NULL END\n             AND (s.kind = 'push' OR cs.last_check <= to_timestamp($1::BIGINT))\n           ORDER BY cs.host_id, cs.service",
+  "query": "SELECT cs.host_id, cs.service, s.kind AS \"kind?\",\n                  extract(epoch FROM cs.last_check)::BIGINT AS \"last_check!\"\n           FROM check_status cs\n           JOIN hosts h ON h.id = cs.host_id AND h.state = 'enabled'\n           LEFT JOIN services s ON s.host_id = cs.host_id AND s.name = cs.service AND s.state = 'enabled'\n           WHERE cs.last_check IS NOT NULL\n             AND CASE WHEN cs.service = '' THEN h.check_mode = 'agent' ELSE s.id IS NOT NULL END\n             -- That of a redundancy group says nothing while its devices do not.\n             AND s.kind IS DISTINCT FROM 'group'\n             AND (s.kind = 'push' OR cs.last_check <= to_timestamp($1::BIGINT))\n           ORDER BY cs.host_id, cs.service",
   "describe": {
     "columns": [
       {
@@ -55,5 +55,5 @@
       null
     ]
   },
-  "hash": "4f04f1e677e4d4c75837170da4ebd7a06877351f870476673cebd073d3f4246a"
+  "hash": "2d84449373ed28b69ce498333901cb3ea8e48cc8876ce99adf5137b39be6df7a"
 }

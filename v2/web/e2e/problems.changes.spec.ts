@@ -22,7 +22,7 @@ test('acknowledges several problems, changes one and suppresses it', async ({ pa
   const ssh = rows(page).filter({ hasText: 'port 22' })
   const more = async (what: string) => {
     await ssh.getByRole('checkbox').check()
-    await page.getByRole('button', { name: 'More' }).click()
+    await page.getByRole('button', { name: 'More', exact: true }).click()
     await page.getByRole('button', { name: what }).click()
   }
   await more('Change severity…')
@@ -62,7 +62,7 @@ test('a problem that is over says that it needs a fix note, and a comment gives 
   const row = rows(page).first()
   await expect(row).toContainText('Needs a fix note')
   await row.getByRole('checkbox').check()
-  await page.getByRole('button', { name: 'More' }).click()
+  await page.getByRole('button', { name: 'More', exact: true }).click()
   await page.getByRole('button', { name: 'Comment…' }).click()
   const comment = page.getByRole('dialog', { name: 'Comment on the problem' })
   await comment.getByRole('textbox', { name: 'Comment' }).fill('Started the service again.')

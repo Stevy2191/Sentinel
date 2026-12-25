@@ -46,6 +46,9 @@ pub enum ServiceKind {
     /// Days until a date in a custom field ([`crate::custom_fields`]),
     /// which adds and removes it; cannot be added by hand.
     Date,
+    /// How a redundancy group is ([`crate::redundancy`]), which adds and
+    /// removes it; cannot be added by hand.
+    Group,
     /// A part of Sentinel, judged by the server itself
     /// ([`crate::health`]). Only on Sentinel's own host; cannot be added.
     #[serde(rename = "self")]
@@ -65,6 +68,7 @@ impl ServiceKind {
             Self::Push => "push",
             Self::Snmp => "snmp",
             Self::Date => "date",
+            Self::Group => "group",
             Self::SelfCheck => "self",
         }
     }
@@ -219,6 +223,9 @@ pub enum ServiceError {
         "This reminder comes from a custom field. Change the date on the host, or the field under Tags and labels."
     )]
     FromField,
+    /// It is that of a redundancy group.
+    #[error("This check belongs to a redundancy group. Change or delete the group on the page of its site.")]
+    FromGroup,
     /// Others are read from the device too, and need this one.
     #[error("Other checks of this host are read over SNMP and need this one. Remove them first.")]
     Needed,
@@ -271,8 +278,8 @@ fn check_name(name: &str, errors: &mut ParamErrors) -> String {
 }
 
 fn check_settings(kind: ServiceKind, params: &Value, errors: &mut ParamErrors) {
-    if kind == ServiceKind::SelfCheck {
-        // Only which part it is: `update` refuses to change it.
+    if matches!(kind, ServiceKind::SelfCheck | ServiceKind::Group) {
+        // Only which part or group it is: `update` refuses to change it.
         return;
     }
     let result = match ProbeKind::parse(kind.as_str()) {
@@ -619,6 +626,7 @@ impl Services {
         let name = check_name(&input.name, &mut errors);
         let by_itself = match input.kind {
             ServiceKind::SelfCheck => Some("Sentinel adds these checks to its own host by itself."),
+            ServiceKind::Group => Some("Add a redundancy group to the site; Sentinel adds the check."),
             ServiceKind::Date => Some("Fill in a custom field that reminds; Sentinel adds the check."),
             _ => None,
         };
@@ -753,9 +761,12 @@ impl Services {
         let mut out = Vec::new();
         for s in services::for_host(&mut *tx, from).await? {
             let kind = ServiceKind::parse(&s.kind).ok_or(ServiceError::NotFound)?;
-            // Sentinel's own parts are only on its own host, and a warranty
-            // is one device's.
-            if matches!(kind, ServiceKind::SelfCheck | ServiceKind::Date) {
+            // Sentinel's own parts are only on its own host; a warranty and a
+            // redundancy group are of one device.
+            if matches!(
+                kind,
+                ServiceKind::SelfCheck | ServiceKind::Date | ServiceKind::Group
+            ) {
                 continue;
             }
             // Ports are of one device. The other finds its own.
@@ -837,6 +848,9 @@ impl Services {
         let kind = ServiceKind::parse(&s.kind).ok_or(ServiceError::NotFound)?;
         if kind == ServiceKind::Date {
             return Err(ServiceError::FromField);
+        }
+        if kind == ServiceKind::Group {
+            return Err(ServiceError::FromGroup);
         }
         let mut errors = ParamErrors::new();
         let name = check_name(&input.name, &mut errors);
@@ -1003,6 +1017,9 @@ impl Services {
         let s = Self::service_in_scope(&mut tx, scope, id, true).await?;
         if s.kind == ServiceKind::Date.as_str() {
             return Err(ServiceError::FromField);
+        }
+        if s.kind == ServiceKind::Group.as_str() {
+            return Err(ServiceError::FromGroup);
         }
         let (host_id, name) = (s.host_id, s.name.clone());
         if s.kind == "snmp" && is_answers(&s.params) {

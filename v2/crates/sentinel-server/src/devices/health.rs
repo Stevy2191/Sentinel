@@ -13,6 +13,7 @@ use sentinel_state::threshold::{self, Memory};
 use sentinel_state::{ServiceState, Timestamp};
 
 use super::look::clean;
+use super::printer;
 use super::values::Reading;
 
 /// Names, and which rows count, are read again this often. A table that was
@@ -121,8 +122,8 @@ pub fn more(s: &Sample, output: String, all: &[Sample]) -> String {
     )
 }
 
-type Index = Vec<u32>;
-type Column = BTreeMap<Index, Value>;
+pub(super) type Index = Vec<u32>;
+pub(super) type Column = BTreeMap<Index, Value>;
 
 /// What rarely changes about a table.
 #[derive(Debug, Clone, Default)]
@@ -211,14 +212,14 @@ fn oid(o: &ProfileOid) -> Oid {
 
 /// Many devices refuse what they do not know, and that is an answer.
 /// Silence is not.
-fn none_if_refused<T: Default>(got: Result<T, SnmpError>) -> Result<T, SnmpError> {
+pub(super) fn none_if_refused<T: Default>(got: Result<T, SnmpError>) -> Result<T, SnmpError> {
     match got {
         Err(e) if e.answered() => Ok(T::default()),
         other => other,
     }
 }
 
-async fn column(device: &mut Device, below: &ProfileOid) -> Result<Column, SnmpError> {
+pub(super) async fn column(device: &mut Device, below: &ProfileOid) -> Result<Column, SnmpError> {
     none_if_refused(asked(device, below).await?)
 }
 
@@ -275,7 +276,7 @@ fn worked_out(read: &Read, value: f64, of: Option<f64>, free: Option<f64>) -> Op
 /// Gives every row a name of its own: its label, with a number behind it
 /// when labels repeat, or its place in the table. The row's number in the
 /// device is not used, as a restart can change it.
-fn instances(rows: &BTreeMap<Index, Option<String>>) -> BTreeMap<Index, String> {
+pub(super) fn instances(rows: &BTreeMap<Index, Option<String>>) -> BTreeMap<Index, String> {
     // Without regard to case, as the names of checks are.
     let mut seen: HashMap<String, usize> = HashMap::new();
     let mut taken: BTreeSet<String> = BTreeSet::new();
@@ -301,7 +302,7 @@ fn instances(rows: &BTreeMap<Index, Option<String>>) -> BTreeMap<Index, String> 
     out
 }
 
-fn sample(id: &str, c: &Check, instance: &str) -> Sample {
+pub(super) fn sample(id: &str, c: &Check, instance: &str) -> Sample {
     Sample {
         check: id.to_owned(),
         name: if instance.is_empty() {
@@ -446,7 +447,7 @@ impl Health {
         if let Some((id, c, table)) = sensors {
             self.sensors(device, id, c, table, out).await?;
         }
-        Ok(())
+        printer::read(device, profile, out).await
     }
 
     async fn table(

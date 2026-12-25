@@ -28,6 +28,10 @@ everything that hangs on this host, which is quicker for a switch.
 You need the **Edit inventory** permission on a host to set its parents.
 A host cannot be behind itself.
 
+For a site with more than one link, put the links in a
+[redundancy group](redundancy.md) instead: when all of them are down, that is one
+problem for the whole site.
+
 ## Services that need other services
 
 A website may need a database on another server. Say so on the website's

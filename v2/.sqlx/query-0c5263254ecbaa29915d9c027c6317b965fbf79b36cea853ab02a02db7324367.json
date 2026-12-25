@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM arp_stays WHERE until < now() - INTERVAL '30 days'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "0c5263254ecbaa29915d9c027c6317b965fbf79b36cea853ab02a02db7324367"
+}

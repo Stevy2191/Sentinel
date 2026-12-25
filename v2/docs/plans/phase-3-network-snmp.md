@@ -211,14 +211,14 @@ article, loading, empty and error states, and a browser test.
 | E1 | CPU, memory, temperature, fans, power supplies, storage, stack members and modules, from the standard tables and the vendor's own where those are missing | C1 | done |
 | E2 | Restart detection that survives a restart of Sentinel and a missed poll (#44), and tells a restart from the uptime counter wrapping after 497 days | B4 | done |
 | E3 | UPS and power: battery, minutes left, load, voltages, on battery, self-test, outlet load; profiles for APC, Eaton and Tripp Lite; v1's `upsmon` rules and tests | E1 | done, but outlet load; Eaton and APC wait for a real one |
-| E4 | Printers (Should): toner and drum, page count, jam and door, from the standard printer tables so that any brand works; tested with Brother, HP and Kyocera | E1 | todo |
+| E4 | Printers (Should): toner and drum, page count, jam and door, from the standard printer tables so that any brand works; tested with Brother, HP and Kyocera | E1 | done, but tried with made-up printers only |
 
 ### F. Redundancy
 
 | ID | Task | Needs | Status |
 | --- | --- | --- | --- |
-| F1 | Internet providers and circuits on a site (name, speed, account, the port it is on, primary or backup). A phase 1 row that was not built; F2 needs it | D4 | todo |
-| F2 | Redundancy groups and "Site unreachable": one link down is a warning, all of a site's links down is one problem for the site (choice 5) | F1 | todo |
+| F1 | Internet providers and circuits on a site (name, speed, account, the port it is on, primary or backup). A phase 1 row that was not built; F2 needs it | D4 | done |
+| F2 | Redundancy groups and "Site unreachable": one link down is a warning, all of a site's links down is one problem for the site (choice 5) | F1 | done |
 | F3 | Running on backup: default route and next hop, BGP and OSPF neighbors, HSRP and VRRP, bundle members, firewall pair role and sync. Traffic on a backup path opens "Running on backup path: redundancy lost" and clears when it is back. Two PRs: routes and neighbors, then pairs. Traceroute paths follow in phase 4 | F2 | todo |
 
 ### G. Your own SNMP checks
@@ -241,9 +241,9 @@ article, loading, empty and error states, and a browser test.
 | H4 | Interfaces tab and the port page: traffic, errors, 95th percentile, neighbor, VLANs, optic, identity, thresholds and where they come from | Interface detail; the tab is to be drawn | D5, D6 | done |
 | H5 | Front panels, realistic and simple, with live port state and the layout editor (v1's drawings and model table) | Host detail, v1 | H4 | done |
 | H6 | All data tab with Monitor and Graph per value, and service changes to accept or ignore | Host: All data | C3 | done |
-| H7 | Inventory and Neighbors tabs, inventory changes in the host's history | [Neighbors](../mockups/phase-3/neighbors.png), [Inventory](../mockups/phase-3/inventory.png) | C5, D3 | Neighbors done; Inventory comes with C5 |
+| H7 | Inventory and Neighbors tabs, inventory changes in the host's history | [Neighbors](../mockups/phase-3/neighbors.png), [Inventory](../mockups/phase-3/inventory.png) | C5, D3 | done (changes are on the Inventory tab, not in History) |
 | H8 | Graphs: the Graphs tab with a default layout from the profile; zoom by dragging, compare with the period before, problems and downtime as bands, export PNG and CSV; graph builder for any values across hosts, saved | Graph builder to be drawn | D1 | done (the layout comes from what is measured, not from the profile) |
-| H9 | Device profiles (advanced): list, test on a host, clone, edit (Should), import with preview, export | Device profiles | C6 | todo |
+| H9 | Device profiles (advanced): list, test on a host, clone, edit (Should), import with preview, export | Device profiles | C6 | done |
 | H10 | Custom SNMP checks, and the full tree under Advanced with the SNMP tool | Custom SNMP checks, Browse tree | G2, G4 | todo |
 | H11 | Sites: circuits, redundancy groups and "on backup" on the site; problem detail for a failover | Site detail, Firewall failover | F3 | todo |
 | H12 | On-call page, with rotations off: groups, day and night, claim and escalate, who's on what, "Who watches Sentinel?" (phase 2 built the outside heartbeat; the rest of the engine is I5) | On-call | I5 | done |
@@ -515,3 +515,12 @@ Work follows the suggested answer unless the owner says otherwise.
   H9: `GET /device-profiles` and `/{id}` (`checks`, `source` for export and Clone),
   `POST /preview`, `POST /test`, `PUT` and `DELETE /{id}`. "Import as hidden" is
   `hidden: true`. G2 saves its custom profiles the same way.
+- **F1 (2026-12-25):** [redundancy.md](../dev/redundancy.md#circuits), migration 0076.
+  For H11: `GET` and `POST /folders/{id}/circuits`, `PUT` and `DELETE /circuits/{id}`.
+  There is no list of providers: the name is a text field that can offer those already
+  used.
+- **F2 (2026-12-25):** [redundancy.md](../dev/redundancy.md#redundancy-groups),
+  migration 0077. For H11: `GET` and `POST /folders/{id}/redundancy`, `PUT` and
+  `DELETE /redundancy/{id}`. The problem is on the group's check (service kind
+  `group`); its page can show the group. F3 adds what a device says about its own
+  redundancy.

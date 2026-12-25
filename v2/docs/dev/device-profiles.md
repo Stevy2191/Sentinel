@@ -63,7 +63,8 @@ A table with one row and no `label` needs no number: "Load {label}" is then
 "Load".
 
 `built_in` is for what a file cannot describe: `answers`, `restart`, `ports` and
-`sensors` (ENTITY-SENSOR-MIB), or `cisco_sensors` for Cisco's own copy of it.
+`sensors` (ENTITY-SENSOR-MIB), or `cisco_sensors` for Cisco's own copy of it, and for
+printers `printer_state`, `printer_supplies` and `brother_supplies`.
 
 ## Building on each other
 
@@ -94,6 +95,31 @@ On battery is CRITICAL: the power is out. The check then says how long it will l
 
 Tested with a recording of a Tripp Lite card. Eaton and APC are written from their
 MIB files and have not met a real one yet.
+
+## Printers
+
+`printer` is any printer or copier with the Printer-MIB (RFC 3805); the match is
+`answers`, on the first row of `prtGeneralTable`. Its two parts are read in
+`devices/printer.rs`, as a file cannot describe them:
+
+- `printer_state`: the bits of `hrPrinterDetectedErrorState` as one check. CRITICAL is
+  what stops it from printing. "Toner is low" is left out when supplies have percents.
+- `printer_supplies`: one value for each row of `prtMarkerSuppliesTable`, called by kind
+  and color ("Black toner") and not by its description, which has the part number and
+  sometimes a serial number: the check has to stay when a cartridge is replaced. Without
+  a number the state is a word: some left, empty. For waste boxes the MIB counts the
+  room that is left, so less is worse everywhere.
+
+Brother says "some left" in the standard table. `brother-printer` reads the percents
+from Brother's own list (`brInfoMaintenance`), whose layout is known from people who
+worked it out, not from Brother. When a printer does not have it, the standard table is
+used.
+
+CPU, memory and storage are taken away: printers fill their memory on purpose. Levels:
+rule set `thresholds.printer`. Written from the MIBs and tested with made-up printers.
+
+A fact or an `answers` may be the first row of a table (ends in `.1`), as a printer is
+device 1 of itself.
 
 ## Switches
 
@@ -200,6 +226,11 @@ given, with its comments.
   is limited like those that ship: it can only read.
 
 Export is the `source` of `GET /device-profiles/{id}`.
+
+The page is `web/src/pages/DeviceProfiles.tsx` with `web/src/profiles/`. The editor
+shows the preview beside the file, half a second after the last key; new, copy and
+import are the same dialog with another text to start from. A copy is the text of
+the file with another `id` and `name` (`copyOf`), so comments stay.
 
 ## Changing the format
 

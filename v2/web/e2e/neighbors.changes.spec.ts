@@ -46,6 +46,8 @@ test('what is on the ports of a switch, and what a port is for', async ({ page }
   await expect(port.getByRole('link', { name: 'Its check' })).toBeVisible()
   await expect(page.getByRole('table', { name: 'Thresholds' })).toBeVisible()
   await page.goBack()
+  // The page of the port has a Role too.
+  await expect(ports).toBeVisible()
   await page.getByLabel('Role').selectOption('Phone')
   await expect(ports.locator('tbody tr:has(td)')).toHaveCount(1)
   await page.getByLabel('Role').selectOption('Any')

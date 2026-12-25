@@ -2172,6 +2172,100 @@ fn has(got: &BTreeMap<String, String>, want: &[(&str, &str)]) {
     }
 }
 
+/// A printer that knows the standard tables, and a Brother (E4).
+#[tokio::test]
+async fn printers_tell_of_toner_and_jams() -> Result<()> {
+    use sentinel_simdevice::Value as V;
+    let recording = include_str!("../../sentinel-simdevice/devices/printer.snmprec");
+    let Some(lab) = Lab::with(recording).await? else {
+        return Ok(());
+    };
+    let credential = lab.credential("site", "site-ro").await?;
+    let mut spec = lab.spec(&[credential]);
+    if let Some(d) = spec.device.as_mut().and_then(Arc::get_mut) {
+        let want = |(name, metric, instance): (&str, &str, &str)| DeviceCheck {
+            name: name.to_owned(),
+            params: json!({"part": "health", "metric": metric, "instance": instance}),
+            levels: Default::default(),
+        };
+        let all = [
+            ("Printer", "printer_state", ""),
+            ("Black toner", "supply_pct", "Black toner"),
+            ("Cyan toner", "supply_pct", "Cyan toner"),
+            ("Waste", "supply_pct", "Room for waste toner"),
+        ];
+        d.checks.extend(all.map(want));
+    }
+    let snmp = lab.collector();
+    let state = |got: &Collected, service: &str| {
+        let r = got.results.iter().find(|r| r.service == service);
+        r.map(|r| (r.verdict, r.output.clone()))
+    };
+    let is = |state: ServiceState, text: &str| Some((Verdict::Service(state), text.to_owned()));
+    let known = async || -> Result<(Option<String>, BTreeMap<String, String>)> {
+        let mut conn = lab.db.store.pool().acquire().await?;
+        let device = sentinel_store::snmp_devices::get(&mut conn, lab.host).await?;
+        let parts = host_inventory::list(&mut conn, lab.host).await?;
+        let itself = parts.into_iter().find(|i| i.item == ITSELF);
+        let facts = itself.map(|i| i.facts.into_iter().collect()).unwrap_or_default();
+        Ok((device.and_then(|d| d.profile), facts))
+    };
+
+    let got = snmp.collect(&spec, LIMIT).await;
+    assert_eq!(state(&got, "Printer"), is(ServiceState::Ok, "Ready."));
+    assert_eq!(
+        state(&got, "Black toner"),
+        is(ServiceState::Ok, "Black toner: 68 %.")
+    );
+    assert_eq!(
+        state(&got, "Cyan toner").map(|s| s.0),
+        Some(Verdict::Service(ServiceState::Warning))
+    );
+    assert_eq!(
+        state(&got, "Waste"),
+        is(ServiceState::Ok, "Room for waste toner: Has room.")
+    );
+    let (profile, facts) = known().await?;
+    assert_eq!(profile.as_deref(), Some("printer"));
+    assert_eq!(facts["model"], "Example Laser 4000dn");
+    assert_eq!(facts["serial"], "EX0040001");
+    let now = said(&lab).await?;
+    assert!(now.iter().any(|s| s == "supply_pct Drum: 71"), "{now:#?}");
+    assert!(now.iter().any(|s| s == "page_count : 48211"), "{now:#?}");
+    assert!(
+        !now.iter().any(|s| s.starts_with("memory_pct")),
+        "full on purpose"
+    );
+
+    // A jam behind an open door.
+    let trouble = "1.3.6.1.2.1.25.3.5.1.2.1";
+    let bits = V::OctetString(vec![0b0000_1100, 0].into());
+    lab.sim.device.set(trouble, Cell::Fixed(bits))?;
+    let got = snmp.collect(&spec, LIMIT).await;
+    assert_eq!(
+        state(&got, "Printer"),
+        is(ServiceState::Critical, "A door is open, Paper jam.")
+    );
+
+    // A Brother has its own list, with what the standard one does not say.
+    let object = V::ObjectIdentifier("1.3.6.1.4.1.2435.2.3.9.1".parse()?);
+    lab.sim.device.set("1.3.6.1.2.1.1.2.0", Cell::Fixed(object))?;
+    let mut list = vec![0x81, 1, 4, 0, 0, 0, 90];
+    list.extend([0x6f, 1, 4, 0, 0, 0x03, 0x20, 0x41, 1, 4, 0, 0, 0x19, 0xc8, 0xff]);
+    lab.sim.device.set(
+        "1.3.6.1.4.1.2435.2.3.9.4.2.1.5.5.8.0",
+        Cell::Fixed(V::OctetString(list.into())),
+    )?;
+    let snmp = lab.collector();
+    let got = snmp.collect(&spec, LIMIT).await;
+    assert_eq!(known().await?.0.as_deref(), Some("brother-printer"));
+    let (verdict, text) = state(&got, "Black toner").expect("it is read");
+    assert_eq!(verdict, Verdict::Service(ServiceState::Warning));
+    assert!(text.starts_with("Black toner: 8 %"), "{text}");
+    assert!(said(&lab).await?.iter().any(|s| s == "supply_pct Drum: 66"));
+    Ok(lab.db.drop_db().await?)
+}
+
 /// Optics and power over Ethernet in Broadcom's tables (D7).
 #[tokio::test]
 async fn an_edgeswitch_tells_of_optics_and_power() -> Result<()> {

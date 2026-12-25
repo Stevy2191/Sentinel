@@ -9,7 +9,7 @@ async function open(page: Page, name: string) {
 
 test('a host is cloned, changed, paused and deleted', async ({ page }) => {
   await open(page, 'backup-01')
-  await page.getByRole('button', { name: 'More' }).click()
+  await page.getByRole('button', { name: 'More', exact: true }).click()
   await page.getByRole('button', { name: 'Clone…' }).click()
   const dialog = page.getByRole('dialog')
   await dialog.getByLabel('Name', { exact: false }).first().fill('backup-01')
@@ -63,7 +63,7 @@ test('a host is cloned, changed, paused and deleted', async ({ page }) => {
   await expect(dialog).toBeHidden()
   await expect(page.getByRole('region', { name: 'Labels', exact: true })).toContainText('rack:B7')
 
-  await page.getByRole('button', { name: 'More' }).click()
+  await page.getByRole('button', { name: 'More', exact: true }).click()
   await page.getByRole('button', { name: 'Pause…' }).click()
   await dialog.getByLabel('Why').fill('Moving racks')
   await dialog.getByRole('button', { name: 'Pause' }).click()
@@ -71,7 +71,7 @@ test('a host is cloned, changed, paused and deleted', async ({ page }) => {
   await page.getByRole('button', { name: 'Turn on' }).click()
   await expect(page.getByRole('button', { name: 'Turn on' })).toBeHidden()
 
-  await page.getByRole('button', { name: 'More' }).click()
+  await page.getByRole('button', { name: 'More', exact: true }).click()
   await page.getByRole('button', { name: 'Delete…' }).click()
   await dialog.getByRole('button', { name: 'Delete host' }).click()
   await expect(page).toHaveURL('/hosts')

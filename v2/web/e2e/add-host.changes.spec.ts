@@ -163,7 +163,7 @@ test('a check on offer is not added twice', async ({ page }) => {
 async function remove(page: Page, host: string) {
   await page.goto(`/hosts?q=${host}`)
   await page.getByRole('link', { name: host, exact: true }).click()
-  await page.getByRole('button', { name: 'More' }).click()
+  await page.getByRole('button', { name: 'More', exact: true }).click()
   await page.getByRole('button', { name: 'Delete…' }).click()
   await page.getByRole('dialog').getByRole('button', { name: 'Delete host' }).click()
   await expect(page).toHaveURL(/\/hosts$/)

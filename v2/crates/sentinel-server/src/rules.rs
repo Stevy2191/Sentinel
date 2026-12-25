@@ -114,6 +114,14 @@ pub static RULE_SETS: &[RuleSetDef] = &[
         ],
     },
     RuleSetDef {
+        key: "thresholds.printer",
+        title: "Printers: toner and other supplies",
+        topic: "Thresholds",
+        mode: Mode::Merge,
+        checks: true,
+        settings: &["levels.supply_pct"],
+    },
+    RuleSetDef {
         key: "thresholds.port",
         title: "Ports: traffic, errors and discards",
         topic: "Thresholds",
