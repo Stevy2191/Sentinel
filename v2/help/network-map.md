@@ -25,6 +25,7 @@ connected to a site that is not on the map leads to one box, **Other sites**.
 | Red, dashed line | Down, or a device on it is down |
 | Gray line | Nothing was read in the last 15 minutes |
 | Dotted line with **?** | Not certain: worked out from MAC tables only |
+| Blue, long dashes | Drawn by hand |
 | **2×10G** | Two cables of 10 Gb/s |
 | **+ 6 more** | Devices in the same place, folded into one box. It turns red when one of them is down |
 
@@ -59,11 +60,43 @@ is gone stays free for a week. The map is the same for everyone.
 **Tidy up** lays everything out again, for everyone. **Undo** brings the places
 from before back. Both need permission to edit hosts, in every folder.
 
+## Change it by hand
+
+**Edit layout** needs permission to edit hosts, in every folder. What you change
+shows at once, but only to you, until you press **Save layout**.
+
+| To | Do this |
+| --- | --- |
+| Move a device | Drag it, or click it and use the arrow keys. It stays where you put it, also after **Tidy up**. Drop it on another device and the two change places. It cannot leave the frame of its site |
+| Let it go back | Click it, then **Unpin** |
+| Draw a link | **Draw link**, then click the two devices |
+| Write a note | **Add note**, then click where it goes. Drag it to move it |
+| Name a part of a site | **Add zone**, then drag over the devices |
+| Rename a device or a site | Click it. The name is for this map only |
+| Hide a device or a link | Click it, then **Hide on this map**. It is still monitored |
+
+A drawn link is one of two things:
+
+- **A cable** that Sentinel did not find. Check **This is a cable** and choose the
+  ports. It then counts as a real link, on every map with both devices.
+- **Anything else**, such as replication between two servers. It is on this map
+  only. Under **Color it by**, choose a check: the line turns red when that check
+  is critical.
+
+**Undo** at the top takes back your last step. **Changed by hand**, at the right,
+lists everything that was ever changed on this map, by whom and when, each with
+its own **Undo**.
+
+When someone else saves the same map while you edit it, Sentinel says so. You
+can add your changes to theirs, or discard yours.
+
 ## Something is missing
 
 - **A device:** check its role, and that its folder is part of the map.
+- **It was hidden:** press **Edit layout** and look under **Changed by hand**.
 - **A link:** open the device and look at **Neighbors**. If nothing is there,
   turn on LLDP on both devices, and check that Sentinel can read them over SNMP.
+  Or draw the cable by hand.
 
 ## Related
 

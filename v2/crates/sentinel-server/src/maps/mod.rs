@@ -2,12 +2,16 @@
 //! of a folder, and keeping its drawing up to date. The drawing itself is
 //! made in `sentinel_map`. Developer notes: `v2/docs/dev/network-map.md`.
 
+pub mod hand;
+
 use std::collections::{BTreeMap, HashMap};
 use std::time::Duration;
 
+use sentinel_map::hand::Applied;
 use sentinel_map::network::{Device, Kind, Link, Site, Tier};
-use sentinel_map::{Drawing, Network, Options, Places};
+use sentinel_map::{Drawing, Network, Options, Places, Put};
 use sentinel_store::links_between::{self, Link as Cable};
+use sentinel_store::map_changes::{self, Change, Revision};
 use sentinel_store::maps::{self as store, Candidate, Drawn};
 use sentinel_store::{Store, StoreError};
 use sha2::{Digest, Sha256};
@@ -19,7 +23,7 @@ pub const INTERNET: i64 = -1;
 pub const ELSEWHERE: i64 = -2;
 /// When the way things are drawn changes, this goes up, and every map is
 /// drawn again from the places it remembers.
-const DRAWING: u32 = 1;
+const DRAWING: u32 = 2;
 /// A drawing takes a few milliseconds. This is for one that never ends.
 const LIMIT: Duration = Duration::from_secs(10);
 /// How often maps that people look at are brought up to date without them:
@@ -101,6 +105,10 @@ pub struct World {
     pub links: Vec<Cable>,
     /// Ports to the internet: host and port.
     pub internet: Vec<(i64, i64)>,
+    /// What people changed on this map by hand, already applied.
+    pub hand: Vec<Change>,
+    /// How often they saved.
+    pub revision: Revision,
 }
 
 impl World {
@@ -112,7 +120,10 @@ impl World {
                 crate::tags::TagError::Store(e) => e,
                 other => StoreError::Query(sqlx::Error::Protocol(other.to_string())),
             })?;
-        Ok(Self {
+        // First, so that a change in between is noticed when saving.
+        let revision = map_changes::revision(conn, folder).await?;
+        let hand = map_changes::list(conn, folder).await?;
+        let mut world = Self {
             hosts: store::candidates(conn, folder)
                 .await?
                 .into_iter()
@@ -128,7 +139,11 @@ impl World {
                 .filter(|l| !l.hidden)
                 .collect(),
             internet: store::internet_ports(conn).await?,
-        })
+            hand: Vec::new(),
+            revision,
+        };
+        world.apply(hand);
+        Ok(world)
     }
 
     fn sort(&self, host: i64) -> Option<Sort> {
@@ -152,7 +167,12 @@ impl World {
     /// that of its port, below zero.
     pub fn network(&self, view: View) -> Network {
         let mut out = Network::default();
-        for h in self.hosts.values().filter(|h| h.inside) {
+        let (hidden, unseen) = (self.hidden_hosts(), self.hidden_links());
+        for h in self
+            .hosts
+            .values()
+            .filter(|h| h.inside && !hidden.contains(&h.id))
+        {
             let (kind, tier) = match self.sort(h.id) {
                 Some(Sort::Network(kind, tier)) => (kind, tier),
                 Some(Sort::AccessPoint) if view.aps => (Kind::Other, None),
@@ -167,14 +187,16 @@ impl World {
             });
         }
         let on: BTreeMap<i64, Option<i64>> = out.devices.iter().map(|d| (d.id, d.site)).collect();
+        let named = self.named_links();
         let link = |id, a, b| Link {
             id,
             a,
             b,
             standby: false,
             pair: false,
+            named: named.contains(&id),
         };
-        for l in &self.links {
+        for l in self.links.iter().filter(|l| !unseen.contains(&l.id)) {
             let (a, b) = (l.a.host_id, l.b.host_id);
             let away = |h: i64| {
                 self.hosts.get(&h).is_some_and(|h| !h.inside)
@@ -321,10 +343,10 @@ pub enum Do {
     Undo,
 }
 
-fn signature(net: &Network) -> Result<String, serde_json::Error> {
+fn signature(net: &Network, puts: &[Put]) -> Result<String, serde_json::Error> {
     let mut hash = Sha256::new();
     hash.update(DRAWING.to_be_bytes());
-    hash.update(serde_json::to_vec(net)?);
+    hash.update(serde_json::to_vec(&(net, puts))?);
     Ok(hash.finalize().iter().map(|b| format!("{b:02x}")).collect())
 }
 
@@ -334,11 +356,12 @@ pub async fn draw(
     folder: i64,
     view: View,
     net: Network,
+    puts: Vec<Put>,
     what: Do,
     now: i64,
 ) -> Result<Map, MapError> {
     let variant = view.variant();
-    let signature = signature(&net)?;
+    let signature = signature(&net, &puts)?;
     // One that failed is tried again now and then: the server may have been
     // too busy.
     let fresh =
@@ -379,7 +402,8 @@ pub async fn draw(
             places = Some(serde_json::from_value(before)?);
         }
     }
-    let ((drawing, places), fault) = in_time(net, places, view.fold, matches!(what, Do::Tidy(_)), now).await;
+    let tidy = matches!(what, Do::Tidy(_));
+    let ((drawing, places), _, fault) = in_time(net, places, puts, view.fold, tidy, now).await;
     if let Some(fault) = &fault {
         tracing::error!(folder, variant, fault, "the network map is only a grid of boxes");
     }
@@ -407,38 +431,74 @@ pub async fn draw(
     })
 }
 
+/// How a map would look with these changes. Nothing is kept.
+pub async fn preview(
+    s: &Store,
+    folder: i64,
+    view: View,
+    net: Network,
+    puts: Vec<Put>,
+    now: i64,
+) -> Result<(Map, Applied), MapError> {
+    let mut conn = s.pool().acquire().await?;
+    let stored = store::get(&mut conn, folder, &view.variant()).await?;
+    drop(conn);
+    let (version, tidied) = stored
+        .as_ref()
+        .map(|m| (m.version, m.tidied_at.zip(m.tidied_by.clone())))
+        .unwrap_or_default();
+    let places = match stored {
+        Some(m) => Some(serde_json::from_value(m.places.0)?),
+        None => None,
+    };
+    let ((drawing, _), applied, _) = in_time(net, places, puts, view.fold, false, now).await;
+    let map = Map {
+        drawing,
+        version,
+        tidied,
+    };
+    Ok((map, applied))
+}
+
 /// Draws on a thread of its own, and gives up after a while. Also returns
-/// why it is only a grid, if it is.
+/// what could not be put where someone wants it, and why it is only a grid,
+/// if it is.
 async fn in_time(
     net: Network,
     old: Option<Places>,
+    puts: Vec<Put>,
     fold: usize,
     tidy: bool,
     now: i64,
-) -> ((Drawing, Places), Option<String>) {
+) -> ((Drawing, Places), Applied, Option<String>) {
     let options = Options { fold };
     let (n, o) = (net.clone(), old.clone());
     let work = tokio::task::spawn_blocking(move || {
         let again = tidy
-            .then(|| sentinel_map::tidy(&n, o.as_ref(), options))
+            .then(|| {
+                let mut o = o.clone();
+                let applied = o.as_mut().map(|o| o.apply(&puts)).unwrap_or_default();
+                Some((sentinel_map::tidy(&n, o.as_ref(), options)?, applied))
+            })
             .flatten()
-            .filter(|l| sentinel_map::check(&n, &l.0).is_empty());
-        again.unwrap_or_else(|| sentinel_map::layout(&n, o.as_ref(), options, now))
+            .filter(|(l, _)| sentinel_map::check(&n, &l.0).is_empty());
+        again.unwrap_or_else(|| sentinel_map::layout_by_hand(&n, o.as_ref(), &puts, options, now))
     });
     match tokio::time::timeout(LIMIT, work).await {
-        Ok(Ok(done)) => {
+        Ok(Ok((done, applied))) => {
             let fault = done
                 .0
                 .plain
                 .then(|| "No drawing without a fault was found.".to_owned());
-            (done, fault)
+            (done, applied, fault)
         }
         late => {
             let why = match late {
                 Err(_) => format!("Drawing it took more than {} seconds.", LIMIT.as_secs()),
                 Ok(_) => "Drawing it failed.".to_owned(),
             };
-            ((sentinel_map::plain(&net), old.unwrap_or_default()), Some(why))
+            let plain = (sentinel_map::plain(&net), old.unwrap_or_default());
+            (plain, Applied::default(), Some(why))
         }
     }
 }
@@ -470,7 +530,7 @@ pub async fn keep_up(s: &Store, now: i64) -> Result<(), MapError> {
             world = Some((folder, World::read(&mut conn, folder).await?));
         }
         if let Some((_, w)) = &world {
-            match draw(s, folder, view, w.network(view), Do::Keep, now).await {
+            match draw(s, folder, view, w.network(view), w.puts(), Do::Keep, now).await {
                 Ok(_) | Err(MapError::Gone) => {}
                 Err(e) => return Err(e),
             }

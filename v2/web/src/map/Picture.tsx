@@ -1,12 +1,13 @@
-import { memo, useMemo, type KeyboardEvent, type RefObject } from 'react'
+import { memo, useMemo, type KeyboardEvent, type ReactNode, type RefObject } from 'react'
 import { cx } from '../ui'
 import type { Tone } from '../status/states'
-import { boxLook, count, cut, cutName, deviceLook, fitting, inOrder, isDown, lineLook, pathOf, width, worstTone, type BoxLook, type Chosen, type LineLook, type MapDevice, type MapView, type NetworkMap, type Node, type Rect } from './map'
+import { boxLook, count, cut, cutName, deviceLook, fitting, inOrder, isDown, lineLook, nameOf, pathOf, width, worstTone, type BoxLook, type Chosen, type LineLook, type MapChange, type MapDevice, type MapView, type NetworkMap, type Node, type Rect } from './map'
 import type { Camera } from './use-zoom'
 
 const STROKE: Record<Tone, string> = { ok: 'stroke-ok', warn: 'stroke-warn', crit: 'stroke-crit', unkn: 'stroke-unkn', muted: 'stroke-muted' }
-const FILL: Record<Tone, string> = { ok: 'fill-ok', warn: 'fill-warn', crit: 'fill-crit', unkn: 'fill-unkn', muted: 'fill-muted' }
-const DASH = { broken: '6 5', guess: '2 4' }
+const LINE: Record<LineLook['tone'], string> = { ...STROKE, drawn: 'stroke-brand' }
+const FILL: Record<LineLook['tone'], string> = { drawn: 'fill-brand',  ok: 'fill-ok', warn: 'fill-warn', crit: 'fill-crit', unkn: 'fill-unkn', muted: 'fill-muted' }
+const DASH = { broken: '6 5', guess: '2 4', drawn: '12 4' }
 const TIER_NAMES = { internet: 'INTERNET', edge: 'EDGE', core: 'CORE', distribution: 'DISTRIBUTION', access: 'ACCESS' }
 
 /** So many pixels high on the screen, and never more than `most` units, which
@@ -29,10 +30,21 @@ export interface PictureProps {
   found: Set<number> | null
   onChoose: (chosen: Chosen) => void
   onSite: (rect: Rect) => void
+  /** While someone changes the map by hand. */
+  edit?: EditProps
+  /** On top of it, in the units of the drawing. */
+  children?: ReactNode
+}
+
+export interface EditProps {
+  /** Devices that somebody put where they are. */
+  moved: Set<number>
+  /** The arrow keys on a box: so many half columns and rows. */
+  onNudge: (device: number, columns: number, rows: number) => void
 }
 
 /** The map as it was laid out on the server, in the colors of right now. */
-export function Picture({ map, view, camera, box, dragging, chosen, found, onChoose, onSite }: PictureProps) {
+export function Picture({ map, view, camera, box, dragging, chosen, found, onChoose, onSite, edit, children }: PictureProps) {
   const level = levelOf(camera.scale)
   // The size of words follows the zoom in steps, so that dragging and small
   // moves draw nothing again.
@@ -41,27 +53,35 @@ export function Picture({ map, view, camera, box, dragging, chosen, found, onCho
     <div ref={box} className={cx('relative h-full min-h-0 w-full touch-none select-none overflow-hidden', dragging ? 'cursor-grabbing' : 'cursor-grab')}>
       <svg width="100%" height="100%" role="group" aria-label={`Map of ${map.name}`} className="block text-fg" onClick={(e) => e.target === e.currentTarget && onChoose(null)}>
         <g transform={`translate(${camera.x} ${camera.y}) scale(${camera.scale})`}>
-          <Drawn map={map} view={view} level={level} scale={step} chosen={chosen} found={found} onChoose={onChoose} onSite={onSite} />
+          <Drawn map={map} view={view} level={level} scale={step} chosen={chosen} found={found} onChoose={onChoose} onSite={onSite} edit={edit} />
+          {children}
         </g>
       </svg>
     </div>
   )
 }
 
-const press = (run: () => void) => ({
+const ARROWS: Record<string, [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }
+
+const press = (run: () => void, nudge?: (columns: number, rows: number) => void) => ({
   role: 'button',
   tabIndex: 0,
   onClick: run,
   onKeyDown: (e: KeyboardEvent) => {
+    const arrow = nudge && ARROWS[e.key]
+    if (arrow) {
+      e.preventDefault()
+      nudge(...arrow)
+    }
     if (e.key !== 'Enter' && e.key !== ' ') return
     e.preventDefault()
     run()
   },
 })
 
-type DrawnProps = Pick<PictureProps, 'map' | 'view' | 'chosen' | 'found' | 'onChoose' | 'onSite'> & { level: Level; scale: number }
+type DrawnProps = Pick<PictureProps, 'map' | 'view' | 'chosen' | 'found' | 'onChoose' | 'onSite' | 'edit'> & { level: Level; scale: number }
 
-const Drawn = memo(function Drawn({ map, view, level, scale, chosen, found, onChoose, onSite }: DrawnProps) {
+const Drawn = memo(function Drawn({ map, view, level, scale, chosen, found, onChoose, onSite, edit }: DrawnProps) {
   const { drawing: d } = map
   const devices = useMemo(() => new Map(map.devices.map((x) => [x.id, x])), [map.devices])
   const looks = useMemo(() => {
@@ -70,7 +90,7 @@ const Drawn = memo(function Drawn({ map, view, level, scale, chosen, found, onCh
   }, [d.lines, map.links, map.now, view.color])
   const groups = useMemo(() => inOrder(d.lines, looks), [d.lines, looks])
   const has = (n: Node) => chosen !== null && 'device' in chosen && n.devices.includes(chosen.device)
-  const names = new Map(map.sites.map((s) => [s.id, s.name]))
+  const names = new Map(map.sites.map((s) => [s.id, nameOf(s)]))
   const frames = d.frames.map((f) => {
     const own = map.devices.filter((x) => x.site_id === f.site)
     return { ...f, own, name: (f.site !== null && names.get(f.site)) || 'No site', down: own.filter(isDown).length }
@@ -82,11 +102,13 @@ const Drawn = memo(function Drawn({ map, view, level, scale, chosen, found, onCh
     const [a, b] = l ? [d.nodes[l.from], d.nodes[l.to]] : []
     return [a, b].map((n) => n && boxLook(n, devices, view, map.now).name).join(' to ')
   }
+  const changes = useMemo(() => new Map(map.changes.map((c) => [c.id, c])), [map.changes])
   return (
     <g fontFamily="inherit">
       {frames.map((f) => (
         <rect key={`frame ${f.site}`} x={f.rect.x} y={f.rect.y} width={f.rect.w} height={f.rect.h} rx={12} pointerEvents="none" className={cx('fill-bg', f.down > 0 ? 'stroke-crit/60' : 'stroke-line')} />
       ))}
+      {level !== 'far' && d.zones.map((z) => <ZoneShape key={`zone ${z.id}`} zone={z} change={changes.get(z.id)} size={sized(11, scale, 14)} on={chosen !== null && 'zone' in chosen && chosen.zone === z.id} onChoose={edit && (() => onChoose({ zone: z.id }))} />)}
       {level !== 'far' && <Captions map={map} size={sized(10, scale, 13)} />}
       {groups.map((g) => (
         <g key={g.join()} className={cx(found && 'opacity-40')}>
@@ -114,11 +136,21 @@ const Drawn = memo(function Drawn({ map, view, level, scale, chosen, found, onCh
       })}
       {level === 'all' && !found && d.lines.map((l, i) => l.label && looks[i] && <Words key={l.links[0]} at={l.label} look={looks[i]} size={sized(10, scale, 12)} plain={l.standby || l.pair} pair={l.pair} />)}
       {level !== 'far' &&
-        frames.map((f) => (
-          <text key={`title ${f.site}`} x={f.title.x} y={f.title.y + 13} fontSize={sized(11, scale, 14)} fontWeight={600} className="fill-muted">
-            {titleOf(f.name, f.own, f.title.w, sized(11, scale, 14))}
-          </text>
-        ))}
+        frames.map((f) => {
+          const { site } = f
+          const title = (
+            <text key={`title ${site}`} x={f.title.x} y={f.title.y + 13} fontSize={sized(11, scale, 14)} fontWeight={600} className={cx(edit && site !== null ? 'fill-brand' : 'fill-muted')}>
+              {titleOf(f.name, f.own, f.title.w, sized(11, scale, 14))}
+            </text>
+          )
+          if (!edit || site === null) return title
+          return (
+            <g key={`title ${site}`} {...press(() => onChoose({ site }))} aria-label={`Site ${f.name}`} className="group cursor-pointer outline-none">
+              <rect x={f.title.x - 6} y={f.title.y - 2} width={f.title.w + 12} height={f.title.h + 4} rx={4} className="fill-transparent group-hover:fill-brand/10 group-focus-visible:fill-brand/20" />
+              {title}
+            </g>
+          )
+        })}
       {d.nodes.map((n) => {
         const id = n.devices[0]
         if (id === undefined) return null
@@ -134,12 +166,21 @@ const Drawn = memo(function Drawn({ map, view, level, scale, chosen, found, onCh
           )
         }
         return (
-          <g key={id} {...press(() => onChoose({ device: id }))} aria-label={look.full} aria-pressed={has(n)} className={cx('group cursor-pointer outline-none', faint && 'opacity-30')}>
+          <g
+            key={id}
+            {...press(() => onChoose({ device: id }), edit && n.devices.length === 1 ? (columns, rows) => edit.onNudge(id, columns, rows) : undefined)}
+            data-grab={edit && n.devices.length === 1 ? `device ${id}` : undefined}
+            aria-label={look.full}
+            aria-pressed={has(n)}
+            className={cx('group outline-none', edit && n.devices.length === 1 ? 'cursor-move' : 'cursor-pointer', faint && 'opacity-30')}
+          >
             <title>{look.full}</title>
             {shape}
+            {edit?.moved.has(id) && <PinSign x={n.rect.x + n.rect.w - 4} y={n.rect.y} />}
           </g>
         )
       })}
+      {level !== 'far' && d.notes.map((n) => <NoteShape key={`note ${n.id}`} rect={n.rect} change={changes.get(n.id)} size={sized(11, scale, 13)} on={chosen !== null && 'note' in chosen && chosen.note === n.id} grab={edit && `note ${n.id}`} onChoose={edit && (() => onChoose({ note: n.id }))} />)}
       {level === 'far' && !found && frames.map((f) => <Site key={`site ${f.site}`} rect={f.rect} name={f.name} own={f.own} size={site} scale={scale} onOpen={() => onSite(f.rect)} />)}
     </g>
   )
@@ -165,19 +206,20 @@ function LineShape({ path, look, thin, scale }: { path: string; look: LineLook |
   if (!look) return null
   const dash = thin ? DASH.broken : look.dash ? DASH[look.dash] : undefined
   // From far away, a line stays wide enough to see its color.
-  const wide = (thin ? 1.5 : 3) * (scale < 0.5 ? 0.5 / scale : 1)
+  const wide = (thin ? 1.5 : look.dash === 'drawn' ? 2 : 3) * (scale < 0.5 ? 0.5 / scale : 1)
   const tone = thin && look.tone === 'ok' ? 'muted' : look.tone
   return (
     <>
       {/* What is under a dashed line does not shine through. */}
       {dash && <path d={path} fill="none" className="stroke-bg" strokeWidth={wide + 2 / Math.min(1, scale)} strokeLinejoin="round" />}
-      <path d={path} fill="none" className={STROKE[tone]} strokeWidth={wide} strokeLinejoin="round" strokeDasharray={dash} />
+      <path d={path} fill="none" className={LINE[tone]} strokeWidth={wide} strokeLinejoin="round" strokeDasharray={dash} />
     </>
   )
 }
 
 function Words({ at, look, size, plain, pair }: { at: Rect; look: LineLook; size: number; plain: boolean; pair: boolean }) {
-  const words = pair ? 'HA' : fitting(look.words, at.w - 8, size)
+  // What somebody wrote is shortened before it is left out.
+  const words = pair ? 'HA' : (fitting(look.words, at.w - 8, size) ?? (look.dash === 'drawn' && look.words[0] ? cut(look.words[0], at.w - 8, size) : undefined))
   if (!words) return null
   return (
     <g pointerEvents="none">
@@ -250,5 +292,71 @@ function Site({ rect: r, name, own, size, scale, onOpen }: { rect: Rect; name: s
         {more}
       </text>
     </g>
+  )
+}
+
+/** It says that somebody put the box there. */
+function PinSign({ x, y }: { x: number; y: number }) {
+  return (
+    <g transform={`translate(${x} ${y})`} pointerEvents="none">
+      <circle r={7} className="fill-brand stroke-bg" strokeWidth={1.5} />
+      <path d="M-2.2 -3.4H2.2M-1.4 -3.4V-0.4L-2.6 1H2.6L1.4 -0.4V-3.4M0 1V4" fill="none" strokeWidth={1.2} strokeLinecap="round" strokeLinejoin="round" className="stroke-bg" />
+    </g>
+  )
+}
+
+/** Two lines, broken between words. */
+function twoLines(words: string, room: number, size: number): string[] {
+  const fits = (s: string) => width(s, size) <= room
+  if (fits(words)) return [words]
+  const all = words.split(' ')
+  let first = ''
+  while (all[0] !== undefined && fits(`${first} ${all[0]}`.trim())) first = `${first} ${all.shift()}`.trim()
+  if (!first) return [cut(words, room, size)]
+  return [first, cut(all.join(' '), room, size)]
+}
+
+const wrote = (c: MapChange) => `${c.words}\n${c.by}, ${new Date(c.at * 1000).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}`
+
+interface ByHand {
+  change: MapChange | undefined
+  size: number
+  on: boolean
+  onChoose: (() => void) | undefined
+}
+
+function NoteShape({ rect: r, change, size, on, grab, onChoose }: ByHand & { rect: Rect; grab: string | undefined }) {
+  if (!change) return null
+  const lines = twoLines(change.words, r.w - 16, size)
+  const step = size * 1.25
+  const top = r.y + r.h / 2 - ((lines.length - 1) * step) / 2 + size * 0.35
+  return (
+    <g {...(onChoose ? press(onChoose) : {})} data-grab={grab} aria-label={`Note: ${change.words}`} className={cx('group outline-none', onChoose && 'cursor-move')}>
+      <title>{wrote(change)}</title>
+      <rect x={r.x} y={r.y} width={r.w} height={r.h} rx={3} className="fill-surface" />
+      <rect x={r.x} y={r.y} width={r.w} height={r.h} rx={3} strokeWidth={on ? 2.5 : 1} className={cx('fill-warn/15', on ? 'stroke-brand' : 'stroke-warn/50 group-focus-visible:stroke-brand')} />
+      {lines.map((l, i) => (
+        <text key={i} x={r.x + 8} y={top + i * step} fontSize={size} className="fill-fg">
+          {l}
+        </text>
+      ))}
+    </g>
+  )
+}
+
+function ZoneShape({ zone: z, change, size, on, onChoose }: ByHand & { zone: { rect: Rect; title: Rect } }) {
+  if (!change) return null
+  const { rect: r, title: t } = z
+  return (
+    <>
+      <rect x={r.x} y={r.y} width={r.w} height={r.h} rx={8} pointerEvents="none" strokeWidth={on ? 2 : 1} className={cx('fill-info/10', on ? 'stroke-brand' : 'stroke-info/30')} />
+      <g {...(onChoose ? press(onChoose) : {})} aria-label={`Zone ${change.words}`} className={cx('group outline-none', onChoose && 'cursor-pointer')}>
+        <title>{wrote(change)}</title>
+        {onChoose && <rect x={t.x - 4} y={t.y} width={t.w} height={t.h + 2} rx={4} className="fill-transparent group-hover:fill-brand/10 group-focus-visible:fill-brand/20" />}
+        <text x={t.x} y={t.y + 12} fontSize={size} fontWeight={600} className="fill-info">
+          {cut(change.words, t.w, size)}
+        </text>
+      </g>
+    </>
   )
 }

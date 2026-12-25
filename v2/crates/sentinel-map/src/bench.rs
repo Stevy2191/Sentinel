@@ -74,6 +74,7 @@ impl Build {
             b,
             standby,
             pair,
+            named: id % 9 == 0,
         });
     }
     /// The internet, a firewall and a core switch, one below the other.

@@ -6,7 +6,7 @@ import { bits, formatValue } from '../status/graph'
 import { TONES } from '../status/states'
 import { Time } from '../time/Time'
 import { Button, Card, buttonClass, cx } from '../ui'
-import { around, count, deviceLook, isDown, lineOf, nodeOf, type Chosen, type MapDevice, type MapEnd, type MapLink, type NetworkMap } from './map'
+import { around, count, deviceLook, isDown, lineOf, nameOf, nodeOf, type Chosen, type MapDevice, type MapEnd, type MapLink, type NetworkMap } from './map'
 
 /** It lies on the map, which stays where it is. */
 const PANEL = 'max-h-full overflow-y-auto shadow-2xl'
@@ -50,7 +50,7 @@ export function DeviceList({ label, devices, onChoose }: { label: string; device
         <li key={d.id} className="flex items-center gap-3 py-1.5 pr-2 text-sm">
           <State device={d} />
           <button type="button" className="min-w-0 truncate font-medium hover:underline" onClick={() => onChoose({ device: d.id })}>
-            {d.name}
+            {nameOf(d)}
           </button>
           {d.since !== null && isDown(d) && (
             <span className="ml-auto text-muted">
@@ -101,6 +101,7 @@ function DeviceCard({ map, device, close, onChoose }: { map: NetworkMap; device:
     >
       <div className="grid gap-4">
         <dl className="grid grid-cols-[5.5rem_minmax(0,1fr)] gap-x-3 gap-y-1.5 text-sm">
+          {device.label && <Row name="Here">{device.label}</Row>}
           {site && <Row name="Site">{site.name}</Row>}
           <Row name="Kind">{KINDS[device.kind]}</Row>
           {device.address && <Row name="Address">{device.address}</Row>}
@@ -159,7 +160,7 @@ function EndName({ map, link, end, portOnly }: { map: NetworkMap; link: MapLink;
     <>
       {!portOnly && (
         <Link to={`/hosts/${device.id}`} className="text-brand hover:underline">
-          {device.name}
+          {nameOf(device)}
         </Link>
       )}
       {!portOnly && end.port && ' '}

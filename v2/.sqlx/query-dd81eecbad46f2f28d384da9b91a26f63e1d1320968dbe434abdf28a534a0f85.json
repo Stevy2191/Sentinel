@@ -1,0 +1,31 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO links (a_host_id, a_port_id, b_host_id, b_port_id, basis, sources, by_person, first_seen)\n         VALUES ($1, $2, $3, $4, 'person', ARRAY['person'], true, now()) RETURNING id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "links",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8",
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "dd81eecbad46f2f28d384da9b91a26f63e1d1320968dbe434abdf28a534a0f85"
+}

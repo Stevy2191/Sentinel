@@ -48,6 +48,19 @@ export interface Line {
   label: Rect | null
 }
 
+/** What something stands in: the frame of a site, or what all sites share. */
+export type Ground = 'shared' | { site: number | null }
+
+/** The slots of a ground, for what is put there by hand. */
+export interface Grid {
+  ground: Ground
+  /** The left edge of the first half column. */
+  x: number
+  /** Half columns. */
+  units: number
+  rows: Array<{ row: number; y: number }>
+}
+
 /** Where everything is. The server decides; nothing is moved here. */
 export interface Drawing {
   width: number
@@ -56,6 +69,11 @@ export interface Drawing {
   nodes: Node[]
   lines: Line[]
   captions: Array<{ caption: { tier: Tier } | 'not_linked'; rect: Rect }>
+  notes: Array<{ id: number; rect: Rect }>
+  zones: Array<{ id: number; rect: Rect; title: Rect }>
+  grids: Grid[]
+  /** The width of a half column, and how much of it stays free beside a box. */
+  half: [number, number]
   /** Only boxes in a grid: no map without a fault was found. */
   plain: boolean
 }
@@ -63,6 +81,8 @@ export interface Drawing {
 export interface MapDevice {
   id: number
   name: string
+  /** Its name on this map, when that is another one. */
+  label: string | null
   kind: 'firewall' | 'router' | 'switch' | 'access_point' | 'server'
   site_id: number | null
   address: string | null
@@ -102,6 +122,36 @@ export interface MapLink {
   errors: number | null
   read_at: number | null
   last_seen: number | null
+  /** The change that drew it. */
+  change_id: number | null
+  label: string | null
+  /** Drawn by hand, and no cable. */
+  line: boolean
+  /** Gives it its color. */
+  service: { id: number; name: string; host_id: number; state: 'ok' | 'warning' | 'critical' | 'unknown' | 'pending' | 'off' } | null
+}
+
+export type ChangeKind = 'move' | 'name' | 'hide' | 'note' | 'zone' | 'link'
+
+/** Something that was changed by hand. */
+export interface MapChange {
+  id: number
+  kind: ChangeKind
+  host_id: number | null
+  host: string | null
+  other_id: number | null
+  other: string | null
+  site_id: number | null
+  site: string | null
+  link_id: number | null
+  /** It is a cable, and other maps show it too. */
+  cable: boolean
+  /** The name, the note, or what a link is. */
+  words: string
+  spot: { ground: Ground | null; row: number; column: number; rows: number; units: number } | null
+  service_id: number | null
+  by: string
+  at: number
 }
 
 export interface NetworkMap {
@@ -109,10 +159,15 @@ export interface NetworkMap {
   name: string
   version: number
   drawing: Drawing
-  sites: Array<{ id: number; name: string }>
+  sites: Array<{ id: number; name: string; label: string | null }>
   devices: MapDevice[]
   links: MapLink[]
   tidied: { at: number; by: string } | null
+  changes: MapChange[]
+  /** Goes up when somebody saves changes by hand. */
+  revision: number
+  /** Who did last. */
+  changed: { at: number; by: string } | null
   can_edit: boolean
   now: number
 }
@@ -179,6 +234,9 @@ export function deviceLook(d: MapDevice): StateLook {
 
 export const isDown = (d: MapDevice) => d.health !== 'downtime' && (d.state === 'down' || d.state === 'unreachable')
 
+/** Its name on this map. */
+export const nameOf = (d: { name: string; label: string | null }) => d.label ?? d.name
+
 const WORST: Tone[] = ['crit', 'unkn', 'warn', 'muted', 'ok']
 /** The one that needs a look the most. */
 export const worstTone = (tones: Tone[]): Tone => WORST.find((t) => tones.includes(t)) ?? 'ok'
@@ -222,16 +280,18 @@ export function boxLook(node: Node, devices: Map<number, MapDevice>, view: Pick<
   const look = deviceLook(d)
   const since = d.since === null ? '' : ` ${relative(new Date(d.since * 1000), new Date(now * 1000)).replace(/ ago$/, '')}`
   const more = d.state === 'down' ? `down${since}` : d.state === 'unreachable' ? 'unreachable' : view.addresses ? (d.address ?? '') : onIt(d)
-  return { icon: look.icon, name: d.name, more, tone: look.tone, full: [d.name, look.name, d.address, onIt(d)].filter(Boolean).join(', ') }
+  return { icon: look.icon, name: nameOf(d), more, tone: look.tone, full: [nameOf(d), d.label && d.name, look.name, d.address, onIt(d)].filter(Boolean).join(', ') }
 }
 
 /** Older than this, a reading says nothing about now. */
 const STALE = 15 * 60
 
 export interface LineLook {
-  tone: Extract<Tone, 'ok' | 'warn' | 'crit' | 'muted'>
-  /** `broken`: down. `guess`: worked out from MAC tables only. */
-  dash: 'broken' | 'guess' | null
+  /** `drawn`: by hand, and nothing gives it a color. */
+  tone: Tone | 'drawn'
+  /** `broken`: down. `guess`: worked out from MAC tables only. `drawn`: no
+   * cable. */
+  dash: 'broken' | 'guess' | 'drawn' | null
   /** The words on the line, the longest first. */
   words: string[]
 }
@@ -252,8 +312,28 @@ function speeds(links: MapLink[]): string {
 const percent = (n: number) => `${n > 0 && n < 1 ? '<1' : Math.round(n)}%`
 const perSecond = (n: number) => `${n >= 10 ? Math.round(n) : n >= 0.1 ? n.toFixed(1) : '<0.1'}/s`
 
+const FOLLOWS: Record<NonNullable<MapLink['service']>['state'], LineLook['tone']> = { ok: 'ok', warning: 'warn', critical: 'crit', unknown: 'unkn', pending: 'muted', off: 'muted' }
+
+/** One that is no cable: it says what somebody wrote, in the color of a
+ * service. */
+function drawnLook(links: MapLink[]): LineLook {
+  const words = links.flatMap((l) => l.label ?? []).join(', ')
+  if (links.some((l) => l.state === 'down')) return { tone: 'crit', dash: 'broken', words: [words && `${words} · down`, 'down'].filter(Boolean) }
+  const tones = links.map((l) => (l.service ? FOLLOWS[l.service.state] : 'drawn'))
+  const tone = ORDER.filter((t) => tones.includes(t)).pop() ?? 'drawn'
+  return { tone, dash: 'drawn', words: words ? [words] : [] }
+}
+
 /** How a line looks: what is down first, then what `color` asks for. */
 export function lineLook(links: MapLink[], color: MapView['color'], now: number): LineLook {
+  const cables = links.filter((l) => !l.line)
+  if (cables.length === 0 && links.length > 0) return drawnLook(links)
+  const look = cableLook(cables, color, now)
+  const label = links.flatMap((l) => l.label ?? []).join(', ')
+  return label ? { ...look, words: [[label, look.words[0]].filter(Boolean).join(' · '), ...look.words] } : look
+}
+
+function cableLook(links: MapLink[], color: MapView['color'], now: number): LineLook {
   const down = links.filter((l) => l.state === 'down').length
   if (down > 0) {
     const all = down === links.length
@@ -297,7 +377,7 @@ export function cutName(name: string, room: number, size: number): string {
   return `${name.slice(0, most - 1 - end)}…${name.slice(-end)}`
 }
 
-const ORDER: Array<LineLook['tone']> = ['muted', 'ok', 'warn', 'crit']
+const ORDER: Array<LineLook['tone']> = ['muted', 'drawn', 'ok', 'warn', 'unkn', 'crit']
 
 /** The order to draw lines in. Those of a trunk come together, the worst
  * last, so that the part they share has its color. */
@@ -315,7 +395,7 @@ export const pathOf = (points: Point[]) => points.map((p, i) => `${i === 0 ? 'M'
 
 /** What someone chose: a box or a line, by what is in it, so that it stays
  * chosen when the map is drawn again. */
-export type Chosen = { device: number } | { link: number } | null
+export type Chosen = { device: number } | { link: number } | { note: number } | { zone: number } | { site: number } | null
 
 export const nodeOf = (d: Drawing, device: number) => d.nodes.find((n) => n.devices.includes(device))
 export const lineOf = (d: Drawing, link: number) => d.lines.find((l) => l.links.includes(link))
@@ -361,5 +441,5 @@ export function around(map: NetworkMap, device: number) {
 export function find(map: NetworkMap, words: string): MapDevice[] {
   const w = words.trim().toLowerCase()
   if (!w) return []
-  return map.devices.filter((d) => d.name.toLowerCase().includes(w) || (d.address ?? '').startsWith(w)).sort((a, b) => a.name.localeCompare(b.name, 'en', { numeric: true }))
+  return map.devices.filter((d) => d.name.toLowerCase().includes(w) || d.label?.toLowerCase().includes(w) || (d.address ?? '').startsWith(w)).sort((a, b) => a.name.localeCompare(b.name, 'en', { numeric: true }))
 }

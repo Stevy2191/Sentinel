@@ -3,13 +3,14 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::check::check;
-use crate::drawing::{Caption, Drawing, Frame, Line, Node, Noted, Point, Rect, Sign, Zoned};
+use crate::check::{check, fits};
+use crate::drawing::{Caption, Drawing, Frame, Grid, GridRow, Line, Node, Noted, Point, Rect, Sign, Zoned};
+use crate::hand::{Applied, Put};
 use crate::keep::{Area, LONE, Places, Slot};
 use crate::network::{Network, Tier};
 use crate::place::{Placed, Shape, place};
 use crate::plan::{Ground, Join, Plan, survey};
-use crate::route::{ACROSS, Bridge, Item, Owner, PAIR, Routed, Row, Spot, Trouble, Wire, route};
+use crate::route::{ACROSS, Bridge, Item, Owner, PAIR, Routed, Row, Spot, Trouble, WORDS, Wire, route};
 
 /// Half a column, and the space between two boxes.
 const HALF: i32 = 88;
@@ -61,6 +62,31 @@ pub fn layout(network: &Network, old: Option<&Places>, options: Options, now: i6
         .filter(good)
         .or_else(|| tidy(network, old, options).filter(good))
         .unwrap_or_else(|| (plain(network), old.cloned().unwrap_or_default()))
+}
+
+/// The same, with everything that people put somewhere by hand.
+pub fn layout_by_hand(
+    network: &Network,
+    old: Option<&Places>,
+    puts: &[Put],
+    options: Options,
+    now: i64,
+) -> (Laid, Applied) {
+    let mut old = old.cloned();
+    let mut applied = Applied::default();
+    if let Some(places) = &mut old {
+        applied = places.apply(puts);
+    }
+    let mut laid = layout(network, old.as_ref(), options, now);
+    // What was not on the map before has a place only now.
+    let mut places = laid.1.clone();
+    let late = places.apply(puts);
+    if late.changed && !laid.0.plain {
+        laid = layout(network, Some(&places), options, now);
+    }
+    applied.changed |= late.changed;
+    applied.refused = late.refused;
+    (laid, applied)
 }
 
 /// Lays everything out again, except for what somebody pinned, the notes and
@@ -118,6 +144,8 @@ struct Boxes {
     notes: Vec<(i64, usize, i32, i32)>,
     /// Number, first and last row, half column, half columns.
     zones: Vec<(i64, usize, usize, i32, i32)>,
+    /// How many rows there are for devices with links.
+    own: usize,
 }
 
 impl Boxes {
@@ -127,6 +155,7 @@ impl Boxes {
         let row = |r: i32| usize::try_from(if r >= LONE { own + r - LONE } else { r }).unwrap_or(0);
         let lone = area.rows.range(LONE..).next().map(|r| row(*r));
         Self {
+            own: row(own),
             slots: slots.map(|(c, s)| (c, row(s.row), s.column)).collect(),
             units: area.units,
             rows: area.rows.iter().map(|r| row(*r)).collect(),
@@ -375,7 +404,8 @@ impl Page {
             .lines(plan);
         }
         let ways = route(&stack.rows, &stack.spots, &wires, &bridges)?;
-        let drawing = stack.drawing(plan, &wires, &bridges, &kinds, &ways, left + widest + APART);
+        let mut drawing = stack.drawing(plan, &wires, &bridges, &kinds, &ways, left + widest + APART);
+        name_lines(plan, &mut drawing);
         let heights = stack
             .keys
             .iter()
@@ -388,6 +418,45 @@ impl Page {
             across,
             trunks,
         })
+    }
+}
+
+/// Room for the names of lines that have none above their box: anywhere on
+/// the line where nothing else is, on its longest part first.
+fn name_lines(plan: &Plan, d: &mut Drawing) {
+    let named: BTreeSet<i64> = plan
+        .joins
+        .iter()
+        .filter(|j| j.named)
+        .flat_map(|j| j.links.iter().copied())
+        .collect();
+    for i in 0..d.lines.len() {
+        let line = &d.lines[i];
+        if line.label.is_some() || !line.links.iter().any(|l| named.contains(l)) {
+            continue;
+        }
+        let mut parts: Vec<(Point, Point)> = line
+            .path
+            .iter()
+            .copied()
+            .zip(line.path.iter().skip(1).copied())
+            .collect();
+        let long = |(p, q): &(Point, Point)| (p.x - q.x).abs() + (p.y - q.y).abs();
+        parts.sort_by_key(|p| -long(p));
+        let spot = parts.iter().find_map(|part| {
+            let (p, q) = *part;
+            let far = long(part) / 2;
+            // From the middle outward.
+            let steps = (0..=far / STEP).flat_map(|n| [n * STEP, -n * STEP]);
+            steps
+                .map(|s| {
+                    let (dx, dy) = if p.y == q.y { (s, 0) } else { (0, s) };
+                    let (x, y) = (i32::midpoint(p.x, q.x) + dx, i32::midpoint(p.y, q.y) + dy);
+                    Rect::new(x - WORDS.0 / 2, y - WORDS.1 / 2, WORDS.0, WORDS.1)
+                })
+                .find(|r| r.x >= 0 && r.right() <= d.width && fits(d, i, r))
+        });
+        d.lines[i].label = spot;
     }
 }
 
@@ -455,6 +524,16 @@ struct Finished {
     trunks: BTreeSet<(i64, u8, bool)>,
 }
 
+/// The slots of a block.
+struct Slots {
+    block: usize,
+    /// Its first half column, and how many there are.
+    x: i32,
+    units: i32,
+    /// The number of each row, and the row of the page.
+    rows: Vec<(usize, usize)>,
+}
+
 /// The rows of the page from the top down, and where everything is in them.
 #[derive(Default)]
 struct Stack {
@@ -467,6 +546,7 @@ struct Stack {
     notes: Vec<(i64, i32, i32, usize)>,
     /// Number, from, to, the row of its name and its last row.
     zones: Vec<(i64, i32, i32, usize, usize)>,
+    grids: Vec<Slots>,
     /// The band that is being built, and what each row is called.
     number: usize,
     keys: Vec<(usize, i32)>,
@@ -576,6 +656,14 @@ impl Stack {
         for s in stands {
             let owner = owner(s);
             let at = |r: &usize| used.get(r).copied().unwrap_or(0);
+            let own = &page.placed[s.block];
+            let rows = own.rows.range(..own.own).map(|r| (*r, at(r))).collect();
+            self.grids.push(Slots {
+                block: s.block,
+                x: x + s.x,
+                units: own.units,
+                rows,
+            });
             for (id, r, u, units) in &page.placed[s.block].notes {
                 let from = x + s.x + u * HALF;
                 let to = from + units * HALF - BETWEEN;
@@ -702,6 +790,19 @@ impl Stack {
                 title: Rect::new(from + 12, top(*first) + 10, TITLE.0, TITLE.1),
             });
         }
+        d.half = (HALF, BETWEEN);
+        for g in &self.grids {
+            let row = |(r, at): &(usize, usize)| GridRow {
+                row: i32::try_from(*r).unwrap_or(0),
+                y: top(*at),
+            };
+            d.grids.push(Grid {
+                ground: plan.blocks[g.block].ground,
+                x: g.x,
+                units: g.units,
+                rows: g.rows.iter().map(row).collect(),
+            });
+        }
         for (id, from, to, row) in &self.notes {
             d.notes.push(Noted {
                 id: *id,
@@ -752,6 +853,9 @@ impl Stack {
         d
     }
 }
+
+/// How finely a place for a name is looked for.
+const STEP: i32 = 8;
 
 /// Which cables a wire stands for.
 struct Drawn {
@@ -869,7 +973,7 @@ fn connect(plan: &Plan, stack: &Stack, before: &BTreeSet<(i64, u8, bool)>) -> Co
             trunks.insert(name);
         }
         for (n, c) in of {
-            let words = plan.cells[*c].tier != Tier::Access || *way == 2;
+            let words = plan.cells[*c].tier != Tier::Access || *way == 2 || plan.joins[*n].named;
             wires.push(Wire {
                 up: *up,
                 down: *c,
@@ -888,7 +992,7 @@ fn connect(plan: &Plan, stack: &Stack, before: &BTreeSet<(i64, u8, bool)>) -> Co
             down,
             apex,
             net,
-            words: false,
+            words: plan.joins[n].named,
         });
         drawn.push(Drawn {
             join: n,

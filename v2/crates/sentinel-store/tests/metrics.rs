@@ -195,6 +195,8 @@ const NO_RETENTION: &[(&str, &str)] = &[
     ("device_offers", "purged 30 days after the device lost it"),
     ("device_values", "purged after a week without a new reading"),
     ("maps", "one row per folder and way of looking at it"),
+    ("map_changes", "as big as what people change by hand"),
+    ("map_revisions", "one row per folder"),
     ("host_inventory", "one row per part of a device"),
     (
         "host_inventory_changes",

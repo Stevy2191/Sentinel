@@ -7,7 +7,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use sentinel_map::bench::{Dice, numbered, random};
 use sentinel_map::keep::{LONE, Slot, Zone};
 use sentinel_map::network::{Device, Kind, Link, Network};
-use sentinel_map::{Drawing, Ground, Options, Places, check, draw, layout, tidy};
+use sentinel_map::{Drawing, Ground, Options, Places, Put, check, draw, layout, layout_by_hand, tidy};
 
 const DAY: i64 = 24 * 3600;
 
@@ -25,6 +25,7 @@ fn link(id: i64, a: i64, b: i64) -> Link {
         b,
         standby: false,
         pair: false,
+        named: id % 7 == 0,
     }
 }
 
@@ -295,4 +296,144 @@ fn a_map_that_was_empty_is_laid_out_when_links_come() {
     let (e, _) = layout(&net, None, Options::default(), 60);
     assert_eq!(check(&net, &d), []);
     assert_eq!((d.width, d.height), (e.width, e.height));
+}
+
+/// What people did, one after another, and took back again.
+#[test]
+fn what_is_done_by_hand_is_kept_and_can_be_taken_back() {
+    for seed in 0..runs(80) {
+        let net = random(seed, 1 + (seed % 3) as usize, 40);
+        let options = Options { fold: 5 };
+        let (_, first) = layout(&net, None, options, 0);
+        let mut dice = Dice::new(seed + 99);
+        let mut puts: Vec<Put> = Vec::new();
+        let mut places = first.clone();
+        for step in 0..8 {
+            let slot = Slot {
+                row: dice.below(8) as i32,
+                column: dice.below(20) as i32,
+            };
+            let ground = places.areas[dice.below(places.areas.len())].ground;
+            match dice.below(5) {
+                0..=2 => {
+                    let device = net.devices[dice.below(net.devices.len())].id;
+                    puts.retain(|p| !matches!(p, Put::Pin { device: d, .. } if *d == device));
+                    puts.push(Put::Pin { device, to: slot });
+                }
+                3 => puts.push(Put::Note {
+                    id: step,
+                    ground,
+                    to: slot,
+                    units: 3,
+                }),
+                _ if !puts.is_empty() => {
+                    puts.remove(dice.below(puts.len()));
+                }
+                _ => {}
+            }
+            let ((d, after), done) = layout_by_hand(&net, Some(&places), &puts, options, 0);
+            assert_eq!(check(&net, &d), [], "{seed}: {puts:?}");
+            assert!(!d.plain && done.refused.is_empty(), "{seed}: {:?}", done.refused);
+            assert_eq!(after.by_hand.len(), puts.len(), "{seed}");
+            assert_eq!(d.grids.len(), after.areas.len());
+            let ((e, again), done) = layout_by_hand(&net, Some(&after), &puts, options, 0);
+            assert!(
+                (e, again) == (d, after.clone()) && !done.changed,
+                "{seed}: not the same again"
+            );
+            places = after;
+        }
+        // All of it taken back: nothing is pinned, and boxes that were not
+        // folded are where they were, or beside that.
+        let ((_, back), _) = layout_by_hand(&net, Some(&places), &[], options, 0);
+        assert!(
+            back.areas
+                .iter()
+                .all(|a| a.notes.is_empty() && a.places.iter().all(|p| !p.pinned))
+        );
+    }
+}
+
+#[test]
+fn one_box_moved_and_taken_back_is_where_it_was() {
+    for seed in 0..runs(60) {
+        let net = random(seed, 1, 30);
+        let options = Options::default();
+        let (_, first) = layout(&net, None, options, 0);
+        let all = slots(&first);
+        let (device, home) = all.iter().nth(seed as usize % all.len()).unwrap();
+        let put = Put::Pin {
+            device: *device,
+            to: Slot { row: 3, column: 9 },
+        };
+        let ((_, moved), _) = layout_by_hand(&net, Some(&first), &[put], options, 0);
+        let ((_, back), _) = layout_by_hand(&net, Some(&moved), &[], options, 0);
+        assert_eq!(slots(&back)[device], *home, "{seed}");
+    }
+}
+
+/// The middle of a box, in the slots that the browser is told.
+#[test]
+fn the_grid_says_where_boxes_are() {
+    let net = random(5, 3, 40);
+    let (d, places) = layout(&net, None, Options::default(), 0);
+    for (id, (ground, slot)) in slots(&places) {
+        if slot.row >= LONE {
+            continue;
+        }
+        let g = d.grids.iter().find(|g| g.ground == ground).unwrap();
+        let y = g.rows.iter().find(|r| r.row == slot.row).unwrap().y;
+        let n = d.nodes.iter().find(|n| n.devices == [id]).unwrap();
+        assert_eq!(n.rect.x, g.x + slot.column * d.half.0);
+        assert!((y..y + 44).contains(&n.rect.y));
+    }
+}
+
+/// Two boxes that are put on each other's place change places, and go back.
+#[test]
+fn two_boxes_change_places() {
+    let mut same = 0;
+    for seed in 0..runs(60) {
+        let net = random(seed, 2, 14);
+        let options = Options::default();
+        let (_, first) = layout(&net, None, options, 0);
+        let home = slots(&first);
+        // Of the same width, so that each fits where the other was.
+        let mut all = first.areas.iter().map(|a| {
+            let boxes = a.places.iter();
+            boxes.filter(|p| p.devices.len() == 1 && p.units == 2 && p.slot.row < LONE)
+        });
+        let two = all.find_map(|mut p| Some((p.next()?.devices[0], p.next_back()?.devices[0])));
+        let Some((a, b)) = two else { continue };
+        let puts = [(a, b), (b, a)].map(|(device, to)| Put::Pin {
+            device,
+            to: home[&to].1,
+        });
+        let ((d, after), done) = layout_by_hand(&net, Some(&first), &puts, options, 0);
+        assert!(done.refused.is_empty(), "{seed}");
+        assert_eq!(check(&net, &d), [], "{seed}");
+        let now = slots(&after);
+        // And no row more than before.
+        let count = |p: &Places| p.areas.iter().map(|a| a.rows.len()).collect::<Vec<_>>();
+        assert_eq!(count(&after), count(&first), "{seed}");
+        let rows = |x: (Ground, Slot), y: (Ground, Slot)| (x.1.row, y.1.row);
+        assert_eq!(rows(now[&a], now[&b]), rows(home[&b], home[&a]), "{seed}");
+        // A box that got wider for its lines moves what is beside it.
+        let wide = |p: &Places| {
+            p.areas
+                .iter()
+                .flat_map(|a| &a.places)
+                .map(|p| p.units)
+                .sum::<i32>()
+        };
+        if wide(&after) != wide(&first) {
+            continue;
+        }
+        same += 1;
+        assert_eq!((now[&a], now[&b]), (home[&b], home[&a]), "{seed}");
+        let ((_, back), _) = layout_by_hand(&net, Some(&after), &[], options, 0);
+        let back = slots(&back);
+        assert_eq!((back[&a], back[&b]), (home[&a], home[&b]), "{seed}");
+    }
+    assert!(same > 10, "{same}");
 }

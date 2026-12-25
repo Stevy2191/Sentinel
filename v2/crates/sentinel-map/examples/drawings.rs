@@ -120,6 +120,7 @@ fn later(net: &mut Network, options: Options) -> Option<Places> {
             b: id,
             standby: false,
             pair: false,
+            named: false,
         });
         places = draw(net, Some(&places), options, 60)?.1;
     }
