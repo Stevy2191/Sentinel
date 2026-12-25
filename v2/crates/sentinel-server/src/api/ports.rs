@@ -10,7 +10,7 @@ use axum::{Json, Router};
 use sentinel_store::audit::{self, Change, ChangeAction};
 use sentinel_store::interfaces::{self, Interface};
 use sentinel_store::neighbors::{self, Neighbor};
-use sentinel_store::{device_values, status};
+use sentinel_store::{device_values, services, status};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sqlx::PgConnection;
@@ -20,7 +20,9 @@ use super::auth::Caller;
 use super::status::{GraphParams, GraphView, HostRef, hours, lines};
 use super::{ApiError, ApiJson, AppState};
 use crate::access::Permission;
+use crate::devices;
 use crate::devices::neighbors::short;
+use crate::folders::resolve::PORT_ROLES;
 
 /// Routes of one host.
 pub fn host_routes() -> Router<AppState> {
@@ -77,6 +79,10 @@ pub struct Port {
     pub role_set: bool,
     /// The id of the bundle it is part of.
     pub bundle: Option<i64>,
+    /// The speed it has when nothing is wrong (bits per second).
+    pub usual_speed_bps: Option<i64>,
+    /// The id of its check; `null` when it is not watched.
+    pub service_id: Option<i64>,
     /// How much goes through now, by metric: `port.in` and `port.out` in
     /// bits per second, `port.in_used` and `port.out_used` in percent of its
     /// speed, `port.errors` and `port.discards` per second. What is not
@@ -122,6 +128,8 @@ fn port(i: Interface) -> Port {
         role_reason: i.role_reason,
         role_set: i.role_set,
         bundle: i.bundle_id,
+        usual_speed_bps: i.usual_speed_bps,
+        service_id: None,
         values: BTreeMap::new(),
         read_at: None,
     }
@@ -150,6 +158,15 @@ pub async fn ports(
         .enumerate()
         .map(|(n, p)| (p.id.to_string(), n))
         .collect();
+    for s in services::for_host(&mut conn, id)
+        .await
+        .map_err(ApiError::internal)?
+    {
+        let port = devices::port_id(&s.params).filter(|_| s.kind == "snmp");
+        if let Some(n) = port.and_then(|p| place.get(&p.to_string())) {
+            all[*n].service_id = Some(s.id);
+        }
+    }
     for v in device_values::list(&mut conn, id)
         .await
         .map_err(ApiError::internal)?
@@ -245,18 +262,6 @@ pub struct RoleRequest {
     pub role: Option<String>,
 }
 
-/// The roles a port can have.
-const ROLES: [&str; 8] = [
-    "uplink",
-    "network_link",
-    "wan",
-    "server",
-    "access_point",
-    "phone",
-    "access",
-    "unused",
-];
-
 /// Says what a port is for, or leaves it to Sentinel again.
 #[utoipa::path(put, path = "/api/v2/hosts/{id}/ports/{port}/role", tag = "devices",
     params(("id" = i64, Path, description = "Host id"), ("port" = i64, Path, description = "Port id")),
@@ -272,10 +277,10 @@ pub async fn set_role(
     caller
         .require_on_host(&state.store, Permission::InventoryEdit, id)
         .await?;
-    if body.role.as_deref().is_some_and(|r| !ROLES.contains(&r)) {
+    if body.role.as_deref().is_some_and(|r| !PORT_ROLES.contains(&r)) {
         return Err(ApiError::BadRequest(format!(
             "A port is one of: {}.",
-            ROLES.join(", ")
+            PORT_ROLES.join(", ")
         )));
     }
     let mut tx = state.store.pool().begin().await.map_err(ApiError::internal)?;
@@ -294,6 +299,12 @@ pub async fn set_role(
             .map_err(ApiError::internal)?;
     }
     let now = one(&mut tx).await?;
+    let check = services::for_host(&mut tx, id)
+        .await
+        .map_err(ApiError::internal)?
+        .into_iter()
+        .find(|s| s.kind == "snmp" && devices::port_id(&s.params) == Some(number))
+        .map(|s| s.id);
     audit::record_change(
         &mut tx,
         &caller.actor(),
@@ -309,7 +320,9 @@ pub async fn set_role(
     .await
     .map_err(ApiError::internal)?;
     tx.commit().await.map_err(ApiError::internal)?;
-    Ok(Json(port(now)))
+    let mut now = port(now);
+    now.service_id = check;
+    Ok(Json(now))
 }
 
 /// A port, as others point to it.

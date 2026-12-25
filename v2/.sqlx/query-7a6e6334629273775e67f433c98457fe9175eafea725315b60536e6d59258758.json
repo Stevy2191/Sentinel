@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE interfaces\n         SET usual_speed_bps = CASE WHEN usual_speed_bps IS NULL OR speed_bps > usual_speed_bps\n                                      OR slow_since < now() - INTERVAL '7 days'\n                                    THEN speed_bps ELSE usual_speed_bps END,\n             slow_since = CASE WHEN speed_bps < usual_speed_bps\n                                AND (slow_since IS NULL OR slow_since >= now() - INTERVAL '7 days')\n                               THEN coalesce(slow_since, now()) END\n         WHERE host_id = $1 AND kind = 'physical' AND oper_status = 'up' AND speed_bps > 0\n           AND (speed_bps IS DISTINCT FROM usual_speed_bps OR slow_since IS NOT NULL)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "7a6e6334629273775e67f433c98457fe9175eafea725315b60536e6d59258758"
+}

@@ -58,6 +58,12 @@ when the switches lack it.
 dead, only "SNMP answers": poll lag p99 18 ms at worst, server CPU 4 % of a
 core at most, 39 MB of memory. Dead switches do not hold up the others.
 
+With port checks (D5), 2026-12-25, same machine: 500 switches of 50 ports, 50
+dead, each live one hearing the core on two uplinks, so 900 ports got a check by
+themselves. Polls come every minute, all ports every five. Poll lag p99 39 ms at
+worst, server CPU 5 % of a core median and 19 % peak, 292 MB of memory, 22,500 ports
+and 230,000 values kept.
+
 ## Results
 
 Sandbox, 2026-12-23: 4 vCPU container, release build, server and

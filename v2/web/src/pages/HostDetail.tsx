@@ -10,7 +10,7 @@ import { DowntimeForm } from '../downtime/DowntimeForm'
 import { InterfacesTab } from '../devices/InterfacesTab'
 import { SnmpDialog } from '../devices/SnmpDialog'
 import { modelText, versionText } from '../devices/devices'
-import { useDevice, usePorts } from '../devices/ports'
+import { realPorts, useDevice, usePorts } from '../devices/ports'
 import { ErrorState } from '../feedback/ErrorState'
 import { Loading } from '../feedback/Loading'
 import { GraphsTab } from '../graphs/GraphsTab'
@@ -129,7 +129,7 @@ function Detail({ host }: { host: Host }) {
         items={[
           { key: 'overview', label: 'Overview' },
           { key: 'services', label: 'Services', count: list?.length },
-          ...(ports?.length ? [{ key: 'interfaces' as const, label: 'Interfaces', count: ports.filter((p) => !p.gone).length }] : []),
+          ...(ports?.length ? [{ key: 'interfaces' as const, label: 'Interfaces', count: (realPorts(ports).length ? realPorts(ports) : ports).filter((p) => !p.gone).length }] : []),
           { key: 'graphs', label: 'Graphs' },
           { key: 'triggers', label: 'Triggers' },
           { key: 'history', label: 'History' },

@@ -413,6 +413,8 @@ pub struct ServiceCheck {
     pub params: Value,
     /// Sealed secrets (opened by the probe).
     pub secrets: Value,
+    /// What the port it watches is for.
+    pub port_role: Option<String>,
     /// The host's address or DNS name, per its `check_target`.
     pub target: Option<String>,
 }
@@ -478,8 +480,10 @@ pub async fn schedule(conn: &mut PgConnection) -> Result<(Vec<HostCheck>, Vec<Se
     .collect();
     let services = sqlx::query!(
         r#"SELECT s.id, s.host_id, s.name, s.kind, s.params, s.secrets, h.check_target,
-                  h.address AS "address: IpNet", h.dns_name
+                  h.address AS "address: IpNet", h.dns_name, i.role AS "port_role?"
            FROM services s JOIN hosts h ON h.id = s.host_id
+           LEFT JOIN interfaces i ON s.kind = 'snmp' AND s.params ->> 'part' = 'port'
+                AND i.host_id = s.host_id AND i.id::TEXT = s.params ->> 'instance'
            WHERE s.state = 'enabled' AND h.state = 'enabled'
            ORDER BY s.id"#
     )
@@ -493,6 +497,7 @@ pub async fn schedule(conn: &mut PgConnection) -> Result<(Vec<HostCheck>, Vec<Se
         kind: r.kind,
         params: r.params,
         secrets: r.secrets,
+        port_role: r.port_role,
         target: target(&r.check_target, r.address, r.dns_name),
     })
     .collect();

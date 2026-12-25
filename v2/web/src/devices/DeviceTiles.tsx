@@ -4,12 +4,12 @@ import { Tile } from '../system/Tiles'
 import { formatValue } from '../status/graph'
 import { Time } from '../time/Time'
 import { highest } from './values'
-import { isReal, portState, useDeviceValues, usePorts, type DeviceValue, type KnownDevice } from './ports'
+import { portState, realPorts, useDeviceValues, usePorts, type DeviceValue, type KnownDevice } from './ports'
 
 /** A device at a glance: only what it says. */
 export function DeviceTiles({ host, device }: { host: number; device: KnownDevice }) {
   const values = useDeviceValues(host).data
-  const ports = usePorts(host).data?.filter((p) => isReal(p) && !p.gone) ?? []
+  const ports = realPorts(usePorts(host).data ?? []).filter((p) => !p.gone)
   const up = ports.filter((p) => portState(p) === 'up').length
   const worst = (name: string, metric: string, more?: (v: DeviceValue) => ReactNode) => {
     const v = highest(values ?? [], metric)

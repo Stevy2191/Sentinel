@@ -3,7 +3,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { api } from '../api/client'
 import { fieldError } from '../api/field-error'
 import { FormError } from '../feedback/FormError'
-import { SettingField } from '../inventory/SettingDialog'
+import { PortRoles, SettingField } from '../inventory/SettingDialog'
 import { parseSetting, SETTINGS, settingInput, settingText } from '../inventory/settings'
 import { KINDS, SNMP } from '../service/kinds'
 import { useTimeZone } from '../time/useTimeZone'
@@ -21,6 +21,7 @@ export function RuleDialog({ set, rule, onClose }: { set: RuleSet; rule?: Rule; 
   const [name, setName] = useState(rule?.host_name ?? '')
   const [checkName, setCheckName] = useState(rule?.check_name ?? '')
   const [checkTypes, setCheckTypes] = useState(rule?.check_types ?? [])
+  const [portRoles, setPortRoles] = useState(rule?.port_roles ?? [])
   const single = set.settings.length === 1
   const [typed, setTyped] = useState<Record<string, string>>(() =>
     Object.fromEntries(set.settings.map((s) => [s.key, rule ? settingInput(rule.settings[s.key]) : single ? settingInput(s.default) : ''])),
@@ -36,6 +37,7 @@ export function RuleDialog({ set, rule, onClose }: { set: RuleSet; rule?: Rule; 
         host_name: name.trim() || null,
         check_name: checkName.trim() || null,
         check_types: checkTypes,
+        port_roles: portRoles,
         settings: settingsFrom(set, typed, rule?.settings ?? {}),
         enabled,
         expires_at: expires ? fromZoned(expires, zone) : null,
@@ -75,7 +77,7 @@ export function RuleDialog({ set, rule, onClose }: { set: RuleSet; rule?: Rule; 
         <fieldset className="space-y-3">
           <legend className="font-medium">Applies to</legend>
           <p className="text-sm text-muted">
-            {conditions.length === 0 && !name.trim() && !checkName.trim() && checkTypes.length === 0
+            {conditions.length === 0 && !name.trim() && !checkName.trim() && checkTypes.length === 0 && portRoles.length === 0
               ? 'Every host, until you add a condition.'
               : 'Two of the same kind mean either one (folder HQ or Annex). Different kinds must all match.'}
           </p>
@@ -97,6 +99,7 @@ export function RuleDialog({ set, rule, onClose }: { set: RuleSet; rule?: Rule; 
           >
             + Condition
           </Button>
+          {set.key === 'thresholds.port' && <PortRoles label="Only ports for" help="Choose none for all ports." value={portRoles} onChange={setPortRoles} />}
         </fieldset>
 
         <fieldset className="space-y-3">

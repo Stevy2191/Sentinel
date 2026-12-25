@@ -6,7 +6,7 @@ import { Select, Table, TextInput, type Column } from '../ui'
 import { Load } from './Load'
 import { PortDialog } from './PortDialog'
 import { PortState } from './PortState'
-import { errorsOf, isReal, loadOf, portState, usePorts, type Port } from './ports'
+import { errorsOf, loadOf, portState, realPorts, usePorts, type Port } from './ports'
 
 const rate = (v: number | null | undefined) => (v === null || v === undefined ? '—' : bits(v))
 
@@ -38,16 +38,16 @@ export function InterfacesTab({ host }: { host: number }) {
   const [state, setState] = useState('')
   const [kind, setKind] = useState<'real' | 'all'>('real')
   const [open, setOpen] = useState<number | null>(null)
-  const anyReal = ports.data?.some(isReal) ?? true
   const rows = useMemo(() => {
     const typed = q.trim().toLowerCase()
-    return (ports.data ?? []).filter(
+    const all = ports.data ?? []
+    const real = realPorts(all)
+    return (kind === 'all' || real.length === 0 ? all : real).filter(
       (p) =>
-        (kind === 'all' || !anyReal || isReal(p)) &&
         (state ? portState(p) === state : !p.gone) &&
         (!typed || [p.name, p.long_name, p.description].some((t) => t.toLowerCase().includes(typed))),
     )
-  }, [ports.data, q, state, kind, anyReal])
+  }, [ports.data, q, state, kind])
   if (!ports.data && ports.isError) return <ErrorState error={ports.error} what="the interfaces" onRetry={() => void ports.refetch()} />
   const columns = ports.data?.some((p) => p.vlan !== null) ? COLUMNS : COLUMNS.filter((c) => c.key !== 'vlan')
   const shown = ports.data?.find((p) => p.id === open)
@@ -69,7 +69,7 @@ export function InterfacesTab({ host }: { host: number }) {
             { value: 'gone', label: 'Gone' },
           ]}
         />
-        {anyReal && (
+        {realPorts(ports.data ?? []).length > 0 && (
           <Select
             label="Show"
             value={kind}

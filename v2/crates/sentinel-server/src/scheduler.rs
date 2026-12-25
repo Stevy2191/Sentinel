@@ -212,6 +212,8 @@ pub struct DeviceSpec {
     pub credentials: Vec<i64>,
     /// The checks its values answer.
     pub checks: Vec<DeviceCheck>,
+    /// Ports that are for one of these get a check by themselves.
+    pub watch: Vec<String>,
 }
 
 /// A check answered by reading a device.
@@ -223,7 +225,8 @@ pub struct DeviceCheck {
     pub params: Value,
     /// From when on it is a problem, if that is set on the check, its host
     /// or a folder, or by a rule. If not, the device's profile says.
-    pub levels: Option<sentinel_profiles::format::Limits>,
+    /// By metric.
+    pub levels: BTreeMap<String, sentinel_profiles::format::Limits>,
 }
 
 /// What one poll of a device came back with.
@@ -697,6 +700,7 @@ pub fn specs(
             let check = rules::Check {
                 name: &s.name,
                 kind: &s.kind,
+                port_role: s.port_role.as_deref(),
             };
             let levels = devices::levels(eval, s.host_id, check, &s.params);
             device.1.push(DeviceCheck {
@@ -712,6 +716,7 @@ pub fn specs(
             Some(rules::Check {
                 name: &s.name,
                 kind: &s.kind,
+                port_role: None,
             }),
         );
         let mut params = s.params;
@@ -753,6 +758,10 @@ pub fn specs(
                 port: u16::try_from(of(host_id, None, "snmp.port", 161)).unwrap_or(161),
                 credentials: places.usable(eval, host_id),
                 checks,
+                watch: eval
+                    .value(host_id, "ports.watch")
+                    .and_then(|v| serde_json::from_value(v).ok())
+                    .unwrap_or_default(),
             })),
         });
     }

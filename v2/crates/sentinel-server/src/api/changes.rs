@@ -645,6 +645,7 @@ async fn check_settings(
         let check = Some(Check {
             name: &s.name,
             kind: &s.kind,
+            port_role: s.port_role.as_deref(),
         });
         for key in keys.iter().filter(|k| is_for(k, &s.params)) {
             let of = |eval: &Evaluator, check| eval.value_of(s.host_id, check, key).unwrap_or(Value::Null);

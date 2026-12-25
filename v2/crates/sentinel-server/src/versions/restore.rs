@@ -572,6 +572,7 @@ impl Restore<'_> {
             host_name: r.host_name.clone(),
             check_name: r.check_name.clone(),
             check_types: r.check_types.clone(),
+            port_roles: r.port_roles.clone(),
             settings: r
                 .settings
                 .iter()

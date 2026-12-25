@@ -13,6 +13,7 @@ use sentinel_store::{Store, StoreError};
 
 use super::iftable::{self, Port, Quick};
 use super::neighbors;
+use super::port_check::{DISCARDS, ERRORS, Flaps, PortNow, USED};
 use super::ports;
 use super::roles::{self, Around};
 use super::traffic::{COUNTED, Counts, Rates, Read, Track, restarted, utilization};
@@ -50,6 +51,22 @@ struct Known {
     named: bool,
     /// Its role says to read it at every poll.
     matters: bool,
+    /// The bundle it is part of.
+    bundle: Option<i64>,
+    /// The speed it has when nothing is wrong.
+    usual: Option<i64>,
+}
+
+/// What a poll of the ports came back with.
+#[derive(Debug, Default)]
+pub struct Polled {
+    /// Their values.
+    pub readings: Vec<Reading>,
+    /// How those are that a check looks at, by id; `None` when this poll
+    /// cannot say.
+    pub now: HashMap<i64, Option<PortNow>>,
+    /// All ports were read, and what they are for is up to date.
+    pub all: bool,
 }
 
 /// The ports of a device between polls.
@@ -59,6 +76,10 @@ pub struct Ports {
     now: BTreeMap<u32, Known>,
     /// Counters by the id of the port, so that they follow it.
     tracks: HashMap<i64, Track>,
+    /// When they went up and down, by id too.
+    flaps: HashMap<i64, Flaps>,
+    /// The device did not tell of all its ports.
+    partial: bool,
     /// When all were read.
     all: Option<Instant>,
     /// `sysUpTime` at the last poll, and when that was.
@@ -82,7 +103,7 @@ impl Ports {
         device: &mut Device,
         hello: &Hello,
         spec: &Asked,
-    ) -> Result<Vec<Reading>, PortError> {
+    ) -> Result<Polled, PortError> {
         let watched = &spec.watched;
         let started = Instant::now() + self.ahead;
         let again = match (self.uptime, hello.uptime) {
@@ -96,14 +117,23 @@ impl Ports {
             quick = iftable::quick(device, &self.often(watched)).await?;
             full = quick.iter().any(|(n, q)| self.moved(*n, q));
         }
-        let mut out = Vec::new();
+        if again {
+            // It was down all together.
+            self.flaps.clear();
+        }
+        let mut out = Polled {
+            all: full,
+            ..Polled::default()
+        };
         if full {
             let (now, complete) = iftable::ports(device, hello.object_id.as_ref()).await?;
             self.keep(store, host, at, now, complete).await?;
+            self.partial = !complete;
             // What is around the ports is not worth losing their values for.
             if let Err(e) = self.around(store, host, at, device, hello, spec.gateway).await {
                 tracing::debug!(error = %e, host_id = host, "neighbors of a device were not read");
             }
+            self.learn(store, host).await?;
             // Asked again, as their numbers may be others now.
             let often = self.often(watched);
             quick = iftable::quick(device, &often).await?;
@@ -112,7 +142,7 @@ impl Ports {
             for (n, counts) in counters {
                 if let Some(k) = self.now.get(&n).filter(|_| !few.contains(&n)).cloned() {
                     let rates = self.rates(&k, when, hello.uptime, counts);
-                    readings(&k, &rates, false, &mut out);
+                    readings(&k, &rates, false, &mut out.readings);
                 }
             }
             self.all = Some(started);
@@ -121,13 +151,36 @@ impl Ports {
             // Read a moment ago as another one: the next poll knows.
             if self.moved(*n, q) {
                 self.all = None;
+                if let Some(k) = self.now.get(n) {
+                    out.now.insert(k.id, None);
+                }
                 continue;
             }
             self.refresh(store, *n, q).await?;
             if let Some(k) = self.now.get(n).cloned() {
                 let rates = self.rates(&k, q.at, hello.uptime, q.counts);
-                readings(&k, &rates, true, &mut out);
+                readings(&k, &rates, true, &mut out.readings);
+                let changes = self.flaps.entry(k.id).or_default().next(
+                    q.at + self.ahead,
+                    &q.oper_status,
+                    q.last_change,
+                    hello.uptime,
+                );
+                if watched.contains(&k.id) {
+                    out.now.insert(k.id, Some(now(&k, &rates, changes)));
+                }
             }
+        }
+        if self.partial {
+            for id in watched {
+                out.now.entry(*id).or_insert(None);
+            }
+        }
+        let known = out.now.iter_mut().filter_map(|(id, p)| Some((id, p.as_mut()?)));
+        for (id, p) in known.filter(|(_, p)| p.seen.kind == Kind::Bundle) {
+            let members = self.now.values().filter(|k| k.bundle == Some(*id));
+            let up = members.clone().filter(|k| k.seen.oper_status == "up").count();
+            p.members = Some((up, members.count()));
         }
         Ok(out)
     }
@@ -136,7 +189,12 @@ impl Ports {
     fn often(&self, watched: &BTreeSet<i64>) -> Vec<(u32, bool)> {
         self.now
             .iter()
-            .filter(|(_, k)| k.matters || k.seen.kind == Kind::Bundle || watched.contains(&k.id))
+            .filter(|(_, k)| {
+                k.matters
+                    || k.seen.kind == Kind::Bundle
+                    || watched.contains(&k.id)
+                    || k.bundle.is_some_and(|b| watched.contains(&b))
+            })
             .map(|(n, k)| (*n, k.named))
             .collect()
     }
@@ -176,6 +234,8 @@ impl Ports {
                         seen,
                         named,
                         matters,
+                        bundle: None,
+                        usual: None,
                     },
                 ))
             })
@@ -183,6 +243,25 @@ impl Ports {
         if complete {
             let there: BTreeSet<i64> = self.now.values().map(|k| k.id).collect();
             self.tracks.retain(|id, _| there.contains(id));
+            self.flaps.retain(|id, _| there.contains(id));
+        }
+        Ok(())
+    }
+
+    /// What is known of the ports by now besides what the device says.
+    async fn learn(&mut self, store: &Store, host: i64) -> Result<(), StoreError> {
+        let mut conn = store.pool().acquire().await?;
+        interfaces::learn_speeds(&mut conn, host).await?;
+        let all: HashMap<i64, Interface> = interfaces::list(&mut conn, host)
+            .await?
+            .into_iter()
+            .map(|p| (p.id, p))
+            .collect();
+        for k in self.now.values_mut() {
+            if let Some(p) = all.get(&k.id) {
+                k.bundle = p.bundle_id;
+                k.usual = p.usual_speed_bps;
+            }
         }
         Ok(())
     }
@@ -327,6 +406,42 @@ async fn first_down(
     Ok(true)
 }
 
+/// How a port is that a check looks at.
+fn now(k: &Known, rates: &Rates, changes: usize) -> PortNow {
+    let used = |n: usize| rates[n].and_then(|r| utilization(r, k.seen.speed_bps));
+    let used = if k.seen.kind == Kind::Virtual {
+        None
+    } else {
+        most(used(0), used(1))
+    };
+    let values = [
+        (USED, used),
+        (ERRORS, sum(rates[2], rates[3])),
+        (DISCARDS, sum(rates[4], rates[5])),
+    ];
+    PortNow {
+        seen: k.seen.clone(),
+        values: values.into_iter().filter_map(|(m, v)| Some((m, v?))).collect(),
+        changes,
+        usual_bps: k.usual,
+        members: None,
+    }
+}
+
+fn most(a: Option<f64>, b: Option<f64>) -> Option<f64> {
+    match (a, b) {
+        (Some(a), Some(b)) => Some(a.max(b)),
+        (a, b) => a.or(b),
+    }
+}
+
+fn sum(a: Option<f64>, b: Option<f64>) -> Option<f64> {
+    match (a, b) {
+        (None, None) => None,
+        (a, b) => Some(a.unwrap_or_default() + b.unwrap_or_default()),
+    }
+}
+
 /// The values of a port. Kept as graphs are traffic, errors and discards;
 /// for a port that is read often each direction and kind of packet too.
 /// VLANs and tunnels are only graphed when they are read often.
@@ -342,10 +457,6 @@ fn readings(k: &Known, rates: &Rates, often: bool, out: &mut Vec<Reading>) {
     for (n, (metric, unit)) in COUNTED.iter().enumerate() {
         add(metric, unit, rates[n], if n < 2 { graph } else { often });
     }
-    let sum = |a: Option<f64>, b: Option<f64>| match (a, b) {
-        (None, None) => None,
-        (a, b) => Some(a.unwrap_or_default() + b.unwrap_or_default()),
-    };
     add("port.errors", "/s", sum(rates[2], rates[3]), graph);
     add("port.discards", "/s", sum(rates[4], rates[5]), graph);
     if k.seen.kind != Kind::Virtual {
