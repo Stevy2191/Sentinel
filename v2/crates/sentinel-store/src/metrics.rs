@@ -68,6 +68,26 @@ pub async fn series(conn: &mut PgConnection, key: &SeriesKey<'_>) -> Result<i64,
     Ok(id)
 }
 
+/// The id of a series, if there is one.
+pub async fn find(
+    conn: &mut PgConnection,
+    host_id: i64,
+    service: &str,
+    metric: &str,
+    instance: &str,
+) -> Result<Option<i64>, StoreError> {
+    let id = sqlx::query_scalar!(
+        "SELECT id FROM series WHERE host_id = $1 AND service = $2 AND metric = $3 AND instance = $4",
+        host_id,
+        service,
+        metric,
+        instance
+    )
+    .fetch_optional(&mut *conn)
+    .await?;
+    Ok(id)
+}
+
 /// The ids of several series of a service, in the order asked. Those that
 /// are new are made. Much quicker than one at a time for a device with
 /// hundreds.

@@ -54,6 +54,7 @@ checks:                       # by an id that never changes
 | `scale` | Multiplied with the value, such as `0.1` |
 | `label` | A column with the name of each row, with the same index |
 | `label_without` | A pattern that is cut out of each label, for devices that write the state behind the name: "Sensor 1, GREEN" |
+| `label_index` | Instead of `label`, for a table without names: which number of the row's index it is called by, from 1. `2` is the group in `ifIndex.group` |
 | `average` | `true`: all rows together make one check with their average, as for the cores of a processor |
 | `worst` | `true`: all rows together make one check, with the state of the worst and the names of those that are not fine. For long lists, such as 40 sensors with an alarm each |
 | `only` | Rows to keep: `{ oid, is: [...] }` or `{ oid, is_not: [...] }`, compared as text. A single value there goes for the whole table. `{ oid, rows: 2 }`: the whole table, when that column has two rows or more |
@@ -62,9 +63,20 @@ checks:                       # by an id that never changes
 A table with one row and no `label` needs no number: "Load {label}" is then
 "Load".
 
-`built_in` is for what a file cannot describe: `answers`, `restart`, `ports` and
-`sensors` (ENTITY-SENSOR-MIB), or `cisco_sensors` for Cisco's own copy of it, and for
-printers `printer_state`, `printer_supplies` and `brother_supplies`.
+`only` with single values also decides whether a single `value` is there at all.
+
+Beside `snmp`, a check can say:
+
+- `usual: true`: a word or text that should be what it usually is. What a check saw
+  first is written into its settings (`usual`); anything else is a WARNING.
+  `"wan1, wan2"` is fine as long as both are among what is there now.
+- `lost: critical` (or `warning`): a row that is not listed any more is a problem of
+  that check, as for a routing neighbor. Without it, it is something that was taken
+  out ([devices.md](devices.md#offered-and-watched)).
+
+`built_in` is for what a file cannot describe: `answers`, `restart`, `ports`,
+`default_route` and `sensors` (ENTITY-SENSOR-MIB), or `cisco_sensors` for Cisco's own
+copy of it, and for printers `printer_state`, `printer_supplies` and `brother_supplies`.
 
 ## Building on each other
 
@@ -226,6 +238,11 @@ given, with its comments.
   is limited like those that ship: it can only read.
 
 Export is the `source` of `GET /device-profiles/{id}`.
+
+The page is `web/src/pages/DeviceProfiles.tsx` with `web/src/profiles/`. The editor
+shows the preview beside the file, half a second after the last key; new, copy and
+import are the same dialog with another text to start from. A copy is the text of
+the file with another `id` and `name` (`copyOf`), so comments stay.
 
 ## Changing the format
 

@@ -178,7 +178,7 @@ article, loading, empty and error states, and a browser test.
 | B3 | Collectors: a job per device in the scheduler with its own pool and backoff for a dead device; one transaction per device's results instead of one per result; the stale sweep asks the database for quiet checks only; "SNMP answers" check and its automatic dependency; Check now on any SNMP check polls the device | B2 | done |
 | B4 | Storage: `interfaces` with their past numbers, `device_values` (All data), `@device` series, `host_inventory` with history; retention or a reason for each (#26); page queries read a check's graph through the value it points at | B3 | done |
 | B5 | Threshold rules: a levels value for settings, rules that match on check type, check name and port role, Rule explain for one check, device profile defaults filled in; checks judged with `Thresholds` | B4 | done |
-| B6 | Newer threshold kinds: time left ("full in 5 days", on by default for disks and storage) and relative change ("half of what it was", "half of the usual level"), with re-arm | B5 | todo |
+| B6 | Newer threshold kinds: time left ("full in 5 days", on by default for disks and storage) and relative change ("half of what it was", "half of the usual level"), with re-arm | B5 | done |
 | B7 | Load test tool: simulated devices (500 with 25,000 ports), so every later task can be measured early, not only in J1 | B3 | done |
 
 ### C. What a device is and what it offers
@@ -190,7 +190,7 @@ article, loading, empty and error states, and a browser test.
 | C3 | Service discovery: what a device offers now against what is watched; new, gone and changed, every 4 hours; accept, or ignore with a reason; a "services changed" notice; a problem whose sensor is gone closes (#40) | C1 | done |
 | C4 | Shipped profiles for switches, routers and firewalls: generic; Cisco IOS and IOS-XE (Catalyst 2960, 3850, 4500 and 9300 families, stacks and chassis) and NX-OS; Ubiquiti EdgeSwitch (24 and 48 port, 16 XG) and UniFi switches; FortiGate, from small desktop models to rack models, alone and as a pair; FortiSwitch, on its own and managed by a FortiGate (see Collecting); HP and Aruba. Access points (UniFi) get up or down, uptime and traffic; Wi-Fi clients and channels stay Later. Numeric OIDs for Cisco: its MIB files cannot be shipped. One PR per vendor | C1, E1 | done, not yet tried on real devices |
 | C5 | Hardware inventory: chassis, modules, power supplies, fans and SFPs with part and serial numbers; every change kept with its date ("firmware 17.6.4 to 17.9.3 on Nov 2") | C2 | done |
-| C6 | Import and export as files: profiles, folders, rules and actions, in the format phase 2's snapshots use (F2); every import shows a preview with the safety check, which hosts it would match and what it would collect; never contains secrets | C1 | profiles done; folders, rules and actions to do |
+| C6 | Import and export as files: profiles, folders, rules and actions, in the format phase 2's snapshots use (F2); every import shows a preview with the safety check, which hosts it would match and what it would collect; never contains secrets | C1 | done |
 
 ### D. Ports
 
@@ -219,16 +219,16 @@ article, loading, empty and error states, and a browser test.
 | --- | --- | --- | --- |
 | F1 | Internet providers and circuits on a site (name, speed, account, the port it is on, primary or backup). A phase 1 row that was not built; F2 needs it | D4 | done |
 | F2 | Redundancy groups and "Site unreachable": one link down is a warning, all of a site's links down is one problem for the site (choice 5) | F1 | done |
-| F3 | Running on backup: default route and next hop, BGP and OSPF neighbors, HSRP and VRRP, bundle members, firewall pair role and sync. Traffic on a backup path opens "Running on backup path: redundancy lost" and clears when it is back. Two PRs: routes and neighbors, then pairs. Traceroute paths follow in phase 4 | F2 | todo |
+| F3 | Running on backup: default route and next hop, BGP and OSPF neighbors, HSRP and VRRP, bundle members, firewall pair role and sync. Traffic on a backup path opens "Running on backup path: redundancy lost" and clears when it is back. Two PRs: routes and neighbors, then pairs. Traceroute paths follow in phase 4 | F2 | done |
 
 ### G. Your own SNMP checks
 
 | ID | Task | Needs | Status |
 | --- | --- | --- | --- |
-| G1 | MIB library: add files or a zip, with size and count limits, needed files named when missing, and bad lines pointed at; parsed off the main threads with a time limit; shipped IETF files | B2 | todo |
-| G2 | Custom SNMP checks: pick a model or device, walk it, list what answers with recommended values first, choose what to watch, "Try on one device first", save into a custom profile. A MIB's traps are listed; choosing what they do waits for phase 7 | G1, C1 | todo |
-| G3 | A single value as a check: OID, text or number, limits, from the host's page. The Nagios import then brings `check_snmp` checks over, which it lists as "Later" today (`nagios/checks.rs`) | B5 | todo |
-| G4 | SNMP get and walk as a tool, only on hosts in Sentinel, decoded with the MIB library, with limits and the audit log | G1 | todo |
+| G1 | MIB library: add files or a zip, with size and count limits, needed files named when missing, and bad lines pointed at; parsed off the main threads with a time limit; shipped IETF files | B2 | done |
+| G2 | Custom SNMP checks: pick a model or device, walk it, list what answers with recommended values first, choose what to watch, "Try on one device first", save into a custom profile. A MIB's traps are listed; choosing what they do waits for phase 7 | G1, C1 | done |
+| G3 | A single value as a check: OID, text or number, limits, from the host's page. The Nagios import then brings `check_snmp` checks over, which it lists as "Later" today (`nagios/checks.rs`) | B5 | done |
+| G4 | SNMP get and walk as a tool, only on hosts in Sentinel, decoded with the MIB library, with limits and the audit log | G1 | done |
 | G5 | Values from a web API (Should): a number from JSON or by pattern on a website check, with limits and a graph | B5 | todo |
 
 ### H. Pages
@@ -243,7 +243,7 @@ article, loading, empty and error states, and a browser test.
 | H6 | All data tab with Monitor and Graph per value, and service changes to accept or ignore | Host: All data | C3 | done |
 | H7 | Inventory and Neighbors tabs, inventory changes in the host's history | [Neighbors](../mockups/phase-3/neighbors.png), [Inventory](../mockups/phase-3/inventory.png) | C5, D3 | done (changes are on the Inventory tab, not in History) |
 | H8 | Graphs: the Graphs tab with a default layout from the profile; zoom by dragging, compare with the period before, problems and downtime as bands, export PNG and CSV; graph builder for any values across hosts, saved | Graph builder to be drawn | D1 | done (the layout comes from what is measured, not from the profile) |
-| H9 | Device profiles (advanced): list, test on a host, clone, edit (Should), import with preview, export | Device profiles | C6 | todo |
+| H9 | Device profiles (advanced): list, test on a host, clone, edit (Should), import with preview, export | Device profiles | C6 | done |
 | H10 | Custom SNMP checks, and the full tree under Advanced with the SNMP tool | Custom SNMP checks, Browse tree | G2, G4 | todo |
 | H11 | Sites: circuits, redundancy groups and "on backup" on the site; problem detail for a failover | Site detail, Firewall failover | F3 | todo |
 | H12 | On-call page, with rotations off: groups, day and night, claim and escalate, who's on what, "Who watches Sentinel?" (phase 2 built the outside heartbeat; the rest of the engine is I5) | On-call | I5 | done |
@@ -524,3 +524,30 @@ Work follows the suggested answer unless the owner says otherwise.
   `DELETE /redundancy/{id}`. The problem is on the group's check (service kind
   `group`); its page can show the group. F3 adds what a device says about its own
   redundancy.
+- **F3 (2026-12-25):** in one PR, as routes and pairs share all of their code;
+  migration 0078 ([redundancy.md](../dev/redundancy.md#what-a-device-says-itself)). For
+  H11: a check that is not as usual has `usual` in its `params`; a button "This is how it
+  should be" saves the check without it. Written from the MIB files, not tried on a real
+  router or pair.
+- **G1 (2026-12-25):** migration 0120, `/api/v2/mibs` ([mibs.md](../dev/mibs.md)). For
+  H10: an upload answers per file, with `missing` (name these: the person has to find
+  them) and `problems` by line. J3: the fuzz tests can start from
+  `files_made_to_break_the_reader`.
+- **G4 (2026-12-25):** `POST /hosts/{id}/tools/snmp`; `reach` and `show` there are for G2 too.
+  No migration.
+- **G2 (2026-12-25):** `/api/v2/snmp-checks` makes a device profile file out of what
+  someone chose ([mibs.md](../dev/mibs.md#checks-out-of-a-mib)); no migration. For H10: a
+  model has no list of its own yet; pick a host, then show
+  `/device-profiles/preview` ("8 devices get this") before saving. Traps of a MIB are in
+  `/mibs/modules/{name}`.
+- **C6, second part (2026-12-25):** export and import of folders, rules, actions and
+  what they refer to, with buttons under Admin > Earlier versions
+  ([config-versions.md](../dev/config-versions.md#files)); no migration. Settings that
+  refer to things by id need a line in `names.rs`, or a file cannot carry them.
+- **G3 (2026-12-25):** `devices/single.rs`; `part: "value"`
+  ([devices.md](../dev/devices.md#single-values)). On the web it is `SNMP_VALUE` in
+  `service/kinds.ts`, offered only when adding a service to a host. Only `check_snmp`
+  comes over from Nagios; no migration.
+- **B6 (2026-12-25):** [rules.md](../dev/rules.md#levels-levels), `devices/trend.rs`; no
+  migration. For the agent's disks (phase 5) the same `Past` works on any series:
+  `Graph` says which. A single value (G3) has fixed limits only.

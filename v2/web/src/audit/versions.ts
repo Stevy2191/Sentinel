@@ -28,6 +28,24 @@ export interface RestorePlan {
   based_on: string
 }
 
+/** What importing a file does. */
+export interface ImportPlan extends RestorePlan {
+  /** The new rules, and how many hosts each matches. */
+  rules: Array<{ name: string; hosts: number }>
+}
+
+/** What a file can have (`Section` in versions/share.rs). */
+export const SECTIONS = [
+  { key: 'folders', label: 'Folders and sites' },
+  { key: 'rules', label: 'Thresholds and settings' },
+  { key: 'actions', label: 'Alert actions' },
+  { key: 'alert_texts', label: 'Alert messages' },
+  { key: 'host_groups', label: 'Host groups' },
+  { key: 'tag_groups', label: 'Tags' },
+  { key: 'time_periods', label: 'Time periods' },
+] as const
+export type Section = (typeof SECTIONS)[number]['key']
+
 const PARTS: Record<Part, string> = {
   time_period: 'Time period',
   tag_group: 'Tag group',

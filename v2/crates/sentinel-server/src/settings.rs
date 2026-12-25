@@ -136,6 +136,9 @@ fn backup_weekly() -> Value {
 fn backup_monthly() -> Value {
     json!(12)
 }
+fn backup_copies() -> Value {
+    json!("none")
+}
 fn delivery_log_days() -> Value {
     json!(90)
 }
@@ -338,6 +341,13 @@ pub static REGISTRY: &[SettingDef] = &[
         secret: false,
     },
     SettingDef {
+        key: "backup.trial",
+        env: Some("SENTINEL_BACKUP_TRIAL"),
+        kind: Kind::Bool,
+        default: yes,
+        secret: false,
+    },
+    SettingDef {
         key: "backup.time",
         env: Some("SENTINEL_BACKUP_TIME"),
         kind: Kind::Time,
@@ -371,6 +381,76 @@ pub static REGISTRY: &[SettingDef] = &[
         kind: Kind::Int { min: 0, max: 120 },
         default: backup_monthly,
         secret: false,
+    },
+    SettingDef {
+        key: "backup.copies",
+        env: None,
+        kind: Kind::Choice(&["none", "share", "s3"]),
+        default: backup_copies,
+        secret: false,
+    },
+    SettingDef {
+        key: "backup.share_path",
+        env: None,
+        kind: Kind::Text(1024),
+        default: null,
+        secret: false,
+    },
+    SettingDef {
+        key: "backup.share_user",
+        env: None,
+        kind: Kind::Text(256),
+        default: null,
+        secret: false,
+    },
+    SettingDef {
+        key: "backup.share_password",
+        env: None,
+        kind: Kind::Text(1024),
+        default: null,
+        secret: true,
+    },
+    SettingDef {
+        key: "backup.s3_url",
+        env: None,
+        kind: Kind::Url,
+        default: null,
+        secret: false,
+    },
+    SettingDef {
+        key: "backup.s3_region",
+        env: None,
+        kind: Kind::Text(64),
+        default: null,
+        secret: false,
+    },
+    SettingDef {
+        key: "backup.s3_bucket",
+        env: None,
+        kind: Kind::Text(63),
+        default: null,
+        secret: false,
+    },
+    SettingDef {
+        key: "backup.s3_folder",
+        env: None,
+        kind: Kind::Text(512),
+        default: null,
+        secret: false,
+    },
+    SettingDef {
+        key: "backup.s3_key_id",
+        env: None,
+        kind: Kind::Text(256),
+        default: null,
+        secret: false,
+    },
+    SettingDef {
+        key: "backup.s3_secret",
+        env: None,
+        kind: Kind::Text(1024),
+        default: null,
+        secret: true,
     },
     SettingDef {
         key: "hosts.retired_after_days",
@@ -447,6 +527,11 @@ pub static REGISTRY: &[SettingDef] = &[
 /// Internal setting: fingerprint of the key that sealed this database's
 /// secrets. Not in the registry (no env, never edited).
 pub const KEY_ID_SETTING: &str = "secrets.key_id";
+
+/// The fingerprint of the key backups are encrypted with. Like
+/// [`KEY_ID_SETTING`] it is not a setting that people see. After a restore
+/// it says which of the keys on this server is the right one.
+pub const BACKUP_KEY_ID_SETTING: &str = "backup.key_id";
 
 impl SettingDef {
     /// Finds a setting by key.
@@ -545,16 +630,35 @@ impl SettingDef {
     /// Only an Administrator may change it, even though others may hold
     /// *Manage settings*: password reset links are built from the address
     /// and sent through the mail server, so whoever sets those could
-    /// collect the links; and Microsoft decides who gets in as whom.
+    /// collect the links; Microsoft decides who gets in as whom; and
+    /// backups are for administrators altogether.
     pub fn admin_only(&self) -> bool {
         self.key == "general.external_url"
             || self.key.starts_with("smtp.")
             || self.key.starts_with("microsoft.")
+            || self.key.starts_with("backup.")
     }
 
     fn context(&self) -> String {
         format!("setting:{}", self.key)
     }
+}
+
+/// The part of an address that says who gets the password.
+fn server_of(key: &str, value: &Value) -> Value {
+    match (key, value.as_str()) {
+        ("backup.share_path", Some(path)) => {
+            let server = path.split(['/', '\\']).find(|p| !p.trim().is_empty());
+            json!(server.unwrap_or_default().trim().to_lowercase())
+        }
+        _ => value.clone(),
+    }
+}
+
+fn place_error(key: &str, value: &Value) -> Option<String> {
+    let path = value.as_str().filter(|_| key == "backup.share_path")?;
+    sentinel_offsite::Smb::new(path, "anybody", "").err()?;
+    Some(r"Write it like \\server\share\folder.".to_owned())
 }
 
 /// Errors from the settings service.
@@ -798,27 +902,13 @@ impl Settings {
                 (Ok(v), _) if def.key == "smtp.from" && !crate::mail::is_address(&v) => {
                     wrong.push((def.key, "This is not an email address.".to_owned()));
                 }
-                (Ok(v), _) => ready.push((*def, v)),
+                (Ok(v), _) => match place_error(def.key, &v) {
+                    Some(why) => wrong.push((def.key, why)),
+                    None => ready.push((*def, v)),
+                },
             }
         }
-        // A saved password goes only to the server it was typed for.
-        let given = |key: &str| changes.iter().any(|(d, _)| d.key == key);
-        if let Some(password) = SettingDef::find("smtp.password")
-            && !given(password.key)
-            && self.is_secret_set(password).await?
-        {
-            for (def, value) in &ready {
-                let new_server = def.key == "smtp.host" && !value.is_null();
-                let in_the_clear = def.key == "smtp.security" && *value == json!("none");
-                if (new_server || in_the_clear) && self.get(def).await? != *value {
-                    wrong.push((
-                        password.key,
-                        "Type the password again for the new mail server settings.".to_owned(),
-                    ));
-                    break;
-                }
-            }
-        }
+        wrong.extend(self.retype(&ready).await?);
         if !wrong.is_empty() {
             return Err(SettingsError::Several(wrong));
         }
@@ -830,6 +920,49 @@ impl Settings {
         }
         tx.commit().await.map_err(StoreError::from)?;
         Ok(())
+    }
+
+    /// A saved password goes only to the server it was typed for: which ones
+    /// have to be typed again with these changes, and why.
+    pub async fn retype(
+        &self,
+        changes: &[(&'static SettingDef, Value)],
+    ) -> Result<Vec<(&'static str, String)>, SettingsError> {
+        let mut out = Vec::new();
+        for (secret, places, why) in [
+            (
+                "smtp.password",
+                &["smtp.host", "smtp.security"][..],
+                "Type the password again for the new mail server settings.",
+            ),
+            (
+                "backup.share_password",
+                &["backup.share_path"],
+                "Type the password again for the new server.",
+            ),
+            (
+                "backup.s3_secret",
+                &["backup.s3_url"],
+                "Type the secret key again for the new address.",
+            ),
+        ] {
+            let secret = SettingDef::find(secret).ok_or(SettingsError::Misuse(secret))?;
+            if changes.iter().any(|(d, _)| d.key == secret.key) || !self.is_secret_set(secret).await? {
+                continue;
+            }
+            for (def, value) in changes.iter().filter(|(d, _)| places.contains(&d.key)) {
+                let harmless = if def.key == "smtp.security" {
+                    *value != json!("none")
+                } else {
+                    value.is_null()
+                };
+                if !harmless && server_of(def.key, &self.get(def).await?) != server_of(def.key, value) {
+                    out.push((secret.key, why.to_owned()));
+                    break;
+                }
+            }
+        }
+        Ok(out)
     }
 
     /// Removes a setting's stored value, so its default applies again.
@@ -923,6 +1056,7 @@ mod tests {
                 assert!(env.starts_with("SENTINEL_"), "{env}");
             }
             assert_ne!(d.key, KEY_ID_SETTING);
+            assert_ne!(d.key, BACKUP_KEY_ID_SETTING);
         }
     }
 

@@ -1,0 +1,116 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT i.id, i.name, i.description, i.speed_bps, i.oper_status, i.bundle_id,\n                  max(v.value) FILTER (WHERE v.metric = 'port.in') AS coming,\n                  max(v.value) FILTER (WHERE v.metric = 'port.out') AS going,\n                  max(v.value) FILTER (WHERE v.metric = 'port.errors') AS errors,\n                  extract(epoch FROM max(v.at) FILTER (WHERE v.metric IN ('port.in', 'port.out')))::BIGINT AS read_at\n           FROM interfaces i\n           LEFT JOIN device_values v ON v.host_id = i.host_id AND v.instance = i.id::TEXT\n                                    AND v.metric IN ('port.in', 'port.out', 'port.errors')\n           WHERE i.id = ANY($1) GROUP BY i.id ORDER BY i.id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "interfaces",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "interfaces",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "description",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "interfaces",
+            "name": "description"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "speed_bps",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "interfaces",
+            "name": "speed_bps"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "oper_status",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "interfaces",
+            "name": "oper_status"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "bundle_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "interfaces",
+            "name": "bundle_id"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "coming",
+        "type_info": "Float8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 7,
+        "name": "going",
+        "type_info": "Float8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 8,
+        "name": "errors",
+        "type_info": "Float8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 9,
+        "name": "read_at",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8Array"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      true,
+      false,
+      true,
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "782f72cf8a2158119aa2e05a2681bfc88e0345072813e99a8fa5e8a19fecebd6"
+}

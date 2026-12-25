@@ -22,8 +22,10 @@ pub mod ports;
 pub mod printer;
 pub mod profiles;
 pub mod roles;
+pub mod single;
 pub mod tables;
 pub mod traffic;
+pub mod trend;
 pub mod uptime;
 pub mod values;
 
@@ -33,7 +35,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
-use sentinel_profiles::format::{Limits, Recommend};
+use sentinel_profiles::format::{Limits, Recommend, State};
 use sentinel_profiles::library::GENERIC;
 use sentinel_snmp::{self as snmp, Device, Hello, Login, Snmp, SnmpError};
 use sentinel_state::threshold::Memory;
@@ -54,9 +56,10 @@ use crate::scheduler::{CheckSpec, CollectFuture, Collected, Collector, DeviceSpe
 use crate::secrets::KeyRing;
 use crate::services::{ServiceInput, ServiceKind, Services};
 use health::{Health, Sample};
-use port_check::METRICS;
+use port_check::{METRICS, PortNow};
 use port_extras::Extras;
 use port_poll::{Asked, Polled, Ports};
+use trend::{Graph, Past};
 use values::{Reading, Values};
 
 /// The part that is whether SNMP answers.
@@ -73,6 +76,10 @@ pub const RESTART: &str = "restart";
 pub const RESTART_NAME: &str = "Restarted";
 /// The part that is one value of its health: `metric` and `instance`.
 pub const HEALTH: &str = "health";
+
+/// What a value of its health usually is, in the settings of a check. The
+/// first poll writes it down; without it the next one does.
+pub const USUAL: &str = "usual";
 
 /// "Last worked" and "last failed" of a credential are written this often at
 /// most: many devices use the same one.
@@ -114,6 +121,7 @@ pub fn check_params(params: &Value) -> Result<(), ParamErrors> {
     let text = |key: &str| params.get(key).and_then(Value::as_str);
     let known = match part(params) {
         ANSWERS | RESTART => has(1),
+        single::VALUE => return single::Settings::parse(params).map(drop),
         HEALTH => {
             let is_metric = |m: &str| {
                 (1..=100).contains(&m.len())
@@ -125,7 +133,9 @@ pub fn check_params(params: &Value) -> Result<(), ParamErrors> {
                 Some(v) => own_levels(text("metric"), v).map(|()| true),
             };
             let own = own.map_err(|m| ParamErrors::from([("levels".to_owned(), m)]))?;
-            has(3 + usize::from(own))
+            let usual = params.get(USUAL);
+            has(3 + usize::from(own) + usize::from(usual.is_some()))
+                && usual.is_none_or(|u| u.as_str().is_some_and(|u| (1..=500).contains(&u.len())))
                 && text("metric").is_some_and(is_metric)
                 && text("instance").is_some_and(|i| i.len() <= 200)
         }
@@ -274,6 +284,8 @@ struct Shared {
     ports: Mutex<HashMap<i64, Arc<tokio::sync::Mutex<Ports>>>>,
     health: Mutex<HashMap<i64, Arc<tokio::sync::Mutex<Health>>>>,
     extras: Mutex<HashMap<i64, Arc<tokio::sync::Mutex<Extras>>>>,
+    /// For values someone chose.
+    counters: Mutex<HashMap<i64, single::Counters>>,
     /// What is remembered of the checks of a host.
     checks: Mutex<HashMap<i64, Remembered>>,
     /// Checks that got another name, by the one they had, until the
@@ -296,6 +308,8 @@ struct Remembered {
     levels: HashMap<String, Memory>,
     /// How many polls in a row did not find what they look at.
     missing: HashMap<String, u32>,
+    /// What was before, for those that compare with it.
+    past: HashMap<String, Past>,
 }
 
 impl Remembered {
@@ -309,6 +323,9 @@ impl Remembered {
         }
         if let Some(n) = self.missing.remove(old) {
             self.missing.insert(new.to_owned(), n);
+        }
+        if let Some(p) = self.past.remove(old) {
+            self.past.insert(new.to_owned(), p);
         }
     }
 }
@@ -339,6 +356,7 @@ impl SnmpCollector {
             ports: Mutex::default(),
             health: Mutex::default(),
             extras: Mutex::default(),
+            counters: Mutex::default(),
             checks: Mutex::default(),
             renamed: Mutex::default(),
             offered: Mutex::default(),
@@ -418,6 +436,7 @@ impl Shared {
         let mut readings: Vec<Reading> = Vec::new();
         let mut samples: Samples = Ok(Vec::new());
         let mut ports = Ok(HashMap::new());
+        let mut single = Ok(HashMap::new());
         let opened = match opened {
             Ok((_, mut reading, hello)) => {
                 self.uptime(spec.host_id, &hello, at).await;
@@ -441,6 +460,7 @@ impl Shared {
                     .extend(all.iter().filter_map(|s| {
                         s.reading(watched.contains(&(s.metric.clone(), s.instance.clone())))
                     }));
+                single = self.single(spec.host_id, &device, &mut reading).await;
                 ports = match self.ports(spec.host_id, &device, &mut reading, &hello, at).await {
                     Ok(polled) => {
                         readings.extend(polled.readings);
@@ -470,16 +490,21 @@ impl Shared {
         }
         let up = lock(&self.known).get(&spec.host_id).and_then(|k| k.up.clone());
         self.recall(spec.host_id, at).await;
+        self.usual(spec.host_id, &device, &samples).await;
+        self.before(spec.host_id, &device, &samples, &ports, at).await;
         let findings = {
             let mut checks = lock(&self.checks);
             let mem = checks.entry(spec.host_id).or_default();
             let there = |name: &str| device.checks.iter().any(|c| c.name == name);
             mem.levels.retain(|key, _| there(port_check::owner(key)));
             mem.missing.retain(|name, _| there(name));
+            mem.past.retain(|name, _| there(name));
             let read = Read {
                 samples: &samples,
                 ports: &ports,
+                single: &single,
                 up: up.as_ref(),
+                lost: &self.lost(spec.host_id),
             };
             judge(&device, opened, &read, at, mem)
         };
@@ -497,6 +522,114 @@ impl Shared {
             .chain(values::graphs(spec.host_id, at, &readings))
             .collect();
         Collected { ok, results }
+    }
+
+    /// What it means when something is not listed any more, by metric.
+    fn lost(&self, host: i64) -> HashMap<String, ServiceState> {
+        let profile = lock(&self.known).get(&host).and_then(|k| k.profile.clone());
+        let library = profiles::current();
+        let profile = library.get(profile.as_deref().unwrap_or(GENERIC));
+        let checks = profile.into_iter().flat_map(|p| p.checks.values());
+        checks
+            .filter_map(|c| match c.lost? {
+                State::Critical => Some((c.metric.clone(), ServiceState::Critical)),
+                _ => Some((c.metric.clone(), ServiceState::Warning)),
+            })
+            .collect()
+    }
+
+    /// Writes down what is usual, for checks that do not know yet.
+    async fn usual(&self, host: i64, device: &DeviceSpec, samples: &Samples) {
+        let (Ok(all) | Err((all, _))) = samples;
+        for c in device.checks.iter().filter(|c| c.params.get(USUAL).is_none()) {
+            let Some(want) = wants(&c.params) else { continue };
+            let found = all
+                .iter()
+                .find(|s| (&s.metric, &s.instance) == (&want.0, &want.1));
+            let Some((State::Ok, now)) = found.filter(|s| s.usual).and_then(|s| s.word.as_ref()) else {
+                continue;
+            };
+            let written = async {
+                let mut conn = self.store.pool().acquire().await?;
+                sentinel_store::services::set_usual(&mut conn, host, &c.name, now).await
+            };
+            if let Err(e) = written.await {
+                tracing::warn!(error = %e, host_id = host, "keeping what is usual failed");
+            }
+        }
+    }
+
+    /// Reads what was before, for checks that compare with it.
+    async fn before(
+        &self,
+        host: i64,
+        device: &DeviceSpec,
+        samples: &Samples,
+        ports: &Result<HashMap<i64, Option<PortNow>>, Why>,
+        at: i64,
+    ) {
+        let (Ok(all) | Err((all, _))) = samples;
+        let mut due: Vec<(&str, Limits, Graph, Past, bool)> = Vec::new();
+        {
+            let checks = lock(&self.checks);
+            let mem = checks.get(&host);
+            for c in &device.checks {
+                let (limits, graph) = if let Some((metric, instance)) = wants(&c.params) {
+                    let own = c.levels.get(&metric).copied();
+                    let found = all
+                        .iter()
+                        .find(|s| (&s.metric, &s.instance) == (&metric, &instance));
+                    let Some(s) = found else { continue };
+                    let graph = Graph {
+                        metrics: vec![metric],
+                        instance,
+                        factor: 1.0,
+                    };
+                    (s.levels(own), graph)
+                } else if let Some(id) = port_id(&c.params) {
+                    let now = ports.as_ref().ok().and_then(|p| p.get(&id)?.as_ref());
+                    let Some(bps) = now.and_then(|n| n.seen.speed_bps).filter(|b| *b > 0) else {
+                        continue;
+                    };
+                    let graph = Graph {
+                        metrics: vec!["port.in".to_owned(), "port.out".to_owned()],
+                        instance: id.to_string(),
+                        #[expect(clippy::cast_precision_loss, reason = "speeds are far below 2^52")]
+                        factor: 100.0 / bps as f64,
+                    };
+                    (c.levels.get(port_check::USED).copied().unwrap_or_default(), graph)
+                } else {
+                    continue;
+                };
+                let past = mem.and_then(|m| m.past.get(&c.name)).cloned().unwrap_or_default();
+                if past.due(&limits, at) {
+                    let bad = mem
+                        .and_then(|m| m.levels.get(&c.name))
+                        .and_then(|m| m.level_state);
+                    due.push((&c.name, limits, graph, past, bad == Some(ServiceState::Warning)));
+                }
+            }
+        }
+        if due.is_empty() {
+            return;
+        }
+        let read = async {
+            let mut conn = self.store.pool().acquire().await?;
+            for (_, limits, graph, past, bad) in &mut due {
+                past.read(&mut conn, host, graph, limits, at, *bad).await?;
+            }
+            Ok::<_, StoreError>(())
+        };
+        if let Err(e) = read.await {
+            tracing::warn!(error = %e, host_id = host, "reading what values were before failed");
+            return;
+        }
+        let mut checks = lock(&self.checks);
+        let mem = checks.entry(host).or_default();
+        mem.past.extend(
+            due.into_iter()
+                .map(|(name, _, _, past, _)| (name.to_owned(), past)),
+        );
     }
 
     /// Before the first poll after a start: a check that was in trouble is
@@ -533,6 +666,7 @@ impl Shared {
         let remembered = Remembered {
             levels: memory.collect(),
             missing: gone.into_iter().map(|g| (g.name, SURE)).collect(),
+            past: HashMap::new(),
         };
         lock(&self.checks).entry(host).or_insert(remembered);
     }
@@ -648,6 +782,27 @@ impl Shared {
         let health = lock(&self.health).entry(host).or_default().clone();
         let mut health = health.lock().await;
         health.read(device, profile).await
+    }
+
+    /// Reads the values that someone chose.
+    async fn single(
+        &self,
+        host: i64,
+        spec: &DeviceSpec,
+        device: &mut Device,
+    ) -> Result<HashMap<String, single::Got>, Why> {
+        let checks: Vec<(String, single::Settings)> = spec
+            .checks
+            .iter()
+            .filter(|c| part(&c.params) == single::VALUE)
+            .filter_map(|c| Some((c.name.clone(), single::Settings::parse(&c.params).ok()?)))
+            .collect();
+        let mut counters = lock(&self.counters).remove(&host).unwrap_or_default();
+        let got = single::read(device, &checks, &mut counters).await;
+        if !counters.is_empty() {
+            lock(&self.counters).insert(host, counters);
+        }
+        got.map_err(|e| e.to_string())
     }
 
     /// Reads the ports.
@@ -1021,7 +1176,10 @@ struct Read<'a> {
     samples: &'a Samples,
     /// Those that a check looks at, by id.
     ports: &'a Result<HashMap<i64, Option<port_check::PortNow>>, Why>,
+    single: &'a Result<HashMap<String, single::Got>, Why>,
     up: Option<&'a Uptime>,
+    /// What it means when something is not listed any more, by metric.
+    lost: &'a HashMap<String, ServiceState>,
 }
 
 /// What a poll means for one check.
@@ -1041,7 +1199,11 @@ fn judge(
     at: i64,
     mem: &mut Remembered,
 ) -> Vec<Finding> {
-    let Remembered { levels, missing } = mem;
+    let Remembered {
+        levels,
+        missing,
+        past,
+    } = mem;
     let samples = read.samples;
     let (answers, others): (Vec<_>, Vec<_>) = device.checks.iter().partition(|c| part(&c.params) == ANSWERS);
     let mut out = Vec::with_capacity(device.checks.len());
@@ -1077,6 +1239,8 @@ fn judge(
     for c in others {
         // `None` when this poll cannot say.
         let mut there = Some(true);
+        let mut lost = None;
+        let mut values = Vec::new();
         let unknown = |text: &str| (ServiceState::Unknown, text.to_owned());
         let (state, output) = match (&got, wants(&c.params)) {
             (Err(_), _) => {
@@ -1092,7 +1256,7 @@ fn judge(
                     }
                     let now = now.and_then(Option::as_ref);
                     there = Some(now.is_some() || port_id(&c.params).is_none());
-                    match port_check::judge(now, &c.name, at, &c.levels, levels) {
+                    match port_check::judge(now, &c.name, at, &c.levels, levels, past.get_mut(&c.name)) {
                         Some(said) => said,
                         None => continue,
                     }
@@ -1102,6 +1266,20 @@ fn judge(
                     (ServiceState::Unknown, format!("It could not be read: {why}"))
                 }
             },
+            (Ok(_), None) if part(&c.params) == single::VALUE => {
+                match (read.single, single::Settings::parse(&c.params)) {
+                    (Ok(all), Ok(s)) => {
+                        let mem = levels.entry(c.name.clone()).or_default();
+                        let Some((state, output, kept)) = single::judge(&s, all.get(&c.name), at, mem) else {
+                            continue;
+                        };
+                        values = kept;
+                        (state, output)
+                    }
+                    (Err(why), _) => (ServiceState::Unknown, format!("It could not be read: {why}")),
+                    (_, Err(_)) => unknown("Its settings are not right. Edit the service."),
+                }
+            }
             (Ok(_), None) => unknown("This version of Sentinel does not know what to read for this check."),
             (Ok(_), Some(want)) => {
                 let (Ok(all) | Err((all, _))) = samples;
@@ -1111,12 +1289,22 @@ fn judge(
                 match (sample, samples) {
                     (Some(s), _) => {
                         let own = c.levels.get(&want.0).copied();
-                        let (state, output) = s.judge(at, own, levels.entry(c.name.clone()).or_default());
+                        let (state, output) = s.judge(
+                            at,
+                            own,
+                            c.params.get(USUAL).and_then(Value::as_str),
+                            levels.entry(c.name.clone()).or_default(),
+                            past.get_mut(&c.name),
+                        );
                         (state, health::more(s, output, all))
                     }
                     (None, Ok(_)) => {
                         there = Some(false);
-                        unknown("The device does not have this any more.")
+                        lost = read.lost.get(&want.0).copied();
+                        match lost {
+                            Some(state) => (state, "Lost: the device does not list it any more.".to_owned()),
+                            None => unknown("The device does not have this any more."),
+                        }
                     }
                     (None, Err((_, why))) => {
                         there = None;
@@ -1136,8 +1324,10 @@ fn judge(
                 if *polls < SURE {
                     continue;
                 }
-                verdict = Verdict::Gone;
-                gone.push(&c.name);
+                if lost.is_none() {
+                    verdict = Verdict::Gone;
+                    gone.push(&c.name);
+                }
             }
             // It is gone still, as far as we know.
             None if missing.get(&c.name).is_some_and(|n| *n >= SURE) => continue,
@@ -1147,7 +1337,7 @@ fn judge(
             service: c.name.clone(),
             verdict,
             output,
-            values: Vec::new(),
+            values,
         });
     }
     if !gone.is_empty() {
@@ -1212,7 +1402,9 @@ mod tests {
             &Read {
                 samples: &Ok(Vec::new()),
                 ports: &Ok(HashMap::new()),
+                single: &Ok(HashMap::new()),
                 up: None,
+                lost: &HashMap::new(),
             },
             0,
             &mut Remembered::default(),
@@ -1250,6 +1442,8 @@ mod tests {
         assert!(check_params(&json!({"part": "answers"})).is_ok());
         assert!(check_params(&json!({"part": "port", "instance": "7"})).is_ok());
         assert!(check_params(&json!({"part": "health", "metric": "cpu_pct", "instance": ""})).is_ok());
+        let usual = json!({"part": "health", "metric": "default_route", "instance": "", "usual": "wan1"});
+        assert!(check_params(&usual).is_ok());
         for levels in [json!({}), json!({"high": {"warning": 70}, "for_minutes": 5})] {
             let params = json!({"part": "health", "metric": "cpu_pct", "instance": "", "levels": levels});
             assert!(check_params(&params).is_ok(), "{params}");
@@ -1267,6 +1461,7 @@ mod tests {
             json!({"part": "health", "metric": "cpu_pct", "instance": "", "levels": null}),
             json!({"part": "health", "metric": "voltage", "instance": "", "levels": {"high": {}}}),
             json!({"part": "answers", "levels": {}}),
+            json!({"part": "health", "metric": "default_route", "instance": "", "usual": ""}),
             json!(3),
         ] {
             assert!(check_params(&bad).is_err(), "{bad}");

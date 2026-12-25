@@ -24,6 +24,7 @@
   | Result intake | The queue of results waiting to be saved is over 80 % full, or results were refused |
   | Trigger evaluator | Triggers have not been evaluated for 90 seconds |
   | Database | Less than 90 % of reads come from memory: give PostgreSQL more memory (`shared_buffers`). "Down" when Sentinel cannot read it |
+  | Backup | "Failing" when the last [backup](backups.md) failed or does not restore, "Late" when there was none for two days, "Off" when the nightly ones are turned off |
 
 - **Heartbeat:** the call to an address outside that shows that this server
   is well. "Not arriving" when that address does not answer, "Held back"
@@ -44,7 +45,7 @@ Every minute it checks itself:
 
 - The host is **UP** while Sentinel runs.
 - Each part in the table above is a service on it: **OK**, **WARN** when it
-  is slow, **CRIT** when it is down. The service says why. Like any other
+  is slow or failing, **CRIT** when it is down or late. The service says why. Like any other
   service, it opens a problem when it stays that way for a few checks.
 - A part that has not been judged for three minutes turns **UNKN**.
 

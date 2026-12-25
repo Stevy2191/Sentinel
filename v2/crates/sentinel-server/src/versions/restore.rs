@@ -6,7 +6,7 @@
 //! way for another, such as a name that is free again, so the whole is
 //! repeated until nothing moves.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 
 use sentinel_store::audit::{Actor, Origin};
 use sentinel_store::{Store, StoreError};
@@ -155,6 +155,9 @@ pub(super) struct Restore<'a> {
     pub to: &'a Captured,
     pub actor: &'a Actor,
     pub origin: &'a Origin,
+    /// An import: nothing is removed, and rules here stay before those that
+    /// come.
+    pub only_add: bool,
 }
 
 /// The configuration now, and the wanted one in the same terms.
@@ -178,9 +181,12 @@ impl Restore<'_> {
     /// what stays different.
     pub(super) async fn run(&self, conn: &mut PgConnection) -> Result<Vec<Kept>, StoreError> {
         let mut kept = Vec::new();
+        // A rule is found by what it says, and that can be said another way
+        // once it is saved. So each is made once.
+        let mut made = HashSet::new();
         for _ in 0..ROUNDS {
             let before = Captured::read(conn).await?.doc;
-            kept = self.round(conn).await?;
+            kept = self.round(conn, &mut made).await?;
             if kept.is_empty() || Captured::read(conn).await?.doc == before {
                 break;
             }
@@ -188,12 +194,19 @@ impl Restore<'_> {
         Ok(kept)
     }
 
-    async fn round(&self, conn: &mut PgConnection) -> Result<Vec<Kept>, StoreError> {
+    async fn round(
+        &self,
+        conn: &mut PgConnection,
+        made: &mut HashSet<usize>,
+    ) -> Result<Vec<Kept>, StoreError> {
         let mut kept = Vec::new();
         let mut s = self.state(conn).await?;
         for part in PARTS {
             let count = items(&s.want, &self.to.doc, &self.to.ids, part).len();
             for i in 0..count {
+                if part == Part::Rule && made.contains(&i) {
+                    continue;
+                }
                 let want = items(&s.want, &self.to.doc, &self.to.ids, part);
                 let now = items(&s.now.doc, &s.now.doc, &s.now.ids, part);
                 let found = pair(&want, &now).get(i).copied().flatten().map(|n| &now[n]);
@@ -201,12 +214,18 @@ impl Restore<'_> {
                     continue;
                 }
                 let done = self.put(conn, &s, part, i, found).await;
+                if part == Part::Rule && done.is_ok() {
+                    made.insert(i);
+                }
                 note(&mut kept, part, &want[i].name, done)?;
                 s = self.state(conn).await?;
             }
-            if part == Part::Rule {
+            if part == Part::Rule && !self.only_add {
                 self.order(conn, &s, &mut kept).await?;
             }
+        }
+        if self.only_add {
+            return Ok(kept);
         }
         for part in PARTS.into_iter().rev() {
             let want = items(&s.want, &self.to.doc, &self.to.ids, part);

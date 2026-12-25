@@ -189,6 +189,8 @@ pub enum BuiltIn {
     PrinterSupplies,
     /// The same from Brother's own list, which has the percent.
     BrotherSupplies,
+    /// Where the default route goes, on a device that passes traffic on.
+    DefaultRoute,
 }
 
 /// One thing that can be watched.
@@ -216,6 +218,15 @@ pub struct Check {
     /// From when on it is a problem.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub thresholds: Option<Limits>,
+    /// It should be what it usually is, which is what a check of it saw
+    /// first: anything else is a WARNING, as traffic is on a backup path.
+    /// Without `states` it is a text.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub usual: bool,
+    /// What it means when the device does not list it any more: a neighbor
+    /// that is lost, not a part that someone took out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lost: Option<State>,
 }
 
 /// How a value is read over SNMP. Without a table every OID is a single
@@ -249,6 +260,10 @@ pub struct Read {
     /// devices that write the state behind it ("Sensor 1, GREEN").
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub label_without: Option<String>,
+    /// Instead of `label`, for a table without names: which number of the
+    /// row's index it is called by, from 1. The number of a VRRP group.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label_index: Option<usize>,
     /// All rows together make one value: their average.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub average: bool,
@@ -312,6 +327,38 @@ pub struct Limits {
     pub low: Option<Pair>,
     /// Only after this long.
     pub for_minutes: u32,
+    /// Of a share that fills up: so few days until it is full, at the pace
+    /// of the last days. Left out, it is as the profile says; `{}` is never.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub full_in_days: Option<Pair>,
+    /// It is far from what it was.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub change: Option<Change>,
+}
+
+/// A value that moved far.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct Change {
+    /// WARNING when it fell by this share.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub drop_percent: Option<f64>,
+    /// WARNING when it went up by this share.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rise_percent: Option<f64>,
+    /// Compared with what.
+    pub since: Since,
+}
+
+/// What a value is compared with.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Since {
+    /// How it is at this hour of this weekday, in the last four weeks.
+    #[default]
+    Usual,
+    /// The hour before.
+    Before,
 }
 
 /// Two levels.
@@ -324,16 +371,40 @@ pub struct Pair {
     /// CRITICAL.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub critical: Option<f64>,
+    /// Once it is a problem, until it is back at this.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ok: Option<f64>,
+}
+
+impl Pair {
+    /// Without a level.
+    pub fn is_empty(&self) -> bool {
+        self.warning.is_none() && self.critical.is_none()
+    }
 }
 
 impl Limits {
+    /// These levels, with what they leave to the device's profile.
+    #[must_use]
+    pub fn over(self, profile: Option<Self>) -> Self {
+        let never = self.high.is_none() && self.low.is_none() && self.change.is_none();
+        Self {
+            full_in_days: self
+                .full_in_days
+                .or_else(|| profile.filter(|_| !never).and_then(|p| p.full_in_days)),
+            ..self
+        }
+    }
+
     /// The same for the state engine.
     pub fn thresholds(&self, unit: &str) -> Thresholds {
         let side = |p: Option<Pair>| {
             p.map(|p| Levels {
                 warn: p.warning,
                 crit: p.critical,
-                ..Levels::default()
+                // With a warning level, it falls back to that first.
+                recover_warn: p.ok.filter(|_| p.warning.is_some()),
+                recover_crit: p.ok.filter(|_| p.warning.is_none()),
             })
         };
         Thresholds {
@@ -365,6 +436,34 @@ impl Limits {
                 && (if high { w > c } else { w < c })
             {
                 return Some("warning comes before critical");
+            }
+        }
+        for (p, high) in [(self.high, true), (self.low, false)] {
+            let Some(p) = p else { continue };
+            let nearest = [p.warning, p.critical].into_iter().flatten();
+            let wrong = p.ok.is_some_and(|ok| {
+                !ok.is_finite() || nearest.into_iter().any(|l| if high { ok >= l } else { ok <= l })
+            });
+            if wrong {
+                return Some("ok comes before the levels");
+            }
+        }
+        if let Some(p) = self.full_in_days {
+            let days = [p.warning, p.critical];
+            if p.ok.is_some() || days.into_iter().flatten().any(|d| !(d > 0.0 && d <= 365.0)) {
+                return Some("full_in_days is up to 365 days");
+            }
+            if matches!(days, [Some(w), Some(c)] if w < c) {
+                return Some("warning comes before critical");
+            }
+        }
+        if let Some(c) = self.change {
+            let fine = |p: Option<f64>, most: f64| p.is_none_or(|p| (5.0..=most).contains(&p));
+            if c.drop_percent.is_none() && c.rise_percent.is_none() {
+                return Some("change needs drop_percent or rise_percent");
+            }
+            if !fine(c.drop_percent, 100.0) || !fine(c.rise_percent, 10_000.0) {
+                return Some("change is from 5 percent; a drop is 100 at most");
             }
         }
         (self.for_minutes > 24 * 60).then_some("for_minutes is a day at most")
@@ -528,7 +627,16 @@ impl Check {
         if let Some(what) = self.thresholds.as_ref().and_then(Limits::wrong) {
             return Err(format!("thresholds: {what}"));
         }
+        if matches!(self.lost, Some(State::Ok | State::Skip | State::Unknown)) {
+            return Err("lost: warning or critical".to_owned());
+        }
+        if self.usual && (self.thresholds.is_some() || !self.unit.is_empty()) {
+            return Err("usual is for a word or a text, without a unit and thresholds".to_owned());
+        }
         let read = match (&self.built_in, &self.snmp) {
+            (Some(BuiltIn::DefaultRoute), None) if !is_id(&self.metric, '_', 60) => {
+                return Err("metric: use lower-case letters, digits and _".to_owned());
+            }
             (Some(_), None) => return Ok(()),
             (None, Some(r)) => r,
             _ => return Err("give either built_in or snmp".to_owned()),
@@ -580,8 +688,28 @@ impl Read {
             }
             .to_owned());
         }
-        if !table && (self.label.is_some() || !self.only.is_empty()) {
-            return Err("label and only are for tables".to_owned());
+        if !table && (self.label.is_some() || self.label_index.is_some()) {
+            return Err("label and label_index are for tables".to_owned());
+        }
+        if self
+            .label_index
+            .is_some_and(|n| self.label.is_some() || self.average || !(1..=128).contains(&n))
+        {
+            return Err("label_index: from 1, instead of a label".to_owned());
+        }
+        if !table && self.only.iter().any(|o| !o.oid.is_single()) {
+            return Err("only: a single value has no rows".to_owned());
+        }
+        if c.usual
+            && (self.of.is_some()
+                || self.free.is_some()
+                || self.left
+                || self.scale.is_some()
+                || self.number.is_some()
+                || self.average
+                || self.worst)
+        {
+            return Err("usual is for a word or a text".to_owned());
         }
         if self.of.is_some() && self.free.is_some() {
             return Err("give of or free, not both".to_owned());

@@ -72,6 +72,7 @@ async fn world(conn: &mut PgConnection) -> Result<World, StoreError> {
             .into_iter()
             .map(|g| g.name)
             .collect(),
+        mibs: None,
         time_periods: periods::list(conn, jiff::Timestamp::now().as_second())
             .await?
             .into_iter()
@@ -136,7 +137,9 @@ impl Import {
                 "The folder was not found.".to_owned(),
             ));
         }
-        let world = world(conn).await?;
+        let mut world = world(conn).await?;
+        // Without it, only values given in numbers come over.
+        world.mibs = crate::mibs::current(&self.store).await.ok();
         // Reading takes a moment with a large setup; let others go on.
         let asked = request.clone();
         let mut view = tokio::task::spawn_blocking(move || {

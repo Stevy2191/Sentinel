@@ -357,6 +357,18 @@ instance (`factsOf`).
 - **A read that fails is not "gone".** A table that gave rows before and is refused
   now makes the poll incomplete, as silence does (`Health::refused`).
 
+## Single values
+
+`{"part": "value", "oid": …}` is a value a person chose (`devices/single.rs`).
+All of a host are read in one request, after what every device is asked. `oid`
+is always in numbers: the API turns a name into its number when it is saved
+(`api/services.rs`), so a check keeps working when a MIB file is deleted. An OID
+that names a column or leaves out the final `.0` is asked both ways. Numbers are
+kept as the metric `value`; a counter's last reading is in memory, so after a
+restart the first poll has no rate. Unlike other checks of a device, what it
+watches can be changed. `SECRET` lists where devices keep communities: neither
+these checks nor the SNMP tool read there.
+
 ## Restarts
 
 `uptime::tell` compares the uptime with the one in `snmp_devices`, written every

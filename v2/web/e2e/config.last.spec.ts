@@ -62,3 +62,26 @@ test('several changes wait, and go live together', async ({ page }) => {
   await expect(waits).toBeHidden()
   await expect(page.getByText('Warehouse').first()).toBeVisible()
 })
+
+test('the configuration goes out as a file and comes back in', async ({ page }) => {
+  const dialog = page.getByRole('dialog')
+  await page.goto('/admin/versions')
+  await page.getByRole('button', { name: 'Export' }).click()
+  await dialog.getByRole('checkbox', { name: 'Alert actions' }).uncheck()
+  const download = page.waitForEvent('download')
+  await dialog.getByRole('link', { name: 'Download' }).click()
+  expect((await download).suggestedFilename()).toBe('sentinel-config.json')
+  await expect(dialog).toBeHidden()
+
+  await page.getByRole('button', { name: 'Import' }).click()
+  const file = (name: string, document: unknown) => ({ name, mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(document)) })
+  await dialog.getByLabel('File').setInputFiles(file('notes.json', { hello: 1 }))
+  await expect(dialog).toContainText('This is not a configuration file of Sentinel.')
+  const folder = { name: 'From a file', inside: '', notes: '', site: null, settings: {}, tags: {} }
+  await dialog.getByLabel('File').setInputFiles(file('annex.json', { format: 'sentinel-config', version: 1, folders: [folder] }))
+  await expect(dialog.getByRole('region', { name: 'What the import changes' }).getByRole('listitem')).toHaveText([/Folder From a file\s+added/])
+  await dialog.getByRole('button', { name: 'Import' }).click()
+  await expect(dialog).toBeHidden()
+  await page.goto('/config/folders')
+  await expect(page.getByText('From a file').first()).toBeVisible()
+})

@@ -1,0 +1,21 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT concat_ws('/', current_database(), count(*), max(id)) AS \"stamp!\" FROM mib_files",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "stamp!",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "7b3aee310d2c41fd33793013cf012dca759f6740b6ac0a0e262db3018212ae21"
+}

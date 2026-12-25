@@ -228,6 +228,7 @@ fn checks(p: &Profile) -> Vec<ProfileCheck> {
                     BuiltIn::Answers => "answers",
                     BuiltIn::Restart => "restart",
                     BuiltIn::Ports => "ports",
+                    BuiltIn::DefaultRoute => "default_route",
                     BuiltIn::Sensors | BuiltIn::CiscoSensors => "sensors",
                     BuiltIn::PrinterState => "printer",
                     BuiltIn::PrinterSupplies | BuiltIn::BrotherSupplies => "supplies",
@@ -361,7 +362,7 @@ fn not_found() -> ApiError {
 
 /// Puts a file among people's own. Returns the library with it and its id;
 /// an error when it does not work, or when another one would stop to.
-fn tried(own: &[OwnProfile], source: &str, hidden: bool) -> Result<(Library, String), ApiError> {
+pub(super) fn tried(own: &[OwnProfile], source: &str, hidden: bool) -> Result<(Library, String), ApiError> {
     let wrong = |e: String| field_error("source", &e);
     // By itself first: that names what is wrong best.
     let id = sentinel_profiles::library::id_of(source).map_err(|e| wrong(e.to_string()))?;

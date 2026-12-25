@@ -16,6 +16,7 @@ use std::time::{Duration, Instant};
 
 use sentinel_state::{HostState, ServiceState};
 use sentinel_store::audit::{Actor, Origin};
+use sentinel_store::backups::Doing;
 use sentinel_store::metrics::{self, Kind, Point, SeriesKey};
 use sentinel_store::{Store, StoreError, hosts, services};
 use serde::Serialize;
@@ -38,6 +39,10 @@ pub const QUEUE_BUSY_PCT: f64 = 80.0;
 /// Cache hit below which the database is short of memory (percent).
 pub const CACHE_LOW_PCT: f64 = 90.0;
 
+/// How long after the last backup the nightly one is late: two nights, and
+/// a while to make it.
+pub const BACKUP_LATE: i64 = 50 * 3600;
+
 /// The word for Sentinel's own check: `hosts.check_mode` of its host and
 /// `services.kind` of its parts (migration 0027).
 pub const SELF: &str = "self";
@@ -53,11 +58,19 @@ pub enum Part {
     Triggers,
     /// PostgreSQL.
     Database,
+    /// Backs all of it up.
+    Backup,
 }
 
 impl Part {
     /// Every part, in the order the System health page shows them.
-    pub const ALL: [Self; 4] = [Self::Scheduler, Self::Intake, Self::Triggers, Self::Database];
+    pub const ALL: [Self; 5] = [
+        Self::Scheduler,
+        Self::Intake,
+        Self::Triggers,
+        Self::Database,
+        Self::Backup,
+    ];
 
     /// What it is called: on the page, and its service at first.
     pub fn name(self) -> &'static str {
@@ -66,6 +79,7 @@ impl Part {
             Self::Intake => "Result intake",
             Self::Triggers => "Trigger evaluator",
             Self::Database => "Database",
+            Self::Backup => "Backup",
         }
     }
 
@@ -77,6 +91,7 @@ impl Part {
             Self::Intake => "intake",
             Self::Triggers => "triggers",
             Self::Database => "database",
+            Self::Backup => "backup",
         }
     }
 
@@ -252,9 +267,11 @@ pub struct Monitored {
 /// One part of Sentinel.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
 pub struct Component {
-    /// `Scheduler`, `Result intake`, `Trigger evaluator`, `Database`.
+    /// `Scheduler`, `Result intake`, `Trigger evaluator`, `Database`,
+    /// `Backup`, and `Network map` when there is something wrong with one.
     pub part: String,
-    /// `ok`, `slow`, `down` or `off`.
+    /// `ok`, `slow`, `down` or `off`; for the backups also `failing` and
+    /// `late`.
     pub state: String,
     /// One line on how it is doing.
     pub detail: String,
@@ -375,6 +392,47 @@ pub fn db_component(db: Option<&sentinel_store::health::DbStats>) -> Component {
     component(Part::Database, state, detail)
 }
 
+/// The backups' line. Pure.
+pub fn backup_component(b: Option<&Doing>, now: i64) -> Component {
+    let line = |state, detail| component(Part::Backup, state, detail);
+    let Some(b) = b else {
+        return line("down", "Sentinel cannot read from the database.".to_owned());
+    };
+    let last = match b.made_at {
+        Some(at) => format!("last one {}", ago(now - at)),
+        None => "none yet".to_owned(),
+    };
+    let copies = b
+        .copies_failed
+        .as_ref()
+        .map(|e| line("failing", format!("Copying the backups elsewhere fails: {e}")));
+    if !b.nightly {
+        return copies.unwrap_or_else(|| line("off", format!("Nightly backups are off, {last}.")));
+    }
+    let Some(since) = b.since else {
+        return line("ok", "Starts when Sentinel is set up.".to_owned());
+    };
+    let why = b.failed.as_ref().map(|e| format!(": {e}")).unwrap_or_default();
+    if now - b.made_at.unwrap_or(0).max(since) > BACKUP_LATE {
+        return line("late", format!("No backup for two days, {last}{why}"));
+    }
+    if b.failed.is_some() {
+        return line("failing", format!("The last backup failed{why}"));
+    }
+    if let Some(e) = &b.trial_failed {
+        return line("failing", format!("Trying a backup failed: {e}"));
+    }
+    copies.unwrap_or_else(|| line("ok", last))
+}
+
+fn ago(seconds: i64) -> String {
+    match seconds {
+        s if s < 2 * 3600 => format!("{} min ago", s.max(0) / 60),
+        s if s < 48 * 3600 => format!("{} h ago", s / 3600),
+        s => format!("{} days ago", s / 86_400),
+    }
+}
+
 fn queue_pct(s: &IngestStats) -> f64 {
     if s.capacity == 0 {
         0.0
@@ -418,6 +476,7 @@ fn components(
     refused_per_minute: f64,
     triggers: i64,
     db: Option<&sentinel_store::health::DbStats>,
+    backups: Option<&Doing>,
     now: i64,
 ) -> Vec<Component> {
     vec![
@@ -430,7 +489,22 @@ fn components(
             triggers,
         ),
         db_component(db),
+        backup_component(backups, now),
     ]
+}
+
+/// The line of the network maps, only when one of them could not be laid out.
+fn maps_component(faults: &[(String, String)]) -> Option<Component> {
+    let (folder, why) = faults.first()?;
+    let more = match faults.len() - 1 {
+        0 => String::new(),
+        n => format!(" {n} more."),
+    };
+    Some(Component {
+        part: "Network map".to_owned(),
+        state: "slow".to_owned(),
+        detail: format!("{folder} is shown as a plain grid. {why}{more}"),
+    })
 }
 
 /// Gathers System health now.
@@ -444,7 +518,9 @@ pub async fn snapshot(
     let r = rates().lock().map(|r| *r).unwrap_or_default();
     let mut conn = store.pool().acquire().await?;
     let db = sentinel_store::health::db_stats(&mut conn).await.ok();
+    let backups = sentinel_store::backups::doing(&mut conn).await.ok();
     let (hosts_n, services_n, triggers_n) = sentinel_store::health::counts(&mut conn).await?;
+    let faults = sentinel_store::maps::faults(&mut conn).await?;
     drop(conn);
     let host_id = store.setting(HOST_SETTING).await?.and_then(|v| v.as_i64());
     let heartbeat_set = store
@@ -483,8 +559,12 @@ pub async fn snapshot(
             r.refused_per_minute,
             triggers_n,
             db.as_ref(),
+            backups.as_ref(),
             now,
-        ),
+        )
+        .into_iter()
+        .chain(maps_component(&faults))
+        .collect(),
         storage: Storage {
             database_bytes: db.as_ref().map_or(0, |d| d.size_bytes),
             metrics_bytes: db.as_ref().map_or(0, |d| d.metrics_bytes),
@@ -718,17 +798,22 @@ pub async fn sample(
 fn verdict(state: &str) -> ServiceState {
     match state {
         "ok" => ServiceState::Ok,
-        "slow" => ServiceState::Warning,
-        "down" => ServiceState::Critical,
+        "slow" | "failing" => ServiceState::Warning,
+        "down" | "late" => ServiceState::Critical,
         _ => ServiceState::Unknown,
     }
+}
+
+/// Backups that somebody turned off are what they want, not a fault.
+fn turned_off(c: &Component) -> bool {
+    c.part == Part::Backup.name() && c.state == "off"
 }
 
 /// What the host check says. Pure.
 fn summary(parts: &[Component]) -> String {
     let bad: Vec<String> = parts
         .iter()
-        .filter(|c| c.state != "ok")
+        .filter(|c| c.state != "ok" && !turned_off(c))
         .map(|c| format!("{} is {}", c.part, c.state))
         .collect();
     let version = env!("CARGO_PKG_VERSION");
@@ -754,6 +839,7 @@ pub async fn report(
     let r = rates().lock().map(|r| *r).unwrap_or_default();
     let mut conn = store.pool().acquire().await?;
     let db = sentinel_store::health::db_stats(&mut conn).await.ok();
+    let backups = sentinel_store::backups::doing(&mut conn).await.ok();
     let (_, _, triggers) = sentinel_store::health::counts(&mut conn).await?;
     let host = hosts::get(&mut conn, host_id, false).await?;
     let own = services::for_host(&mut conn, host_id).await?;
@@ -764,6 +850,7 @@ pub async fn report(
         r.refused_per_minute,
         triggers,
         db.as_ref(),
+        backups.as_ref(),
         at,
     );
     let result = |service: &str, verdict: Verdict, output: String| CheckResult {
@@ -782,7 +869,12 @@ pub async fn report(
     for s in own.iter().filter(|s| s.kind == SELF && s.state == "enabled") {
         let found = Part::of(&s.params).and_then(|p| parts.iter().find(|c| c.part == p.name()));
         let Some(c) = found else { continue };
-        let r = result(&s.name, Verdict::Service(verdict(&c.state)), c.detail.clone());
+        let state = if turned_off(c) {
+            ServiceState::Ok
+        } else {
+            verdict(&c.state)
+        };
+        let r = result(&s.name, Verdict::Service(state), c.detail.clone());
         let _ = judge.result(store, &r).await?;
     }
     Ok(())
@@ -877,6 +969,84 @@ mod tests {
         assert_eq!(c.detail, "PostgreSQL 16.6, TimescaleDB 2.17.2, cache hit 85.0 %");
         assert_eq!(thousands(1_234_567), "1,234,567");
         assert_eq!(thousands(999), "999");
+    }
+
+    #[test]
+    fn how_the_backups_are_doing() {
+        let (now, day) = (100 * 86_400, 86_400);
+        let state = |b: &Doing| backup_component(Some(b), now).state;
+        let good = Doing {
+            nightly: true,
+            made_at: Some(now - 5 * 3600),
+            since: Some(0),
+            ..Default::default()
+        };
+        let c = backup_component(Some(&good), now);
+        assert_eq!((c.state.as_str(), c.detail.as_str()), ("ok", "last one 5 h ago"));
+        let failed = Doing {
+            failed: Some("No space left on device".to_owned()),
+            ..good.clone()
+        };
+        let c = backup_component(Some(&failed), now);
+        assert_eq!(c.state, "failing");
+        assert_eq!(c.detail, "The last backup failed: No space left on device");
+        let late = Doing {
+            made_at: Some(now - 3 * day),
+            ..failed.clone()
+        };
+        let c = backup_component(Some(&late), now);
+        assert_eq!(c.state, "late");
+        assert_eq!(
+            c.detail,
+            "No backup for two days, last one 3 days ago: No space left on device"
+        );
+        let bad = Doing {
+            trial_failed: Some("the backup is cut off".to_owned()),
+            ..good.clone()
+        };
+        assert_eq!(state(&bad), "failing");
+        let alone = Doing {
+            copies_failed: Some("the share is full".to_owned()),
+            ..good.clone()
+        };
+        assert_eq!(state(&alone), "failing");
+        // Also when none is made at night.
+        assert_eq!(
+            state(&Doing {
+                nightly: false,
+                ..alone
+            }),
+            "failing"
+        );
+        // New here, restored, or not set up yet: not late.
+        let new = |since| Doing {
+            made_at: None,
+            since,
+            ..good.clone()
+        };
+        assert_eq!(state(&new(Some(now - 60))), "ok");
+        assert_eq!(state(&new(Some(now - 3 * day))), "late");
+        assert_eq!(state(&new(None)), "ok");
+        let off = Doing {
+            nightly: false,
+            ..late
+        };
+        let c = backup_component(Some(&off), now);
+        assert_eq!((c.state.as_str(), turned_off(&c)), ("off", true));
+        assert_eq!(c.detail, "Nightly backups are off, last one 3 days ago.");
+        assert!(summary(&[c]).ends_with("all its parts are OK."));
+    }
+
+    #[test]
+    fn a_map_that_is_only_a_grid_is_said() {
+        assert_eq!(maps_component(&[]), None);
+        let fault = |f: &str| (f.to_owned(), "Drawing it failed.".to_owned());
+        let c = maps_component(&[fault("Annex"), fault("Main")]).expect("a line");
+        assert_eq!(c.state, "slow");
+        assert_eq!(
+            c.detail,
+            "Annex is shown as a plain grid. Drawing it failed. 1 more."
+        );
     }
 
     #[test]

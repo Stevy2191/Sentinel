@@ -754,7 +754,8 @@ pub struct StepView {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
 pub struct ProblemAlerts {
     /// Why nobody is told for now: `held`, `downtime`, `alerts_off`,
-    /// `symptom`, `suppressed`, `flapping`, `waiting` or `acknowledged`.
+    /// `symptom`, `suppressed`, `flapping`, `waiting`, `restored` or
+    /// `acknowledged`.
     pub pause: Option<String>,
     /// Actions at work on it, or that were.
     pub escalations: Vec<EscalationView>,

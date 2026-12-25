@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO backup_trials (file, started_at, finished_at, hosts, error)\n         VALUES ($1, to_timestamp($2::BIGINT), to_timestamp($3::BIGINT), $4, left($5, 2000))",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Int8",
+        "Int8",
+        "Int8",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "08fdca0aec8758a8ee15c0dbac7cde0133f89fa9370f384b0f20d8632bf0615c"
+}

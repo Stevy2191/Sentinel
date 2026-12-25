@@ -9,10 +9,10 @@ use std::sync::Arc;
 use anyhow::{Context, Result};
 use sentinel_backup::file::{Contents, Reader, Reason};
 use sentinel_backup::pg::{HISTORY, NEVER};
-use sentinel_server::backups::{Backups, BackupsError};
+use sentinel_server::backups::{Backups, BackupsError, copies};
 use sentinel_server::config::Config;
 use sentinel_server::secrets::{KeyRing, SecretKey};
-use sentinel_server::settings::{SettingDef, Settings};
+use sentinel_server::settings::{SettingDef, Settings, SettingsError};
 use sentinel_store::audit::{Actor, Origin};
 use sentinel_store::backups::recent;
 use sentinel_store::testing::TestDb;
@@ -31,11 +31,17 @@ async fn set() -> Result<Option<Set>> {
     };
     let dir = tempfile::tempdir()?;
     let path = |name: &str| dir.path().join(name).display().to_string();
-    let config = Config::from_vars([
-        ("SENTINEL_DATABASE_URL".to_owned(), db.url()),
-        ("SENTINEL_SECRETS_DIR".to_owned(), path("secrets")),
-        ("SENTINEL_BACKUP_DIR".to_owned(), path("backups")),
-    ])?;
+    // CI has the image's own programs here; the ones on its PATH are newer.
+    let pg_dir = std::env::var("SENTINEL_PG_DIR").map(|d| ("SENTINEL_PG_DIR".to_owned(), d));
+    let config = Config::from_vars(
+        [
+            ("SENTINEL_DATABASE_URL".to_owned(), db.url()),
+            ("SENTINEL_SECRETS_DIR".to_owned(), path("secrets")),
+            ("SENTINEL_BACKUP_DIR".to_owned(), path("backups")),
+        ]
+        .into_iter()
+        .chain(pg_dir),
+    )?;
     let keys = Arc::new(KeyRing::new(SecretKey::generate()?));
     let settings = Settings::new(db.store.clone(), keys);
     settings.check_key().await?;
@@ -93,7 +99,14 @@ async fn one_every_night_and_no_more() -> Result<()> {
     s.backups.nightly().await?;
     assert!(s.backups.shelf().list().unwrap_or_default().is_empty());
 
+    // A server that nobody has set up yet has nothing to lose.
     change(&s, "backup.nightly", json!(true)).await?;
+    s.backups.nightly().await?;
+    assert!(s.backups.shelf().list().unwrap_or_default().is_empty());
+
+    sqlx::query("INSERT INTO users (username, display_name, password_hash) VALUES ('kim', 'Kim', 'x')")
+        .execute(s.db.store.pool())
+        .await?;
     change(&s, "backup.contents", json!("settings")).await?;
     s.backups.nightly().await?;
     s.backups.nightly().await?;
@@ -190,5 +203,128 @@ async fn nothing_in_a_backup_refers_to_what_is_left_out() -> Result<()> {
         }
     }
     db.drop_db().await?;
+    Ok(())
+}
+
+/// Needs the S3 storage that `scripts/offsite-servers.sh` starts.
+#[tokio::test]
+async fn copies_elsewhere() -> Result<()> {
+    let Ok(url) = std::env::var("SENTINEL_TEST_S3") else {
+        return Ok(());
+    };
+    let Some(s) = set().await? else { return Ok(()) };
+    let by = Actor::system("test");
+    let save = async |pairs: Vec<(&str, serde_json::Value)>| {
+        let mut changes = Vec::new();
+        for (key, value) in pairs {
+            changes.push((SettingDef::find(key).context("no such setting")?, value));
+        }
+        Ok::<_, anyhow::Error>(s.settings.set_many(&changes, &by, &Origin::default()).await)
+    };
+    let state = async || {
+        let mut conn = s.db.store.pool().acquire().await?;
+        let row = sentinel_store::backups::copies(&mut conn).await?;
+        Ok::<_, anyhow::Error>((
+            row,
+            sentinel_store::backups::doing(&mut conn).await?.copies_failed,
+        ))
+    };
+    // Off, as set.
+    s.backups.copy_elsewhere().await?;
+    assert_eq!(state().await?, (None, None));
+
+    let folder = format!("copies-{}", std::process::id());
+    save(vec![
+        ("backup.copies", json!("s3")),
+        ("backup.s3_url", json!(url)),
+        ("backup.s3_bucket", json!("backups")),
+        ("backup.s3_folder", json!(folder)),
+        ("backup.s3_key_id", json!("backup")),
+        ("backup.s3_secret", json!("only-for-tests")),
+    ])
+    .await??;
+    let place = copies::place(&s.settings, &[]).await?.context("no place")?;
+    s.backups.try_place(&place).await?;
+    assert_eq!(place.list().await?, []);
+
+    // What an older server left there, and a file of somebody else's.
+    let old = |n: u32| format!("sentinel-2020010{n}-020000-manual.backup");
+    let file = tempfile::NamedTempFile::new()?;
+    std::fs::write(file.path(), "x")?;
+    for name in (1..=5).map(old).chain(["notes.txt".to_owned()]) {
+        place.put(&name, file.path()).await?;
+    }
+    let first = s.backups.run(Reason::Manual, Contents::Settings, "").await?;
+    let second = s.backups.run(Reason::Manual, Contents::Settings, "").await?;
+    s.backups.copy_elsewhere().await?;
+    let names = async || {
+        let mut n: Vec<String> = place.list().await?.into_iter().map(|c| c.name).collect();
+        n.sort();
+        Ok::<_, anyhow::Error>(n)
+    };
+    // The last five of those made by hand, wherever they were made.
+    let mut want = vec!["notes.txt".to_owned(), old(3), old(4), old(5)];
+    want.extend([first.name.clone(), second.name.clone()]);
+    want.sort();
+    assert_eq!(names().await?, want);
+    let row = state().await?.0.context("not recorded")?;
+    let bytes = i64::try_from(first.bytes + second.bytes)? + 3;
+    assert_eq!((row.files, row.bytes, row.error), (5, bytes, None));
+    assert!(row.ok_at.is_some() && row.place.starts_with(&format!("backups/{folder} at ")));
+
+    // One that is not whole there is copied again.
+    place.put(&second.name, file.path()).await?;
+    s.backups.copy_elsewhere().await?;
+    let there = place.list().await?;
+    let again = there.iter().find(|c| c.name == second.name).context("gone")?;
+    assert_eq!(again.bytes, second.bytes);
+
+    // A failure is told after two hours, and only while copies are wanted.
+    save(vec![("backup.s3_secret", json!("wrong-one"))]).await??;
+    assert!(s.backups.copy_elsewhere().await.is_err());
+    let (row, failed) = state().await?;
+    let row = row.context("not recorded")?;
+    assert!(row.ok_at.is_some());
+    assert!(row.error.is_some_and(|e| e.contains("does not accept")));
+    assert_eq!(failed, None);
+    sqlx::query("UPDATE backup_copies SET failing_since = failing_since - INTERVAL '3 hours'")
+        .execute(s.db.store.pool())
+        .await?;
+    assert!(s.backups.copy_elsewhere().await.is_err());
+    assert!(state().await?.1.is_some());
+
+    // The secret does not go to another address by itself.
+    let moved = save(vec![("backup.s3_url", json!("https://s3.example.org"))]).await?;
+    assert!(
+        matches!(&moved, Err(SettingsError::Several(w)) if w[0].0 == "backup.s3_secret"),
+        "{moved:?}"
+    );
+    save(vec![("backup.copies", json!("none"))]).await??;
+    assert_eq!(state().await?.1, None);
+    for name in names().await? {
+        place.remove(&name).await?;
+    }
+    s.db.drop_db().await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_share_password_stays_with_its_server() -> Result<()> {
+    let Some(s) = set().await? else { return Ok(()) };
+    let by = Actor::system("test");
+    let save = async |pairs: &[(&str, &str)]| {
+        let mut changes = Vec::new();
+        for (key, value) in pairs {
+            changes.push((SettingDef::find(key).context("no such setting")?, json!(value)));
+        }
+        Ok::<_, anyhow::Error>(s.settings.set_many(&changes, &by, &Origin::default()).await)
+    };
+    let (path, password) = ("backup.share_path", "backup.share_password");
+    assert!(save(&[(path, "nas")]).await?.is_err(), "no share");
+    save(&[(path, r"\\nas\backups"), (password, "hush")]).await??;
+    save(&[(path, "//NAS/backups/sentinel")]).await??;
+    assert!(save(&[(path, r"\\other\backups")]).await?.is_err());
+    save(&[(path, r"\\other\backups"), (password, "hush")]).await??;
+    s.db.drop_db().await?;
     Ok(())
 }

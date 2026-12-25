@@ -268,7 +268,10 @@ pub async fn csrf_layer(State(state): State<AppState>, req: Request, next: Next)
     }
     // No Origin and no Sec-Fetch-Site: not a browser (a script with an API
     // token), which CSRF cannot affect.
-    if has_body(&req) && !is_json(req.headers()) {
+    // A page of another site cannot send this type either without asking.
+    let is_upload = req.uri().path().starts_with("/api/v2/backups/uploads/")
+        && header_str(req.headers(), &header::CONTENT_TYPE) == Some("application/octet-stream");
+    if has_body(&req) && !is_json(req.headers()) && !is_upload {
         return ApiError::UnsupportedMediaType.into_response();
     }
     next.run(req).await

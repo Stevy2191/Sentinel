@@ -4,7 +4,7 @@
 
 use sentinel_map::bench::hard;
 use sentinel_map::check::{Fault, check};
-use sentinel_map::drawing::{Drawing, Point, Rect, Zoned};
+use sentinel_map::drawing::{Drawing, Noted, Point, Rect, Zoned};
 use sentinel_map::{Network, Options, layout};
 
 fn campus() -> (Network, Drawing) {
@@ -282,7 +282,12 @@ fn lines_that_say_something_wrong() {
 fn notes_and_zones_in_the_way() {
     spoil(
         "a note on a box",
-        |d| d.notes.push((1, d.nodes[2].rect)),
+        |d| {
+            d.notes.push(Noted {
+                id: 1,
+                rect: d.nodes[2].rect,
+            })
+        },
         |f| matches!(f, Fault::Close(_, _, "note", 0) | Fault::Close("note", 0, _, _)),
     );
     spoil(
@@ -290,7 +295,10 @@ fn notes_and_zones_in_the_way() {
         |d| {
             let l = d.lines.iter().find(|l| l.path.len() > 2).unwrap();
             let p = l.path[1];
-            d.notes.push((1, Rect::new(p.x - 4, p.y - 4, 8, 8)));
+            d.notes.push(Noted {
+                id: 1,
+                rect: Rect::new(p.x - 4, p.y - 4, 8, 8),
+            });
         },
         |f| matches!(f, Fault::Through(_, "note", 0)),
     );

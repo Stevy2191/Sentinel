@@ -33,7 +33,7 @@ test('a label leads to its hosts', async ({ page }) => {
 test('System health shows every part', async ({ page }) => {
   await page.goto('/admin/system')
   const parts = page.getByRole('table', { name: 'Parts' })
-  for (const part of ['Scheduler', 'Result intake', 'Trigger evaluator', 'Database']) {
+  for (const part of ['Scheduler', 'Result intake', 'Trigger evaluator', 'Database', 'Backup']) {
     await expect(parts.getByRole('row', { name: new RegExp(`^${part}`) })).toBeVisible()
   }
   await expect(page.getByText('services on')).toBeVisible()

@@ -11,6 +11,7 @@
 pub mod alerts;
 pub mod audit;
 pub mod auth;
+pub mod backups;
 pub mod changes;
 pub mod circuits;
 pub mod connected;
@@ -29,6 +30,8 @@ pub mod host_groups;
 pub mod hosts;
 pub mod links;
 pub mod live;
+pub mod maps;
+pub mod mibs;
 pub mod microsoft;
 pub mod nagios;
 pub mod offers;
@@ -48,6 +51,8 @@ pub mod security;
 pub mod services;
 pub mod settings;
 pub mod setup;
+pub mod snmp_checks;
+pub mod snmp_tool;
 pub mod status;
 pub mod surveillance;
 pub mod system;
@@ -117,6 +122,16 @@ pub struct AppState {
     ),
     paths(
         health,
+        backups::read,
+        backups::create,
+        backups::details,
+        backups::download,
+        backups::restore,
+        backups::key_saved,
+        backups::test_copies,
+        backups::upload_start,
+        backups::upload_part,
+        backups::upload_finish,
         auth::sign_in,
         nagios::preview,
         nagios::import,
@@ -177,6 +192,7 @@ pub struct AppState {
         history::metrics,
         tools::ping,
         tools::traceroute,
+        snmp_tool::ask,
         status::hosts,
         status::services,
         status::hosts_csv,
@@ -191,6 +207,9 @@ pub struct AppState {
         versions::document,
         versions::preview,
         versions::restore,
+        versions::export,
+        versions::preview_import,
+        versions::import,
         views::list,
         views::save,
         views::remove,
@@ -235,6 +254,10 @@ pub struct AppState {
         parents::decline,
         overview::read,
         surveillance::read,
+        maps::list,
+        maps::read,
+        maps::tidy,
+        maps::undo,
         problems::list,
         problems::csv,
         problems::read,
@@ -332,6 +355,15 @@ pub struct AppState {
         redundancy::create,
         redundancy::update,
         redundancy::remove,
+        snmp_checks::look,
+        snmp_checks::profile,
+        mibs::list,
+        mibs::add,
+        mibs::remove,
+        mibs::problems,
+        mibs::module,
+        mibs::tree,
+        mibs::search,
         device_profiles::list,
         device_profiles::read,
         device_profiles::preview,
@@ -526,6 +558,15 @@ pub struct AppState {
         overview::NoisyCheck,
         overview::Availability,
         overview::AvailabilityOf,
+        maps::MapChoice,
+        maps::MapView,
+        maps::MapSite,
+        maps::MapDevice,
+        maps::MapLink,
+        maps::MapEnd,
+        maps::Tidied,
+        maps::ViewRequest,
+        sentinel_map::Drawing,
         surveillance::SurveillanceView,
         surveillance::SiteHealth,
         surveillance::HealthCell,
@@ -560,6 +601,10 @@ pub struct AppState {
         crate::versions::Part,
         crate::versions::Happened,
         versions::RestoreRequest,
+        versions::ImportRequest,
+        crate::versions::ImportPlan,
+        crate::versions::RuleReach,
+        crate::versions::Section,
         crate::help::ArticleInput,
         crate::help::ArticleSource,
         crate::help::ArticleView,
@@ -825,6 +870,7 @@ pub struct AppState {
         (name = "webhooks", description = "Problems and changes sent to other systems"),
         (name = "time-periods", description = "Named hours, such as business hours"),
         (name = "user-groups", description = "People alerts go to together"),
+        (name = "mibs", description = "Files that give SNMP values their names"),
         (name = "device-profiles", description = "What is known about kinds of devices, and people's own profiles"),
         (name = "front-panels", description = "How the ports of a device model are drawn"),
         (name = "graphs", description = "Values of any hosts over time, and graphs people saved"),
@@ -835,7 +881,7 @@ pub struct AppState {
         (name = "setup", description = "First-run setup"),
         (name = "help", description = "Your own Help articles and their pictures"),
         (name = "pending changes", description = "Changes that wait to be looked at and activated together. Send `x-sentinel-review: 1` with a change of folders, rules, tag groups, host groups, time periods, alerting or several hosts at once to have it wait; the answer is then 202 with `{\"held\": id}`. An administrator can make all of them wait."),
-        (name = "config versions", description = "Earlier versions of the configuration, and going back to one"),
+        (name = "config versions", description = "Earlier versions of the configuration, going back to one, and the configuration as a file"),
         (name = "users", description = "Users, roles, site scopes and invitations"),
         (name = "tokens", description = "API tokens for scripts"),
         (name = "tags", description = "Tag groups, host and folder tags, Needs a look, labels"),
@@ -866,6 +912,7 @@ pub fn routes() -> Router<AppState> {
                 .merge(triggers::host_routes())
                 .merge(history::host_routes())
                 .merge(tools::host_routes())
+                .merge(snmp_tool::host_routes())
                 .merge(problems::host_routes()),
         )
         .merge(problems::csv_routes())
@@ -884,9 +931,12 @@ pub fn routes() -> Router<AppState> {
         .nest("/acknowledge", links::acknowledge_routes())
         .nest("/time-periods", time_periods::routes())
         .nest("/user-groups", user_groups::routes())
+        .nest("/snmp-checks", snmp_checks::routes())
+        .nest("/mibs", mibs::routes())
         .nest("/device-profiles", device_profiles::routes())
         .nest("/front-panels", front_panels::routes())
         .nest("/graphs", graphs::routes())
+        .nest("/maps", maps::routes())
         .nest("/custom-fields", custom_fields::routes())
         .nest("/on-call", on_call::routes())
         .nest("/downtimes", downtimes::routes())
@@ -895,6 +945,7 @@ pub fn routes() -> Router<AppState> {
         .nest("/triggers", triggers::routes())
         .nest("/system", system::routes().merge(parents::place_routes()))
         .nest("/parents", parents::routes())
+        .nest("/backups", backups::routes())
         .nest("/audit", audit::routes())
         .nest("/settings", settings::routes())
         .nest("/push", push::routes())

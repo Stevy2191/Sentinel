@@ -6,7 +6,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::time::{Duration, Instant};
 
-use sentinel_profiles::format::{BuiltIn, Check, Limits, Read, Recommend, State, cut, pattern};
+use sentinel_profiles::format::{BuiltIn, Check, Limits, Only, Read, Recommend, State, cut, pattern};
 use sentinel_profiles::{Oid as ProfileOid, Profile};
 use sentinel_snmp::{Device, Oid, SnmpError, Value};
 use sentinel_state::threshold::{self, Memory};
@@ -14,6 +14,8 @@ use sentinel_state::{ServiceState, Timestamp};
 
 use super::look::clean;
 use super::printer;
+use super::roles::{FORWARDS, way_out};
+use super::trend::{self, Past};
 use super::values::Reading;
 
 /// Names, and which rows count, are read again this often. A table that was
@@ -52,6 +54,14 @@ pub struct Sample {
     pub limits: Option<Limits>,
     /// Kept as a graph without anyone asking.
     pub graph: bool,
+    /// Its word should be what it usually is.
+    pub usual: bool,
+}
+
+/// Whether all that is usual is there: "wan1, wan2" is both of them.
+fn as_usual(now: &str, usual: &str) -> bool {
+    let now: BTreeSet<&str> = now.split(", ").collect();
+    usual.split(", ").all(|u| now.contains(u))
 }
 
 impl Sample {
@@ -60,9 +70,21 @@ impl Sample {
         serde_json::json!({"part": super::HEALTH, "metric": self.metric, "instance": self.instance})
     }
 
+    /// The levels that count: a check's own, or those of the profile.
+    pub fn levels(&self, own: Option<Limits>) -> Limits {
+        own.map_or_else(|| self.limits.unwrap_or_default(), |l| l.over(self.limits))
+    }
+
     /// What it means for a check. `limits` are its own levels, instead of
     /// those of the profile; `mem` is what they remember.
-    pub fn judge(&self, at: i64, limits: Option<Limits>, mem: &mut Memory) -> (ServiceState, String) {
+    pub fn judge(
+        &self,
+        at: i64,
+        limits: Option<Limits>,
+        usual: Option<&str>,
+        mem: &mut Memory,
+        past: Option<&mut Past>,
+    ) -> (ServiceState, String) {
         let say = |text: String| {
             if self.instance.is_empty() {
                 text
@@ -71,6 +93,10 @@ impl Sample {
             }
         };
         if let Some((state, word)) = &self.word {
+            if let Some(usual) = usual.filter(|u| self.usual && *state == State::Ok && !as_usual(word, u)) {
+                let text = format!("{word}, usually {usual}. Traffic is on a backup path.");
+                return (ServiceState::Warning, say(text));
+            }
             let state = match state {
                 State::Ok => ServiceState::Ok,
                 State::Warning => ServiceState::Warning,
@@ -82,14 +108,15 @@ impl Sample {
         let Some(value) = self.value else {
             return (ServiceState::Unknown, say("The device gave no value.".to_owned()));
         };
-        let limits = limits.or(self.limits).unwrap_or_default().thresholds(&self.unit);
-        let at = Timestamp(at);
+        let levels = self.levels(limits);
+        let limits = levels.thresholds(&self.unit);
         let sample = threshold::Sample {
-            at,
+            at: Timestamp(at),
             value,
             total: None,
         };
-        let (state, text) = limits.evaluate(sample, mem);
+        let more = past.and_then(|p| p.judge(&levels, &self.unit, value, at));
+        let (state, text) = trend::with(limits.evaluate(sample, mem), more);
         (state, say(format!("{text}.")))
     }
 
@@ -248,12 +275,19 @@ fn number(v: &Value) -> Option<f64> {
 fn as_text(v: &Value) -> String {
     match v {
         Value::Oid(o) => o.to_string(),
+        Value::Ip(a) => a.to_string(),
         v => v
             .int()
             .map(|n| n.to_string())
             .or_else(|| v.text())
             .unwrap_or_default(),
     }
+}
+
+/// Whether a condition holds for what was read.
+fn fits(only: &Only, v: Option<&Value>) -> bool {
+    let text = v.map(as_text).unwrap_or_default();
+    (only.is.is_empty() || only.is.contains(&text)) && !only.is_not.contains(&text)
 }
 
 /// The number that is meant, from what was read.
@@ -318,6 +352,7 @@ pub(super) fn sample(id: &str, c: &Check, instance: &str) -> Sample {
         recommend: c.recommend,
         limits: c.thresholds,
         graph: true,
+        usual: c.usual,
     }
 }
 
@@ -330,6 +365,14 @@ fn filled(
     of: Option<&Value>,
     free: Option<&Value>,
 ) -> Option<Sample> {
+    if s.usual && read.states.is_empty() {
+        let text = match raw {
+            Value::Ip(a) => Some(a.to_string()),
+            v => clean(&as_text(v)),
+        };
+        s.word = Some((State::Ok, text?));
+        return Some(s);
+    }
     if read.states.is_empty() {
         let value = match read.number.as_deref().map(pattern) {
             Some(p) => {
@@ -413,10 +456,16 @@ impl Health {
                 .iter()
                 .filter_map(|(id, c)| Some((id, c, c.snmp.as_ref()?)))
         };
+        // Where traffic goes only matters on a device that passes it on.
+        let route = |c: &&Check| c.built_in == Some(BuiltIn::DefaultRoute);
+        let route = profile.checks.iter().find(|(_, c)| route(c));
+        let forwards = Oid::from_slice(&FORWARDS);
+        let mut routes = false;
         // Single values of all checks in one go.
         let single: Vec<Oid> = reads()
             .filter(|(.., r)| !r.is_table())
             .flat_map(|(.., r)| r.oids().map(oid))
+            .chain(route.map(|_| forwards.clone()))
             .collect();
         if !single.is_empty() {
             let got = match device.get(&single).await {
@@ -428,9 +477,13 @@ impl Health {
                 }
                 got => got?,
             };
+            routes = got.get(&forwards).and_then(Value::int) == Some(1);
             self.single |= !got.is_empty();
             let of = |o: &Option<ProfileOid>| o.as_ref().and_then(|o| got.get(&oid(o)));
             for (id, c, r) in reads().filter(|(.., r)| !r.is_table()) {
+                if !r.only.iter().all(|o| fits(o, got.get(&oid(&o.oid)))) {
+                    continue;
+                }
                 if let Some(raw) = got.get(&oid(&r.value)) {
                     out.extend(filled(sample(id, c, ""), r, raw, of(&r.of), of(&r.free)));
                 }
@@ -438,6 +491,13 @@ impl Health {
         }
         for (id, c, r) in reads().filter(|(.., r)| r.is_table()) {
             self.table(device, id, c, r, out).await?;
+        }
+        if let Some((id, c)) = route.filter(|_| routes)
+            && let Some(way) = none_if_refused(way_out(device).await)?
+        {
+            let mut s = sample(id, c, "");
+            s.word = Some((State::Ok, way));
+            out.push(s);
         }
         let sensors = profile.checks.iter().find_map(|(id, c)| match c.built_in? {
             BuiltIn::Sensors => Some((id, c, &SENSORS[..])),
@@ -481,14 +541,10 @@ impl Health {
                 if counts.is_empty() {
                     break;
                 }
-                let fits = |v: Option<&Value>| {
-                    let text = v.map(as_text).unwrap_or_default();
-                    (only.is.is_empty() || only.is.contains(&text)) && !only.is_not.contains(&text)
-                };
                 if only.oid.is_single() {
                     let one = oid(&only.oid);
                     let is = none_if_refused(device.get(std::slice::from_ref(&one)).await)?;
-                    if !fits(is.get(&one)) {
+                    if !fits(only, is.get(&one)) {
                         counts.clear();
                     }
                     continue;
@@ -500,7 +556,7 @@ impl Health {
                     }
                     continue;
                 }
-                counts.retain(|n| fits(is.get(n)));
+                counts.retain(|n| fits(only, is.get(n)));
             }
             let labels = match &r.label {
                 Some(l) if !counts.is_empty() => column(device, l).await?,
@@ -515,7 +571,8 @@ impl Health {
                         Some(w) => clean(&w.replace_all(&t, "")),
                         None => clean(&t),
                     });
-                    (n, label)
+                    let place = r.label_index.and_then(|i| n.get(i.checked_sub(1)?));
+                    (n.clone(), label.or_else(|| place.map(ToString::to_string)))
                 })
                 .collect();
             fresh.when = Some(now);
@@ -533,7 +590,7 @@ impl Health {
         let [of, free] = other;
         let mut called = instances(&names.label);
         // The one row of a table without names is all there is: "Load".
-        if names.label.len() == 1 && r.label.is_none() {
+        if names.label.len() == 1 && r.label.is_none() && r.label_index.is_none() {
             called.values_mut().for_each(String::clear);
         }
         let all = called.iter().filter_map(|(n, name)| {
@@ -719,6 +776,8 @@ mod tests {
             built_in: None,
             snmp: None,
             thresholds: None,
+            usual: false,
+            lost: None,
         }
     }
 

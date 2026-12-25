@@ -183,6 +183,10 @@ define command {
     command_name check_ssh
     command_line $USER1$/check_ssh $HOSTADDRESS$
 }
+define command {
+    command_name check_snmp
+    command_line $USER1$/check_snmp -H $HOSTADDRESS$ -C hunter2 $ARG1$
+}
 define host {
     name                  base
     register              0
@@ -240,6 +244,11 @@ define service {
     hostgroup_name        servers
     service_description   Load
     check_command         check_nrpe!check_load
+}
+define service {
+    host_name             core-sw-01
+    service_description   Up for
+    check_command         check_snmp!-o sysUpTime.0 -w 30000:
 }
 define servicedependency {
     host_name                      web-01
@@ -319,7 +328,7 @@ async fn a_setup_comes_over() -> Result<()> {
     assert!(!text.contains("hunter2"), "a password is shown");
     assert_eq!(
         r.body["counts"],
-        json!({"hosts_new": 3, "hosts_existing": 0, "hosts_out": 1, "services_new": 3,
+        json!({"hosts_new": 3, "hosts_existing": 0, "hosts_out": 1, "services_new": 4,
                "services_existing": 0, "services_waiting": 2, "services_out": 2})
     );
     let web = named(&r.body["hosts"], "web-01");
@@ -359,12 +368,26 @@ async fn a_setup_comes_over() -> Result<()> {
     let http = named(&services, "HTTP");
     assert_eq!(http["params"]["url"], "https://10.20.1.5/");
     assert!(!services.to_string().contains("hunter2"));
+    let at = switch["id"].as_i64().ok_or_else(|| anyhow!("no id"))?;
+    let values = c
+        .send("GET", &format!("/api/v2/hosts/{at}/services"), None)
+        .await?
+        .body;
+    assert_eq!(
+        named(&values, "Up for")["params"],
+        json!({"part": "value", "oid": "1.3.6.1.2.1.1.3.0", "warn_low": 29_999.0})
+    );
+    assert_eq!(
+        named(&values, "SNMP answers")["kind"],
+        "snmp",
+        "it comes with the first"
+    );
     let one = |sql: &'static str| sqlx::query_scalar::<_, i64>(sql).fetch_one(state.store.pool());
     assert_eq!(one("SELECT count(*) FROM host_parents").await?, 2);
     assert_eq!(one("SELECT count(*) FROM service_dependencies").await?, 1);
     assert_eq!(one("SELECT count(*) FROM hosts WHERE NOT alerts").await?, 1);
     assert_eq!(one("SELECT count(*) FROM host_settings").await?, 9);
-    assert_eq!(one("SELECT count(*) FROM nagios_links").await?, 6);
+    assert_eq!(one("SELECT count(*) FROM nagios_links").await?, 7);
     assert_eq!(
         one("SELECT count(*) FROM time_periods WHERE name = 'workdays'").await?,
         1
@@ -380,7 +403,7 @@ async fn a_setup_comes_over() -> Result<()> {
     assert_eq!(again.body["counts"]["hosts_new"], 0);
     assert_eq!(again.body["counts"]["services_new"], 0);
     assert_eq!(again.body["counts"]["hosts_existing"], 3);
-    assert_eq!(one("SELECT count(*) FROM nagios_links").await?, 6);
+    assert_eq!(one("SELECT count(*) FROM nagios_links").await?, 7);
     Ok(db.drop_db().await?)
 }
 

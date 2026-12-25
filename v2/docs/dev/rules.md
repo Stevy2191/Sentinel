@@ -61,6 +61,24 @@ the numbers that are possible. The value is `Limits` of `sentinel-profiles`:
 
 `{"high": {"warning": 80, "critical": 95}, "low": {...}, "for_minutes": 5}`
 
+Each side can have `ok`: once it is a problem, it is one until the value is back at
+that. Two more parts look at what was before (`devices/trend.rs`):
+
+- `"full_in_days": {"warning": 7, "critical": 2}`, for storage: the days until 100 % at
+  the pace of the last week. The pace is a line through the hourly averages, and
+  through those of the last day; the slower one counts, so one large copy is no
+  alarm. It needs two days of history, and ends when there is half as much time
+  again. Left out, it is that of the profile, also when other levels are set; `{}` is
+  never. The generic profile has it, so it is on for every disk that is watched.
+- `"change": {"drop_percent": 50, "rise_percent": 100, "since": "usual"}`: far from the
+  median of this hour of the week in the last four weeks (at least two of them), or
+  from the hour before (`"before"`). WARNING after `for_minutes`. What it is compared
+  with stays the same until the value is halfway back, or for a day: then it is
+  normal. `CHANGES` in `folders/resolve.rs` says which metrics can have it.
+
+History is read from the graphs once an hour, only for checks that need it, and kept
+in memory.
+
 `{}` means never a problem. `null`, the global default, means that nobody set
 any, and the device's profile decides. The order for one check is:
 

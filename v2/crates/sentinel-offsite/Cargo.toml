@@ -1,0 +1,23 @@
+[package]
+name = "sentinel-offsite"
+description = "Sentinel 2: copies of backups on a Windows share (SMB) or in S3 storage"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+reqwest = { workspace = true, features = ["stream"] }
+rusty-s3 = { version = "0.12", default-features = false, features = ["aws-lc-rs", "full"] }
+smb2 = "0.45"
+thiserror.workspace = true
+tokio = { workspace = true, features = ["fs", "io-util"] }
+url.workspace = true
+
+[dev-dependencies]
+anyhow.workspace = true
+tempfile = "3"
+
+[lints]
+workspace = true

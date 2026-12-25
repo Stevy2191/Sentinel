@@ -89,7 +89,7 @@ function Detail({ service, host }: { service: Service; host: Host }) {
             {host.name}
           </Link>
           {' · '}
-          {kindDef(service.kind)?.name ?? service.kind}
+          {kindDef(service.kind, service.params)?.name ?? service.kind}
           {status?.since && (
             <>
               {' · like this since '}

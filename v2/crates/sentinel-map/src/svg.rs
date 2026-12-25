@@ -3,7 +3,7 @@
 
 use std::fmt::Write as _;
 
-use crate::drawing::{Caption, Drawing, Rect};
+use crate::drawing::{Caption, Drawing, Noted, Rect, Sign};
 
 /// Words for a picture.
 pub trait Words {
@@ -119,7 +119,7 @@ pub fn svg(d: &Drawing, words: &dyn Words) -> String {
             &format!("Zone {}", z.id),
         );
     }
-    for (id, r) in &d.notes {
+    for Noted { id, rect: r } in &d.notes {
         rect(&mut out, r, 4, r##"fill="#422006" stroke="#ca8a04""##);
         text(
             &mut out,
@@ -131,7 +131,7 @@ pub fn svg(d: &Drawing, words: &dyn Words) -> String {
             &format!("Note {id}"),
         );
     }
-    for (c, r) in &d.captions {
+    for Sign { caption: c, rect: r } in &d.captions {
         let name = match c {
             Caption::Tier(t) => format!("{t:?}").to_uppercase(),
             Caption::NotLinked => "NOT LINKED".to_owned(),

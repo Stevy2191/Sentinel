@@ -75,14 +75,18 @@ pub fn restarted(before: u32, now: u32, passed: Duration) -> bool {
 }
 
 /// How a counter moved.
-enum Moved {
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Moved {
+    /// By this much.
     On(u64),
+    /// By this much, past its end.
     Around(u64),
     /// It began again.
     Back,
 }
 
-fn moved(before: Count, now: Count, passed: Duration) -> Moved {
+/// How far a counter went.
+pub fn moved(before: Count, now: Count, passed: Duration) -> Moved {
     if now.value >= before.value {
         return Moved::On(now.value - before.value);
     }

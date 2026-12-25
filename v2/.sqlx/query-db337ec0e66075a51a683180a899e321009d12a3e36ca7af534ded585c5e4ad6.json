@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE maps SET places_before = places, tidied_at = now(), tidied_by = $3\n         WHERE folder_id = $1 AND variant = $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "db337ec0e66075a51a683180a899e321009d12a3e36ca7af534ded585c5e4ad6"
+}

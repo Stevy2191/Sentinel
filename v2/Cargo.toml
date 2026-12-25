@@ -11,7 +11,9 @@ rust-version = "1.100"
 
 [workspace.dependencies]
 sentinel-backup = { path = "crates/sentinel-backup" }
+sentinel-offsite = { path = "crates/sentinel-offsite" }
 sentinel-core = { path = "crates/sentinel-core" }
+sentinel-map = { path = "crates/sentinel-map" }
 sentinel-store = { path = "crates/sentinel-store" }
 sentinel-state = { path = "crates/sentinel-state" }
 sentinel-probes = { path = "crates/sentinel-probes" }
@@ -21,9 +23,11 @@ sentinel-nagios = { path = "crates/sentinel-nagios" }
 sentinel-simdevice = { path = "crates/sentinel-simdevice" }
 sentinel-snmp = { path = "crates/sentinel-snmp" }
 sentinel-profiles = { path = "crates/sentinel-profiles" }
+sentinel-mibs = { path = "crates/sentinel-mibs" }
 anyhow = "1"
 # Before 1.0 every minor version breaks something: pinned, and upgraded on purpose.
 async-snmp = "=0.20.0"
+mib-rs = { version = "=0.10.0", default-features = false }
 thiserror = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
@@ -36,6 +40,7 @@ flate2 = "1"
 futures-util = { version = "0.3", default-features = false }
 tower-http = { version = "0.7", features = ["fs"] }
 utoipa = "6"
+zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 uuid = { version = "1", features = ["v4"] }
 lettre = { version = "0.11", default-features = false, features = ["builder", "smtp-transport", "tokio1-rustls", "aws-lc-rs", "rustls-platform-verifier", "hostname"] }
 webauthn-rs = { version = "0.6", features = ["danger-allow-state-serialisation", "conditional-ui"] }
@@ -65,6 +70,11 @@ unsafe_code = "forbid"
 [workspace.lints.clippy]
 all = { level = "warn", priority = -1 }
 unwrap_used = "warn"
+
+# Hashing a password takes seconds without: tests, and trying things out.
+[profile.dev.package]
+argon2 = { opt-level = 3 }
+blake2 = { opt-level = 3 }
 
 [profile.release]
 lto = "thin"

@@ -181,6 +181,9 @@ async fn retention_can_be_changed() -> Result<()> {
 const NO_RETENTION: &[(&str, &str)] = &[
     // Configuration: as big as what people set up.
     ("backup_runs", "purged after 400 days (backups::purge)"),
+    ("backup_trials", "purged after 400 days (backups::purge)"),
+    ("backup_copies", "one row"),
+    ("restores", "one row per restore"),
     ("settings", "configuration"),
     ("folders", "configuration"),
     ("folder_settings", "configuration"),
@@ -191,6 +194,7 @@ const NO_RETENTION: &[(&str, &str)] = &[
     ("neighbors", "purged 90 days after they were last heard"),
     ("device_offers", "purged 30 days after the device lost it"),
     ("device_values", "purged after a week without a new reading"),
+    ("maps", "one row per folder and way of looking at it"),
     ("host_inventory", "one row per part of a device"),
     (
         "host_inventory_changes",
@@ -245,6 +249,7 @@ const NO_RETENTION: &[(&str, &str)] = &[
     ("redundancy_members", "configuration (at most 20 per group)"),
     ("circuits", "configuration (at most 100 per site)"),
     ("device_profiles", "configuration (at most 200)"),
+    ("mib_files", "configuration (at most 2,000)"),
     ("saved_graphs", "configuration (at most 200 per person)"),
     ("alert_channels", "configuration"),
     ("alert_actions", "configuration"),
