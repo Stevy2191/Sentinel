@@ -8,6 +8,7 @@ pub mod api;
 pub mod api_tokens;
 pub mod backups;
 pub mod bulk;
+pub mod compare_v1;
 pub mod config;
 pub mod connections;
 pub mod credentials;

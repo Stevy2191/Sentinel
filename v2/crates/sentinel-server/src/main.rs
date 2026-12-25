@@ -1,6 +1,7 @@
 use std::sync::Arc;
 
 use anyhow::Context;
+use secrecy::ExposeSecret as _;
 use sentinel_backup::file::{Contents, Reason};
 use sentinel_backup::key::BackupKey;
 use sentinel_backup::shelf::Shelf;
@@ -38,9 +39,10 @@ async fn main() -> anyhow::Result<()> {
         Some("backups") => return list_backups(&config).await,
         Some("backup-key") => return backup_key(&config),
         Some("restore") => return restore_command(&config, &args[1..]).await,
+        Some("compare-v1") => return compare_v1(&config, &args[1..]).await,
         Some(other) => anyhow::bail!(
             "unknown command {other:?}; commands: verify-audit-log, load-breached-passwords FILE, \
-             setup-code, healthcheck, backup [--settings-only], backups, backup-key, restore"
+             setup-code, healthcheck, backup [--settings-only], backups, backup-key, restore, compare-v1 [DAYS]"
         ),
         None => {}
     }
@@ -454,6 +456,29 @@ async fn load_breached_passwords(config: &Config, file: Option<&str>) -> anyhow:
 
 async fn connect_for_command(config: &Config) -> anyhow::Result<Store> {
     Ok(Store::connect(&db_config(config, 2)).await?)
+}
+
+/// `sentinel-server compare-v1 [DAYS]`: what Sentinel 1 and this server say
+/// of the same devices, and where they differ. Changes nothing.
+async fn compare_v1(config: &Config, args: &[String]) -> anyhow::Result<()> {
+    let days = match args {
+        [] => 7,
+        [days] => days
+            .parse()
+            .ok()
+            .filter(|d| (1..=365).contains(d))
+            .context("how many days to compare: a number from 1 to 365")?,
+        _ => anyhow::bail!("usage: sentinel-server compare-v1 [DAYS]"),
+    };
+    let v1 = config
+        .v1_database_url
+        .as_ref()
+        .context("set SENTINEL_V1_DATABASE_URL to the address of Sentinel 1's database")?;
+    let store = connect_for_command(config).await?;
+    let mut conn = store.pool().acquire().await?;
+    let report = sentinel_server::compare_v1::compare(v1.expose_secret(), &mut conn, days).await?;
+    print!("{report}");
+    Ok(())
 }
 
 /// `sentinel-server verify-audit-log`: checks the audit log's hash chain and
