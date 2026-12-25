@@ -96,7 +96,7 @@ test('a host and its problem lead to the map', async ({ page }) => {
   await expect(page).toHaveURL(/\/map\?folder=\d+&host=\d+$/)
   await expect(page.getByRole('group', { name: 'Map of Annex' })).toBeVisible()
   const card = page.getByRole('region', { name: 'annex-acc-01' })
-  await expect(card.getByRole('button', { name: 'Ping' })).toBeVisible()
+  await expect(card.getByRole('button', { name: 'Ping', exact: true })).toBeVisible()
   // It is on the map already.
   await expect(card.getByRole('link', { name: 'Show on map' })).toHaveCount(0)
 
@@ -108,7 +108,7 @@ test('a host and its problem lead to the map', async ({ page }) => {
   // A server is on no map by itself.
   await page.goto('/hosts?q=dc01')
   await page.getByRole('table', { name: 'Hosts' }).getByRole('link', { name: 'dc01', exact: true }).click()
-  await expect(page.getByRole('button', { name: 'Ping' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Ping', exact: true })).toBeVisible()
   await expect(page.getByRole('link', { name: 'Show on map' })).toHaveCount(0)
 })
 
