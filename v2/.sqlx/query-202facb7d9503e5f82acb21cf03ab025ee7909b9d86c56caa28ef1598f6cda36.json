@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT folder_id FROM circuits WHERE id = $1 FOR UPDATE",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "folder_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "circuits",
+            "name": "folder_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "202facb7d9503e5f82acb21cf03ab025ee7909b9d86c56caa28ef1598f6cda36"
+}
