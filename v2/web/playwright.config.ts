@@ -23,13 +23,14 @@ export default defineConfig({
   },
   projects: [
     { name: 'chromium', testIgnore: ['**/*.changes.spec.ts', '**/*.last.spec.ts'], use: BROWSER },
-    // The sign-in page's background and the scrollbars: browsers differ on them.
+    // The sign-in page's background, the scrollbars and how wide words are on
+    // the map: browsers differ on them.
     // One at a time: several Firefoxes starting at once can hang on their
     // first page in CI.
     {
       name: 'firefox',
       workers: 1,
-      testMatch: ['**/sign-in-motion.spec.ts', '**/scrollbars.spec.ts'],
+      testMatch: ['**/sign-in-motion.spec.ts', '**/scrollbars.spec.ts', '**/map-drawn.spec.ts'],
       use: { ...devices['Desktop Firefox'], launchOptions: {} },
     },
     // Tests that add hosts or services go last: others count them.

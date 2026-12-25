@@ -133,7 +133,8 @@ shows at once, but only to you, until you press **Save layout**.
 A drawn link is one of two things:
 
 - **A cable** that Sentinel did not find. Check **This is a cable** and choose the
-  ports. It then counts as a real link, on every map with both devices.
+  ports. It then counts as a real link, on every map with both devices. This is
+  also how you confirm a dotted link: the cable takes its place.
 - **Anything else**, such as replication between two servers. It is on this map
   only. Under **Color it by**, choose a check: the line turns red when that check
   is critical.

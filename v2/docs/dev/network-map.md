@@ -69,7 +69,9 @@ give the same drawing, to the pixel.
 - **By hand:** `layout_by_hand` takes a list of `Put`s (a pin, a note or a zone)
   in the order in which people made them, and `Places` remembers which it has
   (`by_hand`). What is not in the list any more is taken back: a box returns to
-  the slot it had (`homes`), or next to that. So the list is the truth, and
+  the slot it had (`homes`, with the width it had there in `home_units`), or
+  next to that. When a box gets wider and the columns to the right of it move
+  over, the homes in them do too. So the list is the truth, and
   every variant of a map can be brought up to date with it at any time.
 - **`tidy()`** forgets all but pins, notes, zones and the boxes in them. Undo
   is to store the old `Places` again.
@@ -109,6 +111,16 @@ MAP_RUNS=10000 cargo test --release -p sentinel-map     # before a change of the
 cargo run --release -p sentinel-map --example drawings -- /tmp/maps          # look at the hard ones, and at one after changes
 cargo run --release -p sentinel-map --example drawings -- /tmp/maps 711 23   # or at random ones by number
 ```
+
+`stay.rs` makes changes one after another, a tenth of `MAP_RUNS` times. The
+smaller number of all of them runs on every pull request.
+
+`web/e2e/map-drawn.spec.ts` measures the page, in Chromium and in Firefox: at
+browser zoom from 50 to 200 %, in both themes, all of the map and then closer,
+every word is inside its box, and nothing is on top of a box or a word. Some
+names in it are long, wide or not Latin (`width` in `map/map.ts` guesses how
+wide words are). Its maps are in `e2e/maps.json`, as the server sent them for
+made-up networks. When the answers get a new required field, add it there.
 
 Never put the map of a real network into the repo, not even without names.
 
@@ -165,7 +177,8 @@ the layout needs.
 - **`revision`** goes up with every save. It is compared inside the
   transaction that saves, so two people can never save on top of each other.
 - **A drawn cable** is a row in `links` with the source `person`, and so on every
-  map. Any other drawn link is only in the list; its id on the map is the
+  map. Links that were only worked out for its two devices or its ports go
+  (`Drawn::replaces`, `draw_cable`); a port of any other link is taken. Any other drawn link is only in the list; its id on the map is the
   change's id plus `LINE`. The state of its service gives its color.
 - **Hidden** hosts and links are left out before the layout, so nothing hangs in
   the air.
