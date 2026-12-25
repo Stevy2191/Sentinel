@@ -229,7 +229,7 @@ article, loading, empty and error states, and a browser test.
 | G2 | Custom SNMP checks: pick a model or device, walk it, list what answers with recommended values first, choose what to watch, "Try on one device first", save into a custom profile. A MIB's traps are listed; choosing what they do waits for phase 7 | G1, C1 | done |
 | G3 | A single value as a check: OID, text or number, limits, from the host's page. The Nagios import then brings `check_snmp` checks over, which it lists as "Later" today (`nagios/checks.rs`) | B5 | done |
 | G4 | SNMP get and walk as a tool, only on hosts in Sentinel, decoded with the MIB library, with limits and the audit log | G1 | done |
-| G5 | Values from a web API (Should): a number from JSON or by pattern on a website check, with limits and a graph | B5 | todo |
+| G5 | Values from a web API (Should): a number from JSON or by pattern on a website check, with limits and a graph | B5 | done |
 
 ### H. Pages
 
@@ -551,3 +551,5 @@ Work follows the suggested answer unless the owner says otherwise.
 - **B6 (2026-12-25):** [rules.md](../dev/rules.md#levels-levels), `devices/trend.rs`; no
   migration. For the agent's disks (phase 5) the same `Past` works on any series:
   `Graph` says which. A single value (G3) has fixed limits only.
+- **G5 (2026-12-25):** `value_*` settings of a website check, kept as the metric `value`;
+  a number at `json_path` is a graph without any limits too. No migration.
