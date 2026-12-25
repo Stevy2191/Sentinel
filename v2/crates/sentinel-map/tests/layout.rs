@@ -11,7 +11,8 @@ const FOLDS: [usize; 3] = [3, 12, 1000];
 fn hard_networks_keep_the_promises() {
     for (name, net) in hard() {
         for fold in FOLDS {
-            let d = draw(&net, Options { fold }).unwrap_or_else(|| panic!("{name}: no way for a line"));
+            let (d, _) =
+                draw(&net, None, Options { fold }, 0).unwrap_or_else(|| panic!("{name}: no way for a line"));
             assert_eq!(check(&net, &d), [], "{name}, folded after {fold}");
             assert!(check(&net, &plain(&net)).is_empty(), "{name} as a plain grid");
         }
@@ -28,9 +29,9 @@ fn random_networks_keep_the_promises() {
     let mut bad = Vec::new();
     for seed in 0..runs {
         let (net, fold) = numbered(seed);
-        match draw(&net, Options { fold }) {
+        match draw(&net, None, Options { fold }, 0) {
             None => bad.push(format!("{seed}: no way for a line")),
-            Some(d) => {
+            Some((d, _)) => {
                 if let Some(f) = check(&net, &d).first() {
                     bad.push(format!("{seed}: {f}"));
                 }
@@ -49,7 +50,7 @@ fn random_networks_keep_the_promises() {
 fn the_order_the_data_comes_in_changes_nothing() {
     for seed in 0..40 {
         let net = random(seed, 4, 60);
-        let first = layout(&net, Options::default());
+        let first = layout(&net, None, Options::default(), 0);
         let mut other = net.clone();
         let mut dice = Dice::new(seed + 1000);
         dice.shuffle(&mut other.devices);
@@ -60,7 +61,7 @@ fn the_order_the_data_comes_in_changes_nothing() {
                 std::mem::swap(&mut l.a, &mut l.b);
             }
         }
-        assert_eq!(layout(&other, Options::default()), first, "{seed}");
+        assert_eq!(layout(&other, None, Options::default(), 0), first, "{seed}");
     }
 }
 
@@ -73,7 +74,7 @@ fn large_networks_are_quick() {
         let net = random(seed, sites, 500);
         assert_eq!(net.sites.len(), sites);
         let start = std::time::Instant::now();
-        let d = draw(&net, Options { fold: 1000 }).unwrap();
+        let (d, _) = draw(&net, None, Options { fold: 1000 }, 0).unwrap();
         assert!(
             start.elapsed().as_secs() < most,
             "{sites} sites: {:?}",

@@ -5,9 +5,10 @@
 use std::collections::BTreeMap;
 
 use sentinel_map::bench::{hard, numbered};
-use sentinel_map::network::{Kind, Network, Tier};
+use sentinel_map::keep::{Slot, Zone};
+use sentinel_map::network::{Device, Kind, Link, Network, Tier};
 use sentinel_map::svg::{State, Words, svg};
-use sentinel_map::{Options, check, layout};
+use sentinel_map::{Options, Places, check, draw, layout};
 
 /// Made-up names and states.
 struct Names<'a> {
@@ -83,26 +84,73 @@ impl Words for Names<'_> {
     }
 }
 
+/// The campus some days later: more switches, one gone, one pinned, a note
+/// and a zone. All else stands where it did.
+fn later(net: &mut Network, options: Options) -> Option<Places> {
+    let (d, mut places) = draw(net, None, options, 0)?;
+    let of = |tier| d.nodes.iter().filter(move |n| n.tier == tier);
+    let dist: Vec<i64> = of(Tier::Distribution)
+        .filter_map(|n| n.devices.first().copied())
+        .collect();
+    let ground = places.areas.last()?.ground;
+    let slot = |row, column| Slot { row, column };
+    places.note(1, ground, slot(3, 0), 2).ok()?;
+    let zone = Zone {
+        id: 1,
+        slot: slot(7, 0),
+        rows: 2,
+        units: 4,
+    };
+    places.zone(zone, ground).ok()?;
+    let gone = of(Tier::Access).find_map(|n| n.devices.first().copied())?;
+    net.devices.retain(|x| x.id != gone);
+    net.links.retain(|l| l.a != gone && l.b != gone);
+    for (n, up) in dist.iter().cycle().take(5).enumerate() {
+        let id = 90 + i64::try_from(n).ok()?;
+        let site = net.devices.iter().find(|x| x.id == *up)?.site;
+        net.devices.push(Device {
+            id,
+            site,
+            kind: Kind::Switch,
+            tier: None,
+        });
+        net.links.push(Link {
+            id: 1000 + id,
+            a: *up,
+            b: id,
+            standby: false,
+            pair: false,
+        });
+        places = draw(net, Some(&places), options, 60)?.1;
+    }
+    places.pin(91, slot(7, 1)).ok()?;
+    Some(places)
+}
+
 fn main() -> std::io::Result<()> {
     let mut args = std::env::args().skip(1);
     let folder = args.next().unwrap_or_else(|| "drawings".into());
     std::fs::create_dir_all(&folder)?;
     let seeds: Vec<u64> = args.filter_map(|a| a.parse().ok()).collect();
-    let mut all: Vec<(String, Network, usize)> = Vec::new();
+    let mut all: Vec<(String, Network, usize, Option<Places>)> = Vec::new();
     for seed in &seeds {
         let (net, fold) = numbered(*seed);
-        all.push((format!("random {seed}"), net, fold));
+        all.push((format!("random {seed}"), net, fold, None));
     }
     if seeds.is_empty() {
         all.extend(
             hard()
                 .into_iter()
-                .map(|(name, net)| (name.into(), net, if name == "campus" { 3 } else { 12 })),
+                .map(|(name, net)| (name.into(), net, if name == "campus" { 3 } else { 12 }, None)),
         );
+        if let Some((_, mut net)) = hard().into_iter().find(|n| n.0 == "campus") {
+            let places = later(&mut net, Options { fold: 5 });
+            all.push(("campus later".into(), net, 5, places));
+        }
     }
-    for (name, net, fold) in all {
+    for (name, net, fold, places) in all {
         let start = std::time::Instant::now();
-        let d = layout(&net, Options { fold });
+        let d = layout(&net, places.as_ref(), Options { fold }, 0).0;
         let took = start.elapsed();
         let tiers = d
             .nodes

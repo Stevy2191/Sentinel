@@ -101,6 +101,17 @@ pub struct Line {
     pub label: Option<Rect>,
 }
 
+/// A part of a frame with a name of its own: a tint, without an edge.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Zoned {
+    /// Which one.
+    pub id: i64,
+    /// Where it is.
+    pub rect: Rect,
+    /// The room for its name.
+    pub title: Rect,
+}
+
 /// The finished map.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Drawing {
@@ -116,6 +127,12 @@ pub struct Drawing {
     pub lines: Vec<Line>,
     /// Words that belong to no box, and their room.
     pub captions: Vec<(Caption, Rect)>,
+    /// What somebody wrote on it: which note, and its room.
+    #[serde(default)]
+    pub notes: Vec<(i64, Rect)>,
+    /// Parts with a name.
+    #[serde(default)]
+    pub zones: Vec<Zoned>,
     /// Boxes in a grid without any line: what is shown when no map could be
     /// made that keeps every promise.
     pub plain: bool,

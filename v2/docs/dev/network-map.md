@@ -14,13 +14,16 @@ The promises the map makes are in
 | --- | --- | --- |
 | Plan | `plan` | The row (tier) of each device, what is folded into "+ N more", and one line for all cables between two boxes |
 | Place | `place` | A slot for each box: a row, and a column counted in halves, so that a switch can stand in the middle above two others |
+| Keep | `keep` | What the map remembers, and a free slot for everything new |
 | Page | `layout` | Which frames stand next to each other. Several shapes are tried; the one that is largest on a screen wins, and rows are only taken apart for a clear gain |
 | Lines | `route` | The way of every line, and the room for its words |
 | Check | `check` | Whether the result keeps promises 1 to 3 |
 
-`layout()` does all of it. When `check` finds a fault, or no way was found
-for a line, it returns `plain()`: a grid of boxes per site, without lines
-and with `plain: true`.
+`layout(network, places, options, now)` does all of it, and returns the
+drawing and the places for the next time. When `check` finds a fault, or no
+way was found for a line, everything is laid out again; and when that has a
+fault too, it returns `plain()`: a grid of boxes per site, without lines and
+with `plain: true`.
 
 ## Why nothing can overlap
 
@@ -37,6 +40,36 @@ and with `plain: true`.
 - Channels get as high as their tracks and words need, at the very end. So
   there is always room.
 - Every x is a multiple of 8.
+
+## How things stay where they are
+
+`Places` is everything a map remembers. It is stored as JSON and handed in
+again. The first drawing is made from it as well, so the same places always
+give the same drawing, to the pixel.
+
+- **A box has a slot inside its frame**, so a frame can move without touching
+  what is in it. Frames keep their band and their order.
+- **A new device** gets the best free slot: below what it hangs from, in a
+  line with those beside it, in a place where nothing has to grow. When more
+  than half of a frame is new, it is laid out again.
+- **A removed device's** slot is held for 7 days. Nobody else moves, also not
+  after that: a frame never gets smaller, and a row that was used once stays.
+- **The space above each row** keeps its height. When more lines come, they
+  first move closer together, and words give way, before anything moves. A
+  new layout leaves room for one more line everywhere.
+- **Trunks stay trunks**, and the site that all others hang from (`hub`) stays
+  that, whatever is added elsewhere.
+- **What may still move:** a frame that is full grows, and what is next to it
+  or below goes along, in the same order. A box that needs to be wider for
+  its lines pushes what is to its right. Rows of "Not linked" go when the last
+  device in them has a link.
+- **Pins, notes and zones** are slots as well. `pin`, `note` and `zone` take
+  the nearest free slot when the wanted one is taken. New devices never end up
+  in a zone by themselves.
+- **`tidy()`** forgets all but pins, notes, zones and the boxes in them. Undo
+  is to store the old `Places` again.
+
+`tests/stay.rs` makes changes one after another and looks at every pixel.
 
 ## Rules worth knowing
 
@@ -66,7 +99,7 @@ first.
 ```
 cargo test -p sentinel-map                              # hard networks and 300 random ones
 MAP_RUNS=10000 cargo test --release -p sentinel-map     # before a change of the layout goes in
-cargo run --release -p sentinel-map --example drawings -- /tmp/maps          # look at the hard ones
+cargo run --release -p sentinel-map --example drawings -- /tmp/maps          # look at the hard ones, and at one after changes
 cargo run --release -p sentinel-map --example drawings -- /tmp/maps 711 23   # or at random ones by number
 ```
 
@@ -74,5 +107,4 @@ Never put the map of a real network into the repo, not even without names.
 
 ## Not here yet
 
-- Places that are kept, pins, notes and zones (C3).
 - The organization view (C4), the API and the store (C5), the page (D1).
