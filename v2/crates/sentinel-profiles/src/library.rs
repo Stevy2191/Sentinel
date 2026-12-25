@@ -16,7 +16,9 @@ const MAX_DEPTH: usize = 6;
 /// The files that ship with Sentinel.
 const SHIPPED: &[&str] = &[
     include_str!("../profiles/apc-ups.yaml"),
+    include_str!("../profiles/broadcom-switch.yaml"),
     include_str!("../profiles/eaton-ups.yaml"),
+    include_str!("../profiles/edgeswitch.yaml"),
     include_str!("../profiles/generic.yaml"),
     include_str!("../profiles/tripp-lite-ups.yaml"),
     include_str!("../profiles/unifi-ap.yaml"),

@@ -1,0 +1,102 @@
+# Switches whose software is made from Broadcom's FASTPATH and that kept its
+# numbers: EdgeSwitch and UniFi. Their own profiles build on this.
+format: 1
+id: broadcom-switch
+name: Switch with Broadcom software
+about: CPU, memory, temperature, fans and power supplies from Broadcom's own tables.
+extends: generic
+match:
+  - object_id: 1.3.6.1.4.1.4413
+facts:
+  # agentInventoryGroup
+  model:
+    - value: 1.3.6.1.4.1.4413.1.1.1.1.1.3.0
+    - chassis: model
+  serial:
+    - value: 1.3.6.1.4.1.4413.1.1.1.1.1.4.0
+    - chassis: serial
+  version:
+    - value: 1.3.6.1.4.1.4413.1.1.1.1.1.13.0
+    - chassis: version
+  kind: network
+
+checks:
+  processor:
+    snmp:
+      # "    5 Secs (  6.7004%)   60 Secs (  8.776%)  300 Secs (  7.8696%)"
+      value: 1.3.6.1.4.1.4413.1.1.1.1.4.9.0
+      number: '\b60 Secs \(\s*([\d.]+)'
+      average: null
+  memory:
+    name: Memory
+    recommend: watch
+    snmp:
+      # Free, of all there is, in KB.
+      value: 1.3.6.1.4.1.4413.1.1.1.1.4.1.0
+      of: 1.3.6.1.4.1.4413.1.1.1.1.4.2.0
+      left: true
+      label: null
+      only: null
+    thresholds:
+      high: { warning: 90, critical: 97 }
+      for_minutes: 10
+
+  # Boxservices. The device judges its temperature itself: what is too hot
+  # differs from model to model.
+  temperature_state:
+    name: "Temperature state {label}"
+    metric: temperature_state
+    recommend: watch
+    snmp:
+      value: 1.3.6.1.4.1.4413.1.1.43.1.15.1.2
+      states: { 0: ok, 1: ok, 2: warning, 3: critical, 4: critical, 5: skip, 6: unknown }
+      words:
+        0: Low
+        1: Normal
+        2: Too warm
+        3: Much too hot
+        4: So hot that it shuts down
+        6: The sensor does not work
+  temperature:
+    name: "Temperature {label}"
+    metric: temperature
+    unit: C
+    recommend: graph
+    snmp:
+      value: 1.3.6.1.4.1.4413.1.1.43.1.8.1.5
+      only:
+        # Not present, not working.
+        - oid: 1.3.6.1.4.1.4413.1.1.43.1.8.1.4
+          is_not: ["5", "6"]
+  fans:
+    name: "Fan {label}"
+    metric: fan_state
+    recommend: watch
+    snmp:
+      value: 1.3.6.1.4.1.4413.1.1.43.1.6.1.3
+      states: { 1: skip, 2: ok, 3: critical, 4: ok, 5: warning, 6: warning, 7: warning }
+      words: &words
+        2: Works
+        3: Failed
+        4: Starting
+        5: Has no power
+        6: Does not get going
+        7: Does not fit this switch
+  fan_speed:
+    name: "Fan speed {label}"
+    metric: fan_speed
+    unit: rpm
+    recommend: graph
+    snmp:
+      value: 1.3.6.1.4.1.4413.1.1.43.1.6.1.4
+      only:
+        - oid: 1.3.6.1.4.1.4413.1.1.43.1.6.1.3
+          is_not: ["1"]
+  power_supplies:
+    name: "Power supply {label}"
+    metric: power_supply_state
+    recommend: watch
+    snmp:
+      value: 1.3.6.1.4.1.4413.1.1.43.1.7.1.3
+      states: { 1: skip, 2: ok, 3: critical, 4: ok, 5: warning, 6: warning, 7: warning }
+      words: *words

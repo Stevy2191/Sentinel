@@ -231,15 +231,21 @@ fn unifi_is_told_by_its_description() {
         assert_eq!(first(&p.facts.model, text).as_deref(), Some(model));
         assert_eq!(first(&p.facts.version, text).as_deref(), Some(version));
     }
-    // Neither any Linux nor an EdgeSwitch.
-    for (object, text) in [
-        (linux, "Linux fileserver 6.1.0"),
-        ("1.3.6.1.4.1.4413", "EdgeSwitch 48-Port 500W, 1.9.3"),
+    // Neither any Linux nor another switch with the same number.
+    for (object, text, profile) in [
+        (linux, "Linux fileserver 6.1.0", GENERIC),
+        ("1.3.6.1.4.1.4413", "EdgeSwitch 48-Port 500W, 1.9.3", "edgeswitch"),
+        (
+            "1.3.6.1.4.1.4413",
+            "US-24-250W, 5.43.36.12724, Linux 3.6.5",
+            "unifi-switch",
+        ),
+        ("1.3.6.1.4.1.4413", "Example 24, 3.4.1", "broadcom-switch"),
     ] {
         assert_eq!(
             lib.pick(Some(&oid(object)), text, &[])
                 .map(|p| p.profile.id.as_str()),
-            Some(GENERIC)
+            Some(profile)
         );
     }
 }

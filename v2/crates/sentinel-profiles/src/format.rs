@@ -211,9 +211,16 @@ pub struct Read {
     /// The whole: the result is a percentage of it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub of: Option<Oid>,
+    /// The value is what is left of the whole: the result is the percentage
+    /// that is used.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub left: bool,
     /// What is free: the result is the percentage that is used.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub free: Option<Oid>,
+    /// For a number in a text: the first group of this pattern.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub number: Option<String>,
     /// Multiplied with the value.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub scale: Option<f64>,
@@ -538,6 +545,15 @@ impl Read {
         }
         if self.scale.is_some_and(|s| !s.is_finite() || s == 0.0) {
             return Err("scale: a number other than 0".to_owned());
+        }
+        if self.left && self.of.is_none() {
+            return Err("left needs of, the whole".to_owned());
+        }
+        if let Some(p) = &self.number {
+            pattern(p).map_err(|e| format!("number: {e}"))?;
+            if !self.states.is_empty() {
+                return Err("give number or states, not both".to_owned());
+            }
         }
         for o in &self.only {
             if o.is.is_empty() == o.is_not.is_empty() {
