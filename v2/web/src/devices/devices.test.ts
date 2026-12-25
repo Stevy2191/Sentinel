@@ -13,7 +13,7 @@ const answers: Offer = { ...offer('', ''), name: 'SNMP answers', params: { part:
 
 const port = (part: Partial<Port>): Port => ({
   id: 1, name: '0/1', long_name: '', description: '', kind: 'physical', number: 1, gone: false, mac: null, speed_bps: 1e9, duplex: 'full',
-  vlan: null, tagged_vlans: '', admin_status: 'up', oper_status: 'up', bundle: null, values: {}, read_at: null, ...part,
+  vlan: null, tagged_vlans: '', admin_status: 'up', oper_status: 'up', bundle: null, role: 'access', role_reason: '', role_set: false, service_id: null, values: {}, read_at: null, ...part,
 })
 
 it('leaves out bundles that nobody uses', () => {

@@ -1,19 +1,43 @@
 import { useMemo, useState } from 'react'
+import { Link } from 'react-router'
 import { EmptyState } from '../feedback/EmptyState'
 import { ErrorState } from '../feedback/ErrorState'
+import { PORT_ROLES } from '../inventory/settings'
 import { bits, formatValue } from '../status/graph'
 import { Select, Table, TextInput, type Column } from '../ui'
 import { Load } from './Load'
 import { PortDialog } from './PortDialog'
 import { PortState } from './PortState'
-import { errorsOf, loadOf, portState, realPorts, usePorts, type Port } from './ports'
+import { byPort, useNeighbors, type Neighbor } from './neighbors'
+import { errorsOf, loadOf, portState, realPorts, usePorts, type Port, type Role } from './ports'
 
-const rate = (v: number | null | undefined) => (v === null || v === undefined ? '—' : bits(v))
+const rate = (v: number | null | undefined) => (v === null || v === undefined ? '—' : <span className="whitespace-nowrap">{bits(v)}</span>)
 
-const COLUMNS: Column<Port>[] = [
+const columnsOf = (near: Map<number, Neighbor[]>, watched: (p: Port) => boolean): Column<Port>[] => [
   { key: 'state', header: 'State', width: 'w-28', sortValue: portState, render: (p) => <PortState state={portState(p)} /> },
   { key: 'name', header: 'Port', render: (p) => <span className="font-medium text-brand">{p.name}</span> },
   { key: 'description', header: 'Description', sortValue: (p) => p.description, render: (p) => <span className="line-clamp-2 break-words">{p.description || '—'}</span> },
+  {
+    key: 'connected',
+    header: 'Connected to',
+    sortValue: (p) => nameOn(near, p),
+    render: (p) => {
+      const [n, ...more] = near.get(p.id) ?? []
+      if (!n) return '—'
+      return (
+        <span className="break-words">
+          {n.host ? (
+            <Link to={`/hosts/${n.host.id}`} className="font-medium text-brand hover:underline" onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
+              {n.host.name}
+            </Link>
+          ) : (
+            n.name
+          )}{' '}
+          {more.length > 0 ? `and ${more.length} more` : n.its_port}
+        </span>
+      )
+    },
+  },
   { key: 'vlan', header: 'VLAN', sortValue: (p) => p.vlan, render: (p) => p.vlan ?? '—' },
   { key: 'speed', header: 'Speed', sortValue: (p) => p.speed_bps, render: (p) => (portState(p) === 'up' && p.speed_bps ? bits(p.speed_bps) : '—') },
   { key: 'in', header: 'In', align: 'right', sortValue: (p) => p.values['port.in'], render: (p) => rate(p.values['port.in']) },
@@ -29,13 +53,27 @@ const COLUMNS: Column<Port>[] = [
       return n === null ? '—' : n > 0 && n < 0.1 ? '<0.1/s' : formatValue(n, '/s')
     },
   },
+  { key: 'alerts', header: 'Alerts', sortValue: (p) => (watched(p) ? 1 : 0), render: (p) => (watched(p) ? 'On' : <span className="text-muted">Off</span>) },
 ]
+
+const nameOn = (near: Map<number, Neighbor[]>, p: Port) => near.get(p.id)?.map((n) => n.host?.name ?? n.name).join(' ') ?? ''
+
+const GROUPS: Array<{ title: string; roles: Role[] }> = [
+  { title: 'Uplinks and network links', roles: ['uplink', 'network_link', 'wan'] },
+  { title: 'Servers and access points', roles: ['server', 'access_point'] },
+  { title: 'Phones and other devices', roles: ['phone', 'access'] },
+  { title: 'Not in use', roles: ['unused'] },
+]
+const groups = GROUPS.map((g) => ({ title: g.title, has: (p: Port) => g.roles.includes(p.role) }))
 
 /** The ports of a device: whether they are up, and what goes through them. */
 export function InterfacesTab({ host }: { host: number }) {
   const ports = usePorts(host)
   const [q, setQ] = useState('')
+  const near = useNeighbors(host).data
+  const on = useMemo(() => byPort(near?.neighbors ?? []), [near])
   const [state, setState] = useState('')
+  const [role, setRole] = useState('')
   const [kind, setKind] = useState<'real' | 'all'>('real')
   const [open, setOpen] = useState<number | null>(null)
   const rows = useMemo(() => {
@@ -45,17 +83,24 @@ export function InterfacesTab({ host }: { host: number }) {
     return (kind === 'all' || real.length === 0 ? all : real).filter(
       (p) =>
         (state ? portState(p) === state : !p.gone) &&
-        (!typed || [p.name, p.long_name, p.description].some((t) => t.toLowerCase().includes(typed))),
+        (!role || p.role === role) &&
+        (!typed || [p.name, p.long_name, p.description, nameOn(on, p)].some((t) => t.toLowerCase().includes(typed))),
     )
-  }, [ports.data, q, state, kind])
+  }, [ports.data, q, state, role, kind, on])
   if (!ports.data && ports.isError) return <ErrorState error={ports.error} what="the interfaces" onRetry={() => void ports.refetch()} />
-  const columns = ports.data?.some((p) => p.vlan !== null) ? COLUMNS : COLUMNS.filter((c) => c.key !== 'vlan')
+  // A column that would be empty all the way down is left out.
+  const empty = [...(ports.data?.some((p) => p.vlan !== null) ? [] : ['vlan']), ...(on.size > 0 ? [] : ['connected'])]
+  // A bundle speaks for its ports.
+  const alone = new Set((ports.data ?? []).filter((p) => p.service_id !== null).map((p) => p.id))
+  const watched = (p: Port) => alone.has(p.id) || (p.bundle !== null && alone.has(p.bundle))
+  const columns = columnsOf(on, watched).filter((c) => !empty.includes(c.key))
+  const roles = [...new Set((ports.data ?? []).map((p) => p.role))]
   const shown = ports.data?.find((p) => p.id === open)
   return (
     <div className="flex h-[calc(100dvh-14.5rem)] min-h-96 flex-col gap-4">
       <div className="flex flex-wrap items-end gap-3">
         <div className="w-full sm:w-64">
-          <TextInput label="Search" type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Port or description" />
+          <TextInput label="Search" type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Port, description or neighbor" />
         </div>
         <Select
           label="State"
@@ -69,6 +114,14 @@ export function InterfacesTab({ host }: { host: number }) {
             { value: 'gone', label: 'Gone' },
           ]}
         />
+        {roles.length > 1 && (
+          <Select
+            label="Role"
+            value={role}
+            onChange={(e) => setRole(e.target.value)}
+            options={[{ value: '', label: 'Any' }, ...(Object.keys(PORT_ROLES) as Role[]).filter((r) => roles.includes(r)).map((r) => ({ value: r, label: PORT_ROLES[r] ?? r }))]}
+          />
+        )}
         {realPorts(ports.data ?? []).length > 0 && (
           <Select
             label="Show"
@@ -83,7 +136,7 @@ export function InterfacesTab({ host }: { host: number }) {
         <p className="ml-auto pb-2 text-sm text-muted">{ports.data && `${rows.length} of ${ports.data.length}`}</p>
       </div>
       <div className="min-h-0 flex-1">
-        <Table label="Interfaces" columns={columns} rows={rows} rowKey={(p) => String(p.id)} loading={ports.isPending} onRowClick={(p) => setOpen(p.id)} empty={<EmptyState title="No interfaces match">Clear the search or choose another state.</EmptyState>} />
+        <Table label="Interfaces" columns={columns} rows={rows} groups={roles.length > 1 ? groups : undefined} rowKey={(p) => String(p.id)} loading={ports.isPending} onRowClick={(p) => setOpen(p.id)} empty={<EmptyState title="No interfaces match">Clear the search or choose another state.</EmptyState>} />
       </div>
       {shown && <PortDialog host={host} port={shown} onClose={() => setOpen(null)} />}
     </div>

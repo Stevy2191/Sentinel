@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactNode } from 'react'
+import { Fragment, useMemo, useState, type ReactNode } from 'react'
 import { cx } from './cx'
 import { sortRows, type SortState } from './table-sort'
 
@@ -20,6 +20,8 @@ export interface TableProps<T> {
   rowKey: (row: T) => string
   label: string
   initialSort?: SortState
+  /** Rows under headings, in this order; the sorting is within each. */
+  groups?: Array<{ title: string; has: (row: T) => boolean }>
   onRowClick?: (row: T) => void
   loading?: boolean
   /** Shown when there are no rows: say what would appear here and why. */
@@ -31,13 +33,15 @@ export interface TableProps<T> {
  * leave empty space at the bottom), keeps its header visible while the body
  * scrolls, sorts by clicking a header, and opens a row with click or Enter.
  */
-export function Table<T>({ columns, rows, rowKey, label, initialSort, onRowClick, loading, empty }: TableProps<T>) {
+export function Table<T>({ columns, rows, rowKey, label, initialSort, groups, onRowClick, loading, empty }: TableProps<T>) {
   const [sort, setSort] = useState<SortState | undefined>(initialSort)
 
   const sorted = useMemo(() => {
     const col = sort && columns.find((c) => c.key === sort.key)
     return col?.sortValue && sort ? sortRows(rows, col.sortValue, sort.dir) : rows
   }, [rows, columns, sort])
+
+  const parts = groups?.map((g) => ({ title: g.title, rows: sorted.filter(g.has) })).filter((g) => g.rows.length > 0) ?? [{ title: '', rows: sorted }]
 
   const toggle = (key: string) =>
     setSort((s) => (s?.key === key ? { key, dir: s.dir === 'asc' ? 'desc' : 'asc' } : { key, dir: 'asc' }))
@@ -86,26 +90,37 @@ export function Table<T>({ columns, rows, rowKey, label, initialSort, onRowClick
                   ))}
                 </tr>
               ))
-            : sorted.map((row) => (
-                <tr
-                  key={rowKey(row)}
-                  tabIndex={onRowClick ? 0 : undefined}
-                  onClick={onRowClick ? () => onRowClick(row) : undefined}
-                  onKeyDown={
-                    onRowClick
-                      ? (e) => {
-                          if (e.key === 'Enter') onRowClick(row)
-                        }
-                      : undefined
-                  }
-                  className={cx('border-b border-line/60 last:border-0', onRowClick && 'cursor-pointer hover:bg-raised/60')}
-                >
-                  {columns.map((c) => (
-                    <td key={c.key} className={cx('px-4 py-2.5', c.align === 'right' && 'text-right tabular-nums')}>
-                      {c.render ? c.render(row) : String(c.sortValue?.(row) ?? '')}
-                    </td>
+            : parts.map((part) => (
+                <Fragment key={part.title}>
+                  {part.title && (
+                    <tr className="border-b border-line bg-raised/40">
+                      <th scope="rowgroup" colSpan={columns.length} className="px-4 py-2 text-left font-semibold">
+                        {part.title} <span className="ml-1 font-normal text-muted">{part.rows.length}</span>
+                      </th>
+                    </tr>
+                  )}
+                  {part.rows.map((row) => (
+                    <tr
+                      key={rowKey(row)}
+                      tabIndex={onRowClick ? 0 : undefined}
+                      onClick={onRowClick ? () => onRowClick(row) : undefined}
+                      onKeyDown={
+                        onRowClick
+                          ? (e) => {
+                              if (e.key === 'Enter') onRowClick(row)
+                            }
+                          : undefined
+                      }
+                      className={cx('border-b border-line/60 last:border-0', onRowClick && 'cursor-pointer hover:bg-raised/60')}
+                    >
+                      {columns.map((c) => (
+                        <td key={c.key} className={cx('px-4 py-2.5', c.align === 'right' && 'text-right tabular-nums')}>
+                          {c.render ? c.render(row) : String(c.sortValue?.(row) ?? '')}
+                        </td>
+                      ))}
+                    </tr>
                   ))}
-                </tr>
+                </Fragment>
               ))}
         </tbody>
       </table>
