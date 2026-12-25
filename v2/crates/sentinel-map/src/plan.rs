@@ -303,6 +303,8 @@ impl Dev {
 pub struct Survey {
     pub devices: Vec<Dev>,
     pub hub: Option<Option<i64>>,
+    /// All of them stand on shared ground.
+    pub whole: bool,
     main: BTreeSet<Option<i64>>,
 }
 
@@ -334,6 +336,7 @@ pub fn survey(network: &Network, hub: Option<Option<Option<i64>>>) -> Survey {
         devices: all,
         hub: hub.unwrap_or(found),
         main,
+        whole: network.whole,
     }
 }
 
@@ -346,7 +349,7 @@ impl Survey {
             Some(site) if d.site == site => d.tier <= Tier::Core,
             _ => d.kind == Kind::Internet && d.site.is_none(),
         };
-        if shared {
+        if shared || self.whole {
             Ground::Shared
         } else {
             Ground::Site(d.site)
@@ -356,7 +359,7 @@ impl Survey {
     /// Whether a device may stay on this ground.
     pub fn belongs(&self, d: &Dev, ground: Ground) -> bool {
         match ground {
-            Ground::Site(site) => d.site == site,
+            Ground::Site(site) => !self.whole && d.site == site,
             Ground::Shared => self.ground(d) == Ground::Shared || self.hub == Some(d.site),
         }
     }

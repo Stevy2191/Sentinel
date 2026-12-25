@@ -1,7 +1,7 @@
 //! The map with one box per site, and the links between sites (phase 4, B4,
 //! C4, D2 and D5). A link is known from cables between network devices of two
-//! sites, or from a circuit that somebody wrote down with the site it leads
-//! to. Developer notes: `v2/docs/dev/network-map.md`.
+//! sites, from a circuit that somebody wrote down with the site it leads to,
+//! or from a VPN tunnel that a firewall tells of. Developer notes: `v2/docs/dev/network-map.md`.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
@@ -9,18 +9,19 @@ use axum::Json;
 use axum::extract::{Path, State};
 use sentinel_map::sites::{Site, SiteDrawing, Sites};
 use sentinel_store::circuits::{self, Circuit};
-use sentinel_store::links_between::{End, Link as Cable};
+use sentinel_store::links_between::{Basis, End, Link as Cable};
 use sentinel_store::maps::{self as store, Port};
-use sentinel_store::{folders, overview, redundancy};
+use sentinel_store::{folders, overview, redundancy, tunnels};
 use serde::Serialize;
 use sqlx::PgConnection;
 use utoipa::ToSchema;
 
 use super::auth::Caller;
-use super::maps::{MapLink, failed, link, named, seen};
+use super::maps::{MapEnd, MapLink, failed, link, named, seen};
 use super::status::folders as scoped;
 use super::{ApiError, AppState};
 use crate::maps::tiles::Tiles;
+use crate::maps::tunnels::{Tunnel, paired};
 use crate::maps::{World, draw_sites, hand};
 
 /// Where the sites are linked, and what the geographic map stands on.
@@ -41,7 +42,8 @@ pub struct SiteLink {
     pub a: i64,
     /// The other, with the higher id.
     pub b: i64,
-    /// The cables between their network devices.
+    /// The cables between their network devices, and the VPN tunnels (`vpn`
+    /// is the source of those).
     pub links: Vec<MapLink>,
     /// The circuits between them.
     pub circuits: Vec<SiteCircuit>,
@@ -330,8 +332,13 @@ async fn ports(conn: &mut PgConnection, ids: Vec<i64>) -> Result<HashMap<i64, Po
     Ok(all.into_iter().map(|p| (p.id, p)).collect())
 }
 
-/// The cables and the circuits between two sites.
-type Both<'a> = (Vec<&'a Cable>, Vec<SiteCircuit>);
+/// The cables, the circuits and the tunnels between two sites.
+#[derive(Default)]
+struct Found<'a> {
+    cables: Vec<&'a Cable>,
+    circuits: Vec<SiteCircuit>,
+    tunnels: Vec<Tunnel>,
+}
 
 /// Everything between these sites.
 async fn between(
@@ -345,7 +352,7 @@ async fn between(
         .filter(|h| caller.access.scope.sees_folder(h.folder_id))
         .filter_map(|h| Some((h.id, h.site_id.filter(|s| sites.contains_key(s))?)))
         .collect();
-    let mut found: BTreeMap<(i64, i64), Both<'_>> = BTreeMap::new();
+    let mut found: BTreeMap<(i64, i64), Found<'_>> = BTreeMap::new();
     let mut by_port: HashMap<i64, i64> = HashMap::new();
     let hidden = world.hidden_links();
     for l in world
@@ -356,7 +363,7 @@ async fn between(
         if let (Some(a), Some(b)) = (at.get(&l.a.host_id), at.get(&l.b.host_id))
             && a != b
         {
-            found.entry((*a.min(b), *a.max(b))).or_default().0.push(l);
+            found.entry((*a.min(b), *a.max(b))).or_default().cables.push(l);
             by_port.extend(
                 [l.a.port_id, l.b.port_id]
                     .into_iter()
@@ -376,28 +383,85 @@ async fn between(
         if sites.contains_key(&from) && sites.contains_key(&to) {
             let link = c.port.as_ref().and_then(|p| by_port.get(&p.id)).copied();
             let one = circuit(caller, c, link);
-            found.entry((from.min(to), from.max(to))).or_default().1.push(one);
+            found
+                .entry((from.min(to), from.max(to)))
+                .or_default()
+                .circuits
+                .push(one);
+        }
+    }
+    let told = tunnels::between(conn).await.map_err(ApiError::internal)?;
+    for t in paired(told) {
+        if let (Some(a), Some(b)) = (at.get(&t.a), at.get(&t.b))
+            && a != b
+        {
+            found.entry((*a.min(b), *a.max(b))).or_default().tunnels.push(t);
         }
     }
     let mut ids: Vec<i64> = Vec::new();
-    for (cables, _) in found.values() {
-        for l in cables {
+    for f in found.values() {
+        for l in &f.cables {
             ids.extend([l.a.port_id, l.b.port_id].into_iter().flatten());
         }
     }
     let ports = ports(conn, ids).await?;
     Ok(found
         .into_iter()
-        .map(|((a, b), (cables, circuits))| SiteLink {
+        .map(|((a, b), f)| SiteLink {
             a,
             b,
-            links: cables
+            links: f
+                .cables
                 .into_iter()
                 .map(|l| link(l.id, (l.a, l.b), Some(l), world, &ports))
+                .chain(f.tunnels.into_iter().map(|t| tunnel(t, world)))
                 .collect(),
-            circuits,
+            circuits: f.circuits,
         })
         .collect())
+}
+
+/// A tunnel as a link. Its ends have its names in place of ports.
+fn tunnel(t: Tunnel, world: &World) -> MapLink {
+    let off = |h: i64| {
+        let state = world.hosts.get(&h).map(|h| h.state.as_str());
+        matches!(state, Some("down" | "unreachable"))
+    };
+    let end = |host: i64, port: Option<String>| MapEnd {
+        host_id: Some(host),
+        port_id: None,
+        port,
+        description: None,
+    };
+    MapLink {
+        id: t.id,
+        a: end(t.a, t.name_a),
+        b: end(t.b, t.name_b),
+        basis: if t.both { Basis::BothEnds } else { Basis::OneEnd }
+            .as_str()
+            .to_owned(),
+        sources: vec!["vpn".to_owned()],
+        state: match t.up {
+            _ if off(t.a) || off(t.b) => "down",
+            Some(true) => "up",
+            Some(false) => "down",
+            None => "unknown",
+        }
+        .to_owned(),
+        faded: false,
+        speed_bps: None,
+        forward_bps: t.forward_bps,
+        back_bps: t.back_bps,
+        used: None,
+        errors: None,
+        read_at: Some(t.at),
+        last_seen: Some(t.at),
+        change_id: None,
+        label: None,
+        line: false,
+        service: None,
+        redundancy: None,
+    }
 }
 
 fn circuit(caller: &Caller, c: Circuit, link_id: Option<i64>) -> SiteCircuit {

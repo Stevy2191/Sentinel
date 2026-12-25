@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 use sqlx::PgConnection;
 use sqlx::types::Json;
 
-use super::World;
+use super::{Group, World};
 
 /// A drawn link that is no cable has the id of its change, and this much
 /// more.
@@ -168,6 +168,10 @@ impl World {
 
     /// What people put somewhere.
     pub fn puts(&self) -> Vec<Put> {
+        // They are places among all devices, in the frames of sites.
+        if self.group != Group::Site || self.routing.is_some() {
+            return Vec::new();
+        }
         self.hand
             .iter()
             .filter_map(|c| {

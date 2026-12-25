@@ -117,8 +117,14 @@ export function waysOf(l: SiteLink, now: number): Way[] {
 
 export const linesOf = (l: SiteLink, now: number) => waysOf(l, now).map((w) => w.link)
 
-/** Those that carry the traffic: a backup counts only while it is in use. */
-function inUse(ways: Way[], backup: boolean): MapLink[] {
+/** A tunnel goes through some other line, mostly the internet. */
+export const isTunnel = (l: MapLink) => l.sources.includes('vpn')
+
+/** Those that carry the traffic: a backup counts only while it is in use, and
+ * a tunnel where nothing else is known. */
+function inUse(all: Way[], backup: boolean): MapLink[] {
+  const lines = all.filter((w) => !isTunnel(w.link))
+  const ways = lines.length > 0 ? lines : all
   const some = ways.filter((w) => (w.circuit?.used_for === 'backup') === backup)
   return (some.length > 0 ? some : ways).map((w) => w.link)
 }

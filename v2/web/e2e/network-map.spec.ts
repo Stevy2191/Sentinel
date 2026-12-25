@@ -84,6 +84,27 @@ test('a map of one site, with servers, and in other colors', async ({ page }) =>
   await expect(map.getByRole('button', { name: /^dc01,/ })).toBeVisible()
 })
 
+test('the map by role, by VLAN, and with only what routes', async ({ page }) => {
+  await page.goto('/map')
+  const boxes = page.getByRole('group', { name: /^Map of/ })
+  await expect(boxes.getByRole('button', { name: /^core-sw-01,/ })).toBeVisible()
+  const group = page.getByRole('combobox', { name: 'Group by' })
+  await group.selectOption({ label: 'Group by VLAN' })
+  await expect(boxes.getByText(/^VLAN /).first()).toBeVisible()
+  // Places by hand are those among all devices, by site.
+  await expect(page.getByRole('button', { name: 'Edit layout' })).toBeDisabled()
+  await group.selectOption({ label: 'Group by role' })
+  await expect(boxes.getByText(/^VLAN /)).toHaveCount(0)
+  await page.getByRole('combobox', { name: 'Layer' }).selectOption({ label: 'Layer 3 only' })
+  await expect(boxes.getByRole('button', { name: /^annex-acc-01,/ })).toHaveCount(0)
+  // It is remembered.
+  await page.reload()
+  await expect(page.getByRole('combobox', { name: 'Layer' })).toHaveValue('3')
+  await page.getByRole('combobox', { name: 'Layer' }).selectOption({ label: 'Layer 2 + 3' })
+  await group.selectOption({ label: 'Group by site' })
+  await expect(page.getByRole('button', { name: 'Edit layout' })).toBeEnabled()
+})
+
 test('a host and its problem lead to the map', async ({ page }) => {
   await page.goto('/map')
   // Turned off, access switches still show when somebody asks for one.

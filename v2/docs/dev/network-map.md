@@ -155,6 +155,16 @@ Never put the map of a real network into the repo, not even without names.
   to a device that a primary one is linked to as well: the only way to a device
   is no standby. `redundancy` of a link says `pair`, `standby`, or `in_use`
   while the group runs on its backup; that changes how it looks, not the drawing.
+- **Other ways to look** (`maps/routing.rs`, `World::arrange`, after the world was
+  read): `group=role` draws it as a
+  `whole`: all on the ground that sites share, so that every row has its name; `group=vlan` gives the VLAN number in
+  its place, so the layout knows nothing of VLANs. The VLAN is the one that most
+  switches have the MAC address of the host in, and that address comes from an ARP
+  table. `routing=true` keeps routers, firewalls and switches with ARP entries on
+  two ports or more, and links those that have each other in their ARP tables, by the
+  MAC of a port or by the address of the host (`store::routed`). Such a link has an id
+  above `ROUTED`, made from its ends, and `arp` as its source. Each way is a variant
+  with places of its own; pins, notes and zones only count in the usual one.
 - **Own sites only.** A link to a network device outside the folder ends at one
   box, `ELSEWHERE` (-2), whoever looks. Neither its name nor its port is
   sent. The internet is -1.
@@ -293,6 +303,10 @@ new one takes a free slot. It is stored in `maps` like the others, with the vari
   of such a cable is that cable, with the speed that was ordered.
 - `World::heads` picks the device that stands for a site: core, distribution, a switch without a tier, router,
   firewall, then the one with the most cables. Its state is that of the site, and the latency is the `rtt_avg` of its ping.
+- **VPN tunnels** (`maps/tunnels.rs`, `tunnels::between`) are links with `vpn` as their source. The two ends are
+  one tunnel when their addresses are each other's. One that is down and has no check is `unknown`, as it can be
+  meant to be. The line of a site only follows a tunnel when no cable or circuit is known, as a tunnel runs
+  through one of those.
 - `on_backup` comes from the redundancy groups: the site that a group cuts off, else the one it belongs to.
 - Who sees only some sites gets only those, and the links between them.
 
@@ -301,5 +315,5 @@ it, `Organization.tsx` is the page with the list. What to show is kept with the 
 
 ## Not here yet
 
-- Links between sites from OSPF, BGP and VPN tunnels, and the alert when a
+- Links between sites from OSPF and BGP, and the alert when a
   traceroute takes the backup path (the rest of B4).

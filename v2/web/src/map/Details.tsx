@@ -103,6 +103,7 @@ function DeviceCard({ map, device, close, onChoose }: { map: NetworkMap; device:
         <dl className="grid grid-cols-[5.5rem_minmax(0,1fr)] gap-x-3 gap-y-1.5 text-sm">
           {device.label && <Row name="Here">{device.label}</Row>}
           {site && <Row name="Site">{site.name}</Row>}
+          {device.vlan !== null && <Row name="VLAN">{device.vlan}</Row>}
           <Row name="Kind">{KINDS[device.kind]}</Row>
           {device.address && <Row name="Address">{device.address}</Row>}
           {up.length > 0 && (
