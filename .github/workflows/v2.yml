@@ -58,6 +58,20 @@ jobs:
           done
           echo "TimescaleDB did not become ready" >&2
           exit 1
+      - name: More background workers
+        # TimescaleDB runs one for each database, and allows 16. The tests make
+        # more databases than that, and test that a restored one has its own.
+        run: |
+          db="${{ job.services.db.id }}"
+          docker exec "$db" psql -q -U sentinel -d sentinel \
+            -c "ALTER SYSTEM SET timescaledb.max_background_workers = 100" \
+            -c "ALTER SYSTEM SET max_worker_processes = 130"
+          docker restart "$db"
+          for _ in $(seq 1 60); do
+            docker exec "$db" pg_isready -q -h 127.0.0.1 -U sentinel && exit 0
+            sleep 0.5
+          done
+          exit 1
       - uses: actions/cache@v4
         with:
           path: |
@@ -67,6 +81,15 @@ jobs:
           key: v2-${{ runner.os }}-${{ hashFiles('v2/Cargo.lock') }}
       - run: cargo fmt --all --check
       - run: cargo clippy --all-targets --locked -- -D warnings
+      - name: PostgreSQL's programs, as in the image
+        # The runner's own are of a newer PostgreSQL, whose pg_restore does
+        # not work with version 16.
+        run: |
+          docker build -q --target pg -t sentinel-pg .
+          id="$(docker create sentinel-pg)"
+          docker cp "$id:/out" "$RUNNER_TEMP/pg"
+          docker rm "$id"
+          echo "SENTINEL_PG_DIR=$RUNNER_TEMP/pg" >> "$GITHUB_ENV"
       - run: cargo test --locked
 
   sqlx:
@@ -185,6 +208,11 @@ jobs:
       - run: npx vite build --logLevel error
       - run: npx playwright install --with-deps chromium-headless-shell firefox
       - run: npx playwright test
+      - name: What the page and the server said
+        if: failure()
+        run: |
+          find test-results -name error-context.md -exec cat {} +
+          grep -E "WARN|ERROR" e2e/.state/server.log | tail -50 || true
       - uses: actions/upload-artifact@v4
         if: failure()
         with:

@@ -1,7 +1,8 @@
 # Backups
 
 Sentinel backs up its own database every night at 2:00, and again before an
-update changes the database. The backups are encrypted.
+update changes the database. The backups are encrypted. To use one, see
+[Restore a backup](restore.md).
 
 ## Save the backup key
 
@@ -79,8 +80,12 @@ to yours instead.
 ## The same disk is not enough
 
 The backups are on the same machine as Sentinel. That helps after a mistake
-or a failed update, not when the machine is gone. Back up the whole machine
-as well, or copy the volume `sentinel_sentinel-backups` somewhere else.
+or a failed update, not when the machine is gone. Copy one somewhere else
+from time to time:
+
+```
+docker compose cp sentinel:/var/lib/sentinel/backups/NAME .
+```
 
 ## If something goes wrong
 

@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE interfaces SET default_route = id = ANY($2)\n         WHERE host_id = $1 AND default_route <> (id = ANY($2))",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8Array"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "1d60ceb7ce4faba4c01aa5bab1a6fea9b9aa578cdaba5aa8446393fe415b1f85"
+}

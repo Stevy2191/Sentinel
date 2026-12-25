@@ -56,6 +56,23 @@ for each host there:
 If the device that has the links is down itself, that device is the problem,
 and the group is listed below it.
 
+## Running on a backup when nothing is down
+
+Traffic can move to the backup while every link is up. Sentinel notices this
+without a group:
+
+- **Default route**: goes out of another port, or to another router, than usual.
+- **HSRP and VRRP**: the standby router took over.
+- **Firewall pair** (FortiGate): the other unit is in charge.
+- **BGP and OSPF neighbors**: a neighbor is lost.
+
+These checks are offered when a device has them; you find them under **Watch more**
+on the page of the host. What a check sees first is how it should be. Anything else
+is a **Warning**, "Traffic is on a backup path", and ends when it is back.
+
+If a group has the port with the default route, the group says it too: "Running on the
+backup, though Fiber is up."
+
 ## Where you find it
 
 Each group has its own check, on the device of its first primary. It has the

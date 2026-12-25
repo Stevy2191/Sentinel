@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT (SELECT count(*) FROM hosts) AS \"hosts!\", (SELECT count(*) FROM users) AS \"people!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "hosts!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "people!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      null,
+      null
+    ]
+  },
+  "hash": "1913629dfeba0852f343f5e64860a5768353658f9d84a5994bf29c50b06f93d4"
+}

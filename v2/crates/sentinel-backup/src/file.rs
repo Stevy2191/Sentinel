@@ -209,7 +209,12 @@ impl<W: Write> Write for Writer<W> {
     }
 }
 
-fn read_error(e: std::io::Error) -> BackupError {
+pub(crate) fn read_error(e: std::io::Error) -> BackupError {
+    // What `Reader` itself found wrong.
+    let e = match e.downcast::<BackupError>() {
+        Ok(ours) => return ours,
+        Err(e) => e,
+    };
     if e.kind() == std::io::ErrorKind::UnexpectedEof {
         return BackupError::CutOff;
     }

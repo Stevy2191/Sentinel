@@ -52,6 +52,10 @@ first primary member. When that host is deleted, the next look puts it on anothe
   a rule. `NULL` for the first two: the check stays OK, and only the group's state
   says it.
 
+- **Which way traffic goes** counts too: when the default route goes out of a backup
+  that is up (`interfaces.default_route`, from the full look at the ports), and not
+  of a primary that is up, the group is `on_backup` though nothing is down.
+
 ### A site that is cut off
 
 `cuts_off` names a site. While the group has an open `all_down` problem:
@@ -66,3 +70,27 @@ first primary member. When that host is deleted, the next look puts it on anothe
   (`problems_held`) while the group is `pending` or its devices were not asked since
   the problem began; `redundancy_awaited` names those, and the scheduler asks them
   at once. After `WAIT_AT_MOST` people are told anyway.
+
+## What a device says itself
+
+The profiles have checks for which way traffic goes (`usual` and `lost`,
+[device-profiles.md](device-profiles.md)). They need no group and no settings.
+
+| Check | From | A problem when |
+| --- | --- | --- |
+| Default route | `inetCidrRouteTable` or its two older forms (`roles::way_out`), when `ipForwarding` is on | It goes elsewhere than usual, or there is none |
+| BGP neighbor | BGP4-MIB, IPv4 | It is not established, or not listed any more |
+| OSPF neighbor | OSPF-MIB | It is not full (or 2-way), or not listed any more |
+| VRRP group, HSRP | VRRP-MIB, VRRPV3-MIB, CISCO-HSRP-MIB | The router has another role than usual |
+| Unit in charge | FortiGate: the serial number of the unit that answers for the pair | It is the other unit |
+
+- **What is usual** is what the check saw first, kept in `params.usual`. Saving the
+  check without it (`PUT /services/{id}`) makes the next poll write down what is there
+  then: "this is how it should be from now on". A clone of a host starts anew.
+- **The next hop** is part of the default route only when its address is private.
+  A provider's changes by itself.
+- Bundles that miss a port and the sync of a FortiGate pair have their own checks
+  ([devices.md](devices.md#port-checks)).
+
+Not covered: BGP over IPv6, and SD-WAN rules of a firewall, which are in no
+standard table.

@@ -774,6 +774,9 @@ impl Services {
                 continue;
             }
             let mut params = s.params.clone();
+            if let Some(p) = params.as_object_mut() {
+                p.remove(devices::USUAL);
+            }
             let mut needs = repoint.params(kind, &mut params).err();
             let id = services::insert(&mut *tx, to, &s.name, &s.kind, &params)
                 .await
@@ -855,13 +858,15 @@ impl Services {
         let mut errors = ParamErrors::new();
         let name = check_name(&input.name, &mut errors);
         check_settings(kind, &input.params, &mut errors);
-        // The levels of a device's value are not what it watches.
+        // The levels of a device's value are not what it watches, nor is what
+        // it usually is. Without that, the next poll says what is usual.
         let watched = |params: &Value| {
             let mut params = params.clone();
             if kind == ServiceKind::Snmp
                 && let Some(p) = params.as_object_mut()
             {
                 p.remove("levels");
+                p.remove(devices::USUAL);
             }
             params
         };

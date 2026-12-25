@@ -177,8 +177,8 @@ fn zones(d: &Drawing, faults: &mut Vec<Fault>) {
 
 /// Words that belong to no box and no line.
 fn signs(d: &Drawing) -> impl Iterator<Item = (&'static str, usize, Rect)> + '_ {
-    let captions = d.captions.iter().enumerate().map(|(i, c)| ("caption", i, c.1));
-    let notes = d.notes.iter().enumerate().map(|(i, n)| ("note", i, n.1));
+    let captions = d.captions.iter().enumerate().map(|(i, c)| ("caption", i, c.rect));
+    let notes = d.notes.iter().enumerate().map(|(i, n)| ("note", i, n.rect));
     let names = d
         .zones
         .iter()

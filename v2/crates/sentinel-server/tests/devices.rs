@@ -1877,6 +1877,134 @@ async fn said(lab: &Lab) -> Result<Vec<String>> {
         .collect())
 }
 
+/// Which way traffic goes: the default route, neighbors and a pair of
+/// routers (F3).
+#[tokio::test]
+async fn traffic_on_a_backup_path_is_a_problem() -> Result<()> {
+    use sentinel_simdevice::Value as V;
+    let Some(lab) = Lab::new().await? else {
+        return Ok(());
+    };
+    let sim = &lab.sim.device;
+    let route = |last: u32| format!("1.3.6.1.2.1.4.24.7.1.7.1.4.0.0.0.0.0.2.0.0.1.4.10.20.0.{last}");
+    let set = |oid: &str, v: V| sim.set(oid, Cell::Fixed(v));
+    let gone = |oid: &str| -> Result<()> {
+        let oid: sentinel_snmp::Oid = oid.parse()?;
+        sim.change(|t| drop(t.remove(&oid)));
+        Ok(())
+    };
+    let bgp = "1.3.6.1.2.1.15.3.1";
+    let peer = "10.20.9.1";
+    let vrrp = "1.3.6.1.2.1.68.1.3.1.3.7.10";
+    let ospf = "1.3.6.1.2.1.14.10.1";
+    set("1.3.6.1.2.1.4.1.0", V::Integer(1))?;
+    set(&route(1), V::Integer(1))?;
+    set(&format!("{bgp}.2.{peer}"), V::Integer(6))?;
+    set(&format!("{bgp}.7.{peer}"), V::IpAddress([10, 20, 9, 1]))?;
+    set(&format!("{ospf}.1.10.20.7.2.0"), V::IpAddress([10, 20, 7, 2]))?;
+    set(&format!("{ospf}.6.10.20.7.2.0"), V::Integer(8))?;
+    set(vrrp, V::Integer(3))?;
+
+    let services = Services::new(lab.db.store.clone(), lab.settings.key_ring());
+    let (actor, origin) = (Actor::system("test"), Origin::default());
+    let mut names = Vec::new();
+    for (name, metric, instance) in [
+        ("Default route", "default_route", ""),
+        ("BGP", "bgp_neighbor_state", peer),
+        ("OSPF", "ospf_neighbor_state", "10.20.7.2"),
+        ("VRRP", "vrrp_state", "10"),
+    ] {
+        let input: ServiceInput = serde_json::from_value(json!({
+            "name": name, "kind": "snmp",
+            "params": {"part": "health", "metric": metric, "instance": instance}
+        }))?;
+        let made = services
+            .create(&Scope::All, lab.host, &input, &actor, &origin)
+            .await?;
+        names.push((name, made.id));
+    }
+    let credential = lab.credential("site", "site-ro").await?;
+    let snmp = lab.collector();
+    let poll = async || -> Result<Vec<String>> {
+        let mut spec = lab.spec(&[credential]);
+        let mut checks = Vec::new();
+        for (name, id) in &names {
+            checks.push(DeviceCheck {
+                name: (*name).to_owned(),
+                params: services.get(&Scope::All, *id).await?.params,
+                levels: Default::default(),
+            });
+        }
+        if let Some(d) = spec.device.as_mut().and_then(Arc::get_mut) {
+            d.checks = checks;
+        }
+        let got = snmp.collect(&spec, LIMIT).await;
+        let mut said = Vec::new();
+        for (name, _) in &names {
+            let r = got.results.iter().find(|r| r.service == *name);
+            said.push(r.map_or_else(String::new, |r| match r.verdict {
+                Verdict::Service(s) => format!("{} {}", format!("{s:?}").to_uppercase(), r.output),
+                _ => format!("{:?}", r.verdict),
+            }));
+        }
+        Ok(said)
+    };
+    let fine = [
+        "OK 0/1 via 10.20.0.1.",
+        "OK 10.20.9.1: Established.",
+        "OK 10.20.7.2: Full.",
+        "OK 10: In charge.",
+    ];
+    assert_eq!(poll().await?, fine);
+    let way = "SELECT name FROM interfaces WHERE default_route";
+    let ways: Vec<String> = sqlx::query_scalar(way).fetch_all(lab.db.store.pool()).await?;
+    assert_eq!(ways, ["0/1"]);
+
+    // The other way out, and the other router of the pair took over.
+    gone(&route(1))?;
+    set(&route(2), V::Integer(2))?;
+    set(vrrp, V::Integer(2))?;
+    gone(&format!("{ospf}.6.10.20.7.2.0"))?;
+    set(&format!("{bgp}.2.{peer}"), V::Integer(1))?;
+    let other = "WARNING 0/2 via 10.20.0.2, usually 0/1 via 10.20.0.1. Traffic is on a backup path.";
+    let said = poll().await?;
+    assert_eq!(
+        said,
+        [
+            other,
+            "CRITICAL 10.20.9.1: Idle.",
+            "",
+            "WARNING 10: Standby, usually In charge. Traffic is on a backup path.",
+        ]
+    );
+    poll().await?;
+    let said = poll().await?;
+    assert_eq!(said[2], "CRITICAL Lost: the device does not list it any more.");
+
+    // Both ways at once is no backup, and no way at all is a problem.
+    set(&route(1), V::Integer(1))?;
+    assert_eq!(poll().await?[0], "OK 0/1 via 10.20.0.1, 0/2 via 10.20.0.2.");
+    gone(&route(1))?;
+    gone(&route(2))?;
+    for _ in 0..2 {
+        poll().await?;
+    }
+    assert!(poll().await?[0].starts_with("CRITICAL Lost"));
+
+    // Someone says that the other way is how it should be.
+    set(&route(2), V::Integer(2))?;
+    assert_eq!(poll().await?[0], other);
+    let (name, id) = names[0];
+    let forget: sentinel_server::services::ServiceUpdate = serde_json::from_value(json!({
+        "name": name, "params": {"part": "health", "metric": "default_route", "instance": ""}
+    }))?;
+    services.update(&Scope::All, id, &forget, &actor, &origin).await?;
+    poll().await?;
+    let params = services.get(&Scope::All, id).await?.params;
+    assert_eq!(params["usual"], "0/2 via 10.20.0.2");
+    Ok(lab.db.drop_db().await?)
+}
+
 /// A FortiGate alone, and then in a pair (C4).
 #[tokio::test]
 async fn a_fortigate_tells_of_itself_and_its_pair() -> Result<()> {
@@ -1937,7 +2065,7 @@ async fn a_fortigate_tells_of_itself_and_its_pair() -> Result<()> {
     }
     let has = |all: &[String], metric: &str| all.iter().any(|s| s.starts_with(metric));
     assert!(
-        !has(&now, "ha_sync_state") && !has(&now, "storage_pct"),
+        !has(&now, "ha_sync_state") && !has(&now, "ha_unit") && !has(&now, "storage_pct"),
         "{now:#?}"
     );
 
@@ -1951,6 +2079,7 @@ async fn a_fortigate_tells_of_itself_and_its_pair() -> Result<()> {
     for want in [
         "ha_sync_state fw-01: In sync",
         "ha_sync_state fw-02: Not the same as on the other member",
+        "ha_unit : FGT-SIM-1",
     ] {
         assert!(now.iter().any(|s| s == want), "{want}: {now:#?}");
     }

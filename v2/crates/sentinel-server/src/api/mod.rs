@@ -28,6 +28,7 @@ pub mod host_groups;
 pub mod hosts;
 pub mod links;
 pub mod live;
+pub mod maps;
 pub mod microsoft;
 pub mod nagios;
 pub mod offers;
@@ -228,6 +229,10 @@ pub struct AppState {
         system::heartbeat,
         overview::read,
         surveillance::read,
+        maps::list,
+        maps::read,
+        maps::tidy,
+        maps::undo,
         problems::list,
         problems::csv,
         problems::read,
@@ -518,6 +523,15 @@ pub struct AppState {
         overview::NoisyCheck,
         overview::Availability,
         overview::AvailabilityOf,
+        maps::MapChoice,
+        maps::MapView,
+        maps::MapSite,
+        maps::MapDevice,
+        maps::MapLink,
+        maps::MapEnd,
+        maps::Tidied,
+        maps::ViewRequest,
+        sentinel_map::Drawing,
         surveillance::SurveillanceView,
         surveillance::SiteHealth,
         surveillance::HealthCell,
@@ -868,6 +882,7 @@ pub fn routes() -> Router<AppState> {
         .nest("/device-profiles", device_profiles::routes())
         .nest("/front-panels", front_panels::routes())
         .nest("/graphs", graphs::routes())
+        .nest("/maps", maps::routes())
         .nest("/custom-fields", custom_fields::routes())
         .nest("/on-call", on_call::routes())
         .nest("/downtimes", downtimes::routes())

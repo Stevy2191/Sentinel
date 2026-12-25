@@ -244,11 +244,11 @@ after phase 3.
 
 | ID | Task | Needs | Status |
 | --- | --- | --- | --- |
-| C1 | From links to a drawing plan: bundles, pairs, stacks, groups, rows and lanes. Rules for a network without a firewall, with a loop, or in separate pieces ("Not linked" row) | A3, B2 | in progress (PR #274) |
-| C2 | Slots and lines: tracks, reserved label space, crossing lines kept few and drawn with a gap | C1 | in progress (PR #274) |
-| C3 | Staying put: stored places, spare slots, a removed device's place kept for 7 days, pins, notes and zones as obstacles, "Tidy up" to start over (with undo) | C2 | in progress (PR #274) |
+| C1 | From links to a drawing plan: bundles, pairs, stacks, groups, rows and lanes. Rules for a network without a firewall, with a loop, or in separate pieces ("Not linked" row) | A3, B2 | done (PR #274) |
+| C2 | Slots and lines: tracks, reserved label space, crossing lines kept few and drawn with a gap | C1 | done (PR #274) |
+| C3 | Staying put: stored places, spare slots, a removed device's place kept for 7 days, pins, notes and zones as obstacles, "Tidy up" to start over (with undo) | C2 | done (PR #274) |
 | C4 | Organization view, both layouts, with a box per site on its main switch | C2, B4 | todo |
-| C5 | API and live updates: places from the store, states and rates over the live stream, own sites only; a new layout is calculated only when the network changed, away from the main threads and with a time limit; checker and fallback in production | C3 | todo |
+| C5 | API and live updates: places from the store, states and rates over the live stream, own sites only; a new layout is calculated only when the network changed, away from the main threads and with a time limit; checker and fallback in production | C3 | in progress (PR #282) |
 | C6 | Fast numbers (Should): while someone looks at a map, its links are read every 10 seconds instead of every minute, at most 64 ports per device; stops a minute after the last viewer leaves | C5 | todo |
 
 ### D. Map pages
@@ -304,7 +304,7 @@ after phase 3.
 | ID | Task | Needs | Status |
 | --- | --- | --- | --- |
 | H1 | Backup: `pg_dump` in the image, nightly, encrypted with a backup key, settings only or with history; how many to keep; first a trial of what each kind contains with TimescaleDB's compressed data | none | done |
-| H2 | Restore: into a new database, check, swap, restart; from the page, the command line and an empty install. A test in CI does a real one, history included | H1 | todo |
+| H2 | Restore: into a new database, check, swap, restart; from the page, the command line and an empty install. A test in CI does a real one, history included | H1 | command and empty install done; from the page and the setup page: with the Backups page (H3) |
 | H3 | Copies elsewhere (SMB share, S3), a weekly trial restore, an alert when a backup fails or is too old. Page: Backups. The runbook "The server is gone" | H2 | todo |
 | H4 | Active Directory: LDAPS only, several servers, certificate checked, only members of mapped groups, nested groups, sync every 15 minutes, a disabled account locked out within 15 minutes (#79), Domain Admins refused. An empty password is refused before it reaches the server, which would let it in. People are recognized by the directory's own id, never by name or mail address; someone who also uses Sign in with Microsoft stays one person. Sentinel's second step always applies. Page: Authentication | none | todo |
 | H5 | What is left of the rules for local accounts: allowed networks, and a notice to the other administrators when one signs in | none | todo |

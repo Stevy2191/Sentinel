@@ -18,6 +18,6 @@ pub mod svg;
 pub use check::check;
 pub use drawing::Drawing;
 pub use keep::Places;
-pub use layout::{Laid, Options, draw, layout, plain, tidy};
+pub use layout::{Laid, Options, draw, layout, plain, tidy, tiers};
 pub use network::Network;
 pub use plan::Ground;

@@ -68,6 +68,27 @@ fn and(names: &[&str]) -> String {
     }
 }
 
+/// Nothing that matters is down, but the traffic goes over a backup: the
+/// default route goes out there, and not of a primary that is up.
+fn over_backup(members: &[Member]) -> Option<String> {
+    let up = |backup: bool, way_out: bool| -> Vec<&str> {
+        let is = |m: &&Member| {
+            member_state(m) == "up" && (m.used_for == "backup") == backup && m.way_out == way_out
+        };
+        members.iter().filter(is).map(|m| m.name.as_str()).collect()
+    };
+    let (used, idle) = (up(true, true), up(false, false));
+    if used.is_empty() || idle.is_empty() || !up(false, true).is_empty() {
+        return None;
+    }
+    let is = if idle.len() == 1 { "is" } else { "are" };
+    Some(format!(
+        "Running on the backup, {}, though {} {is} up.",
+        and(&used),
+        and(&idle)
+    ))
+}
+
 /// Judges a group. `None` when too little is known.
 pub fn verdict(members: &[Member], cuts_off: Option<&str>) -> Option<Verdict> {
     let named = |which: &dyn Fn(&Member, &str) -> bool| -> Vec<&str> {
@@ -105,6 +126,11 @@ pub fn verdict(members: &[Member], cuts_off: Option<&str>) -> Option<Verdict> {
         Verdict {
             state: "on_backup",
             text: format!("Running on the backup, {}: {gone}.", and(using)),
+        }
+    } else if let Some(text) = over_backup(members) {
+        Verdict {
+            state: "on_backup",
+            text,
         }
     } else if down.is_empty() {
         Verdict {
@@ -288,7 +314,19 @@ mod tests {
             admin_status: Some("up".to_owned()),
             oper_status: Some(oper.to_owned()),
             gone: false,
+            way_out: false,
         }
+    }
+
+    #[test]
+    fn the_way_out_says_what_is_used() {
+        let mut all = vec![member("Fiber", false, "up"), member("Radio", true, "up")];
+        all[1].way_out = true;
+        let said = verdict(&all, None).map(|v| (v.state, v.text));
+        let want = "Running on the backup, Radio, though Fiber is up.".to_owned();
+        assert_eq!(said, Some(("on_backup", want)));
+        all[0].way_out = true;
+        assert_eq!(verdict(&all, None).map(|v| v.state), Some("ok"));
     }
 
     #[test]

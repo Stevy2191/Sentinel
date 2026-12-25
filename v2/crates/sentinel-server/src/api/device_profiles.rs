@@ -228,6 +228,7 @@ fn checks(p: &Profile) -> Vec<ProfileCheck> {
                     BuiltIn::Answers => "answers",
                     BuiltIn::Restart => "restart",
                     BuiltIn::Ports => "ports",
+                    BuiltIn::DefaultRoute => "default_route",
                     BuiltIn::Sensors | BuiltIn::CiscoSensors => "sensors",
                     BuiltIn::PrinterState => "printer",
                     BuiltIn::PrinterSupplies | BuiltIn::BrotherSupplies => "supplies",

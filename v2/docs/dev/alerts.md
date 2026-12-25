@@ -27,7 +27,7 @@ while the server was off is done once, not once per missed time.
 ## What holds a step back
 
 `alert_pause(problem, time)` in the database: held, downtime, alerts off,
-symptom, suppressed, flapping, waiting, acknowledged (in that order). A step
+symptom, suppressed, flapping, waiting, restored, acknowledged (in that order). A step
 that is held back stays due, so it is done as soon as the reason is gone.
 Conditions are asked again before each step: a problem that became less
 severe, or a time period that ended, holds it back in the same way.

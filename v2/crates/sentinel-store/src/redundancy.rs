@@ -87,6 +87,8 @@ pub struct Member {
     pub oper_status: Option<String>,
     /// The device does not have the port any more.
     pub gone: bool,
+    /// The default route goes out here.
+    pub way_out: bool,
 }
 
 /// The groups of a site, or one of them, or all; by name.
@@ -143,7 +145,8 @@ pub async fn members(conn: &mut PgConnection, groups: &[i64]) -> Result<Vec<Memb
                   extract(epoch FROM greatest(a.last_check, CASE WHEN m.host_id IS NOT NULL THEN own.last_check END))
                       ::BIGINT AS asked_at,
                   i.admin_status AS "admin_status?", i.oper_status AS "oper_status?",
-                  coalesce(i.gone_at IS NOT NULL, false) AS "gone!"
+                  coalesce(i.gone_at IS NOT NULL, false) AS "gone!",
+                  coalesce(i.default_route, false) AS "way_out!"
            FROM redundancy_members m
            LEFT JOIN circuits c ON c.id = m.circuit_id
            LEFT JOIN interfaces i ON i.id = coalesce(m.interface_id, c.interface_id)
@@ -184,6 +187,7 @@ pub async fn members(conn: &mut PgConnection, groups: &[i64]) -> Result<Vec<Memb
             admin_status: r.admin_status,
             oper_status: r.oper_status,
             gone: r.gone,
+            way_out: r.way_out,
         })
     })
     .collect())
