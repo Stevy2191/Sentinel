@@ -97,11 +97,19 @@ test('two people who edit the same map hear of each other', async ({ page, conte
   }
   await rename(page, /^core-sw-01,/, 'One')
   await expect(page.getByText('Named core-sw-01 “One”')).toBeVisible()
+  // The first one has not heard of it yet when they save.
+  let hear = () => {}
+  const heard = new Promise<void>((done) => (hear = done))
+  await page.route(/\/api\/v2\/maps\/\d+\?/, async (r) => {
+    await heard
+    await r.continue()
+  })
   await rename(other, /^core-sw-02,/, 'Two')
   await other.getByRole('button', { name: 'Save layout' }).click()
   await expect(other.getByRole('button', { name: 'Edit layout' })).toBeVisible()
 
   await page.getByRole('button', { name: 'Save layout' }).click()
+  hear()
   await expect(page.getByRole('alert').filter({ hasText: 'alex changed this map' })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Save layout' })).toBeDisabled()
   await page.getByRole('button', { name: 'Add my changes to theirs' }).click()

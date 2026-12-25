@@ -181,7 +181,8 @@ const Drawn = memo(function Drawn({ map, view, level, scale, chosen, found, onCh
         )
       })}
       {level !== 'far' && d.notes.map((n) => <NoteShape key={`note ${n.id}`} rect={n.rect} change={changes.get(n.id)} size={sized(11, scale, 13)} on={chosen !== null && 'note' in chosen && chosen.note === n.id} grab={edit && `note ${n.id}`} onChoose={edit && (() => onChoose({ note: n.id }))} />)}
-      {level === 'far' && !found && frames.map((f) => <Site key={`site ${f.site}`} rect={f.rect} name={f.name} own={f.own} size={site} scale={scale} onOpen={() => onSite(f.rect)} />)}
+      {/* One site alone keeps its boxes: a single large one would say little. */}
+      {level === 'far' && !found && frames.length > 1 && frames.map((f) => <Site key={`site ${f.site}`} rect={f.rect} name={f.name} own={f.own} size={site} scale={scale} onOpen={() => onSite(f.rect)} />)}
     </g>
   )
 })

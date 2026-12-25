@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } fr
 import { useSearchParams } from 'react-router'
 import { useCrumb } from '../app/crumb'
 import { PageHeader } from '../app/PageHeader'
+import { useTv } from '../app/use-tv'
 import { EmptyState } from '../feedback/EmptyState'
 import { ErrorState } from '../feedback/ErrorState'
 import { Loading } from '../feedback/Loading'
@@ -10,7 +11,8 @@ import { Details, DeviceList } from '../map/Details'
 import { again, area, gridAt, movedHosts, moves, rectOf, slotAt, unitsOf, without, withMore, type Change, type Slot } from '../map/edit'
 import { EditBar, type Tool } from '../map/EditBar'
 import { EditPanel, type Draft } from '../map/EditPanel'
-import { count, find, isDown, lineOf, nodeOf, openWhich, useMapChoices, useNetworkMap, type Chosen, type Grid, type MapView, type NetworkMap as Shown, type Rect } from '../map/map'
+import { count, downOn, find, lineOf, nodeOf, openWhich, useMapChoices, useNetworkMap, type Chosen, type Grid, type MapView, type NetworkMap as Shown, type Rect } from '../map/map'
+import { Legend } from '../map/Legend'
 import { Held } from '../map/Held'
 import { MapSettings } from '../map/MapSettings'
 import { Picture } from '../map/Picture'
@@ -28,9 +30,14 @@ const CONTROL = 'h-10 rounded-md border border-line bg-bg px-3 text-sm text-fg'
 
 export function NetworkMap() {
   const [params, setParams] = useSearchParams()
-  const { view, folder: last, change, opened } = useMapView()
+  const { view: own, folder: last, change, opened } = useMapView()
+  const tv = useTv()
   const choices = useMapChoices()
   const wanted = Number(params.get('folder')) || null
+  // A device that the address names shows, also when access switches are
+  // turned off, until somebody changes the settings.
+  const named = params.has('host')
+  const view = named && !own.access ? { ...own, access: true } : own
   const which = choices.data && openWhich(choices.data, wanted, last)
   const map = useNetworkMap(which?.id, view)
   useCrumb(which?.name)
@@ -43,6 +50,10 @@ export function NetworkMap() {
         Hosts with the role core, distribution, access, router or firewall show here, and those added as a network device.
       </EmptyState>
     )
+  }
+  const settings = (next: Partial<MapView>) => {
+    if (named) setParams({ folder: String(which.id) }, { replace: true })
+    change(next)
   }
   const open = (id: number) => {
     opened(id)
@@ -61,16 +72,17 @@ export function NetworkMap() {
                 </option>
               ))}
             </select>
-            <select aria-label="Color of links" className={CONTROL} value={view.color} onChange={(e) => change({ color: e.target.value as MapView['color'] })}>
+            <select aria-label="Color of links" className={CONTROL} value={view.color} onChange={(e) => settings({ color: e.target.value as MapView['color'] })}>
               <option value="use">Links: utilization</option>
               <option value="errors">Links: errors</option>
             </select>
+            <Button onClick={() => tv(`/tv/map?folder=${which.id}`)}>TV mode</Button>
           </>
         }
       />
       {map.data ? (
         // Another map starts from the beginning, not at the same corner.
-        <Whole key={map.data.id} map={map.data} view={view} old={map.isError} updated={map.dataUpdatedAt} onChange={change} />
+        <Whole key={map.data.id} map={map.data} view={view} old={map.isError} updated={map.dataUpdatedAt} onChange={settings} />
       ) : map.isError ? (
         <ErrorState error={map.error} what="the network map" onRetry={() => void map.refetch()} />
       ) : (
@@ -218,7 +230,7 @@ function Whole({ map: loaded, view, old, updated, onChange }: WholeProps) {
     show(chosen)
   })
 
-  const down = map.devices.filter(isDown).sort((a, b) => a.state.localeCompare(b.state) || a.name.localeCompare(b.name, 'en', { numeric: true }))
+  const down = downOn(map)
   const show = (next: Chosen) => {
     const node = next && 'device' in next && nodeOf(map.drawing, next.device)
     setChosen(next)
@@ -299,7 +311,9 @@ function Whole({ map: loaded, view, old, updated, onChange }: WholeProps) {
           {on ? <EditPanel editing={editing} chosen={there} draft={draft} onDone={done} /> : <Details map={map} chosen={there} onChoose={show} />}
         </div>
       </div>
-      <Legend color={view.color} drawn={map.links.some((l) => l.line)} />
+      <div className="border-t border-line px-4 py-2.5">
+        <Legend color={view.color} drawn={map.links.some((l) => l.line)} />
+      </div>
     </section>
   )
 }
@@ -309,34 +323,4 @@ function isThere(map: Shown, c: NonNullable<Chosen>): boolean {
   if ('link' in c) return lineOf(map.drawing, c.link) !== undefined
   if ('site' in c) return map.sites.some((s) => s.id === c.site)
   return map.changes.some((x) => x.id === ('note' in c ? c.note : c.zone))
-}
-
-const LEGEND = {
-  use: ['Under 70%', '70 to 90%', 'Over 90%'],
-  errors: ['No errors', 'Under 1 per second', '1 per second or more'],
-}
-
-function Legend({ color, drawn }: { color: MapView['color']; drawn: boolean }) {
-  const [ok, warn, crit] = LEGEND[color]
-  const items = [
-    { name: ok, look: 'stroke-ok' },
-    { name: warn, look: 'stroke-warn' },
-    { name: crit, look: 'stroke-crit' },
-    { name: 'Down', look: 'stroke-crit', dash: '6 4' },
-    { name: 'No reading', look: 'stroke-muted' },
-    { name: 'Not certain', look: 'stroke-muted', dash: '2 3' },
-    ...(drawn ? [{ name: 'Drawn by hand', look: 'stroke-brand', dash: '9 3' }] : []),
-  ]
-  return (
-    <ul aria-label="Links" className="flex flex-wrap gap-x-5 gap-y-1 border-t border-line px-4 py-2.5 text-xs text-muted">
-      {items.map((i) => (
-        <li key={i.name} className="flex items-center gap-2">
-          <svg aria-hidden width="22" height="4">
-            <path d="M0 2H22" strokeWidth={3} strokeDasharray={i.dash} className={i.look} />
-          </svg>
-          {i.name}
-        </li>
-      ))}
-    </ul>
-  )
 }

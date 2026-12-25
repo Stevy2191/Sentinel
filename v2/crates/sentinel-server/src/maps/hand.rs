@@ -102,6 +102,12 @@ pub fn note_units(text: &str) -> i32 {
     ((line * 7 + 20 + 32) / 88 + 1).clamp(2, 8)
 }
 
+/// The hosts that these changes hide.
+pub fn hidden_hosts(changes: &[Change]) -> BTreeSet<i64> {
+    let hosts = changes.iter().filter(|c| c.kind == "hide" && c.link_id.is_none());
+    hosts.filter_map(|c| c.host_id).collect()
+}
+
 impl World {
     /// Changes the world by hand: what was hidden goes, links that were drawn
     /// come.
@@ -137,11 +143,7 @@ impl World {
 
     /// Hosts that somebody hid on this map.
     pub fn hidden_hosts(&self) -> BTreeSet<i64> {
-        let hosts = self
-            .hand
-            .iter()
-            .filter(|c| c.kind == "hide" && c.link_id.is_none());
-        hosts.filter_map(|c| c.host_id).collect()
+        hidden_hosts(&self.hand)
     }
 
     /// Links that somebody hid on this map.

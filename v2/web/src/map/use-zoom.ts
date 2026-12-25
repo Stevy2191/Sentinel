@@ -12,8 +12,8 @@ const MOST = 2.5
 const FIT_MOST = 1.25
 
 /** All of it, in the middle. */
-export function fitted(size: { w: number; h: number }, of: Rect): Camera {
-  const scale = Math.min((size.w - 2 * PAD) / of.w, (size.h - 2 * PAD) / of.h, FIT_MOST)
+export function fitted(size: { w: number; h: number }, of: Rect, most = FIT_MOST): Camera {
+  const scale = Math.min((size.w - 2 * PAD) / of.w, (size.h - 2 * PAD) / of.h, most)
   const s = Number.isFinite(scale) && scale > 0 ? scale : 1
   return { scale: s, x: size.w / 2 - (of.x + of.w / 2) * s, y: size.h / 2 - (of.y + of.h / 2) * s }
 }
@@ -23,6 +23,19 @@ export function zoomed(c: Camera, by: number, at: Point, least: number): Camera 
   const scale = Math.min(MOST, Math.max(Math.min(least, c.scale), c.scale * by))
   const k = scale / c.scale
   return { scale, x: at.x - (at.x - c.x) * k, y: at.y - (at.y - c.y) * k }
+}
+
+/** A drawing that nobody moves: all of it, in the middle of its box. */
+export function useFitted(box: RefObject<HTMLElement>, w: number, h: number, most?: number): Camera {
+  const [size, setSize] = useState({ w: 0, h: 0 })
+  useEffect(() => {
+    const el = box.current
+    if (!el) return
+    const seen = new ResizeObserver(() => setSize({ w: el.clientWidth, h: el.clientHeight }))
+    seen.observe(el)
+    return () => seen.disconnect()
+  }, [box])
+  return fitted(size, { x: 0, y: 0, w, h }, most)
 }
 
 /** Zoom and pan of a drawing in its box. Until someone moves it, all of it

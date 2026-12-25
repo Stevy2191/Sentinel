@@ -148,6 +148,8 @@ does not have lose what was filled in.
 | Domain name, DNS record | Check now |
 | Backup or scheduled job | None: the job reports in by itself |
 
+A device that is on the [network map](network-map.md) also has **Show on map**.
+
 The Sentinel server does the checks, not your computer. The answer shows
 below the buttons.
 

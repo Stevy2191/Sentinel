@@ -13,6 +13,9 @@ Click a site for its internet lines, its open problems, its networks and your
 notes. **Plan downtime** keeps the whole site quiet for a while, such as during
 work on the power.
 
+**Site map** shows the site's part of the [network map](network-map.md), when it
+has network devices. Click it to open the full map.
+
 ## Internet and circuits
 
 A **circuit** is an internet line, or a link to another site. Write down here

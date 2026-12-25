@@ -1,0 +1,32 @@
+import type { MapView } from './map'
+
+const LEGEND = {
+  use: ['Under 70%', '70 to 90%', 'Over 90%'],
+  errors: ['No errors', 'Under 1 per second', '1 per second or more'],
+}
+
+/** What the lines say. */
+export function Legend({ color, drawn }: { color: MapView['color']; drawn: boolean }) {
+  const [ok, warn, crit] = LEGEND[color]
+  const items = [
+    { name: ok, look: 'stroke-ok' },
+    { name: warn, look: 'stroke-warn' },
+    { name: crit, look: 'stroke-crit' },
+    { name: 'Down', look: 'stroke-crit', dash: '6 4' },
+    { name: 'No reading', look: 'stroke-muted' },
+    { name: 'Not certain', look: 'stroke-muted', dash: '2 3' },
+    ...(drawn ? [{ name: 'Drawn by hand', look: 'stroke-brand', dash: '9 3' }] : []),
+  ]
+  return (
+    <ul aria-label="Links" className="flex flex-wrap gap-x-5 gap-y-1 text-xs text-muted">
+      {items.map((i) => (
+        <li key={i.name} className="flex items-center gap-2">
+          <svg aria-hidden width="22" height="4">
+            <path d="M0 2H22" strokeWidth={3} strokeDasharray={i.dash} className={i.look} />
+          </svg>
+          {i.name}
+        </li>
+      ))}
+    </ul>
+  )
+}

@@ -504,6 +504,43 @@ async fn a_scoped_user_sees_only_their_own_map() -> Result<()> {
     Ok(())
 }
 
+#[tokio::test]
+async fn a_host_leads_to_its_map() -> Result<()> {
+    let Some(db) = TestDb::migrated().await? else {
+        return Ok(());
+    };
+    let mut c = Client::new(&db, "noc", 1).await?;
+    let m = campus(&mut c).await?;
+    let sw = m.hosts[ANNEX];
+    let of = |id: i64| format!("/api/v2/hosts/{id}/map");
+    assert_eq!(c.ok("GET", &of(sw), None).await?, json!({"folder": m.annex}));
+    // A server and a printer are on none by themselves.
+    for host in [7, 9] {
+        let v = c.ok("GET", &of(m.hosts[host]), None).await?;
+        assert_eq!(v, json!({"folder": null}));
+    }
+    // Hidden on the map of its site, it is still on that of the campus.
+    let hide = json!({"revision": 0, "add": [{"kind": "hide", "host_id": sw}]});
+    c.ok("POST", &format!("/api/v2/maps/{}/changes", m.annex), Some(hide))
+        .await?;
+    assert_eq!(c.ok("GET", &of(sw), None).await?, json!({"folder": m.all}));
+
+    let mut other = Client::new(&db, "annex", 2).await?;
+    sqlx::query(
+        "INSERT INTO user_scopes (user_id, folder_id) SELECT id, $1 FROM users WHERE username = 'annex'",
+    )
+    .bind(m.annex)
+    .execute(db.store.pool())
+    .await?;
+    // No map above what they can see is named.
+    assert_eq!(other.ok("GET", &of(sw), None).await?, json!({"folder": null}));
+    let next = other.ok("GET", &of(m.hosts[ANNEX + 1]), None).await?;
+    assert_eq!(next, json!({"folder": m.annex}));
+    let r = other.send("GET", &of(m.hosts[CORE]), None).await?;
+    assert_eq!(r.status, StatusCode::NOT_FOUND);
+    Ok(())
+}
+
 fn boxed(v: &Value, id: i64) -> Option<Value> {
     let boxes = v["drawing"]["nodes"].as_array().unwrap();
     Some(

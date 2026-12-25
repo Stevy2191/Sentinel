@@ -26,7 +26,7 @@ use utoipa::{IntoParams, ToSchema};
 use super::auth::{Caller, field_error};
 use super::status::folders as scoped;
 use super::{ApiError, ApiJson, AppState};
-use crate::access::Permission;
+use crate::access::{Permission, Scope};
 use crate::maps::hand::{self, Drawn, Spot};
 use crate::maps::{Do, FOLDS, INTERNET, Map, MapError, View, World, draw, preview as try_out};
 
@@ -38,6 +38,11 @@ pub fn routes() -> Router<AppState> {
         .route("/{folder}/tidy", post(tidy).delete(undo))
         .route("/{folder}/changes", post(save))
         .route("/{folder}/changes/preview", post(preview))
+}
+
+/// The route under a host.
+pub fn host_routes() -> Router<AppState> {
+    Router::new().route("/{id}/map", get(of_host))
 }
 
 /// A folder that has a map.
@@ -418,7 +423,55 @@ pub async fn list(State(state): State<AppState>, caller: Caller) -> Result<Json<
     let mut conn = state.store.pool().acquire().await.map_err(ApiError::internal)?;
     let world = World::read(&mut conn, 1).await.map_err(ApiError::internal)?;
     let all = folders::list(&mut conn).await.map_err(ApiError::internal)?;
-    let scope = &caller.access.scope;
+    Ok(Json(choices(&world, &all, &caller.access.scope)))
+}
+
+/// Where a host is on a map.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct HostMap {
+    /// The folder of the smallest map with it: that of its site, as a rule.
+    /// Null when it is on none.
+    pub folder: Option<i64>,
+}
+
+/// The map that shows a host.
+#[utoipa::path(get, path = "/api/v2/hosts/{id}/map", tag = "maps",
+    params(("id" = i64, Path, description = "Host id")),
+    responses((status = 200, body = HostMap), (status = 404, body = super::ErrorBody)))]
+pub async fn of_host(
+    State(state): State<AppState>,
+    caller: Caller,
+    Path(id): Path<i64>,
+) -> Result<Json<HostMap>, ApiError> {
+    let mut conn = state.store.pool().acquire().await.map_err(ApiError::internal)?;
+    super::ports::seen(&mut conn, &caller, id).await?;
+    let world = World::read(&mut conn, 1).await.map_err(ApiError::internal)?;
+    let Some(mut at) = world.devices().find(|h| h.id == id).map(|h| h.folder_id) else {
+        return Ok(Json(HostMap { folder: None }));
+    };
+    let all = folders::list(&mut conn).await.map_err(ApiError::internal)?;
+    let maps: BTreeSet<i64> = choices(&world, &all, &caller.access.scope)
+        .iter()
+        .map(|m| m.id)
+        .collect();
+    loop {
+        // Somebody may have hidden it on one map and not on the next.
+        if maps.contains(&at) {
+            let changes = map_changes::list(&mut conn, at)
+                .await
+                .map_err(ApiError::internal)?;
+            if !hand::hidden_hosts(&changes).contains(&id) {
+                return Ok(Json(HostMap { folder: Some(at) }));
+            }
+        }
+        match all.iter().find(|f| f.id == at).and_then(|f| f.parent_id) {
+            Some(up) => at = up,
+            None => return Ok(Json(HostMap { folder: None })),
+        }
+    }
+}
+
+fn choices(world: &World, all: &[folders::Folder], scope: &Scope) -> Vec<MapChoice> {
     let by_id: BTreeMap<i64, &folders::Folder> = all
         .iter()
         .filter(|f| scope.sees_folder(f.id))
@@ -479,7 +532,7 @@ pub async fn list(State(state): State<AppState>, caller: Caller) -> Result<Json<
         };
         key(a).cmp(&key(b))
     });
-    Ok(Json(out))
+    out
 }
 
 /// The folder, when the caller may see it.

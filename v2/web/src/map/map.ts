@@ -208,6 +208,10 @@ export const useNetworkMap = (folder: number | undefined, view: MapView) =>
     meta: LIVE,
   })
 
+/** The folder of the map that shows a host, or null. */
+export const useMapOf = (host: number, enabled: boolean) =>
+  useQuery({ enabled, queryKey: ['host', host, 'map'], queryFn: ({ signal }) => api<{ folder: number | null }>('GET', `/hosts/${host}/map`, undefined, signal), select: (d) => d.folder, meta: LIVE })
+
 /** The map to open: what the address says, what was open last, or the one
  * with the most on it. */
 export function openWhich(choices: MapChoice[], wanted: number | null, last: number | null): MapChoice | undefined {
@@ -231,6 +235,10 @@ export function deviceLook(d: MapDevice): StateLook {
   if (d.health === 'unknown') return { ...state, icon: '?', name: `${state.name}, with a check that says unknown`, tone: 'unkn' }
   return state
 }
+
+/** What is down, before what is only cut off by it. */
+export const downOn = (map: NetworkMap) =>
+  map.devices.filter((d) => isDown(d)).sort((a, b) => a.state.localeCompare(b.state) || nameOf(a).localeCompare(nameOf(b), 'en', { numeric: true }))
 
 export const isDown = (d: MapDevice) => d.health !== 'downtime' && (d.state === 'down' || d.state === 'unreachable')
 

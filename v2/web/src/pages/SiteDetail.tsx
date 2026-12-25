@@ -8,6 +8,8 @@ import { EmptyState } from '../feedback/EmptyState'
 import { ErrorState } from '../feedback/ErrorState'
 import { FolderDialog } from '../folders/FolderDialogs'
 import { useFolders, type Folder } from '../inventory/queries'
+import { useMapChoices } from '../map/map'
+import { SiteMap } from '../map/SiteMap'
 import { ActiveProblems } from '../overview/ActiveProblems'
 import { CircuitsCard } from '../sites/CircuitsCard'
 import { RedundancyCard } from '../sites/RedundancyCard'
@@ -42,6 +44,25 @@ function Detail({ site, folders }: { site: Folder; folders: Folder[] }) {
   const cells = board.data?.sites.find((s) => s.id === site.id)?.cells ?? []
   const state = cells.length > 0 && look(worst(cells))
   const networks = site.site?.networks ?? []
+  const mapped = useMapChoices().data?.some((m) => m.id === site.id)
+  const roles = cells.length > 0 && (
+    <Card title="Hosts by role">
+      <div className="flex flex-wrap gap-2">
+        {cells.map((c) => (
+          <CellChip key={c.tag ?? 0} cell={c} site={site.id} />
+        ))}
+      </div>
+    </Card>
+  )
+  const nets = networks.length > 0 && (
+    <Card title="Networks">
+      <ul className="max-h-60 space-y-1.5 overflow-y-auto font-mono text-sm">
+        {networks.map((n) => (
+          <li key={n}>{n}</li>
+        ))}
+      </ul>
+    </Card>
+  )
   return (
     <div className="grid gap-4">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
@@ -63,30 +84,18 @@ function Detail({ site, folders }: { site: Folder; folders: Folder[] }) {
         </div>
       </div>
       <CircuitsCard site={site} />
-      <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
-        <div className="grid min-w-0 gap-4">
+      <div className="grid gap-4 xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
+        <div className="flex min-w-0 flex-col gap-4">
+          {/* The map fills the other column, so both end at the same height. */}
+          {mapped && roles}
           <RedundancyCard site={site} sites={folders.filter((f) => f.site)} />
           <ActiveProblems site={String(site.id)} />
+          {mapped && nets}
         </div>
-        <div className="grid min-w-0 gap-4 md:grid-cols-2 xl:grid-cols-1">
-          {cells.length > 0 && (
-            <Card title="Hosts by role">
-              <div className="flex flex-wrap gap-2">
-                {cells.map((c) => (
-                  <CellChip key={c.tag ?? 0} cell={c} site={site.id} />
-                ))}
-              </div>
-            </Card>
-          )}
-          {networks.length > 0 && (
-            <Card title="Networks">
-              <ul className="max-h-60 space-y-1.5 overflow-y-auto font-mono text-sm">
-                {networks.map((n) => (
-                  <li key={n}>{n}</li>
-                ))}
-              </ul>
-            </Card>
-          )}
+        <div className="grid min-w-0 content-start items-start gap-4 md:grid-cols-2 xl:flex xl:flex-col xl:items-stretch">
+          {mapped && <SiteMap site={site.id} />}
+          {!mapped && roles}
+          {!mapped && nets}
           {site.notes_html && (
             <Card title="Notes">
               <div className="help-text text-sm" dangerouslySetInnerHTML={{ __html: site.notes_html }} />
