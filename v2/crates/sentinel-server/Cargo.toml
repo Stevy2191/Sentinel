@@ -12,6 +12,7 @@ sentinel-backup.workspace = true
 sentinel-core = { workspace = true, features = ["openapi"] }
 sentinel-map = { workspace = true, features = ["openapi"] }
 sentinel-store.workspace = true
+sentinel-mibs.workspace = true
 sentinel-nagios.workspace = true
 sentinel-notify.workspace = true
 sentinel-state.workspace = true

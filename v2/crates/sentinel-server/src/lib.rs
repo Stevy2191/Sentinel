@@ -29,6 +29,7 @@ pub mod machine;
 pub mod mail;
 pub mod maps;
 pub mod markdown;
+pub mod mibs;
 pub mod microsoft;
 pub mod nagios;
 pub mod on_call;

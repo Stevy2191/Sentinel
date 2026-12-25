@@ -225,7 +225,7 @@ article, loading, empty and error states, and a browser test.
 
 | ID | Task | Needs | Status |
 | --- | --- | --- | --- |
-| G1 | MIB library: add files or a zip, with size and count limits, needed files named when missing, and bad lines pointed at; parsed off the main threads with a time limit; shipped IETF files | B2 | todo |
+| G1 | MIB library: add files or a zip, with size and count limits, needed files named when missing, and bad lines pointed at; parsed off the main threads with a time limit; shipped IETF files | B2 | done |
 | G2 | Custom SNMP checks: pick a model or device, walk it, list what answers with recommended values first, choose what to watch, "Try on one device first", save into a custom profile. A MIB's traps are listed; choosing what they do waits for phase 7 | G1, C1 | todo |
 | G3 | A single value as a check: OID, text or number, limits, from the host's page. The Nagios import then brings `check_snmp` checks over, which it lists as "Later" today (`nagios/checks.rs`) | B5 | todo |
 | G4 | SNMP get and walk as a tool, only on hosts in Sentinel, decoded with the MIB library, with limits and the audit log | G1 | todo |
@@ -529,3 +529,7 @@ Work follows the suggested answer unless the owner says otherwise.
   H11: a check that is not as usual has `usual` in its `params`; a button "This is how it
   should be" saves the check without it. Written from the MIB files, not tried on a real
   router or pair.
+- **G1 (2026-12-25):** migration 0120, `/api/v2/mibs` ([mibs.md](../dev/mibs.md)). For
+  H10: an upload answers per file, with `missing` (name these: the person has to find
+  them) and `problems` by line. J3: the fuzz tests can start from
+  `files_made_to_break_the_reader`.
