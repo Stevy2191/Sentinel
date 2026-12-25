@@ -16,7 +16,7 @@ export function PageHeader({ title, detail, actions }: PageHeaderProps) {
     <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
       <h1 className="text-2xl font-semibold">{title}</h1>
       {detail && <div className="text-sm text-muted">{detail}</div>}
-      {actions && <div className="ml-auto flex gap-2">{actions}</div>}
+      {actions && <div className="ml-auto flex flex-wrap items-center justify-end gap-2">{actions}</div>}
     </div>
   )
 }

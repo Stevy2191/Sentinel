@@ -49,6 +49,9 @@ pub enum ServiceKind {
     /// How a redundancy group is ([`crate::redundancy`]), which adds and
     /// removes it; cannot be added by hand.
     Group,
+    /// Pings all through the minute, for the Latency page
+    /// ([`crate::probes::LatencyParams`]).
+    Latency,
     /// A part of Sentinel, judged by the server itself
     /// ([`crate::health`]). Only on Sentinel's own host; cannot be added.
     #[serde(rename = "self")]
@@ -69,6 +72,7 @@ impl ServiceKind {
             Self::Snmp => "snmp",
             Self::Date => "date",
             Self::Group => "group",
+            Self::Latency => "latency",
             Self::SelfCheck => "self",
         }
     }
@@ -1182,6 +1186,7 @@ mod tests {
             ServiceKind::Tls,
             ServiceKind::Dns,
             ServiceKind::Domain,
+            ServiceKind::Latency,
             ServiceKind::Date,
             ServiceKind::Push,
             ServiceKind::Snmp,

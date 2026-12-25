@@ -25,6 +25,9 @@ No replies at all is always critical. For a **host check**, only that
 matters: a host that answers slowly or loses some pings is still up (add
 a ping service if you want to be warned about a slow or lossy link).
 
+To see all day how a line behaves, use a [latency target](latency.md): 20 pings
+every minute, drawn as a band.
+
 Example output: `OK: 5 of 5 replies, round trip 1.2 ms (0.9 to 1.5 ms),
 jitter 0.4 ms.`
 

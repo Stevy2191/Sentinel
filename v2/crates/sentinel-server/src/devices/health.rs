@@ -16,6 +16,7 @@ use super::look::clean;
 use super::printer;
 use super::roles::{FORWARDS, way_out};
 use super::trend::{self, Past};
+use super::tunnels::Tunnels;
 use super::values::Reading;
 
 /// Names, and which rows count, are read again this often. A table that was
@@ -243,6 +244,9 @@ static KINDS: [Kind; 10] = [
 pub struct Health {
     names: HashMap<String, Names>,
     sensors: Sensors,
+    tunnels: Tunnels,
+    /// What else was read, to show it: nothing to watch.
+    pub notes: Vec<Reading>,
     /// It gave single values before.
     single: bool,
     /// It refused something that it gave before: what is missing now is not
@@ -457,6 +461,7 @@ impl Health {
     ) -> (Vec<Sample>, Result<(), SnmpError>) {
         let mut out = Vec::new();
         self.refused = None;
+        self.notes.clear();
         let done = self.read_into(device, profile, &mut out).await;
         (out, done.and(self.refused.take().map_or(Ok(()), Err)))
     }
@@ -524,7 +529,8 @@ impl Health {
         if let Some((id, c, table)) = sensors {
             self.sensors(device, id, c, table, out).await?;
         }
-        printer::read(device, profile, out).await
+        printer::read(device, profile, out).await?;
+        self.tunnels.read(device, profile, out, &mut self.notes).await
     }
 
     async fn table(

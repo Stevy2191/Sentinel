@@ -2,13 +2,13 @@
 // shows them. Keep in step with crates/sentinel-server/src/probes.rs and
 // push.rs, which decide what is valid; defaults here are only shown.
 
-export type Kind = 'icmp' | 'tcp' | 'http' | 'tls' | 'dns' | 'domain' | 'push' | 'snmp' | 'date' | 'group' | 'self'
+export type Kind = 'icmp' | 'tcp' | 'http' | 'tls' | 'dns' | 'domain' | 'push' | 'snmp' | 'date' | 'group' | 'latency' | 'self'
 
 export interface FieldDef {
   key: string
   label: string
   /** `lines`: a list, one on each line. `headers`: "Name: value" lines. */
-  type: 'text' | 'number' | 'switch' | 'select' | 'lines' | 'headers' | 'area'
+  type: 'text' | 'number' | 'switch' | 'select' | 'lines' | 'headers' | 'area' | 'circuit'
   required?: boolean
   /** What an empty field means. */
   standard?: string | number | boolean
@@ -58,6 +58,21 @@ const value = (before = ''): FieldDef[] => [
   { key: `${before}crit_low`, label: 'Critical from this value down', type: 'number', limit: { level: 'crit', metric: 'value', below: true } },
 ]
 
+export const LATENCY: KindDef = {
+  kind: 'latency',
+  name: 'Latency',
+  about: '20 pings a minute, all day: how fast it answers, how steady, and when packets get lost.',
+  article: 'latency',
+  fields: [
+    { key: 'target', label: 'Ask another address', type: 'text', example: '198.51.100.1', about: 'The host itself when empty.' },
+    { key: 'circuit', label: 'Shows this circuit', type: 'circuit' },
+    { key: 'warn_loss_pct', label: 'Warning at a loss of', type: 'number', unit: '%', standard: 10, limit: { level: 'warn', metric: 'loss' } },
+    { key: 'crit_loss_pct', label: 'Critical at a loss of', type: 'number', unit: '%', standard: 50, limit: { level: 'crit', metric: 'loss' } },
+    { key: 'warn_rtt_ms', label: 'Warning when slower than', type: 'number', unit: 'ms', standard: 100, limit: { level: 'warn', metric: 'rtt_median' } },
+    { key: 'crit_rtt_ms', label: 'Critical when slower than', type: 'number', unit: 'ms', standard: 500, limit: { level: 'crit', metric: 'rtt_median' } },
+  ],
+}
+
 export const KINDS: KindDef[] = [
   {
     kind: 'icmp',
@@ -73,6 +88,7 @@ export const KINDS: KindDef[] = [
       { key: 'timeout_ms', label: 'Wait for each answer', type: 'number', unit: 'ms', standard: 1000, advanced: true },
     ],
   },
+  LATENCY,
   {
     kind: 'tcp',
     name: 'Port',
@@ -251,6 +267,7 @@ export function draftToParams(def: KindDef, draft: ParamDraft): Record<string, u
     const text = f.type === 'area' ? (draft[f.key] ?? '') : (draft[f.key] ?? '').trim()
     if (text.trim() === '' || !applies(def, draft, f.when)) continue
     switch (f.type) {
+      case 'circuit':
       case 'number':
         params[f.key] = Number.isFinite(Number(text)) ? Number(text) : text
         break

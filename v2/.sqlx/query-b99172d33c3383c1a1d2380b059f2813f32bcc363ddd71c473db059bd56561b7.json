@@ -1,0 +1,72 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT s.id AS service_id, extract(epoch FROM m.bucket)::BIGINT AS \"at!\",\n                          min(m.min) FILTER (WHERE x.metric = 'rtt_min') AS best,\n                          avg(m.avg) FILTER (WHERE x.metric = 'rtt_median') AS typical,\n                          max(m.max) FILTER (WHERE x.metric = 'rtt_max') AS worst,\n                          avg(m.avg) FILTER (WHERE x.metric = 'jitter') AS jitter,\n                          avg(m.avg) FILTER (WHERE x.metric = 'loss') AS lost\n                   FROM services s\n                   JOIN series x ON x.host_id = s.host_id AND x.service = s.name AND x.instance = ''\n                   JOIN metrics_1h m ON m.series_id = x.id\n                        AND m.bucket >= to_timestamp($2::BIGINT) AND m.bucket < to_timestamp($3::BIGINT)\n                   WHERE s.id = ANY($1) GROUP BY 1, 2 ORDER BY 1, 2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "service_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "services",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "at!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "best",
+        "type_info": "Float8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "typical",
+        "type_info": "Float8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 4,
+        "name": "worst",
+        "type_info": "Float8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 5,
+        "name": "jitter",
+        "type_info": "Float8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 6,
+        "name": "lost",
+        "type_info": "Float8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8Array",
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "b99172d33c3383c1a1d2380b059f2813f32bcc363ddd71c473db059bd56561b7"
+}

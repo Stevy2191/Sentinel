@@ -26,6 +26,7 @@ pub mod single;
 pub mod tables;
 pub mod traffic;
 pub mod trend;
+pub mod tunnels;
 pub mod uptime;
 pub mod values;
 
@@ -443,7 +444,7 @@ impl Shared {
                 self.look(spec.host_id, &mut reading, &hello, at).await;
                 let watched: HashSet<(String, String)> =
                     device.checks.iter().filter_map(|c| wants(&c.params)).collect();
-                match self.health(spec.host_id, &mut reading).await {
+                match self.health(spec.host_id, &mut reading, &mut readings).await {
                     (all, Ok(())) => {
                         if let Err(e) = self.offer(spec.host_id, &all, at).await {
                             tracing::warn!(error = %e, host_id = spec.host_id, "keeping what a device offers failed");
@@ -772,7 +773,12 @@ impl Shared {
     }
 
     /// Reads how the device is, as its profile says.
-    async fn health(&self, host: i64, device: &mut Device) -> (Vec<Sample>, Result<(), SnmpError>) {
+    async fn health(
+        &self,
+        host: i64,
+        device: &mut Device,
+        notes: &mut Vec<Reading>,
+    ) -> (Vec<Sample>, Result<(), SnmpError>) {
         let profile = lock(&self.known).get(&host).and_then(|k| k.profile.clone());
         let library = profiles::current();
         let profile = profile.and_then(|p| library.get(&p));
@@ -781,7 +787,9 @@ impl Shared {
         };
         let health = lock(&self.health).entry(host).or_default().clone();
         let mut health = health.lock().await;
-        health.read(device, profile).await
+        let read = health.read(device, profile).await;
+        notes.append(&mut health.notes);
+        read
     }
 
     /// Reads the values that someone chose.

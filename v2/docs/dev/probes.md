@@ -47,6 +47,11 @@ consecutive round trips (RFC 3550, unsmoothed).
 Host check: only "no replies" is CRITICAL (DOWN); thresholds apply to ping
 *services*.
 
+### Latency
+
+`Latency` uses the same pinger for 20 pings over 50 seconds and judges the
+median, see [latency.md](latency.md).
+
 ## TCP
 
 Connect, then optionally TLS (rustls with the aws-lc-rs provider; the

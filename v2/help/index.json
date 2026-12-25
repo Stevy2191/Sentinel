@@ -28,6 +28,8 @@
   ],
   "Checks": [
     ["ping-and-port-checks", "reference"],
+    ["latency", "how-to"],
+    ["vpn-tunnels", "how-to"],
     ["website-checks", "reference"],
     ["certificate-checks", "reference"],
     ["dns-checks", "reference"],
