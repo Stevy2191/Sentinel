@@ -4,6 +4,8 @@
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
+use serde::{Deserialize, Serialize};
+
 use crate::network::{Kind, Network, Tier};
 
 /// A box to be: one device, or several that are folded.
@@ -34,11 +36,20 @@ pub struct Join {
     pub pair: bool,
 }
 
-/// Cells that stand together: a site, or what all sites share.
+/// Where cells stand together.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Ground {
+    /// Above all sites, without a frame.
+    Shared,
+    /// In the frame of a site, or of the devices without one.
+    Site(Option<i64>),
+}
+
+/// A ground of this map.
 #[derive(Debug, Clone)]
 pub struct Block {
-    /// `None` when it has no frame.
-    pub frame: Option<Option<i64>>,
+    pub ground: Ground,
     pub main: bool,
 }
 
@@ -57,7 +68,12 @@ impl Plan {
     pub fn outward(&self, join: &Join, lines: &[usize]) -> (usize, usize) {
         let rank = |c: usize| {
             let block = &self.blocks[self.cells[c].block];
-            (block.frame.is_none(), lines[c], block.main, std::cmp::Reverse(c))
+            (
+                block.ground == Ground::Shared,
+                lines[c],
+                block.main,
+                std::cmp::Reverse(c),
+            )
         };
         if rank(join.a) > rank(join.b) {
             (join.a, join.b)
@@ -79,18 +95,19 @@ impl Plan {
     }
 }
 
-struct Dev {
-    id: i64,
-    site: Option<i64>,
+/// A device with what is known about its place in the network.
+pub struct Dev {
+    pub id: i64,
+    pub site: Option<i64>,
     kind: Kind,
     said: Option<Tier>,
-    tier: Tier,
+    pub tier: Tier,
     /// How far down in a chain of access switches.
     depth: usize,
     /// Devices of the same site it has a cable to.
-    near: BTreeSet<usize>,
+    pub near: BTreeSet<usize>,
     /// And those of others.
-    far: BTreeSet<usize>,
+    pub far: BTreeSet<usize>,
 }
 
 /// Rows of a site before anything is folded: one for each tier, and more
@@ -267,9 +284,29 @@ fn tiers(all: &mut [Dev], main: &BTreeSet<Option<i64>>) {
     }
 }
 
-/// Plans a map. A row of switches with nothing below them that is longer
-/// than `fold` ends in a box with the rest.
-pub fn plan(network: &Network, fold: usize) -> Plan {
+impl Dev {
+    /// The row it belongs in as long as nothing else decides that.
+    pub fn row(&self) -> usize {
+        row(self.tier, self.depth)
+    }
+
+    /// Whether it has a cable to anything.
+    pub fn linked(&self) -> bool {
+        !self.near.is_empty() || !self.far.is_empty()
+    }
+}
+
+/// All devices of a network, the lowest id first, and the site whose upper
+/// rows the others hang from.
+pub struct Survey {
+    pub devices: Vec<Dev>,
+    pub hub: Option<Option<i64>>,
+    main: BTreeSet<Option<i64>>,
+}
+
+/// Looks at a network. The site that all hang from is found once and then
+/// stays: `hub` is what was found before.
+pub fn survey(network: &Network, hub: Option<Option<Option<i64>>>) -> Survey {
     let mut all = devices(network);
     let main: BTreeSet<Option<i64>> = network
         .sites
@@ -278,13 +315,9 @@ pub fn plan(network: &Network, fold: usize) -> Plan {
         .map(|s| Some(s.id))
         .collect();
     tiers(&mut all, &main);
-
-    // What all sites share stands above them, without a frame: the internet
-    // when it is in no site, and the upper rows of the one site that the
-    // others hang from.
     let upper = |d: &Dev| d.kind != Kind::Internet && d.tier <= Tier::Core;
     let with_top: BTreeSet<Option<i64>> = all.iter().filter(|d| upper(d)).map(|d| d.site).collect();
-    let hub = match with_top.first() {
+    let found = match with_top.first() {
         Some(site)
             if with_top.len() == 1
                 && all.iter().any(|d| {
@@ -295,60 +328,90 @@ pub fn plan(network: &Network, fold: usize) -> Plan {
         }
         _ => None,
     };
-    let shared = |d: &Dev| match hub {
-        Some(site) if d.site == site => d.tier <= Tier::Core,
-        _ => d.kind == Kind::Internet && d.site.is_none(),
+    Survey {
+        devices: all,
+        hub: hub.unwrap_or(found),
+        main,
+    }
+}
+
+impl Survey {
+    /// What all sites share stands above them, without a frame: the internet
+    /// when it is in no site, and the upper rows of the one site that the
+    /// others hang from.
+    pub fn ground(&self, d: &Dev) -> Ground {
+        let shared = match self.hub {
+            Some(site) if d.site == site => d.tier <= Tier::Core,
+            _ => d.kind == Kind::Internet && d.site.is_none(),
+        };
+        if shared {
+            Ground::Shared
+        } else {
+            Ground::Site(d.site)
+        }
+    }
+
+    /// Whether a device may stay on this ground.
+    pub fn belongs(&self, d: &Dev, ground: Ground) -> bool {
+        match ground {
+            Ground::Site(site) => d.site == site,
+            Ground::Shared => self.ground(d) == Ground::Shared || self.hub == Some(d.site),
+        }
+    }
+
+    pub fn block(&self, ground: Ground) -> Block {
+        Block {
+            ground,
+            main: match ground {
+                Ground::Shared => true,
+                Ground::Site(site) => self.main.contains(&site),
+            },
+        }
+    }
+
+    /// For a switch with nothing below it, what it hangs from. Those with
+    /// the same above them stand together, and may be folded.
+    pub fn leaf(&self, i: usize) -> Option<Vec<usize>> {
+        let d = &self.devices[i];
+        let ground = self.ground(d);
+        let leaf = d.tier == Tier::Access
+            && d.linked()
+            && d.near.union(&d.far).all(|n| {
+                let n = &self.devices[*n];
+                self.ground(n) == ground && n.row() < d.row()
+            });
+        leaf.then(|| d.near.union(&d.far).copied().collect())
+    }
+}
+
+/// Plans a map from nothing. A row of switches with nothing below them that
+/// is longer than `fold` ends in a box with the rest.
+pub fn plan(network: &Network, survey: &Survey, fold: usize) -> Plan {
+    let all = &survey.devices;
+    let grounds: BTreeSet<Ground> = all.iter().map(|d| survey.ground(d)).collect();
+    let mut plan = Plan {
+        blocks: grounds.iter().map(|g| survey.block(*g)).collect(),
+        ..Plan::default()
     };
-    let mut plan = Plan::default();
-    let mut block_of: BTreeMap<Option<Option<i64>>, usize> = BTreeMap::new();
-    if all.iter().any(shared) {
-        plan.blocks.push(Block {
-            frame: None,
-            main: true,
-        });
-        block_of.insert(None, 0);
-    }
-    let own: BTreeSet<Option<i64>> = all.iter().filter(|d| !shared(d)).map(|d| d.site).collect();
-    for site in own {
-        block_of.insert(Some(site), plan.blocks.len());
-        plan.blocks.push(Block {
-            frame: Some(site),
-            main: main.contains(&site),
-        });
-    }
+    let number: BTreeMap<Ground, usize> = grounds.into_iter().enumerate().map(|(i, g)| (g, i)).collect();
     let blocks: Vec<usize> = all
         .iter()
-        .map(|d| {
-            block_of
-                .get(&(!shared(d)).then_some(d.site))
-                .copied()
-                .unwrap_or(0)
-        })
+        .map(|d| number.get(&survey.ground(d)).copied().unwrap_or(0))
         .collect();
 
     // Devices with nothing below them, by the ones above.
-    let rows: Vec<usize> = all.iter().map(|d| row(d.tier, d.depth)).collect();
     let mut grids: BTreeMap<(usize, usize, Vec<usize>), Vec<usize>> = BTreeMap::new();
     for (i, d) in all.iter().enumerate() {
-        let leaf = d.tier == Tier::Access
-            && d.near
-                .union(&d.far)
-                .all(|n| blocks[*n] == blocks[i] && rows[*n] < rows[i]);
-        if leaf && !(d.near.is_empty() && d.far.is_empty()) {
-            let above = d.near.union(&d.far).copied().collect();
-            grids.entry((blocks[i], rows[i], above)).or_default().push(i);
+        if let Some(above) = survey.leaf(i) {
+            grids.entry((blocks[i], d.row(), above)).or_default().push(i);
         }
     }
-    let mut cell_of = vec![usize::MAX; all.len()];
-    let mut cell = |plan: &mut Plan, of: &[usize], grid| {
+    let mut cell = |of: &[usize], grid| {
         let Some(&first) = of.first() else { return };
-        for d in of {
-            cell_of[*d] = plan.cells.len();
-        }
         plan.cells.push(Cell {
             devices: of.iter().map(|d| all[*d].id).collect(),
             tier: all[first].tier,
-            row: rows[first],
+            row: all[first].row(),
             block: blocks[first],
             units: 2,
             grid,
@@ -356,71 +419,88 @@ pub fn plan(network: &Network, fold: usize) -> Plan {
     };
     let mut in_grid = vec![false; all.len()];
     for (g, of) in grids.values().enumerate() {
-        let shown = if of.len() > fold.max(1) {
-            fold.max(1) - 1
-        } else {
-            of.len()
-        };
+        let shown = shown(of.len(), fold);
         for d in &of[..shown] {
-            cell(&mut plan, &[*d], Some(g));
+            cell(&[*d], Some(g));
         }
-        cell(&mut plan, &of[shown..], Some(g));
+        cell(&of[shown..], Some(g));
         for d in of {
             in_grid[*d] = true;
         }
     }
     for d in (0..all.len()).filter(|d| !in_grid[*d]) {
-        cell(&mut plan, &[d], None);
+        cell(&[d], None);
     }
-
-    // One line for all cables between two cells.
-    let place: BTreeMap<i64, usize> = all.iter().zip(&cell_of).map(|(d, c)| (d.id, *c)).collect();
-    let mut joins: BTreeMap<(usize, usize), Join> = BTreeMap::new();
-    let mut links: Vec<_> = network.links.iter().collect();
-    links.sort_by_key(|l| l.id);
-    for l in links {
-        let (Some(&a), Some(&b)) = (place.get(&l.a), place.get(&l.b)) else {
-            continue;
-        };
-        if a == b {
-            continue;
-        }
-        let key = |c: usize| (plan.cells[c].row, plan.cells[c].devices[0], c);
-        let (a, b) = if key(a) < key(b) { (a, b) } else { (b, a) };
-        let join = joins.entry((a, b)).or_insert(Join {
-            a,
-            b,
-            links: Vec::new(),
-            standby: true,
-            pair: true,
-        });
-        join.links.push(l.id);
-        join.standby &= l.standby;
-        join.pair &= l.pair;
-    }
-    plan.joins = joins.into_values().collect();
-    plan.joins.sort_by_key(|j| j.links.first().copied());
-
-    // A box is as wide as the lines on one side of it need.
-    let mut up = vec![0; plan.cells.len()];
-    let mut beside = vec![0; plan.cells.len()];
-    let outward = plan.outward_lines();
-    for j in &plan.joins {
-        let (a, b) = (&plan.cells[j.a], &plan.cells[j.b]);
-        if a.block != b.block {
-            // Many that go out from here share a way.
-            up[plan.outward(j, &outward).1] += 1;
-        } else if a.row == b.row {
-            beside[j.a] += 1;
-            beside[j.b] += 1;
-        } else {
-            up[j.b] += 1;
-        }
-    }
-    for (c, cell) in plan.cells.iter_mut().enumerate() {
-        while (cell.units * 88 - 64) / 8 < up[c].max(12) + beside[c] {
-            cell.units += 2;
-        }
+    plan.join(network);
+    for (c, units) in plan.needs().into_iter().enumerate() {
+        plan.cells[c].units = units;
     }
     plan
+}
+
+/// How many of so many switches have a box of their own.
+pub fn shown(of: usize, fold: usize) -> usize {
+    if of > fold.max(1) { fold.max(1) - 1 } else { of }
+}
+
+impl Plan {
+    /// One line for all cables between two cells.
+    pub fn join(&mut self, network: &Network) {
+        let cells = &self.cells;
+        let place: BTreeMap<i64, usize> = cells
+            .iter()
+            .enumerate()
+            .flat_map(|(c, cell)| cell.devices.iter().map(move |d| (*d, c)))
+            .collect();
+        let mut joins: BTreeMap<(usize, usize), Join> = BTreeMap::new();
+        let mut links: Vec<_> = network.links.iter().collect();
+        links.sort_by_key(|l| l.id);
+        for l in links {
+            let (Some(&a), Some(&b)) = (place.get(&l.a), place.get(&l.b)) else {
+                continue;
+            };
+            if a == b {
+                continue;
+            }
+            let key = |c: usize| (cells[c].row, cells[c].devices.first().copied(), c);
+            let (a, b) = if key(a) < key(b) { (a, b) } else { (b, a) };
+            let join = joins.entry((a, b)).or_insert(Join {
+                a,
+                b,
+                links: Vec::new(),
+                standby: true,
+                pair: true,
+            });
+            join.links.push(l.id);
+            join.standby &= l.standby;
+            join.pair &= l.pair;
+        }
+        self.joins = joins.into_values().collect();
+        self.joins.sort_by_key(|j| j.links.first().copied());
+    }
+
+    /// How wide each box has to be, in half columns, for the lines on one
+    /// side of it.
+    pub fn needs(&self) -> Vec<i32> {
+        let mut up = vec![0; self.cells.len()];
+        let mut beside = vec![0; self.cells.len()];
+        let outward = self.outward_lines();
+        for j in &self.joins {
+            let (a, b) = (&self.cells[j.a], &self.cells[j.b]);
+            if a.block != b.block {
+                // Many that go out from here share a way.
+                up[self.outward(j, &outward).1] += 1;
+            } else if a.row == b.row {
+                beside[j.a] += 1;
+                beside[j.b] += 1;
+            } else {
+                up[j.b] += 1;
+            }
+        }
+        let need = |lines: i32| (1..).map(|n| n * 2).find(|u| (u * 88 - 64) / 8 >= lines);
+        up.iter()
+            .zip(&beside)
+            .map(|(u, b)| need(12.max(*u) + b).unwrap_or(2))
+            .collect()
+    }
 }

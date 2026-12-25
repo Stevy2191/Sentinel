@@ -107,6 +107,30 @@ pub fn svg(d: &Drawing, words: &dyn Words) -> String {
             &name,
         );
     }
+    for z in &d.zones {
+        rect(&mut out, &z.rect, 10, r##"fill="#172033""##);
+        text(
+            &mut out,
+            z.title.x,
+            z.title.y + 12,
+            10.5,
+            "#94a3b8",
+            "",
+            &format!("Zone {}", z.id),
+        );
+    }
+    for (id, r) in &d.notes {
+        rect(&mut out, r, 4, r##"fill="#422006" stroke="#ca8a04""##);
+        text(
+            &mut out,
+            r.x + 10,
+            r.y + 26,
+            11.0,
+            "#fde68a",
+            "",
+            &format!("Note {id}"),
+        );
+    }
     for (c, r) in &d.captions {
         let name = match c {
             Caption::Tier(t) => format!("{t:?}").to_uppercase(),

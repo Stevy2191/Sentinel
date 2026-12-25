@@ -25,8 +25,8 @@ pub struct Placed {
     pub units: i32,
     /// The middle of its upper cells, in half columns.
     pub anchor: f64,
-    /// The row above which it says that nothing is linked.
-    pub not_linked: Option<usize>,
+    /// The first row of devices without links.
+    pub lone: Option<usize>,
 }
 
 impl Placed {
@@ -200,7 +200,7 @@ pub fn place(plan: &Plan, block: usize, shape: Shape) -> Placed {
         let start = if all.slots.is_empty() { 0 } else { all.bottom() + 1 };
         let square = (1..).find(|n| n * n >= lone.len()).unwrap_or(1);
         let columns = square.max(usize::try_from(all.units / 2).unwrap_or(1)).max(1);
-        all.not_linked = (start > 0).then_some(start);
+        all.lone = Some(start);
         let n = i32::try_from(columns.min(lone.len())).unwrap_or(1);
         let shift = ((all.units - n * 2) / 2).max(0);
         for (i, c) in lone.iter().enumerate() {
@@ -257,7 +257,7 @@ impl Work<'_> {
             slots: slots.collect(),
             units: i32::try_from(columns).unwrap_or(1) * step,
             anchor: f64::from(i32::try_from(columns).unwrap_or(1) * step) / 2.0,
-            not_linked: None,
+            lone: None,
         }
     }
 

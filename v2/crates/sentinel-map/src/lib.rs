@@ -7,6 +7,7 @@
 pub mod bench;
 pub mod check;
 pub mod drawing;
+pub mod keep;
 mod layout;
 pub mod network;
 mod place;
@@ -16,5 +17,7 @@ pub mod svg;
 
 pub use check::check;
 pub use drawing::Drawing;
-pub use layout::{Options, draw, layout, plain};
+pub use keep::Places;
+pub use layout::{Laid, Options, draw, layout, plain, tidy};
 pub use network::Network;
+pub use plan::Ground;

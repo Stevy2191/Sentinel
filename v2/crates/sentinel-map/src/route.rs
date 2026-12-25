@@ -13,6 +13,11 @@ use std::collections::{BTreeMap, BTreeSet};
 const STEP: i32 = 8;
 /// From one track to the next.
 const TRACK: i32 = 12;
+/// Above the first track and below the last, and from one to the next: how it
+/// should be, and what still can be told apart.
+const LOOSE: (i32, i32) = (16, TRACK);
+const TIGHT: (i32, i32) = (12, 8);
+const TIGHTEST: (i32, i32) = (8, 7);
 /// Room for words on a line, and for one row of them.
 const WORDS: (i32, i32) = (88, 18);
 const WORDS_ROW: i32 = 22;
@@ -43,6 +48,8 @@ pub struct Row {
     pub height: i32,
     /// The least room above it.
     pub above: i32,
+    /// The room that was above it the last time, or 0.
+    pub kept: i32,
     pub items: Vec<Item>,
     /// The frames it runs through: from, to, frame.
     pub frames: Vec<(i32, i32, usize)>,
@@ -106,6 +113,8 @@ pub struct Way {
 #[derive(Debug, Clone, Default)]
 pub struct Routed {
     pub tops: Vec<i32>,
+    /// The room above each row.
+    pub above: Vec<i32>,
     pub height: i32,
     pub wires: Vec<Way>,
     pub bridges: Vec<Way>,
@@ -838,11 +847,19 @@ impl Router<'_> {
     }
 
     fn finish(&self, wires: &[Wire], bridges: &[Bridge]) -> Routed {
-        let labels = self.labels(wires);
+        let mut labels = self.labels(wires);
+        let row = |i: usize| wires.get(i).and_then(|w| self.spots.get(&w.down)).map(|s| s.row);
         let mut lines = vec![0; self.rows.len() + 1];
+        // One row for words wherever there may be some, so that it is there
+        // when they are.
+        for i in (0..wires.len()).filter(|i| wires[*i].words) {
+            if let Some(r) = row(i) {
+                lines[r] = lines[r].max(1);
+            }
+        }
         for (i, (line, _)) in &labels {
-            if let Some(s) = wires.get(*i).and_then(|w| self.spots.get(&w.down)) {
-                lines[s.row] = lines[s.row].max(line + 1);
+            if let Some(r) = row(*i) {
+                lines[r] = lines[r].max(line + 1);
             }
         }
         let mut tracks = vec![0; self.rows.len() + 1];
@@ -851,21 +868,48 @@ impl Router<'_> {
         }
         let mut tops = Vec::new();
         let mut channels = Vec::new();
+        let mut above = Vec::new();
+        let mut spread = Vec::new();
         let mut y = 0;
         for i in 0..=self.rows.len() {
             channels.push(y);
             let least = self.rows.get(i).map_or(20, |r| r.above);
-            let run = if tracks[i] > 0 {
-                (tracks[i] - 1) * TRACK + 32
-            } else {
-                0
+            let kept = self.rows.get(i).map_or(0, |r| r.kept);
+            let need = |lines: i32, (pad, step): (i32, i32)| {
+                let run = if tracks[i] > 0 {
+                    (tracks[i] - 1) * step + 2 * pad
+                } else {
+                    0
+                };
+                let least = if kept > 0 { 0 } else { least };
+                least.max(run).max(24 * i32::from(lines > 0)) + lines * WORDS_ROW
             };
-            y += least.max(run).max(24 * i32::from(lines[i] > 0)) + lines[i] * WORDS_ROW;
+            // What was enough stays as it is, even if lines have to come
+            // closer or words have to go. Else there is room for one line
+            // more than now, so that the next one moves nothing.
+            let ways = [LOOSE, TIGHT, TIGHTEST]
+                .into_iter()
+                .flat_map(|t| (0..=lines[i]).rev().map(move |n| (n, t)));
+            let fits = ways
+                .into_iter()
+                .find(|(n, t)| need(*n, *t) <= kept)
+                .filter(|_| kept > 0);
+            let room = if let Some((n, tight)) = fits {
+                lines[i] = n;
+                spread.push(tight);
+                kept
+            } else {
+                spread.push(LOOSE);
+                need(lines[i], LOOSE) + if tracks[i] > 0 { TRACK } else { 0 }
+            };
+            above.push(room);
+            y += room;
             if let Some(r) = self.rows.get(i) {
                 tops.push(y);
                 y += r.height;
             }
         }
+        labels.retain(|i, (line, _)| row(*i).is_some_and(|r| *line < lines[r]));
         let mut right = 0;
         // From a cell to the apex: where it turns.
         let way = |net: usize, cell: usize, up: bool| {
@@ -886,10 +930,12 @@ impl Router<'_> {
         };
         let level = |t: usize| {
             let turn = &self.turns[t];
-            channels[turn.channel] + 16 + turn.track.unwrap_or(0) * TRACK
+            let (pad, step) = spread.get(turn.channel).copied().unwrap_or(LOOSE);
+            channels[turn.channel] + pad + turn.track.unwrap_or(0) * step
         };
         let mut out = Routed {
             tops: tops.clone(),
+            above,
             height: y,
             ..Routed::default()
         };
