@@ -104,6 +104,7 @@ every host.
 | `circuits` | Internet lines and other links of a site, with the port each is on ([redundancy.md](redundancy.md)) | How one is comes from the port, nothing is stored. The port may be on a device of another site |
 | `redundancy_groups`, `redundancy_members` | What backs each other up on a site, how it is, and the site that is cut off when all are down ([redundancy.md](redundancy.md#redundancy-groups)) | The problem is that of its service (kind `group`), which only the group changes |
 | `device_profiles` | People's own device profiles, as the files they are ([device-profiles.md](device-profiles.md#peoples-own)) | Those that ship are in the program. `hidden`: no device gets it by itself |
+| `mib_files` | MIB files that people added, as they are ([mibs.md](mibs.md)) | Those that ship are in the program. Deleting one takes away names, not checks |
 | `device_offers` | What a device offers to be watched ([devices.md](devices.md#offered-and-watched)) | Same metric and instance as the settings of a check. `is_new`: nobody has decided about it. Gone ones go after 30 days, but not ignored ones |
 | `device_values` | Every value read from a device, as it is now | Unlogged: empty after a crash until the next polls |
 | `host_inventory`, `host_inventory_changes` | Hardware, serials and versions, and each change with its date | Changes are kept for as long as the host |

@@ -42,6 +42,7 @@ pub mod locks;
 pub mod maps;
 pub mod metrics;
 pub mod mfa;
+pub mod mib_files;
 pub mod microsoft;
 pub mod nagios;
 pub mod neighbors;

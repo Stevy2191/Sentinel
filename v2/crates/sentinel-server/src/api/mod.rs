@@ -29,6 +29,7 @@ pub mod hosts;
 pub mod links;
 pub mod live;
 pub mod maps;
+pub mod mibs;
 pub mod microsoft;
 pub mod nagios;
 pub mod offers;
@@ -329,6 +330,13 @@ pub struct AppState {
         redundancy::create,
         redundancy::update,
         redundancy::remove,
+        mibs::list,
+        mibs::add,
+        mibs::remove,
+        mibs::problems,
+        mibs::module,
+        mibs::tree,
+        mibs::search,
         device_profiles::list,
         device_profiles::read,
         device_profiles::preview,
@@ -820,6 +828,7 @@ pub struct AppState {
         (name = "webhooks", description = "Problems and changes sent to other systems"),
         (name = "time-periods", description = "Named hours, such as business hours"),
         (name = "user-groups", description = "People alerts go to together"),
+        (name = "mibs", description = "Files that give SNMP values their names"),
         (name = "device-profiles", description = "What is known about kinds of devices, and people's own profiles"),
         (name = "front-panels", description = "How the ports of a device model are drawn"),
         (name = "graphs", description = "Values of any hosts over time, and graphs people saved"),
@@ -879,6 +888,7 @@ pub fn routes() -> Router<AppState> {
         .nest("/acknowledge", links::acknowledge_routes())
         .nest("/time-periods", time_periods::routes())
         .nest("/user-groups", user_groups::routes())
+        .nest("/mibs", mibs::routes())
         .nest("/device-profiles", device_profiles::routes())
         .nest("/front-panels", front_panels::routes())
         .nest("/graphs", graphs::routes())

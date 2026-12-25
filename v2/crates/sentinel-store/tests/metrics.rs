@@ -247,6 +247,7 @@ const NO_RETENTION: &[(&str, &str)] = &[
     ("redundancy_members", "configuration (at most 20 per group)"),
     ("circuits", "configuration (at most 100 per site)"),
     ("device_profiles", "configuration (at most 200)"),
+    ("mib_files", "configuration (at most 2,000)"),
     ("saved_graphs", "configuration (at most 200 per person)"),
     ("alert_channels", "configuration"),
     ("alert_actions", "configuration"),
