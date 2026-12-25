@@ -222,6 +222,8 @@ pub async fn read(
 ) -> Result<Json<BackupsView>, ApiError> {
     let desk = desk(found, &caller)?;
     let backups = desk.backups();
+    // Before the list: what is over by now is on it.
+    let job = desk.job();
     let no_place = backups.check_place().err().map(|e| sentence(&e));
     let kept = if no_place.is_none() {
         backups.shelf().list().map_err(file_error)?
@@ -242,7 +244,7 @@ pub async fn read(
     Ok(Json(BackupsView {
         no_place,
         key_saved: saved == Some(json!(backups.key().id())),
-        job: desk.job(),
+        job,
         last: last.into_iter().next().map(|r| RunView {
             reason: r.reason,
             started_at: r.started_at,
