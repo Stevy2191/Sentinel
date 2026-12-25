@@ -265,8 +265,8 @@ after phase 3.
 
 | ID | Task | Needs | Status |
 | --- | --- | --- | --- |
-| E1 | Scanner: ranges and exclusions by ping and a few ports, limits, on demand or scheduled, can be stopped, survives a restart; then "what is it" with phase 3's detection, DNS and NetBIOS names and maker | B3 | todo |
-| E2 | Detection policies: per range or folder, what to look for (SNMP, HTTP and HTTPS, SSH, RDP, SMB, DNS, SMTP, printers) and what to watch; three ready ones | E1 | todo |
+| E1 | Scanner: ranges and exclusions by ping and a few ports, limits, on demand or scheduled, can be stopped, survives a restart; then "what is it" with phase 3's detection, DNS and NetBIOS names and maker | B3 | done |
+| E2 | Detection policies: per range or folder, what to look for (SNMP, HTTP and HTTPS, SSH, RDP, SMB, DNS, SMTP, printers) and what to watch; three ready ones | E1 | done |
 | E3 | Neighbor crawl over LLDP, CDP and ARP, within the allowed ranges | B2, E1 | todo |
 | E4 | Inbox: one proposal per device, with site from its subnet, profile and what will be watched; add, add all, ignore with a reason. Something ignored stays ignored | E1 | todo |
 | E5 | Auto-add rules (Should): by range, maker or name, with a limit per day and a notice of what was added | E4 | todo |

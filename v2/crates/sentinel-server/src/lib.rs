@@ -17,6 +17,7 @@ pub mod custom_checks;
 pub mod custom_fields;
 pub mod dependencies;
 pub mod devices;
+pub mod discovery;
 pub mod downtime;
 pub mod folders;
 pub mod health;

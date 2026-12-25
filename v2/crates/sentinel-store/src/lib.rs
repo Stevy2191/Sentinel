@@ -22,6 +22,7 @@ pub mod custom_fields;
 pub mod device_offers;
 pub mod device_profiles;
 pub mod device_values;
+pub mod discovery;
 pub mod downtime_series;
 pub mod downtimes;
 pub mod find;

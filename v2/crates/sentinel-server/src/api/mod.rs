@@ -19,6 +19,7 @@ pub mod credentials;
 pub mod custom_fields;
 pub mod device_profiles;
 pub mod devices;
+pub mod discovery;
 pub mod downtimes;
 pub mod error;
 pub mod find;
@@ -362,6 +363,17 @@ pub struct AppState {
         user_groups::create,
         user_groups::update,
         user_groups::remove,
+        discovery::policies,
+        discovery::create_policy,
+        discovery::update_policy,
+        discovery::remove_policy,
+        discovery::scans,
+        discovery::create_scan,
+        discovery::update_scan,
+        discovery::remove_scan,
+        discovery::run_scan,
+        discovery::stop_scan,
+        discovery::scan_runs,
         circuits::list,
         circuits::create,
         circuits::update,
@@ -972,6 +984,7 @@ pub fn routes() -> Router<AppState> {
         .merge(credentials::routes())
         .merge(devices::routes())
         .merge(circuits::routes())
+        .merge(discovery::routes())
         .merge(redundancy::routes())
         .merge(offers::routes())
         .merge(webhooks::routes())

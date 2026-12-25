@@ -1,0 +1,44 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO found_devices (address, addresses, mac, serial, chassis, dns, netbios, facts, kind, profile,\n                                    credential_id, services, checks, via, folder_id, scan_id, first_seen, last_seen)\n         VALUES ($1::TEXT::INET, $2::TEXT[]::INET[], $3::TEXT::MACADDR, $4, $5, $6, $7, $8, $9, $10,\n                 (SELECT id FROM credentials WHERE id = $11), $12, $13, $14, (SELECT id FROM folders WHERE id = $15),\n                 (SELECT id FROM scans WHERE id = $16), to_timestamp($17::BIGINT), to_timestamp($17::BIGINT))\n         RETURNING id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "found_devices",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "TextArray",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Jsonb",
+        "Text",
+        "Text",
+        "Int8",
+        "TextArray",
+        "Jsonb",
+        "TextArray",
+        "Int8",
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "df4ea9918ad3d7ecede6193dd8f8395710fcadd75c8979978ac0c09e494ffcf4"
+}

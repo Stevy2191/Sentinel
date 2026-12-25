@@ -1,0 +1,169 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE scan_runs SET state = 'running', started_at = coalesce(started_at, to_timestamp($1::BIGINT))\n           WHERE id = (SELECT id FROM scan_runs WHERE ended_at IS NULL ORDER BY state = 'waiting', id LIMIT 1)\n             AND ended_at IS NULL\n           RETURNING id, scan_id, state, plan, total, position, answered, known, found, asked_by,\n                     extract(epoch FROM queued_at)::BIGINT AS \"queued_at!\",\n                     extract(epoch FROM started_at)::BIGINT AS started_at,\n                     extract(epoch FROM ended_at)::BIGINT AS ended_at, error",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "scan_runs",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "scan_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "scan_runs",
+            "name": "scan_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "state",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "scan_runs",
+            "name": "state"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "plan",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "scan_runs",
+            "name": "plan"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "total",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "scan_runs",
+            "name": "total"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "position",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "scan_runs",
+            "name": "position"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "answered",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "scan_runs",
+            "name": "answered"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "known",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "scan_runs",
+            "name": "known"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "found",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "scan_runs",
+            "name": "found"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "asked_by",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "scan_runs",
+            "name": "asked_by"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "queued_at!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 11,
+        "name": "started_at",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 12,
+        "name": "ended_at",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 13,
+        "name": "error",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "scan_runs",
+            "name": "error"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      null,
+      null,
+      null,
+      true
+    ]
+  },
+  "hash": "692b6fc202b545e435038c985db561e7fa6227f3477c0aa398ff96e793a9ac00"
+}
