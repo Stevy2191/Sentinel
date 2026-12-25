@@ -24,6 +24,7 @@ export default {
         primary: token('primary'),
         'on-primary': token('on-primary'),
         'nav-active': token('nav-active'),
+        ...Object.fromEntries([1, 2, 3, 4, 5, 6, 7, 8].map((n) => [`s${n}`, token(`s${n}`)])),
       },
       fontFamily: {
         sans: ['Inter Variable', 'Inter', 'system-ui', 'Segoe UI', 'Roboto', 'sans-serif'],

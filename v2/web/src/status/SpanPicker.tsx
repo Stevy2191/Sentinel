@@ -2,10 +2,10 @@ import { cx } from '../ui'
 import { SPANS } from './spans'
 
 /** Buttons for how far back a graph goes. */
-export function SpanPicker({ hours, onChange }: { hours: number; onChange: (hours: number) => void }) {
+export function SpanPicker({ hours, onChange, spans = SPANS }: { hours: number | null; onChange: (hours: number) => void; spans?: typeof SPANS }) {
   return (
     <div role="group" aria-label="How far back" className="flex gap-1">
-      {SPANS.map((s) => (
+      {spans.map((s) => (
         <button
           key={s.hours}
           type="button"

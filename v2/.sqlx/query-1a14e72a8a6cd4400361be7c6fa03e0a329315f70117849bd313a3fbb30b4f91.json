@@ -1,0 +1,99 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT x.id AS \"id!\", x.host_id AS \"host_id!\", x.host AS \"host!\", x.service AS \"service!\",\n                  x.metric AS \"metric!\", x.instance AS \"instance!\", x.unit AS \"unit!\"\n           FROM (\n               SELECT s.id, s.host_id, h.name AS host, s.service, s.metric, s.unit,\n                      coalesce(nullif(i.name, ''), i.long_name, nullif(v.label, ''), s.instance) AS instance,\n                      coalesce(i.description, '') AS description, i.if_index\n               FROM series s JOIN hosts h ON h.id = s.host_id\n               LEFT JOIN interfaces i ON s.service = '@device' AND s.metric LIKE 'port.%'\n                                     AND i.host_id = s.host_id AND i.id::TEXT = s.instance\n               LEFT JOIN device_values v ON s.service = '@device' AND v.host_id = s.host_id\n                                        AND v.metric = s.metric AND v.instance = s.instance\n               WHERE s.kind = 'gauge'\n                 AND ($1::BIGINT[] IS NULL OR h.folder_id = ANY($1))\n                 AND ($2::BIGINT IS NULL OR s.host_id = $2)\n                 AND CASE WHEN $3::BIGINT[] IS NOT NULL THEN s.id = ANY($3)\n                          ELSE s.service IN ('', '@device')\n                               OR EXISTS (SELECT 1 FROM services c WHERE c.host_id = s.host_id AND c.name = s.service)\n                     END\n           ) x\n           WHERE NOT EXISTS (\n               SELECT 1 FROM unnest($4::TEXT[]) w\n               WHERE concat_ws(' ', x.host, x.service, x.metric, x.instance, x.description,\n                               CASE WHEN x.metric LIKE 'port.%' THEN 'port traffic'\n                                    WHEN x.metric = 'rtt_avg' THEN 'round trip ping'\n                                    WHEN x.metric = 'loss' THEN 'packet loss' END) NOT ILIKE w)\n           ORDER BY lower(x.host), x.host_id, x.service, x.if_index NULLS FIRST, x.instance, x.metric, x.id\n           LIMIT $5",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id!",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "series",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "host_id!",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "series",
+            "name": "host_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "host!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "hosts",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "service!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "series",
+            "name": "service"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "metric!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "series",
+            "name": "metric"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "instance!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 6,
+        "name": "unit!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "series",
+            "name": "unit"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8Array",
+        "Int8",
+        "Int8Array",
+        "TextArray",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      null,
+      false
+    ]
+  },
+  "hash": "1a14e72a8a6cd4400361be7c6fa03e0a329315f70117849bd313a3fbb30b4f91"
+}

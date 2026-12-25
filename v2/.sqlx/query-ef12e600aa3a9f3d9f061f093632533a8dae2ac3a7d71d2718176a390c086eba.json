@@ -1,0 +1,66 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT x.id AS \"id!\", x.kind AS \"kind!\", h.name AS \"host!\", x.what AS \"what!\",\n                  extract(epoch FROM x.a)::BIGINT AS \"from!\", extract(epoch FROM x.b)::BIGINT AS \"to?\"\n           FROM (\n               SELECT id, 'problem' AS kind, host_id, service AS what, opened_at AS a, closed_at AS b\n               FROM problems WHERE host_id = ANY($1)\n               UNION ALL\n               SELECT d.id, 'downtime', t.host_id, d.reason, t.starts_at, t.ends_at\n               FROM downtime_hosts t JOIN downtimes d ON d.id = t.downtime_id\n               WHERE t.host_id = ANY($1) AND t.service = '' AND t.ends_at > t.starts_at\n           ) x JOIN hosts h ON h.id = x.host_id\n           WHERE x.a < to_timestamp($3::BIGINT) AND (x.b IS NULL OR x.b > to_timestamp($2::BIGINT))\n           ORDER BY x.a DESC, x.id LIMIT $4",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "kind!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "host!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "hosts",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "what!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 4,
+        "name": "from!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 5,
+        "name": "to?",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8Array",
+        "Int8",
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      null,
+      null,
+      false,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "ef12e600aa3a9f3d9f061f093632533a8dae2ac3a7d71d2718176a390c086eba"
+}

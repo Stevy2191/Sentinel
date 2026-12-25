@@ -23,6 +23,15 @@
   --primary: 37 99 235;  /* blue-600: main buttons */
   --on-primary: 255 255 255;
   --nav-active: 30 58 138; /* blue-900 */
+  /* Lines of a graph, in this order; checked for color blindness. */
+  --s1: 51 140 237;
+  --s2: 231 102 36;
+  --s3: 0 168 136;
+  --s4: 210 142 5;
+  --s5: 226 77 139;
+  --s6: 10 172 35;
+  --s7: 152 135 239;
+  --s8: 235 98 99;
 }
 
 [data-theme='light'] {
@@ -42,6 +51,15 @@
   --primary: 37 99 235;  /* blue-600 */
   --on-primary: 255 255 255;
   --nav-active: 191 219 254; /* blue-200 */
+  /* Lines of a graph, in this order; checked for color blindness. */
+  --s1: 37 125 224;
+  --s2: 244 114 48;
+  --s3: 0 184 148;
+  --s4: 242 166 0;
+  --s5: 238 127 172;
+  --s6: 0 138 23;
+  --s7: 106 76 226;
+  --s8: 236 70 71;
 }
 
 @layer base {

@@ -46,6 +46,11 @@ until you choose them under **Show**. Click a port for its graphs.
 Traffic is read every 5 minutes, so a new device shows it after about ten.
 A port keeps its history when a restart gives it another number.
 
+## Graphs
+
+What is measured on the host, over the last hour up to a year. Drag over a
+piece of a graph to look closer. See [Graphs](graphs.md).
+
 ## Quick actions
 
 Only what fits the host is shown: a domain name has no SSH. What a host is

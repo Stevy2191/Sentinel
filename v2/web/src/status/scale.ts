@@ -1,6 +1,7 @@
-/** Round steps for a y axis from 0 (or below) to at least `high`. */
-export function yTicks(low: number, high: number, count = 4): number[] {
-  const from = Math.min(0, low)
+/** Round steps for a y axis from 0 (or below) to at least `high`; `fit`
+ * starts near `low` instead. */
+export function yTicks(low: number, high: number, count = 4, fit = false): number[] {
+  const from = fit && high > low ? low : Math.min(0, low)
   if (high === from) return [from, from + 1]
   const span = high - from
   const rough = span / count
