@@ -201,6 +201,10 @@ const NO_RETENTION: &[(&str, &str)] = &[
     ("detection_policies", "configuration"),
     ("scans", "configuration"),
     ("auto_add_rules", "configuration"),
+    (
+        "found_certificates",
+        "purged 30 days after they were last seen (certificates::purge)",
+    ),
     ("auto_added", "purged after a year (auto_add::purge)"),
     ("scan_runs", "purged after 90 days (discovery::purge)"),
     (

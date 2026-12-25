@@ -410,6 +410,8 @@ pub struct ScanView {
     pub weekday: Option<i32>,
     /// Every so many hours.
     pub every_hours: Option<i32>,
+    /// It looks for TLS certificates too, also those of hosts.
+    pub certificates: bool,
     /// When it runs next by itself (Unix seconds).
     pub next_at: Option<i64>,
     /// Its newest run.
@@ -465,6 +467,9 @@ pub struct ScanRequest {
     /// 1 to 168, for `hours`.
     #[serde(default)]
     pub every_hours: Option<i32>,
+    /// Look for TLS certificates too, also those of hosts.
+    #[serde(default)]
+    pub certificates: bool,
 }
 
 /// Names of what scans use.
@@ -523,6 +528,7 @@ impl Names {
             at_time: f.at_time,
             weekday: f.weekday,
             every_hours: f.every_hours,
+            certificates: f.certificates,
             next_at: s.next_at,
             last_run: last.map(RunView::from),
         }
@@ -535,7 +541,7 @@ fn scan_logged(s: &Scan, names: &Names) -> Value {
         "name": f.name, "method": f.method, "ranges": f.ranges, "exclusions": f.exclusions, "rate": f.rate,
         "policy": names.policies.get(&f.policy_id), "folder": f.folder_id.map(|id| names.folders.get(&id)),
         "credentials": f.credential_ids, "repeat": f.repeat, "at_time": f.at_time, "weekday": f.weekday,
-        "every_hours": f.every_hours,
+        "every_hours": f.every_hours, "certificates": f.certificates,
     })
 }
 
@@ -649,6 +655,7 @@ fn scan_fields(body: ScanRequest, names: &Names) -> Result<ScanFields, ApiError>
         at_time,
         weekday,
         every_hours,
+        certificates: body.certificates,
     })
 }
 

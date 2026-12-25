@@ -115,6 +115,8 @@ pub struct ScanFields {
     pub weekday: Option<i32>,
     /// For `hours`.
     pub every_hours: Option<i32>,
+    /// Look for TLS certificates too, also those of hosts.
+    pub certificates: bool,
 }
 
 /// A scan.
@@ -132,7 +134,7 @@ pub struct Scan {
 pub async fn scans(conn: &mut PgConnection, only: Option<i64>) -> Result<Vec<Scan>, StoreError> {
     Ok(sqlx::query!(
         r#"SELECT id, name, method, ranges, exclusions, credential_ids, policy_id, folder_id, rate, repeat,
-                  to_char(at_time, 'HH24:MI') AS at_time, weekday, every_hours,
+                  to_char(at_time, 'HH24:MI') AS at_time, weekday, every_hours, certificates,
                   extract(epoch FROM next_at)::BIGINT AS next_at
            FROM scans WHERE $1::BIGINT IS NULL OR id = $1 ORDER BY lower(name)"#,
         only
@@ -156,6 +158,7 @@ pub async fn scans(conn: &mut PgConnection, only: Option<i64>) -> Result<Vec<Sca
             at_time: r.at_time,
             weekday: r.weekday,
             every_hours: r.every_hours,
+            certificates: r.certificates,
         },
     })
     .collect())
@@ -169,8 +172,9 @@ pub async fn insert_scan(
 ) -> Result<i64, StoreError> {
     Ok(sqlx::query_scalar!(
         "INSERT INTO scans (name, ranges, exclusions, credential_ids, policy_id, folder_id, rate, repeat, at_time,
-                            weekday, every_hours, next_at, method)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::TEXT::TIME, $10, $11, to_timestamp($12::BIGINT), $13) RETURNING id",
+                            weekday, every_hours, next_at, method, certificates)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::TEXT::TIME, $10, $11, to_timestamp($12::BIGINT), $13, $14)
+         RETURNING id",
         f.name,
         &f.ranges,
         &f.exclusions,
@@ -183,7 +187,8 @@ pub async fn insert_scan(
         f.weekday,
         f.every_hours,
         next_at,
-        f.method
+        f.method,
+        f.certificates
     )
     .fetch_one(&mut *conn)
     .await?)
@@ -199,7 +204,7 @@ pub async fn update_scan(
     sqlx::query!(
         "UPDATE scans SET name = $2, ranges = $3, exclusions = $4, credential_ids = $5, policy_id = $6,
                 folder_id = $7, rate = $8, repeat = $9, at_time = $10::TEXT::TIME, weekday = $11, every_hours = $12,
-                next_at = to_timestamp($13::BIGINT), method = $14, updated_at = now()
+                next_at = to_timestamp($13::BIGINT), method = $14, certificates = $15, updated_at = now()
          WHERE id = $1",
         id,
         f.name,
@@ -214,7 +219,8 @@ pub async fn update_scan(
         f.weekday,
         f.every_hours,
         next_at,
-        f.method
+        f.method,
+        f.certificates
     )
     .execute(&mut *conn)
     .await?;

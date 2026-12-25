@@ -93,3 +93,18 @@ test('a rule adds devices by itself', async ({ page }) => {
   await rules.getByRole('button', { name: 'Delete' }).click()
   await expect(made).toHaveCount(0)
 })
+
+test('a found certificate gets a check', async ({ page }) => {
+  await page.goto('/config/discovery?tab=certificates')
+  const table = page.getByRole('table', { name: 'Certificates' })
+  await expect(table.locator('tbody tr').first()).toContainText('Ended 12 days ago')
+  await expect(table).toContainText('RSA 1024 (weak)')
+  // One of a host, and one of something that is no host.
+  const free = table.locator('tbody tr').filter({ has: page.getByRole('link') }).filter({ hasNotText: 'Watched' }).first()
+  const at = (await free.locator('td').nth(1).innerText()).trim()
+  await free.getByRole('checkbox').check()
+  await table.locator('tbody tr').filter({ hasText: '10.20.10.88:8443' }).getByRole('checkbox').check()
+  await page.getByRole('button', { name: 'Watch 2 certificates' }).click()
+  await expect(table.locator('tbody tr').filter({ hasText: at })).toContainText('Watched')
+  await expect(table.locator('tbody tr').filter({ hasText: '10.20.10.88:8443' })).toContainText('Add it first')
+})

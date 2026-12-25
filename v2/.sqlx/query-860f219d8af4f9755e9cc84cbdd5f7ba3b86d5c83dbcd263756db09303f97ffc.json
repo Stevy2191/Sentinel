@@ -1,0 +1,188 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT c.id, host(c.address) AS \"address!\", c.port, c.name, c.subject, c.issuer, c.names,\n                  extract(epoch FROM c.not_after)::BIGINT AS \"not_after!\", c.key, c.weak, c.self_signed, c.problem,\n                  extract(epoch FROM c.last_seen)::BIGINT AS \"last_seen!\", h.id AS \"host_id?\", h.name AS \"host?\",\n                  EXISTS (SELECT 1 FROM services s WHERE s.host_id = h.id AND s.kind = 'tls'\n                          AND coalesce(s.params ->> 'port', '443') = c.port::TEXT) AS \"watched!\"\n           FROM found_certificates c\n           LEFT JOIN LATERAL (SELECT id, name FROM hosts WHERE address = c.address OR c.address = ANY(addresses)\n                              ORDER BY address IS DISTINCT FROM c.address, id LIMIT 1) h ON true\n           WHERE $1::BIGINT[] IS NULL OR c.id = ANY($1)\n           ORDER BY c.not_after, c.address, c.port",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "found_certificates",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "address!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "port",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "found_certificates",
+            "name": "port"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "found_certificates",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "subject",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "found_certificates",
+            "name": "subject"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "issuer",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "found_certificates",
+            "name": "issuer"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "names",
+        "type_info": "TextArray",
+        "origin": {
+          "Table": {
+            "table": "found_certificates",
+            "name": "names"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "not_after!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 8,
+        "name": "key",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "found_certificates",
+            "name": "key"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "weak",
+        "type_info": "TextArray",
+        "origin": {
+          "Table": {
+            "table": "found_certificates",
+            "name": "weak"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "self_signed",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "found_certificates",
+            "name": "self_signed"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "problem",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "found_certificates",
+            "name": "problem"
+          }
+        }
+      },
+      {
+        "ordinal": 12,
+        "name": "last_seen!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 13,
+        "name": "host_id?",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "hosts",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 14,
+        "name": "host?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "hosts",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 15,
+        "name": "watched!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8Array"
+      ]
+    },
+    "nullable": [
+      false,
+      null,
+      false,
+      false,
+      false,
+      false,
+      false,
+      null,
+      false,
+      false,
+      false,
+      true,
+      null,
+      false,
+      false,
+      null
+    ]
+  },
+  "hash": "860f219d8af4f9755e9cc84cbdd5f7ba3b86d5c83dbcd263756db09303f97ffc"
+}

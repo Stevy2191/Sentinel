@@ -23,6 +23,7 @@ interface Draft {
   at_time: string
   weekday: string
   every_hours: string
+  certificates: boolean
 }
 
 const draft = (s?: Scan): Draft => ({
@@ -39,6 +40,7 @@ const draft = (s?: Scan): Draft => ({
   at_time: s?.at_time ?? '02:00',
   weekday: String(s?.weekday ?? 7),
   every_hours: String(s?.every_hours ?? 6),
+  certificates: s?.certificates ?? false,
 })
 
 const SHOWN = ['name', 'ranges', 'exclusions', 'credential_ids', 'policy_id', 'folder_id', 'rate', 'at_time', 'weekday', 'every_hours']
@@ -72,6 +74,7 @@ export function ScanDialog({ scan, onClose, onStarted }: { scan?: Scan; onClose:
         at_time: d.repeat === 'daily' || d.repeat === 'weekly' ? d.at_time : null,
         weekday: d.repeat === 'weekly' ? Number(d.weekday) : null,
         every_hours: d.repeat === 'hours' ? Number(d.every_hours) : null,
+        certificates: d.certificates,
       }
       const made = await api<Scan>(scan ? 'PUT' : 'POST', `/discovery/scans${scan ? `/${scan.id}` : ''}`, body)
       if (run) await api('POST', `/discovery/scans/${made.id}/run`).catch((e: Error) => toast.push({ kind: 'error', title: 'It was saved, but did not start', detail: e.message }))
@@ -130,6 +133,9 @@ export function ScanDialog({ scan, onClose, onStarted }: { scan?: Scan; onClose:
           </div>
           {fieldError(error, 'credential_ids') && <p className="mt-1.5 text-sm text-crit">{fieldError(error, 'credential_ids')}</p>}
         </fieldset>
+        <div className="sm:col-span-2">
+          <Checkbox label="Also look for certificates" checked={d.certificates} onChange={(e) => set({ certificates: e.target.checked })} help="On ports 443, 636, 8443 and 9443, on your hosts too." />
+        </div>
         <div className="grid gap-4 sm:col-span-2 sm:grid-cols-3">
           <Select
             label="Run"

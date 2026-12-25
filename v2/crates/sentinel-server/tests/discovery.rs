@@ -358,6 +358,28 @@ impl Net {
         Ok(())
     }
 
+    /// Something that shows a certificate of its own for this name.
+    async fn tls(&mut self, last: u8, port: u16, name: &str) -> Result<()> {
+        let made = rcgen::generate_simple_self_signed(vec![name.to_owned()])?;
+        let key = rustls::pki_types::PrivateKeyDer::try_from(made.signing_key.serialize_der())
+            .map_err(anyhow::Error::msg)?;
+        let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
+        let config = rustls::ServerConfig::builder_with_provider(provider)
+            .with_safe_default_protocol_versions()?
+            .with_no_client_auth()
+            .with_single_cert(vec![made.cert.der().clone()], key)?;
+        let acceptor = tokio_rustls::TlsAcceptor::from(Arc::new(config));
+        let l = TcpListener::bind("127.0.0.1:0").await?;
+        self.made.ports.insert((ip(last), port), l.local_addr()?);
+        tokio::spawn(async move {
+            while let Ok((s, _)) = l.accept().await {
+                let acceptor = acceptor.clone();
+                tokio::spawn(async move { acceptor.accept(s).await.map(drop) });
+            }
+        });
+        Ok(())
+    }
+
     fn scanner(&self, c: &Client) -> Scanner {
         Scanner::new(
             c.state.store.clone(),
@@ -1085,5 +1107,98 @@ async fn rules_add_what_they_match() -> Result<()> {
         .execute(db.store.pool())
         .await?;
     assert_eq!(c.send("GET", RULES, None).await?.status, StatusCode::FORBIDDEN);
+    Ok(())
+}
+
+const CERTIFICATES: &str = "/api/v2/discovery/certificates";
+
+#[tokio::test]
+async fn certificates_of_devices_and_hosts() -> Result<()> {
+    let Some(db) = TestDb::migrated().await? else {
+        return Ok(());
+    };
+    let mut c = Client::new(&db).await?;
+    let host =
+        json!({"name": "web-01", "folder_id": 1, "address": "10.20.0.1", "dns_name": "web-01.example.org"});
+    let host = c.ok("POST", "/api/v2/hosts", Some(host)).await?["id"].clone();
+    let mut net = Net::default();
+    net.made.pings.extend([ip(1), ip(2), ip(3)]);
+    net.tls(1, 443, "web-01.example.org").await?;
+    net.tls(1, 8443, "other.example.org").await?;
+    net.tls(2, 443, "printer.example.org").await?;
+    // It answers there, but does not speak TLS.
+    net.says(3, 443, "hello\n").await?;
+
+    // Only a scan that is asked to looks for them.
+    let plain = c.ok("POST", SCANS, Some(scan("Plain", &json!({})))).await?["id"].clone();
+    run(&mut c, &net, &plain).await?;
+    assert_eq!(c.ok("GET", CERTIFICATES, None).await?, json!([]));
+    let s = c
+        .ok(
+            "POST",
+            SCANS,
+            Some(scan("Certificates", &json!({"certificates": true}))),
+        )
+        .await?;
+    assert_eq!(s["certificates"], true);
+    for _ in 0..2 {
+        run(&mut c, &net, &s["id"]).await?;
+    }
+    let all = c.ok("GET", CERTIFICATES, None).await?;
+    assert_eq!(all.as_array().map(Vec::len), Some(3), "{all}");
+    let of = |all: &Value, a: &str, port: i64| {
+        let list = all.as_array().into_iter().flatten();
+        list.into_iter()
+            .find(|x| x["address"] == a && x["port"] == port)
+            .cloned()
+            .unwrap_or_default()
+    };
+    let (web, other, printer) = (
+        of(&all, "10.20.0.1", 443),
+        of(&all, "10.20.0.1", 8443),
+        of(&all, "10.20.0.2", 443),
+    );
+    assert_eq!(
+        (&web["host"]["name"], &web["name"], &web["watched"]),
+        (&json!("web-01"), &json!("web-01.example.org"), &json!(false)),
+        "{web}"
+    );
+    assert_eq!(web["names"], json!(["web-01.example.org"]));
+    assert!(web["problem"].is_string(), "it signed itself: {web}");
+    assert!(printer["host"].is_null());
+
+    let wish = json!({"ids": [web["id"], other["id"], printer["id"], 999]});
+    let url = format!("{CERTIFICATES}/watch");
+    let r = c.ok("POST", &url, Some(wish.clone())).await?;
+    assert_eq!(
+        (&r["added"], r["failed"].as_array().map(Vec::len)),
+        (&json!(2), Some(2)),
+        "{r}"
+    );
+    let r = c.ok("POST", &url, Some(wish)).await?;
+    assert_eq!(r["added"], 0, "not twice: {r}");
+    let services = c
+        .ok("GET", &format!("/api/v2/hosts/{host}/services"), None)
+        .await?;
+    let made = services
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find(|s| s["name"] == "Certificate (port 8443)");
+    let params = &made.expect("it is there")["params"];
+    assert_eq!(
+        (&params["port"], &params["check_chain"]),
+        (&json!(8443), &json!(false))
+    );
+    let all = c.ok("GET", CERTIFICATES, None).await?;
+    assert_eq!(of(&all, "10.20.0.1", 8443)["watched"], true);
+
+    sqlx::query("UPDATE user_roles SET role_id = (SELECT id FROM roles WHERE name = 'Viewer')")
+        .execute(db.store.pool())
+        .await?;
+    assert_eq!(
+        c.send("GET", CERTIFICATES, None).await?.status,
+        StatusCode::FORBIDDEN
+    );
     Ok(())
 }

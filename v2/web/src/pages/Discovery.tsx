@@ -3,6 +3,7 @@ import { useSearchParams } from 'react-router'
 import { PageHeader } from '../app/PageHeader'
 import { canEverywhere, useMe } from '../auth/session'
 import { AddedTab } from '../discovery/AddedTab'
+import { CertificatesTab } from '../discovery/CertificatesTab'
 import { ChangesTab } from '../discovery/ChangesTab'
 import { useChanged, useFound, type Scan } from '../discovery/discovery'
 import { Inbox } from '../discovery/Inbox'
@@ -12,7 +13,7 @@ import { ScanDialog } from '../discovery/ScanDialog'
 import { ScansTab } from '../discovery/ScansTab'
 import { Button, Tabs } from '../ui'
 
-const TABS = ['inbox', 'scans', 'added', 'changes', 'ignored'] as const
+const TABS = ['inbox', 'scans', 'added', 'certificates', 'changes', 'ignored'] as const
 type Tab = (typeof TABS)[number]
 
 /** Devices that scans found, and what changed on those that are hosts. */
@@ -56,7 +57,7 @@ export function Discovery() {
         onChange={show}
         items={[
           { key: 'inbox', label: 'Inbox', count: found.data?.length || undefined },
-          ...(mayScan ? [{ key: 'scans' as const, label: 'Scans' }, { key: 'added' as const, label: 'Added automatically' }] : []),
+          ...(mayScan ? [{ key: 'scans' as const, label: 'Scans' }, { key: 'added' as const, label: 'Added automatically' }, { key: 'certificates' as const, label: 'Certificates' }] : []),
           { key: 'changes', label: 'Service changes', count: changes || undefined },
           { key: 'ignored', label: 'Ignored' },
         ]}
@@ -64,6 +65,7 @@ export function Discovery() {
         {tab === 'inbox' && <Inbox key="inbox" onScan={mayScan ? () => setEditing('new') : undefined} />}
         {tab === 'scans' && mayScan && <ScansTab onEdit={setEditing} onNew={() => setEditing('new')} />}
         {tab === 'added' && mayScan && <AddedTab onRules={() => setRules(true)} />}
+        {tab === 'certificates' && mayScan && <CertificatesTab onScan={() => setEditing('new')} />}
         {tab === 'changes' && <ChangesTab />}
         {tab === 'ignored' && <Inbox key="ignored" ignored onScan={mayScan ? () => setEditing('new') : undefined} />}
       </Tabs>

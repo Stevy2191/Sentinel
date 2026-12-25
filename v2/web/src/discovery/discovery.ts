@@ -78,6 +78,8 @@ export interface Scan {
   at_time: string | null
   weekday: number | null
   every_hours: number | null
+  /** It looks for TLS certificates too. */
+  certificates: boolean
   next_at: number | null
   last_run: Run | null
 }
@@ -117,6 +119,25 @@ export interface Added {
   at: number
 }
 
+/** A TLS certificate that a scan found. */
+export interface FoundCertificate {
+  id: number
+  address: string
+  port: number
+  host: Named | null
+  watched: boolean
+  name: string
+  subject: string
+  issuer: string
+  names: string[]
+  not_after: number
+  key: string
+  weak: string[]
+  self_signed: boolean
+  problem: string | null
+  last_seen: number
+}
+
 export interface Changed {
   host_id: number
   host: string
@@ -152,6 +173,8 @@ export const usePolicies = (enabled = true) => useQuery({ enabled, queryKey: ['d
 export const useRules = (enabled = true) => useQuery({ enabled, queryKey: ['discovery', 'auto-add'], queryFn: ({ signal }) => api<Rule[]>('GET', '/discovery/auto-add', undefined, signal) })
 
 export const useAdded = (enabled = true) => useQuery({ enabled, queryKey: ['discovery', 'added'], queryFn: ({ signal }) => api<Added[]>('GET', '/discovery/added', undefined, signal), refetchInterval: 60_000 })
+
+export const useCertificates = (enabled = true) => useQuery({ enabled, queryKey: ['discovery', 'certificates'], queryFn: ({ signal }) => api<FoundCertificate[]>('GET', '/discovery/certificates', undefined, signal), refetchInterval: 60_000 })
 
 export const useChanged = () => useQuery({ queryKey: ['device-changes'], queryFn: ({ signal }) => api<Changed[]>('GET', '/devices/changes', undefined, signal), meta: LIVE })
 

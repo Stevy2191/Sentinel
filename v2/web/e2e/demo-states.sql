@@ -424,3 +424,16 @@ INSERT INTO auto_add_rules (name, enabled, maker) VALUES ('UPSes', false, 'Eaton
 INSERT INTO auto_added (rule_id, rule_name, host_id, host_name, address, added_at)
 SELECT r.id, r.name, h.id, h.name, h.address, now() - interval '9 hours' FROM auto_add_rules r, hosts h
 WHERE r.name = 'Annex switches' AND h.name IN ('annex-acc-01', 'annex-dist-01');
+
+-- Certificates that the scan of the data center found.
+UPDATE scans SET certificates = true WHERE name = 'Data center';
+INSERT INTO found_certificates (address, port, name, subject, issuer, names, not_after, key, weak, self_signed, problem, scan_id, first_seen, last_seen)
+SELECT v.address::inet, v.port, v.name, v.name, v.issuer, ARRAY[v.name], now() + v.ends::interval, v.key, v.weak::text[], v.self, v.problem, s.id, now() - interval '4 days', now() - interval '4 days'
+FROM (VALUES
+    ('10.20.10.57', 443, 'app-07.example.org', 'app-07.example.org', '-12 days', 'RSA 2048', '{}', true, 'the certificate has expired'),
+    ('10.20.0.33', 443, 'ups-hq-02', 'ups-hq-02', '9 days 3 hours', 'RSA 1024', '{"an RSA key of 1024 bits (2048 or more is safe)"}', true, 'the handshake failed: the peer has a weak key'),
+    ('10.20.10.88', 8443, 'door-control.example.org', 'Example Internal CA', '24 days 3 hours', 'RSA 2048', '{}', false, 'not signed by a trusted authority')) v (address, port, name, issuer, ends, key, weak, self, problem)
+JOIN scans s ON s.name = 'Data center';
+INSERT INTO found_certificates (address, port, name, subject, issuer, names, not_after, key, weak, self_signed, problem, scan_id, first_seen, last_seen)
+SELECT h.address, 443, h.name || '.example.org', h.name || '.example.org', 'Example Internal CA', ARRAY[h.name || '.example.org'], now() + row_number() OVER (ORDER BY h.id) * interval '61 days', 'EC 256', '{}', false, NULL, s.id, now() - interval '4 days', now() - interval '4 days'
+FROM (SELECT * FROM hosts WHERE address IS NOT NULL ORDER BY id LIMIT 6) h JOIN scans s ON s.name = 'Data center';

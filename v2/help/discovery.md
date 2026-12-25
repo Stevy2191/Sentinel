@@ -92,6 +92,21 @@ host that was added before. Devices that you ignored are never added.
 A device can say any name and maker it likes. Where strangers can plug
 something in, use ranges too, and keep the limit low.
 
+## Find certificates
+
+Check **Also look for certificates** in a scan. It then asks each address that
+answers, and your hosts in these ranges too, for a TLS certificate on ports 443,
+636, 8443 and 9443. **Certificates** lists what it found, with the one that ends
+first on top. A weak key is marked: point at it to see why.
+
+To hear about a certificate before it ends, select it and choose **Watch**. Its
+host gets a check, see [Certificate checks](certificate-checks.md). If the
+certificate is not trusted, for example because the device signed it itself, the
+check only watches the end date. What is not a host yet must be added first.
+
+Very old devices that only speak TLS 1.0 or 1.1 are not listed. A
+certificate that no scan has seen for 30 days leaves the list.
+
 ## Detection policies
 
 A policy says which services a scan looks for, and which of those get a check.

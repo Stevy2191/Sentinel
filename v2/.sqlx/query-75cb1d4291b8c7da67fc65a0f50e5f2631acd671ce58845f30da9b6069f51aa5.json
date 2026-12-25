@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT id, name, method, ranges, exclusions, credential_ids, policy_id, folder_id, rate, repeat,\n                  to_char(at_time, 'HH24:MI') AS at_time, weekday, every_hours,\n                  extract(epoch FROM next_at)::BIGINT AS next_at\n           FROM scans WHERE $1::BIGINT IS NULL OR id = $1 ORDER BY lower(name)",
+  "query": "SELECT id, name, method, ranges, exclusions, credential_ids, policy_id, folder_id, rate, repeat,\n                  to_char(at_time, 'HH24:MI') AS at_time, weekday, every_hours, certificates,\n                  extract(epoch FROM next_at)::BIGINT AS next_at\n           FROM scans WHERE $1::BIGINT IS NULL OR id = $1 ORDER BY lower(name)",
   "describe": {
     "columns": [
       {
@@ -143,6 +143,17 @@
       },
       {
         "ordinal": 13,
+        "name": "certificates",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "scans",
+            "name": "certificates"
+          }
+        }
+      },
+      {
+        "ordinal": 14,
         "name": "next_at",
         "type_info": "Int8",
         "origin": "Expression"
@@ -167,8 +178,9 @@
       null,
       true,
       true,
+      false,
       null
     ]
   },
-  "hash": "4022f1802a1eed5b13ccdadcd870a3a1c31f0f44fff9e9193a92dfc955f55ab7"
+  "hash": "75cb1d4291b8c7da67fc65a0f50e5f2631acd671ce58845f30da9b6069f51aa5"
 }

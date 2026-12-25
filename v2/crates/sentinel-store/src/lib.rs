@@ -14,6 +14,7 @@ pub mod api_tokens;
 pub mod audit;
 pub mod auto_add;
 pub mod backups;
+pub mod certificates;
 pub mod circuits;
 pub mod comments;
 pub mod config_versions;

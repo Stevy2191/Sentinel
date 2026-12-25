@@ -289,7 +289,7 @@ pub struct AddFoundReply {
     pub failed: Vec<NotAdded>,
 }
 
-fn few(n: usize) -> Result<(), ApiError> {
+pub(super) fn few(n: usize) -> Result<(), ApiError> {
     if n == 0 || n > AT_ONCE {
         return Err(ApiError::BadRequest(format!("1 to {AT_ONCE} devices at once.")));
     }

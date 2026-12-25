@@ -299,23 +299,29 @@ pub async fn check(
                 reason: e.to_string(),
             })
     };
-    let tls = tokio::time::timeout(options.timeout, handshake)
+    // One that breaks off after the certificate came still showed it: old
+    // devices with a weak key, or a server that wants one of ours.
+    let (tls, failed) = match tokio::time::timeout(options.timeout, handshake)
         .await
-        .map_err(|_| timeout)??;
+        .map_err(|_| timeout)?
+    {
+        Ok(tls) => (Some(tls), None),
+        Err(e @ CertError::Handshake { .. }) => (None, Some(e)),
+        Err(e) => return Err(e),
+    };
     let handshake_ms = millis(start.elapsed()).round() as u64;
-    let protocol = match tls.get_ref().1.protocol_version() {
+    let protocol = match tls.as_ref().and_then(|t| t.get_ref().1.protocol_version()) {
         Some(rustls::ProtocolVersion::TLSv1_3) => "TLS 1.3".to_owned(),
         Some(rustls::ProtocolVersion::TLSv1_2) => "TLS 1.2".to_owned(),
         Some(other) => format!("{other:?}"),
         None => "TLS".to_owned(),
     };
     drop(tls);
-    let (chain, verdict) = capture
-        .seen
-        .lock()
-        .ok()
-        .and_then(|mut s| s.take())
-        .ok_or_else(|| CertError::Parse("the server sent no certificate".to_owned()))?;
+    let seen = capture.seen.lock().ok().and_then(|mut s| s.take());
+    let Some((chain, verdict)) = seen else {
+        let nothing = || CertError::Parse("the server sent no certificate".to_owned());
+        return Err(failed.unwrap_or_else(nothing));
+    };
     let leaf = chain
         .first()
         .ok_or_else(|| CertError::Parse("the server sent no certificate".to_owned()))?;
@@ -324,7 +330,10 @@ pub async fn check(
     report.chain_len = chain.len();
     report.handshake_ms = handshake_ms;
     report.protocol = protocol;
-    report.chain_error = verdict.map(|e| why(&e, &name));
+    report.chain_error = match failed {
+        Some(CertError::Handshake { reason, .. }) => Some(format!("the handshake failed: {reason}")),
+        _ => verdict.map(|e| why(&e, &name)),
+    };
     report.name = name;
     Ok(report)
 }
@@ -554,6 +563,46 @@ mod tests {
         let now = time::OffsetDateTime::now_utc().unix_timestamp();
         assert_eq!(r.days_left(now), 45, "a partial day does not count");
         assert_eq!(r.expires_on.len(), 10);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn a_handshake_that_fails_later_still_shows_it() -> Result<(), Box<dyn std::error::Error>> {
+        let pki = Pki::new()?;
+        let (cert, key) = pki.leaf(&["web-01.example.org"], 45)?;
+        // It wants a certificate of ours, and says so after its own.
+        let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
+        let mut roots = RootCertStore::empty();
+        roots.add(pki.ca.clone())?;
+        let ours =
+            rustls::server::WebPkiClientVerifier::builder_with_provider(Arc::new(roots), provider.clone())
+                .build()?;
+        let key = rustls::pki_types::PrivateKeyDer::try_from(key.serialize_der())?;
+        let config = rustls::ServerConfig::builder_with_provider(provider)
+            .with_protocol_versions(&[&rustls::version::TLS12])?
+            .with_client_cert_verifier(ours)
+            .with_single_cert(vec![cert], key)?;
+        let acceptor = tokio_rustls::TlsAcceptor::from(Arc::new(config));
+        let listener = TcpListener::bind("127.0.0.1:0").await?;
+        let addr = listener.local_addr()?;
+        tokio::spawn(async move {
+            while let Ok((s, _)) = listener.accept().await {
+                let _ = acceptor.accept(s).await;
+            }
+        });
+        let r = check(
+            addr.ip(),
+            None,
+            &options(addr, "web-01.example.org", pki.trust()?),
+        )
+        .await?;
+        assert_eq!(r.subject, "web-01.example.org");
+        assert!(
+            r.chain_error
+                .as_deref()
+                .is_some_and(|e| e.starts_with("the handshake failed")),
+            "{r:?}"
+        );
         Ok(())
     }
 

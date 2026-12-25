@@ -13,6 +13,7 @@ pub mod audit;
 pub mod auth;
 pub mod auto_add;
 pub mod backups;
+pub mod certificates;
 pub mod changes;
 pub mod circuits;
 pub mod connected;
@@ -390,6 +391,8 @@ pub struct AppState {
         auto_add::remove,
         auto_add::matches,
         auto_add::added,
+        certificates::list,
+        certificates::watch,
         circuits::list,
         circuits::create,
         circuits::update,
@@ -1013,6 +1016,7 @@ pub fn routes() -> Router<AppState> {
         .merge(circuits::routes())
         .merge(discovery::routes())
         .merge(auto_add::routes())
+        .merge(certificates::routes())
         .merge(found::routes())
         .merge(redundancy::routes())
         .merge(offers::routes())

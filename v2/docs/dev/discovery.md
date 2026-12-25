@@ -15,7 +15,7 @@ that everything here follows:
 - **What a device says is shown as a fact, and nothing is guessed.** No open port
   makes something a server.
 
-## Tables (migrations 0140 to 0142)
+## Tables (migrations 0140 to 0143)
 
 | Table | What |
 | --- | --- |
@@ -25,6 +25,7 @@ that everything here follows:
 | `found_devices` | One row per device that is no host. Gone 30 days after it was last seen; an ignored one after a year |
 | `auto_add_rules` | Rules that add what is found (E5) |
 | `auto_added` | What they added. Kept a year |
+| `found_certificates` | The certificate that each port showed last (E8). Gone 30 days after it was last seen |
 
 ## Ranges
 
@@ -120,6 +121,23 @@ device with several addresses is one device only then. It looks at what this run
   needs the right to change hosts everywhere.
 - The email goes to a user, and only to one who asked for it and may still see every
   site. It is sent once: when that fails, the log says so, and the tab has the same list.
+
+## Certificates (E8)
+
+A scan with `certificates` calls `Eyes::certificates` for each device it looked at,
+and for the hosts in the block, which it otherwise skips. It never leaves the ranges, and
+the connections are paced like all others.
+
+- A host is asked for by its DNS name, anything else by the name DNS gave or its address,
+  because one server can have several certificates.
+- `cert::check` returns what it saw when the handshake breaks off after the certificate
+  came, with the reason in `chain_error`. So weak keys, which rustls refuses, and servers
+  that want a certificate of ours are read too. rustls has no TLS 1.0 and 1.1, so
+  devices with nothing newer are missing.
+- The host is not stored: it is the one with this address when the list is read. It is
+  watched when it has a `tls` service for the port.
+- `watch` makes that service with `Services::create`, like a person would. With a problem in
+  the chain it sets `check_chain: false`, or the new check would be down at once.
 
 ## Add several (E6)
 
