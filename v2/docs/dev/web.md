@@ -102,6 +102,12 @@ good for the second step. An unfinished setup (`GET /setup` says
 - The CSP has no `'unsafe-inline'` and no `data:` fonts, which is why Vite
   inlines nothing (`assetsInlineLimit: 0`). A smoke test fails on any
   console error, CSP violations included.
+- The Back button (`src/app/BackButton.tsx`) is in the top bar of every page;
+  don't add one to a page. It is the browser's Back, or, without a page to go
+  back to, the parent from `useCrumb` or `pages.ts`. So what Back should bring
+  back (a tab, filters) belongs in the address, with `replace: true`.
+  `src/app/scroll-memory.ts` brings back how far the page and the lists in it
+  were scrolled.
 - Scrollbars are styled once, in `src/theme/theme.css` (`--scroll`), for every
   box. Don't style them in a component.
 - Jokes go in `src/feedback/fun.ts` and respect `useFun()`.

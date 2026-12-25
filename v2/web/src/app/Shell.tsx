@@ -6,6 +6,7 @@ import { ErrorState } from '../feedback/ErrorState'
 import { HelpPanel } from '../help/HelpPanel'
 import { CrumbContext, type Crumb } from './crumb'
 import { useCurrentPage } from './current-page'
+import { useScrollMemory } from './scroll-memory'
 import { Sidebar } from './Sidebar'
 import { TopBar } from './TopBar'
 
@@ -44,6 +45,8 @@ export function Shell() {
     // Only for a new page: moving to a heading must not scroll back up.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pathname])
+  // After the above, so going back wins over starting at the top.
+  useScrollMemory(main)
 
   return (
     <div className="flex h-full">

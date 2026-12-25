@@ -17,7 +17,11 @@ On a phone or a narrow window, open the page list with the **☰** button.
 
 ## The top bar
 
-- On the left: the group and page you are on. The pages above it are links.
+- **← Back** goes to the page you came from, as you left it: the same tab,
+  filters and place in the list. If you opened a page straight from a link,
+  such as one in an alert, it goes to the page above it: from a port to its
+  host, from a host to the list of hosts.
+- Next to it: the group and page you are on. The pages above it are links.
 - **Search**: see below.
 - **Live**: what you see keeps itself up to date (see
   [Lists and live updates](lists-and-live-updates.md#live-updates)).
