@@ -58,12 +58,18 @@ struct Set {
 
 fn config(db: &TestDb, dir: &std::path::Path) -> Result<Config> {
     let path = |name: &str| dir.join(name).display().to_string();
-    Ok(Config::from_vars([
-        ("SENTINEL_DATABASE_URL".to_owned(), db.url()),
-        ("SENTINEL_SECRETS_DIR".to_owned(), path("secrets")),
-        ("SENTINEL_BACKUP_DIR".to_owned(), path("backups")),
-        ("SENTINEL_DATABASE_WAIT_SECONDS".to_owned(), "5".to_owned()),
-    ])?)
+    // CI has the image's own programs here; the ones on its PATH are newer.
+    let pg_dir = std::env::var("SENTINEL_PG_DIR").map(|d| ("SENTINEL_PG_DIR".to_owned(), d));
+    Ok(Config::from_vars(
+        [
+            ("SENTINEL_DATABASE_URL".to_owned(), db.url()),
+            ("SENTINEL_SECRETS_DIR".to_owned(), path("secrets")),
+            ("SENTINEL_BACKUP_DIR".to_owned(), path("backups")),
+            ("SENTINEL_DATABASE_WAIT_SECONDS".to_owned(), "5".to_owned()),
+        ]
+        .into_iter()
+        .chain(pg_dir),
+    )?)
 }
 
 /// A server with something in it.

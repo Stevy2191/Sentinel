@@ -112,6 +112,6 @@ its check has run after the restore, at most 15 minutes.
 ## Tests
 
 `cargo test -p sentinel-backup`, and `tests/backups.rs` and `tests/restore.rs`
-against a real database (needs `pg_dump` 16 on the `PATH`). CI's image job makes a backup
+against a real database (needs `pg_dump` and `pg_restore` 16, on the `PATH` or in `SENTINEL_PG_DIR`; `pg_restore` 17 and newer do not work with PostgreSQL 16). CI's image job makes a backup
 inside the finished container, throws the server and its database away, and
 restores onto a new one.

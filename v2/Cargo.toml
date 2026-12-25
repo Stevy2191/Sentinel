@@ -65,6 +65,11 @@ unsafe_code = "forbid"
 all = { level = "warn", priority = -1 }
 unwrap_used = "warn"
 
+# Hashing a password takes seconds without: tests, and trying things out.
+[profile.dev.package]
+argon2 = { opt-level = 3 }
+blake2 = { opt-level = 3 }
+
 [profile.release]
 lto = "thin"
 codegen-units = 1

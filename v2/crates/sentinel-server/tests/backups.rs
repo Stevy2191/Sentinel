@@ -31,11 +31,17 @@ async fn set() -> Result<Option<Set>> {
     };
     let dir = tempfile::tempdir()?;
     let path = |name: &str| dir.path().join(name).display().to_string();
-    let config = Config::from_vars([
-        ("SENTINEL_DATABASE_URL".to_owned(), db.url()),
-        ("SENTINEL_SECRETS_DIR".to_owned(), path("secrets")),
-        ("SENTINEL_BACKUP_DIR".to_owned(), path("backups")),
-    ])?;
+    // CI has the image's own programs here; the ones on its PATH are newer.
+    let pg_dir = std::env::var("SENTINEL_PG_DIR").map(|d| ("SENTINEL_PG_DIR".to_owned(), d));
+    let config = Config::from_vars(
+        [
+            ("SENTINEL_DATABASE_URL".to_owned(), db.url()),
+            ("SENTINEL_SECRETS_DIR".to_owned(), path("secrets")),
+            ("SENTINEL_BACKUP_DIR".to_owned(), path("backups")),
+        ]
+        .into_iter()
+        .chain(pg_dir),
+    )?;
     let keys = Arc::new(KeyRing::new(SecretKey::generate()?));
     let settings = Settings::new(db.store.clone(), keys);
     settings.check_key().await?;
