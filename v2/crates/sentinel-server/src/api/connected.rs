@@ -46,6 +46,8 @@ pub struct Station {
     pub made_up: bool,
     /// The host in Sentinel that it is, when the caller may see it.
     pub host: Option<HostRef>,
+    /// More hosts in Sentinel with its address, those the caller may see.
+    pub also: Vec<HostRef>,
     /// It is a host in Sentinel, also when the caller may not see which.
     pub in_sentinel: bool,
     /// What it calls itself over LLDP or CDP.
@@ -165,17 +167,21 @@ pub async fn stations(
         .chain(only.iter().map(|o| o.mac.clone()))
         .collect();
     let macs: Vec<String> = macs.into_iter().collect();
-    let owners: HashMap<String, store::Owner> = store::owners(conn, &macs)
-        .await?
-        .into_iter()
-        .map(|o| (o.mac.clone(), o))
-        .collect();
+    let mut owners: HashMap<String, Vec<store::Owner>> = HashMap::new();
+    for o in store::owners(conn, &macs, at).await? {
+        owners.entry(o.mac.clone()).or_default().push(o);
+    }
     let ids: BTreeSet<i64> = seen.iter().map(|s| s.port_id).collect();
     let ports = ports(conn, &ids.into_iter().collect::<Vec<_>>(), at, sees).await?;
     let all: Vec<Sighting> = seen
         .into_iter()
         .map(|s| Sighting {
-            owner: owners.get(&s.mac).map(|o| o.host_id),
+            // Of several, the one that is known to be on the port.
+            owner: owners.get(&s.mac).and_then(|all| {
+                let on = ports.get(&s.port_id).and_then(|p| p.host_id);
+                let said = all.iter().find(|o| Some(o.host_id) == on);
+                said.or(all.first()).map(|o| o.host_id)
+            }),
             mac: s.mac,
             host_id: s.host_id,
             port_id: s.port_id,
@@ -237,6 +243,14 @@ pub async fn stations(
         .into_iter()
         .map(|(mac, mut f)| {
             let owner = owners.get(&mac);
+            let mut hosts = owner
+                .into_iter()
+                .flatten()
+                .filter(|o| sees(o.folder_id))
+                .map(|o| HostRef {
+                    id: o.host_id,
+                    name: o.name.clone(),
+                });
             let addresses = addresses.remove(&mac).unwrap_or_default();
             let says = addresses.iter().find_map(|a| said.get(&a.address)).cloned();
             // The access point or the switch on the port is not behind itself.
@@ -248,10 +262,8 @@ pub async fn stations(
             let station = Station {
                 maker: maker::maker(&mac).map(str::to_owned),
                 made_up: maker::is_made_up(&mac),
-                host: owner.filter(|o| sees(o.folder_id)).map(|o| HostRef {
-                    id: o.host_id,
-                    name: o.name.clone(),
-                }),
+                host: hosts.next(),
+                also: hosts.collect(),
                 in_sentinel: owner.is_some(),
                 says,
                 addresses,

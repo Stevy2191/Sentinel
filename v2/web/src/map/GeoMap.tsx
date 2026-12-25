@@ -4,6 +4,7 @@ import type { Tone } from '../status/states'
 import { Button, cx } from '../ui'
 import { CLOSEST, RADIUS, around, onWorld, spots, tilesFor, type Pin, type Spot } from './geo'
 import { lineLook, type MapLink, type Places } from './map'
+import { linesOf } from './sites'
 import { useZoom } from './use-zoom'
 
 export interface Place {
@@ -74,7 +75,7 @@ export function GeoMap({ places, links, tiles, now }: { places: Place[]; links: 
           </div>
         )}
         <svg className="absolute inset-0 h-full w-full">
-          {between(shown, links).map(([a, b, cables]) => {
+          {between(shown, links, now).map(([a, b, cables]) => {
             const line = lineLook(cables, 'use', now)
             const names = `${a.label} to ${b.label}`
             return (
@@ -168,7 +169,7 @@ export function GeoMap({ places, links, tiles, now }: { places: Place[]; links: 
 }
 
 /** The links between spots: those within one do not show. */
-function between(shown: Spot[], links: Places['links']): Array<[Spot, Spot, MapLink[]]> {
+function between(shown: Spot[], links: Places['links'], now: number): Array<[Spot, Spot, MapLink[]]> {
   const at = new Map(shown.flatMap((s) => s.pins.map((p) => [p.id, s] as const)))
   const found = new Map<string, [Spot, Spot, MapLink[]]>()
   for (const l of links) {
@@ -178,7 +179,7 @@ function between(shown: Spot[], links: Places['links']): Array<[Spot, Spot, MapL
     const [from, to] = i < j ? [a, b] : [b, a]
     const key = i < j ? `${i}-${j}` : `${j}-${i}`
     const one = found.get(key) ?? [from, to, []]
-    one[2].push(...l.links)
+    one[2].push(...linesOf(l, now))
     found.set(key, one)
   }
   return [...found.values()]

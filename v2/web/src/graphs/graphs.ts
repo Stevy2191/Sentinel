@@ -1,7 +1,7 @@
 import { csvCell } from './csv'
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { api } from '../api/client'
-import { metricName } from '../status/graph'
+import { breaks, metricName } from '../status/graph'
 
 /** Something that is measured and can be drawn. */
 export interface GraphValue {
@@ -104,16 +104,36 @@ export function together(lines: Points[], step: number): { at: number[]; values:
   return { at: slots.map((s) => s * every), values }
 }
 
+/** The same for adding up: a value that is read less often than another keeps
+ * counting between its readings, but not where some are missing. */
+function filled(lines: Points[], step: number) {
+  const { at, values } = together(lines, step)
+  return {
+    at,
+    values: values.map((v, n) => {
+      const line = lines[n] ?? []
+      const broken = breaks(line.map((p) => p[0]))
+      let next = 0
+      return v.map((known, i) => {
+        const t = at[i] ?? 0
+        while (next < line.length && (line[next]?.[0] ?? 0) <= t) next += 1
+        const inside = next > 0 && next < line.length && !broken[next]
+        return known ?? (inside ? (line[next - 1]?.[1] ?? null) : null)
+      })
+    }),
+  }
+}
+
 /** Each value on top of those before it. */
 export function stacked(lines: Points[], step: number): Points[] {
-  const { at, values } = together(lines, step)
+  const { at, values } = filled(lines, step)
   const sum = at.map(() => 0)
   return values.map((v) => at.map((t, i): [number, number] => [t, (sum[i] = (sum[i] ?? 0) + (v[i] ?? 0))]))
 }
 
 /** All of them together, where at least one was measured. */
 export function total(lines: Points[], step: number): Points {
-  const { at, values } = together(lines, step)
+  const { at, values } = filled(lines, step)
   return at.map((t, i) => [t, values.reduce((a, v) => a + (v[i] ?? 0), 0)])
 }
 

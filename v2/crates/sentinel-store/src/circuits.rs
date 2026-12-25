@@ -24,6 +24,8 @@ pub struct CircuitFields {
     pub up_bps: Option<i64>,
     /// The port it is plugged in.
     pub interface_id: Option<i64>,
+    /// The site at the other end; `None` for the internet.
+    pub leads_to: Option<i64>,
     /// Notes.
     pub notes: String,
 }
@@ -84,6 +86,7 @@ struct Row {
     down_bps: Option<i64>,
     up_bps: Option<i64>,
     interface_id: Option<i64>,
+    leads_to: Option<i64>,
     notes: String,
     port_name: Option<String>,
     host_id: Option<i64>,
@@ -134,6 +137,7 @@ impl From<Row> for Circuit {
                 down_bps: r.down_bps,
                 up_bps: r.up_bps,
                 interface_id: r.interface_id,
+                leads_to: r.leads_to,
                 notes: r.notes,
             },
             port,
@@ -141,16 +145,16 @@ impl From<Row> for Circuit {
     }
 }
 
-/// The circuits of a site, or one of them; the primary ones first.
+/// The circuits of a site, or of all of them, or one; the primary ones first.
 pub async fn list(
     conn: &mut PgConnection,
-    folder: i64,
+    folder: Option<i64>,
     only: Option<i64>,
 ) -> Result<Vec<Circuit>, StoreError> {
     let rows = sqlx::query_as!(
         Row,
         r#"SELECT c.id, c.folder_id, c.name, c.provider, c.reference, c.phone, c.used_for, c.down_bps, c.up_bps,
-                  c.interface_id, c.notes,
+                  c.interface_id, c.leads_to, c.notes,
                   i.name AS "port_name?", h.id AS "host_id?", h.name AS "host_name?", h.folder_id AS "host_folder_id?",
                   i.admin_status AS "admin_status?", i.oper_status AS "oper_status?",
                   coalesce(i.gone_at IS NOT NULL, false) AS "gone!", i.speed_bps AS "speed_bps?",
@@ -167,7 +171,7 @@ pub async fn list(
            LEFT JOIN interfaces i ON i.id = c.interface_id
            LEFT JOIN hosts h ON h.id = i.host_id
            LEFT JOIN check_status hs ON hs.host_id = h.id AND hs.service = ''
-           WHERE c.folder_id = $1 AND ($2::BIGINT IS NULL OR c.id = $2)
+           WHERE ($1::BIGINT IS NULL OR c.folder_id = $1) AND ($2::BIGINT IS NULL OR c.id = $2)
            ORDER BY c.used_for = 'backup', lower(c.name)"#,
         folder,
         only
@@ -195,9 +199,9 @@ pub async fn insert(
 ) -> Result<Option<i64>, StoreError> {
     Ok(sqlx::query_scalar!(
         "INSERT INTO circuits (folder_id, name, provider, reference, phone, used_for, down_bps, up_bps,
-                               interface_id, notes)
-         SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9, $10
-         WHERE (SELECT count(*) FROM circuits WHERE folder_id = $1) < $11
+                               interface_id, notes, leads_to)
+         SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11
+         WHERE (SELECT count(*) FROM circuits WHERE folder_id = $1) < $12
          RETURNING id",
         folder,
         f.name,
@@ -209,6 +213,7 @@ pub async fn insert(
         f.up_bps,
         f.interface_id,
         f.notes,
+        f.leads_to,
         max
     )
     .fetch_optional(&mut *conn)
@@ -219,7 +224,7 @@ pub async fn insert(
 pub async fn update(conn: &mut PgConnection, id: i64, f: &CircuitFields) -> Result<(), StoreError> {
     sqlx::query!(
         "UPDATE circuits SET name = $2, provider = $3, reference = $4, phone = $5, used_for = $6, down_bps = $7,
-                up_bps = $8, interface_id = $9, notes = $10, updated_at = now()
+                up_bps = $8, interface_id = $9, notes = $10, leads_to = $11, updated_at = now()
          WHERE id = $1",
         id,
         f.name,
@@ -230,7 +235,8 @@ pub async fn update(conn: &mut PgConnection, id: i64, f: &CircuitFields) -> Resu
         f.down_bps,
         f.up_bps,
         f.interface_id,
-        f.notes
+        f.notes,
+        f.leads_to
     )
     .execute(&mut *conn)
     .await?;

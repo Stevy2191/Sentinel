@@ -47,6 +47,25 @@ test.describe('problems', () => {
     await expect(page.getByRole('heading', { name: 'No problem matches' })).toBeVisible()
   })
 
+  test('history has the newest first, open problems the worst', async ({ page }) => {
+    const started = page.getByRole('columnheader', { name: 'Started' })
+    await page.goto('/problems')
+    await expect(rows(page).first()).toContainText('Disaster')
+    await expect(started).not.toHaveAttribute('aria-sort')
+    const history = page.waitForResponse((r) => r.url().includes('state=closed'))
+    await page.getByLabel('Show', { exact: true }).selectOption({ label: 'Show: history' })
+    const { items } = (await (await history).json()) as { items: Array<{ opened_at: string }> }
+    const times = items.map((p) => Date.parse(p.opened_at))
+    expect(times.length).toBeGreaterThan(1)
+    expect(times).toEqual([...times].sort((a, b) => b - a))
+    await expect(started).toHaveAttribute('aria-sort', 'descending')
+    await expect(page).toHaveURL('/problems?state=closed')
+    await started.getByRole('button').click()
+    await expect(started).toHaveAttribute('aria-sort', 'ascending')
+    await started.getByRole('button').click()
+    await expect(started).toHaveAttribute('aria-sort', 'descending')
+  })
+
   test('a viewer only looks', async ({ page }) => {
     await page.route('**/api/v2/auth/me', async (route) => {
       const res = await route.fetch()

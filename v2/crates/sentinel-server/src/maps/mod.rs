@@ -6,11 +6,13 @@ pub mod fast;
 pub mod hand;
 pub mod tiles;
 
+use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::time::Duration;
 
 use sentinel_map::hand::Applied;
 use sentinel_map::network::{Device, Kind, Link, Site, Tier};
+use sentinel_map::sites::{SiteDrawing, SitePlaces, Sites};
 use sentinel_map::{Drawing, Network, Options, Places, Put};
 use sentinel_store::links_between::{self, Link as Cable};
 use sentinel_store::map_changes::{self, Change, Revision};
@@ -176,6 +178,37 @@ impl World {
         self.hosts
             .values()
             .filter(|h| matches!(self.sort(h.id), Some(Sort::Network(..))))
+    }
+
+    /// The device that stands for each site: the highest switch that the most
+    /// cables are on, or a router or firewall where there is no such switch.
+    pub fn heads(&self) -> BTreeMap<i64, i64> {
+        let mut cables: HashMap<i64, usize> = HashMap::new();
+        for l in &self.links {
+            for h in [l.a.host_id, l.b.host_id] {
+                *cables.entry(h).or_default() += 1;
+            }
+        }
+        let rank = |h: &Candidate| {
+            let place = match self.sort(h.id) {
+                Some(Sort::Network(_, Some(Tier::Core))) => 0,
+                Some(Sort::Network(_, Some(Tier::Distribution))) => 1,
+                Some(Sort::Network(Kind::Switch, None)) => 2,
+                Some(Sort::Network(Kind::Router, _)) => 3,
+                Some(Sort::Network(Kind::Firewall, _)) => 4,
+                _ => 5,
+            };
+            (place, Reverse(cables.get(&h.id).copied().unwrap_or(0)), h.id)
+        };
+        let mut out: BTreeMap<i64, &Candidate> = BTreeMap::new();
+        for h in self.devices() {
+            let Some(site) = h.site_id else { continue };
+            let best = out.entry(site).or_insert(h);
+            if rank(h) < rank(best) {
+                *best = h;
+            }
+        }
+        out.into_iter().map(|(site, h)| (site, h.id)).collect()
     }
 
     /// Whether a host is an access point.
@@ -449,6 +482,46 @@ pub async fn draw(
         version,
         tidied,
     })
+}
+
+/// The variant of the map with one box per site.
+const SITES: &str = "sites";
+
+/// Brings the map with one box per site up to date.
+pub async fn draw_sites(s: &Store, folder: i64, net: &Sites) -> Result<SiteDrawing, MapError> {
+    let mut hash = Sha256::new();
+    hash.update(DRAWING.to_be_bytes());
+    hash.update(serde_json::to_vec(net)?);
+    let signature: String = hash.finalize().iter().map(|b| format!("{b:02x}")).collect();
+    let mut conn = s.pool().acquire().await?;
+    let same = |m: &store::Stored| m.signature == signature;
+    if let Some(m) = store::get(&mut conn, folder, SITES).await?.filter(same) {
+        return Ok(serde_json::from_value(m.drawing.0)?);
+    }
+    drop(conn);
+    let mut tx = s.pool().begin().await?;
+    store::lock(&mut tx, folder).await?;
+    let old: Option<SitePlaces> = match store::get(&mut tx, folder, SITES).await? {
+        Some(m) if same(&m) => return Ok(serde_json::from_value(m.drawing.0)?),
+        Some(m) => serde_json::from_value(m.places.0)?,
+        None => None,
+    };
+    let (drawing, places) = sentinel_map::sites::sites(net, old.as_ref());
+    let fault = drawing.plain.then_some("no drawing without a fault");
+    if fault.is_some() {
+        tracing::error!(folder, "the map of the sites is only a grid of boxes");
+    }
+    let kept = Drawn {
+        signature: &signature,
+        places: &serde_json::to_value(places)?,
+        drawing: &serde_json::to_value(&drawing)?,
+        fault,
+    };
+    store::save(&mut tx, folder, SITES, kept)
+        .await?
+        .ok_or(MapError::Gone)?;
+    tx.commit().await?;
+    Ok(drawing)
 }
 
 /// How a map would look with these changes. Nothing is kept.

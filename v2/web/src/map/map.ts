@@ -206,8 +206,34 @@ export interface Places {
   /** Null: no background. */
   tiles: Tiles | null
   /** The cables between two sites. */
-  links: Array<{ a: number; b: number; links: MapLink[] }>
+  links: SiteLink[]
   now: number
+}
+
+/** A circuit that leads to another site. */
+export interface SiteCircuit {
+  id: number
+  name: string
+  provider: string
+  /** The site that it is written down for. */
+  site_id: number
+  used_for: 'primary' | 'backup'
+  state: 'up' | 'down' | 'off' | 'unknown'
+  speed_bps: number | null
+  used: number | null
+  host_id: number | null
+  host: string | null
+  port: string | null
+  /** The cable that it is, when that is known too. */
+  link_id: number | null
+}
+
+/** Everything between two sites. */
+export interface SiteLink {
+  a: number
+  b: number
+  links: MapLink[]
+  circuits: SiteCircuit[]
 }
 
 export const usePlaces = () =>
@@ -310,8 +336,19 @@ export function boxLook(node: Node, devices: Map<number, MapDevice>, view: Pick<
   return { icon: look.icon, name: nameOf(d), more, tone: look.tone, full: [nameOf(d), d.label && d.name, look.name, d.address, onIt(d)].filter(Boolean).join(', ') }
 }
 
+const SAID: Record<string, string> = { lldp: 'LLDP', cdp: 'CDP', person: 'by hand', mac_table: 'MAC tables' }
+
+/** How a link is known. */
+export function saidBy(l: MapLink): string {
+  if (l.basis === 'port') return "The port's role is internet"
+  const by = l.sources.map((s) => SAID[s] ?? s).join(', ')
+  if (l.basis === 'person') return 'Drawn by hand'
+  if (l.basis === 'worked_out') return 'Probably: from MAC tables only'
+  return l.basis === 'both_ends' ? `Both ends (${by})` : `One end (${by})`
+}
+
 /** Older than this, a reading says nothing about now. */
-const STALE = 15 * 60
+export const STALE = 15 * 60
 
 export interface LineLook {
   /** `drawn`: by hand, and nothing gives it a color. */
@@ -329,14 +366,14 @@ export function shortSpeed(bps: number): string {
   return `${Math.round(n * 10) / 10}${unit}`
 }
 
-function speeds(links: MapLink[]): string {
+export function speeds(links: MapLink[]): string {
   const all = links.flatMap((l) => l.speed_bps ?? [])
   const first = all[0]
   if (first === undefined || all.length < links.length || all.some((s) => s !== first)) return links.length > 1 ? `${links.length}×` : ''
   return `${links.length > 1 ? `${links.length}×` : ''}${shortSpeed(first)}`
 }
 
-const percent = (n: number) => `${n > 0 && n < 1 ? '<1' : Math.round(n)}%`
+export const percent = (n: number) => `${n > 0 && n < 1 ? '<1' : Math.round(n)}%`
 const perSecond = (n: number) => `${n >= 10 ? Math.round(n) : n >= 0.1 ? n.toFixed(1) : '<0.1'}/s`
 
 const FOLLOWS: Record<NonNullable<MapLink['service']>['state'], LineLook['tone']> = { ok: 'ok', warning: 'warn', critical: 'crit', unknown: 'unkn', pending: 'muted', off: 'muted' }

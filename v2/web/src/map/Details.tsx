@@ -6,7 +6,7 @@ import { bits, formatValue } from '../status/graph'
 import { TONES } from '../status/states'
 import { Time } from '../time/Time'
 import { Button, Card, buttonClass, cx } from '../ui'
-import { around, count, deviceLook, isDown, lineOf, nameOf, nodeOf, type Chosen, type MapDevice, type MapEnd, type MapLink, type NetworkMap } from './map'
+import { around, count, deviceLook, isDown, lineOf, nameOf, nodeOf, saidBy, type Chosen, type MapDevice, type MapEnd, type MapLink, type NetworkMap } from './map'
 
 /** It lies on the map, which stays where it is. */
 const PANEL = 'max-h-full overflow-y-auto shadow-2xl'
@@ -177,16 +177,6 @@ function EndName({ map, link, end, portOnly }: { map: NetworkMap; link: MapLink;
       )}
     </>
   )
-}
-
-const SAID: Record<string, string> = { lldp: 'LLDP', cdp: 'CDP', person: 'by hand', mac_table: 'MAC tables' }
-
-function saidBy(l: MapLink): string {
-  if (l.basis === 'port') return "The port's role is internet"
-  const by = l.sources.map((s) => SAID[s] ?? s).join(', ')
-  if (l.basis === 'person') return 'Drawn by hand'
-  if (l.basis === 'worked_out') return 'Probably: from MAC tables only'
-  return l.basis === 'both_ends' ? `Both ends (${by})` : `One end (${by})`
 }
 
 const STATES = { up: 'Up', down: 'Down', unknown: 'Not known' }

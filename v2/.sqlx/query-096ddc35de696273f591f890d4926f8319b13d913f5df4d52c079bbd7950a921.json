@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE circuits SET name = $2, provider = $3, reference = $4, phone = $5, used_for = $6, down_bps = $7,\n                up_bps = $8, interface_id = $9, notes = $10, leads_to = $11, updated_at = now()\n         WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Int8",
+        "Int8",
+        "Int8",
+        "Text",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "096ddc35de696273f591f890d4926f8319b13d913f5df4d52c079bbd7950a921"
+}

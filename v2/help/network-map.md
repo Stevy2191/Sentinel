@@ -21,6 +21,39 @@ cables between them. Sentinel draws it by itself and keeps it up to date.
 Choose the map at the top: a site, or a folder with several sites. What is
 connected to a site that is not on the map leads to one box, **Other sites**.
 
+## Several sites at once
+
+A folder with several sites has a switch at the left:
+
+| Choose | It shows |
+| --- | --- |
+| **Sites** | One box per site, and how it is linked to the main one. With five sites or more, the map opens like this |
+| **Devices** | Every device of every site |
+| **Links between sites** | A list of all links between them, those that need a look first |
+
+Sentinel remembers what you chose.
+
+A site's box names its main switch, how many network devices it has, and its
+link: speed, how much of it is used, and how long a ping takes. `200M · 43% · 6 ms`
+is a line of 200 Mb/s that is 43% used.
+
+- **✕, red:** the main switch of the site is down, or cannot be reached.
+- **▲, amber:** something else needs a look: a device there is down, its link is
+  busy or down, or the site runs on its [backup](redundancy.md).
+- A thick gray line is shared: it stands for the links of all sites on it.
+
+Click a site for its devices, or its line for the links in the list. Sites
+without a known link to the main one stand below, under **No link known**.
+
+**Where the links come from:** cables between devices of two sites show by
+themselves. A line that Sentinel cannot see, such as one through a provider, is a
+[circuit](sites.md#internet-and-circuits): add it on the page of the site and choose
+where it **Leads to**. Fill in the speed you pay for too, as the map compares with that.
+
+**The main site** is the one that most others hang from. The **main switch** of a
+site is the one with the role **core**, else **distribution**, else the one with
+the most cables.
+
 ## Read it
 
 | You see | It means |
@@ -116,6 +149,7 @@ can add your changes to theirs, or discard yours.
 
 - **A device:** check its role, and that its folder is part of the map.
 - **It was hidden:** press **Edit layout** and look under **Changed by hand**.
+- **A link between sites:** see [Several sites at once](#several-sites-at-once).
 - **A link:** open the device and look at **Neighbors**. If nothing is there,
   turn on LLDP on both devices, and check that Sentinel can read them over SNMP.
   Or draw the cable by hand.
@@ -125,3 +159,4 @@ can add your changes to theirs, or discard yours.
 - [Ports](ports.md)
 - [Tags and labels](tags-and-labels.md)
 - [Folders and sites](folders-and-sites.md)
+- [Sites](sites.md)

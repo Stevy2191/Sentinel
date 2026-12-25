@@ -210,11 +210,16 @@ impl<'a> About<'a> {
         for a in store::addresses(conn, macs).await? {
             addresses.entry(a.mac.clone()).or_default().push(a);
         }
-        let owners: HashMap<_, _> = known::owners(conn, macs)
-            .await?
-            .into_iter()
-            .map(|o| (o.mac.clone(), o))
-            .collect();
+        let mut owners: HashMap<String, known::Owner> = HashMap::new();
+        // Of several with one address, the first that the caller may see.
+        for o in known::owners(conn, macs, at).await? {
+            let better = owners
+                .get(&o.mac)
+                .is_none_or(|k| !scope.sees_folder(k.folder_id) && scope.sees_folder(o.folder_id));
+            if better {
+                owners.insert(o.mac.clone(), o);
+            }
+        }
         let by_address: HashMap<String, String> = known::said_at(conn, macs)
             .await?
             .into_iter()

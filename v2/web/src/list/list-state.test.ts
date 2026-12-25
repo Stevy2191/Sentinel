@@ -23,4 +23,12 @@ describe('list state in the address', () => {
     expect([up?.dir, down?.dir, nextSort(down, 'name')]).toEqual(['asc', 'desc', null])
     expect(nextSort(down, 'since')).toEqual({ key: 'since', dir: 'asc' })
   })
+  it('changes something with every click on the column it is sorted by anyway', () => {
+    const usual = { key: 'since', dir: 'desc' } as const
+    const up = nextSort(null, 'since', usual)
+    expect(up).toEqual({ key: 'since', dir: 'asc' })
+    expect(nextSort(up, 'since', usual)).toBeNull()
+    expect(nextSort(usual, 'since', usual)).toEqual(up)
+    expect(nextSort(null, 'name', usual)).toEqual({ key: 'name', dir: 'asc' })
+  })
 })

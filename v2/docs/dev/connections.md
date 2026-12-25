@@ -88,13 +88,15 @@ once: that cable was moved.
 ### Worked out from MAC tables
 
 Only for hosts that nothing better connects. A host's MAC addresses are those of its
-ports, or the one that a router has for its address; one that two hosts have says
-nothing. It is linked to the port with the fewest stations of the last day, and to
+ports, or the one that a router has for its address. Two hosts with one address, such
+as a server and its website, are both there; a MAC address that two hosts have on their
+ports, or for two addresses, says nothing. It is linked to the port with the fewest stations of the last day, and to
 none at all when:
 
 - two ports have as few,
-- that port already leads to something: another link, or a switch, access point,
-  router or server that is not one of our hosts,
+- that port already leads to something: another link, or a switch, access point or
+  router that is not one of our hosts. A server or a phone that speaks does not count:
+  virtual servers are on the port of theirs,
 - there are more than 8 stations on it and the host does not have the other switch
   in its own MAC table. A switch that nobody told us of is in between.
 
@@ -156,6 +158,8 @@ day. Where it was more than 15 minutes before it was seen last does not count.
 
 - **Makers** come from the IEEE's list (`assets/oui.tsv.gz`, the same as in
   Sentinel 1). An address the device made up itself has none (`made_up`), as phones do.
+- **`host`, `also`**: the hosts that it is, found the same way (`store::connected::owners`).
+  An address that the router forgot counts for a day, until something else has it.
 - **`says`** is what a station calls itself over LLDP or CDP, matched by its address. The
   access point or switch on a port is so on the port, not behind itself.
 - **Names** (`connections::station_names`, table `station_names`): the name in DNS, or
