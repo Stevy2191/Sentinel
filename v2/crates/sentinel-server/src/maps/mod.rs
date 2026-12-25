@@ -4,7 +4,7 @@
 
 pub mod hand;
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::time::Duration;
 
 use sentinel_map::hand::Applied;
@@ -116,10 +116,7 @@ impl World {
     pub async fn read(conn: &mut PgConnection, folder: i64) -> Result<Self, StoreError> {
         let roles = crate::tags::by_built_in(conn, "role")
             .await
-            .map_err(|e| match e {
-                crate::tags::TagError::Store(e) => e,
-                other => StoreError::Query(sqlx::Error::Protocol(other.to_string())),
-            })?;
+            .map_err(crate::tags::as_store)?;
         // First, so that a change in between is noticed when saving.
         let revision = map_changes::revision(conn, folder).await?;
         let hand = map_changes::list(conn, folder).await?;
@@ -142,8 +139,29 @@ impl World {
             hand: Vec::new(),
             revision,
         };
+        world.find_servers(&store::heard_as_servers(conn).await?);
         world.apply(hand);
         Ok(world)
+    }
+
+    /// Hosts without a Role that say they are servers to the switch they are
+    /// on count as servers, also when they were added as network devices. Not
+    /// if they lead anywhere else: that is a router on a server.
+    fn find_servers(&mut self, heard: &[i64]) {
+        for id in heard {
+            let peers: BTreeSet<i64> = self
+                .links
+                .iter()
+                .filter_map(|l| match (l.a.host_id, l.b.host_id) {
+                    (a, b) if a == *id => Some(b),
+                    (a, b) if b == *id => Some(a),
+                    _ => None,
+                })
+                .collect();
+            if peers.len() <= 1 && self.internet.iter().all(|(h, _)| h != id) {
+                self.roles.entry(*id).or_insert_with(|| "server".to_owned());
+            }
+        }
     }
 
     fn sort(&self, host: i64) -> Option<Sort> {

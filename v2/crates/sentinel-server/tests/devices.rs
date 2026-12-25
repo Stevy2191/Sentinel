@@ -1426,6 +1426,59 @@ async fn neighbors_are_found_and_kept() -> Result<()> {
     Ok(lab.db.drop_db().await?)
 }
 
+/// UniFi switches do not pass on what a neighbor does, and UniFi gateways
+/// only say "Debian".
+#[tokio::test]
+async fn a_link_to_a_host_we_know_as_a_gateway_gets_alerts() -> Result<()> {
+    use sentinel_simdevice::Value as V;
+    let Some(lab) = Lab::new().await? else {
+        return Ok(());
+    };
+    let (gateway, _) = core(&lab).await?;
+    let mut conn = lab.db.store.pool().acquire().await?;
+    sqlx::query("UPDATE hosts SET kind = 'device' WHERE id = $1")
+        .bind(gateway)
+        .execute(&mut *conn)
+        .await?;
+    let credential = lab.credential("site", "site-ro").await?;
+    let lldp = "1.0.8802.1.1.2.1.4.1.1";
+    let text = |s: &str| V::OctetString(s.as_bytes().to_vec().into());
+    let set = |oid: &str, v: V| lab.sim.device.set(oid, Cell::Fixed(v));
+    set(
+        &format!("{lldp}.10.0.48.1"),
+        text("Debian GNU/Linux 13 (trixie) Linux 4.19.152-ui-alpine aarch64"),
+    )?;
+    set(&format!("{lldp}.12.0.48.1"), V::OctetString(vec![0].into()))?;
+    set("1.3.6.1.2.1.2.2.1.8.48", V::Integer(1))?;
+    let mut spec = lab.spec(&[credential]);
+    if let Some(d) = spec.device.as_mut().and_then(Arc::get_mut) {
+        d.watch = vec!["uplink".to_owned(), "network_link".to_owned()];
+    }
+    let port = async |conn: &mut sqlx::PgConnection| -> Result<(String, bool)> {
+        let all = interfaces::list(conn, lab.host).await?;
+        let p = all.iter().find(|p| p.seen.if_index == 48).expect("port 48");
+        let watched = interfaces::with_check(conn, lab.host).await?;
+        Ok((p.role.clone(), watched.iter().any(|w| w.id == p.id)))
+    };
+    let snmp = lab.collector();
+    snmp.collect(&spec, LIMIT).await;
+    assert_eq!(port(&mut conn).await?, ("access".to_owned(), false));
+
+    sqlx::query(
+        "INSERT INTO host_tags (host_id, group_id, choice_id, source)
+         SELECT $1, group_id, c.id, 'auto' FROM tag_choices c JOIN tag_groups g ON g.id = group_id
+         WHERE g.built_in = 'role' AND c.built_in = 'firewall'",
+    )
+    .bind(gateway)
+    .execute(&mut *conn)
+    .await?;
+    // As after an update: the port was known before.
+    lab.collector().collect(&spec, LIMIT).await;
+    assert_eq!(port(&mut conn).await?, ("uplink".to_owned(), true));
+    drop(conn);
+    Ok(lab.db.drop_db().await?)
+}
+
 #[tokio::test]
 async fn uplinks_get_a_check_that_says_it_all() -> Result<()> {
     use sentinel_simdevice::Value as V;

@@ -344,6 +344,43 @@ async fn a_map_shows_the_network_of_a_folder() -> Result<()> {
     Ok(())
 }
 
+/// A NAS that was added as a network device is no switch.
+#[tokio::test]
+async fn servers_are_known_by_what_they_say() -> Result<()> {
+    let Some(db) = TestDb::migrated().await? else {
+        return Ok(());
+    };
+    let mut c = Client::new(&db, "noc", 1).await?;
+    let m = campus(&mut c).await?;
+    let pool = db.store.pool().clone();
+    let nas: i64 = sqlx::query_scalar(
+        "INSERT INTO hosts (folder_id, kind, name, check_mode) VALUES ($1, 'network', 'box-01', 'none') RETURNING id",
+    )
+    .bind(m.main)
+    .fetch_one(&pool)
+    .await?;
+    connect(&c, m.hosts[SW1], nas).await?;
+    let path = format!("/api/v2/maps/{}", m.all);
+    let on = async |c: &mut Client, query: &str| -> Result<Vec<i64>> {
+        Ok(ids(&c.ok("GET", &format!("{path}{query}"), None).await?))
+    };
+    assert!(on(&mut c, "").await?.contains(&nas), "a person said so");
+    sqlx::query(
+        "INSERT INTO neighbors (host_id, protocol, key, name, kind, peer_id, first_seen, last_seen)
+         VALUES ($1, 'lldp', 'box-01', 'box-01', 'server', $2, now(), now())",
+    )
+    .bind(m.hosts[SW1])
+    .bind(nas)
+    .execute(&pool)
+    .await?;
+    assert!(!on(&mut c, "").await?.contains(&nas));
+    assert!(on(&mut c, "?servers=true").await?.contains(&nas));
+    // A router on a server has more than one side.
+    connect(&c, m.hosts[3], nas).await?;
+    assert!(on(&mut c, "").await?.contains(&nas));
+    Ok(())
+}
+
 #[tokio::test]
 async fn links_carry_their_traffic_and_state() -> Result<()> {
     let Some(db) = TestDb::migrated().await? else {

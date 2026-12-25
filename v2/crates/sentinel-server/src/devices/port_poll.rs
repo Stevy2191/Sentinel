@@ -19,6 +19,7 @@ use super::ports;
 use super::roles::{self, Around};
 use super::traffic::{COUNTED, Counts, Rates, Read, Track, restarted, utilization};
 use super::values::Reading;
+use crate::tags;
 
 /// All ports are read this often. A bit less than five minutes, so that a
 /// poll that comes a moment early counts.
@@ -326,6 +327,12 @@ impl Ports {
                     e.insert(interfaces::list(&mut tx, peer).await?);
                 }
                 h.peer_port_id = theirs.get(&peer).and_then(|t| neighbors::port_of(h, t));
+                if neighbors::unclear(&h.kind)
+                    && let Some((role, kind)) = tags::role_of(&mut tx, peer).await.map_err(tags::as_store)?
+                    && let Some(known) = neighbors::known_as(&h.kind, role.as_deref(), &kind)
+                {
+                    known.clone_into(&mut h.kind);
+                }
             }
         }
         heard::sync(&mut tx, host, &said.heard, said.complete, at).await?;

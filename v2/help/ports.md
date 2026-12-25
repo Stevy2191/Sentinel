@@ -78,6 +78,7 @@ out.
 guess it: it is empty until you choose one. You can then filter by it in the
 **Interfaces** tab, and use it in [thresholds](thresholds-and-settings.md).
 
-**Alerts** says whether you are told when the port is in trouble. **Turn on**
-adds a check for it. Its thresholds, and where each one comes from, then show
+**Alerts** says whether you are told when the port is in trouble. Ports that lead
+to a switch, router or firewall, or to the internet, have alerts by themselves.
+**Turn on** adds a check for any other port. Its thresholds, and where each one comes from, then show
 on this page too. For a port in a bundle, the check of the bundle speaks.

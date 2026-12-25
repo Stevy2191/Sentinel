@@ -62,6 +62,14 @@ fn invalid(field: &'static str, msg: &str) -> TagError {
     TagError::Invalid(field, msg.to_owned())
 }
 
+/// For those that only read and know no other error.
+pub(crate) fn as_store(e: TagError) -> StoreError {
+    match e {
+        TagError::Store(e) => e,
+        other => StoreError::Query(sqlx::Error::Protocol(other.to_string())),
+    }
+}
+
 fn taken(e: StoreError) -> TagError {
     match e.unique_violation() {
         Some(GROUP_NAME_TAKEN) => TagError::Taken("Another tag group already has this name."),
@@ -272,6 +280,18 @@ pub async fn by_built_in(conn: &mut PgConnection, group: &str) -> Result<HashMap
             Some((h.id, snap.choice(choice)?.clone()))
         })
         .collect())
+}
+
+/// A host's built-in Role, if it has one, and its type.
+pub async fn role_of(
+    conn: &mut PgConnection,
+    host: i64,
+) -> Result<Option<(Option<String>, String)>, TagError> {
+    let Some(h) = hosts::get(conn, host, false).await? else {
+        return Ok(None);
+    };
+    let snap = Snapshot::load(conn, Some(host)).await?;
+    Ok(Some((snap.resolved_key(h.id, h.folder_id, "role"), h.kind)))
 }
 
 /// The hosts that have one of these choices in every tag group the choices

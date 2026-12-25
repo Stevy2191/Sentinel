@@ -34,8 +34,11 @@ const MAX: usize = 2000;
 
 /// What makes a device a server: the descriptions of its operating system.
 /// Switches and access points run Linux too, but do not say "x86_64".
-static SERVER: LazyLock<Option<Regex>> =
-    LazyLock::new(|| Regex::new(r"(?i)x86_64|vmware esx|\bwindows\b|\bnutanix\b|\bproxmox\b").ok());
+static SERVER: LazyLock<Option<Regex>> = LazyLock::new(|| Regex::new(SERVERS).ok());
+/// Words of servers and of NAS devices, which run the same systems.
+const SERVERS: &str = r"(?i)x86_64|vmware esx|\b(?:windows|nutanix|proxmox|ubuntu|debian|centos|red hat|rocky linux|almalinux|synology|diskstation|qnap|truenas|terastation|linkstation|unraid)\b";
+/// UniFi consoles say they are Debian, whatever they are for: gateways too.
+const UNIFI_OS: &str = "-ui-";
 /// Access points that say they are only a bridge, as all do over CDP.
 static AP: LazyLock<Option<Regex>> = LazyLock::new(|| {
     Regex::new(r"(?i)\bAIR-(?:L?AP|CAP|SAP)|\bC91\d\d(?:AX|I)|\baccess point\b|^UAP|^U[67][-\s]").ok()
@@ -121,7 +124,7 @@ fn kind(does: u8, name: &str, description: &str) -> &'static str {
     let has = |bit: u8| does & bit != 0;
     if has(phone) || is(&PHONE, name) {
         "phone"
-    } else if is(&SERVER, description) {
+    } else if is(&SERVER, description) && !description.contains(UNIFI_OS) {
         "server"
     } else if has(wifi) && has(router) {
         // A gateway with Wi-Fi.
@@ -135,6 +138,29 @@ fn kind(does: u8, name: &str, description: &str) -> &'static str {
     } else {
         "other"
     }
+}
+
+/// What a neighbor is that is one of our hosts, by that host's Role and
+/// type. For those that say too little of themselves: not every device tells
+/// what it does, and not every one that hears it passes that on.
+pub fn known_as(said: &str, role: Option<&str>, host_kind: &str) -> Option<&'static str> {
+    if !unclear(said) {
+        return None;
+    }
+    match role {
+        Some("core" | "distribution" | "access") => Some("switch"),
+        Some("router" | "firewall") => Some("router"),
+        Some("wireless_ap") => Some("access_point"),
+        Some("server" | "hypervisor" | "storage") => Some("server"),
+        Some("phone") => Some("phone"),
+        None if said == "other" && host_kind == "network" => Some("switch"),
+        _ => None,
+    }
+}
+
+/// What it said of itself could be wrong or is nothing.
+pub fn unclear(said: &str) -> bool {
+    matches!(said, "other" | "server")
 }
 
 /// CDP's list of what a device does, as LLDP says it.
@@ -508,12 +534,46 @@ mod tests {
                 "server",
             ),
             (0x20, "ap", "cisco AIR-AP2802I-B-K9", "access_point"),
+            // A switch that does not pass on what its neighbors do.
+            (
+                0,
+                "nas-hq",
+                "Ubuntu 14.04.3 LTS Linux 3.10.20 SMP armv7l",
+                "server",
+            ),
+            (
+                0,
+                "gw",
+                "Debian GNU/Linux 13 (trixie) Linux 4.19.152-ui-alpine aarch64",
+                "other",
+            ),
             (0x01, "nas", "", "other"),
         ] {
             assert_eq!(kind(does, name, description), want, "{name}");
         }
         assert_eq!(cdp_does(Some(&bytes(&[0, 0, 0, 0x29]))), 0x28);
         assert_eq!(cdp_does(Some(&bytes(&[0, 0, 4, 0x90]))), 0x04);
+    }
+
+    #[test]
+    fn what_we_know_of_a_host_fills_in_for_its_words() {
+        for (said, role, host_kind, want) in [
+            ("other", Some("firewall"), "network", Some("router")),
+            ("server", Some("router"), "device", Some("router")),
+            ("other", Some("core"), "network", Some("switch")),
+            ("other", None, "network", Some("switch")),
+            ("other", Some("storage"), "network", Some("server")),
+            ("server", None, "network", None),
+            ("other", None, "device", None),
+            ("other", Some("camera"), "network", None),
+            ("switch", Some("server"), "device", None),
+        ] {
+            assert_eq!(
+                known_as(said, role, host_kind),
+                want,
+                "{said} {role:?} {host_kind}"
+            );
+        }
     }
 
     fn heard(key: &str, name: &str, address: Option<&str>) -> Heard {

@@ -1,0 +1,26 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT DISTINCT peer_id AS \"id!\" FROM neighbors\n           WHERE peer_id IS NOT NULL AND gone_at IS NULL\n           GROUP BY peer_id HAVING bool_and(kind = 'server') ORDER BY 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id!",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "neighbors",
+            "name": "peer_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "dff4d4dac5a8efdc867a0ac58d95c992d160f34dbbbcbe6fee11c5e0a5387ec2"
+}
