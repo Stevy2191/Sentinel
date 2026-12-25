@@ -47,17 +47,19 @@ export function Overview() {
       <ActiveProblems site={site} />
       {f && (
         <>
-          <div className="grid items-start gap-5 lg:grid-cols-3">
+          <div className="grid gap-5 lg:grid-cols-3">
             <div className="min-w-0 lg:col-span-2">
               <Trend steps={f.trend} hours={hours} onHours={(h) => set('hours', h === 24 ? '' : String(h))} />
             </div>
             <Noisiest rows={f.noisiest} />
           </div>
-          <AvailabilityCard of={f.availability} />
         </>
       )}
       <div className="grid gap-5 lg:grid-cols-2">
-        <PlannedDowntime site={site} />
+        <div className="flex min-w-0 flex-col gap-5">
+          {f && <AvailabilityCard of={f.availability} hosts={total(f.hosts)} />}
+          <PlannedDowntime site={site} />
+        </div>
         <RecentlyFixed site={site} />
       </div>
     </div>

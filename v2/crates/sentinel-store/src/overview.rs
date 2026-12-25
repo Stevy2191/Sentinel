@@ -238,9 +238,15 @@ pub struct Uptime {
     pub down_month: f64,
 }
 
-/// Every enabled host that has a check of its own, Sentinel's host left out.
-/// Down is what its "host is down" problems cover. Scheduled downtime counts
-/// neither as watched nor as down.
+// The services that tell whether a host without a check of its own (a website,
+// say) is up. A certificate or a domain name that runs out soon, or a high
+// value over SNMP, is trouble, but nothing is down.
+const TELLS_UP: &str = "('http', 'tcp', 'dns', 'icmp', 'push')";
+
+/// Every enabled host that is checked, Sentinel's own left out. Down is what
+/// its "host is down" problems cover. One without a check of its own is down
+/// while one of its [`TELLS_UP`] services is critical, unless something else
+/// causes that. Scheduled downtime counts neither as watched nor as down.
 pub async fn uptimes(conn: &mut PgConnection, reach: Reach<'_>) -> Result<Vec<Uptime>, StoreError> {
     let seconds = |spans: &str| {
         format!(
@@ -254,18 +260,40 @@ pub async fn uptimes(conn: &mut PgConnection, reach: Reach<'_>) -> Result<Vec<Up
     );
     let (watched_month, down_month) = (seconds("w.spans"), seconds("w.down * w.spans"));
     let sql = format!(
-        "WITH {PLACES}, w AS (
+        "WITH {PLACES}, telling AS (
+            SELECT s.host_id, s.name FROM services s JOIN hosts h ON h.id = s.host_id
+            WHERE h.check_mode = 'none' AND s.state = 'enabled' AND s.kind IN {TELLS_UP}
+        ), better AS (
+            -- When such a service was well, or only had a warning.
+            SELECT host_id, service, range_agg(tstzrange(at, until)) AS spans
+            FROM (SELECT c.host_id, c.service, c.state, c.at,
+                         greatest(lead(c.at) OVER (PARTITION BY c.host_id, c.service ORDER BY c.id), c.at) AS until
+                  FROM state_changes c JOIN telling t ON t.host_id = c.host_id AND t.name = c.service
+                  WHERE c.state_type = 'hard') c
+            WHERE state <> 'CRITICAL' GROUP BY host_id, service
+        ), failed AS (
+            SELECT p.host_id, unnest(tstzmultirange(tstzrange(p.opened_at, CASE WHEN p.closed_at IS NOT NULL
+                                                                                THEN greatest(p.closed_at, p.opened_at) END))
+                                     - coalesce(b.spans, '{{}}')) AS span
+            FROM problems p JOIN telling t ON t.host_id = p.host_id AND t.name = p.service
+            LEFT JOIN better b ON b.host_id = p.host_id AND b.service = p.service
+            WHERE p.trigger = '' AND p.root_id IS NULL
+              AND (p.closed_at IS NULL OR p.closed_at > now() - INTERVAL '30 days')
+        ), w AS (
             SELECT h.id AS host_id, pl.site_id, pl.site,
                    tstzmultirange(tstzrange(greatest(h.created_at, now() - INTERVAL '30 days'), now()))
                      - coalesce((SELECT range_agg(tstzrange(d.starts_at, greatest(d.ends_at, d.starts_at)))
-                                 FROM downtime_hosts d WHERE d.host_id = h.id AND d.service = ''
+                                 FROM downtime_hosts d WHERE d.host_id = h.id
+                                   AND (d.service = '' OR EXISTS (SELECT 1 FROM telling t WHERE t.host_id = h.id AND t.name = d.service))
                                    AND d.ends_at > now() - INTERVAL '30 days'), '{{}}') AS spans,
-                   coalesce((SELECT range_agg(tstzrange(p.opened_at, CASE WHEN p.closed_at IS NOT NULL
+                   CASE WHEN h.check_mode = 'none' THEN coalesce((SELECT range_agg(f.span) FROM failed f WHERE f.host_id = h.id), '{{}}')
+                   ELSE coalesce((SELECT range_agg(tstzrange(p.opened_at, CASE WHEN p.closed_at IS NOT NULL
                                                                               THEN greatest(p.closed_at, p.opened_at) END))
                              FROM problems p WHERE p.host_id = h.id AND p.service = '' AND p.trigger = ''
-                               AND (p.closed_at IS NULL OR p.closed_at > now() - INTERVAL '30 days')), '{{}}') AS down
+                               AND (p.closed_at IS NULL OR p.closed_at > now() - INTERVAL '30 days')), '{{}}') END AS down
             FROM hosts h JOIN places pl ON pl.id = h.folder_id
-            WHERE {IN_REACH} AND h.state = 'enabled' AND h.check_mode NOT IN ('none', 'self')
+            WHERE {IN_REACH} AND h.state = 'enabled' AND h.check_mode <> 'self'
+              AND (h.check_mode <> 'none' OR EXISTS (SELECT 1 FROM services s WHERE s.host_id = h.id AND s.state = 'enabled'))
         )
         SELECT host_id, site_id, site, {watched_day} AS watched_day, {down_day} AS down_day,
                {watched_month} AS watched_month, {down_month} AS down_month
