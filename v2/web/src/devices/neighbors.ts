@@ -71,10 +71,15 @@ export function bundleSpeed(b: Pick<Bundle, 'speed_bps' | 'full_speed_bps'>): st
   return b.speed_bps === 0 ? `0 of ${full}` : `${full.endsWith(` ${unit}`) ? n : now} of ${full}`
 }
 
-/** The form for something nobody watches yet, with what is known filled in.
- * Phones are left alone: there are many, and nobody waits for one. */
+/** Nobody watches it yet, and it could be. Phones are left alone: there are
+ * many, and nobody waits for one. */
+export const canAdd = (n: Neighbor): n is Neighbor & { address: string } => !n.in_sentinel && !n.gone && n.kind !== 'phone' && !!n.address
+
+export const hostKindOf = (n: Neighbor) => (['switch', 'router', 'access_point'].includes(n.kind) ? 'network' : 'device')
+
+/** The form for it, with what is known filled in. */
 export function addLink(n: Neighbor, folder: number, from: number): string | null {
-  if (n.in_sentinel || n.gone || n.kind === 'phone' || !n.address) return null
-  const what = ['switch', 'router', 'access_point'].includes(n.kind) ? 'network' : 'device'
+  if (!canAdd(n)) return null
+  const what = hostKindOf(n)
   return `/config/hosts/new?${new URLSearchParams({ what, folder: String(folder), address: n.address, name: n.name, back: `/hosts/${from}?tab=neighbors` })}`
 }

@@ -70,6 +70,10 @@ device.
 
 - **Not in Sentinel**: nobody watches it yet. **Add host** opens the form with
   its name and address filled in, and brings you back here once it is added.
+- To add several, tick them and choose **Add hosts** below the list. Sentinel asks
+  each one over SNMP what it is and fills in the type. Correct what is wrong,
+  choose one folder for all of them, and add them together. Any that cannot be
+  added stay in the window and say why.
 - A yellow **Last seen**: the port is down, so nobody can tell whether it is
   still there.
 - **Gone**: the port is up and it is not there any more. It is taken off the
