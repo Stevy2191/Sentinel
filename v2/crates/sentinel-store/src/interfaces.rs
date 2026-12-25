@@ -91,6 +91,8 @@ pub struct Interface {
     pub role_reason: String,
     /// A person chose the role.
     pub role_set: bool,
+    /// The speed it has when nothing is wrong.
+    pub usual_speed_bps: Option<i64>,
 }
 
 /// The ports of a host, those that are gone too, by number and then name.
@@ -98,7 +100,8 @@ pub async fn list(conn: &mut PgConnection, host: i64) -> Result<Vec<Interface>, 
     Ok(sqlx::query!(
         r#"SELECT id, key, name, long_name, description, mac::TEXT AS mac, if_index, if_type, speed_bps,
                   admin_status, oper_status, kind, duplex, vlan, tagged_vlans, bundle_id,
-                  extract(epoch FROM down_since)::BIGINT AS down_since, role, role_reason, role_set
+                  extract(epoch FROM down_since)::BIGINT AS down_since, role, role_reason, role_set,
+                  usual_speed_bps
            FROM interfaces WHERE host_id = $1 ORDER BY if_index NULLS LAST, key"#,
         host
     )
@@ -113,6 +116,7 @@ pub async fn list(conn: &mut PgConnection, host: i64) -> Result<Vec<Interface>, 
         role: r.role,
         role_reason: r.role_reason,
         role_set: r.role_set,
+        usual_speed_bps: r.usual_speed_bps,
         seen: Seen {
             key: r.key,
             name: r.name,
@@ -306,6 +310,63 @@ pub async fn set_role(conn: &mut PgConnection, id: i64, role: Option<&str>) -> R
     .execute(&mut *conn)
     .await?;
     Ok(())
+}
+
+/// Learns how fast the ports of a host usually are. More than that is the
+/// new normal at once, less only after a week.
+pub async fn learn_speeds(conn: &mut PgConnection, host: i64) -> Result<(), StoreError> {
+    sqlx::query!(
+        "UPDATE interfaces
+         SET usual_speed_bps = CASE WHEN usual_speed_bps IS NULL OR speed_bps > usual_speed_bps
+                                      OR slow_since < now() - INTERVAL '7 days'
+                                    THEN speed_bps ELSE usual_speed_bps END,
+             slow_since = CASE WHEN speed_bps < usual_speed_bps
+                                AND (slow_since IS NULL OR slow_since >= now() - INTERVAL '7 days')
+                               THEN coalesce(slow_since, now()) END
+         WHERE host_id = $1 AND kind = 'physical' AND oper_status = 'up' AND speed_bps > 0
+           AND (speed_bps IS DISTINCT FROM usual_speed_bps OR slow_since IS NOT NULL)",
+        host
+    )
+    .execute(&mut *conn)
+    .await?;
+    Ok(())
+}
+
+/// A person wants a check of a port, or does not.
+pub async fn set_watch(conn: &mut PgConnection, host: i64, id: i64, watch: bool) -> Result<bool, StoreError> {
+    let done = sqlx::query!(
+        "UPDATE interfaces SET watch = $3 WHERE id = $2 AND host_id = $1",
+        host,
+        id,
+        watch
+    )
+    .execute(&mut *conn)
+    .await?;
+    Ok(done.rows_affected() > 0)
+}
+
+/// Ports with one of these roles that have no check, unless a person did
+/// not want one. A port of a bundle is watched with the bundle.
+pub async fn unwatched(
+    conn: &mut PgConnection,
+    host: i64,
+    roles: &[String],
+) -> Result<Vec<(i64, String)>, StoreError> {
+    Ok(sqlx::query!(
+        "SELECT id, name FROM interfaces i
+         WHERE host_id = $1 AND role = ANY($2) AND if_index IS NOT NULL AND watch IS NOT false
+           AND admin_status <> 'down' AND bundle_id IS NULL
+           AND NOT EXISTS (SELECT 1 FROM services s WHERE s.host_id = $1 AND s.kind = 'snmp'
+                           AND s.params ->> 'part' = 'port' AND s.params ->> 'instance' = i.id::TEXT)
+         ORDER BY if_index",
+        host,
+        roles
+    )
+    .fetch_all(&mut *conn)
+    .await?
+    .into_iter()
+    .map(|r| (r.id, r.name))
+    .collect())
 }
 
 async fn number(conn: &mut PgConnection, id: i64, if_index: i64, at: i64) -> Result<(), StoreError> {

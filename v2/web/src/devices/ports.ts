@@ -20,6 +20,8 @@ export interface Port {
   tagged_vlans: string
   admin_status: string
   oper_status: string
+  /** The id of the bundle it is part of. */
+  bundle: number | null
   /** How much goes through now, by metric. */
   values: Record<string, number | undefined>
   read_at: number | null
@@ -80,12 +82,16 @@ const sum = (p: Pick<Port, 'values'>, metrics: string[]) => {
 export const errorsOf = (p: Pick<Port, 'values'>) => sum(p, ['port.in_errors', 'port.out_errors', 'port.in_discards', 'port.out_discards'])
 export const trafficOf = (p: Pick<Port, 'values'>) => sum(p, ['port.in', 'port.out'])
 
-/** With a connector, or bundles of those: not VLANs and tunnels. */
-export const isReal = (p: Pick<Port, 'kind'>) => p.kind !== 'virtual'
+/** Those with a connector, and bundles of those: not VLANs and tunnels, nor
+ * the empty bundles that some switches list for people to use one day. */
+export function realPorts<P extends Pick<Port, 'id' | 'kind' | 'bundle' | 'oper_status'>>(ports: readonly P[]): P[] {
+  const used = new Set(ports.map((p) => p.bundle))
+  return ports.filter((p) => p.kind === 'physical' || (p.kind === 'bundle' && (used.has(p.id) || p.oper_status === 'up')))
+}
 
 /** The busiest of the ports, those that carry anything. */
 export const busiest = (ports: Port[], most: number) =>
-  ports
-    .filter((p) => !p.gone && isReal(p) && (trafficOf(p) ?? 0) > 0)
+  realPorts(ports)
+    .filter((p) => !p.gone && (trafficOf(p) ?? 0) > 0)
     .sort((a, b) => (trafficOf(b) ?? 0) - (trafficOf(a) ?? 0))
     .slice(0, most)

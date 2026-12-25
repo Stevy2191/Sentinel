@@ -128,6 +128,8 @@ pub(super) struct RuleDoc {
     pub check_name: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub check_types: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub port_roles: Vec<String>,
     pub settings: Map<String, Value>,
     pub enabled: bool,
     pub expires_at: Option<String>,
@@ -313,6 +315,7 @@ impl Captured {
                 host_name: r.host_name,
                 check_name: r.check_name,
                 check_types: r.check_types,
+                port_roles: r.port_roles,
                 settings: names::settings_to_names(&object(r.settings), &known),
                 enabled: r.enabled,
                 expires_at: r.expires_at,

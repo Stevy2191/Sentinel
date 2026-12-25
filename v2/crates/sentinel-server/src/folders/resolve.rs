@@ -44,7 +44,21 @@ pub enum ValueKind {
         /// Largest level accepted.
         max: i32,
     },
+    /// What ports can be for: a list of [`PORT_ROLES`].
+    PortRoles,
 }
+
+/// What a port can be for. Keep in step with the CHECK of `interfaces.role`.
+pub const PORT_ROLES: [&str; 8] = [
+    "uplink",
+    "network_link",
+    "wan",
+    "server",
+    "access_point",
+    "phone",
+    "access",
+    "unused",
+];
 
 const fn levels(key: &'static str, min: i32, max: i32) -> InheritedDef {
     InheritedDef {
@@ -123,6 +137,33 @@ pub static INHERITED: &[InheritedDef] = &[
     levels("levels.humidity", 0, 100),
     levels("levels.fan_speed", 0, 100_000),
     levels("levels.power", 0, 1_000_000),
+    InheritedDef {
+        key: "levels.port_used",
+        kind: ValueKind::Levels { min: 0, max: 100 },
+        default: || json!({"high": {"warning": 80.0}, "for_minutes": 10}),
+    },
+    InheritedDef {
+        key: "levels.port_errors",
+        kind: ValueKind::Levels {
+            min: 0,
+            max: 1_000_000,
+        },
+        default: || json!({"high": {"warning": 1.0}, "for_minutes": 5}),
+    },
+    InheritedDef {
+        key: "levels.port_discards",
+        kind: ValueKind::Levels {
+            min: 0,
+            max: 1_000_000,
+        },
+        // A full port drops some: that it is full says more.
+        default: || json!({"for_minutes": 0}),
+    },
+    InheritedDef {
+        key: "ports.watch",
+        kind: ValueKind::PortRoles,
+        default: || json!(["uplink", "network_link", "wan"]),
+    },
 ];
 
 impl InheritedDef {
@@ -162,6 +203,9 @@ impl InheritedDef {
                     )),
                 }
             }
+            (ValueKind::PortRoles, v) => port_roles(v)
+                .map(|r| json!(r))
+                .ok_or_else(|| format!("must be a list of what ports are for: {}", PORT_ROLES.join(", "))),
             (ValueKind::Levels { min, max }, v) => {
                 let limits: Limits = serde_json::from_value(v.clone())
                     .ok()
@@ -179,6 +223,16 @@ impl InheritedDef {
             }
         }
     }
+}
+
+/// The roles in a list, each once and in the order of [`PORT_ROLES`]; `None`
+/// when it has anything else.
+pub fn port_roles(v: &Value) -> Option<Vec<&'static str>> {
+    let given: Vec<&str> = v.as_array()?.iter().map(Value::as_str).collect::<Option<_>>()?;
+    if given.iter().any(|g| !PORT_ROLES.contains(g)) {
+        return None;
+    }
+    Some(PORT_ROLES.into_iter().filter(|r| given.contains(r)).collect())
 }
 
 const WEB_LINK_RULE: &str =

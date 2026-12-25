@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT s.id, s.host_id, s.name, s.kind, s.params, s.secrets, h.check_target,\n                  h.address AS \"address: IpNet\", h.dns_name\n           FROM services s JOIN hosts h ON h.id = s.host_id\n           WHERE s.state = 'enabled' AND h.state = 'enabled'\n           ORDER BY s.id",
+  "query": "SELECT s.id, s.host_id, s.name, s.kind, s.params, s.secrets, h.check_target,\n                  h.address AS \"address: IpNet\", h.dns_name, i.role AS \"port_role?\"\n           FROM services s JOIN hosts h ON h.id = s.host_id\n           LEFT JOIN interfaces i ON s.kind = 'snmp' AND s.params ->> 'part' = 'port'\n                AND i.host_id = s.host_id AND i.id::TEXT = s.params ->> 'instance'\n           WHERE s.state = 'enabled' AND h.state = 'enabled'\n           ORDER BY s.id",
   "describe": {
     "columns": [
       {
@@ -101,6 +101,17 @@
             "name": "dns_name"
           }
         }
+      },
+      {
+        "ordinal": 9,
+        "name": "port_role?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "interfaces",
+            "name": "role"
+          }
+        }
       }
     ],
     "parameters": {
@@ -115,8 +126,9 @@
       false,
       false,
       true,
-      true
+      true,
+      false
     ]
   },
-  "hash": "1ffc6fd6cc4265f7063024bc1ecdbcd82cb6e367755b794479140776410a1278"
+  "hash": "7cf4c9f18e6155353c2d9d690fefba9586363aacf76e0198432e19ce35026b79"
 }

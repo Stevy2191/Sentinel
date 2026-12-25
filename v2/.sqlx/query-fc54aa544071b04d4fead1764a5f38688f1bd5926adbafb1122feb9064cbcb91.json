@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE interfaces SET watch = $3 WHERE id = $2 AND host_id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8",
+        "Bool"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "fc54aa544071b04d4fead1764a5f38688f1bd5926adbafb1122feb9064cbcb91"
+}

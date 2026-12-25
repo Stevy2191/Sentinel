@@ -47,7 +47,6 @@ off", "Expired"), what each rule gave it, and where every value came from.
 | **Label** | Hosts with the label, or with that label value |
 | **Host group** | Hosts in the [host group](host-groups.md) (offered once there is one) |
 | **Host name** (under Advanced) | Hosts whose name matches a pattern (a regular expression, any case), such as `^core-sw-` |
-
 | **Check name** (under Advanced) | Only these checks of the hosts, such as `^Storage /var` |
 | **Type of check** (under Advanced) | Only checks of these types, such as Website |
 
@@ -75,6 +74,30 @@ devices, so there is nothing to do until one is too loud or too quiet.
 To change one check only, open the service and choose **Edit**. Its page shows
 the levels it is judged by and where they come from.
 
+## Ports of network devices
+
+Sentinel finds out what each port is for from what is connected to it. Uplinks,
+links to other switches and routers, and ports to the internet get a check by
+themselves within five minutes, so there is nothing to set up. The check is
+called **Interface** and the name of the port, and it is a problem when the port:
+
+| What | Severity |
+| --- | --- |
+| Is down | Critical |
+| Went up or down 3 times or more in 10 minutes | Warning |
+| Runs slower than usual, or at half duplex | Warning |
+| Is a bundle of ports and not all of them are up | Warning |
+| Is 80 % full or more for 10 minutes | Warning |
+| Has 1 error a second or more for 5 minutes | Warning |
+
+A port that someone shut down on the device is fine.
+
+- **Ports that are watched** says for which ports checks are added. Add *Server*
+  there to hear about those too.
+- **Ports: traffic, errors and discards** changes the levels. Under **Only ports
+  for** a rule can be about uplinks only.
+- To stop watching a port, delete its service. It does not come back by itself.
+
 ## Turning rules off and expiring them
 
 Both are under **Advanced** when you edit a rule.
@@ -90,13 +113,15 @@ Both are under **Advanced** when you edit a rule.
 | --- | --- |
 | Intervals and attempts | Check every, check again after, tries before it is a problem |
 | Processor, memory, storage and sensors | From when on a value of a device is a problem |
+| Ports: traffic, errors and discards | From when on a port is too full or has too many errors |
+| Ports that are watched | Which ports get a check by themselves |
 | Agent reporting | Agent reports every |
 | Time zone | Time zone |
 | Device web page | The link to a device's own web page (see [Folders and sites](folders-and-sites.md#device-web-page)) |
 | Runbook | The article problems link to (see [Your own articles](your-own-articles.md)) |
 | SNMP | [Credentials](credentials.md) to try, and the port |
 
-Levels for ports and for UPSes arrive with the checks they belong to.
+Levels for UPSes arrive with the checks they belong to.
 
 ## Who can change rules
 

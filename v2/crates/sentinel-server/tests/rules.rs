@@ -616,7 +616,11 @@ async fn one_check_can_have_other_levels() -> Result<()> {
     // The scheduler takes the same.
     let mut conn = state.store.pool().acquire().await?;
     let eval = sentinel_server::rules::Evaluator::load(&mut conn).await?;
-    let check = |name| sentinel_server::rules::Check { name, kind: "snmp" };
+    let check = |name| sentinel_server::rules::Check {
+        name,
+        kind: "snmp",
+        port_role: None,
+    };
     let warning = |name| {
         let limits = eval.levels(core, check(name), "storage_pct");
         limits.and_then(|l| l.high).and_then(|h| h.warning)

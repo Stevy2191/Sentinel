@@ -38,9 +38,10 @@ Settings for many hosts at once. Code: `crates/sentinel-server/src/rules.rs`
   settings belong together, such as credentials later).
 - **Rules for some checks** (migration 0071): in a set with `checks: true` a rule
   can have `check_name` (a pattern, as `host_name`) and `check_types` (kinds of
-  services; empty = all). Such a rule gives the host itself nothing: `miss_check`
+  services; empty = all), and `port_roles` (migration 0073; only checks of ports that
+  are for one of these). Such a rule gives the host itself nothing: `miss_check`
   without a check says "Only for some checks". Ask with
-  `value_of(host, Some(Check { name, kind }), key)`; the scheduler and the judge
+  `value_of(host, Some(Check { name, kind, port_role }), key)`; the scheduler and the judge
   do. Checks read over SNMP are asked together, so their timing is that of
   "SNMP answers" (`devices::ASKED`).
 - `Evaluator::load(conn)` reads rules, every host's facts

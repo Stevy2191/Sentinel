@@ -65,6 +65,10 @@ pub struct RuleRequest {
     /// checks.
     #[serde(default)]
     pub check_types: Vec<String>,
+    /// Only checks of ports that are for one of these, such as `uplink`. Only
+    /// in rule sets about checks.
+    #[serde(default)]
+    pub port_roles: Vec<String>,
     /// Setting key to value; keys from the rule set (at least one).
     #[schema(value_type = Object)]
     pub settings: Map<String, Value>,
@@ -90,6 +94,7 @@ impl From<RuleRequest> for RuleInput {
             host_name: r.host_name,
             check_name: r.check_name,
             check_types: r.check_types,
+            port_roles: r.port_roles,
             settings: r.settings,
             enabled: r.enabled,
             expires_at: r.expires_at,

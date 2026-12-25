@@ -313,7 +313,11 @@ fn timed_as<'a>(service: &'a str, kind: &'a str) -> Check<'a> {
     if kind == devices::ASKED.kind {
         devices::ASKED
     } else {
-        Check { name: service, kind }
+        Check {
+            name: service,
+            kind,
+            port_role: None,
+        }
     }
 }
 

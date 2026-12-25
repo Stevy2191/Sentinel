@@ -17,6 +17,7 @@ const rule: Rule = {
   host_name: '^sw-',
   check_name: '^shop',
   check_types: ['http', 'tls'],
+  port_roles: ['uplink'],
   settings: { 'check.interval_seconds': 300 },
   enabled: true,
   expires_at: null,
@@ -47,6 +48,7 @@ it('puts alternatives of the same thing together', () => {
     { thing: 'Host group', any: ['Payroll'] },
     { thing: 'Host name', any: ['^sw-'] },
     { thing: 'Type of check', any: ['Website', 'Certificate'] },
+    { thing: 'Port', any: ['Uplink'] },
     { thing: 'Check', any: ['^shop'] },
   ])
 })

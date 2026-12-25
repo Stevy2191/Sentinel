@@ -368,6 +368,8 @@ pub struct Quick {
     pub oper_status: String,
     /// Bits per second.
     pub speed_bps: Option<i64>,
+    /// `sysUpTime` when it went up or down last.
+    pub last_change: Option<u32>,
     /// All its counters.
     pub counts: Counts,
 }
@@ -391,6 +393,7 @@ pub async fn quick(device: &mut Device, numbers: &[(u32, bool)]) -> Result<BTree
             // Both widths of the traffic, for `choose`.
             of(false, 10, n),
             of(false, 16, n),
+            of(false, 9, n),
         ];
         ask.extend(COLUMNS.iter().map(|(wide, x, narrow)| match wide {
             Some(c) => of(true, *c, n),
@@ -420,6 +423,7 @@ pub async fn quick(device: &mut Device, numbers: &[(u32, bool)]) -> Result<BTree
             admin_status: admin(int(&ask[1])).to_owned(),
             oper_status: oper(int(&ask[2])).to_owned(),
             speed_bps: speed(int(&ask[3]), int(&ask[4])),
+            last_change: int(&ask[7]).and_then(|v| u32::try_from(v).ok()),
             counts,
         };
         out.insert(n, q);
