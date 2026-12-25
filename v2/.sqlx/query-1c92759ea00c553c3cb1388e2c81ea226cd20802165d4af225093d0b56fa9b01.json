@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT m.group_id, m.used_for, m.circuit_id, m.interface_id, m.host_id,\n                  coalesce(c.name, CASE WHEN i.id IS NULL THEN h.name ELSE h.name || ' ' || i.name END, '') AS \"name!\",\n                  i.id AS \"port_id?\", h.id AS \"device_id?\", h.folder_id AS \"device_folder?\",\n                  coalesce(h.state = 'enabled', false) AS \"device_enabled!\",\n                  hs.state AS \"device_state?\",\n                  a.state AS \"answers?\",\n                  extract(epoch FROM greatest(a.last_check, CASE WHEN m.host_id IS NOT NULL THEN own.last_check END))\n                      ::BIGINT AS asked_at,\n                  i.admin_status AS \"admin_status?\", i.oper_status AS \"oper_status?\",\n                  coalesce(i.gone_at IS NOT NULL, false) AS \"gone!\"\n           FROM redundancy_members m\n           LEFT JOIN circuits c ON c.id = m.circuit_id\n           LEFT JOIN interfaces i ON i.id = coalesce(m.interface_id, c.interface_id)\n           LEFT JOIN hosts h ON h.id = coalesce(m.host_id, i.host_id)\n           LEFT JOIN check_status own ON own.host_id = h.id AND own.service = ''\n           LEFT JOIN check_status hs ON hs.host_id = h.id AND hs.service = '' AND hs.state_type = 'hard'\n           LEFT JOIN LATERAL (\n               SELECT cs.state, cs.last_check FROM services s\n               JOIN check_status cs ON cs.host_id = s.host_id AND cs.service = s.name\n               WHERE s.host_id = h.id AND s.kind = 'snmp' AND s.params ->> 'part' = 'answers'\n                 AND s.state = 'enabled' LIMIT 1) a ON true\n           WHERE m.group_id = ANY($1)\n           ORDER BY m.group_id, m.place, m.id",
+  "query": "SELECT m.group_id, m.used_for, m.circuit_id, m.interface_id, m.host_id,\n                  coalesce(c.name, CASE WHEN i.id IS NULL THEN h.name ELSE h.name || ' ' || i.name END, '') AS \"name!\",\n                  i.id AS \"port_id?\", h.id AS \"device_id?\", h.folder_id AS \"device_folder?\",\n                  coalesce(h.state = 'enabled', false) AS \"device_enabled!\",\n                  hs.state AS \"device_state?\",\n                  a.state AS \"answers?\",\n                  extract(epoch FROM greatest(a.last_check, CASE WHEN m.host_id IS NOT NULL THEN own.last_check END))\n                      ::BIGINT AS asked_at,\n                  i.admin_status AS \"admin_status?\", i.oper_status AS \"oper_status?\",\n                  coalesce(i.gone_at IS NOT NULL, false) AS \"gone!\",\n                  coalesce(i.default_route, false) AS \"way_out!\"\n           FROM redundancy_members m\n           LEFT JOIN circuits c ON c.id = m.circuit_id\n           LEFT JOIN interfaces i ON i.id = coalesce(m.interface_id, c.interface_id)\n           LEFT JOIN hosts h ON h.id = coalesce(m.host_id, i.host_id)\n           LEFT JOIN check_status own ON own.host_id = h.id AND own.service = ''\n           LEFT JOIN check_status hs ON hs.host_id = h.id AND hs.service = '' AND hs.state_type = 'hard'\n           LEFT JOIN LATERAL (\n               SELECT cs.state, cs.last_check FROM services s\n               JOIN check_status cs ON cs.host_id = s.host_id AND cs.service = s.name\n               WHERE s.host_id = h.id AND s.kind = 'snmp' AND s.params ->> 'part' = 'answers'\n                 AND s.state = 'enabled' LIMIT 1) a ON true\n           WHERE m.group_id = ANY($1)\n           ORDER BY m.group_id, m.place, m.id",
   "describe": {
     "columns": [
       {
@@ -158,6 +158,12 @@
         "name": "gone!",
         "type_info": "Bool",
         "origin": "Expression"
+      },
+      {
+        "ordinal": 16,
+        "name": "way_out!",
+        "type_info": "Bool",
+        "origin": "Expression"
       }
     ],
     "parameters": {
@@ -181,8 +187,9 @@
       null,
       false,
       false,
+      null,
       null
     ]
   },
-  "hash": "dde96cc86ca401f47353731cee645a3feea8a26e8af5f798b9aa5346f1d2c99d"
+  "hash": "1c92759ea00c553c3cb1388e2c81ea226cd20802165d4af225093d0b56fa9b01"
 }

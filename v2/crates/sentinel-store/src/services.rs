@@ -526,3 +526,22 @@ pub async fn kind(conn: &mut PgConnection, host: i64, name: &str) -> Result<Opti
     );
     Ok(kind.fetch_optional(&mut *conn).await?)
 }
+
+/// Writes down what a check of a device usually sees, unless it knows.
+pub async fn set_usual(
+    conn: &mut PgConnection,
+    host: i64,
+    name: &str,
+    usual: &str,
+) -> Result<(), StoreError> {
+    sqlx::query!(
+        "UPDATE services SET params = params || jsonb_build_object('usual', $3::TEXT)
+         WHERE host_id = $1 AND name = $2 AND kind = 'snmp' AND NOT params ? 'usual'",
+        host,
+        name,
+        usual
+    )
+    .execute(&mut *conn)
+    .await?;
+    Ok(())
+}

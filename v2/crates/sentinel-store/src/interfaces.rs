@@ -298,6 +298,20 @@ pub async fn place(conn: &mut PgConnection, ports: &[Place]) -> Result<(), Store
     Ok(())
 }
 
+/// Writes down the ports that the default route goes out of. Nothing is
+/// written while they stay the same.
+pub async fn set_default_route(conn: &mut PgConnection, host: i64, ports: &[i64]) -> Result<(), StoreError> {
+    sqlx::query!(
+        "UPDATE interfaces SET default_route = id = ANY($2)
+         WHERE host_id = $1 AND default_route <> (id = ANY($2))",
+        host,
+        ports
+    )
+    .execute(&mut *conn)
+    .await?;
+    Ok(())
+}
+
 /// A person says what a port is for, or (`None`) leaves it to Sentinel
 /// again, which finds out at the next look at all ports.
 pub async fn set_role(conn: &mut PgConnection, id: i64, role: Option<&str>) -> Result<(), StoreError> {

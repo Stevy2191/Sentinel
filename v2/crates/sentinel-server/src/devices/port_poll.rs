@@ -304,8 +304,14 @@ impl Ports {
         let mut said = neighbors::read(device, &known).await?;
         let bundles = roles::bundles(device, &known).await?;
         let ways = roles::ways(device).await?;
+        let out: Vec<i64> = ways
+            .out
+            .iter()
+            .filter_map(|n| known.get(n).map(|p| p.id))
+            .collect();
 
         let mut tx = store.pool().begin().await.map_err(StoreError::from)?;
+        interfaces::set_default_route(&mut tx, host, &out).await?;
         heard::itself(&mut tx, host, hello.name.as_deref(), said.chassis.as_deref()).await?;
         if !said.heard.is_empty() {
             let [chassis, macs, addresses, names] = neighbors::clues(&said.heard);
