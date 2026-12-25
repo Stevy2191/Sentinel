@@ -201,6 +201,10 @@ async fn main() -> anyhow::Result<()> {
     let watched = store.clone();
     let live = sentinel_server::live::Live::default();
     live.listen(&store);
+    // Ten-second numbers for maps that somebody looks at.
+    let fast = checks
+        .is_some()
+        .then(|| sentinel_server::maps::fast::Fast::new(store.clone(), settings.clone(), snmp.clone()));
     let state = AppState {
         accounts,
         store,
@@ -219,11 +223,13 @@ async fn main() -> anyhow::Result<()> {
         .with_context(|| format!("binding {}", config.listen))?;
     tracing::info!(addr = %config.listen, version = sentinel_core::VERSION, "sentinel server listening");
 
+    let mut app = app(state).layer(axum::Extension(desk));
+    if let Some(fast) = fast {
+        app = app.layer(axum::Extension(fast));
+    }
     axum::serve(
         listener,
-        app(state)
-            .layer(axum::Extension(desk))
-            .into_make_service_with_connect_info::<std::net::SocketAddr>(),
+        app.into_make_service_with_connect_info::<std::net::SocketAddr>(),
     )
     .with_graceful_shutdown(async move {
         tokio::select! {

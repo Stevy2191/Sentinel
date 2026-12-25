@@ -352,7 +352,8 @@ async fn links_carry_their_traffic_and_state() -> Result<()> {
     let mut c = Client::new(&db, "noc", 1).await?;
     let m = campus(&mut c).await?;
     let h = m.hosts.clone();
-    let path = format!("/api/v2/maps/{}", m.main);
+    // Where nothing reads them faster, somebody watching gets the same.
+    let path = format!("/api/v2/maps/{}?watching=true", m.main);
     let pool = c.state.store.pool().clone();
     // The core sends 400 Mbit/s to sw-01 and gets 100 back.
     sqlx::query(

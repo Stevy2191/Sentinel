@@ -431,6 +431,40 @@ pub async fn quick(device: &mut Device, numbers: &[(u32, bool)]) -> Result<BTree
     Ok(out)
 }
 
+/// What goes through a port, and nothing else.
+#[derive(Debug, Clone)]
+pub struct Through {
+    /// When.
+    pub at: Instant,
+    /// What it is called: `ifName` and `ifDescr`, those there are.
+    pub names: Vec<String>,
+    /// Traffic and errors.
+    pub counts: Counts,
+}
+
+/// Reads traffic and errors of some ports, with as few questions as possible.
+pub async fn traffic(device: &mut Device, numbers: &[u32]) -> Result<BTreeMap<u32, Through>, SnmpError> {
+    let ifx = |column: u32, n: u32| Oid::from_slice(&IFX_ENTRY).child(column).child(n);
+    let plain = |column: u32, n: u32| Oid::from_slice(&IF_ENTRY).child(column).child(n);
+    let mut out = BTreeMap::new();
+    for &n in numbers {
+        let mut ask = vec![ifx(1, n), plain(2, n)];
+        for (wide, _, narrow) in &COLUMNS[..4] {
+            ask.extend(wide.map(|c| ifx(c, n)));
+            ask.push(plain(*narrow, n));
+        }
+        let at = Instant::now();
+        let got = device.get(&ask).await?;
+        let mut counts: Counts = [None; COLUMNS.len()];
+        for (count, (wide, _, narrow)) in counts.iter_mut().zip(COLUMNS).take(4) {
+            *count = choose(wide.and_then(|c| got.get(&ifx(c, n))), got.get(&plain(narrow, n)));
+        }
+        let names = ask[..2].iter().filter_map(|o| got.get(o)?.text()).collect();
+        out.insert(n, Through { at, names, counts });
+    }
+    Ok(out)
+}
+
 /// Traffic, errors and discards of all ports, column by column, with the
 /// moment each reading began.
 pub async fn counters(device: &mut Device) -> Result<(Instant, BTreeMap<u32, Counts>), SnmpError> {

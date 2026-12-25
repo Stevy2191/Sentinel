@@ -31,6 +31,10 @@ connected to a site that is not on the map leads to one box, **Other sites**.
 
 **Links: errors** colors the lines by errors per second instead.
 
+While the map is open, also in TV mode, its links are read every ten seconds,
+at most 64 ports per device. Each number is the average of the last 30 seconds.
+Otherwise they are read once a minute.
+
 ## Get around
 
 - Drag to move. Zoom with **+** and **−**, by pinching, or with the mouse wheel
