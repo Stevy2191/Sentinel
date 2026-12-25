@@ -24,7 +24,7 @@ pub fn host_routes() -> Router<AppState> {
 }
 
 /// An address of a station.
-#[derive(Debug, PartialEq, Eq, Serialize, ToSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
 pub struct StationAddress {
     /// The address, from the ARP table of a router.
     pub address: String,
@@ -76,7 +76,7 @@ pub struct Connected {
 }
 
 /// What each of these ports leads to.
-async fn ports(
+pub(super) async fn ports(
     conn: &mut PgConnection,
     ids: &[i64],
     at: i64,

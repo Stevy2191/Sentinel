@@ -21,6 +21,7 @@ pub mod device_profiles;
 pub mod devices;
 pub mod downtimes;
 pub mod error;
+pub mod find;
 pub mod folders;
 pub mod front_panels;
 pub mod graphs;
@@ -331,6 +332,9 @@ pub struct AppState {
         ports::set_role,
         ports::neighbors,
         connected::connected,
+        find::search,
+        find::list,
+        find::details,
         ports::values,
         webhooks::list,
         webhooks::read,
@@ -676,6 +680,14 @@ pub struct AppState {
         ports::PortRef,
         ports::NeighborView,
         connected::Connected,
+        find::FoundDevices,
+        find::FoundDevice,
+        find::FoundPlace,
+        find::FindList,
+        find::FoundLine,
+        find::FoundDetails,
+        find::WasThere,
+        find::WayStep,
         connected::Station,
         connected::StationAddress,
         ports::Bundle,
@@ -947,6 +959,7 @@ pub fn routes() -> Router<AppState> {
         .nest("/mibs", mibs::routes())
         .nest("/device-profiles", device_profiles::routes())
         .nest("/front-panels", front_panels::routes())
+        .nest("/find", find::routes())
         .nest("/graphs", graphs::routes())
         .nest("/maps", maps::routes())
         .nest("/custom-fields", custom_fields::routes())

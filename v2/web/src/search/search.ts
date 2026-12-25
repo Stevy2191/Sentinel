@@ -3,7 +3,7 @@ import { mayOpen } from '../auth/session'
 import { PAGES } from '../app/pages'
 import { folderPath, type Folder } from '../inventory/queries'
 
-export type HitGroup = 'Hosts' | 'Services' | 'Folders' | 'Pages' | 'Help'
+export type HitGroup = 'Hosts' | 'Services' | 'Folders' | 'On the network' | 'Pages' | 'Help'
 
 export interface Hit {
   group: HitGroup
@@ -19,6 +19,7 @@ const ALSO: Record<string, string> = {
   '/': 'home dashboard start',
   '/hosts': 'devices servers switches',
   '/services': 'checks monitors',
+  '/tools/find': 'where is mac address port plugged serial number maker',
   '/config/hosts/new': 'new device create server switch website domain certificate port dns backup job monitor',
   '/config/folders': 'locations',
   '/config/rules': 'limits intervals',

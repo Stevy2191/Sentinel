@@ -1,0 +1,43 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH asks AS MATERIALIZED (\n               SELECT * FROM unnest($1::INTEGER[], $2::TEXT[], $3::TEXT[], $4::INTEGER[]) AS a (n, kind, pattern, rank)\n           ), seen_by AS MATERIALIZED (\n               SELECT id FROM hosts WHERE $6::BIGINT[] IS NULL OR folder_id = ANY($6)\n           ), addressed AS MATERIALIZED (\n               SELECT s.mac, s.address, max(coalesce(s.until, 'infinity')) AS last\n               FROM arp_stays s JOIN seen_by b ON b.id = s.host_id GROUP BY s.mac, s.address\n           ), here AS MATERIALIZED (\n               SELECT mac, max(last) AS last FROM (\n                   SELECT s.mac, max(coalesce(s.until, 'infinity')) AS last\n                   FROM mac_stays s JOIN seen_by b ON b.id = s.host_id GROUP BY s.mac\n                   UNION ALL SELECT mac, last FROM addressed\n               ) AS a GROUP BY mac\n           ), called AS (\n               SELECT a.mac, lower(w.name) AS name FROM addressed a JOIN station_names n ON n.address = a.address\n               CROSS JOIN LATERAL (VALUES (n.dns), (n.netbios)) AS w (name)\n               WHERE w.name IS NOT NULL\n               UNION SELECT a.mac, lower(n.name) FROM addressed a JOIN neighbors n ON n.address = a.address\n               WHERE n.gone_at IS NULL AND n.name <> ''\n               UNION SELECT h.mac, lower(n.name) FROM here h JOIN neighbors n ON n.key = h.mac::TEXT\n               WHERE n.gone_at IS NULL AND n.name <> ''\n           ), found AS (\n               SELECT a.n, h.mac, a.rank FROM here h\n               JOIN asks a ON a.kind = 'mac' AND replace(h.mac::TEXT, ':', '') LIKE a.pattern\n               UNION ALL\n               -- Who has the address now goes before who had it.\n               SELECT a.n, s.mac, a.rank + CASE WHEN s.last = 'infinity' THEN 0 ELSE 5 END FROM addressed s\n               JOIN asks a ON a.kind = 'address' AND host(s.address) LIKE a.pattern\n               UNION ALL\n               SELECT a.n, c.mac, a.rank FROM called c JOIN asks a ON a.kind = 'name' AND c.name LIKE a.pattern\n               UNION ALL\n               SELECT 0, h.mac, 9 FROM here h WHERE trunc(h.mac) = ANY($5::TEXT[]::MACADDR[])\n           ), best AS (\n               SELECT f.n, f.mac, min(f.rank) AS rank, max(h.last) AS last\n               FROM found f JOIN here h ON h.mac = f.mac GROUP BY f.n, f.mac\n           ), sorted AS (\n               SELECT n, mac, row_number() OVER (PARTITION BY n ORDER BY rank, last DESC, mac) AS place,\n                      count(*) OVER (PARTITION BY n) AS total\n               FROM best\n           )\n           SELECT n AS \"n!\", mac::TEXT AS \"mac!\", total AS \"total!\" FROM sorted WHERE place <= $7 ORDER BY n, place",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "n!",
+        "type_info": "Int4",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "mac!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "total!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int4Array",
+        "TextArray",
+        "TextArray",
+        "Int4Array",
+        "TextArray",
+        "Int8Array",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "24ebbfa9d435a9d51f4836c812092c539ad0fce7ebf0856ebf0b1244aff4775d"
+}
