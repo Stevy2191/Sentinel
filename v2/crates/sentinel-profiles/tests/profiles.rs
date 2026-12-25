@@ -150,6 +150,10 @@ fn mistakes_are_named() {
             with("checks: { a: { name: A, built_in: ports }, b: { name: a, built_in: sensors } }"),
             "another check is called",
         ),
+        (
+            with("checks: { a: { name: A, metric: a, snmp: { value: 1.3.6, worst: true } } }"),
+            "worst is for the states",
+        ),
         (with("name: Y"), "name"),
         (format!("about: {}", "x".repeat(70_000)), "larger than 64 KB"),
     ] {
@@ -241,6 +245,8 @@ fn unifi_is_told_by_its_description() {
             "unifi-switch",
         ),
         ("1.3.6.1.4.1.4413", "Example 24, 3.4.1", "broadcom-switch"),
+        ("1.3.6.1.4.1.12356.101.1.2005", "", "fortigate"),
+        ("1.3.6.1.4.1.12356.106.1.4486", "", "fortiswitch"),
     ] {
         assert_eq!(
             lib.pick(Some(&oid(object)), text, &[])

@@ -351,6 +351,37 @@ fn filled(
     Some(s)
 }
 
+/// How many rows are named when they are not fine.
+const NAMED: usize = 5;
+
+/// All rows as one: the worst state, and which rows are not fine.
+fn worst(mut to: Sample, all: impl Iterator<Item = Sample>) -> Option<Sample> {
+    let how_bad = |s: State| match s {
+        State::Ok | State::Skip => 0,
+        State::Unknown => 1,
+        State::Warning => 2,
+        State::Critical => 3,
+    };
+    let mut rows: Vec<(String, State, String)> = all
+        .filter_map(|s| s.word.map(|(state, word)| (s.instance, state, word)))
+        .collect();
+    let (_, state, word) = rows.iter().max_by_key(|r| how_bad(r.1))?.clone();
+    rows.retain(|r| how_bad(r.1) > 0);
+    // The worst first; the others stay in the order of the device.
+    rows.sort_by_key(|r| std::cmp::Reverse(how_bad(r.1)));
+    let mut said: Vec<String> = rows
+        .iter()
+        .take(NAMED)
+        .map(|(name, _, word)| format!("{name}: {word}"))
+        .collect();
+    if rows.len() > NAMED {
+        said.push(format!("and {} more", rows.len() - NAMED));
+    }
+    let said = if said.is_empty() { word } else { said.join(", ") };
+    to.word = Some((state, said));
+    Some(to)
+}
+
 impl Health {
     /// Reads everything the profile says. When the device goes quiet in the
     /// middle, what was read until then comes with the error.
@@ -444,11 +475,20 @@ impl Health {
                 if counts.is_empty() {
                     break;
                 }
-                let is = column(device, &only.oid).await?;
-                counts.retain(|n| {
-                    let text = is.get(n).map(as_text).unwrap_or_default();
+                let fits = |v: Option<&Value>| {
+                    let text = v.map(as_text).unwrap_or_default();
                     (only.is.is_empty() || only.is.contains(&text)) && !only.is_not.contains(&text)
-                });
+                };
+                if only.oid.is_single() {
+                    let one = oid(&only.oid);
+                    let is = none_if_refused(device.get(std::slice::from_ref(&one)).await)?;
+                    if !fits(is.get(&one)) {
+                        counts.clear();
+                    }
+                    continue;
+                }
+                let is = column(device, &only.oid).await?;
+                counts.retain(|n| fits(is.get(n)));
             }
             let labels = match &r.label {
                 Some(l) if !counts.is_empty() => column(device, l).await?,
@@ -483,6 +523,10 @@ impl Health {
             let name = if r.average { "" } else { name };
             filled(sample(id, c, name), r, values.get(n)?, of.get(n), free.get(n))
         });
+        if r.worst {
+            out.extend(worst(sample(id, c, ""), all));
+            return Ok(());
+        }
         if !r.average {
             out.extend(all);
             return Ok(());
@@ -646,10 +690,8 @@ mod tests {
         assert_eq!(number(&Value::Bytes(b"n/a".to_vec())), None);
     }
 
-    #[test]
-    fn words_have_a_meaning() {
-        let r = read("      states: { 1: ok, 3: critical, 5: skip }\n      words: { 3: failed }\n");
-        let check = Check {
+    fn check() -> Check {
+        Check {
             name: "Fan {label}".to_owned(),
             metric: "fan".to_owned(),
             unit: String::new(),
@@ -657,12 +699,44 @@ mod tests {
             built_in: None,
             snmp: None,
             thresholds: None,
-        };
+        }
+    }
+
+    #[test]
+    fn words_have_a_meaning() {
+        let r = read("      states: { 1: ok, 3: critical, 5: skip }\n      words: { 3: failed }\n");
+        let check = check();
         let of = |n: i64| filled(sample("fan", &check, "1"), &r, &Value::Int(n), None, None).map(|s| s.word);
         assert_eq!(of(1), Some(Some((State::Ok, "OK".to_owned()))));
         assert_eq!(of(3), Some(Some((State::Critical, "failed".to_owned()))));
         assert_eq!(of(4), Some(Some((State::Unknown, "state 4".to_owned()))));
         assert_eq!(of(5), None, "nothing there");
+    }
+
+    #[test]
+    fn the_worst_speaks_for_all() {
+        let of = |rows: &[(&str, State)]| {
+            let rows: Vec<Sample> = rows
+                .iter()
+                .map(|(name, state)| {
+                    let mut s = sample("c", &check(), name);
+                    s.word = Some((*state, format!("{state:?}")));
+                    s
+                })
+                .collect();
+            worst(sample("c", &check(), ""), rows.into_iter()).and_then(|s| s.word)
+        };
+        assert_eq!(of(&[]), None);
+        assert_eq!(
+            of(&[("a", State::Ok), ("b", State::Ok)]),
+            Some((State::Ok, "Ok".to_owned()))
+        );
+        assert_eq!(
+            of(&[("a", State::Ok), ("b", State::Unknown), ("c", State::Critical)]),
+            Some((State::Critical, "c: Critical, b: Unknown".to_owned()))
+        );
+        let many: Vec<(&str, State)> = (0..7).map(|_| ("x", State::Warning)).collect();
+        assert!(of(&many).is_some_and(|(_, text)| text.ends_with("and 2 more")));
     }
 
     #[test]

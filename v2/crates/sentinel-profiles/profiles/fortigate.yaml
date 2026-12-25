@@ -1,0 +1,105 @@
+format: 1
+id: fortigate
+name: FortiGate
+about: CPU, memory, disk, sessions, hardware sensors, link monitors, tunnels and the state of a pair.
+extends: generic
+match:
+  # Below it is the number of the model.
+  - object_id: 1.3.6.1.4.1.12356.101.1
+facts:
+  serial:
+    - value: 1.3.6.1.4.1.12356.100.1.1.1.0
+    - chassis: serial
+  os:
+    - text: FortiOS
+  version:
+    - value: 1.3.6.1.4.1.12356.101.4.1.1.0
+    - chassis: version
+  kind: network
+  role: firewall
+
+checks:
+  processor:
+    snmp:
+      value: 1.3.6.1.4.1.12356.101.4.1.3.0
+      average: null
+  memory:
+    name: Memory
+    recommend: watch
+    snmp:
+      value: 1.3.6.1.4.1.12356.101.4.1.4.0
+      of: null
+      label: null
+      only: null
+    thresholds:
+      # From 88 % on it protects itself (conserve mode).
+      high: { warning: 80, critical: 88 }
+      for_minutes: 5
+  storage:
+    name: Disk
+    snmp:
+      value: 1.3.6.1.4.1.12356.101.4.1.6.0
+      of: 1.3.6.1.4.1.12356.101.4.1.7.0
+      label: null
+      only: null
+  sessions:
+    name: Sessions
+    metric: sessions
+    recommend: graph
+    snmp:
+      value: 1.3.6.1.4.1.12356.101.4.1.8.0
+
+  # Temperatures, fans, voltages and power supplies, each with an alarm.
+  hardware:
+    name: Hardware sensors
+    metric: hardware_state
+    recommend: watch
+    snmp:
+      value: 1.3.6.1.4.1.12356.101.4.3.2.1.4
+      label: 1.3.6.1.4.1.12356.101.4.3.2.1.2
+      worst: true
+      states: { 0: ok, 1: critical }
+      words: { 0: No alarms, 1: Alarm }
+
+  # What the administrator told it to ping through an interface.
+  link_monitors:
+    name: "Link monitor {label}"
+    metric: link_monitor_state
+    recommend: watch
+    snmp:
+      value: 1.3.6.1.4.1.12356.101.4.8.2.1.3
+      label: 1.3.6.1.4.1.12356.101.4.8.2.1.2
+      states: { 0: ok, 1: critical }
+      words: { 0: Alive, 1: Dead }
+  link_latency:
+    name: "Latency of link monitor {label}"
+    metric: link_monitor_latency
+    unit: ms
+    recommend: graph
+    snmp:
+      value: 1.3.6.1.4.1.12356.101.4.8.2.1.4
+      label: 1.3.6.1.4.1.12356.101.4.8.2.1.2
+
+  tunnels:
+    name: "VPN tunnel {label}"
+    metric: tunnel_state
+    recommend: offer
+    snmp:
+      value: 1.3.6.1.4.1.12356.101.12.2.2.1.20
+      label: 1.3.6.1.4.1.12356.101.12.2.2.1.3
+      states: { 1: critical, 2: ok }
+      words: { 1: Down, 2: Up }
+
+  # Members of a pair. One that stands alone is in the table too.
+  pair_sync:
+    name: "Configuration in sync {label}"
+    metric: ha_sync_state
+    recommend: watch
+    snmp:
+      value: 1.3.6.1.4.1.12356.101.13.2.1.1.12
+      label: 1.3.6.1.4.1.12356.101.13.2.1.1.11
+      only:
+        - oid: 1.3.6.1.4.1.12356.101.13.1.1.0
+          is: ["2", "3"]
+      states: { 0: warning, 1: ok }
+      words: { 0: Not the same as on the other member, 1: In sync }

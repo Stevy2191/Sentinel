@@ -53,7 +53,8 @@ checks:                       # by an id that never changes
 | `scale` | Multiplied with the value, such as `0.1` |
 | `label` | A column with the name of each row, with the same index |
 | `average` | `true`: all rows together make one check with their average, as for the cores of a processor |
-| `only` | Rows to keep: `{ oid, is: [...] }` or `{ oid, is_not: [...] }`, compared as text |
+| `worst` | `true`: all rows together make one check, with the state of the worst and the names of those that are not fine. For long lists, such as 40 sensors with an alarm each |
+| `only` | Rows to keep: `{ oid, is: [...] }` or `{ oid, is_not: [...] }`, compared as text. A single value there goes for the whole table |
 | `states`, `words` | For a number that is a word: `{ 1: ok, 3: critical, 5: skip }`, and what people call each |
 
 A table with one row and no `label` needs no number: "Load {label}" is then
@@ -103,6 +104,28 @@ by model; the degrees are a graph.
 Written from the MIB files and not read from a real one yet. Makers that moved
 these tables below their own number (Dell, Netgear) use other numbers for some
 states, so do not reuse the profile for them unchecked.
+
+## Fortinet
+
+`fortigate` is for every FortiGate, small or large: what a model lacks (a disk,
+sensors) it does not answer, and then it is not offered. Its hardware sensors make
+one check together, as a rack model has dozens. FortiOS starts to protect itself
+when 88 % of the memory is in use (conserve mode), so that is where CRITICAL
+begins.
+
+A pair answers as one device, through the address of the unit in charge. Each
+member then has a check for whether its configuration is the same as the
+other's. A member that is lost is gone from the list, and "SNMP answers" says so.
+Alone, a FortiGate has none of this.
+
+Tunnels are offered and not recommended: many only come up when something uses
+them.
+
+`fortiswitch` is for a FortiSwitch on its own and for one that a FortiGate manages:
+both are asked themselves. It gives CPU, memory and disk. Its MIB has
+temperatures, fans and power supplies only as traps, so those wait for phase 7.
+
+Both are written from Fortinet's documentation and not read from a real one yet.
 
 ## Changing the format
 

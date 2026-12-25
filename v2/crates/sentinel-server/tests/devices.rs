@@ -1709,15 +1709,7 @@ async fn an_edgeswitch_tells_of_its_parts() -> Result<()> {
         .expect("it is known")
         .facts;
     assert_eq!(facts.get("model").map(String::as_str), Some("ES-48-500W"));
-    let all = device_values::list(&mut conn, lab.host).await?;
-    let said: Vec<String> = all
-        .iter()
-        .filter(|v| !v.metric.starts_with("if_"))
-        .map(|v| {
-            let value = v.value.map(|n| n.to_string()).or_else(|| v.text.clone());
-            format!("{} {}: {}", v.metric, v.instance, value.unwrap_or_default())
-        })
-        .collect();
+    let said = said(&lab).await?;
     for want in [
         "cpu_pct : 8.776",
         "memory_pct : 75",
@@ -1733,5 +1725,100 @@ async fn an_edgeswitch_tells_of_its_parts() -> Result<()> {
         assert!(said.iter().any(|s| s == want), "{want}: {said:#?}");
     }
     drop(conn);
+    Ok(lab.db.drop_db().await?)
+}
+
+/// What was read last, without the ports: "metric instance: value".
+async fn said(lab: &Lab) -> Result<Vec<String>> {
+    let mut conn = lab.db.store.pool().acquire().await?;
+    let all = device_values::list(&mut conn, lab.host).await?;
+    drop(conn);
+    Ok(all
+        .iter()
+        .filter(|v| !v.metric.starts_with("if_"))
+        .map(|v| {
+            let value = v.value.map(|n| n.to_string()).or_else(|| v.text.clone());
+            format!("{} {}: {}", v.metric, v.instance, value.unwrap_or_default())
+        })
+        .collect())
+}
+
+/// A FortiGate alone, and then in a pair (C4).
+#[tokio::test]
+async fn a_fortigate_tells_of_itself_and_its_pair() -> Result<()> {
+    use sentinel_simdevice::Value as V;
+    let Some(lab) = Lab::new().await? else {
+        return Ok(());
+    };
+    let set = |oid: &str, v: V| {
+        lab.sim
+            .device
+            .set(&format!("1.3.6.1.4.1.12356.10{oid}"), Cell::Fixed(v))
+    };
+    let model: sentinel_snmp::Oid = "1.3.6.1.4.1.12356.101.1.2005".parse()?;
+    lab.sim
+        .device
+        .set("1.3.6.1.2.1.1.2.0", Cell::Fixed(V::ObjectIdentifier(model)))?;
+    set("0.1.1.1.0", V::from("FGT-SIM-1"))?;
+    set("1.4.1.1.0", V::from("v7.4.5,build2702,240911 (GA.M)"))?;
+    // CPU, memory, a model without a disk, sessions.
+    for (oid, n) in [(3, 7), (4, 61), (6, 0), (7, 0), (8, 4200)] {
+        set(&format!("1.4.1.{oid}.0"), V::Integer(n))?;
+    }
+    for (n, name, alarm) in [(1, "CPU ON-DIE Temperature", 0), (2, "PS2 Status", 1)] {
+        set(&format!("1.4.3.2.1.2.{n}"), V::from(name))?;
+        set(&format!("1.4.3.2.1.4.{n}"), V::Integer(alarm))?;
+    }
+    set("1.4.8.2.1.2.1", V::from("wan1"))?;
+    set("1.4.8.2.1.3.1", V::Integer(0))?;
+    set("1.4.8.2.1.4.1", V::from("8.512"))?;
+    set("1.12.2.2.1.3.1", V::from("to-annex"))?;
+    set("1.12.2.2.1.20.1", V::Integer(1))?;
+    // Alone, it is the only member and in sync with nobody.
+    set("1.13.1.1.0", V::Integer(1))?;
+    set("1.13.2.1.1.11.1", V::from("fw-01"))?;
+    set("1.13.2.1.1.12.1", V::Integer(0))?;
+
+    let spec = lab.spec(&[lab.credential("site", "site-ro").await?]);
+    assert!(lab.collector().collect(&spec, LIMIT).await.ok);
+    let mut conn = lab.db.store.pool().acquire().await?;
+    let device = sentinel_store::snmp_devices::get(&mut conn, lab.host).await?;
+    assert_eq!(device.and_then(|d| d.profile).as_deref(), Some("fortigate"));
+    let parts = host_inventory::list(&mut conn, lab.host).await?;
+    let facts = parts.iter().find(|i| i.item == ITSELF).map(|i| &i.facts);
+    let serial = facts.and_then(|f| f.get("serial")).map(String::as_str);
+    assert_eq!(serial, Some("FGT-SIM-1"));
+    drop(conn);
+    let now = said(&lab).await?;
+    for want in [
+        "cpu_pct : 7",
+        "memory_pct : 61",
+        "sessions : 4200",
+        "hardware_state : PS2 Status: Alarm",
+        "link_monitor_state wan1: Alive",
+        "link_monitor_latency wan1: 8.512",
+        "tunnel_state to-annex: Down",
+    ] {
+        assert!(now.iter().any(|s| s == want), "{want}: {now:#?}");
+    }
+    let has = |all: &[String], metric: &str| all.iter().any(|s| s.starts_with(metric));
+    assert!(
+        !has(&now, "ha_sync_state") && !has(&now, "storage_pct"),
+        "{now:#?}"
+    );
+
+    // Active and passive.
+    set("1.13.1.1.0", V::Integer(3))?;
+    set("1.13.2.1.1.12.1", V::Integer(1))?;
+    set("1.13.2.1.1.11.2", V::from("fw-02"))?;
+    set("1.13.2.1.1.12.2", V::Integer(0))?;
+    assert!(lab.collector().collect(&spec, LIMIT).await.ok);
+    let now = said(&lab).await?;
+    for want in [
+        "ha_sync_state fw-01: In sync",
+        "ha_sync_state fw-02: Not the same as on the other member",
+    ] {
+        assert!(now.iter().any(|s| s == want), "{want}: {now:#?}");
+    }
     Ok(lab.db.drop_db().await?)
 }
