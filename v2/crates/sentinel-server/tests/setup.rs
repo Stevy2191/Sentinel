@@ -58,6 +58,7 @@ impl Client {
             push: sentinel_server::push::PushIntake::default(),
             live: sentinel_server::live::Live::default(),
             snmp: sentinel_snmp::Snmp::default(),
+            tools: sentinel_server::tools::Tools::default(),
         };
         Ok(Self {
             state,

@@ -28,7 +28,7 @@ pub enum Permission {
     InventoryEdit,
     /// Acknowledge, comment, downtime and check now (phase 2).
     ProblemsAct,
-    /// Ping and traceroute a host; more tools follow in phase 4.
+    /// Run network tools (ping, MTR, port checks and others).
     ToolsUse,
     /// Users, roles and invitations.
     UsersManage,

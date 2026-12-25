@@ -1,0 +1,117 @@
+import { useState, type FormEvent } from 'react'
+import { ApiError } from '../api/client'
+import { FormError } from '../feedback/FormError'
+import { Button, Select, TextInput } from '../ui'
+import { RECORDS, type Options, type Tool } from './tools'
+
+const ABOUT: Record<Tool, { title: string; detail: string; target: string; hint: string }> = {
+  ping: { title: 'Ping', detail: 'Does it answer, how fast, and does anything get lost?', target: 'Host', hint: 'Host, address or DNS name' },
+  mtr: { title: 'MTR', detail: 'Every step on the way, asked again and again: shows where packets get lost', target: 'Host', hint: 'Host, address or DNS name' },
+  traceroute: { title: 'Traceroute', detail: 'The routers on the way', target: 'Host', hint: 'Host, address or DNS name' },
+  dns: { title: 'DNS lookup', detail: 'What DNS says now, past every cache of Sentinel', target: 'Name', hint: 'www.example.org, or an address for PTR' },
+  ports: { title: 'Port check', detail: 'Which TCP ports accept connections', target: 'Host', hint: 'Host, address or DNS name' },
+  certificate: { title: 'Certificate', detail: 'What a TLS server shows, and whether it can be trusted', target: 'Host', hint: 'www.example.org' },
+}
+
+/** The fields as they are typed. */
+type Typed = Record<'count' | 'every' | 'size' | 'with' | 'record' | 'server' | 'ports' | 'port', string>
+
+const typedOf = (tool: Tool, o: Options): Typed => ({
+  count: String(o.count ?? (tool === 'mtr' ? 20 : 10)),
+  every: String((o.every_ms ?? 1000) / 1000),
+  size: String(o.size ?? 56),
+  with: o.with ?? 'icmp',
+  record: o.record ?? 'A',
+  server: o.server ?? '',
+  ports: o.ports ?? 'common',
+  port: String(o.port ?? 443),
+})
+
+const optionsOf = (tool: Tool, t: Typed): Options => {
+  const times = { count: Number(t.count), every_ms: Math.round(Number(t.every) * 1000) }
+  const kind = { with: t.with === 'udp' ? ('udp' as const) : ('icmp' as const) }
+  switch (tool) {
+    case 'ping':
+      return { ...times, size: Number(t.size) }
+    case 'mtr':
+      return { ...times, ...kind }
+    case 'traceroute':
+      return kind
+    case 'dns':
+      return { record: t.record, ...(t.server.trim() && { server: t.server.trim() }) }
+    case 'ports':
+      return { ports: t.ports }
+    case 'certificate':
+      return { port: Number(t.port) }
+  }
+}
+
+const EVERY = ['0.2', '0.5', '1', '2', '5'].map((value) => ({ value, label: value === '1' ? 'Every second' : `Every ${value} seconds` }))
+const WITH = [
+  { value: 'icmp', label: 'Pings (ICMP)' },
+  { value: 'udp', label: 'UDP' },
+]
+
+/** What to ask, and how. */
+export function ToolForm({ tool, target, options, busy, error, onRun, onTarget }: { tool: Tool; target: string; options: Options; busy: boolean; error: Error | null; onRun: (target: string, options: Options) => void; onTarget: (target: string) => void }) {
+  const [typed, setTyped] = useState(() => typedOf(tool, options))
+  const about = ABOUT[tool]
+  const fields = error instanceof ApiError ? error.fields : {}
+  const set = (key: keyof Typed) => (e: { target: { value: string } }) => setTyped({ ...typed, [key]: e.target.value })
+  const run = (e: FormEvent) => {
+    e.preventDefault()
+    onRun(target.trim(), optionsOf(tool, typed))
+  }
+  const count = <TextInput label={tool === 'ping' ? 'Pings' : 'Rounds'} type="number" required min={1} max={100} value={typed.count} onChange={set('count')} error={fields.count} />
+  const every = <Select label="How often" options={EVERY} value={typed.every} onChange={set('every')} error={fields.every_ms} />
+  const kind = <Select label="With" options={WITH} value={typed.with} onChange={set('with')} />
+  return (
+    <section aria-label={about.title} className="rounded-xl border border-line bg-surface p-5">
+      <div className="mb-3 flex flex-wrap items-baseline gap-x-3 gap-y-1">
+        <h2 className="font-semibold">{about.title}</h2>
+        <p className="text-sm text-muted">{about.detail}</p>
+      </div>
+      {Object.keys(fields).length === 0 && <FormError error={error} />}
+      <form onSubmit={run} className="flex flex-wrap items-start gap-3">
+        <div className="min-w-0 flex-[3_1_16rem]">
+          <TextInput label={about.target} required autoFocus autoComplete="off" spellCheck={false} maxLength={253} placeholder={about.hint} value={target} onChange={(e) => onTarget(e.target.value)} error={fields.target} />
+        </div>
+        {(tool === 'ping' || tool === 'mtr') && (
+          <>
+            <div className="w-24">{count}</div>
+            <div className="w-44">{every}</div>
+          </>
+        )}
+        {tool === 'ping' && (
+          <div className="w-24">
+            <TextInput label="Bytes" type="number" required min={0} max={1472} value={typed.size} onChange={set('size')} error={fields.size} />
+          </div>
+        )}
+        {(tool === 'mtr' || tool === 'traceroute') && <div className="w-40">{kind}</div>}
+        {tool === 'dns' && (
+          <>
+            <div className="w-28">
+              <Select label="Record" options={RECORDS.map((r) => ({ value: r, label: r }))} value={typed.record} onChange={set('record')} error={fields.record} />
+            </div>
+            <div className="min-w-0 flex-[2_1_12rem]">
+              <TextInput label="Ask this server" autoComplete="off" spellCheck={false} placeholder="The one of this server" value={typed.server} onChange={set('server')} error={fields.server} />
+            </div>
+          </>
+        )}
+        {tool === 'ports' && (
+          <div className="min-w-0 flex-[2_1_14rem]">
+            <TextInput label="Ports" required autoComplete="off" spellCheck={false} placeholder="22, 80, 8000-8010" help="“common” asks the 53 that say most about a device" value={typed.ports} onChange={set('ports')} error={fields.ports} />
+          </div>
+        )}
+        {tool === 'certificate' && (
+          <div className="w-28">
+            <TextInput label="Port" type="number" required min={1} max={65535} value={typed.port} onChange={set('port')} error={fields.port} />
+          </div>
+        )}
+        <Button type="submit" variant="primary" busy={busy} className="mt-[26px] h-10">
+          Run
+        </Button>
+      </form>
+    </section>
+  )
+}

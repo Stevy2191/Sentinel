@@ -34,6 +34,8 @@ interface Result {
   title: string
   at: number
   lines: string[]
+  /** The one of Network tools that says more. */
+  tool?: 'ping' | 'mtr'
 }
 
 const ms = (v: number | null | undefined) => (v === null || v === undefined ? '?' : v < 10 ? v.toFixed(1) : String(Math.round(v)))
@@ -70,14 +72,14 @@ export function QuickActions({ host, services, onMap }: { host: Host; services: 
       }
       if (what === 'ping') {
         const p = await api<Ping>('POST', `/hosts/${host.id}/tools/ping`)
-        return { title: `Ping ${p.address}`, at, lines: pingLines(p) }
+        return { title: `Ping ${p.address}`, at, lines: pingLines(p), tool: 'ping' }
       }
       if (what === 'snmp') {
         const d = await api<Detected>('POST', '/devices/detect', { address: target, folder_id: host.folder_id })
         return { title: `SNMP test of ${d.address}`, at, lines: snmpLines(d) }
       }
       const t = await api<Trace>('POST', `/hosts/${host.id}/tools/traceroute`)
-      return { title: `Traceroute to ${t.address}`, at, lines: traceLines(t) }
+      return { title: `Traceroute to ${t.address}`, at, lines: traceLines(t), tool: 'mtr' }
     },
     onMutate: () => setResult(null),
     onSuccess: setResult,
@@ -158,6 +160,11 @@ export function QuickActions({ host, services, onMap }: { host: Host; services: 
             <p className="flex items-baseline justify-between gap-3 text-sm">
               <strong className="font-semibold">{result.title}</strong>
               <span className="text-xs text-muted">
+                {result.tool && (
+                  <Link to={`/tools/network?${new URLSearchParams({ tool: result.tool, target: host.name })}`} className="mr-3 text-brand hover:underline">
+                    Open in Network tools
+                  </Link>
+                )}
                 <Time at={result.at} style="clock" />
               </span>
             </p>

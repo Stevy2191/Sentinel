@@ -162,6 +162,12 @@ and physical access.
   profiles: `sentinel_profiles::format::secret`. Makers' own places are only known by
   their names, and only when their MIB is there. A community that may read
   everything lets its holder read those too: that is the device's to limit.
+- The network tools ask from inside the network, so they could be used to scan it. They
+  reach hosts on which the person has *Use tools*, and other addresses only with that
+  permission everywhere; port and certificate checks also need the target in a list of an
+  Administrator, empty at first. Never this server itself or cloud metadata addresses.
+  Limits on runs, and every start and refusal in the audit log
+  ([network-tools.md](network-tools.md)).
 - The SNMP tool takes *Use tools* on the host, asks with the credential that works
   for it, never says it, and is in the audit log.
 

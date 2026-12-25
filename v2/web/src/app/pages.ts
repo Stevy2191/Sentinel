@@ -43,6 +43,7 @@ export const PAGES: PageDef[] = [
   { path: '/sites/:id', title: 'Site', parent: '/sites', help: 'sites', load: async () => (await import('../pages/SiteDetail')).SiteDetail },
   { path: '/graphs', title: 'Graphs', group: 'Visualize', help: 'graphs', load: async () => (await import('../pages/Graphs')).Graphs },
   { path: '/tools/find', title: 'Find a device', group: 'Tools', help: 'find-a-device', load: async () => (await import('../pages/FindDevice')).FindDevice },
+  { path: '/tools/network', title: 'Network tools', group: 'Tools', help: 'network-tools', permission: 'tools.use', load: async () => (await import('../pages/NetworkTools')).NetworkTools },
   { path: '/config/hosts/new', title: 'Add host', group: 'Configure', help: 'add-a-device', permission: 'inventory.edit', load: async () => (await import('../pages/AddHost')).AddHost },
   { path: '/config/hosts/several', title: 'Add several hosts', parent: '/config/hosts/new', help: 'add-several', permission: 'inventory.edit', load: async () => (await import('../pages/AddSeveral')).AddSeveral },
   { path: '/config/discovery', title: 'Discovery', group: 'Configure', help: 'discovery', permission: 'inventory.edit', load: async () => (await import('../pages/Discovery')).Discovery },

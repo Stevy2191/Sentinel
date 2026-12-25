@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM tool_runs WHERE started_at < now() - INTERVAL '90 days'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "04bafc2281334dbd90a0137b43127ca980b88eff386da6edceb18601f47c2855"
+}

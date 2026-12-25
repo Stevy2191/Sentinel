@@ -43,6 +43,7 @@ sign in should use their own user or a recovery code.
 | --- | --- |
 | `src/app/pages.ts` | Every page: path, title, sidebar group, Help article, permission (or `admin: true` for administrators only). Add a page here and give it `load: () => import(...)` |
 | `src/app/` | Shell, sidebar, top bar, user menu, `PageHeader` |
+| `src/app/SubMenu.tsx` | The menu of a page that has pages of its own (Network tools, Thresholds and settings). Always this one: groups with an icon, folded and remembered as in the sidebar; both draw `MenuGroup` |
 | `src/api/client.ts` | `api(method, path, body)`; every failure is an `ApiError` with the server's reason |
 | `src/api/query-client.ts` | The query cache. A 401 anywhere re-checks the session, and `SessionGate` sends the user to sign in |
 | `src/auth/session.ts` | `useMe`, `can(me, permission)`, `mayOpen(me, page)`, `useSignOut`, `safeNext` |
