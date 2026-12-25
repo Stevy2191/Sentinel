@@ -42,7 +42,7 @@ function hrefOf(params: URLSearchParams, what?: What): string {
 }
 
 /** The list on a host's page it was opened from. */
-const backOf = (params: URLSearchParams) => (/^\/hosts\/\d+\?tab=[a-z]+$/.test(params.get('back') ?? '') ? params.get('back') : null)
+const backOf = (params: URLSearchParams) => (/^\/(hosts\/\d+\?tab=[a-z]+(&show=all)?|tools\/find\?[\w=&%.+-]+)$/.test(params.get('back') ?? '') ? params.get('back') : null)
 
 function Choose() {
   const me = useMe()

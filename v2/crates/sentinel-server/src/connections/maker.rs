@@ -28,6 +28,27 @@ pub fn maker(mac: &str) -> Option<&'static str> {
     MAKERS.get(&prefix).map(AsRef::as_ref)
 }
 
+/// The first halves (`00:00:0c:00:00:00`) of the makers with this in their
+/// name, in any case.
+pub fn prefixes(part: &str) -> Vec<String> {
+    let part = part.trim().to_lowercase();
+    if part.chars().count() < 3 {
+        return Vec::new();
+    }
+    MAKERS
+        .iter()
+        .filter(|(_, name)| name.to_lowercase().contains(&part))
+        .map(|(p, _)| {
+            format!(
+                "{:02x}:{:02x}:{:02x}:00:00:00",
+                p >> 16 & 0xff,
+                p >> 8 & 0xff,
+                p & 0xff
+            )
+        })
+        .collect()
+}
+
 /// The address was made up by the device itself, or by a hypervisor.
 pub fn is_made_up(mac: &str) -> bool {
     mac.get(..2)
@@ -46,5 +67,7 @@ mod tests {
         assert_eq!(maker("nothing"), None);
         assert!(is_made_up("02:00:00:12:34:56") && !is_made_up("00:00:0c:12:34:56"));
         assert!(MAKERS.len() > 30_000);
+        assert!(prefixes("cisco").contains(&"00:00:0c:00:00:00".to_owned()));
+        assert!(prefixes("ci").is_empty());
     }
 }

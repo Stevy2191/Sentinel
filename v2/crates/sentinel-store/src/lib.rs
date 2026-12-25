@@ -24,6 +24,7 @@ pub mod device_profiles;
 pub mod device_values;
 pub mod downtime_series;
 pub mod downtimes;
+pub mod find;
 pub mod first_run;
 pub mod folders;
 pub mod found_parents;

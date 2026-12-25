@@ -18,8 +18,8 @@ export interface PageDef {
   load?: () => Promise<ComponentType>
 }
 
-export type NavGroup = 'Monitor' | 'Visualize' | 'Configure' | 'Alerting' | 'Admin' | 'Help'
-export const NAV_GROUPS: NavGroup[] = ['Monitor', 'Visualize', 'Configure', 'Alerting', 'Admin', 'Help']
+export type NavGroup = 'Monitor' | 'Visualize' | 'Tools' | 'Configure' | 'Alerting' | 'Admin' | 'Help'
+export const NAV_GROUPS: NavGroup[] = ['Monitor', 'Visualize', 'Tools', 'Configure', 'Alerting', 'Admin', 'Help']
 
 /** Every page with a place in the shell. Later phases add their own here;
  * don't list a page before its phase. */
@@ -41,6 +41,7 @@ export const PAGES: PageDef[] = [
   { path: '/sites', title: 'Sites', group: 'Visualize', help: 'sites', load: async () => (await import('../pages/Sites')).Sites },
   { path: '/sites/:id', title: 'Site', parent: '/sites', help: 'sites', load: async () => (await import('../pages/SiteDetail')).SiteDetail },
   { path: '/graphs', title: 'Graphs', group: 'Visualize', help: 'graphs', load: async () => (await import('../pages/Graphs')).Graphs },
+  { path: '/tools/find', title: 'Find a device', group: 'Tools', help: 'find-a-device', load: async () => (await import('../pages/FindDevice')).FindDevice },
   { path: '/config/hosts/new', title: 'Add host', group: 'Configure', help: 'add-a-device', permission: 'inventory.edit', load: async () => (await import('../pages/AddHost')).AddHost },
   { path: '/config/nagios', title: 'Nagios import', parent: '/config/hosts/new', help: 'moving-from-nagios', permission: 'settings.manage', load: async () => (await import('../pages/NagiosImport')).NagiosImport },
   { path: '/config/nagios/compare', title: 'Nagios side by side', parent: '/config/nagios', help: 'moving-from-nagios', permission: 'settings.manage', load: async () => (await import('../pages/NagiosCompare')).NagiosCompare },

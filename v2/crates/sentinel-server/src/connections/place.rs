@@ -6,7 +6,7 @@ use std::collections::HashMap;
 /// With more stations than this on a port there is a switch behind it.
 const FEW: i64 = 8;
 /// Only what was seen about as late as the last time counts (seconds).
-const TOGETHER: i64 = 900;
+pub(super) const TOGETHER: i64 = 900;
 
 /// What a port leads to, as far as devices and people say.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -66,7 +66,8 @@ pub struct Sighting {
     pub owner: Option<i64>,
 }
 
-fn how(s: &Sighting, port: Option<&Port>) -> How {
+/// How a station is connected on this port.
+pub fn how(s: &Sighting, port: Option<&Port>) -> How {
     let Some(p) = port else { return How::Port };
     // The device on the other end itself.
     if s.owner.is_some() && s.owner == p.host_id {

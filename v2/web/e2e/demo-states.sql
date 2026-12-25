@@ -342,7 +342,7 @@ FROM (VALUES
     ('core-sw-01', 1, '0/1', 'Firewall', 10000000000, 'up', 'uplink'), ('core-sw-01', 2, '0/2', 'Annex', 1000000000, 'up', 'network_link'),
     ('core-sw-01', 25, '0/25', 'core-sw-02', 10000000000, 'up', 'network_link'), ('core-sw-01', 26, '0/26', 'core-sw-02, second', 10000000000, 'up', 'network_link'),
     ('annex-dist-01', 1, '0/1', 'HQ', 1000000000, 'unknown', 'uplink'), ('annex-dist-01', 2, '0/2', 'Second floor', 1000000000, 'unknown', 'network_link'),
-    ('annex-acc-01', 1, '0/1', 'annex-dist-01', 1000000000, 'unknown', 'uplink')) v (host, n, name, description, speed, oper, role)
+    ('annex-acc-01', 1, '0/1', 'annex-dist-01', 1000000000, 'unknown', 'uplink'), ('annex-acc-01', 9, '0/9', 'Room 12', 1000000000, 'unknown', 'access')) v (host, n, name, description, speed, oper, role)
 JOIN hosts h ON h.name = v.host;
 
 INSERT INTO device_values (host_id, metric, instance, kind, unit, value, low, high, at)
@@ -359,3 +359,18 @@ FROM (VALUES
     ('core-sw-01', '0/2', 'annex-dist-01', '0/1', 'both_ends', '{lldp}'), ('annex-dist-01', '0/2', 'annex-acc-01', '0/1', 'worked_out', '{mac_table}')) v (host, port, to_host, to_port, basis, sources)
 JOIN hosts ha ON ha.name = v.host JOIN interfaces a ON a.host_id = ha.id AND a.name = v.port
 JOIN hosts hb ON hb.name = v.to_host JOIN interfaces b ON b.host_id = hb.id AND b.name = v.to_port;
+
+-- core-sw-01 has what is behind core-sw-02 too, on the link to it. The laptop
+-- on Wi-Fi was in the annex last week, and the PC at the front desk moved.
+INSERT INTO mac_stays (host_id, interface_id, vlan, mac, since, until)
+SELECT i.host_id, i.id, v.vlan, v.mac::macaddr, now() - v.since::interval, now() - v.until::interval
+FROM (VALUES
+    ('core-sw-01', '0/25', 50, '00:06:5b:10:20:02', '6 days', NULL), ('core-sw-01', '0/25', 60, '00:06:5b:10:21:02', '9 days', NULL),
+    ('core-sw-01', '0/2', 50, '00:06:5b:10:20:02', '20 days', '6 days 2 hours'),
+    ('annex-dist-01', '0/2', 50, '00:06:5b:10:20:02', '20 days', '6 days 2 hours'),
+    ('annex-acc-01', '0/9', 50, '00:06:5b:10:20:02', '20 days', '6 days 2 hours')) v (host, port, vlan, mac, since, until)
+JOIN hosts h ON h.name = v.host JOIN interfaces i ON i.host_id = h.id AND i.name = v.port;
+INSERT INTO table_reads (host_id, kind, vlan, at)
+SELECT id, 'mac', vlan, now() - interval '3 minutes' FROM hosts, (VALUES (50), (60)) v (vlan) WHERE name = 'core-sw-01';
+INSERT INTO arp_stays (host_id, address, mac, since, until)
+SELECT id, '10.20.90.12', '00:06:5b:10:20:02', now() - interval '20 days', now() - interval '6 days 2 hours' FROM hosts WHERE name = 'fw-hq-01';

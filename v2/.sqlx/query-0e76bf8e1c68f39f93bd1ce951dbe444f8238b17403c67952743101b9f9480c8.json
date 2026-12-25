@@ -1,0 +1,66 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH asks AS MATERIALIZED (\n               SELECT * FROM unnest($1::INTEGER[], $2::TEXT[], $3::TEXT[], $4::INTEGER[]) AS a (n, kind, pattern, rank)\n           ), ours AS MATERIALIZED (\n               SELECT id, name, dns_name, address FROM hosts\n               WHERE kind IN ('device', 'network', 'ups', 'printer') AND ($5::BIGINT[] IS NULL OR folder_id = ANY($5))\n           ), words AS MATERIALIZED (\n               SELECT id, 'name' AS kind, lower(name) AS word FROM ours\n               UNION SELECT id, 'name', lower(dns_name) FROM ours WHERE dns_name IS NOT NULL\n               UNION SELECT id, 'address', host(address) FROM ours WHERE address IS NOT NULL\n               UNION SELECT o.id, 'name', lower(i.facts ->> 'serial') FROM ours o JOIN host_inventory i ON i.host_id = o.id\n                     WHERE i.gone_at IS NULL AND i.facts ->> 'serial' <> ''\n               UNION SELECT o.id, 'mac', replace(p.mac::TEXT, ':', '') FROM ours o JOIN interfaces p ON p.host_id = o.id\n                     WHERE p.mac IS NOT NULL AND p.if_index IS NOT NULL\n           ), best AS (\n               SELECT a.n, w.id, min(a.rank) AS rank FROM words w JOIN asks a ON a.kind = w.kind AND w.word LIKE a.pattern\n               GROUP BY a.n, w.id\n           ), sorted AS (\n               SELECT b.n, o.id, o.name, host(o.address) AS address,\n                      row_number() OVER (PARTITION BY b.n ORDER BY b.rank, lower(o.name), o.id) AS place,\n                      count(*) OVER (PARTITION BY b.n) AS total\n               FROM best b JOIN ours o ON o.id = b.id\n           )\n           SELECT n AS \"n!\", id AS \"id!\", name AS \"name!\", address, total AS \"total!\"\n           FROM sorted WHERE place <= $6 ORDER BY n, place",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "n!",
+        "type_info": "Int4",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "id!",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "hosts",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "name!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "hosts",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "address",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 4,
+        "name": "total!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int4Array",
+        "TextArray",
+        "TextArray",
+        "Int4Array",
+        "Int8Array",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      null,
+      false,
+      false,
+      null,
+      null
+    ]
+  },
+  "hash": "0e76bf8e1c68f39f93bd1ce951dbe444f8238b17403c67952743101b9f9480c8"
+}

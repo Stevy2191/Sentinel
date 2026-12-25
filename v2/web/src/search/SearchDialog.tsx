@@ -54,6 +54,7 @@ export function SearchDialog({ onClose }: { onClose: () => void }) {
     ...more('Services', services.data),
     ...(query === '' ? [] : findFolders(query, folders.data ?? [])),
     ...findPages(query, me),
+    ...(query === '' ? [] : [{ group: 'On the network', key: 'find', to: `/tools/find?q=${encodeURIComponent(query)}`, title: `Find “${query}”`, detail: 'where it is plugged in' } satisfies Hit]),
     ...(query === '' ? [] : (help.data?.search(query, 5) ?? []).map((h): Hit => ({ group: 'Help', key: `?${h.article.slug}`, to: helpPath(h.article.slug, h.section.id), title: h.article.title, detail: h.section.title || undefined }))),
   ]
   const now = Math.min(at, Math.max(0, hits.length - 1))
@@ -144,7 +145,7 @@ export function SearchDialog({ onClose }: { onClose: () => void }) {
         ))}
       </div>
       <p role="status" className="border-t border-line px-5 py-2.5 text-xs text-muted">
-        {failed ? 'Hosts and services could not be searched.' : busy ? 'Searching…' : hits.length === 0 ? `Nothing found for “${query}”.` : '↑ ↓ to choose, Enter to open, Esc to close'}
+        {failed ? 'Hosts and services could not be searched.' : busy ? 'Searching…' : hits.every((h) => h.key === 'find') ? `Nothing found for “${query}”.` : '↑ ↓ to choose, Enter to open, Esc to close'}
       </p>
     </dialog>
   )

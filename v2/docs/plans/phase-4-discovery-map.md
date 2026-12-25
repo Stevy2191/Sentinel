@@ -278,7 +278,7 @@ after phase 3.
 
 | ID | Task | Needs | Status |
 | --- | --- | --- | --- |
-| F1 | Find a device: by name, address, MAC in any form, its last 4 characters, maker or serial; the switch and port, VLAN, path from the core and 30 days of history; a pasted list. Who is signed in and port actions come in phases 7 and 8. Design: Find a device | B3 | todo |
+| F1 | Find a device: by name, address, MAC in any form, its last 4 characters, maker or serial; the switch and port, VLAN, path from the core and 30 days of history; a pasted list. Who is signed in and port actions come in phases 7 and 8. Design: Find a device | B3 | in progress |
 | F2 | Wall jacks (Should): import of a patch list (switch, port, room, jack) for people without Rackpath | F1 | todo |
 | F3 | Network tools: ping and MTR, traceroute, DNS, port check, TLS check, subnet calculator, MAC maker, live output, history of every run. Guard rails from v1: permission, limits, allowed targets, audit log (#20). A run has a "from" field, so phase 5 can add agents. Design: Network tools | none | todo |
 | F4 | Ping and traceroute from a switch, from a VLAN you choose | F3, G1 | todo |

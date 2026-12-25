@@ -1,0 +1,30 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT DISTINCT a.host_id AS \"host_id!\", a.mac::TEXT AS \"mac!\" FROM (\n               SELECT i.host_id, i.mac FROM interfaces i\n               WHERE i.host_id = ANY($1) AND i.mac IS NOT NULL AND i.if_index IS NOT NULL\n                 AND (EXISTS (SELECT 1 FROM mac_stays m WHERE m.mac = i.mac) OR EXISTS (SELECT 1 FROM arp_stays s WHERE s.mac = i.mac))\n               UNION\n               SELECT h.id, s.mac FROM hosts h JOIN arp_stays s ON s.address = host(h.address)::INET\n               WHERE h.id = ANY($1) AND s.until IS NULL\n           ) AS a ORDER BY 1, 2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "host_id!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "mac!",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8Array"
+      ]
+    },
+    "nullable": [
+      null,
+      null
+    ]
+  },
+  "hash": "ef82ae56ae8bed649a3c20635f67bcb45efc46089fa30685416dd72530862a8d"
+}
