@@ -12,15 +12,16 @@ const MOST = 2.5
 const FIT_MOST = 1.25
 
 /** All of it, in the middle. */
-export function fitted(size: { w: number; h: number }, of: Rect, most = FIT_MOST): Camera {
-  const scale = Math.min((size.w - 2 * PAD) / of.w, (size.h - 2 * PAD) / of.h, most)
-  const s = Number.isFinite(scale) && scale > 0 ? scale : 1
+export function fitted(size: { w: number; h: number }, of: Rect, most = FIT_MOST, pad = PAD, doubles = false): Camera {
+  const scale = Math.min((size.w - 2 * pad) / of.w, (size.h - 2 * pad) / of.h, most)
+  const fits = Number.isFinite(scale) && scale > 0 ? scale : 1
+  const s = doubles ? 2 ** Math.floor(Math.log2(fits)) : fits
   return { scale: s, x: size.w / 2 - (of.x + of.w / 2) * s, y: size.h / 2 - (of.y + of.h / 2) * s }
 }
 
 /** Closer or further, with the point `at` staying where it is. */
-export function zoomed(c: Camera, by: number, at: Point, least: number): Camera {
-  const scale = Math.min(MOST, Math.max(Math.min(least, c.scale), c.scale * by))
+export function zoomed(c: Camera, by: number, at: Point, least: number, most = MOST): Camera {
+  const scale = Math.min(most, Math.max(Math.min(least, c.scale), c.scale * by))
   const k = scale / c.scale
   return { scale, x: at.x - (at.x - c.x) * k, y: at.y - (at.y - c.y) * k }
 }
@@ -38,29 +39,40 @@ export function useFitted(box: RefObject<HTMLElement>, w: number, h: number, mos
   return fitted(size, { x: 0, y: 0, w, h }, most)
 }
 
+export interface ZoomLimits {
+  least: number
+  most: number
+  /** The closest that Fit goes, and the room it leaves around. */
+  fit: number
+  pad: number
+  /** Fit chooses 1, 2, 4, 8 and so on: pictures are sharp at those. */
+  doubles: boolean
+}
+
 /** Zoom and pan of a drawing in its box. Until someone moves it, all of it
  * shows, whatever its size and that of the box. `held`: this press is for
  * something else. */
-export function useZoom(box: RefObject<HTMLElement>, w: number, h: number, held?: (e: PointerEvent) => boolean) {
+export function useZoom(box: RefObject<HTMLElement>, w: number, h: number, held?: (e: PointerEvent) => boolean, limits?: ZoomLimits) {
   const [size, setSize] = useState({ w: 0, h: 0 })
   const [camera, setCamera] = useState<Camera | null>(null)
   const [dragging, setDragging] = useState(false)
   const moved = useRef(false)
-  const all = fitted(size, { x: 0, y: 0, w, h })
+  const fit = (of: Rect) => fitted(size, of, limits?.fit, limits?.pad, limits?.doubles)
+  const all = fit({ x: 0, y: 0, w, h })
   const now = camera ?? all
-  const latest = useRef({ now, all, held })
-  latest.current = { now, all, held }
+  const latest = useRef({ now, all, held, limits, fit })
+  latest.current = { now, all, held, limits, fit }
 
   const zoom = useCallback((by: number, at?: Point) => {
     const el = box.current
-    const { now, all } = latest.current
-    setCamera(zoomed(now, by, at ?? { x: (el?.clientWidth ?? 0) / 2, y: (el?.clientHeight ?? 0) / 2 }, Math.min(all.scale, 1)))
+    const { now, all, limits } = latest.current
+    setCamera(zoomed(now, by, at ?? { x: (el?.clientWidth ?? 0) / 2, y: (el?.clientHeight ?? 0) / 2 }, Math.min(all.scale, limits?.least ?? 1), limits?.most))
   }, [box])
 
   /** The click at the end of a drag chooses nothing. */
   const dragged = useCallback(() => moved.current, [])
   /** Shows this part, as large as it fits. */
-  const look = useCallback((at: Rect) => setCamera(fitted(size, at)), [size])
+  const look = useCallback((at: Rect) => setCamera(latest.current.fit(at)), [])
 
   useEffect(() => {
     const el = box.current
@@ -113,6 +125,7 @@ export function useZoom(box: RefObject<HTMLElement>, w: number, h: number, held?
 
   return {
     camera: now,
+    size,
     ready: size.w > 0,
     dragging,
     dragged,

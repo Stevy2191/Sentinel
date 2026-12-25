@@ -201,6 +201,11 @@ impl World {
     }
 }
 
+/// Not only a line that somebody drew on one map.
+pub fn is_cable(l: &Cable) -> bool {
+    l.id < LINE
+}
+
 /// A link as a person draws it.
 pub fn drawn(id: i64, a: (i64, Option<i64>), b: (i64, Option<i64>), at: i64) -> Cable {
     let end = |(host_id, port_id)| End {

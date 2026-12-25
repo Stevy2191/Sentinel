@@ -18,6 +18,8 @@ use tower::ServiceExt;
 use tower_http::services::{ServeDir, ServeFile};
 
 use crate::api::AppState;
+use crate::api::security::ui_csp_with_pictures_from;
+use crate::maps::tiles::Tiles;
 
 const NOT_INSTALLED: &str = "<!doctype html><title>Sentinel</title>\
 <p>The Sentinel web interface is not installed on this server. \
@@ -42,7 +44,7 @@ pub async fn serve(State(state): State<AppState>, req: Request) -> Response {
     let res = if is_file {
         serve_file_from(dir, req).await
     } else {
-        serve_index(dir, req).await
+        with_map_pictures(&state, serve_index(dir, req).await).await
     };
     with_cache_headers(&path, is_file, res)
 }
@@ -60,6 +62,25 @@ async fn serve_index(dir: &Path, req: Request) -> Response {
         Ok(res) => res.map(Body::new),
         Err(never) => match never {},
     }
+}
+
+/// Lets the page load the background of the geographic map, when that is on.
+async fn with_map_pictures(state: &AppState, mut res: Response) -> Response {
+    let tiles = match Tiles::load(&state.settings).await {
+        Ok(tiles) => tiles,
+        Err(e) => {
+            // The page still opens, without that background.
+            tracing::warn!(error = %e, "could not read the settings of the maps");
+            None
+        }
+    };
+    let policy = tiles
+        .and_then(|t| t.origin())
+        .and_then(|o| HeaderValue::from_str(&ui_csp_with_pictures_from(&o)).ok());
+    if let Some(policy) = policy {
+        res.headers_mut().insert(header::CONTENT_SECURITY_POLICY, policy);
+    }
+    res
 }
 
 fn with_cache_headers(path: &str, is_file: bool, mut res: Response) -> Response {

@@ -65,6 +65,12 @@ one in the logo, at the top left of every page, moves a little too.
 Turned off, both stand still. It is apart
 from **Jokes**, so you can have either without the other.
 
+## Map of the sites
+
+What the map under **Visualize > Maps** stands on: nothing, streets from
+OpenStreetMap, or your own map server. Only an Administrator can change it, because
+that server then sees who looks at which place. See [Maps](maps.md).
+
 ## Advanced
 
 How many checks of each kind may run at once. The defaults suit hundreds

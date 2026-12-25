@@ -69,9 +69,10 @@ export class Client {
   }
 }
 
+// Data center has no position, on purpose.
 const SITES = [
-  { name: 'HQ', address: '100 Main Street', networks: ['10.20.0.0/19'] },
-  { name: 'Annex', address: '12 Mill Road', networks: ['10.20.40.0/22'] },
+  { name: 'HQ', address: '100 Main Street', latitude: 39.7392, longitude: -104.9903, networks: ['10.20.0.0/19'] },
+  { name: 'Annex', address: '12 Mill Road', latitude: 39.7613, longitude: -105.0091, networks: ['10.20.40.0/22'] },
   { name: 'Data center', address: '4 Cable Lane', networks: ['10.20.60.0/22'] },
 ]
 

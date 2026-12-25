@@ -13,7 +13,9 @@ outside in:
    peer address (`ConnectInfo<SocketAddr>`, so `main.rs` serves with
    `into_make_service_with_connect_info`) and, only when the peer is in
    `AppState::trusted_proxies`, from `X-Forwarded-For/Proto/Host`.
-2. `headers_layer`: CSP (`UI_CSP` for pages, `API_CSP` for `/api/`),
+2. `headers_layer`: CSP (`UI_CSP` for pages, `API_CSP` for `/api/`; with a
+   background for the map of the sites, `web.rs` adds that one server to
+   `img-src`),
    `nosniff`, `X-Frame-Options: DENY`, referrer, permissions, COOP/CORP,
    `Cache-Control: no-store` on `/api/`, HSTS when `ClientInfo::https`.
 3. `request::middleware`: request id and the log line (now with `client`).

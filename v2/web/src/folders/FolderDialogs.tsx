@@ -5,6 +5,7 @@ import { api } from '../api/client'
 import { fieldError } from '../api/field-error'
 import { FormError } from '../feedback/FormError'
 import { folderPath, type Folder } from '../inventory/queries'
+import { pair } from '../map/geo'
 import { Button, Checkbox, Field, Modal, Select, TextInput, useToast } from '../ui'
 import { moveTargets } from './tree'
 
@@ -87,18 +88,27 @@ export function FolderDialog({ folders, folder, parent, site, onClose }: FormPro
         {isSite && (
           <>
             <TextInput label="Address" value={address} onChange={(e) => setAddress(e.target.value)} error={fieldError(save.error, 'address')} />
+            <div className="grid gap-4 sm:grid-cols-2">
+              <TextInput
+                label="Latitude"
+                inputMode="decimal"
+                value={latitude}
+                onChange={(e) => {
+                  const both = pair(e.target.value)
+                  setLatitude(both?.[0] ?? e.target.value)
+                  if (both) setLongitude(both[1])
+                }}
+                help="Such as 29.76, for the map of sites."
+                error={fieldError(save.error, 'latitude')}
+              />
+              <TextInput label="Longitude" inputMode="decimal" value={longitude} onChange={(e) => setLongitude(e.target.value)} help="West is below zero." error={fieldError(save.error, 'longitude')} />
+            </div>
             <Area label="Networks" rows={3} value={networks} onChange={setNetworks} help="One per line, such as 10.20.0.0/16." error={fieldError(save.error, 'networks')} />
           </>
         )}
-        <details open={folder ? notes !== '' || latitude !== '' : false}>
+        <details open={folder ? notes !== '' : false}>
           <summary className="cursor-pointer text-sm text-brand">Advanced</summary>
           <div className="mt-3 space-y-4">
-            {isSite && (
-              <div className="grid gap-4 sm:grid-cols-2">
-                <TextInput label="Latitude" inputMode="decimal" value={latitude} onChange={(e) => setLatitude(e.target.value)} help="For maps, such as 29.76." error={fieldError(save.error, 'latitude')} />
-                <TextInput label="Longitude" inputMode="decimal" value={longitude} onChange={(e) => setLongitude(e.target.value)} help="West is below zero." error={fieldError(save.error, 'longitude')} />
-              </div>
-            )}
             <Area label="Notes" rows={4} value={notes} onChange={setNotes} help="Markdown works here." error={fieldError(save.error, 'notes')} />
           </div>
         </details>
