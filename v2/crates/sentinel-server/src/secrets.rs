@@ -250,6 +250,123 @@ pub fn load_or_create_backup_key(
     }
 }
 
+/// Where a key waits that is not in use: `master.key.<id>`.
+fn waiting(dir: &Path, file: &str, id: &str) -> PathBuf {
+    dir.join(format!("{file}.{id}"))
+}
+
+/// Key files a restore laid beside the ones in use.
+#[derive(Debug, Default)]
+pub struct Ready(Vec<PathBuf>);
+
+impl Ready {
+    /// Removes them again: the restore failed.
+    pub fn remove(self) {
+        for path in self.0 {
+            let _ = fs::remove_file(path);
+        }
+    }
+}
+
+/// Lays the keys of a backup beside the ones in use. Nothing changes until
+/// [`adopt`] finds that the database wants them. A key that is in use already
+/// is left out.
+pub fn lay_ready(dir: &Path, secret: &SecretKey, backup: &BackupKey) -> Result<Ready, SecretsError> {
+    let used = [
+        read_key_file(&dir.join(KEY_FILE)).map(|k| k.key_id()).ok(),
+        read_backup_key(&dir.join(BACKUP_KEY_FILE)).map(|k| k.id()).ok(),
+    ];
+    let mut ready = Ready::default();
+    for (file, id, text) in [
+        (KEY_FILE, secret.key_id(), secret.to_base64()),
+        (BACKUP_KEY_FILE, backup.id(), backup.to_text()),
+    ] {
+        if used.iter().flatten().any(|u| *u == id) {
+            continue;
+        }
+        let path = waiting(dir, file, &id);
+        match create_private_file(dir, &path, &text) {
+            Ok(true) => ready.0.push(path),
+            Ok(false) => {}
+            Err(e) => {
+                ready.remove();
+                return Err(e);
+            }
+        }
+    }
+    Ok(ready)
+}
+
+/// Makes the keys the database was used with the ones in use, if they lie
+/// ready beside them: after a restore, and after going back from one. The
+/// ones in use until now are kept the same way. `None` is a database without
+/// a key yet.
+pub fn adopt(dir: &Path, secret_id: Option<&str>, backup_id: Option<&str>) -> Result<bool, SecretsError> {
+    let is_id = |id: &&str| !id.is_empty() && id.bytes().all(|b| b.is_ascii_alphanumeric());
+    let mut changed = false;
+    if let Some(id) = secret_id.filter(is_id) {
+        let current = |p: &Path| read_key_file(p).map(|k| (k.key_id(), k.to_base64()));
+        changed |= adopt_one(dir, KEY_FILE, id, current)?;
+    }
+    if let Some(id) = backup_id.filter(is_id) {
+        let current = |p: &Path| read_backup_key(p).map(|k| (k.id(), k.to_text()));
+        changed |= adopt_one(dir, BACKUP_KEY_FILE, id, current)?;
+    }
+    Ok(changed)
+}
+
+fn adopt_one(
+    dir: &Path,
+    file: &str,
+    wanted: &str,
+    read: impl Fn(&Path) -> Result<(String, Zeroizing<String>), SecretsError>,
+) -> Result<bool, SecretsError> {
+    let (path, new) = (dir.join(file), waiting(dir, file, wanted));
+    // It must be a whole key, and the right one.
+    match read(&new) {
+        Ok((id, _)) if id == wanted => {}
+        _ => return Ok(false),
+    }
+    match read(&path) {
+        Ok((id, _)) if id == wanted => return Ok(false),
+        Ok((id, text)) => {
+            create_private_file(dir, &waiting(dir, file, &id), &text)?;
+        }
+        Err(SecretsError::Io { source, .. }) if source.kind() == ErrorKind::NotFound => {}
+        Err(e) => return Err(e),
+    }
+    // In one step: there is always a key in place.
+    fs::rename(&new, &path).map_err(io_err("write", &path))?;
+    Ok(true)
+}
+
+fn read_backup_key(path: &Path) -> Result<BackupKey, SecretsError> {
+    BackupKey::parse(&read_private(path)?).map_err(|_| SecretsError::BadBackupKey {
+        source_name: path.display().to_string(),
+    })
+}
+
+/// The backup key with this fingerprint, if it is on this server.
+pub fn known_backup_key(
+    env_key: Option<&SecretString>,
+    dir: &Path,
+    id: &str,
+) -> Result<Option<BackupKey>, SecretsError> {
+    let current = load_or_create_backup_key(env_key, dir)?;
+    if current.id() == id {
+        return Ok(Some(current));
+    }
+    // The fingerprint comes from a file and becomes part of a path.
+    if id.is_empty() || !id.bytes().all(|b| b.is_ascii_alphanumeric()) {
+        return Ok(None);
+    }
+    let kept = [dir.join(BACKUP_KEY_FILE), waiting(dir, BACKUP_KEY_FILE, id)];
+    Ok(kept
+        .iter()
+        .filter_map(|p| read_backup_key(p).ok())
+        .find(|k| k.id() == id))
+}
+
 /// Writes a new key without ever leaving a partial or world-readable file:
 /// it goes to a private temporary file first, is synced, and is then
 /// hard-linked into place, which fails if another server won the race (we
@@ -602,6 +719,43 @@ mod tests {
             key.key_id(),
             SecretKey::from_base64(k.expose_secret(), "x")?.key_id()
         );
+        Ok(())
+    }
+
+    #[test]
+    fn the_database_says_which_keys_count() -> anyhow::Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let dir = tmp.path();
+        let secret = || anyhow::Ok(load_or_create_key(None, dir)?.0.key_id());
+        let backup = || anyhow::Ok(load_or_create_backup_key(None, dir)?.id());
+        let (old, old_backup) = (secret()?, backup()?);
+        let (key, backup_key) = (SecretKey::generate()?, BackupKey::generate()?);
+        let (new, new_backup) = (key.key_id(), backup_key.id());
+
+        // A restore that failed leaves nothing.
+        lay_ready(dir, &key, &backup_key)?.remove();
+        assert_eq!(fs::read_dir(dir)?.count(), 2);
+
+        let _kept = lay_ready(dir, &key, &backup_key)?;
+        assert!(!adopt(dir, Some(&old), Some(&old_backup))?);
+        assert!(!adopt(dir, None, Some("../x"))?);
+        assert_eq!((secret()?, backup()?), (old.clone(), old_backup.clone()));
+
+        assert!(adopt(dir, Some(&new), Some(&new_backup))?);
+        assert_eq!((secret()?, backup()?), (new.clone(), new_backup.clone()));
+        assert!(known_backup_key(None, dir, &old_backup)?.is_some());
+        assert!(known_backup_key(None, dir, "0000")?.is_none());
+
+        // And back.
+        assert!(adopt(dir, Some(&old), Some(&old_backup))?);
+        assert_eq!((secret()?, backup()?), (old, old_backup));
+        assert!(known_backup_key(None, dir, &new_backup)?.is_some());
+
+        // On an empty server there may be no keys yet.
+        let empty = tempfile::tempdir()?;
+        lay_ready(empty.path(), &key, &backup_key)?;
+        assert!(adopt(empty.path(), Some(&new), Some(&new_backup))?);
+        assert_eq!(load_or_create_key(None, empty.path())?.0.key_id(), new);
         Ok(())
     }
 

@@ -18,6 +18,7 @@ docker run -d --rm --name "$name" \
   -p 127.0.0.1::5432 \
   "$image" \
   postgres -c shared_preload_libraries=timescaledb -c timescaledb.telemetry_level=off \
+  -c timescaledb.max_background_workers=100 -c max_worker_processes=130 \
   >/dev/null
 trap 'docker stop "$name" >/dev/null 2>&1 || true' EXIT
 

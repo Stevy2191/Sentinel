@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE tickets SET state = 'canceled' WHERE state = 'new'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "3e39c846ce7da1e71a4ddc412707852feb18489178f1a5c55b5315e2cf104649"
+}

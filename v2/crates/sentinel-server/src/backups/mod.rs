@@ -4,6 +4,8 @@
 //! became of it and removes old ones. Developer notes:
 //! `v2/docs/dev/backups.md`; user-facing: `v2/help/backups.md`.
 
+pub mod restore;
+
 use std::fs::File;
 use std::io::BufWriter;
 use std::sync::Arc;
@@ -25,7 +27,7 @@ use sentinel_store::{Store, StoreError};
 use crate::config::Config;
 use crate::health::now;
 use crate::secrets::{SecretsError, load_or_create_backup_key};
-use crate::settings::{SettingDef, Settings, SettingsError};
+use crate::settings::{BACKUP_KEY_ID_SETTING, SettingDef, Settings, SettingsError};
 
 /// After a nightly backup failed, the next try.
 const RETRY: i64 = 3600;
@@ -112,6 +114,18 @@ impl Backups {
     /// The key they are encrypted with.
     pub fn key(&self) -> &BackupKey {
         &self.key
+    }
+
+    /// Tells the database which key its backups are made with, so that
+    /// [`crate::secrets::adopt`] finds it after a restore.
+    pub async fn register_key(&self) -> Result<(), StoreError> {
+        let id = serde_json::json!(self.key.id());
+        if self.store.setting(BACKUP_KEY_ID_SETTING).await?.as_ref() != Some(&id) {
+            self.store
+                .set_setting(BACKUP_KEY_ID_SETTING, &id, "system")
+                .await?;
+        }
+        Ok(())
     }
 
     /// Whether there is a place for them.
@@ -318,9 +332,19 @@ fn last_due(now: i64, at: Time, zone: &TimeZone) -> i64 {
 pub fn spawn(backups: Backups) {
     tokio::spawn(async move {
         let mut every = tokio::time::interval(Duration::from_secs(60));
-        let mut failed = 0;
+        let (mut failed, mut looked) = (0, 0);
         loop {
             every.tick().await;
+            if now() - looked >= 3600 {
+                looked = now();
+                match backups.store.forget_before_restore().await {
+                    Ok(false) => {}
+                    Ok(true) => tracing::info!("removed the database from before the last restore"),
+                    Err(e) => {
+                        tracing::warn!(error = %e, "removing the database from before a restore failed")
+                    }
+                }
+            }
             if now() - failed < RETRY {
                 continue;
             }
@@ -342,6 +366,10 @@ impl Backups {
     /// Makes the nightly backup if it is time.
     pub async fn nightly(&self) -> Result<(), BackupsError> {
         if self.settings.get(setting("backup.nightly")?).await?.as_bool() != Some(true) {
+            return Ok(());
+        }
+        // A server that is not set up has nothing to lose.
+        if self.store.user_count().await? == 0 {
             return Ok(());
         }
         let at = self.settings.get(setting("backup.time")?).await?;

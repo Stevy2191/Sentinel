@@ -114,51 +114,22 @@ machine. Save the backup key now:
 docker compose exec sentinel /usr/bin/sentinel-server backup-key
 ```
 
-That does not help when the machine itself is gone, so also back up two things, and keep them apart from the VM:
-
-1. **The secret key.** It unlocks the passwords Sentinel stores (for
-   example website sign-ins). A database backup without it cannot be
-   fully restored. It never changes, so one copy is enough:
-
-   ```
-   docker run --rm -v sentinel_sentinel-secrets:/s:ro -v "$PWD":/b alpine \
-     tar czf /b/sentinel-secrets.tgz -C /s .
-   ```
-
-2. **The database**, for example every night from cron:
-
-   ```
-   cd ~/sentinel && docker compose exec -T db pg_dump -U sentinel -Fc sentinel > sentinel-$(date +%F).dump
-   ```
-
-   A warning about circular foreign keys is normal.
-
-**To restore** onto a new machine: download and set up `.env` as in steps
-1 and 2 (a new database password is fine), then:
-
-```
-docker compose up -d db
-docker compose exec -T db psql -U sentinel -d sentinel -c "SELECT timescaledb_pre_restore();"
-docker compose exec -T db pg_restore -U sentinel -d sentinel --no-owner < sentinel-DATE.dump
-docker compose exec -T db psql -U sentinel -d sentinel -c "SELECT timescaledb_post_restore();"
-docker compose create sentinel
-docker run --rm -v sentinel_sentinel-secrets:/s -v "$PWD":/b alpine \
-  sh -c 'tar xzf /b/sentinel-secrets.tgz -C /s && chown -R 65532:65532 /s'
-docker compose up -d
-```
+The machine itself can go, so keep a copy of the newest backup somewhere
+else. The key and one backup are all it takes: see
+[The server is gone](restore.md#the-server-is-gone).
 
 ## Updates
 
 ```
 cd ~/sentinel
-docker compose exec -T db pg_dump -U sentinel -Fc sentinel > before-update.dump
 docker compose pull
 docker compose up -d
 ```
 
-Sentinel upgrades its database by itself when it starts. An upgraded
-database cannot go back to an older Sentinel, which is why you take the
-backup first.
+Sentinel upgrades its database by itself when it starts, and makes a
+[backup](backups.md) right before. An upgraded database cannot go back to an
+older Sentinel; that backup can: see
+[Go back to the version before an update](restore.md#go-back-to-the-version-before-an-update).
 
 Pages that were open during the update say **Sentinel was updated. Reload**
 (see [Lists and live updates](lists-and-live-updates.md#when-sentinel-was-updated)).

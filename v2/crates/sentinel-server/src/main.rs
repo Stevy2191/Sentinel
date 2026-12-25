@@ -1,15 +1,16 @@
 use std::sync::Arc;
 
 use anyhow::Context;
-use secrecy::ExposeSecret;
 use sentinel_backup::file::{Contents, Reason};
+use sentinel_backup::key::BackupKey;
 use sentinel_backup::shelf::Shelf;
+use sentinel_server::backups::restore::{self, db_config};
 use sentinel_server::backups::{self, Backups};
 use sentinel_server::config::Config;
 use sentinel_server::secrets::{KeyRing, KeySource, load_or_create_key};
-use sentinel_server::settings::Settings;
+use sentinel_server::settings::{BACKUP_KEY_ID_SETTING, KEY_ID_SETTING, Settings};
 use sentinel_server::{AppState, app};
-use sentinel_store::{DbConfig, Store};
+use sentinel_store::Store;
 use tracing_subscriber::EnvFilter;
 
 #[tokio::main]
@@ -36,15 +37,18 @@ async fn main() -> anyhow::Result<()> {
         Some("backup") => return backup(&config, &args[1..]).await,
         Some("backups") => return list_backups(&config).await,
         Some("backup-key") => return backup_key(&config),
+        Some("restore") => return restore_command(&config, &args[1..]).await,
         Some(other) => anyhow::bail!(
             "unknown command {other:?}; commands: verify-audit-log, load-breached-passwords FILE, \
-             setup-code, healthcheck, backup [--settings-only], backups, backup-key"
+             setup-code, healthcheck, backup [--settings-only], backups, backup-key, restore"
         ),
         None => {}
     }
 
-    // 2. The secret key, before anything can need it.
+    // 2. The database, and the secret key, before anything can need it.
+    let store = Store::connect(&db_config(&config, config.database_max_connections)).await?;
     sentinel_server::machine::watch_dir(&config.secrets_dir);
+    adopt_keys(&config, &store).await?;
     let (key, source) = load_or_create_key(config.secret_key.as_ref(), &config.secrets_dir)?;
     let keys = Arc::new(KeyRing::new(key));
     match &source {
@@ -60,17 +64,7 @@ async fn main() -> anyhow::Result<()> {
         ),
     }
 
-    // 3. The database: migrations run before the server listens (#62).
-    let db = DbConfig {
-        url: config.database_url.expose_secret().to_owned(),
-        password: config
-            .database_password
-            .as_ref()
-            .map(|p| p.expose_secret().to_owned()),
-        max_connections: config.database_max_connections,
-        wait: config.database_wait,
-    };
-    let store = Store::connect(&db).await?;
+    // 3. Migrations run before the server listens (#62).
     let settings = Settings::new(store.clone(), keys);
     let backups = Backups::new(&config, store.clone(), settings.clone())?;
     let backed_up = back_up_before_update(&config, &store, &backups).await?;
@@ -78,6 +72,19 @@ async fn main() -> anyhow::Result<()> {
     if let Some(run) = backed_up {
         backups.record(&run).await?;
     }
+    backups.register_key().await?;
+    let workers = store.clone();
+    tokio::spawn(async move {
+        match workers.ensure_worker().await {
+            Ok(true) => {}
+            Ok(false) => tracing::error!(
+                "TimescaleDB's background worker does not run: old measurements are neither compressed nor \
+                 removed. Restart the database; if that does not help, raise \
+                 timescaledb.max_background_workers"
+            ),
+            Err(e) => tracing::warn!(error = %e, "looking after TimescaleDB's background worker failed"),
+        }
+    });
 
     // 4. Settings: refuse a key that does not match the database, then
     //    store first values from the environment.
@@ -187,6 +194,7 @@ async fn main() -> anyhow::Result<()> {
     if config.checks {
         backups::spawn(backups);
     }
+    let watched = store.clone();
     let live = sentinel_server::live::Live::default();
     live.listen(&store);
     let state = AppState {
@@ -212,7 +220,21 @@ async fn main() -> anyhow::Result<()> {
         app(state).into_make_service_with_connect_info::<std::net::SocketAddr>(),
     )
     .with_graceful_shutdown(async move {
-        stop_requested().await;
+        tokio::select! {
+            () = stop_requested() => {}
+            () = watched.replaced() => {
+                // Docker or systemd starts it again. Everything it knows is
+                // from the database that is gone, so it does not wait long.
+                tracing::warn!("a restore replaced the database; stopping, to start anew with it");
+                tokio::spawn(async {
+                    tokio::time::sleep(std::time::Duration::from_secs(10)).await;
+                    std::process::exit(0);
+                });
+                // In a container the restore command ends with the server:
+                // let it say that it is done.
+                tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+            }
+        }
         // Open streams would keep the server from stopping.
         live.send(sentinel_server::live::Change::Closing);
     })
@@ -244,8 +266,24 @@ async fn back_up_before_update(
     Ok(Some(run))
 }
 
+/// After a restore the database belongs to other keys than the ones in use;
+/// they lie ready beside them.
+async fn adopt_keys(config: &Config, store: &Store) -> anyhow::Result<()> {
+    if store.schema_version().await?.is_none() {
+        return Ok(());
+    }
+    let text = |v: Option<serde_json::Value>| v.and_then(|v| v.as_str().map(str::to_owned));
+    let secret = text(store.setting(KEY_ID_SETTING).await?);
+    let backup = text(store.setting(BACKUP_KEY_ID_SETTING).await?);
+    if sentinel_server::secrets::adopt(&config.secrets_dir, secret.as_deref(), backup.as_deref())? {
+        tracing::info!("now using the keys that belong to the restored database");
+    }
+    Ok(())
+}
+
 async fn backups_for_command(config: &Config) -> anyhow::Result<(Store, Backups)> {
     let store = connect_for_command(config).await?;
+    adopt_keys(config, &store).await?;
     let (key, _) = load_or_create_key(config.secret_key.as_ref(), &config.secrets_dir)?;
     let settings = Settings::new(store.clone(), Arc::new(KeyRing::new(key)));
     let backups = Backups::new(config, store.clone(), settings)?;
@@ -300,6 +338,69 @@ fn backup_key(config: &Config) -> anyhow::Result<()> {
     Ok(())
 }
 
+/// `sentinel-server restore [--yes] BACKUP`, `restore --undo`.
+async fn restore_command(config: &Config, args: &[String]) -> anyhow::Result<()> {
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    let (which, sure) = match args[..] {
+        ["--undo"] => {
+            restore::undo(config).await?;
+            println!("Back to the database from before the restore. Sentinel starts again with it.");
+            return Ok(());
+        }
+        ["--yes", which] | [which, "--yes"] => (which, true),
+        [which] if !which.starts_with("--") => (which, false),
+        _ => anyhow::bail!(
+            "usage: sentinel-server restore [--yes] BACKUP (a name from `backups`, or a path), or \
+             sentinel-server restore --undo"
+        ),
+    };
+    let file = Shelf::new(&config.backup_dir)
+        .path(which)
+        .unwrap_or_else(|| which.into());
+    let header = restore::look(&file)?;
+    let made = jiff::Timestamp::from_second(header.created_at)?;
+    println!(
+        "Backup of {made}: {}, Sentinel {}",
+        header.contents.word(),
+        header.sentinel
+    );
+    if header.contents == Contents::Settings {
+        println!("It holds no problems and no measurements.");
+    }
+    if !sure {
+        let answer = ask("It replaces everything in this Sentinel. Type yes to go on: ")?;
+        anyhow::ensure!(answer.eq_ignore_ascii_case("yes"), "nothing was changed");
+    }
+    let key = match restore::known_key(config, &header)? {
+        Some(k) => k,
+        None => {
+            println!("It was made with another backup key than this server's.");
+            BackupKey::parse(&ask("Backup key: ")?)?
+        }
+    };
+    println!("Restoring. This can take a while.");
+    let done = restore::restore(config, &file, key, "").await?;
+    println!(
+        "Restored: {} hosts, {} people. Sentinel starts again with it.",
+        done.hosts, done.people
+    );
+    if done.audit_log_broken {
+        println!("The audit log in the backup is broken; see: sentinel-server verify-audit-log");
+    }
+    println!("The database from before is kept for a week. To go back to it: sentinel-server restore --undo");
+    Ok(())
+}
+
+fn ask(question: &str) -> anyhow::Result<zeroize::Zeroizing<String>> {
+    use std::io::Write;
+    print!("{question}");
+    std::io::stdout().flush()?;
+    let mut answer = zeroize::Zeroizing::new(String::new());
+    std::io::stdin().read_line(&mut answer)?;
+    let trimmed = answer.trim().to_owned();
+    Ok(zeroize::Zeroizing::new(trimmed))
+}
+
 fn size(bytes: u64) -> String {
     let mb = bytes as f64 / 1e6;
     if mb < 1000.0 {
@@ -348,16 +449,7 @@ async fn load_breached_passwords(config: &Config, file: Option<&str>) -> anyhow:
 }
 
 async fn connect_for_command(config: &Config) -> anyhow::Result<Store> {
-    let db = DbConfig {
-        url: config.database_url.expose_secret().to_owned(),
-        password: config
-            .database_password
-            .as_ref()
-            .map(|p| p.expose_secret().to_owned()),
-        max_connections: 2,
-        wait: config.database_wait,
-    };
-    Ok(Store::connect(&db).await?)
+    Ok(Store::connect(&db_config(config, 2)).await?)
 }
 
 /// `sentinel-server verify-audit-log`: checks the audit log's hash chain and

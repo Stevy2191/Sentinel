@@ -15,7 +15,7 @@
 use std::collections::BTreeMap;
 use std::io::{Read, Write};
 use std::path::PathBuf;
-use std::process::{Child, ChildStdout, Command, Stdio};
+use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -184,6 +184,12 @@ fn dump_args(contents: Contents) -> Vec<String> {
     args
 }
 
+/// The ends of a program's pipes that are ours.
+struct Pipes {
+    stdin: Option<ChildStdin>,
+    stdout: Option<ChildStdout>,
+}
+
 /// A program that runs, with a thread that collects what it says and one that
 /// stops it after `limit`.
 struct Running {
@@ -199,7 +205,7 @@ impl Running {
         mut command: Command,
         program: &'static str,
         limit: Duration,
-    ) -> Result<(Self, Option<ChildStdout>), BackupError> {
+    ) -> Result<(Self, Pipes), BackupError> {
         let mut child = command.stderr(Stdio::piped()).spawn().map_err(|e| {
             if e.kind() == std::io::ErrorKind::NotFound {
                 BackupError::NoProgram(program)
@@ -211,7 +217,10 @@ impl Running {
                 }
             }
         })?;
-        let stdout = child.stdout.take();
+        let pipes = Pipes {
+            stdin: child.stdin.take(),
+            stdout: child.stdout.take(),
+        };
         let mut stderr = child.stderr.take();
         let said = std::thread::spawn(move || {
             // All of it is read, or the program would wait; the end is kept.
@@ -244,7 +253,7 @@ impl Running {
             finished,
             watch,
         };
-        Ok((running, stdout))
+        Ok((running, pipes))
     }
 
     fn kill(&self) {
@@ -314,8 +323,8 @@ pub fn dump(
         .args(dump_args(contents))
         .stdin(Stdio::null())
         .stdout(Stdio::piped());
-    let (running, stdout) = Running::start(command, "pg_dump", limit)?;
-    let copied = match stdout {
+    let (running, pipes) = Running::start(command, "pg_dump", limit)?;
+    let copied = match pipes.stdout {
         Some(mut o) => std::io::copy(&mut o, out),
         None => Err(std::io::Error::other("no output")),
     };
@@ -329,6 +338,51 @@ pub fn dump(
         path: "the backup".to_owned(),
         source,
     })?;
+    ended
+}
+
+/// Restores a dump from `input` into the empty database `to`. The dump is read
+/// to its end in any case, because only there does it show that nothing is
+/// missing; an error of the input counts before one of the program.
+pub fn restore(to: &Target, input: &mut impl Read, limit: Duration) -> Result<(), BackupError> {
+    let mut command = to.command("pg_restore");
+    // Unlike pg_dump it wants the database as an argument.
+    let database = to.env.get("PGDATABASE").map(|d| d.as_str()).unwrap_or_default();
+    command
+        .args([
+            "--no-password",
+            "--no-owner",
+            "--no-privileges",
+            "--exit-on-error",
+        ])
+        .arg(format!("--dbname={database}"))
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null());
+    let (running, mut pipes) = Running::start(command, "pg_restore", limit)?;
+    let mut buf = Zeroizing::new(vec![0_u8; 256 * 1024]);
+    let read = loop {
+        match input.read(&mut buf) {
+            Ok(0) => break Ok(()),
+            // It stops reading before the end, and after an error.
+            Ok(n) => {
+                if pipes
+                    .stdin
+                    .as_mut()
+                    .is_some_and(|i| i.write_all(&buf[..n]).is_err())
+                {
+                    pipes.stdin = None;
+                }
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
+            Err(e) => break Err(e),
+        }
+    };
+    if read.is_err() {
+        running.kill();
+    }
+    drop(pipes);
+    let ended = running.end();
+    read.map_err(crate::file::read_error)?;
     ended
 }
 
@@ -423,10 +477,15 @@ mod tests {
 
     #[cfg(unix)]
     fn script(body: &str) -> anyhow::Result<(tempfile::TempDir, Target)> {
+        script_as("pg_dump", body)
+    }
+
+    #[cfg(unix)]
+    fn script_as(program: &str, body: &str) -> anyhow::Result<(tempfile::TempDir, Target)> {
         use std::os::unix::fs::PermissionsExt;
         let tmp = tempfile::tempdir()?;
         std::fs::create_dir(tmp.path().join("bin"))?;
-        let path = tmp.path().join("bin/pg_dump");
+        let path = tmp.path().join("bin").join(program);
         std::fs::write(&path, format!("#!/bin/sh\n{body}\n"))?;
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755))?;
         let t = Target::new("postgres://u:pw@db/x", None, Some(tmp.path().into()))?;
@@ -474,6 +533,36 @@ mod tests {
         let text = String::from_utf8(out)?;
         assert!(text.contains("PGPASSWORD=pw\n"), "{text}");
         assert!(!text.contains("CARGO") && !text.contains("HOME="), "{text}");
+        Ok(())
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_restore_reads_to_the_end() -> anyhow::Result<()> {
+        // The program is content long before; the end of the input is not.
+        struct CutOff(usize);
+        impl Read for CutOff {
+            fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+                if self.0 == 0 {
+                    return Err(std::io::Error::new(
+                        std::io::ErrorKind::InvalidData,
+                        BackupError::CutOff,
+                    ));
+                }
+                self.0 -= 1;
+                Ok(buf.len())
+            }
+        }
+        let (_tmp, t) = script_as("pg_restore", "exit 0")?;
+        restore(&t, &mut std::io::repeat(7).take(5_000_000), LIMIT)?;
+        let err = restore(&t, &mut CutOff(20), LIMIT);
+        assert!(matches!(err, Err(BackupError::CutOff)), "{err:?}");
+        let (_tmp, t) = script_as(
+            "pg_restore",
+            "echo 'pg_restore: error: could not execute query' >&2; exit 1",
+        )?;
+        let err = restore(&t, &mut std::io::repeat(7).take(5_000_000), LIMIT).expect_err("it failed");
+        assert_eq!(err.to_string(), "pg_restore failed: could not execute query");
         Ok(())
     }
 }

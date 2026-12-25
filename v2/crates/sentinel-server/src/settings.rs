@@ -448,6 +448,11 @@ pub static REGISTRY: &[SettingDef] = &[
 /// secrets. Not in the registry (no env, never edited).
 pub const KEY_ID_SETTING: &str = "secrets.key_id";
 
+/// The fingerprint of the key backups are encrypted with. Like
+/// [`KEY_ID_SETTING`] it is not a setting that people see. After a restore
+/// it says which of the keys on this server is the right one.
+pub const BACKUP_KEY_ID_SETTING: &str = "backup.key_id";
+
 impl SettingDef {
     /// Finds a setting by key.
     pub fn find(key: &str) -> Option<&'static SettingDef> {
@@ -923,6 +928,7 @@ mod tests {
                 assert!(env.starts_with("SENTINEL_"), "{env}");
             }
             assert_ne!(d.key, KEY_ID_SETTING);
+            assert_ne!(d.key, BACKUP_KEY_ID_SETTING);
         }
     }
 

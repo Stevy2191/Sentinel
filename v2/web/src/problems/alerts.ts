@@ -26,6 +26,7 @@ const PAUSES: Record<string, string> = {
   suppressed: 'None while suppressed',
   flapping: 'None while it flaps',
   waiting: 'Waiting for the next check',
+  restored: 'Waiting for the first check after the restore',
   acknowledged: 'Stopped: acknowledged',
 }
 
