@@ -227,6 +227,11 @@ given, with its comments.
 
 Export is the `source` of `GET /device-profiles/{id}`.
 
+The page is `web/src/pages/DeviceProfiles.tsx` with `web/src/profiles/`. The editor
+shows the preview beside the file, half a second after the last key; new, copy and
+import are the same dialog with another text to start from. A copy is the text of
+the file with another `id` and `name` (`copyOf`), so comments stay.
+
 ## Changing the format
 
 `format` is 1. A new optional field keeps it. Anything an older Sentinel would

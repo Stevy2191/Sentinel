@@ -29,6 +29,7 @@
     ["domain-expiry", "reference"],
     ["ups", "how-to"],
     ["printers", "how-to"],
+    ["device-profiles", "how-to"],
     ["push-checks", "how-to"],
     ["alerts", "how-to"],
     ["on-call", "how-to"],
