@@ -11,6 +11,7 @@ use sentinel_state::{ServiceState, Timestamp};
 use sentinel_store::interfaces::{Kind, Seen};
 use serde_json::Value;
 
+use super::trend::{self, Past};
 use crate::folders::resolve::InheritedDef;
 use crate::rules;
 
@@ -127,6 +128,7 @@ pub fn judge(
     at: i64,
     levels: &BTreeMap<String, Limits>,
     memory: &mut HashMap<String, Memory>,
+    mut past: Option<&mut Past>,
 ) -> Option<(ServiceState, String)> {
     let Some(now) = now else {
         let text = "The device does not have this port any more.";
@@ -186,8 +188,9 @@ pub fn judge(
         let Some(value) = now.values.get(metric).copied() else {
             continue;
         };
-        let limits = levels.get(metric).copied().or_else(|| usual_levels(metric));
-        let mut limits = limits.unwrap_or_default().thresholds("");
+        let own = levels.get(metric).copied().or_else(|| usual_levels(metric));
+        let own = own.unwrap_or_default();
+        let mut limits = own.thresholds("");
         limits.unit = match metric {
             USED => " % used",
             ERRORS => " errors/s",
@@ -199,7 +202,12 @@ pub fn judge(
             value,
             total: None,
         };
-        let (is, text) = limits.evaluate(sample, memory.entry(key(name, metric)).or_default());
+        let more = past
+            .as_mut()
+            .filter(|_| metric == USED)
+            .and_then(|p| p.judge(&own, "%", value, at));
+        let said = limits.evaluate(sample, memory.entry(key(name, metric)).or_default());
+        let (is, text) = trend::with(said, more);
         if is != ServiceState::Ok {
             state = if is.rank() > state.rank() { is } else { state };
             wrong.push(text);
@@ -247,7 +255,15 @@ mod tests {
     }
 
     fn once(now: &PortNow) -> (ServiceState, String) {
-        judge(Some(now), "Interface 1", 0, &BTreeMap::new(), &mut HashMap::new()).expect("it says something")
+        judge(
+            Some(now),
+            "Interface 1",
+            0,
+            &BTreeMap::new(),
+            &mut HashMap::new(),
+            None,
+        )
+        .expect("it says something")
     }
 
     #[test]
@@ -298,7 +314,7 @@ mod tests {
             )
         );
         assert_eq!(
-            judge(None, "x", 0, &BTreeMap::new(), &mut HashMap::new())
+            judge(None, "x", 0, &BTreeMap::new(), &mut HashMap::new(), None)
                 .expect("it says something")
                 .0,
             ServiceState::Unknown
@@ -311,7 +327,7 @@ mod tests {
         p.values = BTreeMap::from([(USED, 91.0), (ERRORS, 0.0), (DISCARDS, 40.0)]);
         let mut memory = HashMap::new();
         let mut at = |minutes: i64, p: &PortNow, levels: &BTreeMap<String, Limits>| {
-            judge(Some(p), "Interface 1", minutes * 60, levels, &mut memory).expect("it says something")
+            judge(Some(p), "Interface 1", minutes * 60, levels, &mut memory, None).expect("it says something")
         };
         let none = BTreeMap::new();
         let (state, text) = at(0, &p, &none);
@@ -347,9 +363,9 @@ mod tests {
         let mut memory = HashMap::from([("Interface 1".to_owned(), bad)]);
         let mut p = up();
         let none = BTreeMap::new();
-        assert_eq!(judge(Some(&p), "Interface 1", 0, &none, &mut memory), None);
+        assert_eq!(judge(Some(&p), "Interface 1", 0, &none, &mut memory, None), None);
         p.values.insert(USED, 91.0);
-        let then = judge(Some(&p), "Interface 1", 60, &none, &mut memory).expect("it says something");
+        let then = judge(Some(&p), "Interface 1", 60, &none, &mut memory, None).expect("it says something");
         assert_eq!(then.0, ServiceState::Warning);
         assert!(memory.keys().all(|k| owner(k) == "Interface 1"));
     }

@@ -13,14 +13,28 @@ export interface SettingDef {
   /** Of levels: what they are in, and which side is asked for. */
   unit?: string
   side?: 'high' | 'low' | 'both'
+  /** It is a share that fills up, so the days until it is full count too. */
+  fills?: boolean
+  /** It can be compared with how it was. */
+  moves?: boolean
+}
+
+interface Pair {
+  warning?: number
+  critical?: number
+  /** Once it is a problem, until it is back at this. */
+  ok?: number
 }
 
 /** From when on a value is a problem, as the API takes it. Without a level
  * it never is. */
 export interface Levels {
-  high?: { warning?: number; critical?: number }
-  low?: { warning?: number; critical?: number }
+  high?: Pair
+  low?: Pair
   for_minutes?: number
+  /** Without this, as the device's profile says; empty is never. */
+  full_in_days?: Pair
+  change?: { drop_percent?: number; rise_percent?: number; since: 'usual' | 'before' }
 }
 
 export const SETTINGS: SettingDef[] = [
@@ -33,18 +47,18 @@ export const SETTINGS: SettingDef[] = [
   { key: 'help.runbook', name: 'Runbook', about: 'The article of your own that problems link to.', kind: 'runbook' },
   { key: 'snmp.credentials', name: 'SNMP credentials', about: 'Tried in this order until the device accepts one.', kind: 'credentials' },
   { key: 'snmp.port', name: 'SNMP port', about: 'The UDP port that devices answer SNMP on.', kind: 'count', min: 1, max: 65_535 },
-  { key: 'levels.cpu_pct', name: 'Processor', about: '', kind: 'levels', unit: '%', side: 'high' },
+  { key: 'levels.cpu_pct', name: 'Processor', about: '', kind: 'levels', unit: '%', side: 'high', moves: true },
   { key: 'levels.memory_pct', name: 'Memory', about: '', kind: 'levels', unit: '%', side: 'high' },
-  { key: 'levels.storage_pct', name: 'Storage', about: '', kind: 'levels', unit: '%', side: 'high' },
-  { key: 'levels.temperature', name: 'Temperature', about: '', kind: 'levels', unit: '°C', side: 'both' },
+  { key: 'levels.storage_pct', name: 'Storage', about: '', kind: 'levels', unit: '%', side: 'high', fills: true },
+  { key: 'levels.temperature', name: 'Temperature', about: '', kind: 'levels', unit: '°C', side: 'both', moves: true },
   { key: 'levels.humidity', name: 'Humidity', about: '', kind: 'levels', unit: '%', side: 'both' },
   { key: 'levels.fan_speed', name: 'Fan speed', about: '', kind: 'levels', unit: 'rpm', side: 'low' },
-  { key: 'levels.power', name: 'Power draw', about: '', kind: 'levels', unit: 'W', side: 'high' },
+  { key: 'levels.power', name: 'Power draw', about: '', kind: 'levels', unit: 'W', side: 'high', moves: true },
   { key: 'levels.battery_charge', name: 'Battery charge', about: '', kind: 'levels', unit: '%', side: 'low' },
   { key: 'levels.battery_minutes', name: 'Battery minutes left', about: '', kind: 'levels', unit: 'min', side: 'low' },
-  { key: 'levels.ups_load', name: 'UPS load', about: '', kind: 'levels', unit: '%', side: 'high' },
+  { key: 'levels.ups_load', name: 'UPS load', about: '', kind: 'levels', unit: '%', side: 'high', moves: true },
   { key: 'levels.supply_pct', name: 'Toner, drum and other supplies', about: '', kind: 'levels', unit: '%', side: 'low' },
-  { key: 'levels.port_used', name: 'Port traffic', about: '', kind: 'levels', unit: '%', side: 'high' },
+  { key: 'levels.port_used', name: 'Port traffic', about: '', kind: 'levels', unit: '%', side: 'high', moves: true },
   { key: 'levels.port_errors', name: 'Port errors', about: '', kind: 'levels', unit: 'per second', side: 'high' },
   { key: 'levels.port_discards', name: 'Port discards', about: '', kind: 'levels', unit: 'per second', side: 'high' },
   { key: 'ports.watch', name: 'Ports that are watched', about: 'Ports for one of these get a check by themselves.', kind: 'port_roles' },
@@ -89,6 +103,8 @@ export function duration(seconds: number): string {
 
 const isLevels = (value: unknown): value is Levels => typeof value === 'object' && value !== null && !Array.isArray(value)
 
+const COMPARED = { usual: 'the usual', before: 'the hour before' }
+
 /** "warning at 80 %, critical at 95 %, after 5 min". */
 export function levelsText(value: unknown, unit = ''): string {
   if (!isLevels(value)) return 'As the device’s profile says'
@@ -98,6 +114,10 @@ export function levelsText(value: unknown, unit = ''): string {
     ...at('critical', value.high?.critical, ''),
     ...at('warning', value.low?.warning, ' or less'),
     ...at('critical', value.low?.critical, ' or less'),
+    ...(value.full_in_days?.warning === undefined ? [] : [`warning when full in ${value.full_in_days.warning} days`]),
+    ...(value.full_in_days?.critical === undefined ? [] : [`critical when full in ${value.full_in_days.critical} days`]),
+    ...(value.change?.drop_percent === undefined ? [] : [`warning when ${value.change.drop_percent} % under ${COMPARED[value.change.since]}`]),
+    ...(value.change?.rise_percent === undefined ? [] : [`warning when ${value.change.rise_percent} % over ${COMPARED[value.change.since]}`]),
   ]
   if (parts.length === 0) return 'Never a problem'
   if (value.for_minutes) parts.push(`after ${duration(value.for_minutes * 60)}`)

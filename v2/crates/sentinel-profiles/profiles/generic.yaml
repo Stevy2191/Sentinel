@@ -58,6 +58,7 @@ checks:
           is: ["1.3.6.1.2.1.25.2.1.4", "1.3.6.1.2.1.25.2.1.9"]
     thresholds:
       high: { warning: 85, critical: 95 }
+      full_in_days: { warning: 7, critical: 2 }
   memory:
     name: "Memory {label}"
     metric: memory_pct

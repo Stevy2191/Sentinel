@@ -25,6 +25,7 @@ pub mod roles;
 pub mod single;
 pub mod tables;
 pub mod traffic;
+pub mod trend;
 pub mod uptime;
 pub mod values;
 
@@ -55,9 +56,10 @@ use crate::scheduler::{CheckSpec, CollectFuture, Collected, Collector, DeviceSpe
 use crate::secrets::KeyRing;
 use crate::services::{ServiceInput, ServiceKind, Services};
 use health::{Health, Sample};
-use port_check::METRICS;
+use port_check::{METRICS, PortNow};
 use port_extras::Extras;
 use port_poll::{Asked, Polled, Ports};
+use trend::{Graph, Past};
 use values::{Reading, Values};
 
 /// The part that is whether SNMP answers.
@@ -306,6 +308,8 @@ struct Remembered {
     levels: HashMap<String, Memory>,
     /// How many polls in a row did not find what they look at.
     missing: HashMap<String, u32>,
+    /// What was before, for those that compare with it.
+    past: HashMap<String, Past>,
 }
 
 impl Remembered {
@@ -319,6 +323,9 @@ impl Remembered {
         }
         if let Some(n) = self.missing.remove(old) {
             self.missing.insert(new.to_owned(), n);
+        }
+        if let Some(p) = self.past.remove(old) {
+            self.past.insert(new.to_owned(), p);
         }
     }
 }
@@ -484,12 +491,14 @@ impl Shared {
         let up = lock(&self.known).get(&spec.host_id).and_then(|k| k.up.clone());
         self.recall(spec.host_id, at).await;
         self.usual(spec.host_id, &device, &samples).await;
+        self.before(spec.host_id, &device, &samples, &ports, at).await;
         let findings = {
             let mut checks = lock(&self.checks);
             let mem = checks.entry(spec.host_id).or_default();
             let there = |name: &str| device.checks.iter().any(|c| c.name == name);
             mem.levels.retain(|key, _| there(port_check::owner(key)));
             mem.missing.retain(|name, _| there(name));
+            mem.past.retain(|name, _| there(name));
             let read = Read {
                 samples: &samples,
                 ports: &ports,
@@ -550,6 +559,79 @@ impl Shared {
         }
     }
 
+    /// Reads what was before, for checks that compare with it.
+    async fn before(
+        &self,
+        host: i64,
+        device: &DeviceSpec,
+        samples: &Samples,
+        ports: &Result<HashMap<i64, Option<PortNow>>, Why>,
+        at: i64,
+    ) {
+        let (Ok(all) | Err((all, _))) = samples;
+        let mut due: Vec<(&str, Limits, Graph, Past, bool)> = Vec::new();
+        {
+            let checks = lock(&self.checks);
+            let mem = checks.get(&host);
+            for c in &device.checks {
+                let (limits, graph) = if let Some((metric, instance)) = wants(&c.params) {
+                    let own = c.levels.get(&metric).copied();
+                    let found = all
+                        .iter()
+                        .find(|s| (&s.metric, &s.instance) == (&metric, &instance));
+                    let Some(s) = found else { continue };
+                    let graph = Graph {
+                        metrics: vec![metric],
+                        instance,
+                        factor: 1.0,
+                    };
+                    (s.levels(own), graph)
+                } else if let Some(id) = port_id(&c.params) {
+                    let now = ports.as_ref().ok().and_then(|p| p.get(&id)?.as_ref());
+                    let Some(bps) = now.and_then(|n| n.seen.speed_bps).filter(|b| *b > 0) else {
+                        continue;
+                    };
+                    let graph = Graph {
+                        metrics: vec!["port.in".to_owned(), "port.out".to_owned()],
+                        instance: id.to_string(),
+                        #[expect(clippy::cast_precision_loss, reason = "speeds are far below 2^52")]
+                        factor: 100.0 / bps as f64,
+                    };
+                    (c.levels.get(port_check::USED).copied().unwrap_or_default(), graph)
+                } else {
+                    continue;
+                };
+                let past = mem.and_then(|m| m.past.get(&c.name)).cloned().unwrap_or_default();
+                if past.due(&limits, at) {
+                    let bad = mem
+                        .and_then(|m| m.levels.get(&c.name))
+                        .and_then(|m| m.level_state);
+                    due.push((&c.name, limits, graph, past, bad == Some(ServiceState::Warning)));
+                }
+            }
+        }
+        if due.is_empty() {
+            return;
+        }
+        let read = async {
+            let mut conn = self.store.pool().acquire().await?;
+            for (_, limits, graph, past, bad) in &mut due {
+                past.read(&mut conn, host, graph, limits, at, *bad).await?;
+            }
+            Ok::<_, StoreError>(())
+        };
+        if let Err(e) = read.await {
+            tracing::warn!(error = %e, host_id = host, "reading what values were before failed");
+            return;
+        }
+        let mut checks = lock(&self.checks);
+        let mem = checks.entry(host).or_default();
+        mem.past.extend(
+            due.into_iter()
+                .map(|(name, _, _, past, _)| (name.to_owned(), past)),
+        );
+    }
+
     /// Before the first poll after a start: a check that was in trouble is
     /// so still, without waiting out its minutes again.
     async fn recall(&self, host: i64, at: i64) {
@@ -584,6 +666,7 @@ impl Shared {
         let remembered = Remembered {
             levels: memory.collect(),
             missing: gone.into_iter().map(|g| (g.name, SURE)).collect(),
+            past: HashMap::new(),
         };
         lock(&self.checks).entry(host).or_insert(remembered);
     }
@@ -1116,7 +1199,11 @@ fn judge(
     at: i64,
     mem: &mut Remembered,
 ) -> Vec<Finding> {
-    let Remembered { levels, missing } = mem;
+    let Remembered {
+        levels,
+        missing,
+        past,
+    } = mem;
     let samples = read.samples;
     let (answers, others): (Vec<_>, Vec<_>) = device.checks.iter().partition(|c| part(&c.params) == ANSWERS);
     let mut out = Vec::with_capacity(device.checks.len());
@@ -1169,7 +1256,7 @@ fn judge(
                     }
                     let now = now.and_then(Option::as_ref);
                     there = Some(now.is_some() || port_id(&c.params).is_none());
-                    match port_check::judge(now, &c.name, at, &c.levels, levels) {
+                    match port_check::judge(now, &c.name, at, &c.levels, levels, past.get_mut(&c.name)) {
                         Some(said) => said,
                         None => continue,
                     }
@@ -1207,6 +1294,7 @@ fn judge(
                             own,
                             c.params.get(USUAL).and_then(Value::as_str),
                             levels.entry(c.name.clone()).or_default(),
+                            past.get_mut(&c.name),
                         );
                         (state, health::more(s, output, all))
                     }

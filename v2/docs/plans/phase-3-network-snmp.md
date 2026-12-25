@@ -178,7 +178,7 @@ article, loading, empty and error states, and a browser test.
 | B3 | Collectors: a job per device in the scheduler with its own pool and backoff for a dead device; one transaction per device's results instead of one per result; the stale sweep asks the database for quiet checks only; "SNMP answers" check and its automatic dependency; Check now on any SNMP check polls the device | B2 | done |
 | B4 | Storage: `interfaces` with their past numbers, `device_values` (All data), `@device` series, `host_inventory` with history; retention or a reason for each (#26); page queries read a check's graph through the value it points at | B3 | done |
 | B5 | Threshold rules: a levels value for settings, rules that match on check type, check name and port role, Rule explain for one check, device profile defaults filled in; checks judged with `Thresholds` | B4 | done |
-| B6 | Newer threshold kinds: time left ("full in 5 days", on by default for disks and storage) and relative change ("half of what it was", "half of the usual level"), with re-arm | B5 | todo |
+| B6 | Newer threshold kinds: time left ("full in 5 days", on by default for disks and storage) and relative change ("half of what it was", "half of the usual level"), with re-arm | B5 | done |
 | B7 | Load test tool: simulated devices (500 with 25,000 ports), so every later task can be measured early, not only in J1 | B3 | done |
 
 ### C. What a device is and what it offers
@@ -548,3 +548,6 @@ Work follows the suggested answer unless the owner says otherwise.
   ([devices.md](../dev/devices.md#single-values)). On the web it is `SNMP_VALUE` in
   `service/kinds.ts`, offered only when adding a service to a host. Only `check_snmp`
   comes over from Nagios; no migration.
+- **B6 (2026-12-25):** [rules.md](../dev/rules.md#levels-levels), `devices/trend.rs`; no
+  migration. For the agent's disks (phase 5) the same `Past` works on any series:
+  `Graph` says which. A single value (G3) has fixed limits only.

@@ -327,6 +327,38 @@ pub struct Limits {
     pub low: Option<Pair>,
     /// Only after this long.
     pub for_minutes: u32,
+    /// Of a share that fills up: so few days until it is full, at the pace
+    /// of the last days. Left out, it is as the profile says; `{}` is never.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub full_in_days: Option<Pair>,
+    /// It is far from what it was.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub change: Option<Change>,
+}
+
+/// A value that moved far.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct Change {
+    /// WARNING when it fell by this share.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub drop_percent: Option<f64>,
+    /// WARNING when it went up by this share.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rise_percent: Option<f64>,
+    /// Compared with what.
+    pub since: Since,
+}
+
+/// What a value is compared with.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Since {
+    /// How it is at this hour of this weekday, in the last four weeks.
+    #[default]
+    Usual,
+    /// The hour before.
+    Before,
 }
 
 /// Two levels.
@@ -339,16 +371,40 @@ pub struct Pair {
     /// CRITICAL.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub critical: Option<f64>,
+    /// Once it is a problem, until it is back at this.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ok: Option<f64>,
+}
+
+impl Pair {
+    /// Without a level.
+    pub fn is_empty(&self) -> bool {
+        self.warning.is_none() && self.critical.is_none()
+    }
 }
 
 impl Limits {
+    /// These levels, with what they leave to the device's profile.
+    #[must_use]
+    pub fn over(self, profile: Option<Self>) -> Self {
+        let never = self.high.is_none() && self.low.is_none() && self.change.is_none();
+        Self {
+            full_in_days: self
+                .full_in_days
+                .or_else(|| profile.filter(|_| !never).and_then(|p| p.full_in_days)),
+            ..self
+        }
+    }
+
     /// The same for the state engine.
     pub fn thresholds(&self, unit: &str) -> Thresholds {
         let side = |p: Option<Pair>| {
             p.map(|p| Levels {
                 warn: p.warning,
                 crit: p.critical,
-                ..Levels::default()
+                // With a warning level, it falls back to that first.
+                recover_warn: p.ok.filter(|_| p.warning.is_some()),
+                recover_crit: p.ok.filter(|_| p.warning.is_none()),
             })
         };
         Thresholds {
@@ -380,6 +436,34 @@ impl Limits {
                 && (if high { w > c } else { w < c })
             {
                 return Some("warning comes before critical");
+            }
+        }
+        for (p, high) in [(self.high, true), (self.low, false)] {
+            let Some(p) = p else { continue };
+            let nearest = [p.warning, p.critical].into_iter().flatten();
+            let wrong = p.ok.is_some_and(|ok| {
+                !ok.is_finite() || nearest.into_iter().any(|l| if high { ok >= l } else { ok <= l })
+            });
+            if wrong {
+                return Some("ok comes before the levels");
+            }
+        }
+        if let Some(p) = self.full_in_days {
+            let days = [p.warning, p.critical];
+            if p.ok.is_some() || days.into_iter().flatten().any(|d| !(d > 0.0 && d <= 365.0)) {
+                return Some("full_in_days is up to 365 days");
+            }
+            if matches!(days, [Some(w), Some(c)] if w < c) {
+                return Some("warning comes before critical");
+            }
+        }
+        if let Some(c) = self.change {
+            let fine = |p: Option<f64>, most: f64| p.is_none_or(|p| (5.0..=most).contains(&p));
+            if c.drop_percent.is_none() && c.rise_percent.is_none() {
+                return Some("change needs drop_percent or rise_percent");
+            }
+            if !fine(c.drop_percent, 100.0) || !fine(c.rise_percent, 10_000.0) {
+                return Some("change is from 5 percent; a drop is 100 at most");
             }
         }
         (self.for_minutes > 24 * 60).then_some("for_minutes is a day at most")
