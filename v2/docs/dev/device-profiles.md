@@ -25,6 +25,7 @@ facts:                        # for each, the first source that gives something
   vendor: [{ text: Example }]
   version: [{ description: 'Version (\S+)' }, { chassis: version }]
   model: [{ value: 1.3.6.1.4.1.32473.1.9.0 }]
+  serial: [{ first: 1.3.6.1.4.1.32473.1.8.1.2 }]   # the first row of a column
   kind: network               # network, ups or printer
   role: access                # the Role tag; leave it out when it is not sure
 checks:                       # by an id that never changes

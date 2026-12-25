@@ -11,6 +11,7 @@ Sentinel then offers what the UPS tells, with the useful things chosen already.
 | **Battery charge** | 50 % or less, critical at 25 % |
 | **Battery minutes left** | 5 or less, critical at 2 |
 | **Battery temperature** | 40 °C or more for 10 minutes, critical at 50 °C |
+| **UPS temperature** (Tripp Lite) | 50 °C or more for 10 minutes, critical at 60 °C |
 | **Load** | 80 % or more for 5 minutes, critical at 95 % |
 | **Self-test** | The last one failed |
 | **Battery pack**, **Battery care**, **Battery replacement** | The battery is weak or has to be replaced. Which one there is depends on the maker |

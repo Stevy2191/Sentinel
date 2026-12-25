@@ -167,6 +167,15 @@ pub async fn look(device: &mut Device, library: &Library) -> Result<Found, SnmpE
     } else {
         optional(device.get(&wanted).await)?.unwrap_or_default()
     };
+    let mut firsts: BTreeMap<&ProfileOid, Value> = BTreeMap::new();
+    for source in sources.iter().flat_map(|(_, s)| s.iter()) {
+        if let Source::First(column) = source {
+            let rows = optional(device.walk(&oid(column)).await)?.map(|w| w.values);
+            if let Some((_, v)) = rows.into_iter().flatten().next() {
+                firsts.insert(column, v);
+            }
+        }
+    }
     let needs_rows = sources
         .iter()
         .any(|(_, s)| s.iter().any(|s| matches!(s, Source::Chassis(_))));
@@ -181,6 +190,7 @@ pub async fn look(device: &mut Device, library: &Library) -> Result<Found, SnmpE
         let value = from.iter().find_map(|s| match s {
             Source::Text(t) => clean(t),
             Source::Value(o) => values.get(&oid(o)).and_then(Value::text).and_then(|t| clean(&t)),
+            Source::First(o) => firsts.get(o).and_then(Value::text).and_then(|t| clean(&t)),
             Source::Description(p) => pattern(p)
                 .ok()?
                 .captures(&description)?
