@@ -198,7 +198,10 @@ who may see that host; what the device itself said is there for everyone.
 
 The Neighbors tab (`web/src/devices/NeighborsTab.tsx`), the Connected to column and
 the port dialog read it. `addLink` fills in the Add host form from the address:
-`?what=network&folder=&address=&name=`.
+`?what=network&folder=&address=&name=`. Those ticked go to `AddSeveralDialog`
+(`web/src/add/`), which takes any list of name, address and likely kind, so that
+"Add several" and Discovery can use it too. It asks each with `POST /devices/detect`
+and saves them with `POST /hosts`, three at once; those that fail stay with the reason.
 
 ## Port roles
 
