@@ -50,3 +50,15 @@ anyway:
 `GET /api/v2/mibs` lists everything, `POST` adds (each file has its own result),
 `DELETE /{id}` deletes. `GET /tree?at=`, `/search?q=` and `/modules/{name}` look things
 up. Everyone may read.
+
+## The SNMP tool
+
+`POST /api/v2/hosts/{id}/tools/snmp` (`api/snmp_tool.rs`) asks a host's device for a value
+or for everything below a name.
+
+- It needs `tools.use` on the host, goes only to the host's own address and with the
+  credential that works there, and only reads.
+- At most 2,000 values in 25 seconds, two at a time for everyone.
+- Each use is in the audit log with what was asked, not with what came back.
+- Where devices keep their communities (SNMP-COMMUNITY-MIB, `entLogicalCommunity`)
+  the values are not shown.

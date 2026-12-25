@@ -70,6 +70,8 @@ jobs:
             return 1
           }
           sql() { docker compose exec -T db psql -U sentinel -d sentinel -Atc "$1"; }
+          # Says what is wrong; a bare `[` only fails.
+          is() { [ "$2" = "$3" ] || { echo "$1: \"$2\" instead of \"$3\""; return 1; }; }
           sql "INSERT INTO metrics (series_id, at, value) SELECT 999999, now() - make_interval(mins => m), m FROM generate_series(1, 4000) m"
           sql "UPDATE hosts SET name = 'from-the-backup'"
           sentinel backup
@@ -84,11 +86,11 @@ jobs:
           printf 'yes\n%s\n' "$key" | sentinel restore "$name" | tee /dev/stderr | grep '^Restored: 1 hosts' >/dev/null
           sleep 5
           healthy
-          docker compose logs sentinel | grep 'a restore replaced the database' >/dev/null
-          [ "$(sql "SELECT count(*) || ' ' || sum(value) FROM metrics WHERE series_id = 999999")" = "4000 8002000" ]
-          [ "$(sql "SELECT name FROM hosts")" = from-the-backup ]
-          [ "$(sql "SELECT count(*) FROM pg_stat_activity WHERE datname = 'sentinel' AND backend_type LIKE '%Worker Scheduler'")" = 1 ]
-          [ "$(sentinel backup-key | sed -n 's/^Backup key: //p')" = "$key" ]
+          docker compose logs sentinel | grep 'a restore replaced the database' >/dev/null || { echo "the server did not notice"; exit 1; }
+          is measurements "$(sql "SELECT count(*) || ' ' || sum(value) FROM metrics WHERE series_id = 999999")" "4000 8002000"
+          is host "$(sql "SELECT name FROM hosts")" from-the-backup
+          is workers "$(sql "SELECT count(*) FROM pg_stat_activity WHERE datname = 'sentinel' AND backend_type LIKE '%Worker Scheduler'")" 1
+          [ "$(sentinel backup-key | sed -n 's/^Backup key: //p')" = "$key" ] || { echo "another backup key"; exit 1; }
       - name: Logs
         if: failure()
         working-directory: v2/deploy

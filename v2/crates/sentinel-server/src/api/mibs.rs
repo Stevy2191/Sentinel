@@ -212,7 +212,7 @@ pub struct MibSearchParams {
     pub q: String,
 }
 
-fn failed(e: MibError) -> ApiError {
+pub(super) fn failed(e: MibError) -> ApiError {
     match e {
         MibError::Slow => ApiError::Unavailable(
             "Reading the MIB files takes too long. Try again in a minute, or add fewer.".to_owned(),

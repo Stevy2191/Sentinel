@@ -49,6 +49,7 @@ pub mod security;
 pub mod services;
 pub mod settings;
 pub mod setup;
+pub mod snmp_tool;
 pub mod status;
 pub mod surveillance;
 pub mod system;
@@ -188,6 +189,7 @@ pub struct AppState {
         history::metrics,
         tools::ping,
         tools::traceroute,
+        snmp_tool::ask,
         status::hosts,
         status::services,
         status::hosts_csv,
@@ -881,6 +883,7 @@ pub fn routes() -> Router<AppState> {
                 .merge(triggers::host_routes())
                 .merge(history::host_routes())
                 .merge(tools::host_routes())
+                .merge(snmp_tool::host_routes())
                 .merge(problems::host_routes()),
         )
         .merge(problems::csv_routes())

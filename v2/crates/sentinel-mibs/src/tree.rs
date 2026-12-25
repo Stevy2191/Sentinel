@@ -175,6 +175,12 @@ impl Mibs {
         self.node(oid).map(entry)
     }
 
+    /// What a number that a device gave is, or belongs to.
+    pub fn entry_of(&self, oid: &[u32]) -> Option<Entry> {
+        let n = self.mib.lookup_instance(&number(oid)).node();
+        n.object().map(|_| entry(n))
+    }
+
     /// What is directly below a number.
     pub fn children(&self, oid: &[u32]) -> Vec<Entry> {
         let below = self.node(oid).into_iter().flat_map(|n| n.children());
