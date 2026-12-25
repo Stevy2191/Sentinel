@@ -142,7 +142,28 @@ States come from the checks, traffic from the last reading of each port
 (`device_values`). Both ends of a link count the same traffic; the newer
 reading is shown.
 
+## The page
+
+`web/src/map/` with `pages/NetworkMap.tsx`. It draws the numbers of the
+drawing as SVG and never moves anything.
+
+- `map.ts` says how boxes and lines look, without React, so it has the tests.
+  What is down comes first, then the color that was asked for. A reading older
+  than 15 minutes counts as none, and links that were only worked out are
+  dotted.
+- **Trunks:** the lines of a trunk are drawn together, the worst last, so the
+  part they share has its color.
+- **Three levels of detail** (`Picture.tsx`): everything from a scale of 0.65,
+  names only from 0.5, and below that each site as one box. Words grow in the
+  drawing as you zoom out, up to the room they have, so that they stay
+  readable. `Drawn` is memoized: moving the map draws nothing anew.
+- **Fresh:** the query has the `LIVE` meta, so a changed state loads the map
+  again, and it loads once a minute for the traffic. When that fails, the map
+  turns gray and says since when.
+- What someone chose to see is kept in their browser (`use-map-view.ts`).
+  `?folder=` and `?host=` in the address open a map and choose a device.
+
 ## Not here yet
 
-- The organization view (C4), the page (D1), standby links and pairs from the
-  redundancy groups.
+- The organization view (C4), editing by hand (D3), standby links and pairs
+  from the redundancy groups.
