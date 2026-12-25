@@ -23,7 +23,7 @@ export interface TableProps<T> {
   /** Rows under headings, in this order; the sorting is within each. */
   groups?: Array<{ title: string; has: (row: T) => boolean }>
   /** Lets people tick rows, by their keys. */
-  selection?: { selected: ReadonlySet<string>; onChange: (selected: Set<string>) => void; nameOf: (row: T) => string }
+  selection?: { selected: ReadonlySet<string>; onChange: (selected: Set<string>) => void; nameOf: (row: T) => string; /** Which can be ticked; all of them without. */ can?: (row: T) => boolean }
   /** Less room between columns, for a table with many. */
   tight?: boolean
   onRowClick?: (row: T) => void
@@ -48,7 +48,7 @@ export function Table<T>({ columns, rows, rowKey, label, initialSort, groups, se
 
   const parts = groups?.map((g) => ({ title: g.title, rows: sorted.filter(g.has) })).filter((g) => g.rows.length > 0) ?? [{ title: '', rows: sorted }]
 
-  const keys = selection ? rows.map(rowKey) : []
+  const keys = selection ? rows.filter((r) => selection.can?.(r) ?? true).map(rowKey) : []
   const ticked = keys.filter((k) => selection?.selected.has(k)).length
   const pick = (which: string[], on: boolean) => {
     const next = new Set(selection?.selected)
@@ -146,7 +146,7 @@ export function Table<T>({ columns, rows, rowKey, label, initialSort, groups, se
                     >
                       {selection && (
                         <td className="pl-4" onClick={(e) => e.stopPropagation()}>
-                          <input type="checkbox" aria-label={`Select ${selection.nameOf(row)}`} checked={selection.selected.has(rowKey(row))} onChange={(e) => pick([rowKey(row)], e.target.checked)} className="h-4 w-4 align-middle accent-brand" />
+                          {(selection.can?.(row) ?? true) && <input type="checkbox" aria-label={`Select ${selection.nameOf(row)}`} checked={selection.selected.has(rowKey(row))} onChange={(e) => pick([rowKey(row)], e.target.checked)} className="h-4 w-4 align-middle accent-brand" />}
                         </td>
                       )}
                       {columns.map((c) => (

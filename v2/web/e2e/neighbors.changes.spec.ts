@@ -65,11 +65,27 @@ test('what is on the ports of a switch, and what a port is for', async ({ page }
   await expect(ports.locator('tbody tr:has(td)')).toHaveCount(2)
   await expect(ports.locator('tbody tr').filter({ hasText: 'SEP001122334455' })).toContainText('Off')
 
-  // After adding one, the list is there again for the next.
+  // Two at once: one is added, the other says why not and can be corrected.
   await page.getByRole('tab', { name: /^Neighbors/ }).click()
+  await near.getByRole('checkbox', { name: 'Select ap-hq-12' }).check()
+  await near.getByRole('checkbox', { name: 'Select nvr-hq-01' }).check()
+  await page.getByRole('button', { name: 'Add 2 hosts' }).click()
+  const add = page.getByRole('dialog', { name: 'Add 2 hosts' })
+  await expect(add.getByText('No answer over SNMP')).toHaveCount(2, { timeout: 30_000 })
+  await expect(add.getByLabel('Type of 10.20.30.12')).toHaveValue('network')
+  await expect(add.getByLabel('Name of 10.20.30.12')).toHaveValue('ap-hq-12')
+  await add.getByLabel('Name of 10.20.30.40').fill('core-sw-02')
+  await add.getByRole('button', { name: 'Add 2 hosts' }).click()
+  await expect(page.getByText('1 host was added')).toBeVisible()
+  const left = page.getByRole('dialog', { name: 'Add 1 host' })
+  await expect(left.getByLabel('Name of 10.20.30.40')).toHaveAttribute('aria-invalid', 'true')
+  await left.getByRole('button', { name: 'Cancel' }).click()
+  await expect(near.getByRole('link', { name: /^Add host/ })).toHaveCount(1)
+
+  // After adding one, the list is there again for the next.
   await near.getByRole('link', { name: 'Add host nvr-hq-01' }).click()
   await expect(page.getByLabel('Address or DNS name')).toHaveValue('10.20.30.40')
   await page.getByRole('button', { name: 'Save', exact: true }).click()
   await expect(page).toHaveURL(/\/hosts\/\d+\?tab=neighbors$/)
-  await expect(near.getByRole('link', { name: 'Add host ap-hq-12' })).toBeVisible()
+  await expect(near.getByRole('row').filter({ hasText: 'nvr-hq-01' })).toBeVisible()
 })

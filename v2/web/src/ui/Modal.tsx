@@ -11,7 +11,7 @@ export interface ModalProps {
   children: ReactNode
   /** Buttons, right-aligned. Put the main action last. */
   footer?: ReactNode
-  size?: 'sm' | 'md' | 'lg'
+  size?: 'sm' | 'md' | 'lg' | 'xl'
 }
 
 /**
@@ -58,7 +58,7 @@ export function Modal({ open, onClose, title, description, children, footer, siz
       }}
       className={cx(
         'w-full rounded-xl border border-line bg-surface p-0 text-fg shadow-2xl backdrop:bg-black/60',
-        size === 'sm' ? 'max-w-sm' : size === 'lg' ? 'max-w-3xl' : 'max-w-lg',
+        size === 'sm' ? 'max-w-sm' : size === 'xl' ? 'max-w-5xl' : size === 'lg' ? 'max-w-3xl' : 'max-w-lg',
       )}
     >
       {open && (
