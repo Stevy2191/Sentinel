@@ -19,6 +19,7 @@ describe('small graphs', () => {
   it('names and formats measurements', () => {
     expect(metricName({ metric: 'response_time', instance: '' })).toBe('Response time')
     expect(metricName({ metric: 'loss', instance: 'eth0' })).toBe('Packet loss (eth0)')
+    expect(metricName({ metric: 'port.in', instance: '97' })).toBe('In')
     expect(formatValue(12.345, 'ms')).toBe('12.3 ms')
     expect(formatValue(1234.5, '%')).toBe('1,235%')
     expect(formatValue(1536, 'B')).toBe('1.5 KB')

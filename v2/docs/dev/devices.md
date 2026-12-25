@@ -255,6 +255,14 @@ speaks for them. No check is ever taken away when a role changes. Deleting one s
 `interfaces.watch` to false, so it stays away; adding one by hand sets it to true.
 A clone of a host gets no port checks, as ports are of one device.
 
+**What they are called.** "Interface 0/26 (Kitchen camera)", with `ifAlias` in brackets
+unless it only repeats the port (`full_port_name`). After each full read `name_ports`
+renames the checks whose name is still the one Sentinel gave (`interfaces.check_name`,
+or "Interface" and the port's name when that is NULL), as a person would: history,
+problems and audit log go with it. Until the scheduler has the new name, `renamed`
+translates. Rules and alert actions that name a check without the brackets still fit
+(`bare_port_name`).
+
 Rules in `thresholds.port` can have `port_roles`.
 
 ## Optics and power over Ethernet
