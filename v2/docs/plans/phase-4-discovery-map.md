@@ -259,7 +259,7 @@ after phase 3.
 | D2 | Organization view with the "Links between sites" table | Whole organization | C4, D1 | todo |
 | D3 | Edit layout: move, pin, draw a link (its color can follow a service), note, zone, hide, rename, undo, and the list of changes by hand with who and when. Changes are saved together; two people editing get a warning, not a mix | Production and DR | C3, D1 | done (PR #295) |
 | D4 | The map on the site page, "Show on map" on hosts and problems, and the map in TV mode | Site detail | D1 | done (PR #298) |
-| D5 | Sites list with a geographic map, and the Maps page listing the automatic maps (choice 6) | Sites, Maps | none | in progress |
+| D5 | Sites list with a geographic map, and the Maps page listing the automatic maps (choice 6) | Sites, Maps | none | in progress (PR #303) |
 
 ### E. Discovery
 
