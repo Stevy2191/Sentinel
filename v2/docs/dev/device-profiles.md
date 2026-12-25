@@ -48,7 +48,7 @@ checks:                       # by an id that never changes
 | --- | --- |
 | `value` | A single value (ends in `.0`), or a column: then there is one check for each row, and `name` must have `{label}` in it |
 | `of` | The whole: the result is `value` as a percentage of it |
-| `left` | `true`: `value` is what is left of `of`, and the result what is used |
+| `left` | `true`: `value` is what is left of `of`, and the result what is used. Without `of` it is what is left of 100 %, such as an idle processor |
 | `free` | What is free: the result is `value / (value + free)` in percent |
 | `number` | For a number in a text: a pattern with the number in its first group, `'60 Secs \(\s*([\d.]+)'` |
 | `scale` | Multiplied with the value, such as `0.1` |
@@ -106,6 +106,21 @@ by model; the degrees are a graph.
 Written from the MIB files and not read from a real one yet. Makers that moved
 these tables below their own number (Dell, Netgear) use other numbers for some
 states, so do not reuse the profile for them unchecked.
+
+## UniFi consoles and gateways
+
+They run Linux with Net-SNMP. HOST-RESOURCES-MIB and ENTITY-SENSOR-MIB are not there,
+so `unifi-console` reads UCD-SNMP-MIB:
+
+- **CPU** is 100 less `ssCpuIdle`, the average of a minute.
+- **Memory** is what is left by `memSysAvail`, which counts the file cache as free.
+  Older versions of Net-SNMP do not know it; then there is no memory.
+- **Temperatures and fans** come from LM-SENSORS-MIB in thousandths. A driver lists
+  places for sensors that are not on the board: temperatures of exactly 0 and the
+  fans without a name of their own (`fan1` to `fan4`) are left out. A named fan that
+  stands still stays, with 0 rpm, since the one for the disk may stop.
+
+Compared with a Dream Machine SE (UniFi OS 6).
 
 ## Cisco
 

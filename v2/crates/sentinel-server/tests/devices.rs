@@ -33,6 +33,7 @@ use serde_json::{Value, json};
 
 const SWITCH: &str = include_str!("../../sentinel-simdevice/devices/edgeswitch.snmprec");
 const UPS: &str = include_str!("../../sentinel-simdevice/devices/ups.snmprec");
+const GATEWAY: &str = include_str!("../../sentinel-simdevice/devices/unifi-gateway.snmprec");
 const UNIFI: &str = include_str!("../../sentinel-simdevice/devices/unifi-switch.snmprec");
 const LIMIT: Duration = Duration::from_secs(20);
 
@@ -1771,6 +1772,37 @@ async fn a_unifi_switch_tells_of_its_parts() -> Result<()> {
             "temperature 7: 43",
             "temperature 8: 46",
             "temperature_state : Normal",
+        ]
+    );
+    Ok(lab.db.drop_db().await?)
+}
+
+/// A UniFi gateway: places without a sensor or a fan are left out.
+#[tokio::test]
+async fn a_unifi_gateway_tells_how_it_is() -> Result<()> {
+    let Some(lab) = Lab::with(GATEWAY).await? else {
+        return Ok(());
+    };
+    let spec = lab.spec(&[lab.credential("site", "site-ro").await?]);
+    assert!(lab.collector().collect(&spec, LIMIT).await.ok);
+    let mut conn = lab.db.store.pool().acquire().await?;
+    let device = sentinel_store::snmp_devices::get(&mut conn, lab.host).await?;
+    assert_eq!(device.and_then(|d| d.profile).as_deref(), Some("unifi-gateway"));
+    drop(conn);
+    assert_eq!(
+        said(&lab).await?,
+        [
+            "cpu_pct : 25",
+            "fan_speed CPU: 4000",
+            "fan_speed HDD: 0",
+            "load_average 1: 2.5",
+            "load_average 15: 2.1",
+            "load_average 5: 2.25",
+            "memory_pct : 62.5",
+            "temperature CPU: 45.25",
+            "temperature Local: 44",
+            "temperature PHY: 42.5",
+            "temperature cpu (2): 61",
         ]
     );
     Ok(lab.db.drop_db().await?)
