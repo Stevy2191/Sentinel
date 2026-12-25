@@ -225,8 +225,6 @@ pub async fn read(
     // a page that says nothing runs.
     let job = desk.job();
     let backups = desk.backups();
-    // Before the list: what is over by now is on it.
-    let job = desk.job();
     let no_place = backups.check_place().err().map(|e| sentence(&e));
     let kept = if no_place.is_none() {
         backups.shelf().list().map_err(file_error)?
