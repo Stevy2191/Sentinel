@@ -8,7 +8,7 @@ use std::fmt::Write as _;
 
 use sentinel_mibs::{Entry, Kind};
 use sentinel_profiles::Profile;
-use sentinel_profiles::format::{Limits, Match, Oid, Recommend, State};
+use sentinel_profiles::format::{Limits, Match, Oid, Recommend, Since, State};
 
 /// What a check of a value could look like.
 #[derive(Debug, Clone, PartialEq)]
@@ -342,6 +342,7 @@ fn pair(p: sentinel_profiles::format::Pair) -> String {
     let mut parts = Vec::new();
     parts.extend(p.warning.map(|w| format!("warning: {w}")));
     parts.extend(p.critical.map(|c| format!("critical: {c}")));
+    parts.extend(p.ok.map(|o| format!("ok: {o}")));
     format!("{{ {} }}", parts.join(", "))
 }
 
@@ -413,6 +414,19 @@ fn lines(id: &str, metric: &str, c: &Chosen, by: usize) -> String {
         }
         if l.for_minutes > 0 {
             line(&three, &format!("for_minutes: {}", l.for_minutes));
+        }
+        if let Some(p) = l.full_in_days {
+            line(&three, &format!("full_in_days: {}", pair(p)));
+        }
+        if let Some(c) = l.change {
+            let since = match c.since {
+                Since::Usual => "usual",
+                Since::Before => "before",
+            };
+            let mut parts = vec![format!("since: {since}")];
+            parts.extend(c.drop_percent.map(|p| format!("drop_percent: {p}")));
+            parts.extend(c.rise_percent.map(|p| format!("rise_percent: {p}")));
+            line(&three, &format!("change: {{ {} }}", parts.join(", ")));
         }
     }
     out
@@ -514,7 +528,7 @@ pub fn free_id(name: &str, taken: impl Fn(&str) -> bool) -> String {
 #[cfg(test)]
 mod tests {
     use sentinel_profiles::Library;
-    use sentinel_profiles::format::Pair;
+    use sentinel_profiles::format::{Change, Pair};
     use sentinel_profiles::library::Own;
 
     use super::*;
@@ -617,9 +631,18 @@ mod tests {
                 high: Some(Pair {
                     warning: Some(80.0),
                     critical: Some(90.5),
+                    ok: Some(70.0),
                 }),
-                low: None,
                 for_minutes: 5,
+                full_in_days: Some(Pair {
+                    warning: Some(5.0),
+                    ..Pair::default()
+                }),
+                change: Some(Change {
+                    drop_percent: Some(50.0),
+                    ..Change::default()
+                }),
+                ..Limits::default()
             }),
             recommend: Recommend::Watch,
         }

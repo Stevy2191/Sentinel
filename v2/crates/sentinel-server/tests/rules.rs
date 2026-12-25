@@ -589,7 +589,8 @@ async fn one_check_can_have_other_levels() -> Result<()> {
     assert_eq!(
         levels_of(&mut a, core, ids[0]).await?,
         (
-            json!({"high": {"warning": 85.0, "critical": 95.0}, "for_minutes": 0}),
+            json!({"high": {"warning": 85.0, "critical": 95.0}, "for_minutes": 0,
+                   "full_in_days": {"warning": 7.0, "critical": 2.0}}),
             json!({"kind": "profile", "profile": "Any SNMP device"})
         )
     );

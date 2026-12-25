@@ -174,12 +174,16 @@ impl Settings {
 
     fn limits(&self) -> Limits {
         let pair = |warning: Option<f64>, critical: Option<f64>| {
-            (warning.is_some() || critical.is_some()).then_some(Pair { warning, critical })
+            (warning.is_some() || critical.is_some()).then_some(Pair {
+                warning,
+                critical,
+                ok: None,
+            })
         };
         Limits {
             high: pair(self.warn_high, self.crit_high),
             low: pair(self.warn_low, self.crit_low),
-            for_minutes: 0,
+            ..Limits::default()
         }
     }
 
