@@ -13,6 +13,7 @@ use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Duration;
 
+use regex::{Regex, RegexBuilder};
 use secrecy::ExposeSecret;
 use sentinel_probes::cert::{self, CertOptions, CertReport, Trust};
 use sentinel_probes::dns::{self, DnsQuery, DnsReport, ServerSerial};
@@ -20,7 +21,9 @@ use sentinel_probes::domain::{self, DomainClient, DomainReport};
 use sentinel_probes::http::{self, ClientIdentity, HttpAuth, HttpClient, HttpError, HttpReport, HttpRequest};
 use sentinel_probes::icmp::{PingOptions, PingReport, Pinger};
 use sentinel_probes::tcp::{self, TcpOptions, TcpReport};
-use sentinel_state::ServiceState;
+use sentinel_profiles::format::{Limits, Pair};
+use sentinel_state::threshold::{Memory, Sample};
+use sentinel_state::{ServiceState, Timestamp};
 use sentinel_store::metrics::Kind;
 use serde_json::Value;
 use zeroize::Zeroizing;
@@ -565,7 +568,7 @@ impl std::fmt::Display for StatusCodes {
 }
 
 /// Website settings (`services.params` of an `http` service).
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone)]
 pub struct HttpParams {
     /// Full `http(s)://` URL, or a path (`/health`) on the host's own name
     /// over HTTPS.
@@ -601,6 +604,75 @@ pub struct HttpParams {
     pub username: Option<String>,
     /// Client certificate (PEM); its key is the sealed `client_key`.
     pub client_cert: Option<String>,
+    /// Finds a number on the page: its first group, or all of it. Without
+    /// one, what is at `json_path` counts when it is a number.
+    pub value_pattern: Option<Regex>,
+    /// Unit of that number.
+    pub value_unit: String,
+    /// When that number is a problem.
+    pub value_limits: Limits,
+}
+
+/// The fields of [`HttpParams::value_limits`].
+const VALUE_LEVELS: [&str; 4] = [
+    "value_warn_high",
+    "value_crit_high",
+    "value_warn_low",
+    "value_crit_low",
+];
+
+/// Reads the limits of a number on a page.
+fn value_limits(params: &Value, e: &mut ParamErrors) -> Limits {
+    let mut all = [None; 4];
+    for (level, key) in all.iter_mut().zip(VALUE_LEVELS) {
+        match params.get(key) {
+            None | Some(Value::Null) => {}
+            Some(v) => {
+                *level = v.as_f64().filter(|n| n.is_finite());
+                if level.is_none() {
+                    e.insert(key.to_owned(), "Enter a number.".to_owned());
+                }
+            }
+        }
+    }
+    let [warn_high, crit_high, warn_low, crit_low] = all;
+    let mut say = |key: &str, why: &str| {
+        e.entry(key.to_owned()).or_insert_with(|| why.to_owned());
+    };
+    if matches!((warn_high, crit_high), (Some(w), Some(c)) if w > c) {
+        say("value_crit_high", "It must be higher than the one for a warning.");
+    }
+    if matches!((warn_low, crit_low), (Some(w), Some(c)) if w < c) {
+        say("value_crit_low", "It must be lower than the one for a warning.");
+    }
+    let high = [warn_high, crit_high].into_iter().flatten().reduce(f64::min);
+    let low = [warn_low, crit_low].into_iter().flatten().reduce(f64::max);
+    if matches!((low, high), (Some(l), Some(h)) if l >= h) {
+        let key = if warn_low.is_some() {
+            "value_warn_low"
+        } else {
+            "value_crit_low"
+        };
+        say(key, "Every value would be a problem.");
+    }
+    let pair = |warning: Option<f64>, critical: Option<f64>| {
+        (warning.is_some() || critical.is_some()).then_some(Pair {
+            warning,
+            critical,
+            ok: None,
+        })
+    };
+    Limits {
+        high: pair(warn_high, crit_high),
+        low: pair(warn_low, crit_low),
+        ..Limits::default()
+    }
+}
+
+/// `1,234.5` is a number too.
+fn number_in(text: &str) -> Option<f64> {
+    let text = text.trim().replace(',', "");
+    text.parse().ok().filter(|n: &f64| n.is_finite())
 }
 
 /// How a website check signs in.
@@ -658,6 +730,12 @@ impl HttpParams {
                 "auth",
                 "username",
                 "client_cert",
+                "value_pattern",
+                "value_unit",
+                VALUE_LEVELS[0],
+                VALUE_LEVELS[1],
+                VALUE_LEVELS[2],
+                VALUE_LEVELS[3],
             ],
             &mut e,
         );
@@ -767,7 +845,34 @@ impl HttpParams {
             },
             username: text(params, "username", 200, &mut e),
             client_cert: text(params, "client_cert", 16_000, &mut e),
+            value_pattern: text(params, "value_pattern", 500, &mut e).and_then(|p| {
+                let made = RegexBuilder::new(&p).size_limit(1 << 20).build();
+                if made.is_err() {
+                    e.insert(
+                        "value_pattern".to_owned(),
+                        "This is not a regular expression.".to_owned(),
+                    );
+                }
+                made.ok()
+            }),
+            value_unit: text(params, "value_unit", 20, &mut e).unwrap_or_default(),
+            value_limits: value_limits(params, &mut e),
         };
+        if p.value_pattern.is_some() && p.json_path.is_some() {
+            e.insert(
+                "value_pattern".to_owned(),
+                "Take the number from the JSON answer or with a pattern, not both.".to_owned(),
+            );
+        }
+        let limited = p.value_limits != Limits::default();
+        if limited && (p.json_equals.is_some() || (p.value_pattern.is_none() && p.json_path.is_none())) {
+            let (key, why) = if p.json_equals.is_some() {
+                ("json_equals", "Choose limits for a number or a text, not both.")
+            } else {
+                ("json_path", "Say where the number is.")
+            };
+            e.insert(key.to_owned(), why.to_owned());
+        }
         if p.auth == HttpAuthKind::Basic
             && p.username
                 .as_deref()
@@ -850,7 +955,7 @@ impl HttpParams {
     /// Judges a report.
     pub fn judge(&self, r: &HttpReport) -> ProbeOutput {
         let t = r.response_ms as f64;
-        let values = vec![
+        let mut values = vec![
             named("response_time", ms(t)),
             Measured {
                 unit: String::new(),
@@ -898,6 +1003,16 @@ impl HttpParams {
         {
             return fail(format!("\"{k}\" was on the page"));
         }
+        // A number people chose, and where it is.
+        let mut number = None;
+        let shown = |t: &str| tcp::printable(t.as_bytes(), 100);
+        if let Some(pattern) = &self.value_pattern {
+            let Some(found) = pattern.captures(&page) else {
+                return fail(format!("nothing on the page fits the pattern{searched}"));
+            };
+            let found = found.get(1).or_else(|| found.get(0)).map_or("", |m| m.as_str());
+            number = Some(number_in(found).ok_or_else(|| format!("\"{}\" is not a number", shown(found))));
+        }
         if let Some(path) = &self.json_path {
             let json: Value = match serde_json::from_slice(&r.body) {
                 Ok(v) => v,
@@ -911,21 +1026,52 @@ impl HttpParams {
                         other => other.to_string(),
                     };
                     if &got != want {
-                        let got = tcp::printable(got.as_bytes(), 100);
-                        return fail(format!("{path} is \"{got}\", not \"{want}\""));
+                        return fail(format!("{path} is \"{}\", not \"{want}\"", shown(&got)));
                     }
                 }
-                (Some(_), None) => {}
+                (Some(found), None) => {
+                    let n = match found {
+                        Value::Number(n) => n.as_f64(),
+                        Value::String(s) => number_in(s),
+                        _ => None,
+                    };
+                    number = Some(n.ok_or_else(|| format!("{path} is not a number")));
+                }
             }
         }
+        let limited = self.value_limits != Limits::default();
+        let mut judged = (ServiceState::Ok, String::new());
+        match number {
+            Some(Ok(n)) => {
+                values.push(Measured {
+                    unit: self.value_unit.clone(),
+                    value: Some(n),
+                    ..named("value", ms(0.0))
+                });
+                let sample = Sample {
+                    at: Timestamp(0),
+                    value: n,
+                    total: None,
+                };
+                let limits = self.value_limits.thresholds(&self.value_unit);
+                let (state, text) = limits.evaluate(sample, &mut Memory::default());
+                judged = (state, format!("{text}, "));
+            }
+            // Only there to be found, as before there were limits.
+            Some(Err(_)) if !limited && self.value_pattern.is_none() => {}
+            Some(Err(why)) => return fail(why),
+            None => {}
+        }
+        let (worse, value) = judged;
         let (state, why) = match (self.crit_ms, self.warn_ms) {
             (Some(c), _) if r.response_ms >= c => (ServiceState::Critical, format!(" (limit {c} ms)")),
             (_, Some(w)) if r.response_ms >= w => (ServiceState::Warning, format!(" (limit {w} ms)")),
             _ => (ServiceState::Ok, String::new()),
         };
+        let state = if worse.rank() > state.rank() { worse } else { state };
         ProbeOutput {
             state,
-            output: format!("{}: {said}{why}.", word(state)),
+            output: format!("{}: {value}{said}{why}.", word(state)),
             values,
         }
     }
@@ -2090,6 +2236,67 @@ mod tests {
         );
         assert_eq!(size(2048, false), "2.0 KB");
         assert_eq!(size(1024 * 1024, true), "1.0 MB+");
+    }
+
+    #[test]
+    fn a_number_on_a_page() {
+        let judge = |more: Value, body: &str| {
+            let mut all = json!({"url": "https://x.example.org/"});
+            for (k, v) in more.as_object().into_iter().flatten() {
+                all[k] = v.clone();
+            }
+            HttpParams::parse(&all)
+                .unwrap_or_else(|e| panic!("{e:?}"))
+                .judge(&page(200, body))
+        };
+        let levels = json!({"json_path": "queue.jobs", "value_unit": "jobs",
+                            "value_warn_high": 10, "value_crit_high": 50});
+        let r = judge(levels.clone(), r#"{"queue":{"jobs":12}}"#);
+        assert_eq!(
+            r.output,
+            "WARNING: 12 jobs, WARN at 10 jobs, HTTP 200 in 120 ms (21 B)."
+        );
+        let kept = r.values.iter().find(|v| v.metric == "value").expect("a graph");
+        assert_eq!((kept.value, kept.unit.as_str()), (Some(12.0), "jobs"));
+        assert!(
+            judge(levels, r#"{"queue":{"jobs":"many"}}"#)
+                .output
+                .ends_with("but queue.jobs is not a number.")
+        );
+        // Without limits it is only a graph, or only has to be there.
+        assert_eq!(judge(json!({"json_path": "n"}), r#"{"n":"7"}"#).values.len(), 4);
+        assert_eq!(
+            judge(json!({"json_path": "n"}), r#"{"n":"x"}"#).state,
+            ServiceState::Ok
+        );
+
+        let pattern = json!({"value_pattern": r"Visitors: ([\d,]+)", "value_warn_low": 1500});
+        let r = judge(pattern.clone(), "<b>Visitors: 1,234</b>");
+        assert_eq!(r.state, ServiceState::Warning, "{}", r.output);
+        assert!(
+            judge(pattern, "nobody")
+                .output
+                .ends_with("but nothing on the page fits the pattern.")
+        );
+        for (wrong, field) in [
+            (json!({"value_warn_high": 1}), "json_path"),
+            (json!({"value_pattern": "("}), "value_pattern"),
+            (json!({"value_pattern": "x", "json_path": "y"}), "value_pattern"),
+            (
+                json!({"json_path": "y", "json_equals": "1", "value_warn_low": 1}),
+                "json_equals",
+            ),
+            (
+                json!({"json_path": "y", "value_warn_low": 5, "value_warn_high": 5}),
+                "value_warn_low",
+            ),
+            (json!({"json_path": "y", "value_warn_low": "a"}), "value_warn_low"),
+        ] {
+            let mut all = wrong.clone();
+            all["url"] = json!("https://x.example.org/");
+            let e = HttpParams::parse(&all).expect_err("is refused");
+            assert_eq!(e.keys().collect::<Vec<_>>(), [field], "{wrong}");
+        }
     }
 
     fn certificate(days: i64) -> CertReport {

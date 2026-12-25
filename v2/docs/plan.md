@@ -73,7 +73,7 @@ The owner answered the first seven questions on 9 December 2026 and settled D14 
 - [ ] Network config backup (Oxidized-style): v2.0 or later? Answered 2026-12-10: v2.0, phase 4, Must.
 - [ ] Virtualization: Proxmox, VMware or Hyper-V to poll through their APIs? Answered 2026-12-10: Nutanix AHV and Proxmox VE, both phase 5 Must; VMware and Hyper-V phase 5 Should (tool comparison picks)
 - [ ] Nagios Fusion (one view over many servers): the owner picked Add, but Sentinel is one central server. Answered 2026-12-10: dropped (not needed).
-- [ ] LibreNMS device definitions: LibreNMS is GPL-3.0, so check the license before reusing its definitions. Answered 2026-12-10: the owner OK with doing the license check first.
+- [x] LibreNMS device definitions: LibreNMS is GPL-3.0, so check the license before reusing its definitions. Answered 2026-12-10: the owner OK with doing the license check first.
 - [ ] Pending changes: the owner picked Add. Plan: staged review only for big edits, with an optional "review every change" mode, to keep it simple. Confirmed by the owner 2026-12-10.
 
 ## Architecture

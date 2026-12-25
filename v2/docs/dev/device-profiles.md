@@ -78,6 +78,25 @@ Beside `snmp`, a check can say:
 `default_route` and `sensors` (ENTITY-SENSOR-MIB), or `cisco_sensors` for Cisco's own
 copy of it, and for printers `printer_state`, `printer_supplies` and `brother_supplies`.
 
+## Starting from a LibreNMS definition
+
+`cargo run -p sentinel-profiles --example from_librenms -- os_detection/x.yaml
+os_discovery/x.yaml > x.yaml` writes a draft: the match, the sensors with a number of
+their own (`num_oid`), scale, states and levels. What it cannot carry over stands in
+the draft as a `TO DO`, mostly the column with each row's name: LibreNMS has it by its
+name in the MIB. Everything is `recommend: offer` until someone chose.
+
+**License.** LibreNMS is GPL version 3 or later
+([their page](https://docs.librenms.org/Developing/Licensing/)), Sentinel is AGPL
+version 3. Section 13 of both allows them in one program; the part that is theirs stays
+under the GPL. So a profile that began as one of theirs keeps the comment that the tool
+puts on top, and the header of their file, if it has one. Their copies of the makers'
+MIB files are not covered by their license and never go into Sentinel. An OID by itself
+is a fact that anyone may use. This is our reading, not legal advice.
+
+No profile that ships today comes from there: each is written from the maker's own
+documents. Use it for the next makers, and check each value all the same.
+
 ## Building on each other
 
 A profile starts as a copy of the one it `extends`, without its `id`, `name`,

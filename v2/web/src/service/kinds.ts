@@ -50,6 +50,14 @@ const days = (crit: number): FieldDef[] => [
   { key: 'crit_days', label: 'Critical when fewer days left than', type: 'number', unit: 'days', standard: crit, limit: { level: 'crit', metric: 'days_left', below: true } },
 ]
 
+/** Limits of a number that someone chose. */
+const value = (before = ''): FieldDef[] => [
+  { key: `${before}warn_high`, label: 'Warning from this value up', type: 'number', limit: { level: 'warn', metric: 'value' } },
+  { key: `${before}crit_high`, label: 'Critical from this value up', type: 'number', limit: { level: 'crit', metric: 'value' } },
+  { key: `${before}warn_low`, label: 'Warning from this value down', type: 'number', limit: { level: 'warn', metric: 'value', below: true } },
+  { key: `${before}crit_low`, label: 'Critical from this value down', type: 'number', limit: { level: 'crit', metric: 'value', below: true } },
+]
+
 export const KINDS: KindDef[] = [
   {
     kind: 'icmp',
@@ -95,6 +103,9 @@ export const KINDS: KindDef[] = [
       { key: 'status_codes', label: 'Good answers', type: 'text', standard: '200-399', example: '200-299,301', advanced: true },
       { key: 'json_path', label: 'JSON value to look at', type: 'text', example: 'status.database', advanced: true },
       { key: 'json_equals', label: 'It must be', type: 'text', example: 'ok', advanced: true },
+      { key: 'value_pattern', label: 'Or a number on the page (regular expression)', type: 'text', example: 'Visitors: ([0-9,]+)', about: 'The part in parentheses is the number.', advanced: true },
+      { key: 'value_unit', label: 'Unit of that number', type: 'text', example: 'jobs', advanced: true },
+      ...value('value_').map((f) => ({ ...f, advanced: true })),
       { key: 'method', label: 'Method', type: 'select', standard: 'GET', options: ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'].map((m) => ({ value: m, label: m })), advanced: true },
       { key: 'headers', label: 'Extra headers', type: 'headers', example: 'Accept: application/json', about: 'One on each line. Not for passwords or tokens: use Sign in with.', advanced: true },
       { key: 'body', label: 'Body to send', type: 'area', advanced: true },
@@ -170,10 +181,7 @@ export const SNMP_VALUE: KindDef = {
   fields: [
     { key: 'oid', label: 'OID or name', type: 'text', required: true, example: '1.3.6.1.2.1.1.3.0', about: 'A name works when its MIB file is in Sentinel, such as sysUpTime.0.' },
     { key: 'unit', label: 'Unit', type: 'text', example: '°C' },
-    { key: 'warn_high', label: 'Warning from this value up', type: 'number', limit: { level: 'warn', metric: 'value' } },
-    { key: 'crit_high', label: 'Critical from this value up', type: 'number', limit: { level: 'crit', metric: 'value' } },
-    { key: 'warn_low', label: 'Warning from this value down', type: 'number', limit: { level: 'warn', metric: 'value', below: true } },
-    { key: 'crit_low', label: 'Critical from this value down', type: 'number', limit: { level: 'crit', metric: 'value', below: true } },
+    ...value(),
     { key: 'expect', label: 'Or the text it should be', type: 'text', example: 'normal', about: 'Critical when it is not. Leave the limits empty then.' },
     { key: 'compare', label: 'The value must', type: 'select', standard: 'contains', when: { key: 'expect' }, options: [
       { value: 'contains', label: 'contain this text' },

@@ -167,7 +167,7 @@ article, loading, empty and error states, and a browser test.
 | A0 | Copy the page designs from the canvas into `v2/docs/mockups/phase-3/`, names scrubbed; draw the ones that do not exist yet (see "Page designs") and show those to the owner before they are built | none | done |
 | A1 | Second SNMP spike, on the current `async-snmp`: agents that refuse a whole GET over one value, engine-ID discovery and time window errors, contexts, a dead device's true timeout, 500 devices at once from one socket pool; then against the owner's homelab gear | none | done; the run on real gear is left |
 | A2 | Test devices: the simulator in CI, v1's recordings carried over, and a tool that records a real device and scrubs it (names, addresses, MACs, serials, descriptions, communities) with a check in CI that refuses private data | none | done |
-| A3 | LibreNMS device definitions: write down the license finding (see "LibreNMS definitions" below), then a one-time converter from their YAML to our profile format for the vendors we ship | C1 | todo |
+| A3 | LibreNMS device definitions: write down the license finding (see "LibreNMS definitions" below), then a one-time converter from their YAML to our profile format for the vendors we ship | C1 | done, as a tool for the next vendors: ours were written from the makers' documents by then |
 
 ### B. Engine
 
@@ -229,7 +229,7 @@ article, loading, empty and error states, and a browser test.
 | G2 | Custom SNMP checks: pick a model or device, walk it, list what answers with recommended values first, choose what to watch, "Try on one device first", save into a custom profile. A MIB's traps are listed; choosing what they do waits for phase 7 | G1, C1 | done |
 | G3 | A single value as a check: OID, text or number, limits, from the host's page. The Nagios import then brings `check_snmp` checks over, which it lists as "Later" today (`nagios/checks.rs`) | B5 | done |
 | G4 | SNMP get and walk as a tool, only on hosts in Sentinel, decoded with the MIB library, with limits and the audit log | G1 | done |
-| G5 | Values from a web API (Should): a number from JSON or by pattern on a website check, with limits and a graph | B5 | todo |
+| G5 | Values from a web API (Should): a number from JSON or by pattern on a website check, with limits and a graph | B5 | done |
 
 ### H. Pages
 
@@ -551,3 +551,8 @@ Work follows the suggested answer unless the owner says otherwise.
 - **B6 (2026-12-25):** [rules.md](../dev/rules.md#levels-levels), `devices/trend.rs`; no
   migration. For the agent's disks (phase 5) the same `Past` works on any series:
   `Graph` says which. A single value (G3) has fixed limits only.
+- **G5 (2026-12-25):** `value_*` settings of a website check, kept as the metric `value`;
+  a number at `json_path` is a graph without any limits too. No migration.
+- **LibreNMS (A3):** the converter makes drafts and none of their files is in the
+  repository. Their row names are MIB names, so a draft needs the MIB, or a person,
+  for its `label`.

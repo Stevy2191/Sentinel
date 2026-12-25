@@ -22,6 +22,9 @@ Only the address is required. Everything else has a sensible default.
 | Text that must NOT be on the page (`keyword_absent`) | none | For example `Error` or `Maintenance` |
 | Where to look in a JSON answer (`json_path`) | none | For example `status`, `data.items[0].state` or `$.health` |
 | What it must equal (`json_equals`) | none | Compared as text: `up`, `true`, `3` |
+| A number on the page (`value_pattern`) | none | A regular expression; the part in parentheses is the number: `Visitors: ([0-9,]+)` |
+| Unit of that number (`value_unit`) | none | |
+| Limits of that number (`value_warn_high`, `value_crit_high`, `value_warn_low`, `value_crit_low`) | none | From this value up, or down |
 | Warning when the response time reaches (`warn_ms`) | none | |
 | Critical when it reaches (`crit_ms`) | none | |
 | Follow redirects (`follow_redirects`) | on | Up to 10 |
@@ -31,6 +34,17 @@ Only the address is required. Everything else has a sensible default.
 
 With `json_path` set and no `json_equals`, the check only needs the
 value to be there.
+
+## A number from a page
+
+Many programs give their numbers at a web address: jobs in a queue, people
+signed in, the temperature of a room. Say where the number is, with
+`json_path` for a JSON answer or `value_pattern` for any other page, and
+Sentinel keeps it as a graph. Add limits to be told when it is too high or
+too low. All of this is under **Advanced**.
+
+The check is critical when the number is not there any more, so a page that
+was redesigned does not go unnoticed.
 
 ## What each result means
 
