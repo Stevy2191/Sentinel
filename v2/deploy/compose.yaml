@@ -5,8 +5,9 @@
 #   docker compose up -d
 #   docker compose logs sentinel | grep setup_code
 #
-# Back up BOTH volumes: sentinel-secrets holds the key that unlocks stored
-# passwords; without it a database backup cannot be fully restored.
+# Sentinel backs itself up every night to the volume sentinel-backups. Print
+# the key that opens the backups once, and keep it somewhere else:
+#   docker compose exec sentinel /usr/bin/sentinel-server backup-key
 
 name: sentinel
 
@@ -55,6 +56,7 @@ services:
       - "${SENTINEL_PORT:-127.0.0.1:3101}:3101"
     volumes:
       - sentinel-secrets:/var/lib/sentinel/secrets
+      - sentinel-backups:/var/lib/sentinel/backups
     read_only: true
     tmpfs:
       - /tmp:size=64m
@@ -69,3 +71,4 @@ services:
 volumes:
   sentinel-db:
   sentinel-secrets:
+  sentinel-backups:

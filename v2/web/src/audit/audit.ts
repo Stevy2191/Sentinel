@@ -137,6 +137,7 @@ const ACTIONS: Record<string, string> = {
   'secrets.key_registered': 'Registered the secrets key',
   'secrets.key_mismatch': 'Wrong secrets key',
   'security.breached_list_loaded': 'Loaded the breached password list',
+  'backup.create': 'Made a backup',
   'audit.export': 'Downloaded the audit log',
   'pending_change.add': 'Left a change for review',
   'pending_change.activate': 'Activated changes',

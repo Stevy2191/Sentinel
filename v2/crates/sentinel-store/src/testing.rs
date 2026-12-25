@@ -60,6 +60,14 @@ impl TestDb {
         Ok(Some(db))
     }
 
+    /// The address of this database, for programs that connect themselves.
+    pub fn url(&self) -> String {
+        let url = std::env::var("SENTINEL_TEST_DATABASE_URL").unwrap_or_default();
+        let (address, query) = url.split_once('?').unwrap_or((&url, ""));
+        let server = address.rsplit_once('/').map_or(address, |(s, _)| s);
+        format!("{server}/{}?{query}", self.name)
+    }
+
     /// Returns once a transaction in this database waits for a lock that
     /// another one holds; panics after 20 seconds without one.
     pub async fn someone_waits_for_a_lock(&self) -> Result<(), StoreError> {

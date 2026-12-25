@@ -26,6 +26,9 @@ pub const DEFAULT_SECRETS_DIR: &str = "/var/lib/sentinel/secrets";
 /// Default folder of the built web UI.
 pub const DEFAULT_WEB_DIR: &str = "/usr/share/sentinel/web";
 
+/// Default folder of the backups.
+pub const DEFAULT_BACKUP_DIR: &str = "/var/lib/sentinel/backups";
+
 /// Every variable the server reads (settings seeds are added from the
 /// registry). Anything else starting with `SENTINEL_` gets a warning, which
 /// catches typos.
@@ -43,6 +46,11 @@ const VARS: &[&str] = &[
     "SENTINEL_WEB_DIR",
     "SENTINEL_TRUSTED_PROXIES",
     "SENTINEL_CHECKS",
+    "SENTINEL_BACKUP_DIR",
+    "SENTINEL_BACKUP_KEY",
+    "SENTINEL_BACKUP_KEY_FILE",
+    "SENTINEL_BACKUP_BEFORE_UPDATE",
+    "SENTINEL_PG_DIR",
 ];
 
 /// A setting's first value, taken from its environment variable.
@@ -98,6 +106,16 @@ pub struct Config {
     pub checks: bool,
     /// `SENTINEL_SECRET_KEY`; when set, no key file is used.
     pub secret_key: Option<SecretString>,
+    /// `SENTINEL_BACKUP_DIR`, default [`DEFAULT_BACKUP_DIR`].
+    pub backup_dir: PathBuf,
+    /// `SENTINEL_BACKUP_KEY`; when set, no backup key file is used.
+    pub backup_key: Option<SecretString>,
+    /// `SENTINEL_BACKUP_BEFORE_UPDATE`, default `on`: back up before a new
+    /// version changes the database.
+    pub backup_before_update: bool,
+    /// `SENTINEL_PG_DIR`: a folder with `pg_dump` and `pg_restore` in `bin`
+    /// and what they need in `lib`. Unset: they are on the `PATH`.
+    pub pg_dir: Option<PathBuf>,
     /// First values for settings, from their environment variables.
     pub seeds: Vec<Seed>,
     /// `SENTINEL_*` variables that Sentinel does not know (likely typos).
@@ -201,14 +219,30 @@ impl Config {
             }),
         };
 
-        let checks = match get("SENTINEL_CHECKS").map(str::to_ascii_lowercase).as_deref() {
+        let mut on = |name: &str| match get(name).map(str::to_ascii_lowercase).as_deref() {
             None | Some("on") => true,
             Some("off") => false,
             Some(v) => {
-                errors.push(format!("SENTINEL_CHECKS is {v:?}; it must be on or off"));
+                errors.push(format!("{name} is {v:?}; it must be on or off"));
                 true
             }
         };
+        let checks = on("SENTINEL_CHECKS");
+        let backup_before_update = on("SENTINEL_BACKUP_BEFORE_UPDATE");
+        let backup_dir = PathBuf::from(get("SENTINEL_BACKUP_DIR").unwrap_or(DEFAULT_BACKUP_DIR));
+        let pg_dir = get("SENTINEL_PG_DIR").map(PathBuf::from);
+        for (name, dir) in [
+            ("SENTINEL_BACKUP_DIR", Some(&backup_dir)),
+            ("SENTINEL_PG_DIR", pg_dir.as_ref()),
+        ] {
+            if let Some(dir) = dir.filter(|d| !d.is_absolute()) {
+                errors.push(format!(
+                    "{name} is {:?}; it must be an absolute path",
+                    dir.display().to_string()
+                ));
+            }
+        }
+        let backup_key = secret_var(&vars, "SENTINEL_BACKUP_KEY", &mut errors);
 
         let mut seeds = Vec::new();
         for def in REGISTRY {
@@ -248,6 +282,10 @@ impl Config {
             trusted_proxies,
             checks,
             secret_key,
+            backup_dir,
+            backup_key,
+            backup_before_update,
+            pg_dir,
             seeds,
             unknown_vars,
         })

@@ -49,6 +49,13 @@ jobs:
           docker compose ps
           docker compose logs sentinel | grep -q setup_code
           curl -fsS http://127.0.0.1:3101/health
+      - name: Back up, with the image's own pg_dump
+        working-directory: v2/deploy
+        run: |
+          sentinel() { docker compose exec -T sentinel /usr/bin/sentinel-server "$@"; }
+          sentinel backup
+          sentinel backups | tee /dev/stderr | grep -q -- '-manual.backup .* MB  full'
+          sentinel backup-key | grep -Eq '^Backup key: ([0-9A-Z]{4}-){13}[0-9A-Z]{4}$'
       - name: Logs
         if: failure()
         working-directory: v2/deploy

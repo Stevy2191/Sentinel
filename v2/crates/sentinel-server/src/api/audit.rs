@@ -93,6 +93,7 @@ fn actions(kind: &str) -> Option<&'static [&'static str]> {
             "service_desk",
             "setup",
             "secrets",
+            "backup",
             "security",
             "audit",
         ],

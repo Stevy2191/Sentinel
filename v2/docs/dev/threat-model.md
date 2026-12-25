@@ -17,6 +17,8 @@ gets its own section before it ships.
 | Device credentials | `credentials.secrets`, one sealed JSON object each | Reads every device it is used on; v1 and v2c communities cross the network in the clear |
 | Alert channel secrets | `alert_channels.secrets`, one sealed JSON object per channel | A token can post as Sentinel; a webhook address is a token itself |
 | Changes that wait for review | `pending_changes`, sealed | Can hold a new channel's token |
+| Backups | `/var/lib/sentinel/backups`, encrypted | Hold everything above, the secret key too |
+| Backup key (`backup.key`) | Beside the secret key, and with whoever keeps it | Opens every backup |
 | Accounts | `users` (Argon2id hashes), TOTP seeds sealed, passkeys, recovery codes hashed | Who can change what |
 | Session and API tokens | Only SHA-256 hashes in the database; the token is shown once | A token is the user |
 | Push tokens | SHA-256 hash in the database; the token is in the URL | Lets a script report on its own check |
@@ -118,8 +120,10 @@ and physical access.
   answers capped, every text shown is escaped, nothing from a device is
   run, and expressions (triggers, rules) are parsed by our own parser with
   no code execution.
-- No external processes: ping, traceroute, DNS and HTTP are done in Rust
-  (no `Command::new` in the workspace), so there is no shell injection.
+- No external processes: ping, traceroute, DNS and HTTP are done in Rust.
+  The one exception is PostgreSQL's own `pg_dump` for backups, in one
+  module, without a shell and with fixed arguments; `clippy.toml` refuses
+  `Command` anywhere else ([backups.md](backups.md)).
 - Certificate checking is on by default; turning it off is per check and
   shown on the check.
 - Probing internal addresses is the product's job, so SSRF in the usual
@@ -209,6 +213,13 @@ and physical access.
 - The key file sits outside the database; a database dump alone does not
   reveal credentials. The server refuses to start with a different key
   than the one the database was sealed with.
+- Sentinel's own backups are encrypted and authenticated (AES-256-GCM), so
+  a stolen one is useless without the backup key, and only someone with the
+  key can make one that a restore accepts. The key is shown on the server's
+  command line only: an administrator in the browser cannot turn a backup
+  into the passwords in it.
+- Whoever has both a backup and the backup key has everything. The Help
+  article says to keep the key away from the server.
 - The install guide backs up the key and the database separately and
   says to store the key somewhere else.
 

@@ -2,6 +2,9 @@ use std::sync::Arc;
 
 use anyhow::Context;
 use secrecy::ExposeSecret;
+use sentinel_backup::file::{Contents, Reason};
+use sentinel_backup::shelf::Shelf;
+use sentinel_server::backups::{self, Backups};
 use sentinel_server::config::Config;
 use sentinel_server::secrets::{KeyRing, KeySource, load_or_create_key};
 use sentinel_server::settings::Settings;
@@ -30,9 +33,12 @@ async fn main() -> anyhow::Result<()> {
         }
         Some("setup-code") => return setup_code(&config).await,
         Some("healthcheck") => return healthcheck(&config).await,
+        Some("backup") => return backup(&config, &args[1..]).await,
+        Some("backups") => return list_backups(&config).await,
+        Some("backup-key") => return backup_key(&config),
         Some(other) => anyhow::bail!(
             "unknown command {other:?}; commands: verify-audit-log, load-breached-passwords FILE, \
-             setup-code, healthcheck"
+             setup-code, healthcheck, backup [--settings-only], backups, backup-key"
         ),
         None => {}
     }
@@ -65,11 +71,16 @@ async fn main() -> anyhow::Result<()> {
         wait: config.database_wait,
     };
     let store = Store::connect(&db).await?;
+    let settings = Settings::new(store.clone(), keys);
+    let backups = Backups::new(&config, store.clone(), settings.clone())?;
+    let backed_up = back_up_before_update(&config, &store, &backups).await?;
     store.migrate().await?;
+    if let Some(run) = backed_up {
+        backups.record(&run).await?;
+    }
 
     // 4. Settings: refuse a key that does not match the database, then
     //    store first values from the environment.
-    let settings = Settings::new(store.clone(), keys);
     settings.check_key().await?;
     settings.apply_seeds(&config.seeds).await?;
 
@@ -169,6 +180,9 @@ async fn main() -> anyhow::Result<()> {
         sentinel_server::health::spawn_sampler(store.clone(), s.clone(), push.ingest.clone());
     }
     sentinel_server::versions::spawn(store.clone());
+    if config.checks {
+        backups::spawn(backups);
+    }
     let live = sentinel_server::live::Live::default();
     live.listen(&store);
     let state = AppState {
@@ -200,6 +214,95 @@ async fn main() -> anyhow::Result<()> {
     })
     .await
     .context("serving")
+}
+
+/// A new version is about to change the database, which an older one cannot
+/// use afterwards: back it up first. Without a place for backups the update
+/// goes on, as before there were any; when the backup itself fails, it does
+/// not.
+async fn back_up_before_update(
+    config: &Config,
+    store: &Store,
+    backups: &Backups,
+) -> anyhow::Result<Option<sentinel_store::backups::Run>> {
+    if !config.backup_before_update || !store.needs_migration().await? {
+        return Ok(None);
+    }
+    if let Err(e) = backups.check_place() {
+        tracing::warn!(error = %e, "no backup before this update");
+        return Ok(None);
+    }
+    tracing::info!("this version changes the database; backing it up first");
+    let run = backups.before_update().await.context(
+        "the backup before the update failed, so the database was left as it was. Fix the cause, go back \
+         to the version before, or set SENTINEL_BACKUP_BEFORE_UPDATE=off to update without a backup",
+    )?;
+    Ok(Some(run))
+}
+
+async fn backups_for_command(config: &Config) -> anyhow::Result<(Store, Backups)> {
+    let store = connect_for_command(config).await?;
+    let (key, _) = load_or_create_key(config.secret_key.as_ref(), &config.secrets_dir)?;
+    let settings = Settings::new(store.clone(), Arc::new(KeyRing::new(key)));
+    let backups = Backups::new(config, store.clone(), settings)?;
+    Ok((store, backups))
+}
+
+/// `sentinel-server backup [--settings-only]`: makes a backup now.
+async fn backup(config: &Config, args: &[String]) -> anyhow::Result<()> {
+    let (store, backups) = backups_for_command(config).await?;
+    let contents = match args {
+        [] => backups.contents().await?,
+        [a] if a == "--settings-only" => Contents::Settings,
+        [a] if a == "--full" => Contents::Full,
+        _ => anyhow::bail!("usage: sentinel-server backup [--full | --settings-only]"),
+    };
+    let made = backups.run(Reason::Manual, contents, "").await?;
+    backups::audit_command(&store, &made).await?;
+    println!("Backup made: {} ({})", made.name, size(made.bytes));
+    println!("In {}", backups.shelf().dir().display());
+    Ok(())
+}
+
+/// `sentinel-server backups`: lists them.
+async fn list_backups(config: &Config) -> anyhow::Result<()> {
+    let shelf = Shelf::new(&config.backup_dir);
+    let all = shelf.list()?;
+    if all.is_empty() {
+        println!("There are no backups in {}.", shelf.dir().display());
+    }
+    for b in all {
+        let what = match &b.header {
+            Some(h) => format!(
+                "{}, Sentinel {}, database {}",
+                h.contents.word(),
+                h.sentinel,
+                h.schema
+            ),
+            None => "cannot be read".to_owned(),
+        };
+        println!("{}  {:>10}  {what}", b.name, size(b.bytes));
+    }
+    Ok(())
+}
+
+/// `sentinel-server backup-key`: shows the key, for the person who keeps it.
+/// The web interface never does.
+fn backup_key(config: &Config) -> anyhow::Result<()> {
+    let key =
+        sentinel_server::secrets::load_or_create_backup_key(config.backup_key.as_ref(), &config.secrets_dir)?;
+    println!("Backup key: {}", key.to_text().as_str());
+    println!("Keep it away from this server, such as in a password manager. A backup opens only with it.");
+    Ok(())
+}
+
+fn size(bytes: u64) -> String {
+    let mb = bytes as f64 / 1e6;
+    if mb < 1000.0 {
+        format!("{mb:.1} MB")
+    } else {
+        format!("{:.1} GB", mb / 1000.0)
+    }
 }
 
 /// `sentinel-server setup-code`: prints a fresh code for first-run setup
