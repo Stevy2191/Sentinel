@@ -474,3 +474,7 @@ Work follows the suggested answer unless the owner says otherwise.
   For H6: `GET` and `POST /hosts/{id}/offers` (`status`: watched, new, ignored, gone,
   available; join with `/values` by metric and instance), `gone` there for checks to
   delete, and `GET /devices/changes` for a count per host.
+- **C4, Ubiquiti switches (2026-12-25):**
+  [device-profiles.md](../dev/device-profiles.md#switches). EdgeSwitch and UniFi
+  switches say CPU, memory, temperature, fans, power supplies and PoE. To be checked
+  against a real one. PoE of a single port (`agentPethOutputPower`) is not read yet.

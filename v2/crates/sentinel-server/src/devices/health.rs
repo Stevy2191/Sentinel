@@ -6,7 +6,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::time::{Duration, Instant};
 
-use sentinel_profiles::format::{BuiltIn, Check, Limits, Read, Recommend, State};
+use sentinel_profiles::format::{BuiltIn, Check, Limits, Read, Recommend, State, pattern};
 use sentinel_profiles::{Oid as ProfileOid, Profile};
 use sentinel_snmp::{Device, Oid, SnmpError, Value};
 use sentinel_state::threshold::{self, Memory};
@@ -256,7 +256,8 @@ fn as_text(v: &Value) -> String {
 /// The number that is meant, from what was read.
 fn worked_out(read: &Read, value: f64, of: Option<f64>, free: Option<f64>) -> Option<f64> {
     let v = if read.of.is_some() {
-        value / of.filter(|w| *w > 0.0)? * 100.0
+        let part = value / of.filter(|w| *w > 0.0)? * 100.0;
+        if read.left { 100.0 - part } else { part }
     } else if read.free.is_some() {
         let whole = value + free?;
         (whole > 0.0).then_some(value / whole * 100.0)?
@@ -325,7 +326,15 @@ fn filled(
     free: Option<&Value>,
 ) -> Option<Sample> {
     if read.states.is_empty() {
-        s.value = worked_out(read, number(raw)?, of.and_then(number), free.and_then(number));
+        let value = match read.number.as_deref().map(pattern) {
+            Some(p) => {
+                let text = raw.text()?;
+                let found = p.ok()?.captures(&text)?.get(1)?.as_str().parse().ok()?;
+                Some(found).filter(|n: &f64| n.is_finite())
+            }
+            None => number(raw),
+        };
+        s.value = worked_out(read, value?, of.and_then(number), free.and_then(number));
         return s.value.is_some().then_some(s);
     }
     let code = as_text(raw);

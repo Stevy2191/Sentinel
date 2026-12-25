@@ -87,3 +87,17 @@ checks:
           is: ["3", "6", "7", "9"]
       states: { 1: skip, 2: critical, 3: ok, 4: warning }
       words: { 2: does not work, 3: works, 4: is being tested }
+
+  # POWER-ETHERNET-MIB: what a switch gives its phones and access points, of
+  # what it can.
+  poe:
+    name: "PoE power {label}"
+    metric: poe_pct
+    unit: "%"
+    recommend: watch
+    snmp:
+      value: 1.3.6.1.2.1.105.1.3.1.1.4
+      of: 1.3.6.1.2.1.105.1.3.1.1.2
+    thresholds:
+      high: { warning: 85, critical: 95 }
+      for_minutes: 10

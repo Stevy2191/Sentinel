@@ -47,7 +47,9 @@ checks:                       # by an id that never changes
 | --- | --- |
 | `value` | A single value (ends in `.0`), or a column: then there is one check for each row, and `name` must have `{label}` in it |
 | `of` | The whole: the result is `value` as a percentage of it |
+| `left` | `true`: `value` is what is left of `of`, and the result what is used |
 | `free` | What is free: the result is `value / (value + free)` in percent |
+| `number` | For a number in a text: a pattern with the number in its first group, `'60 Secs \(\s*([\d.]+)'` |
 | `scale` | Multiplied with the value, such as `0.1` |
 | `label` | A column with the name of each row, with the same index |
 | `average` | `true`: all rows together make one check with their average, as for the cores of a processor |
@@ -89,6 +91,18 @@ On battery is CRITICAL: the power is out. The check then says how long it will l
 
 Tested with a recording of a Tripp Lite card. Eaton and APC are written from their
 MIB files and have not met a real one yet.
+
+## Switches
+
+`broadcom-switch` is any switch below Broadcom's own number (1.3.6.1.4.1.4413):
+its FASTPATH software keeps CPU, memory, temperature, fans and power supplies in
+the same tables for every maker. `edgeswitch` and `unifi-switch` build on it. The
+state of the temperature is the device's own judgment, as what is too hot differs
+by model; the degrees are a graph.
+
+Written from the MIB files and not read from a real one yet. Makers that moved
+these tables below their own number (Dell, Netgear) use other numbers for some
+states, so do not reuse the profile for them unchecked.
 
 ## Changing the format
 

@@ -488,7 +488,7 @@ async fn a_poll_finds_out_what_the_device_is() -> Result<()> {
     let known = sentinel_store::snmp_devices::get(&mut conn, lab.host)
         .await?
         .unwrap_or_default();
-    assert_eq!(known.profile.as_deref(), Some("generic"));
+    assert_eq!(known.profile.as_deref(), Some("edgeswitch"));
     assert_eq!(known.credential.map(|c| c.1).as_deref(), Some("site"));
     assert!(known.booted_at < known.looked_at);
     let labels = sentinel_store::labels::list(&mut conn, Some(lab.host)).await?;
@@ -501,11 +501,11 @@ async fn a_poll_finds_out_what_the_device_is() -> Result<()> {
         [("model", "ES-48-500W", true), ("vendor", "Ubiquiti", true)]
     );
 
-    // The same device again: only the poll itself is asked for, and its
-    // uplink in three questions.
+    // The same device again: only the poll itself is asked for, its CPU and
+    // memory, and its uplink in three questions.
     let before = lab.sim.device.requests();
     snmp.collect(&spec, LIMIT).await;
-    assert_eq!(lab.sim.device.requests(), before + 4);
+    assert_eq!(lab.sim.device.requests(), before + 5);
 
     // Another serial number behind the same name: it is noticed as soon as
     // something else about it changes, here the firmware in its description.
@@ -522,7 +522,13 @@ async fn a_poll_finds_out_what_the_device_is() -> Result<()> {
         .iter()
         .map(|c| (c.field.as_str(), c.before.as_deref(), c.after.as_deref()))
         .collect();
-    assert_eq!(told, [("serial", Some("SIMSERIAL001"), Some("SIMSERIAL009"))]);
+    assert_eq!(
+        told,
+        [
+            ("version", Some("1.9.3.5372984"), Some("2.0.0")),
+            ("serial", Some("SIMSERIAL001"), Some("SIMSERIAL009")),
+        ]
+    );
     drop(conn);
     Ok(lab.db.drop_db().await?)
 }
@@ -978,6 +984,8 @@ async fn health_is_read_as_the_profile_says() -> Result<()> {
                 .unwrap_or_else(|_| sentinel_snmp::Oid::from_slice(&[0, 0])),
         )
     };
+    // Nobody knows this one.
+    set("1.3.6.1.2.1.1.2.0", named("1.3.6.1.4.1.32473.1"))?;
     // Two cores, a disk nearly full, and RAM.
     set("1.3.6.1.2.1.25.3.3.1.2.196608", V::Integer(10))?;
     set("1.3.6.1.2.1.25.3.3.1.2.196609", V::Integer(30))?;
@@ -1642,6 +1650,88 @@ async fn things_come_and_go() -> Result<()> {
     let offers = device_offers::list(&mut conn, lab.host).await?;
     let second = one(&offers, "Power supply 2");
     assert!(second.gone_at.is_none() && !second.is_new, "{second:?}");
+    drop(conn);
+    Ok(lab.db.drop_db().await?)
+}
+
+/// Switches that say how they are in Broadcom's tables (C4).
+#[tokio::test]
+async fn an_edgeswitch_tells_of_its_parts() -> Result<()> {
+    use sentinel_simdevice::Value as V;
+    let Some(lab) = Lab::new().await? else {
+        return Ok(());
+    };
+    let set = |oid: &str, v: V| {
+        lab.sim
+            .device
+            .set(&format!("1.3.6.1.4.1.4413.1.1.{oid}"), Cell::Fixed(v))
+    };
+    set("1.1.1.3.0", V::from("ES-48-500W"))?;
+    set("1.1.1.4.0", V::from("000000000001"))?;
+    let load = "    5 Secs (  6.7004%)   60 Secs (  8.776%)  300 Secs (  7.8696%)";
+    set("1.1.4.9.0", V::from(load))?;
+    set("1.1.4.1.0", V::Integer(250_000))?;
+    set("1.1.4.2.0", V::Integer(1_000_000))?;
+    // One unit; two sensors, one without a state; two fans; one supply and
+    // an empty place for another.
+    set("43.1.15.1.2.1", V::Integer(2))?;
+    for (column, unit) in [
+        ("43.1.8.1.5.1.0", 48),
+        ("43.1.8.1.5.1.1", 51),
+        ("43.1.8.1.4.1.0", 1),
+    ] {
+        set(column, V::Integer(unit))?;
+    }
+    for (oid, v) in [
+        ("43.1.6.1.3.0", 2),
+        ("43.1.6.1.3.1", 3),
+        ("43.1.6.1.4.0", 4300),
+        ("43.1.6.1.4.1", 0),
+        ("43.1.7.1.3.0", 2),
+        ("43.1.7.1.3.1", 1),
+    ] {
+        set(oid, V::Integer(v))?;
+    }
+    let poe = "1.3.6.1.2.1.105.1.3.1.1";
+    let sim = &lab.sim.device;
+    sim.set(&format!("{poe}.2.1"), Cell::Fixed(V::Integer(500)))?;
+    sim.set(&format!("{poe}.4.1"), Cell::Fixed(V::Integer(450)))?;
+
+    let spec = lab.spec(&[lab.credential("site", "site-ro").await?]);
+    assert!(lab.collector().collect(&spec, LIMIT).await.ok);
+    let mut conn = lab.db.store.pool().acquire().await?;
+    let device = sentinel_store::snmp_devices::get(&mut conn, lab.host).await?;
+    assert_eq!(device.and_then(|d| d.profile).as_deref(), Some("edgeswitch"));
+    let parts = host_inventory::list(&mut conn, lab.host).await?;
+    let facts = &parts
+        .iter()
+        .find(|i| i.item == ITSELF)
+        .expect("it is known")
+        .facts;
+    assert_eq!(facts.get("model").map(String::as_str), Some("ES-48-500W"));
+    let all = device_values::list(&mut conn, lab.host).await?;
+    let said: Vec<String> = all
+        .iter()
+        .filter(|v| !v.metric.starts_with("if_"))
+        .map(|v| {
+            let value = v.value.map(|n| n.to_string()).or_else(|| v.text.clone());
+            format!("{} {}: {}", v.metric, v.instance, value.unwrap_or_default())
+        })
+        .collect();
+    for want in [
+        "cpu_pct : 8.776",
+        "memory_pct : 75",
+        "temperature 1: 48",
+        "temperature 2: 51",
+        "temperature_state : Too warm",
+        "fan_state 1: Works",
+        "fan_state 2: Failed",
+        "fan_speed 1: 4300",
+        "power_supply_state 1: Works",
+        "poe_pct : 90",
+    ] {
+        assert!(said.iter().any(|s| s == want), "{want}: {said:#?}");
+    }
     drop(conn);
     Ok(lab.db.drop_db().await?)
 }
