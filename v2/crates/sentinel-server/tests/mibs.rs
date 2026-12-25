@@ -19,9 +19,9 @@ use sentinel_server::api::security::default_trusted_proxies;
 use sentinel_server::secrets::{KeyRing, SecretKey};
 use sentinel_server::settings::Settings;
 use sentinel_server::{AppState, app};
-use sentinel_simdevice::{Access, Device, serve};
+use sentinel_simdevice::{Access, Cell, Device, serve};
 use sentinel_store::audit::{Actor, Origin};
-use sentinel_store::snmp_devices;
+use sentinel_store::snmp_devices::{self, SnmpDevice};
 use sentinel_store::testing::TestDb;
 use serde_json::{Value, json};
 use tower::ServiceExt;
@@ -356,5 +356,203 @@ async fn a_device_is_asked_by_name() -> Result<()> {
         .await?;
     let r = c.send("POST", &url, Some(json!({"at": "sysName"}))).await?;
     assert_eq!(r.status, StatusCode::FORBIDDEN);
+    Ok(())
+}
+
+const COOLER: &str = r#"EXAMPLE-COOLER-MIB DEFINITIONS ::= BEGIN
+IMPORTS OBJECT-TYPE, Integer32, Counter32, enterprises FROM SNMPv2-SMI
+        DisplayString FROM SNMPv2-TC;
+exCooler OBJECT IDENTIFIER ::= { enterprises 32473 9 }
+exCoolerMode OBJECT-TYPE
+    SYNTAX INTEGER { cooling(1), heating(2) } MAX-ACCESS read-only STATUS current
+    DESCRIPTION "What it does." ::= { exCooler 1 }
+exCoolerTemperature OBJECT-TYPE
+    SYNTAX Integer32 UNITS "0.1 degrees Celsius" MAX-ACCESS read-only STATUS current
+    DESCRIPTION "How cold it is." ::= { exCooler 2 }
+exCoolerStarts OBJECT-TYPE
+    SYNTAX Counter32 MAX-ACCESS read-only STATUS current
+    DESCRIPTION "How often it started." ::= { exCooler 3 }
+exCoolerHumidity OBJECT-TYPE
+    SYNTAX Integer32 UNITS "percent" MAX-ACCESS read-only STATUS current
+    DESCRIPTION "This model has none." ::= { exCooler 4 }
+exCoolerFanTable OBJECT-TYPE
+    SYNTAX SEQUENCE OF ExCoolerFanEntry MAX-ACCESS not-accessible STATUS current
+    DESCRIPTION "Fans." ::= { exCooler 5 }
+exCoolerFanEntry OBJECT-TYPE
+    SYNTAX ExCoolerFanEntry MAX-ACCESS not-accessible STATUS current
+    DESCRIPTION "A fan." INDEX { exCoolerFanIndex } ::= { exCoolerFanTable 1 }
+ExCoolerFanEntry ::= SEQUENCE {
+    exCoolerFanIndex Integer32, exCoolerFanName DisplayString, exCoolerFanState INTEGER }
+exCoolerFanIndex OBJECT-TYPE
+    SYNTAX Integer32 MAX-ACCESS not-accessible STATUS current
+    DESCRIPTION "Which." ::= { exCoolerFanEntry 1 }
+exCoolerFanName OBJECT-TYPE
+    SYNTAX DisplayString MAX-ACCESS read-only STATUS current
+    DESCRIPTION "Its name." ::= { exCoolerFanEntry 2 }
+exCoolerFanState OBJECT-TYPE
+    SYNTAX INTEGER { normal(1), failed(2), notPresent(3), resting(4) } MAX-ACCESS read-only STATUS current
+    DESCRIPTION "How it is." ::= { exCoolerFanEntry 3 }
+END
+"#;
+
+/// From a vendor's file to checks of a device: the whole way.
+#[tokio::test]
+async fn checks_are_made_out_of_a_mib() -> Result<()> {
+    use sentinel_simdevice::Value as V;
+    let Some(db) = TestDb::migrated().await? else {
+        return Ok(());
+    };
+    let mut c = Client::new(&db).await?;
+    c.ok(
+        "POST",
+        URL,
+        Some(json!({ "files": [file("cooler.mib", COOLER.as_bytes())] })),
+    )
+    .await?;
+    let sim = Device::from_text(include_str!(
+        "../../sentinel-simdevice/devices/edgeswitch.snmprec"
+    ))?;
+    let sim = serve("127.0.0.1:0".parse()?, sim, Access::community("site-ro")).await?;
+    let at = |n: &str| format!("1.3.6.1.4.1.32473.9.{n}");
+    for (n, v) in [
+        ("1.0", V::Integer(1)),
+        ("2.0", V::Integer(215)),
+        ("3.0", V::Counter32(7)),
+        ("5.1.2.1", V::OctetString(b"Left".to_vec().into())),
+        ("5.1.2.2", V::OctetString(b"Right".to_vec().into())),
+        ("5.1.3.1", V::Integer(1)),
+        ("5.1.3.2", V::Integer(2)),
+    ] {
+        sim.device.set(&at(n), Cell::Fixed(v))?;
+    }
+    let host = host(&mut c, &db, sim.addr.port()).await?;
+    let look = json!({"host_id": host, "module": "EXAMPLE-COOLER-MIB"});
+    let look_url = "/api/v2/snmp-checks/look";
+    let r = c.send("POST", look_url, Some(look.clone())).await?;
+    assert_eq!(
+        r.status,
+        StatusCode::CONFLICT,
+        "nobody has looked at it: {}",
+        r.body
+    );
+    let known = SnmpDevice {
+        profile: Some("generic".to_owned()),
+        object_id: Some("1.3.6.1.4.1.32473.9.77".to_owned()),
+        description: Some("Cooler 3000".to_owned()),
+        looked_at: Some(1),
+        ..SnmpDevice::default()
+    };
+    let mut conn = db.store.pool().acquire().await?;
+    snmp_devices::looked(&mut conn, host, &known).await?;
+    drop(conn);
+
+    let r = c.ok("POST", look_url, Some(look.clone())).await?;
+    assert_eq!(r["message"], "core-sw-01 has 5 of the 6 values.", "{r:#}");
+    let short: Vec<(&str, bool, u64)> = r["values"]
+        .as_array()
+        .context("a list")?
+        .iter()
+        .map(|v| {
+            (
+                v["check"]["name"].as_str().unwrap_or_default(),
+                v["useful"] == true,
+                v["rows"].as_u64().unwrap_or_default(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        short,
+        [
+            ("Temperature", true, 1),
+            ("Fan state {label}", true, 2),
+            ("Mode", false, 1),
+            ("Fan name {label}", false, 2),
+            ("Starts", false, 1),
+        ]
+    );
+    let (temperature, fan) = (&r["values"][0]["check"], &r["values"][1]["check"]);
+    assert_eq!(
+        (&temperature["unit"], &temperature["scale"]),
+        (&json!("C"), &json!(0.1))
+    );
+    assert_eq!(fan["label"], at("5.1.2"));
+    assert_eq!(
+        fan["states"][3],
+        json!({"value": 4, "word": "resting", "state": null})
+    );
+    assert_eq!(
+        r["values"][4]["not_a_check"],
+        "It only counts up, so there is no value to compare."
+    );
+
+    // What someone chose, with limits of their own.
+    let mut temperature = temperature.clone();
+    temperature["thresholds"] = json!({"high": {"warning": 20, "critical": 30}});
+    let make = "/api/v2/snmp-checks/profile";
+    let body = json!({"host_id": host, "checks": [temperature, fan], "name": "Cooler 3000"});
+    let made = c.ok("POST", make, Some(body)).await?;
+    assert_eq!(
+        (&made["id"], &made["adds_to"]),
+        (&json!("cooler-3000"), &json!(false))
+    );
+    let source = made["source"].as_str().context("a file")?;
+    assert!(source.contains("object_id: 1.3.6.1.4.1.32473.9.77"), "{source}");
+    let profiles = "/api/v2/device-profiles";
+    let try_it = json!({"host_id": host, "source": source});
+    let tried = c.ok("POST", &format!("{profiles}/test"), Some(try_it)).await?;
+    let mut got: Vec<(&str, &str, &str)> = tried["values"]
+        .as_array()
+        .context("a list")?
+        .iter()
+        .map(|v| {
+            let t = |k: &str| v[k].as_str().unwrap_or_default();
+            (t("name"), t("now"), t("state"))
+        })
+        .filter(|(n, ..)| *n == "Temperature" || n.starts_with("Fan state"))
+        .collect();
+    got.sort_unstable();
+    let names: Vec<(&str, &str)> = got.iter().map(|(n, _, s)| (*n, *s)).collect();
+    assert_eq!(
+        names,
+        [
+            ("Fan state Left", "ok"),
+            ("Fan state Right", "critical"),
+            ("Temperature", "warning")
+        ],
+        "{got:?}"
+    );
+
+    // Once it is saved, more goes into the same one.
+    let url = format!("{profiles}/cooler-3000");
+    c.ok("PUT", &url, Some(json!({ "source": source }))).await?;
+    let mut conn = db.store.pool().acquire().await?;
+    let known = SnmpDevice {
+        profile: Some("cooler-3000".to_owned()),
+        ..known
+    };
+    snmp_devices::looked(&mut conn, host, &known).await?;
+    drop(conn);
+    let mode = r["values"][2]["check"].clone();
+    let body = json!({"host_id": host, "checks": [mode.clone()]});
+    let made = c.ok("POST", make, Some(body)).await?;
+    assert_eq!(
+        (&made["id"], &made["adds_to"]),
+        (&json!("cooler-3000"), &json!(true))
+    );
+    let after = made["source"].as_str().context("a file")?;
+    assert!(
+        after.starts_with(source.trim_end()) && after.contains("ex_cooler_mode"),
+        "{after}"
+    );
+
+    // What does not work is said with the check it is about.
+    let mut twice = mode;
+    twice["name"] = json!("Temperature");
+    let body = json!({"host_id": host, "checks": [twice]});
+    let r = c.send("POST", make, Some(body)).await?;
+    assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY);
+    let why = r.body["error"]["fields"]["checks"].to_string();
+    assert!(why.contains("Temperature"), "{why}");
+    c.ok("DELETE", &url, None).await?;
     Ok(())
 }

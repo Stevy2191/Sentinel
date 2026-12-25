@@ -39,6 +39,10 @@ pub struct Entry {
     pub children: usize,
     /// A device can be asked for it.
     pub readable: bool,
+    /// It is a setting: a device lets it be changed.
+    pub writable: bool,
+    /// Digits behind the point: 1 when `123` means 12.3.
+    pub decimals: u8,
     /// The type as the file calls it.
     pub type_name: String,
     /// What it is a kind of, such as `Integer32`, `Counter64` or
@@ -127,6 +131,8 @@ fn entry(n: Node<'_>) -> Entry {
         kind,
         children: n.children().count(),
         readable: object.is_some_and(readable),
+        writable: object.is_some_and(|o| matches!(o.access(), Access::ReadWrite | Access::ReadCreate)),
+        decimals: object.map_or(0, decimals),
         type_name: ty
             .filter(|_| has_type)
             .map(|t| t.name())
@@ -149,6 +155,15 @@ fn entry(n: Node<'_>) -> Entry {
             .unwrap_or_default(),
         description: plain(described),
     }
+}
+
+/// Digits behind the point, out of a hint such as `d-1`.
+fn decimals(o: Object<'_>) -> u8 {
+    let digits = o.effective_display_hint().strip_prefix("d-");
+    digits
+        .and_then(|n| n.parse().ok())
+        .filter(|n| *n <= 9)
+        .unwrap_or(0)
 }
 
 /// A description without the indentation of the file.

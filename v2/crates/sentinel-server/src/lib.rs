@@ -12,6 +12,7 @@ pub mod config;
 pub mod connections;
 pub mod credentials;
 pub mod csv;
+pub mod custom_checks;
 pub mod custom_fields;
 pub mod dependencies;
 pub mod devices;
