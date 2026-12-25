@@ -51,6 +51,7 @@ pub mod secrets;
 pub mod services;
 pub mod settings;
 pub mod setup;
+pub mod several;
 pub mod tags;
 pub mod tickets;
 pub mod time_periods;

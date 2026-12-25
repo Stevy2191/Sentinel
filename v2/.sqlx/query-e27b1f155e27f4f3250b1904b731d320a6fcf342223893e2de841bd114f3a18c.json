@@ -1,0 +1,32 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE found_devices SET ignored_at = CASE WHEN $2 THEN to_timestamp($5::BIGINT) END, ignored_by = $3,\n                ignored_why = $4\n         WHERE id = ANY($1) AND (ignored_at IS NULL) = $2 RETURNING id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "found_devices",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8Array",
+        "Bool",
+        "Text",
+        "Text",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "e27b1f155e27f4f3250b1904b731d320a6fcf342223893e2de841bd114f3a18c"
+}
