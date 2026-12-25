@@ -83,6 +83,36 @@ pub async fn internet_ports(conn: &mut PgConnection) -> Result<Vec<(i64, i64)>, 
     .collect())
 }
 
+/// A member of a redundancy group: a host, or a port, also that of a circuit.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Redundant {
+    /// The group.
+    pub group_id: i64,
+    /// Used only when a primary one fails.
+    pub backup: bool,
+    /// The group runs on its backup now.
+    pub on_backup: bool,
+    /// The host, when it is one.
+    pub host_id: Option<i64>,
+    /// The port, when it is one.
+    pub port_id: Option<i64>,
+}
+
+/// What people say backs each other up.
+pub async fn redundant(conn: &mut PgConnection) -> Result<Vec<Redundant>, StoreError> {
+    Ok(sqlx::query_as!(
+        Redundant,
+        r#"SELECT m.group_id, m.used_for = 'backup' AS "backup!", g.state = 'on_backup' AS "on_backup!",
+                  m.host_id, coalesce(m.interface_id, c.interface_id) AS port_id
+           FROM redundancy_members m
+           JOIN redundancy_groups g ON g.id = m.group_id
+           LEFT JOIN circuits c ON c.id = m.circuit_id
+           ORDER BY m.group_id, m.place, m.id"#
+    )
+    .fetch_all(&mut *conn)
+    .await?)
+}
+
 /// A port at the end of a link, and what goes through it now.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Port {

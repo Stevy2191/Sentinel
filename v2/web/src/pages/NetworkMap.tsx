@@ -331,7 +331,7 @@ function Whole({ switcher, map: loaded, view, old, updated, onChange }: WholePro
         </div>
       </div>
       <div className="border-t border-line px-4 py-2.5">
-        <Legend color={view.color} drawn={map.links.some((l) => l.line)} />
+        <Legend color={view.color} drawn={map.links.some((l) => l.line)} standby={map.links.some((l) => l.redundancy)} />
       </div>
     </section>
   )

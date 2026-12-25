@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { around, boxLook, cut, cutName, find, inOrder, lineLook, openWhich, shortSpeed, type Line, type MapDevice, type MapLink, type NetworkMap, type Node } from './map'
+import { around, boxLook, cut, cutName, find, inOrder, lineLook, openWhich, waits, shortSpeed, type Line, type MapDevice, type MapLink, type NetworkMap, type Node } from './map'
 import { fitted, zoomed } from './use-zoom'
 
 const NOW = 1_800_000_000
@@ -23,6 +23,7 @@ const link = (id: number, a: number | null, b: number | null, more: Partial<MapL
   label: null,
   line: false,
   service: null,
+  redundancy: null,
   ...more,
 })
 const node = (devices: number[], tier: Node['tier'] = 'access'): Node => ({ devices, tier, rect: { x: 0, y: 0, w: 100, h: 46 } })
@@ -53,6 +54,10 @@ describe('lines', () => {
   it('of a trunk that are not certain do not hide one that is', () => {
     const looks = (['guess', null, 'guess'] as const).map((dash, i) => ({ tone: i === 0 ? ('warn' as const) : ('ok' as const), dash, words: [] }))
     expect(inOrder([line([1], 7), line([2], 7), line([3], 7)], looks)).toEqual([[2, 0, 1]])
+  })
+  it('that are a backup are thin until they are in use', () => {
+    const standby = { ...line([1]), standby: true }
+    expect([waits(line([1]), [link(1, 1, 2)]), waits(standby, [link(1, 1, 2, { redundancy: 'standby' })]), waits(standby, [link(1, 1, 2, { redundancy: 'in_use' })]), waits({ ...line([1]), pair: true }, [])]).toEqual([false, true, false, true])
   })
   it('that were drawn are blue, or as their service', () => {
     const drawn = (more: Partial<MapLink> = {}) => link(1, 1, 2, { line: true, label: 'Replication', speed_bps: null, used: null, read_at: null, ...more })

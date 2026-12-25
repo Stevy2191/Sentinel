@@ -29,7 +29,7 @@ use super::{ApiError, ApiJson, AppState};
 use crate::access::{Permission, Scope};
 use crate::maps::fast::{Fast, Wanted};
 use crate::maps::hand::{self, Drawn, Spot};
-use crate::maps::{Do, FOLDS, INTERNET, Map, MapError, View, World, draw, preview as try_out};
+use crate::maps::{Do, FOLDS, INTERNET, Map, MapError, Role, View, World, draw, preview as try_out};
 
 /// The routes.
 pub fn routes() -> Router<AppState> {
@@ -395,6 +395,10 @@ pub struct MapLink {
     pub line: bool,
     /// The service that gives it its color.
     pub service: Option<MapService>,
+    /// What it is in a redundancy group: `pair` between the two devices of a
+    /// pair, `standby` while it waits, or `in_use` when it is a backup that
+    /// carries the traffic now.
+    pub redundancy: Option<String>,
 }
 
 /// A service that gives a link its color.
@@ -1267,6 +1271,17 @@ async fn links(
         port_id: None,
         bundle_id: None,
     };
+    let roles = world.redundant_links();
+    let redundancy = |id: i64| {
+        roles.get(&id).map(|r| {
+            match r {
+                Role::Pair => "pair",
+                Role::Standby { in_use: false } => "standby",
+                Role::Standby { in_use: true } => "in_use",
+            }
+            .to_owned()
+        })
+    };
     Ok(net
         .links
         .iter()
@@ -1278,10 +1293,13 @@ async fn links(
                     port_id: Some(-l.id),
                     bundle_id: None,
                 };
-                return Some(link(l.id, (nowhere, end), None, world, &ports));
+                let mut out = link(l.id, (nowhere, end), None, world, &ports);
+                out.redundancy = redundancy(l.id);
+                return Some(out);
             }
             let c = cables.get(&l.id)?;
             let mut out = link(l.id, (hide(c.a), hide(c.b)), Some(c), world, &ports);
+            out.redundancy = redundancy(l.id);
             if let Some(change) = world.drew(l.id) {
                 out.change_id = Some(change.id);
                 out.label = Some(change.words.clone()).filter(|w| !w.is_empty());
@@ -1372,5 +1390,6 @@ pub(super) fn link(
         label: None,
         line: false,
         service: None,
+        redundancy: None,
     }
 }

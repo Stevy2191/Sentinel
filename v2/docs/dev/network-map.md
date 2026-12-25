@@ -149,6 +149,12 @@ Never put the map of a real network into the repo, not even without names.
   device, unless it leads to a second device or to the internet.
 - **Lines:** the links of [`connections`](connections.md), and one to the internet
   for each port with the role `wan`.
+- **Standby and pairs** come from the [redundancy groups](redundancy.md) only
+  (`World::redundant_links`). A link between two hosts of a group is that of a
+  pair. Standby is a link on a backup port or circuit, and one of a backup host
+  to a device that a primary one is linked to as well: the only way to a device
+  is no standby. `redundancy` of a link says `pair`, `standby`, or `in_use`
+  while the group runs on its backup; that changes how it looks, not the drawing.
 - **Own sites only.** A link to a network device outside the folder ends at one
   box, `ELSEWHERE` (-2), whoever looks. Neither its name nor its port is
   sent. The internet is -1.
@@ -295,6 +301,5 @@ it, `Organization.tsx` is the page with the list. What to show is kept with the 
 
 ## Not here yet
 
-- Standby links and pairs from the redundancy groups on the map of devices.
 - Links between sites from OSPF, BGP and VPN tunnels, and the alert when a
   traceroute takes the backup path (the rest of B4).

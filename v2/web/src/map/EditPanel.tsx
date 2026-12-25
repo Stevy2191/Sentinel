@@ -3,7 +3,7 @@ import { usePorts } from '../devices/ports'
 import { useHostServices } from '../host/host'
 import { Time } from '../time/Time'
 import { Button, Card, Checkbox, Select, TextInput } from '../ui'
-import { again, cleared, describe, isUnsaved, MOST, movedHosts, without, withMore, type Change, type Pending } from './edit'
+import { again, cleared, confirmed, describe, isUnsaved, MOST, movedHosts, without, withMore, type Change, type Pending } from './edit'
 import { lineOf, nameOf, type Chosen, type MapLink, type NetworkMap } from './map'
 import type { Editing } from './use-editing'
 
@@ -226,6 +226,7 @@ function LinksCard({ map, links, busy, close, onChange }: { map: NetworkMap; lin
   const [first] = links
   const found = links.filter((l) => l.change_id === null)
   const port = found.some((l) => l.basis === 'port')
+  const guess = found.length > 0 && found.every((l) => l.basis === 'worked_out' && l.a.host_id !== null && l.b.host_id !== null)
   return (
     <Card className={PANEL} title={`${port ? 'Internet' : nameIn(map, first?.a.host_id ?? null)} to ${nameIn(map, first?.b.host_id ?? null)}`} actions={close}>
       <div className="grid gap-4 text-sm">
@@ -234,11 +235,28 @@ function LinksCard({ map, links, busy, close, onChange }: { map: NetworkMap; lin
           .map((l) => (
             <DrawnLink key={l.id} map={map} link={l} busy={busy} onChange={onChange} />
           ))}
+        {guess && (
+          <>
+            <p>Not certain. Sentinel worked it out from the MAC table of a switch.</p>
+            {found.map((l) => (
+              <p key={l.id} className="text-muted">
+                Ports: {l.a.port ?? 'not known'} to {l.b.port ?? 'not known'}
+              </p>
+            ))}
+          </>
+        )}
         {port && <p className="text-muted">It shows as long as the role of its port is internet.</p>}
         {found.length > 0 && !port && (
-          <Button size="sm" className="justify-self-start" onClick={() => onChange((p) => withMore(p, ...found.map((l): Change => ({ kind: 'hide', link_id: l.id }))))}>
-            Hide on this map
-          </Button>
+          <div className="flex items-center gap-2">
+            <Button size="sm" onClick={() => onChange((p) => withMore(p, ...found.map((l): Change => ({ kind: 'hide', link_id: l.id }))))}>
+              Hide on this map
+            </Button>
+            {guess && (
+              <Button variant="primary" size="sm" className="ml-auto" busy={busy} onClick={() => onChange((p) => withMore(p, ...found.flatMap(confirmed)))}>
+                Confirm link
+              </Button>
+            )}
+          </div>
         )}
       </div>
     </Card>

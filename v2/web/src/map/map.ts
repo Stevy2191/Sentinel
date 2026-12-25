@@ -132,6 +132,9 @@ export interface MapLink {
   line: boolean
   /** Gives it its color. */
   service: { id: number; name: string; host_id: number; state: 'ok' | 'warning' | 'critical' | 'unknown' | 'pending' | 'off' } | null
+  /** Its part in a redundancy group: between the two of a pair, a backup that
+   * waits, or one that carries the traffic now. */
+  redundancy: 'pair' | 'standby' | 'in_use' | null
 }
 
 export type ChangeKind = 'move' | 'name' | 'hide' | 'note' | 'zone' | 'link'
@@ -457,6 +460,9 @@ export function cutName(name: string, room: number, size: number): string {
   }
   return words()
 }
+
+/** Thin and dashed: it carries no traffic of people now. */
+export const waits = (line: Line, links: Array<MapLink | undefined>) => line.pair || (line.standby && !links.some((l) => l?.redundancy === 'in_use'))
 
 const ORDER: Array<LineLook['tone']> = ['muted', 'drawn', 'ok', 'warn', 'unkn', 'crit']
 

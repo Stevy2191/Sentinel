@@ -133,8 +133,15 @@ impl World {
     }
 
     /// Links that were only worked out go when a person draws a cable between
-    /// the same two devices, or on one of their ports.
+    /// the same two devices, or on one of their ports. Until it is saved, the
+    /// cable gets its ports from here.
     pub fn give_way(&mut self, cables: &[Drawn]) {
+        for d in cables {
+            let id = i64::try_from(d.index).map(|i| LINE + UNSAVED + i);
+            for l in self.links.iter_mut().filter(|l| Ok(l.id) == id) {
+                (l.a.port_id, l.b.port_id) = (d.from.1, d.to.1);
+            }
+        }
         self.links
             .retain(|l| l.basis != Basis::WorkedOut || !cables.iter().any(|d| d.replaces(l)));
     }

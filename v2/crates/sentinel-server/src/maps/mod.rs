@@ -16,7 +16,7 @@ use sentinel_map::sites::{SiteDrawing, SitePlaces, Sites};
 use sentinel_map::{Drawing, Network, Options, Places, Put};
 use sentinel_store::links_between::{self, Link as Cable};
 use sentinel_store::map_changes::{self, Change, Revision};
-use sentinel_store::maps::{self as store, Candidate, Drawn};
+use sentinel_store::maps::{self as store, Candidate, Drawn, Redundant};
 use sentinel_store::{Store, StoreError};
 use sha2::{Digest, Sha256};
 use sqlx::PgConnection;
@@ -98,6 +98,18 @@ fn sort(role: Option<&str>, kind: &str) -> Option<Sort> {
     })
 }
 
+/// What a link is for in a redundancy group.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Role {
+    /// It keeps the two devices of a pair in step.
+    Pair,
+    /// It carries traffic only when another one fails.
+    Standby {
+        /// That is now.
+        in_use: bool,
+    },
+}
+
 /// Everything a map is made from, read once.
 #[derive(Debug, Clone)]
 pub struct World {
@@ -109,6 +121,8 @@ pub struct World {
     pub links: Vec<Cable>,
     /// Ports to the internet: host and port.
     pub internet: Vec<(i64, i64)>,
+    /// What backs what up, as people say in redundancy groups.
+    pub redundant: Vec<Redundant>,
     /// What people changed on this map by hand, already applied.
     pub hand: Vec<Change>,
     /// How often they saved.
@@ -140,6 +154,7 @@ impl World {
                 .filter(|l| !l.hidden)
                 .collect(),
             internet: store::internet_ports(conn).await?,
+            redundant: store::redundant(conn).await?,
             hand: Vec::new(),
             revision,
         };
@@ -211,6 +226,68 @@ impl World {
         out.into_iter().map(|(site, h)| (site, h.id)).collect()
     }
 
+    /// The links that redundancy groups say something about, with the ids that
+    /// they have on a map.
+    pub fn redundant_links(&self) -> BTreeMap<i64, Role> {
+        let mut out = BTreeMap::new();
+        if self.redundant.is_empty() {
+            return out;
+        }
+        let ends = self
+            .links
+            .iter()
+            .map(|l| (l.id, (l.a.host_id, l.a.port_id), (l.b.host_id, l.b.port_id)));
+        let internet = self
+            .internet
+            .iter()
+            .map(|(h, p)| (-p, (INTERNET, None), (*h, Some(*p))));
+        let ends: Vec<_> = ends.chain(internet).collect();
+        let linked: BTreeSet<(i64, i64)> = ends
+            .iter()
+            .flat_map(|(_, a, b)| [(a.0, b.0), (b.0, a.0)])
+            .collect();
+        let hosts = |m: &&Redundant, id: i64| m.host_id == Some(id);
+        for (id, a, b) in ends {
+            let pair = self.redundant.iter().filter(|m| hosts(m, a.0)).any(|m| {
+                self.redundant
+                    .iter()
+                    .any(|n| n.group_id == m.group_id && hosts(&n, b.0))
+            });
+            if pair {
+                out.insert(id, Role::Pair);
+                continue;
+            }
+            let mut backups: Vec<&Redundant> = Vec::new();
+            for (own, other) in [(a, b), (b, a)] {
+                let port = |m: &&Redundant| own.1.is_some() && m.port_id == own.1;
+                let (backup, primary): (Vec<&Redundant>, Vec<&Redundant>) =
+                    self.redundant.iter().filter(port).partition(|m| m.backup);
+                if primary.is_empty() {
+                    backups.extend(backup);
+                }
+                // Those of a backup host, where the primary one is linked to
+                // the same device. What hangs only from the backup always
+                // needs its link.
+                backups.extend(
+                    self.redundant
+                        .iter()
+                        .filter(|m| m.backup && hosts(m, own.0))
+                        .filter(|m| {
+                            self.redundant
+                                .iter()
+                                .filter(|n| n.group_id == m.group_id && !n.backup)
+                                .any(|n| n.host_id.is_some_and(|h| linked.contains(&(h, other.0))))
+                        }),
+                );
+            }
+            if !backups.is_empty() {
+                let in_use = backups.iter().any(|m| m.on_backup);
+                out.insert(id, Role::Standby { in_use });
+            }
+        }
+        out
+    }
+
     /// Whether a host is an access point.
     pub fn is_access_point(&self, host: i64) -> bool {
         self.sort(host) == Some(Sort::AccessPoint)
@@ -241,12 +318,13 @@ impl World {
         }
         let on: BTreeMap<i64, Option<i64>> = out.devices.iter().map(|d| (d.id, d.site)).collect();
         let named = self.named_links();
+        let roles = self.redundant_links();
         let link = |id, a, b| Link {
             id,
             a,
             b,
-            standby: false,
-            pair: false,
+            standby: matches!(roles.get(&id), Some(Role::Standby { .. })),
+            pair: roles.get(&id) == Some(&Role::Pair),
             named: named.contains(&id),
         };
         for l in self.links.iter().filter(|l| !unseen.contains(&l.id)) {
