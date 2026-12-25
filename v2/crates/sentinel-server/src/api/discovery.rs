@@ -51,12 +51,12 @@ pub fn routes() -> Router<AppState> {
         .route("/discovery/scans/{id}/runs", get(scan_runs))
 }
 
-fn need(caller: &Caller) -> Result<(), ApiError> {
+pub(super) fn need(caller: &Caller) -> Result<(), ApiError> {
     caller.require_all_sites(Permission::InventoryEdit)
 }
 
 /// The text of a name, or what is wrong with it.
-fn name(text: &str, max: usize) -> Result<String, String> {
+pub(super) fn name(text: &str, max: usize) -> Result<String, String> {
     let text = text.trim();
     if text.is_empty() {
         return Err("Give it a name.".to_owned());
@@ -67,7 +67,7 @@ fn name(text: &str, max: usize) -> Result<String, String> {
     Ok(text.to_owned())
 }
 
-async fn record(
+pub(super) async fn record(
     conn: &mut PgConnection,
     caller: &Caller,
     (object_type, id): (&'static str, i64),
@@ -540,7 +540,7 @@ fn scan_logged(s: &Scan, names: &Names) -> Value {
 }
 
 /// The lines that say something.
-fn lines(given: &[String]) -> Vec<String> {
+pub(super) fn lines(given: &[String]) -> Vec<String> {
     given
         .iter()
         .map(|l| l.trim().to_owned())

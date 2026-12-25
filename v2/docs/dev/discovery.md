@@ -10,11 +10,12 @@ that everything here follows:
 - **A scan does not hand out passwords.** A credential goes only to an address
   that answered, only if it was chosen for the scan, and only if its places cover
   the folder the device would be in. SNMPv3 goes first.
-- **Discovery proposes, a person accepts.** Nothing found is monitored by itself.
+- **Discovery proposes, a person accepts.** Nothing found is monitored by itself,
+  except by a rule that someone made.
 - **What a device says is shown as a fact, and nothing is guessed.** No open port
   makes something a server.
 
-## Tables (migrations 0140 and 0141)
+## Tables (migrations 0140 to 0142)
 
 | Table | What |
 | --- | --- |
@@ -22,6 +23,8 @@ that everything here follows:
 | `scans` | Ranges, exclusions, credentials, policy, folder, rate and schedule |
 | `scan_runs` | Each run, with its plan as it was at the start and how far it is. Kept 90 days |
 | `found_devices` | One row per device that is no host. Gone 30 days after it was last seen; an ignored one after a year |
+| `auto_add_rules` | Rules that add what is found (E5) |
+| `auto_added` | What they added. Kept a year |
 
 ## Ranges
 
@@ -99,6 +102,24 @@ what would go there. Rows whose address a host has by now are left out.
 - **Ignore** keeps the row with who, when and why. The next scan finds it and updates
   it, and it stays ignored; when two rows turn out to be one device, the ignored one
   wins. Deleting a host does not ignore it, so it is found again.
+
+## Rules that add by themselves (E5)
+
+`discovery::auto` runs when a run came to its end, not when someone stopped it: a
+device with several addresses is one device only then. It looks at what this run saw.
+
+- `Match` compares, and has no database. A rule that asks for nothing matches nothing.
+  Rules go by name, and the first that matches a device decides.
+- The limit counts the last 24 hours (`auto_added`), so nobody gets twice as many
+  around midnight.
+- What a rule could not add keeps the reason in `found_devices.not_added`. The next
+  run tries again.
+- A host that someone deletes would be found and added again every night. So an address
+  that `auto_added` has without a host is left to people.
+- Hosts are made with `Access::system()`, and the audit log names the rule. Making a rule
+  needs the right to change hosts everywhere.
+- The email goes to a user, and only to one who asked for it and may still see every
+  site. It is sent once: when that fails, the log says so, and the tab has the same list.
 
 ## Add several (E6)
 

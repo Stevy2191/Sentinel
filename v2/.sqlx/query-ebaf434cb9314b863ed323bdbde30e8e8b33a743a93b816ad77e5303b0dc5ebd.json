@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM auto_added WHERE added_at < to_timestamp($1::BIGINT) - INTERVAL '1 year'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "ebaf434cb9314b863ed323bdbde30e8e8b33a743a93b816ad77e5303b0dc5ebd"
+}

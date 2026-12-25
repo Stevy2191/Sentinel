@@ -416,3 +416,11 @@ FROM (VALUES
      '{"kind":"ping","asked":20,"answers":[{"n":1,"ms":0.9},{"n":2,"ms":0.8},{"n":3,"ms":1.1},{"n":4,"ms":0.9},{"n":5,"ms":4.6},{"n":6,"ms":0.8},{"n":7,"ms":null},{"n":8,"ms":1.0},{"n":9,"ms":0.9},{"n":10,"ms":0.8},{"n":11,"ms":0.9},{"n":12,"ms":1.2},{"n":13,"ms":0.9},{"n":14,"ms":2.7},{"n":15,"ms":0.8},{"n":16,"ms":0.9},{"n":17,"ms":1.0},{"n":18,"ms":0.9},{"n":19,"ms":0.8},{"n":20,"ms":0.9}]}', '19 of 20 answered, 1.2 ms')) v (tool, target, address, options, ago, found, summary)
 CROSS JOIN (SELECT id, username FROM users ORDER BY id LIMIT 1) u LEFT JOIN hosts h ON h.name = v.target
 ORDER BY v.ago::interval DESC;
+
+-- Rules that add found devices by themselves, and what they added.
+INSERT INTO auto_add_rules (name, ranges, maker, name_like, folder_id, daily_limit)
+SELECT 'Annex switches', '{10.20.40.0/24}', 'Cisco', 'annex-*', id, 10 FROM folders WHERE name = 'Annex';
+INSERT INTO auto_add_rules (name, enabled, maker) VALUES ('UPSes', false, 'Eaton');
+INSERT INTO auto_added (rule_id, rule_name, host_id, host_name, address, added_at)
+SELECT r.id, r.name, h.id, h.name, h.address, now() - interval '9 hours' FROM auto_add_rules r, hosts h
+WHERE r.name = 'Annex switches' AND h.name IN ('annex-acc-01', 'annex-dist-01');

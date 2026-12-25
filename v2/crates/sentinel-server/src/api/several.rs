@@ -17,11 +17,12 @@ use utoipa::ToSchema;
 
 use super::auth::{Caller, field_error};
 use super::devices::{DeviceFacts, ProfileName, to_try};
-use super::found::{FoundCheck, Names, in_words, name_of, named, refused};
+use super::found::{Names, in_words, named, refused};
 use super::hosts::NewHostRequest;
 use super::{ApiError, ApiJson, AppState};
 use crate::access::Permission;
 use crate::credentials::{self, Named};
+use crate::discovery::inbox::{FoundCheck, name_of};
 use crate::discovery::probe::Task;
 use crate::discovery::{ScanError, Scanner, policy};
 use crate::folders::Folders;

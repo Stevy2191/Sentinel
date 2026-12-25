@@ -23,9 +23,13 @@ use tokio::task::JoinSet;
 
 use crate::access::Scope;
 use crate::credentials::{self, Allowed, At};
+use crate::mail::Mailer;
 use crate::secrets::KeyRing;
+use crate::settings::Settings;
 use crate::triggers::now;
 
+pub mod auto;
+pub mod inbox;
 pub mod policy;
 pub mod probe;
 pub mod ranges;
@@ -180,6 +184,7 @@ pub struct Scanner {
     keys: Arc<KeyRing>,
     snmp: Snmp,
     made: Option<Arc<Made>>,
+    mail: Option<(Settings, Mailer)>,
 }
 
 /// Runs scans from now on.
@@ -231,11 +236,21 @@ impl Scanner {
             keys,
             snmp,
             made: made.map(Arc::new),
+            mail: None,
         }
     }
 
+    /// Lets it send emails about hosts that rules added.
+    #[must_use]
+    pub fn telling(mut self, settings: Settings, mailer: Mailer) -> Self {
+        self.mail = Some((settings, mailer));
+        self
+    }
+
     async fn purge(&self, at: i64) -> Result<(), StoreError> {
-        store::purge(&mut *self.store.pool().acquire().await?, at).await
+        let mut conn = self.store.pool().acquire().await?;
+        store::purge(&mut conn, at).await?;
+        sentinel_store::auto_add::purge(&mut conn, at).await
     }
 
     /// Starts what is due, and does everything that waits.
@@ -248,7 +263,16 @@ impl Scanner {
             };
             drop(conn);
             let failed = match self.run(&run).await {
-                Ok(()) => None,
+                Ok(()) => {
+                    // Not after one that someone stopped.
+                    let mut conn = self.store.pool().acquire().await?;
+                    let whole = store::goes_on(&mut conn, run.id).await?;
+                    drop(conn);
+                    if whole {
+                        self.add_matches(&run).await?;
+                    }
+                    None
+                }
                 Err(ScanError::Not(why)) => Some(why),
                 // The database: it goes on where it was, later.
                 Err(ScanError::Store(e)) => return Err(e),

@@ -919,3 +919,171 @@ async fn one_device_that_a_person_asks_about() -> Result<()> {
     assert_eq!(scanner.one(ip(2), 1, &[ro], &task).await?, None);
     Ok(())
 }
+
+const RULES: &str = "/api/v2/discovery/auto-add";
+
+#[tokio::test]
+async fn rules_add_what_they_match() -> Result<()> {
+    let Some(db) = TestDb::migrated().await? else {
+        return Ok(());
+    };
+    let mut c = Client::new(&db).await?;
+    let annex = json!({"name": "Annex", "parent_id": 1});
+    let annex = c.ok("POST", "/api/v2/folders", Some(annex)).await?["id"].clone();
+    let cred = json!({"name": "ro", "kind": "snmp_v2c", "community": "ro", "folders": [1]});
+    let ro = c.ok("POST", "/api/v2/credentials", Some(cred)).await?["id"].clone();
+    let me = c.ok("GET", "/api/v2/auth/me", None).await?["user"]["id"].clone();
+    let mut net = Net::default();
+    net.device(1, SWITCH, "ro").await?;
+    net.made.pings.extend([ip(2), ip(3), ip(4), ip(5)]);
+    for n in 2..=4 {
+        net.made.names.insert(ip(n), format!("cam-{n:02}.example.org"));
+    }
+    let id = c
+        .ok(
+            "POST",
+            SCANS,
+            Some(scan("Nightly", &json!({"credential_ids": [ro]}))),
+        )
+        .await?["id"]
+        .clone();
+    run(&mut c, &net, &id).await?;
+
+    // What is wrong with one is said beside it, and nothing is matched by
+    // one that asks for nothing.
+    let rule = |more: Value| {
+        let mut all = json!({"name": "Cameras", "enabled": true, "name_like": "cam-*", "daily_limit": 2});
+        if let (Some(a), Some(m)) = (all.as_object_mut(), more.as_object()) {
+            a.extend(m.clone());
+        }
+        all
+    };
+    for (more, field) in [
+        (json!({"name": " "}), "name"),
+        (json!({"name_like": ""}), "ranges"),
+        (json!({"name_like": "**"}), "name_like"),
+        (json!({"ranges": ["10.0.0.0/8"]}), "ranges"),
+        (json!({"folder_id": 999}), "folder_id"),
+        (json!({"daily_limit": 0}), "daily_limit"),
+        (json!({"tell": 999}), "tell"),
+        (json!({"tell": me}), "tell"),
+    ] {
+        let r = c.send("POST", RULES, Some(rule(more.clone()))).await?;
+        assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{more}: {}", r.body);
+        assert!(
+            r.body["error"]["fields"][field].is_string(),
+            "{field}: {}",
+            r.body
+        );
+    }
+    let r = c
+        .ok("POST", &format!("{RULES}/matches"), Some(rule(json!({}))))
+        .await?;
+    assert_eq!(r.as_array().map(Vec::len), Some(3), "{r}");
+    sqlx::query("UPDATE users SET email = 'noc@example.org'")
+        .execute(db.store.pool())
+        .await?;
+    let cams = c
+        .ok("POST", RULES, Some(rule(json!({"tell": me, "folder_id": annex}))))
+        .await?;
+    assert_eq!(
+        (&cams["added"], &cams["folder"]["name"]),
+        (&json!(0), &json!("Annex"))
+    );
+    let twice = c.send("POST", RULES, Some(rule(json!({})))).await?;
+    assert_eq!(twice.status, StatusCode::UNPROCESSABLE_ENTITY);
+    let cisco = json!({"name": "Switches", "name_like": "", "maker": "cisco", "ranges": ["10.20.0.0/28"]});
+    let cisco = c.ok("POST", RULES, Some(rule(cisco))).await?;
+    let off = json!({"name": "All", "name_like": "", "ranges": ["10.20.0.0/28"], "enabled": false});
+    c.ok("POST", RULES, Some(rule(off))).await?;
+
+    // The next scan adds them, up to the limit.
+    let (mailer, outbox) = sentinel_server::mail::Mailer::capture();
+    c.ok("POST", &format!("{SCANS}/{id}/run"), None).await?;
+    let scanner = net.scanner(&c).telling(c.state.settings.clone(), mailer);
+    scanner.round(1_800_000_000).await?;
+    let list = c.ok("GET", "/api/v2/discovery/added", None).await?;
+    assert_eq!(list.as_array().map(Vec::len), Some(3), "{list}");
+    let host = |name: &str| {
+        let all = list.as_array().into_iter().flatten();
+        all.into_iter()
+            .find(|a| a["host"] == name)
+            .cloned()
+            .unwrap_or_default()
+    };
+    assert_eq!(host("sim-cisco")["rule"], "Switches", "{list}");
+    let cam = host("cam-02");
+    let h = c
+        .ok("GET", &format!("/api/v2/hosts/{}", cam["host_id"]), None)
+        .await?;
+    assert_eq!((&h["folder_id"], &h["address"]), (&annex, &json!("10.20.0.2")));
+    let s = c
+        .ok(
+            "GET",
+            &format!("/api/v2/hosts/{}/services", host("sim-cisco")["host_id"]),
+            None,
+        )
+        .await?;
+    assert!(s.to_string().contains("Restarted"), "{s}");
+    let left = c.ok("GET", INBOX, None).await?;
+    let by = |a: &str| {
+        let all = left.as_array().into_iter().flatten();
+        all.into_iter()
+            .find(|f| f["address"] == a)
+            .cloned()
+            .unwrap_or_default()
+    };
+    assert_eq!(left.as_array().map(Vec::len), Some(2), "{left}");
+    assert!(
+        by("10.20.0.4")["not_added"]
+            .as_str()
+            .is_some_and(|w| w.contains("limit of 2")),
+        "{left}"
+    );
+    assert!(by("10.20.0.5")["not_added"].is_null(), "no rule matches it");
+    {
+        let sent = outbox.lock().expect("a list");
+        assert_eq!(sent.len(), 1, "only who asked for it");
+        assert_eq!(sent[0].to, "noc@example.org");
+        assert!(sent[0].body.contains("cam-03 (10.20.0.3)"), "{}", sent[0].body);
+    }
+    let log = c.ok("GET", "/api/v2/audit?kind=hosts", None).await?;
+    assert!(log.to_string().contains("rule “Cameras”"), "{log}");
+
+    // What someone deletes does not come back by itself, and what someone
+    // ignores is not added.
+    c.ok("DELETE", &format!("/api/v2/hosts/{}", cam["host_id"]), None)
+        .await?;
+    let why = json!({"ids": [by("10.20.0.4")["id"]], "why": ""});
+    c.ok("POST", &format!("{INBOX}/ignore"), Some(why)).await?;
+    let url = format!("{RULES}/{}", cams["id"]);
+    let more = c
+        .ok("PUT", &url, Some(rule(json!({"daily_limit": 50, "tell": null}))))
+        .await?;
+    assert_eq!((&more["added"], &more["tell"]), (&json!(2), &Value::Null));
+    run(&mut c, &net, &id).await?;
+    let left = c.ok("GET", INBOX, None).await?;
+    let back = left
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find(|f| f["address"] == "10.20.0.2");
+    assert!(
+        back.is_some_and(|f| f["not_added"].as_str().is_some_and(|w| w.contains("deleted"))),
+        "{left}"
+    );
+    let list = c.ok("GET", "/api/v2/discovery/added", None).await?;
+    assert_eq!(list.as_array().map(Vec::len), Some(3), "{list}");
+
+    for r in [&cams, &cisco] {
+        c.ok("DELETE", &format!("{RULES}/{}", r["id"]), None).await?;
+    }
+    assert_eq!(c.ok("GET", RULES, None).await?.as_array().map(Vec::len), Some(1));
+    let log = c.ok("GET", "/api/v2/audit?kind=organizing", None).await?;
+    assert!(log.to_string().contains("auto_add_rule.delete"));
+    sqlx::query("UPDATE user_roles SET role_id = (SELECT id FROM roles WHERE name = 'Viewer')")
+        .execute(db.store.pool())
+        .await?;
+    assert_eq!(c.send("GET", RULES, None).await?.status, StatusCode::FORBIDDEN);
+    Ok(())
+}

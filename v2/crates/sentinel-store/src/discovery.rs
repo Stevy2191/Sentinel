@@ -548,6 +548,8 @@ pub struct Row {
     pub ignored_by: String,
     /// And why.
     pub ignored_why: String,
+    /// Why a rule that matches it did not add it.
+    pub not_added: Option<String>,
 }
 
 struct Raw {
@@ -573,6 +575,7 @@ struct Raw {
     ignored_at: Option<i64>,
     ignored_by: String,
     ignored_why: String,
+    not_added: Option<String>,
 }
 
 impl From<Raw> for Row {
@@ -604,6 +607,7 @@ impl From<Raw> for Row {
             ignored_at: r.ignored_at,
             ignored_by: r.ignored_by,
             ignored_why: r.ignored_why,
+            not_added: r.not_added,
         }
     }
 }
@@ -638,7 +642,7 @@ pub async fn found(conn: &mut PgConnection, which: &Which<'_>) -> Result<Vec<Row
                   f.credential_id, f.services, f.checks, f.via, f.folder_id, f.scan_id,
                   extract(epoch FROM f.first_seen)::BIGINT AS "first_seen!",
                   extract(epoch FROM f.last_seen)::BIGINT AS "last_seen!",
-                  extract(epoch FROM f.ignored_at)::BIGINT AS ignored_at, f.ignored_by, f.ignored_why
+                  extract(epoch FROM f.ignored_at)::BIGINT AS ignored_at, f.ignored_by, f.ignored_why, f.not_added
            FROM found_devices f
            WHERE ($1::BIGINT[] IS NULL OR f.id = ANY($1))
              AND ($2 OR f.address = ANY($3::TEXT[]::INET[]) OR f.addresses && $3::TEXT[]::INET[]

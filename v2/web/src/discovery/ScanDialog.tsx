@@ -5,7 +5,8 @@ import { fieldError } from '../api/field-error'
 import { kindLabel, useCredentialChoices } from '../credentials/credentials'
 import { FormError } from '../feedback/FormError'
 import { folderPath, useFolders } from '../inventory/queries'
-import { Button, Checkbox, Field, Modal, Select, TextInput, cx, useToast } from '../ui'
+import { Button, Checkbox, Modal, Select, TextInput, useToast } from '../ui'
+import { Area } from './Area'
 import { DAYS, rangesIn, usePolicies, type Repeat, type Scan } from './discovery'
 
 interface Draft {
@@ -41,38 +42,6 @@ const draft = (s?: Scan): Draft => ({
 })
 
 const SHOWN = ['name', 'ranges', 'exclusions', 'credential_ids', 'policy_id', 'folder_id', 'rate', 'at_time', 'weekday', 'every_hours']
-
-interface AreaProps {
-  label: string
-  value: string
-  onChange: (v: string) => void
-  error?: string
-  help?: string
-  placeholder?: string
-  rows: number
-  required?: boolean
-}
-
-function Area({ label, value, onChange, error, help, placeholder, rows, required }: AreaProps) {
-  return (
-    <Field label={label} error={error} help={help} required={required}>
-      {({ id, describedBy, invalid }) => (
-        <textarea
-          id={id}
-          aria-describedby={describedBy}
-          aria-invalid={invalid || undefined}
-          required={required}
-          rows={rows}
-          spellCheck={false}
-          placeholder={placeholder}
-          value={value}
-          onChange={(e) => onChange(e.target.value)}
-          className={cx('w-full rounded-md border bg-bg px-3 py-2 font-mono text-sm placeholder:text-muted/70', invalid ? 'border-crit' : 'border-line')}
-        />
-      )}
-    </Field>
-  )
-}
 
 /** A new scan, or changes to one. */
 export function ScanDialog({ scan, onClose, onStarted }: { scan?: Scan; onClose: () => void; onStarted: () => void }) {
