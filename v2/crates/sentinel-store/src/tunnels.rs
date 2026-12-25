@@ -101,6 +101,66 @@ pub async fn peers(conn: &mut PgConnection, host: i64) -> Result<Vec<Peer>, Stor
     .await?)
 }
 
+/// A tunnel whose other end is a host.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Between {
+    /// Host.
+    pub host_id: i64,
+    /// Name of the tunnel there.
+    pub tunnel: String,
+    /// The host at the other end.
+    pub peer_id: i64,
+    /// Address of that end.
+    pub gateway: String,
+    /// Address of this end.
+    pub local: Option<String>,
+    /// Its state in words.
+    pub word: String,
+    /// When that was read (Unix seconds).
+    pub at: i64,
+    /// Bits per second that come in.
+    pub bps_in: Option<f64>,
+    /// Bits per second that go out.
+    pub bps_out: Option<f64>,
+    /// Somebody wants to know when it is down.
+    pub watched: bool,
+}
+
+/// Every tunnel between two hosts, from each end that tells of it. As in
+/// [`peers`], the addresses say who is at the other end, not a name.
+pub async fn between(conn: &mut PgConnection) -> Result<Vec<Between>, StoreError> {
+    Ok(sqlx::query_as!(
+        Between,
+        r#"WITH ends AS (
+               SELECT t.host_id, t.instance AS tunnel, t.text AS word, t.at, g.text AS gateway, l.text AS local
+               FROM device_values t
+               JOIN device_values g ON g.host_id = t.host_id AND g.instance = t.instance AND g.metric = 'tunnel_gateway'
+               LEFT JOIN device_values l ON l.host_id = t.host_id AND l.instance = t.instance AND l.metric = 'tunnel_local'
+               WHERE t.metric = 'tunnel_state' AND t.text IS NOT NULL AND g.text IS NOT NULL
+                 -- Not one that was deleted on the device.
+                 AND t.at > (SELECT max(at) FROM device_values WHERE host_id = t.host_id AND metric = 'tunnel_state')
+                            - INTERVAL '30 minutes'
+           )
+           SELECT DISTINCT ON (e.host_id, e.tunnel) e.host_id AS "host_id!", e.tunnel AS "tunnel!",
+                  h.id AS peer_id, e.gateway AS "gateway!", e.local, e.word AS "word!",
+                  extract(epoch FROM e.at)::BIGINT AS "at!", i.value AS "bps_in?", o.value AS "bps_out?",
+                  EXISTS (SELECT 1 FROM services s WHERE s.host_id = e.host_id AND s.kind = 'snmp' AND s.state = 'enabled'
+                            AND s.params ->> 'metric' = 'tunnel_state' AND s.params ->> 'instance' = e.tunnel) AS "watched!"
+           FROM ends e
+           JOIN hosts h ON h.id <> e.host_id
+                AND (host(h.address) = e.gateway OR EXISTS (
+                    SELECT 1 FROM ends f WHERE f.host_id = h.id AND f.local = e.gateway AND f.gateway = e.local))
+           -- What went through an hour ago says nothing about now.
+           LEFT JOIN device_values i ON i.host_id = e.host_id AND i.instance = e.tunnel AND i.metric = 'tunnel_in'
+                                    AND i.at > e.at - INTERVAL '15 minutes'
+           LEFT JOIN device_values o ON o.host_id = e.host_id AND o.instance = e.tunnel AND o.metric = 'tunnel_out'
+                                    AND o.at > e.at - INTERVAL '15 minutes'
+           ORDER BY e.host_id, e.tunnel, (host(h.address) IS NOT DISTINCT FROM e.gateway) DESC, h.id"#
+    )
+    .fetch_all(&mut *conn)
+    .await?)
+}
+
 /// What went through a tunnel in a quarter of an hour.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Traffic {

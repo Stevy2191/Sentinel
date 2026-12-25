@@ -113,6 +113,73 @@ pub async fn redundant(conn: &mut PgConnection) -> Result<Vec<Redundant>, StoreE
     .await?)
 }
 
+/// The VLAN that each host has its address in: its MAC address comes from the
+/// ARP tables of routers, and the VLAN from the MAC tables of switches.
+pub async fn vlans(conn: &mut PgConnection) -> Result<Vec<(i64, i64)>, StoreError> {
+    Ok(sqlx::query!(
+        r#"SELECT DISTINCT ON (h.id) h.id, s.vlan::BIGINT AS "vlan!"
+           FROM hosts h
+           JOIN arp_stays a ON a.address = h.address AND a.until IS NULL
+           JOIN mac_stays s ON s.mac = a.mac AND s.until IS NULL AND s.vlan > 0
+           GROUP BY h.id, s.vlan
+           ORDER BY h.id, count(*) DESC, s.vlan"#
+    )
+    .fetch_all(&mut *conn)
+    .await?
+    .into_iter()
+    .map(|r| (r.id, r.vlan))
+    .collect())
+}
+
+/// Devices with stations on more than one of their networks: those route,
+/// also when they are switches.
+pub async fn routing_switches(conn: &mut PgConnection) -> Result<Vec<i64>, StoreError> {
+    Ok(sqlx::query_scalar!(
+        "SELECT host_id FROM arp_stays WHERE until IS NULL AND interface_id IS NOT NULL
+         GROUP BY host_id HAVING count(DISTINCT interface_id) > 1 ORDER BY 1"
+    )
+    .fetch_all(&mut *conn)
+    .await?)
+}
+
+/// A host in the ARP table of another.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Routed {
+    /// Whose table it is.
+    pub host_id: i64,
+    /// On which of its ports.
+    pub port_id: i64,
+    /// The host in it.
+    pub peer_id: i64,
+    /// The ports of that one with this MAC address: more than one when they
+    /// share it.
+    pub peer_ports: Vec<i64>,
+    /// When the table was read (Unix seconds).
+    pub at: i64,
+}
+
+/// Who has whom in their ARP table, known by the MAC address of a port or by
+/// the address that Sentinel checks.
+pub async fn routed(conn: &mut PgConnection) -> Result<Vec<Routed>, StoreError> {
+    Ok(sqlx::query_as!(
+        Routed,
+        r#"SELECT a.host_id, a.interface_id AS "port_id!", p.host_id AS "peer_id!",
+                  coalesce(array_agg(DISTINCT p.port_id) FILTER (WHERE p.port_id IS NOT NULL), '{}') AS "peer_ports!",
+                  extract(epoch FROM max(coalesce(r.at, a.since)))::BIGINT AS "at!"
+           FROM arp_stays a
+           JOIN LATERAL (
+               SELECT i.host_id, i.id AS port_id FROM interfaces i WHERE i.mac = a.mac AND i.gone_at IS NULL
+               UNION ALL SELECT h.id, NULL FROM hosts h WHERE h.address = a.address
+           ) p ON p.host_id <> a.host_id
+           LEFT JOIN table_reads r ON r.host_id = a.host_id AND r.kind = 'arp'
+           WHERE a.until IS NULL AND a.interface_id IS NOT NULL
+           GROUP BY a.host_id, a.interface_id, p.host_id
+           ORDER BY a.host_id, a.interface_id, p.host_id"#
+    )
+    .fetch_all(&mut *conn)
+    .await?)
+}
+
 /// A port at the end of a link, and what goes through it now.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Port {

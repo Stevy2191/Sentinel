@@ -49,6 +49,9 @@ without a known link to the main one stand below, under **No link known**.
 themselves. A line that Sentinel cannot see, such as one through a provider, is a
 [circuit](sites.md#internet-and-circuits): add it on the page of the site and choose
 where it **Leads to**. Fill in the speed you pay for too, as the map compares with that.
+A [VPN tunnel](vpn-tunnels.md) shows when Sentinel monitors the firewalls at both ends. It has
+no speed of its own. One that is down shows as **Not known** until you turn its alerts on,
+as some tunnels are meant to be down.
 
 **The main site** is the one that most others hang from. The **main switch** of a
 site is the one with the role **core**, else **distribution**, else the one with
@@ -77,6 +80,24 @@ two devices of the same group is that of a pair.
 While the map is open, also in TV mode, its links are read every ten seconds,
 at most 64 ports per device. Each number is the average of the last 30 seconds.
 Otherwise they are read once a minute.
+
+## Look at it another way
+
+Two choices at the top, for you alone:
+
+- **Group by** says what stands together in a frame. **Site** is the usual one.
+  **Role** has no frames, only the rows: edge, core, distribution, access.
+  **VLAN** puts devices together that have their address in the same VLAN.
+  Sentinel learns that from the ARP table of a router and the MAC tables of
+  switches; without them, a device stands under **VLAN not known**.
+- **Layer 3 only** leaves the routers, firewalls and switches that route. A line
+  means that one has the other in its ARP table, so it can go through switches
+  that are not shown. Two that share two networks have two links. Click a line
+  to see the VLAN on both ends.
+
+A switch counts as one that routes when it has devices on more than one of its
+own networks in its ARP table. To change the map by hand, go back to **Layer 2 + 3**
+and **Group by site**.
 
 ## Get around
 

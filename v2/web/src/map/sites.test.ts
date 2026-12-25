@@ -48,6 +48,13 @@ describe('a site on the map', () => {
   it('counts what was ordered, not what the port could do', () => {
     expect(look(one({}, [cable(5, 20, 10)], [circuit(1, 2, { link_id: 5, used: 91 })]))).toMatchObject({ tone: 'warn', linkTone: 'crit', link: ['200M · 91% · 6 ms', '200M · 91%', '91%'] })
   })
+  it('follows a tunnel only where nothing else is known', () => {
+    const tunnel = cable(9, 20, 10, { sources: ['vpn'], state: 'down', speed_bps: null, used: null })
+    expect(look(one({}, [cable(1, 20, 10), tunnel]))).toMatchObject({ tone: 'ok', link: ['1G · 43% · 6 ms', '1G · 43%', '43%'] })
+    expect(look(one({}, [tunnel]))).toMatchObject({ tone: 'warn', linkTone: 'crit' })
+    // The list has both.
+    expect(rowsOf(one({}, [cable(1, 20, 10), tunnel])).map((r) => r.state.word)).toEqual(['Down', 'Up'])
+  })
   it('is red only when it is down itself', () => {
     const down = one({ state: 'down', latency_ms: null }, [cable(1, 20, 10)])
     expect(look(down)).toMatchObject({ icon: '✕', tone: 'crit', link: ['down 14 min'] })

@@ -96,8 +96,10 @@ const Drawn = memo(function Drawn({ map, view, level, scale, chosen, found, onCh
   const has = (n: Node) => chosen !== null && 'device' in chosen && n.devices.includes(chosen.device)
   const names = new Map(map.sites.map((s) => [s.id, nameOf(s)]))
   const frames = d.frames.map((f) => {
-    const own = map.devices.filter((x) => x.site_id === f.site)
-    return { ...f, own, name: (f.site !== null && names.get(f.site)) || 'No site', down: own.filter(isDown).length }
+    const vlans = map.group === 'vlan'
+    const own = map.devices.filter((x) => (vlans ? x.vlan : x.site_id) === f.site)
+    const name = vlans ? f.site !== null && `VLAN ${f.site}` : f.site !== null && names.get(f.site)
+    return { ...f, own, name: name || (vlans ? 'VLAN not known' : 'No site'), down: own.filter(isDown).length }
   })
   // The same size for every site.
   const site = Math.max(9 / scale, Math.min(14 / scale, ...frames.map((f) => Math.min(f.rect.h / 3, (f.rect.w * 0.9) / width(f.name, 1)))))

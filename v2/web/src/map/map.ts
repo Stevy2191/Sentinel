@@ -88,6 +88,8 @@ export interface MapDevice {
   label: string | null
   kind: 'firewall' | 'router' | 'switch' | 'access_point' | 'server'
   site_id: number | null
+  /** The VLAN of its address, when the map is grouped by VLAN. */
+  vlan: number | null
   address: string | null
   state: HostState
   since: number | null
@@ -174,9 +176,15 @@ export interface NetworkMap {
   revision: number
   /** Who did last. */
   changed: { at: number; by: string } | null
+  group: Group
+  /** Only the devices that route are on it. */
+  routing: boolean
   can_edit: boolean
   now: number
 }
+
+/** What stands together in a frame; nothing does by role. */
+export type Group = 'site' | 'role' | 'vlan'
 
 /** What each person sees of a map, kept in their browser. */
 export interface MapView {
@@ -184,16 +192,19 @@ export interface MapView {
   access_points: boolean
   servers: boolean
   fold: number
+  group: Group
+  /** Only the devices that route. */
+  routing: boolean
   /** What gives lines their color. */
   color: 'use' | 'errors'
   /** The address instead of what is on the device. */
   addresses: boolean
 }
 
-export const DEFAULT_VIEW: MapView = { access: true, access_points: false, servers: false, fold: 6, color: 'use', addresses: false }
+export const DEFAULT_VIEW: MapView = { access: true, access_points: false, servers: false, fold: 6, group: 'site', routing: false, color: 'use', addresses: false }
 
 /** The part that the server needs. */
-export const viewRequest = ({ access, access_points, servers, fold }: MapView) => ({ access, access_points, servers, fold })
+export const viewRequest = ({ access, access_points, servers, fold, group, routing }: MapView) => ({ access, access_points, servers, fold, group, routing })
 export const viewQuery = (v: MapView) => new URLSearchParams(Object.entries(viewRequest(v)).map(([k, x]) => [k, String(x)])).toString()
 
 /** Traffic is read once a minute, and nothing announces it. */
@@ -339,7 +350,7 @@ export function boxLook(node: Node, devices: Map<number, MapDevice>, view: Pick<
   return { icon: look.icon, name: nameOf(d), more, tone: look.tone, full: [nameOf(d), d.label && d.name, look.name, d.address, onIt(d)].filter(Boolean).join(', ') }
 }
 
-const SAID: Record<string, string> = { lldp: 'LLDP', cdp: 'CDP', person: 'by hand', mac_table: 'MAC tables' }
+const SAID: Record<string, string> = { lldp: 'LLDP', cdp: 'CDP', person: 'by hand', mac_table: 'MAC tables', arp: 'ARP tables', vpn: 'VPN tunnel' }
 
 /** How a link is known. */
 export function saidBy(l: MapLink): string {

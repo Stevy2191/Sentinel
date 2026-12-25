@@ -138,6 +138,8 @@ fn changes_move_nothing_else() {
     let (mut steps, mut still) = (0, 0);
     for seed in 0..runs(40) {
         let (mut net, fold) = numbered(seed);
+        // Every third one without frames.
+        net.whole = seed % 3 == 2;
         if net.devices.len() < 4 {
             continue;
         }

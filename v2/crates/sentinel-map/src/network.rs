@@ -87,4 +87,8 @@ pub struct Network {
     pub devices: Vec<Device>,
     /// The cables between them.
     pub links: Vec<Link>,
+    /// Without frames: only the rows, with their names on the left. Which
+    /// site a device is in says nothing then.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub whole: bool,
 }

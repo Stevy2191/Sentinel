@@ -29,7 +29,7 @@ use super::{ApiError, ApiJson, AppState};
 use crate::access::{Permission, Scope};
 use crate::maps::fast::{Fast, Wanted};
 use crate::maps::hand::{self, Drawn, Spot};
-use crate::maps::{Do, FOLDS, INTERNET, Map, MapError, Role, View, World, draw, preview as try_out};
+use crate::maps::{Do, FOLDS, Group, INTERNET, Map, MapError, Role, View, World, draw, preview as try_out};
 
 /// The routes.
 pub fn routes() -> Router<AppState> {
@@ -82,6 +82,11 @@ pub struct ViewRequest {
     /// How many switches below the same one before the rest are "+ N more":
     /// 3, 6 or 12.
     pub fold: usize,
+    /// What the frames are: `site`, `role` for none, or `vlan`.
+    pub group: Group,
+    /// Only the devices that route, linked where one has the other in its
+    /// ARP table.
+    pub routing: bool,
     /// Somebody looks at the map right now: read its ports every ten
     /// seconds, until a minute after the last request that says so.
     pub watching: bool,
@@ -94,6 +99,8 @@ impl Default for ViewRequest {
             access_points: false,
             servers: false,
             fold: 6,
+            group: Group::Site,
+            routing: false,
             watching: false,
         }
     }
@@ -109,6 +116,8 @@ impl ViewRequest {
             aps: self.access_points,
             servers: self.servers,
             fold: self.fold,
+            group: self.group,
+            routing: self.routing,
         })
     }
 }
@@ -139,6 +148,10 @@ pub struct MapView {
     pub revision: i64,
     /// Who did last, and when.
     pub changed: Option<Tidied>,
+    /// What the frames are.
+    pub group: Group,
+    /// Only the devices that route are on it.
+    pub routing: bool,
     /// The caller may change the map.
     pub can_edit: bool,
     /// The time on the server (Unix seconds).
@@ -322,6 +335,8 @@ pub struct MapDevice {
     pub kind: String,
     /// Its site.
     pub site_id: Option<i64>,
+    /// The VLAN that its address is in, when the map is grouped by VLAN.
+    pub vlan: Option<i64>,
     /// Its address.
     pub address: Option<String>,
     /// `up`, `down`, `unreachable`, `pending`, `paused`, `disabled`, or
@@ -366,7 +381,8 @@ pub struct MapLink {
     /// How sure it is: `both_ends`, `one_end`, `person`, `worked_out`; or
     /// `port` for one to the internet.
     pub basis: String,
-    /// Who says so: `lldp`, `cdp`, `person`, `mac_table`.
+    /// Who says so: `lldp`, `cdp`, `person`, `mac_table`, `arp` between
+    /// two devices that route, or `vpn` for a tunnel between two sites.
     pub sources: Vec<String>,
     /// `up`, `down` (also when a device on it is), or `unknown`.
     pub state: String,
@@ -802,6 +818,12 @@ async fn attempt(
     now: i64,
 ) -> Result<(View, Tried), ApiError> {
     let view = p.view.view()?;
+    if !view.by_hand() {
+        return Err(field_error(
+            "view",
+            "Group the map by site, with layers 2 and 3, to change it by hand.",
+        ));
+    }
     let mut conn = state.store.pool().acquire().await.map_err(ApiError::internal)?;
     let folder = seen(&mut conn, caller, id).await?;
     if !may_edit(caller) {
@@ -1024,7 +1046,8 @@ async fn show(
     let now = crate::triggers::now();
     let mut conn = state.store.pool().acquire().await.map_err(ApiError::internal)?;
     let folder = seen(&mut conn, caller, id).await?;
-    let world = World::read(&mut conn, id).await.map_err(ApiError::internal)?;
+    let mut world = World::read(&mut conn, id).await.map_err(ApiError::internal)?;
+    world.arrange(&mut conn, view).await.map_err(ApiError::internal)?;
     drop(conn);
     let net = world.network(view);
     let map = draw(&state.store, id, view, net.clone(), world.puts(), what, now)
@@ -1078,6 +1101,8 @@ async fn answer(
         sites: sites(world, net),
         devices: devices(world, net, &health, &stations.into_iter().collect()),
         links,
+        group: view.group,
+        routing: view.routing,
         can_edit: may_edit(caller),
         now,
         version: map.version,
@@ -1145,13 +1170,14 @@ fn sites(world: &World, net: &Network) -> Vec<MapSite> {
         .values()
         .filter_map(|h| Some((h.site_id?, h.site.as_deref()?)))
         .collect();
-    net.sites
-        .iter()
-        .filter_map(|s| {
+    let on = net.devices.iter().filter_map(|d| world.hosts.get(&d.id)?.site_id);
+    on.collect::<BTreeSet<i64>>()
+        .into_iter()
+        .filter_map(|id| {
             Some(MapSite {
-                id: s.id,
-                name: (*names.get(&s.id)?).to_owned(),
-                label: named(world, |c| c.site_id == Some(s.id)),
+                id,
+                name: (*names.get(&id)?).to_owned(),
+                label: named(world, |c| c.site_id == Some(id)),
             })
         })
         .collect()
@@ -1182,6 +1208,7 @@ fn devices(
                 }
                 .to_owned(),
                 site_id: h.site_id,
+                vlan: world.vlans.get(&d.id).copied(),
                 address: h.address.clone(),
                 state: h.state.clone(),
                 since: h.since,

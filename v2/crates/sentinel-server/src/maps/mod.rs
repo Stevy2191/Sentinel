@@ -4,7 +4,9 @@
 
 pub mod fast;
 pub mod hand;
+pub mod routing;
 pub mod tiles;
+pub mod tunnels;
 
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -18,6 +20,7 @@ use sentinel_store::links_between::{self, Link as Cable};
 use sentinel_store::map_changes::{self, Change, Revision};
 use sentinel_store::maps::{self as store, Candidate, Drawn, Redundant};
 use sentinel_store::{Store, StoreError};
+use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use sqlx::PgConnection;
 
@@ -45,6 +48,23 @@ pub struct View {
     pub servers: bool,
     /// A row longer than this ends in "+ N more".
     pub fold: usize,
+    /// What the frames are.
+    pub group: Group,
+    /// Only what routes, linked where one has the other in its ARP table.
+    pub routing: bool,
+}
+
+/// What stands together in a frame.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Group {
+    /// The devices of a site.
+    #[default]
+    Site,
+    /// Nothing: only the rows by role are left.
+    Role,
+    /// Devices with their address in the same VLAN.
+    Vlan,
 }
 
 /// The rows that can be chosen.
@@ -55,23 +75,47 @@ impl View {
     pub fn variant(self) -> String {
         let on = |b: bool, c: &'static str| if b { c } else { "" };
         format!(
-            "{}{}{}-{}",
+            "{}{}{}-{}{}{}",
             on(self.access, "a"),
             on(self.aps, "p"),
             on(self.servers, "s"),
-            self.fold
+            self.fold,
+            match self.group {
+                Group::Site => "",
+                Group::Role => "-role",
+                Group::Vlan => "-vlan",
+            },
+            on(self.routing, "-routing"),
         )
     }
 
     /// The reverse.
     pub fn from_variant(s: &str) -> Option<Self> {
-        let (on, fold) = s.split_once('-')?;
+        let mut parts = s.split('-');
+        let (on, fold) = (parts.next()?, parts.next()?);
+        let (mut group, mut routing) = (Group::Site, false);
+        for p in parts {
+            match p {
+                "role" => group = Group::Role,
+                "vlan" => group = Group::Vlan,
+                "routing" => routing = true,
+                _ => return None,
+            }
+        }
         Some(Self {
+            group,
+            routing,
             access: on.contains('a'),
             aps: on.contains('p'),
             servers: on.contains('s'),
             fold: fold.parse().ok().filter(|f| FOLDS.contains(f))?,
         })
+    }
+
+    /// As people change it by hand: what they put somewhere is a place in the
+    /// frame of a site, among all devices.
+    pub fn by_hand(self) -> bool {
+        self.group == Group::Site && !self.routing
     }
 }
 
@@ -127,6 +171,12 @@ pub struct World {
     pub hand: Vec<Change>,
     /// How often they saved.
     pub revision: Revision,
+    /// What the frames are.
+    pub group: Group,
+    /// The VLAN of each device, when those are the frames.
+    pub vlans: HashMap<i64, i64>,
+    /// The devices that route, when only those are wanted.
+    pub routing: Option<BTreeSet<i64>>,
 }
 
 impl World {
@@ -157,6 +207,9 @@ impl World {
             redundant: store::redundant(conn).await?,
             hand: Vec::new(),
             revision,
+            group: Group::Site,
+            vlans: HashMap::new(),
+            routing: None,
         };
         world.find_servers(&store::heard_as_servers(conn).await?);
         world.apply(hand);
@@ -184,6 +237,9 @@ impl World {
     }
 
     fn sort(&self, host: i64) -> Option<Sort> {
+        if self.routing.as_ref().is_some_and(|r| !r.contains(&host)) {
+            return None;
+        }
         let h = self.hosts.get(&host)?;
         sort(self.roles.get(&host).map(String::as_str), &h.kind)
     }
@@ -296,7 +352,10 @@ impl World {
     /// The devices and links of a map. The id of a link to the internet is
     /// that of its port, below zero.
     pub fn network(&self, view: View) -> Network {
-        let mut out = Network::default();
+        let mut out = Network {
+            whole: self.group == Group::Role,
+            ..Network::default()
+        };
         let (hidden, unseen) = (self.hidden_hosts(), self.hidden_links());
         for h in self
             .hosts
@@ -311,7 +370,11 @@ impl World {
             };
             out.devices.push(Device {
                 id: h.id,
-                site: h.site_id,
+                site: match self.group {
+                    Group::Site => h.site_id,
+                    Group::Role => None,
+                    Group::Vlan => self.vlans.get(&h.id).copied(),
+                },
                 kind,
                 tier,
             });
@@ -343,7 +406,7 @@ impl World {
         for (host, port) in self.internet.iter().filter(|(h, _)| on.contains_key(h)) {
             out.links.push(link(-port, INTERNET, *host));
         }
-        if !view.access {
+        if !view.access && !view.routing {
             hide_access(&mut out);
         }
         for cloud in [INTERNET, ELSEWHERE] {
@@ -701,6 +764,8 @@ pub async fn keep_up(s: &Store, now: i64) -> Result<(), MapError> {
             world = Some((folder, World::read(&mut conn, folder).await?));
         }
         if let Some((_, w)) = &world {
+            let mut w = w.clone();
+            w.arrange(&mut conn, view).await?;
             match draw(s, folder, view, w.network(view), w.puts(), Do::Keep, now).await {
                 Ok(_) | Err(MapError::Gone) => {}
                 Err(e) => return Err(e),
