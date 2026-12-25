@@ -6,7 +6,7 @@ const LEGEND = {
 }
 
 /** What the lines say. */
-export function Legend({ color, drawn }: { color: MapView['color']; drawn: boolean }) {
+export function Legend({ color, drawn, shared }: { color: MapView['color']; drawn?: boolean; shared?: boolean }) {
   const [ok, warn, crit] = LEGEND[color]
   const items = [
     { name: ok, look: 'stroke-ok' },
@@ -15,6 +15,7 @@ export function Legend({ color, drawn }: { color: MapView['color']; drawn: boole
     { name: 'Down', look: 'stroke-crit', dash: '6 4' },
     { name: 'No reading', look: 'stroke-muted' },
     { name: 'Not certain', look: 'stroke-muted', dash: '2 3' },
+    ...(shared ? [{ name: 'Shared line', look: 'stroke-muted', wide: true }] : []),
     ...(drawn ? [{ name: 'Drawn by hand', look: 'stroke-brand', dash: '9 3' }] : []),
   ]
   return (
@@ -22,7 +23,7 @@ export function Legend({ color, drawn }: { color: MapView['color']; drawn: boole
       {items.map((i) => (
         <li key={i.name} className="flex items-center gap-2">
           <svg aria-hidden width="22" height="4">
-            <path d="M0 2H22" strokeWidth={3} strokeDasharray={i.dash} className={i.look} />
+            <path d="M0 2H22" strokeWidth={'wide' in i ? 4 : 3} strokeDasharray={'dash' in i ? i.dash : undefined} className={i.look} />
           </svg>
           {i.name}
         </li>

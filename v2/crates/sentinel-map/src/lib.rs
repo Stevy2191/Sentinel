@@ -14,6 +14,7 @@ pub mod network;
 mod place;
 mod plan;
 mod route;
+pub mod sites;
 pub mod svg;
 
 pub use check::check;

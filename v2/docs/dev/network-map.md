@@ -248,7 +248,40 @@ beside a geographic map (`GeoMap.tsx`). `geo.ts` has the arithmetic, without Rea
   fixed when the page loads, so an open page needs a reload after the setting changed; the
   map says so. `maps/tiles.rs` lets only a plain server name into the header.
 
+## The organization view (C4, D2)
+
+One box per site. `sentinel_map::sites` lays it out, apart from the map of devices, as it is a much
+simpler drawing. Up to 16 sites stand **around** the main one with straight lines; more stand in
+**rows** and hang from shared trunks. `sites(net, old)` returns the drawing and what to remember.
+
+**Why nothing can overlap**
+
+- Around: the places are cells of a grid of five by five, and only the outer ones are used. No line from
+  the middle crosses another cell.
+- Rows: a box hangs from the trunk above its row. The trunk down the middle has a column of its own.
+- A link between two neighbors in a row crosses only the gap between them. Any other gets a track
+  below its row and a lane beside the middle trunk. At most 6 of those per site and 40 in all are drawn;
+  `more` counts the rest, and the page says that they are in the list.
+- `check()` looks at the result. With a fault, everything is laid out again, and when that has one too, it is
+  a grid of boxes (`plain`). `tests/sites.rs` draws random organizations, as many as `MAP_RUNS` says.
+
+**What stays where it is:** the main site stays the main one while it has links, and each site keeps its slot. A
+new one takes a free slot. It is stored in `maps` like the others, with the variant `sites`.
+
+**In the server** (`api/site_map.rs`, `GET /maps/{folder}/sites`):
+
+- A link is a cable between network devices of two sites, or a circuit with `leads_to`. A circuit on a port
+  of such a cable is that cable, with the speed that was ordered.
+- `World::heads` picks the device that stands for a site: core, distribution, a switch without a tier, router,
+  firewall, then the one with the most cables. Its state is that of the site, and the latency is the `rtt_avg` of its ping.
+- `on_backup` comes from the redundancy groups: the site that a group cuts off, else the one it belongs to.
+- Who sees only some sites gets only those, and the links between them.
+
+**In the browser:** `map/sites.ts` turns that into words and colors without React, `SitesPicture.tsx` draws
+it, `Organization.tsx` is the page with the list. What to show is kept with the other choices in `use-map-view.ts`.
+
 ## Not here yet
 
-- The organization view (C4), standby links and pairs from the redundancy
-  groups.
+- Standby links and pairs from the redundancy groups on the map of devices.
+- Links between sites from OSPF, BGP and VPN tunnels, and the alert when a
+  traceroute takes the backup path (the rest of B4).

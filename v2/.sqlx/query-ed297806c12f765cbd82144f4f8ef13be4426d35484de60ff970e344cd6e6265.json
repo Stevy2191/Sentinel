@@ -1,0 +1,40 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT DISTINCT ON (s.host_id) s.host_id, m.value AS \"ms!\"\n           FROM series s\n           CROSS JOIN LATERAL (SELECT value FROM metrics\n                               WHERE series_id = s.id AND at > now() - INTERVAL '15 minutes' AND value IS NOT NULL\n                               ORDER BY at DESC LIMIT 1) m\n           WHERE s.host_id = ANY($1) AND s.metric = 'rtt_avg'\n           ORDER BY s.host_id, s.service <> '', s.id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "host_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "series",
+            "name": "host_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "ms!",
+        "type_info": "Float8",
+        "origin": {
+          "Table": {
+            "table": "metrics",
+            "name": "value"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8Array"
+      ]
+    },
+    "nullable": [
+      false,
+      true
+    ]
+  },
+  "hash": "ed297806c12f765cbd82144f4f8ef13be4426d35484de60ff970e344cd6e6265"
+}

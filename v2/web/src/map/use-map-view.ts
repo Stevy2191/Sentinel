@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { DEFAULT_VIEW, type MapView } from './map'
+import { SHOWS, type Shows } from './sites'
 
 const KEY = 'sentinel.network-map'
 
@@ -7,15 +8,17 @@ interface Kept {
   view: MapView
   /** The map that was open last. */
   folder: number | null
+  /** What a map of several sites shows; null until somebody chooses. */
+  shows: Shows | null
 }
 
 function read(): Kept {
   try {
     const kept = JSON.parse(localStorage.getItem(KEY) ?? '{}') as Partial<Kept>
     const view = { ...DEFAULT_VIEW, ...kept.view }
-    return { view: [3, 6, 12].includes(view.fold) ? view : DEFAULT_VIEW, folder: kept.folder ?? null }
+    return { view: [3, 6, 12].includes(view.fold) ? view : DEFAULT_VIEW, folder: kept.folder ?? null, shows: SHOWS.find((s) => s === kept.shows) ?? null }
   } catch {
-    return { view: DEFAULT_VIEW, folder: null }
+    return { view: DEFAULT_VIEW, folder: null, shows: null }
   }
 }
 
@@ -35,5 +38,6 @@ export function useMapView() {
     ...kept,
     change: (view: Partial<MapView>) => keep({ view: { ...kept.view, ...view } }),
     opened: (folder: number) => keep({ folder }),
+    show: (shows: Shows) => keep({ shows }),
   }
 }

@@ -29,15 +29,15 @@ use super::{ApiError, ApiJson, AppState};
 use crate::access::{Permission, Scope};
 use crate::maps::fast::{Fast, Wanted};
 use crate::maps::hand::{self, Drawn, Spot};
-use crate::maps::tiles::Tiles;
 use crate::maps::{Do, FOLDS, INTERNET, Map, MapError, View, World, draw, preview as try_out};
 
 /// The routes.
 pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/", get(list))
-        .route("/places", get(places))
+        .route("/places", get(super::site_map::places))
         .route("/{folder}", get(read))
+        .route("/{folder}/sites", get(super::site_map::read))
         .route("/{folder}/tidy", post(tidy).delete(undo))
         .route("/{folder}/changes", post(save))
         .route("/{folder}/changes/preview", post(preview))
@@ -410,7 +410,7 @@ pub struct MapService {
     pub state: String,
 }
 
-fn failed(e: MapError) -> ApiError {
+pub(super) fn failed(e: MapError) -> ApiError {
     match e {
         MapError::Gone => not_found(),
         MapError::Nothing => {
@@ -446,78 +446,6 @@ pub async fn list(State(state): State<AppState>, caller: Caller) -> Result<Json<
     .map(|h| h.host_id)
     .collect();
     Ok(Json(choices(&world, &all, &caller.access.scope, &quiet)))
-}
-
-/// Where the sites are linked, and what the geographic map stands on.
-#[derive(Debug, Serialize, ToSchema)]
-pub struct Places {
-    /// The pictures behind the sites; null when that is off.
-    pub tiles: Option<Tiles>,
-    /// Which sites are linked.
-    pub links: Vec<SiteLink>,
-    /// The time on the server (Unix seconds).
-    pub now: i64,
-}
-
-/// The cables between two sites.
-#[derive(Debug, Serialize, ToSchema)]
-pub struct SiteLink {
-    /// One site.
-    pub a: i64,
-    /// The other.
-    pub b: i64,
-    /// All of them.
-    pub links: Vec<MapLink>,
-}
-
-/// The links between the sites that the caller sees.
-#[utoipa::path(get, path = "/api/v2/maps/places", tag = "maps",
-    responses((status = 200, body = Places), (status = 401, body = super::ErrorBody)))]
-pub async fn places(State(state): State<AppState>, caller: Caller) -> Result<Json<Places>, ApiError> {
-    let tiles = Tiles::load(&state.settings).await.map_err(ApiError::internal)?;
-    let mut conn = state.store.pool().acquire().await.map_err(ApiError::internal)?;
-    let world = World::read(&mut conn, 1).await.map_err(ApiError::internal)?;
-    let at: HashMap<i64, i64> = world
-        .devices()
-        .filter(|h| caller.access.scope.sees_folder(h.folder_id))
-        .filter_map(|h| Some((h.id, h.site_id?)))
-        .collect();
-    let mut between: BTreeMap<(i64, i64), Vec<&Cable>> = BTreeMap::new();
-    for l in world.links.iter().filter(|l| hand::is_cable(l)) {
-        if let (Some(a), Some(b)) = (at.get(&l.a.host_id), at.get(&l.b.host_id))
-            && a != b
-        {
-            between.entry((*a.min(b), *a.max(b))).or_default().push(l);
-        }
-    }
-    let ids: Vec<i64> = between
-        .values()
-        .flatten()
-        .flat_map(|l| [l.a.port_id, l.b.port_id])
-        .flatten()
-        .collect();
-    let ports: HashMap<i64, Port> = store::ports(&mut conn, &ids)
-        .await
-        .map_err(ApiError::internal)?
-        .into_iter()
-        .map(|p| (p.id, p))
-        .collect();
-    let links = between
-        .into_iter()
-        .map(|((a, b), cables)| SiteLink {
-            a,
-            b,
-            links: cables
-                .into_iter()
-                .map(|l| link(l.id, (l.a, l.b), Some(l), &world, &ports))
-                .collect(),
-        })
-        .collect();
-    Ok(Json(Places {
-        tiles,
-        links,
-        now: crate::triggers::now(),
-    }))
 }
 
 /// Where a host is on a map.
@@ -635,7 +563,11 @@ fn choices(world: &World, all: &[folders::Folder], scope: &Scope, quiet: &BTreeS
 }
 
 /// The folder, when the caller may see it.
-async fn seen(conn: &mut PgConnection, caller: &Caller, id: i64) -> Result<folders::Folder, ApiError> {
+pub(super) async fn seen(
+    conn: &mut PgConnection,
+    caller: &Caller,
+    id: i64,
+) -> Result<folders::Folder, ApiError> {
     folders::get(conn, id)
         .await
         .map_err(ApiError::internal)?
@@ -1156,7 +1088,7 @@ fn tidied(map: &Map) -> Option<Tidied> {
 }
 
 /// The name that something has on this map, when it is another.
-fn named(world: &World, about: impl Fn(&Change) -> bool) -> Option<String> {
+pub(super) fn named(world: &World, about: impl Fn(&Change) -> bool) -> Option<String> {
     let mut names = world.hand.iter().filter(|c| c.kind == "name");
     names.find(|c| about(c)).map(|c| c.words.clone())
 }
@@ -1366,7 +1298,7 @@ async fn links(
         .collect())
 }
 
-fn link(
+pub(super) fn link(
     id: i64,
     (a, b): (End, End),
     cable: Option<&Cable>,

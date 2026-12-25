@@ -290,8 +290,9 @@ FROM hosts h CROSS JOIN (VALUES ('Printer', 'printer_state', ''), ('Black toner'
  ('Yellow toner', 'supply_pct', 'Yellow toner'), ('Drum', 'supply_pct', 'Drum')) v (n, m, i) WHERE h.name = 'print-hq-01';
 
 -- The lines of HQ, plugged in on core-sw-02.
-INSERT INTO circuits (folder_id, name, provider, reference, phone, used_for, down_bps, up_bps, interface_id)
-SELECT h.folder_id, v.name, v.provider, v.reference, v.phone, v.used, v.down, v.up, i.id
+INSERT INTO circuits (folder_id, name, provider, reference, phone, used_for, down_bps, up_bps, interface_id, leads_to)
+SELECT h.folder_id, v.name, v.provider, v.reference, v.phone, v.used, v.down, v.up, i.id,
+       (SELECT f.id FROM folders f WHERE v.name LIKE '% to ' || f.name AND f.is_site)
 FROM hosts h JOIN (VALUES
     ('Fiber', 'Provider A', '0000-A', '555-0100', 'primary', 1000000000, 1000000000, '0/5'),
     ('Cable', 'Provider B', '0000-B', '555-0101', 'backup', 500000000, 50000000, '0/6'),
