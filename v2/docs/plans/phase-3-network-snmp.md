@@ -167,7 +167,7 @@ article, loading, empty and error states, and a browser test.
 | A0 | Copy the page designs from the canvas into `v2/docs/mockups/phase-3/`, names scrubbed; draw the ones that do not exist yet (see "Page designs") and show those to the owner before they are built | none | done |
 | A1 | Second SNMP spike, on the current `async-snmp`: agents that refuse a whole GET over one value, engine-ID discovery and time window errors, contexts, a dead device's true timeout, 500 devices at once from one socket pool; then against the owner's homelab gear | none | done; the run on real gear is left |
 | A2 | Test devices: the simulator in CI, v1's recordings carried over, and a tool that records a real device and scrubs it (names, addresses, MACs, serials, descriptions, communities) with a check in CI that refuses private data | none | done |
-| A3 | LibreNMS device definitions: write down the license finding (see "LibreNMS definitions" below), then a one-time converter from their YAML to our profile format for the vendors we ship | C1 | todo |
+| A3 | LibreNMS device definitions: write down the license finding (see "LibreNMS definitions" below), then a one-time converter from their YAML to our profile format for the vendors we ship | C1 | done, as a tool for the next vendors: ours were written from the makers' documents by then |
 
 ### B. Engine
 
@@ -553,3 +553,6 @@ Work follows the suggested answer unless the owner says otherwise.
   `Graph` says which. A single value (G3) has fixed limits only.
 - **G5 (2026-12-25):** `value_*` settings of a website check, kept as the metric `value`;
   a number at `json_path` is a graph without any limits too. No migration.
+- **LibreNMS (A3):** the converter makes drafts and none of their files is in the
+  repository. Their row names are MIB names, so a draft needs the MIB, or a person,
+  for its `label`.
