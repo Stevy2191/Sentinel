@@ -809,6 +809,21 @@ impl Hosts {
             .await
     }
 
+    /// [`Hosts::create_with_services`] inside a transaction (add several).
+    pub(crate) async fn create_with_services_in(
+        &self,
+        tx: &mut sqlx::PgConnection,
+        access: &crate::access::Access,
+        folder_id: i64,
+        input: &HostInput,
+        (services, credential): ((&Services, &[ServiceInput]), Option<i64>),
+        (actor, origin): (&Actor, &Origin),
+    ) -> Result<(HostView, Vec<ServiceView>), HostError> {
+        let with = With::New(services.0, services.1, credential);
+        self.create_with(tx, access, folder_id, input, with, actor, origin)
+            .await
+    }
+
     /// Clone host: a new host with another host's check mode, notes,
     /// links, what people set on it (settings overridden on the host, its
     /// own tags and labels), services and triggers. The clone gets its own

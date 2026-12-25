@@ -19,7 +19,7 @@ use sentinel_server::accounts::password::Hasher;
 use sentinel_server::accounts::{Accounts, NewAccount};
 use sentinel_server::api::security::default_trusted_proxies;
 use sentinel_server::discovery::Scanner;
-use sentinel_server::discovery::probe::Made;
+use sentinel_server::discovery::probe::{Made, Task};
 use sentinel_server::secrets::{KeyRing, SecretKey};
 use sentinel_server::settings::Settings;
 use sentinel_server::{AppState, app};
@@ -776,5 +776,145 @@ async fn found_devices_are_added_or_ignored() -> Result<()> {
     let r = c.ok("POST", &format!("{INBOX}/add"), Some(wish)).await?;
     assert_eq!(r["added"], json!([]), "{r}");
     assert_eq!(c.send("GET", SCANS, None).await?.status, StatusCode::FORBIDDEN);
+    Ok(())
+}
+
+#[tokio::test]
+async fn several_hosts_from_a_list() -> Result<()> {
+    const SEVERAL: &str = "/api/v2/hosts/several";
+    let Some(db) = TestDb::migrated().await? else {
+        return Ok(());
+    };
+    let mut c = Client::new(&db).await?;
+    let site = json!({"name": "HQ", "parent_id": 1, "site": {"networks": ["10.20.0.0/24"]}});
+    let hq = c.ok("POST", "/api/v2/folders", Some(site)).await?["id"].clone();
+    let site = json!({"name": "Annex", "parent_id": 1, "site": {"networks": []}});
+    let annex = c.ok("POST", "/api/v2/folders", Some(site)).await?["id"].clone();
+    let old = json!({"name": "core-sw-01", "address": "10.20.0.1", "folder_id": annex});
+    let old = c.ok("POST", "/api/v2/hosts", Some(old)).await?["id"].clone();
+
+    // Read: where each goes, and what is there already.
+    let text = "name,address,site,labels\nsw-9,10.20.0.1,,\nCORE-SW-01,10.20.0.7,annex,role:core\n\
+                ,10.20.0.8,All hosts / HQ,\nx,10.20.0.9,Nowhere,\nsrv-01,srv-01.example.org,,";
+    let all = c
+        .ok("POST", &format!("{SEVERAL}/read"), Some(json!({"text": text})))
+        .await?;
+    assert_eq!(
+        (&all[0]["host"]["id"], &all[0]["folder"]["id"]),
+        (&old, &hq),
+        "{all}"
+    );
+    assert_eq!(
+        (&all[1]["host"]["id"], &all[1]["folder"]["id"], &all[1]["labels"]),
+        (&old, &annex, &json!({"role": "core"}))
+    );
+    assert_eq!(all[3]["error"], "There is no site or folder Nowhere.");
+    assert_eq!(
+        (&all[4]["dns_name"], &all[4]["folder"], &all[4]["host"]),
+        (&json!("srv-01.example.org"), &Value::Null, &Value::Null)
+    );
+    let empty = c
+        .send("POST", &format!("{SEVERAL}/read"), Some(json!({"text": " "})))
+        .await?;
+    assert_eq!(empty.status, StatusCode::UNPROCESSABLE_ENTITY);
+
+    // Look: a name that leads nowhere, and what cannot be tried.
+    let ask = json!({"address": "nope.invalid", "folder_id": 1});
+    let r = c.ok("POST", &format!("{SEVERAL}/look"), Some(ask)).await?;
+    assert_eq!(r["result"], "unknown", "{r}");
+    for wrong in [
+        json!({"address": "10.20.0.1 x", "folder_id": 1}),
+        json!({"address": "nope.invalid", "folder_id": 1, "credential_ids": [99]}),
+        json!({"address": "nope.invalid", "folder_id": 1, "policy_id": 99}),
+    ] {
+        let r = c.send("POST", &format!("{SEVERAL}/look"), Some(wrong)).await?;
+        assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY);
+    }
+
+    // A dry run says what would happen and keeps nothing.
+    let ping = json!([{"name": "Ping", "kind": "icmp", "params": {}}]);
+    let host = |name: &str, last: u8, folder: &Value| {
+        json!({"name": name, "address": format!("10.20.0.{last}"), "folder_id": folder,
+               "services": ping, "labels": {"rack": "B2"}})
+    };
+    let mut hosts = vec![
+        host("a", 11, &hq),
+        host("A", 12, &hq),
+        host("core-sw-01", 13, &hq),
+        host("d", 14, &json!(99)),
+    ];
+    hosts.extend([host("e", 15, &hq), host("f", 16, &hq)]);
+    hosts[4]["labels"] = json!({"not a key": "x"});
+    // Sentinel adds the check of whether SNMP answers under this name.
+    let cpu = json!({"part": "health", "metric": "cpu", "instance": ""});
+    hosts[5]["services"] = json!([{"name": "SNMP answers", "kind": "snmp", "params": cpu}]);
+    let add = |dry: bool| json!({"dry_run": dry, "hosts": hosts});
+    let count = "SELECT count(*) FROM hosts";
+    for dry in [true, false] {
+        let r = c.ok("POST", &format!("{SEVERAL}/add"), Some(add(dry))).await?;
+        assert_eq!(
+            (&r[0]["services"], &r[0]["error"], r[0]["host"].is_null()),
+            (&json!(1), &Value::Null, dry),
+            "{r}"
+        );
+        for n in 1..6 {
+            assert!(r[n]["error"].is_string() && r[n]["host"].is_null(), "{n}: {r}");
+        }
+        let n: i64 = sqlx::query_scalar(count).fetch_one(db.store.pool()).await?;
+        assert_eq!(n, if dry { 1 } else { 2 });
+        if !dry {
+            let labels = c
+                .ok(
+                    "GET",
+                    &format!("/api/v2/hosts/{}/labels", r[0]["host"]["id"]),
+                    None,
+                )
+                .await?;
+            assert_eq!(labels[0]["value"], "B2", "{labels}");
+        }
+    }
+    let audit: i64 = sqlx::query_scalar("SELECT count(*) FROM audit_log WHERE action LIKE 'labels.%'")
+        .fetch_one(db.store.pool())
+        .await?;
+    assert_eq!(audit, 1);
+
+    sqlx::query("UPDATE user_roles SET role_id = (SELECT id FROM roles WHERE name = 'Viewer')")
+        .execute(db.store.pool())
+        .await?;
+    for (path, body) in [
+        ("read", json!({"text": "x"})),
+        ("look", json!({"address": "nope.invalid", "folder_id": 1})),
+        ("add", add(true)),
+    ] {
+        let r = c.send("POST", &format!("{SEVERAL}/{path}"), Some(body)).await?;
+        assert_eq!(r.status, StatusCode::FORBIDDEN);
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn one_device_that_a_person_asks_about() -> Result<()> {
+    let Some(db) = TestDb::migrated().await? else {
+        return Ok(());
+    };
+    let mut c = Client::new(&db).await?;
+    let cred = json!({"name": "ro", "kind": "snmp_v2c", "community": "ro", "folders": [1]});
+    let ro = c.ok("POST", "/api/v2/credentials", Some(cred)).await?["id"]
+        .as_i64()
+        .unwrap_or_default();
+    let mut net = Net::default();
+    net.device(1, UPS, "ro").await?;
+    // It answers over SNMP and to nothing else.
+    net.made.pings.clear();
+    let task = Task {
+        look_for: vec!["snmp".to_owned()],
+        watch: vec!["snmp".to_owned()],
+        nearby: false,
+    };
+    let scanner = net.scanner(&c);
+    let ups = scanner.one(ip(1), 1, &[ro], &task).await?.expect("a UPS");
+    assert_eq!((ups.kind.as_str(), ups.via), ("ups", vec!["snmp".to_owned()]));
+    assert_eq!(scanner.one(ip(1), 1, &[], &task).await?, None);
+    assert_eq!(scanner.one(ip(2), 1, &[ro], &task).await?, None);
     Ok(())
 }

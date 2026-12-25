@@ -47,6 +47,8 @@ const LOOKED: usize = 16;
 /// A run that is later than this (seconds) waits for its next turn: at night
 /// is not in the morning.
 const TOO_LATE: i64 = 3600;
+/// Packets a second to an address that a person asks about.
+const ONE_RATE: u32 = 100;
 /// The top folder.
 const TOP: i64 = 1;
 /// Kinds of credentials in the order they are tried.
@@ -317,6 +319,31 @@ impl Scanner {
             logins,
             port: port.unwrap_or(161),
         })
+    }
+
+    /// Looks at one address for a person who wants to add it (E6), with
+    /// these credentials. `None` when nothing answers.
+    pub async fn one(
+        &self,
+        a: Ipv4Addr,
+        folder: i64,
+        ids: &[i64],
+        task: &Task,
+    ) -> Result<Option<Found>, ScanError> {
+        let mut conn = self.store.pool().acquire().await?;
+        let keys = self.keys_of(&mut conn, folder, ids).await?;
+        drop(conn);
+        let eyes = Eyes::new(self.snmp.clone(), ONE_RATE, self.made.clone()).map_err(ScanError::Not)?;
+        let alive = eyes.alive(a, &task.look_for).await;
+        let mut via = alive.map_err(|e| ScanError::Not(e.to_string()))?;
+        // A person says that it is there: it may answer over SNMP alone.
+        let silent = via.is_none();
+        let via = via.take().unwrap_or("ports");
+        let (mut found, _) = eyes.look(a, via, task, &keys).await;
+        if silent {
+            found.via.retain(|v| v != "ports");
+        }
+        Ok(Some(found).filter(|f| !silent || !f.services.is_empty()))
     }
 
     async fn run(&self, run: &Run) -> Result<(), ScanError> {

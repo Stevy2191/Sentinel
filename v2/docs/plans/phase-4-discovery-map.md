@@ -270,7 +270,7 @@ after phase 3.
 | E3 | Neighbor crawl over LLDP, CDP and ARP, within the allowed ranges | B2, E1 | done |
 | E4 | Inbox: one proposal per device, with site from its subnet, profile and what will be watched; add, add all, ignore with a reason. Something ignored stays ignored | E1 | done |
 | E5 | Auto-add rules (Should): by range, maker or name, with a limit per day and a notice of what was added | E4 | todo |
-| E6 | Add several: paste a list or drop a CSV, review by group, with a dry run; export of hosts as CSV, safe to open in Excel | E4 | todo |
+| E6 | Add several: paste a list or drop a CSV, review by group, with a dry run; export of hosts as CSV, safe to open in Excel | E4 | done |
 | E7 | Pages: Discovery (inbox, scans, ignored, service changes from phase 3) and "Several" and "Scan a subnet" on Add host. Designs: Discovery, Add several | E2 to E6 | todo |
 | E8 | Certificate sweep (Should): TLS certificates found on scanned addresses, with end date and weak keys, each to be added as a check | E1 | todo |
 

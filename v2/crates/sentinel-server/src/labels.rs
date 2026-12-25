@@ -123,6 +123,21 @@ impl Labels {
         actor: &Actor,
         origin: &Origin,
     ) -> Result<Vec<LabelView>, TagError> {
+        let mut tx = self.store.pool().begin().await?;
+        Self::set_in(&mut tx, scope, host_id, input, actor, origin).await?;
+        tx.commit().await?;
+        self.host_labels(scope, host_id).await
+    }
+
+    /// [`Labels::set_host_labels`] inside a transaction.
+    pub(crate) async fn set_in(
+        tx: &mut sqlx::PgConnection,
+        scope: &Scope,
+        host_id: i64,
+        input: &[(String, String)],
+        actor: &Actor,
+        origin: &Origin,
+    ) -> Result<(), TagError> {
         if input.len() > MAX_LABELS {
             return Err(invalid(
                 "labels",
@@ -137,12 +152,11 @@ impl Labels {
             }
             wanted.push((k, v));
         }
-        let mut tx = self.store.pool().begin().await?;
-        let host = hosts::get(&mut tx, host_id, false)
+        let host = hosts::get(&mut *tx, host_id, false)
             .await?
             .filter(|h| scope.sees_folder(h.folder_id))
             .ok_or(TagError::NotFound("The host"))?;
-        let current = labels::list(&mut tx, Some(host_id)).await?;
+        let current = labels::list(&mut *tx, Some(host_id)).await?;
         if let Some(a) = current
             .iter()
             .find(|c| c.automatic && wanted.iter().any(|(k, _)| *k == c.key))
@@ -155,7 +169,7 @@ impl Labels {
                 ),
             ));
         }
-        labels::replace_manual(&mut tx, host_id, &wanted).await?;
+        labels::replace_manual(&mut *tx, host_id, &wanted).await?;
         let before: Vec<_> = current
             .iter()
             .filter(|c| !c.automatic)
@@ -164,7 +178,7 @@ impl Labels {
         let after: Vec<_> = wanted.iter().map(|(k, v)| format!("{k}:{v}")).collect();
         if before != after {
             audit::audit(
-                &mut tx,
+                &mut *tx,
                 actor,
                 origin,
                 &AuditEvent {
@@ -176,8 +190,7 @@ impl Labels {
             )
             .await?;
         }
-        tx.commit().await?;
-        self.host_labels(scope, host_id).await
+        Ok(())
     }
 
     /// Every label key in use on hosts in your scope, plus the automatic

@@ -100,6 +100,24 @@ what would go there. Rows whose address a host has by now are left out.
   it, and it stays ignored; when two rows turn out to be one device, the ignored one
   wins. Deleting a host does not ignore it, so it is found again.
 
+## Add several (E6)
+
+`/api/v2/hosts/several`, for everyone who may change hosts:
+
+- `read` turns a pasted list or a CSV file into hosts (`crate::several`): one on
+  each line, or columns in any order, known by their headings or, without
+  headings, by whether the address is first. The CSV export of Hosts can be read
+  back. It says where each goes and which are hosts already. A mistake is
+  said beside its line, so one never hides the others.
+- `look` runs the scanner's look (`Scanner::one`) at one address that a person typed.
+  Someone who names an address wants to know, so SNMP is asked even when neither
+  a ping nor a port answers, which a scan does not do. The web app calls it for four
+  at a time, so it can show how far it is.
+- `add` makes each host in a transaction of its own, up to 100 in a request.
+  With `dry_run` the transaction is taken back: everything is checked by the
+  code that saves it, and not by a second copy of the rules. The page always does
+  this first for the whole list.
+
 ## Tests
 
 `tests/discovery.rs` runs scans on a made-up network (`probe::Made`): each port of

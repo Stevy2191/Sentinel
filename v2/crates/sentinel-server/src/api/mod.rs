@@ -54,6 +54,7 @@ pub mod security;
 pub mod services;
 pub mod settings;
 pub mod setup;
+pub mod several;
 pub mod snmp_checks;
 pub mod snmp_tool;
 pub mod status;
@@ -380,6 +381,9 @@ pub struct AppState {
         redundancy::read,
         redundancy::update,
         redundancy::remove,
+        several::read,
+        several::look,
+        several::add,
         snmp_checks::look,
         snmp_checks::profile,
         mibs::list,
@@ -955,6 +959,7 @@ pub fn routes() -> Router<AppState> {
                 .merge(triggers::host_routes())
                 .merge(history::host_routes())
                 .merge(tools::host_routes())
+                .nest("/several", several::routes())
                 .merge(snmp_tool::host_routes())
                 .merge(problems::host_routes()),
         )

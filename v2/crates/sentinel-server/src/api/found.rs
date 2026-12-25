@@ -21,7 +21,7 @@ use crate::access::Permission;
 use crate::connections::maker;
 use crate::credentials::Named;
 use crate::discovery::policy;
-use crate::hosts::{CheckMode, HostInput, HostKind, Hosts, MAX_ADDRESSES};
+use crate::hosts::{CheckMode, HostError, HostInput, HostKind, Hosts, MAX_ADDRESSES};
 use crate::services::{ServiceInput, Services};
 use crate::triggers::now;
 
@@ -117,14 +117,14 @@ pub struct FoundView {
 }
 
 /// Names of what the rows point to.
-struct Names {
-    folders: HashMap<i64, String>,
+pub(super) struct Names {
+    pub(super) folders: HashMap<i64, String>,
     scans: HashMap<i64, String>,
     credentials: HashMap<i64, String>,
 }
 
 impl Names {
-    async fn load(conn: &mut PgConnection) -> Result<Self, sentinel_store::StoreError> {
+    pub(super) async fn load(conn: &mut PgConnection) -> Result<Self, sentinel_store::StoreError> {
         let folders = crate::folders::views(&folders::list(conn).await?)
             .into_iter()
             .map(|f| {
@@ -142,7 +142,7 @@ impl Names {
     }
 }
 
-fn named(all: &HashMap<i64, String>, id: i64) -> Named {
+pub(super) fn named(all: &HashMap<i64, String>, id: i64) -> Named {
     Named {
         id,
         name: all.get(&id).cloned().unwrap_or_default(),
@@ -159,8 +159,7 @@ fn checks_of(r: &Row) -> Vec<FoundCheck> {
 }
 
 /// What it is called by default.
-fn name_of(r: &Row) -> String {
-    let f = &r.found;
+pub(super) fn name_of(f: &store::Found) -> String {
     let said = [f.dns.as_deref(), f.facts.get("name").map(String::as_str)];
     said.into_iter()
         .flatten()
@@ -170,7 +169,7 @@ fn name_of(r: &Row) -> String {
 }
 
 fn view(r: Row, names: &Names) -> FoundView {
-    let (name, folder, checks) = (name_of(&r), folder_of(&r), checks_of(&r));
+    let (name, folder, checks) = (name_of(&r.found), folder_of(&r), checks_of(&r));
     let f = r.found;
     let mut facts = f.facts;
     let (description, ssh, web) = (
@@ -358,7 +357,7 @@ fn as_host(
         _ => HostKind::Device,
     };
     let host = HostInput {
-        name: wish.name.clone().unwrap_or_else(|| name_of(r)),
+        name: wish.name.clone().unwrap_or_else(|| name_of(&r.found)),
         kind: Some(wish.kind.unwrap_or(kind)),
         dns_name: f.dns.clone(),
         address: Some(f.is.address.clone()),
@@ -382,7 +381,7 @@ fn as_host(
 }
 
 /// What an error says to a person, in a list of many.
-fn in_words(e: ApiError) -> Result<String, ApiError> {
+pub(super) fn in_words(e: ApiError) -> Result<String, ApiError> {
     match e {
         ApiError::Validation(fields) => Ok(fields
             .into_iter()
@@ -398,6 +397,14 @@ fn in_words(e: ApiError) -> Result<String, ApiError> {
         ApiError::Conflict(why) | ApiError::NotFound(why) | ApiError::BadRequest(why) => Ok(why),
         ApiError::Forbidden => Ok("You may not add hosts there.".to_owned()),
         other => Err(other),
+    }
+}
+
+/// Why a host was not added. One with a bad service does not end the list.
+pub(super) fn refused(e: HostError) -> Result<String, ApiError> {
+    match e {
+        HostError::Service(why) => Ok(why),
+        e => in_words(super::hosts::host_error(e)),
     }
 }
 
@@ -489,7 +496,7 @@ pub async fn add(
                     },
                 });
             }
-            Err(e) => failed(in_words(super::hosts::host_error(e))?),
+            Err(e) => failed(refused(e)?),
         }
     }
     if !out.added.is_empty() {
