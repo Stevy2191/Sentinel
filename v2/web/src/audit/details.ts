@@ -359,6 +359,7 @@ export function notes(e: AuditEntry): string[] {
     case 'pending_change.discard':
       return [`Left by ${valueText(d.from)}`]
     case 'config_version.restore':
+    case 'config_version.import':
       return [count(d.changes, 'change'), ...(Array.isArray(d.kept) ? d.kept.map((k) => `Stayed: ${String(k)}`) : [])]
     case 'audit.export':
       return [count(d.entries, 'entry', 'entries')]

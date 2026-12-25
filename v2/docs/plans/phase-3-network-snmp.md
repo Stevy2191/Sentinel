@@ -190,7 +190,7 @@ article, loading, empty and error states, and a browser test.
 | C3 | Service discovery: what a device offers now against what is watched; new, gone and changed, every 4 hours; accept, or ignore with a reason; a "services changed" notice; a problem whose sensor is gone closes (#40) | C1 | done |
 | C4 | Shipped profiles for switches, routers and firewalls: generic; Cisco IOS and IOS-XE (Catalyst 2960, 3850, 4500 and 9300 families, stacks and chassis) and NX-OS; Ubiquiti EdgeSwitch (24 and 48 port, 16 XG) and UniFi switches; FortiGate, from small desktop models to rack models, alone and as a pair; FortiSwitch, on its own and managed by a FortiGate (see Collecting); HP and Aruba. Access points (UniFi) get up or down, uptime and traffic; Wi-Fi clients and channels stay Later. Numeric OIDs for Cisco: its MIB files cannot be shipped. One PR per vendor | C1, E1 | done, not yet tried on real devices |
 | C5 | Hardware inventory: chassis, modules, power supplies, fans and SFPs with part and serial numbers; every change kept with its date ("firmware 17.6.4 to 17.9.3 on Nov 2") | C2 | done |
-| C6 | Import and export as files: profiles, folders, rules and actions, in the format phase 2's snapshots use (F2); every import shows a preview with the safety check, which hosts it would match and what it would collect; never contains secrets | C1 | profiles done; folders, rules and actions to do |
+| C6 | Import and export as files: profiles, folders, rules and actions, in the format phase 2's snapshots use (F2); every import shows a preview with the safety check, which hosts it would match and what it would collect; never contains secrets | C1 | done |
 
 ### D. Ports
 
@@ -540,3 +540,7 @@ Work follows the suggested answer unless the owner says otherwise.
   model has no list of its own yet; pick a host, then show
   `/device-profiles/preview` ("8 devices get this") before saving. Traps of a MIB are in
   `/mibs/modules/{name}`.
+- **C6, second part (2026-12-25):** export and import of folders, rules, actions and
+  what they refer to, with buttons under Admin > Earlier versions
+  ([config-versions.md](../dev/config-versions.md#files)); no migration. Settings that
+  refer to things by id need a line in `names.rs`, or a file cannot carry them.

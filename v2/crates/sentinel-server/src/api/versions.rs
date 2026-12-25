@@ -2,7 +2,7 @@
 //! people who may change all of it. Developer notes:
 //! `v2/docs/dev/config-versions.md`.
 
-use axum::extract::{Path, Query, State};
+use axum::extract::{DefaultBodyLimit, Path, Query, State};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use serde::Deserialize;
@@ -12,12 +12,22 @@ use utoipa::{IntoParams, ToSchema};
 use super::auth::Caller;
 use super::{ApiError, ApiJson, AppState};
 use crate::access::Permission;
-use crate::versions::{self, RestorePlan, VersionError, VersionView, Who};
+use crate::versions::{self, ImportPlan, RestorePlan, Section, VersionError, VersionView, Who};
+
+/// Largest file to import.
+const MAX_FILE: usize = 4 * 1024 * 1024;
 
 /// The routes.
 pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/", get(list))
+        .route("/export", get(export))
+        .merge(
+            Router::new()
+                .route("/import/preview", post(preview_import))
+                .route("/import", post(import))
+                .layer(DefaultBodyLimit::max(MAX_FILE)),
+        )
         .route("/{id}/document", get(document))
         .route("/{id}/preview", post(preview))
         .route("/{id}/restore", post(restore))
@@ -132,6 +142,101 @@ pub async fn restore(
         origin: &caller.origin(),
     };
     versions::restore(&state.store, &state.settings, id, &body.based_on, who)
+        .await
+        .map(Json)
+        .map_err(version_error)
+}
+
+/// What to export.
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct ExportParams {
+    /// Sections, with commas between them; everything without it.
+    #[param(example = "folders,rules")]
+    pub sections: Option<String>,
+}
+
+/// The configuration as it is now, by name and without secrets, as a file to
+/// import. Credentials and alert channels are never in it. With only some
+/// sections, the time periods, tag groups and host groups they refer to come
+/// along.
+#[utoipa::path(get, path = "/api/v2/config-versions/export", tag = "config versions", params(ExportParams),
+    responses((status = 200, body = Object), (status = 400, body = super::ErrorBody),
+              (status = 403, body = super::ErrorBody)))]
+pub async fn export(
+    State(state): State<AppState>,
+    caller: Caller,
+    Query(p): Query<ExportParams>,
+) -> Result<Json<Value>, ApiError> {
+    may(&caller)?;
+    let sections: Vec<Section> = p
+        .sections
+        .iter()
+        .flat_map(|s| s.split(','))
+        .filter(|s| !s.is_empty())
+        .map(|s| serde_json::from_value(Value::from(s)))
+        .collect::<Result<_, _>>()
+        .map_err(|_| ApiError::BadRequest("There is no such section.".to_owned()))?;
+    let mut conn = state.store.pool().acquire().await.map_err(ApiError::internal)?;
+    versions::export(&mut conn, &sections)
+        .await
+        .map(Json)
+        .map_err(ApiError::internal)
+}
+
+/// A file to import.
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct ImportRequest {
+    /// The file: what `export` or a version's `document` gave.
+    #[schema(value_type = Object)]
+    pub document: Value,
+    /// `based_on` of the preview; only to go ahead.
+    #[serde(default)]
+    pub based_on: String,
+}
+
+/// What importing a file would do. Nothing is changed.
+#[utoipa::path(post, path = "/api/v2/config-versions/import/preview", tag = "config versions",
+    request_body = ImportRequest,
+    responses((status = 200, body = ImportPlan), (status = 403, body = super::ErrorBody),
+              (status = 409, description = "The file cannot be used", body = super::ErrorBody)))]
+pub async fn preview_import(
+    State(state): State<AppState>,
+    caller: Caller,
+    ApiJson(body): ApiJson<ImportRequest>,
+) -> Result<Json<ImportPlan>, ApiError> {
+    may(&caller)?;
+    let who = Who {
+        actor: &caller.actor(),
+        origin: &caller.origin(),
+    };
+    versions::preview_import(&state.store, &state.settings, &body.document, who)
+        .await
+        .map(Json)
+        .map_err(version_error)
+}
+
+/// Imports a file: adds and changes what is in it, and removes nothing.
+/// Needs a second step of the last 5 minutes, and a preview that still holds.
+#[utoipa::path(post, path = "/api/v2/config-versions/import", tag = "config versions",
+    request_body = ImportRequest,
+    responses((status = 200, body = ImportPlan),
+              (status = 403, description = "Pass the second step again first (`mfa_step_up_required`)", body = super::ErrorBody),
+              (status = 409, description = "Something changed since the preview", body = super::ErrorBody)))]
+pub async fn import(
+    State(state): State<AppState>,
+    caller: Caller,
+    ApiJson(body): ApiJson<ImportRequest>,
+) -> Result<Json<ImportPlan>, ApiError> {
+    may(&caller)?;
+    // A file can say which credentials a folder uses.
+    caller.require_all_sites(Permission::CredentialsManage)?;
+    caller.require_recent_mfa()?;
+    let who = Who {
+        actor: &caller.actor(),
+        origin: &caller.origin(),
+    };
+    versions::import(&state.store, &state.settings, &body.document, &body.based_on, who)
         .await
         .map(Json)
         .map_err(version_error)

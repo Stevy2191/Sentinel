@@ -156,6 +156,7 @@ const ACTIONS: Record<string, string> = {
   'pending_change.activate': 'Activated changes',
   'pending_change.discard': 'Discarded a change',
   'config_version.restore': 'Went back to an earlier version',
+  'config_version.import': 'Imported a configuration file',
 }
 
 /** What was tried, for what did not work out. */

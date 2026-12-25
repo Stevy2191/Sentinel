@@ -667,6 +667,17 @@ impl Evaluator {
         self.facts.keys().copied()
     }
 
+    /// How many hosts a rule matches.
+    pub(crate) fn matched(&self, rule: i64) -> usize {
+        let Some(c) = self.rules.iter().find(|c| c.rule.id == rule) else {
+            return 0;
+        };
+        self.facts
+            .values()
+            .filter(|f| miss(c, f, &self.names).is_none())
+            .count()
+    }
+
     /// What matchers see of a host.
     pub(crate) fn facts(&self, host: i64) -> Option<&HostFacts> {
         self.facts.get(&host)

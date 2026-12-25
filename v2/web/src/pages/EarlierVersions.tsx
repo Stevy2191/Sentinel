@@ -2,7 +2,9 @@ import { useState } from 'react'
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api } from '../api/client'
 import { PageHeader } from '../app/PageHeader'
-import { fieldLines, partText, summary, type ConfigChange, type RestorePlan, type Version } from '../audit/versions'
+import { Changes, Kept } from '../audit/Changes'
+import { ExportDialog, ImportDialog } from '../audit/ConfigFile'
+import { summary, type RestorePlan, type Version } from '../audit/versions'
 import { useStepUp } from '../auth/step-up'
 import { ErrorState } from '../feedback/ErrorState'
 import { FormError } from '../feedback/FormError'
@@ -19,6 +21,7 @@ export function EarlierVersions() {
   // The last version of each page before this one.
   const [pages, setPages] = useState<number[]>([])
   const [open, setOpen] = useState<Version | null>(null)
+  const [file, setFile] = useState<'export' | 'import' | null>(null)
   const before = pages.at(-1)
   const list = useQuery({
     queryKey: ['config-versions', before],
@@ -60,7 +63,15 @@ export function EarlierVersions() {
   ]
   return (
     <div className="flex h-full flex-col gap-4">
-      <PageHeader title="Earlier versions" />
+      <PageHeader
+        title="Earlier versions"
+        actions={
+          <>
+            <Button onClick={() => setFile('export')}>Export</Button>
+            <Button onClick={() => setFile('import')}>Import</Button>
+          </>
+        }
+      />
       {list.error ? (
         <ErrorState error={list.error} what="the versions" onRetry={() => void list.refetch()} />
       ) : (
@@ -78,6 +89,8 @@ export function EarlierVersions() {
           </Button>
         </div>
       )}
+      {file === 'export' && <ExportDialog onClose={() => setFile(null)} />}
+      {file === 'import' && <ImportDialog onClose={() => setFile(null)} />}
       {open && <VersionDialog version={open} onClose={() => setOpen(null)} />}
     </div>
   )
@@ -139,19 +152,7 @@ function VersionDialog({ version, onClose }: { version: Version; onClose: () => 
         ) : (
           <Changes title="What going back changes" changes={p.changes} />
         )}
-        {p && p.kept.length > 0 && (
-          <section aria-label="What stays as it is">
-            <h3 className="mb-2 font-semibold">What stays as it is</h3>
-            <ul className="space-y-2">
-              {p.kept.map((k) => (
-                <li key={`${k.part} ${k.name}`} className="break-words">
-                  {partText(k)}
-                  <span className="block text-muted">{k.why}</span>
-                </li>
-              ))}
-            </ul>
-          </section>
-        )}
+        {p && <Kept title="What stays as it is" kept={p.kept} />}
         {version.changes.length > 0 && (
           <details>
             <summary className="cursor-pointer text-muted">What was changed in this version</summary>
@@ -163,32 +164,5 @@ function VersionDialog({ version, onClose }: { version: Version; onClose: () => 
         <FormError error={restore.error} />
       </div>
     </Modal>
-  )
-}
-
-const MARK = { added: ['+', 'text-ok'], changed: ['~', 'text-warn'], removed: ['−', 'text-crit'] } as const
-
-function Changes({ title, changes }: { title: string; changes: ConfigChange[] }) {
-  return (
-    <section aria-label={title}>
-      <h3 className="mb-2 font-semibold">{title}</h3>
-      <ul className="space-y-2">
-        {changes.map((c, i) => (
-          <li key={i} className="flex gap-2">
-            <span aria-hidden className={`w-3 shrink-0 font-mono ${MARK[c.action][1]}`}>
-              {MARK[c.action][0]}
-            </span>
-            <span className="min-w-0 break-words">
-              {partText(c)} <span className="text-muted">{c.action}</span>
-              {fieldLines(c).map((l) => (
-                <span key={l} className="block text-muted">
-                  {l}
-                </span>
-              ))}
-            </span>
-          </li>
-        ))}
-      </ul>
-    </section>
   )
 }
