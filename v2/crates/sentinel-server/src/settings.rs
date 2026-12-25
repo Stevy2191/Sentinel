@@ -95,6 +95,9 @@ fn concurrency_dns() -> Value {
 fn concurrency_snmp() -> Value {
     json!(64)
 }
+fn concurrency_latency() -> Value {
+    json!(500)
+}
 fn raw_days() -> Value {
     json!(30)
 }
@@ -554,6 +557,13 @@ pub static REGISTRY: &[SettingDef] = &[
         env: Some("SENTINEL_CONCURRENCY_SNMP"),
         kind: Kind::Int { min: 1, max: 1024 },
         default: concurrency_snmp,
+        secret: false,
+    },
+    SettingDef {
+        key: "scheduler.concurrency_latency",
+        env: Some("SENTINEL_CONCURRENCY_LATENCY"),
+        kind: Kind::Int { min: 1, max: 1024 },
+        default: concurrency_latency,
         secret: false,
     },
 ];

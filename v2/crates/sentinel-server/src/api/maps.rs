@@ -14,7 +14,7 @@ use sentinel_map::network::Kind;
 use sentinel_map::{Drawing, Ground, Network, Put};
 use sentinel_store::audit::{self, AuditEvent, Outcome};
 use sentinel_store::folders;
-use sentinel_store::links_between::{End, Link as Cable};
+use sentinel_store::links_between::{Basis, End, Link as Cable};
 use sentinel_store::map_changes::{self, Change, Followed};
 use sentinel_store::maps::{self as store, Port};
 use sentinel_store::overview::{self, Reach};
@@ -737,7 +737,8 @@ async fn wanted(
     Ok((out, cables))
 }
 
-/// The ports are of these hosts, and in no other cable.
+/// The ports are of these hosts, and in no other cable. One that Sentinel only
+/// worked out gives way.
 async fn free_ports(
     conn: &mut PgConnection,
     world: &World,
@@ -752,7 +753,8 @@ async fn free_ports(
         {
             return Err(field_error("add", "The port is not on that device any more."));
         }
-        let kept = world.links.iter().flat_map(|l| [l.a.port_id, l.b.port_id]);
+        let certain = world.links.iter().filter(|l| l.basis != Basis::WorkedOut);
+        let kept = certain.flat_map(|l| [l.a.port_id, l.b.port_id]);
         let drawn = new.iter().flat_map(|d| [d.from.1, d.to.1]);
         if kept.chain(drawn).any(|p| p == Some(port)) {
             return Err(field_error("add", "The port already has a cable."));
@@ -811,6 +813,7 @@ async fn attempt(
     let (add, cables) = wanted(&mut conn, &world, &caller.user.username, p.add).await?;
     drop(conn);
     world.apply(hand::merged(&before, &p.remove, add));
+    world.give_way(&cables);
     let net = world.network(view);
     let (map, applied) = try_out(&state.store, id, view, net.clone(), world.puts(), now)
         .await

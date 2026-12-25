@@ -44,6 +44,8 @@ export function LimitsCard({ service }: { service: Service }) {
           {timing.map((s) =>
             service.kind === 'date' && s.key === 'check.interval_seconds' && Number(s.value) < 3600
               ? row(s.key, settingName(s.key), '1 h', 'Days do not change more often')
+              : service.kind === 'latency' && s.key !== 'check.max_attempts'
+              ? row(s.key, settingName(s.key), '1 min', 'A run is the pings of a minute')
               : service.kind === 'domain' && s.key === 'check.interval_seconds' && Number(s.value) < 43_200
               ? row(s.key, settingName(s.key), '12 h', 'Registries allow no more')
               : row(s.key, settingName(s.key), settingText(s.key, s.value), sourceText(s.source, sets.data)),

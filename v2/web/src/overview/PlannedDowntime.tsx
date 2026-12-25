@@ -30,6 +30,7 @@ export function PlannedDowntime({ site }: { site: string }) {
   return (
     <Card
       title="Planned downtime"
+      className="grow"
       actions={
         <Link to="/downtimes" className="text-brand hover:underline">
           All downtimes

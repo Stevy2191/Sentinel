@@ -714,6 +714,55 @@ async fn a_map_is_changed_by_hand() -> Result<()> {
 }
 
 #[tokio::test]
+async fn a_drawn_cable_replaces_a_link_that_is_not_certain() -> Result<()> {
+    let Some(db) = TestDb::migrated().await? else {
+        return Ok(());
+    };
+    let mut c = Client::new(&db, "noc", 1).await?;
+    let m = campus(&mut c).await?;
+    let h = m.hosts.clone();
+    let pool = c.state.store.pool().clone();
+    let path = format!("/api/v2/maps/{}", m.main);
+    // Nobody said it: it comes from a MAC table, with one port only.
+    let port: i64 = sqlx::query_scalar(
+        "UPDATE links SET basis = 'worked_out', sources = '{mac_table}', b_port_id = NULL
+         WHERE a_host_id = $1 AND b_host_id = $2 RETURNING a_port_id",
+    )
+    .bind(h[CORE])
+    .bind(h[SW1])
+    .fetch_one(&pool)
+    .await?;
+    let between = |v: &Value| -> Vec<String> {
+        let links = v["links"].as_array().unwrap().iter();
+        links
+            .filter(|l| {
+                let (a, b) = (&l["a"]["host_id"], &l["b"]["host_id"]);
+                (*a == h[CORE] && *b == h[SW1]) || (*a == h[SW1] && *b == h[CORE])
+            })
+            .map(|l| l["basis"].as_str().unwrap().to_owned())
+            .collect()
+    };
+    assert_eq!(between(&c.ok("GET", &path, None).await?), ["worked_out"]);
+    let add = json!([{"kind": "link", "from": h[SW1], "to": h[CORE], "to_port": port, "cable": true}]);
+    let body = json!({ "revision": 0, "add": add });
+    let tried = c
+        .ok("POST", &format!("{path}/changes/preview"), Some(body.clone()))
+        .await?;
+    assert_eq!(between(&tried), ["person"]);
+    assert_eq!(between(&c.ok("GET", &path, None).await?), ["worked_out"]);
+    let saved = c.ok("POST", &format!("{path}/changes"), Some(body)).await?;
+    assert_eq!(between(&saved), ["person"]);
+    // The port is in a cable that is certain now.
+    let again = json!({ "revision": 1, "add": [
+        {"kind": "link", "from": h[CORE], "from_port": port, "to": h[SW1 + 1], "cable": true}
+    ]});
+    let r = c.send("POST", &format!("{path}/changes"), Some(again)).await?;
+    assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert!(r.body.to_string().contains("already has a cable"), "{}", r.body);
+    Ok(())
+}
+
+#[tokio::test]
 async fn only_what_makes_sense_can_be_changed() -> Result<()> {
     let Some(db) = TestDb::migrated().await? else {
         return Ok(());

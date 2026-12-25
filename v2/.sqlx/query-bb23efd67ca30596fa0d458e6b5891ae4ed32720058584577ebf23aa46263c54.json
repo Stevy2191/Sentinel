@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT id, metric, instance, unit FROM series\n         WHERE host_id = $1 AND kind = 'gauge'\n           AND (service = $2 OR service = '@device' AND (instance, metric) IN (\n                SELECT v.instance, coalesce(s.params ->> 'metric', v.metric)\n                FROM services s JOIN series v ON v.host_id = s.host_id AND v.service = '@device'\n                                             AND v.instance = s.params ->> 'instance'\n                WHERE s.host_id = $1 AND s.name = $2 AND s.kind = 'snmp'))\n         ORDER BY array_position(ARRAY['rtt_avg', 'response_time', 'connect_time', 'days_left', 'loss', 'cpu_pct', 'memory_pct'], metric), id\n         LIMIT $3",
+  "query": "SELECT id, metric, instance, unit FROM series\n         WHERE host_id = $1 AND kind = 'gauge'\n           AND (service = $2 OR service = '@device' AND (instance, metric) IN (\n                -- The check of a VPN tunnel has a word; its traffic is what there is to draw.\n                SELECT v.instance, CASE WHEN s.params ->> 'metric' = 'tunnel_state' AND v.metric IN ('tunnel_in', 'tunnel_out')\n                                        THEN v.metric ELSE coalesce(s.params ->> 'metric', v.metric) END\n                FROM services s JOIN series v ON v.host_id = s.host_id AND v.service = '@device'\n                                             AND v.instance = s.params ->> 'instance'\n                WHERE s.host_id = $1 AND s.name = $2 AND s.kind = 'snmp'))\n         ORDER BY array_position(ARRAY['rtt_avg', 'response_time', 'connect_time', 'days_left', 'loss', 'cpu_pct', 'memory_pct'], metric), id\n         LIMIT $3",
   "describe": {
     "columns": [
       {
@@ -62,5 +62,5 @@
       false
     ]
   },
-  "hash": "8d8b2158ff43997ac7ed626d9b7083dc75fcbd4dfa4c1c864321ada77144438b"
+  "hash": "bb23efd67ca30596fa0d458e6b5891ae4ed32720058584577ebf23aa46263c54"
 }

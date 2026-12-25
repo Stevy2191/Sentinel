@@ -104,7 +104,9 @@ impl Repoint {
             ServiceKind::Tcp | ServiceKind::Tls => self.server_name(p),
             ServiceKind::Dns => return self.dns(p),
             ServiceKind::Domain => return self.domain(p),
+            // One with an address of its own goes on asking that.
             ServiceKind::Icmp
+            | ServiceKind::Latency
             | ServiceKind::Push
             | ServiceKind::Snmp
             | ServiceKind::Date

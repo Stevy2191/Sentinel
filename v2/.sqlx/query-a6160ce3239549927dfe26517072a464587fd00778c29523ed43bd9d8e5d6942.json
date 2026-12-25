@@ -1,0 +1,64 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT DISTINCT ON (g.instance) g.instance AS tunnel, h.id AS host_id, h.name AS host, h.folder_id\n           FROM device_values g\n           LEFT JOIN device_values l ON l.host_id = g.host_id AND l.instance = g.instance AND l.metric = 'tunnel_local'\n           JOIN hosts h ON h.id <> g.host_id\n                AND (host(h.address) = g.text OR EXISTS (\n                    SELECT 1 FROM device_values tl\n                    JOIN device_values tg ON tg.host_id = tl.host_id AND tg.instance = tl.instance AND tg.metric = 'tunnel_gateway'\n                    WHERE tl.host_id = h.id AND tl.metric = 'tunnel_local' AND tl.text = g.text AND tg.text = l.text))\n           WHERE g.host_id = $1 AND g.metric = 'tunnel_gateway'\n           ORDER BY g.instance, (host(h.address) IS NOT DISTINCT FROM g.text) DESC, h.id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "tunnel",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "device_values",
+            "name": "instance"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "host_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "hosts",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "host",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "hosts",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "folder_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "hosts",
+            "name": "folder_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "a6160ce3239549927dfe26517072a464587fd00778c29523ed43bd9d8e5d6942"
+}

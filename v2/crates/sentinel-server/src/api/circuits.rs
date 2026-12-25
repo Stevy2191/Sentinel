@@ -18,7 +18,7 @@ use utoipa::ToSchema;
 
 use super::auth::Caller;
 use super::{ApiError, ApiJson, AppState};
-use crate::access::Permission;
+use crate::access::{Permission, Scope};
 
 /// More links than any site has.
 const MAX: i64 = 100;
@@ -29,6 +29,7 @@ const MAX_BPS: i64 = 10_000_000_000_000;
 pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/folders/{id}/circuits", get(list).post(create))
+        .route("/circuits", get(choices))
         .route("/circuits/{id}", put(update).delete(remove))
 }
 
@@ -319,6 +320,46 @@ async fn record(
         .await
         .map_err(ApiError::internal)?;
     Ok(())
+}
+
+/// A circuit to choose.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct CircuitChoice {
+    /// Id.
+    pub id: i64,
+    /// Name.
+    pub name: String,
+    /// Name of its site.
+    pub site: String,
+    /// The device it is plugged into, when you may see it.
+    pub host_id: Option<i64>,
+}
+
+/// The circuits of every site you may see.
+#[utoipa::path(get, path = "/api/v2/circuits", tag = "folders",
+    responses((status = 200, body = [CircuitChoice]), (status = 401, body = super::ErrorBody)))]
+pub async fn choices(
+    State(state): State<AppState>,
+    caller: Caller,
+) -> Result<Json<Vec<CircuitChoice>>, ApiError> {
+    let scope = &caller.access.scope;
+    let folders: Option<Vec<i64>> = match scope {
+        Scope::All => None,
+        Scope::Folders { visible, .. } => Some(visible.iter().copied().collect()),
+    };
+    let mut conn = state.store.pool().acquire().await.map_err(ApiError::internal)?;
+    let all = circuits::choices(&mut conn, folders.as_deref())
+        .await
+        .map_err(ApiError::internal)?;
+    let view = |c: circuits::Choice| CircuitChoice {
+        id: c.id,
+        name: c.name,
+        site: c.site,
+        host_id: c
+            .host_id
+            .filter(|_| c.host_folder_id.is_some_and(|f| scope.sees_folder(f))),
+    };
+    Ok(Json(all.into_iter().map(view).collect()))
 }
 
 /// The circuits of a site and how they are, the primary ones first.

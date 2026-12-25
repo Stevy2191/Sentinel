@@ -132,6 +132,13 @@ impl World {
         self.hand = changes;
     }
 
+    /// Links that were only worked out go when a person draws a cable between
+    /// the same two devices, or on one of their ports.
+    pub fn give_way(&mut self, cables: &[Drawn]) {
+        self.links
+            .retain(|l| l.basis != Basis::WorkedOut || !cables.iter().any(|d| d.replaces(l)));
+    }
+
     /// Links that somebody gave a name.
     pub fn named_links(&self) -> BTreeSet<i64> {
         let links = self
@@ -237,6 +244,19 @@ pub struct Drawn {
     pub from: (i64, Option<i64>),
     /// The other.
     pub to: (i64, Option<i64>),
+}
+
+impl Drawn {
+    /// As [`store::draw_cable`] does it.
+    fn replaces(&self, l: &Cable) -> bool {
+        let hosts = (l.a.host_id, l.b.host_id);
+        let ports = [l.a.port_id, l.b.port_id];
+        hosts == (self.from.0, self.to.0)
+            || hosts == (self.to.0, self.from.0)
+            || [self.from.1, self.to.1]
+                .iter()
+                .any(|p| p.is_some() && ports.contains(p))
+    }
 }
 
 /// Keeps `after` in place of `before`. In a transaction that holds

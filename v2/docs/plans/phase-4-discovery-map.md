@@ -247,7 +247,7 @@ after phase 3.
 | C1 | From links to a drawing plan: bundles, pairs, stacks, groups, rows and lanes. Rules for a network without a firewall, with a loop, or in separate pieces ("Not linked" row) | A3, B2 | done (PR #274) |
 | C2 | Slots and lines: tracks, reserved label space, crossing lines kept few and drawn with a gap | C1 | done (PR #274) |
 | C3 | Staying put: stored places, spare slots, a removed device's place kept for 7 days, pins, notes and zones as obstacles, "Tidy up" to start over (with undo) | C2 | done (PR #274) |
-| C4 | Organization view, both layouts, with a box per site on its main switch | C2, B4 | in progress (PR #306) |
+| C4 | Organization view, both layouts, with a box per site on its main switch | C2, B4 | done (PR #306) |
 | C5 | API and live updates: places from the store, states and rates over the live stream, own sites only; a new layout is calculated only when the network changed, away from the main threads and with a time limit; checker and fallback in production | C3 | done (PR #282) |
 | C6 | Fast numbers (Should): while someone looks at a map, its links are read every 10 seconds instead of every minute, at most 64 ports per device; stops a minute after the last viewer leaves | C5 | done (PR #301) |
 
@@ -256,7 +256,7 @@ after phase 3.
 | ID | Task | Design | Needs | Status |
 | --- | --- | --- | --- | --- |
 | D1 | Network map: campus and site view, zoom, Fit, find on map, colors by use, errors or latency, backup paths dashed, details of what you click, map settings. Detail drops away as you zoom out, before it gets too small to read | Network map | C5 | done (PR #285) |
-| D2 | Organization view with the "Links between sites" table | Whole organization | C4, D1 | in progress (PR #306) |
+| D2 | Organization view with the "Links between sites" table | Whole organization | C4, D1 | done (PR #306) |
 | D3 | Edit layout: move, pin, draw a link (its color can follow a service), note, zone, hide, rename, undo, and the list of changes by hand with who and when. Changes are saved together; two people editing get a warning, not a mix | Production and DR | C3, D1 | done (PR #295) |
 | D4 | The map on the site page, "Show on map" on hosts and problems, and the map in TV mode | Site detail | D1 | done (PR #298) |
 | D5 | Sites list with a geographic map, and the Maps page listing the automatic maps (choice 6) | Sites, Maps | none | done (PR #303) |
@@ -280,10 +280,10 @@ after phase 3.
 | --- | --- | --- | --- |
 | F1 | Find a device: by name, address, MAC in any form, its last 4 characters, maker or serial; the switch and port, VLAN, path from the core and 30 days of history; a pasted list. Who is signed in and port actions come in phases 7 and 8. Design: Find a device | B3 | done (PR #300) |
 | F2 | Wall jacks (Should): import of a patch list (switch, port, room, jack) for people without Rackpath | F1 | todo |
-| F3 | Network tools: ping and MTR, traceroute, DNS, port check, TLS check, subnet calculator, MAC maker, live output, history of every run. Guard rails from v1: permission, limits, allowed targets, audit log (#20). A run has a "from" field, so phase 5 can add agents. Design: Network tools | none | done |
+| F3 | Network tools: ping and MTR, traceroute, DNS, port check, TLS check, subnet calculator, MAC maker, live output, history of every run. Guard rails from v1: permission, limits, allowed targets, audit log (#20). A run has a "from" field, so phase 5 can add agents. Design: Network tools | none | done (PR #304) |
 | F4 | Ping and traceroute from a switch, from a VLAN you choose | F3, G1 | todo |
-| F5 | Latency graphs: 20 pings a minute to chosen targets and circuits, drawn as a band of best to worst with loss. Kept as five numbers per minute, not 20 | none | todo |
-| F6 † | VPN tunnels: each site-to-site tunnel up or down, with traffic, as checks on the firewall | A1 | todo |
+| F5 | Latency graphs: 20 pings a minute to chosen targets and circuits, drawn as a band of best to worst with loss. Kept as five numbers per minute, not 20 | none | done |
+| F6 † | VPN tunnels: each site-to-site tunnel up or down, with traffic, as checks on the firewall | A1 | done for FortiGate |
 | F7 | Address use: subnets with name and VLAN, used and free, two devices on one address, names in DNS that do not match, DHCP ranges nearly full where the network device tells. Windows DHCP needs the agent (phase 5) | B1, E1 | todo |
 | F8 † | QoS classes and Cisco IP SLA results (Should) | A1 | todo |
 | F9 | Outside services (Should): "is it them or us" from the vendor's status and Sentinel's own checks; the built-in list; related problems marked "Likely outside". Checks from other sites follow in phase 5. Design: Outside services | F5 | todo |
@@ -326,7 +326,7 @@ after phase 3.
 
 | ID | Task | Needs | Status |
 | --- | --- | --- | --- |
-| J1 | Map run: all of A2's networks plus 10,000 random ones, and random changes one after another (add, remove, pin, go down) for promises 4 to 6; the drawn page measured in Chromium and Firefox, both themes, zoom 50 to 200 %; 500 devices calculated in under a second. A smaller set runs on every PR | D3 | todo |
+| J1 | Map run: all of A2's networks plus 10,000 random ones, and random changes one after another (add, remove, pin, go down) for promises 4 to 6; the drawn page measured in Chromium and Firefox, both themes, zoom 50 to 200 %; 500 devices calculated in under a second. A smaller set runs on every PR | D3 | done (PR #313) |
 | J2 | **Is the map true?** The owner compares each site's map with the real network. Every missing, extra or wrong link is explained and becomes a test, scrubbed | D2 | todo |
 | J3 | Phase security review: scans, SSH, stored configurations, map text from devices, AD, backups, the migrator. Every finding is fixed, or written down with the reason | all | todo |
 | J4 | Scale: phase 3's 500 devices with neighbor and MAC tables, 20,000 end devices, a /16 scan and nightly config backup at the same time, poll lag under 10 seconds | all of B, E, G | todo |

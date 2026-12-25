@@ -99,6 +99,11 @@ list for a day.
 - Search takes a MAC address in any way of writing it, also a part of it.
 - **Add host** and ticking several work as they do for neighbors.
 
+## VPN tunnels
+
+The site-to-site tunnels of a firewall, and who is told when one goes down. See
+[VPN tunnels](vpn-tunnels.md).
+
 ## Graphs
 
 What is measured on the host, over the last hour up to a year. Drag over a

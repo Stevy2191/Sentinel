@@ -844,6 +844,77 @@ async fn a_deleted_hosts_problems_stay() -> Result<()> {
     Ok(db.drop_db().await?)
 }
 
+/// A website has no check of its own: its web page tells whether it was up.
+#[tokio::test]
+async fn availability_counts_websites() -> Result<()> {
+    let Some(db) = TestDb::migrated().await? else {
+        return Ok(());
+    };
+    let mut c = Client::new(&db).await?;
+    let pool = db.store.pool().clone();
+    let site = host(&mut c, "www.example.org", 1).await?;
+    // Nothing on this one is checked.
+    host(&mut c, "new-01", 1).await?;
+    for (name, kind) in [("Web page", "http"), ("Certificate", "tls")] {
+        sqlx::query("INSERT INTO services (host_id, name, kind) VALUES ($1, $2, $3)")
+            .bind(site)
+            .bind(name)
+            .bind(kind)
+            .execute(&pool)
+            .await?;
+    }
+    sqlx::query("UPDATE hosts SET created_at = now() - INTERVAL '90 days'")
+        .execute(&pool)
+        .await?;
+    // The page was slow for 6 hours, then gone for 6; its certificate runs
+    // out soon, all day.
+    sqlx::query(
+        "INSERT INTO problems (host_id, service, severity, output, opened_at, last_change_at, closed_at)
+         VALUES ($1, 'Web page', 'high', '', now() - INTERVAL '14 hours', now(), now() - INTERVAL '2 hours'),
+                ($1, 'Certificate', 'high', '', now() - INTERVAL '2 days', now(), NULL)",
+    )
+    .bind(site)
+    .execute(&pool)
+    .await?;
+    sqlx::query(
+        "INSERT INTO state_changes (host_id, service, at, state, state_type, output)
+         SELECT $1, 'Web page', now() - a, s, t, '' FROM (VALUES
+            (INTERVAL '14 hours', 'WARNING', 'hard'), (INTERVAL '9 hours', 'CRITICAL', 'soft'),
+            (INTERVAL '8 hours', 'CRITICAL', 'hard'), (INTERVAL '2 hours', 'OK', 'hard')) AS v(a, s, t)",
+    )
+    .bind(site)
+    .execute(&pool)
+    .await?;
+    let group = |o: &Value| o["availability"]["sites"][0].clone();
+    let day = |o: &Value| group(o)["day_pct"].as_f64().unwrap_or_default();
+    let o = c.ok("GET", "/api/v2/overview", None).await?;
+    assert_eq!(group(&o)["hosts"], 1, "{o}");
+    assert!((day(&o) - 75.0).abs() < 0.1, "{o}");
+
+    // Three of those hours were planned, for the page only (3 of 21).
+    sqlx::query(
+        "WITH d AS (INSERT INTO downtimes (reason, starts_at, ends_at, author)
+                    VALUES ('Move', now() - INTERVAL '5 hours', now() - INTERVAL '2 hours', 'noc') RETURNING id)
+         INSERT INTO downtime_hosts (downtime_id, host_id, service, starts_at, ends_at)
+         SELECT id, $1, 'Web page', now() - INTERVAL '5 hours', now() - INTERVAL '2 hours' FROM d",
+    )
+    .bind(site)
+    .execute(&pool)
+    .await?;
+    let o = c.ok("GET", "/api/v2/overview", None).await?;
+    assert!((day(&o) - 85.71).abs() < 0.1, "{o}");
+
+    // Something else was the cause: the website itself was not down.
+    let other = open(&db, site, "Certificate", "x", "high").await?;
+    sqlx::query("UPDATE problems SET root_id = $1 WHERE service = 'Web page'")
+        .bind(other)
+        .execute(&pool)
+        .await?;
+    let o = c.ok("GET", "/api/v2/overview", None).await?;
+    assert!((day(&o) - 100.0).abs() < 0.01, "{o}");
+    Ok(db.drop_db().await?)
+}
+
 #[tokio::test]
 async fn the_overview_counts_planned_work_apart() -> Result<()> {
     let Some(db) = TestDb::migrated().await? else {

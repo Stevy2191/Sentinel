@@ -1,4 +1,5 @@
 import { fieldError } from '../api/field-error'
+import { CircuitSelect } from '../latency/CircuitSelect'
 import { Checkbox, Field, PasswordInput, Select, TextInput, cx } from '../ui'
 import { applies, type FieldDef, type KindDef, type ParamDraft } from './kinds'
 
@@ -64,6 +65,8 @@ function One({ def, value, onChange, error }: { def: FieldDef; value: string; on
       )
     case 'select':
       return <Select label={def.label} help={def.about} error={error} value={value || String(def.standard)} onChange={(e) => onChange(e.target.value)} options={def.options ?? []} />
+    case 'circuit':
+      return <CircuitSelect label={def.label} help={def.about} error={error} value={value} onChange={onChange} />
     case 'lines':
     case 'headers':
     case 'area':

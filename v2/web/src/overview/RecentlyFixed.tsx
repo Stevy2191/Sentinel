@@ -18,6 +18,7 @@ export function RecentlyFixed({ site }: { site: string }) {
   return (
     <Card
       title="Recently fixed"
+      className="flex flex-col"
       actions={
         <Link to={`/problems?state=closed${at}`} className="text-brand hover:underline">
           History
@@ -31,7 +32,7 @@ export function RecentlyFixed({ site }: { site: string }) {
       ) : rows.length === 0 ? (
         <p className="text-sm text-muted">None.</p>
       ) : (
-        <ScrollBox label="Recently fixed">
+        <ScrollBox label="Recently fixed" fill>
           <ul className="border-t border-line/60 text-sm">
             {rows.map((p) => {
               // Written by people and devices: always plain text.

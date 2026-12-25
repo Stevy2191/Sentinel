@@ -420,33 +420,51 @@ function cableLook(links: MapLink[], color: MapView['color'], now: number): Line
   return { tone, dash, words: [`${sign}${percent(most)}${speed && ` · ${speed}`}`, `${sign}${percent(most)}`] }
 }
 
+/** How wide a letter is, as a part of its height: rather too much than too
+ * little, because fonts differ. */
+function wide(letter: string): number {
+  if (/\p{M}|\p{Cf}/u.test(letter)) return 0
+  // Chinese, Japanese, Korean and emoji are as wide as they are high.
+  if (/[\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}\p{sc=Hangul}\p{Extended_Pictographic}\u3000-\u303f\u30fc\uff01-\uff60]/u.test(letter)) return 1.05
+  if (/[WM@%mw\u0428\u0429\u042e\u0448\u0449\u044e]/.test(letter)) return /[mw]/.test(letter) ? 0.8 : 0.98
+  return /[\p{Lu}&]/u.test(letter) ? 0.68 : 0.55
+}
+
 /** About how wide words are, in the drawing's units. */
-export const width = (words: string, size: number) => words.length * size * 0.55
+export const width = (words: string, size: number) => [...words].reduce((sum, letter) => sum + wide(letter), 0) * size
 
 /** The first that fits, or nothing. */
 export const fitting = (words: string[], room: number, size: number) => words.find((w) => width(w, size) <= room)
 
 /** Shortened to the room there is. */
 export function cut(words: string, room: number, size: number): string {
-  const most = Math.max(1, Math.floor(room / (size * 0.55)))
-  return words.length <= most ? words : `${words.slice(0, most - 1)}…`
+  if (width(words, size) <= room) return words
+  const letters = [...words]
+  while (letters.length > 0 && width(`${letters.join('')}…`, size) > room) letters.pop()
+  return `${letters.join('')}…`
 }
 
 /** The same for the name of a device. What tells it from others is often at
  * its end, so the middle goes. */
 export function cutName(name: string, room: number, size: number): string {
-  const most = Math.max(3, Math.floor(room / (size * 0.55)))
-  if (name.length <= most) return name
-  const end = Math.floor((most - 1) / 2)
-  return `${name.slice(0, most - 1 - end)}…${name.slice(-end)}`
+  if (width(name, size) <= room) return name
+  const start = [...name]
+  const end = start.splice(Math.ceil(start.length / 2))
+  const words = () => `${start.join('')}…${end.join('')}`
+  while (start.length > 1 && width(words(), size) > room) {
+    if (end.length >= start.length) end.shift()
+    else start.pop()
+  }
+  return words()
 }
 
 const ORDER: Array<LineLook['tone']> = ['muted', 'drawn', 'ok', 'warn', 'unkn', 'crit']
 
 /** The order to draw lines in. Those of a trunk come together, the worst
- * last, so that the part they share has its color. */
+ * last, so that the part they share has its color. Those that are not certain
+ * come first: their dots would hide the others. */
 export function inOrder(lines: Line[], looks: LineLook[]): number[][] {
-  const rank = (i: number) => ORDER.indexOf(looks[i]?.tone ?? 'muted')
+  const rank = (i: number) => (looks[i]?.dash === 'guess' ? -ORDER.length : 0) + ORDER.indexOf(looks[i]?.tone ?? 'muted')
   const groups = new Map<string, number[]>()
   lines.forEach((l, i) => {
     const key = l.trunk === null ? `line ${i}` : `trunk ${l.trunk}`

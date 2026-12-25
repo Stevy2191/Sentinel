@@ -623,3 +623,101 @@ async fn one_line_down_is_a_warning_and_all_are_one_problem_for_the_site() -> Re
     assert_eq!(left, 1, "that of the other group");
     Ok(db.drop_db().await?)
 }
+
+/// VPN tunnels (phase 4, F6): what the firewalls at both ends say.
+#[tokio::test]
+async fn tunnels_and_who_is_at_the_other_end() -> Result<()> {
+    let Some(db) = TestDb::migrated().await? else {
+        return Ok(());
+    };
+    let mut c = Client::new(&db).await?;
+    let p = place(&mut c, &db).await?;
+    let url = format!("/api/v2/hosts/{}/tunnels", p.fw);
+    assert_eq!(c.ok("GET", &url, None).await?, json!([]));
+
+    let far = json!({"name": "annex-fw-01", "folder_id": p.annex, "address": "10.20.40.1", "check": {"mode": "icmp"}});
+    let far = c.ok("POST", "/api/v2/hosts", Some(far)).await?["id"].as_i64();
+    for (host, name, here, there) in [
+        (Some(p.fw), "to-annex", "198.51.100.2", "203.0.113.20"),
+        (far, "to-hq", "203.0.113.20", "198.51.100.2"),
+        (Some(p.fw), "partner", "198.51.100.2", "192.0.2.99"),
+    ] {
+        sqlx::query(
+            "INSERT INTO device_values (host_id, metric, instance, kind, text, at)
+             SELECT $1, m, $2, 'text', t, now() FROM (VALUES
+                 ('tunnel_state', 'Down'), ('tunnel_local', $3), ('tunnel_gateway', $4),
+                 ('tunnel_networks', '10.20.40.0/22, 10.20.44.0/24')) v (m, t)",
+        )
+        .bind(host)
+        .bind(name)
+        .bind(here)
+        .bind(there)
+        .execute(db.store.pool())
+        .await?;
+    }
+    sqlx::query(
+        "WITH s AS (INSERT INTO series (host_id, service, metric, instance, kind, unit)
+                    SELECT $1, '@device', m, 'to-annex', 'gauge', 'bps' FROM unnest(ARRAY['tunnel_in', 'tunnel_out']) m RETURNING id)
+         INSERT INTO metrics (series_id, at, value) SELECT id, now() - INTERVAL '1 hour', 500 FROM s",
+    )
+    .bind(p.fw)
+    .execute(db.store.pool())
+    .await?;
+    let all = c.ok("GET", &url, None).await?;
+    let (partner, annex) = (&all[0], &all[1]);
+    assert_eq!(
+        (&partner["name"], &partner["peer"]),
+        (&json!("partner"), &Value::Null)
+    );
+    assert_eq!(annex["peer"], json!({"id": far, "name": "annex-fw-01"}));
+    assert_eq!(annex["networks"], json!(["10.20.40.0/22", "10.20.44.0/24"]));
+    assert_eq!(
+        (&annex["state"], &annex["service_id"]),
+        (&json!("down"), &Value::Null)
+    );
+    assert_eq!(annex["traffic"][0][1], json!(1000.0));
+
+    // A check of it shows its traffic.
+    let check = json!({"name": "VPN tunnel to-annex", "kind": "snmp",
+        "params": {"part": "health", "metric": "tunnel_state", "instance": "to-annex"}});
+    let id = c
+        .ok("POST", &format!("/api/v2/hosts/{}/services", p.fw), Some(check))
+        .await?["id"]
+        .clone();
+    let all = c.ok("GET", &url, None).await?;
+    assert_eq!(
+        (&all[1]["service_id"], &all[1]["service_state"]),
+        (&id, &json!("enabled"))
+    );
+    let graph = c
+        .ok(
+            "GET",
+            &format!("/api/v2/status/services/{id}/graph?hours=24"),
+            None,
+        )
+        .await?;
+    let metrics: Vec<_> = graph["series"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|s| s["metric"].clone())
+        .collect();
+    assert_eq!(metrics, [json!("tunnel_in"), json!("tunnel_out")]);
+
+    // Who only works at HQ does not learn who is at the Annex.
+    limit_to(&db, p.hq).await?;
+    let all = c.ok("GET", &url, None).await?;
+    assert_eq!(
+        (&all[1]["peer"], &all[1]["gateway"]),
+        (&Value::Null, &json!("203.0.113.20"))
+    );
+    let r = c
+        .send(
+            "GET",
+            &format!("/api/v2/hosts/{}/tunnels", far.unwrap_or_default()),
+            None,
+        )
+        .await?;
+    assert_eq!(r.status, StatusCode::NOT_FOUND);
+    Ok(db.drop_db().await?)
+}

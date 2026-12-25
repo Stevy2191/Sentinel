@@ -6,6 +6,8 @@ export interface TabItem<K extends string> {
   label: string
   /** Small count shown after the label, e.g. open problems. */
   count?: number
+  /** So many are in trouble; shown instead of the count. */
+  bad?: number
 }
 
 export interface TabsProps<K extends string> {
@@ -66,7 +68,8 @@ export function Tabs<K extends string>({ items, value, onChange, children, label
               )}
             >
               {t.label}
-              {t.count !== undefined && (
+              {!!t.bad && <> <span className="ml-1 rounded-full border border-crit/50 bg-crit/15 px-2 py-0.5 text-xs text-crit">{t.bad}<span className="sr-only"> in trouble</span></span></>}
+              {!t.bad && t.count !== undefined && (
                 <span className="ml-2 rounded-full bg-raised px-2 py-0.5 text-xs text-muted">{t.count}</span>
               )}
             </button>

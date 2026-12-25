@@ -84,11 +84,7 @@ checks:
     name: "VPN tunnel {label}"
     metric: tunnel_state
     recommend: offer
-    snmp:
-      value: 1.3.6.1.4.1.12356.101.12.2.2.1.20
-      label: 1.3.6.1.4.1.12356.101.12.2.2.1.3
-      states: { 1: critical, 2: ok }
-      words: { 1: Down, 2: Up }
+    built_in: fortinet_tunnels
 
   # A pair answers through the unit in charge, so its serial number says which
   # one that is.

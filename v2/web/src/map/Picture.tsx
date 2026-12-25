@@ -190,9 +190,7 @@ const Drawn = memo(function Drawn({ map, view, level, scale, chosen, found, onCh
 /** With how many devices it has, where there is room. */
 function titleOf(site: string, own: MapDevice[], room: number, size: number): string {
   const name = site.toUpperCase()
-  // Capitals are wider.
-  const wide = size * 1.2
-  return fitting([`${name} · ${count(own.length, 'device')}`, `${name} · ${own.length}`], room, wide) ?? cut(name, room, wide)
+  return fitting([`${name} · ${count(own.length, 'device')}`, `${name} · ${own.length}`], room, size) ?? cut(name, room, size)
 }
 
 function Captions({ map, size }: { map: NetworkMap; size: number }) {
