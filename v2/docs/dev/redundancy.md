@@ -3,7 +3,7 @@
 ## Circuits
 
 Code: `migrations/0076_circuits.sql`, `sentinel_store::circuits`,
-`src/api/circuits.rs`. Tests: `tests/redundancy.rs`.
+`src/api/circuits.rs`. Tests for all of this: `tests/redundancy.rs`.
 
 A circuit is an internet line or a link to another site. It belongs to a
 **site** (a folder with `is_site`) and has what people need when it is down:
@@ -21,3 +21,41 @@ provider, circuit or account number, phone number, what was ordered.
 - Reading needs the site in one's scope, changing it `inventory.edit` everywhere, as
   for the site itself. A folder that stops being a site keeps its circuits; they are
   back when it is one again.
+
+## Redundancy groups
+
+Code: `migrations/0077_redundancy_groups.sql`, `sentinel_store::redundancy`,
+`src/redundancy.rs`, `src/api/redundancy.rs`. User-facing:
+`v2/help/redundancy.md`.
+
+A group has 2 to 20 members (a circuit, a port or a host, each primary or
+backup) and one **service of kind `group`** that carries its problem, so telling,
+downtime, rules and history work as for any check. It sits on the device of the
+first primary member. When that host is deleted, the next look puts it on another
+(`settle_check`), and its history starts again. Only the group changes or deletes it
+(`ServiceError::FromGroup`).
+
+- **Looked at every 15 s** (`redundancy::tick`), from what the devices said
+  already; nothing is asked. A new state needs 3 looks before its problem opens, or
+  gets another severity, through `Judge::group`.
+- **Unknown is not down.** While a device does not answer over SNMP its ports are
+  `unknown`; the group keeps its last state with `known = false`, and nothing opens
+  or closes. A device that is DOWN has all its ports down.
+- **The severity is that of the state** (`one_down`, `on_backup`, `all_down`), not of
+  a rule. `NULL` for the first two: the check stays OK, and only the group's state
+  says it.
+
+### A site that is cut off
+
+`cuts_off` names a site. While the group has an open `all_down` problem:
+
+- `site_cut_off(host)` is true for every host in that site or below it, so
+  `host_cut_off` is too and its DOWN becomes UNREACHABLE.
+- `root_problem(host)` is the group's problem, or that of the device which causes
+  it (`redundancy_cause`): all its members that are down are on that device.
+- A problem of a member port or host is a symptom of the group's
+  (`cause_of`).
+- **Order does not matter** here either. A host problem in such a site waits
+  (`problems_held`) while the group is `pending` or its devices were not asked since
+  the problem began; `redundancy_awaited` names those, and the scheduler asks them
+  at once. After `WAIT_AT_MOST` people are told anyway.

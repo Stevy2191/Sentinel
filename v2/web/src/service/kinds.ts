@@ -2,7 +2,7 @@
 // shows them. Keep in step with crates/sentinel-server/src/probes.rs and
 // push.rs, which decide what is valid; defaults here are only shown.
 
-export type Kind = 'icmp' | 'tcp' | 'http' | 'tls' | 'dns' | 'domain' | 'push' | 'snmp' | 'date' | 'self'
+export type Kind = 'icmp' | 'tcp' | 'http' | 'tls' | 'dns' | 'domain' | 'push' | 'snmp' | 'date' | 'group' | 'self'
 
 export interface FieldDef {
   key: string
@@ -167,10 +167,13 @@ const DATE: KindDef = { kind: 'date', name: 'Reminder', about: 'How long until a
   { key: 'high_days', label: 'High, days before', type: 'number', unit: 'days', limit: { level: 'crit', metric: 'days_left', below: true } },
 ] }
 
-/** Sentinel adds these itself, so nobody edits or deletes them. */
-export const ownKind = (kind: string) => kind === 'date'
+/** How a redundancy group is; it is changed on the page of its site. */
+const GROUP: KindDef = { kind: 'group', name: 'Redundancy', about: 'Is everything that backs each other up still there?', article: 'redundancy', fields: [] }
 
-export const kindDef = (kind: string) => (kind === 'self' ? SELF : kind === 'snmp' ? SNMP : kind === 'date' ? DATE : KINDS.find((k) => k.kind === kind))
+/** Sentinel adds these itself, so nobody edits or deletes them. */
+export const ownKind = (kind: string) => kind === 'date' || kind === 'group'
+
+export const kindDef = (kind: string) => (kind === 'self' ? SELF : kind === 'snmp' ? SNMP : kind === 'date' ? DATE : kind === 'group' ? GROUP : KINDS.find((k) => k.kind === kind))
 
 /** Typed values; switches are "true" or "false". Empty takes the default. */
 export type ParamDraft = Record<string, string>

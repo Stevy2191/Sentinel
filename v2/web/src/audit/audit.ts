@@ -66,6 +66,7 @@ const OBJECTS: Record<string, string> = {
   front_panel: 'front panel',
   device_profile: 'device profile',
   circuit: 'circuit',
+  redundancy_group: 'redundancy group',
   microsoft_group: 'Microsoft group',
 }
 

@@ -142,7 +142,20 @@ pub async fn symptoms(
     .await?)
 }
 
-/// The hosts that cannot be reached because of a host's open problem, in
+/// The name of the site of this host, when every link to it is down.
+pub async fn site_cut_off(conn: &mut PgConnection, host: i64) -> Result<Option<String>, StoreError> {
+    Ok(sqlx::query_scalar!(
+        "SELECT f.name FROM redundancy_problems g JOIN folders f ON f.id = g.cuts_off
+         WHERE g.state = 'all_down' AND g.problem_id IS NOT NULL AND host_within($1, f.id)
+         ORDER BY g.problem_id LIMIT 1",
+        host
+    )
+    .fetch_optional(&mut *conn)
+    .await?)
+}
+
+/// The hosts that cannot be reached because of an open problem, of a host
+/// or of the links to their site, in
 /// these folders, by name.
 pub async fn unreachable(
     conn: &mut PgConnection,
@@ -152,8 +165,13 @@ pub async fn unreachable(
 ) -> Result<Vec<(i64, String)>, StoreError> {
     Ok(sqlx::query!(
         r#"SELECT h.id, h.name FROM problems p
-           CROSS JOIN LATERAL hosts_cut_off_by(p.host_id) AS c(id) JOIN hosts h ON h.id = c.id
-           WHERE p.id = $1 AND p.service = '' AND p.trigger = '' AND p.closed_at IS NULL
+           CROSS JOIN LATERAL (
+               SELECT id FROM hosts_cut_off_by(p.host_id) AS b(id) WHERE p.service = ''
+               UNION
+               SELECT cs.host_id FROM check_status cs
+               WHERE cs.service = '' AND cs.state = 'UNREACHABLE' AND site_cut_off(cs.host_id) = p.id
+           ) AS c(id) JOIN hosts h ON h.id = c.id
+           WHERE p.id = $1 AND p.trigger = '' AND p.closed_at IS NULL
              AND ($2::bigint[] IS NULL OR h.folder_id = ANY($2))
            ORDER BY lower(h.name) LIMIT $3"#,
         problem,

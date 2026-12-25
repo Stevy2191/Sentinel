@@ -38,6 +38,7 @@ pub mod ports;
 pub mod problems;
 pub mod profile;
 pub mod push;
+pub mod redundancy;
 pub mod request;
 pub mod retired;
 pub mod rules;
@@ -319,6 +320,10 @@ pub struct AppState {
         circuits::create,
         circuits::update,
         circuits::remove,
+        redundancy::list,
+        redundancy::create,
+        redundancy::update,
+        redundancy::remove,
         device_profiles::list,
         device_profiles::read,
         device_profiles::preview,
@@ -852,6 +857,7 @@ pub fn routes() -> Router<AppState> {
         .merge(credentials::routes())
         .merge(devices::routes())
         .merge(circuits::routes())
+        .merge(redundancy::routes())
         .merge(offers::routes())
         .merge(webhooks::routes())
         .nest("/problems", problems::routes())

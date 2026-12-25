@@ -29,7 +29,7 @@ use sentinel_state::{Config, Event, HostState, Input, ServiceState, Severity, St
 use sentinel_store::device_values::DEVICE;
 use sentinel_store::metrics::{self, Kind, SeriesKey};
 use sentinel_store::problems::{self, ProblemKey, StatusRow};
-use sentinel_store::{Store, StoreError, hosts, services, telling};
+use sentinel_store::{Store, StoreError, hosts, redundancy, services, telling};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use sqlx::PgConnection;
@@ -297,6 +297,29 @@ pub struct Judge {
     ttl: Option<Duration>,
 }
 
+/// How a redundancy group is ([`crate::redundancy`]).
+#[derive(Debug)]
+pub struct GroupResult<'a> {
+    /// The group.
+    pub group: i64,
+    /// The host and name of its check.
+    pub check: Option<(i64, &'a str)>,
+    /// Now (seconds).
+    pub at: i64,
+    /// Its state; `None` when nobody knows, which judges nothing.
+    pub state: Option<&'a str>,
+    /// The state of its check.
+    pub verdict: ServiceState,
+    /// The severity of a problem now.
+    pub severity: Option<Severity>,
+    /// In words.
+    pub output: String,
+    /// Since when every device was asked (seconds).
+    pub read_at: Option<i64>,
+    /// The state of each member.
+    pub members: &'a [(redundancy::Thing, &'a str)],
+}
+
 /// Why a result was not judged.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Skipped {
@@ -457,6 +480,54 @@ impl Judge {
             _ => return Ok(Err(Skipped::Mismatch)),
         };
         Ok(Ok(events))
+    }
+
+    /// Judges a redundancy group, and keeps its state with it.
+    pub async fn group(&mut self, store: &Store, r: &GroupResult<'_>) -> Result<(), StoreError> {
+        let mut tx = store.pool().begin().await?;
+        let mut pending = false;
+        if let Some((host_id, service)) = r.check {
+            let on = hosts::get(&mut tx, host_id, true)
+                .await?
+                .is_some_and(|h| h.state == "enabled")
+                && services::enabled(&mut tx, host_id, service).await?;
+            if on && r.state.is_some() {
+                let mut cfg = self.config(&mut tx, host_id, service, Some("group")).await?;
+                if let Some(s) = r.severity {
+                    cfg.severity.warning = s;
+                    cfg.severity.critical = s;
+                }
+                let input = Input::new(ts(r.at), r.verdict, r.output.clone());
+                judge(&mut tx, &cfg, host_id, service, input).await?;
+                // The same state can have another reason: the other one is
+                // down now.
+                let key = ProblemKey {
+                    host_id,
+                    service,
+                    trigger: "",
+                };
+                if let Some(p) = problems::open_for(&mut tx, &key)
+                    .await?
+                    .filter(|p| r.verdict != ServiceState::Ok && p.output != r.output)
+                {
+                    problems::update(&mut tx, &key, &p.severity, &r.output, r.at, p.announced, p.held)
+                        .await?;
+                }
+            }
+            pending = on && redundancy::is_soft(&mut tx, host_id, service).await?;
+        }
+        let found = redundancy::Found {
+            state: r.state,
+            pending,
+            read_at: r.read_at,
+            at: r.at,
+        };
+        redundancy::save_state(&mut tx, r.group, &found, r.members).await?;
+        if let Some((host_id, _)) = r.check {
+            telling::settle(&mut tx, Some(host_id), r.at).await?;
+        }
+        tx.commit().await?;
+        Ok(())
     }
 
     /// Feeds stale verdicts for checks that have gone quiet: UNKNOWN for
@@ -623,7 +694,7 @@ fn word<T: Serialize>(v: &T) -> String {
     }
 }
 
-fn parse_severity(s: &str) -> Severity {
+pub(crate) fn parse_severity(s: &str) -> Severity {
     serde_json::from_value(serde_json::Value::String(s.to_owned())).unwrap_or(Severity::High)
 }
 

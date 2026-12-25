@@ -108,6 +108,7 @@ impl Repoint {
             | ServiceKind::Push
             | ServiceKind::Snmp
             | ServiceKind::Date
+            | ServiceKind::Group
             | ServiceKind::SelfCheck => {}
         }
         Ok(())

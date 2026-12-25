@@ -50,6 +50,7 @@ pub mod pending_changes;
 pub mod port_traffic;
 pub mod problem_list;
 pub mod problems;
+pub mod redundancy;
 pub mod retired;
 pub mod roles;
 pub mod rules;

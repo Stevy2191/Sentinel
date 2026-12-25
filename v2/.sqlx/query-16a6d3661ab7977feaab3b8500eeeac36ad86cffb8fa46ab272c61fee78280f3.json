@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT EXISTS (SELECT 1 FROM check_status WHERE host_id = $1 AND service = $2 AND state_type = 'soft'\n                             AND state IN ('WARNING', 'CRITICAL')) AS \"x!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "x!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "16a6d3661ab7977feaab3b8500eeeac36ad86cffb8fa46ab272c61fee78280f3"
+}
