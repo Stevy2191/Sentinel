@@ -227,8 +227,8 @@ after phase 3.
 | --- | --- | --- | --- |
 | A0 | Copy the page designs into `v2/docs/mockups/phase-4/`, names scrubbed; draw the missing ones (see "Page designs"), among them the organization map with 40 and 100 sites; show those to the owner before they are built | none | todo |
 | A1 † | Recordings, scrubbed: MAC, ARP, VLAN and neighbor tables of each kind of switch from phase 3, with both ends of a link where possible; v1's `l2` and `sitemap` test cases as a list to port. Checks which devices offer DHCP use, VPN tunnels, QoS and IP SLA over SNMP | none | todo |
-| A2 | The map's test bench, **before the layout**: a generator of networks (1, 10 and 100 sites, up to 500 devices), a set of hard ones (ring, two cores, full mesh, ten switches in a chain, 60 switches on one, no firewall, no links, islands, long and non-Latin names, two devices in a homelab), and the checker for promises 1 to 3. The checker must catch faults put in on purpose | none | in progress (PR #NNN) |
-| A3 | A first layout of rows, lanes and lines through the bench, to prove the approach in "How it keeps them" before more is built on it. Show the owner ten drawings | A2 | in progress (PR #NNN) |
+| A2 | The map's test bench, **before the layout**: a generator of networks (1, 10 and 100 sites, up to 500 devices), a set of hard ones (ring, two cores, full mesh, ten switches in a chain, 60 switches on one, no firewall, no links, islands, long and non-Latin names, two devices in a homelab), and the checker for promises 1 to 3. The checker must catch faults put in on purpose | none | in progress (PR #269) |
+| A3 | A first layout of rows, lanes and lines through the bench, to prove the approach in "How it keeps them" before more is built on it. Show the owner ten drawings | A2 | in progress (PR #269) |
 
 ### B. What is connected to what
 
