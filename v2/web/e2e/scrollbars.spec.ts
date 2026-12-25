@@ -4,7 +4,7 @@ import { expect, test } from './test'
 test.use({ viewport: { width: 1440, height: 500 } })
 
 for (const theme of ['dark', 'light'] as const) {
-  test(`scrollbars are slim, with nothing behind the bar, in the ${theme} theme`, async ({ page }) => {
+  test(`scrollbars are slim, with nothing behind the bar, in the ${theme} theme`, async ({ page, browserName }) => {
     await page.goto('/')
     await expect(page.getByRole('heading', { level: 1 }).first()).toBeVisible()
     await page.evaluate((name) => document.documentElement.setAttribute('data-theme', name), theme)
@@ -15,6 +15,9 @@ for (const theme of ['dark', 'light'] as const) {
     )
     expect(styles.length).toBeGreaterThan(1)
     const bar = theme === 'dark' ? 'rgb(71, 85, 105)' : 'rgb(148, 163, 184)'
-    expect(new Set(styles)).toEqual(new Set([`thin ${bar} rgba(0, 0, 0, 0)`]))
+    // Without a window, Playwright's Firefox hides every scrollbar with a
+    // style of its own, so there only the colors can be checked.
+    const width = browserName === 'firefox' ? 'none' : 'thin'
+    expect(new Set(styles)).toEqual(new Set([`${width} ${bar} rgba(0, 0, 0, 0)`]))
   })
 }
