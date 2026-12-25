@@ -38,6 +38,7 @@ export const PAGES: PageDef[] = [
   { path: '/downtimes/calendar', title: 'Calendar', parent: '/downtimes', help: 'downtime', load: async () => (await import('../pages/DowntimeCalendar')).DowntimeCalendar },
   { path: '/dashboards', title: 'Dashboards', group: 'Visualize', help: 'surveillance', load: async () => (await import('../pages/Dashboards')).Dashboards },
   { path: '/map', title: 'Network map', group: 'Visualize', help: 'network-map', load: async () => (await import('../pages/NetworkMap')).NetworkMap },
+  { path: '/maps', title: 'Maps', group: 'Visualize', help: 'maps', load: async () => (await import('../pages/Maps')).Maps },
   { path: '/sites', title: 'Sites', group: 'Visualize', help: 'sites', load: async () => (await import('../pages/Sites')).Sites },
   { path: '/sites/:id', title: 'Site', parent: '/sites', help: 'sites', load: async () => (await import('../pages/SiteDetail')).SiteDetail },
   { path: '/graphs', title: 'Graphs', group: 'Visualize', help: 'graphs', load: async () => (await import('../pages/Graphs')).Graphs },

@@ -121,6 +121,7 @@ Never put the map of a real network into the repo, not even without names.
 | Request | What it does |
 | --- | --- |
 | `GET /api/v2/maps` | The folders with a map: sites, folders with several sites, and the highest one the caller can see |
+| `GET /api/v2/maps/places` | For the map of the sites: the cables between each two sites, and where its background comes from |
 | `GET /api/v2/maps/{folder}` | The drawing, and the devices, links and sites on it. `access`, `access_points`, `servers` and `fold` say what to show; each combination has places of its own. `watching=true`: somebody looks at it now |
 | `GET /api/v2/hosts/{id}/map` | `{"folder": 3}`: the smallest map with this host that the caller can see, or null. One that somebody hid there is looked for on the maps above |
 | `POST /api/v2/maps/{folder}/tidy` | A new layout for all but what is pinned. Needs `inventory.edit` everywhere, as a map is the same for all |
@@ -224,6 +225,28 @@ drawing as SVG and never moves anything.
   What it says must therefore also stand beside it in words.
 - **Show on map** is one of the quick actions of a host (`host/QuickActions.tsx`),
   so problems have it too.
+
+## The map of the sites (D5)
+
+`/maps` (`pages/Maps.tsx`) lists the maps, with how many devices are down on each,
+beside a geographic map (`GeoMap.tsx`). `geo.ts` has the arithmetic, without React.
+
+- **Positions** come from the folders, states from the surveillance board, and the lines
+  from `GET /maps/places`: every cable between network devices of two sites that the
+  caller sees. A line that someone only drew on one map does not count.
+- **Nothing covers anything:** sites closer than a spot is wide become one spot, and a label
+  that has no room is left out. `geo.test.ts` checks that with random places.
+- **No map library.** The background is a few pictures (`<img>`) in the usual grid of
+  map servers, under an SVG in pixels. Fit chooses a scale at which they are sharp. In
+  the dark theme a filter turns the light map around.
+- **Off by default** (`maps.tiles`), as the map server sees who looks at which place. The browser
+  loads the pictures itself, only those on screen. OpenStreetMap's
+  [rules](https://operations.osmfoundation.org/policies/tiles/) ask for the `Referer`, which the
+  rest of the app never sends, so the pictures have a `referrerPolicy` of their own, and for the credit
+  on the map.
+- **The page's CSP** gets that one server in `img-src` (`web.rs`), and nothing else. It is
+  fixed when the page loads, so an open page needs a reload after the setting changed; the
+  map says so. `maps/tiles.rs` lets only a plain server name into the header.
 
 ## Not here yet
 

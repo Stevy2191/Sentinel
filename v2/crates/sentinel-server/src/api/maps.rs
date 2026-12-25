@@ -29,12 +29,14 @@ use super::{ApiError, ApiJson, AppState};
 use crate::access::{Permission, Scope};
 use crate::maps::fast::{Fast, Wanted};
 use crate::maps::hand::{self, Drawn, Spot};
+use crate::maps::tiles::Tiles;
 use crate::maps::{Do, FOLDS, INTERNET, Map, MapError, View, World, draw, preview as try_out};
 
 /// The routes.
 pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/", get(list))
+        .route("/places", get(places))
         .route("/{folder}", get(read))
         .route("/{folder}/tidy", post(tidy).delete(undo))
         .route("/{folder}/changes", post(save))
@@ -62,6 +64,8 @@ pub struct MapChoice {
     pub sites: usize,
     /// How many routers, firewalls and switches.
     pub devices: usize,
+    /// How many of them are down or cut off; not those in downtime.
+    pub down: usize,
 }
 
 /// What to show.
@@ -428,7 +432,92 @@ pub async fn list(State(state): State<AppState>, caller: Caller) -> Result<Json<
     let mut conn = state.store.pool().acquire().await.map_err(ApiError::internal)?;
     let world = World::read(&mut conn, 1).await.map_err(ApiError::internal)?;
     let all = folders::list(&mut conn).await.map_err(ApiError::internal)?;
-    Ok(Json(choices(&world, &all, &caller.access.scope)))
+    let quiet: BTreeSet<i64> = overview::health(
+        &mut conn,
+        Reach {
+            scope: scoped(&caller.access.scope).as_deref(),
+            folder_id: None,
+        },
+    )
+    .await
+    .map_err(ApiError::internal)?
+    .into_iter()
+    .filter(|h| h.downtime_until.is_some())
+    .map(|h| h.host_id)
+    .collect();
+    Ok(Json(choices(&world, &all, &caller.access.scope, &quiet)))
+}
+
+/// Where the sites are linked, and what the geographic map stands on.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct Places {
+    /// The pictures behind the sites; null when that is off.
+    pub tiles: Option<Tiles>,
+    /// Which sites are linked.
+    pub links: Vec<SiteLink>,
+    /// The time on the server (Unix seconds).
+    pub now: i64,
+}
+
+/// The cables between two sites.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct SiteLink {
+    /// One site.
+    pub a: i64,
+    /// The other.
+    pub b: i64,
+    /// All of them.
+    pub links: Vec<MapLink>,
+}
+
+/// The links between the sites that the caller sees.
+#[utoipa::path(get, path = "/api/v2/maps/places", tag = "maps",
+    responses((status = 200, body = Places), (status = 401, body = super::ErrorBody)))]
+pub async fn places(State(state): State<AppState>, caller: Caller) -> Result<Json<Places>, ApiError> {
+    let tiles = Tiles::load(&state.settings).await.map_err(ApiError::internal)?;
+    let mut conn = state.store.pool().acquire().await.map_err(ApiError::internal)?;
+    let world = World::read(&mut conn, 1).await.map_err(ApiError::internal)?;
+    let at: HashMap<i64, i64> = world
+        .devices()
+        .filter(|h| caller.access.scope.sees_folder(h.folder_id))
+        .filter_map(|h| Some((h.id, h.site_id?)))
+        .collect();
+    let mut between: BTreeMap<(i64, i64), Vec<&Cable>> = BTreeMap::new();
+    for l in world.links.iter().filter(|l| hand::is_cable(l)) {
+        if let (Some(a), Some(b)) = (at.get(&l.a.host_id), at.get(&l.b.host_id))
+            && a != b
+        {
+            between.entry((*a.min(b), *a.max(b))).or_default().push(l);
+        }
+    }
+    let ids: Vec<i64> = between
+        .values()
+        .flatten()
+        .flat_map(|l| [l.a.port_id, l.b.port_id])
+        .flatten()
+        .collect();
+    let ports: HashMap<i64, Port> = store::ports(&mut conn, &ids)
+        .await
+        .map_err(ApiError::internal)?
+        .into_iter()
+        .map(|p| (p.id, p))
+        .collect();
+    let links = between
+        .into_iter()
+        .map(|((a, b), cables)| SiteLink {
+            a,
+            b,
+            links: cables
+                .into_iter()
+                .map(|l| link(l.id, (l.a, l.b), Some(l), &world, &ports))
+                .collect(),
+        })
+        .collect();
+    Ok(Json(Places {
+        tiles,
+        links,
+        now: crate::triggers::now(),
+    }))
 }
 
 /// Where a host is on a map.
@@ -455,7 +544,7 @@ pub async fn of_host(
         return Ok(Json(HostMap { folder: None }));
     };
     let all = folders::list(&mut conn).await.map_err(ApiError::internal)?;
-    let maps: BTreeSet<i64> = choices(&world, &all, &caller.access.scope)
+    let maps: BTreeSet<i64> = choices(&world, &all, &caller.access.scope, &BTreeSet::new())
         .iter()
         .map(|m| m.id)
         .collect();
@@ -476,7 +565,8 @@ pub async fn of_host(
     }
 }
 
-fn choices(world: &World, all: &[folders::Folder], scope: &Scope) -> Vec<MapChoice> {
+/// `quiet`: hosts that do not count as down.
+fn choices(world: &World, all: &[folders::Folder], scope: &Scope, quiet: &BTreeSet<i64>) -> Vec<MapChoice> {
     let by_id: BTreeMap<i64, &folders::Folder> = all
         .iter()
         .filter(|f| scope.sees_folder(f.id))
@@ -485,9 +575,12 @@ fn choices(world: &World, all: &[folders::Folder], scope: &Scope) -> Vec<MapChoi
     // From a folder up to the highest that the caller can see.
     let chain = |id: i64| std::iter::successors(by_id.get(&id), |f| by_id.get(&f.parent_id?)).map(|f| f.id);
     let mut devices: HashMap<i64, usize> = HashMap::new();
+    let mut down: HashMap<i64, usize> = HashMap::new();
     for h in world.devices() {
+        let is_down = matches!(h.state.as_str(), "down" | "unreachable") && !quiet.contains(&h.id);
         for f in chain(h.folder_id) {
             *devices.entry(f).or_default() += 1;
+            *down.entry(f).or_default() += usize::from(is_down);
         }
     }
     let mut sites: HashMap<i64, usize> = HashMap::new();
@@ -526,6 +619,7 @@ fn choices(world: &World, all: &[folders::Folder], scope: &Scope) -> Vec<MapChoi
                 above,
                 sites: sites.get(&f.id).copied().unwrap_or(0),
                 devices: count(f.id),
+                down: down.get(&f.id).copied().unwrap_or(0),
             }
         })
         .collect();

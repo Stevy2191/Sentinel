@@ -103,7 +103,7 @@ describe('a map', () => {
     expect(find(map, ' ')).toEqual([])
   })
   it('opens where the address says, else the last one, else the largest', () => {
-    const c = (id: number, devices: number) => ({ id, name: '', is_site: true, above: [], sites: 0, devices })
+    const c = (id: number, devices: number) => ({ id, name: '', is_site: true, above: [], sites: 0, devices, down: 0 })
     const all = [c(1, 4), c(2, 9), c(3, 1)]
     expect([openWhich(all, 3, 1), openWhich(all, 99, 1), openWhich(all, null, null), openWhich([], 1, 1)].map((x) => x?.id)).toEqual([3, 1, 2, undefined])
   })

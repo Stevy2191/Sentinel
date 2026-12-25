@@ -393,6 +393,7 @@ async fn an_empty_server_takes_the_backup_of_another() -> Result<()> {
     old.sign_in("noc").await?;
     old.send("POST", "/backups", None).await?;
     let page = old.done().await?;
+    assert_eq!(page["last"]["error"], Value::Null, "{page}");
     let name = page["backups"][0]["name"].as_str().context("no name")?;
     let file = format!("/backups/{name}/file");
     let (_, bytes) = old.raw("GET", &file, JSON, Body::empty()).await?;

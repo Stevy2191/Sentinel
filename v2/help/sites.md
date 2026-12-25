@@ -4,6 +4,8 @@
 of the worst host there; the colored marks say how the hosts of each
 [role](tags-and-labels.md) are. Click a mark for those hosts.
 
+**Map view** shows where they are; see [Maps](maps.md).
+
 Sites are made under **Configure > Folders and sites**; see
 [Folders and sites](folders-and-sites.md).
 

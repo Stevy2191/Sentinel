@@ -68,11 +68,16 @@ export function Sites() {
       <PageHeader
         title="Sites"
         actions={
-          mayEdit && (
-            <Link to="/config/folders" className={buttonClass()}>
-              Folders and sites
+          <>
+            <Link to="/maps" className={buttonClass()}>
+              Map view
             </Link>
-          )
+            {mayEdit && (
+              <Link to="/config/folders" className={buttonClass()}>
+                Folders and sites
+              </Link>
+            )}
+          </>
         }
       />
       {folders.isError && !folders.data ? (
