@@ -24,6 +24,7 @@ pub mod downtimes;
 pub mod error;
 pub mod find;
 pub mod folders;
+pub mod found;
 pub mod front_panels;
 pub mod graphs;
 pub mod help;
@@ -355,6 +356,10 @@ pub struct AppState {
         user_groups::create,
         user_groups::update,
         user_groups::remove,
+        found::list,
+        found::add,
+        found::ignore,
+        found::restore,
         discovery::policies,
         discovery::create_policy,
         discovery::update_policy,
@@ -962,6 +967,7 @@ pub fn routes() -> Router<AppState> {
         .merge(devices::routes())
         .merge(circuits::routes())
         .merge(discovery::routes())
+        .merge(found::routes())
         .merge(redundancy::routes())
         .merge(offers::routes())
         .merge(webhooks::routes())

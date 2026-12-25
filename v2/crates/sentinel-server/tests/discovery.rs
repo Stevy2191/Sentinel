@@ -523,11 +523,15 @@ async fn a_scan_finds_what_is_there() -> Result<()> {
     assert_eq!(all["10.20.0.1"].ignored_by, "noc");
 
     // One of them is a host under another address of its own.
-    let host = json!({"name": "core-sw-01", "folder_id": hq, "address": "10.20.7.1", "check": {"mode": "icmp"},
-        "addresses": ["10.20.0.1"]});
+    switch.set(
+        "1.3.6.1.2.1.4.20.1.2.10.20.7.1",
+        Cell::Fixed(sentinel_simdevice::Value::Integer(3)),
+    )?;
+    let host =
+        json!({"name": "core-sw-01", "folder_id": hq, "address": "10.20.7.1", "check": {"mode": "icmp"}});
     c.ok("POST", "/api/v2/hosts", Some(host)).await?;
     let r = run(&mut c, &net, &id).await?;
-    assert_eq!((&r["known"], &r["found"]), (&json!(3), &json!(0)), "{r}");
+    assert_eq!((&r["known"], &r["found"]), (&json!(2), &json!(0)), "{r}");
     assert_eq!(
         found(&db).await?.keys().collect::<Vec<_>>(),
         ["10.20.0.2", "10.20.0.9"]
@@ -585,5 +589,192 @@ async fn a_run_goes_on_after_a_restart() -> Result<()> {
         (runs(&r), &r[0]["asked_by"], &r[0]["found"]),
         (2, &json!(""), &json!(1))
     );
+    Ok(())
+}
+
+const INBOX: &str = "/api/v2/discovery/found";
+
+#[tokio::test]
+async fn from_neighbor_to_neighbor_within_the_ranges() -> Result<()> {
+    let Some(db) = TestDb::migrated().await? else {
+        return Ok(());
+    };
+    let mut c = Client::new(&db).await?;
+    let cred = json!({"name": "ro", "kind": "snmp_v2c", "community": "ro", "folders": [1]});
+    let ro = c.ok("POST", "/api/v2/credentials", Some(cred)).await?["id"].clone();
+    let host =
+        json!({"name": "core-sw-01", "folder_id": 1, "address": "10.20.0.1", "check": {"mode": "icmp"}});
+    let core = c.ok("POST", "/api/v2/hosts", Some(host)).await?["id"].as_i64();
+    // Our switch hears one device, and one that is out of bounds.
+    for (key, address) in [("a", "10.20.0.2"), ("b", "10.99.0.2")] {
+        sqlx::query(
+            "INSERT INTO neighbors (host_id, protocol, kind, key, address, first_seen, last_seen)
+             VALUES ($1, 'lldp', 'switch', $2, $3::TEXT::INET, now(), now())",
+        )
+        .bind(core)
+        .bind(key)
+        .bind(address)
+        .execute(db.store.pool())
+        .await?;
+    }
+    let mut net = Net::default();
+    let next = net.device(2, SWITCH, "ro").await?;
+    let mac = || Cell::Fixed(sentinel_simdevice::Value::from(&[2_u8, 0, 0, 0, 0, 9][..]));
+    for known in ["10.20.0.1", "10.20.0.9", "10.99.0.3", "10.20.0.10"] {
+        next.set(&format!("1.3.6.1.2.1.4.22.1.2.1.{known}"), mac())?;
+    }
+    // It answers, but no device knows it.
+    net.made.pings.extend([ip(9), ip(12)]);
+    for last in [2, 3] {
+        net.made.pings.insert(Ipv4Addr::new(10, 99, 0, last));
+    }
+    let more = json!({"method": "neighbors", "credential_ids": [ro], "ranges": ["10.20.0.0/16"]});
+    let id = c.ok("POST", SCANS, Some(scan("HQ", &more))).await?["id"].clone();
+    let r = run(&mut c, &net, &id).await?;
+    // .2, and from it .1 (a host), .9 and .10 (nobody there).
+    assert_eq!(
+        (&r["total"], &r["done"], &r["known"], &r["found"]),
+        (&json!(4), &json!(4), &json!(1), &json!(2)),
+        "{r}"
+    );
+    let all = found(&db).await?;
+    let via: Vec<_> = all
+        .iter()
+        .map(|(a, r)| format!("{a} {}", r.found.via.join(" ")))
+        .collect();
+    assert_eq!(via, ["10.20.0.2 ping snmp lldp", "10.20.0.9 ping arp"]);
+    Ok(())
+}
+
+#[tokio::test]
+async fn found_devices_are_added_or_ignored() -> Result<()> {
+    let Some(db) = TestDb::migrated().await? else {
+        return Ok(());
+    };
+    let mut c = Client::new(&db).await?;
+    let site = json!({"name": "HQ", "parent_id": 1, "site": {"networks": ["10.20.0.0/29"]}});
+    let hq = c.ok("POST", "/api/v2/folders", Some(site)).await?["id"].clone();
+    let cred = json!({"name": "ro", "kind": "snmp_v2c", "community": "ro", "folders": [1]});
+    let ro = c.ok("POST", "/api/v2/credentials", Some(cred)).await?["id"].clone();
+    let mut net = Net::default();
+    let switch = net.device(1, SWITCH, "ro").await?;
+    let one = || Cell::Fixed(sentinel_simdevice::Value::Integer(1));
+    switch.set("1.3.6.1.2.1.4.20.1.2.10.20.0.1", one())?;
+    switch.set("1.3.6.1.2.1.4.20.1.2.10.30.0.1", one())?;
+    net.says(2, 22, "SSH-2.0-dropbear_2022.83\r\n").await?;
+    net.made.names.insert(ip(2), "srv-01.example.org".to_owned());
+    net.made.pings.extend([ip(9), ip(10)]);
+    let more = json!({"credential_ids": [ro]});
+    let id = c.ok("POST", SCANS, Some(scan("Nightly", &more))).await?["id"].clone();
+    run(&mut c, &net, &id).await?;
+
+    let all = c.ok("GET", INBOX, None).await?;
+    let by = |all: &Value, a: &str| {
+        let list = all.as_array().into_iter().flatten();
+        list.into_iter()
+            .find(|f| f["address"] == a)
+            .cloned()
+            .unwrap_or_default()
+    };
+    let (sw, srv) = (by(&all, "10.20.0.1"), by(&all, "10.20.0.2"));
+    assert_eq!(
+        (&sw["name"], &sw["kind"]),
+        (&json!("sim-cisco"), &json!("network")),
+        "{sw}"
+    );
+    assert_eq!(
+        (&sw["folder"]["name"], &sw["scan"]["name"]),
+        (&json!("HQ"), &json!("Nightly"))
+    );
+    assert_eq!(sw["checks"][1]["name"], "SNMP answers");
+    assert_eq!(
+        (&srv["name"], &srv["ssh"]),
+        (&json!("srv-01"), &json!("dropbear_2022.83")),
+        "{srv}"
+    );
+    assert_eq!(srv["services"], json!(["SSH"]));
+    let quiet = by(&all, "10.20.0.9");
+    assert_eq!(
+        (&quiet["name"], &quiet["folder"]["id"]),
+        (&json!("10.20.0.9"), &json!(1))
+    );
+
+    // Added with what was proposed, or with less.
+    let wish = json!({"devices": [
+        {"id": sw["id"]},
+        {"id": srv["id"], "name": "backup-01", "folder_id": 1},
+        {"id": quiet["id"], "name": "sim-cisco"},
+        {"id": 999},
+    ]});
+    let r = c.ok("POST", &format!("{INBOX}/add"), Some(wish)).await?;
+    assert_eq!(r["added"].as_array().map(Vec::len), Some(2), "{r}");
+    assert_eq!(r["failed"][0]["id"], quiet["id"]);
+    assert!(
+        r["failed"][0]["error"]
+            .as_str()
+            .is_some_and(|e| e.contains("name")),
+        "{r}"
+    );
+    let read = |id: &Value| format!("/api/v2/hosts/{id}");
+    let (sw, srv) = (&r["added"][0]["host"]["id"], &r["added"][1]["host"]["id"]);
+    let h = c.ok("GET", &read(sw), None).await?;
+    assert_eq!(
+        (&h["folder_id"], &h["kind"], &h["addresses"]),
+        (&hq, &json!("network"), &json!(["10.30.0.1"]))
+    );
+    let s = c.ok("GET", &format!("{}/services", read(sw)), None).await?;
+    assert!(s.to_string().contains("Restarted"), "{s}");
+    let h = c.ok("GET", &read(srv), None).await?;
+    assert_eq!(
+        (&h["name"], &h["check_mode"], &h["check_port"]),
+        (&json!("backup-01"), &json!("tcp"), &json!(22)),
+        "{h}"
+    );
+    assert_eq!(h["dns_name"], "srv-01.example.org");
+
+    // Ignored, with a reason, and it stays so.
+    let why = json!({"ids": [quiet["id"], 999], "why": " Test bench "});
+    assert_eq!(
+        c.ok("POST", &format!("{INBOX}/ignore"), Some(why)).await?["changed"],
+        1
+    );
+    run(&mut c, &net, &id).await?;
+    let left = c.ok("GET", INBOX, None).await?;
+    assert_eq!(left.as_array().map(Vec::len), Some(1), "{left}");
+    let gone = c.ok("GET", &format!("{INBOX}?ignored=true"), None).await?;
+    let is = &gone[0]["ignored"];
+    assert_eq!((&is["by"], &is["why"]), (&json!("noc"), &json!("Test bench")));
+    let back = json!({"ids": [quiet["id"]]});
+    assert_eq!(
+        c.ok("POST", &format!("{INBOX}/restore"), Some(back)).await?["changed"],
+        1
+    );
+
+    // Who has HQ alone sees and adds nothing elsewhere.
+    sqlx::query("DELETE FROM found_devices WHERE address = '10.20.0.10'")
+        .execute(db.store.pool())
+        .await?;
+    let none = json!({"devices": []});
+    assert_eq!(
+        c.send("POST", &format!("{INBOX}/add"), Some(none)).await?.status,
+        StatusCode::BAD_REQUEST
+    );
+    sqlx::query(
+        "WITH r AS (INSERT INTO roles (name) VALUES ('Site admin') RETURNING id),
+              g AS (INSERT INTO role_grants (role_id, permissions, everywhere)
+                    SELECT id, '{inventory.edit}', true FROM r)
+         UPDATE user_roles SET role_id = (SELECT id FROM r)",
+    )
+    .execute(db.store.pool())
+    .await?;
+    sqlx::query("INSERT INTO user_scopes (user_id, folder_id) SELECT id, $1 FROM users")
+        .bind(hq.as_i64())
+        .execute(db.store.pool())
+        .await?;
+    assert_eq!(c.ok("GET", INBOX, None).await?, json!([]));
+    let wish = json!({"devices": [{"id": quiet["id"], "folder_id": hq}]});
+    let r = c.ok("POST", &format!("{INBOX}/add"), Some(wish)).await?;
+    assert_eq!(r["added"], json!([]), "{r}");
+    assert_eq!(c.send("GET", SCANS, None).await?.status, StatusCode::FORBIDDEN);
     Ok(())
 }

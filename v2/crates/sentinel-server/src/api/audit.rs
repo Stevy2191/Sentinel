@@ -63,6 +63,7 @@ fn actions(kind: &str) -> Option<&'static [&'static str]> {
             "trigger",
             "labels",
             "custom_fields",
+            "discovery",
             "tools",
             "problem",
             "downtime",

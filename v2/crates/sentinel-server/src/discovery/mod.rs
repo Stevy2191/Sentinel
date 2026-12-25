@@ -4,7 +4,7 @@
 //! Developer notes: `v2/docs/dev/discovery.md`.
 
 use std::collections::hash_map::Entry;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::net::{IpAddr, Ipv4Addr};
 use std::sync::Arc;
 use std::time::Duration;
@@ -31,7 +31,7 @@ pub mod probe;
 pub mod ranges;
 pub mod same;
 
-use probe::{Eyes, Keys, Made};
+use probe::{Eyes, Keys, Made, Nearby, Task};
 use ranges::{Ranges, Wrong};
 
 /// How often to look for something to do.
@@ -64,6 +64,9 @@ pub fn wake() {
 /// the next one on.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Plan {
+    /// Go from neighbor to neighbor, and not over every address.
+    #[serde(default)]
+    pub neighbors: bool,
     /// Which addresses.
     pub ranges: Vec<String>,
     /// Which not.
@@ -78,6 +81,20 @@ pub struct Plan {
     pub watch: Vec<String>,
     /// Where devices go that are in no site.
     pub folder_id: Option<i64>,
+}
+
+fn count(n: u32) -> i32 {
+    i32::try_from(n).unwrap_or(i32::MAX)
+}
+
+/// What a block of addresses came to.
+#[derive(Debug, Default)]
+struct Block {
+    /// So many are hosts already.
+    known: i32,
+    found: Vec<Found>,
+    /// Whom the devices in it know.
+    nearby: Nearby,
 }
 
 /// Something went wrong with a run. The text is shown to people.
@@ -137,7 +154,9 @@ pub async fn queue(
     let ranges = Ranges::read(&f.ranges, &f.exclusions).map_err(|e| match e {
         Wrong::Ranges(why) | Wrong::Exclusions(why) => ScanError::Not(why),
     })?;
+    let neighbors = f.method == "neighbors";
     let plan = Plan {
+        neighbors,
         ranges: f.ranges.clone(),
         exclusions: f.exclusions.clone(),
         rate: f.rate,
@@ -147,7 +166,8 @@ pub async fn queue(
         folder_id: f.folder_id,
     };
     let plan = serde_json::to_value(&plan).map_err(|e| ScanError::Not(e.to_string()))?;
-    let total = i32::try_from(ranges.len()).unwrap_or(i32::MAX);
+    // How many neighbors there are shows on the way.
+    let total = if neighbors { 0 } else { count(ranges.len()) };
     Ok(store::queue(conn, scan.id, &plan, total, asked_by, now()).await?)
 }
 
@@ -309,25 +329,89 @@ impl Scanner {
         let eyes = Eyes::new(self.snmp.clone(), rate, self.made.clone()).map_err(ScanError::Not)?;
         let eyes = Arc::new(eyes);
         let plan = Arc::new(plan);
+        if plan.neighbors {
+            return self.crawl(run, &eyes, &plan, &ranges).await;
+        }
         let mut position = u32::try_from(run.position).unwrap_or(0);
         while position < ranges.len() {
             let block = ranges.from(position, BLOCK);
             position += u32::try_from(block.len()).unwrap_or(u32::MAX);
-            let looked = tokio::select! {
-                looked = self.block(&eyes, &plan, block) => looked?,
-                stopped = self.stopped(run.id) => {
-                    stopped?;
-                    return Ok(());
-                }
-            };
-            if !self
-                .keep(run, i32::try_from(position).unwrap_or(i32::MAX), looked)
-                .await?
-            {
+            let block: BTreeMap<_, _> = block.into_iter().map(|a| (a, None)).collect();
+            let far = (count(position), count(ranges.len()));
+            if self.step(run, (&eyes, &plan), block, far).await?.is_none() {
                 return Ok(());
             }
         }
         Ok(())
+    }
+
+    /// Looks at the addresses that our devices know, then at those that the
+    /// new ones know, and so on, but never outside of the ranges.
+    async fn crawl(
+        &self,
+        run: &Run,
+        eyes: &Arc<Eyes>,
+        plan: &Arc<Plan>,
+        ranges: &Ranges,
+    ) -> Result<(), ScanError> {
+        let mut conn = self.store.pool().acquire().await?;
+        // Whom devices know was not kept, so after a restart it begins anew.
+        store::anew(&mut conn, run.id).await?;
+        let mut nearby: Nearby = store::known_nearby(&mut conn)
+            .await?
+            .into_iter()
+            .filter_map(|(a, via)| {
+                let via = ["lldp", "cdp", "arp"].into_iter().find(|v| *v == via)?;
+                Some((a.parse().ok()?, via))
+            })
+            .collect();
+        drop(conn);
+        let mut seen: BTreeSet<Ipv4Addr> = BTreeSet::new();
+        let mut waiting: BTreeMap<Ipv4Addr, Option<&'static str>> = BTreeMap::new();
+        let mut done = 0;
+        loop {
+            // What a device says of its neighbor beats that it has its address.
+            nearby.sort_by_key(|(_, via)| *via == "arp");
+            for (a, via) in nearby {
+                if ranges.contains(a) && seen.insert(a) {
+                    waiting.insert(a, Some(via));
+                }
+            }
+            if waiting.is_empty() {
+                return Ok(());
+            }
+            let rest = match waiting.keys().nth(BLOCK).copied() {
+                Some(a) => waiting.split_off(&a),
+                None => BTreeMap::new(),
+            };
+            let block = std::mem::replace(&mut waiting, rest);
+            done += block.len();
+            let far = [done, seen.len()].map(|n| i32::try_from(n).unwrap_or(i32::MAX));
+            match self.step(run, (eyes, plan), block, (far[0], far[1])).await? {
+                Some(more) => nearby = more,
+                None => return Ok(()),
+            }
+        }
+    }
+
+    /// One block of addresses, unless someone stops the run: whom the
+    /// devices in it know.
+    async fn step(
+        &self,
+        run: &Run,
+        (eyes, plan): (&Arc<Eyes>, &Arc<Plan>),
+        block: BTreeMap<Ipv4Addr, Option<&'static str>>,
+        far: (i32, i32),
+    ) -> Result<Option<Nearby>, ScanError> {
+        let mut block = tokio::select! {
+            looked = self.block(eyes, plan, block) => looked?,
+            stopped = self.stopped(run.id) => {
+                stopped?;
+                return Ok(None);
+            }
+        };
+        let nearby = std::mem::take(&mut block.nearby);
+        Ok(self.keep(run, far, block).await?.then_some(nearby))
     }
 
     /// Returns when someone stopped the run, or deleted its scan.
@@ -341,14 +425,13 @@ impl Scanner {
         }
     }
 
-    /// Looks at some addresses: how many are hosts already, and what is at
-    /// the others that answer.
+    /// Looks at some addresses, each with who told of it.
     async fn block(
         &self,
         eyes: &Arc<Eyes>,
         plan: &Arc<Plan>,
-        block: Vec<Ipv4Addr>,
-    ) -> Result<(i32, Vec<Found>), ScanError> {
+        block: BTreeMap<Ipv4Addr, Option<&'static str>>,
+    ) -> Result<Block, ScanError> {
         let mut conn = self.store.pool().acquire().await?;
         let hosts = store::host_addresses(&mut conn).await?;
         let mut around = Around {
@@ -356,17 +439,15 @@ impl Scanner {
             folder: plan.folder_id.unwrap_or(TOP),
             keys: HashMap::new(),
         };
-        let new: Vec<Ipv4Addr> = block
-            .iter()
-            .filter(|a| !hosts.contains_key(&a.to_string()))
-            .copied()
-            .collect();
-        let known = i32::try_from(block.len() - new.len()).unwrap_or(0);
+        let all = block.len();
+        let mut new = block;
+        new.retain(|a, _| !hosts.contains_key(&a.to_string()));
+        let known = i32::try_from(all - new.len()).unwrap_or(0);
         // A folder can be deleted while a scan goes on.
         if folders::get(&mut conn, around.folder).await?.is_none() {
             around.folder = TOP;
         }
-        for a in &new {
+        for a in new.keys() {
             let folder = around.folder(*a);
             if let Entry::Vacant(slot) = around.keys.entry(folder) {
                 let keys = self.keys_of(&mut conn, folder, &plan.credential_ids).await?;
@@ -376,27 +457,38 @@ impl Scanner {
         drop(conn);
         let (tried, looked) = (Arc::new(Semaphore::new(TRIED)), Arc::new(Semaphore::new(LOOKED)));
         let mut tasks = JoinSet::new();
-        for a in new {
+        let task = Arc::new(Task {
+            look_for: plan.look_for.clone(),
+            watch: plan.watch.clone(),
+            nearby: plan.neighbors,
+        });
+        for (a, told) in new {
             let folder = around.folder(a);
             let keys = around.keys.get(&folder).cloned().unwrap_or_default();
-            let (eyes, plan) = (Arc::clone(eyes), Arc::clone(plan));
+            let (eyes, task) = (Arc::clone(eyes), Arc::clone(&task));
             let (tried, looked) = (Arc::clone(&tried), Arc::clone(&looked));
             tasks.spawn(async move {
                 let turn = tried.acquire().await.ok();
-                let Some(via) = eyes.alive(a, &plan.look_for).await? else {
+                let Some(via) = eyes.alive(a, &task.look_for).await? else {
                     return Ok(None);
                 };
                 drop(turn);
                 let _turn = looked.acquire().await.ok();
-                let mut found = eyes.look(a, via, (&plan.look_for, &plan.watch), &keys).await;
+                let (mut found, nearby) = eyes.look(a, via, &task, &keys).await;
+                found.via.extend(told.map(str::to_owned));
                 found.folder_id = Some(folder);
-                Ok(Some((a, found)))
+                Ok(Some((a, found, nearby)))
             });
         }
+        let mut nearby = Nearby::new();
         let mut out: BTreeMap<Ipv4Addr, Found> = BTreeMap::new();
         while let Some(done) = tasks.join_next().await {
             match done {
-                Ok(Ok(one)) => out.extend(one),
+                Ok(Ok(None)) => {}
+                Ok(Ok(Some((a, found, knows)))) => {
+                    out.insert(a, found);
+                    nearby.extend(knows);
+                }
                 Ok(Err(e)) => {
                     let e: sentinel_probes::icmp::PingError = e;
                     return Err(ScanError::Not(e.to_string()));
@@ -405,18 +497,20 @@ impl Scanner {
                 Err(e) => tracing::error!(error = %e, "looking at an address failed"),
             }
         }
-        Ok((known, out.into_values().collect()))
+        Ok(Block {
+            known,
+            found: out.into_values().collect(),
+            nearby,
+        })
     }
 
     /// Notes what was found, one proposal for one device. `false` when the
     /// run was stopped.
-    async fn keep(
-        &self,
-        run: &Run,
-        position: i32,
-        (known, looked): (i32, Vec<Found>),
-    ) -> Result<bool, StoreError> {
+    async fn keep(&self, run: &Run, far: (i32, i32), block: Block) -> Result<bool, StoreError> {
         let at = now();
+        let Block {
+            known, found: looked, ..
+        } = block;
         let mut tx = self.store.pool().begin().await?;
         let mut tally = Tally {
             answered: i32::try_from(looked.len()).unwrap_or(i32::MAX),
@@ -434,7 +528,7 @@ impl Scanner {
             };
             let mut rows = store::found(&mut tx, &which).await?;
             rows.retain(|r| same::device(&r.found.is, &f.is));
-            if hosts.iter().any(|(_, h)| same::host(h, &f.is)) {
+            if hosts.iter().any(|(_, h)| same::device(h, &f.is)) {
                 tally.known += 1;
                 store::forget(&mut tx, &rows.iter().map(|r| r.id).collect::<Vec<_>>()).await?;
                 continue;
@@ -452,7 +546,7 @@ impl Scanner {
             let f = same::merged(first.found, f, both);
             store::keep(&mut tx, Some(first.id), &f, run.scan_id, at).await?;
         }
-        let goes_on = store::progress(&mut tx, run.id, position, tally).await?;
+        let goes_on = store::progress(&mut tx, run.id, far, tally).await?;
         if goes_on {
             tx.commit().await?;
         }
@@ -467,6 +561,7 @@ mod tests {
     fn fields(repeat: &str, at: &str, weekday: Option<i32>) -> ScanFields {
         ScanFields {
             name: "Offices".to_owned(),
+            method: "every".to_owned(),
             ranges: vec!["10.20.0.0/24".to_owned()],
             exclusions: Vec::new(),
             credential_ids: Vec::new(),
