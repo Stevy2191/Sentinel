@@ -62,3 +62,33 @@ or for everything below a name.
 - Each use is in the audit log with what was asked, not with what came back.
 - Where devices keep their communities (SNMP-COMMUNITY-MIB, `entLogicalCommunity`)
   the values are not shown.
+
+## Checks out of a MIB
+
+`/api/v2/snmp-checks` (`api/snmp_checks.rs`, `custom_checks.rs`), for `settings.manage`. The way
+of the page:
+
+1. `POST /look` with a host and a module asks the device for everything in it and
+   answers with what it has. The useful values come first, each with a check that is
+   ready to be given back (`check`).
+2. `POST /profile` with the chosen checks makes a device profile file. Nothing is saved.
+   A device whose profile ships gets a new one, which builds on that and is for its
+   `sysObjectID`. One that has a profile of people's own gets the checks added to that
+   file; its comments and order stay.
+3. The page shows `POST /device-profiles/preview` (which hosts would get it), tries it
+   with `/device-profiles/test` on one device, and saves it with `PUT`.
+
+So a custom check is a profile's check like any other: offered on every device of the
+model, with thresholds, rules and graphs.
+
+**Guesses** are only a start for the person, who sees all of them:
+
+- *Useful*: a number with a unit whose name says temperature, load, charge and the
+  like, or words of which one is bad. Settings (writable) and counters are not. A
+  counter cannot be a check: it only goes up.
+- *Words*: `failed` is critical, `degraded` a warning, `notPresent` means that there is
+  no check, `true` is bad for `needsReplacing`. A word that does not tell has `state:
+  null`; the page has to ask, or it counts as unknown.
+- *Units*: `0.1 Volt DC` becomes V with a scale of 0.1.
+- *Rows* are named by the column of the same table whose name has `name`, `descr` or
+  `label` in it.

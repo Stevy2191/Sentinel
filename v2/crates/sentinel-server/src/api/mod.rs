@@ -49,6 +49,7 @@ pub mod security;
 pub mod services;
 pub mod settings;
 pub mod setup;
+pub mod snmp_checks;
 pub mod snmp_tool;
 pub mod status;
 pub mod surveillance;
@@ -343,6 +344,8 @@ pub struct AppState {
         redundancy::create,
         redundancy::update,
         redundancy::remove,
+        snmp_checks::look,
+        snmp_checks::profile,
         mibs::list,
         mibs::add,
         mibs::remove,
@@ -902,6 +905,7 @@ pub fn routes() -> Router<AppState> {
         .nest("/acknowledge", links::acknowledge_routes())
         .nest("/time-periods", time_periods::routes())
         .nest("/user-groups", user_groups::routes())
+        .nest("/snmp-checks", snmp_checks::routes())
         .nest("/mibs", mibs::routes())
         .nest("/device-profiles", device_profiles::routes())
         .nest("/front-panels", front_panels::routes())

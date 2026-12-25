@@ -119,6 +119,7 @@ const ACTIONS: Record<string, string> = {
   'device.offers_restore': 'Stopped ignoring what a device offers',
   'tools.ping': 'Pinged',
   'tools.traceroute': 'Ran a traceroute',
+  'snmp_checks.look': 'Looked for values of a MIB on',
   'tools.snmp': 'Asked over SNMP',
   'problem.acknowledge': 'Acknowledged',
   'problem.unacknowledge': 'Gave back',

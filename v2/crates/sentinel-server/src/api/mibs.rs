@@ -151,6 +151,8 @@ pub struct MibEntry {
     pub children: usize,
     /// A device can be asked for it.
     pub readable: bool,
+    /// It is a setting that the device lets be changed. Sentinel only reads.
+    pub writable: bool,
     /// Its type as the file calls it.
     pub type_name: String,
     /// The SNMP type below that, such as `Integer32` or `OCTET STRING`.
@@ -256,6 +258,7 @@ fn entry(e: Entry) -> MibEntry {
         kind: kind.to_owned(),
         children: e.children,
         readable: e.readable,
+        writable: e.writable,
         type_name: e.type_name,
         base: e.base,
         units: e.units,

@@ -226,7 +226,7 @@ article, loading, empty and error states, and a browser test.
 | ID | Task | Needs | Status |
 | --- | --- | --- | --- |
 | G1 | MIB library: add files or a zip, with size and count limits, needed files named when missing, and bad lines pointed at; parsed off the main threads with a time limit; shipped IETF files | B2 | done |
-| G2 | Custom SNMP checks: pick a model or device, walk it, list what answers with recommended values first, choose what to watch, "Try on one device first", save into a custom profile. A MIB's traps are listed; choosing what they do waits for phase 7 | G1, C1 | todo |
+| G2 | Custom SNMP checks: pick a model or device, walk it, list what answers with recommended values first, choose what to watch, "Try on one device first", save into a custom profile. A MIB's traps are listed; choosing what they do waits for phase 7 | G1, C1 | done |
 | G3 | A single value as a check: OID, text or number, limits, from the host's page. The Nagios import then brings `check_snmp` checks over, which it lists as "Later" today (`nagios/checks.rs`) | B5 | todo |
 | G4 | SNMP get and walk as a tool, only on hosts in Sentinel, decoded with the MIB library, with limits and the audit log | G1 | done |
 | G5 | Values from a web API (Should): a number from JSON or by pattern on a website check, with limits and a graph | B5 | todo |
@@ -535,3 +535,8 @@ Work follows the suggested answer unless the owner says otherwise.
   `files_made_to_break_the_reader`.
 - **G4 (2026-12-25):** `POST /hosts/{id}/tools/snmp`; `reach` and `show` there are for G2 too.
   No migration.
+- **G2 (2026-12-25):** `/api/v2/snmp-checks` makes a device profile file out of what
+  someone chose ([mibs.md](../dev/mibs.md#checks-out-of-a-mib)); no migration. For H10: a
+  model has no list of its own yet; pick a host, then show
+  `/device-profiles/preview` ("8 devices get this") before saving. Traps of a MIB are in
+  `/mibs/modules/{name}`.
