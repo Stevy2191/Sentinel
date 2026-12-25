@@ -217,7 +217,7 @@ article, loading, empty and error states, and a browser test.
 
 | ID | Task | Needs | Status |
 | --- | --- | --- | --- |
-| F1 | Internet providers and circuits on a site (name, speed, account, the port it is on, primary or backup). A phase 1 row that was not built; F2 needs it | D4 | todo |
+| F1 | Internet providers and circuits on a site (name, speed, account, the port it is on, primary or backup). A phase 1 row that was not built; F2 needs it | D4 | done |
 | F2 | Redundancy groups and "Site unreachable": one link down is a warning, all of a site's links down is one problem for the site (choice 5) | F1 | todo |
 | F3 | Running on backup: default route and next hop, BGP and OSPF neighbors, HSRP and VRRP, bundle members, firewall pair role and sync. Traffic on a backup path opens "Running on backup path: redundancy lost" and clears when it is back. Two PRs: routes and neighbors, then pairs. Traceroute paths follow in phase 4 | F2 | todo |
 
@@ -515,3 +515,7 @@ Work follows the suggested answer unless the owner says otherwise.
   H9: `GET /device-profiles` and `/{id}` (`checks`, `source` for export and Clone),
   `POST /preview`, `POST /test`, `PUT` and `DELETE /{id}`. "Import as hidden" is
   `hidden: true`. G2 saves its custom profiles the same way.
+- **F1 (2026-12-25):** [redundancy.md](../dev/redundancy.md#circuits), migration 0076.
+  For H11: `GET` and `POST /folders/{id}/circuits`, `PUT` and `DELETE /circuits/{id}`.
+  There is no list of providers: the name is a text field that can offer those already
+  used.

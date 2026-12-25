@@ -65,6 +65,7 @@ const OBJECTS: Record<string, string> = {
   custom_field: 'custom field',
   front_panel: 'front panel',
   device_profile: 'device profile',
+  circuit: 'circuit',
   microsoft_group: 'Microsoft group',
 }
 

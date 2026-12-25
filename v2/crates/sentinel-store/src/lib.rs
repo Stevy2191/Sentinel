@@ -12,6 +12,7 @@ pub mod alerts;
 pub mod api_tokens;
 pub mod audit;
 pub mod backups;
+pub mod circuits;
 pub mod comments;
 pub mod config_versions;
 pub mod credentials;
