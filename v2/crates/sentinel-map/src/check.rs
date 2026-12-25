@@ -413,57 +413,70 @@ fn trunks(d: &Drawing, faults: &mut Vec<Fault>) {
     }
 }
 
-fn words(d: &Drawing, faults: &mut Vec<Fault>) {
-    let labels: Vec<(usize, Rect)> = d
-        .lines
+fn labels(d: &Drawing) -> impl Iterator<Item = (usize, Rect)> {
+    d.lines
         .iter()
         .enumerate()
         .filter_map(|(i, l)| l.label.map(|r| (i, r)))
-        .collect();
-    for (n, (i, r)) in labels.iter().enumerate() {
-        let Some(own) = d.lines.get(*i) else { continue };
-        // Its line goes right through it.
-        let on = own.path.iter().zip(own.path.iter().skip(1)).any(|(p, q)| {
-            let c = cover(*p, *q);
-            let across =
-                c.h == 0 && c.y > r.y + 2 && c.y < r.bottom() - 2 && c.x < r.x && c.right() > r.right();
-            let down =
-                c.w == 0 && c.x > r.x + 2 && c.x < r.right() - 2 && c.y < r.y && c.bottom() > r.bottom();
-            across || down
-        });
-        if !on {
-            faults.push(Fault::Adrift(*i));
+}
+
+fn words(d: &Drawing, faults: &mut Vec<Fault>) {
+    for (i, r) in labels(d) {
+        // Each two only once.
+        around(d, i, &r, i + 1, faults);
+    }
+}
+
+/// Whether the words of this line can stand there.
+pub fn fits(d: &Drawing, line: usize, r: &Rect) -> bool {
+    let mut faults = Vec::new();
+    around(d, line, r, 0, &mut faults);
+    faults.is_empty()
+}
+
+/// What is wrong with the words of line `i` there. Words of other lines
+/// count from line `first` on.
+fn around(d: &Drawing, i: usize, r: &Rect, first: usize, faults: &mut Vec<Fault>) {
+    let Some(own) = d.lines.get(i) else { return };
+    // Its line goes right through it.
+    let on = own.path.iter().zip(own.path.iter().skip(1)).any(|(p, q)| {
+        let c = cover(*p, *q);
+        let across = c.h == 0 && c.y > r.y + 2 && c.y < r.bottom() - 2 && c.x < r.x && c.right() > r.right();
+        let down = c.w == 0 && c.x > r.x + 2 && c.x < r.right() - 2 && c.y < r.y && c.bottom() > r.bottom();
+        across || down
+    });
+    if !on {
+        faults.push(Fault::Adrift(i));
+    }
+    for (j, s) in labels(d).filter(|(j, _)| *j >= first && *j != i) {
+        if gap(r, &s) < WORDS {
+            faults.push(Fault::Covered(i, "the words of line", j));
         }
-        for (j, s) in labels.iter().skip(n + 1) {
-            if gap(r, s) < WORDS {
-                faults.push(Fault::Covered(*i, "the words of line", *j));
-            }
+    }
+    for (j, b) in d.nodes.iter().enumerate() {
+        if gap(r, &b.rect) < WORDS - 1 {
+            faults.push(Fault::Covered(i, "box", j));
         }
-        for (j, b) in d.nodes.iter().enumerate() {
-            if gap(r, &b.rect) < WORDS - 1 {
-                faults.push(Fault::Covered(*i, "box", j));
-            }
+    }
+    for (j, f) in d.frames.iter().enumerate() {
+        let edge = gap(r, &f.rect) < WORDS && !inside(r, &f.rect);
+        if edge || gap(r, &f.title) < WORDS {
+            faults.push(Fault::Covered(i, "frame", j));
         }
-        for (j, f) in d.frames.iter().enumerate() {
-            let edge = gap(r, &f.rect) < WORDS && !inside(r, &f.rect);
-            if edge || gap(r, &f.title) < WORDS {
-                faults.push(Fault::Covered(*i, "frame", j));
-            }
+    }
+    for (what, j, c) in signs(d) {
+        if gap(r, &c) < WORDS {
+            faults.push(Fault::Covered(i, what, j));
         }
-        for (what, j, c) in signs(d) {
-            if gap(r, &c) < WORDS {
-                faults.push(Fault::Covered(*i, what, j));
-            }
-        }
-        for (j, l) in d.lines.iter().enumerate().filter(|(j, _)| j != i) {
-            // Of a trunk's lines, only its own may come this way.
-            if l.path
-                .iter()
-                .zip(l.path.iter().skip(1))
-                .any(|(p, q)| gap(&cover(*p, *q), r) < WORDS)
-            {
-                faults.push(Fault::Covered(*i, "line", j));
-            }
+    }
+    for (j, l) in d.lines.iter().enumerate().filter(|(j, _)| *j != i) {
+        // Of a trunk's lines, only its own may come this way.
+        if l.path
+            .iter()
+            .zip(l.path.iter().skip(1))
+            .any(|(p, q)| gap(&cover(*p, *q), r) < WORDS)
+        {
+            faults.push(Fault::Covered(i, "line", j));
         }
     }
 }

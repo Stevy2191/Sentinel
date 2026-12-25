@@ -73,6 +73,9 @@ pub struct Link {
     pub standby: bool,
     /// It only keeps two devices of a pair in step.
     pub pair: bool,
+    /// It has a name of its own, and needs room for it.
+    #[serde(default)]
+    pub named: bool,
 }
 
 /// A network to draw.

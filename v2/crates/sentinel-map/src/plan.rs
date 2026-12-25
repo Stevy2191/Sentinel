@@ -34,10 +34,12 @@ pub struct Join {
     pub links: Vec<i64>,
     pub standby: bool,
     pub pair: bool,
+    pub named: bool,
 }
 
 /// Where cells stand together.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[serde(rename_all = "snake_case")]
 pub enum Ground {
     /// Above all sites, without a frame.
@@ -470,10 +472,12 @@ impl Plan {
                 links: Vec::new(),
                 standby: true,
                 pair: true,
+                named: false,
             });
             join.links.push(l.id);
             join.standby &= l.standby;
             join.pair &= l.pair;
+            join.named |= l.named;
         }
         self.joins = joins.into_values().collect();
         self.joins.sort_by_key(|j| j.links.first().copied());

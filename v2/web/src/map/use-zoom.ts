@@ -26,16 +26,17 @@ export function zoomed(c: Camera, by: number, at: Point, least: number): Camera 
 }
 
 /** Zoom and pan of a drawing in its box. Until someone moves it, all of it
- * shows, whatever its size and that of the box. */
-export function useZoom(box: RefObject<HTMLElement>, w: number, h: number) {
+ * shows, whatever its size and that of the box. `held`: this press is for
+ * something else. */
+export function useZoom(box: RefObject<HTMLElement>, w: number, h: number, held?: (e: PointerEvent) => boolean) {
   const [size, setSize] = useState({ w: 0, h: 0 })
   const [camera, setCamera] = useState<Camera | null>(null)
   const [dragging, setDragging] = useState(false)
   const moved = useRef(false)
   const all = fitted(size, { x: 0, y: 0, w, h })
   const now = camera ?? all
-  const latest = useRef({ now, all })
-  latest.current = { now, all }
+  const latest = useRef({ now, all, held })
+  latest.current = { now, all, held }
 
   const zoom = useCallback((by: number, at?: Point) => {
     const el = box.current
@@ -64,6 +65,7 @@ export function useZoom(box: RefObject<HTMLElement>, w: number, h: number) {
     const down = (e: PointerEvent) => {
       if (e.button !== 0) return
       moved.current = false
+      if (latest.current.held?.(e)) return
       from = { x: e.clientX, y: e.clientY, camera: latest.current.now, id: e.pointerId }
     }
     const move = (e: PointerEvent) => {

@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT EXISTS (SELECT 1 FROM interfaces WHERE id = $2 AND host_id = $1 AND gone_at IS NULL) AS \"there!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "there!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "15765890b6ad2e8c33174ec2abf6f641292d6873ff5ff015507eac84fac8836e"
+}

@@ -10,6 +10,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
+use crate::hand::Put;
 use crate::layout::{Arranged, Options, arrange, arrange_one, beside_or_below};
 use crate::network::{Network, Tier};
 use crate::plan::{Cell, Ground, Plan, Survey, plan, shown, survey};
@@ -120,6 +121,12 @@ pub struct Places {
     /// doing so when there are fewer.
     #[serde(default)]
     pub trunks: BTreeSet<(i64, u8, bool)>,
+    /// What people put somewhere, as far as it is done.
+    #[serde(default)]
+    pub by_hand: Vec<Put>,
+    /// Where a pinned box was before.
+    #[serde(default)]
+    pub homes: BTreeMap<i64, Slot>,
 }
 
 /// Why something cannot be put on the map.
@@ -231,7 +238,9 @@ impl Area {
     fn grow(&mut self) {
         // Rows without links come and go with the devices in them.
         self.rows.retain(|r| *r < LONE);
-        self.rows.extend(self.places.iter().map(|p| p.slot.row));
+        // One that was lifted out has none.
+        let rows = self.places.iter().map(|p| p.slot.row);
+        self.rows.extend(rows.filter(|r| *r >= 0));
         self.rows.extend(self.notes.iter().map(|n| n.slot.row));
         self.rows
             .extend(self.zones.iter().flat_map(|z| z.slot.row..z.slot.row + z.rows));
@@ -401,6 +410,9 @@ impl Places {
             area.units = area.units.max(units);
             area.fill(without(want, &held));
             out.areas.push(area);
+        }
+        if let Some(old) = old {
+            out.by_hand.clone_from(&old.by_hand);
         }
         out.finish(network, &survey, true);
         out
@@ -729,6 +741,9 @@ impl Places {
             place.devices = vec![device];
             place.units = 2;
         } else {
+            if !place.pinned {
+                self.homes.insert(device, place.slot);
+            }
             area.places.remove(p);
         }
         place.pinned = true;
@@ -742,11 +757,46 @@ impl Places {
         Ok(slot)
     }
 
-    /// Lets go of a device. It stays where it is until someone tidies up.
-    pub fn unpin(&mut self, device: i64) -> Result<(), Refused> {
-        let (a, p) = self.area_of(device).ok_or(Refused::Unknown)?;
-        self.areas[a].places[p].pinned = false;
-        Ok(())
+    /// Takes a device out of its slot, for as long as it takes to put others
+    /// there: two that change places would be in each other's way.
+    pub(crate) fn lift(&mut self, device: i64) {
+        let Some((a, p)) = self.area_of(device) else {
+            return;
+        };
+        let place = &mut self.areas[a].places[p];
+        if place.devices.len() > 1 {
+            return;
+        }
+        if !place.pinned {
+            self.homes.insert(device, place.slot);
+            place.pinned = true;
+        }
+        // No row has such a number, and no two devices share one.
+        place.slot.row = -1 - i32::try_from(p).unwrap_or(0);
+    }
+
+    /// Lets go of a device. It goes back to where it was, or next to that.
+    /// When that is not known any more, it is placed like a new one.
+    pub fn release(&mut self, device: i64) {
+        let Some((a, p)) = self.area_of(device) else {
+            return;
+        };
+        let area = &mut self.areas[a];
+        let mut place = area.places.remove(p);
+        if let Some(home) = self.homes.remove(&device) {
+            place.pinned = false;
+            place.slot = if home.row >= LONE && area.free(home, place.units, true) {
+                home
+            } else if home.row >= LONE {
+                area.lone()
+            } else {
+                area.near(home, place.units)
+            };
+            area.places.push(place);
+            area.places
+                .sort_by_key(|p| (p.gone.is_some(), p.devices.first().copied()));
+        }
+        area.grow();
     }
 
     /// Puts a note there, or in the nearest free slot. One that is there

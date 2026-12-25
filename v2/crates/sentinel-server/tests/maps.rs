@@ -503,3 +503,183 @@ async fn a_scoped_user_sees_only_their_own_map() -> Result<()> {
     assert_eq!(r.status, StatusCode::FORBIDDEN);
     Ok(())
 }
+
+fn boxed(v: &Value, id: i64) -> Option<Value> {
+    let boxes = v["drawing"]["nodes"].as_array().unwrap();
+    Some(
+        boxes
+            .iter()
+            .find(|b| b["devices"].as_array().unwrap().contains(&json!(id)))?["rect"]
+            .clone(),
+    )
+}
+
+#[tokio::test]
+async fn a_map_is_changed_by_hand() -> Result<()> {
+    let Some(db) = TestDb::migrated().await? else {
+        return Ok(());
+    };
+    let mut c = Client::new(&db, "noc", 1).await?;
+    let m = campus(&mut c).await?;
+    let h = m.hosts.clone();
+    let pool = db.store.pool().clone();
+    let path = format!("/api/v2/maps/{}", m.all);
+    let first = c.ok("GET", &path, None).await?;
+    assert_eq!((&first["revision"], &first["changes"]), (&json!(0), &json!([])));
+    let main = json!({ "site": m.main });
+    let hidden: i64 = sqlx::query_scalar("SELECT id FROM links WHERE a_host_id = $1 AND b_host_id = $2")
+        .bind(h[CORE])
+        .bind(h[3])
+        .fetch_one(&pool)
+        .await?;
+    let service: i64 = sqlx::query_scalar(
+        "INSERT INTO services (host_id, name, kind) VALUES ($1, 'Replication lag', 'push') RETURNING id",
+    )
+    .bind(h[ANNEX])
+    .fetch_one(&pool)
+    .await?;
+    let add = json!([
+        {"kind": "move", "host_id": h[SW1], "row": 3, "column": 9},
+        {"kind": "name", "host_id": h[CORE], "name": "  Main   switch "},
+        {"kind": "name", "site_id": m.annex, "name": "DR site"},
+        {"kind": "note", "ground": main, "row": 0, "column": 6, "text": "Fiber moves on Jan 12"},
+        {"kind": "zone", "ground": {"site": m.annex}, "row": 2, "column": 0, "rows": 1, "units": 3, "name": "Lab"},
+        {"kind": "link", "from": h[3], "to": h[5], "label": "Replication", "service_id": service},
+        {"kind": "link", "from": h[5], "to": h[SW1], "label": "Dark fiber", "cable": true},
+        {"kind": "hide", "link_id": hidden},
+    ]);
+    let body = json!({ "revision": 0, "add": add });
+
+    // Trying it out keeps nothing.
+    let tried = c
+        .ok("POST", &format!("{path}/changes/preview"), Some(body.clone()))
+        .await?;
+    assert_ne!(boxed(&tried, h[SW1]), boxed(&first, h[SW1]));
+    assert_eq!(tried["changes"].as_array().unwrap().len(), 8);
+    assert_eq!(c.ok("GET", &path, None).await?["drawing"], first["drawing"]);
+
+    let saved = c
+        .ok("POST", &format!("{path}/changes"), Some(body.clone()))
+        .await?;
+    assert_eq!(boxed(&saved, h[SW1]), boxed(&tried, h[SW1]));
+    assert_eq!(
+        (&saved["revision"], &saved["changed"]["by"]),
+        (&json!(1), &json!("noc"))
+    );
+    assert_eq!(device(&saved, h[CORE])["label"], "Main switch");
+    assert_eq!(device(&saved, h[CORE])["name"], "core-sw-01");
+    assert!(
+        saved["sites"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|s| s["label"] == "DR site" && s["name"] == "Annex")
+    );
+    assert_eq!(saved["drawing"]["notes"].as_array().unwrap().len(), 1);
+    assert_eq!(saved["drawing"]["zones"].as_array().unwrap().len(), 1);
+    let links = |v: &Value| v["links"].as_array().unwrap().clone();
+    assert!(links(&saved).iter().all(|l| l["id"] != hidden));
+    let line = |v: &Value, label: &str| links(v).into_iter().find(|l| l["label"] == label);
+    let replication = line(&saved, "Replication").unwrap();
+    assert_eq!(
+        (&replication["line"], &replication["service"]["state"]),
+        (&json!(true), &json!("pending"))
+    );
+    let fiber = line(&saved, "Dark fiber").unwrap();
+    assert_eq!(
+        (&fiber["line"], &fiber["basis"]),
+        (&json!(false), &json!("person"))
+    );
+
+    // Whoever began before that gets a warning, and changes nothing.
+    let r = c.send("POST", &format!("{path}/changes"), Some(body)).await?;
+    assert_eq!(r.status, StatusCode::CONFLICT);
+    assert!(r.body.to_string().contains("noc changed this map"), "{}", r.body);
+
+    // The same with other things shown, and on another map only the cable.
+    let bare = c.ok("GET", &format!("{path}?fold=3&servers=true"), None).await?;
+    assert_eq!(device(&bare, h[CORE])["label"], "Main switch");
+    assert_eq!(bare["drawing"]["notes"].as_array().unwrap().len(), 1);
+    let annex = c.ok("GET", &format!("/api/v2/maps/{}", m.annex), None).await?;
+    assert_eq!(
+        (&annex["changes"], annex["links"].as_array().unwrap().len()),
+        (&json!([]), 3)
+    );
+
+    // Tidying up leaves it alone, and all of it can be taken back.
+    let tidy = c.ok("POST", &format!("{path}/tidy"), Some(json!({}))).await?;
+    assert_eq!(tidy["drawing"]["notes"].as_array().unwrap().len(), 1);
+    c.ok("DELETE", &format!("{path}/tidy"), None).await?;
+    let ids: Vec<&Value> = saved["changes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| &c["id"])
+        .collect();
+    let back = c
+        .ok(
+            "POST",
+            &format!("{path}/changes"),
+            Some(json!({ "revision": 1, "remove": ids })),
+        )
+        .await?;
+    assert_eq!(back["changes"], json!([]));
+    assert_eq!(links(&back).len(), links(&first).len());
+    let left: i64 = sqlx::query_scalar("SELECT count(*) FROM links WHERE by_person")
+        .fetch_one(&pool)
+        .await?;
+    assert_eq!(left, 0);
+    let said: Vec<String> =
+        sqlx::query_scalar("SELECT action FROM audit_log WHERE action LIKE 'map.%' ORDER BY id")
+            .fetch_all(&pool)
+            .await?;
+    assert_eq!(said, ["map.edit", "map.tidy", "map.undo_tidy", "map.edit"]);
+    Ok(())
+}
+
+#[tokio::test]
+async fn only_what_makes_sense_can_be_changed() -> Result<()> {
+    let Some(db) = TestDb::migrated().await? else {
+        return Ok(());
+    };
+    let mut c = Client::new(&db, "noc", 1).await?;
+    let m = campus(&mut c).await?;
+    let h = m.hosts.clone();
+    let far = h[8];
+    let path = format!("/api/v2/maps/{}/changes/preview", m.all);
+    let used: i64 = sqlx::query_scalar("SELECT id FROM interfaces WHERE host_id = $1 LIMIT 1")
+        .bind(h[FW])
+        .fetch_one(db.store.pool())
+        .await?;
+    for bad in [
+        json!({"kind": "move", "host_id": far, "row": 0, "column": 0}),
+        json!({"kind": "name", "host_id": h[0], "name": " "}),
+        json!({"kind": "name", "name": "Nothing"}),
+        json!({"kind": "hide"}),
+        json!({"kind": "hide", "link_id": 999_999}),
+        json!({"kind": "note", "ground": "shared", "row": 0, "column": 0, "text": "x".repeat(121)}),
+        json!({"kind": "link", "from": h[0], "to": h[0]}),
+        json!({"kind": "link", "from": h[0], "to": far}),
+        json!({"kind": "link", "from": h[0], "to": h[5], "cable": true, "from_port": used}),
+        json!({"kind": "link", "from": h[5], "to": h[0], "cable": true, "from_port": used}),
+        json!({"kind": "link", "from": h[0], "to": h[5], "service_id": 999_999}),
+    ] {
+        let r = c.send("POST", &path, Some(json!({ "add": [bad] }))).await?;
+        assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{bad}: {}", r.body);
+    }
+    let zone = |column: i32| {
+        json!({"kind": "zone", "ground": {"site": m.main}, "row": 0, "column": column, "rows": 2, "units": 4,
+               "name": "Room"})
+    };
+    let r = c
+        .send("POST", &path, Some(json!({ "add": [zone(0), zone(2)] })))
+        .await?;
+    assert_eq!(r.status, StatusCode::CONFLICT);
+    assert!(r.body.to_string().contains("overlap"));
+
+    // Someone who may only look cannot.
+    let mut viewer = Client::new(&db, "viewer", 3).await?;
+    let r = viewer.send("POST", &path, Some(json!({}))).await?;
+    assert_eq!(r.status, StatusCode::FORBIDDEN);
+    Ok(())
+}

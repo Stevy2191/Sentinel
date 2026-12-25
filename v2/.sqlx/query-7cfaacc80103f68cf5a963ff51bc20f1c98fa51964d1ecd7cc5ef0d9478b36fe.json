@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE links SET by_person = false, sources = array_remove(sources, 'person'),\n                basis = CASE WHEN basis = 'person' THEN 'one_end' ELSE basis END\n         WHERE id = ANY($1) AND by_person AND sources <> ARRAY['person']",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8Array"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "7cfaacc80103f68cf5a963ff51bc20f1c98fa51964d1ecd7cc5ef0d9478b36fe"
+}

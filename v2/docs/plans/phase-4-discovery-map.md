@@ -255,9 +255,9 @@ after phase 3.
 
 | ID | Task | Design | Needs | Status |
 | --- | --- | --- | --- | --- |
-| D1 | Network map: campus and site view, zoom, Fit, find on map, colors by use, errors or latency, backup paths dashed, details of what you click, map settings. Detail drops away as you zoom out, before it gets too small to read | Network map | C5 | in progress (PR #285) |
+| D1 | Network map: campus and site view, zoom, Fit, find on map, colors by use, errors or latency, backup paths dashed, details of what you click, map settings. Detail drops away as you zoom out, before it gets too small to read | Network map | C5 | done (PR #285) |
 | D2 | Organization view with the "Links between sites" table | Whole organization | C4, D1 | todo |
-| D3 | Edit layout: move, pin, draw a link (its color can follow a service), note, zone, hide, rename, undo, and the list of changes by hand with who and when. Changes are saved together; two people editing get a warning, not a mix | Production and DR | C3, D1 | todo |
+| D3 | Edit layout: move, pin, draw a link (its color can follow a service), note, zone, hide, rename, undo, and the list of changes by hand with who and when. Changes are saved together; two people editing get a warning, not a mix | Production and DR | C3, D1 | in progress (PR #295) |
 | D4 | The map on the site page, "Show on map" on hosts and problems, and the map in TV mode | Site detail | D1 | todo |
 | D5 | Sites list with a geographic map, and the Maps page listing the automatic maps (choice 6) | Sites, Maps | none | todo |
 

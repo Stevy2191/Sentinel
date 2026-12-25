@@ -19,7 +19,7 @@ const LOOSE: (i32, i32) = (16, TRACK);
 const TIGHT: (i32, i32) = (12, 8);
 const TIGHTEST: (i32, i32) = (8, 7);
 /// Room for words on a line, and for one row of them.
-const WORDS: (i32, i32) = (88, 18);
+pub const WORDS: (i32, i32) = (88, 18);
 const WORDS_ROW: i32 = 22;
 /// The words between the two of a pair, and on a line from one frame to the
 /// next.

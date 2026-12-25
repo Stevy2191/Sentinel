@@ -116,6 +116,17 @@ pub async fn ports(conn: &mut PgConnection, ids: &[i64]) -> Result<Vec<Port>, St
     .await?)
 }
 
+/// Whether the host has this port.
+pub async fn has_port(conn: &mut PgConnection, host: i64, port: i64) -> Result<bool, StoreError> {
+    Ok(sqlx::query_scalar!(
+        r#"SELECT EXISTS (SELECT 1 FROM interfaces WHERE id = $2 AND host_id = $1 AND gone_at IS NULL) AS "there!""#,
+        host,
+        port
+    )
+    .fetch_one(&mut *conn)
+    .await?)
+}
+
 /// How many stations each host has on ports that lead to no other device of
 /// the network.
 pub async fn stations(conn: &mut PgConnection, hosts: &[i64]) -> Result<Vec<(i64, i64)>, StoreError> {

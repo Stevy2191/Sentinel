@@ -3,7 +3,7 @@ import { around, boxLook, cut, cutName, find, inOrder, lineLook, openWhich, shor
 import { fitted, zoomed } from './use-zoom'
 
 const NOW = 1_800_000_000
-const device = (id: number, more: Partial<MapDevice> = {}): MapDevice => ({ id, name: `sw-${id}`, kind: 'switch', site_id: 1, address: `10.20.0.${id}`, state: 'up', since: NOW - 840, health: 'ok', stations: 0, access_points: 0, servers: 0, ...more })
+const device = (id: number, more: Partial<MapDevice> = {}): MapDevice => ({ id, name: `sw-${id}`, label: null, kind: 'switch', site_id: 1, address: `10.20.0.${id}`, state: 'up', since: NOW - 840, health: 'ok', stations: 0, access_points: 0, servers: 0, ...more })
 const link = (id: number, a: number | null, b: number | null, more: Partial<MapLink> = {}): MapLink => ({
   id,
   a: { host_id: a, port_id: null, port: null, description: null },
@@ -19,6 +19,10 @@ const link = (id: number, a: number | null, b: number | null, more: Partial<MapL
   errors: 0,
   read_at: NOW - 60,
   last_seen: NOW,
+  change_id: null,
+  label: null,
+  line: false,
+  service: null,
   ...more,
 })
 const node = (devices: number[], tier: Node['tier'] = 'access'): Node => ({ devices, tier, rect: { x: 0, y: 0, w: 100, h: 46 } })
@@ -45,6 +49,13 @@ describe('lines', () => {
   it('of a trunk come together, the worst last', () => {
     const looks = [['ok'], ['crit'], ['ok'], ['muted'], ['warn']].map(([tone]) => ({ tone: tone as 'ok', dash: null, words: [] }))
     expect(inOrder([line([1]), line([2], 7), line([3], 7), line([4]), line([5])], looks)).toEqual([[3], [0], [4], [2, 1]])
+  })
+  it('that were drawn are blue, or as their service', () => {
+    const drawn = (more: Partial<MapLink> = {}) => link(1, 1, 2, { line: true, label: 'Replication', speed_bps: null, used: null, read_at: null, ...more })
+    expect(lineLook([drawn()], 'use', NOW)).toEqual({ tone: 'drawn', dash: 'drawn', words: ['Replication'] })
+    expect(lineLook([drawn({ state: 'down' })], 'errors', NOW)).toEqual({ tone: 'crit', dash: 'broken', words: ['Replication · down', 'down'] })
+    // A cable with a name is still a cable.
+    expect(lineLook([link(1, 1, 2, { label: 'Ring' })], 'use', NOW).words).toEqual(['Ring · 22% · 10G', '22% · 10G', '22%'])
   })
   it('have short speeds', () => expect([1e10, 2.5e9, 1e8].map(shortSpeed)).toEqual(['10G', '2.5G', '100M']))
 })

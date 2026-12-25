@@ -4,6 +4,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::network::Tier;
+use crate::plan::Ground;
 
 /// A point.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -139,6 +140,31 @@ pub struct Zoned {
     pub title: Rect,
 }
 
+/// The slots of a frame, or of what all sites share: where something can be
+/// put by hand.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct Grid {
+    /// Which one.
+    pub ground: Ground,
+    /// The left edge of the first half column.
+    pub x: i32,
+    /// How many half columns there are.
+    pub units: i32,
+    /// Its rows, from the top down.
+    pub rows: Vec<GridRow>,
+}
+
+/// A row of a [`Grid`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct GridRow {
+    /// Its number.
+    pub row: i32,
+    /// The top edge of its boxes.
+    pub y: i32,
+}
+
 /// The finished map.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
@@ -161,6 +187,13 @@ pub struct Drawing {
     /// Parts with a name.
     #[serde(default)]
     pub zones: Vec<Zoned>,
+    /// Where things can be put.
+    #[serde(default)]
+    pub grids: Vec<Grid>,
+    /// How wide a half column is, and how much of the last one stays free
+    /// beside a box.
+    #[serde(default)]
+    pub half: (i32, i32),
     /// Boxes in a grid without any line: what is shown when no map could be
     /// made that keeps every promise.
     pub plain: bool,

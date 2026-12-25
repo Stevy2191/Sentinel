@@ -9,11 +9,13 @@ use axum::extract::rejection::QueryRejection;
 use axum::extract::{Path, Query, State};
 use axum::routing::{get, post};
 use axum::{Json, Router};
+use sentinel_map::keep::Refused;
 use sentinel_map::network::Kind;
-use sentinel_map::{Drawing, Network};
+use sentinel_map::{Drawing, Ground, Network, Put};
 use sentinel_store::audit::{self, AuditEvent, Outcome};
 use sentinel_store::folders;
 use sentinel_store::links_between::{End, Link as Cable};
+use sentinel_store::map_changes::{self, Change, Followed};
 use sentinel_store::maps::{self as store, Port};
 use sentinel_store::overview::{self, Reach};
 use serde::{Deserialize, Serialize};
@@ -25,7 +27,8 @@ use super::auth::{Caller, field_error};
 use super::status::folders as scoped;
 use super::{ApiError, ApiJson, AppState};
 use crate::access::Permission;
-use crate::maps::{Do, FOLDS, INTERNET, Map, MapError, View, World, draw};
+use crate::maps::hand::{self, Drawn, Spot};
+use crate::maps::{Do, FOLDS, INTERNET, Map, MapError, View, World, draw, preview as try_out};
 
 /// The routes.
 pub fn routes() -> Router<AppState> {
@@ -33,6 +36,8 @@ pub fn routes() -> Router<AppState> {
         .route("/", get(list))
         .route("/{folder}", get(read))
         .route("/{folder}/tidy", post(tidy).delete(undo))
+        .route("/{folder}/changes", post(save))
+        .route("/{folder}/changes/preview", post(preview))
 }
 
 /// A folder that has a map.
@@ -114,10 +119,160 @@ pub struct MapView {
     pub links: Vec<MapLink>,
     /// Someone tidied up, and the places from before are kept.
     pub tidied: Option<Tidied>,
+    /// What people changed by hand, in this order.
+    pub changes: Vec<MapChange>,
+    /// Goes up when somebody saves changes by hand.
+    pub revision: i64,
+    /// Who did last, and when.
+    pub changed: Option<Tidied>,
     /// The caller may change the map.
     pub can_edit: bool,
     /// The time on the server (Unix seconds).
     pub now: i64,
+}
+
+/// Something that was changed by hand.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct MapChange {
+    /// Its id. That of a note or zone is the one in the drawing.
+    pub id: i64,
+    /// `move`, `name`, `hide`, `note`, `zone` or `link`.
+    pub kind: String,
+    /// What was moved, named or hidden, or one end of a link.
+    pub host_id: Option<i64>,
+    /// Its name; `null` when it is not in this folder.
+    pub host: Option<String>,
+    /// The other end of a link that was drawn or hidden.
+    pub other_id: Option<i64>,
+    /// Its name; `null` when it is not in this folder.
+    pub other: Option<String>,
+    /// The site that has another name here.
+    pub site_id: Option<i64>,
+    /// Its real name.
+    pub site: Option<String>,
+    /// A link that is hidden, or the cable that was drawn.
+    pub link_id: Option<i64>,
+    /// It is a cable, and other maps show it too.
+    pub cable: bool,
+    /// The name, the note, or what a link is.
+    pub words: String,
+    /// Where somebody put it.
+    pub spot: Option<MapSpot>,
+    /// The service that gives a link its color.
+    pub service_id: Option<i64>,
+    /// Who did it.
+    pub by: String,
+    /// When (Unix seconds).
+    pub at: i64,
+}
+
+/// Where something is, as a slot of a grid of the drawing.
+#[derive(Debug, Clone, Copy, Serialize, ToSchema)]
+pub struct MapSpot {
+    /// Which grid; `null` for a device, which stays in its own.
+    pub ground: Option<Ground>,
+    /// The row.
+    pub row: i32,
+    /// The half column.
+    pub column: i32,
+    /// How many rows a zone has.
+    pub rows: i32,
+    /// How many half columns a note or zone has.
+    pub units: i32,
+}
+
+/// Something to change.
+#[derive(Debug, Clone, Deserialize, ToSchema)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum ChangeRequest {
+    /// Puts a device somewhere in its frame, where it stays.
+    Move {
+        /// The device.
+        host_id: i64,
+        /// The row.
+        row: i32,
+        /// The half column.
+        column: i32,
+    },
+    /// Another name on this map, for a device or a site.
+    Name {
+        /// The device.
+        host_id: Option<i64>,
+        /// Or the site.
+        site_id: Option<i64>,
+        /// The name.
+        name: String,
+    },
+    /// Leaves a device or a link out.
+    Hide {
+        /// The device.
+        host_id: Option<i64>,
+        /// Or the link.
+        link_id: Option<i64>,
+    },
+    /// Writes something on the map.
+    Note {
+        /// Which grid.
+        ground: Ground,
+        /// The row.
+        row: i32,
+        /// The half column.
+        column: i32,
+        /// What it says.
+        text: String,
+    },
+    /// Names a part of a frame.
+    Zone {
+        /// Which grid.
+        ground: Ground,
+        /// The first row.
+        row: i32,
+        /// The first half column.
+        column: i32,
+        /// How many rows.
+        rows: i32,
+        /// How many half columns.
+        units: i32,
+        /// Its name.
+        name: String,
+    },
+    /// Draws a link.
+    Link {
+        /// One end.
+        from: i64,
+        /// The other.
+        to: i64,
+        /// What it is.
+        #[serde(default)]
+        label: String,
+        /// It is a cable: other maps show it too.
+        #[serde(default)]
+        cable: bool,
+        /// The port of a cable.
+        from_port: Option<i64>,
+        /// The port at the other end.
+        to_port: Option<i64>,
+        /// The service that gives it its color.
+        service_id: Option<i64>,
+    },
+}
+
+/// Changes to a map.
+#[derive(Debug, Clone, Default, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ChangesRequest {
+    /// What the caller is looking at.
+    #[serde(default)]
+    pub view: ViewRequest,
+    /// The `revision` of the map that they began with.
+    #[serde(default)]
+    pub revision: i64,
+    /// Ids of changes to take back.
+    #[serde(default)]
+    pub remove: Vec<i64>,
+    /// New ones. One takes the place of an earlier one about the same.
+    #[serde(default)]
+    pub add: Vec<ChangeRequest>,
 }
 
 /// Who tidied up a map, and when.
@@ -136,6 +291,8 @@ pub struct MapSite {
     pub id: i64,
     /// Its name.
     pub name: String,
+    /// Another name that it has on this map.
+    pub label: Option<String>,
 }
 
 /// A device on a map.
@@ -145,6 +302,8 @@ pub struct MapDevice {
     pub id: i64,
     /// Its name.
     pub name: String,
+    /// Another name that it has on this map.
+    pub label: Option<String>,
     /// `firewall`, `router`, `switch`, `access_point` or `server`.
     pub kind: String,
     /// Its site.
@@ -214,6 +373,27 @@ pub struct MapLink {
     /// When the link was seen last (Unix seconds); `null` for one that a
     /// person drew.
     pub last_seen: Option<i64>,
+    /// The change that drew it.
+    pub change_id: Option<i64>,
+    /// What it is, when somebody drew it.
+    pub label: Option<String>,
+    /// Somebody drew it, and it is no cable.
+    pub line: bool,
+    /// The service that gives it its color.
+    pub service: Option<MapService>,
+}
+
+/// A service that gives a link its color.
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct MapService {
+    /// Its id.
+    pub id: i64,
+    /// Its name.
+    pub name: String,
+    /// The host it is on.
+    pub host_id: i64,
+    /// `ok`, `warning`, `critical`, `unknown`, `pending`, or `off`.
+    pub state: String,
 }
 
 fn failed(e: MapError) -> ApiError {
@@ -309,6 +489,343 @@ async fn seen(conn: &mut PgConnection, caller: &Caller, id: i64) -> Result<folde
         .map_err(ApiError::internal)?
         .filter(|f| caller.access.scope.sees_folder(f.id))
         .ok_or_else(not_found)
+}
+
+/// Most changes in one go.
+const MOST: usize = 500;
+
+/// What someone asks for, checked. New cables come with their ports.
+async fn wanted(
+    conn: &mut PgConnection,
+    world: &World,
+    by: &str,
+    add: Vec<ChangeRequest>,
+) -> Result<(Vec<Change>, Vec<Drawn>), ApiError> {
+    if add.len() > MOST {
+        return Err(field_error("add", &format!("At most {MOST} changes at a time.")));
+    }
+    let now = crate::triggers::now();
+    let inside = |id: i64| match world.hosts.get(&id) {
+        Some(h) if h.inside => Ok(id),
+        _ => Err(field_error("add", "A device is not on this map any more.")),
+    };
+    let words = |s: &str, most: usize| {
+        let s = s.split_whitespace().collect::<Vec<_>>().join(" ");
+        if s.is_empty() || s.chars().count() > most {
+            return Err(field_error("add", &format!("Write 1 to {most} characters.")));
+        }
+        Ok(s)
+    };
+    let mut out = Vec::new();
+    let mut cables = Vec::new();
+    for (index, c) in add.into_iter().enumerate() {
+        let new = |kind| hand::unsaved(kind, by, now);
+        let put = |ground, row: i32, column: i32, rows: i32, units: i32| {
+            hand::at(Spot {
+                ground,
+                row: row.clamp(0, 500),
+                column: column.clamp(0, 500),
+                rows: rows.clamp(0, 50),
+                units: units.clamp(0, 500),
+            })
+        };
+        out.push(match c {
+            ChangeRequest::Move { host_id, row, column } => Change {
+                host_id: Some(inside(host_id)?),
+                spot: put(None, row, column, 0, 0),
+                ..new("move")
+            },
+            ChangeRequest::Name {
+                host_id,
+                site_id,
+                name,
+            } => {
+                let site = |s: &i64| world.hosts.values().any(|h| h.inside && h.site_id == Some(*s));
+                let (host_id, site_id) = match (host_id, site_id) {
+                    (Some(h), None) => (Some(inside(h)?), None),
+                    (None, Some(s)) if site(&s) => (None, Some(s)),
+                    _ => return Err(field_error("add", "Name one device or one site of this map.")),
+                };
+                Change {
+                    host_id,
+                    site_id,
+                    words: words(&name, hand::NAME)?,
+                    ..new("name")
+                }
+            }
+            ChangeRequest::Hide {
+                host_id: Some(h),
+                link_id: None,
+            } => Change {
+                host_id: Some(inside(h)?),
+                ..new("hide")
+            },
+            ChangeRequest::Hide {
+                host_id: None,
+                link_id: Some(l),
+            } => {
+                let link = world.links.iter().find(|x| x.id == l && l < hand::LINE);
+                let link = link.ok_or_else(|| field_error("add", "A link is not on this map any more."))?;
+                let ends = [link.a.host_id, link.b.host_id];
+                if ends.iter().all(|h| inside(*h).is_err()) {
+                    return Err(field_error("add", "A link is not on this map any more."));
+                }
+                Change {
+                    host_id: Some(ends[0]),
+                    other_id: Some(ends[1]),
+                    link_id: Some(l),
+                    ..new("hide")
+                }
+            }
+            ChangeRequest::Hide { .. } => {
+                return Err(field_error("add", "Hide one device or one link."));
+            }
+            ChangeRequest::Note {
+                ground,
+                row,
+                column,
+                text,
+            } => {
+                let text = words(&text, hand::NOTE)?;
+                Change {
+                    spot: put(Some(ground), row, column, 0, hand::note_units(&text)),
+                    words: text,
+                    ..new("note")
+                }
+            }
+            ChangeRequest::Zone {
+                ground,
+                row,
+                column,
+                rows,
+                units,
+                name,
+            } => Change {
+                spot: put(Some(ground), row, column, rows.max(1), units.max(2)),
+                words: words(&name, hand::NAME)?,
+                ..new("zone")
+            },
+            ChangeRequest::Link {
+                from,
+                to,
+                label,
+                cable,
+                from_port,
+                to_port,
+                service_id,
+            } => {
+                if from == to {
+                    return Err(field_error("add", "A link needs two devices."));
+                }
+                let (from, to) = (inside(from)?, inside(to)?);
+                if let Some(s) = service_id {
+                    let found = map_changes::followed(conn, &[s])
+                        .await
+                        .map_err(ApiError::internal)?;
+                    if found.first().is_none_or(|f| inside(f.host_id).is_err()) {
+                        return Err(field_error("add", "The service is not on this map any more."));
+                    }
+                }
+                if cable {
+                    let ends = [(from, from_port), (to, to_port)];
+                    free_ports(conn, world, ends, &cables).await?;
+                    cables.push(Drawn {
+                        index,
+                        from: ends[0],
+                        to: ends[1],
+                    });
+                }
+                Change {
+                    host_id: Some(from),
+                    other_id: Some(to),
+                    words: if label.trim().is_empty() {
+                        String::new()
+                    } else {
+                        words(&label, hand::NAME)?
+                    },
+                    service_id,
+                    cable,
+                    ..new("link")
+                }
+            }
+        });
+    }
+    Ok((out, cables))
+}
+
+/// The ports are of these hosts, and in no other cable.
+async fn free_ports(
+    conn: &mut PgConnection,
+    world: &World,
+    ends: [(i64, Option<i64>); 2],
+    new: &[Drawn],
+) -> Result<(), ApiError> {
+    for (host, port) in ends {
+        let Some(port) = port else { continue };
+        if !store::has_port(conn, host, port)
+            .await
+            .map_err(ApiError::internal)?
+        {
+            return Err(field_error("add", "The port is not on that device any more."));
+        }
+        let kept = world.links.iter().flat_map(|l| [l.a.port_id, l.b.port_id]);
+        let drawn = new.iter().flat_map(|d| [d.from.1, d.to.1]);
+        if kept.chain(drawn).any(|p| p == Some(port)) {
+            return Err(field_error("add", "The port already has a cable."));
+        }
+    }
+    Ok(())
+}
+
+fn refused(put: Put, why: Refused) -> ApiError {
+    ApiError::Conflict(
+        match (why, put) {
+            (Refused::InTheWay, _) => "There is another zone. Zones can't overlap.",
+            (Refused::Unknown, Put::Zone { .. }) => "The place of a zone is not on this map any more.",
+            (Refused::Unknown, _) => "The place of a note is not on this map any more.",
+        }
+        .to_owned(),
+    )
+}
+
+/// Somebody else saved since the caller began.
+fn too_late(world: &World) -> ApiError {
+    let by = world.revision.last.as_ref().map_or("Someone", |l| l.0.as_str());
+    ApiError::Conflict(format!("{by} changed this map meanwhile."))
+}
+
+/// What a change by hand leads to, tried out.
+struct Tried {
+    folder: folders::Folder,
+    world: World,
+    before: Vec<Change>,
+    cables: Vec<Drawn>,
+    net: Network,
+    map: Map,
+}
+
+async fn attempt(
+    state: &AppState,
+    caller: &Caller,
+    id: i64,
+    p: ChangesRequest,
+    now: i64,
+) -> Result<(View, Tried), ApiError> {
+    let view = p.view.view()?;
+    let mut conn = state.store.pool().acquire().await.map_err(ApiError::internal)?;
+    let folder = seen(&mut conn, caller, id).await?;
+    if !may_edit(caller) {
+        return Err(ApiError::Forbidden);
+    }
+    let mut world = World::read(&mut conn, id).await.map_err(ApiError::internal)?;
+    if world.revision.n != p.revision {
+        return Err(too_late(&world));
+    }
+    let before = world.hand.clone();
+    // A port of a cable that is taken back is free again.
+    world.apply(hand::merged(&before, &p.remove, Vec::new()));
+    let (add, cables) = wanted(&mut conn, &world, &caller.user.username, p.add).await?;
+    drop(conn);
+    world.apply(hand::merged(&before, &p.remove, add));
+    let net = world.network(view);
+    let (map, applied) = try_out(&state.store, id, view, net.clone(), world.puts(), now)
+        .await
+        .map_err(failed)?;
+    if let Some((put, why)) = applied.refused.first() {
+        return Err(refused(*put, *why));
+    }
+    if map.drawing.plain {
+        return Err(ApiError::Conflict(
+            "The map can't be drawn that way. Undo the last change.".to_owned(),
+        ));
+    }
+    Ok((
+        view,
+        Tried {
+            folder,
+            world,
+            before,
+            cables,
+            net,
+            map,
+        },
+    ))
+}
+
+/// How the map would look with these changes. Nothing is saved, and new ones
+/// get ids for now.
+#[utoipa::path(post, path = "/api/v2/maps/{folder}/changes/preview", tag = "maps",
+    request_body = ChangesRequest, params(("folder" = i64, Path, description = "Folder id")),
+    responses((status = 200, body = MapView), (status = 403, body = super::ErrorBody),
+              (status = 404, body = super::ErrorBody), (status = 409, body = super::ErrorBody),
+              (status = 422, body = super::ErrorBody)))]
+pub async fn preview(
+    State(state): State<AppState>,
+    caller: Caller,
+    Path(id): Path<i64>,
+    ApiJson(p): ApiJson<ChangesRequest>,
+) -> Result<Json<MapView>, ApiError> {
+    let now = crate::triggers::now();
+    let (view, t) = attempt(&state, &caller, id, p, now).await?;
+    let mut conn = state.store.pool().acquire().await.map_err(ApiError::internal)?;
+    answer(&mut conn, &caller, t.folder, view, (&t.world, &t.net, t.map), now).await
+}
+
+/// Changes a map by hand, for everyone: all of it, or, when somebody else
+/// saved since `revision`, nothing (409).
+#[utoipa::path(post, path = "/api/v2/maps/{folder}/changes", tag = "maps",
+    request_body = ChangesRequest, params(("folder" = i64, Path, description = "Folder id")),
+    responses((status = 200, body = MapView), (status = 403, body = super::ErrorBody),
+              (status = 404, body = super::ErrorBody), (status = 409, body = super::ErrorBody),
+              (status = 422, body = super::ErrorBody)))]
+pub async fn save(
+    State(state): State<AppState>,
+    caller: Caller,
+    Path(id): Path<i64>,
+    ApiJson(p): ApiJson<ChangesRequest>,
+) -> Result<Json<MapView>, ApiError> {
+    let now = crate::triggers::now();
+    let (view, t) = attempt(&state, &caller, id, p, now).await?;
+    let mut tx = state.store.pool().begin().await.map_err(ApiError::internal)?;
+    store::lock(&mut tx, id).await.map_err(ApiError::internal)?;
+    if map_changes::revision(&mut tx, id)
+        .await
+        .map_err(ApiError::internal)?
+        .n
+        != t.world.revision.n
+    {
+        return Err(ApiError::Conflict(
+            "Someone changed this map meanwhile.".to_owned(),
+        ));
+    }
+    let after = &t.world.hand;
+    let by = &caller.user.username;
+    hand::save(&mut tx, id, &t.before, after, &t.cables, by)
+        .await
+        .map_err(ApiError::internal)?;
+    let all = changes(&t.world);
+    let done: Vec<_> = all.iter().filter(|c| c.id >= hand::UNSAVED).collect();
+    let back: Vec<_> = t
+        .before
+        .iter()
+        .filter(|b| after.iter().all(|a| a.id != b.id))
+        .map(|b| json!({ "kind": b.kind, "host_id": b.host_id, "site_id": b.site_id, "words": b.words }))
+        .collect();
+    audit::audit(
+        &mut tx,
+        &caller.actor(),
+        &caller.origin(),
+        &AuditEvent {
+            action: "map.edit",
+            outcome: Outcome::Success,
+            target: Some(("folder", &id.to_string())),
+            detail: json!({ "folder": t.folder.name, "changed": done, "taken_back": back }),
+        },
+    )
+    .await
+    .map_err(ApiError::internal)?;
+    tx.commit().await.map_err(ApiError::internal)?;
+    show(&state, &caller, id, view, Do::Keep).await
 }
 
 /// The map of a folder, as it is now.
@@ -407,16 +924,29 @@ async fn show(
     let world = World::read(&mut conn, id).await.map_err(ApiError::internal)?;
     drop(conn);
     let net = world.network(view);
-    let map = draw(&state.store, id, view, net.clone(), what, now)
+    let map = draw(&state.store, id, view, net.clone(), world.puts(), what, now)
         .await
         .map_err(failed)?;
     let mut conn = state.store.pool().acquire().await.map_err(ApiError::internal)?;
-    store::looked(&mut conn, id, &view.variant())
+    answer(&mut conn, caller, folder, view, (&world, &net, map), now).await
+}
+
+/// Puts names, states and traffic to a drawing.
+async fn answer(
+    conn: &mut PgConnection,
+    caller: &Caller,
+    folder: folders::Folder,
+    view: View,
+    (world, net, map): (&World, &Network, Map),
+    now: i64,
+) -> Result<Json<MapView>, ApiError> {
+    let id = folder.id;
+    store::looked(conn, id, &view.variant())
         .await
         .map_err(ApiError::internal)?;
     let scope = scoped(&caller.access.scope);
     let health = overview::health(
-        &mut conn,
+        conn,
         Reach {
             scope: scope.as_deref(),
             folder_id: Some(id),
@@ -436,20 +966,21 @@ async fn show(
         })
         .collect();
     let ids: Vec<i64> = net.devices.iter().map(|d| d.id).filter(|d| *d > 0).collect();
-    let stations = store::stations(&mut conn, &ids)
-        .await
-        .map_err(ApiError::internal)?;
-    let links = links(&mut conn, &world, &net).await?;
+    let stations = store::stations(conn, &ids).await.map_err(ApiError::internal)?;
+    let links = links(conn, world, net).await?;
     Ok(Json(MapView {
         id,
         name: folder.name,
-        sites: sites(&world, &net),
-        devices: devices(&world, &net, &health, &stations.into_iter().collect()),
+        sites: sites(world, net),
+        devices: devices(world, net, &health, &stations.into_iter().collect()),
         links,
         can_edit: may_edit(caller),
         now,
         version: map.version,
         tidied: tidied(&map),
+        changes: changes(world),
+        revision: world.revision.n,
+        changed: world.revision.last.clone().map(|(by, at)| Tidied { at, by }),
         drawing: map.drawing,
     }))
 }
@@ -457,6 +988,51 @@ async fn show(
 fn tidied(map: &Map) -> Option<Tidied> {
     let (at, by) = map.tidied.clone()?;
     Some(Tidied { at, by })
+}
+
+/// The name that something has on this map, when it is another.
+fn named(world: &World, about: impl Fn(&Change) -> bool) -> Option<String> {
+    let mut names = world.hand.iter().filter(|c| c.kind == "name");
+    names.find(|c| about(c)).map(|c| c.words.clone())
+}
+
+fn changes(world: &World) -> Vec<MapChange> {
+    let host = |id: Option<i64>| {
+        let h = world.hosts.get(&id?).filter(|h| h.inside)?;
+        Some(h.name.clone())
+    };
+    let site = |id: Option<i64>| {
+        let mut own = world.hosts.values().filter(|h| h.inside && h.site_id == id);
+        own.next().and_then(|h| h.site.clone())
+    };
+    let seen = |c: &Change| c.host_id.filter(|_| host(c.host_id).is_some());
+    world
+        .hand
+        .iter()
+        .map(|c| MapChange {
+            id: c.id,
+            kind: c.kind.clone(),
+            host_id: seen(c),
+            host: host(c.host_id),
+            other_id: c.other_id.filter(|_| host(c.other_id).is_some()),
+            other: host(c.other_id),
+            site_id: c.site_id,
+            site: c.site_id.and_then(|s| site(Some(s))),
+            link_id: c.link_id,
+            cable: c.cable,
+            words: c.words.clone(),
+            spot: hand::spot(c).map(|s| MapSpot {
+                ground: s.ground,
+                row: s.row,
+                column: s.column,
+                rows: s.rows,
+                units: s.units,
+            }),
+            service_id: c.service_id,
+            by: c.by.clone(),
+            at: c.at,
+        })
+        .collect()
 }
 
 fn sites(world: &World, net: &Network) -> Vec<MapSite> {
@@ -471,6 +1047,7 @@ fn sites(world: &World, net: &Network) -> Vec<MapSite> {
             Some(MapSite {
                 id: s.id,
                 name: (*names.get(&s.id)?).to_owned(),
+                label: named(world, |c| c.site_id == Some(s.id)),
             })
         })
         .collect()
@@ -491,6 +1068,7 @@ fn devices(
             MapDevice {
                 id: d.id,
                 name: h.name.clone(),
+                label: named(world, |c| c.host_id == Some(d.id)),
                 kind: match d.kind {
                     Kind::Firewall => "firewall",
                     Kind::Router => "router",
@@ -534,6 +1112,16 @@ async fn links(conn: &mut PgConnection, world: &World, net: &Network) -> Result<
         .into_iter()
         .map(|p| (p.id, p))
         .collect();
+    let follow: Vec<i64> = world.hand.iter().filter_map(|c| c.service_id).collect();
+    let mut services: HashMap<i64, Followed> = HashMap::new();
+    if !follow.is_empty() {
+        let found = map_changes::followed(conn, &follow)
+            .await
+            .map_err(ApiError::internal)?;
+        // Its host may have moved to another folder meanwhile.
+        let inside = |f: &Followed| world.hosts.get(&f.host_id).is_some_and(|h| h.inside);
+        services.extend(found.into_iter().filter(inside).map(|f| (f.id, f)));
+    }
     let nowhere = End {
         host_id: 0,
         port_id: None,
@@ -553,7 +1141,22 @@ async fn links(conn: &mut PgConnection, world: &World, net: &Network) -> Result<
                 return Some(link(l.id, (nowhere, end), None, world, &ports));
             }
             let c = cables.get(&l.id)?;
-            Some(link(l.id, (hide(c.a), hide(c.b)), Some(c), world, &ports))
+            let mut out = link(l.id, (hide(c.a), hide(c.b)), Some(c), world, &ports);
+            if let Some(change) = world.drew(l.id) {
+                out.change_id = Some(change.id);
+                out.label = Some(change.words.clone()).filter(|w| !w.is_empty());
+                out.line = !change.cable;
+                out.service = change
+                    .service_id
+                    .and_then(|s| services.get(&s))
+                    .map(|f| MapService {
+                        id: f.id,
+                        name: f.name.clone(),
+                        host_id: f.host_id,
+                        state: f.state.clone(),
+                    });
+            }
+            Some(out)
         })
         .collect())
 }
@@ -625,5 +1228,9 @@ fn link(
         errors,
         read_at: read(pa).max(read(pb)),
         last_seen: cable.and_then(|c| c.last_seen),
+        change_id: None,
+        label: None,
+        line: false,
+        service: None,
     }
 }

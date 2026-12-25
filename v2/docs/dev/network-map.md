@@ -66,6 +66,11 @@ give the same drawing, to the pixel.
 - **Pins, notes and zones** are slots as well. `pin`, `note` and `zone` take
   the nearest free slot when the wanted one is taken. New devices never end up
   in a zone by themselves.
+- **By hand:** `layout_by_hand` takes a list of `Put`s (a pin, a note or a zone)
+  in the order in which people made them, and `Places` remembers which it has
+  (`by_hand`). What is not in the list any more is taken back: a box returns to
+  the slot it had (`homes`), or next to that. So the list is the truth, and
+  every variant of a map can be brought up to date with it at any time.
 - **`tidy()`** forgets all but pins, notes, zones and the boxes in them. Undo
   is to store the old `Places` again.
 
@@ -85,7 +90,9 @@ give the same drawing, to the pixel.
   so do all lines to access switches. Standby lines never share one with the
   others.
 - **Words:** a line gets room for them right above the box it leads to, except
-  to access switches. The room is the same whatever the words are.
+  to access switches. The room is the same whatever the words are. A link with
+  a name of its own (`named`) gets room anywhere on its line where nothing else
+  is.
 
 ## The checker
 
@@ -117,6 +124,8 @@ Never put the map of a real network into the repo, not even without names.
 | `GET /api/v2/maps/{folder}` | The drawing, and the devices, links and sites on it. `access`, `access_points`, `servers` and `fold` say what to show; each combination has places of its own |
 | `POST /api/v2/maps/{folder}/tidy` | A new layout for all but what is pinned. Needs `inventory.edit` everywhere, as a map is the same for all |
 | `DELETE /api/v2/maps/{folder}/tidy` | Back to the places from before |
+| `POST /api/v2/maps/{folder}/changes` | Saves changes by hand: `add`, `remove` (ids) and the `revision` that they began with. Answers with the map. 409 when someone saved since. Same permission as tidying up |
+| `POST /api/v2/maps/{folder}/changes/preview` | The same map with these changes, without saving anything |
 
 - **On the map:** hosts whose Role is core, distribution, access, router or
   firewall, and those added as a network device without a role. Access points
@@ -137,6 +146,26 @@ Never put the map of a real network into the repo, not even without names.
   stay as they were, and it is tried again after ten minutes.
 - **Kept up to date:** maps that someone opened in the last 90 days are
   brought up to date every minute, so changes come one at a time.
+
+### Changes by hand
+
+`sentinel_store::map_changes` (tables `map_changes` and `map_revisions`,
+migration 0101) keeps one list per folder: `move`, `name`, `hide`, `note`,
+`zone` and `link`, each with who and when. `maps/hand.rs` turns it into what
+the layout needs.
+
+- **One list for all variants.** Whether servers or access points show makes no
+  difference to what was changed.
+- **The latest one counts:** a second `move` of a device replaces the first, and
+  so do names. The rest adds up.
+- **`revision`** goes up with every save. It is compared inside the
+  transaction that saves, so two people can never save on top of each other.
+- **A drawn cable** is a row in `links` with the source `person`, and so on every
+  map. Any other drawn link is only in the list; its id on the map is the
+  change's id plus `LINE`. The state of its service gives its color.
+- **Hidden** hosts and links are left out before the layout, so nothing hangs in
+  the air.
+- **Audited** as `map.edit`.
 
 States come from the checks, traffic from the last reading of each port
 (`device_values`). Both ends of a link count the same traffic; the newer
@@ -160,10 +189,13 @@ drawing as SVG and never moves anything.
 - **Fresh:** the query has the `LIVE` meta, so a changed state loads the map
   again, and it loads once a minute for the traffic. When that fails, the map
   turns gray and says since when.
+- **Editing** (`use-editing.ts`): every step is sent to `changes/preview`, and what
+  comes back is shown. The browser only finds the slot under the pointer, from
+  `Drawing.grids` (`edit.ts`). Undo goes back to the list from before the step.
 - What someone chose to see is kept in their browser (`use-map-view.ts`).
   `?folder=` and `?host=` in the address open a map and choose a device.
 
 ## Not here yet
 
-- The organization view (C4), editing by hand (D3), standby links and pairs
-  from the redundancy groups.
+- The organization view (C4), standby links and pairs from the redundancy
+  groups.

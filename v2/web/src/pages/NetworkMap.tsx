@@ -1,14 +1,21 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from 'react'
 import { useSearchParams } from 'react-router'
 import { useCrumb } from '../app/crumb'
 import { PageHeader } from '../app/PageHeader'
 import { EmptyState } from '../feedback/EmptyState'
 import { ErrorState } from '../feedback/ErrorState'
 import { Loading } from '../feedback/Loading'
+import { UnsavedGuard } from '../feedback/UnsavedGuard'
 import { Details, DeviceList } from '../map/Details'
-import { count, find, isDown, lineOf, nodeOf, openWhich, useMapChoices, useNetworkMap, type Chosen, type MapView, type NetworkMap as Shown, type Rect } from '../map/map'
+import { again, area, gridAt, movedHosts, moves, rectOf, slotAt, unitsOf, without, withMore, type Change, type Slot } from '../map/edit'
+import { EditBar, type Tool } from '../map/EditBar'
+import { EditPanel, type Draft } from '../map/EditPanel'
+import { count, find, isDown, lineOf, nodeOf, openWhich, useMapChoices, useNetworkMap, type Chosen, type Grid, type MapView, type NetworkMap as Shown, type Rect } from '../map/map'
+import { Held } from '../map/Held'
 import { MapSettings } from '../map/MapSettings'
 import { Picture } from '../map/Picture'
+import { useEditing } from '../map/use-editing'
+import { useGrab, type Grab } from '../map/use-grab'
 import { useMapView } from '../map/use-map-view'
 import { useZoom } from '../map/use-zoom'
 import { Time } from '../time/Time'
@@ -82,7 +89,12 @@ interface WholeProps {
   onChange: (view: Partial<MapView>) => void
 }
 
-function Whole({ map, view, old, updated, onChange }: WholeProps) {
+function Whole({ map: loaded, view, old, updated, onChange }: WholeProps) {
+  const editing = useEditing(loaded, view)
+  const { map } = editing
+  const on = editing.editing
+  const [tool, setTool] = useState<Tool>(null)
+  const [draft, setDraft] = useState<(Draft & { at?: Rect }) | null>(null)
   const [params] = useSearchParams()
   const [chosen, setChosen] = useState<Chosen>(() => {
     const host = Number(params.get('host'))
@@ -90,13 +102,18 @@ function Whole({ map, view, old, updated, onChange }: WholeProps) {
   })
   const [words, setWords] = useState('')
   const box = useRef<HTMLDivElement>(null)
-  const zoom = useZoom(box, map.drawing.width, map.drawing.height)
+  const zoom = useZoom(box, map.drawing.width, map.drawing.height, (e) => on && (tool === 'zone' || (e.target instanceof Element && e.target.closest('[data-grab]') !== null)))
   const hits = useMemo(() => find(map, words), [map, words])
   const found = useMemo(() => (words.trim() ? new Set(hits.map((h) => h.id)) : null), [words, hits])
 
   const { dragged, look } = zoom
   const choose = (next: Chosen) => {
     if (dragged()) return
+    if (on && tool === 'link') {
+      if (next && 'device' in next) pick(next.device)
+      return
+    }
+    if (on) setDraft(null)
     setChosen(next)
     const node = next && 'device' in next && nodeOf(map.drawing, next.device)
     if (node) zoom.reveal(node.rect, PANEL)
@@ -113,7 +130,85 @@ function Whole({ map, view, old, updated, onChange }: WholeProps) {
     if (hit) show({ device: hit.id })
   }
   // What was chosen can leave the map.
-  const there = chosen && ('device' in chosen ? nodeOf(map.drawing, chosen.device) : lineOf(map.drawing, chosen.link)) ? chosen : null
+  const there = chosen && isThere(map, chosen) ? chosen : null
+
+  // Changing it by hand.
+  const [first, setFirst] = useState<number | null>(null)
+  const pick = (device: number) => {
+    if (first === null || first === device) return setFirst(device)
+    setDraft({ tool: 'link', from: first, to: device })
+    setTool(null)
+    setFirst(null)
+  }
+  const choice = (next: Tool) => {
+    setTool(next)
+    setFirst(null)
+    setDraft(null)
+    setChosen(null)
+  }
+  const done = () => choice(null)
+  const { drawing: d } = map
+  /** Where something that is held would go. */
+  const target = (g: Grab) => {
+    const [kind, id] = g.key.split(' ')
+    const node = kind === 'device' ? nodeOf(d, Number(id)) : undefined
+    const rect = node?.rect ?? d.notes.find((n) => n.id === Number(id))?.rect
+    if (!rect) return null
+    const middle = { x: rect.x + rect.w / 2, y: rect.y + rect.h / 2 }
+    const moved = { ...rect, x: rect.x + g.to.x - g.from.x, y: rect.y + g.to.y - g.from.y }
+    // A device stays in its frame.
+    const grid = gridAt(d, node ? middle : { x: moved.x + rect.w / 2, y: moved.y + rect.h / 2 })
+    if (!grid) return null
+    const slot = slotAt(d, grid, moved)
+    return { id: Number(id), node, moved, grid, slot, rect: rectOf(d, grid, slot, unitsOf(d, rect.w)) }
+  }
+  const move = (grid: Grid, device: number, to: Slot) => {
+    const all = moves(d, grid, device, to)
+    if (all.length > 0) void editing.change((p) => withMore(p, ...all))
+  }
+  const drop = (g: Grab) => {
+    if (g.key === 'area') {
+      const grid = gridAt(d, g.from)
+      if (!grid) return
+      const part = area(d, grid, g.from, g.to)
+      setDraft({ tool: 'zone', at: rectOf(d, grid, part, part.units, part.rows), make: (name) => ({ kind: 'zone', ground: grid.ground, ...part, name }) })
+      setTool(null)
+      return
+    }
+    const t = target(g)
+    if (!t) return
+    if (t.node) return move(t.grid, t.id, t.slot)
+    const c = map.changes.find((x) => x.id === t.id)
+    const next = c && again(c, c.words)
+    if (next) void editing.change((p) => withMore(without(p, t.id), { ...next, ground: t.grid.ground, ...t.slot } as Change))
+  }
+  const grab = useGrab(box, zoom.camera, on && !old, tool === 'zone', drop)
+  const nudge = (device: number, columns: number, rows: number) => {
+    const node = nodeOf(d, device)
+    const grid = node && gridAt(d, { x: node.rect.x + node.rect.w / 2, y: node.rect.y + node.rect.h / 2 })
+    if (!node || !grid) return
+    const s = slotAt(d, grid, node.rect)
+    move(grid, device, { row: Math.max(0, s.row + rows), column: Math.max(0, s.column + columns) })
+  }
+  const nudged = useRef(nudge)
+  nudged.current = nudge
+  const edit = useMemo(() => (on ? { moved: movedHosts(map), onNudge: (...a: Parameters<typeof nudge>) => nudged.current(...a) } : undefined), [on, map])
+  /** A note goes where the click was. */
+  const write = (e: MouseEvent) => {
+    if (!on || tool !== 'note') return
+    e.stopPropagation()
+    const at = box.current?.getBoundingClientRect()
+    if (dragged() || !at) return
+    const { x, y, scale } = zoom.camera
+    const point = { x: (e.clientX - at.left - x) / scale, y: (e.clientY - at.top - y) / scale }
+    const grid = gridAt(d, point)
+    if (!grid) return
+    const slot = slotAt(d, grid, { x: point.x - d.half[0] / 2, y: point.y - 22 })
+    setDraft({ tool: 'note', at: rectOf(d, grid, slot, 2), make: (text) => ({ kind: 'note', ground: grid.ground, ...slot, text }) })
+    setTool(null)
+  }
+  const goal = grab && (grab.key === 'area' ? null : target(grab))
+  const pending = grab?.key === 'area' ? { x: Math.min(grab.from.x, grab.to.x), y: Math.min(grab.from.y, grab.to.y), w: Math.abs(grab.to.x - grab.from.x), h: Math.abs(grab.to.y - grab.from.y) } : draft?.at
 
   // The address can name a device to show.
   const asked = useRef(chosen !== null)
@@ -132,7 +227,9 @@ function Whole({ map, view, old, updated, onChange }: WholeProps) {
 
   return (
     <section aria-label="Map" className="flex min-h-0 flex-1 flex-col rounded-xl border border-line bg-surface">
-      <div className="flex flex-wrap items-center gap-3 border-b border-line px-4 py-2.5 text-sm">
+      <UnsavedGuard dirty={editing.dirty} query />
+      {on && <EditBar editing={editing} tool={tool} first={map.devices.find((x) => x.id === first)} onTool={choice} onZoom={zoom.zoom} onFit={zoom.fit} />}
+      <div className={cx('flex-wrap items-center gap-3 border-b border-line px-4 py-2.5 text-sm', on ? 'hidden' : 'flex')}>
         <input
           type="search"
           aria-label="Find on map"
@@ -179,19 +276,39 @@ function Whole({ map, view, old, updated, onChange }: WholeProps) {
           <Popover label="Map settings" title="Map settings">
             {() => <MapSettings map={map} view={view} onChange={onChange} />}
           </Popover>
+          {map.can_edit && !map.drawing.plain && !old && (
+            <Button
+              onClick={() => {
+                setWords('')
+                choice(null)
+                editing.begin()
+              }}
+            >
+              Edit layout
+            </Button>
+          )}
         </div>
       </div>
       <div className="relative min-h-0 flex-1">
-        <div className={cx('absolute inset-0', old && 'opacity-50 grayscale')}>
-          <Picture map={map} view={view} camera={zoom.camera} box={box} dragging={zoom.dragging} chosen={there} found={found} onChoose={onChoose} onSite={site} />
+        <div className={cx('absolute inset-0', old && 'opacity-50 grayscale', tool && '[&_*]:!cursor-crosshair')} onClickCapture={write}>
+          <Picture map={map} view={view} camera={zoom.camera} box={box} dragging={zoom.dragging} chosen={there} found={found} onChoose={onChoose} onSite={site} edit={edit}>
+            {on && <Held held={goal?.moved} to={goal?.rect ?? pending} from={first === null ? undefined : nodeOf(d, first)?.rect} scale={zoom.camera.scale} />}
+          </Picture>
         </div>
         <div className="pointer-events-none absolute inset-y-3 right-3 w-96 max-w-[calc(100%-1.5rem)] *:pointer-events-auto">
-          <Details map={map} chosen={there} onChoose={show} />
+          {on ? <EditPanel editing={editing} chosen={there} draft={draft} onDone={done} /> : <Details map={map} chosen={there} onChoose={show} />}
         </div>
       </div>
-      <Legend color={view.color} />
+      <Legend color={view.color} drawn={map.links.some((l) => l.line)} />
     </section>
   )
+}
+
+function isThere(map: Shown, c: NonNullable<Chosen>): boolean {
+  if ('device' in c) return nodeOf(map.drawing, c.device) !== undefined
+  if ('link' in c) return lineOf(map.drawing, c.link) !== undefined
+  if ('site' in c) return map.sites.some((s) => s.id === c.site)
+  return map.changes.some((x) => x.id === ('note' in c ? c.note : c.zone))
 }
 
 const LEGEND = {
@@ -199,7 +316,7 @@ const LEGEND = {
   errors: ['No errors', 'Under 1 per second', '1 per second or more'],
 }
 
-function Legend({ color }: { color: MapView['color'] }) {
+function Legend({ color, drawn }: { color: MapView['color']; drawn: boolean }) {
   const [ok, warn, crit] = LEGEND[color]
   const items = [
     { name: ok, look: 'stroke-ok' },
@@ -208,6 +325,7 @@ function Legend({ color }: { color: MapView['color'] }) {
     { name: 'Down', look: 'stroke-crit', dash: '6 4' },
     { name: 'No reading', look: 'stroke-muted' },
     { name: 'Not certain', look: 'stroke-muted', dash: '2 3' },
+    ...(drawn ? [{ name: 'Drawn by hand', look: 'stroke-brand', dash: '9 3' }] : []),
   ]
   return (
     <ul aria-label="Links" className="flex flex-wrap gap-x-5 gap-y-1 border-t border-line px-4 py-2.5 text-xs text-muted">
