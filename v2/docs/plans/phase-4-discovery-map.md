@@ -236,9 +236,9 @@ after phase 3.
 | --- | --- | --- | --- |
 | B1 † | MAC, ARP and VLAN tables every 5 minutes, kept as "seen from, until" for 30 days: Q-BRIDGE, dot1d, and Cisco per VLAN (community and v3 context). A VLAN that does not answer never empties the others | A1 | done |
 | B2 † | Links: one list from neighbors (both ends, one end), bundles, a person's own, and guesses from MAC tables, each with its sources and when it was last seen. Matching rules from v1 (`sitemap/links.go`, short names, "Port N"). Faded after 24 hours unseen, gone after 7 days, but only while both ends can be read (promise 9) | A1 | done |
-| B3 | Where each device is: on an access port, behind an access point, behind another switch, or only in an ARP table; maker by MAC address; name from DNS and NetBIOS | B1, B2 | todo |
+| B3 | Where each device is: on an access port, behind an access point, behind another switch, or only in an ARP table; maker by MAC address; name from DNS and NetBIOS | B1, B2 | done |
 | B4 † | Links between sites: from neighbors, OSPF and BGP, VPN tunnels and the circuits on each site, with speed, use and latency; which path is primary and which is backup (phase 3's redundancy groups), and an alert when the traceroute to a chosen target takes the backup path | B2 | todo |
-| B5 | Parents: a source on `host_parents`, where Sentinel itself is, parents from links, then from traceroute for hosts without any (parent scan), with a review list (choice 3). The phase 2 exit test (one core down, one alert) passes with parents nobody typed in | B2 | todo |
+| B5 | Parents: a source on `host_parents`, where Sentinel itself is, parents from links, then from traceroute for hosts without any (parent scan), with a review list (choice 3). The phase 2 exit test (one core down, one alert) passes with parents nobody typed in | B2 | done |
 
 ### C. Map engine (`sentinel-map`)
 
@@ -248,14 +248,14 @@ after phase 3.
 | C2 | Slots and lines: tracks, reserved label space, crossing lines kept few and drawn with a gap | C1 | done (PR #274) |
 | C3 | Staying put: stored places, spare slots, a removed device's place kept for 7 days, pins, notes and zones as obstacles, "Tidy up" to start over (with undo) | C2 | done (PR #274) |
 | C4 | Organization view, both layouts, with a box per site on its main switch | C2, B4 | todo |
-| C5 | API and live updates: places from the store, states and rates over the live stream, own sites only; a new layout is calculated only when the network changed, away from the main threads and with a time limit; checker and fallback in production | C3 | in progress (PR #282) |
+| C5 | API and live updates: places from the store, states and rates over the live stream, own sites only; a new layout is calculated only when the network changed, away from the main threads and with a time limit; checker and fallback in production | C3 | done (PR #282) |
 | C6 | Fast numbers (Should): while someone looks at a map, its links are read every 10 seconds instead of every minute, at most 64 ports per device; stops a minute after the last viewer leaves | C5 | todo |
 
 ### D. Map pages
 
 | ID | Task | Design | Needs | Status |
 | --- | --- | --- | --- | --- |
-| D1 | Network map: campus and site view, zoom, Fit, find on map, colors by use, errors or latency, backup paths dashed, details of what you click, map settings. Detail drops away as you zoom out, before it gets too small to read | Network map | C5 | todo |
+| D1 | Network map: campus and site view, zoom, Fit, find on map, colors by use, errors or latency, backup paths dashed, details of what you click, map settings. Detail drops away as you zoom out, before it gets too small to read | Network map | C5 | in progress (PR #285) |
 | D2 | Organization view with the "Links between sites" table | Whole organization | C4, D1 | todo |
 | D3 | Edit layout: move, pin, draw a link (its color can follow a service), note, zone, hide, rename, undo, and the list of changes by hand with who and when. Changes are saved together; two people editing get a warning, not a mix | Production and DR | C3, D1 | todo |
 | D4 | The map on the site page, "Show on map" on hosts and problems, and the map in TV mode | Site detail | D1 | todo |

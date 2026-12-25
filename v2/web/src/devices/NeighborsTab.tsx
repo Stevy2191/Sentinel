@@ -1,5 +1,5 @@
-import { useState } from 'react'
-import { Link } from 'react-router'
+import { useState, type ReactNode } from 'react'
+import { Link, useSearchParams } from 'react-router'
 import { AddSeveralDialog } from '../add/AddSeveralDialog'
 import { can, useMe } from '../auth/session'
 import { EmptyState } from '../feedback/EmptyState'
@@ -10,13 +10,52 @@ import type { Host } from '../host/host'
 import { Time } from '../time/Time'
 import { Button, Card, Table, buttonClass, cx, type Column } from '../ui'
 import { Chip } from '../ui/Chip'
+import { ConnectedList } from './ConnectedList'
+import { useConnected } from './connected'
 import { addLink, bundleSpeed, canAdd, hostKindOf, useNeighbors, whatIs, type Bundle, type Neighbor } from './neighbors'
 import { portPath, portState, usePorts } from './ports'
 
 const LINK = 'text-left font-medium text-brand hover:underline'
 
-/** What the device hears on its ports, and the ports that work as one. */
+/** Those that say who they are, or everything that is connected. */
 export function NeighborsTab({ host }: { host: Host }) {
+  const [params, setParams] = useSearchParams()
+  const near = useNeighbors(host.id).data?.neighbors
+  const every = useConnected(host.id).data?.stations.length ?? 0
+  // Of a device that hears nobody, what is in its tables is all there is.
+  const asked = params.get('show')
+  const all = asked ? asked === 'all' : near?.length === 0 && every > 0
+  const choose = (show: string) =>
+    setParams(
+      (p) => {
+        p.set('show', show)
+        return p
+      },
+      { replace: true },
+    )
+  const picker = (every > 0 || all) && (
+    <div role="group" aria-label="Show" className="flex gap-1">
+      {[
+        { key: 'neighbors', label: 'Neighbors', count: near?.filter((n) => !n.gone).length ?? 0, on: !all },
+        { key: 'all', label: 'All devices', count: every, on: all },
+      ].map((o) => (
+        <button
+          key={o.key}
+          type="button"
+          aria-pressed={o.on}
+          onClick={() => choose(o.key)}
+          className={cx('h-9 rounded-md px-3 text-sm', o.on ? 'bg-primary text-on-primary' : 'border border-line bg-raised hover:bg-raised/70')}
+        >
+          {o.label} {o.count}
+        </button>
+      ))}
+    </div>
+  )
+  return all ? <ConnectedList host={host} picker={picker} /> : <NeighborList host={host} picker={picker} />
+}
+
+/** What the device hears on its ports, and the ports that work as one. */
+function NeighborList({ host, picker }: { host: Host; picker: ReactNode }) {
   const all = useNeighbors(host.id)
   const ports = usePorts(host.id).data
   const mayAdd = can(useMe(), 'inventory.edit')
@@ -113,6 +152,7 @@ export function NeighborsTab({ host }: { host: Host }) {
   }
   return (
     <div className="flex h-[calc(100dvh-14.5rem)] min-h-[32rem] flex-col gap-4">
+      {picker}
       {bundles.length > 0 && <Bundles bundles={bundles} host={host.id} />}
       <div className="min-h-0 flex-1">
         <Table

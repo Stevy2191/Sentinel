@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO parent_proposals (host_id, parent_id, source, found_at)\n         SELECT h.id, p.id, $3, to_timestamp($4::BIGINT) FROM hosts h, hosts p WHERE h.id = $1 AND p.id = $2\n         ON CONFLICT (host_id, parent_id) DO UPDATE SET source = EXCLUDED.source",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8",
+        "Text",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "f3d8f5891e022fb24cce89b71d5dfd9d188c58507b5dc117e3a7160badd48c8f"
+}

@@ -81,6 +81,22 @@ device.
 - **Link bundles**: ports that work as one, how many of them are up, and what
   they can carry together.
 
+**All devices** lists everything on the ports of a switch, also what does not
+say who it is, such as cameras, printers and computers. It comes from the
+switch's own table of MAC addresses, read every five minutes, and stays on the
+list for a day.
+
+- A device is listed on the switch it is closest to. **Through** says which
+  access point or switch is in between; **1 of 11 on this port** means that
+  many share the port and nothing says what is in between.
+- **Not seen by a switch**: only this device's list of addresses has it.
+- **Name** is its name in Sentinel, or what it says it is, or else its name in
+  DNS or Windows. Sentinel asks each private address once a day.
+- **Maker** goes by the MAC address. **Hidden by the device**: it made its MAC
+  address up, as phones do on Wi-Fi.
+- Search takes a MAC address in any way of writing it, also a part of it.
+- **Add host** and ticking several work as they do for neighbors.
+
 ## Graphs
 
 What is measured on the host, over the last hour up to a year. Drag over a

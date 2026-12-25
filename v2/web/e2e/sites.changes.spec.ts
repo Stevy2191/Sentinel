@@ -1,0 +1,110 @@
+import { expect, test } from './test'
+
+test('a site shows its circuits, and one is added, changed and deleted', async ({ page }) => {
+  await page.goto('/sites')
+  await page.getByRole('table', { name: 'Sites' }).getByRole('link', { name: 'HQ', exact: true }).click()
+  await expect(page.getByRole('heading', { name: 'HQ', level: 1 })).toBeVisible()
+  const list = page.getByRole('table', { name: 'Circuits' })
+  const row = (name: string) => list.getByRole('row').filter({ hasText: name })
+  await expect(row('0000-A')).toContainText('Provider A · 0000-A · 555-0100')
+  await expect(row('Dark fiber to Annex')).toContainText(/UP.*10 Gb\/s/)
+
+  await page.getByRole('button', { name: '+ Circuit' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Add a circuit to HQ' })
+  await dialog.getByRole('textbox', { name: 'Name' }).fill('Cable')
+  await dialog.getByRole('combobox', { name: 'Used for' }).selectOption('Backup')
+  await dialog.getByRole('combobox', { name: 'Device' }).selectOption('core-sw-02')
+  await dialog.getByRole('combobox', { name: 'Port' }).selectOption({ label: '0/3' })
+  await dialog.getByRole('textbox', { name: 'Speed in, Mb/s' }).fill('300')
+  await dialog.getByRole('button', { name: 'Save' }).click()
+  // The site has one with that name.
+  await expect(dialog.getByRole('alert').first()).toBeVisible()
+  await dialog.getByRole('textbox', { name: 'Name' }).fill('Cellular')
+  await dialog.getByRole('button', { name: 'Save' }).click()
+  await expect(dialog).toBeHidden()
+  await expect(row('Cellular')).toContainText('300 Mb/s')
+  await expect(row('Cellular').getByRole('link', { name: '0/3' })).toBeVisible()
+
+  await page.getByRole('button', { name: 'Edit Cellular' }).click()
+  const edit = page.getByRole('dialog', { name: 'Edit Cellular' })
+  await expect(edit.getByRole('combobox', { name: 'Port' }).locator('option:checked')).toHaveText('0/3')
+  await edit.getByRole('textbox', { name: 'Speed in, Mb/s' }).fill('fast')
+  await edit.getByRole('button', { name: 'Save' }).click()
+  await expect(edit.getByRole('textbox', { name: 'Speed in, Mb/s' })).toHaveAttribute('aria-invalid', 'true')
+  await edit.getByRole('textbox', { name: 'Speed in, Mb/s' }).fill('250')
+  await edit.getByRole('button', { name: 'Save' }).click()
+  await expect(edit).toBeHidden()
+  await expect(row('Cellular')).toContainText('250 Mb/s')
+
+  await page.getByRole('button', { name: 'Delete Cellular' }).click()
+  await page.getByRole('dialog', { name: 'Delete Cellular?' }).getByRole('button', { name: 'Delete circuit' }).click()
+  await expect(row('Cellular')).toHaveCount(0)
+})
+
+test('lines that back each other up are put in a group', async ({ page }) => {
+  await page.goto('/sites')
+  await page.getByRole('table', { name: 'Sites' }).getByRole('link', { name: 'HQ', exact: true }).click()
+  await page.getByRole('button', { name: '+ Group' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Add a redundancy group' })
+  await dialog.getByRole('textbox', { name: 'Name' }).fill('Link to Annex')
+  const add = dialog.getByRole('combobox', { name: 'Add', exact: true })
+  await add.selectOption('Dark fiber to Annex (circuit)')
+  await dialog.getByRole('button', { name: 'Save' }).click()
+  await expect(dialog.getByRole('alert')).toContainText('Choose 2 to 20')
+  await add.selectOption('Radio link to Annex (circuit)')
+  await expect(dialog.getByRole('combobox', { name: 'Radio link to Annex is' })).toHaveValue('backup')
+  await add.selectOption('core-sw-02')
+  await dialog.getByRole('combobox', { name: 'Port' }).selectOption({ label: '0/26 (Uplink to core-sw-01, second)' })
+  await dialog.getByRole('button', { name: 'Add', exact: true }).click()
+  await expect(dialog.getByRole('list', { name: 'In the group' }).getByRole('listitem')).toHaveCount(3)
+  // The radio link is down in the demo; nobody has to hear of that.
+  await dialog.getByRole('combobox', { name: 'When one is down' }).selectOption('Tell nobody')
+  await dialog.getByRole('combobox', { name: 'What that cuts off' }).selectOption('Annex')
+  await dialog.getByRole('button', { name: 'Save' }).click()
+  await expect(dialog).toBeHidden()
+  const row = page.getByRole('table', { name: 'Redundancy groups' }).getByRole('row').filter({ hasText: 'Link to Annex' })
+  await expect(row).toContainText('ONE DOWN')
+  await expect(row.getByRole('cell').nth(2)).toContainText('Dark fiber to Annex')
+
+  await page.getByRole('button', { name: 'Edit group Link to Annex' }).click()
+  const edit = page.getByRole('dialog', { name: 'Edit Link to Annex' })
+  await expect(edit.getByRole('combobox', { name: 'When one is down' })).toHaveValue('')
+  await edit.getByRole('button', { name: 'Take out core-sw-02 0/26' }).click()
+  await edit.getByRole('button', { name: 'Save' }).click()
+  await expect(edit).toBeHidden()
+  await expect(row).not.toContainText('0/26')
+
+  await row.getByRole('link', { name: 'Link to Annex', exact: true }).click()
+  await expect(page.getByRole('heading', { name: 'Link to Annex' })).toBeVisible()
+  const parts = page.getByRole('list', { name: 'In the group' }).getByRole('listitem')
+  await expect(parts.filter({ hasText: 'Dark fiber' })).toContainText('In use')
+  await expect(parts.filter({ hasText: 'Radio link' })).toContainText('DOWN')
+  await expect(parts.filter({ hasText: 'Radio link' })).not.toContainText('In use')
+  await page.getByRole('link', { name: 'Open the site' }).click()
+  await page.getByRole('button', { name: 'Delete group Link to Annex' }).click()
+  await page.getByRole('dialog', { name: 'Delete Link to Annex?' }).getByRole('button', { name: 'Delete group' }).click()
+  await expect(page.getByText('No groups yet.')).toBeVisible()
+})
+
+test('a backup path can become the usual one', async ({ page }) => {
+  // The demo has no such device, so a check is changed on its way.
+  let sent: { params: Record<string, unknown> } | undefined
+  await page.route(/\/api\/v2\/services\/\d+$/, async (route) => {
+    if (route.request().method() === 'PUT') {
+      sent = route.request().postDataJSON() as typeof sent
+      return route.fulfill({ json: {} })
+    }
+    const r = await route.fetch()
+    const service = (await r.json()) as { params: object; status: object }
+    return route.fulfill({ json: { ...service, params: { part: 'health', metric: 'default_route', instance: '', ...(sent ? {} : { usual: 'wan1' }) }, status: { ...service.status, state: 'WARNING', output: 'WARNING: wan2, usually wan1. Traffic is on a backup path.' } } })
+  })
+  await page.goto('/services?q=SNMP answers')
+  await page.getByRole('table', { name: 'Services' }).getByRole('row').filter({ hasText: 'core-sw-02' }).getByRole('link', { name: 'SNMP answers' }).click()
+  const card = page.getByRole('region', { name: 'How it usually is' })
+  await expect(card).toContainText('wan1')
+  await expect(page.getByRole('heading', { name: 'Graphs' })).toHaveCount(0)
+  await card.getByRole('button', { name: 'This is how it should be' }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Yes, from now on' }).click()
+  await expect(card).toHaveCount(0)
+  expect(sent?.params).toEqual({ part: 'health', metric: 'default_route', instance: '' })
+})

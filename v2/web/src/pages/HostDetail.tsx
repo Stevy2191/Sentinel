@@ -12,6 +12,7 @@ import { InterfacesTab } from '../devices/InterfacesTab'
 import { InventoryTab } from '../devices/InventoryTab'
 import { NeighborsTab } from '../devices/NeighborsTab'
 import { useInventory } from '../devices/inventory'
+import { useConnected } from '../devices/connected'
 import { useNeighbors } from '../devices/neighbors'
 import { useOffers } from '../devices/offers'
 import { SnmpDialog } from '../devices/SnmpDialog'
@@ -72,6 +73,8 @@ function Detail({ host }: { host: Host }) {
   const ports = usePorts(host.id, !!device).data
   const around = useNeighbors(host.id, !!device).data
   const inventory = useInventory(host.id, !!device).data
+  // Quiet devices are asked for only when nobody says who it is.
+  const quiet = useConnected(host.id, around?.neighbors.length === 0).data?.stations.length
   const offers = useOffers(host.id, !!device).data
   // Something to decide about, there or gone.
   const changes = offers ? offers.offers.filter((o) => o.status === 'new').length + offers.gone.length : 0
@@ -145,7 +148,7 @@ function Detail({ host }: { host: Host }) {
           ...(ports?.length ? [{ key: 'interfaces' as const, label: 'Interfaces', count: (realPorts(ports).length ? realPorts(ports) : ports).filter((p) => !p.gone).length }] : []),
           { key: 'graphs', label: 'Graphs' },
           ...(device && (inventory?.parts.length || inventory?.changes.length) ? [{ key: 'inventory' as const, label: 'Inventory' }] : []),
-          ...(tab === 'neighbors' || around?.neighbors.length || around?.bundles.some((b) => b.ports.length > 0) ? [{ key: 'neighbors' as const, label: 'Neighbors', count: around?.neighbors.filter((n) => !n.gone).length }] : []),
+          ...(tab === 'neighbors' || around?.neighbors.length || quiet || around?.bundles.some((b) => b.ports.length > 0) ? [{ key: 'neighbors' as const, label: 'Neighbors', count: around?.neighbors.filter((n) => !n.gone).length || quiet }] : []),
           ...(device ? [{ key: 'data' as const, label: 'All data', count: changes || undefined }] : []),
           { key: 'triggers', label: 'Triggers' },
           { key: 'history', label: 'History' },

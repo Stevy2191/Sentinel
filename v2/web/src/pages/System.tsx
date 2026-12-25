@@ -5,6 +5,7 @@ import { api } from '../api/client'
 import { PageHeader } from '../app/PageHeader'
 import { ErrorState } from '../feedback/ErrorState'
 import { bytes, HEARTBEAT, rate, STATE, uptime, type SystemHealth } from '../system/health'
+import { PlaceCard } from '../system/PlaceCard'
 import { CheckTiles, DatabaseTile, MachineTiles, Tile } from '../system/Tiles'
 import { Time } from '../time/Time'
 import { Card } from '../ui'
@@ -95,6 +96,7 @@ function Health({ h }: { h: SystemHealth }) {
             </tbody>
           </table>
         </section>
+        <div className="grid min-w-0 gap-4">
         <Card title="Storage">
           <dl className="grid grid-cols-[9rem_1fr] gap-x-4 gap-y-2 text-sm">
             <Row name="Database">{bytes(h.storage.database_bytes)}</Row>
@@ -110,6 +112,8 @@ function Health({ h }: { h: SystemHealth }) {
             .
           </p>
         </Card>
+        <PlaceCard />
+        </div>
       </div>
       {h.host_id !== null && (
         <p className="text-sm text-muted">

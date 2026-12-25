@@ -22,6 +22,7 @@ use sentinel_server::settings::Settings;
 use sentinel_server::{AppState, app};
 use sentinel_state::{HostState, ServiceState};
 use sentinel_store::audit::{Actor, Origin};
+use sentinel_store::neighbors::{self, Heard};
 use sentinel_store::telling;
 use sentinel_store::testing::TestDb;
 use serde_json::{Value, json};
@@ -466,4 +467,194 @@ async fn services_depend_on_services_and_alerts_can_be_off() -> Result<()> {
     assert_eq!(told(&db).await?.len(), 3);
     db.drop_db().await?;
     Ok(())
+}
+
+/// A device hears these others, over LLDP.
+async fn hears(db: &TestDb, host: i64, others: &[i64], at: i64) -> Result<()> {
+    let all: Vec<Heard> = others
+        .iter()
+        .map(|o| Heard {
+            protocol: "lldp".to_owned(),
+            key: format!("host {o}"),
+            kind: "switch".to_owned(),
+            peer_id: Some(*o),
+            ..Heard::default()
+        })
+        .collect();
+    let mut tx = db.store.pool().begin().await?;
+    neighbors::sync(&mut tx, host, &all, true, at).await?;
+    tx.commit().await?;
+    Ok(())
+}
+
+/// Works out links and parents once.
+async fn round(db: &TestDb, at: i64) -> Result<()> {
+    sentinel_server::connections::work_out(&db.store, at).await?;
+    sentinel_server::connections::parents::work_out(&db.store, None, at).await?;
+    Ok(())
+}
+
+/// The parents of a host, with who says so.
+async fn parents_of(c: &mut Client, host: i64) -> Result<Vec<String>> {
+    let r = c
+        .ok("GET", &format!("/api/v2/hosts/{host}/relatives"), None)
+        .await?;
+    let all = r["parents"].as_array().into_iter().flatten();
+    Ok(all
+        .map(|p| {
+            format!(
+                "{} {}",
+                p["name"].as_str().unwrap_or(""),
+                p["source"].as_str().unwrap_or("")
+            )
+        })
+        .collect())
+}
+
+/// The exit test of phase 2 again: one core down is one alert, with parents
+/// that nobody typed in.
+#[tokio::test]
+async fn parents_are_found_from_links() -> Result<()> {
+    let Some(db) = TestDb::migrated().await? else {
+        return Ok(());
+    };
+    let mut c = Client::new(&db).await?;
+    let edge = host(&mut c, "edge-sw-01", &[]).await?;
+    let core = host(&mut c, "core-sw-01", &[]).await?;
+    let access = host(&mut c, "access-sw-01", &[]).await?;
+    let nas = host(&mut c, "nas-01", &[]).await?;
+    sqlx::query("UPDATE hosts SET kind = 'network' WHERE id = ANY($1)")
+        .bind(vec![edge, core, access])
+        .execute(db.store.pool())
+        .await?;
+    for h in [edge, core, access, nas] {
+        up(&db, h, T0).await?;
+    }
+    hears(&db, edge, &[core], T0).await?;
+    hears(&db, core, &[edge, access], T0).await?;
+    hears(&db, access, &[core, nas], T0).await?;
+
+    // Nothing is filled in until it is known where Sentinel is.
+    round(&db, T0 + 1).await?;
+    let found = c.ok("GET", "/api/v2/parents/found", None).await?;
+    assert_eq!(found, json!({"place_known": false, "items": []}));
+    let place = c.ok("GET", "/api/v2/system/place", None).await?;
+    assert_eq!(place, json!({"host": null, "found_by": null}));
+    let r = c
+        .send("PUT", "/api/v2/system/place", Some(json!({"host_id": 999_999})))
+        .await?;
+    assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY);
+    let place = c
+        .ok("PUT", "/api/v2/system/place", Some(json!({"host_id": edge})))
+        .await?;
+    assert_eq!(place["host"]["name"], "edge-sw-01");
+    assert_eq!(place["found_by"], "person");
+
+    // Both switches say so: at once. Only the switch hears the NAS: it waits.
+    assert_eq!(parents_of(&mut c, edge).await?, Vec::<String>::new());
+    assert_eq!(parents_of(&mut c, core).await?, ["edge-sw-01 links"]);
+    assert_eq!(parents_of(&mut c, access).await?, ["core-sw-01 links"]);
+    assert_eq!(parents_of(&mut c, nas).await?, Vec::<String>::new());
+    let found = c.ok("GET", "/api/v2/parents/found", None).await?;
+    assert_eq!(found["items"].as_array().map(Vec::len), Some(1), "{found}");
+    let one = &found["items"][0];
+    assert_eq!(
+        (&one["host"]["name"], &one["parent"]["name"]),
+        (&json!("nas-01"), &json!("access-sw-01"))
+    );
+    assert_eq!(
+        (&one["source"], &one["basis"]),
+        (&json!("links"), &json!("one_end"))
+    );
+    let all = json!({"items": [{"host_id": nas, "parent_id": access}, {"host_id": nas, "parent_id": core}]});
+    let n = c.ok("POST", "/api/v2/parents/found/accept", Some(all)).await?;
+    assert_eq!(n["count"], 1, "what does not wait is left out");
+    round(&db, T0 + 2).await?;
+    assert_eq!(parents_of(&mut c, nas).await?, ["access-sw-01 links"]);
+
+    // The core dies: one alert.
+    down(&db, nas, T0 + 61).await?;
+    down(&db, access, T0 + 62).await?;
+    down(&db, core, T0 + 65).await?;
+    // Even the core waits for a word from the one it is behind.
+    up(&db, edge, T0 + 66).await?;
+    down(&db, access, T0 + 120).await?;
+    down(&db, nas, T0 + 121).await?;
+    downtime::tick(&db.store, T0 + 65, T0 + 125).await?;
+    assert_eq!(told(&db).await?, ["core-sw-01"]);
+    for t in [T0 + 135, T0 + 600, T0 + 86_400 * 9] {
+        // Nobody hears it any more, and all that stays.
+        hears(&db, edge, &[], t).await?;
+        round(&db, t).await?;
+        assert_eq!(downtime::tick(&db.store, t - 15, t).await?, 0);
+    }
+    assert_eq!(told(&db).await?, ["core-sw-01"]);
+    assert_eq!(state(&db, access).await?, "UNREACHABLE");
+    assert_eq!(state(&db, nas).await?, "UNREACHABLE");
+    assert_eq!(parents_of(&mut c, core).await?, ["edge-sw-01 links"]);
+    Ok(db.drop_db().await?)
+}
+
+#[tokio::test]
+async fn a_person_decides_about_found_parents() -> Result<()> {
+    let Some(db) = TestDb::migrated().await? else {
+        return Ok(());
+    };
+    let mut c = Client::new(&db).await?;
+    let core = host(&mut c, "core-sw-01", &[]).await?;
+    let a = host(&mut c, "sw-01", &[]).await?;
+    let b = host(&mut c, "sw-02", &[]).await?;
+    sqlx::query("UPDATE hosts SET kind = 'network'")
+        .execute(db.store.pool())
+        .await?;
+    hears(&db, core, &[a, b], T0).await?;
+    hears(&db, a, &[core], T0).await?;
+    round(&db, T0).await?;
+    c.ok("PUT", "/api/v2/system/place", Some(json!({"host_id": core})))
+        .await?;
+    assert_eq!(parents_of(&mut c, a).await?, ["core-sw-01 links"]);
+
+    // Taken away by hand, and no: neither comes back.
+    let none = json!({"parents": []});
+    c.ok("PUT", &format!("/api/v2/hosts/{a}/relatives"), Some(none))
+        .await?;
+    let no = json!({"items": [{"host_id": b, "parent_id": core}]});
+    c.ok("POST", "/api/v2/parents/found/decline", Some(no)).await?;
+    hears(&db, b, &[core], T0 + 60).await?;
+    round(&db, T0 + 60).await?;
+    for h in [a, b] {
+        assert_eq!(parents_of(&mut c, h).await?, Vec::<String>::new());
+    }
+    let found = c.ok("GET", "/api/v2/parents/found", None).await?;
+    assert_eq!(found["items"], json!([]));
+
+    // Set by hand, against what the links say: it stays, also when the link
+    // is gone, and nothing is added to it.
+    c.ok(
+        "PUT",
+        &format!("/api/v2/hosts/{b}/relatives"),
+        Some(json!({"parents": [a]})),
+    )
+    .await?;
+    sqlx::query("DELETE FROM links").execute(db.store.pool()).await?;
+    round(&db, T0 + 120).await?;
+    assert_eq!(parents_of(&mut c, b).await?, ["sw-01 person"]);
+
+    // The way to a host that no link leads to.
+    let far = host(&mut c, "srv-09", &[]).await?;
+    sqlx::query("UPDATE hosts SET address = '10.20.9.1' WHERE id = $1")
+        .bind(a)
+        .execute(db.store.pool())
+        .await?;
+    let way = ["10.20.99.1".parse()?, "10.20.9.1".parse()?];
+    sentinel_server::connections::parents::propose_traced(&db.store, far, &way, T0).await?;
+    round(&db, T0 + 180).await?;
+    let found = c.ok("GET", "/api/v2/parents/found", None).await?;
+    assert_eq!(found["items"][0]["source"], "traceroute", "{found}");
+    assert_eq!(found["items"][0]["basis"], Value::Null);
+    let yes = json!({"items": [{"host_id": far, "parent_id": a}]});
+    c.ok("POST", "/api/v2/parents/found/accept", Some(yes)).await?;
+    round(&db, T0 + 240).await?;
+    assert_eq!(parents_of(&mut c, far).await?, ["sw-01 traceroute"]);
+    Ok(db.drop_db().await?)
 }

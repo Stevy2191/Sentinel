@@ -70,7 +70,7 @@ export function ActiveProblems({ site }: { site: string }) {
                     {p.output && <p className="mt-1 line-clamp-1 break-words text-muted">{p.output}</p>}
                   </div>
                   <span className="shrink-0 text-right text-muted">
-                    {p.site && `${p.site.name} · `}
+                    {!site && p.site && `${p.site.name} · `}
                     <Lasted from={p.opened_at} />
                   </span>
                   {mayAct && (

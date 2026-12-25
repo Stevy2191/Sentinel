@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO station_names (address, dns, netbios, asked_at) VALUES ($1::TEXT::INET, $2, $3, to_timestamp($4::BIGINT))\n         ON CONFLICT (address) DO UPDATE SET dns = EXCLUDED.dns, netbios = EXCLUDED.netbios, asked_at = EXCLUDED.asked_at",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Text",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "6dbad7a8bbe63933e1d4bd6a721bee5e91f58d626b1f4015bd90ebeab80a5ff2"
+}

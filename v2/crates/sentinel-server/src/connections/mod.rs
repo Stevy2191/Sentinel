@@ -6,6 +6,10 @@ use std::time::Duration;
 use sentinel_store::{Store, StoreError, links_between as store};
 
 pub mod links;
+pub mod maker;
+pub mod parents;
+pub mod place;
+pub mod station_names;
 
 /// How often it is worked out. It only reads the database, and a device is
 /// read every five minutes.
@@ -13,13 +17,29 @@ const EVERY: Duration = Duration::from_secs(60);
 
 /// Works everything out again, and again.
 pub fn spawn(store: Store) {
+    let names = store.clone();
     tokio::spawn(async move {
         let mut every = tokio::time::interval(EVERY);
         every.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         loop {
             every.tick().await;
-            if let Err(e) = work_out(&store, crate::triggers::now()).await {
+            if let Err(e) = station_names::round(&names, crate::triggers::now()).await {
+                tracing::warn!(error = %e, "looking up the names of stations failed");
+            }
+        }
+    });
+    tokio::spawn(async move {
+        let mut every = tokio::time::interval(EVERY);
+        every.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        loop {
+            every.tick().await;
+            let at = crate::triggers::now();
+            if let Err(e) = work_out(&store, at).await {
                 tracing::warn!(error = %e, "working out the links between devices failed");
+                continue;
+            }
+            if let Err(e) = parents::round(&store, at).await {
+                tracing::warn!(error = %e, "working out what hosts are reached through failed");
             }
         }
     });

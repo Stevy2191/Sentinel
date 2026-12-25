@@ -225,7 +225,7 @@ test.describe('services', () => {
       broken ? route.fulfill({ status: 500, json: { error: { code: 'internal', message: 'Something broke.' } } }) : route.fallback(),
     )
     await page.goto('/services?q=core')
-    await expect(rows(page, 'Services')).toHaveCount(4)
+    await expect(rows(page, 'Services')).toHaveCount(5)
     broken = true
     await page.getByRole('searchbox').fill('core-sw-01')
     await expect(page.getByRole('alert')).toContainText('Something broke.')

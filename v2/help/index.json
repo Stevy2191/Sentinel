@@ -13,8 +13,10 @@
     ["hosts", "how-to"],
     ["host-page", "how-to"],
     ["graphs", "how-to"],
+    ["network-map", "how-to"],
     ["front-panels", "how-to"],
     ["ports", "how-to"],
+    ["parents-found-for-you", "how-to"],
     ["retired-hosts", "how-to"],
     ["services", "how-to"],
     ["service-page", "how-to"],
@@ -45,6 +47,7 @@
   ],
   "Organizing": [
     ["folders-and-sites", "how-to"],
+    ["sites", "how-to"],
     ["tags-and-labels", "how-to"],
     ["custom-fields", "how-to"],
     ["credentials", "how-to"],

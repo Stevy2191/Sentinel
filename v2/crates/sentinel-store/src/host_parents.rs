@@ -17,6 +17,9 @@ pub struct Relative {
     /// The state of its own check (`up`, `down`, `unreachable`, `pending`),
     /// if it has one.
     pub state: Option<String>,
+    /// Who says that one is behind the other: `person`, `links` or
+    /// `traceroute`.
+    pub source: String,
 }
 
 /// Only one change at a time, so that two together cannot make a loop.
@@ -31,7 +34,7 @@ pub async fn lock(conn: &mut PgConnection) -> Result<(), StoreError> {
 pub async fn parents(conn: &mut PgConnection, host: i64) -> Result<Vec<Relative>, StoreError> {
     Ok(sqlx::query_as!(
         Relative,
-        r#"SELECT h.id, h.name, h.folder_id, lower(cs.state) AS state
+        r#"SELECT h.id, h.name, h.folder_id, lower(cs.state) AS state, hp.source
            FROM host_parents hp JOIN hosts h ON h.id = hp.parent_id
            LEFT JOIN check_status cs ON cs.host_id = h.id AND cs.service = ''
            WHERE hp.host_id = $1 ORDER BY lower(h.name)"#,
@@ -45,7 +48,7 @@ pub async fn parents(conn: &mut PgConnection, host: i64) -> Result<Vec<Relative>
 pub async fn children(conn: &mut PgConnection, host: i64) -> Result<Vec<Relative>, StoreError> {
     Ok(sqlx::query_as!(
         Relative,
-        r#"SELECT h.id, h.name, h.folder_id, lower(cs.state) AS state
+        r#"SELECT h.id, h.name, h.folder_id, lower(cs.state) AS state, hp.source
            FROM host_parents hp JOIN hosts h ON h.id = hp.host_id
            LEFT JOIN check_status cs ON cs.host_id = h.id AND cs.service = ''
            WHERE hp.parent_id = $1 ORDER BY lower(h.name)"#,
