@@ -67,7 +67,7 @@ clean them up. `crate::services` does both in one transaction. Never write
 | `host_labels` | Free `key:value` pairs | One value per key |
 | `host_groups`, `host_group_conditions`, `host_group_hosts` | Named sets of hosts, by condition or picked by hand | Membership is computed when asked, never stored |
 | `time_periods` | Named hours, such as business hours ([time-periods-and-groups.md](time-periods-and-groups.md)) | Ask through `in_time_period(id, time)` |
-| `rules`, `rule_conditions` | "Thresholds and settings" | Rule sets are code (`rules::RULE_SETS`), not rows |
+| `rules`, `rule_conditions` | "Thresholds and settings" | Rule sets are code (`rules::RULE_SETS`), not rows. `check_name` and `check_types`: only for those checks of a host |
 
 A folder, tag group or host group that a rule, group, role grant or
 someone's scope uses cannot be deleted (`ON DELETE RESTRICT`, or a check in
@@ -99,7 +99,8 @@ every host.
 | `ticket_jobs`, `ticket_comments` | What the desk still has to hear; which of its comments were read | The database itself queues events, except those from the desk |
 | `credentials`, `credential_places` | Sign-ins for devices, and the folders and host groups each may be used in ([credentials.md](credentials.md)) | Secrets are sealed. Which ones a host tries is the setting `snmp.credentials` (ids) |
 | `snmp_devices` | The credential a device accepted last, its profile, description and start ([devices.md](devices.md)) | One row per host; goes with it |
-| `interfaces`, `interface_numbers` | Ports of devices, and which number each had when ([devices.md](devices.md#what-is-kept)) | Ids never change; a port that is gone stays. Its state, speed and VLANs are as of the last poll |
+| `interfaces`, `interface_numbers` | Ports of devices, and which number each had when ([devices.md](devices.md#what-is-kept)) | Ids never change; a port that is gone stays. Its state, speed and VLANs are as of the last poll. `role` is what it is for, `bundle_id` the bundle it is in |
+| `neighbors` | What devices hear on their ports over LLDP and CDP, and which host that is ([devices.md](devices.md#neighbors)) | Deleted 90 days after it was last heard. The map draws from it (phase 4) |
 | `device_values` | Every value read from a device, as it is now | Unlogged: empty after a crash until the next polls |
 | `host_inventory`, `host_inventory_changes` | Hardware, serials and versions, and each change with its date | Changes are kept for as long as the host |
 | `webhooks`, `webhook_deliveries` | Other systems that get events, and their outbox and log in one ([webhooks.md](webhooks.md)) | The database itself queues events, in the transaction that makes them |

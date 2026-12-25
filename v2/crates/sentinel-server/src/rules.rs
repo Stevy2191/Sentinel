@@ -13,24 +13,31 @@
 use std::collections::{BTreeMap, HashMap};
 
 use regex::{Regex, RegexBuilder};
+use sentinel_profiles::format::Limits;
 use sentinel_store::audit::{self, Actor, Change, ChangeAction, Origin};
 use sentinel_store::rules::{self, Rule, RuleCondition, RuleFields};
-use sentinel_store::{Store, StoreError, folders, host_groups as group_store, hosts, tags as tag_store};
+use sentinel_store::{
+    Store, StoreError, folders, host_groups as group_store, hosts, services, snmp_devices, tags as tag_store,
+};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use sqlx::{Connection as _, PgConnection};
 use utoipa::ToSchema;
 
 use crate::access::Scope;
-use crate::folders::resolve::INHERITED;
+use crate::devices;
+use crate::folders::resolve::{INHERITED, Source};
 use crate::folders::{EffectiveSetting, FolderError};
 use crate::host_groups::{Catalog, ConditionInput, ConditionView, HostFacts, HostGroupError, HostGroups};
+use crate::services::ServiceKind;
 
 /// Most conditions in one rule.
 pub const MAX_CONDITIONS: usize = 50;
+/// What the settings with levels begin with; the metric follows.
+const LEVELS: &str = "levels.";
 /// Most rules in one set.
 pub const MAX_RULES: usize = 500;
-/// Longest host name pattern.
+/// Longest name pattern.
 pub const MAX_PATTERN: usize = 200;
 
 /// How a rule set combines matching rules.
@@ -54,6 +61,9 @@ pub struct RuleSetDef {
     pub topic: &'static str,
     /// How matching rules combine.
     pub mode: Mode,
+    /// Its settings are used check by check, so its rules can be for some
+    /// checks of a host only.
+    pub checks: bool,
     /// Setting keys (from `folders::resolve::INHERITED`).
     pub settings: &'static [&'static str],
 }
@@ -67,6 +77,7 @@ pub static RULE_SETS: &[RuleSetDef] = &[
         title: "Intervals and attempts",
         topic: "Checking",
         mode: Mode::Merge,
+        checks: true,
         settings: &[
             "check.interval_seconds",
             "check.retry_interval_seconds",
@@ -74,10 +85,27 @@ pub static RULE_SETS: &[RuleSetDef] = &[
         ],
     },
     RuleSetDef {
+        key: "thresholds.device",
+        title: "Processor, memory, storage and sensors",
+        topic: "Thresholds",
+        mode: Mode::Merge,
+        checks: true,
+        settings: &[
+            "levels.cpu_pct",
+            "levels.memory_pct",
+            "levels.storage_pct",
+            "levels.temperature",
+            "levels.humidity",
+            "levels.fan_speed",
+            "levels.power",
+        ],
+    },
+    RuleSetDef {
         key: "checking.agent",
         title: "Agent reporting",
         topic: "Checking",
         mode: Mode::Merge,
+        checks: false,
         settings: &["agent.report_interval_seconds"],
     },
     RuleSetDef {
@@ -85,6 +113,7 @@ pub static RULE_SETS: &[RuleSetDef] = &[
         title: "Time zone",
         topic: "General",
         mode: Mode::Merge,
+        checks: false,
         settings: &["time_zone"],
     },
     RuleSetDef {
@@ -92,6 +121,7 @@ pub static RULE_SETS: &[RuleSetDef] = &[
         title: "Device web page",
         topic: "Access",
         mode: Mode::Merge,
+        checks: false,
         settings: &["web.link"],
     },
     RuleSetDef {
@@ -99,6 +129,7 @@ pub static RULE_SETS: &[RuleSetDef] = &[
         title: "Runbook",
         topic: "General",
         mode: Mode::Merge,
+        checks: false,
         settings: &["help.runbook"],
     },
     RuleSetDef {
@@ -106,6 +137,7 @@ pub static RULE_SETS: &[RuleSetDef] = &[
         title: "SNMP",
         topic: "Access",
         mode: Mode::Merge,
+        checks: false,
         settings: &["snmp.credentials", "snmp.port"],
     },
 ];
@@ -296,6 +328,12 @@ pub struct RuleInput {
     pub conditions: Vec<RuleConditionInput>,
     /// Regular expression on the host name (any case).
     pub host_name: Option<String>,
+    /// Regular expression on the name of a check (any case).
+    #[serde(default)]
+    pub check_name: Option<String>,
+    /// Only checks of these kinds; all when empty.
+    #[serde(default)]
+    pub check_types: Vec<String>,
     /// Setting key to value; keys from the rule set.
     pub settings: Map<String, Value>,
     /// Turned on.
@@ -319,6 +357,10 @@ pub struct RuleView {
     pub conditions: Vec<RuleConditionView>,
     /// Regular expression on the host name (any case).
     pub host_name: Option<String>,
+    /// Regular expression on the name of a check (any case): only for those.
+    pub check_name: Option<String>,
+    /// Only for checks of these kinds; for all when empty.
+    pub check_types: Vec<String>,
     /// Setting key to value.
     #[schema(value_type = Object)]
     pub settings: Value,
@@ -355,6 +397,9 @@ pub struct RuleSetView {
     pub topic: String,
     /// How matching rules combine.
     pub mode: Mode,
+    /// Its rules can be for some checks of a host only (`check_name`,
+    /// `check_types`).
+    pub checks: bool,
     /// The settings its rules may give.
     pub settings: Vec<RuleSetSetting>,
     /// How many rules it has.
@@ -390,7 +435,16 @@ pub struct RuleSetExplain {
     pub settings: Vec<EffectiveSetting>,
 }
 
-/// Compiles a host name pattern: any case, bounded size (the regex crate
+/// One of a host's checks, as rules see it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Check<'a> {
+    /// Its name.
+    pub name: &'a str,
+    /// Its kind, as stored: `icmp`, `http`, `snmp` ...
+    pub kind: &'a str,
+}
+
+/// Compiles a name pattern: any case, bounded size (the regex crate
 /// runs in linear time, so a pattern cannot hang the server).
 fn compile(pattern: &str) -> Result<Regex, String> {
     RegexBuilder::new(pattern)
@@ -398,13 +452,48 @@ fn compile(pattern: &str) -> Result<Regex, String> {
         .size_limit(1 << 20)
         .dfa_size_limit(1 << 20)
         .build()
-        .map_err(|_| "The host name pattern is not a valid regular expression.".to_owned())
+        .map_err(|_| "The name pattern is not a valid regular expression.".to_owned())
 }
 
 /// A rule ready to match.
 struct Compiled {
     rule: Rule,
     name: Option<Regex>,
+    check: Option<Regex>,
+}
+
+impl Compiled {
+    fn new(rule: Rule) -> Self {
+        // Stored patterns were checked on write; one that no longer
+        // compiles matches nothing rather than everything.
+        let re = |p: &Option<String>| p.as_deref().map(|p| compile(p).unwrap_or_else(|_| never()));
+        Self {
+            name: re(&rule.host_name),
+            check: re(&rule.check_name),
+            rule,
+        }
+    }
+
+    /// It is for some checks only.
+    fn by_check(&self) -> bool {
+        self.check.is_some() || !self.rule.check_types.is_empty()
+    }
+}
+
+/// Why a rule does not match a check, or `None` when it does. Without a
+/// check it is about the host itself.
+fn miss_check(c: &Compiled, check: Option<Check<'_>>) -> Option<&'static str> {
+    if !c.by_check() {
+        return None;
+    }
+    let Some(check) = check else {
+        return Some("Only for some checks");
+    };
+    if !c.rule.check_types.is_empty() && !c.rule.check_types.iter().any(|k| k == check.kind) {
+        return Some("Another type of check");
+    }
+    let named = c.check.as_ref().is_none_or(|re| re.is_match(check.name));
+    (!named).then_some("Check name does not match")
 }
 
 /// Why a rule does not match a host, or `None` when it does.
@@ -481,15 +570,7 @@ impl Evaluator {
         let rules = rules::list(conn, None)
             .await?
             .into_iter()
-            .map(|rule| {
-                // Stored patterns were checked on write; one that no longer
-                // compiles matches nothing rather than everything.
-                let name = rule
-                    .host_name
-                    .as_deref()
-                    .map(|p| compile(p).unwrap_or_else(|_| never()));
-                Compiled { rule, name }
-            })
+            .map(Compiled::new)
             .collect();
         let facts = HostGroups::facts(conn).await.map_err(|e| match e {
             HostGroupError::Store(e) => e,
@@ -525,12 +606,12 @@ impl Evaluator {
         })
     }
 
-    /// What matchers see of a host.
     /// Every host.
     pub(crate) fn hosts(&self) -> impl Iterator<Item = i64> + '_ {
         self.facts.keys().copied()
     }
 
+    /// What matchers see of a host.
     pub(crate) fn facts(&self, host: i64) -> Option<&HostFacts> {
         self.facts.get(&host)
     }
@@ -539,13 +620,45 @@ impl Evaluator {
         self.rules.iter().filter(move |c| c.rule.rule_set == set)
     }
 
-    /// For one set and host: each rule's outcome and what it gives.
-    fn check_set(&self, def: &RuleSetDef, host: &HostFacts) -> Vec<(RuleCheck, Vec<(String, Value)>)> {
+    /// Whether a rule that applies now is for some checks only, so that it
+    /// matters which kind a check is.
+    pub fn by_check(&self) -> bool {
+        self.rules
+            .iter()
+            .any(|c| c.by_check() && c.rule.enabled && !c.rule.expired)
+    }
+
+    /// The settings that some checks may get other than their host.
+    pub fn check_keys(&self) -> impl Iterator<Item = &String> {
+        let rules = self.rules.iter().filter(|c| c.by_check());
+        rules
+            .filter_map(|c| c.rule.settings.as_object())
+            .flat_map(Map::keys)
+    }
+
+    /// The shortest interval that any check here has.
+    pub fn shortest_interval(&self) -> Option<u64> {
+        let key = "check.interval_seconds";
+        let hosts = self.hosts().filter_map(|h| self.value(h, key)?.as_u64());
+        let rules = self.rules.iter().filter(|c| c.by_check());
+        hosts
+            .chain(rules.filter_map(|c| c.rule.settings.get(key)?.as_u64()))
+            .min()
+    }
+
+    /// For one set and host, or one of its checks: each rule's outcome and
+    /// what it gives.
+    fn check_set(
+        &self,
+        def: &RuleSetDef,
+        host: &HostFacts,
+        check: Option<Check<'_>>,
+    ) -> Vec<(RuleCheck, Vec<(String, Value)>)> {
         let mut taken: Vec<String> = Vec::new();
         let mut done = false;
         self.set_rules(def.key)
             .map(|c| {
-                let reason = miss(c, host, &self.names);
+                let reason = miss(c, host, &self.names).or_else(|| miss_check(c, check).map(str::to_owned));
                 let mut gives = Vec::new();
                 if reason.is_none() && !done {
                     for key in def.settings {
@@ -572,11 +685,11 @@ impl Evaluator {
             .collect()
     }
 
-    /// The rule layer for a host: setting key to (rule id, value).
-    fn rule_layer(&self, host: &HostFacts) -> HashMap<String, (i64, Value)> {
+    /// The rule layer for a host or a check: setting key to (rule id, value).
+    fn rule_layer(&self, host: &HostFacts, check: Option<Check<'_>>) -> HashMap<String, (i64, Value)> {
         let mut out = HashMap::new();
         for def in RULE_SETS {
-            for (check, gives) in self.check_set(def, host) {
+            for (check, gives) in self.check_set(def, host, check) {
                 for (k, v) in gives {
                     out.insert(k, (check.rule_id, v));
                 }
@@ -588,6 +701,11 @@ impl Evaluator {
     /// Every inherited setting's value for a host and where it came from,
     /// or `None` for an unknown host.
     pub fn settings(&self, host: i64) -> Option<Vec<EffectiveSetting>> {
+        self.settings_of(host, None)
+    }
+
+    /// The same for one of its checks.
+    fn settings_of(&self, host: i64, check: Option<Check<'_>>) -> Option<Vec<EffectiveSetting>> {
         let facts = self.facts.get(&host)?;
         let chain: Vec<folders::FolderSetting> = facts
             .folders
@@ -608,29 +726,66 @@ impl Evaluator {
             })
             .collect();
         let own = self.host_settings.get(&host).cloned().unwrap_or_default();
-        let rules = self.rule_layer(facts);
+        let rules = self.rule_layer(facts, check);
         Some(crate::folders::effective(&chain, &own, &rules, None))
     }
 
     /// One setting's value for a host.
     pub fn value(&self, host: i64, key: &str) -> Option<Value> {
-        self.settings(host)?
-            .into_iter()
-            .find(|s| s.key == key)
-            .map(|s| s.value)
+        self.value_of(host, None, key)
     }
 
-    /// Rule explain for a host: every set, every rule.
-    pub fn explain(&self, host: i64) -> Option<Vec<RuleSetExplain>> {
+    /// One setting's value for a check, or for the host itself. The same as
+    /// in [`Self::settings`], without working out the others.
+    pub fn value_of(&self, host: i64, check: Option<Check<'_>>, key: &str) -> Option<Value> {
         let facts = self.facts.get(&host)?;
-        let all = self.settings(host)?;
+        let inherited = INHERITED.iter().find(|d| d.key == key)?;
+        let of = |all: &HashMap<i64, Vec<(String, Value)>>, id: i64| {
+            let own = all.get(&id)?.iter().find(|(k, _)| k == key)?;
+            Some(own.1.clone())
+        };
+        let ruled = || {
+            let def = RULE_SETS.iter().find(|s| s.settings.contains(&key))?;
+            let mut matching = self
+                .set_rules(def.key)
+                .filter(|c| miss_check(c, check).is_none() && miss(c, facts, &self.names).is_none());
+            match def.mode {
+                Mode::Merge => matching.find_map(|c| c.rule.settings.get(key)),
+                Mode::FirstMatch => matching.next()?.rule.settings.get(key),
+            }
+            .cloned()
+        };
+        of(&self.host_settings, host)
+            .or_else(ruled)
+            .or_else(|| facts.folders.iter().find_map(|f| of(&self.folder_settings, *f)))
+            .or_else(|| Some((inherited.default)()))
+    }
+
+    /// From when on a metric is a problem for a check, when that is set
+    /// somewhere. If not, its device's profile says.
+    pub fn levels(&self, host: i64, check: Check<'_>, metric: &str) -> Option<Limits> {
+        let value = self.value_of(host, Some(check), &levels_key(metric))?;
+        // `null` is no levels, and `Limits` would not take it.
+        serde_json::from_value(value).ok()
+    }
+
+    /// Rule explain for a host: every set, every rule. For a check: those
+    /// about checks.
+    pub fn explain(&self, host: i64, check: Option<Check<'_>>) -> Option<Vec<RuleSetExplain>> {
+        let facts = self.facts.get(&host)?;
+        let all = self.settings_of(host, check)?;
         Some(
             RULE_SETS
                 .iter()
+                .filter(|def| check.is_none() || def.checks)
                 .map(|def| RuleSetExplain {
                     rule_set: def.key.to_owned(),
                     title: def.title.to_owned(),
-                    rules: self.check_set(def, facts).into_iter().map(|(c, _)| c).collect(),
+                    rules: self
+                        .check_set(def, facts, check)
+                        .into_iter()
+                        .map(|(c, _)| c)
+                        .collect(),
                     settings: all
                         .iter()
                         .filter(|s| def.settings.contains(&s.key.as_str()))
@@ -652,6 +807,18 @@ impl Evaluator {
             .filter(|f| miss(c, f, &self.names).is_none())
             .count()
     }
+}
+
+/// The setting that has the levels of a metric.
+pub(crate) fn levels_key(metric: &str) -> String {
+    format!("{LEVELS}{metric}")
+}
+
+/// Whether a setting says anything about a check: levels are for those that
+/// watch their metric.
+pub(crate) fn is_for(key: &str, params: &Value) -> bool {
+    key.strip_prefix(LEVELS)
+        .is_none_or(|metric| devices::metric(params) == Some(metric))
 }
 
 /// A pattern that matches nothing.
@@ -684,6 +851,7 @@ impl Rules {
                 title: d.title.to_owned(),
                 topic: d.topic.to_owned(),
                 mode: d.mode,
+                checks: d.checks,
                 settings: d
                     .settings
                     .iter()
@@ -923,17 +1091,53 @@ impl Rules {
         Ok(def.key)
     }
 
-    /// Rule explain for a host in your scope.
-    pub async fn explain(&self, scope: &Scope, host: i64) -> Result<Vec<RuleSetExplain>, RuleError> {
+    /// Rule explain for a host in your scope, or for one of its checks.
+    pub async fn explain(
+        &self,
+        scope: &Scope,
+        host: i64,
+        service: Option<i64>,
+    ) -> Result<Vec<RuleSetExplain>, RuleError> {
         let mut conn = self.store.pool().acquire().await?;
         let h = hosts::get(&mut conn, host, false)
             .await?
             .filter(|h| scope.sees_folder(h.folder_id))
             .ok_or(RuleError::NotFound("The host"))?;
-        Evaluator::load(&mut conn)
+        let eval = Evaluator::load(&mut conn).await?;
+        let gone = RuleError::NotFound("The host");
+        let Some(service) = service else {
+            return eval.explain(h.id, None).ok_or(gone);
+        };
+        let service = services::get(&mut conn, service, false)
             .await?
-            .explain(h.id)
-            .ok_or(RuleError::NotFound("The host"))
+            .filter(|s| s.host_id == h.id)
+            .ok_or(RuleError::NotFound("The check"))?;
+        let check = Check {
+            name: &service.name,
+            kind: &service.kind,
+        };
+        let mut sets = eval.explain(h.id, Some(check)).ok_or(gone)?;
+        let metric = devices::metric(&service.params);
+        for set in &mut sets {
+            set.settings.retain(|s| is_for(&s.key, &service.params));
+            for s in &mut set.settings {
+                if !s.key.starts_with(LEVELS) {
+                    continue;
+                }
+                if let Some(own) = service.params.get("levels") {
+                    s.value = own.clone();
+                    s.source = Source::Check;
+                } else if s.source == Source::Global {
+                    let profile = snmp_devices::get(&mut conn, h.id).await?.and_then(|d| d.profile);
+                    if let Some((profile, limits)) = devices::profile_levels(profile.as_deref(), metric) {
+                        s.value = json!(limits);
+                        s.source = Source::Profile { profile };
+                    }
+                }
+            }
+        }
+        sets.retain(|s| !s.settings.is_empty());
+        Ok(sets)
     }
 }
 
@@ -948,6 +1152,8 @@ fn unscoped(scope: &Scope) -> Result<(), RuleError> {
 struct Checked {
     conditions: Vec<RuleCondition>,
     host_name: Option<String>,
+    check_name: Option<String>,
+    check_types: Vec<String>,
     settings: Value,
     enabled: bool,
     expires_at: Option<String>,
@@ -958,6 +1164,8 @@ impl Checked {
     fn fields(&self) -> RuleFields<'_> {
         RuleFields {
             host_name: self.host_name.as_deref(),
+            check_name: self.check_name.as_deref(),
+            check_types: &self.check_types,
             settings: &self.settings,
             enabled: self.enabled,
             expires_at: self.expires_at.as_deref(),
@@ -1009,16 +1217,29 @@ async fn check(conn: &mut PgConnection, def: &RuleSetDef, input: &RuleInput) -> 
             conditions.push(c);
         }
     }
-    let host_name = match input.host_name.as_deref().map(str::trim) {
-        None | Some("") => None,
-        Some(p) if p.chars().count() > MAX_PATTERN || p.chars().any(char::is_control) => {
-            return Err(invalid("host_name", "Use at most 200 characters."));
+    let host_name = pattern("host_name", input.host_name.as_deref())?;
+    let check_name = pattern("check_name", input.check_name.as_deref())?;
+    let mut check_types: Vec<String> = Vec::new();
+    for word in &input.check_types {
+        if ServiceKind::parse(word).is_none() {
+            return Err(invalid(
+                "check_types",
+                format!("There is no check of the type \"{word}\"."),
+            ));
         }
-        Some(p) => {
-            compile(p).map_err(|m| invalid("host_name", m))?;
-            Some(p.to_owned())
+        if !check_types.contains(word) {
+            check_types.push(word.clone());
         }
-    };
+    }
+    if !def.checks && (check_name.is_some() || !check_types.is_empty()) {
+        let field = if check_name.is_some() {
+            "check_name"
+        } else {
+            "check_types"
+        };
+        let why = format!("{} is for whole hosts, not for single checks.", def.title);
+        return Err(invalid(field, why));
+    }
     if input.settings.is_empty() {
         return Err(invalid("settings", "Give at least one setting."));
     }
@@ -1057,11 +1278,27 @@ async fn check(conn: &mut PgConnection, def: &RuleSetDef, input: &RuleInput) -> 
     Ok(Checked {
         conditions,
         host_name,
+        check_name,
+        check_types,
         settings: Value::Object(settings),
         enabled: input.enabled,
         expires_at,
         note,
     })
+}
+
+/// A name pattern as typed; none when empty.
+fn pattern(field: &'static str, typed: Option<&str>) -> Result<Option<String>, RuleError> {
+    match typed.map(str::trim) {
+        None | Some("") => Ok(None),
+        Some(p) if p.chars().count() > MAX_PATTERN || p.chars().any(char::is_control) => {
+            Err(invalid(field, "Use at most 200 characters."))
+        }
+        Some(p) => {
+            compile(p).map_err(|m| invalid(field, m))?;
+            Ok(Some(p.to_owned()))
+        }
+    }
 }
 
 fn view(
@@ -1087,6 +1324,8 @@ fn view(
             })
             .collect(),
         host_name: rule.host_name.clone(),
+        check_name: rule.check_name.clone(),
+        check_types: rule.check_types.clone(),
         settings: rule.settings.clone(),
         enabled: rule.enabled,
         expires_at: rule.expires_at.clone(),
@@ -1103,6 +1342,8 @@ fn stored(r: &Rule) -> Value {
         "position": r.position,
         "conditions": r.conditions.iter().map(RuleConditionInput::from).collect::<Vec<_>>(),
         "host_name": r.host_name,
+        "check_name": r.check_name,
+        "check_types": r.check_types,
         "settings": r.settings,
         "enabled": r.enabled,
         "expires_at": r.expires_at,
@@ -1176,21 +1417,20 @@ mod tests {
     }
 
     fn rule(id: i64, settings: Value, conditions: Vec<RuleCondition>, host_name: Option<&str>) -> Compiled {
-        Compiled {
-            rule: Rule {
-                id,
-                rule_set: "s".to_owned(),
-                position: i32::try_from(id).unwrap_or(0),
-                host_name: host_name.map(str::to_owned),
-                settings,
-                enabled: true,
-                expires_at: None,
-                expired: false,
-                note: String::new(),
-                conditions,
-            },
-            name: host_name.and_then(|p| compile(p).ok()),
-        }
+        Compiled::new(Rule {
+            id,
+            rule_set: "s".to_owned(),
+            position: i32::try_from(id).unwrap_or(0),
+            host_name: host_name.map(str::to_owned),
+            check_name: None,
+            check_types: Vec::new(),
+            settings,
+            enabled: true,
+            expires_at: None,
+            expired: false,
+            note: String::new(),
+            conditions,
+        })
     }
 
     fn eval(rules: Vec<Compiled>) -> Evaluator {
@@ -1277,6 +1517,7 @@ mod tests {
             title: "S",
             topic: "T",
             mode: Mode::Merge,
+            checks: false,
             settings: &["a", "b"],
         };
         let e = eval(vec![
@@ -1284,7 +1525,7 @@ mod tests {
             rule(1, json!({"a": 2}), vec![], None),
             rule(2, json!({"a": 3, "b": 4}), vec![], None),
         ]);
-        let out = e.check_set(&def, &host());
+        let out = e.check_set(&def, &host(), None);
         assert!(!out[0].0.matched);
         assert_eq!(out[1].0.gives, ["a"]);
         assert_eq!(out[2].0.gives, ["b"]);
@@ -1294,9 +1535,50 @@ mod tests {
             mode: Mode::FirstMatch,
             ..def
         };
-        let out = e.check_set(&first, &host());
+        let out = e.check_set(&first, &host(), None);
         assert_eq!(out[1].0.gives, ["a"]);
         assert!(out[2].0.matched && out[2].0.gives.is_empty());
+    }
+
+    #[test]
+    fn some_checks_only() {
+        let for_checks = |name: Option<&str>, kinds: &[&str], minutes: i64| {
+            let mut c = rule(0, json!({"check.interval_seconds": minutes * 60}), vec![], None);
+            c.rule.rule_set = "checking.intervals".to_owned();
+            c.rule.check_name = name.map(str::to_owned);
+            c.rule.check_types = kinds.iter().map(|k| (*k).to_owned()).collect();
+            Compiled::new(c.rule)
+        };
+        let mut e = eval(vec![
+            for_checks(Some("^shop"), &["http"], 2),
+            for_checks(None, &["http", "tls"], 3),
+            for_checks(Some("CPU"), &[], 4),
+        ]);
+        e.facts.insert(1, host());
+        e.folder_settings
+            .insert(2, vec![("check.interval_seconds".to_owned(), json!(300))]);
+        let of = |name, kind| {
+            let check = Some(Check { name, kind });
+            let key = "check.interval_seconds";
+            let one = e.value_of(1, check, key);
+            // Both ways to find a value agree.
+            let all = e.settings_of(1, check).unwrap_or_default();
+            assert_eq!(one, all.into_iter().find(|s| s.key == key).map(|s| s.value));
+            one.and_then(|v| v.as_i64())
+        };
+        assert_eq!(of("Shop front", "http"), Some(120));
+        assert_eq!(of("Shop front", "tls"), Some(180));
+        assert_eq!(of("cpu 2", "snmp"), Some(240));
+        assert_eq!(of("Ping", "icmp"), Some(300), "from the folder");
+        assert_eq!(e.value(1, "check.interval_seconds"), Some(json!(300)), "the host");
+        assert_eq!(e.shortest_interval(), Some(120));
+        assert!(e.by_check());
+        let why: Vec<_> = e.explain(1, None).unwrap_or_default()[0]
+            .rules
+            .iter()
+            .map(|r| r.reason.clone())
+            .collect();
+        assert_eq!(why, vec![Some("Only for some checks".to_owned()); 3]);
     }
 
     #[test]

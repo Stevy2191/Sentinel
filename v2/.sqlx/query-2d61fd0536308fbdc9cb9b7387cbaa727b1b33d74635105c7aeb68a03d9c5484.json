@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE interfaces SET key = $2, name = $3, long_name = $4, description = $5, mac = $6::TEXT::MACADDR,\n                if_index = $7, if_type = $8, speed_bps = $9, admin_status = $10, oper_status = $11, gone_at = NULL,\n                kind = $12, duplex = $13, vlan = $14, tagged_vlans = $15,\n                down_since = CASE WHEN $11 IN ('up', 'unknown') THEN NULL\n                                  ELSE coalesce(down_since, to_timestamp($16::BIGINT)) END\n         WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Int8",
+        "Int4",
+        "Int8",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Int4",
+        "Text",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "2d61fd0536308fbdc9cb9b7387cbaa727b1b33d74635105c7aeb68a03d9c5484"
+}

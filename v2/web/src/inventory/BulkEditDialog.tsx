@@ -164,7 +164,7 @@ export function BulkEditDialog({ hosts, onClose, onDone }: BulkEditDialogProps) 
             <TextInput label="Remove labels" placeholder="rack" value={remove} onChange={(e) => setRemove(e.target.value)} help="Keys, with commas between." />
           </div>
           <div className="grid gap-3 sm:grid-cols-3">
-            <Select label="Setting" value={setting} onChange={(e) => setSetting(e.target.value)} options={[{ value: KEEP, label: 'Leave as is' }, ...SETTINGS.map((s) => ({ value: s.key, label: s.name }))]} />
+            <Select label="Setting" value={setting} onChange={(e) => setSetting(e.target.value)} options={[{ value: KEEP, label: 'Leave as is' }, ...SETTINGS.filter((s) => s.kind !== 'levels').map((s) => ({ value: s.key, label: s.name }))]} />
             {def && (
               <>
                 <Select

@@ -65,7 +65,7 @@ function conditionText(c: unknown): string {
   return not === true ? `not ${text}` : text
 }
 
-const FIELDS: Record<string, string> = { host_name: 'host name', expires_at: 'ends', conditions: 'applies to', time_zone: 'time zone', outside_of: 'outside of', inside: 'inside', body: 'text' }
+const FIELDS: Record<string, string> = { host_name: 'host name', check_name: 'check name', check_types: 'types of check', expires_at: 'ends', conditions: 'applies to', time_zone: 'time zone', outside_of: 'outside of', inside: 'inside', body: 'text' }
 const LONG = 120
 
 /** What differs, one line each. Hours, steps and long texts only by name. */

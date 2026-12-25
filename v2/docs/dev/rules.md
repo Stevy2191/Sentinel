@@ -36,6 +36,13 @@ Settings for many hosts at once. Code: `crates/sentinel-server/src/rules.rs`
 - `Mode::Merge`: for each setting, the first matching rule that sets it.
   `Mode::FirstMatch`: only the first matching rule counts (for sets where
   settings belong together, such as credentials later).
+- **Rules for some checks** (migration 0071): in a set with `checks: true` a rule
+  can have `check_name` (a pattern, as `host_name`) and `check_types` (kinds of
+  services; empty = all). Such a rule gives the host itself nothing: `miss_check`
+  without a check says "Only for some checks". Ask with
+  `value_of(host, Some(Check { name, kind }), key)`; the scheduler and the judge
+  do. Checks read over SNMP are asked together, so their timing is that of
+  "SNMP answers" (`devices::ASKED`).
 - `Evaluator::load(conn)` reads rules, every host's facts
   (`HostGroups::facts`: folder chain, resolved tags, labels, groups,
   name) and all folder and host settings once; `settings(host)`,
@@ -44,6 +51,30 @@ Settings for many hosts at once. Code: `crates/sentinel-server/src/rules.rs`
   rule, folder, tag, label, host group and host changes.
 - The resolver's rule layer (`Layers::rules`) holds the winning rule per
   key; `Source::Rule { rule_id }` names it.
+
+## Levels (`levels.*`)
+
+From when on a value is WARNING or CRITICAL (phase 3, B5). One setting per
+metric, `levels.` and the metric's name, of the kind `ValueKind::Levels` with
+the numbers that are possible. The value is `Limits` of `sentinel-profiles`:
+
+`{"high": {"warning": 80, "critical": 95}, "low": {...}, "for_minutes": 5}`
+
+`{}` means never a problem. `null`, the global default, means that nobody set
+any, and the device's profile decides. The order for one check is:
+
+**the check's own `params.levels` > host > rule > folder > profile**
+
+`devices::levels` finds the first four, and the scheduler puts the result in
+`DeviceCheck::levels`; `Sample::judge` falls back to the profile's. A metric
+without a setting can still have levels on its check.
+
+A new metric that people set levels for: a line in `INHERITED`, its key in a
+rule set, its name in `web/src/inventory/settings.ts`.
+
+What the levels remember ("for 5 of 10 min") is in memory. After a start,
+`Shared::recall` makes a check that was WARNING or CRITICAL so again at once
+instead of waiting out its minutes.
 
 ## Device web page (`web.link`)
 
@@ -73,7 +104,7 @@ folder and Site names outside scope are `null`). Writes:
 | `GET`, `POST /rule-sets/{set}/rules` | a set's rules in order; add one at the end |
 | `PUT /rule-sets/{set}/order` | `{ids}`: every rule of the set once |
 | `GET`, `PUT`, `DELETE /rules/{id}` | one rule (`PUT` keeps set and position) |
-| `GET /hosts/{id}/rules` | Rule explain |
+| `GET /hosts/{id}/rules` | Rule explain; with `?service_id=` for one check: only sets with `checks`, and of the levels only those it is judged by |
 
 ## The page
 
@@ -88,6 +119,5 @@ typed in the time zone the pages show (`time/zoned.ts`). Browser tests:
 
 ## Not yet
 
-- Service name patterns arrive with services (D tasks): add a
-  `service_name` column and a service subject to `miss`.
+- Rules by the role of a port come with the roles (phase 3, D4).
 - Folder views do not show rule values (rules match hosts, not folders).

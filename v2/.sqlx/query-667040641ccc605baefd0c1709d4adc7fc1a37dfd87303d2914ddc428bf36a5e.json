@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO snmp_devices AS d (host_id, sys_name, chassis) SELECT id, $2, $3 FROM hosts WHERE id = $1\n         ON CONFLICT (host_id) DO UPDATE\n         SET sys_name = coalesce(EXCLUDED.sys_name, d.sys_name), chassis = coalesce(EXCLUDED.chassis, d.chassis)\n         WHERE (d.sys_name, d.chassis) IS DISTINCT FROM\n               (coalesce(EXCLUDED.sys_name, d.sys_name), coalesce(EXCLUDED.chassis, d.chassis))",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "667040641ccc605baefd0c1709d4adc7fc1a37dfd87303d2914ddc428bf36a5e"
+}

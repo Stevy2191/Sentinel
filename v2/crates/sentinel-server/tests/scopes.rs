@@ -460,3 +460,142 @@ async fn invitations_carry_a_role_and_scope() -> Result<()> {
 
     Ok(())
 }
+
+/// Ports and neighbors as one page of a device shows them (P3-D3, D4).
+#[tokio::test]
+async fn neighbors_do_not_tell_of_hosts_elsewhere() -> Result<()> {
+    use sentinel_store::interfaces::{self, Kind, Place, Seen};
+    use sentinel_store::neighbors::{self, Heard};
+    let Some(db) = TestDb::migrated().await? else {
+        return Ok(());
+    };
+    let (state, _) = state(&db).await?;
+    let (_, mut noc) = admin(&state).await?;
+    let (_, annex, hq_host, annex_host) = sites(&mut noc).await?;
+    let mut conn = state.store.pool().acquire().await?;
+    let port = |if_index: i64, name: &str, kind: Kind, up: bool| Seen {
+        key: name.to_owned(),
+        name: name.to_owned(),
+        if_index,
+        speed_bps: (kind == Kind::Physical).then_some(1_000_000_000),
+        admin_status: "up".to_owned(),
+        oper_status: if up { "up" } else { "down" }.to_owned(),
+        kind,
+        ..Seen::default()
+    };
+    let mut ids = Vec::new();
+    for (host, s) in [
+        (hq_host, port(1, "Te1/0/3", Kind::Physical, true)),
+        (hq_host, port(9, "Po3", Kind::Bundle, true)),
+        (annex_host, port(1, "Gi1/0/47", Kind::Physical, true)),
+        (annex_host, port(2, "Gi1/0/48", Kind::Physical, false)),
+        (annex_host, port(9, "Po1", Kind::Bundle, true)),
+    ] {
+        ids.push(interfaces::add(&mut conn, host, &s, 1000).await?);
+    }
+    let member = |id: i64, bundle: i64| Place {
+        id,
+        bundle_id: Some(bundle),
+        role: "uplink",
+        reason: "Connected to core-sw-01 (LLDP)".to_owned(),
+    };
+    interfaces::place(
+        &mut conn,
+        &[
+            member(ids[0], ids[1]),
+            member(ids[2], ids[4]),
+            member(ids[3], ids[4]),
+        ],
+    )
+    .await?;
+    let heard = |protocol: &str, key: &str, name: &str| Heard {
+        interface_id: Some(ids[2]),
+        protocol: protocol.to_owned(),
+        key: key.to_owned(),
+        name: name.to_owned(),
+        port: "TenGigabitEthernet1/0/3".to_owned(),
+        description: format!("told by {protocol}"),
+        address: (protocol == "cdp").then(|| "10.20.0.2".to_owned()),
+        kind: "switch".to_owned(),
+        peer_id: Some(hq_host),
+        peer_port_id: Some(ids[0]),
+        ..Heard::default()
+    };
+    let now = [
+        heard("lldp", "02:00:00:00:00:01", "core-sw-01.example.org"),
+        heard("cdp", "core-sw-01", "core-sw-01"),
+    ];
+    neighbors::sync(&mut conn, annex_host, &now, true, 1000).await?;
+    drop(conn);
+
+    let path = format!("/api/v2/hosts/{annex_host}/neighbors");
+    let all = noc.send("GET", &path, None).await?.body;
+    assert_eq!(all["neighbors"].as_array().map(Vec::len), Some(1), "{all}");
+    let one = &all["neighbors"][0];
+    assert_eq!(one["told_by"], json!(["lldp", "cdp"]));
+    assert_eq!(one["host"], json!({"id": hq_host, "name": "core-sw-01"}));
+    assert_eq!(
+        (&one["its_port"], &one["description"], &one["address"]),
+        (&json!("Te1/0/3"), &json!("told by cdp"), &json!("10.20.0.2"))
+    );
+    assert_eq!(
+        all["bundles"],
+        json!([{
+            "port": {"id": ids[4], "name": "Po1"},
+            "to": {"id": hq_host, "name": "core-sw-01"},
+            "to_name": "core-sw-01.example.org",
+            "to_port": "Po3",
+            "ports": [
+                {"id": ids[2], "name": "Gi1/0/47", "up": true},
+                {"id": ids[3], "name": "Gi1/0/48", "up": false},
+            ],
+            "speed_bps": 1_000_000_000_i64,
+            "full_speed_bps": 2_000_000_000_i64,
+        }])
+    );
+
+    // Someone of the Annex sees what the switch says, and no more.
+    let tech = account(&state, "annex-tech").await?;
+    grant(&state, tech, 3, &[annex]).await?;
+    let mut t = sign_in(&state, "annex-tech").await?;
+    let theirs = t.send("GET", &path, None).await?.body;
+    let one = &theirs["neighbors"][0];
+    assert_eq!((&one["host"], &one["its_port_id"]), (&Value::Null, &Value::Null));
+    assert_eq!(one["its_port"], "TenGigabitEthernet1/0/3");
+    assert_eq!(theirs["bundles"][0]["to"], Value::Null);
+    assert_eq!(theirs["bundles"][0]["to_port"], Value::Null);
+    let hq = t
+        .send("GET", &format!("/api/v2/hosts/{hq_host}/neighbors"), None)
+        .await?;
+    assert_eq!(hq.status, StatusCode::NOT_FOUND);
+
+    // A role that a person chose stays.
+    let role = format!("/api/v2/hosts/{annex_host}/ports/{}/role", ids[2]);
+    let r = noc.send("PUT", &role, Some(json!({"role": "castle"}))).await?;
+    assert_eq!(r.status, StatusCode::BAD_REQUEST, "{}", r.body);
+    let r = noc.send("PUT", &role, Some(json!({"role": "server"}))).await?;
+    assert_eq!(
+        (&r.body["role"], &r.body["role_set"], &r.body["bundle"]),
+        (&json!("server"), &json!(true), &json!(ids[4])),
+        "{}",
+        r.body
+    );
+    let mut conn = state.store.pool().acquire().await?;
+    interfaces::place(&mut conn, &[member(ids[2], ids[4])]).await?;
+    drop(conn);
+    let ports = noc
+        .send("GET", &format!("/api/v2/hosts/{annex_host}/ports"), None)
+        .await?;
+    assert_eq!(ports.body[0]["role"], "server");
+    let r = noc.send("PUT", &role, Some(json!({"role": null}))).await?;
+    assert_eq!(
+        (&r.body["role"], &r.body["role_set"]),
+        (&json!("access"), &json!(false))
+    );
+    let elsewhere = format!("/api/v2/hosts/{hq_host}/ports/{}/role", ids[2]);
+    let r = noc
+        .send("PUT", &elsewhere, Some(json!({"role": "server"})))
+        .await?;
+    assert_eq!(r.status, StatusCode::NOT_FOUND, "the port of another host");
+    Ok(db.drop_db().await?)
+}

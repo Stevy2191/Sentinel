@@ -1,0 +1,217 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT n.interface_id, n.protocol, n.key, n.name, n.port, n.port_label, n.description,\n                  n.address AS \"address: IpNet\", n.kind, n.peer_id, h.name AS \"peer?\", h.folder_id AS \"peer_folder?\",\n                  n.peer_port_id, p.name AS \"peer_port?\", b.name AS \"peer_bundle?\",\n                  extract(epoch FROM n.first_seen)::BIGINT AS \"first_seen!\",\n                  extract(epoch FROM n.last_seen)::BIGINT AS \"last_seen!\",\n                  n.gone_at IS NOT NULL AS \"gone!\"\n           FROM neighbors n\n           LEFT JOIN interfaces i ON i.id = n.interface_id\n           LEFT JOIN hosts h ON h.id = n.peer_id\n           LEFT JOIN interfaces p ON p.id = n.peer_port_id\n           LEFT JOIN interfaces b ON b.id = p.bundle_id\n           WHERE n.host_id = $1\n           ORDER BY i.if_index NULLS LAST, n.gone_at IS NOT NULL, n.protocol DESC, n.name, n.id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "interface_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "neighbors",
+            "name": "interface_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "protocol",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "neighbors",
+            "name": "protocol"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "key",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "neighbors",
+            "name": "key"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "neighbors",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "port",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "neighbors",
+            "name": "port"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "port_label",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "neighbors",
+            "name": "port_label"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "description",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "neighbors",
+            "name": "description"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "address: IpNet",
+        "type_info": "Inet",
+        "origin": {
+          "Table": {
+            "table": "neighbors",
+            "name": "address"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "kind",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "neighbors",
+            "name": "kind"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "peer_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "neighbors",
+            "name": "peer_id"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "peer?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "hosts",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "peer_folder?",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "hosts",
+            "name": "folder_id"
+          }
+        }
+      },
+      {
+        "ordinal": 12,
+        "name": "peer_port_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "neighbors",
+            "name": "peer_port_id"
+          }
+        }
+      },
+      {
+        "ordinal": 13,
+        "name": "peer_port?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "interfaces",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 14,
+        "name": "peer_bundle?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "interfaces",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 15,
+        "name": "first_seen!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 16,
+        "name": "last_seen!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 17,
+        "name": "gone!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      true,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      false,
+      true,
+      false,
+      false,
+      true,
+      false,
+      false,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "fb850e71ba32941f4bbc26c364734e4d57d8c2317bd38f0428939f4a07df1776"
+}

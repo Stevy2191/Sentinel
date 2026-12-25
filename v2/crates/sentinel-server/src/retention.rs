@@ -39,6 +39,7 @@ pub async fn apply(store: &Store, settings: &Settings) -> Result<Vec<(&'static s
     sentinel_store::config_versions::purge(&mut conn).await?;
     sentinel_store::pending_changes::purge(&mut conn).await?;
     sentinel_store::device_values::purge(&mut conn).await?;
+    sentinel_store::neighbors::purge(&mut conn).await?;
     Ok(changed)
 }
 

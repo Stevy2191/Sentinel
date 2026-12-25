@@ -4,6 +4,8 @@ import { api, ApiError } from '../api/client'
 import { fieldError } from '../api/field-error'
 import { FormError } from '../feedback/FormError'
 import { Button, Modal, TextInput } from '../ui'
+import { SettingField } from '../inventory/SettingDialog'
+import { SETTINGS, parseSetting, settingInput } from '../inventory/settings'
 import { KINDS, draftToParams, kindDef, paramsToDraft, type Kind, type ParamDraft } from './kinds'
 import { PushUrl } from './PushUrl'
 import type { Service } from './service'
@@ -23,11 +25,15 @@ export function ServiceDialog({ host, service, onClose }: ServiceDialogProps) {
   const def = kind ? kindDef(kind) : undefined
   const [name, setName] = useState(service?.name ?? '')
   const [params, setParams] = useState<ParamDraft>(() => (service && def ? paramsToDraft(def, service.params) : {}))
+  // A value of a device can have levels of its own.
+  const levelsDef = service?.kind === 'snmp' ? SETTINGS.find((s) => s.key === `levels.${String(service.params.metric)}`) : undefined
+  const [levels, setLevels] = useState(settingInput(service?.params.levels))
   const [secrets, setSecrets] = useState<Record<string, string>>({})
   const save = useMutation({
     mutationFn: () => {
       const typed = Object.fromEntries(Object.entries(secrets).filter(([, v]) => v !== ''))
-      const body = { name: name.trim(), params: service && ['self', 'snmp'].includes(service.kind) ? service.params : def ? draftToParams(def, params) : {}, secrets: typed }
+      const fixed = service && ['self', 'snmp'].includes(service.kind)
+      const body = { name: name.trim(), params: fixed ? { ...service.params, ...(levelsDef && { levels: levels ? parseSetting(levelsDef, levels) : undefined }) } : def ? draftToParams(def, params) : {}, secrets: typed }
       return service ? api<Service>('PUT', `/services/${service.id}`, body) : api<Service>('POST', `/hosts/${host}/services`, { kind, ...body })
     },
     onSuccess: async (saved) => {
@@ -108,6 +114,13 @@ export function ServiceDialog({ host, service, onClose }: ServiceDialogProps) {
       >
         <TextInput label="Name" required maxLength={128} value={name} onChange={(e) => setName(e.target.value)} error={fieldError(save.error, 'name') ?? taken} />
         <ServiceFields def={def} value={params} onChange={setParams} secrets={secrets} onSecrets={setSecrets} secretsSet={service?.secrets_set} error={save.error} />
+        {levelsDef && (
+          <>
+            <h3 className="font-medium">When it is a problem</h3>
+            <SettingField def={levelsDef} value={levels} onChange={setLevels} />
+            <p className="text-sm text-muted">Left empty, the levels come from rules, folders or the device profile.</p>
+          </>
+        )}
         {!taken && <FormError error={save.error} shown={fields} />}
       </form>
     </Modal>

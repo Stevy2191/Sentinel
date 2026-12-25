@@ -533,3 +533,138 @@ async fn rules_are_changed_only_with_inventory_edit_everywhere() -> Result<()> {
     assert_eq!(r.status, StatusCode::FORBIDDEN, "{}", r.body);
     Ok(())
 }
+
+/// Levels: of one check, and where they come from.
+#[tokio::test]
+async fn one_check_can_have_other_levels() -> Result<()> {
+    let Some(db) = TestDb::migrated().await? else {
+        return Ok(());
+    };
+    let (state, _) = state(&db).await?;
+    let (_, mut a) = admin(&state).await?;
+    let (hq, _annex, core, edge) = sites(&mut a).await?;
+    let services = format!("/api/v2/hosts/{core}/services");
+    let mut ids = Vec::new();
+    for disk in ["/", "/var"] {
+        let params = json!({"part": "health", "metric": "storage_pct", "instance": disk});
+        let body = json!({"name": format!("Storage {disk}"), "kind": "snmp", "params": params});
+        ids.push(a.id("POST", &services, body).await?);
+    }
+    let set = "/api/v2/rule-sets/thresholds.device/rules";
+    let levels = |warning: i64| json!({"high": {"warning": warning}, "for_minutes": 5});
+    let stored = |warning: f64| json!({"high": {"warning": warning}, "for_minutes": 5});
+
+    for (path, body, field) in [
+        (
+            set,
+            json!({"settings": {"levels.storage_pct": levels(120)}}),
+            "settings",
+        ),
+        (
+            set,
+            json!({"settings": {"levels.storage_pct": levels(80)}, "check_name": "("}),
+            "check_name",
+        ),
+        (
+            set,
+            json!({"settings": {"levels.storage_pct": levels(80)}, "check_types": ["disk"]}),
+            "check_types",
+        ),
+        (
+            "/api/v2/rule-sets/general.time_zone/rules",
+            json!({"settings": {"time_zone": "UTC"}, "check_name": "CPU"}),
+            "check_name",
+        ),
+    ] {
+        let r = a.send("POST", path, Some(body)).await?;
+        assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", r.body);
+        assert!(
+            r.body["error"]["fields"][field].is_string(),
+            "{field}: {}",
+            r.body
+        );
+    }
+
+    // The profile says, until something else does.
+    assert_eq!(
+        levels_of(&mut a, core, ids[0]).await?,
+        (
+            json!({"high": {"warning": 85.0, "critical": 95.0}, "for_minutes": 0}),
+            json!({"kind": "profile", "profile": "Any SNMP device"})
+        )
+    );
+    let r = a
+        .send(
+            "PUT",
+            &format!("/api/v2/folders/{hq}/settings/levels.storage_pct"),
+            Some(json!({"value": levels(70)})),
+        )
+        .await?;
+    assert!(r.status.is_success(), "{}", r.body);
+    assert_eq!(levels_of(&mut a, core, ids[0]).await?.1["kind"], "folder");
+    let body = json!({"check_name": "/var$", "settings": {"levels.storage_pct": levels(60)}});
+    let id = rule(&mut a, "thresholds.device", body).await?;
+    assert_eq!(levels_of(&mut a, core, ids[0]).await?.0, stored(70.0));
+    let from_rule = json!({"kind": "rule", "rule_id": id});
+    assert_eq!(levels_of(&mut a, core, ids[1]).await?, (stored(60.0), from_rule));
+    assert_eq!(
+        setting(&mut a, core, "levels.storage_pct").await?.0,
+        stored(70.0),
+        "the host"
+    );
+
+    // The scheduler takes the same.
+    let mut conn = state.store.pool().acquire().await?;
+    let eval = sentinel_server::rules::Evaluator::load(&mut conn).await?;
+    let check = |name| sentinel_server::rules::Check { name, kind: "snmp" };
+    let warning = |name| {
+        let limits = eval.levels(core, check(name), "storage_pct");
+        limits.and_then(|l| l.high).and_then(|h| h.warning)
+    };
+    assert_eq!(
+        (warning("Storage /"), warning("Storage /var")),
+        (Some(70.0), Some(60.0))
+    );
+    drop(conn);
+
+    // Its own come first; none at all is an answer too.
+    let params = json!({"part": "health", "metric": "storage_pct", "instance": "/var", "levels": {}});
+    let r = a
+        .send(
+            "PUT",
+            &format!("/api/v2/services/{}", ids[1]),
+            Some(json!({"name": "Storage /var", "params": params})),
+        )
+        .await?;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    assert_eq!(
+        levels_of(&mut a, core, ids[1]).await?,
+        (json!({}), json!({"kind": "check"}))
+    );
+
+    // Only checks of that host.
+    let r = a
+        .send(
+            "GET",
+            &format!("/api/v2/hosts/{edge}/rules?service_id={}", ids[0]),
+            None,
+        )
+        .await?;
+    assert_eq!(r.status, StatusCode::NOT_FOUND, "{}", r.body);
+    Ok(db.drop_db().await?)
+}
+
+/// The levels a check is judged by, and their source.
+async fn levels_of(c: &mut Client, host: i64, service: i64) -> Result<(Value, Value)> {
+    let path = format!("/api/v2/hosts/{host}/rules?service_id={service}");
+    let r = c.send("GET", &path, None).await?;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    let sets = r.body.as_array().cloned().unwrap_or_default();
+    let mut levels = sets.iter().filter_map(|s| s["settings"].as_array()).flatten();
+    let mut levels = levels
+        .by_ref()
+        .filter(|s| s["key"].as_str().is_some_and(|k| k.starts_with("levels.")));
+    let one = levels.next().cloned().unwrap_or_default();
+    assert!(levels.next().is_none(), "only those of its metric");
+    Ok((one["value"].clone(), one["source"].clone()))
+}

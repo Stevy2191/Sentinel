@@ -7,7 +7,8 @@ import { FormError } from '../feedback/FormError'
 import { useOwnArticles } from '../help/own'
 import { timeZones } from '../time/zones'
 import { Button, Modal, Select, TextInput } from '../ui'
-import { idsOf, parseSetting, type SettingDef } from './settings'
+import { LevelsField } from './LevelsField'
+import { idsOf, parseSetting, settingInput, type SettingDef } from './settings'
 
 export interface SettingFieldProps {
   def: SettingDef
@@ -23,6 +24,7 @@ export function SettingField({ def, value, onChange, required, at }: SettingFiel
   if (def.kind === 'time_zone') {
     return <Select label={def.name} required={required} value={value} onChange={(e) => onChange(e.target.value)} options={timeZones(value).map((z) => ({ value: z, label: z.replaceAll('_', ' ') }))} />
   }
+  if (def.kind === 'levels') return <LevelsField def={def} value={value} onChange={onChange} />
   if (def.kind === 'runbook') return <RunbookField def={def} value={value} onChange={onChange} />
   if (def.kind === 'credentials') return <CredentialOrder label={def.name} help={def.about} value={idsOf(value)} onChange={(ids) => onChange(ids.join(','))} at={at} />
   return (
@@ -58,7 +60,7 @@ interface SettingDialogProps {
 /** Sets one setting on a host or folder, or lets it inherit again. */
 export function SettingDialog({ of, description, def, value, here, onClose }: SettingDialogProps) {
   const client = useQueryClient()
-  const [text, setText] = useState(String(value ?? ''))
+  const [text, setText] = useState(settingInput(value))
   const path = `${'host' in of ? `/hosts/${of.host}` : `/folders/${of.folder}`}/settings/${def.key}`
   const save = useMutation({
     mutationFn: (inherit: boolean) => (inherit ? api('DELETE', path) : api('PUT', path, { value: parseSetting(def, text) })),

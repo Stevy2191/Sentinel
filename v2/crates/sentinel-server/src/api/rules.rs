@@ -4,13 +4,13 @@
 //! every site, since a rule can reach any host. Developer notes:
 //! `v2/docs/dev/rules.md`.
 
-use axum::extract::{Path, State};
+use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::routing::{get, put};
 use axum::{Json, Router};
 use serde::Deserialize;
 use serde_json::{Map, Value};
-use utoipa::ToSchema;
+use utoipa::{IntoParams, ToSchema};
 
 use super::auth::{Caller, field_error};
 use super::changes::{Op, hold};
@@ -56,6 +56,15 @@ pub struct RuleRequest {
     /// characters), such as `^core-sw-`.
     #[serde(default)]
     pub host_name: Option<String>,
+    /// Regular expression on the name of a check (any case, at most 200
+    /// characters), such as `^CPU`. Only in rule sets about checks
+    /// (`checks`). The rule is then for those checks only.
+    #[serde(default)]
+    pub check_name: Option<String>,
+    /// Only checks of these kinds, such as `http`. Only in rule sets about
+    /// checks.
+    #[serde(default)]
+    pub check_types: Vec<String>,
     /// Setting key to value; keys from the rule set (at least one).
     #[schema(value_type = Object)]
     pub settings: Map<String, Value>,
@@ -79,6 +88,8 @@ impl From<RuleRequest> for RuleInput {
         Self {
             conditions: r.conditions,
             host_name: r.host_name,
+            check_name: r.check_name,
+            check_types: r.check_types,
             settings: r.settings,
             enabled: r.enabled,
             expires_at: r.expires_at,
@@ -231,19 +242,30 @@ pub async fn remove(
     Ok(StatusCode::NO_CONTENT)
 }
 
+/// What to explain.
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct ExplainParams {
+    /// One of the host's checks.
+    pub service_id: Option<i64>,
+}
+
 /// Rule explain: for every rule set, whether each rule matches the host
 /// (and why not), what it gives, and the resulting settings with sources.
+/// With `service_id`, the same for one of its checks: only what is about
+/// checks, with the levels it is judged by.
 #[utoipa::path(get, path = "/api/v2/hosts/{id}/rules", tag = "rules",
-    params(("id" = i64, Path, description = "Host id")),
+    params(("id" = i64, Path, description = "Host id"), ExplainParams),
     responses((status = 200, body = [RuleSetExplain]), (status = 404, body = super::ErrorBody)))]
 pub async fn explain(
     State(state): State<AppState>,
     user: Caller,
     Path(id): Path<i64>,
+    Query(p): Query<ExplainParams>,
 ) -> Result<Json<Vec<RuleSetExplain>>, ApiError> {
     Ok(Json(
         Rules::new(state.store)
-            .explain(&user.access.scope, id)
+            .explain(&user.access.scope, id, p.service_id)
             .await
             .map_err(rule_error)?,
     ))

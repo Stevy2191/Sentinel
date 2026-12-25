@@ -36,6 +36,7 @@ pub mod metrics;
 pub mod mfa;
 pub mod microsoft;
 pub mod nagios;
+pub mod neighbors;
 pub mod on_call;
 pub mod overview;
 pub mod passkeys;

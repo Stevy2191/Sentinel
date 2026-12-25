@@ -1,0 +1,36 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT DISTINCT h.id, lower(btrim(n.name)) AS \"name!\"\n           FROM hosts h LEFT JOIN snmp_devices d ON d.host_id = h.id\n           CROSS JOIN LATERAL unnest(ARRAY[h.name, h.dns_name, d.sys_name]) AS n (name)\n           WHERE split_part(lower(btrim(n.name)), '.', 1) = ANY($1) AND h.id <> $2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "hosts",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "name!",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "TextArray",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      null
+    ]
+  },
+  "hash": "444a84e054418e6cd01fef9c2cdd84e01d3a25111f2b47d207fed2517f44c711"
+}

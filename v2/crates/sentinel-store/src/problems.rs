@@ -235,6 +235,17 @@ pub async fn status(
     .await?)
 }
 
+/// Checks of a host that are not OK, with their state word.
+pub async fn troubled(conn: &mut PgConnection, host_id: i64) -> Result<Vec<(String, String)>, StoreError> {
+    let rows = sqlx::query!(
+        "SELECT service, state FROM check_status
+         WHERE host_id = $1 AND service <> '' AND state IN ('WARNING', 'CRITICAL')",
+        host_id
+    );
+    let rows = rows.fetch_all(&mut *conn).await?;
+    Ok(rows.into_iter().map(|r| (r.service, r.state)).collect())
+}
+
 /// What is stored for a check.
 #[derive(Debug, Clone, Copy)]
 pub struct StatusRow<'a> {

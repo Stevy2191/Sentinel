@@ -259,10 +259,11 @@ fn tag_source(s: &TagSource) -> String {
 
 fn setting_source(s: &Source) -> String {
     match s {
+        Source::Check => "set on the check".to_owned(),
         Source::Host => "set on the host".to_owned(),
         Source::Rule { rule_id } => format!("from rule {rule_id}"),
         Source::Folder { folder_name, .. } => format!("from folder {folder_name}"),
-        Source::Profile { profile_id } => format!("from profile {profile_id}"),
+        Source::Profile { profile } => format!("from profile {profile}"),
         Source::Global => "default".to_owned(),
     }
 }

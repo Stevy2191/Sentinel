@@ -69,7 +69,7 @@ impl ServiceKind {
         }
     }
 
-    fn parse(word: &str) -> Option<Self> {
+    pub(crate) fn parse(word: &str) -> Option<Self> {
         serde_json::from_value(Value::String(word.to_owned())).ok()
     }
 }
@@ -814,7 +814,19 @@ impl Services {
         let mut errors = ParamErrors::new();
         let name = check_name(&input.name, &mut errors);
         check_settings(kind, &input.params, &mut errors);
-        if matches!(kind, ServiceKind::SelfCheck | ServiceKind::Snmp) && input.params != s.params {
+        // The levels of a device's value are not what it watches.
+        let watched = |params: &Value| {
+            let mut params = params.clone();
+            if kind == ServiceKind::Snmp
+                && let Some(p) = params.as_object_mut()
+            {
+                p.remove("levels");
+            }
+            params
+        };
+        if matches!(kind, ServiceKind::SelfCheck | ServiceKind::Snmp)
+            && watched(&input.params) != watched(&s.params)
+        {
             errors.insert(
                 "params".to_owned(),
                 "What this check watches cannot be changed.".to_owned(),

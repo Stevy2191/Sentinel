@@ -172,7 +172,7 @@ mod tests {
         with.map(|((id, _), seen)| Interface {
             id: *id,
             seen,
-            gone: false,
+            ..Interface::default()
         })
         .collect()
     }

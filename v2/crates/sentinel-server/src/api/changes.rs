@@ -10,7 +10,7 @@ use axum::routing::{delete, get, post};
 use axum::{Json, Router};
 use sentinel_store::audit::{self, Actor, ActorKind, AuditEvent, AuditFilter, Origin, Outcome};
 use sentinel_store::pending_changes::{self as store, Waiting};
-use sentinel_store::{StoreError, hosts, locks};
+use sentinel_store::{StoreError, hosts, locks, services};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -27,7 +27,7 @@ use crate::bulk::{self, BulkEdit, BulkEdits};
 use crate::folders::{FolderInput, Folders};
 use crate::host_groups::{HostGroupInput, HostGroups};
 use crate::mail::Mailer;
-use crate::rules::{Evaluator, RuleInput, Rules};
+use crate::rules::{Check, Evaluator, RuleInput, Rules, is_for};
 use crate::settings::SettingDef;
 use crate::tags::{GroupInput, Tags};
 use crate::time_periods::{TimePeriodInput, TimePeriods};
@@ -498,6 +498,9 @@ pub struct WaitingChange {
 /// A setting that is another one for a host.
 #[derive(Debug, Clone, Serialize, ToSchema)]
 pub struct SettingBecomes {
+    /// The check of the host that it is about, when it is only that one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub check: Option<String>,
     /// Setting key.
     pub key: String,
     /// Now.
@@ -618,15 +621,45 @@ async fn fingerprint(conn: &mut PgConnection, picked: &[Loaded]) -> Result<Strin
 /// Every host's settings.
 type HostSettings = HashMap<i64, BTreeMap<String, Value>>;
 
-async fn host_settings(conn: &mut PgConnection, ids: &[i64]) -> Result<HostSettings, StoreError> {
-    let all = Evaluator::load(conn).await?;
-    Ok(ids
-        .iter()
+fn host_settings(all: &Evaluator, ids: &[i64]) -> HostSettings {
+    ids.iter()
         .map(|id| {
             let settings = all.settings(*id).unwrap_or_default();
             (*id, settings.into_iter().map(|s| (s.key, s.value)).collect())
         })
-        .collect())
+        .collect()
+}
+
+/// What single checks get, by host, where it is not what their host gets.
+async fn check_settings(
+    conn: &mut PgConnection,
+    before: &Evaluator,
+    after: &Evaluator,
+) -> Result<HashMap<i64, Vec<SettingBecomes>>, StoreError> {
+    let mut out: HashMap<i64, Vec<SettingBecomes>> = HashMap::new();
+    let keys: BTreeSet<&String> = before.check_keys().chain(after.check_keys()).collect();
+    if keys.is_empty() {
+        return Ok(out);
+    }
+    for s in services::schedule(conn).await?.1 {
+        let check = Some(Check {
+            name: &s.name,
+            kind: &s.kind,
+        });
+        for key in keys.iter().filter(|k| is_for(k, &s.params)) {
+            let of = |eval: &Evaluator, check| eval.value_of(s.host_id, check, key).unwrap_or(Value::Null);
+            let (was, is) = (of(before, check), of(after, check));
+            if was != is && (was != of(before, None) || is != of(after, None)) {
+                out.entry(s.host_id).or_default().push(SettingBecomes {
+                    check: Some(s.name.clone()),
+                    key: (*key).clone(),
+                    before: was,
+                    after: is,
+                });
+            }
+        }
+    }
+    Ok(out)
 }
 
 fn why(e: &ApiError) -> String {
@@ -659,7 +692,8 @@ async fn run(
         .filter(|h| caller.access.scope.sees_folder(h.folder_id))
         .collect();
     let ids: Vec<i64> = known.iter().map(|h| h.id).collect();
-    let before = host_settings(conn, &ids).await.map_err(ApiError::internal)?;
+    let eval_before = Evaluator::load(conn).await.map_err(ApiError::internal)?;
+    let before = host_settings(&eval_before, &ids);
     let mut changes = Vec::with_capacity(picked.len());
     for l in picked {
         let start = newest(conn).await?;
@@ -693,21 +727,27 @@ async fn run(
             why: refused,
         });
     }
-    let after = host_settings(conn, &ids).await.map_err(ApiError::internal)?;
+    let eval_after = Evaluator::load(conn).await.map_err(ApiError::internal)?;
+    let after = host_settings(&eval_after, &ids);
+    let mut checks = check_settings(conn, &eval_before, &eval_after)
+        .await
+        .map_err(ApiError::internal)?;
     let mut hosts: Vec<HostBecomes> = known
         .into_iter()
         .filter_map(|h| {
             let (was, is) = (before.get(&h.id)?, after.get(&h.id)?);
             let keys: BTreeSet<&String> = was.keys().chain(is.keys()).collect();
-            let settings: Vec<_> = keys
+            let mut settings: Vec<_> = keys
                 .into_iter()
                 .filter(|k| was.get(*k) != is.get(*k))
                 .map(|k| SettingBecomes {
+                    check: None,
                     key: k.clone(),
                     before: was.get(k).cloned().unwrap_or(Value::Null),
                     after: is.get(k).cloned().unwrap_or(Value::Null),
                 })
                 .collect();
+            settings.extend(checks.remove(&h.id).unwrap_or_default());
             (!settings.is_empty()).then_some(HostBecomes {
                 host_id: h.id,
                 name: h.name,

@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE interfaces i SET down_since = to_timestamp(p.since)\n         FROM unnest($1::BIGINT[], $2::BIGINT[]) AS p (id, since)\n         WHERE i.id = p.id AND i.first_seen = to_timestamp($3::BIGINT) AND i.down_since > to_timestamp(p.since)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8Array",
+        "Int8Array",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "f1def228f73f2d537d1a78f7c45a19ba64bf984374ac27f27c1ee4ad9c4eb34d"
+}

@@ -1,9 +1,9 @@
-# Reading devices (developer notes, P3-B3, B4, C2, D1, D2, E1 and E2)
+# Reading devices (developer notes, P3-B3, B4, C2, D1 to D4, E1 and E2)
 
 A switch with 52 ports is asked once and not 52 times. One poll of a device
 hands back the results of all its checks and everything it measured. Code:
 `crate::devices`, `crate::scheduler` (`Collector`), `crate::ingest`
-(`submit_all`), migrations 0066 to 0070. Tests: `tests/devices.rs`. How the device is
+(`submit_all`), migrations 0066 to 0070 and 0072. Tests: `tests/devices.rs`. How the device is
 asked: [snmp.md](snmp.md). What it may be asked with:
 [credentials.md](credentials.md).
 
@@ -96,10 +96,10 @@ its id if it comes back.
 | All ports: names, state, speed, duplex, VLANs, traffic, errors, discards | Every 5 minutes, after a restart, and when a port is not where it was |
 | Ports that matter, one by one: state, speed and all 12 counters | Every poll |
 
-Ports that matter are those with a check (`{"part": "port", "instance": id}`)
-and bundles; the port roles (D4) add uplinks and the like. Before a port that is
-read by itself counts, its name is compared: a stack can renumber its ports
-without a restart.
+Ports that matter are those with a check (`{"part": "port", "instance": id}`),
+bundles, and those with the role `uplink`, `network_link`, `wan` or
+`server`. Before a port that is read by itself counts, its name is compared: a
+stack can renumber its ports without a restart.
 
 **All ports** get graphs of `port.in`, `port.out`, `port.errors` and
 `port.discards`; **those that matter** of each direction and kind of packet too
@@ -145,6 +145,54 @@ demo server with checks on, and set the folder's SNMP port to 1161.
 `GET /api/v2/hosts/{id}/ports`, `/ports/{port}/graph?hours=` and `/values` (All
 data).
 
+## Neighbors
+
+`devices::neighbors` reads LLDP (`lldpRemTable`) and Cisco's CDP at every full
+look at the ports, and `store::neighbors` keeps one row for each neighbor, port
+and protocol. The API makes one of a neighbor that speaks both.
+
+- **Text from strangers.** Anyone who plugs something in can say anything here.
+  It is cleaned, cut to length and only ever shown as text. It decides what a
+  port is for and nothing else.
+- **Which port of ours** LLDP means: by the name it gives that port, then as a
+  bridge numbers it, then by `ifIndex`. Makers do not agree on this.
+- **Which host of ours** it is (`host_of`): by its chassis id, which every device
+  we read tells us of itself (`snmp_devices.chassis`), by the MAC address of a
+  port, its name, its name without the domain, or its address. Only when exactly
+  one host fits. A host that says it is another chassis never does, and names from
+  the factory ("UBNT") do not count.
+- **Which port of that host** (`port_of`): by name, by what people wrote on it, by
+  the printed number ("Port 5"), or by its MAC address when one port has it.
+- `gone_at` is set when a port is up and the neighbor is not there any more. While
+  a port is down nothing is known of what is behind it, so the neighbor stays and
+  only its `last_seen` gets older. After 90 days it is deleted.
+- **Bundles** come from `dot3adAggPortAttachedAggID`, and from `ifStackTable` for
+  those without a protocol. A port that is down leaves its bundle in these tables,
+  but we keep it in: "1 of 2 up" is what people must see.
+
+`GET /hosts/{id}/neighbors` has both. The name of a host is in it only for those
+who may see that host; what the device itself said is there for everyone.
+
+## Port roles
+
+`roles::decide` gives every port a role and a sentence that says why. In this order:
+
+| Role | When |
+| --- | --- |
+| `wan` | The device passes traffic on and the default route goes out here, to the internet or on a gateway; or else a public address, or a name like `wan1`. Never toward a switch or router of ours |
+| `uplink` | A switch or router is there, and it leads up: the default route goes to it, or it is the only one around, or the only router. Not on a device that has a `wan` port: that is the top |
+| `network_link` | Any other switch or router |
+| `access_point`, `phone`, `server` | What the neighbor says it is |
+| `unused` | A port with a connector, down for 7 days. `ifLastChange` tells that at the first look |
+| `access` | Everything else |
+
+- A bundle and its ports share a role.
+- A port that goes down keeps its role: that is when it matters most. Only access
+  points, phones and servers become `unused` after 7 days.
+- `PUT /hosts/{id}/ports/{port}/role` sets one by hand (`role_set`). It then never
+  changes by itself, until `null` gives it back.
+- When neighbors were read only in part, roles stay as they were.
+
 ## Health
 
 `health::Health` reads what the device's profile lists under `checks`: single
@@ -164,7 +212,8 @@ values in one request, then its tables, then the sensors of ENTITY-SENSOR-MIB.
   UNKNOWN, with the reason.
 
 A check of it has `{"part": "health", "metric": "cpu_pct", "instance": ""}`. It is
-judged with the levels of the profile; rules come on top with B5. How long a
+judged with the levels set for the check, or else those of the profile
+([rules.md](rules.md#levels-levels)). How long a
 value has been too high is remembered in memory only until then.
 
 `POST /devices/detect` lists the same under `offers`, with the name and the
@@ -208,5 +257,5 @@ told from its parts: a power supply's model is never taken for the switch's.
 
 ## Not here yet
 
-- Checks of ports come with D5, levels from rules with B5. The offers of a
+- Checks of ports come with D5. The offers of a
   device have its health, not its ports.

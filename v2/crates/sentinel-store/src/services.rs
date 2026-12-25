@@ -498,3 +498,13 @@ pub async fn schedule(conn: &mut PgConnection) -> Result<(Vec<HostCheck>, Vec<Se
     .collect();
     Ok((hosts, services))
 }
+
+/// The kind of a check, by its name.
+pub async fn kind(conn: &mut PgConnection, host: i64, name: &str) -> Result<Option<String>, StoreError> {
+    let kind = sqlx::query_scalar!(
+        "SELECT kind FROM services WHERE host_id = $1 AND name = $2",
+        host,
+        name
+    );
+    Ok(kind.fetch_optional(&mut *conn).await?)
+}
