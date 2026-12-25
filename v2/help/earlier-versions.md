@@ -54,7 +54,8 @@ goes away takes the addresses people entered for it.
 
 **Download** gives a file with the whole configuration in it, without
 secrets. Everything in it is called by its name, so you can read it or
-compare two of them.
+compare two of them. To take the configuration to another Sentinel, see
+[Export and import the configuration](import-export.md).
 
 ## How long versions are kept
 

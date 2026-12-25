@@ -505,6 +505,7 @@ async fn a_poll_finds_out_what_the_device_is() -> Result<()> {
 
     // The same device again: only the poll itself is asked for, its CPU and
     // memory, and its uplink in three questions.
+    snmp.tables_read(lab.host).await;
     let before = lab.sim.device.requests();
     snmp.collect(&spec, LIMIT).await;
     assert_eq!(lab.sim.device.requests(), before + 5);
@@ -2638,5 +2639,67 @@ async fn parts_are_kept_with_every_change() -> Result<()> {
     let parts = host_inventory::list(&mut conn, lab.host).await?;
     assert_eq!(parts.iter().filter(|p| p.gone_at.is_some()).count(), 1);
     drop(conn);
+    Ok(lab.db.drop_db().await?)
+}
+
+#[tokio::test]
+async fn single_values_are_checked() -> Result<()> {
+    let Some(lab) = Lab::new().await? else {
+        return Ok(());
+    };
+    let id = lab.credential("Switches", "site-ro").await?;
+    let mut spec = lab.spec(&[id]);
+    let device = spec.device.as_mut().and_then(Arc::get_mut).expect("a device");
+    let descr = "1.3.6.1.2.1.1.1.0";
+    device.checks = [
+        (
+            "Says EdgeSwitch",
+            json!({"oid": descr, "expect": "edgeswitch", "any_case": true}),
+        ),
+        ("Says other", json!({"oid": descr, "expect": "Something else"})),
+        // Without the 0 at the end, as many write it.
+        ("Up for a while", json!({"oid": "1.3.6.1.2.1.1.3", "warn_low": 1})),
+        ("Not there", json!({"oid": "1.3.6.1.4.1.9999.1.0"})),
+        (ANSWERS_NAME, json!({"part": "answers"})),
+    ]
+    .into_iter()
+    .map(|(name, mut params)| {
+        if params.get("part").is_none() {
+            params["part"] = json!("value");
+        }
+        DeviceCheck {
+            name: name.to_owned(),
+            params,
+            levels: Default::default(),
+        }
+    })
+    .collect();
+    let got = lab.collector().collect(&spec, LIMIT).await;
+    let verdict = |name: &str| {
+        got.results
+            .iter()
+            .find(|r| r.service == name)
+            .map(|r| r.verdict)
+            .expect("a result")
+    };
+    let is = Verdict::Service;
+    assert_eq!(
+        verdict("Says EdgeSwitch"),
+        is(ServiceState::Ok),
+        "{}",
+        of(&got, "Says EdgeSwitch")
+    );
+    assert_eq!(verdict("Says other"), is(ServiceState::Critical));
+    assert_eq!(
+        verdict("Up for a while"),
+        is(ServiceState::Ok),
+        "{}",
+        of(&got, "Up for a while")
+    );
+    assert_eq!(verdict("Not there"), is(ServiceState::Unknown));
+    assert_eq!(
+        of(&got, "Not there"),
+        "The device has no value at 1.3.6.1.4.1.9999.1.0."
+    );
     Ok(lab.db.drop_db().await?)
 }

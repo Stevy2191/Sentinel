@@ -18,7 +18,7 @@ export interface FieldDef {
   options?: Array<{ value: string; label: string }>
   advanced?: boolean
   /** Only when another setting has one of these values. */
-  when?: { key: string; is: string[] }
+  when?: { key: string; is?: string[] }
   /** It decides when the check warns, on this measurement. */
   limit?: { level: 'warn' | 'crit'; metric: string; below?: boolean }
 }
@@ -161,6 +161,37 @@ const SELF: KindDef = { kind: 'self', name: 'Part of Sentinel', about: 'Sentinel
 /** Read from a device, with others of its host in one go. What it is about cannot be changed. */
 export const SNMP: KindDef = { kind: 'snmp', name: 'SNMP', about: 'Sentinel reads this from the device over SNMP.', article: 'check-scheduling', fields: [] }
 
+/** One value of a device that a person chose, by its OID. */
+export const SNMP_VALUE: KindDef = {
+  kind: 'snmp',
+  name: 'SNMP value',
+  about: 'Is one value of a device as it should be?',
+  article: 'snmp-values',
+  fields: [
+    { key: 'oid', label: 'OID or name', type: 'text', required: true, example: '1.3.6.1.2.1.1.3.0', about: 'A name works when its MIB file is in Sentinel, such as sysUpTime.0.' },
+    { key: 'unit', label: 'Unit', type: 'text', example: '°C' },
+    { key: 'warn_high', label: 'Warning from this value up', type: 'number', limit: { level: 'warn', metric: 'value' } },
+    { key: 'crit_high', label: 'Critical from this value up', type: 'number', limit: { level: 'crit', metric: 'value' } },
+    { key: 'warn_low', label: 'Warning from this value down', type: 'number', limit: { level: 'warn', metric: 'value', below: true } },
+    { key: 'crit_low', label: 'Critical from this value down', type: 'number', limit: { level: 'crit', metric: 'value', below: true } },
+    { key: 'expect', label: 'Or the text it should be', type: 'text', example: 'normal', about: 'Critical when it is not. Leave the limits empty then.' },
+    { key: 'compare', label: 'The value must', type: 'select', standard: 'contains', when: { key: 'expect' }, options: [
+      { value: 'contains', label: 'contain this text' },
+      { value: 'contains_not', label: 'not contain it' },
+      { value: 'is', label: 'be exactly this' },
+      { value: 'is_not', label: 'not be this' },
+      { value: 'matches', label: 'match this regular expression' },
+      { value: 'matches_not', label: 'not match it' },
+    ] },
+    { key: 'any_case', label: 'Capitals make no difference', type: 'switch', standard: false, when: { key: 'expect' } },
+    { key: 'scale', label: 'Multiply by', type: 'number', standard: 1, example: '0.1', about: '0.1 turns 235 into 23.5.', advanced: true },
+    { key: 'per_second', label: 'It is a counter: show how much it goes up per second', type: 'switch', standard: false, advanced: true },
+  ],
+}
+
+/** Whether a person chose what a check over SNMP reads. */
+export const isValue = (kind: string, params: Record<string, unknown> = {}) => kind === 'snmp' && params.part === 'value'
+
 /** A reminder before a date in a custom field, which adds and removes it. */
 const DATE: KindDef = { kind: 'date', name: 'Reminder', about: 'How long until a date in a custom field?', article: 'custom-fields', fields: [
   { key: 'warn_days', label: 'Warning, days before', type: 'number', unit: 'days', limit: { level: 'warn', metric: 'days_left', below: true } },
@@ -179,7 +210,7 @@ export const usualOf = (s: { kind: string; params: Record<string, unknown> }) =>
 /** Whether it has numbers to draw. */
 export const isMeasured = (s: { kind: string; params: Record<string, unknown> }) => s.kind !== 'self' && s.kind !== 'group' && usualOf(s) === null
 
-export const kindDef = (kind: string) => (kind === 'self' ? SELF : kind === 'snmp' ? SNMP : kind === 'date' ? DATE : kind === 'group' ? GROUP : KINDS.find((k) => k.kind === kind))
+export const kindDef = (kind: string, params?: Record<string, unknown>) => (isValue(kind, params) ? SNMP_VALUE : kind === 'self' ? SELF : kind === 'snmp' ? SNMP : kind === 'date' ? DATE : kind === 'group' ? GROUP : KINDS.find((k) => k.kind === kind))
 
 /** Typed values; switches are "true" or "false". Empty takes the default. */
 export type ParamDraft = Record<string, string>
@@ -207,7 +238,7 @@ export function applies(def: KindDef, draft: ParamDraft, when?: { key: string; i
 /** The settings to send. What is empty or does not apply is left out, so it
  * takes the default. Numbers the server will refuse are sent as typed. */
 export function draftToParams(def: KindDef, draft: ParamDraft): Record<string, unknown> {
-  const params: Record<string, unknown> = {}
+  const params: Record<string, unknown> = def === SNMP_VALUE ? { part: 'value' } : {}
   for (const f of def.fields) {
     const text = f.type === 'area' ? (draft[f.key] ?? '') : (draft[f.key] ?? '').trim()
     if (text.trim() === '' || !applies(def, draft, f.when)) continue
@@ -250,7 +281,7 @@ export interface Limit {
 
 /** When a check warns about a measurement, for its graph. */
 export function limitsOf(kind: string, params: Record<string, unknown>, metric: string): Limit[] {
-  return (kindDef(kind)?.fields ?? []).flatMap((f) => {
+  return (kindDef(kind, params)?.fields ?? []).flatMap((f) => {
     const value = params[f.key] ?? f.standard
     return f.limit?.metric === metric && typeof value === 'number' ? [{ level: f.limit.level, value, below: f.limit.below ?? false }] : []
   })

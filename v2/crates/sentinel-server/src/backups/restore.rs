@@ -149,6 +149,28 @@ pub async fn restore(
     result
 }
 
+/// Restores `file` beside the database in use, checks it like a real restore
+/// and throws it away again.
+pub async fn trial(config: &Config, file: &Path) -> Result<Done, RestoreFailed> {
+    let header = look(file)?;
+    let key = known_key(config, &header)?.ok_or(BackupError::WrongKeyOrDamaged)?;
+    let open = File::open(file).map_err(BackupError::io("read", file))?;
+    let (reader, sealed) = Reader::open(open, &key)?;
+    let shelf = Shelf::new(&config.backup_dir);
+    let _lock = lock(&shelf)?;
+    let mut databases = Databases::connect(&db_config(config, 4)).await?;
+    let result = into_new(config, &mut databases, header, reader, &sealed, file, "").await;
+    let result = match result {
+        Ok((store, done)) => {
+            store.pool().close().await;
+            Ok(done)
+        }
+        Err(e) => Err(e),
+    };
+    databases.abandon().await?;
+    result
+}
+
 async fn into_new(
     config: &Config,
     databases: &mut Databases,

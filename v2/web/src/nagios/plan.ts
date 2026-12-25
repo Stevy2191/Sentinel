@@ -99,7 +99,7 @@ export const noChoices = (folder: number): Choices => ({
 export const OUTCOMES: Record<Outcome, string> = { new: 'New', existing: 'Already here', waiting: 'Later', out: 'Left out' }
 
 const WAITS: Record<WaitsFor, string> = {
-  snmp: 'Comes with network device monitoring',
+  snmp: 'Sentinel finds this itself once the host has an SNMP credential',
   agent: 'Comes with the server agent',
   reports: 'Nagios only waits for reports here',
 }

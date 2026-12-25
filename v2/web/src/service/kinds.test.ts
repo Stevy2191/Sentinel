@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { applies, draftToParams, kindDef, limitsOf, paramText, paramsToDraft, type KindDef } from './kinds'
+import { SNMP_VALUE, applies, draftToParams, kindDef, limitsOf, paramText, paramsToDraft, type KindDef } from './kinds'
 
 const def = (kind: string) => kindDef(kind) as KindDef
 
@@ -40,6 +40,16 @@ describe('service settings', () => {
     ])
     expect(limitsOf('tcp', {}, 'connect_time')).toEqual([])
     expect(limitsOf('tls', {}, 'days_left')[0]).toEqual({ level: 'warn', value: 30, below: true })
+  })
+
+  it('tell a chosen SNMP value from what a profile reads', () => {
+    const params = { part: 'value', oid: '1.3.6.1.2.1.1.3.0', warn_low: 10 }
+    expect(kindDef('snmp', params)).toBe(SNMP_VALUE)
+    expect(kindDef('snmp', { part: 'health' })?.fields).toEqual([])
+    expect(draftToParams(SNMP_VALUE, paramsToDraft(SNMP_VALUE, params))).toEqual(params)
+    expect(limitsOf('snmp', params, 'value')).toEqual([{ level: 'warn', value: 10, below: true }])
+    // How a text is compared matters only with a text.
+    expect(draftToParams(SNMP_VALUE, { oid: 'sysName.0', compare: 'is', expect: '' })).toEqual({ part: 'value', oid: 'sysName.0' })
   })
 
   it('read as words', () => {

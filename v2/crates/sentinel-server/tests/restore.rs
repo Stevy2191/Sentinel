@@ -330,3 +330,66 @@ async fn a_restore_that_fails_changes_nothing() -> Result<()> {
     s.db.drop_db().await?;
     Ok(())
 }
+
+#[tokio::test]
+async fn a_backup_is_tried_once_a_week() -> Result<()> {
+    let Some(s) = set().await? else { return Ok(()) };
+    let store = &s.db.store;
+    let doing = async || {
+        let mut conn = store.pool().acquire().await?;
+        anyhow::Ok(sentinel_store::backups::doing(&mut conn).await?)
+    };
+    // Nothing to try.
+    s.backups.weekly_trial().await?;
+    assert_eq!(number(store, "SELECT count(*) FROM backup_trials").await?, 0);
+
+    let before = text(store, SUMS).await?;
+    let file = s.backup(Contents::Full).await?;
+    for _ in 0..2 {
+        s.backups.weekly_trial().await?;
+    }
+    assert_eq!(
+        text(
+            store,
+            "SELECT string_agg(format('%s %s', hosts, error), ',') FROM backup_trials"
+        )
+        .await?,
+        format!("{} ", number(store, "SELECT count(*) FROM hosts").await?)
+    );
+    let now = doing().await?;
+    assert_eq!((now.nightly, now.failed, now.trial_failed), (true, None, None));
+    assert!(now.made_at.is_some() && now.since.is_some());
+
+    // The server in use noticed nothing, and nothing stays.
+    assert_eq!(text(store, SUMS).await?, before);
+    assert_eq!(number(store, "SELECT count(*) FROM restores").await?, 0);
+    let left = "SELECT count(*) FROM pg_database WHERE datname = current_database() || '_restoring'";
+    assert_eq!(number(store, left).await?, 0);
+
+    // A week later it is damaged.
+    sqlx::query("UPDATE backup_trials SET started_at = started_at - interval '7 days'")
+        .execute(store.pool())
+        .await?;
+    let whole = std::fs::read(&file)?;
+    std::fs::write(&file, &whole[..whole.len() - 1])?;
+    s.backups.weekly_trial().await?;
+    let why = doing().await?.trial_failed;
+    assert_eq!(why, Some(BackupError::WrongKeyOrDamaged.to_string()));
+    assert_eq!(number(store, left).await?, 0);
+    // The same one is not tried again and again.
+    s.backups.weekly_trial().await?;
+    assert_eq!(number(store, "SELECT count(*) FROM backup_trials").await?, 2);
+
+    // Turned off.
+    sqlx::raw_sql(
+        "DELETE FROM backup_trials;
+         INSERT INTO settings (key, value) VALUES ('backup.trial', 'false'), ('backup.nightly', 'false')",
+    )
+    .execute(store.pool())
+    .await?;
+    s.backups.weekly_trial().await?;
+    assert_eq!(number(store, "SELECT count(*) FROM backup_trials").await?, 0);
+    assert!(!doing().await?.nightly);
+    s.db.drop_db().await?;
+    Ok(())
+}

@@ -3,9 +3,11 @@
 
 use std::net::{IpAddr, SocketAddr};
 
+use sentinel_mibs::Mibs;
 use sentinel_nagios::{Host, Macros, Opt, Parsed, Shell, expand, options, split};
 use serde_json::{Map, Value, json};
 
+use crate::devices::single;
 use crate::probes;
 use crate::scheduler::ProbeKind;
 use crate::services::{SecretChanges, ServiceKind};
@@ -58,6 +60,8 @@ pub struct Target<'a> {
     pub commands: &'a std::collections::BTreeMap<String, String>,
     /// `$USER1$` and so on.
     pub users: &'a Macros,
+    /// Names of values, for checks over SNMP.
+    pub mibs: Option<&'a Mibs>,
 }
 
 const fn opt(short: char, long: &'static str) -> Opt {
@@ -238,6 +242,46 @@ const DOMAIN: &[Opt] = &[
     flag('v', "verbose"),
 ];
 
+const VALUE: &[Opt] = &[
+    opt('H', "hostname"),
+    opt('p', "port"),
+    opt('P', "protocol"),
+    opt('C', "community"),
+    opt('L', "seclevel"),
+    opt('N', "context"),
+    opt('U', "secname"),
+    opt('a', "authproto"),
+    opt('A', "authpasswd"),
+    opt('x', "privproto"),
+    opt('X', "privpasswd"),
+    opt('o', "oid"),
+    opt('m', "miblist"),
+    opt('d', "delimiter"),
+    opt('w', "warning"),
+    opt('c', "critical"),
+    opt('s', "string"),
+    opt('r', "ereg"),
+    opt('R', "eregi"),
+    opt('l', "label"),
+    opt('u', "units"),
+    opt('D', "output-delimiter"),
+    opt('t', "timeout"),
+    opt('e', "retries"),
+    opt('z', "nulloid"),
+    opt('M', "multiplier"),
+    opt('f', "fmtstr"),
+    opt('\0', "offset"),
+    opt('\0', "rate-multiplier"),
+    flag('\0', "rate"),
+    flag('\0', "invert-search"),
+    flag('\0', "ignore-mib-parsing-errors"),
+    flag('n', "next"),
+    flag('O', "perf-oids"),
+    flag('4', "use-ipv4"),
+    flag('6', "use-ipv6"),
+    flag('v', "verbose"),
+];
+
 /// Reads a `check_command`.
 pub fn check(command: &str, t: Target<'_>) -> Becomes {
     let (name, args) = split(command);
@@ -269,7 +313,7 @@ pub fn check(command: &str, t: Target<'_>) -> Becomes {
         return Becomes::No(format!("The command {name} is empty."));
     }
     let program = words.remove(0);
-    named(plugin(&program), &words, t.host)
+    named(plugin(&program), &words, t)
 }
 
 /// `/usr/lib/nagios/plugins/check_ping.pl` is `check_ping`.
@@ -282,7 +326,8 @@ fn plugin(path: &str) -> &str {
         .unwrap_or(name)
 }
 
-fn named(plugin: &str, words: &[String], host: &Host) -> Becomes {
+fn named(plugin: &str, words: &[String], t: Target<'_>) -> Becomes {
+    let host = t.host;
     let result = match plugin {
         "check_ping" | "check_icmp" | "check_fping" | "check_host" => ping(plugin, words, host),
         "check_tcp" => tcp(words, host, None),
@@ -300,6 +345,7 @@ fn named(plugin: &str, words: &[String], host: &Host) -> Becomes {
         "check_dig" => dig(words, host),
         "check_ssl_cert" | "check_ssl_certificate" | "check_cert" => certificate(words, host),
         "check_domain" | "check_whois" | "check_expiration" => domain(words, host),
+        "check_snmp" => value(words, t),
         "check_dummy" => return Becomes::Nothing,
         "check_udp" | "check_dhcp" | "check_ntp" | "check_ntp_time" | "check_ntp_peer" | "check_rpc" => {
             Err("Sentinel has no such check.".to_owned())
@@ -347,6 +393,7 @@ fn problem(c: &Check) -> Option<String> {
         ServiceKind::Tls => ProbeKind::Tls,
         ServiceKind::Dns => ProbeKind::Dns,
         ServiceKind::Domain => ProbeKind::Domain,
+        ServiceKind::Snmp => ProbeKind::Snmp,
         _ => return None,
     };
     let errors = probes::check_params(kind, &c.params).err()?;
@@ -906,6 +953,132 @@ fn domain(words: &[String], host: &Host) -> Answer {
     Ok(check_of(ServiceKind::Domain, params, notes))
 }
 
+/// A Nagios range as `(from this value down, from this value up)` is a
+/// problem. Nagios means "below" and "above", Sentinel "from": for whole
+/// numbers that is the next one. `None` when it cannot be said this way.
+fn around(range: &str, step: f64) -> Option<(Option<f64>, Option<f64>)> {
+    let number = |t: &str| t.trim().parse().ok().filter(|n: &f64| n.is_finite());
+    let next = |n: f64, by: f64| if n.fract() == 0.0 { n + by } else { n };
+    let (start, end) = range.trim().split_once(':').unwrap_or(("", range.trim()));
+    let low = match start.trim() {
+        // Below zero, which hardly any of these values can be.
+        "" | "~" | "0" => None,
+        s => Some(next(number(s)?, -step)),
+    };
+    let high = match end.trim() {
+        "" => None,
+        e => Some(next(number(e)?, step)),
+    };
+    Some((low, high))
+}
+
+/// `check_snmp` with one value.
+fn value(words: &[String], t: Target<'_>) -> Answer {
+    let p = read(words, VALUE)?;
+    own(p.get("H"), t.host)?;
+    let mut asked = p.all("o").flat_map(|o| o.split(',')).map(str::trim);
+    let oid = asked.next().filter(|o| !o.is_empty());
+    let oid = oid.ok_or_else(|| "It names no value (-o).".to_owned())?;
+    if asked.next().is_some() {
+        return Err("It reads several values. Add a check for each on the host's page.".to_owned());
+    }
+    if p.has("n") {
+        return Err("It reads the value after the one it names, which can change.".to_owned());
+    }
+    if p.has("offset") {
+        return Err("It adds a number to the value, which Sentinel cannot.".to_owned());
+    }
+    let mut params = Map::new();
+    let mut notes = Vec::new();
+    params.insert("part".to_owned(), json!(single::VALUE));
+    // iso.3.6.1 is 1.3.6.1.
+    let bare = oid.trim_start_matches('.');
+    let bare = bare
+        .strip_prefix("iso.")
+        .map_or_else(|| bare.to_owned(), |rest| format!("1.{rest}"));
+    let number = match single::numbers(&bare) {
+        Some(n) => Some(n),
+        None => t.mibs.and_then(|m| m.number(&bare)),
+    };
+    let number = number.ok_or_else(|| {
+        format!("Sentinel does not know the name {oid}. Add its MIB file under Configure > MIB files and import again.")
+    })?;
+    let number: Vec<String> = number.iter().map(ToString::to_string).collect();
+    params.insert("oid".to_owned(), json!(number.join(".")));
+
+    let factor = |name: &str| -> Result<f64, String> {
+        p.get(name).map_or(Ok(1.0), |m| {
+            m.parse()
+                .ok()
+                .filter(|n: &f64| n.is_finite() && *n != 0.0)
+                .ok_or_else(|| format!("{m} is not a number."))
+        })
+    };
+    let rate = p.has("rate");
+    let scale = factor("M")? * if rate { factor("rate-multiplier")? } else { 1.0 };
+    let found = p
+        .get("s")
+        .map(|s| (s, single::Compare::Is, false))
+        .or_else(|| p.get("r").map(|r| (r, single::Compare::Matches, false)))
+        .or_else(|| p.get("R").map(|r| (r, single::Compare::Matches, true)));
+    if p.has("w") || p.has("c") {
+        // Between whole numbers there is nothing; with a rate there is.
+        let step = if rate || p.has("M") { 0.0 } else { 1.0 };
+        let mut limits = [(None, None); 2];
+        for (at, name) in ["w", "c"].into_iter().enumerate() {
+            let Some(range) = p.get(name) else { continue };
+            limits[at] = around(range, step)
+                .ok_or_else(|| format!("Its limit {range} is of a kind Sentinel does not have."))?;
+        }
+        let [(warn_low, warn_high), (crit_low, crit_high)] = limits;
+        // Nagios looks at the critical limit first.
+        let warn_high = warn_high.map(|w: f64| crit_high.map_or(w, |c| w.min(c)));
+        let warn_low = warn_low.map(|w: f64| crit_low.map_or(w, |c| w.max(c)));
+        for (key, limit) in [
+            ("warn_high", warn_high),
+            ("crit_high", crit_high),
+            ("warn_low", warn_low),
+            ("crit_low", crit_low),
+        ] {
+            if let Some(n) = limit {
+                params.insert(key.to_owned(), json!(n));
+            }
+        }
+        if found.is_some() {
+            notes.push("The text it looks for is not carried over, only its limits.".to_owned());
+        }
+    } else if let Some((text, compare, any_case)) = found {
+        let compare = match compare {
+            single::Compare::Matches if p.has("invert-search") => single::Compare::MatchesNot,
+            c => c,
+        };
+        params.insert("expect".to_owned(), json!(text));
+        params.insert("compare".to_owned(), json!(compare));
+        if any_case {
+            params.insert("any_case".to_owned(), json!(true));
+        }
+    }
+    if !params.contains_key("expect") {
+        if let Some(unit) = p.get("u") {
+            params.insert(
+                "unit".to_owned(),
+                json!(unit.chars().take(20).collect::<String>()),
+            );
+        }
+        if rate {
+            params.insert("per_second".to_owned(), json!(true));
+        }
+        if (scale - 1.0).abs() > f64::EPSILON {
+            params.insert("scale".to_owned(), json!(scale));
+        }
+    }
+    notes.push("Its community or user is not carried over; the host needs an SNMP credential.".to_owned());
+    if let Some(port) = p.get("p").filter(|port| *port != "161") {
+        notes.push(format!("It asks at port {port}; set that on the host's page."));
+    }
+    Ok(check_of(ServiceKind::Snmp, params, notes))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -929,6 +1102,7 @@ mod tests {
             service: None,
             commands: &commands,
             users: &users,
+            mibs: None,
         };
         check(&format!("c{args}"), target)
     }
@@ -1055,8 +1229,58 @@ mod tests {
     }
 
     #[test]
+    fn values_over_snmp() {
+        let oid = "1.3.6.1.4.1.9999.1.0";
+        let of = |more: &str| {
+            let (kind, params) = params(&format!("/x/check_snmp -H web-01 -C example -o .{oid} {more}"));
+            assert_eq!(kind, ServiceKind::Snmp);
+            assert_eq!((&params["part"], &params["oid"]), (&json!("value"), &json!(oid)));
+            assert!(!params.to_string().contains("example"), "{params}");
+            let mut rest = params;
+            if let Some(o) = rest.as_object_mut() {
+                o.remove("part");
+                o.remove("oid");
+            }
+            rest
+        };
+        assert_eq!(of(""), json!({}));
+        assert_eq!(
+            of("-w 70 -c 80 -u C"),
+            json!({"warn_high": 71.0, "crit_high": 81.0, "unit": "C"})
+        );
+        assert_eq!(of("-c 1:1"), json!({"crit_low": 0.0, "crit_high": 2.0}));
+        assert_eq!(of("-w 20: -c 10:"), json!({"warn_low": 19.0, "crit_low": 9.0}));
+        // Critical counts first.
+        assert_eq!(of("-w 90 -c 80"), json!({"warn_high": 81.0, "crit_high": 81.0}));
+        assert_eq!(of("-w ~:2.5 -M 0.1"), json!({"warn_high": 2.5, "scale": 0.1}));
+        assert_eq!(
+            of("--rate --rate-multiplier=60 -c 100"),
+            json!({"crit_high": 100.0, "per_second": true, "scale": 60.0})
+        );
+        assert_eq!(of("-s up"), json!({"expect": "up", "compare": "is"}));
+        assert_eq!(
+            of("-R fail --invert-search"),
+            json!({"expect": "fail", "compare": "matches_not", "any_case": true})
+        );
+        for no in [
+            "/x/check_snmp -H web-01",
+            "/x/check_snmp -H 10.20.9.9 -o 1.3.6.1.2.1.1.3.0",
+            "/x/check_snmp -H web-01 -o 1.3.6.1.2.1.1.3.0,1.3.6.1.2.1.1.5.0",
+            "/x/check_snmp -H web-01 -o 1.3.6.1.2.1.1.3.0 -w @10:20",
+            "/x/check_snmp -H web-01 -o noMibHasThis.0",
+            "/x/check_snmp -H web-01 -o 1.3.6.1.2.1.1.3 -n",
+            "/x/check_snmp -H web-01 -o 1.3.6.1.6.3.18.1.1.1.2.1",
+        ] {
+            assert!(matches!(run(no), Becomes::No(_)), "{no}: {:?}", run(no));
+        }
+    }
+
+    #[test]
     fn what_waits() {
-        assert_eq!(run("/x/check_snmp -H web-01 -o x"), Becomes::Later(Waits::Snmp));
+        assert_eq!(
+            run("/x/check_snmp_int.pl -H web-01 -n eth0"),
+            Becomes::Later(Waits::Snmp)
+        );
         assert_eq!(
             run("/x/check_nrpe -H web-01 -c load"),
             Becomes::Later(Waits::Agent)

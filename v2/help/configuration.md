@@ -66,6 +66,7 @@ over the variable.)
 | `SENTINEL_RETENTION_STATE_HISTORY_DAYS` | `retention.state_history_days` | Days to keep the state changes of hosts and services (default 365) |
 | `SENTINEL_HOSTS_RETIRED_AFTER_DAYS` | `hosts.retired_after_days` | Days a host is down until Sentinel asks whether to remove it (default 30). See [Retired hosts](retired-hosts.md) |
 | `SENTINEL_BACKUP_NIGHTLY` | `backup.nightly` | A backup every night (default `true`). See [Backups](backups.md) |
+| `SENTINEL_BACKUP_TRIAL` | `backup.trial` | Try a backup once a week (default `true`) |
 | `SENTINEL_BACKUP_TIME` | `backup.time` | When, such as `02:00` (the default) |
 | `SENTINEL_BACKUP_CONTENTS` | `backup.contents` | `full` (default) or `settings` |
 | `SENTINEL_BACKUP_KEEP_DAILY` | `backup.keep_daily` | Days to keep a nightly backup of (default 14) |
@@ -82,6 +83,11 @@ Some have no variable:
 - `look.theme` (`dark`, `light` or `system`), `look.fun` (jokes) and
   `look.eye` (the living eye), under **Look** in [Settings](settings.md).
 - `on_call.enabled`: people take turns, on the [On-call](on-call.md) page.
+- `backup.copies` (`none`, `share` or `s3`); `backup.share_path`,
+  `backup.share_user`, `backup.share_password` (stored encrypted);
+  `backup.s3_url`, `backup.s3_region`, `backup.s3_bucket`, `backup.s3_folder`,
+  `backup.s3_key_id` and `backup.s3_secret` (stored encrypted), on the
+  [Backups](backups.md#keep-copies-somewhere-else) page.
 - `microsoft.enabled`, `microsoft.tenant_id`, `microsoft.client_id`,
   `microsoft.client_secret` (stored encrypted) and
   `microsoft.always_second_step`, in **Admin > Authentication**. See

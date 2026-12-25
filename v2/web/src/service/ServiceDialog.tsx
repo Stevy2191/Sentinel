@@ -6,7 +6,7 @@ import { FormError } from '../feedback/FormError'
 import { Button, Modal, TextInput } from '../ui'
 import { SettingField } from '../inventory/SettingDialog'
 import { SETTINGS, parseSetting, settingInput } from '../inventory/settings'
-import { KINDS, draftToParams, kindDef, paramsToDraft, type Kind, type ParamDraft } from './kinds'
+import { KINDS, SNMP_VALUE, draftToParams, isValue, kindDef, paramsToDraft, type KindDef, type ParamDraft } from './kinds'
 import { PushUrl } from './PushUrl'
 import type { Service } from './service'
 import { ServiceFields } from './ServiceFields'
@@ -21,8 +21,7 @@ interface ServiceDialogProps {
 /** Adds a check to a host, or changes one. */
 export function ServiceDialog({ host, service, onClose }: ServiceDialogProps) {
   const client = useQueryClient()
-  const [kind, setKind] = useState<Kind | null>(service?.kind ?? null)
-  const def = kind ? kindDef(kind) : undefined
+  const [def, setDef] = useState<KindDef | undefined>(() => service && kindDef(service.kind, service.params))
   const [name, setName] = useState(service?.name ?? '')
   const [params, setParams] = useState<ParamDraft>(() => (service && def ? paramsToDraft(def, service.params) : {}))
   // A value of a device can have levels of its own, and a port has three.
@@ -39,9 +38,9 @@ export function ServiceDialog({ host, service, onClose }: ServiceDialogProps) {
   const save = useMutation({
     mutationFn: () => {
       const typed = Object.fromEntries(Object.entries(secrets).filter(([, v]) => v !== ''))
-      const fixed = service && ['self', 'snmp'].includes(service.kind)
+      const fixed = service && ['self', 'snmp'].includes(service.kind) && !isValue(service.kind, service.params)
       const body = { name: name.trim(), params: fixed ? { ...service.params, ...(levelsDefs.length > 0 && { levels: typedLevels() }) } : def ? draftToParams(def, params) : {}, secrets: typed }
-      return service ? api<Service>('PUT', `/services/${service.id}`, body) : api<Service>('POST', `/hosts/${host}/services`, { kind, ...body })
+      return service ? api<Service>('PUT', `/services/${service.id}`, body) : api<Service>('POST', `/hosts/${host}/services`, { kind: def?.kind, ...body })
     },
     onSuccess: async (saved) => {
       await client.invalidateQueries()
@@ -61,13 +60,13 @@ export function ServiceDialog({ host, service, onClose }: ServiceDialogProps) {
     return (
       <Modal open onClose={onClose} title="Add a service" description="What should Sentinel check on this host?">
         <ul className="grid gap-2 sm:grid-cols-2">
-          {KINDS.map((k) => (
+          {[...KINDS, SNMP_VALUE].map((k) => (
             <li key={k.kind}>
               <button
                 type="button"
                 className="h-full w-full rounded-lg border border-line px-4 py-3 text-left hover:border-brand hover:bg-raised"
                 onClick={() => {
-                  setKind(k.kind)
+                  setDef(k)
                   setName(k.name)
                 }}
               >
@@ -95,7 +94,7 @@ export function ServiceDialog({ host, service, onClose }: ServiceDialogProps) {
             <Button
               className="mr-auto"
               onClick={() => {
-                setKind(null)
+                setDef(undefined)
                 setParams({})
                 setSecrets({})
                 save.reset()

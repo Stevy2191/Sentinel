@@ -3,7 +3,9 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::net::IpAddr;
+use std::sync::Arc;
 
+use sentinel_mibs::Mibs;
 use sentinel_nagios::{Config, Host, Service, split};
 use sentinel_store::nagios::{KnownHost, KnownService, Person};
 use serde::{Deserialize, Serialize};
@@ -345,6 +347,8 @@ pub struct World {
     pub user_groups: Vec<String>,
     /// Names of time periods.
     pub time_periods: Vec<String>,
+    /// Names of values, for checks over SNMP.
+    pub mibs: Option<Arc<Mibs>>,
 }
 
 /// Without regard to case, as Sentinel's names are unique.
@@ -469,7 +473,7 @@ fn hosts_of(
                 }
                 return p;
             }
-            new_host(config, choices, h, folder_of, &mut p);
+            new_host(config, choices, world, h, folder_of, &mut p);
             p
         })
         .collect();
@@ -477,7 +481,14 @@ fn hosts_of(
     out
 }
 
-fn new_host(config: &Config, choices: &Choices, h: &Host, folder_of: &HashMap<&str, i64>, p: &mut HostPlan) {
+fn new_host(
+    config: &Config,
+    choices: &Choices,
+    world: &World,
+    h: &Host,
+    folder_of: &HashMap<&str, i64>,
+    p: &mut HostPlan,
+) {
     let address = if h.address.is_empty() { &h.name } else { &h.address };
     p.address.clone_from(address);
     let ip = address.parse::<IpAddr>().ok();
@@ -502,6 +513,7 @@ fn new_host(config: &Config, choices: &Choices, h: &Host, folder_of: &HashMap<&s
             service: None,
             commands: &config.commands,
             users: &config.users,
+            mibs: world.mibs.as_deref(),
         };
         checks::check(&h.check_command, target)
     } else {
@@ -622,7 +634,7 @@ fn services_of(config: &Config, choices: &Choices, world: &World, hosts: &mut [H
         } else if p.outcome == Outcome::Existing && choices.leave_existing {
             sp.notes.push("Its host stays as it is.".to_owned());
         } else {
-            service(config, choices, host, s, &mut sp);
+            service(config, choices, world, host, s, &mut sp);
         }
         p.services.push(sp);
     }
@@ -631,7 +643,14 @@ fn services_of(config: &Config, choices: &Choices, world: &World, hosts: &mut [H
     }
 }
 
-fn service(config: &Config, choices: &Choices, host: &Host, s: &Service, sp: &mut ServicePlan) {
+fn service(
+    config: &Config,
+    choices: &Choices,
+    world: &World,
+    host: &Host,
+    s: &Service,
+    sp: &mut ServicePlan,
+) {
     let choice = choices.commands.get(&sp.command).copied().unwrap_or_default();
     if choice == CommandChoice::Skip {
         sp.notes.push("You leave this command out.".to_owned());
@@ -643,6 +662,7 @@ fn service(config: &Config, choices: &Choices, host: &Host, s: &Service, sp: &mu
             service: Some(s),
             commands: &config.commands,
             users: &config.users,
+            mibs: world.mibs.as_deref(),
         };
         checks::check(&s.check_command, target)
     } else {

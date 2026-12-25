@@ -134,7 +134,7 @@ function Detail({ problem: p, title }: { problem: Problem; title: string }) {
 
 /** When a service's check calls it a warning or critical. */
 function limitText(service: Service): string {
-  return (kindDef(service.kind)?.fields ?? [])
+  return (kindDef(service.kind, service.params)?.fields ?? [])
     .filter((f) => f.limit && (service.params[f.key] ?? f.standard) !== undefined)
     .map((f) => `${f.label} ${paramText(f, service.params).text}`)
     .join(' · ')

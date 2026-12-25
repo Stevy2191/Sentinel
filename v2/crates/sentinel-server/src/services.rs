@@ -867,6 +867,10 @@ impl Services {
             {
                 p.remove("levels");
                 p.remove(devices::USUAL);
+                // One value: a person chose it, and may choose another.
+                if p.get("part").and_then(Value::as_str) == Some(devices::single::VALUE) {
+                    p.retain(|k, _| k == "part");
+                }
             }
             params
         };

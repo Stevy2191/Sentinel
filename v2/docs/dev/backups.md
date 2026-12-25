@@ -1,11 +1,14 @@
-# Backups (developer notes, P4-H1 and H2)
+# Backups (developer notes, P4-H1 to H3)
 
 | Where | What |
 | --- | --- |
+| `crates/sentinel-offsite` | Copies on a share or in S3 storage. No database |
 | `crates/sentinel-backup` | No database, no async. `key` (the backup key), `file` (the encrypted format), `shelf` (folder, names, which to keep), `pg` (`pg_dump`, `pg_restore`) |
 | `crates/sentinel-server/src/backups/` | When: nightly, before an update, on request. Records each in `backup_runs` (migration 0110), removes old ones |
 | `crates/sentinel-server/src/backups/restore.rs` | A restore from start to end |
 | `crates/sentinel-store/src/restore.rs` | Its part on the database server: the second database, the swap, the way back |
+| `crates/sentinel-server/src/backups/desk.rs`, `api/backups.rs` | The Backups page: one job at a time in the background, and the API |
+| `web/src/pages/Backups.tsx`, `web/src/backups/` | The page |
 | `sentinel-server backup`, `backups`, `backup-key`, `restore` | Commands, in `main.rs` |
 | User-facing | `v2/help/backups.md`, `v2/help/restore.md` |
 
@@ -71,6 +74,41 @@ server's own command line they do anyway.
 - A lock on `.lock` in the folder keeps two from running at once, also a
   command beside the server.
 
+## How it knows that they work
+
+- `health::backup_component` judges the part `backup` of the "sentinel" host
+  (migration 0112) from `store::backups::doing`: `failing` when the newest run
+  or the newest trial failed, `late` 50 hours after the last good one, or after
+  the first account, migration 0112 or a restore if that is later.
+- `Backups::weekly_trial` runs after the nightly backup is there: the newest
+  file goes through the same steps as a restore, up to the swap, into
+  `<db>_restoring`, which is then dropped. What came of it is in
+  `backup_trials`. It does not start without 1.25 times the size of the
+  database, and 1 GB, free on this machine: a full disk would stop the
+  database in use. A failed trial is repeated with the next backup.
+
+## Copies elsewhere
+
+`sentinel-offsite` lists, writes and removes files on an SMB share (`smb2`) or
+in S3 storage (`rusty-s3` signs, `reqwest` sends); it knows nothing about
+backups. `backups/copies.rs` decides what goes where.
+
+- **Nothing is remembered about single files.** Each time, what is there is
+  compared with what is here, by name and size, and the rules for how many to
+  keep apply to both together (`surplus_of`, from the names alone). So an empty
+  new server that is given the old folder adds to it and does not empty it.
+- **A file has its name only when it is whole:** on a share it is written as
+  `NAME.part` and renamed; S3 shows an upload in parts only at its end.
+- **When:** a mark of the settings and the names here is looked at every 20
+  seconds; when it changes, or after an hour, it compares. It has a task of its
+  own, so a slow line does not hold up the nightly backup.
+- **The place's password goes only to the server it was typed for:** another
+  server needs it again (`Settings::retype`), also for a test.
+- **SMB:** signed, never as a guest. **S3:** errors never hold the address,
+  since the signature is in it.
+- `backup_copies` (0113) has one row. An error that lasts two hours makes the
+  `Backup` part `failing`; a NAS that restarts does not.
+
 ## Restore
 
 1. The key is tried on the file before anything else. A schema newer than
@@ -109,9 +147,29 @@ at every start of the server; without it nothing would be compressed or removed 
 **Alerts:** `alert_pause` says `restored` for a problem from the backup until
 its check has run after the restore, at most 15 minutes.
 
+## The page
+
+- **Administrators only.** Downloading and restoring need a recent second
+  step. All of it is audited.
+- **A restore from the page takes only backups of a key this server has.**
+  Anyone could make a file with a key of their own, administrators in it
+  included, and a restore runs what is in the file as the owner of the
+  database. Another key needs the command, on the server.
+- **Uploads come in parts** of 16 MB (32 at most): proxies in front refuse
+  large requests, Cloudflare from 100 MB. `POST uploads` gives an id,
+  `PUT uploads/{id}?at=` takes the parts in order (the last one may come
+  twice), and `POST uploads/{id}` checks the file and puts it with the others.
+  The parts are the only requests that may hold something other than JSON.
+- **While it restores** the page asks for `GET /backups` until the new server
+  answers 401, which opens the sign-in page. A restore that fails leaves its
+  error in `job`.
+
 ## Tests
 
-`cargo test -p sentinel-backup`, and `tests/backups.rs` and `tests/restore.rs`
+`./scripts/offsite-servers.sh` starts a Samba share and S3 storage, and prints
+what to set for the tests of the copies; without it they do nothing. CI has them.
+
+`cargo test -p sentinel-backup`, and `tests/backups.rs`, `tests/restore.rs` and `tests/backups_api.rs`
 against a real database (needs `pg_dump` and `pg_restore` 16, on the `PATH` or in `SENTINEL_PG_DIR`; `pg_restore` 17 and newer do not work with PostgreSQL 16). CI's image job makes a backup
 inside the finished container, throws the server and its database away, and
 restores onto a new one.

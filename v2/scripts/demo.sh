@@ -56,7 +56,7 @@ chmod 700 "$state/psql"
 
 NO_COLOR=1 SENTINEL_DATABASE_URL="$url" SENTINEL_LISTEN="127.0.0.1:$port" SENTINEL_CHECKS=off \
   SENTINEL_BREACHED_PASSWORD_CHECK_ONLINE=false \
-  SENTINEL_SECRETS_DIR="$state/secrets" SENTINEL_WEB_DIR="$PWD/web/dist" \
+  SENTINEL_SECRETS_DIR="$state/secrets" SENTINEL_BACKUP_DIR="$state/backups" SENTINEL_WEB_DIR="$PWD/web/dist" \
   "${CARGO_TARGET_DIR:-target}/debug/sentinel-server" >"$state/server.log" 2>&1 &
 server=$!
 for _ in $(seq 1 120); do

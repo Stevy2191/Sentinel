@@ -428,3 +428,207 @@ async fn going_back_beside_someone_who_changes_rules() -> Result<()> {
     assert_eq!(r.body["kept"], json!([]), "{}", r.body);
     Ok(db.drop_db().await?)
 }
+
+/// What one install exports, another imports: by name, twice without
+/// doubles, and without taking anything away.
+#[tokio::test]
+async fn a_file_goes_to_another_install() -> Result<()> {
+    let (Some(from), Some(to)) = (TestDb::migrated().await?, TestDb::migrated().await?) else {
+        return Ok(());
+    };
+    let (mut a, mut b) = (Client::new(&from).await?, Client::new(&to).await?);
+    let folders = "/api/v2/folders";
+    let set = "/api/v2/rule-sets/checking.intervals/rules";
+    let rule = |conditions: Value, attempts: i64| json!({"conditions": conditions, "settings": {"check.max_attempts": attempts}});
+
+    let hq = id(&a
+        .ok(
+            "POST",
+            folders,
+            Some(json!({"name": "HQ", "parent_id": 1, "notes": "Main site"})),
+        )
+        .await?);
+    let room = id(&a
+        .ok(
+            "POST",
+            folders,
+            Some(json!({"name": "Server room", "parent_id": hq})),
+        )
+        .await?);
+    let interval = format!("{folders}/{room}/settings/check.interval_seconds");
+    a.ok("PUT", &interval, Some(json!({"value": 120}))).await?;
+    let shift = a
+        .ok(
+            "POST",
+            "/api/v2/tags/groups",
+            Some(json!({"name": "Shift", "choices": [{"name": "day"}, {"name": "night"}]})),
+        )
+        .await?;
+    let tag = json!({"kind": "tag", "group_id": id(&shift), "choice_id": id(&shift["choices"][1])});
+    a.ok(
+        "POST",
+        "/api/v2/tags/groups",
+        Some(json!({"name": "Unused", "choices": [{"name": "x"}]})),
+    )
+    .await?;
+    let in_room = json!({"kind": "folder", "folder_id": room});
+    a.ok("POST", set, Some(rule(json!([in_room]), 5))).await?;
+    a.ok("POST", set, Some(rule(json!([tag]), 6))).await?;
+    let ntfy = json!({"kind": "ntfy", "name": "Phones", "address": "team-topic",
+                      "settings": {"url": "https://ntfy.example.org", "token": "tk_not_a_real_one"}});
+    let phones = id(&a.ok("POST", "/api/v2/alert-channels", Some(ntfy.clone())).await?);
+    let action = json!({"name": "Night shift", "conditions": [{"kind": "folder", "ids": [room]}],
+                        "steps": [{"kind": "send", "to": [{"kind": "channel", "id": phones}]}]});
+    a.ok("POST", "/api/v2/alert-actions", Some(action)).await?;
+
+    let export = "/api/v2/config-versions/export";
+    let file = a.ok("GET", export, None).await?;
+    assert_eq!(
+        (&file["credentials"], &file["channels"]),
+        (&json!([]), &json!([]))
+    );
+    assert!(!file.to_string().contains("ntfy.example.org"), "{file}");
+    let rules = a.ok("GET", &format!("{export}?sections=rules"), None).await?;
+    assert_eq!(rules["folders"], json!([]));
+    let groups: Vec<&Value> = rules["tag_groups"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|g| &g["name"])
+        .collect();
+    assert_eq!(groups, [&json!("Shift")], "what a rule needs comes along");
+    let r = a.send("GET", &format!("{export}?sections=hosts"), None).await?;
+    assert_eq!(r.status, StatusCode::BAD_REQUEST);
+
+    // The other one has some of it already, and a rule of its own.
+    let hq = id(&b
+        .ok("POST", folders, Some(json!({"name": "HQ", "parent_id": 1})))
+        .await?);
+    let own = format!("{folders}/{hq}/settings/check.interval_seconds");
+    b.ok("PUT", &own, Some(json!({"value": 300}))).await?;
+    let host =
+        json!({"name": "core-sw-01", "folder_id": hq, "address": "10.20.0.1", "check": {"mode": "icmp"}});
+    b.ok("POST", "/api/v2/hosts", Some(host)).await?;
+    b.ok("POST", set, Some(rule(json!([]), 9))).await?;
+    let before = b.ok("GET", export, None).await?;
+
+    let (preview, import) = (
+        "/api/v2/config-versions/import/preview",
+        "/api/v2/config-versions/import",
+    );
+    let plan = b.ok("POST", preview, Some(json!({"document": file}))).await?;
+    let changed: Vec<(&str, &str)> = plan["changes"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|c| {
+            (
+                c["name"].as_str().unwrap_or_default(),
+                c["action"].as_str().unwrap_or_default(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        changed,
+        [
+            ("Shift", "added"),
+            ("Unused", "added"),
+            ("HQ", "changed"),
+            ("HQ / Server room", "added"),
+            ("Intervals and attempts, rule 2", "added"),
+            ("Intervals and attempts, rule 3", "added"),
+        ],
+        "{plan}"
+    );
+    assert_eq!(
+        plan["kept"][0]["why"],
+        json!("There is no channel \"Phones\"."),
+        "{plan}"
+    );
+    assert_eq!(plan["rules"][0]["hosts"], json!(0));
+    assert_eq!(
+        b.ok("GET", export, None).await?,
+        before,
+        "a preview changes nothing"
+    );
+
+    // Something changed since, or the file is another one.
+    let r = b
+        .send(
+            "POST",
+            import,
+            Some(json!({"document": rules, "based_on": plan["based_on"]})),
+        )
+        .await?;
+    assert_eq!(r.status, StatusCode::CONFLICT, "{}", r.body);
+    b.ok("POST", "/api/v2/alert-channels", Some(ntfy)).await?;
+    let old = json!({"document": file, "based_on": plan["based_on"]});
+    assert_eq!(
+        b.send("POST", import, Some(old)).await?.status,
+        StatusCode::CONFLICT
+    );
+
+    let plan = b.ok("POST", preview, Some(json!({"document": file}))).await?;
+    assert_eq!(plan["kept"], json!([]));
+    b.ok(
+        "POST",
+        import,
+        Some(json!({"document": file, "based_on": plan["based_on"]})),
+    )
+    .await?;
+    let after = b.ok("GET", export, None).await?;
+    let all = after["rules"]["checking.intervals"]
+        .as_array()
+        .map_or(0, Vec::len);
+    assert_eq!(all, 3);
+    assert_eq!(
+        after["rules"]["checking.intervals"][0]["settings"]["check.max_attempts"],
+        json!(9),
+        "its own rule stays first"
+    );
+    let hq = after["folders"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find(|f| f["name"] == "HQ")
+        .cloned()
+        .unwrap_or_default();
+    assert_eq!(
+        (&hq["notes"], &hq["settings"]["check.interval_seconds"]),
+        (&json!("Main site"), &json!(300))
+    );
+
+    // Once more: there is nothing to do.
+    let plan = b.ok("POST", preview, Some(json!({"document": file}))).await?;
+    assert_eq!((&plan["changes"], &plan["kept"]), (&json!([]), &json!([])));
+
+    // Not ours, too new, and not whole.
+    for (bad, why) in [
+        (json!({"hello": 1}), "not a configuration file"),
+        (
+            json!({"format": "sentinel-config", "version": 2}),
+            "newer Sentinel",
+        ),
+        (
+            json!({"format": "sentinel-config", "version": 1, "folders": [{"name": 5}]}),
+            "cannot be read",
+        ),
+        (
+            json!({"format": "sentinel-config", "version": 1, "folders": vec![hq; 1_001]}),
+            "1001 things",
+        ),
+    ] {
+        let r = b.send("POST", preview, Some(json!({"document": bad}))).await?;
+        assert_eq!(r.status, StatusCode::CONFLICT);
+        assert!(r.body.to_string().contains(why), "{}", r.body);
+    }
+    // It needs a second step.
+    sqlx::query("UPDATE sessions SET mfa_at = now() - INTERVAL '1 hour'")
+        .execute(to.store.pool())
+        .await?;
+    let r = b
+        .send("POST", import, Some(json!({"document": file, "based_on": ""})))
+        .await?;
+    assert_eq!(r.status, StatusCode::FORBIDDEN);
+    Ok(())
+}
