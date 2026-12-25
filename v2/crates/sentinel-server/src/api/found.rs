@@ -1,7 +1,7 @@
 //! The inbox of devices that scans found (phase 4, E4): add them as hosts,
 //! or ignore them. Developer notes: `v2/docs/dev/discovery.md`.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::HashMap;
 
 use axum::extract::{Query, State};
 use axum::routing::{get, post};
@@ -10,25 +10,24 @@ use sentinel_store::audit::{AuditEvent, Outcome};
 use sentinel_store::discovery::{self as store, Row, Which};
 use sentinel_store::{credentials, folders};
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
+use serde_json::json;
 use sqlx::PgConnection;
 use utoipa::{IntoParams, ToSchema};
 
 use super::auth::{Caller, field_error};
-use super::devices::{DeviceFacts, ProfileName, first_label};
+use super::devices::{DeviceFacts, ProfileName};
 use super::{ApiError, ApiJson, AppState};
 use crate::access::Permission;
 use crate::connections::maker;
 use crate::credentials::Named;
+use crate::discovery::inbox::{self, FoundCheck, Wish, as_host, checks_of, folder_of, name_of};
 use crate::discovery::policy;
-use crate::hosts::{CheckMode, HostError, HostInput, HostKind, Hosts, MAX_ADDRESSES};
-use crate::services::{ServiceInput, Services};
+use crate::hosts::{HostError, HostKind, Hosts};
+use crate::services::Services;
 use crate::triggers::now;
 
 /// Most devices added or ignored in one request.
 const AT_ONCE: usize = 100;
-/// The top folder.
-const TOP: i64 = 1;
 
 /// Routes merged into `/api/v2`.
 pub fn routes() -> Router<AppState> {
@@ -37,18 +36,6 @@ pub fn routes() -> Router<AppState> {
         .route("/discovery/found/add", post(add))
         .route("/discovery/found/ignore", post(ignore))
         .route("/discovery/found/restore", post(restore))
-}
-
-/// A check that a found device gets when it is added.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
-pub struct FoundCheck {
-    /// Its name. The last part can be text from the device.
-    pub name: String,
-    /// What runs it, such as `icmp` or `snmp`.
-    pub kind: String,
-    /// Its settings.
-    #[schema(value_type = Object)]
-    pub params: Value,
 }
 
 /// Why nobody wants a device.
@@ -114,6 +101,8 @@ pub struct FoundView {
     pub last_seen: i64,
     /// Set when someone ignored it.
     pub ignored: Option<Ignored>,
+    /// Why a rule that adds by itself matches it and did not add it.
+    pub not_added: Option<String>,
 }
 
 /// Names of what the rows point to.
@@ -147,25 +136,6 @@ pub(super) fn named(all: &HashMap<i64, String>, id: i64) -> Named {
         id,
         name: all.get(&id).cloned().unwrap_or_default(),
     }
-}
-
-/// Where it goes: its folder may be gone since.
-fn folder_of(r: &Row) -> i64 {
-    r.found.folder_id.unwrap_or(TOP)
-}
-
-fn checks_of(r: &Row) -> Vec<FoundCheck> {
-    serde_json::from_value(r.found.checks.clone()).unwrap_or_default()
-}
-
-/// What it is called by default.
-pub(super) fn name_of(f: &store::Found) -> String {
-    let said = [f.dns.as_deref(), f.facts.get("name").map(String::as_str)];
-    said.into_iter()
-        .flatten()
-        .find_map(first_label)
-        .or_else(|| f.netbios.clone())
-        .unwrap_or_else(|| f.is.address.clone())
 }
 
 fn view(r: Row, names: &Names) -> FoundView {
@@ -208,6 +178,7 @@ fn view(r: Row, names: &Names) -> FoundView {
         scan: r.scan_id.map(|id| named(&names.scans, id)),
         first_seen: r.first_seen,
         last_seen: r.last_seen,
+        not_added: r.not_added,
         ignored: r.ignored_at.map(|at| Ignored {
             at,
             by: r.ignored_by,
@@ -273,6 +244,16 @@ pub struct AddFound {
     pub checks: Option<Vec<String>>,
 }
 
+impl AddFound {
+    fn as_wish(&self) -> Wish<'_> {
+        Wish {
+            name: self.name.as_deref(),
+            kind: self.kind,
+            checks: self.checks.as_deref(),
+        }
+    }
+}
+
 /// Devices to add.
 #[derive(Debug, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
@@ -308,7 +289,7 @@ pub struct AddFoundReply {
     pub failed: Vec<NotAdded>,
 }
 
-fn few(n: usize) -> Result<(), ApiError> {
+pub(super) fn few(n: usize) -> Result<(), ApiError> {
     if n == 0 || n > AT_ONCE {
         return Err(ApiError::BadRequest(format!("1 to {AT_ONCE} devices at once.")));
     }
@@ -324,60 +305,6 @@ async fn rows(conn: &mut PgConnection, caller: &Caller, ids: &[i64]) -> Result<V
     let mut rows = store::found(conn, &which).await.map_err(ApiError::internal)?;
     rows.retain(|r| caller.access.scope.sees_folder(folder_of(r)));
     Ok(rows)
-}
-
-/// A found device as a host, with its checks. `shared` are addresses that
-/// others have too, such as those of containers inside.
-fn as_host(
-    r: &Row,
-    wish: &AddFound,
-    shared: &BTreeSet<String>,
-) -> Result<(HostInput, Vec<ServiceInput>), String> {
-    let mut checks = checks_of(r);
-    if let Some(only) = &wish.checks {
-        checks.retain(|c| only.contains(&c.name));
-    }
-    let services = checks
-        .into_iter()
-        .map(|c| serde_json::from_value(json!({"name": c.name, "kind": c.kind, "params": c.params})))
-        .collect::<Result<Vec<ServiceInput>, _>>()
-        .map_err(|e| e.to_string())?;
-    let f = &r.found;
-    // What does not answer to a ping is up as long as its port answers.
-    let port = f
-        .services
-        .iter()
-        .filter(|s| *s != policy::SNMP)
-        .find_map(|s| policy::find(s));
-    let port = port.filter(|_| f.via.iter().any(|v| v == "ports"));
-    let kind = match f.kind.as_str() {
-        "network" => HostKind::Network,
-        "ups" => HostKind::Ups,
-        "printer" => HostKind::Printer,
-        _ => HostKind::Device,
-    };
-    let host = HostInput {
-        name: wish.name.clone().unwrap_or_else(|| name_of(&r.found)),
-        kind: Some(wish.kind.unwrap_or(kind)),
-        dns_name: f.dns.clone(),
-        address: Some(f.is.address.clone()),
-        addresses: f
-            .is
-            .addresses
-            .iter()
-            .filter(|a| !shared.contains(*a))
-            .take(MAX_ADDRESSES)
-            .cloned()
-            .collect(),
-        check_mode: if port.is_some() {
-            CheckMode::Tcp
-        } else {
-            CheckMode::Icmp
-        },
-        check_port: port.map(|l| l.port),
-        ..HostInput::default()
-    };
-    Ok((host, services))
 }
 
 /// What an error says to a person, in a list of many.
@@ -408,27 +335,6 @@ pub(super) fn refused(e: HostError) -> Result<String, ApiError> {
     }
 }
 
-/// Addresses that more than one device has.
-async fn shared(conn: &mut PgConnection) -> Result<BTreeSet<String>, ApiError> {
-    let mut times: BTreeMap<String, usize> = BTreeMap::new();
-    let all = store::found(conn, &Which::default())
-        .await
-        .map_err(ApiError::internal)?;
-    let hosts = store::host_addresses(conn).await.map_err(ApiError::internal)?;
-    let of_found = all.into_iter().flat_map(|r| {
-        let is = r.found.is;
-        is.addresses.into_iter().chain([is.address])
-    });
-    for a in of_found.chain(hosts.into_keys()) {
-        *times.entry(a).or_default() += 1;
-    }
-    Ok(times
-        .into_iter()
-        .filter(|(_, n)| *n > 1)
-        .map(|(a, _)| a)
-        .collect())
-}
-
 /// Adds found devices as hosts, each with the checks it is proposed for.
 /// One that cannot be added does not hold up the others.
 #[utoipa::path(post, path = "/api/v2/discovery/found/add", tag = "discovery", request_body = AddFoundRequest,
@@ -448,7 +354,7 @@ pub async fn add(
         .into_iter()
         .map(|r| (r.id, r))
         .collect();
-    let shared = shared(&mut conn).await?;
+    let shared = inbox::shared(&mut conn).await.map_err(ApiError::internal)?;
     drop(conn);
     let maker = Services::new(state.store.clone(), state.settings.key_ring());
     let hosts = Hosts::new(state.store.clone());
@@ -462,7 +368,7 @@ pub async fn add(
             failed("It is not in the inbox any more.".to_owned());
             continue;
         };
-        let (host, services) = match as_host(&r, wish, &shared) {
+        let (host, services) = match as_host(&r, wish.as_wish(), &shared) {
             Ok(h) => h,
             Err(why) => {
                 failed(why);

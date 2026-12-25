@@ -65,7 +65,7 @@ export function Inbox({ ignored = false, onScan }: { ignored?: boolean; onScan?:
               <button type="button" aria-label={`Review ${f.name}`} className="text-brand hover:underline" onClick={() => setOpen(f)}>
                 Review
               </button>
-              {errors.has(f.id) && <span className="block whitespace-normal text-xs text-crit">{errors.get(f.id)}</span>}
+              {errors.has(f.id) ? <span className="block whitespace-normal text-xs text-crit">{errors.get(f.id)}</span> : f.not_added && <span className="block whitespace-normal text-xs text-warn">{f.not_added}</span>}
             </>
           ),
         },

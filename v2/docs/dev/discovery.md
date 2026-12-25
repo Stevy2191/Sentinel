@@ -10,11 +10,12 @@ that everything here follows:
 - **A scan does not hand out passwords.** A credential goes only to an address
   that answered, only if it was chosen for the scan, and only if its places cover
   the folder the device would be in. SNMPv3 goes first.
-- **Discovery proposes, a person accepts.** Nothing found is monitored by itself.
+- **Discovery proposes, a person accepts.** Nothing found is monitored by itself,
+  except by a rule that someone made.
 - **What a device says is shown as a fact, and nothing is guessed.** No open port
   makes something a server.
 
-## Tables (migrations 0140 and 0141)
+## Tables (migrations 0140 to 0143)
 
 | Table | What |
 | --- | --- |
@@ -22,6 +23,9 @@ that everything here follows:
 | `scans` | Ranges, exclusions, credentials, policy, folder, rate and schedule |
 | `scan_runs` | Each run, with its plan as it was at the start and how far it is. Kept 90 days |
 | `found_devices` | One row per device that is no host. Gone 30 days after it was last seen; an ignored one after a year |
+| `auto_add_rules` | Rules that add what is found (E5) |
+| `auto_added` | What they added. Kept a year |
+| `found_certificates` | The certificate that each port showed last (E8). Gone 30 days after it was last seen |
 
 ## Ranges
 
@@ -99,6 +103,41 @@ what would go there. Rows whose address a host has by now are left out.
 - **Ignore** keeps the row with who, when and why. The next scan finds it and updates
   it, and it stays ignored; when two rows turn out to be one device, the ignored one
   wins. Deleting a host does not ignore it, so it is found again.
+
+## Rules that add by themselves (E5)
+
+`discovery::auto` runs when a run came to its end, not when someone stopped it: a
+device with several addresses is one device only then. It looks at what this run saw.
+
+- `Match` compares, and has no database. A rule that asks for nothing matches nothing.
+  Rules go by name, and the first that matches a device decides.
+- The limit counts the last 24 hours (`auto_added`), so nobody gets twice as many
+  around midnight.
+- What a rule could not add keeps the reason in `found_devices.not_added`. The next
+  run tries again.
+- A host that someone deletes would be found and added again every night. So an address
+  that `auto_added` has without a host is left to people.
+- Hosts are made with `Access::system()`, and the audit log names the rule. Making a rule
+  needs the right to change hosts everywhere.
+- The email goes to a user, and only to one who asked for it and may still see every
+  site. It is sent once: when that fails, the log says so, and the tab has the same list.
+
+## Certificates (E8)
+
+A scan with `certificates` calls `Eyes::certificates` for each device it looked at,
+and for the hosts in the block, which it otherwise skips. It never leaves the ranges, and
+the connections are paced like all others.
+
+- A host is asked for by its DNS name, anything else by the name DNS gave or its address,
+  because one server can have several certificates.
+- `cert::check` returns what it saw when the handshake breaks off after the certificate
+  came, with the reason in `chain_error`. So weak keys, which rustls refuses, and servers
+  that want a certificate of ours are read too. rustls has no TLS 1.0 and 1.1, so
+  devices with nothing newer are missing.
+- The host is not stored: it is the one with this address when the list is read. It is
+  watched when it has a `tls` service for the port.
+- `watch` makes that service with `Services::create`, like a person would. With a problem in
+  the chain it sets `check_chain: false`, or the new check would be down at once.
 
 ## Add several (E6)
 

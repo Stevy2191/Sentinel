@@ -42,6 +42,8 @@ export interface Found {
   first_seen: number
   last_seen: number
   ignored: { at: number; by: string; why: string } | null
+  /** Why a rule that matches it did not add it. */
+  not_added: string | null
 }
 
 export interface Run {
@@ -76,6 +78,8 @@ export interface Scan {
   at_time: string | null
   weekday: number | null
   every_hours: number | null
+  /** It looks for TLS certificates too. */
+  certificates: boolean
   next_at: number | null
   last_run: Run | null
 }
@@ -91,6 +95,47 @@ export interface Look {
   key: string
   name: string
   port: number
+}
+
+/** A rule that adds what scans find by itself. */
+export interface Rule extends Named {
+  enabled: boolean
+  ranges: string[]
+  maker: string
+  name_like: string
+  folder: Named | null
+  daily_limit: number
+  tell: Named | null
+  /** In the last 24 hours. */
+  added: number
+}
+
+/** A host that a rule added. */
+export interface Added {
+  rule: string
+  host_id: number | null
+  host: string
+  address: string
+  at: number
+}
+
+/** A TLS certificate that a scan found. */
+export interface FoundCertificate {
+  id: number
+  address: string
+  port: number
+  host: Named | null
+  watched: boolean
+  name: string
+  subject: string
+  issuer: string
+  names: string[]
+  not_after: number
+  key: string
+  weak: string[]
+  self_signed: boolean
+  problem: string | null
+  last_seen: number
 }
 
 export interface Changed {
@@ -124,6 +169,12 @@ export function useScans(enabled = true) {
 }
 
 export const usePolicies = (enabled = true) => useQuery({ enabled, queryKey: ['discovery', 'policies'], queryFn: ({ signal }) => api<{ policies: Policy[]; looks: Look[] }>('GET', '/discovery/policies', undefined, signal), staleTime: 60_000 })
+
+export const useRules = (enabled = true) => useQuery({ enabled, queryKey: ['discovery', 'auto-add'], queryFn: ({ signal }) => api<Rule[]>('GET', '/discovery/auto-add', undefined, signal) })
+
+export const useAdded = (enabled = true) => useQuery({ enabled, queryKey: ['discovery', 'added'], queryFn: ({ signal }) => api<Added[]>('GET', '/discovery/added', undefined, signal), refetchInterval: 60_000 })
+
+export const useCertificates = (enabled = true) => useQuery({ enabled, queryKey: ['discovery', 'certificates'], queryFn: ({ signal }) => api<FoundCertificate[]>('GET', '/discovery/certificates', undefined, signal), refetchInterval: 60_000 })
 
 export const useChanged = () => useQuery({ queryKey: ['device-changes'], queryFn: ({ signal }) => api<Changed[]>('GET', '/devices/changes', undefined, signal), meta: LIVE })
 

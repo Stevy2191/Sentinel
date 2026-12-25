@@ -5,7 +5,8 @@ import { fieldError } from '../api/field-error'
 import { kindLabel, useCredentialChoices } from '../credentials/credentials'
 import { FormError } from '../feedback/FormError'
 import { folderPath, useFolders } from '../inventory/queries'
-import { Button, Checkbox, Field, Modal, Select, TextInput, cx, useToast } from '../ui'
+import { Button, Checkbox, Modal, Select, TextInput, useToast } from '../ui'
+import { Area } from './Area'
 import { DAYS, rangesIn, usePolicies, type Repeat, type Scan } from './discovery'
 
 interface Draft {
@@ -22,6 +23,7 @@ interface Draft {
   at_time: string
   weekday: string
   every_hours: string
+  certificates: boolean
 }
 
 const draft = (s?: Scan): Draft => ({
@@ -38,41 +40,10 @@ const draft = (s?: Scan): Draft => ({
   at_time: s?.at_time ?? '02:00',
   weekday: String(s?.weekday ?? 7),
   every_hours: String(s?.every_hours ?? 6),
+  certificates: s?.certificates ?? false,
 })
 
 const SHOWN = ['name', 'ranges', 'exclusions', 'credential_ids', 'policy_id', 'folder_id', 'rate', 'at_time', 'weekday', 'every_hours']
-
-interface AreaProps {
-  label: string
-  value: string
-  onChange: (v: string) => void
-  error?: string
-  help?: string
-  placeholder?: string
-  rows: number
-  required?: boolean
-}
-
-function Area({ label, value, onChange, error, help, placeholder, rows, required }: AreaProps) {
-  return (
-    <Field label={label} error={error} help={help} required={required}>
-      {({ id, describedBy, invalid }) => (
-        <textarea
-          id={id}
-          aria-describedby={describedBy}
-          aria-invalid={invalid || undefined}
-          required={required}
-          rows={rows}
-          spellCheck={false}
-          placeholder={placeholder}
-          value={value}
-          onChange={(e) => onChange(e.target.value)}
-          className={cx('w-full rounded-md border bg-bg px-3 py-2 font-mono text-sm placeholder:text-muted/70', invalid ? 'border-crit' : 'border-line')}
-        />
-      )}
-    </Field>
-  )
-}
 
 /** A new scan, or changes to one. */
 export function ScanDialog({ scan, onClose, onStarted }: { scan?: Scan; onClose: () => void; onStarted: () => void }) {
@@ -103,6 +74,7 @@ export function ScanDialog({ scan, onClose, onStarted }: { scan?: Scan; onClose:
         at_time: d.repeat === 'daily' || d.repeat === 'weekly' ? d.at_time : null,
         weekday: d.repeat === 'weekly' ? Number(d.weekday) : null,
         every_hours: d.repeat === 'hours' ? Number(d.every_hours) : null,
+        certificates: d.certificates,
       }
       const made = await api<Scan>(scan ? 'PUT' : 'POST', `/discovery/scans${scan ? `/${scan.id}` : ''}`, body)
       if (run) await api('POST', `/discovery/scans/${made.id}/run`).catch((e: Error) => toast.push({ kind: 'error', title: 'It was saved, but did not start', detail: e.message }))
@@ -161,6 +133,9 @@ export function ScanDialog({ scan, onClose, onStarted }: { scan?: Scan; onClose:
           </div>
           {fieldError(error, 'credential_ids') && <p className="mt-1.5 text-sm text-crit">{fieldError(error, 'credential_ids')}</p>}
         </fieldset>
+        <div className="sm:col-span-2">
+          <Checkbox label="Also look for certificates" checked={d.certificates} onChange={(e) => set({ certificates: e.target.checked })} help="On ports 443, 636, 8443 and 9443, on your hosts too." />
+        </div>
         <div className="grid gap-4 sm:col-span-2 sm:grid-cols-3">
           <Select
             label="Run"

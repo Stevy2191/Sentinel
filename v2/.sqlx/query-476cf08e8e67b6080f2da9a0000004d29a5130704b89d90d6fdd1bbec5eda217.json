@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE found_devices SET not_added = left($2, 500) WHERE id = $1 AND not_added IS DISTINCT FROM left($2, 500)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "476cf08e8e67b6080f2da9a0000004d29a5130704b89d90d6fdd1bbec5eda217"
+}

@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM found_certificates WHERE last_seen < to_timestamp($1::BIGINT) - INTERVAL '30 days'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "f8a63a47f76c282f74ee13a31d4a9710a367561b547487b036d9f3c9d2a5fbf5"
+}
