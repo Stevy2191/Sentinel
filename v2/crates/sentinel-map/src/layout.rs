@@ -4,10 +4,11 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::check::check;
-use crate::drawing::{Caption, Drawing, Frame, Line, Node, Point, Rect};
+use crate::drawing::{Caption, Drawing, Frame, Line, Node, Point, Rect, Zoned};
+use crate::keep::{Area, LONE, Places, Slot};
 use crate::network::{Network, Tier};
 use crate::place::{Placed, Shape, place};
-use crate::plan::{Join, Plan, plan};
+use crate::plan::{Ground, Join, Plan, survey};
 use crate::route::{ACROSS, Bridge, Item, Owner, PAIR, Routed, Row, Spot, Trouble, Wire, route};
 
 /// Half a column, and the space between two boxes.
@@ -46,23 +47,55 @@ impl Default for Options {
     }
 }
 
-/// Draws a network. When no drawing keeps the promises, which no test has
-/// ever seen, it is a plain grid of boxes without lines.
-pub fn layout(network: &Network, options: Options) -> Drawing {
-    match draw(network, options) {
-        Some(d) if check(network, &d).is_empty() => d,
-        _ => plain(network),
-    }
+/// A drawing, and where everything stands in it. Hand the places in again
+/// the next time, and nothing moves that does not have to.
+pub type Laid = (Drawing, Places);
+
+/// Draws a network. `old` is what the last drawing remembered, `now` the time
+/// in unix seconds. When a drawing does not keep the promises, everything is
+/// laid out again; and when that does not either, which no test has ever
+/// seen, it is a plain grid of boxes without lines.
+pub fn layout(network: &Network, old: Option<&Places>, options: Options, now: i64) -> Laid {
+    let good = |l: &Laid| check(network, &l.0).is_empty();
+    draw(network, old, options, now)
+        .filter(good)
+        .or_else(|| tidy(network, old, options).filter(good))
+        .unwrap_or_else(|| (plain(network), old.cloned().unwrap_or_default()))
+}
+
+/// Lays everything out again, except for what somebody pinned, the notes and
+/// the zones. `None` when no way was found for a line.
+pub fn tidy(network: &Network, old: Option<&Places>, options: Options) -> Option<Laid> {
+    lines(network, Places::fresh(network, options, old))
 }
 
 /// The drawing as it comes out, whatever is wrong with it. For tests; `None`
 /// when no way was found for a line.
-pub fn draw(network: &Network, options: Options) -> Option<Drawing> {
-    let plan = plan(network, options.fold);
-    let mut page = Page::best(&plan);
+pub fn draw(network: &Network, old: Option<&Places>, options: Options, now: i64) -> Option<Laid> {
+    let places = match old {
+        Some(old) => old.update(network, options, now),
+        None => Places::fresh(network, options, None),
+    };
+    lines(network, places)
+}
+
+fn lines(network: &Network, mut places: Places) -> Option<Laid> {
+    let survey = survey(network, Some(places.hub));
+    let (plan, of) = places.plan(network, &survey);
+    let mut page = Page::of(&places, &of);
     for _ in 0..60 {
         match page.lines(&plan) {
-            Ok(d) => return Some(d),
+            Ok(done) => {
+                for (a, area) in places.areas.iter_mut().enumerate() {
+                    area.wider = page.wider.get(&a).copied().unwrap_or(0);
+                    area.across = done.across.contains(&a);
+                }
+                let mut all: BTreeMap<(usize, i32), i32> = page.heights;
+                all.extend(done.heights);
+                places.heights = all.into_iter().map(|((b, r), h)| (b, r, h)).collect();
+                places.trunks.extend(done.trunks);
+                return Some((done.drawing, places));
+            }
             // Block numbers are frame numbers.
             Err(Trouble::Narrow(f)) => *page.wider.entry(f).or_default() += 24,
             Err(Trouble::Stuck) => return None,
@@ -71,17 +104,70 @@ pub fn draw(network: &Network, options: Options) -> Option<Drawing> {
     None
 }
 
+/// The boxes of an area as they are drawn.
+#[derive(Debug, Clone, Default)]
+struct Boxes {
+    /// Cell, row, half column of its left edge.
+    slots: Vec<(usize, usize, i32)>,
+    units: i32,
+    /// Every row, also those where nothing stands.
+    rows: BTreeSet<usize>,
+    /// The row above which it says that nothing is linked.
+    not_linked: Option<usize>,
+    /// Number, row, half column, half columns.
+    notes: Vec<(i64, usize, i32, i32)>,
+    /// Number, first and last row, half column, half columns.
+    zones: Vec<(i64, usize, usize, i32, i32)>,
+}
+
+impl Boxes {
+    fn of(area: &Area, slots: impl Iterator<Item = (usize, Slot)>) -> Self {
+        // Devices without links come right below the others.
+        let own = area.rows.range(..LONE).next_back().map_or(0, |r| r + 1);
+        let row = |r: i32| usize::try_from(if r >= LONE { own + r - LONE } else { r }).unwrap_or(0);
+        let lone = area.rows.range(LONE..).next().map(|r| row(*r));
+        Self {
+            slots: slots.map(|(c, s)| (c, row(s.row), s.column)).collect(),
+            units: area.units,
+            rows: area.rows.iter().map(|r| row(*r)).collect(),
+            not_linked: lone.filter(|_| own > 0),
+            notes: area
+                .notes
+                .iter()
+                .map(|n| (n.id, row(n.slot.row), n.slot.column, n.units))
+                .collect(),
+            zones: area
+                .zones
+                .iter()
+                .map(|z| {
+                    let last = row(z.slot.row + z.rows - 1);
+                    (z.id, row(z.slot.row), last, z.slot.column, z.units)
+                })
+                .collect(),
+        }
+    }
+}
+
 /// Where the blocks stand.
 #[derive(Clone)]
 struct Page {
-    placed: Vec<Placed>,
+    placed: Vec<Boxes>,
     /// Frames next to each other, from the top down, as block numbers.
-    bands: Vec<Vec<usize>>,
+    bands: Vec<(usize, Vec<usize>)>,
     /// Room that turned out to be missing beside the boxes of a block.
     wider: BTreeMap<usize, i32>,
     /// Frames with a line straight into the one to their right.
     across: BTreeSet<usize>,
+    /// The least room above a row, by band and row.
+    heights: BTreeMap<(usize, i32), i32>,
+    /// What [`Places::trunks`] says.
+    trunks: BTreeSet<(i64, u8, bool)>,
 }
+
+/// Rows of a band that hold no boxes, for [`Page::heights`]. A row of boxes
+/// is three times its number, and has the names above it right before.
+const NAME: i32 = -1;
+const EDGE: i32 = i32::MAX;
 
 /// A block on the page.
 struct Stand {
@@ -92,53 +178,128 @@ struct Stand {
     x: i32,
 }
 
-fn width(p: &Placed) -> i32 {
-    (p.units * HALF - BETWEEN + 2 * MARGIN).max(NARROWEST)
+fn width(units: i32) -> i32 {
+    (units * HALF - BETWEEN + 2 * MARGIN).max(NARROWEST)
 }
 
 fn rows(p: &Placed) -> BTreeSet<usize> {
     p.slots.iter().map(|s| s.1).collect()
 }
 
-impl Page {
-    /// Tries several shapes and takes the one that is largest on a screen.
-    fn best(plan: &Plan) -> Self {
-        let mut best: Option<(f64, Self)> = None;
-        for wide in [i32::MAX, 96, 64, 48, 32, 24, 16, 12, 8] {
-            for columns in [12, 10, 8, 6, 5, 4, 3, 2] {
-                let shape = Shape { columns, wide };
-                let placed: Vec<Placed> = (0..plan.blocks.len()).map(|b| place(plan, b, shape)).collect();
-                let frames: Vec<usize> = (0..placed.len())
-                    .filter(|b| plan.blocks[*b].frame.is_some())
-                    .collect();
-                for n in 1..=frames.len().clamp(1, 16) {
-                    let bands = bands(plan, &placed, &frames, n);
-                    let size = size(&placed, &bands, plan);
-                    let scale = (size.0 / SCREEN.0).max(size.1 / SCREEN.1).max(1.0);
-                    // Only a clear gain is worth taking rows apart.
-                    if best.as_ref().is_none_or(|b| scale < b.0 * 0.95) {
-                        best = Some((
-                            scale,
-                            Self {
-                                placed: placed.clone(),
-                                bands,
-                                wider: BTreeMap::new(),
-                                across: BTreeSet::new(),
-                            },
-                        ));
-                    }
-                }
+/// A layout from nothing.
+pub struct Arranged {
+    pub placed: Vec<Placed>,
+    /// Frames next to each other, from the top down, as block numbers.
+    pub bands: Vec<Vec<usize>>,
+}
+
+const WIDE: [i32; 9] = [i32::MAX, 96, 64, 48, 32, 24, 16, 12, 8];
+const COLUMNS: [usize; 8] = [12, 10, 8, 6, 5, 4, 3, 2];
+
+fn shapes() -> impl Iterator<Item = Shape> {
+    WIDE.into_iter()
+        .flat_map(|wide| COLUMNS.into_iter().map(move |columns| Shape { columns, wide }))
+}
+
+/// How much smaller than life it is when all of it is on a screen.
+fn scale((w, h): (f64, f64)) -> f64 {
+    (w / SCREEN.0).max(h / SCREEN.1).max(1.0)
+}
+
+/// Tries several shapes and takes the one that is largest on a screen.
+pub fn arrange(plan: &Plan) -> Arranged {
+    let mut best: Option<(f64, Arranged)> = None;
+    for shape in shapes() {
+        let placed: Vec<Placed> = (0..plan.blocks.len()).map(|b| place(plan, b, shape)).collect();
+        let frames: Vec<usize> = (0..placed.len())
+            .filter(|b| plan.blocks[*b].ground != Ground::Shared)
+            .collect();
+        for n in 1..=frames.len().clamp(1, 16) {
+            let bands = bands(plan, &placed, &frames, n);
+            let scale = scale(size(&placed, &bands, plan));
+            // Only a clear gain is worth taking rows apart.
+            if best.as_ref().is_none_or(|b| scale < b.0 * 0.95) {
+                let placed = placed.clone();
+                best = Some((scale, Arranged { placed, bands }));
             }
         }
-        best.map_or(
-            Self {
-                placed: Vec::new(),
-                bands: Vec::new(),
-                wider: BTreeMap::new(),
-                across: BTreeSet::new(),
-            },
-            |b| b.1,
-        )
+    }
+    best.map_or(
+        Arranged {
+            placed: Vec::new(),
+            bands: Vec::new(),
+        },
+        |b| b.1,
+    )
+}
+
+/// The same for one block alone.
+pub fn arrange_one(plan: &Plan, block: usize) -> Placed {
+    let mut best: Option<(f64, Placed)> = None;
+    for shape in shapes() {
+        let p = place(plan, block, shape);
+        let h = rows(&p).len() as i32 * (BOX + 40) + 110;
+        let scale = scale((f64::from(width(p.units)), f64::from(h)));
+        if best.as_ref().is_none_or(|b| scale < b.0 * 0.95) {
+            best = Some((scale, p));
+        }
+    }
+    best.map(|b| b.1).unwrap_or_default()
+}
+
+/// Which band a new frame joins, or a new one below all others. Sizes are in
+/// half columns and rows.
+pub fn beside_or_below(bands: &[Vec<(i32, i32)>], new: (i32, i32)) -> usize {
+    let page = |at: usize| {
+        let (mut w, mut h) = (0, 0);
+        for b in 0..bands.len().max(at + 1) {
+            let own = bands.get(b).into_iter().flatten();
+            let all: Vec<_> = own.chain((b == at).then_some(&new)).collect();
+            w = w.max(all.iter().map(|s| width(s.0) + APART).sum());
+            h += all.iter().map(|s| s.1).max().unwrap_or(0) * (BOX + 40) + 70;
+        }
+        scale((f64::from(w), f64::from(h)))
+    };
+    let all = 0..=bands.len();
+    all.rev()
+        .min_by(|a, b| page(*a).total_cmp(&page(*b)))
+        .unwrap_or(0)
+}
+
+impl Page {
+    /// `of` says which place each cell is.
+    fn of(places: &Places, of: &[(usize, usize)]) -> Self {
+        let mut bands: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
+        for (a, area) in places.areas.iter().enumerate() {
+            if area.ground != Ground::Shared {
+                bands.entry(area.band).or_default().push(a);
+            }
+        }
+        let numbered = |f: fn(&Area) -> bool| {
+            let all = places.areas.iter().enumerate();
+            all.filter(move |(_, a)| f(a)).map(|(i, _)| i).collect()
+        };
+        Self {
+            placed: places
+                .areas
+                .iter()
+                .enumerate()
+                .map(|(a, area)| {
+                    let own = of.iter().enumerate().filter(|(_, o)| o.0 == a);
+                    Boxes::of(area, own.map(|(c, o)| (c, area.places[o.1].slot)))
+                })
+                .collect(),
+            bands: bands.into_iter().collect(),
+            wider: places
+                .areas
+                .iter()
+                .enumerate()
+                .map(|(a, area)| (a, area.wider))
+                .collect(),
+            across: numbered(|a| a.across),
+            trunks: places.trunks.clone(),
+            heights: places.heights.iter().map(|(b, r, h)| ((*b, *r), *h)).collect(),
+        }
     }
 
     /// The frames of a band next to each other, from `x`.
@@ -148,7 +309,7 @@ impl Page {
         for b in blocks {
             let Some(p) = self.placed.get(*b) else { continue };
             let extra = self.wider.get(b).copied().unwrap_or(0);
-            let w = width(p);
+            let w = width(p.units);
             let inner = p.units * HALF - BETWEEN;
             let left = ((w - inner) / 2 + 7) / 8 * 8;
             out.push(Stand {
@@ -168,14 +329,15 @@ impl Page {
         (out, end)
     }
 
-    fn lines(&self, plan: &Plan) -> Result<Drawing, Trouble> {
-        let shared = (0..plan.blocks.len()).find(|b| plan.blocks[*b].frame.is_none());
-        let bands: Vec<(Vec<Stand>, i32)> = self.bands.iter().map(|b| self.stand(b)).collect();
+    fn lines(&self, plan: &Plan) -> Result<Finished, Trouble> {
+        let shared = (0..plan.blocks.len()).find(|b| plan.blocks[*b].ground == Ground::Shared);
+        let bands: Vec<(usize, (Vec<Stand>, i32))> =
+            self.bands.iter().map(|(n, b)| (*n, self.stand(b))).collect();
         let top = shared.map(|b| self.stand(&[b]));
         let names = if top.is_some() { NAMES } else { 0 };
         let widest = bands
             .iter()
-            .map(|b| b.1)
+            .map(|b| b.1.1)
             .max()
             .unwrap_or(0)
             .max(top.as_ref().map_or(0, |t| t.1));
@@ -188,17 +350,24 @@ impl Page {
         if let Some((stands, w)) = &top {
             stack.shared(plan, self, stands, left + middle(*w));
         }
-        for (stands, w) in &bands {
+        for (n, (stands, w)) in &bands {
+            stack.number = *n;
             stack.band(plan, self, stands, left + middle(*w));
         }
-        let (wires, bridges, kinds) = connect(plan, &stack);
+        let (wires, bridges, kinds, trunks) = connect(plan, &stack, &self.trunks);
         let block = |c: usize| plan.cells[c].block;
-        let across: BTreeSet<usize> = bridges
+        let mut across: BTreeSet<usize> = bridges
             .iter()
             .filter(|b| block(b.left) != block(b.right))
             .map(|b| block(b.left))
             .collect();
-        if across != self.across && self.across.is_empty() {
+        // Gaps get their width once. A line that goes straight later has its
+        // words only if there happens to be room.
+        if !self.heights.is_empty() {
+            across.clone_from(&self.across);
+        }
+        across.extend(&self.across);
+        if across != self.across {
             return Self {
                 across,
                 ..self.clone()
@@ -206,7 +375,19 @@ impl Page {
             .lines(plan);
         }
         let ways = route(&stack.rows, &stack.spots, &wires, &bridges)?;
-        Ok(stack.drawing(plan, &wires, &bridges, &kinds, &ways, left + widest + APART))
+        let drawing = stack.drawing(plan, &wires, &bridges, &kinds, &ways, left + widest + APART);
+        let heights = stack
+            .keys
+            .iter()
+            .copied()
+            .zip(ways.above.iter().copied())
+            .collect();
+        Ok(Finished {
+            drawing,
+            heights,
+            across,
+            trunks,
+        })
     }
 }
 
@@ -214,16 +395,16 @@ impl Page {
 fn bands(plan: &Plan, placed: &[Placed], frames: &[usize], n: usize) -> Vec<Vec<usize>> {
     let mut order = frames.to_vec();
     order.sort_by_key(|b| !plan.blocks[*b].main);
-    let sum: i32 = order.iter().map(|b| width(&placed[*b]) + APART).sum();
+    let sum: i32 = order.iter().map(|b| width(placed[*b].units) + APART).sum();
     let widest = order
         .iter()
-        .map(|b| width(&placed[*b]) + APART)
+        .map(|b| width(placed[*b].units) + APART)
         .max()
         .unwrap_or(0);
     let most = (sum / i32::try_from(n).unwrap_or(1)).max(widest);
     let mut out: Vec<(i32, Vec<usize>)> = Vec::new();
     for b in order {
-        let w = width(&placed[b]) + APART;
+        let w = width(placed[b].units) + APART;
         match out.last_mut() {
             Some((sum, band)) if *sum + w <= most => {
                 *sum += w;
@@ -236,7 +417,7 @@ fn bands(plan: &Plan, placed: &[Placed], frames: &[usize], n: usize) -> Vec<Vec<
     // The main site in the middle, below what it shares with the others.
     if let [band] = out.as_mut_slice()
         && band.len() > 2
-        && plan.blocks.iter().any(|b| b.frame.is_none())
+        && plan.blocks.iter().any(|b| b.ground == Ground::Shared)
         && band.first().is_some_and(|b| plan.blocks[*b].main)
     {
         let main = band.remove(0);
@@ -251,17 +432,27 @@ fn size(placed: &[Placed], bands: &[Vec<usize>], plan: &Plan) -> (f64, f64) {
     let mut h = 40;
     let each = BOX + 40;
     for (b, p) in placed.iter().enumerate() {
-        if plan.blocks[b].frame.is_none() {
-            w = w.max(width(p));
+        if plan.blocks[b].ground == Ground::Shared {
+            w = w.max(width(p.units));
             h += rows(p).len() as i32 * (each + 20);
         }
     }
     for band in bands {
-        w = w.max(band.iter().map(|b| width(&placed[*b]) + APART).sum());
+        w = w.max(band.iter().map(|b| width(placed[*b].units) + APART).sum());
         let used: BTreeSet<usize> = band.iter().flat_map(|b| rows(&placed[*b])).collect();
         h += used.len() as i32 * each + 70;
     }
     (f64::from(w), f64::from(h))
+}
+
+/// A drawing, and what is worth remembering of it.
+struct Finished {
+    drawing: Drawing,
+    /// How high the space above each of its rows is.
+    heights: Vec<((usize, i32), i32)>,
+    /// The frames with a line straight into the next.
+    across: BTreeSet<usize>,
+    trunks: BTreeSet<(i64, u8, bool)>,
 }
 
 /// The rows of the page from the top down, and where everything is in them.
@@ -272,40 +463,65 @@ struct Stack {
     /// Frames: block, from, to, first and last row.
     frames: Vec<(usize, i32, i32, usize, usize)>,
     captions: Vec<(Caption, i32, i32, usize)>,
+    /// Number, from, to, row.
+    notes: Vec<(i64, i32, i32, usize)>,
+    /// Number, from, to, the row of its name and its last row.
+    zones: Vec<(i64, i32, i32, usize, usize)>,
+    /// The band that is being built, and what each row is called.
+    number: usize,
+    keys: Vec<(usize, i32)>,
 }
 
 impl Stack {
+    fn push(&mut self, page: &Page, key: i32, row: Row) {
+        let key = (self.number, key);
+        self.keys.push(key);
+        self.rows.push(Row {
+            kept: page.heights.get(&key).copied().unwrap_or(0),
+            ..row
+        });
+    }
+
     /// The rows of these blocks, which stand next to each other.
     fn boxes(&mut self, plan: &Plan, page: &Page, stands: &[Stand], x: i32, title: Option<usize>) {
         let mut used: BTreeMap<usize, usize> = BTreeMap::new();
         let mut apart: BTreeSet<usize> = BTreeSet::new();
         for s in stands {
-            used.extend(rows(&page.placed[s.block]).into_iter().map(|r| (r, 0)));
+            used.extend(page.placed[s.block].rows.iter().map(|r| (*r, 0)));
             apart.extend(page.placed[s.block].not_linked);
         }
+        let owner = |s: &Stand| {
+            if title.is_some() {
+                Owner::Frame(s.block)
+            } else {
+                Owner::Outside
+            }
+        };
         let framed: Vec<(i32, i32, usize)> = if title.is_some() {
             stands.iter().map(|s| (x + s.from, x + s.to, s.block)).collect()
         } else {
             Vec::new()
         };
+        let zones = |r: usize| {
+            let all = stands
+                .iter()
+                .flat_map(|s| page.placed[s.block].zones.iter().map(move |z| (s, z)));
+            all.filter(move |(_, z)| z.1 == r)
+        };
         for (r, at) in &mut used {
+            let key = i32::try_from(*r).unwrap_or(0) * 3;
             if apart.contains(r) {
                 let mut row = Row {
                     height: 16,
                     above: 24,
-                    items: Vec::new(),
                     frames: framed.clone(),
-                    band: None,
+                    ..Row::default()
                 };
                 for s in stands
                     .iter()
                     .filter(|s| page.placed[s.block].not_linked == Some(*r))
                 {
-                    let owner = if title.is_some() {
-                        Owner::Frame(s.block)
-                    } else {
-                        Owner::Outside
-                    };
+                    let owner = owner(s);
                     let from = x + s.from + 12;
                     row.items.push(Item {
                         from,
@@ -316,10 +532,29 @@ impl Stack {
                     self.captions
                         .push((Caption::NotLinked, from, 100, self.rows.len()));
                 }
-                self.rows.push(row);
+                self.push(page, key + 1, row);
+            }
+            let named = zones(*r).next().is_some();
+            if named {
+                let mut row = Row {
+                    height: 16,
+                    above: 24,
+                    frames: framed.clone(),
+                    ..Row::default()
+                };
+                for (s, z) in zones(*r) {
+                    let from = x + s.x + z.3 * HALF;
+                    row.items.push(Item {
+                        from,
+                        to: from + TITLE.0,
+                        owner: owner(s),
+                        cell: None,
+                    });
+                }
+                self.push(page, key + 2, row);
             }
             *at = self.rows.len();
-            let first = title.is_some_and(|t| t + 1 == *at) || apart.contains(r);
+            let first = title.is_some_and(|t| t + 1 == *at) || apart.contains(r) || named;
             let above = if first {
                 16
             } else if self.rows.is_empty() {
@@ -327,20 +562,36 @@ impl Stack {
             } else {
                 40
             };
-            self.rows.push(Row {
-                height: BOX,
-                above,
-                items: Vec::new(),
-                frames: framed.clone(),
-                band: None,
-            });
+            self.push(
+                page,
+                key + 3,
+                Row {
+                    height: BOX,
+                    above,
+                    frames: framed.clone(),
+                    ..Row::default()
+                },
+            );
         }
         for s in stands {
-            let owner = if title.is_some() {
-                Owner::Frame(s.block)
-            } else {
-                Owner::Outside
-            };
+            let owner = owner(s);
+            let at = |r: &usize| used.get(r).copied().unwrap_or(0);
+            for (id, r, u, units) in &page.placed[s.block].notes {
+                let from = x + s.x + u * HALF;
+                let to = from + units * HALF - BETWEEN;
+                self.notes.push((*id, from, to, at(r)));
+                self.rows[at(r)].items.push(Item {
+                    from,
+                    to,
+                    owner,
+                    cell: None,
+                });
+            }
+            for (id, first, last, u, units) in &page.placed[s.block].zones {
+                let from = x + s.x + u * HALF;
+                let to = from + units * HALF - BETWEEN;
+                self.zones.push((*id, from, to, at(first) - 1, at(last)));
+            }
             for (c, r, u) in &page.placed[s.block].slots {
                 let row = used.get(r).copied().unwrap_or(0);
                 let from = x + s.x + u * HALF;
@@ -403,22 +654,22 @@ impl Stack {
             cell: None,
         });
         let above = if title == 0 { 16 } else { 32 };
-        self.rows.push(Row {
+        let row = Row {
             height: 26,
             above,
             items: names.collect(),
             frames: frames.clone(),
-            band: None,
-        });
+            ..Row::default()
+        };
+        self.push(page, NAME, row);
         self.boxes(plan, page, stands, x, Some(title));
         let last = self.rows.len();
-        self.rows.push(Row {
-            height: 0,
+        let row = Row {
             above: 16,
-            items: Vec::new(),
             frames: frames.clone(),
-            band: None,
-        });
+            ..Row::default()
+        };
+        self.push(page, EDGE, row);
         for row in &mut self.rows[title..] {
             row.band = Some((title, last));
         }
@@ -443,9 +694,23 @@ impl Stack {
         };
         for (block, from, to, first, last) in &self.frames {
             d.frames.push(Frame {
-                site: plan.blocks[*block].frame.flatten(),
+                site: match plan.blocks[*block].ground {
+                    Ground::Site(site) => site,
+                    Ground::Shared => None,
+                },
                 rect: Rect::new(*from, top(*first), to - from, top(*last) - top(*first)),
                 title: Rect::new(from + 12, top(*first) + 10, TITLE.0, TITLE.1),
+            });
+        }
+        for (id, from, to, row) in &self.notes {
+            d.notes.push((*id, Rect::new(*from, top(*row), to - from, BOX)));
+        }
+        for (id, from, to, first, last) in &self.zones {
+            let (y, end) = (top(*first), top(*last) + BOX);
+            d.zones.push(Zoned {
+                id: *id,
+                rect: Rect::new(from - 12, y - 4, to - from + 24, end - y + 12),
+                title: Rect::new(*from, y, TITLE.0, 16),
             });
         }
         for (c, x, w, row) in &self.captions {
@@ -490,10 +755,16 @@ struct Drawn {
 }
 
 /// The lines of a map, and what each stands for.
-type Connected = (Vec<Wire>, Vec<Bridge>, (Vec<Drawn>, Vec<usize>));
+type Connected = (
+    Vec<Wire>,
+    Vec<Bridge>,
+    (Vec<Drawn>, Vec<usize>),
+    BTreeSet<(i64, u8, bool)>,
+);
 
 /// What kind of line every join becomes.
-fn connect(plan: &Plan, stack: &Stack) -> Connected {
+fn connect(plan: &Plan, stack: &Stack, before: &BTreeSet<(i64, u8, bool)>) -> Connected {
+    let mut trunks = BTreeSet::new();
     let mut bridges = Vec::new();
     let mut of_bridges = Vec::new();
     // Joins that leave the same box in the same way: by box, way, and the
@@ -570,7 +841,7 @@ fn connect(plan: &Plan, stack: &Stack) -> Connected {
     let mut net = 0;
     // The channel above the frame of a cell, where lines to other frames turn.
     let entry = |c: usize| stack.spots.get(&c).map_or(0, |s| s.title.min(s.row));
-    for ((up, way, _), of) in &bundles {
+    for ((up, way, standby), of) in &bundles {
         let Some(s) = stack.spots.get(up) else { continue };
         let row = s.row;
         let down = |c: &usize| stack.spots.get(c).is_some_and(|d| d.row > row);
@@ -583,7 +854,15 @@ fn connect(plan: &Plan, stack: &Stack) -> Connected {
                 .unwrap_or(0)
                 .min(entry(*up))
         };
-        let trunk = of.len() > ALONE || (*way == 1 && of.len() > 1);
+        let name = (
+            plan.cells[*up].devices.first().copied().unwrap_or(0),
+            *way,
+            *standby,
+        );
+        let trunk = of.len() > ALONE || (*way == 1 && of.len() > 1) || before.contains(&name);
+        if trunk {
+            trunks.insert(name);
+        }
         for (n, c) in of {
             let words = plan.cells[*c].tier != Tier::Access || *way == 2;
             wires.push(Wire {
@@ -612,7 +891,7 @@ fn connect(plan: &Plan, stack: &Stack) -> Connected {
         });
         net += 1;
     }
-    (wires, bridges, (drawn, of_bridges))
+    (wires, bridges, (drawn, of_bridges), trunks)
 }
 
 /// Boxes in a grid, site by site, and no lines: true, but no map.

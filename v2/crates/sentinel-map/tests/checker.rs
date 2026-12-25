@@ -4,12 +4,12 @@
 
 use sentinel_map::bench::hard;
 use sentinel_map::check::{Fault, check};
-use sentinel_map::drawing::{Drawing, Point, Rect};
+use sentinel_map::drawing::{Drawing, Point, Rect, Zoned};
 use sentinel_map::{Network, Options, layout};
 
 fn campus() -> (Network, Drawing) {
     let net = hard().into_iter().find(|n| n.0 == "campus").unwrap().1;
-    let d = layout(&net, Options::default());
+    let d = layout(&net, None, Options::default(), 0).0;
     assert!(!d.plain && check(&net, &d).is_empty());
     (net, d)
 }
@@ -46,13 +46,14 @@ fn boxes_that_touch() {
     spoil(
         "too near",
         |d| {
-            let r = d.nodes[4].rect;
-            let n = d
-                .nodes
-                .iter()
-                .position(|n| n.rect.y == r.y && n.rect.x > r.x)
+            let (a, b) = (0..d.nodes.len())
+                .flat_map(|a| (0..d.nodes.len()).map(move |b| (a, b)))
+                .find(|(a, b)| {
+                    let (a, b) = (d.nodes[*a].rect, d.nodes[*b].rect);
+                    a.y == b.y && b.x > a.x
+                })
                 .unwrap();
-            d.nodes[n].rect.x = r.right() + 15;
+            d.nodes[b].rect.x = d.nodes[a].rect.right() + 15;
         },
         |f| matches!(f, Fault::Close("box", _, "box", _)),
     );
@@ -274,5 +275,35 @@ fn lines_that_say_something_wrong() {
             d.nodes[1].devices.push(id);
         },
         |f| matches!(f, Fault::Device(_, 2)),
+    );
+}
+
+#[test]
+fn notes_and_zones_in_the_way() {
+    spoil(
+        "a note on a box",
+        |d| d.notes.push((1, d.nodes[2].rect)),
+        |f| matches!(f, Fault::Close(_, _, "note", 0) | Fault::Close("note", 0, _, _)),
+    );
+    spoil(
+        "a note on a line",
+        |d| {
+            let l = d.lines.iter().find(|l| l.path.len() > 2).unwrap();
+            let p = l.path[1];
+            d.notes.push((1, Rect::new(p.x - 4, p.y - 4, 8, 8)));
+        },
+        |f| matches!(f, Fault::Through(_, "note", 0)),
+    );
+    spoil(
+        "a zone that cuts a box",
+        |d| {
+            let r = d.nodes[4].rect;
+            d.zones.push(Zoned {
+                id: 1,
+                rect: Rect::new(r.x + 20, r.y - 40, 300, 200),
+                title: Rect::new(r.x + 30, r.y - 36, 50, 16),
+            });
+        },
+        |f| matches!(f, Fault::Close("zone", 0, "box", 4)),
     );
 }

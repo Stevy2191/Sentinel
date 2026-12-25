@@ -93,6 +93,7 @@ struct Piece {
 pub fn check(network: &Network, d: &Drawing) -> Vec<Fault> {
     let mut faults = Vec::new();
     boxes(d, &mut faults);
+    zones(d, &mut faults);
     content(network, d, &mut faults);
     lines(d, &mut faults);
     words(d, &mut faults);
@@ -104,7 +105,7 @@ fn boxes(d: &Drawing, faults: &mut Vec<Fault>) {
     let mut solid: Vec<(&'static str, usize, Rect)> = Vec::new();
     solid.extend(d.nodes.iter().enumerate().map(|(i, n)| ("box", i, n.rect)));
     solid.extend(d.frames.iter().enumerate().map(|(i, f)| ("title", i, f.title)));
-    solid.extend(d.captions.iter().enumerate().map(|(i, c)| ("caption", i, c.1)));
+    solid.extend(signs(d));
     for (what, i, r) in &solid {
         if !inside(r, &page) || r.w <= 0 || r.h <= 0 {
             faults.push(Fault::Outside(what, *i));
@@ -136,9 +137,14 @@ fn boxes(d: &Drawing, faults: &mut Vec<Fault>) {
         }
         // A box or a caption is well inside a frame, or well outside it.
         let inner = Rect::new(f.rect.x + 8, f.rect.y + 8, f.rect.w - 16, f.rect.h - 16);
-        for (j, (_, c)) in d.captions.iter().enumerate() {
-            if gap(c, &f.rect) < APART && !inside(c, &inner) {
-                faults.push(Fault::Close("caption", j, "frame", i));
+        for (what, j, c) in signs(d) {
+            if gap(&c, &f.rect) < APART && !inside(&c, &inner) {
+                faults.push(Fault::Close(what, j, "frame", i));
+            }
+        }
+        for (j, z) in d.zones.iter().enumerate() {
+            if gap(&z.rect, &f.rect) < 4 && !inside(&z.rect, &f.rect) {
+                faults.push(Fault::Close("zone", j, "frame", i));
             }
         }
         for (j, n) in d.nodes.iter().enumerate() {
@@ -147,6 +153,38 @@ fn boxes(d: &Drawing, faults: &mut Vec<Fault>) {
             }
         }
     }
+}
+
+/// A zone has whole boxes in it, and its own name.
+fn zones(d: &Drawing, faults: &mut Vec<Fault>) {
+    for (i, z) in d.zones.iter().enumerate() {
+        if !inside(&z.title, &z.rect) {
+            faults.push(Fault::Outside("zone", i));
+        }
+        let boxes = d.nodes.iter().enumerate().map(|(j, n)| ("box", j, n.rect));
+        for (what, j, r) in boxes.chain(signs(d)) {
+            if gap(&r, &z.rect) < WORDS && !inside(&r, &z.rect) {
+                faults.push(Fault::Close("zone", i, what, j));
+            }
+        }
+        for (j, y) in d.zones.iter().enumerate().skip(i + 1) {
+            if gap(&z.rect, &y.rect) < WORDS {
+                faults.push(Fault::Close("zone", i, "zone", j));
+            }
+        }
+    }
+}
+
+/// Words that belong to no box and no line.
+fn signs(d: &Drawing) -> impl Iterator<Item = (&'static str, usize, Rect)> + '_ {
+    let captions = d.captions.iter().enumerate().map(|(i, c)| ("caption", i, c.1));
+    let notes = d.notes.iter().enumerate().map(|(i, n)| ("note", i, n.1));
+    let names = d
+        .zones
+        .iter()
+        .enumerate()
+        .map(|(i, z)| ("name of zone", i, z.title));
+    captions.chain(notes).chain(names)
 }
 
 /// Every device and every cable is drawn once, in the right place.
@@ -259,9 +297,9 @@ fn lines(d: &Drawing, faults: &mut Vec<Fault>) {
                     faults.push(Fault::Through(i, "frame", j));
                 }
             }
-            for (j, (_, c)) in d.captions.iter().enumerate() {
-                if gap(&r, c) < CLEAR {
-                    faults.push(Fault::Through(i, "caption", j));
+            for (what, j, c) in signs(d) {
+                if gap(&r, &c) < CLEAR {
+                    faults.push(Fault::Through(i, what, j));
                 }
             }
             if r.w == 0 {
@@ -412,9 +450,9 @@ fn words(d: &Drawing, faults: &mut Vec<Fault>) {
                 faults.push(Fault::Covered(*i, "frame", j));
             }
         }
-        for (j, (_, c)) in d.captions.iter().enumerate() {
-            if gap(r, c) < WORDS {
-                faults.push(Fault::Covered(*i, "caption", j));
+        for (what, j, c) in signs(d) {
+            if gap(r, &c) < WORDS {
+                faults.push(Fault::Covered(*i, what, j));
             }
         }
         for (j, l) in d.lines.iter().enumerate().filter(|(j, _)| j != i) {
