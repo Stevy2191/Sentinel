@@ -68,8 +68,8 @@ host, then of the service), then `check_status`, else pending. The order in
 uses.
 
 `tag` is resolved in Rust (`tags::hosts_with`), because a tag can come from
-a folder; the SQL gets the host ids. A host row's `tags`
-(`tags::set_by_people`) are only the ones people set. `group` puts a group's rows together
+a folder; the SQL gets the host ids. A host row's `tags` come from
+`tags::listed`, those set on the host itself first. `group` puts a group's rows together
 and adds `group_total` to each row; with the usual order the group with the
 worst row comes first. `/status/hosts.csv` and `services.csv` take the same
 parameters, without paging. `crate::csv` quotes cells and defuses formulas:

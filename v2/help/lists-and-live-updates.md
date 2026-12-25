@@ -35,9 +35,9 @@ before it calls something a problem (see
 **Since** is how long it has been in this state, **Checked** when it was
 last looked at. Click a host's name to see its services.
 
-On Hosts, the **Tags** column shows the tags that people set, on the host or
-on a folder above it. Rest the pointer on one to see which. Defaults and what
-Sentinel filled in are on the host's **Settings** tab.
+On Hosts, **Tags** and **Labels** show the first two of each. **+2** opens the
+rest, with where each comes from. A filled tag was set on the host itself. One
+with only an outline comes from its folder, from Sentinel or from a default.
 
 ## Finding something
 

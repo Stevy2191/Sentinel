@@ -464,6 +464,8 @@ pub struct NeighborView {
     pub kind: String,
     /// What it says it is.
     pub description: String,
+    /// Its model, when the caller may see the host.
+    pub model: Option<String>,
     /// Its address.
     pub address: Option<String>,
     /// How we know: `lldp`, `cdp` or both.
@@ -564,6 +566,7 @@ fn views(all: Vec<Neighbor>, ports: &BTreeMap<i64, String>, sees: &dyn Fn(i64) -
                 its_port_id: n.peer_port_id.filter(|_| visible),
                 kind: n.kind,
                 description: n.description,
+                model: n.peer_model.filter(|m| visible && !m.is_empty()),
                 address: n.address.map(|a| a.addr().to_string()),
                 told_by: vec![n.protocol],
                 first_seen: n.first_seen,

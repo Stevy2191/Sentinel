@@ -7,7 +7,7 @@ import { UswPro48Poe } from './UswPro48Poe'
 
 /** The realistic drawings by the key `layout.ts` gives a unit. */
 export const DRAWINGS: Record<string, DrawingEntry> = {
-  'udm-se': { component: UdmSe, width: 920, height: 112 },
+  'udm-se': { component: UdmSe, width: 1108, height: 112 },
   'usw-pro-48-poe': { component: UswPro48Poe, width: 1108, height: 112 },
   'es-16-xg': { component: Es16Xg, width: 1110, height: 96 },
   'es-8-150w': { component: Es8150W, width: 760, height: 96 },

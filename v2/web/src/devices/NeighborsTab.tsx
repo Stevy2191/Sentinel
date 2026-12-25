@@ -59,7 +59,7 @@ export function NeighborsTab({ host }: { host: Host }) {
       ),
     },
     { key: 'its_port', header: 'Its port', sortValue: (n) => n.its_port, render: (n) => dim(n, n.its_port || '—') },
-    { key: 'what', header: 'What it is', sortValue: whatIs, render: (n) => <span title={whatIs(n)}>{dim(n, whatIs(n), 'line-clamp-2')}</span> },
+    { key: 'what', header: 'What it is', sortValue: whatIs, render: (n) => <span title={n.description || undefined}>{dim(n, whatIs(n))}</span> },
     { key: 'address', header: 'Address', render: (n) => dim(n, n.address ?? '—') },
     { key: 'told_by', header: 'Told by', render: (n) => dim(n, toldBy(n)) },
     {
@@ -77,14 +77,14 @@ export function NeighborsTab({ host }: { host: Host }) {
           </span>
         ),
     },
-    ...(mayAdd && rows.some((n) => addLink(n, host.folder_id))
+    ...(mayAdd && rows.some((n) => addLink(n, host.folder_id, host.id))
       ? [
           {
             key: 'add',
             header: '',
             align: 'right' as const,
             render: (n: Neighbor) => {
-              const to = addLink(n, host.folder_id)
+              const to = addLink(n, host.folder_id, host.id)
               return (
                 to && (
                   <Link to={to} className={buttonClass('secondary', 'sm')} aria-label={`Add host ${n.name}`}>

@@ -24,16 +24,22 @@ The further back you look, the fewer points there are: every reading up to 6
 hours, then averages of 5 minutes, of an hour, and of a day. The lowest and
 highest numbers stay exact.
 
-## Put your own graph together
+## The Graphs page
 
-1. Open **Visualize > Graphs**.
-2. Type a few letters of a host, port or service in **Add**, such as
-   `core-sw-01 te1/1/1`, and pick the value. A graph holds up to 8, also from
-   different hosts.
-3. Choose how far back, or **Custom** for exact times.
+1. Open **Visualize > Graphs** and pick a device. Its most useful graphs show
+   right away.
+2. Click a port, or something else on the left, to see it alone. Find a port by
+   its number or its description. A port that is open also offers its errors,
+   packets and optic. **More** holds what is rarely needed.
+3. To compare, press **+** beside anything else. **‹** goes back to the list of
+   devices, so you can add something of another one. A graph holds up to 8
+   lines; **✕** takes one out.
+4. Choose how far back, or **Custom** for exact times.
 
 Values with different units, such as percent and degrees, get a graph each,
 one above the other.
+
+**Look** has these choices:
 
 | Choice | What it does |
 | --- | --- |
@@ -41,6 +47,7 @@ one above the other.
 | **Left axis** | From 0, so that a small wobble looks small. From the lowest value shows small changes better |
 | **Stack the values** | Each on top of the others; the top edge is the total |
 | **Show the total** | One more line for all of them together |
+| **Show problems and downtime** | The red and gray behind the lines |
 | **Compare with the time before** | The same length of time just before, as dashed lines: this week and last week |
 
 The **95th percentile** below the graph is what many internet providers bill

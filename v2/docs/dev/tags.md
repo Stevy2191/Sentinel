@@ -48,9 +48,9 @@ group default. Resolution runs in Rust over one snapshot (groups, choices,
 folders, folder tags, host tags); about 800 hosts is the target, so the
 group counts walk every visible host.
 
-`GET /status/hosts` (and its CSV) carries `tags`: only those from a host or
-folder, without hidden groups (`tags::set_by_people`), so the Hosts list
-does not fill up with defaults.
+`GET /status/hosts` (and its CSV) carries `tags`: all but Site (which has a
+column) and hidden groups (`tags::listed`), those set on the host first and
+defaults last. The Hosts list shows two and has the others behind "+2".
 
 ## Auto-fill (`tags::autofill`)
 

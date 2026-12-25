@@ -56,5 +56,5 @@ it('keeps what the page shows in its address, and only what differs from the sav
   expect(readView(writeView(changed, saved), saved)).toEqual({ ...changed })
   // An address people changed by hand.
   const odd = readView(new URLSearchParams('values=1,x,1,2&hours=99999&from=9&to=3&draw=pie'))
-  expect(odd).toEqual({ saved: null, content: { ...EMPTY, series: [1, 2] }, between: null, spans: true, compare: false })
+  expect(odd).toEqual({ host: null, saved: null, content: { ...EMPTY, series: [1, 2] }, between: null, spans: true, compare: false })
 })

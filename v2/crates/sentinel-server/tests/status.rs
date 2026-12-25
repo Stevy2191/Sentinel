@@ -292,7 +292,7 @@ async fn hosts_come_worst_first_one_page_at_a_time() -> Result<()> {
 }
 
 #[tokio::test]
-async fn hosts_carry_the_tags_people_set() -> Result<()> {
+async fn hosts_carry_their_tags() -> Result<()> {
     let Some(db) = TestDb::migrated().await? else {
         return Ok(());
     };
@@ -342,9 +342,21 @@ async fn hosts_carry_the_tags_people_set() -> Result<()> {
     assert_eq!(
         tags(&r),
         [
-            vec![(json!("Environment"), json!("folder"))],
-            vec![(json!("Role"), json!("host"))],
-            vec![],
+            // Those of people first, then what Sentinel filled in.
+            vec![
+                (json!("Environment"), json!("folder")),
+                (json!("Criticality"), json!("default"))
+            ],
+            vec![
+                (json!("Role"), json!("host")),
+                (json!("Criticality"), json!("automatic")),
+                (json!("Category"), json!("automatic")),
+                (json!("Environment"), json!("default")),
+            ],
+            vec![
+                (json!("Criticality"), json!("default")),
+                (json!("Environment"), json!("default")),
+            ],
         ]
     );
     // A hidden group's tags stay out of the list.
@@ -359,7 +371,11 @@ async fn hosts_carry_the_tags_people_set() -> Result<()> {
     )
     .await?;
     let r = c.ok("GET", "/api/v2/status/hosts?q=core-sw-01", None).await?;
-    assert_eq!(tags(&r), [vec![]]);
+    let left = tags(&r);
+    assert!(
+        !left[0].is_empty() && left[0].iter().all(|t| t.0 != "Role"),
+        "{left:?}"
+    );
     Ok(())
 }
 

@@ -19,6 +19,8 @@ export interface Neighbor {
   its_port_id: number | null
   kind: 'switch' | 'router' | 'access_point' | 'phone' | 'server' | 'other'
   description: string
+  /** Of the host it is, when that is read over SNMP. */
+  model: string | null
   address: string | null
   told_by: string[]
   last_seen: number
@@ -40,8 +42,17 @@ export const useNeighbors = (host: number, enabled = true) =>
 
 const KINDS: Record<Neighbor['kind'], string> = { switch: 'Switch', router: 'Router', access_point: 'Access point', phone: 'Phone', server: 'Server', other: '' }
 
-/** What it says it is, else what we take it for. */
-export const whatIs = (n: Neighbor) => n.description || KINDS[n.kind] || '—'
+/** Longer than this is a whole sentence about its software. */
+const SHORT = 40
+
+/** What it is in a few words: its model, or how what it says of itself
+ * begins ("UDM-SE, 4.4.6, Linux" is "UDM-SE"), else what we take it for. */
+export function whatIs(n: Pick<Neighbor, 'model' | 'description' | 'kind'>): string {
+  if (n.model) return n.model
+  const said = n.description.trim()
+  const begins = said.length <= SHORT ? said : (said.split(/[,;\n]/)[0] ?? '').trim()
+  return (begins.length <= SHORT && begins) || KINDS[n.kind] || (said ? `${said.slice(0, SHORT - 1).trim()}…` : '—')
+}
 
 /** What is on each port now, by port. */
 export function byPort(all: Neighbor[]): Map<number, Neighbor[]> {
@@ -62,8 +73,8 @@ export function bundleSpeed(b: Pick<Bundle, 'speed_bps' | 'full_speed_bps'>): st
 
 /** The form for something nobody watches yet, with what is known filled in.
  * Phones are left alone: there are many, and nobody waits for one. */
-export function addLink(n: Neighbor, folder: number): string | null {
+export function addLink(n: Neighbor, folder: number, from: number): string | null {
   if (n.in_sentinel || n.gone || n.kind === 'phone' || !n.address) return null
   const what = ['switch', 'router', 'access_point'].includes(n.kind) ? 'network' : 'device'
-  return `/config/hosts/new?${new URLSearchParams({ what, folder: String(folder), address: n.address, name: n.name })}`
+  return `/config/hosts/new?${new URLSearchParams({ what, folder: String(folder), address: n.address, name: n.name, back: `/hosts/${from}?tab=neighbors` })}`
 }

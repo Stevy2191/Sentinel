@@ -8,12 +8,14 @@ import { Confirm } from '../feedback/Confirm'
 import { EmptyState } from '../feedback/EmptyState'
 import { ErrorState } from '../feedback/ErrorState'
 import { Loading } from '../feedback/Loading'
+import { BrowseList, DeviceList } from '../graphs/BrowsePanel'
+import { GraphsTab } from '../graphs/GraphsTab'
+import { useHost } from '../host/host'
 import { Chart } from '../graphs/Chart'
 import { fileName, picture, save as saveFile } from '../graphs/export'
-import { COLORS, MAX_VALUES, csv, readView, same, useGraphData, useSavedGraphs, valueName, writeView, type GraphContent, type GraphLine, type GraphValue, type SavedGraph, type View } from '../graphs/graphs'
+import { COLORS, EMPTY, csv, readView, same, useGraphData, useSavedGraphs, valueName, writeView, type GraphContent, type GraphLine, type GraphValue, type SavedGraph, type View } from '../graphs/graphs'
 import { SaveDialog } from '../graphs/SaveDialog'
 import { useColorPlaces, useWindow } from '../graphs/use-window'
-import { ValuePicker } from '../graphs/ValuePicker'
 import { formatValue } from '../status/graph'
 import { LONG_SPANS } from '../status/spans'
 import { SpanPicker } from '../status/SpanPicker'
@@ -39,6 +41,7 @@ function Builder({ saved }: { saved: SavedGraph[] }) {
   const [dialog, setDialog] = useState<'save' | 'rename' | 'delete' | null>(null)
   const view = readView(params, saved)
   const { content } = view
+  const host = useHost(view.host ?? 0).data
   const graph = saved.find((g) => g.id === view.saved)
   const show = (next: Partial<View>, replace = true) => setParams(writeView({ ...view, ...next }, saved), { replace, flushSync: true })
   const change = (next: Partial<GraphContent>) => show({ content: { ...content, ...next } })
@@ -130,22 +133,20 @@ function Builder({ saved }: { saved: SavedGraph[] }) {
           </>
         }
       />
-      <div className="grid flex-1 items-start gap-4 xl:grid-cols-[18rem_minmax(0,1fr)] xl:items-stretch">
-        <div className="grid content-start gap-4">
-          <section className="grid gap-3 rounded-xl border border-line bg-surface p-5">
-            <h2 className="font-semibold">Values</h2>
-            <ValuePicker taken={content.series} full={content.series.length >= MAX_VALUES} onPick={(v) => change({ series: [...content.series, v.id] })} />
-            {content.series.length > 0 && (
-              <ul className="grid gap-2" aria-label="Values in the graph">
+      <div className="grid flex-1 items-start gap-4 xl:grid-cols-[19rem_minmax(0,1fr)]">
+        <section aria-label="What to show" className="flex flex-col gap-3 rounded-xl border border-line bg-surface p-4 max-xl:max-h-96 xl:sticky xl:top-0 xl:h-[calc(100dvh-11.5rem)]">
+          {content.series.length > 0 && (
+            <div className="grid gap-1.5 border-b border-line pb-3">
+              <h2 className="text-xs font-medium text-muted">In the graph</h2>
+              <ul className="grid max-h-44 gap-0.5 overflow-y-auto" aria-label="Values in the graph">
                 {names.data
                   ?.filter((v) => content.series.includes(v.id))
                   .sort((a, b) => content.series.indexOf(a.id) - content.series.indexOf(b.id))
                   .map((v) => (
-                    <li key={v.id} className="flex items-start gap-3 rounded-md border border-line bg-bg px-3 py-2 text-sm">
-                      <span className={cx('mt-1 h-3 w-3 shrink-0 rounded-sm bg-current', COLORS[place(v.id)])} aria-hidden />
-                      <span className="min-w-0 flex-1">
-                        <span className="block truncate font-medium">{v.host}</span>
-                        <span className="block break-words text-muted">{valueName(v)}</span>
+                    <li key={v.id} className="flex items-center gap-2.5 text-sm">
+                      <span className={cx('h-2.5 w-2.5 shrink-0 rounded-sm bg-current', COLORS[place(v.id)])} aria-hidden />
+                      <span className="min-w-0 flex-1 truncate" title={`${v.host} ${valueName(v)}`}>
+                        {valueName(v)} <span className="text-xs text-muted">{v.host}</span>
                       </span>
                       <button type="button" aria-label={`Remove ${v.host} ${valueName(v)}`} className="text-muted hover:text-fg" onClick={() => change({ series: content.series.filter((id) => id !== v.id) })}>
                         ✕
@@ -153,43 +154,39 @@ function Builder({ saved }: { saved: SavedGraph[] }) {
                     </li>
                   ))}
               </ul>
-            )}
-            {missing > 0 && (
-              <p className="text-sm text-muted">
-                {missing === 1 ? 'One value is' : `${missing} values are`} gone, or on a host you may not see.
-              </p>
-            )}
-          </section>
-          {content.series.length > 0 && (
-            <section className="grid gap-3 rounded-xl border border-line bg-surface p-5">
-              <h2 className="font-semibold">Look</h2>
-              <Select
-                label="Draw as"
-                value={content.draw}
-                onChange={(e) => change({ draw: e.target.value === 'area' ? 'area' : 'line' })}
-                options={[
-                  { value: 'line', label: 'Lines' },
-                  { value: 'area', label: 'Filled lines' },
-                ]}
-              />
-              <Select
-                label="Left axis"
-                value={content.fit ? 'fit' : 'zero'}
-                disabled={content.stack}
-                onChange={(e) => change({ fit: e.target.value === 'fit' })}
-                options={[
-                  { value: 'zero', label: 'From 0' },
-                  { value: 'fit', label: 'From the lowest value' },
-                ]}
-              />
-              <Checkbox label="Stack the values" checked={content.stack} onChange={(e) => change({ stack: e.target.checked })} />
-              {/* The top of a stack is the total. */}
-              <Checkbox label="Show the total" checked={content.total && !content.stack} disabled={content.stack} onChange={(e) => change({ total: e.target.checked })} />
-            </section>
+              {missing > 0 && (
+                <p className="text-sm text-muted">
+                  {missing === 1 ? 'One value is' : `${missing} values are`} gone, or on a host you may not see.
+                </p>
+              )}
+            </div>
           )}
-        </div>
-        <section className="min-h-96 min-w-0 rounded-xl border border-line bg-surface p-5">
-          {content.series.length === 0 ? (
+          {view.host === null ? (
+            <DeviceList onPick={(h) => show({ host: h.id }, false)} />
+          ) : (
+            <>
+              <div className="flex items-center gap-2">
+                <button type="button" aria-label="All devices" title="All devices" className="rounded-md px-2 py-1 text-brand hover:bg-raised" onClick={() => show({ host: null }, false)}>
+                  ‹
+                </button>
+                <button type="button" className="min-w-0 truncate font-semibold hover:underline" title="All its graphs" onClick={() => show({ saved: null, content: { ...EMPTY, hours: content.hours } }, false)}>
+                  {host?.name ?? ''}
+                </button>
+              </div>
+              <BrowseList
+                key={view.host}
+                host={view.host}
+                series={content.series}
+                onShow={(v) => show({ content: { ...content, series: v.map((x) => x.id) } }, content.series.length > 0)}
+                onAdd={(v) => change({ series: [...new Set([...content.series, ...v.map((x) => x.id)])] })}
+              />
+            </>
+          )}
+        </section>
+        <section aria-label="Graph" className={cx('min-h-96 min-w-0', (content.series.length > 0 || view.host === null) && 'rounded-xl border border-line bg-surface p-5')}>
+          {content.series.length === 0 && view.host !== null ? (
+            <GraphsTab key={view.host} host={view.host} device compact />
+          ) : content.series.length === 0 ? (
             <Start saved={saved} onOpen={(g) => setParams({ graph: String(g.id) })} />
           ) : (
             <>
@@ -199,9 +196,8 @@ function Builder({ saved }: { saved: SavedGraph[] }) {
                   <Between key={`${from} ${to}`} from={from} to={to} on={view.between !== null} onPick={(between) => show({ between }, false)} />
                   {view.between && <Button size="sm" onClick={() => show({ between: null })}>Zoom out</Button>}
                 </div>
-                <div className="ml-auto flex flex-wrap gap-x-6 gap-y-2">
-                  <Checkbox label="Problems and downtime" checked={view.spans} onChange={(e) => show({ spans: e.target.checked })} />
-                  <Checkbox label="Compare with the time before" checked={view.compare && !content.stack} disabled={content.stack} onChange={(e) => show({ compare: e.target.checked })} />
+                <div className="ml-auto">
+                  <LookMenu view={view} onShow={show} />
                 </div>
               </div>
               {data.isError ? (
@@ -263,7 +259,7 @@ function Builder({ saved }: { saved: SavedGraph[] }) {
 }
 
 function Start({ saved, onOpen }: { saved: SavedGraph[]; onOpen: (g: SavedGraph) => void }) {
-  if (saved.length === 0) return <EmptyState title="Nothing in the graph yet">Add a value: search for a host, a port or what is measured.</EmptyState>
+  if (saved.length === 0) return <EmptyState title="Pick a device">Its most useful graphs show here right away.</EmptyState>
   return (
     <div className="grid gap-3">
       <h2 className="font-semibold">Saved graphs</h2>
@@ -278,6 +274,43 @@ function Start({ saved, onOpen }: { saved: SavedGraph[]; onOpen: (g: SavedGraph)
         ))}
       </ul>
     </div>
+  )
+}
+
+function LookMenu({ view, onShow }: { view: View; onShow: (next: Partial<View>) => void }) {
+  const { content } = view
+  const onChange = (next: Partial<GraphContent>) => onShow({ content: { ...content, ...next } })
+  return (
+    <Popover label="Look" title="How it is drawn">
+      {() => (
+        <div className="grid gap-3">
+          <Select
+            label="Draw as"
+            value={content.draw}
+            onChange={(e) => onChange({ draw: e.target.value === 'area' ? 'area' : 'line' })}
+            options={[
+              { value: 'line', label: 'Lines' },
+              { value: 'area', label: 'Filled lines' },
+            ]}
+          />
+          <Select
+            label="Left axis"
+            value={content.fit ? 'fit' : 'zero'}
+            disabled={content.stack}
+            onChange={(e) => onChange({ fit: e.target.value === 'fit' })}
+            options={[
+              { value: 'zero', label: 'From 0' },
+              { value: 'fit', label: 'From the lowest value' },
+            ]}
+          />
+          <Checkbox label="Stack the values" checked={content.stack} onChange={(e) => onChange({ stack: e.target.checked })} />
+          {/* The top of a stack is the total. */}
+          <Checkbox label="Show the total" checked={content.total && !content.stack} disabled={content.stack} onChange={(e) => onChange({ total: e.target.checked })} />
+          <Checkbox label="Show problems and downtime" checked={view.spans} onChange={(e) => onShow({ spans: e.target.checked })} />
+          <Checkbox label="Compare with the time before" checked={view.compare && !content.stack} disabled={content.stack} onChange={(e) => onShow({ compare: e.target.checked })} />
+        </div>
+      )}
+    </Popover>
   )
 }
 

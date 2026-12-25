@@ -71,7 +71,7 @@ export const COLORS = ['text-s1', 'text-s2', 'text-s3', 'text-s4', 'text-s5', 't
 export function valueName(v: Pick<GraphValue, 'service' | 'metric' | 'instance'>): string {
   const name = metricName({ metric: v.metric, instance: '' })
   if (v.metric.startsWith('port.')) return `${v.instance} ${name.charAt(0).toLowerCase()}${name.slice(1)}`
-  const which = v.instance ? `${name}, ${v.instance}` : name
+  const which = v.instance ? `${name}, ${/^\d+$/.test(v.instance) ? `sensor ${v.instance}` : v.instance}` : name
   return v.service ? `${v.service}: ${which}` : which
 }
 
@@ -158,6 +158,8 @@ export function defaultLayout(values: GraphValue[], busy: string[]): Layout[] {
 
 /** Everything the page shows, as its address says it. */
 export interface View {
+  /** The device whose values are listed. */
+  host: number | null
   /** The saved graph it started from. */
   saved: number | null
   content: GraphContent
@@ -181,6 +183,7 @@ export function readView(params: URLSearchParams, saved: SavedGraph[] = []): Vie
   const ids = params.get('values')
   const hours = number(params.get('hours'))
   return {
+    host: number(params.get('host')),
     saved: id,
     content: {
       series: ids === null ? start.series : [...new Set(ids.split(',').flatMap((n) => number(n) ?? []))].slice(0, MAX_VALUES),
@@ -201,6 +204,7 @@ export function writeView(view: View, saved: SavedGraph[] = []): URLSearchParams
   const start = saved.find((g) => g.id === view.saved)?.content ?? EMPTY
   const p = new URLSearchParams()
   const c = view.content
+  if (view.host !== null) p.set('host', String(view.host))
   if (view.saved !== null) p.set('graph', String(view.saved))
   if (c.series.join() !== start.series.join()) p.set('values', c.series.join())
   if (view.between) {

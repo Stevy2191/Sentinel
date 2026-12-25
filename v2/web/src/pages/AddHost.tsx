@@ -41,6 +41,9 @@ function hrefOf(params: URLSearchParams, what?: What): string {
   return `/config/hosts/new${next.size ? `?${next}` : ''}`
 }
 
+/** The list on a host's page it was opened from. */
+const backOf = (params: URLSearchParams) => (/^\/hosts\/\d+\?tab=[a-z]+$/.test(params.get('back') ?? '') ? params.get('back') : null)
+
 function Choose() {
   const me = useMe()
   const [params] = useSearchParams()
@@ -97,6 +100,7 @@ function AddForm({ what }: { what: What }) {
   const [tags, setTags] = useState<Record<number, string>>({})
   const [made, setMade] = useState<{ host: Made; again: boolean } | null>(null)
   const [saved, setSaved] = useState(false)
+  const back = backOf(params)
   // For what is read over SNMP: what it said, and what to watch of that.
   const snmp = readsSnmp(what.id)
   const [found, setFound] = useState<Detected | null>(null)
@@ -173,7 +177,7 @@ function AddForm({ what }: { what: What }) {
       return
     }
     flushSync(() => setSaved(true))
-    await navigate(`/hosts/${host.id}`)
+    await navigate(back ?? `/hosts/${host.id}`)
   }
 
   const busy = save.isPending || detect.look.isPending

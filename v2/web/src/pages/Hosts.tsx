@@ -8,6 +8,7 @@ import { EmptyState } from '../feedback/EmptyState'
 import { useRetired } from '../host/retired'
 import { BulkEditDialog } from '../inventory/BulkEditDialog'
 import { useHiddenColumns } from '../list/columns'
+import { Chips } from '../list/Chips'
 import { ColumnPicker, DataTable, type DataColumn } from '../list/DataTable'
 import { SearchFilter, SelectFilter, SiteFilter } from '../list/Filters'
 import { listQuery, useListState, writeList } from '../list/list-state'
@@ -44,9 +45,9 @@ const COLUMNS: DataColumn<HostStatus>[] = [
     header: 'State',
     sortable: true,
     fixed: true,
-    className: 'w-52',
+    className: 'w-px whitespace-nowrap',
     render: (h) => (
-      <span className="flex flex-wrap items-center gap-1.5">
+      <span className="flex items-center gap-1.5">
         <StateBadge of="host" state={h.state} soft={h.soft} services={h.services} />
         {h.in_downtime && <PlannedMark host={h.id} />}
       </span>
@@ -81,30 +82,12 @@ const COLUMNS: DataColumn<HostStatus>[] = [
   {
     key: 'tags',
     header: 'Tags',
-    render: (h) => (
-      <span className="flex flex-wrap gap-1">
-        {h.tags.length === 0 && '—'}
-        {h.tags.map((t) => (
-          <span key={t.group_id} title={sourceOf(t)} className="rounded-full bg-raised px-2 py-0.5 text-xs">
-            {t.group}: {t.choice}
-          </span>
-        ))}
-      </span>
-    ),
+    render: (h) => <Chips items={h.tags.map((t) => ({ key: String(t.group_id), text: `${t.group}: ${t.choice}`, from: sourceOf(t), own: t.source?.kind === 'host' }))} what="tags" of={h.name} />,
   },
   {
     key: 'labels',
     header: 'Labels',
-    render: (h) => (
-      <span className="flex flex-wrap gap-1">
-        {h.labels.length === 0 && '—'}
-        {h.labels.map((l) => (
-          <span key={l} className="rounded-full bg-raised px-2 py-0.5 text-xs">
-            {l}
-          </span>
-        ))}
-      </span>
-    ),
+    render: (h) => <Chips items={h.labels.map((l) => ({ key: l, text: l, own: true }))} what="labels" of={h.name} />,
   },
 ]
 
