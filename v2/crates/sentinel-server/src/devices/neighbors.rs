@@ -9,8 +9,10 @@ use std::sync::LazyLock;
 
 use regex::Regex;
 use sentinel_snmp::{Device, Oid, SnmpError, Value};
-use sentinel_store::interfaces::{Interface, Kind};
-use sentinel_store::neighbors::{Candidates, Heard};
+use sentinel_store::StoreError;
+use sentinel_store::interfaces::{self, Interface, Kind};
+use sentinel_store::neighbors::{self as heard, Candidates, Heard};
+use sqlx::PgConnection;
 
 /// `lldpRemEntry`, by time, local port and a number.
 const LLDP: [u32; 10] = [1, 0, 8802, 1, 1, 2, 1, 4, 1, 1];
@@ -394,6 +396,25 @@ pub fn host_of(h: &Heard, all: &Candidates) -> Option<i64> {
         }
     }
     one(h.address.as_ref().and_then(|a| all.addresses.get(a))).filter(fits)
+}
+
+/// Looks at neighbors that no host fitted, now that this host is new or says
+/// something else of itself. Otherwise the next look at the devices that
+/// heard them would, minutes later.
+pub async fn recognize(conn: &mut PgConnection, host: i64) -> Result<(), StoreError> {
+    let unknown = heard::maybe(&mut *conn, host).await?;
+    if unknown.is_empty() {
+        return Ok(());
+    }
+    let ports = interfaces::list(&mut *conn, host).await?;
+    for n in unknown {
+        let [chassis, macs, addresses, names] = clues(std::slice::from_ref(&n.heard));
+        let ours = heard::candidates(&mut *conn, n.host_id, &chassis, &macs, &addresses, &names).await?;
+        if host_of(&n.heard, &ours) == Some(host) {
+            heard::set_peer(&mut *conn, n.id, host, port_of(&n.heard, &ports)).await?;
+        }
+    }
+    Ok(())
 }
 
 /// Which port of a host a neighbor means: by its name, by its number as

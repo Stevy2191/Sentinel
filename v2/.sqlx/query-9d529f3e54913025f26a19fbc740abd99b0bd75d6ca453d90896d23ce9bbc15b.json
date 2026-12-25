@@ -1,0 +1,143 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH h AS (\n               SELECT h.id, h.addresses || h.address AS addresses,\n                      ARRAY(SELECT split_part(lower(btrim(n)), '.', 1)\n                            FROM unnest(ARRAY[h.name, h.dns_name, d.sys_name]) n WHERE n <> '') AS names,\n                      ARRAY(SELECT lower(m::TEXT) FROM unnest(ARRAY[d.chassis] ||\n                            ARRAY(SELECT i.mac::TEXT FROM interfaces i WHERE i.host_id = h.id)) m) AS keys\n               FROM hosts h LEFT JOIN snmp_devices d ON d.host_id = h.id WHERE h.id = $1)\n           SELECT n.id, n.host_id, n.interface_id, n.protocol, n.key, n.name, n.port, n.port_label,\n                  n.description, host(n.address) AS address, n.kind\n           FROM neighbors n JOIN h ON n.host_id <> h.id\n           WHERE n.peer_id IS NULL AND n.gone_at IS NULL\n             AND (split_part(lower(btrim(n.name)), '.', 1) = ANY(h.names) OR lower(n.key) = ANY(h.keys)\n                  OR host(n.address) = ANY(SELECT host(a) FROM unnest(h.addresses) a))\n           ORDER BY n.id LIMIT 200",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "neighbors",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "host_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "neighbors",
+            "name": "host_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "interface_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "neighbors",
+            "name": "interface_id"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "protocol",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "neighbors",
+            "name": "protocol"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "key",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "neighbors",
+            "name": "key"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "neighbors",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "port",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "neighbors",
+            "name": "port"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "port_label",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "neighbors",
+            "name": "port_label"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "description",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "neighbors",
+            "name": "description"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "address",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 10,
+        "name": "kind",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "neighbors",
+            "name": "kind"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      null,
+      false
+    ]
+  },
+  "hash": "9d529f3e54913025f26a19fbc740abd99b0bd75d6ca453d90896d23ce9bbc15b"
+}
