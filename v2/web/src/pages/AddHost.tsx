@@ -2,6 +2,7 @@ import { useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate, useSearchParams } from 'react-router'
+import { AddTabs } from '../add/AddTabs'
 import { errorOf, titleOf, toService, withCheck, type Pick } from '../add/picks'
 import { PickRow } from '../add/PickRow'
 import { WHATS, fitting, mainOf, proposedName, targetOf, type What } from '../add/whats'
@@ -50,6 +51,7 @@ function Choose() {
   return (
     <div className="grid gap-5">
       <PageHeader title="Add host" detail="A host is anything Sentinel watches." />
+      <AddTabs at="one" />
       <Card title="What do you want to monitor?">
         <ul aria-label="What to monitor" className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
           {WHATS.map((w) => (

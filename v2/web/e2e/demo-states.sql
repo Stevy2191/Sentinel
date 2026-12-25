@@ -374,3 +374,26 @@ INSERT INTO table_reads (host_id, kind, vlan, at)
 SELECT id, 'mac', vlan, now() - interval '3 minutes' FROM hosts, (VALUES (50), (60)) v (vlan) WHERE name = 'core-sw-01';
 INSERT INTO arp_stays (host_id, address, mac, since, until)
 SELECT id, '10.20.90.12', '00:06:5b:10:20:02', now() - interval '20 days', now() - interval '6 days 2 hours' FROM hosts WHERE name = 'fw-hq-01';
+
+-- What the nightly scan found: a switch, a server, a camera and more to come.
+INSERT INTO scans (name, method, ranges, exclusions, policy_id, repeat, at_time, weekday, every_hours, next_at)
+SELECT v.name, v.method, v.ranges, v.exclusions, p.id, v.repeat, v.at_time, v.weekday, v.every_hours, now() + v.next::interval
+FROM (VALUES
+    ('Nightly: all offices', 'every', '{10.20.0.0/17}'::text[], '{10.20.70.0/24,10.20.71.0/24}'::text[], 'Office', 'daily', '02:00'::time, NULL::int, NULL::int, '9 hours'),
+    ('Data center', 'every', '{10.20.60.0/22}', '{}', 'Servers', 'weekly', '03:00', 7, NULL, '3 days'),
+    ('Around the core', 'neighbors', '{10.20.0.0/16}', '{}', 'Network devices', 'hours', NULL, NULL, 6, '2 hours')) v (name, method, ranges, exclusions, policy, repeat, at_time, weekday, every_hours, next)
+JOIN detection_policies p ON p.name = v.policy;
+INSERT INTO scan_runs (scan_id, state, plan, total, position, answered, known, found, queued_at, started_at, ended_at)
+SELECT id, 'done', '{}', 32256, 32256, 47, 36, 9, now() - interval '9 hours', now() - interval '9 hours', now() - interval '8 hours 53 minutes' FROM scans WHERE name = 'Nightly: all offices';
+INSERT INTO found_devices (address, mac, dns, facts, kind, profile, services, checks, via, folder_id, scan_id, first_seen, last_seen, ignored_at, ignored_by, ignored_why)
+SELECT v.address::inet, v.mac::macaddr, v.dns, v.facts::jsonb, v.kind, v.profile, v.services::text[],
+    (SELECT jsonb_agg(jsonb_build_object('name', c, 'kind', CASE c WHEN 'Ping' THEN 'icmp' ELSE 'snmp' END, 'params', CASE c WHEN 'Ping' THEN '{}'::jsonb WHEN 'SNMP answers' THEN '{"part": "answers"}' WHEN 'Restarted' THEN '{"part": "restart"}' ELSE jsonb_build_object('part', 'health', 'metric', lower(replace(c, ' ', '_')), 'instance', '') END)) FROM unnest(v.checks::text[]) c),
+    v.via::text[], f.id, s.id, now() - interval '9 hours', now() - interval '9 hours',
+    CASE WHEN v.why IS NOT NULL THEN now() - interval '2 days' END, CASE WHEN v.why IS NOT NULL THEN 'alex' ELSE '' END, coalesce(v.why, '')
+FROM (VALUES
+    ('10.20.40.14', '00:06:5b:10:40:14', NULL, '{"name":"annex-acc-04","vendor":"Cisco","model":"C9200L-24P","os":"IOS XE","version":"17.9","serial":"EXAMPLE0414"}', 'network', NULL, '{snmp,ssh}', '{Ping,"SNMP answers",Restarted,CPU,"Memory used","Power supply",Fan,Temperature}', '{ping,snmp,lldp}', 'Annex', NULL),
+    ('10.20.10.57', '00:06:5b:10:10:57', 'app-07.example.org', '{"web":"Time clock"}', 'device', NULL, '{https,rdp}', '{Ping}', '{ping}', 'HQ', NULL),
+    ('10.20.10.88', '00:06:5b:10:10:88', NULL, '{}', 'device', NULL, '{http}', '{Ping}', '{ping,arp}', 'HQ', NULL),
+    ('10.20.0.33', '00:06:5b:10:00:33', NULL, '{"name":"ups-hq-02","vendor":"Eaton","model":"5PX 3000"}', 'ups', NULL, '{snmp}', '{Ping,"SNMP answers","Battery charge","Output load"}', '{ping,snmp}', 'HQ', NULL),
+    ('10.20.10.99', '00:06:5b:10:10:99', NULL, '{"ssh":"dropbear_2022.83"}', 'device', NULL, '{ssh}', '{Ping}', '{ping}', 'HQ', 'Test bench')) v (address, mac, dns, facts, kind, profile, services, checks, via, folder, why)
+JOIN folders f ON f.name = v.folder JOIN scans s ON s.name = 'Nightly: all offices';

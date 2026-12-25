@@ -24,6 +24,9 @@ server? Open that host and use **Add service** instead: see
 
 **Monitor something else** goes back to the question.
 
+To add many at once, use [a list](add-several.md) or
+[scan your subnets](discovery.md).
+
 ## A network device, UPS or printer
 
 These are read over SNMP, a way for devices to tell how they are. Sentinel
