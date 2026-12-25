@@ -1,0 +1,103 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT signature, places AS \"places: Json<Value>\", drawing AS \"drawing: Json<Value>\", version, fault,\n                  drawn_at > now() - INTERVAL '10 minutes' AS \"recent!\",\n                  extract(epoch FROM tidied_at)::BIGINT AS tidied_at, tidied_by\n           FROM maps WHERE folder_id = $1 AND variant = $2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "signature",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "maps",
+            "name": "signature"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "places: Json<Value>",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "maps",
+            "name": "places"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "drawing: Json<Value>",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "maps",
+            "name": "drawing"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "version",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "maps",
+            "name": "version"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "fault",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "maps",
+            "name": "fault"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "recent!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 6,
+        "name": "tidied_at",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 7,
+        "name": "tidied_by",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "maps",
+            "name": "tidied_by"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      true,
+      null,
+      null,
+      true
+    ]
+  },
+  "hash": "d6dc92492f0bc80dc0a69dc626af61d6dacc28fc9551bcd640c242a8582dbe3d"
+}

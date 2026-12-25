@@ -1,0 +1,505 @@
+//! The network map of a folder (phase 4, C5), against a test database (they
+//! skip without one; see `scripts/test-db.sh`).
+
+#![allow(clippy::unwrap_used)]
+
+use std::net::SocketAddr;
+use std::sync::Arc;
+
+use anyhow::Result;
+use axum::body::Body;
+use axum::extract::ConnectInfo;
+use axum::http::{Request, StatusCode, header};
+use http_body_util::BodyExt;
+use secrecy::SecretString;
+use sentinel_server::accounts::breach::BreachChecker;
+use sentinel_server::accounts::password::Hasher;
+use sentinel_server::accounts::{Accounts, NewAccount};
+use sentinel_server::api::security::default_trusted_proxies;
+use sentinel_server::secrets::{KeyRing, SecretKey};
+use sentinel_server::settings::Settings;
+use sentinel_server::{AppState, app};
+use sentinel_store::audit::{Actor, Origin};
+use sentinel_store::links_between::{self, Basis, End, Link};
+use sentinel_store::testing::TestDb;
+use serde_json::{Value, json};
+use tower::ServiceExt;
+
+const PASSWORD: &str = "correct horse battery staple";
+
+struct Reply {
+    status: StatusCode,
+    body: Value,
+}
+
+/// A signed-in client.
+struct Client {
+    state: AppState,
+    cookie: String,
+}
+
+impl Client {
+    async fn new(db: &TestDb, name: &str, role: i32) -> Result<Self> {
+        let store = db.store.clone();
+        let settings = Settings::new(store.clone(), Arc::new(KeyRing::new(SecretKey::generate()?)));
+        let accounts = Accounts::with(
+            store.clone(),
+            settings.clone(),
+            Hasher::with_params(1024, 1)?,
+            BreachChecker::with_api("http://127.0.0.1:1"),
+        );
+        let push = sentinel_server::push::PushIntake::default();
+        let state = AppState {
+            store,
+            settings,
+            accounts,
+            web_dir: None,
+            trusted_proxies: default_trusted_proxies().into(),
+            checks: None,
+            push,
+            live: sentinel_server::live::Live::default(),
+            snmp: sentinel_snmp::Snmp::default(),
+        };
+        let pw = SecretString::from(PASSWORD);
+        state
+            .accounts
+            .create_local(
+                &NewAccount {
+                    username: name,
+                    display_name: "",
+                    email: None,
+                    password: &pw,
+                    must_change_password: false,
+                },
+                &Actor::system("test"),
+                &Origin::default(),
+            )
+            .await?;
+        sqlx::query(
+            "UPDATE user_roles SET role_id = $2 WHERE user_id = (SELECT id FROM users WHERE username = $1)",
+        )
+        .bind(name)
+        .bind(role)
+        .execute(state.store.pool())
+        .await?;
+        let mut client = Self {
+            state,
+            cookie: String::new(),
+        };
+        let r = client
+            .send(
+                "POST",
+                "/api/v2/auth/sign-in",
+                Some(json!({"username": name, "password": PASSWORD})),
+            )
+            .await?;
+        assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+        sqlx::query("UPDATE sessions SET mfa_pending = false, mfa_at = now() WHERE mfa_pending")
+            .execute(client.state.store.pool())
+            .await?;
+        Ok(client)
+    }
+
+    async fn send(&mut self, method: &str, path: &str, body: Option<Value>) -> Result<Reply> {
+        let mut b = Request::builder()
+            .method(method)
+            .uri(path)
+            .header(header::HOST, "monitor.example.org");
+        if !self.cookie.is_empty() {
+            b = b.header(header::COOKIE, &self.cookie);
+        }
+        let mut req = match body {
+            Some(v) => b
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(v.to_string()))?,
+            None => b.body(Body::empty())?,
+        };
+        let addr: SocketAddr = "10.20.1.50:40000".parse()?;
+        req.extensions_mut().insert(ConnectInfo(addr));
+        let res = app(self.state.clone()).oneshot(req).await?;
+        let status = res.status();
+        if let Some(c) = res
+            .headers()
+            .get(header::SET_COOKIE)
+            .and_then(|v| v.to_str().ok())
+            .and_then(|v| v.split(';').next())
+        {
+            c.clone_into(&mut self.cookie);
+        }
+        let bytes = res.into_body().collect().await?.to_bytes();
+        let body = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
+        Ok(Reply { status, body })
+    }
+
+    async fn ok(&mut self, method: &str, path: &str, body: Option<Value>) -> Result<Value> {
+        let r = self.send(method, path, body).await?;
+        assert!(r.status.is_success(), "{method} {path}: {} {}", r.status, r.body);
+        Ok(r.body)
+    }
+}
+
+const T0: i64 = 1_800_000_000;
+
+/// A small campus: a firewall, a core, four switches in two sites, an access
+/// point and a server, and a switch of another office.
+struct Campus {
+    all: i64,
+    main: i64,
+    annex: i64,
+    hosts: Vec<i64>,
+}
+
+const FW: usize = 0;
+const CORE: usize = 1;
+const SW1: usize = 2;
+const ANNEX: usize = 4;
+
+async fn campus(c: &mut Client) -> Result<Campus> {
+    async fn folder(c: &mut Client, parent: i64, name: &str, site: bool) -> Result<i64> {
+        let mut body = json!({"parent_id": parent, "name": name});
+        if site {
+            body["site"] = json!({});
+        }
+        let v = c.ok("POST", "/api/v2/folders", Some(body)).await?;
+        Ok(v["id"].as_i64().unwrap())
+    }
+    let all = folder(c, 1, "Campus", false).await?;
+    let main = folder(c, all, "Main", true).await?;
+    let annex = folder(c, all, "Annex", true).await?;
+    let far = folder(c, 1, "Far office", true).await?;
+    let pool = c.state.store.pool().clone();
+    let mut hosts = Vec::new();
+    for (i, (name, site, role)) in [
+        ("fw-01", main, "firewall"),
+        ("core-sw-01", main, "core"),
+        ("sw-01", main, "access"),
+        ("sw-02", main, "access"),
+        ("annex-sw-01", annex, "distribution"),
+        ("annex-sw-02", annex, "access"),
+        ("ap-01", main, "wireless_ap"),
+        ("srv-01", main, "server"),
+        ("far-sw-01", far, "core"),
+        ("printer-01", main, "printer"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let id: i64 = sqlx::query_scalar(
+            "INSERT INTO hosts (folder_id, kind, name, address, check_mode)
+             VALUES ($1, 'device', $2, ('10.20.0.' || $3)::INET, 'none') RETURNING id",
+        )
+        .bind(site)
+        .bind(name)
+        .bind(i as i32 + 1)
+        .fetch_one(&pool)
+        .await?;
+        sqlx::query(
+            "INSERT INTO host_tags (host_id, group_id, choice_id, source)
+             SELECT $1, group_id, c.id, 'manual' FROM tag_choices c JOIN tag_groups g ON g.id = group_id
+             WHERE g.built_in = 'role' AND c.built_in = $2
+             ON CONFLICT (host_id, group_id) DO UPDATE SET choice_id = EXCLUDED.choice_id",
+        )
+        .bind(id)
+        .bind(role)
+        .execute(&pool)
+        .await?;
+        hosts.push(id);
+    }
+    let out = Campus {
+        all,
+        main,
+        annex,
+        hosts,
+    };
+    for (a, b) in [(0, 1), (1, 2), (1, 3), (1, 4), (4, 5), (2, 6), (1, 7), (1, 8)] {
+        connect(c, out.hosts[a], out.hosts[b]).await?;
+    }
+    Ok(out)
+}
+
+/// A port on each, and a cable between them. The ids of the ports.
+async fn connect(c: &Client, a: i64, b: i64) -> Result<(i64, i64)> {
+    let mut conn = c.state.store.pool().acquire().await?;
+    let mut ports = Vec::new();
+    for (host, to) in [(a, b), (b, a)] {
+        let id: i64 = sqlx::query_scalar(
+            "INSERT INTO interfaces (host_id, key, name, if_index, kind, admin_status, oper_status, speed_bps,
+                                     description)
+             VALUES ($1, 'to' || $2, 'to' || $2, $2, 'physical', 'up', 'up', 1000000000, 'cable') RETURNING id",
+        )
+        .bind(host)
+        .bind(to)
+        .fetch_one(&mut *conn)
+        .await?;
+        ports.push(id);
+    }
+    let end = |h, p| End {
+        host_id: h,
+        port_id: Some(p),
+        bundle_id: None,
+    };
+    let link = Link {
+        id: 0,
+        a: end(a, ports[0]),
+        b: end(b, ports[1]),
+        basis: Basis::BothEnds,
+        sources: vec!["lldp".to_owned()],
+        by_person: false,
+        hidden: false,
+        first_seen: T0,
+        last_seen: Some(T0),
+        unseen_since: None,
+        faded: false,
+    };
+    links_between::save(&mut conn, &link).await?;
+    Ok((ports[0], ports[1]))
+}
+
+fn ids(v: &Value) -> Vec<i64> {
+    v["devices"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|d| d["id"].as_i64().unwrap())
+        .collect()
+}
+
+fn device(v: &Value, id: i64) -> &Value {
+    v["devices"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|d| d["id"] == id)
+        .unwrap()
+}
+
+/// The links of a map as "host-host".
+fn cables(v: &Value) -> Vec<(Option<i64>, Option<i64>)> {
+    let mut out: Vec<_> = v["links"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|l| (l["a"]["host_id"].as_i64(), l["b"]["host_id"].as_i64()))
+        .collect();
+    out.sort_unstable();
+    out
+}
+
+#[tokio::test]
+async fn a_map_shows_the_network_of_a_folder() -> Result<()> {
+    let Some(db) = TestDb::migrated().await? else {
+        return Ok(());
+    };
+    let mut c = Client::new(&db, "noc", 1).await?;
+    let m = campus(&mut c).await?;
+    let h = m.hosts.clone();
+
+    // The folder of both sites, each site, and the highest one.
+    let list = c.ok("GET", "/api/v2/maps", None).await?;
+    let names: Vec<(&str, i64)> = list
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|f| (f["name"].as_str().unwrap(), f["devices"].as_i64().unwrap()))
+        .collect();
+    assert_eq!(names.len(), 5, "{list}");
+    for n in [("Campus", 6), ("Main", 4), ("Annex", 2), ("Far office", 1)] {
+        assert!(names.contains(&n), "{names:?}");
+    }
+
+    let path = format!("/api/v2/maps/{}", m.all);
+    let v = c.ok("GET", &path, None).await?;
+    assert_eq!(ids(&v), h[..6]);
+    assert_eq!(v["sites"].as_array().unwrap().len(), 2);
+    assert_eq!(v["drawing"]["plain"], false);
+    assert_eq!(v["can_edit"], true);
+    // The far office is a box without a name.
+    let elsewhere = cables(&v);
+    assert!(elsewhere.contains(&(None, Some(h[CORE]))) || elsewhere.contains(&(Some(h[CORE]), None)));
+    assert!(!v.to_string().contains("far-sw-01") && !v.to_string().contains("Far office"));
+    // What is not shown is counted.
+    assert_eq!(device(&v, h[SW1])["access_points"], 1);
+    assert_eq!(device(&v, h[CORE])["servers"], 1);
+    assert_eq!(device(&v, h[FW])["kind"], "firewall");
+
+    // Nothing changed: the same drawing, not another one.
+    let again = c.ok("GET", &path, None).await?;
+    assert_eq!(
+        (&again["drawing"], &again["version"]),
+        (&v["drawing"], &v["version"])
+    );
+
+    let v = c
+        .ok("GET", &format!("{path}?access_points=true&servers=true"), None)
+        .await?;
+    assert_eq!(ids(&v), h[..8]);
+    assert_eq!(device(&v, h[6])["kind"], "access_point");
+    assert_eq!(device(&v, h[CORE])["servers"], 0);
+    let v = c.ok("GET", &format!("{path}?access=false"), None).await?;
+    assert_eq!(ids(&v), [h[FW], h[CORE], h[ANNEX]]);
+    let r = c.send("GET", &format!("{path}?fold=5"), None).await?;
+    assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY);
+    let r = c.send("GET", "/api/v2/maps/999999", None).await?;
+    assert_eq!(r.status, StatusCode::NOT_FOUND);
+    Ok(())
+}
+
+#[tokio::test]
+async fn links_carry_their_traffic_and_state() -> Result<()> {
+    let Some(db) = TestDb::migrated().await? else {
+        return Ok(());
+    };
+    let mut c = Client::new(&db, "noc", 1).await?;
+    let m = campus(&mut c).await?;
+    let h = m.hosts.clone();
+    let path = format!("/api/v2/maps/{}", m.main);
+    let pool = c.state.store.pool().clone();
+    // The core sends 400 Mbit/s to sw-01 and gets 100 back.
+    sqlx::query(
+        "INSERT INTO device_values (host_id, instance, metric, value, at, kind)
+         SELECT host_id, id::TEXT, v.metric, v.value, now(), 'gauge' FROM interfaces,
+                (VALUES ('port.out', 4e8), ('port.in', 1e8), ('port.errors', 2)) v (metric, value)
+         WHERE host_id = $1 AND name = 'to' || $2",
+    )
+    .bind(h[CORE])
+    .bind(h[SW1])
+    .execute(&pool)
+    .await?;
+    let find = |v: &Value| -> Value {
+        v["links"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|l| l["a"]["host_id"] == h[CORE] && l["b"]["host_id"] == h[SW1])
+            .unwrap()
+            .clone()
+    };
+    let l = find(&c.ok("GET", &path, None).await?);
+    assert_eq!(l["state"], "up");
+    assert_eq!(l["used"], 40.0);
+    assert_eq!((&l["forward_bps"], &l["back_bps"]), (&json!(4e8), &json!(1e8)));
+    assert_eq!(l["errors"], 2.0);
+    assert_eq!(l["basis"], "both_ends");
+    assert_eq!(l["a"]["description"], "cable");
+
+    // A port that is down breaks the line, and leaves it where it is.
+    let before = c.ok("GET", &path, None).await?;
+    sqlx::query("UPDATE interfaces SET oper_status = 'down' WHERE host_id = $1 AND name = 'to' || $2")
+        .bind(h[SW1])
+        .bind(h[CORE])
+        .execute(&pool)
+        .await?;
+    let after = c.ok("GET", &path, None).await?;
+    assert_eq!(find(&after)["state"], "down");
+    assert_eq!(before["drawing"], after["drawing"]);
+
+    // A port to the internet.
+    sqlx::query("UPDATE interfaces SET role = 'wan' WHERE host_id = $1 AND name = 'to' || $2")
+        .bind(h[FW])
+        .bind(h[CORE])
+        .execute(&pool)
+        .await?;
+    let v = c.ok("GET", &path, None).await?;
+    let wan = v["links"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|l| l["basis"] == "port")
+        .unwrap();
+    assert_eq!(wan["a"]["host_id"], Value::Null);
+    assert_eq!(wan["b"]["host_id"], h[FW]);
+    Ok(())
+}
+
+#[tokio::test]
+async fn things_stay_and_tidying_can_be_taken_back() -> Result<()> {
+    let Some(db) = TestDb::migrated().await? else {
+        return Ok(());
+    };
+    let mut c = Client::new(&db, "noc", 1).await?;
+    let m = campus(&mut c).await?;
+    let path = format!("/api/v2/maps/{}", m.all);
+    let first = c.ok("GET", &path, None).await?;
+    let r = c.send("DELETE", &format!("{path}/tidy"), None).await?;
+    assert_eq!(r.status, StatusCode::CONFLICT);
+
+    // A switch goes while nobody looks: the map follows on its own.
+    sqlx::query("DELETE FROM hosts WHERE id = $1")
+        .bind(m.hosts[SW1])
+        .execute(db.store.pool())
+        .await?;
+    sentinel_server::maps::keep_up(&db.store, T0).await?;
+    let less = c.ok("GET", &path, None).await?;
+    assert_eq!(less["version"], first["version"].as_i64().unwrap() + 1);
+    let rect = |v: &Value, id: i64| {
+        let boxes = v["drawing"]["nodes"].as_array().unwrap();
+        boxes.iter().find(|b| b["devices"] == json!([id])).unwrap()["rect"].clone()
+    };
+    for host in [m.hosts[CORE], m.hosts[ANNEX]] {
+        assert_eq!(rect(&less, host), rect(&first, host));
+    }
+
+    let tidy = c.ok("POST", &format!("{path}/tidy"), Some(json!({}))).await?;
+    assert_eq!(tidy["tidied"]["by"], "noc");
+    let back = c.ok("DELETE", &format!("{path}/tidy"), None).await?;
+    assert_eq!(back["drawing"], less["drawing"]);
+    assert_eq!(back["tidied"], Value::Null);
+    let said: Vec<String> =
+        sqlx::query_scalar("SELECT action FROM audit_log WHERE action LIKE 'map.%' ORDER BY id")
+            .fetch_all(db.store.pool())
+            .await?;
+    assert_eq!(said, ["map.tidy", "map.undo_tidy"]);
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_scoped_user_sees_only_their_own_map() -> Result<()> {
+    let Some(db) = TestDb::migrated().await? else {
+        return Ok(());
+    };
+    let mut noc = Client::new(&db, "noc", 1).await?;
+    let m = campus(&mut noc).await?;
+    let mut c = Client::new(&db, "annex", 2).await?;
+    sqlx::query(
+        "INSERT INTO user_scopes (user_id, folder_id) SELECT id, $1 FROM users WHERE username = 'annex'",
+    )
+    .bind(m.annex)
+    .execute(db.store.pool())
+    .await?;
+    let list = c.ok("GET", "/api/v2/maps", None).await?;
+    let seen: Vec<_> = list
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|f| f["id"].as_i64())
+        .collect();
+    assert_eq!(seen, [Some(m.annex)]);
+    assert_eq!(list[0]["above"], json!([]));
+
+    let v = c.ok("GET", &format!("/api/v2/maps/{}", m.annex), None).await?;
+    assert_eq!(ids(&v), m.hosts[4..6]);
+    assert_eq!(v["can_edit"], false);
+    // The way out is there, not where it goes.
+    assert_eq!(v["links"].as_array().unwrap().len(), 2);
+    assert!(!v.to_string().contains("core-sw-01"));
+    let core = m.hosts[CORE];
+    assert!(
+        cables(&v)
+            .iter()
+            .all(|(a, b)| *a != Some(core) && *b != Some(core))
+    );
+
+    for folder in [m.all, m.main, 1] {
+        let r = c.send("GET", &format!("/api/v2/maps/{folder}"), None).await?;
+        assert_eq!(r.status, StatusCode::NOT_FOUND);
+        let r = c
+            .send("POST", &format!("/api/v2/maps/{folder}/tidy"), Some(json!({})))
+            .await?;
+        assert_eq!(r.status, StatusCode::NOT_FOUND);
+    }
+    let r = c
+        .send("POST", &format!("/api/v2/maps/{}/tidy", m.annex), Some(json!({})))
+        .await?;
+    assert_eq!(r.status, StatusCode::FORBIDDEN);
+    Ok(())
+}

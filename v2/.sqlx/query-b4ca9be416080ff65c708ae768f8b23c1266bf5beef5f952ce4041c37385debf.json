@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT places_before FROM maps WHERE folder_id = $1 AND variant = $2 FOR UPDATE",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "places_before",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "maps",
+            "name": "places_before"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text"
+      ]
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "b4ca9be416080ff65c708ae768f8b23c1266bf5beef5f952ce4041c37385debf"
+}

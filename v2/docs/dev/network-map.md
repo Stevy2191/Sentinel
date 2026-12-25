@@ -105,6 +105,44 @@ cargo run --release -p sentinel-map --example drawings -- /tmp/maps 711 23   # o
 
 Never put the map of a real network into the repo, not even without names.
 
+## In the server
+
+`sentinel_server::maps` decides what is on a map, `sentinel_store::maps`
+(table `maps`, migration 0100) keeps the places and the drawing, and
+`api/maps.rs` puts names, states and traffic to it.
+
+| Request | What it does |
+| --- | --- |
+| `GET /api/v2/maps` | The folders with a map: sites, folders with several sites, and the highest one the caller can see |
+| `GET /api/v2/maps/{folder}` | The drawing, and the devices, links and sites on it. `access`, `access_points`, `servers` and `fold` say what to show; each combination has places of its own |
+| `POST /api/v2/maps/{folder}/tidy` | A new layout for all but what is pinned. Needs `inventory.edit` everywhere, as a map is the same for all |
+| `DELETE /api/v2/maps/{folder}/tidy` | Back to the places from before |
+
+- **On the map:** hosts whose Role is core, distribution, access, router or
+  firewall, and those added as a network device without a role. Access points
+  and servers when asked for; otherwise the switch they are on says how many
+  there are.
+- **Lines:** the links of [`connections`](connections.md), and one to the internet
+  for each port with the role `wan`.
+- **Own sites only.** A link to a network device outside the folder ends at one
+  box, `ELSEWHERE` (-2), whoever looks. Neither its name nor its port is
+  sent. The internet is -1.
+- **Drawn only when the network changed.** `signature` is a hash of the
+  devices, sites and links. As long as it is the same, the stored drawing is
+  used; states and traffic never change it. Raise `DRAWING` when the layout
+  code draws the same places in another way.
+- **Out of the way:** a drawing is made on a blocking thread, one at a time per
+  folder, and given up after 10 seconds. Then, or when the checker finds a
+  fault twice, the map is a grid of boxes, System health says so, the places
+  stay as they were, and it is tried again after ten minutes.
+- **Kept up to date:** maps that someone opened in the last 90 days are
+  brought up to date every minute, so changes come one at a time.
+
+States come from the checks, traffic from the last reading of each port
+(`device_values`). Both ends of a link count the same traffic; the newer
+reading is shown.
+
 ## Not here yet
 
-- The organization view (C4), the API and the store (C5), the page (D1).
+- The organization view (C4), the page (D1), standby links and pairs from the
+  redundancy groups.

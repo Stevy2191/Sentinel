@@ -252,7 +252,8 @@ pub struct Monitored {
 /// One part of Sentinel.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
 pub struct Component {
-    /// `Scheduler`, `Result intake`, `Trigger evaluator`, `Database`.
+    /// `Scheduler`, `Result intake`, `Trigger evaluator`, `Database`, and
+    /// `Network map` when there is something wrong with one.
     pub part: String,
     /// `ok`, `slow`, `down` or `off`.
     pub state: String,
@@ -433,6 +434,20 @@ fn components(
     ]
 }
 
+/// The line of the network maps, only when one of them could not be laid out.
+fn maps_component(faults: &[(String, String)]) -> Option<Component> {
+    let (folder, why) = faults.first()?;
+    let more = match faults.len() - 1 {
+        0 => String::new(),
+        n => format!(" {n} more."),
+    };
+    Some(Component {
+        part: "Network map".to_owned(),
+        state: "slow".to_owned(),
+        detail: format!("{folder} is shown as a plain grid. {why}{more}"),
+    })
+}
+
 /// Gathers System health now.
 pub async fn snapshot(
     store: &Store,
@@ -445,6 +460,7 @@ pub async fn snapshot(
     let mut conn = store.pool().acquire().await?;
     let db = sentinel_store::health::db_stats(&mut conn).await.ok();
     let (hosts_n, services_n, triggers_n) = sentinel_store::health::counts(&mut conn).await?;
+    let faults = sentinel_store::maps::faults(&mut conn).await?;
     drop(conn);
     let host_id = store.setting(HOST_SETTING).await?.and_then(|v| v.as_i64());
     let heartbeat_set = store
@@ -484,7 +500,10 @@ pub async fn snapshot(
             triggers_n,
             db.as_ref(),
             now,
-        ),
+        )
+        .into_iter()
+        .chain(maps_component(&faults))
+        .collect(),
         storage: Storage {
             database_bytes: db.as_ref().map_or(0, |d| d.size_bytes),
             metrics_bytes: db.as_ref().map_or(0, |d| d.metrics_bytes),
@@ -877,6 +896,18 @@ mod tests {
         assert_eq!(c.detail, "PostgreSQL 16.6, TimescaleDB 2.17.2, cache hit 85.0 %");
         assert_eq!(thousands(1_234_567), "1,234,567");
         assert_eq!(thousands(999), "999");
+    }
+
+    #[test]
+    fn a_map_that_is_only_a_grid_is_said() {
+        assert_eq!(maps_component(&[]), None);
+        let fault = |f: &str| (f.to_owned(), "Drawing it failed.".to_owned());
+        let c = maps_component(&[fault("Annex"), fault("Main")]).expect("a line");
+        assert_eq!(c.state, "slow");
+        assert_eq!(
+            c.detail,
+            "Annex is shown as a plain grid. Drawing it failed. 1 more."
+        );
     }
 
     #[test]

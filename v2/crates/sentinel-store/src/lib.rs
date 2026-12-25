@@ -38,6 +38,7 @@ pub mod labels;
 pub mod links;
 pub mod links_between;
 pub mod locks;
+pub mod maps;
 pub mod metrics;
 pub mod mfa;
 pub mod microsoft;

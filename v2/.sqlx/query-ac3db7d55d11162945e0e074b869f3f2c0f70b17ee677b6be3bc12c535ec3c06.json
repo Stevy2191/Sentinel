@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE maps SET looked_at = now()\n         WHERE folder_id = $1 AND variant = $2 AND looked_at < now() - INTERVAL '1 hour'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "ac3db7d55d11162945e0e074b869f3f2c0f70b17ee677b6be3bc12c535ec3c06"
+}
