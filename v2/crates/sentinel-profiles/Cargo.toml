@@ -15,6 +15,9 @@ serde-saphyr = { version = "3", default-features = false, features = ["deseriali
 serde_json.workspace = true
 thiserror.workspace = true
 
+[dev-dependencies]
+sentinel-simdevice.workspace = true
+
 # A developer's tool: a LibreNMS definition as a draft of a profile.
 [[example]]
 name = "from_librenms"

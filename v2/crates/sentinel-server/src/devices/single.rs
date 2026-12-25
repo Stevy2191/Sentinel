@@ -21,10 +21,6 @@ use crate::probes::ParamErrors;
 /// The part that is one value: `oid` says which.
 pub const VALUE: &str = "value";
 
-/// Where devices keep passwords: SNMP communities (snmpCommunityMIB, and the
-/// one for each part of a device in the ENTITY-MIB). They are never shown.
-pub const SECRET: [&[u32]; 2] = [&[1, 3, 6, 1, 6, 3, 18], &[1, 3, 6, 1, 2, 1, 47, 1, 2, 1, 1, 4]];
-
 /// Longest text that is shown.
 const SHOWN: usize = 200;
 /// Two readings closer together make no rate.
@@ -131,7 +127,7 @@ impl Settings {
                 "oid",
                 "Enter its number, such as 1.3.6.1.2.1.1.3.0, or a name from a MIB file.",
             ),
-            Some(o) if SECRET.iter().any(|x| o.starts_with(x)) => {
+            Some(o) if sentinel_profiles::format::secret(&o).is_some() => {
                 say("oid", "This may be a password, so Sentinel does not show it.");
             }
             Some(_) => {}

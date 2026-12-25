@@ -60,8 +60,9 @@ or for everything below a name.
   credential that works there, and only reads.
 - At most 2,000 values in 25 seconds, two at a time for everyone.
 - Each use is in the audit log with what was asked, not with what came back.
-- Where devices keep their communities (SNMP-COMMUNITY-MIB, `entLogicalCommunity`)
-  the values are not shown.
+- Where devices keep passwords (SNMP's own communities, users and trap targets,
+  `entLogicalCommunity`, and texts whose name in a MIB says "password" or the like)
+  neither the value nor the rest of the number is shown: a row can be called by one.
 
 ## Checks out of a MIB
 

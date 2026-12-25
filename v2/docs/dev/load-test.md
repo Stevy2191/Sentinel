@@ -64,6 +64,38 @@ themselves. Polls come every minute, all ports every five. Poll lag p99 39 ms at
 worst, server CPU 5 % of a core median and 19 % peak, 292 MB of memory, 22,500 ports
 and 230,000 values kept.
 
+With everything of phase 3 (J1), 2026-12-25, same machine and switches, 90 minutes,
+sampled every 10 seconds; some of the time the machine also compiled:
+
+| Measure | Result |
+| --- | --- |
+| Poll lag | p99 250 ms at worst, longest 0.9 s (allowed: 10 s) |
+| Server CPU | 5 % of a core median, 20 % peak |
+| Server memory | 332 MB, level from the 7th minute to the end |
+| Queue, refused, write errors | 0 |
+| Dead site of 50 switches | no effect on the others; one problem each, the checks behind it are symptoms |
+| Kept | 100,350 graphs, 231,750 current values, 47 million points a day |
+
+Found by it and fixed:
+
+- **The cause of each problem was looked for slowly.** With 200 problems open it took a
+  second, every 15 seconds, and new results of those hosts waited for it. It grew with
+  the number of problems and of checks. 250 problems on 500 hosts: 2.5 s before, 0.12 s
+  after (migration 0121).
+- **Graphs of ports would have needed too much disk.** A division fills all 52 bits
+  behind the point, and noise does not compress: 26 bytes for each 5 minutes, 130 GB a
+  year. Rates are now kept to 1 part in 130,000 (`traffic::short`): 11 bytes.
+- **5-minute averages lay uncompressed for up to 17 days**, 3.5 GB a day. Now 2 to 4
+  days (migration 0122).
+
+Disk at that size with the default retention, worked out from the measured bytes
+per point: single readings 17 GB, 5-minute averages 70 GB, hourly ones 45 GB after 5
+years. That is about 130 GB, in line with
+[Data retention](../../help/data-retention.md).
+
+Still open: the 72 hours. They need a machine that is on that long, with `report
+--minutes 4320` as above.
+
 ## Results
 
 Sandbox, 2026-12-23: 4 vCPU container, release build, server and

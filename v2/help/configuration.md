@@ -24,6 +24,7 @@ problem at once, each naming its variable.
 | `SENTINEL_BACKUP_BEFORE_UPDATE` | `on` | Set to `off` to update without making a backup first |
 | `SENTINEL_BACKUP_KEY` | (none) | The backup key itself, instead of the key file `backup.key` in the secrets folder |
 | `SENTINEL_PG_DIR` | (none) | Folder with `bin/pg_dump` and `bin/pg_restore`. Set in Sentinel's image; elsewhere they are looked up on the `PATH` |
+| `SENTINEL_V1_DATABASE_URL` | (none) | Only for `sentinel-server compare-v1`, which compares Sentinel 1 with Sentinel 2 while both run: the address of Sentinel 1's database. Can be given as a file with `_FILE` |
 | `SENTINEL_SECRET_KEY` | (none) | The secret key itself, instead of the key file. See below |
 
 `SENTINEL_DATABASE_URL`, `SENTINEL_DATABASE_PASSWORD`,

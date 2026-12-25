@@ -169,8 +169,17 @@ impl Track {
         } else {
             self.odd = 0;
         }
-        out
+        out.map(|r| r.map(short))
     }
+}
+
+/// A rate to 1 part in 130,000, closer than any counter is read. The division
+/// fills all 52 bits behind the point, and those do not compress: a year of
+/// graphs takes less than half the disk without them.
+fn short(rate: f64) -> f64 {
+    const LEFT_OUT: u32 = 36;
+    // Of a number from zero up, also when this carries into the exponent.
+    f64::from_bits((rate.to_bits() + (1 << (LEFT_OUT - 1))) >> LEFT_OUT << LEFT_OUT)
 }
 
 /// How full a port is, in percent; `None` when its speed is unknown or
@@ -205,6 +214,18 @@ mod tests {
                 })[0]
             })
             .collect()
+    }
+
+    #[test]
+    fn rates_are_short() {
+        for same in [0.0, 1.0, 0.5, 8000.0, 80e6, 65_535.0] {
+            assert_eq!(short(same), same);
+        }
+        for rate in [1.0 / 3.0, 7.99999, 123_456_789.012, 98_765_432_109.87] {
+            let kept = short(rate);
+            assert!((kept - rate).abs() <= rate / 130_000.0, "{rate} {kept}");
+            assert_eq!(kept.to_bits() % (1 << 36), 0);
+        }
     }
 
     #[test]

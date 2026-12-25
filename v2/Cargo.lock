@@ -3624,6 +3624,7 @@ name = "sentinel-mibs"
 version = "0.1.0"
 dependencies = [
  "mib-rs",
+ "sentinel-simdevice",
  "thiserror 2.0.21",
  "zip",
 ]
@@ -3687,6 +3688,7 @@ name = "sentinel-profiles"
 version = "0.1.0"
 dependencies = [
  "regex",
+ "sentinel-simdevice",
  "sentinel-state",
  "serde",
  "serde-saphyr",

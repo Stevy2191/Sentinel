@@ -1,6 +1,6 @@
-# Threat model (phases 1 and 2)
+# Threat model (phases 1 to 3)
 
-Tasks G3 (phase 1) and P2-H2 (phase 2). Sentinel is a tier-0 system: it holds credentials for devices
+Tasks G3 (phase 1), P2-H2 (phase 2) and P3-J3 (phase 3). Sentinel is a tier-0 system: it holds credentials for devices
 and, from phase 8, may hold write access to switches. Anyone who takes it
 over can watch and later change the network. This page lists what we
 protect, who we defend against, where the trust boundaries are, what
@@ -141,6 +141,41 @@ and physical access.
   is only a path follows the host's own name, so whoever may edit the host
   could point it elsewhere; that is audited.
 
+### Server -> network devices (SNMP, phase 3)
+
+- Sentinel only reads: `sentinel-snmp` has no SET, and a test looks for one
+  (`tests/read_only.rs`).
+- A credential goes only to hosts in its *places* (`Places::usable`,
+  [credentials.md](credentials.md)). Accepted: whoever may add hosts in one of
+  those places can give one the address of their own computer. With v1 and v2c the
+  community arrives there readable; with v3 only what lets them guess the password
+  offline. So: v3 with long passwords where devices can, narrow places, and a
+  community that may only read.
+- UDP answers can be forged by someone on the path, v1 and v2c without effort. They
+  can hide an outage or invent one, not more. v3 with encryption prevents it.
+- One poll has a deadline and a most of values, one device at a time; what a device
+  sends that makes no sense is left out and does not cost the rest of the poll.
+  Texts lose control characters, characters that cannot be seen, and what turns the
+  direction of the text around, and have a longest length.
+- Passwords that a device tells over SNMP (communities, users, targets of traps) are
+  not shown by the SNMP tool or the MIB pages and refused in checks and device
+  profiles: `sentinel_profiles::format::secret`. Makers' own places are only known by
+  their names, and only when their MIB is there. A community that may read
+  everything lets its holder read those too: that is the device's to limit.
+- The SNMP tool takes *Use tools* on the host, asks with the credential that works
+  for it, never says it, and is in the audit log.
+
+### Files from outside: device profiles, MIBs, exports
+
+- A device profile says what is read and nothing else: no commands, no scripts, no
+  other hosts. Unknown fields are refused, patterns have a longest size.
+- MIB files are only parsed, by a library in Rust, one at a time, off the main
+  threads, with limits for bytes, depth and definitions ([mibs.md](mibs.md)). A zip is
+  unpacked in memory; the names in it are never paths.
+- An export has no secrets. An import takes *Edit inventory*, *Manage settings* and
+  *Manage credentials* for all sites and a recent second step, as a rule can say
+  which credentials hosts use.
+
 ### Server -> alert channels and other outside services
 
 - One client for all of them, `sentinel-notify`'s `Outbound`: no
@@ -269,6 +304,28 @@ pull request. Webhooks out, the heartbeat and the ticketing connector
 (P2-D11 to D13) were read too. They use the same `Outbound`, sealing and
 redaction; finding 3 also held for them and is fixed with P2-D13.
 
+## J3 review results (phase 3)
+
+| # | Finding | Severity | Status |
+| --- | --- | --- | --- |
+| 1 | A device profile could read where devices keep SNMP communities, and show them to everyone who sees the host | Medium | Fixed: refused, also for facts; test in `sentinel-profiles` |
+| 2 | The SNMP tool hid communities, but not the names of the rows, which on some devices are the community; and not SNMP's users, groups and trap targets, or passwords in makers' own MIBs | Medium | Fixed, with a test |
+| 3 | A MIB file with a DISPLAY-HINT that is not ASCII made each request that showed such a value fail (a panic in the parser's library) | Low, only from people with *Manage settings* | Fixed, found by the tests below |
+| 4 | A device's name could hold characters that cannot be seen or that turn the text around, and so look like another's | Low | Fixed |
+| 5 | v1 and v2c send the community in the clear, also to an address that someone with *Edit inventory* chose | Accepted | Documented above and in Help |
+
+Read by hand: every endpoint of phase 3 asks for its permission, and leaves out what
+is on hosts outside the person's sites.
+
+**Nonsense.** Four tests send what no device and no file should hold: spoiled values
+of seven devices through whole polls with the database (`nonsense_is_survived`), garbled
+SNMP messages (`sentinel-snmp`), MIB files and zips (`sentinel-mibs`) and device profiles
+(`sentinel-profiles`). They run with every pull request, each round from a number that a
+failure names. `SENTINEL_NONSENSE=40 cargo test -p sentinel-server --test devices
+nonsense` makes 40 times as many rounds; that was done once for all but profiles. They
+are plain tests and not `cargo fuzz`, which needs a nightly compiler and does not reach
+the database.
+
 Checked and found sound in phase 1: auth on every route, permission and scope
 checks, cookie flags, CSRF layer, CSP, token storage (hashes only, shown
 once), token randomness (OS RNG), key file permissions, no process
@@ -276,7 +333,7 @@ spawning, probe input limits, audit chain.
 
 ## Before each later phase
 
-- Phase 3-4 (SNMP, network): SNMP communities and v3 keys sealed;
+- Phase 7 (events):
   trap/syslog listeners are unauthenticated UDP: rate limit and size cap.
 - Phase 5 (agents): signed reports with a key per agent, enrollment tokens, revoke, agent data untrusted.
 - Phase 8 (port actions): off by default, separate write credentials,

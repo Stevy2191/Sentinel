@@ -15,7 +15,8 @@ saving, not even to an administrator.
 3. Fill in the same values as on the device. Give the device a user or
    community that can only read; Sentinel never writes over SNMP.
 4. Under **May be used in**, choose the folders and host groups where it may be
-   used. See below.
+   used, and no more than needed: whoever may add hosts there can have Sentinel
+   send it to an address of their own. See below.
 5. Under **Test on a host**, choose a host and **Test**. This works before you
    save, too. It shows what the device says it is, or what went wrong.
 6. **Save**. Sentinel asks for your second step if you gave it more than five

@@ -177,6 +177,12 @@ fn number(oid: &[u32]) -> Oid {
     Oid::from(oid)
 }
 
+/// The parser cuts a DISPLAY-HINT by bytes and panics when it is not ASCII,
+/// which no real one is.
+fn plain_hint(o: Object<'_>) -> Option<Object<'_>> {
+    o.effective_display_hint().is_ascii().then_some(o)
+}
+
 impl Mibs {
     fn node(&self, oid: &[u32]) -> Option<Node<'_>> {
         if oid.is_empty() {
@@ -273,7 +279,7 @@ impl Mibs {
         if let Some(w) = o.effective_enums().iter().find(|w| w.value == value) {
             return Some(format!("{} ({value})", w.label));
         }
-        o.format_integer(value, HexCase::Lower)
+        plain_hint(o)?.format_integer(value, HexCase::Lower)
     }
 
     /// Text or bytes as their MIB wants them shown.
@@ -286,6 +292,6 @@ impl Mibs {
             });
             return Some(set.map(|b| b.label.as_str()).collect::<Vec<_>>().join(", "));
         }
-        o.format_octets(value, HexCase::Lower)
+        plain_hint(o)?.format_octets(value, HexCase::Lower)
     }
 }

@@ -11,7 +11,7 @@ table has retention" check) and `crates/sentinel-server/tests/retention.rs`.
 | --- | --- |
 | `series` | What is measured: `(host_id, service, metric, instance)`, unique; `kind` gauge, counter or text; `unit`. Deleted with its host. `service` is a name for now (`""` = the host check); when services get a table (D4/E7), keep the name or add `service_id` in a new migration |
 | `metrics` | Hypertable of points: `series_id`, `at`, `value` or `text` (exactly one). 1-day chunks, compressed after 2 days (segment by `series_id`), raw kept 30 days. No foreign key to `series`: points of a deleted series age out |
-| `metrics_5m`, `metrics_1h`, `metrics_1d` | Continuous aggregates (`avg`, `min`, `max`, `samples`) of number points; 1 h and 1 d are built from the level below (the average is weighted by `samples`). Real-time (`materialized_only = false`), so recent buckets are right before a refresh. Compressed after 7, 30 and 90 days; kept 1 year, 5 years, forever |
+| `metrics_5m`, `metrics_1h`, `metrics_1d` | Continuous aggregates (`avg`, `min`, `max`, `samples`) of number points; 1 h and 1 d are built from the level below (the average is weighted by `samples`). Real-time (`materialized_only = false`), so recent buckets are right before a refresh. Compressed after 2 (chunks of 2 days, 0122), 30 and 90 days; kept 1 year, 5 years, forever |
 
 Created `WITH NO DATA` because a migration runs in one transaction; the
 refresh policies (every 5 min, 30 min, 6 h) fill them.

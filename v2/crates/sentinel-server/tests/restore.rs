@@ -29,8 +29,9 @@ const DATA: &str = "
         SELECT 1, now() - make_interval(mins => m), m FROM generate_series(1, 4320) m;
     SELECT compress_chunk(c) FROM show_chunks('metrics', older_than => INTERVAL '2 days') c;
     SELECT alter_job(job_id, scheduled => false) FROM timescaledb_information.jobs
-        WHERE proc_name LIKE 'policy_refresh%';
+        WHERE proc_name LIKE 'policy_refresh%' OR proc_name LIKE 'policy_compression%';
     CALL refresh_continuous_aggregate('metrics_5m', NULL, now() - INTERVAL '1 day');
+    SELECT compress_chunk(c) FROM show_chunks('metrics_5m', older_than => INTERVAL '1 day') c;
     INSERT INTO problems (host_id, service, severity, output, opened_at, last_change_at, announced)
         SELECT id, '', 'high', 'No answer', now() - INTERVAL '1 hour', now(), true FROM hosts;
     INSERT INTO check_status (host_id, service, state, state_type, output, last_check, status)

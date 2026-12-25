@@ -106,7 +106,9 @@ impl Value {
     }
 
     /// Text that is safe to store and show: control characters become
-    /// spaces, zeros at the end and spaces around it go. Devices from before
+    /// spaces, zeros at the end and spaces around it go, and so do characters
+    /// that cannot be seen or turn the direction of the text around, which
+    /// make one name look like another. Devices from before
     /// UTF-8 mostly mean Latin-1.
     pub fn text(&self) -> Option<String> {
         let Self::Bytes(b) = self else { return None };
@@ -118,10 +120,16 @@ impl Value {
         let clean: String = raw
             .trim_end_matches('\0')
             .chars()
+            .filter(|c| !unseen(*c))
             .map(|c| if c.is_control() { ' ' } else { c })
             .collect();
         Some(clean.trim().to_owned())
     }
+}
+
+/// Zero width, marks and turns of the direction.
+fn unseen(c: char) -> bool {
+    matches!(c, '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{2069}' | '\u{feff}')
 }
 
 #[cfg(test)]
@@ -135,6 +143,10 @@ mod tests {
         assert_eq!(t(b" a\r\nb\x1b[0m ").as_deref(), Some("a  b [0m"));
         assert_eq!(t(b"Geb\xe4ude").as_deref(), Some("Geb\u{e4}ude"));
         assert_eq!(t("Gebäude".as_bytes()).as_deref(), Some("Gebäude"));
+        assert_eq!(
+            t("core\u{200b}-\u{202e}10-ws".as_bytes()).as_deref(),
+            Some("core-10-ws")
+        );
         assert_eq!(Value::Int(1).text(), None);
     }
 

@@ -29,6 +29,10 @@ the top of the recording):
 In code there are also `silent`, `lose_every` and `loops_at` (a walk that
 never ends).
 
+`nonsense` makes devices and files that make no sense, each from a number:
+`spoil` for values, `garble` for bytes. Whoever reads something new from outside adds
+it to such a test ([threat-model.md](threat-model.md#j3-review-results-phase-3)).
+
 ## Recordings
 
 One line per value, `OID|type|value`, the format of the Python `snmpsim`, so
