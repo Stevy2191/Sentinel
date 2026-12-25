@@ -1,0 +1,365 @@
+import { keepPreviousData, useQuery } from '@tanstack/react-query'
+import { api } from '../api/client'
+import { LIVE } from '../live/live'
+import { HOST_STATES, type HostState, type StateLook, type Tone } from '../status/states'
+import { relative } from '../time/format'
+
+/** `GET /maps`. */
+export interface MapChoice {
+  id: number
+  name: string
+  is_site: boolean
+  /** The folders above it, the highest first. */
+  above: string[]
+  sites: number
+  devices: number
+}
+
+export interface Point {
+  x: number
+  y: number
+}
+
+export interface Rect extends Point {
+  w: number
+  h: number
+}
+
+export type Tier = 'internet' | 'edge' | 'core' | 'distribution' | 'access'
+export const TIERS: Tier[] = ['internet', 'edge', 'core', 'distribution', 'access']
+
+export interface Node {
+  /** More than one is "+ N more". */
+  devices: number[]
+  tier: Tier
+  rect: Rect
+}
+
+/** Every cable between two boxes. */
+export interface Line {
+  links: number[]
+  from: number
+  to: number
+  standby: boolean
+  pair: boolean
+  path: Point[]
+  /** Lines with the same number share the first part of the way. */
+  trunk: number | null
+  label: Rect | null
+}
+
+/** Where everything is. The server decides; nothing is moved here. */
+export interface Drawing {
+  width: number
+  height: number
+  frames: Array<{ site: number | null; rect: Rect; title: Rect }>
+  nodes: Node[]
+  lines: Line[]
+  captions: Array<{ caption: { tier: Tier } | 'not_linked'; rect: Rect }>
+  /** Only boxes in a grid: no map without a fault was found. */
+  plain: boolean
+}
+
+export interface MapDevice {
+  id: number
+  name: string
+  kind: 'firewall' | 'router' | 'switch' | 'access_point' | 'server'
+  site_id: number | null
+  address: string | null
+  state: HostState
+  since: number | null
+  /** The worst of it and its checks. */
+  health: 'critical' | 'warning' | 'unknown' | 'pending' | 'ok' | 'downtime' | null
+  stations: number
+  /** On it, but not on the map. */
+  access_points: number
+  servers: number
+}
+
+export interface MapEnd {
+  /** Null: the internet, or something outside this map. */
+  host_id: number | null
+  port_id: number | null
+  port: string | null
+  description: string | null
+}
+
+export interface MapLink {
+  id: number
+  a: MapEnd
+  b: MapEnd
+  basis: 'both_ends' | 'one_end' | 'person' | 'worked_out' | 'port'
+  sources: string[]
+  state: 'up' | 'down' | 'unknown'
+  /** Nobody has seen it for a day. */
+  faded: boolean
+  speed_bps: number | null
+  forward_bps: number | null
+  back_bps: number | null
+  /** Percent, the busier direction. */
+  used: number | null
+  /** Per second. */
+  errors: number | null
+  read_at: number | null
+  last_seen: number | null
+}
+
+export interface NetworkMap {
+  id: number
+  name: string
+  version: number
+  drawing: Drawing
+  sites: Array<{ id: number; name: string }>
+  devices: MapDevice[]
+  links: MapLink[]
+  tidied: { at: number; by: string } | null
+  can_edit: boolean
+  now: number
+}
+
+/** What each person sees of a map, kept in their browser. */
+export interface MapView {
+  access: boolean
+  access_points: boolean
+  servers: boolean
+  fold: number
+  /** What gives lines their color. */
+  color: 'use' | 'errors'
+  /** The address instead of what is on the device. */
+  addresses: boolean
+}
+
+export const DEFAULT_VIEW: MapView = { access: true, access_points: false, servers: false, fold: 6, color: 'use', addresses: false }
+
+/** The part that the server needs. */
+export const viewRequest = ({ access, access_points, servers, fold }: MapView) => ({ access, access_points, servers, fold })
+export const viewQuery = (v: MapView) => new URLSearchParams(Object.entries(viewRequest(v)).map(([k, x]) => [k, String(x)])).toString()
+
+/** Traffic is read once a minute, and nothing announces it. */
+const EVERY = 60_000
+
+export const useMapChoices = () =>
+  useQuery({ queryKey: ['maps'], queryFn: ({ signal }) => api<MapChoice[]>('GET', '/maps', undefined, signal), refetchInterval: EVERY })
+
+export const mapKey = (folder: number, view: MapView) => ['maps', folder, viewQuery(view)]
+
+export const useNetworkMap = (folder: number | undefined, view: MapView) =>
+  useQuery({
+    enabled: folder !== undefined,
+    queryKey: mapKey(folder ?? 0, view),
+    queryFn: ({ signal }) => api<NetworkMap>('GET', `/maps/${folder}?${viewQuery(view)}`, undefined, signal),
+    refetchInterval: EVERY,
+    placeholderData: keepPreviousData,
+    meta: LIVE,
+  })
+
+/** The map to open: what the address says, what was open last, or the one
+ * with the most on it. */
+export function openWhich(choices: MapChoice[], wanted: number | null, last: number | null): MapChoice | undefined {
+  const by = (id: number | null) => choices.find((c) => c.id === id)
+  return by(wanted) ?? by(last) ?? [...choices].sort((a, b) => b.devices - a.devices || b.above.length - a.above.length)[0]
+}
+
+/** The internet, and everything outside this map. */
+export const INTERNET = -1
+export const ELSEWHERE = -2
+
+const DOWNTIME: StateLook = { icon: '☾', word: 'DOWNTIME', name: 'In downtime', tone: 'muted' }
+
+/** One that is up but has checks in trouble is not simply green. */
+export function deviceLook(d: MapDevice): StateLook {
+  if (d.health === 'downtime') return DOWNTIME
+  const state = HOST_STATES[d.state]
+  if (d.state !== 'up' && d.state !== 'none') return state
+  if (d.health === 'critical') return { ...state, icon: '▲', name: `${state.name}, with a critical check`, tone: 'crit' }
+  if (d.health === 'warning') return { ...state, icon: '▲', name: `${state.name}, with a warning`, tone: 'warn' }
+  if (d.health === 'unknown') return { ...state, icon: '?', name: `${state.name}, with a check that says unknown`, tone: 'unkn' }
+  return state
+}
+
+export const isDown = (d: MapDevice) => d.health !== 'downtime' && (d.state === 'down' || d.state === 'unreachable')
+
+const WORST: Tone[] = ['crit', 'unkn', 'warn', 'muted', 'ok']
+/** The one that needs a look the most. */
+export const worstTone = (tones: Tone[]): Tone => WORST.find((t) => tones.includes(t)) ?? 'ok'
+
+export const count = (n: number, one: string, more = `${one}s`) => `${n.toLocaleString('en-US')} ${n === 1 ? one : more}`
+
+/** "38 dev. · 8 APs": what is on a device but not on the map. */
+export function onIt(d: MapDevice): string {
+  const parts = [d.servers > 0 && count(d.servers, 'server'), d.access_points > 0 && count(d.access_points, 'AP')].filter(Boolean)
+  // The servers and access points are among the stations.
+  if (d.stations > 0 && d.servers === 0) parts.unshift(parts.length > 0 ? `${d.stations} dev.` : count(d.stations, 'device'))
+  return parts.join(' · ')
+}
+
+export interface BoxLook {
+  icon: string
+  name: string
+  /** The second line. */
+  more: string
+  tone: Tone
+  /** All of it in words, on hover and for screen readers. */
+  full: string
+}
+
+/** How a box looks. A folded one never hides that something is down. */
+export function boxLook(node: Node, devices: Map<number, MapDevice>, view: Pick<MapView, 'addresses'>, now: number): BoxLook {
+  const [first] = node.devices
+  if (first === INTERNET) return { icon: '', name: 'Internet', more: '', tone: 'muted', full: 'Internet' }
+  if (first === ELSEWHERE) return { icon: '', name: 'Other sites', more: '', tone: 'muted', full: 'Other sites, which are not on this map' }
+  const own = node.devices.flatMap((id) => devices.get(id) ?? [])
+  if (node.devices.length > 1) {
+    const tone = worstTone(own.map((d) => deviceLook(d).tone))
+    const down = own.filter((d) => isDown(d)).length
+    const trouble = own.filter((d) => ['crit', 'warn', 'unkn'].includes(deviceLook(d).tone)).length
+    const more = down > 0 ? `${down} down` : trouble > 0 ? `${trouble} with a problem` : tone === 'ok' ? 'all OK' : ''
+    const name = `+ ${node.devices.length} more`
+    return { icon: '', name, more, tone, full: `${node.devices.length} more${more && `, ${more}`}: ${own.map((d) => d.name).join(', ')}` }
+  }
+  const d = own[0]
+  if (!d) return { icon: '', name: '', more: '', tone: 'muted', full: '' }
+  const look = deviceLook(d)
+  const since = d.since === null ? '' : ` ${relative(new Date(d.since * 1000), new Date(now * 1000)).replace(/ ago$/, '')}`
+  const more = d.state === 'down' ? `down${since}` : d.state === 'unreachable' ? 'unreachable' : view.addresses ? (d.address ?? '') : onIt(d)
+  return { icon: look.icon, name: d.name, more, tone: look.tone, full: [d.name, look.name, d.address, onIt(d)].filter(Boolean).join(', ') }
+}
+
+/** Older than this, a reading says nothing about now. */
+const STALE = 15 * 60
+
+export interface LineLook {
+  tone: Extract<Tone, 'ok' | 'warn' | 'crit' | 'muted'>
+  /** `broken`: down. `guess`: worked out from MAC tables only. */
+  dash: 'broken' | 'guess' | null
+  /** The words on the line, the longest first. */
+  words: string[]
+}
+
+/** 10 Gb/s as "10G". */
+export function shortSpeed(bps: number): string {
+  const [n, unit] = bps >= 1e9 ? [bps / 1e9, 'G'] : [bps / 1e6, 'M']
+  return `${Math.round(n * 10) / 10}${unit}`
+}
+
+function speeds(links: MapLink[]): string {
+  const all = links.flatMap((l) => l.speed_bps ?? [])
+  const first = all[0]
+  if (first === undefined || all.length < links.length || all.some((s) => s !== first)) return links.length > 1 ? `${links.length}×` : ''
+  return `${links.length > 1 ? `${links.length}×` : ''}${shortSpeed(first)}`
+}
+
+const percent = (n: number) => `${n > 0 && n < 1 ? '<1' : Math.round(n)}%`
+const perSecond = (n: number) => `${n >= 10 ? Math.round(n) : n >= 0.1 ? n.toFixed(1) : '<0.1'}/s`
+
+/** How a line looks: what is down first, then what `color` asks for. */
+export function lineLook(links: MapLink[], color: MapView['color'], now: number): LineLook {
+  const down = links.filter((l) => l.state === 'down').length
+  if (down > 0) {
+    const all = down === links.length
+    return { tone: 'crit', dash: all ? 'broken' : null, words: [all ? 'down' : `${down} of ${links.length} down`] }
+  }
+  const guess = links.length > 0 && links.every((l) => l.basis === 'worked_out')
+  const dash = guess ? 'guess' : null
+  const sign = guess ? '? ' : ''
+  if (links.length > 0 && links.every((l) => l.faded)) return { tone: 'muted', dash, words: [`${sign}not seen lately`, `${sign}old`] }
+  const read = links.filter((l) => l.read_at !== null && now - l.read_at < STALE)
+  const values = read.flatMap((l) => (color === 'use' ? l.used : l.errors) ?? [])
+  const speed = speeds(links)
+  if (values.length === 0) return { tone: 'muted', dash, words: [`${sign}${speed}`.trim()].filter(Boolean) }
+  const most = Math.max(...values)
+  if (color === 'errors') {
+    const tone = most === 0 ? 'ok' : most < 1 ? 'warn' : 'crit'
+    return { tone, dash, words: [`${sign}${most === 0 ? 'no errors' : perSecond(most)}`, `${sign}0`].slice(0, most === 0 ? 2 : 1) }
+  }
+  const tone = most < 70 ? 'ok' : most <= 90 ? 'warn' : 'crit'
+  return { tone, dash, words: [`${sign}${percent(most)}${speed && ` · ${speed}`}`, `${sign}${percent(most)}`] }
+}
+
+/** About how wide words are, in the drawing's units. */
+export const width = (words: string, size: number) => words.length * size * 0.55
+
+/** The first that fits, or nothing. */
+export const fitting = (words: string[], room: number, size: number) => words.find((w) => width(w, size) <= room)
+
+/** Shortened to the room there is. */
+export function cut(words: string, room: number, size: number): string {
+  const most = Math.max(1, Math.floor(room / (size * 0.55)))
+  return words.length <= most ? words : `${words.slice(0, most - 1)}…`
+}
+
+/** The same for the name of a device. What tells it from others is often at
+ * its end, so the middle goes. */
+export function cutName(name: string, room: number, size: number): string {
+  const most = Math.max(3, Math.floor(room / (size * 0.55)))
+  if (name.length <= most) return name
+  const end = Math.floor((most - 1) / 2)
+  return `${name.slice(0, most - 1 - end)}…${name.slice(-end)}`
+}
+
+const ORDER: Array<LineLook['tone']> = ['muted', 'ok', 'warn', 'crit']
+
+/** The order to draw lines in. Those of a trunk come together, the worst
+ * last, so that the part they share has its color. */
+export function inOrder(lines: Line[], looks: LineLook[]): number[][] {
+  const rank = (i: number) => ORDER.indexOf(looks[i]?.tone ?? 'muted')
+  const groups = new Map<string, number[]>()
+  lines.forEach((l, i) => {
+    const key = l.trunk === null ? `line ${i}` : `trunk ${l.trunk}`
+    groups.set(key, [...(groups.get(key) ?? []), i])
+  })
+  return [...groups.values()].map((g) => g.sort((a, b) => rank(a) - rank(b))).sort((a, b) => rank(a[a.length - 1] ?? 0) - rank(b[b.length - 1] ?? 0))
+}
+
+export const pathOf = (points: Point[]) => points.map((p, i) => `${i === 0 ? 'M' : 'L'}${p.x} ${p.y}`).join('')
+
+/** What someone chose: a box or a line, by what is in it, so that it stays
+ * chosen when the map is drawn again. */
+export type Chosen = { device: number } | { link: number } | null
+
+export const nodeOf = (d: Drawing, device: number) => d.nodes.find((n) => n.devices.includes(device))
+export const lineOf = (d: Drawing, link: number) => d.lines.find((l) => l.links.includes(link))
+
+/** The links of a device that lead up or to one in the same row, and what
+ * hangs from it on this map. */
+export function around(map: NetworkMap, device: number) {
+  const tier = new Map(map.drawing.nodes.flatMap((n) => n.devices.map((d) => [d, TIERS.indexOf(n.tier)] as const)))
+  const ends = (l: MapLink): [number, number] => {
+    const other = l.basis === 'port' ? INTERNET : ELSEWHERE
+    return [l.a.host_id ?? other, l.b.host_id ?? other]
+  }
+  const rank = (id: number) => tier.get(id) ?? TIERS.length
+  const others = map.links.flatMap((l) => {
+    const [a, b] = ends(l)
+    return a === device ? [{ l, rank: rank(b) }] : b === device ? [{ l, rank: rank(a) }] : []
+  })
+  const below = new Set<number>()
+  const next = [device]
+  for (let at = next.pop(); at !== undefined; at = next.pop()) {
+    for (const l of map.links) {
+      const [a, b] = ends(l)
+      const other = a === at ? b : b === at ? a : undefined
+      if (other === undefined || rank(other) <= rank(at) || below.has(other)) continue
+      below.add(other)
+      next.push(other)
+    }
+  }
+  const own = map.devices.filter((d) => below.has(d.id))
+  const sum = (f: (d: MapDevice) => number) => map.devices.filter((d) => d.id === device || below.has(d.id)).reduce((n, d) => n + f(d), 0)
+  const kind = (k: MapDevice['kind']) => own.filter((d) => d.kind === k).length
+  return {
+    up: others.filter((o) => o.rank < rank(device)).map((o) => o.l),
+    beside: others.filter((o) => o.rank === rank(device)).map((o) => o.l),
+    switches: own.filter((d) => !['access_point', 'server'].includes(d.kind)).length,
+    access_points: sum((d) => d.access_points) + kind('access_point'),
+    servers: sum((d) => d.servers) + kind('server'),
+    stations: sum((d) => d.stations),
+  }
+}
+
+/** Devices by name or address. */
+export function find(map: NetworkMap, words: string): MapDevice[] {
+  const w = words.trim().toLowerCase()
+  if (!w) return []
+  return map.devices.filter((d) => d.name.toLowerCase().includes(w) || (d.address ?? '').startsWith(w)).sort((a, b) => a.name.localeCompare(b.name, 'en', { numeric: true }))
+}

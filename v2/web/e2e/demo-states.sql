@@ -282,3 +282,30 @@ FROM series s JOIN hosts h ON h.id = s.host_id CROSS JOIN generate_series(0, 287
 INSERT INTO services (host_id, name, kind, params) SELECT h.id, v.n, 'snmp', jsonb_build_object('part', 'health', 'metric', v.m, 'instance', v.i)
 FROM hosts h CROSS JOIN (VALUES ('Printer', 'printer_state', ''), ('Black toner', 'supply_pct', 'Black toner'), ('Cyan toner', 'supply_pct', 'Cyan toner'), ('Magenta toner', 'supply_pct', 'Magenta toner'),
  ('Yellow toner', 'supply_pct', 'Yellow toner'), ('Drum', 'supply_pct', 'Drum')) v (n, m, i) WHERE h.name = 'print-hq-01';
+
+-- The cables between the network devices, for the network map. The one to
+-- the annex is busy, and what is behind its switch is cut off.
+INSERT INTO interfaces (host_id, key, name, description, if_index, kind, speed_bps, admin_status, oper_status, role)
+SELECT h.id, v.name, v.name, v.description, v.n, 'physical', v.speed, 'up', v.oper, v.role
+FROM (VALUES
+    ('fw-hq-01', 1, 'wan1', 'Provider A', 1000000000, 'up', 'wan'), ('fw-hq-01', 2, 'lan1', 'To the core', 10000000000, 'up', 'network_link'),
+    ('core-sw-01', 1, '0/1', 'Firewall', 10000000000, 'up', 'uplink'), ('core-sw-01', 2, '0/2', 'Annex', 1000000000, 'up', 'network_link'),
+    ('core-sw-01', 25, '0/25', 'core-sw-02', 10000000000, 'up', 'network_link'), ('core-sw-01', 26, '0/26', 'core-sw-02, second', 10000000000, 'up', 'network_link'),
+    ('annex-dist-01', 1, '0/1', 'HQ', 1000000000, 'unknown', 'uplink'), ('annex-dist-01', 2, '0/2', 'Second floor', 1000000000, 'unknown', 'network_link'),
+    ('annex-acc-01', 1, '0/1', 'annex-dist-01', 1000000000, 'unknown', 'uplink')) v (host, n, name, description, speed, oper, role)
+JOIN hosts h ON h.name = v.host;
+
+INSERT INTO device_values (host_id, metric, instance, kind, unit, value, low, high, at)
+SELECT i.host_id, m.metric, i.id::text, 'gauge', m.unit, m.value, 0, m.value * 1.6, now() - interval '1 minute'
+FROM interfaces i JOIN hosts h ON h.id = i.host_id
+JOIN (VALUES ('fw-hq-01', 'wan1', 0.74, 0.12), ('core-sw-01', '0/1', 0.08, 0.03)) load (host, port, coming, going) ON load.host = h.name AND load.port = i.name
+CROSS JOIN LATERAL (VALUES ('port.in', 'bps', i.speed_bps * load.coming), ('port.out', 'bps', i.speed_bps * load.going), ('port.errors', '/s', 0)) m (metric, unit, value);
+
+INSERT INTO links (a_host_id, a_port_id, b_host_id, b_port_id, basis, sources, by_person, hidden, first_seen, last_seen, faded)
+SELECT a.host_id, a.id, b.host_id, b.id, v.basis, v.sources, false, false, now() - interval '40 days', now() - interval '1 minute', false
+FROM (VALUES
+    ('core-sw-01', '0/1', 'fw-hq-01', 'lan1', 'one_end', '{lldp}'::text[]),
+    ('core-sw-01', '0/25', 'core-sw-02', '0/25', 'both_ends', '{lldp,cdp}'), ('core-sw-01', '0/26', 'core-sw-02', '0/26', 'both_ends', '{lldp}'),
+    ('core-sw-01', '0/2', 'annex-dist-01', '0/1', 'both_ends', '{lldp}'), ('annex-dist-01', '0/2', 'annex-acc-01', '0/1', 'worked_out', '{mac_table}')) v (host, port, to_host, to_port, basis, sources)
+JOIN hosts ha ON ha.name = v.host JOIN interfaces a ON a.host_id = ha.id AND a.name = v.port
+JOIN hosts hb ON hb.name = v.to_host JOIN interfaces b ON b.host_id = hb.id AND b.name = v.to_port;
