@@ -272,7 +272,7 @@ pub async fn save_status(
         "INSERT INTO check_status (host_id, service, state, state_type, output, last_check, status)
          VALUES ($1, $2, $3, $4, $5, to_timestamp($6::BIGINT), $7)
          ON CONFLICT (host_id, service) DO UPDATE SET state = $3, state_type = $4, output = $5,
-             last_check = to_timestamp($6::BIGINT), status = $7, updated_at = now()",
+             last_check = to_timestamp($6::BIGINT), status = $7, gone_at = NULL, updated_at = now()",
         host_id,
         service,
         row.state,
@@ -284,6 +284,46 @@ pub async fn save_status(
     .execute(&mut *conn)
     .await?;
     Ok(())
+}
+
+/// What a check looks at is not there any more: its open problems close with
+/// `output` as their note, and it waits (PENDING) in case it comes back.
+/// Later it only notes that this was seen again.
+pub async fn gone(
+    conn: &mut PgConnection,
+    host_id: i64,
+    service: &str,
+    at: i64,
+    output: &str,
+) -> Result<bool, StoreError> {
+    let still = sqlx::query!(
+        "UPDATE check_status SET last_check = to_timestamp($3::BIGINT)
+         WHERE host_id = $1 AND service = $2 AND gone_at IS NOT NULL",
+        host_id,
+        service,
+        at
+    )
+    .execute(&mut *conn)
+    .await?;
+    if still.rows_affected() > 0 {
+        return Ok(false);
+    }
+    close_service(&mut *conn, host_id, service, output).await?;
+    sqlx::query!(
+        "INSERT INTO check_status (host_id, service, state, state_type, output, last_check, status, gone_at)
+         VALUES ($1, $2, 'PENDING', 'hard', $4, to_timestamp($3::BIGINT), '{}', to_timestamp($3::BIGINT))
+         ON CONFLICT (host_id, service) DO UPDATE
+         SET state = EXCLUDED.state, state_type = EXCLUDED.state_type, output = EXCLUDED.output,
+             last_check = EXCLUDED.last_check, status = EXCLUDED.status, gone_at = EXCLUDED.gone_at,
+             updated_at = now()",
+        host_id,
+        service,
+        at,
+        output
+    )
+    .execute(&mut *conn)
+    .await?;
+    Ok(true)
 }
 
 /// Forgets a host's check status (paused, disabled: it starts PENDING

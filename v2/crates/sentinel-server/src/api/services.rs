@@ -31,7 +31,7 @@ pub fn host_routes() -> Router<AppState> {
     Router::new().route("/{id}/services", get(list).post(create))
 }
 
-fn service_error(e: ServiceError) -> ApiError {
+pub(super) fn service_error(e: ServiceError) -> ApiError {
     match e {
         ServiceError::NotFound => ApiError::NotFound(e.to_string()),
         ServiceError::Invalid(fields) => ApiError::Validation(fields),

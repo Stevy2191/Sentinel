@@ -1,0 +1,19 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO device_offers AS d (host_id, metric, instance, name, recommend, is_new, first_seen)\n         SELECT h.id, o.metric, o.instance, o.name, o.recommend,\n                o.recommend = 'watch'\n                AND (h.created_at < to_timestamp($6::BIGINT) - INTERVAL '1 hour'\n                     OR EXISTS (SELECT 1 FROM device_offers e WHERE e.host_id = h.id))\n                AND NOT EXISTS (SELECT 1 FROM services s WHERE s.host_id = h.id AND s.kind = 'snmp'\n                                  AND s.params ->> 'part' = 'health' AND s.params ->> 'metric' = o.metric\n                                  AND s.params ->> 'instance' = o.instance),\n                to_timestamp($6::BIGINT)\n         FROM hosts h, unnest($2::TEXT[], $3::TEXT[], $4::TEXT[], $5::TEXT[])\n              AS o (metric, instance, name, recommend)\n         WHERE h.id = $1\n         ON CONFLICT (host_id, metric, instance) DO UPDATE\n         SET name = EXCLUDED.name, recommend = EXCLUDED.recommend, gone_at = NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "TextArray",
+        "TextArray",
+        "TextArray",
+        "TextArray",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "daa2a83b5d5e3f27547b427cdb36b29375818d97c31018450d54774c88822bb4"
+}

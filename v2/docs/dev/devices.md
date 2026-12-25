@@ -257,6 +257,30 @@ settings that a check for each needs. The first check that is read from a device
 brings "SNMP answers" along, and that one cannot be deleted while others are there
 (`Services::create_in`, `delete`).
 
+## Offered and watched
+
+What a device offers is in `device_offers`, by the metric and instance that a check
+of it has in its settings.
+
+- **Written down** at the first poll that read everything, and when three polls in
+  a row offer the same other things. So a new profile in an update of Sentinel shows
+  up at the first polls after it.
+- **New** is what is worth watching (`recommend: watch`) and comes later than the
+  rest. On a host that has been here for an hour, everything counts as later: nobody
+  was asked. Just after adding a host, someone has chosen a moment ago.
+- `POST /hosts/{id}/offers` watches, ignores (with a reason) and restores, all or
+  nothing. `GET /devices/changes` lists the hosts with something to decide.
+- **Gone**: three polls in a row that read everything did not find what a check looks
+  at, a part, sensor or port. `Verdict::Gone` closes its problems with a note (#40)
+  and leaves the check PENDING with `check_status.gone_at`. Any result takes that away
+  again, so a part that comes back is watched as before. Until the third poll there
+  is no result.
+- That something is gone is not silent: "SNMP answers" is a WARNING and names it,
+  one problem for the device. It ends when the thing is back or its check deleted.
+  Only a CRITICAL "SNMP answers" holds back other alerts.
+- **A read that fails is not "gone".** A table that gave rows before and is refused
+  now makes the poll incomplete, as silence does (`Health::refused`).
+
 ## Restarts
 
 `uptime::tell` compares the uptime with the one in `snmp_devices`, written every
@@ -293,5 +317,4 @@ told from its parts: a power supply's model is never taken for the switch's.
 
 ## Not here yet
 
-- Checks of ports come with D5. The offers of a
-  device have its health, not its ports.
+- The offers of a device have its health, not its ports: those are in `/ports`.

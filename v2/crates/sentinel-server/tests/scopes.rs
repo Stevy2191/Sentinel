@@ -599,3 +599,102 @@ async fn neighbors_do_not_tell_of_hosts_elsewhere() -> Result<()> {
     assert_eq!(r.status, StatusCode::NOT_FOUND, "the port of another host");
     Ok(db.drop_db().await?)
 }
+
+/// What a device offers, and what people decide about it (P3-C3).
+#[tokio::test]
+async fn offers_are_decided_where_people_may_change_things() -> Result<()> {
+    use sentinel_store::device_offers::{self, Offered};
+    let Some(db) = TestDb::migrated().await? else {
+        return Ok(());
+    };
+    let (state, _) = state(&db).await?;
+    let (_, mut noc) = admin(&state).await?;
+    let (_, annex, hq_host, annex_host) = sites(&mut noc).await?;
+    let mut conn = state.store.pool().acquire().await?;
+    let offered = |name: &str, recommend: &'static str| Offered {
+        metric: "part_state".to_owned(),
+        instance: name.to_owned(),
+        name: name.to_owned(),
+        recommend,
+    };
+    let first = [offered("Fan 1", "watch"), offered("Fan 2", "offer")];
+    let mut later = first.to_vec();
+    later.extend([offered("Supply 1", "watch"), offered("Supply 2", "watch")]);
+    let now = i64::try_from(
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)?
+            .as_secs(),
+    )?;
+    for host in [annex_host, hq_host] {
+        device_offers::sync(&mut conn, host, &first, now).await?;
+        device_offers::sync(&mut conn, host, &later, now + 60).await?;
+    }
+    drop(conn);
+    let path = format!("/api/v2/hosts/{annex_host}/offers");
+    let status = |body: &Value| -> Vec<String> {
+        let all = body["offers"].as_array().cloned().unwrap_or_default();
+        all.iter()
+            .map(|o| o["status"].as_str().unwrap_or_default().to_owned())
+            .collect()
+    };
+    let r = noc.send("GET", &path, None).await?;
+    assert_eq!(
+        status(&r.body),
+        ["available", "available", "new", "new"],
+        "what was there at first is not new: {}",
+        r.body
+    );
+
+    // Someone who only looks sees their own sites, and decides nothing.
+    let viewer = account(&state, "annex-viewer").await?;
+    grant(&state, viewer, 3, &[annex]).await?;
+    let mut v = sign_in(&state, "annex-viewer").await?;
+    assert_eq!(v.send("GET", &path, None).await?.status, StatusCode::OK);
+    let hq = format!("/api/v2/hosts/{hq_host}/offers");
+    assert_eq!(v.send("GET", &hq, None).await?.status, StatusCode::NOT_FOUND);
+    let changes = v.send("GET", "/api/v2/devices/changes", None).await?.body;
+    assert_eq!(changes.as_array().map(Vec::len), Some(1), "{changes}");
+    assert_eq!(
+        (&changes[0]["host_id"], &changes[0]["new"], &changes[0]["gone"]),
+        (&json!(annex_host), &json!(2), &json!(0))
+    );
+    let key = |name: &str| json!({"metric": "part_state", "instance": name});
+    let choice = json!({"watch": [key("Supply 1")], "ignore": [key("Supply 2")], "reason": "A spare"});
+    let r = v.send("POST", &path, Some(choice.clone())).await?;
+    assert_eq!(r.status, StatusCode::FORBIDDEN);
+
+    let r = noc.send("POST", &path, Some(choice)).await?;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    assert_eq!(
+        status(&r.body),
+        ["available", "available", "watched", "ignored"],
+        "{}",
+        r.body
+    );
+    assert_eq!(r.body["offers"][3]["ignored"]["reason"], "A spare");
+    let services = noc
+        .send("GET", &format!("/api/v2/hosts/{annex_host}/services"), None)
+        .await?;
+    let names: Vec<&str> = services
+        .body
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|s| s["name"].as_str())
+        .collect();
+    assert!(
+        names.contains(&"Supply 1") && names.contains(&"SNMP answers"),
+        "{names:?}"
+    );
+    let r = noc
+        .send("POST", &path, Some(json!({"restore": [key("Supply 2")]})))
+        .await?;
+    assert_eq!(status(&r.body)[3], "available");
+    // All or nothing.
+    let wrong = json!({"ignore": [key("Fan 1")], "watch": [key("Fan 9")]});
+    let r = noc.send("POST", &path, Some(wrong)).await?;
+    assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY);
+    let r = noc.send("GET", &path, None).await?;
+    assert_eq!(status(&r.body)[0], "available");
+    Ok(db.drop_db().await?)
+}

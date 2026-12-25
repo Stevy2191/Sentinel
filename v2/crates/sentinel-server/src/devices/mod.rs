@@ -22,12 +22,12 @@ pub mod traffic;
 pub mod uptime;
 pub mod values;
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::net::SocketAddr;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
-use sentinel_profiles::format::Limits;
+use sentinel_profiles::format::{Limits, Recommend};
 use sentinel_profiles::library::GENERIC;
 use sentinel_snmp::{self as snmp, Device, Hello, Login, Snmp, SnmpError};
 use sentinel_state::threshold::Memory;
@@ -35,7 +35,9 @@ use sentinel_state::{ServiceState, Timestamp};
 use sentinel_store::audit::{Actor, Origin};
 use sentinel_store::metrics::Kind;
 use sentinel_store::snmp_devices::Uptime;
-use sentinel_store::{Store, StoreError, credentials as saved, interfaces, problems, snmp_devices};
+use sentinel_store::{
+    Store, StoreError, credentials as saved, device_offers, interfaces, problems, snmp_devices,
+};
 use serde_json::{Value, json};
 
 use crate::folders::resolve::InheritedDef;
@@ -74,6 +76,12 @@ const TRY_ALL_EVERY: u32 = 10;
 /// What a device is is read again this often, and when it says that it is
 /// another.
 const LOOK_EVERY: Duration = Duration::from_secs(4 * 3600);
+
+/// Something is gone when so many polls in a row did not find it, though
+/// everything was read. What a device offers is another after as many.
+const SURE: u32 = 3;
+/// How many of those that are gone are named.
+const NAMED: usize = 5;
 
 /// Longer than any level waits, in seconds.
 const LONG_AGO: i64 = 2 * 86_400;
@@ -221,8 +229,26 @@ struct Shared {
     values: Values,
     ports: Mutex<HashMap<i64, Arc<tokio::sync::Mutex<Ports>>>>,
     health: Mutex<HashMap<i64, Arc<tokio::sync::Mutex<Health>>>>,
-    /// What the levels of a check remember, by host and name.
-    levels: Mutex<HashMap<i64, HashMap<String, Memory>>>,
+    /// What is remembered of the checks of a host.
+    checks: Mutex<HashMap<i64, Remembered>>,
+    offered: Mutex<HashMap<i64, Offers>>,
+}
+
+/// What is remembered of the checks of a device, by their names.
+#[derive(Debug, Default)]
+struct Remembered {
+    /// For their levels.
+    levels: HashMap<String, Memory>,
+    /// How many polls in a row did not find what they look at.
+    missing: HashMap<String, u32>,
+}
+
+/// What a device offers, as it was written down.
+#[derive(Debug, Default)]
+struct Offers {
+    there: BTreeSet<device_offers::Key>,
+    /// What it offers since a few polls, and how many.
+    other: Option<(BTreeSet<device_offers::Key>, u32)>,
 }
 
 /// Reads devices over SNMP.
@@ -242,7 +268,8 @@ impl SnmpCollector {
             values: Values::default(),
             ports: Mutex::default(),
             health: Mutex::default(),
-            levels: Mutex::default(),
+            checks: Mutex::default(),
+            offered: Mutex::default(),
         }))
     }
 }
@@ -312,7 +339,12 @@ impl Shared {
                 let watched: HashSet<(String, String)> =
                     device.checks.iter().filter_map(|c| wants(&c.params)).collect();
                 match self.health(spec.host_id, &mut reading).await {
-                    (all, Ok(())) => samples = Ok(all),
+                    (all, Ok(())) => {
+                        if let Err(e) = self.offer(spec.host_id, &all, at).await {
+                            tracing::warn!(error = %e, host_id = spec.host_id, "keeping what a device offers failed");
+                        }
+                        samples = Ok(all);
+                    }
                     (all, Err(e)) => {
                         tracing::debug!(error = %e, host_id = spec.host_id, "the health of a device was read in part");
                         samples = Err((all, e.to_string()));
@@ -348,15 +380,17 @@ impl Shared {
         let up = lock(&self.known).get(&spec.host_id).and_then(|k| k.up.clone());
         self.recall(spec.host_id, at).await;
         let findings = {
-            let mut levels = lock(&self.levels);
-            let levels = levels.entry(spec.host_id).or_default();
-            levels.retain(|key, _| device.checks.iter().any(|c| c.name == port_check::owner(key)));
+            let mut checks = lock(&self.checks);
+            let mem = checks.entry(spec.host_id).or_default();
+            let there = |name: &str| device.checks.iter().any(|c| c.name == name);
+            mem.levels.retain(|key, _| there(port_check::owner(key)));
+            mem.missing.retain(|name, _| there(name));
             let read = Read {
                 samples: &samples,
                 ports: &ports,
                 up: up.as_ref(),
             };
-            judge(&device, opened, &read, at, levels)
+            judge(&device, opened, &read, at, mem)
         };
         let results = findings
             .into_iter()
@@ -364,7 +398,7 @@ impl Shared {
                 host_id: spec.host_id,
                 service: f.service,
                 at,
-                verdict: Verdict::Service(f.state),
+                verdict: f.verdict,
                 output: f.output,
                 values: f.values,
                 passive: false,
@@ -377,14 +411,15 @@ impl Shared {
     /// Before the first poll after a start: a check that was in trouble is
     /// so still, without waiting out its minutes again.
     async fn recall(&self, host: i64, at: i64) {
-        if lock(&self.levels).contains_key(&host) {
+        if lock(&self.checks).contains_key(&host) {
             return;
         }
         let kept = async {
             let mut conn = self.store.pool().acquire().await?;
-            problems::troubled(&mut conn, host).await
+            let gone = device_offers::gone(&mut conn, host).await?;
+            Ok::<_, StoreError>((problems::troubled(&mut conn, host).await?, gone))
         };
-        let kept = match kept.await {
+        let (kept, gone) = match kept.await {
             Ok(kept) => kept,
             Err(e) => {
                 tracing::warn!(error = %e, host_id = host, "reading how checks were failed");
@@ -404,7 +439,66 @@ impl Shared {
             };
             Some((name, memory))
         });
-        lock(&self.levels).entry(host).or_insert(memory.collect());
+        let remembered = Remembered {
+            levels: memory.collect(),
+            missing: gone.into_iter().map(|g| (g.name, SURE)).collect(),
+        };
+        lock(&self.checks).entry(host).or_insert(remembered);
+    }
+
+    /// Writes down what the device offers, when that is another thing for a
+    /// few polls: one answer without a part says little.
+    async fn offer(&self, host: i64, samples: &[Sample], at: i64) -> Result<(), StoreError> {
+        let mut now: BTreeMap<device_offers::Key, device_offers::Offered> = BTreeMap::new();
+        for s in samples {
+            let key = (s.metric.clone(), s.instance.clone());
+            now.entry(key).or_insert_with(|| device_offers::Offered {
+                metric: s.metric.clone(),
+                instance: s.instance.clone(),
+                name: s.name.clone(),
+                recommend: match s.recommend {
+                    Recommend::Watch => "watch",
+                    Recommend::Graph => "graph",
+                    Recommend::Offer => "offer",
+                },
+            });
+        }
+        let keys: BTreeSet<_> = now.keys().cloned().collect();
+        let known = lock(&self.offered).contains_key(&host);
+        let mut sure = false;
+        if !known {
+            let mut conn = self.store.pool().acquire().await?;
+            let there = device_offers::there(&mut conn, host).await?;
+            // Its names may be others in this version of Sentinel.
+            sure = there.is_empty() || there == keys;
+            lock(&self.offered).insert(host, Offers { there, other: None });
+        }
+        if !sure {
+            let mut all = lock(&self.offered);
+            let o = all.entry(host).or_default();
+            if o.there == keys {
+                o.other = None;
+                return Ok(());
+            }
+            let polls = match o.other.take() {
+                Some((other, n)) if other == keys => n + 1,
+                _ => 1,
+            };
+            o.other = Some((keys.clone(), polls));
+            if polls < SURE {
+                return Ok(());
+            }
+        }
+        let offered: Vec<_> = now.into_values().collect();
+        let mut tx = self.store.pool().begin().await?;
+        device_offers::sync(&mut tx, host, &offered, at).await?;
+        tx.commit().await?;
+        let written = Offers {
+            there: keys,
+            other: None,
+        };
+        lock(&self.offered).insert(host, written);
+        Ok(())
     }
 
     /// Notices when the device started again.
@@ -711,7 +805,7 @@ fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 type Samples = Result<Vec<Sample>, (Vec<Sample>, Why)>;
 
 /// The metric and the instance that a check of its health is about.
-fn wants(params: &Value) -> Option<(String, String)> {
+pub fn wants(params: &Value) -> Option<(String, String)> {
     let text = |key: &str| Some(params.get(key)?.as_str()?.to_owned());
     (part(params) == HEALTH).then(|| Some((text("metric")?, text("instance")?)))?
 }
@@ -727,7 +821,7 @@ struct Read<'a> {
 /// What a poll means for one check.
 struct Finding {
     service: String,
-    state: ServiceState,
+    verdict: Verdict,
     output: String,
     values: Vec<Measured>,
 }
@@ -739,8 +833,9 @@ fn judge(
     got: Result<Hello, Why>,
     read: &Read<'_>,
     at: i64,
-    levels: &mut HashMap<String, Memory>,
+    mem: &mut Remembered,
 ) -> Vec<Finding> {
+    let Remembered { levels, missing } = mem;
     let samples = read.samples;
     let (answers, others): (Vec<_>, Vec<_>) = device.checks.iter().partition(|c| part(&c.params) == ANSWERS);
     let mut out = Vec::with_capacity(device.checks.len());
@@ -766,15 +861,22 @@ fn judge(
         };
         out.push(Finding {
             service: c.name.clone(),
-            state,
+            verdict: Verdict::Service(state),
             output,
             values,
         });
     }
+    let answers = out.len();
+    let mut gone: Vec<&str> = Vec::new();
     for c in others {
+        // `None` when this poll cannot say.
+        let mut there = Some(true);
         let unknown = |text: &str| (ServiceState::Unknown, text.to_owned());
         let (state, output) = match (&got, wants(&c.params)) {
-            (Err(_), _) => unknown("Not known: the device does not answer over SNMP."),
+            (Err(_), _) => {
+                there = None;
+                unknown("Not known: the device does not answer over SNMP.")
+            }
             (Ok(_), None) if part(&c.params) == RESTART => uptime::judge(read.up, at),
             (Ok(_), None) if part(&c.params) == PORT => match read.ports {
                 Ok(ports) => {
@@ -783,12 +885,16 @@ fn judge(
                         continue;
                     }
                     let now = now.and_then(Option::as_ref);
+                    there = Some(now.is_some() || port_id(&c.params).is_none());
                     match port_check::judge(now, &c.name, at, &c.levels, levels) {
                         Some(said) => said,
                         None => continue,
                     }
                 }
-                Err(why) => (ServiceState::Unknown, format!("It could not be read: {why}")),
+                Err(why) => {
+                    there = None;
+                    (ServiceState::Unknown, format!("It could not be read: {why}"))
+                }
             },
             (Ok(_), None) => unknown("This version of Sentinel does not know what to read for this check."),
             (Ok(_), Some(want)) => {
@@ -802,17 +908,55 @@ fn judge(
                         let (state, output) = s.judge(at, own, levels.entry(c.name.clone()).or_default());
                         (state, health::more(s, output, all))
                     }
-                    (None, Ok(_)) => unknown("The device does not have this any more."),
-                    (None, Err((_, why))) => (ServiceState::Unknown, format!("It could not be read: {why}")),
+                    (None, Ok(_)) => {
+                        there = Some(false);
+                        unknown("The device does not have this any more.")
+                    }
+                    (None, Err((_, why))) => {
+                        there = None;
+                        (ServiceState::Unknown, format!("It could not be read: {why}"))
+                    }
                 }
             }
         };
+        let mut verdict = Verdict::Service(state);
+        match there {
+            Some(true) => {
+                missing.remove(&c.name);
+            }
+            Some(false) => {
+                let polls = missing.entry(c.name.clone()).or_default();
+                *polls = polls.saturating_add(1).min(SURE);
+                if *polls < SURE {
+                    continue;
+                }
+                verdict = Verdict::Gone;
+                gone.push(&c.name);
+            }
+            // It is gone still, as far as we know.
+            None if missing.get(&c.name).is_some_and(|n| *n >= SURE) => continue,
+            None => {}
+        }
         out.push(Finding {
             service: c.name.clone(),
-            state,
+            verdict,
             output,
             values: Vec::new(),
         });
+    }
+    if !gone.is_empty() {
+        gone.sort_unstable();
+        let more = gone.len().saturating_sub(NAMED);
+        let mut names = gone[..gone.len() - more].join(", ");
+        if more > 0 {
+            names.push_str(&format!(" and {more} more"));
+        }
+        for f in &mut out[..answers] {
+            if f.verdict == Verdict::Service(ServiceState::Ok) {
+                f.verdict = Verdict::Service(ServiceState::Warning);
+                f.output = format!("{} Not there any more: {names}.", f.output);
+            }
+        }
     }
     out
 }
@@ -865,14 +1009,14 @@ mod tests {
                 up: None,
             },
             0,
-            &mut HashMap::new(),
+            &mut Remembered::default(),
         );
         assert_eq!(got[0].service, ANSWERS_NAME);
         assert_eq!(
-            (got[0].state, got[0].output.as_str()),
-            (ServiceState::Critical, "No answer.")
+            (got[0].verdict, got[0].output.as_str()),
+            (Verdict::Service(ServiceState::Critical), "No answer.")
         );
-        assert_eq!(got[1].state, ServiceState::Unknown);
+        assert_eq!(got[1].verdict, Verdict::Service(ServiceState::Unknown));
     }
 
     #[test]

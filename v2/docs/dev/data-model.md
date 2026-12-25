@@ -101,6 +101,7 @@ every host.
 | `snmp_devices` | The credential a device accepted last, its profile, description and start ([devices.md](devices.md)) | One row per host; goes with it |
 | `interfaces`, `interface_numbers` | Ports of devices, and which number each had when ([devices.md](devices.md#what-is-kept)) | Ids never change; a port that is gone stays. Its state, speed and VLANs are as of the last poll. `role` is what it is for, `bundle_id` the bundle it is in, `watch` whether a person wants a check of it, `usual_speed_bps` its speed when nothing is wrong |
 | `neighbors` | What devices hear on their ports over LLDP and CDP, and which host that is ([devices.md](devices.md#neighbors)) | Deleted 90 days after it was last heard. The map draws from it (phase 4) |
+| `device_offers` | What a device offers to be watched ([devices.md](devices.md#offered-and-watched)) | Same metric and instance as the settings of a check. `is_new`: nobody has decided about it. Gone ones go after 30 days, but not ignored ones |
 | `device_values` | Every value read from a device, as it is now | Unlogged: empty after a crash until the next polls |
 | `host_inventory`, `host_inventory_changes` | Hardware, serials and versions, and each change with its date | Changes are kept for as long as the host |
 | `webhooks`, `webhook_deliveries` | Other systems that get events, and their outbox and log in one ([webhooks.md](webhooks.md)) | The database itself queues events, in the transaction that makes them |

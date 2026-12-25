@@ -10,7 +10,7 @@ use std::sync::Arc;
 use secrecy::ExposeSecret;
 use sentinel_store::audit::{self, Actor, ActorKind, Change, ChangeAction, Origin};
 use sentinel_store::services::{self, NAME_TAKEN, Service};
-use sentinel_store::{Store, StoreError, hosts, interfaces, problems};
+use sentinel_store::{Store, StoreError, device_offers, hosts, interfaces, problems};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use utoipa::ToSchema;
@@ -647,6 +647,11 @@ impl Services {
                 );
                 return Err(ServiceError::Invalid(errors));
             }
+        }
+        if let Some((metric, instance)) =
+            devices::wants(&input.params).filter(|_| input.kind == ServiceKind::Snmp)
+        {
+            device_offers::decided(&mut *tx, host_id, &metric, &instance).await?;
         }
         if input.kind == ServiceKind::Snmp && !is_answers(&input.params) {
             Self::add_answers(&mut *tx, host_id, actor, origin).await?;

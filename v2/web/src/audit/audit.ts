@@ -108,6 +108,8 @@ const ACTIONS: Record<string, string> = {
   'port.update': 'Changed what a port is for:',
   'credential.test': 'Tried a credential on',
   'credential.detect': 'Looked for a device to add to',
+  'device.offers_ignore': 'Ignored what a device offers',
+  'device.offers_restore': 'Stopped ignoring what a device offers',
   'tools.ping': 'Pinged',
   'tools.traceroute': 'Ran a traceroute',
   'problem.acknowledge': 'Acknowledged',

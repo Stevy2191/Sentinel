@@ -1056,14 +1056,10 @@ async fn health_is_read_as_the_profile_says() -> Result<()> {
         ("Supply 1", "Service(Ok)", "Power supply 1: works."),
         ("Supply 2", "Service(Critical)", "Power supply 2: does not work."),
         ("Volts", "Service(Ok)", "PSU A: 12.03 V."),
-        (
-            "Gone",
-            "Service(Unknown)",
-            "The device does not have this any more.",
-        ),
     ] {
         assert_eq!(states.get(name), Some(&(state.to_owned(), output)), "{name}");
     }
+    assert_eq!(states.get("Gone"), None, "one poll does not say that it is gone");
     let graphs: Vec<(&str, &str)> = got
         .results
         .iter()
@@ -1486,6 +1482,166 @@ async fn bundles_and_empty_ports_are_known_at_once() -> Result<()> {
     assert_eq!((bundle(4), bundle(5)), (id(102), id(102)));
     assert_eq!(of(3).map(|p| p.role.as_str()), Some("unused"));
     assert_eq!(of(6).map(|p| p.role.as_str()), Some("access"));
+    drop(conn);
+    Ok(lab.db.drop_db().await?)
+}
+
+/// What a device offers: new, gone, and back (C3, #40).
+#[tokio::test]
+async fn things_come_and_go() -> Result<()> {
+    use sentinel_simdevice::Value as V;
+    use sentinel_store::device_offers;
+    let Some(lab) = Lab::new().await? else {
+        return Ok(());
+    };
+    let sim = &lab.sim.device;
+    // The host has been here for a while.
+    sqlx::query("UPDATE hosts SET created_at = now() - INTERVAL '2 days'")
+        .execute(lab.db.store.pool())
+        .await?;
+    sqlx::query("DELETE FROM services WHERE name = 'Interface 0/1'")
+        .execute(lab.db.store.pool())
+        .await?;
+    let supply = |n: u32, name: &str, state: i32| -> Result<()> {
+        sim.set(
+            &format!("1.3.6.1.2.1.47.1.1.1.1.5.{n}"),
+            Cell::Fixed(V::Integer(6)),
+        )?;
+        sim.set(
+            &format!("1.3.6.1.2.1.47.1.1.1.1.7.{n}"),
+            Cell::Fixed(V::from(name)),
+        )?;
+        sim.set(
+            &format!("1.3.6.1.2.1.131.1.1.1.3.{n}"),
+            Cell::Fixed(V::Integer(state)),
+        )?;
+        Ok(())
+    };
+    supply(201, "Power supply 1", 3)?;
+    supply(202, "Power supply 2", 2)?;
+    let services = Services::new(lab.db.store.clone(), lab.settings.key_ring());
+    let input: ServiceInput = serde_json::from_value(json!({
+        "name": "Supply 2", "kind": "snmp",
+        "params": {"part": "health", "metric": "part_state", "instance": "Power supply 2"}
+    }))?;
+    let (actor, origin) = (Actor::system("test"), Origin::default());
+    services
+        .create(&Scope::All, lab.host, &input, &actor, &origin)
+        .await?;
+    let mut spec = lab.spec(&[lab.credential("site", "site-ro").await?]);
+    if let Some(d) = spec.device.as_mut().and_then(Arc::get_mut) {
+        d.checks.retain(|c| c.name == ANSWERS_NAME);
+        d.checks.push(DeviceCheck {
+            name: input.name.clone(),
+            params: input.params.clone(),
+            levels: Default::default(),
+        });
+    }
+    let mut snmp = lab.collector();
+    let mut judge = Judge::default();
+    let mut minute = 0;
+    let store = &lab.db.store;
+    let mut poll = async |snmp: &SnmpCollector| -> Result<Collected> {
+        let mut got = snmp.collect(&spec, LIMIT).await;
+        minute += 1;
+        for r in &mut got.results {
+            r.at += minute * 60;
+        }
+        judge.results(store, &got.results).await?;
+        Ok(got)
+    };
+    let status = async |name: &str| -> Result<(String, bool)> {
+        let row = "SELECT state, gone_at IS NOT NULL FROM check_status WHERE service = $1";
+        Ok(sqlx::query_as(row).bind(name).fetch_one(store.pool()).await?)
+    };
+    let mut conn = store.pool().acquire().await?;
+    for _ in 0..3 {
+        poll(&snmp).await?;
+    }
+    assert_eq!(problems::list_open(&mut conn, None).await?.len(), 1);
+    let offers = device_offers::list(&mut conn, lab.host).await?;
+    let one = |offers: &[device_offers::Offer], instance: &str| {
+        let o = offers.iter().find(|o| o.instance == instance);
+        o.cloned().expect("it is offered")
+    };
+    let (first, second) = (one(&offers, "Power supply 1"), one(&offers, "Power supply 2"));
+    assert!(first.is_new, "nobody was asked: {first:?}");
+    assert!(!second.is_new && second.service_id.is_some(), "{second:?}");
+    let named = [("part_state".to_owned(), "Power supply 1".to_owned())];
+    device_offers::ignore(&mut conn, lab.host, &named, "sam", "A spare").await?;
+
+    // A read that fails says nothing about what is there.
+    let parts: sentinel_snmp::Oid = "1.3.6.1.2.1.131".parse().expect("an OID");
+    sim.quirks(|q| q.refuse = vec![(parts, sentinel_simdevice::ErrorStatus::GenErr)]);
+    for _ in 0..4 {
+        let got = poll(&snmp).await?;
+        assert!(
+            of(&got, "Supply 2").starts_with("It could not be read"),
+            "{got:?}"
+        );
+    }
+    sim.quirks(|q| q.refuse.clear());
+    assert_eq!(problems::list_open(&mut conn, None).await?.len(), 1);
+
+    // Someone takes the broken one out.
+    let state: sentinel_snmp::Oid = "1.3.6.1.2.1.131.1.1.1.3.202".parse().expect("an OID");
+    sim.change(|t| {
+        t.remove(&state);
+    });
+    supply(203, "Power supply 3", 3)?;
+    for _ in 0..2 {
+        let got = poll(&snmp).await?;
+        assert!(!got.results.iter().any(|r| r.service == "Supply 2"));
+    }
+    assert_eq!(status("Supply 2").await?.0, "UNKNOWN", "not sure yet");
+    let got = poll(&snmp).await?;
+    assert!(
+        of(&got, ANSWERS_NAME).ends_with(" Not there any more: Supply 2."),
+        "{got:?}"
+    );
+    assert_eq!(status("Supply 2").await?, ("PENDING".to_owned(), true));
+    assert_eq!(problems::list_open(&mut conn, None).await?, []);
+    let note: String = sqlx::query_scalar("SELECT close_note FROM problems")
+        .fetch_one(store.pool())
+        .await?;
+    assert_eq!(note, "The device does not have this any more.");
+    let offers = device_offers::list(&mut conn, lab.host).await?;
+    assert!(one(&offers, "Power supply 2").gone_at.is_some());
+    assert!(one(&offers, "Power supply 3").is_new);
+    let first = one(&offers, "Power supply 1");
+    assert_eq!(
+        (first.is_new, first.ignored_reason.as_str()),
+        (false, "A spare"),
+        "what was decided stays"
+    );
+    let changed = device_offers::changed(&mut conn).await?;
+    assert_eq!(
+        changed.iter().map(|c| (c.new, c.gone)).collect::<Vec<_>>(),
+        [(1, 1)]
+    );
+
+    // Another Sentinel knows it still, and it is one problem for the device.
+    snmp = lab.collector();
+    for _ in 0..3 {
+        let got = poll(&snmp).await?;
+        assert!(of(&got, ANSWERS_NAME).ends_with("Supply 2."), "{got:?}");
+    }
+    let open = problems::list_open(&mut conn, None).await?;
+    assert_eq!(
+        open.iter().map(|p| p.service.as_str()).collect::<Vec<_>>(),
+        [ANSWERS_NAME]
+    );
+
+    // A new one is put in.
+    supply(202, "Power supply 2", 3)?;
+    for _ in 0..3 {
+        poll(&snmp).await?;
+    }
+    assert_eq!(status("Supply 2").await?, ("OK".to_owned(), false));
+    assert_eq!(problems::list_open(&mut conn, None).await?, []);
+    let offers = device_offers::list(&mut conn, lab.host).await?;
+    let second = one(&offers, "Power supply 2");
+    assert!(second.gone_at.is_none() && !second.is_new, "{second:?}");
     drop(conn);
     Ok(lab.db.drop_db().await?)
 }

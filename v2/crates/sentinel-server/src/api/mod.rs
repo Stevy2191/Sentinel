@@ -27,6 +27,7 @@ pub mod links;
 pub mod live;
 pub mod microsoft;
 pub mod nagios;
+pub mod offers;
 pub mod on_call;
 pub mod overview;
 pub mod passkeys;
@@ -284,6 +285,9 @@ pub struct AppState {
         credentials::test,
         devices::detect,
         devices::of_host,
+        offers::list,
+        offers::decide,
+        offers::changed,
         ports::ports,
         ports::graph,
         ports::set_role,
@@ -570,6 +574,13 @@ pub struct AppState {
         devices::DeviceFacts,
         devices::DeviceChange,
         devices::ProfileName,
+        offers::DeviceOffers,
+        offers::DeviceOffer,
+        offers::Ignored,
+        offers::GoneCheck,
+        offers::OfferKey,
+        offers::OfferDecision,
+        offers::ChangedDevice,
         ports::Port,
         ports::RoleRequest,
         ports::PortRef,
@@ -814,6 +825,7 @@ pub fn routes() -> Router<AppState> {
         .nest("/ticketing", tickets::routes())
         .merge(credentials::routes())
         .merge(devices::routes())
+        .merge(offers::routes())
         .merge(webhooks::routes())
         .nest("/problems", problems::routes())
         .nest("/help", help::routes())
