@@ -2,6 +2,7 @@
 //! of a folder, and keeping its drawing up to date. The drawing itself is
 //! made in `sentinel_map`. Developer notes: `v2/docs/dev/network-map.md`.
 
+pub mod fast;
 pub mod hand;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};

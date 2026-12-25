@@ -249,7 +249,7 @@ after phase 3.
 | C3 | Staying put: stored places, spare slots, a removed device's place kept for 7 days, pins, notes and zones as obstacles, "Tidy up" to start over (with undo) | C2 | done (PR #274) |
 | C4 | Organization view, both layouts, with a box per site on its main switch | C2, B4 | todo |
 | C5 | API and live updates: places from the store, states and rates over the live stream, own sites only; a new layout is calculated only when the network changed, away from the main threads and with a time limit; checker and fallback in production | C3 | done (PR #282) |
-| C6 | Fast numbers (Should): while someone looks at a map, its links are read every 10 seconds instead of every minute, at most 64 ports per device; stops a minute after the last viewer leaves | C5 | todo |
+| C6 | Fast numbers (Should): while someone looks at a map, its links are read every 10 seconds instead of every minute, at most 64 ports per device; stops a minute after the last viewer leaves | C5 | in progress (PR #301) |
 
 ### D. Map pages
 
@@ -258,7 +258,7 @@ after phase 3.
 | D1 | Network map: campus and site view, zoom, Fit, find on map, colors by use, errors or latency, backup paths dashed, details of what you click, map settings. Detail drops away as you zoom out, before it gets too small to read | Network map | C5 | done (PR #285) |
 | D2 | Organization view with the "Links between sites" table | Whole organization | C4, D1 | todo |
 | D3 | Edit layout: move, pin, draw a link (its color can follow a service), note, zone, hide, rename, undo, and the list of changes by hand with who and when. Changes are saved together; two people editing get a warning, not a mix | Production and DR | C3, D1 | done (PR #295) |
-| D4 | The map on the site page, "Show on map" on hosts and problems, and the map in TV mode | Site detail | D1 | in progress (PR #298) |
+| D4 | The map on the site page, "Show on map" on hosts and problems, and the map in TV mode | Site detail | D1 | done (PR #298) |
 | D5 | Sites list with a geographic map, and the Maps page listing the automatic maps (choice 6) | Sites, Maps | none | todo |
 
 ### E. Discovery

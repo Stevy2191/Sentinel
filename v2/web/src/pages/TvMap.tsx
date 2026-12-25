@@ -19,7 +19,7 @@ export function TvMap() {
   const { view, folder: last } = useMapView()
   const choices = useMapChoices()
   const which = choices.data && openWhich(choices.data, Number(params.get('folder')) || null, last)
-  const query = useNetworkMap(which?.id, view)
+  const query = useNetworkMap(which?.id, view, true)
   const map = query.data
   return (
     <TvFrame title={which ? `Network map: ${which.name}` : 'Network map'} back={which ? `/map?folder=${which.id}` : '/map'}>

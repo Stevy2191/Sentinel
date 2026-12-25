@@ -12,6 +12,7 @@ use sentinel_server::credentials::{self, CredentialInput};
 use sentinel_server::devices::values::{Reading, Values, graphs};
 use sentinel_server::devices::{ANSWERS_NAME, SnmpCollector, ports};
 use sentinel_server::ingest::{Ingest, IngestConfig, Judge, Skipped, Verdict};
+use sentinel_server::maps::fast::{Fast, Wanted};
 use sentinel_server::scheduler::{
     CheckId, CheckSpec, Collected, Collector, DeviceCheck, DeviceSpec, ProbeKind, Probes, Scheduler,
     SchedulerConfig,
@@ -627,6 +628,75 @@ async fn ports_are_read_at_two_speeds() -> Result<()> {
         .find(|v| v.metric == "port.in_used" && v.instance == one.to_string());
     assert!(near(used.and_then(|v| v.value), 0.01));
     drop(conn);
+    Ok(lab.db.drop_db().await?)
+}
+
+#[tokio::test]
+async fn ports_on_a_map_are_read_often_while_somebody_looks() -> Result<()> {
+    let Some(lab) = Lab::new().await? else {
+        return Ok(());
+    };
+    let credential = lab.credential("site", "site-ro").await?;
+    lab.collector().collect(&lab.spec(&[credential]), LIMIT).await;
+    let mut conn = lab.db.store.pool().acquire().await?;
+    let all = interfaces::list(&mut conn, lab.host).await?;
+    sqlx::query("INSERT INTO host_settings (host_id, key, value) VALUES ($1, 'snmp.port', $2)")
+        .bind(lab.host)
+        .bind(json!(lab.sim.addr.port()))
+        .execute(&mut *conn)
+        .await?;
+    drop(conn);
+    let wanted = |port: &interfaces::Interface, name: &str| Wanted {
+        host: lab.host,
+        port: port.id,
+        number: u32::try_from(port.seen.if_index).unwrap_or(0),
+        name: name.to_owned(),
+        speed: port.seen.speed_bps,
+    };
+    let (one, two) = (&all[0], &all[1]);
+    // The second one got another name since the last poll.
+    let look = || vec![wanted(one, &one.seen.name), wanted(two, "old name")];
+    let fast = Fast::new(lab.db.store.clone(), lab.settings.clone(), Snmp::default());
+    fast.look(look());
+    let numbers = |port: i64| fast.numbers(lab.host, port);
+    let pass = |seconds: u64| {
+        lab.sim.device.pass(Duration::from_secs(seconds));
+        fast.pass(Duration::from_secs(seconds));
+    };
+    assert!(fast.read(lab.host).await?);
+    assert_eq!(numbers(one.id), None);
+    for _ in 0..4 {
+        pass(10);
+        assert!(fast.read(lab.host).await?);
+    }
+    let Some(got) = numbers(one.id) else {
+        anyhow::bail!("nothing was read");
+    };
+    let near = |v: Option<f64>, want: f64| v.is_some_and(|v| (v - want).abs() < want / 20.0);
+    assert!(
+        near(got.coming, 100_000.0) && near(got.going, 25_000.0),
+        "{got:?}"
+    );
+    assert_eq!(got.errors, Some(0.0));
+    assert_eq!(numbers(two.id), None);
+
+    // More traffic shows after half a minute at most.
+    let more = Cell::Counter64 {
+        start: 1e12,
+        rate: 50_000.0,
+    };
+    lab.sim.device.set("1.3.6.1.2.1.31.1.1.1.6.1", more)?;
+    for _ in 0..6 {
+        pass(10);
+        fast.look(look());
+        assert!(fast.read(lab.host).await?);
+    }
+    assert!(near(numbers(one.id).and_then(|n| n.coming), 400_000.0));
+
+    // Nobody asks any more: it stops by itself.
+    pass(61);
+    assert!(!fast.read(lab.host).await?);
+    assert_eq!(numbers(one.id), None);
     Ok(lab.db.drop_db().await?)
 }
 

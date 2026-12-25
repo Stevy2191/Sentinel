@@ -88,6 +88,10 @@ pub async fn internet_ports(conn: &mut PgConnection) -> Result<Vec<(i64, i64)>, 
 pub struct Port {
     /// Its id.
     pub id: i64,
+    /// Its host.
+    pub host_id: i64,
+    /// Its number on the device, while it is there.
+    pub if_index: Option<i64>,
     /// Short name.
     pub name: String,
     /// What people wrote on the device.
@@ -112,7 +116,7 @@ pub struct Port {
 pub async fn ports(conn: &mut PgConnection, ids: &[i64]) -> Result<Vec<Port>, StoreError> {
     Ok(sqlx::query_as!(
         Port,
-        r#"SELECT i.id, i.name, i.description, i.speed_bps, i.oper_status, i.bundle_id,
+        r#"SELECT i.id, i.host_id, i.if_index, i.name, i.description, i.speed_bps, i.oper_status, i.bundle_id,
                   max(v.value) FILTER (WHERE v.metric = 'port.in') AS coming,
                   max(v.value) FILTER (WHERE v.metric = 'port.out') AS going,
                   max(v.value) FILTER (WHERE v.metric = 'port.errors') AS errors,
