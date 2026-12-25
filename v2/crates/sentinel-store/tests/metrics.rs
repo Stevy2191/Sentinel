@@ -241,6 +241,8 @@ const NO_RETENTION: &[(&str, &str)] = &[
         "front_panels",
         "configuration (one per device model, at most 500)",
     ),
+    ("redundancy_groups", "configuration (at most 50 per site)"),
+    ("redundancy_members", "configuration (at most 20 per group)"),
     ("circuits", "configuration (at most 100 per site)"),
     ("device_profiles", "configuration (at most 200)"),
     ("saved_graphs", "configuration (at most 200 per person)"),

@@ -1,0 +1,59 @@
+# Links that back each other up
+
+A site with two internet lines keeps working when one breaks, so nobody
+notices. Sentinel does: put both in a **redundancy group** and it tells you
+that there is nothing left to fall back on.
+
+## What can be in a group
+
+2 to 20 of these, in any mix:
+
+- **Circuits**: the internet lines and other links of a site. A circuit needs
+  the port it is plugged in, as that is how Sentinel knows whether it is up.
+- **Ports**, such as the two uplinks of a switch.
+- **Hosts**, such as two firewalls or two core switches.
+
+Each is a **primary** or a **backup**. Two lines that are used at the same time
+are both primary.
+
+## How a group can be
+
+| State | What it means | Usual severity |
+|---|---|---|
+| OK | Everything is up | |
+| One is down | One is lost, but a primary still works | Warning |
+| On backup | No primary works, a backup does | Warning |
+| All down | Nothing works | High or Disaster |
+| Unknown | The devices do not answer, so Sentinel cannot tell | |
+
+You choose the severity of each. For the first two you can also choose that
+nobody is told. A port that was turned off on its device does not count as
+up, and it does not open a problem while a primary works.
+
+A state has to last for about 30 seconds before it becomes a problem.
+
+## When a whole site is cut off
+
+Choose **the site that cannot be reached when all are down**. Then, when every
+link is down, you get **one** problem, "Annex is unreachable", instead of one
+for each host there:
+
+- The hosts of that site become **Unreachable** and open no problems of their
+  own.
+- The problems of the links themselves are listed below the one problem.
+- When the links are back, Sentinel checks the hosts again. What is still
+  broken then is told.
+
+If the device that has the links is down itself, that device is the problem,
+and the group is listed below it.
+
+## Where you find it
+
+Each group has its own check, on the device of its first primary. It has the
+history, the problems and the alerts, and you can use it in rules and downtimes as
+any other. You change or delete it only through its group.
+
+You need the **Edit inventory** permission to change groups.
+
+See also [One outage, one alert](one-outage-one-alert.md) and
+[Folders and sites](folders-and-sites.md).

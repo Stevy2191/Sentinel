@@ -71,6 +71,7 @@ fn actions(kind: &str) -> Option<&'static [&'static str]> {
             "folder",
             "folder_setting",
             "circuit",
+            "redundancy_group",
             "host_group",
             "tags",
             "custom_field",

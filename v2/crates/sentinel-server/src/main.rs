@@ -168,6 +168,7 @@ async fn main() -> anyhow::Result<()> {
     };
     if let Some(s) = &checks {
         sentinel_server::downtime::spawn(store.clone(), s.clone());
+        sentinel_server::redundancy::spawn(store.clone());
         let outbound = sentinel_notify::Outbound::new(sentinel_probes::names::ExactNames)?;
         sentinel_server::alerts::spawn(
             store.clone(),

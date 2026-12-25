@@ -14,9 +14,12 @@ use sentinel_server::accounts::breach::BreachChecker;
 use sentinel_server::accounts::password::Hasher;
 use sentinel_server::accounts::{Accounts, NewAccount};
 use sentinel_server::api::security::default_trusted_proxies;
+use sentinel_server::ingest::{CheckResult, Judge, Verdict};
+use sentinel_server::redundancy;
 use sentinel_server::secrets::{KeyRing, SecretKey};
 use sentinel_server::settings::Settings;
 use sentinel_server::{AppState, app};
+use sentinel_state::{HostState, ServiceState};
 use sentinel_store::audit::{Actor, Origin};
 use sentinel_store::testing::TestDb;
 use serde_json::{Value, json};
@@ -178,6 +181,16 @@ async fn place(c: &mut Client, db: &TestDb) -> Result<Place> {
     .bind(fw)
     .fetch_all(db.store.pool())
     .await?;
+    // SNMP answers.
+    sqlx::query(
+        "WITH s AS (INSERT INTO services (host_id, name, kind, params)
+                    VALUES ($1, 'SNMP answers', 'snmp', '{\"part\": \"answers\"}') RETURNING host_id, name)
+         INSERT INTO check_status (host_id, service, state, state_type, output, status, last_check)
+         SELECT host_id, name, 'OK', 'hard', '', '{}', now() FROM s",
+    )
+    .bind(fw)
+    .execute(db.store.pool())
+    .await?;
     Ok(Place {
         hq: sites[0],
         annex: sites[1],
@@ -314,5 +327,268 @@ async fn circuits_say_how_their_port_is() -> Result<()> {
         .send("PUT", &format!("/api/v2/circuits/{made}"), Some(elsewhere))
         .await?;
     assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY);
+    Ok(db.drop_db().await?)
+}
+
+/// The open problems: host, check, severity, whether people were told, and
+/// what causes it.
+async fn open(db: &TestDb) -> Result<Vec<String>> {
+    Ok(sqlx::query_scalar(
+        "SELECT concat_ws(' | ', h.name, p.service, p.severity, CASE WHEN p.announced THEN 'told' ELSE 'quiet' END,
+                          rh.name || ' ' || r.service)
+         FROM problems p JOIN hosts h ON h.id = p.host_id
+         LEFT JOIN problems r ON r.id = p.root_id LEFT JOIN hosts rh ON rh.id = r.host_id
+         WHERE p.closed_at IS NULL ORDER BY h.name, p.service",
+    )
+    .fetch_all(db.store.pool())
+    .await?)
+}
+
+struct World<'a> {
+    db: &'a TestDb,
+    judge: Judge,
+    now: i64,
+}
+
+impl World<'_> {
+    /// 15 seconds later: the groups are looked at, and who is told.
+    async fn pass(&mut self, times: usize) -> Result<()> {
+        for _ in 0..times {
+            self.now += 15;
+            redundancy::tick(&self.db.store, &mut self.judge, self.now).await?;
+            sentinel_server::downtime::tick(&self.db.store, self.now - 15, self.now).await?;
+        }
+        Ok(())
+    }
+
+    /// The same result three times, a minute apart in the past.
+    async fn say(&mut self, host: i64, service: &str, verdict: Verdict) -> Result<()> {
+        for ago in [2, 1, 0] {
+            let r = CheckResult {
+                host_id: host,
+                service: service.to_owned(),
+                at: self.now - ago,
+                verdict,
+                output: "It said so".to_owned(),
+                values: Vec::new(),
+                passive: false,
+            };
+            let _ = self.judge.result(&self.db.store, &r).await?;
+        }
+        Ok(())
+    }
+
+    /// A port changes, and the device was asked just now.
+    async fn port(&self, name: &str, oper: &str) -> Result<()> {
+        sqlx::query("UPDATE interfaces SET oper_status = $2 WHERE name = $1")
+            .bind(name)
+            .bind(oper)
+            .execute(self.db.store.pool())
+            .await?;
+        sqlx::query("UPDATE check_status SET last_check = to_timestamp($1) WHERE service = 'SNMP answers'")
+            .bind(self.now)
+            .execute(self.db.store.pool())
+            .await?;
+        Ok(())
+    }
+}
+
+#[tokio::test]
+async fn one_line_down_is_a_warning_and_all_are_one_problem_for_the_site() -> Result<()> {
+    let Some(db) = TestDb::migrated().await? else {
+        return Ok(());
+    };
+    let mut c = Client::new(&db).await?;
+    let p = place(&mut c, &db).await?;
+    let mut hosts = Vec::new();
+    for (name, ip) in [("srv-annex-01", "10.20.8.5"), ("sw-annex-01", "10.20.8.1")] {
+        let host = json!({"name": name, "folder_id": p.annex, "address": ip, "check": {"mode": "icmp"}});
+        hosts.push(
+            c.ok("POST", "/api/v2/hosts", Some(host)).await?["id"]
+                .as_i64()
+                .unwrap_or(0),
+        );
+    }
+    sqlx::query(
+        "INSERT INTO services (host_id, name, kind, params)
+         SELECT host_id, 'Interface ' || name, 'snmp', jsonb_build_object('part', 'port', 'instance', id::TEXT)
+         FROM interfaces",
+    )
+    .execute(db.store.pool())
+    .await?;
+    let circuits = format!("/api/v2/folders/{}/circuits", p.hq);
+    let fiber = json!({"name": "Fiber", "used_for": "primary"});
+    let fiber = c.send("POST", &circuits, Some(fiber)).await?.body["id"]
+        .as_i64()
+        .unwrap_or(0);
+
+    let url = format!("/api/v2/folders/{}/redundancy", p.hq);
+    let group = json!({"name": "Link to Annex", "cuts_off": p.annex,
+        "one_down": "warning", "on_backup": "warning", "all_down": "disaster",
+        "members": [{"kind": "circuit", "id": fiber, "used_for": "primary"},
+                    {"kind": "port", "id": p.ports[1], "used_for": "backup"}]});
+    let r = c.send("POST", &url, Some(group.clone())).await?;
+    assert_eq!(
+        r.status,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "the fiber has no port yet"
+    );
+    let with_port = json!({"name": "Fiber", "used_for": "primary", "port_id": p.ports[0]});
+    c.ok("PUT", &format!("/api/v2/circuits/{fiber}"), Some(with_port))
+        .await?;
+    let alone = json!({"name": "X", "one_down": null, "on_backup": null, "all_down": "high",
+        "members": [{"kind": "host", "id": p.fw, "used_for": "primary"}]});
+    assert_eq!(
+        c.send("POST", &url, Some(alone)).await?.status,
+        StatusCode::UNPROCESSABLE_ENTITY
+    );
+    let r = c.send("POST", &url, Some(group.clone())).await?;
+    assert_eq!(r.status, StatusCode::CREATED, "{}", r.body);
+    assert_eq!(r.body["state"], "ok", "{:#}", r.body);
+    assert_eq!(r.body["members"][1]["name"], "fw-hq-01 wan2");
+    let id = r.body["id"].as_i64().unwrap_or(0);
+    let check = r.body["service_id"].as_i64().unwrap_or(0);
+    let r = c
+        .send("DELETE", &format!("/api/v2/services/{check}"), None)
+        .await?;
+    assert_eq!(r.status, StatusCode::CONFLICT, "it is the group's");
+
+    let mut w = World {
+        db: &db,
+        judge: Judge::default(),
+        now: sentinel_server::health::now(),
+    };
+    let up = Verdict::Host(HostState::Up);
+    let down = Verdict::Host(HostState::Down);
+    for h in [p.fw, hosts[0], hosts[1]] {
+        w.say(h, "", up).await?;
+    }
+    w.pass(1).await?;
+
+    // The fiber breaks: one warning, and the port is its symptom.
+    w.now += 60;
+    w.say(p.fw, "", up).await?;
+    w.port("wan1", "down").await?;
+    w.say(p.fw, "Interface wan1", Verdict::Service(ServiceState::Critical))
+        .await?;
+    w.pass(3).await?;
+    assert_eq!(
+        open(&db).await?,
+        [
+            "fw-hq-01 | Interface wan1 | high | quiet | fw-hq-01 Link to Annex",
+            "fw-hq-01 | Link to Annex | warning | told",
+        ]
+    );
+    let g = &c.ok("GET", &url, None).await?[0];
+    assert_eq!(
+        (&g["state"], &g["members"][1]["in_use"]),
+        (&json!("on_backup"), &json!(true)),
+        "{g:#}"
+    );
+
+    // Then the radio too, and a server there is noticed first. It waits
+    // until the firewall was asked.
+    w.now += 60;
+    w.say(hosts[0], "", down).await?;
+    w.pass(1).await?;
+    let mut conn = db.store.pool().acquire().await?;
+    let ask = sentinel_store::redundancy::awaited_devices(&mut conn).await?;
+    drop(conn);
+    assert_eq!(ask, [p.fw]);
+    w.port("wan2", "down").await?;
+    w.say(p.fw, "", up).await?;
+    w.pass(2).await?;
+    w.say(hosts[1], "", down).await?;
+    let is = open(&db).await?;
+    assert_eq!(
+        is,
+        [
+            "fw-hq-01 | Interface wan1 | high | quiet | fw-hq-01 Link to Annex",
+            "fw-hq-01 | Link to Annex | disaster | told",
+            "srv-annex-01 |  | high | quiet | fw-hq-01 Link to Annex",
+        ]
+    );
+    let output: String = sqlx::query_scalar("SELECT output FROM problems WHERE service = 'Link to Annex'")
+        .fetch_one(db.store.pool())
+        .await?;
+    assert_eq!(output, "Annex is unreachable: Fiber and fw-hq-01 wan2 are down.");
+    let (state, says): (String, String) =
+        sqlx::query_as("SELECT state, output FROM check_status WHERE host_id = $1 AND service = ''")
+            .bind(hosts[1])
+            .fetch_one(db.store.pool())
+            .await?;
+    assert_eq!(
+        (state.as_str(), says.as_str()),
+        ("UNREACHABLE", "Annex is unreachable. It said so")
+    );
+
+    // Everything is back.
+    w.now += 60;
+    w.port("wan1", "up").await?;
+    w.port("wan2", "up").await?;
+    w.pass(1).await?;
+    w.say(hosts[0], "", up).await?;
+    w.say(hosts[1], "", up).await?;
+    w.say(p.fw, "Interface wan1", Verdict::Service(ServiceState::Ok))
+        .await?;
+    assert_eq!(open(&db).await?, [""; 0]);
+
+    // The firewall itself is down: that is the cause, for the links and for
+    // the site behind them.
+    w.now += 60;
+    w.say(p.fw, "", down).await?;
+    w.say(hosts[0], "", down).await?;
+    w.pass(3).await?;
+    assert_eq!(
+        open(&db).await?,
+        [
+            "fw-hq-01 |  | high | told",
+            "fw-hq-01 | Link to Annex | disaster | quiet | fw-hq-01 ",
+            "srv-annex-01 |  | high | quiet | fw-hq-01 ",
+        ]
+    );
+    w.now += 60;
+    for h in [p.fw, hosts[0]] {
+        w.say(h, "", up).await?;
+    }
+    w.port("wan1", "up").await?;
+    w.pass(1).await?;
+    assert_eq!(open(&db).await?, [""; 0]);
+
+    // The device with the check is deleted: the group goes on without it.
+    let extra =
+        json!({"name": "sw-hq-01", "folder_id": p.hq, "address": "10.20.0.2", "check": {"mode": "icmp"}});
+    let extra = c.ok("POST", "/api/v2/hosts", Some(extra)).await?["id"]
+        .as_i64()
+        .unwrap_or(0);
+    let pair = json!({"name": "Pair", "one_down": "warning", "on_backup": null, "all_down": "high",
+        "members": [{"kind": "host", "id": extra, "used_for": "primary"},
+                    {"kind": "host", "id": hosts[1], "used_for": "primary"},
+                    {"kind": "host", "id": hosts[0], "used_for": "primary"}]});
+    c.ok("POST", &url, Some(pair)).await?;
+    c.ok("DELETE", &format!("/api/v2/hosts/{extra}"), None).await?;
+    w.pass(1).await?;
+    let on: i64 = sqlx::query_scalar("SELECT host_id FROM services WHERE name = 'Pair'")
+        .fetch_one(db.store.pool())
+        .await?;
+    assert_eq!(on, hosts[1]);
+
+    // Changed: another name, and nobody hears of one that is down.
+    let mut other = group;
+    other["name"] = json!("Annex");
+    other["on_backup"] = Value::Null;
+    let own = format!("/api/v2/redundancy/{id}");
+    let r = c.ok("PUT", &own, Some(other)).await?;
+    assert_eq!(r["service_id"], check, "the same check");
+    w.port("wan1", "down").await?;
+    w.pass(4).await?;
+    assert_eq!(open(&db).await?, [""; 0]);
+    assert_eq!(c.ok("GET", &url, None).await?[0]["state"], "on_backup");
+
+    c.ok("DELETE", &own, None).await?;
+    let left: i64 = sqlx::query_scalar("SELECT count(*) FROM services WHERE kind = 'group'")
+        .fetch_one(db.store.pool())
+        .await?;
+    assert_eq!(left, 1, "that of the other group");
     Ok(db.drop_db().await?)
 }
