@@ -32,6 +32,7 @@
   --s6: 10 172 35;
   --s7: 152 135 239;
   --s8: 235 98 99;
+  --scroll: 71 85 105;     /* slate-600: scrollbars */
 }
 
 [data-theme='light'] {
@@ -60,12 +61,30 @@
   --s6: 0 138 23;
   --s7: 106 76 226;
   --s8: 236 70 71;
+  --scroll: 148 163 184;     /* slate-400 */
 }
 
 @layer base {
   html, body, #root { height: 100%; }
   body { @apply font-sans antialiased; }
   :focus-visible { @apply outline-none ring-2 ring-brand ring-offset-2 ring-offset-bg; }
+
+  /* Every scrollbar: a slim bar in the theme's color with nothing behind it. */
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: rgb(var(--scroll)) transparent;
+  }
+  /* Safari before 26.2 can't color them the standard way. */
+  @supports not (scrollbar-color: auto) {
+    * { scrollbar-width: auto; }
+    ::-webkit-scrollbar { width: 10px; height: 10px; }
+    ::-webkit-scrollbar-track, ::-webkit-scrollbar-corner { background: transparent; }
+    ::-webkit-scrollbar-thumb {
+      border: 2px solid transparent;
+      border-radius: 5px;
+      background: rgb(var(--scroll)) content-box;
+    }
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
