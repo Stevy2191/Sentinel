@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM arp_stays s USING table_reads r\n         WHERE s.until IS NULL AND r.host_id = s.host_id AND r.kind = 'arp' AND r.vlan = 0\n           AND r.at < now() - INTERVAL '30 days' AND s.since < now() - INTERVAL '30 days'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "43e403e22ac09162c52e6a88973d6c2c77530e1d82b27fb2e09ac780e2aa10e6"
+}

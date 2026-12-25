@@ -298,6 +298,9 @@ const NO_RETENTION: &[(&str, &str)] = &[
     // Purged every hour by `Store::purge_sessions`.
     ("state_changes", "purged hourly (`retention.state_history_days`)"),
     ("sessions", "purged hourly"),
+    ("mac_stays", "purged hourly (30 days)"),
+    ("arp_stays", "purged hourly (30 days)"),
+    ("table_reads", "one row per VLAN of a device"),
     ("passkey_ceremonies", "purged hourly"),
     ("invitations", "purged hourly"),
     ("password_resets", "purged hourly"),

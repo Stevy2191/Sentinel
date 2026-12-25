@@ -3,7 +3,8 @@
 //! The rule is **nothing stays unless it is on a list**: subtrees that say who
 //! may sign in or which addresses and stations are on the network are dropped,
 //! and of the text only what names hardware and software stays
-//! ([`KEEP_TEXT`]). The same thing gets the same made-up name everywhere, so a
+//! ([`KEEP_TEXT`]). Which station is on which port is what later tests need, so
+//! the MAC and ARP tables stay with made-up addresses ([`TABLES`]). The same thing gets the same made-up name everywhere, so a
 //! neighbor still points at the same port. [`findings`] then reads the result
 //! with fresh eyes; a test runs it over every recording in the repo.
 
@@ -40,6 +41,38 @@ const DROP: &[&str] = &[
     "1.3.6.1.4.1.9.9.96",     // configuration copies with server and password
     "1.3.6.1.4.1.9.2.1",      // host name, domain, boot server
 ];
+
+/// Tables that stay although they are in [`DROP`], as their rows get made-up
+/// addresses: how long the index is before the address, and whether that is a
+/// MAC address (6 numbers) or an IPv4 address (4).
+const TABLES: &[(&str, &[u32], usize, Station)] = &[
+    ("1.3.6.1.2.1.17.4.3.1", &[1, 2, 3], 0, Station::Mac),
+    ("1.3.6.1.2.1.17.7.1.2.2.1", &[2, 3], 1, Station::Mac),
+    ("1.3.6.1.2.1.4.22.1", &[1, 2, 3, 4], 1, Station::Ip),
+    ("1.3.6.1.2.1.4.35.1", &[4, 6, 7], 3, Station::Ip),
+];
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Station {
+    Mac,
+    Ip,
+}
+
+/// The arcs of an address in the index of one of [`TABLES`], and where they
+/// begin. `None` for what is not there, IPv6 addresses among it.
+fn station(oid: &Oid) -> Option<(usize, Station, Vec<u8>)> {
+    TABLES.iter().find_map(|(entry, columns, before, what)| {
+        let entry = Oid::parse(entry).ok()?;
+        let index = oid.strip_prefix(&entry)?;
+        let (column, index) = index.arcs().split_first()?;
+        let long = if *what == Station::Mac { 6 } else { 4 };
+        if !columns.contains(column) || index.len() != before + long {
+            return None;
+        }
+        let address: Option<Vec<u8>> = index[*before..].iter().map(|a| u8::try_from(*a).ok()).collect();
+        Some((oid.arcs().len() - long, *what, address?))
+    })
+}
 
 /// Text columns that stay (cleaned): what hardware and software is called.
 const KEEP_TEXT: &[&str] = &[
@@ -233,19 +266,37 @@ pub fn scrub(tree: &Tree, keep: &[Oid]) -> Tree {
     // The longest first, so a name that is part of another does not break it.
     fakes.known.sort_by_key(|(k, _)| std::cmp::Reverse(k.len()));
     for (oid, cell) in tree {
-        if under(oid, &drop) {
+        let mut oid = oid.clone();
+        if let Some((at, what, address)) = station(&oid) {
+            let fake = match what {
+                Station::Mac => <[u8; 6]>::try_from(address).map(|a| fakes.mac(a).to_vec()),
+                Station::Ip => <[u8; 4]>::try_from(address).map(|a| fakes.ip(a).to_vec()),
+            };
+            let Ok(fake) = fake else { continue };
+            let mut arcs = oid.arcs()[..at].to_vec();
+            arcs.extend(fake.into_iter().map(u32::from));
+            oid = Oid::from_slice(&arcs);
+        } else if under(&oid, &drop) {
             continue;
         }
+        let in_table = station(&oid).is_some();
         let cell = match cell {
+            // Whatever it looks like: here it is a MAC address.
+            Cell::Fixed(Value::OctetString(b)) if in_table => {
+                let Ok(mac) = <[u8; 6]>::try_from(b.as_ref()) else {
+                    continue;
+                };
+                Cell::Fixed(Value::OctetString(Bytes::copy_from_slice(&fakes.mac(mac))))
+            }
             Cell::Fixed(Value::OctetString(b)) => {
-                Cell::Fixed(Value::OctetString(octets(oid, b, &named, &texts, &mut fakes)))
+                Cell::Fixed(Value::OctetString(octets(&oid, b, &named, &texts, &mut fakes)))
             }
             // Nobody has looked at what is inside.
             Cell::Fixed(Value::Opaque(_)) => continue,
             Cell::Fixed(Value::IpAddress(ip)) => Cell::Fixed(Value::IpAddress(fakes.ip(*ip))),
             other => other.clone(),
         };
-        out.insert(oid.clone(), cell);
+        out.insert(oid, cell);
     }
     out
 }
@@ -282,7 +333,12 @@ pub fn findings(tree: &Tree) -> Vec<String> {
     let (drop, mut out) = (parsed(DROP), Vec::new());
     for (oid, cell) in tree {
         // The hand-made devices of v1 have a few made-up stations.
-        if under(oid, &drop) && !made_up_station(oid) {
+        let fine = station(oid).is_some_and(|(_, _, a)| match (<[u8; 6]>::try_from(&a[..]), &a[..]) {
+            (Ok(mac), _) => fine_mac(mac),
+            (_, [a, b, c, d]) => fine_ip([*a, *b, *c, *d]),
+            _ => false,
+        });
+        if under(oid, &drop) && !fine && !made_up_station(oid) {
             out.push(format!("{oid}: not to be recorded"));
         }
         let Cell::Fixed(v) = cell else { continue };
@@ -374,6 +430,12 @@ mod tests {
 1.3.6.1.2.1.2.2.1.6.1|4x|a4b1c2d3e4f5
 1.3.6.1.2.1.2.2.1.10.1|65|77
 1.3.6.1.2.1.4.20.1.1.172.16.5.1|64|172.16.5.1
+1.3.6.1.2.1.4.22.1.2.7.172.16.5.9|4x|a4b1c2d3e4f6
+1.3.6.1.2.1.4.35.1.4.7.1.4.172.16.5.9|4x|a4b1c2d3e4f6
+1.3.6.1.2.1.4.35.1.4.7.2.16.32.1.13.184.0.0.0.0.0.0.0.0.0.0.0.9|4x|a4b1c2d3e4f6
+1.3.6.1.2.1.17.4.3.1.1.164.177.194.211.228.246|4x|a4b1c2d3e4f6
+1.3.6.1.2.1.17.4.3.1.2.164.177.194.211.228.246|2|5
+1.3.6.1.2.1.17.7.1.2.2.1.2.30.164.177.194.211.228.246|2|5
 1.3.6.1.2.1.31.1.1.1.18.1|4|Circuit 77/XYZ/001 to courthouse
 1.3.6.1.2.1.47.1.1.1.1.11.1|4|ABC1234567
 1.3.6.1.4.1.9999.1.0|4|admin contact Jane
@@ -412,6 +474,7 @@ mod tests {
             "core-secret",
             "vendor.com",
             "aabbcc",
+            "164.177",
         ] {
             assert!(!all.contains(secret), "{secret} in\n{all}");
         }
@@ -424,6 +487,20 @@ mod tests {
             clean.get(&Oid::parse("1.3.6.1.2.1.2.2.1.6.1").expect("oid")),
             clean.get(&Oid::parse("1.3.6.1.4.1.9999.4.0").expect("oid")),
         );
+        // A station has one made-up address, wherever it is seen.
+        let (mac, ip) = ("2.0.0.0.0.2", "10.20.0.1");
+        for row in [
+            format!("1.3.6.1.2.1.17.4.3.1.2.{mac}"),
+            format!("1.3.6.1.2.1.17.7.1.2.2.1.2.30.{mac}"),
+            format!("1.3.6.1.2.1.4.22.1.2.7.{ip}"),
+            format!("1.3.6.1.2.1.4.35.1.4.7.1.4.{ip}"),
+        ] {
+            assert!(
+                clean.contains_key(&Oid::parse(&row).expect("oid")),
+                "{row} in\n{all}"
+            );
+        }
+        assert_eq!(all.matches("|4x|020000000002").count(), 3, "{all}");
         // More text stays only when it is asked for.
         let more = scrub(
             &parse(REAL).expect("reads").tree,

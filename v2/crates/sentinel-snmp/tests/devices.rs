@@ -287,3 +287,37 @@ fn a_sign_in_is_never_written_out() {
         assert!(!format!("{login:?}").contains("-x"));
     }
 }
+
+#[tokio::test]
+async fn a_long_table_is_read_in_pieces() -> Result<()> {
+    let s = sim(SWITCH).await?;
+    let snmp = Snmp::default();
+    let name = if_entry().child(2);
+    for login in [Login::v2c("public"), Login::v1("public")] {
+        let whole = snmp.device(s.addr, &login, limits()).await?.walk(&name).await?;
+        assert!(whole.complete && whole.values.len() > 25);
+        let (mut got, mut after, mut pieces) = (Vec::new(), None, 0);
+        loop {
+            // No time at all: one answer each.
+            let mut d = snmp.device(s.addr, &login, limits()).await?;
+            let (part, next) = d.walk_on(&name, after.as_ref(), Instant::now()).await?;
+            got.extend(part.values);
+            pieces += 1;
+            after = next;
+            if after.is_none() {
+                assert!(part.complete);
+                break;
+            }
+        }
+        assert_eq!(got, whole.values, "{login:?}");
+        assert!(pieces > 1);
+    }
+    // In circles: what came so far, and that it is not all.
+    let at = name.child(5);
+    s.device.quirks(|q| q.loops_at = Some(at));
+    let mut d = snmp.device(s.addr, &Login::v1("public"), limits()).await?;
+    let far = Instant::now() + Duration::from_secs(5);
+    let (part, next) = d.walk_on(&name, None, far).await?;
+    assert!(!part.complete && next.is_none() && part.values.len() == 5);
+    Ok(())
+}

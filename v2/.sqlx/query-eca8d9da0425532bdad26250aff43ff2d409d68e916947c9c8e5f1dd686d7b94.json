@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM mac_stays WHERE until < now() - INTERVAL '30 days'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "eca8d9da0425532bdad26250aff43ff2d409d68e916947c9c8e5f1dd686d7b94"
+}

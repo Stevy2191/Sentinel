@@ -19,6 +19,7 @@ pub mod port_check;
 pub mod port_poll;
 pub mod ports;
 pub mod roles;
+pub mod tables;
 pub mod traffic;
 pub mod uptime;
 pub mod values;
@@ -77,6 +78,11 @@ const TRY_ALL_EVERY: u32 = 10;
 /// What a device is is read again this often, and when it says that it is
 /// another.
 const LOOK_EVERY: Duration = Duration::from_secs(4 * 3600);
+
+/// So many devices are asked for their MAC and ARP tables at once.
+const TABLES_AT_ONCE: usize = 8;
+/// One without such tables is asked again after so many full reads.
+const NO_TABLES: u32 = 12;
 
 /// Something is gone when so many polls in a row did not find it, though
 /// everything was read. What a device offers is another after as many.
@@ -233,6 +239,10 @@ struct Shared {
     /// What is remembered of the checks of a host.
     checks: Mutex<HashMap<i64, Remembered>>,
     offered: Mutex<HashMap<i64, Offers>>,
+    /// Held while the tables of a device are read, with how many full reads
+    /// to leave out, as it has none.
+    tables: Mutex<HashMap<i64, Arc<tokio::sync::Mutex<u32>>>>,
+    tables_turn: Arc<tokio::sync::Semaphore>,
 }
 
 /// What is remembered of the checks of a device, by their names.
@@ -271,6 +281,8 @@ impl SnmpCollector {
             health: Mutex::default(),
             checks: Mutex::default(),
             offered: Mutex::default(),
+            tables: Mutex::default(),
+            tables_turn: Arc::new(tokio::sync::Semaphore::new(TABLES_AT_ONCE)),
         }))
     }
 }
@@ -282,6 +294,15 @@ impl SnmpCollector {
     pub async fn pass(&self, host: i64, time: Duration) {
         let ports = lock(&self.0.ports).entry(host).or_default().clone();
         ports.lock().await.pass(time);
+    }
+
+    /// Waits until the tables of a device were read, for tests.
+    #[doc(hidden)]
+    pub async fn tables_read(&self, host: i64) {
+        let slot = lock(&self.0.tables).get(&host).cloned();
+        if let Some(slot) = slot {
+            drop(slot.lock().await);
+        }
     }
 }
 
@@ -311,7 +332,7 @@ fn order(usable: &[i64], known: &Known) -> Vec<i64> {
 type Why = String;
 
 impl Shared {
-    async fn poll(&self, spec: &CheckSpec, timeout: Duration) -> Collected {
+    async fn poll(self: &Arc<Self>, spec: &CheckSpec, timeout: Duration) -> Collected {
         let at = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map(|d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX))
@@ -361,6 +382,7 @@ impl Shared {
                         readings.extend(polled.readings);
                         if polled.all {
                             self.watch(spec.host_id, &device.watch).await;
+                            self.read_tables(spec.host_id, &reading, at);
                         }
                         Ok(polled.now)
                     }
@@ -563,6 +585,33 @@ impl Shared {
         let gateway = role.is_some_and(|r| r == "firewall" || r == "router");
         let asked = Asked { watched, gateway };
         known.poll(&self.store, host, at, device, hello, &asked).await
+    }
+
+    /// Reads the MAC and ARP tables, after this poll and next to those that
+    /// follow: they can take minutes.
+    fn read_tables(self: &Arc<Self>, host: i64, device: &Device, at: i64) {
+        let slot = lock(&self.tables).entry(host).or_default().clone();
+        // Still at it since the last time.
+        let Ok(mut leave_out) = slot.try_lock_owned() else {
+            return;
+        };
+        if *leave_out > 0 {
+            *leave_out -= 1;
+            return;
+        }
+        let (to, login) = device.again();
+        let shared = Arc::clone(self);
+        tokio::spawn(async move {
+            let Ok(_turn) = shared.tables_turn.acquire().await else {
+                return;
+            };
+            let snmp = shared.snmp.clone();
+            match tables::read(&shared.store, host, &tables::Ask { snmp, to, login }, at).await {
+                Ok(true) => {}
+                Ok(false) => *leave_out = NO_TABLES,
+                Err(e) => tracing::debug!(error = %e, host_id = host, "the MAC or ARP table was not read"),
+            }
+        });
     }
 
     /// Gives a check to ports that are for something that matters. None is

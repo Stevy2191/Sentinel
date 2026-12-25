@@ -47,8 +47,13 @@ cargo run -p sentinel-simdevice -- record 10.20.0.5 devices/new.snmprec
 
 What happens to it (`scrub.rs`):
 
-- Left out: SNMP users and communities, addresses and routes, ARP and MAC
-  tables, connections, running programs, configuration copies.
+- Left out: SNMP users and communities, addresses and routes, connections,
+  running programs, configuration copies.
+- MAC and ARP tables stay, with a made-up address for each station (the same one
+  in both tables and as a neighbor), since where a station is seen is what
+  phase 4 works from. IPv6 rows are left out.
+- A recording has only the device's own context. The MAC tables that a Cisco
+  switch keeps for each VLAN are set in tests with `Device::context`.
 - Replaced, the same original always by the same made-up value: names,
   locations, descriptions, serial numbers, MAC addresses (`02:00:00:...`), IP
   addresses (`10.20.x.x`).

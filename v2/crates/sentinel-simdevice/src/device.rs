@@ -54,6 +54,9 @@ pub struct Quirks {
     pub lose_every: Option<u64>,
     /// A walk that reaches this goes back to it forever.
     pub loops_at: Option<Oid>,
+    /// Says nothing when asked with a community about one of these
+    /// contexts (`vlan-20`).
+    pub deaf_to: Vec<String>,
 }
 
 #[derive(Debug)]

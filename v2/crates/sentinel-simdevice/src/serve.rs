@@ -238,7 +238,7 @@ pub fn answer(device: &Device, access: &Access, data: Bytes) -> Option<Bytes> {
     }
     let quirks = device.quirks_now();
     let v1 = version == Version::V1;
-    if quirks.only_v1 && !v1 {
+    if quirks.only_v1 && !v1 || quirks.deaf_to.contains(&context) {
         return None;
     }
     let kind = pdu.pdu_type();
