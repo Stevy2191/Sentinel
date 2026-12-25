@@ -793,7 +793,7 @@ mod tests {
                 usual: true,
                 ..sample("mode", &check(), "")
             };
-            s.judge(0, None, Some("Cooling"), &mut Memory::default()).1
+            s.judge(0, None, Some("Cooling"), &mut Memory::default(), None).1
         };
         assert_eq!(text("cooler_mode"), "Heating, usually Cooling.");
         assert_eq!(
