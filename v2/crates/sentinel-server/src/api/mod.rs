@@ -18,6 +18,7 @@ pub mod devices;
 pub mod downtimes;
 pub mod error;
 pub mod folders;
+pub mod graphs;
 pub mod help;
 pub mod history;
 pub mod host_groups;
@@ -303,6 +304,12 @@ pub struct AppState {
         user_groups::create,
         user_groups::update,
         user_groups::remove,
+        graphs::values,
+        graphs::data,
+        graphs::list,
+        graphs::create,
+        graphs::update,
+        graphs::remove,
         custom_fields::list,
         custom_fields::create,
         custom_fields::update,
@@ -599,6 +606,13 @@ pub struct AppState {
         crate::user_groups::UserGroupInput,
         crate::user_groups::UserGroupView,
         crate::user_groups::GroupMember,
+        graphs::GraphValue,
+        graphs::GraphLine,
+        graphs::GraphSpan,
+        graphs::GraphLines,
+        graphs::GraphContent,
+        graphs::GraphRequest,
+        graphs::SavedGraph,
         crate::custom_fields::FieldView,
         crate::custom_fields::FieldInput,
         crate::custom_fields::ChoiceInput,
@@ -744,6 +758,7 @@ pub struct AppState {
         (name = "webhooks", description = "Problems and changes sent to other systems"),
         (name = "time-periods", description = "Named hours, such as business hours"),
         (name = "user-groups", description = "People alerts go to together"),
+        (name = "graphs", description = "Values of any hosts over time, and graphs people saved"),
         (name = "custom-fields", description = "What people write down about hosts, and reminders before a date"),
         (name = "on-call", description = "Who of a user group is on duty"),
         (name = "nagios", description = "Bring over a Nagios setup"),
@@ -797,6 +812,7 @@ pub fn routes() -> Router<AppState> {
         .nest("/acknowledge", links::acknowledge_routes())
         .nest("/time-periods", time_periods::routes())
         .nest("/user-groups", user_groups::routes())
+        .nest("/graphs", graphs::routes())
         .nest("/custom-fields", custom_fields::routes())
         .nest("/on-call", on_call::routes())
         .nest("/downtimes", downtimes::routes())

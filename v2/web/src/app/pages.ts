@@ -35,6 +35,7 @@ export const PAGES: PageDef[] = [
   { path: '/downtimes', title: 'Downtimes', group: 'Monitor', help: 'downtime', load: async () => (await import('../pages/Downtimes')).Downtimes },
   { path: '/downtimes/calendar', title: 'Calendar', parent: '/downtimes', help: 'downtime', load: async () => (await import('../pages/DowntimeCalendar')).DowntimeCalendar },
   { path: '/dashboards', title: 'Dashboards', group: 'Visualize', help: 'surveillance', load: async () => (await import('../pages/Dashboards')).Dashboards },
+  { path: '/graphs', title: 'Graphs', group: 'Visualize', help: 'graphs', load: async () => (await import('../pages/Graphs')).Graphs },
   { path: '/config/hosts/new', title: 'Add host', group: 'Configure', help: 'add-a-device', permission: 'inventory.edit', load: async () => (await import('../pages/AddHost')).AddHost },
   { path: '/config/nagios', title: 'Nagios import', parent: '/config/hosts/new', help: 'moving-from-nagios', permission: 'settings.manage', load: async () => (await import('../pages/NagiosImport')).NagiosImport },
   { path: '/config/nagios/compare', title: 'Nagios side by side', parent: '/config/nagios', help: 'moving-from-nagios', permission: 'settings.manage', load: async () => (await import('../pages/NagiosCompare')).NagiosCompare },

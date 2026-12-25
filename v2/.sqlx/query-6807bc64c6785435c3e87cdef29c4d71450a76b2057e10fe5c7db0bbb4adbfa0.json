@@ -1,0 +1,33 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO saved_graphs (owner_id, owner, name, shared, content)\n         SELECT $1, $2, $3, $4, $5\n         WHERE (SELECT count(*) FROM saved_graphs WHERE owner_id = $1) < $6\n         RETURNING id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "saved_graphs",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text",
+        "Text",
+        "Bool",
+        "Jsonb",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "6807bc64c6785435c3e87cdef29c4d71450a76b2057e10fe5c7db0bbb4adbfa0"
+}
