@@ -23,7 +23,7 @@ use super::policy::{self, Look, SNMP};
 use super::same;
 use crate::api::devices::{kind_word, offers};
 use crate::connections::station_names;
-use crate::devices::{look, neighbors, profiles, roles};
+use crate::devices::{look, neighbors, profiles, roles, tables};
 
 /// For an answer to a ping, or of a port.
 const WAIT: Duration = Duration::from_secs(1);
@@ -73,6 +73,20 @@ impl Pace {
         };
         tokio::time::sleep_until(at).await;
     }
+}
+
+/// Addresses that a device knows, and from what: `lldp`, `cdp` or `arp`.
+pub type Nearby = Vec<(Ipv4Addr, &'static str)>;
+
+/// What to do at each address.
+#[derive(Debug, Clone, Default)]
+pub struct Task {
+    /// Keys of what to look for.
+    pub look_for: Vec<String>,
+    /// Those that get a check.
+    pub watch: Vec<String>,
+    /// Ask devices whom they know.
+    pub nearby: bool,
 }
 
 /// What to try on the devices of a folder.
@@ -307,14 +321,9 @@ impl Eyes {
         seen.is_ok_and(|r| r.chain_error.is_none())
     }
 
-    /// Finds out what is at an address that answers.
-    pub async fn look(
-        &self,
-        a: Ipv4Addr,
-        via: &str,
-        (look_for, watch): (&[String], &[String]),
-        keys: &Keys,
-    ) -> Found {
+    /// Finds out what is at an address that answers, and whom it knows.
+    pub async fn look(&self, a: Ipv4Addr, via: &str, task: &Task, keys: &Keys) -> (Found, Nearby) {
+        let (look_for, watch) = (&task.look_for, &task.watch);
         let (dns, netbios) = self.names(a).await;
         let mut out = Found {
             is: Identity {
@@ -328,6 +337,7 @@ impl Eyes {
         };
         let watched = |key: &str| watch.iter().any(|w| w == key);
         let mut checks = Vec::new();
+        let mut nearby = Nearby::new();
         if via == "ping" {
             checks.push(json!({ "name": "Ping", "kind": "icmp", "params": {} }));
         }
@@ -335,13 +345,14 @@ impl Eyes {
             && let Some(to) = self.to(a, keys.port)
         {
             for (id, login) in &keys.logins {
-                let Ok((offered, mut said)) = self.ask(to, login).await else {
+                let Ok((offered, mut said, knows)) = self.ask(to, login, task.nearby).await else {
                     continue;
                 };
                 said.is.address.clone_from(&out.is.address);
                 said.is.addresses.remove(&out.is.address);
                 (out.is, out.facts, out.kind, out.profile) = (said.is, said.facts, said.kind, said.profile);
                 out.credential_id = Some(*id);
+                nearby = knows;
                 out.via.push(SNMP.to_owned());
                 out.services.push(SNMP.to_owned());
                 if watched(SNMP) {
@@ -369,11 +380,17 @@ impl Eyes {
         }
         out.dns = dns;
         out.checks = Value::Array(checks);
-        out
+        (out, nearby)
     }
 
-    /// Asks over SNMP: the checks that are recommended, and who it is.
-    async fn ask(&self, to: SocketAddr, login: &Login) -> Result<(Vec<Value>, Found), SnmpError> {
+    /// Asks over SNMP: the checks that are recommended, who it is, and whom
+    /// it knows.
+    async fn ask(
+        &self,
+        to: SocketAddr,
+        login: &Login,
+        nearby: bool,
+    ) -> Result<(Vec<Value>, Found, Nearby), SnmpError> {
         let limits = Limits {
             timeout: Duration::from_millis(1500),
             deadline: Duration::from_secs(20),
@@ -385,6 +402,11 @@ impl Eyes {
         let chassis = neighbors::chassis(&mut device).await.unwrap_or_default();
         let own = roles::own_addresses(&mut device).await.unwrap_or_default();
         let checks = recommended(&mut device, &seen).await;
+        let knows = if nearby {
+            whom_it_knows(&mut device).await
+        } else {
+            Nearby::new()
+        };
         let mut facts = seen.facts;
         for (name, v) in [
             ("name", seen.name),
@@ -407,7 +429,7 @@ impl Eyes {
             profile: Some(seen.profile),
             ..Found::default()
         };
-        Ok((checks, found))
+        Ok((checks, found, knows))
     }
 }
 
@@ -419,6 +441,22 @@ struct Service {
     kind: &'static str,
     params: Value,
     leads_to_https: bool,
+}
+
+/// The neighbors of a device, and then those in its ARP table.
+async fn whom_it_knows(device: &mut Device) -> Nearby {
+    let mut out = Nearby::new();
+    if let Ok(said) = neighbors::read(device, &BTreeMap::new()).await {
+        for h in said.heard {
+            let via = if h.protocol == "cdp" { "cdp" } else { "lldp" };
+            let address = h.address.and_then(|a| a.parse().ok());
+            out.extend(address.map(|a| (a, via)));
+        }
+    }
+    if let Ok(all) = tables::known_addresses(device).await {
+        out.extend(all.into_iter().map(|a| (a, "arp")));
+    }
+    out
 }
 
 async fn recommended(device: &mut Device, seen: &look::Found) -> Vec<Value> {

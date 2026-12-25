@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT host(address) AS \"address!\", protocol AS \"via!\" FROM neighbors\n           WHERE gone_at IS NULL AND family(address) = 4\n           UNION SELECT host(address), 'arp' FROM arp_stays WHERE until IS NULL AND family(address) = 4",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "address!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "via!",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      null,
+      null
+    ]
+  },
+  "hash": "0264c569418224a6f42b0c0955a605cde32db86cd34e868a30546f40e50ec61c"
+}

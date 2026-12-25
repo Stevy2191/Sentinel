@@ -24,6 +24,7 @@ use utoipa::ToSchema;
 use super::auth::{Caller, field_error};
 use super::{ApiError, ApiJson, AppState};
 use crate::access::Permission;
+use crate::access::Scope;
 use crate::credentials::{self, Allowed, At, Named};
 use crate::devices::health::{Health, Sample};
 use crate::devices::look::{self, Found};
@@ -241,6 +242,46 @@ pub(crate) async fn offers(device: &mut Device, profile: &str, up: Option<i64>) 
     out
 }
 
+/// The credentials to try on a device of a folder, in this order: those that
+/// were asked for, or what its setting `own` says, or all that may be used.
+pub(super) async fn to_try(
+    conn: &mut sqlx::PgConnection,
+    scope: &Scope,
+    (folder, own): (i64, Option<&serde_json::Value>),
+    wanted: &[i64],
+) -> Result<Vec<Named>, ApiError> {
+    let here: Vec<_> = credentials::choices(conn, scope, At::Folder(folder))
+        .await
+        .map_err(ApiError::internal)?
+        .into_iter()
+        .filter(|c| c.allowed == Allowed::Yes)
+        .collect();
+    let find = |id: &i64| here.iter().find(|c| c.id == *id);
+    if wanted.iter().any(|id| find(id).is_none()) {
+        return Err(field_error(
+            "credential_ids",
+            "A credential is not meant for this folder. Add a place it is in.",
+        ));
+    }
+    let mut ids = wanted.to_vec();
+    if ids.is_empty() {
+        ids = own.map(credentials::ids_in).unwrap_or_default();
+        ids.retain(|id| find(id).is_some());
+    }
+    if ids.is_empty() {
+        ids = here.iter().map(|c| c.id).collect();
+    }
+    ids.truncate(MOST_TRIES);
+    Ok(ids
+        .iter()
+        .filter_map(find)
+        .map(|c| Named {
+            id: c.id,
+            name: c.name.clone(),
+        })
+        .collect())
+}
+
 /// Looks at a device that is not a host yet. It only reads.
 #[utoipa::path(post, path = "/api/v2/devices/detect", tag = "devices", request_body = DetectInput,
     responses((status = 200, description = "What it is; `ok` says whether it answered", body = DetectReply),
@@ -274,29 +315,9 @@ pub async fn detect(
         .filter(|p| *p > 0)
         .unwrap_or(161);
     let mut conn = state.store.pool().acquire().await.map_err(ApiError::internal)?;
-    let here: Vec<_> = credentials::choices(&mut conn, scope, At::Folder(body.folder_id))
-        .await
-        .map_err(ApiError::internal)?
-        .into_iter()
-        .filter(|c| c.allowed == Allowed::Yes)
-        .collect();
-    let mut ids = body.credential_ids.clone();
-    if ids.iter().any(|id| !here.iter().any(|c| c.id == *id)) {
-        return Err(field_error(
-            "credential_ids",
-            "A credential is not meant for this folder. Add a place it is in.",
-        ));
-    }
-    if ids.is_empty() {
-        ids = setting(credentials::SETTING)
-            .map(credentials::ids_in)
-            .unwrap_or_default();
-        ids.retain(|id| here.iter().any(|c| c.id == *id));
-    }
-    if ids.is_empty() {
-        ids = here.iter().map(|c| c.id).collect();
-    }
-    ids.truncate(MOST_TRIES);
+    let own = setting(credentials::SETTING);
+    let here = to_try(&mut conn, scope, (body.folder_id, own), &body.credential_ids).await?;
+    let ids: Vec<i64> = here.iter().map(|c| c.id).collect();
     if ids.is_empty() {
         return Err(ApiError::Conflict(
             "There is no credential that may be used in this folder.".to_owned(),
@@ -409,7 +430,7 @@ pub async fn detect(
 }
 
 /// `core-sw-01.example.org` is called `core-sw-01`.
-fn first_label(name: &str) -> Option<String> {
+pub(super) fn first_label(name: &str) -> Option<String> {
     let label = name.split('.').next()?.trim();
     let fits = !label.is_empty() && label.len() <= 63 && !label.chars().all(|c| c.is_ascii_digit());
     fits.then(|| label.to_owned())

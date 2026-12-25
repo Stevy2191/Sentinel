@@ -385,6 +385,9 @@ pub struct ScanView {
     pub id: i64,
     /// Name.
     pub name: String,
+    /// `every`: each address of the ranges; `neighbors`: those that devices
+    /// know over LLDP, CDP and ARP, from one to the next, within the ranges.
+    pub method: String,
     /// Which addresses, as typed.
     pub ranges: Vec<String>,
     /// Which not, as typed.
@@ -413,6 +416,10 @@ pub struct ScanView {
     pub last_run: Option<RunView>,
 }
 
+fn usual_method() -> String {
+    "every".to_owned()
+}
+
 const fn usual_rate() -> i32 {
     200
 }
@@ -423,6 +430,9 @@ const fn usual_rate() -> i32 {
 pub struct ScanRequest {
     /// 1 to 100 characters, one of a kind.
     pub name: String,
+    /// `every` or `neighbors`, see the scan.
+    #[serde(default = "usual_method")]
+    pub method: String,
     /// `10.20.0.0/24`, `10.20.0.5` or `10.20.0.5-10.20.0.90`; 65,536
     /// addresses at most.
     pub ranges: Vec<String>,
@@ -505,6 +515,7 @@ impl Names {
             policy: name(&self.policies, f.policy_id),
             folder: f.folder_id.map(|id| name(&self.folders, id)),
             name: f.name,
+            method: f.method,
             ranges: f.ranges,
             exclusions: f.exclusions,
             rate: f.rate,
@@ -521,7 +532,7 @@ impl Names {
 fn scan_logged(s: &Scan, names: &Names) -> Value {
     let f = &s.fields;
     json!({
-        "name": f.name, "ranges": f.ranges, "exclusions": f.exclusions, "rate": f.rate,
+        "name": f.name, "method": f.method, "ranges": f.ranges, "exclusions": f.exclusions, "rate": f.rate,
         "policy": names.policies.get(&f.policy_id), "folder": f.folder_id.map(|id| names.folders.get(&id)),
         "credentials": f.credential_ids, "repeat": f.repeat, "at_time": f.at_time, "weekday": f.weekday,
         "every_hours": f.every_hours,
@@ -547,6 +558,9 @@ fn scan_fields(body: ScanRequest, names: &Names) -> Result<ScanFields, ApiError>
         no("name", why);
         String::new()
     });
+    if !matches!(body.method.as_str(), "every" | "neighbors") {
+        no("method", "It is every or neighbors.".to_owned());
+    }
     let (ranges, exclusions) = (lines(&body.ranges), lines(&body.exclusions));
     if ranges.is_empty() {
         no("ranges", "Enter at least one range.".to_owned());
@@ -624,6 +638,7 @@ fn scan_fields(body: ScanRequest, names: &Names) -> Result<ScanFields, ApiError>
     }
     Ok(ScanFields {
         name,
+        method: body.method,
         ranges,
         exclusions,
         credential_ids,

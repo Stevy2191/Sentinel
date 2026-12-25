@@ -8,7 +8,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::time::{Duration, Instant};
 
-use sentinel_snmp::{Limits, Login, Oid, Snmp, SnmpError, Value, Walk};
+use sentinel_snmp::{Device, Limits, Login, Oid, Snmp, SnmpError, Value, Walk};
 use sentinel_store::stations::{self, HasAddress, OnPort, Whole};
 use sentinel_store::{Store, StoreError, interfaces};
 
@@ -277,6 +277,29 @@ async fn cisco_vlans(ask: &Ask, until: Instant) -> Result<(Vec<u16>, bool), Snmp
         .filter(|v| !(1002..=1005).contains(v))
         .collect();
     Ok((vlans.into_iter().collect(), whole))
+}
+
+/// The IPv4 addresses in the ARP table of a device that is no host yet.
+pub(crate) async fn known_addresses(device: &mut Device) -> Result<BTreeSet<Ipv4Addr>, SnmpError> {
+    let mut out = BTreeSet::new();
+    for table in [ARP, OLD_ARP] {
+        let below = Oid::from_slice(&table);
+        for (oid, _) in device.walk(&below).await?.values {
+            let index = oid.strip_prefix(&below);
+            // The number of the port, and in the newer one the kind and
+            // length of the address before it.
+            if let Some([_, a, b, c, d] | [_, 1, 4, a, b, c, d]) = index.as_ref().map(Oid::arcs) {
+                let bytes = [a, b, c, d].map(|n| u8::try_from(*n));
+                if let [Ok(a), Ok(b), Ok(c), Ok(d)] = bytes {
+                    out.insert(Ipv4Addr::new(a, b, c, d));
+                }
+            }
+        }
+        if !out.is_empty() {
+            break;
+        }
+    }
+    Ok(out)
 }
 
 /// Reads the ARP table: number of the port, address and station.
