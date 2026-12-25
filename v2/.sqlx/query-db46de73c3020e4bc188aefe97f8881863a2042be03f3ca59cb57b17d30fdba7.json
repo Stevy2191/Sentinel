@@ -1,0 +1,69 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT place, extract(epoch FROM ok_at)::BIGINT AS ok_at, files, bytes, error FROM backup_copies",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "place",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "backup_copies",
+            "name": "place"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "ok_at",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "files",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "backup_copies",
+            "name": "files"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "bytes",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "backup_copies",
+            "name": "bytes"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "error",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "backup_copies",
+            "name": "error"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false,
+      null,
+      false,
+      false,
+      true
+    ]
+  },
+  "hash": "db46de73c3020e4bc188aefe97f8881863a2042be03f3ca59cb57b17d30fdba7"
+}

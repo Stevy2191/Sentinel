@@ -5,13 +5,23 @@ second database beside the one in use, checks it, and only then lets them
 change places. If anything goes wrong on the way, nothing has changed. The
 database from before is kept for a week.
 
-The commands start in the folder of `compose.yaml`:
+## Restore on this server
+
+1. Open **Admin > Backups** and choose **Restore…** beside a backup. For one
+   that is on your computer, choose **Upload backup to restore** first.
+2. Choose **Restore**. The page waits until Sentinel has started again.
+3. Sign in again. Everybody has to.
+
+A backup made with another backup key says **Other backup key**: use the
+command, which asks for that key.
+
+## With the command
+
+The commands on this page start in the folder of `compose.yaml`:
 
 ```
 cd ~/sentinel
 ```
-
-## Restore on this server
 
 1. List the backups, newest first:
 

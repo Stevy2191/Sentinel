@@ -191,7 +191,9 @@ async fn main() -> anyhow::Result<()> {
         sentinel_server::health::spawn_sampler(store.clone(), s.clone(), push.ingest.clone());
     }
     sentinel_server::versions::spawn(store.clone());
+    let desk = backups::desk::Desk::new(backups.clone(), Arc::new(config.clone()));
     if config.checks {
+        backups::copies::spawn(backups.clone());
         backups::spawn(backups);
     }
     let watched = store.clone();
@@ -217,7 +219,9 @@ async fn main() -> anyhow::Result<()> {
 
     axum::serve(
         listener,
-        app(state).into_make_service_with_connect_info::<std::net::SocketAddr>(),
+        app(state)
+            .layer(axum::Extension(desk))
+            .into_make_service_with_connect_info::<std::net::SocketAddr>(),
     )
     .with_graceful_shutdown(async move {
         tokio::select! {

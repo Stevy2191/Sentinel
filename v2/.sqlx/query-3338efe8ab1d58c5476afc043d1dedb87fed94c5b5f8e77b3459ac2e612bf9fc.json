@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO backup_copies AS c (place, failing_since, error) VALUES ($1, now(), left($2, 2000))\n         ON CONFLICT (one) DO UPDATE\n         SET place = excluded.place, error = excluded.error,\n             failing_since = CASE WHEN c.place = excluded.place\n                                  THEN COALESCE(c.failing_since, now()) ELSE now() END,\n             ok_at = CASE WHEN c.place = excluded.place THEN c.ok_at END,\n             files = CASE WHEN c.place = excluded.place THEN c.files ELSE 0 END,\n             bytes = CASE WHEN c.place = excluded.place THEN c.bytes ELSE 0 END",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "3338efe8ab1d58c5476afc043d1dedb87fed94c5b5f8e77b3459ac2e612bf9fc"
+}

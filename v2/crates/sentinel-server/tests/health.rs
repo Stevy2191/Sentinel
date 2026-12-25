@@ -228,7 +228,7 @@ async fn sentinel_monitors_itself() -> Result<()> {
     let row = &row["items"][0];
     assert_eq!(row["state"], "up", "{row}");
     assert_eq!(row["is_sentinel"], true, "{row}");
-    assert_eq!(row["services"]["total"], 4, "{row}");
+    assert_eq!(row["services"]["total"], 5, "{row}");
     // No scheduler in this test: "off", which is not a clean bill of health.
     assert!(
         row["output"]
@@ -342,7 +342,13 @@ async fn sentinel_monitors_itself() -> Result<()> {
         .unwrap_or_default();
     assert_eq!(
         parts,
-        ["Scheduler", "Result intake", "Trigger evaluator", "Database"],
+        [
+            "Scheduler",
+            "Result intake",
+            "Trigger evaluator",
+            "Database",
+            "Backup"
+        ],
         "{h}"
     );
     assert_eq!(h["components"][0]["state"], "off", "{h}");
