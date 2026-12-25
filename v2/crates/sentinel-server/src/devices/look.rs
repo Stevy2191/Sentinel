@@ -16,14 +16,6 @@ use sentinel_store::{Store, StoreError, labels, tags as saved_tags};
 use super::parts;
 use crate::tags::{self, TagError};
 
-/// The profiles that ship. A test makes sure that they can be read.
-pub static PROFILES: LazyLock<Library> = LazyLock::new(|| {
-    Library::new([]).unwrap_or_else(|e| {
-        tracing::error!(error = %e, "the device profiles cannot be read");
-        Library::default()
-    })
-});
-
 /// `entPhysicalTable`.
 const ENTITY: [u32; 11] = [1, 3, 6, 1, 2, 1, 47, 1, 1, 1, 1];
 /// Its columns: description, class, software version, serial number, model.
@@ -387,7 +379,7 @@ mod tests {
 
     #[test]
     fn the_profiles_that_ship_can_be_read() {
-        assert!(PROFILES.get(GENERIC).is_some());
+        assert!(super::super::profiles::current().get(GENERIC).is_some());
     }
 
     #[test]

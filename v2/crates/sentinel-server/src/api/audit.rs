@@ -74,6 +74,7 @@ fn actions(kind: &str) -> Option<&'static [&'static str]> {
             "tags",
             "custom_field",
             "front_panel",
+            "device_profile",
             "rule",
             "rule_set",
             "pending_change",

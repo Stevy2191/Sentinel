@@ -128,6 +128,7 @@ async fn main() -> anyhow::Result<()> {
         sentinel_server::ingest::IngestConfig::default(),
     );
     let push = sentinel_server::push::PushIntake::new(ingest.clone());
+    sentinel_server::devices::profiles::reload(&store).await?;
     let snmp = sentinel_snmp::Snmp::default();
     let mut probes = sentinel_server::probes::all(settings.key_ring());
     probes.collect(

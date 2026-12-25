@@ -26,7 +26,8 @@ use super::{ApiError, ApiJson, AppState};
 use crate::access::Permission;
 use crate::credentials::{self, Allowed, At, Named};
 use crate::devices::health::{Health, Sample};
-use crate::devices::look::{self, Found, PROFILES};
+use crate::devices::look::{self, Found};
+use crate::devices::profiles;
 use crate::devices::{ANSWERS, ANSWERS_NAME, RESTART, RESTART_NAME, uptime};
 use crate::folders::Folders;
 
@@ -60,8 +61,10 @@ pub struct ProfileName {
 }
 
 impl ProfileName {
-    fn of(id: String) -> Self {
-        let name = PROFILES.get(&id).map_or_else(|| id.clone(), |p| p.name.clone());
+    pub(super) fn of(id: String) -> Self {
+        let name = profiles::current()
+            .get(&id)
+            .map_or_else(|| id.clone(), |p| p.name.clone());
         Self { id, name }
     }
 }
@@ -186,7 +189,7 @@ pub struct Offer {
     pub unit: String,
 }
 
-fn offer(s: &Sample) -> Offer {
+pub(super) fn offer(s: &Sample) -> Offer {
     // Levels that need some minutes do not count yet.
     let (state, now) = s.judge(0, None, &mut Memory::default());
     Offer {
@@ -230,7 +233,7 @@ async fn offers(device: &mut Device, profile: &str, up: Option<i64>) -> Vec<Offe
             format!("Up for {}.", uptime::long(up)),
         ));
     }
-    if let Some(profile) = PROFILES.get(profile) {
+    if let Some(profile) = profiles::current().get(profile) {
         // What was read until the time was over is worth showing.
         let (samples, _) = Health::default().read(device, profile).await;
         out.extend(samples.iter().map(offer));
@@ -330,7 +333,7 @@ pub async fn detect(
         };
         let got = match credentials::login_of(state.settings.keys(), c) {
             Ok(login) => match state.snmp.device(to, &login, limits).await {
-                Ok(mut device) => match look::look(&mut device, &PROFILES, false).await {
+                Ok(mut device) => match look::look(&mut device, &profiles::current(), false).await {
                     Ok(f) => {
                         offered = offers(&mut device, &f.profile, f.uptime).await;
                         Ok(f)
@@ -512,8 +515,7 @@ pub async fn of_host(
             kind: d
                 .profile
                 .as_deref()
-                .and_then(|p| PROFILES.get(p))
-                .and_then(|p| p.facts.kind)
+                .and_then(|p| profiles::current().get(p)?.facts.kind)
                 .map(|k| kind_word(k).to_owned()),
             profile: d.profile.map(ProfileName::of),
             credential: d.credential.map(|(id, name)| Named { id, name }),
