@@ -25,6 +25,11 @@ own and loaded again on live changes (`meta: LIVE`):
 `service_id=0` means the host check itself. A tab of a later phase adds a
 key to `TABS` and its component; nothing else changes.
 
+**Overview.** Two columns end at the same height: the cards on the right set it,
+and `DayGraphs` takes what the services leave free on the left (`fill` of
+`MiniGraph`). Up to 5 services give it two rows. `dayValues` picks up to four
+values by the kind of host. The services scroll inside their card.
+
 `HostFields` with `host-draft.ts` is the one form for a host's own fields:
 the draft is all text, the server checks it, and its messages show at the
 fields.

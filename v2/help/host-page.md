@@ -8,6 +8,9 @@ Problems that are open right now are listed above the tabs.
 
 ## Overview
 
+- **Last 24 hours**: what says most about this kind of host. A UPS shows its
+  battery and load, a switch its CPU and memory, a website how fast it answers.
+  **All graphs** has the rest.
 - **What's monitored**: its services, the worst first, with what the last
   check said. Rest the pointer on a name to see its last 24 hours. **Edit**
   and **Delete** beside a service change or remove that check; **Add
@@ -66,7 +69,7 @@ others that speak LLDP or CDP. If nothing shows, both may be turned off on the
 device.
 
 - **Not in Sentinel**: nobody watches it yet. **Add host** opens the form with
-  its name and address filled in.
+  its name and address filled in, and brings you back here once it is added.
 - A yellow **Last seen**: the port is down, so nobody can tell whether it is
   still there.
 - **Gone**: the port is up and it is not there any more. It is taken off the

@@ -217,3 +217,25 @@ SELECT h.id, v.metric, v.instance, v.name, v.recommend, v.metric = 'temperature'
 FROM hosts h CROSS JOIN (VALUES ('cpu_pct', '', 'CPU', 'watch'), ('memory_pct', '', 'Memory', 'watch'),
     ('temperature', 'Temp 1', 'Temperature Temp 1', 'watch'), ('temperature', 'Temp 2', 'Temperature Temp 2', 'watch')) v (metric, instance, name, recommend)
 WHERE h.name = 'core-sw-02';
+
+-- One UPS is read over SNMP and has many checks.
+UPDATE hosts SET kind = 'ups' WHERE name = 'ups-hq-b';
+INSERT INTO snmp_devices (host_id, profile, description, booted_at, looked_at)
+SELECT id, 'ups', 'Example UPS', now() - interval '63 days 4 hours', now() FROM hosts WHERE name = 'ups-hq-b';
+INSERT INTO host_inventory (host_id, item, facts)
+SELECT id, 'device', '{"vendor": "Example", "model": "PowerRack 1500", "version": "20.2.1", "serial": "EX0031", "location": "HQ, server room"}' FROM hosts WHERE name = 'ups-hq-b';
+INSERT INTO device_values (host_id, metric, instance, kind, unit, value, low, high, at)
+SELECT h.id, v.metric, '', 'gauge', v.unit, v.value, v.low, v.high, now() - interval '1 minute' FROM hosts h CROSS JOIN (VALUES
+ ('battery_charge', '%', 100, 98, 100), ('battery_minutes', 'min', 17, 16, 19), ('ups_load', '%', 37, 31, 44), ('input_voltage', 'V', 121, 118, 123), ('temperature', 'C', 27, 25, 29)) v (metric, unit, value, low, high) WHERE h.name = 'ups-hq-b';
+INSERT INTO device_values (host_id, metric, instance, kind, text, at) SELECT id, 'power_source', '', 'text', 'On utility power', now() FROM hosts WHERE name = 'ups-hq-b';
+INSERT INTO series (host_id, service, metric, instance, kind, unit)
+SELECT host_id, '@device', metric, instance, 'gauge', unit FROM device_values v JOIN hosts h ON h.id = v.host_id WHERE v.kind = 'gauge' AND h.name = 'ups-hq-b';
+INSERT INTO metrics (series_id, at, value)
+SELECT s.id, now() - n * interval '5 minutes', CASE s.metric WHEN 'battery_charge' THEN 100 - greatest(0, 30 - abs(n - 150)) * 0.6 WHEN 'input_voltage' THEN 121 + sin(n / 13.0) + random() ELSE v.value * (1 + 0.12 * sin(n / 31.0 + s.id) + random() * 0.05) END
+FROM series s JOIN device_values v ON v.host_id = s.host_id AND v.metric = s.metric AND v.instance = s.instance JOIN hosts h ON h.id = s.host_id
+CROSS JOIN generate_series(0, 287) n WHERE s.service = '@device' AND h.name = 'ups-hq-b';
+INSERT INTO services (host_id, name, kind, params) SELECT h.id, v.n, 'snmp', CASE v.n WHEN 'SNMP answers' THEN '{"part": "answers"}'::jsonb ELSE jsonb_build_object('part','health','metric',v.n,'instance','') END FROM hosts h CROSS JOIN (VALUES ('SNMP answers'),('Power'),('Battery'),('Battery charge'),('Battery minutes left'),('Battery temperature'),('Load'),('Input voltage'),('Output voltage'),('Self-test'),('Uptime')) v (n) WHERE h.name = 'ups-hq-b';
+INSERT INTO check_status (host_id, service, state, state_type, output, last_check, status)
+SELECT h.id, v.n, 'OK', 'hard', v.o, now() - interval '40 seconds', jsonb_build_object('last_change', extract(epoch FROM now() - interval '9 days')::bigint) FROM hosts h CROSS JOIN (VALUES
+ ('SNMP answers','OK: answered in 12 ms.'),('Power','OK: On utility power.'),('Battery','OK: The battery is fine.'),('Battery charge','OK: 100 % (warning below 50 %).'),('Battery minutes left','OK: 17 min (warning below 10 min).'),('Battery temperature','OK: 27 °C (warning at 40 °C).'),('Load','OK: 37 % (warning at 80 %).'),('Input voltage','OK: 121 V.'),('Output voltage','OK: 121 V.'),('Self-test','OK: The last test passed.'),('Uptime','OK: 63 days.')) v (n, o) WHERE h.name = 'ups-hq-b'
+ON CONFLICT DO NOTHING;

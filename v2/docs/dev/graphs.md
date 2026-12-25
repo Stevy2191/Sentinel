@@ -26,6 +26,12 @@ the page, in saved graphs and in the API.
 
 - `readView` and `writeView` keep all of the page in its address: `graph=3`
   and what differs from the saved graph.
+- On the left, `DeviceList` picks a host (`host=` in the address) and
+  `BrowseList` lists what it measures in the groups of `browse.ts`: what people
+  look for on a device, ports, checks, and the rest behind **More**. A new kind of
+  value lands under More until its metric is added to `HEALTH`. A click shows an
+  item alone, **+** adds it. With a host and no value, the page shows
+  `GraphsTab`.
 - `Chart` draws values with one unit on one axis. Values with another unit get
   a `Chart` of their own; there is never a second axis.
 - The eight line colors are the tokens `s1` to `s8`, in that order, chosen so

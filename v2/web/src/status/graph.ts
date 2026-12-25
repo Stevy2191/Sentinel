@@ -12,6 +12,7 @@ const NAMES: Record<string, string> = {
   disk_free_bytes: 'Disk free',
   load_1m: 'Load, 1 minute',
   storage_pct: 'Storage',
+  ups_load: 'Load',
   part_state: 'Parts',
   fan_speed: 'Fan speed',
   'port.in': 'In',

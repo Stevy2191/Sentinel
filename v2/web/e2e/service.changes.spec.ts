@@ -6,6 +6,8 @@ test('services are added, changed and deleted', async ({ page }) => {
   await page.getByRole('tab', { name: 'Services' }).click()
   const dialog = page.getByRole('dialog')
   const services = page.getByRole('table', { name: 'Services' })
+  await expect(services.getByRole('link', { name: 'Ping' })).toBeVisible()
+  const before = await services.locator('tbody tr').count()
 
   await page.getByRole('button', { name: 'Add service' }).click()
   await dialog.getByRole('button', { name: /^Website/ }).click()
@@ -39,7 +41,7 @@ test('services are added, changed and deleted', async ({ page }) => {
   await page.getByRole('button', { name: 'Delete…' }).click()
   await dialog.getByRole('button', { name: 'Delete service' }).click()
   await expect(page).toHaveURL(/\/hosts\/\d+\?tab=services$/)
-  await expect(services.locator('tbody tr')).toHaveCount(1)
+  await expect(services.locator('tbody tr')).toHaveCount(before)
 
   // A push check's address shows once.
   await page.getByRole('button', { name: 'Add service' }).click()
@@ -58,5 +60,5 @@ test('services are added, changed and deleted', async ({ page }) => {
   await page.getByRole('button', { name: 'More' }).click()
   await page.getByRole('button', { name: 'Delete…' }).click()
   await dialog.getByRole('button', { name: 'Delete service' }).click()
-  await expect(services.locator('tbody tr')).toHaveCount(1)
+  await expect(services.locator('tbody tr')).toHaveCount(before)
 })

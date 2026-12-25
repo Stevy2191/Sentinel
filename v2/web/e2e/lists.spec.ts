@@ -88,13 +88,15 @@ test.describe('hosts', () => {
     expect(readFileSync(await file.path(), 'utf8').trim().split('\r\n')).toHaveLength(4)
   })
 
-  test('shows the tags people set, without defaults', async ({ page }) => {
+  test('shows its own tags first, and the others on request', async ({ page }) => {
     await page.goto('/hosts?q=sql-01')
     const row = rows(page, 'Hosts').first()
-    await expect(row.getByText('Role: server')).toHaveAttribute('title', 'set on this host')
-    // Every host has these from Sentinel.
-    await expect(row).not.toContainText('Criticality')
-    await expect(row).not.toContainText('Category')
+    await expect(row.getByText('Role: server')).toHaveAttribute('title', 'Role: server, set on this host')
+    // The rest of its tags are one click away, so the row keeps to one line.
+    await expect(row).not.toContainText('Environment')
+    await row.getByRole('button', { name: /^\+\d$/ }).click()
+    const all = page.getByRole('dialog', { name: 'All tags of sql-01' })
+    await expect(all.getByRole('listitem').filter({ hasText: 'Environment: production' })).toContainText('default')
   })
 
   test('changes many hosts after a preview', async ({ page }) => {

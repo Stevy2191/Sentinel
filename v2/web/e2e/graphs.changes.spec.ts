@@ -3,17 +3,25 @@ import { expect, test } from './test'
 
 test('a graph of two values is put together, zoomed, exported and saved', async ({ page }) => {
   await page.goto('/graphs')
-  const add = page.getByRole('combobox', { name: 'Add a value' })
-  await add.fill('core-sw-02 0/25')
-  await page.getByRole('option', { name: '0/25 in', exact: false }).first().click()
-  await add.fill('core-sw-02 temp 1')
-  await expect(page.getByRole('listbox', { name: 'Values found' }).getByRole('option').first()).toHaveText('core-sw-02Temperature, Temp 1')
-  await add.press('Enter')
-  await add.fill('')
+  await page.getByRole('searchbox', { name: 'Find a device' }).fill('core-sw-02')
+  await page.getByRole('list', { name: 'Devices' }).getByRole('button', { name: 'core-sw-02' }).click()
+  // Its graphs are there right away.
+  for (const name of ['CPU', 'Temperature', '0/25']) await expect(page.getByRole('heading', { name, exact: true })).toBeVisible()
+  const show = page.getByRole('region', { name: 'What to show' })
+  await show.getByRole('searchbox', { name: 'Find a port' }).fill('uplink')
+  await show.getByRole('button', { name: /^0\/25/ }).click()
+  await expect(show.getByRole('list', { name: 'More of 0/25' })).toContainText('Errors and discards')
   const values = page.getByRole('list', { name: 'Values in the graph' })
   await expect(values.getByRole('listitem')).toHaveCount(2)
+  // Compared with something of another device.
+  await show.getByRole('button', { name: 'All devices' }).click()
+  await page.getByRole('list', { name: 'Devices' }).getByRole('button', { name: 'ups-hq-b' }).click()
+  await show.getByRole('button', { name: 'Add Temperature to the graph' }).click()
+  await expect(values.getByRole('listitem')).toHaveCount(3)
+  await page.getByRole('button', { name: 'Remove core-sw-02 0/25 out' }).click()
+  await expect(values.getByRole('listitem')).toHaveCount(2)
+  const charts = page.getByRole('region', { name: 'Graph', exact: true }).locator('svg[role=img]')
   // Bits per second and degrees are a graph each.
-  const charts = page.locator('main svg[role=img]')
   await expect(charts).toHaveCount(2)
   await expect(page.getByRole('table', { name: 'Values' })).toContainText('°C')
 
@@ -34,7 +42,7 @@ test('a graph of two values is put together, zoomed, exported and saved', async 
   }
   const table = await file('Table (CSV)')
   expect(table.name).toBe('graphs.csv')
-  expect(table.content.toString()).toMatch(/^"Time \(UTC\)","core-sw-02 0\/25 in \(bps\)","core-sw-02 Temperature, Temp 1 \(C\)"\r\n20/)
+  expect(table.content.toString()).toMatch(/^"Time \(UTC\)","core-sw-02 0\/25 in \(bps\)","ups-hq-b Temperature \(C\)"\r\n20/)
   const picture = await file('Picture (PNG)')
   expect(picture.content.subarray(1, 4).toString()).toBe('PNG')
   expect(picture.content.length).toBeGreaterThan(10_000)
@@ -48,7 +56,7 @@ test('a graph of two values is put together, zoomed, exported and saved', async 
   await expect(page.getByRole('heading', { name: 'Uplink and heat' })).toBeVisible()
   await expect(page).toHaveURL(/\/graphs\?graph=\d+$/)
 
-  await page.getByRole('button', { name: 'Remove core-sw-02 Temperature, Temp 1' }).click()
+  await page.getByRole('button', { name: 'Remove ups-hq-b Temperature' }).click()
   await expect(charts).toHaveCount(1)
   await page.getByRole('button', { name: 'Save', exact: true }).click()
   await expect(page.getByText('Saved Uplink and heat').first()).toBeVisible()

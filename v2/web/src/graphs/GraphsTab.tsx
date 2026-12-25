@@ -16,7 +16,7 @@ import { useWindow } from './use-window'
 const BUSY = 6
 
 /** What is measured on a host, laid out by itself. */
-export function GraphsTab({ host, device }: { host: number; device: boolean }) {
+export function GraphsTab({ host, device, compact }: { host: number; device: boolean; /** On the Graphs page itself. */ compact?: boolean }) {
   const [hours, setHours] = useState(24)
   const [between, setBetween] = useState<[number, number] | null>(null)
   const [from, to] = useWindow(hours, between)
@@ -43,14 +43,14 @@ export function GraphsTab({ host, device }: { host: number; device: boolean }) {
       </div>
       <div className="grid gap-4 xl:grid-cols-2">
         {layout.map((g) => (
-          <OneGraph key={g.title + (g.values[0]?.id ?? '')} graph={g} from={from} to={to} time={time} onZoom={(a, b) => setBetween([a, b])} />
+          <OneGraph key={g.title + (g.values[0]?.id ?? '')} compact={compact} graph={g} from={from} to={to} time={time} onZoom={(a, b) => setBetween([a, b])} />
         ))}
       </div>
     </div>
   )
 }
 
-function OneGraph({ graph, from, to, time, onZoom }: { graph: Layout; from: number; to: number; time: string; onZoom: (from: number, to: number) => void }) {
+function OneGraph({ compact, graph, from, to, time, onZoom }: { compact?: boolean; graph: Layout; from: number; to: number; time: string; onZoom: (from: number, to: number) => void }) {
   const ids = graph.values.map((v) => v.id)
   const data = useGraphData(ids, from, to)
   const lines = data.data?.lines ?? []
@@ -58,8 +58,8 @@ function OneGraph({ graph, from, to, time, onZoom }: { graph: Layout; from: numb
     <Card
       title={graph.title}
       actions={
-        <Link to={`/graphs?values=${ids.join()}&${time}`} className="text-brand hover:underline">
-          Open in Graphs
+        <Link to={`/graphs?host=${graph.values[0]?.host_id}&values=${ids.join()}&${time}`} className="text-brand hover:underline">
+          {compact ? 'Open' : 'Open in Graphs'}
         </Link>
       }
     >

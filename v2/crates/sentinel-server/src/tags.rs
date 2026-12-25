@@ -314,17 +314,24 @@ pub(crate) async fn resolved_views(
     Ok(snap.views(hosts, |_, _| true))
 }
 
-/// Tags people set on these hosts, `(host id, folder id)`, or on a folder
-/// above them (the Hosts list). What Sentinel filled in, defaults, Site and
-/// hidden groups are left out.
-pub(crate) async fn set_by_people(
+/// The tags of these hosts, `(host id, folder id)`, for the Hosts list: those
+/// people set on the host first, then those from its folders, then what
+/// Sentinel filled in. Site has its own column there; hidden groups are left out.
+pub(crate) async fn listed(
     conn: &mut PgConnection,
     hosts: &[(i64, i64)],
 ) -> Result<HashMap<i64, Vec<HostTagView>>, TagError> {
     let snap = Snapshot::load(conn, None).await?;
-    Ok(snap.views(hosts, |g, source| {
-        !g.hidden && matches!(source, TagSource::Host | TagSource::Folder { .. })
-    }))
+    let mut all = snap.views(hosts, |g, source| !g.hidden && !matches!(source, TagSource::Site));
+    for tags in all.values_mut() {
+        tags.sort_by_key(|t| match t.source {
+            Some(TagSource::Host) => 0,
+            Some(TagSource::Folder { .. }) => 1,
+            Some(TagSource::Automatic) => 2,
+            _ => 3,
+        });
+    }
+    Ok(all)
 }
 
 /// Everything tag resolution needs, read once.
