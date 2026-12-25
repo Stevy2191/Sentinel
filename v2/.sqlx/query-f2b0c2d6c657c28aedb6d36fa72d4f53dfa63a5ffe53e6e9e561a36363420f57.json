@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE check_status SET last_check = to_timestamp($3::BIGINT)\n         WHERE host_id = $1 AND service = $2 AND gone_at IS NOT NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "f2b0c2d6c657c28aedb6d36fa72d4f53dfa63a5ffe53e6e9e561a36363420f57"
+}

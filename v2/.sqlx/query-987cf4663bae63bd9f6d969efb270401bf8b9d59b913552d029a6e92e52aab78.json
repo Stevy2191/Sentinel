@@ -1,0 +1,32 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE device_offers d SET is_new = false, ignored_at = now(), ignored_by = $4, ignored_reason = $5\n         FROM unnest($2::TEXT[], $3::TEXT[]) AS o (metric, instance)\n         WHERE d.host_id = $1 AND d.metric = o.metric AND d.instance = o.instance RETURNING d.name",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "device_offers",
+            "name": "name"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "TextArray",
+        "TextArray",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "987cf4663bae63bd9f6d969efb270401bf8b9d59b913552d029a6e92e52aab78"
+}

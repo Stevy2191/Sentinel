@@ -196,6 +196,11 @@ static KINDS: [Kind; 10] = [
 pub struct Health {
     names: HashMap<String, Names>,
     sensors: Sensors,
+    /// It gave single values before.
+    single: bool,
+    /// It refused something that it gave before: what is missing now is not
+    /// gone.
+    refused: Option<SnmpError>,
 }
 
 fn oid(o: &ProfileOid) -> Oid {
@@ -212,12 +217,22 @@ fn none_if_refused<T: Default>(got: Result<T, SnmpError>) -> Result<T, SnmpError
 }
 
 async fn column(device: &mut Device, below: &ProfileOid) -> Result<Column, SnmpError> {
+    none_if_refused(asked(device, below).await?)
+}
+
+/// The same, with why when the device refused.
+async fn asked(device: &mut Device, below: &ProfileOid) -> Result<Result<Column, SnmpError>, SnmpError> {
     let below = oid(below);
-    let walk = none_if_refused(device.walk(&below).await)?;
-    let rows = walk.values.into_iter().take(MAX_ROWS);
-    Ok(rows
-        .filter_map(|(o, v)| Some((o.strip_prefix(&below)?.arcs().to_vec(), v)))
-        .collect())
+    match device.walk(&below).await {
+        Err(e) if e.answered() => Ok(Err(e)),
+        Err(e) => Err(e),
+        Ok(walk) => Ok(Ok(walk
+            .values
+            .into_iter()
+            .take(MAX_ROWS)
+            .filter_map(|(o, v)| Some((o.strip_prefix(&below)?.arcs().to_vec(), v)))
+            .collect())),
+    }
 }
 
 /// A number, also when the device writes it as text.
@@ -336,8 +351,9 @@ impl Health {
         profile: &Profile,
     ) -> (Vec<Sample>, Result<(), SnmpError>) {
         let mut out = Vec::new();
+        self.refused = None;
         let done = self.read_into(device, profile, &mut out).await;
-        (out, done)
+        (out, done.and(self.refused.take().map_or(Ok(()), Err)))
     }
 
     async fn read_into(
@@ -358,7 +374,16 @@ impl Health {
             .flat_map(|(.., r)| r.oids().map(oid))
             .collect();
         if !single.is_empty() {
-            let got = none_if_refused(device.get(&single).await)?;
+            let got = match device.get(&single).await {
+                Err(e) if e.answered() => {
+                    if self.single {
+                        self.refused = Some(e);
+                    }
+                    BTreeMap::new()
+                }
+                got => got?,
+            };
+            self.single |= !got.is_empty();
             let of = |o: &Option<ProfileOid>| o.as_ref().and_then(|o| got.get(&oid(o)));
             for (id, c, r) in reads().filter(|(.., r)| !r.is_table()) {
                 if let Some(raw) = got.get(&oid(&r.value)) {
@@ -393,7 +418,13 @@ impl Health {
         if names.rows.is_empty() && !names.due(now) {
             return Ok(());
         }
-        let values = column(device, &r.value).await?;
+        let values = match asked(device, &r.value).await? {
+            Err(e) if !names.rows.is_empty() => {
+                self.refused = Some(e);
+                return Ok(());
+            }
+            got => got.unwrap_or_default(),
+        };
         if names.due(now) || !values.keys().eq(names.rows.iter()) {
             let mut fresh = Names {
                 rows: values.keys().cloned().collect(),
@@ -472,7 +503,13 @@ impl Health {
         if self.sensors.rows.is_empty() && !due {
             return Ok(());
         }
-        let values = column(device, &entry(&SENSORS, 4)).await?;
+        let values = match asked(device, &entry(&SENSORS, 4)).await? {
+            Err(e) if !self.sensors.rows.is_empty() => {
+                self.refused = Some(e);
+                return Ok(());
+            }
+            got => got.unwrap_or_default(),
+        };
         if due || !values.keys().eq(self.sensors.rows.iter()) {
             let mut about = Vec::new();
             for c in [1, 2, 3] {

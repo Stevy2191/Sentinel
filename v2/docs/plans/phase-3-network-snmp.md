@@ -187,7 +187,7 @@ article, loading, empty and error states, and a browser test.
 | --- | --- | --- | --- |
 | C1 | Device profiles: the file format (YAML, versioned), matching on sysObjectID and sysDescr with the most specific winning, building on each other (generic, vendor, model), and what each offers, recommends and sets as thresholds. The same format must later describe an agent's checks (phase 5) | B4 | done |
 | C2 | Detected facts: vendor, model, OS and version, serial, name, location, contact, uptime; a suggested name from reverse DNS (NetBIOS names and vendors looked up by MAC address come with the phase 4 scan); automatic labels (`vendor:`, `os:`, `model:`), the Role tag when sure and Needs a look when not; new host kinds (network device, UPS, printer) | C1 | done |
-| C3 | Service discovery: what a device offers now against what is watched; new, gone and changed, every 4 hours; accept, or ignore with a reason; a "services changed" notice; a problem whose sensor is gone closes (#40) | C1 | todo |
+| C3 | Service discovery: what a device offers now against what is watched; new, gone and changed, every 4 hours; accept, or ignore with a reason; a "services changed" notice; a problem whose sensor is gone closes (#40) | C1 | done |
 | C4 | Shipped profiles for switches, routers and firewalls: generic; Cisco IOS and IOS-XE (Catalyst 2960, 3850, 4500 and 9300 families, stacks and chassis) and NX-OS; Ubiquiti EdgeSwitch (24 and 48 port, 16 XG) and UniFi switches; FortiGate, from small desktop models to rack models, alone and as a pair; FortiSwitch, on its own and managed by a FortiGate (see Collecting); HP and Aruba. Access points (UniFi) get up or down, uptime and traffic; Wi-Fi clients and channels stay Later. Numeric OIDs for Cisco: its MIB files cannot be shipped. One PR per vendor | C1, E1 | todo |
 | C5 | Hardware inventory: chassis, modules, power supplies, fans and SFPs with part and serial numbers; every change kept with its date ("firmware 17.6.4 to 17.9.3 on Nov 2") | C2 | todo |
 | C6 | Import and export as files: profiles, folders, rules and actions, in the format phase 2's snapshots use (F2); every import shows a preview with the safety check, which hosts it would match and what it would collect; never contains secrets | C1 | todo |
@@ -468,3 +468,9 @@ Work follows the suggested answer unless the owner says otherwise.
   in profiles, no code of its own: `built_in: ups` is gone from the format. A match
   can ask for a value (`answers`), which F3 and E4 can use too (printers are known
   by the printer MIB). F3's `levels.` settings for UPSes are in with this.
+- **C3 (2026-12-25):** [devices.md](../dev/devices.md#offered-and-watched), migration
+  0074. Not every 4 hours but after three polls that agree. The "services changed"
+  notice is "SNMP answers" as a WARNING for what is gone; what is new raises nothing.
+  For H6: `GET` and `POST /hosts/{id}/offers` (`status`: watched, new, ignored, gone,
+  available; join with `/values` by metric and instance), `gone` there for checks to
+  delete, and `GET /devices/changes` for a count per host.

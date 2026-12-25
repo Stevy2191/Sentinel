@@ -48,6 +48,9 @@ pub enum Verdict {
     Host(HostState),
     /// A service check.
     Service(ServiceState),
+    /// What a service check looks at is not there any more: its problem
+    /// closes, and the check waits.
+    Gone,
     /// Nothing to judge: only what was measured of a device, for the service
     /// name [`sentinel_store::device_values::DEVICE`].
     Values,
@@ -446,6 +449,10 @@ impl Judge {
                     Input::new(ts(r.at), s, r.output.clone()),
                 )
                 .await?
+            }
+            (Verdict::Gone, false) => {
+                let new = problems::gone(&mut *tx, r.host_id, &r.service, r.at, &r.output).await?;
+                new.then(|| "gone".to_owned()).into_iter().collect()
             }
             _ => return Ok(Err(Skipped::Mismatch)),
         };

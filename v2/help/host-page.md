@@ -126,3 +126,12 @@ did not match. See [Thresholds and settings](thresholds-and-settings.md).
   undone.
 
 See also [Hosts](hosts.md).
+
+## When a part of a device is gone
+
+Take out a power supply, a module or an optic, and Sentinel notices after three
+polls. The problem of that part closes, as there is nothing left to be wrong, and
+**SNMP answers** turns to WARNING with "Not there any more" and its name.
+
+- Put it back, or a new one with the same name: its check starts again by itself.
+- If it is gone for good, delete its check. That ends the warning.

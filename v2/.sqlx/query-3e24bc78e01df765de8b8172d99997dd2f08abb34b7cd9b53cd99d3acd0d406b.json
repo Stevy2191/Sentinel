@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE device_offers SET is_new = false, ignored_at = NULL, ignored_by = NULL, ignored_reason = ''\n         WHERE host_id = $1 AND metric = $2 AND instance = $3",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "3e24bc78e01df765de8b8172d99997dd2f08abb34b7cd9b53cd99d3acd0d406b"
+}
