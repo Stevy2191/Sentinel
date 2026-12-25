@@ -11,6 +11,7 @@
 pub mod alerts;
 pub mod audit;
 pub mod auth;
+pub mod backups;
 pub mod changes;
 pub mod circuits;
 pub mod credentials;
@@ -116,6 +117,16 @@ pub struct AppState {
     ),
     paths(
         health,
+        backups::read,
+        backups::create,
+        backups::details,
+        backups::download,
+        backups::restore,
+        backups::key_saved,
+        backups::test_copies,
+        backups::upload_start,
+        backups::upload_part,
+        backups::upload_finish,
         auth::sign_in,
         nagios::preview,
         nagios::import,
@@ -890,6 +901,7 @@ pub fn routes() -> Router<AppState> {
         .nest("/services", services::routes())
         .nest("/triggers", triggers::routes())
         .nest("/system", system::routes())
+        .nest("/backups", backups::routes())
         .nest("/audit", audit::routes())
         .nest("/settings", settings::routes())
         .nest("/push", push::routes())

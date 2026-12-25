@@ -4,6 +4,8 @@
 //! became of it and removes old ones. Developer notes:
 //! `v2/docs/dev/backups.md`; user-facing: `v2/help/backups.md`.
 
+pub mod copies;
+pub mod desk;
 pub mod restore;
 
 use std::fs::File;
@@ -21,7 +23,7 @@ use sentinel_backup::key::BackupKey;
 use sentinel_backup::pg::{self, Target};
 use sentinel_backup::shelf::{Keep, Shelf};
 use sentinel_store::audit::{Actor, Origin};
-use sentinel_store::backups::{Run, Versions};
+use sentinel_store::backups::{Run, Trial, Versions};
 use sentinel_store::{Store, StoreError};
 
 use crate::config::Config;
@@ -31,6 +33,10 @@ use crate::settings::{BACKUP_KEY_ID_SETTING, SettingDef, Settings, SettingsError
 
 /// After a nightly backup failed, the next try.
 const RETRY: i64 = 3600;
+
+/// How often a backup is tried: once a week, and a while less, so that the
+/// hour does not wander.
+const TRIAL_EVERY: i64 = 7 * 86_400 - 6 * 3600;
 
 /// Why there is no backup.
 #[derive(Debug, thiserror::Error)]
@@ -80,6 +86,7 @@ pub struct Backups {
     shelf: Shelf,
     key: Arc<BackupKey>,
     from: Target,
+    config: Arc<Config>,
 }
 
 fn setting(key: &'static str) -> Result<&'static SettingDef, SettingsError> {
@@ -103,7 +110,13 @@ impl Backups {
                 password,
                 config.pg_dir.clone(),
             )?,
+            config: Arc::new(config.clone()),
         })
+    }
+
+    /// The database they are of.
+    pub fn store(&self) -> &Store {
+        &self.store
     }
 
     /// Where they are.
@@ -349,7 +362,13 @@ pub fn spawn(backups: Backups) {
                 continue;
             }
             match backups.nightly().await {
-                Ok(()) | Err(BackupsError::Busy) => {}
+                Ok(()) => {
+                    if let Err(e) = backups.weekly_trial().await {
+                        failed = now();
+                        tracing::warn!(error = %e, "trying a backup failed");
+                    }
+                }
+                Err(BackupsError::Busy) => {}
                 // Said once an hour, by `run` or here.
                 Err(e) => {
                     failed = now();
@@ -386,6 +405,62 @@ impl Backups {
         self.run(Reason::Nightly, self.contents().await?, "")
             .await
             .map(|_| ())
+    }
+}
+
+impl Backups {
+    /// Tries the newest backup, if none was tried for a week. Needs room for
+    /// a second database.
+    pub async fn weekly_trial(&self) -> Result<(), BackupsError> {
+        if self.settings.get(setting("backup.trial")?).await?.as_bool() != Some(true) {
+            return Ok(());
+        }
+        let started = now();
+        // One that was uploaded may be of another key, or of a newer Sentinel.
+        let fits = |h: &Header| {
+            h.schema <= sentinel_store::restore::newest_migration()
+                && matches!(restore::known_key(&self.config, h), Ok(Some(_)))
+        };
+        let kept = self.shelf.list().unwrap_or_default();
+        let Some(newest) = kept.into_iter().find(|k| k.header.as_ref().is_some_and(fits)) else {
+            return Ok(());
+        };
+        let mut conn = self.store.pool().acquire().await.map_err(StoreError::from)?;
+        let last = sentinel_store::backups::trials(&mut conn).await?;
+        // One that failed is tried again as soon as there is another backup.
+        if last.first().is_some_and(|t| {
+            started - t.started_at < TRIAL_EVERY && (t.error.is_none() || t.file == newest.name)
+        }) {
+            return Ok(());
+        }
+        let size = sentinel_store::health::db_stats(&mut conn).await?.size_bytes;
+        drop(conn);
+        let need = u64::try_from(size).unwrap_or(0) * 5 / 4 + (1 << 30);
+        let free = crate::machine::current().disk.map(|d| d.free_bytes);
+        let done = match free {
+            Some(free) if free < need => Err(format!(
+                "there is not enough room to try it: it needs {} MB, and {} MB are free",
+                need >> 20,
+                free >> 20
+            )),
+            _ => match restore::trial(&self.config, &self.shelf.dir().join(&newest.name)).await {
+                Err(restore::RestoreFailed::Other(BackupsError::Busy)) => return Ok(()),
+                r => r.map_err(|e| e.to_string()),
+            },
+        };
+        match &done {
+            Ok(d) => tracing::info!(file = %newest.name, hosts = d.hosts, "tried a backup: it restores"),
+            Err(e) => tracing::error!(file = %newest.name, error = %e, "a backup does not restore"),
+        }
+        let trial = Trial {
+            file: newest.name,
+            started_at: started,
+            finished_at: now(),
+            hosts: done.as_ref().ok().map(|d| d.hosts),
+            error: done.err(),
+        };
+        let mut conn = self.store.pool().acquire().await.map_err(StoreError::from)?;
+        Ok(sentinel_store::backups::record_trial(&mut conn, &trial).await?)
     }
 }
 

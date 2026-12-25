@@ -14,6 +14,7 @@ sentinel-map = { workspace = true, features = ["openapi"] }
 sentinel-store.workspace = true
 sentinel-nagios.workspace = true
 sentinel-notify.workspace = true
+sentinel-offsite.workspace = true
 sentinel-state.workspace = true
 sentinel-probes.workspace = true
 sentinel-profiles.workspace = true

@@ -11,6 +11,7 @@ rust-version = "1.100"
 
 [workspace.dependencies]
 sentinel-backup = { path = "crates/sentinel-backup" }
+sentinel-offsite = { path = "crates/sentinel-offsite" }
 sentinel-core = { path = "crates/sentinel-core" }
 sentinel-map = { path = "crates/sentinel-map" }
 sentinel-store = { path = "crates/sentinel-store" }

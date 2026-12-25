@@ -9,7 +9,7 @@ export interface SystemHealth {
   poll_lag: { p50_ms: number; p95_ms: number; p99_ms: number; max_ms: number } | null
   intake: { queued: number; capacity: number; accepted: number; refused: number; points_written: number; errors: number } | null
   monitored: { hosts: number; services: number; triggers: number }
-  components: Array<{ part: string; state: 'ok' | 'slow' | 'down' | 'off'; detail: string }>
+  components: Array<{ part: string; state: 'ok' | 'slow' | 'down' | 'off' | 'failing' | 'late'; detail: string }>
   storage: { database_bytes: number; metrics_bytes: number; growth_per_day: number | null; cache_hit_pct: number | null }
   /** The machine Sentinel runs on; null where it cannot be read. */
   machine: { cpu_pct: number | null; cpus: number | null; load_1m: number | null; memory: Space | null; disk: Space | null }
@@ -33,6 +33,8 @@ export const STATE = {
   slow: { icon: '▲', name: 'Slow', kind: 'warn' },
   down: { icon: '✕', name: 'Down', kind: 'crit' },
   off: { icon: '○', name: 'Off', kind: 'plain' },
+  failing: { icon: '▲', name: 'Failing', kind: 'warn' },
+  late: { icon: '✕', name: 'Late', kind: 'crit' },
 } as const
 
 export const HEARTBEAT = {
