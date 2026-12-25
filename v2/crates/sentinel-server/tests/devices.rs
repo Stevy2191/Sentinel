@@ -28,7 +28,7 @@ use sentinel_store::hosts::{self, HostFields};
 use sentinel_store::interfaces::{self, Kind, Seen};
 use sentinel_store::neighbors::{self, Neighbor};
 use sentinel_store::testing::TestDb;
-use sentinel_store::{device_values, problems, services, status};
+use sentinel_store::{device_values, metrics, problems, services, status};
 use serde_json::{Value, json};
 
 const SWITCH: &str = include_str!("../../sentinel-simdevice/devices/edgeswitch.snmprec");
@@ -1114,10 +1114,10 @@ async fn health_is_read_as_the_profile_says() -> Result<()> {
     let limits = |warning, for_minutes| Limits {
         high: Some(Pair {
             warning: Some(warning),
-            critical: None,
+            ..Pair::default()
         }),
-        low: None,
         for_minutes,
+        ..Limits::default()
     };
     if let Some(d) = spec.device.as_mut().and_then(Arc::get_mut) {
         for c in &mut d.checks {
@@ -1153,6 +1153,55 @@ async fn health_is_read_as_the_profile_says() -> Result<()> {
     assert!(judged.is_ok(), "{judged:?}");
     let got = lab.collector().collect(&spec, LIMIT).await;
     assert_eq!(of(&got, "CPU"), "20 %, WARN at 15 %.");
+
+    // What was before: a disk that filled up by 2 % a day, and a processor
+    // that is at 50 % at this hour of the week.
+    let mut conn = lab.db.store.pool().acquire().await?;
+    let now = jiff::Timestamp::now().as_second();
+    for (metric, instance, hours, value) in [
+        (
+            "storage_pct",
+            "/config",
+            (1..=7 * 24),
+            (|h: i64| 96.0 - h as f64 / 12.0) as fn(i64) -> f64,
+        ),
+        ("cpu_pct", "", (1..=15 * 24), |_| 50.0),
+    ] {
+        let key = metrics::SeriesKey {
+            host_id: lab.host,
+            service: "@device",
+            metric,
+            instance,
+            kind: metrics::Kind::Gauge,
+            unit: "%",
+        };
+        let series_id = metrics::series(&mut conn, &key).await?;
+        let points: Vec<metrics::Point> = hours
+            .map(|h| metrics::Point {
+                series_id,
+                at: now - h * 3600,
+                value: Some(value(h)),
+                text: None,
+            })
+            .collect();
+        metrics::insert(&mut conn, &points).await?;
+    }
+    drop(conn);
+    let half: Limits = serde_json::from_value(json!({"change": {"drop_percent": 50, "since": "usual"}}))?;
+    if let Some(d) = spec.device.as_mut().and_then(Arc::get_mut) {
+        for c in &mut d.checks {
+            c.levels = match c.name.as_str() {
+                "CPU" => BTreeMap::from([("cpu_pct".to_owned(), half)]),
+                _ => BTreeMap::new(),
+            };
+        }
+    }
+    let got = lab.collector().collect(&spec, LIMIT).await;
+    assert_eq!(
+        of(&got, "Storage /config"),
+        "/config: 96 %, CRIT at 95 %, full in about 2 days at the pace of the last days."
+    );
+    assert_eq!(of(&got, "CPU"), "20 %, usually 50.");
     Ok(lab.db.drop_db().await?)
 }
 

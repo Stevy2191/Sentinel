@@ -15,6 +15,7 @@ use sentinel_state::{ServiceState, Timestamp};
 use super::look::clean;
 use super::printer;
 use super::roles::{FORWARDS, way_out};
+use super::trend::{self, Past};
 use super::values::Reading;
 
 /// Names, and which rows count, are read again this often. A table that was
@@ -69,6 +70,11 @@ impl Sample {
         serde_json::json!({"part": super::HEALTH, "metric": self.metric, "instance": self.instance})
     }
 
+    /// The levels that count: a check's own, or those of the profile.
+    pub fn levels(&self, own: Option<Limits>) -> Limits {
+        own.map_or_else(|| self.limits.unwrap_or_default(), |l| l.over(self.limits))
+    }
+
     /// What it means for a check. `limits` are its own levels, instead of
     /// those of the profile; `mem` is what they remember.
     pub fn judge(
@@ -77,6 +83,7 @@ impl Sample {
         limits: Option<Limits>,
         usual: Option<&str>,
         mem: &mut Memory,
+        past: Option<&mut Past>,
     ) -> (ServiceState, String) {
         let say = |text: String| {
             if self.instance.is_empty() {
@@ -101,14 +108,15 @@ impl Sample {
         let Some(value) = self.value else {
             return (ServiceState::Unknown, say("The device gave no value.".to_owned()));
         };
-        let limits = limits.or(self.limits).unwrap_or_default().thresholds(&self.unit);
-        let at = Timestamp(at);
+        let levels = self.levels(limits);
+        let limits = levels.thresholds(&self.unit);
         let sample = threshold::Sample {
-            at,
+            at: Timestamp(at),
             value,
             total: None,
         };
-        let (state, text) = limits.evaluate(sample, mem);
+        let more = past.and_then(|p| p.judge(&levels, &self.unit, value, at));
+        let (state, text) = trend::with(limits.evaluate(sample, mem), more);
         (state, say(format!("{text}.")))
     }
 

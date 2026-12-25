@@ -68,6 +68,18 @@ const fn levels(key: &'static str, min: i32, max: i32) -> InheritedDef {
     }
 }
 
+/// What fills up, so that "full in 5 days" means something.
+const FILLS_UP: &str = "levels.storage_pct";
+/// What can be compared with how it was. Errors and the like are 0 most of
+/// the time.
+const CHANGES: [&str; 5] = [
+    "levels.cpu_pct",
+    "levels.temperature",
+    "levels.power",
+    "levels.ups_load",
+    "levels.port_used",
+];
+
 /// Most credentials a host tries. Each wrong one costs a wait.
 const MAX_CREDENTIALS: usize = 5;
 
@@ -218,8 +230,14 @@ impl InheritedDef {
                 if let Some(wrong) = limits.wrong() {
                     return Err(wrong.to_owned());
                 }
+                if limits.full_in_days.is_some() && self.key != FILLS_UP {
+                    return Err("full_in_days is for storage".to_owned());
+                }
+                if limits.change.is_some() && !CHANGES.contains(&self.key) {
+                    return Err("change is not for this value".to_owned());
+                }
                 let pairs = [limits.high, limits.low].into_iter().flatten();
-                let mut numbers = pairs.flat_map(|p| [p.warning, p.critical]).flatten();
+                let mut numbers = pairs.flat_map(|p| [p.warning, p.critical, p.ok]).flatten();
                 if !numbers.all(|n| (f64::from(min)..=f64::from(max)).contains(&n)) {
                     return Err(format!("needs levels from {min} to {max}"));
                 }
