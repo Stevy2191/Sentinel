@@ -146,6 +146,77 @@ pub async fn list(conn: &mut PgConnection, host: i64) -> Result<Vec<Neighbor>, S
     .await?)
 }
 
+/// A neighbor that is none of our hosts yet.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Unknown {
+    /// Its row.
+    pub id: i64,
+    /// The device that heard it.
+    pub host_id: i64,
+    /// What it said.
+    pub heard: Heard,
+}
+
+/// Neighbors that are none of our hosts yet, but could be this one by their
+/// name, address, chassis id or MAC address.
+pub async fn maybe(conn: &mut PgConnection, host: i64) -> Result<Vec<Unknown>, StoreError> {
+    Ok(sqlx::query!(
+        r#"WITH h AS (
+               SELECT h.id, h.addresses || h.address AS addresses,
+                      ARRAY(SELECT split_part(lower(btrim(n)), '.', 1)
+                            FROM unnest(ARRAY[h.name, h.dns_name, d.sys_name]) n WHERE n <> '') AS names,
+                      ARRAY(SELECT lower(m::TEXT) FROM unnest(ARRAY[d.chassis] ||
+                            ARRAY(SELECT i.mac::TEXT FROM interfaces i WHERE i.host_id = h.id)) m) AS keys
+               FROM hosts h LEFT JOIN snmp_devices d ON d.host_id = h.id WHERE h.id = $1)
+           SELECT n.id, n.host_id, n.interface_id, n.protocol, n.key, n.name, n.port, n.port_label,
+                  n.description, host(n.address) AS address, n.kind
+           FROM neighbors n JOIN h ON n.host_id <> h.id
+           WHERE n.peer_id IS NULL AND n.gone_at IS NULL
+             AND (split_part(lower(btrim(n.name)), '.', 1) = ANY(h.names) OR lower(n.key) = ANY(h.keys)
+                  OR host(n.address) = ANY(SELECT host(a) FROM unnest(h.addresses) a))
+           ORDER BY n.id LIMIT 200"#,
+        host
+    )
+    .fetch_all(&mut *conn)
+    .await?
+    .into_iter()
+    .map(|r| Unknown {
+        id: r.id,
+        host_id: r.host_id,
+        heard: Heard {
+            interface_id: r.interface_id,
+            protocol: r.protocol,
+            key: r.key,
+            name: r.name,
+            port: r.port,
+            port_label: r.port_label,
+            description: r.description,
+            address: r.address,
+            kind: r.kind,
+            ..Heard::default()
+        },
+    })
+    .collect())
+}
+
+/// Writes down which of our hosts a neighbor is, and which port of it.
+pub async fn set_peer(
+    conn: &mut PgConnection,
+    id: i64,
+    peer: i64,
+    port: Option<i64>,
+) -> Result<(), StoreError> {
+    sqlx::query!(
+        "UPDATE neighbors SET peer_id = $2, peer_port_id = $3 WHERE id = $1",
+        id,
+        peer,
+        port
+    )
+    .execute(&mut *conn)
+    .await?;
+    Ok(())
+}
+
 /// Our hosts that a neighbor may be, by what it says of itself.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Candidates {

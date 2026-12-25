@@ -1290,6 +1290,31 @@ async fn neighbors_are_found_and_kept() -> Result<()> {
             n.peer_port_id,
         )
     };
+    // Someone adds the phone: it is known at once, not after the next look.
+    let phone = all.iter().find(|n| n.kind == "phone").expect("a phone");
+    let added = hosts::insert(
+        &mut conn,
+        1,
+        &HostFields {
+            kind: "device",
+            name: &phone.name.to_uppercase(),
+            dns_name: None,
+            address: None,
+            addresses: &[],
+            check_mode: "none",
+            check_port: None,
+            check_target: "address",
+            notes: "",
+            links: &json!([]),
+        },
+    )
+    .await?;
+    sentinel_server::devices::neighbors::recognize(&mut conn, added).await?;
+    let again = neighbors::list(&mut conn, lab.host).await?;
+    let phone = again.iter().find(|n| n.kind == "phone");
+    assert_eq!(phone.and_then(|n| n.peer_id), Some(added));
+    hosts::delete(&mut conn, added).await?;
+
     let us = |s: &str| s.to_owned();
     assert_eq!(
         all.iter().map(told).collect::<Vec<_>>(),

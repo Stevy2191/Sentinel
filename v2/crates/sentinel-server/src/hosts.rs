@@ -935,6 +935,7 @@ impl Hosts {
         let id = hosts::insert(&mut *tx, folder_id, &checked.fields())
             .await
             .map_err(name_taken)?;
+        crate::devices::neighbors::recognize(&mut *tx, id).await?;
         if let With::Copy(_, source, repoint) = &with {
             sentinel_store::tags::lock(&mut *tx).await?;
             hosts::copy_config(&mut *tx, source.id, id).await?;
@@ -1062,6 +1063,7 @@ impl Hosts {
         hosts::update(&mut tx, id, &checked.fields())
             .await
             .map_err(name_taken)?;
+        crate::devices::neighbors::recognize(&mut tx, id).await?;
         if checked.check_mode == CheckMode::None && before.check_mode != CheckMode::None {
             // Nothing will ever close or replace these again.
             let why = "Host check removed";

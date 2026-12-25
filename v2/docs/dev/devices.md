@@ -181,7 +181,9 @@ and protocol. The API makes one of a neighbor that speaks both.
   we read tells us of itself (`snmp_devices.chassis`), by the MAC address of a
   port, its name, its name without the domain, or its address. Only when exactly
   one host fits. A host that says it is another chassis never does, and names from
-  the factory ("UBNT") do not count.
+  the factory ("UBNT") do not count. When a host is added or changed, and when its
+  own ports are read, neighbors that no host fitted are looked at again
+  (`recognize`), so "Add host" goes away at once.
 - **Which port of that host** (`port_of`): by name, by what people wrote on it, by
   the printed number ("Port 5"), or by its MAC address when one port has it.
 - `gone_at` is set when a port is up and the neighbor is not there any more. While

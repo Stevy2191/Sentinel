@@ -3398,6 +3398,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "sentinel-map"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "sentinel-nagios"
 version = "0.1.0"
 

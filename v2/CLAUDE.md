@@ -104,6 +104,7 @@ Never run npm as root. Simulator for SNMP work: `deploy/snmpsim` (`SNMPSIM_VERSI
 | `help/` | Help articles (Markdown) for administrators and users; list each one in `help/index.json` or the web build fails |
 | `crates/sentinel-snmp` | Asks network devices over SNMP; the only crate that does, and it never writes (see `docs/dev/snmp.md`) |
 | `crates/sentinel-profiles` | Device profiles: the YAML format, which one a device gets, and those that ship (pure; see `docs/dev/device-profiles.md`) |
+| `crates/sentinel-map` | The network map: from devices and links to a drawing in which nothing overlaps (pure; see `docs/dev/network-map.md`) |
 | `crates/sentinel-simdevice` | Simulated SNMP devices for tests, and the tool that records a real device without its private data (see `docs/dev/simulated-devices.md`) |
 | `crates/sentinel-loadtest` | Load test tool: synthetic targets, seeding, push senders, report (test servers only; see `docs/dev/load-test.md`) |
 | `crates/sentinel-agent` | Linux and Windows agent; footprint budget under 2 % CPU, 64 MB, ~10 MB binary |
