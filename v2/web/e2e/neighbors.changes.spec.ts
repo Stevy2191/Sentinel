@@ -48,4 +48,17 @@ test('what is on the ports of a switch, and what a port is for', async ({ page }
   await page.keyboard.press('Escape')
   await page.getByLabel('Role').selectOption('Any')
   await expect(ports.locator('tbody tr').filter({ hasText: 'SEP001122334455' })).toContainText('On')
+
+  // Several at once, back to how they were.
+  await ports.getByRole('checkbox', { name: 'Select 0/4', exact: true }).check()
+  await ports.getByRole('checkbox', { name: 'Select 0/6', exact: true }).check()
+  await page.getByRole('button', { name: 'Change role or alerts' }).click()
+  const several = page.getByRole('dialog', { name: 'Change 2 ports' })
+  await several.getByLabel('Role').selectOption('Server')
+  await several.getByLabel('Alerts').selectOption('Off')
+  await expect(several).toContainText('Deletes 1 check with its settings.')
+  await several.getByRole('button', { name: 'Change', exact: true }).click()
+  await expect(page.getByText('2 ports changed')).toBeVisible()
+  await expect(ports.getByRole('row', { name: /^Servers and access points/ })).toHaveText('Servers and access points 3')
+  await expect(ports.locator('tbody tr').filter({ hasText: 'SEP001122334455' })).toContainText('Off')
 })

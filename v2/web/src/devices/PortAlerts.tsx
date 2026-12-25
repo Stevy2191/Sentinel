@@ -4,14 +4,14 @@ import { api } from '../api/client'
 import { can, useMe } from '../auth/session'
 import { FormError } from '../feedback/FormError'
 import { Button } from '../ui'
-import type { Port } from './ports'
+import { portCheck, type Port } from './ports'
 
 /** Whether someone is told when a port is in trouble: when it has a check. */
 export function PortAlerts({ host, port, bundle }: { host: number; port: Port; bundle?: Port }) {
   const client = useQueryClient()
   const mayEdit = can(useMe(), 'inventory.edit')
   const add = useMutation({
-    mutationFn: () => api('POST', `/hosts/${host}/services`, { name: `Interface ${port.name}`, kind: 'snmp', params: { part: 'port', instance: String(port.id) } }),
+    mutationFn: () => api('POST', `/hosts/${host}/services`, portCheck(port)),
     onSuccess: () => client.invalidateQueries(),
   })
   // The bundle speaks for its ports.

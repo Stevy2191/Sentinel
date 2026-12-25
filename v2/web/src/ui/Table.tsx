@@ -22,6 +22,8 @@ export interface TableProps<T> {
   initialSort?: SortState
   /** Rows under headings, in this order; the sorting is within each. */
   groups?: Array<{ title: string; has: (row: T) => boolean }>
+  /** Lets people tick rows, by their keys. */
+  selection?: { selected: ReadonlySet<string>; onChange: (selected: Set<string>) => void; nameOf: (row: T) => string }
   onRowClick?: (row: T) => void
   loading?: boolean
   /** Shown when there are no rows: say what would appear here and why. */
@@ -33,7 +35,7 @@ export interface TableProps<T> {
  * leave empty space at the bottom), keeps its header visible while the body
  * scrolls, sorts by clicking a header, and opens a row with click or Enter.
  */
-export function Table<T>({ columns, rows, rowKey, label, initialSort, groups, onRowClick, loading, empty }: TableProps<T>) {
+export function Table<T>({ columns, rows, rowKey, label, initialSort, groups, selection, onRowClick, loading, empty }: TableProps<T>) {
   const [sort, setSort] = useState<SortState | undefined>(initialSort)
 
   const sorted = useMemo(() => {
@@ -43,6 +45,17 @@ export function Table<T>({ columns, rows, rowKey, label, initialSort, groups, on
 
   const parts = groups?.map((g) => ({ title: g.title, rows: sorted.filter(g.has) })).filter((g) => g.rows.length > 0) ?? [{ title: '', rows: sorted }]
 
+  const keys = selection ? rows.map(rowKey) : []
+  const ticked = keys.filter((k) => selection?.selected.has(k)).length
+  const pick = (which: string[], on: boolean) => {
+    const next = new Set(selection?.selected)
+    for (const k of which) {
+      if (on) next.add(k)
+      else next.delete(k)
+    }
+    selection?.onChange(next)
+  }
+
   const toggle = (key: string) =>
     setSort((s) => (s?.key === key ? { key, dir: s.dir === 'asc' ? 'desc' : 'asc' } : { key, dir: 'asc' }))
 
@@ -51,6 +64,20 @@ export function Table<T>({ columns, rows, rowKey, label, initialSort, groups, on
       <table className="w-full border-collapse text-sm" aria-label={label} aria-busy={loading || undefined}>
         <thead className="sticky top-0 z-10 bg-raised">
           <tr>
+            {selection && (
+              <th scope="col" className="w-10 border-b border-line pl-4 text-left">
+                <input
+                  type="checkbox"
+                  aria-label="Select every row"
+                  checked={ticked > 0 && ticked === keys.length}
+                  ref={(el) => {
+                    if (el) el.indeterminate = ticked > 0 && ticked < keys.length
+                  }}
+                  onChange={(e) => pick(keys, e.target.checked)}
+                  className="h-4 w-4 align-middle accent-brand"
+                />
+              </th>
+            )}
             {columns.map((c) => {
               const active = sort?.key === c.key
               return (
@@ -94,7 +121,7 @@ export function Table<T>({ columns, rows, rowKey, label, initialSort, groups, on
                 <Fragment key={part.title}>
                   {part.title && (
                     <tr className="border-b border-line bg-raised/40">
-                      <th scope="rowgroup" colSpan={columns.length} className="px-4 py-2 text-left font-semibold">
+                      <th scope="rowgroup" colSpan={columns.length + (selection ? 1 : 0)} className="px-4 py-2 text-left font-semibold">
                         {part.title} <span className="ml-1 font-normal text-muted">{part.rows.length}</span>
                       </th>
                     </tr>
@@ -107,12 +134,17 @@ export function Table<T>({ columns, rows, rowKey, label, initialSort, groups, on
                       onKeyDown={
                         onRowClick
                           ? (e) => {
-                              if (e.key === 'Enter') onRowClick(row)
+                              if (e.key === 'Enter' && e.target === e.currentTarget) onRowClick(row)
                             }
                           : undefined
                       }
-                      className={cx('border-b border-line/60 last:border-0', onRowClick && 'cursor-pointer hover:bg-raised/60')}
+                      className={cx('border-b border-line/60 last:border-0', onRowClick && 'cursor-pointer hover:bg-raised/60', selection?.selected.has(rowKey(row)) && 'bg-nav-active/30')}
                     >
+                      {selection && (
+                        <td className="pl-4" onClick={(e) => e.stopPropagation()}>
+                          <input type="checkbox" aria-label={`Select ${selection.nameOf(row)}`} checked={selection.selected.has(rowKey(row))} onChange={(e) => pick([rowKey(row)], e.target.checked)} className="h-4 w-4 align-middle accent-brand" />
+                        </td>
+                      )}
                       {columns.map((c) => (
                         <td key={c.key} className={cx('px-4 py-2.5', c.align === 'right' && 'text-right tabular-nums')}>
                           {c.render ? c.render(row) : String(c.sortValue?.(row) ?? '')}
