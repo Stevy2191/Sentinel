@@ -12,6 +12,7 @@ use sentinel_snmp::{Device, Oid, SnmpError, Value};
 use sentinel_store::interfaces::{Interface, Kind, Place};
 use sentinel_store::neighbors::Heard;
 
+use super::look::clean;
 use super::neighbors::short;
 
 /// `dot3adAggPortAttachedAggID`: the bundle of each port.
@@ -19,7 +20,7 @@ const LACP: [u32; 11] = [1, 2, 840, 10006, 300, 43, 1, 2, 1, 1, 13];
 /// `ifStackStatus`, by what is above and what is below.
 const STACK: [u32; 11] = [1, 3, 6, 1, 2, 1, 31, 1, 2, 1, 3];
 /// `ipForwarding.0`.
-const FORWARDS: [u32; 9] = [1, 3, 6, 1, 2, 1, 4, 1, 0];
+pub const FORWARDS: [u32; 9] = [1, 3, 6, 1, 2, 1, 4, 1, 0];
 /// `ipAdEntIfIndex`, by address.
 const ADDRESSES: [u32; 10] = [1, 3, 6, 1, 2, 1, 4, 20, 1, 2];
 /// Where the default routes go out, in three generations of the table. The
@@ -33,6 +34,11 @@ const ROUTES: [&[u32]; 3] = [
     &[1, 3, 6, 1, 2, 1, 4, 21, 1, 2, 0, 0, 0, 0],
 ];
 const OLD_NEXT_HOP: [u32; 14] = [1, 3, 6, 1, 2, 1, 4, 21, 1, 7, 0, 0, 0, 0];
+
+/// `ifName`.
+const NAME: [u32; 11] = [1, 3, 6, 1, 2, 1, 31, 1, 1, 1, 1];
+/// Most default routes that are named.
+const MAX_ROUTES: usize = 8;
 
 /// A port that is down this long (seconds) is not used.
 const UNUSED_AFTER: i64 = 7 * 86_400;
@@ -48,6 +54,9 @@ fn link(role: &str) -> bool {
 pub fn matters(role: &str) -> bool {
     link(role) || role == "server"
 }
+
+/// A default route: the number of its port, and to whom.
+type Route = (u32, Option<Ipv4Addr>);
 
 /// The way out of a device.
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -79,30 +88,71 @@ fn number(v: &Value) -> Option<u32> {
     v.int().and_then(|n| u32::try_from(n).ok()).filter(|n| *n > 0)
 }
 
-/// Asks a device where its default routes go.
-pub async fn ways(device: &mut Device) -> Result<Ways, SnmpError> {
-    let mut out = Ways::default();
+/// Asks a device where its default routes go: whether it passes traffic on
+/// at all, and the port and next hop of each route.
+pub async fn routes(device: &mut Device) -> Result<(bool, BTreeSet<Route>), SnmpError> {
+    let mut out = BTreeSet::new();
     let (forwards, hop) = (Oid::from_slice(&FORWARDS), Oid::from_slice(&OLD_NEXT_HOP));
     let said = device.get(&[forwards.clone(), hop.clone()]).await?;
-    out.forwards = said.get(&forwards).and_then(Value::int) == Some(1);
+    let forwards = said.get(&forwards).and_then(Value::int) == Some(1);
     for table in ROUTES {
         let walk = device.walk(&Oid::from_slice(&table[..table.len() - 1])).await?;
         for (oid, v) in &walk.values {
             let Some(n) = number(v).filter(|_| oid.arcs().starts_with(table)) else {
                 continue;
             };
-            out.out.insert(n);
-            if oid.arcs().len() > table.len() {
-                out.next
-                    .extend(address(oid.arcs()).filter(|a| !a.is_unspecified()));
+            let next = if oid.arcs().len() > table.len() {
+                address(oid.arcs())
             } else if let Some(Value::Ip(a)) = said.get(&hop) {
-                out.next.insert(*a);
-            }
+                Some(*a)
+            } else {
+                None
+            };
+            out.insert((n, next.filter(|a| !a.is_unspecified())));
         }
-        if !out.out.is_empty() {
+        if !out.is_empty() {
             break;
         }
     }
+    Ok((forwards, out))
+}
+
+/// Default routes in words: "wan1", or "Vlan10 via 10.20.0.2". The next hop
+/// is left out when a provider gives it, as that one changes by itself. For
+/// devices that pass traffic on; the way out of others is only for themselves.
+pub async fn way_out(device: &mut Device) -> Result<Option<String>, SnmpError> {
+    let (_, routes) = routes(device).await?;
+    if routes.is_empty() {
+        return Ok(None);
+    }
+    let name = |n: u32| Oid::from_slice(&NAME).child(n);
+    let asked: Vec<Oid> = routes.iter().take(MAX_ROUTES).map(|r| name(r.0)).collect();
+    let names = device.get(&asked).await?;
+    let said: BTreeSet<String> = routes
+        .iter()
+        .take(MAX_ROUTES)
+        .map(|(n, next)| {
+            let port = names.get(&name(*n)).and_then(Value::text).and_then(|t| clean(&t));
+            let port = port.unwrap_or_else(|| format!("port {n}")).replace(',', " ");
+            match next.filter(|a| !public(*a)) {
+                Some(a) => format!("{port} via {a}"),
+                None => port,
+            }
+        })
+        .collect();
+    Ok(Some(said.into_iter().collect::<Vec<_>>().join(", ")))
+}
+
+/// Asks a device where its default routes go, and which of its ports have an
+/// address of the internet.
+pub async fn ways(device: &mut Device) -> Result<Ways, SnmpError> {
+    let (forwards, routes) = routes(device).await?;
+    let mut out = Ways {
+        forwards,
+        out: routes.iter().map(|r| r.0).collect(),
+        next: routes.iter().filter_map(|r| r.1).collect(),
+        ..Ways::default()
+    };
     if out.forwards {
         for (oid, v) in device.walk(&Oid::from_slice(&ADDRESSES)).await?.values {
             if let (Some(n), Some(a)) = (number(&v), address(oid.arcs()))

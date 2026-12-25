@@ -573,6 +573,26 @@ async fn one_line_down_is_a_warning_and_all_are_one_problem_for_the_site() -> Re
         .await?;
     assert_eq!(on, hosts[1]);
 
+    // Both links are up, but the traffic goes over the backup.
+    let way = "UPDATE interfaces SET default_route = (name = $1)";
+    sqlx::query(way).bind("wan2").execute(db.store.pool()).await?;
+    w.now += 60;
+    w.say(p.fw, "", up).await?;
+    w.pass(4).await?;
+    assert_eq!(open(&db).await?, ["fw-hq-01 | Link to Annex | warning | told"]);
+    let output: String = sqlx::query_scalar(
+        "SELECT output FROM problems WHERE service = 'Link to Annex' AND closed_at IS NULL",
+    )
+    .fetch_one(db.store.pool())
+    .await?;
+    assert_eq!(
+        output,
+        "Running on the backup, fw-hq-01 wan2, though Fiber is up."
+    );
+    sqlx::query(way).bind("wan1").execute(db.store.pool()).await?;
+    w.pass(1).await?;
+    assert_eq!(open(&db).await?, [""; 0]);
+
     // Changed: another name, and nobody hears of one that is down.
     let mut other = group;
     other["name"] = json!("Annex");
