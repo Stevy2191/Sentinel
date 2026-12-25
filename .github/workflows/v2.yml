@@ -19,7 +19,8 @@ concurrency:
 jobs:
   rust:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    # The tests take about 15 minutes, and saving a new cache 3 more.
+    timeout-minutes: 30
     defaults:
       run:
         working-directory: v2
