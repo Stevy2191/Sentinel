@@ -7,9 +7,11 @@ import { usePageTitle } from '../app/page-title'
 import { can, useMe } from '../auth/session'
 import { hostTarget } from '../downtime/downtime'
 import { DowntimeForm } from '../downtime/DowntimeForm'
+import { AllDataTab } from '../devices/AllDataTab'
 import { InterfacesTab } from '../devices/InterfacesTab'
 import { NeighborsTab } from '../devices/NeighborsTab'
 import { useNeighbors } from '../devices/neighbors'
+import { useOffers } from '../devices/offers'
 import { SnmpDialog } from '../devices/SnmpDialog'
 import { modelText, versionText } from '../devices/devices'
 import { realPorts, useDevice, usePorts } from '../devices/ports'
@@ -29,7 +31,7 @@ import { Time } from '../time/Time'
 import { Chip } from '../ui/Chip'
 import { Button, Popover, Tabs, buttonClass, useToast } from '../ui'
 
-const TABS = ['overview', 'services', 'interfaces', 'neighbors', 'graphs', 'triggers', 'history', 'settings'] as const
+const TABS = ['overview', 'services', 'interfaces', 'neighbors', 'graphs', 'data', 'triggers', 'history', 'settings'] as const
 type Tab = (typeof TABS)[number]
 type Dialog = 'downtime' | 'edit' | 'clone' | 'delete' | 'paused' | 'disabled' | 'service' | 'snmp'
 
@@ -66,6 +68,9 @@ function Detail({ host }: { host: Host }) {
   const device = useDevice(host.id, isDevice(host.kind)).data
   const ports = usePorts(host.id, !!device).data
   const around = useNeighbors(host.id, !!device).data
+  const offers = useOffers(host.id, !!device).data
+  // Something to decide about, there or gone.
+  const changes = offers ? offers.offers.filter((o) => o.status === 'new').length + offers.gone.length : 0
   const model = device && [modelText(device.facts), versionText(device.facts)].filter(Boolean).join(' · ')
   const target = reachBy(host)
   const close = () => setDialog(null)
@@ -135,6 +140,7 @@ function Detail({ host }: { host: Host }) {
           ...(ports?.length ? [{ key: 'interfaces' as const, label: 'Interfaces', count: (realPorts(ports).length ? realPorts(ports) : ports).filter((p) => !p.gone).length }] : []),
           { key: 'graphs', label: 'Graphs' },
           ...(tab === 'neighbors' || around?.neighbors.length || around?.bundles.some((b) => b.ports.length > 0) ? [{ key: 'neighbors' as const, label: 'Neighbors', count: around?.neighbors.filter((n) => !n.gone).length }] : []),
+          ...(device ? [{ key: 'data' as const, label: 'All data', count: changes || undefined }] : []),
           { key: 'triggers', label: 'Triggers' },
           { key: 'history', label: 'History' },
           { key: 'settings', label: 'Settings' },
@@ -145,6 +151,7 @@ function Detail({ host }: { host: Host }) {
         {tab === 'interfaces' && <InterfacesTab host={host.id} />}
         {tab === 'neighbors' && <NeighborsTab host={host} />}
         {tab === 'graphs' && <GraphsTab host={host.id} device={!!device} />}
+        {tab === 'data' && <AllDataTab host={host.id} name={host.name} />}
         {tab === 'triggers' && <TriggersTab host={host.id} services={list?.map((s) => s.name) ?? []} />}
         {tab === 'history' && <HistoryTab host={host.id} />}
         {tab === 'settings' && <SettingsTab host={host} onEdit={() => setDialog('edit')} />}

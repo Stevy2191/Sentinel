@@ -77,6 +77,20 @@ device.
 What is measured on the host, over the last hour up to a year. Drag over a
 piece of a graph to look closer. See [Graphs](graphs.md).
 
+## All data
+
+Everything a device tells over SNMP, except its ports: how it is now, and the
+lowest and highest of the last 24 hours. Only what is **watched** can become a
+problem. **Watch** adds a check for a value; **Open** shows its graph.
+
+A number beside the tab says that the device changed:
+
+- **New**: it has something worth watching that was not there before, such as
+  a second power supply. Watch it, or ignore it and say why.
+- **Not there any more**: a check looks at something the device no longer has.
+  Its problem is closed, and "SNMP answers" warns instead. Delete the check,
+  or leave it: it starts again by itself when the thing is back.
+
 ## Quick actions
 
 Only what fits the host is shown: a domain name has no SSH. What a host is

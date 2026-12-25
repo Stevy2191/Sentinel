@@ -266,6 +266,9 @@ brings "SNMP answers" along, and that one cannot be deleted while others are the
 What a device offers is in `device_offers`, by the metric and instance that a check
 of it has in its settings.
 
+The All data tab (`web/src/devices/AllDataTab.tsx`) joins it with `/values` by metric and
+instance (`factsOf`).
+
 - **Written down** at the first poll that read everything, and when three polls in
   a row offer the same other things. So a new profile in an update of Sentinel shows
   up at the first polls after it.

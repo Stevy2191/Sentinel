@@ -240,7 +240,7 @@ article, loading, empty and error states, and a browser test.
 | H3 | Host page for a device: tiles, what's monitored, uplink traffic, neighbors, front panel, quick actions (SNMP test); only what this kind of host has | Host detail | H2, E1 | done (uplinks are on top of the Interfaces tab) |
 | H4 | Interfaces tab and the port page: traffic, errors, 95th percentile, neighbor, VLANs, optic, identity, thresholds and where they come from | Interface detail; the tab is to be drawn | D5, D6 | Interfaces tab done, without changing several at once; the page of a port comes with D6 |
 | H5 | Front panels, realistic and simple, with live port state and the layout editor (v1's drawings and model table) | Host detail, v1 | H4 | done |
-| H6 | All data tab with Monitor and Graph per value, and service changes to accept or ignore | Host: All data | C3 | todo |
+| H6 | All data tab with Monitor and Graph per value, and service changes to accept or ignore | Host: All data | C3 | done |
 | H7 | Inventory and Neighbors tabs, inventory changes in the host's history | [Neighbors](../mockups/phase-3/neighbors.png), [Inventory](../mockups/phase-3/inventory.png) | C5, D3 | Neighbors done; Inventory comes with C5 |
 | H8 | Graphs: the Graphs tab with a default layout from the profile; zoom by dragging, compare with the period before, problems and downtime as bands, export PNG and CSV; graph builder for any values across hosts, saved | Graph builder to be drawn | D1 | done (the layout comes from what is measured, not from the profile) |
 | H9 | Device profiles (advanced): list, test on a host, clone, edit (Should), import with preview, export | Device profiles | C6 | todo |
