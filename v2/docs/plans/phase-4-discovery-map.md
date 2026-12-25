@@ -226,7 +226,7 @@ after phase 3.
 | ID | Task | Needs | Status |
 | --- | --- | --- | --- |
 | A0 | Copy the page designs into `v2/docs/mockups/phase-4/`, names scrubbed; draw the missing ones (see "Page designs"), among them the organization map with 40 and 100 sites; show those to the owner before they are built | none | todo |
-| A1 † | Recordings, scrubbed: MAC, ARP, VLAN and neighbor tables of each kind of switch from phase 3, with both ends of a link where possible; v1's `l2` and `sitemap` test cases as a list to port. Checks which devices offer DHCP use, VPN tunnels, QoS and IP SLA over SNMP | none | todo |
+| A1 † | Recordings, scrubbed: MAC, ARP, VLAN and neighbor tables of each kind of switch from phase 3, with both ends of a link where possible; v1's `l2` and `sitemap` test cases as a list to port. Checks which devices offer DHCP use, VPN tunnels, QoS and IP SLA over SNMP | none | done (made-up devices; which ones offer DHCP use, VPN tunnels, QoS and IP SLA is checked with F6 to F8) |
 | A2 | The map's test bench, **before the layout**: a generator of networks (1, 10 and 100 sites, up to 500 devices), a set of hard ones (ring, two cores, full mesh, ten switches in a chain, 60 switches on one, no firewall, no links, islands, long and non-Latin names, two devices in a homelab), and the checker for promises 1 to 3. The checker must catch faults put in on purpose | none | done (PR #269) |
 | A3 | A first layout of rows, lanes and lines through the bench, to prove the approach in "How it keeps them" before more is built on it. Show the owner ten drawings | A2 | done (PR #269) |
 
@@ -234,8 +234,8 @@ after phase 3.
 
 | ID | Task | Needs | Status |
 | --- | --- | --- | --- |
-| B1 † | MAC, ARP and VLAN tables every 5 minutes, kept as "seen from, until" for 30 days: Q-BRIDGE, dot1d, and Cisco per VLAN (community and v3 context). A VLAN that does not answer never empties the others | A1 | todo |
-| B2 † | Links: one list from neighbors (both ends, one end), bundles, a person's own, and guesses from MAC tables, each with its sources and when it was last seen. Matching rules from v1 (`sitemap/links.go`, short names, "Port N"). Faded after 24 hours unseen, gone after 7 days, but only while both ends can be read (promise 9) | A1 | todo |
+| B1 † | MAC, ARP and VLAN tables every 5 minutes, kept as "seen from, until" for 30 days: Q-BRIDGE, dot1d, and Cisco per VLAN (community and v3 context). A VLAN that does not answer never empties the others | A1 | done |
+| B2 † | Links: one list from neighbors (both ends, one end), bundles, a person's own, and guesses from MAC tables, each with its sources and when it was last seen. Matching rules from v1 (`sitemap/links.go`, short names, "Port N"). Faded after 24 hours unseen, gone after 7 days, but only while both ends can be read (promise 9) | A1 | done |
 | B3 | Where each device is: on an access port, behind an access point, behind another switch, or only in an ARP table; maker by MAC address; name from DNS and NetBIOS | B1, B2 | todo |
 | B4 † | Links between sites: from neighbors, OSPF and BGP, VPN tunnels and the circuits on each site, with speed, use and latency; which path is primary and which is backup (phase 3's redundancy groups), and an alert when the traceroute to a chosen target takes the backup path | B2 | todo |
 | B5 | Parents: a source on `host_parents`, where Sentinel itself is, parents from links, then from traceroute for hosts without any (parent scan), with a review list (choice 3). The phase 2 exit test (one core down, one alert) passes with parents nobody typed in | B2 | todo |

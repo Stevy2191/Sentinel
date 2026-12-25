@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO table_reads (host_id, kind, vlan, at)\n         SELECT $1, $2, v, to_timestamp($4::BIGINT) FROM unnest($3::INTEGER[]) AS v\n         ON CONFLICT (host_id, kind, vlan) DO UPDATE SET at = EXCLUDED.at",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text",
+        "Int4Array",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "deffe01eb3358ef8312394a1d5c29becc2203c1888de5a241b98ae53bef5233b"
+}

@@ -9,6 +9,7 @@ pub mod api_tokens;
 pub mod backups;
 pub mod bulk;
 pub mod config;
+pub mod connections;
 pub mod credentials;
 pub mod csv;
 pub mod custom_fields;

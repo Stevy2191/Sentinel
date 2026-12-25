@@ -391,6 +391,81 @@ impl Device {
         }
     }
 
+    /// Reads on below a name, after `after`, until `until`. For tables that
+    /// are too long for one go: the device is free for others in between.
+    pub async fn walk_on(
+        &mut self,
+        below: &Oid,
+        after: Option<&Oid>,
+        until: Instant,
+    ) -> Result<(Walk, Option<Oid>), SnmpError> {
+        let mut out = Walk::default();
+        let mut last = after.unwrap_or(below).clone();
+        let mut bulk = self.login.version != Version::V1;
+        loop {
+            if self.left == 0 {
+                return Ok((out, None));
+            }
+            let ask = std::slice::from_ref(&last);
+            let answer = async {
+                if bulk {
+                    let max = self.limits.per_walk.max(1);
+                    self.client.get_bulk(ask, 0, max).await.map(|a| a.varbinds)
+                } else {
+                    self.client.get_next_many(ask).await.map(|a| a.varbinds)
+                }
+            };
+            let got = match tokio::time::timeout_at(self.until.into(), answer).await {
+                Err(_) => return Err(SnmpError::OutOfTime),
+                Ok(Ok(got)) => got,
+                Ok(Err(e)) => match (e.exchange_source(), self.error(&e)) {
+                    // How SNMPv1 says that there is no more.
+                    (
+                        Error::Snmp {
+                            status: ErrorStatus::NoSuchName,
+                            ..
+                        },
+                        _,
+                    ) if self.login.version == Version::V1 => {
+                        out.complete = true;
+                        return Ok((out, None));
+                    }
+                    (_, SnmpError::Refused(_) | SnmpError::Garbled(_)) if bulk => {
+                        bulk = false;
+                        continue;
+                    }
+                    (_, why) => return Err(why),
+                },
+            };
+            // Nothing at all, or in circles: what is missing is not gone.
+            if got.is_empty() {
+                return Ok((out, None));
+            }
+            for v in got {
+                if matches!(v.value, async_snmp::Value::EndOfMibView) || !v.oid.starts_with(below) {
+                    out.complete = true;
+                    return Ok((out, None));
+                }
+                if v.oid <= last {
+                    return Ok((out, None));
+                }
+                self.left = self.left.saturating_sub(1);
+                last = v.oid.clone();
+                if let Some(value) = Value::from_wire(v.value) {
+                    out.values.push((v.oid, value));
+                }
+            }
+            if Instant::now() >= until {
+                return Ok((out, Some(last)));
+            }
+        }
+    }
+
+    /// Where it is and how to sign in, to ask it again later.
+    pub fn again(&self) -> (SocketAddr, Login) {
+        (self.addr, self.login.clone())
+    }
+
     /// Reads some columns of a table. `entry` is the name of its row
     /// (`ifEntry`, `1.3.6.1.2.1.2.2.1`), below which the columns are.
     pub async fn table(&mut self, entry: &Oid, columns: &[u32]) -> Result<Table, SnmpError> {

@@ -77,6 +77,7 @@ pub async fn sync(
         )
         .execute(&mut *conn)
         .await?;
+        crate::stations::mark_read(conn, host, "neighbors", &[0], at).await?;
     }
     Ok(())
 }

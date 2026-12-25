@@ -1,0 +1,25 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO links (a_host_id, a_port_id, b_host_id, b_port_id, basis, sources, by_person, hidden,\n                                first_seen, last_seen, unseen_since, faded)\n             SELECT a.id, (SELECT id FROM interfaces WHERE id = $2), b.id, (SELECT id FROM interfaces WHERE id = $4),\n                    $5, $6, $7, $8, to_timestamp($9::BIGINT), to_timestamp($10::BIGINT), to_timestamp($11::BIGINT), $12\n             FROM hosts a, hosts b WHERE a.id = $1 AND b.id = $3",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8",
+        "Int8",
+        "Int8",
+        "Text",
+        "TextArray",
+        "Bool",
+        "Bool",
+        "Int8",
+        "Int8",
+        "Int8",
+        "Bool"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "0794725160e052633f0a9f5248ce0f8ceb3509536ee3434c5ba99d13653bae3c"
+}
