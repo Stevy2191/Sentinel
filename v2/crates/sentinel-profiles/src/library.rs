@@ -15,11 +15,15 @@ const MAX_DEPTH: usize = 6;
 
 /// The files that ship with Sentinel.
 const SHIPPED: &[&str] = &[
+    include_str!("../profiles/apc-ups.yaml"),
+    include_str!("../profiles/eaton-ups.yaml"),
     include_str!("../profiles/generic.yaml"),
+    include_str!("../profiles/tripp-lite-ups.yaml"),
     include_str!("../profiles/unifi-ap.yaml"),
     include_str!("../profiles/unifi-console.yaml"),
     include_str!("../profiles/unifi-gateway.yaml"),
     include_str!("../profiles/unifi-switch.yaml"),
+    include_str!("../profiles/ups.yaml"),
 ];
 
 /// What a profile keeps for itself.
@@ -77,11 +81,18 @@ impl Library {
         self.profiles.values().map(|p| (p, self.shipped.contains(&p.id)))
     }
 
-    /// The profile of a device, by its `sysObjectID` and `sysDescr`.
+    /// What profiles want to know of a device before one is picked.
+    pub fn asks(&self) -> BTreeSet<&Oid> {
+        let all = self.profiles.values().flat_map(|p| &p.matches);
+        all.filter_map(|m| m.answers.as_ref()).collect()
+    }
+
+    /// The profile of a device, by its `sysObjectID` and `sysDescr`, and by
+    /// which of [`Library::asks`] it has a value for.
     ///
     /// A profile wins over those it builds on. Between others the longest
     /// `sysObjectID` wins, then the longest description, then people's own.
-    pub fn pick(&self, object_id: Option<&Oid>, description: &str) -> Option<Picked<'_>> {
+    pub fn pick(&self, object_id: Option<&Oid>, description: &str, has: &[Oid]) -> Option<Picked<'_>> {
         let description = description.to_lowercase();
         let fits = |m: &Match| {
             m.object_id
@@ -90,6 +101,7 @@ impl Library {
                 && m.description
                     .as_ref()
                     .is_none_or(|d| description.contains(&d.to_lowercase()))
+                && m.answers.as_ref().is_none_or(|o| has.contains(o))
         };
         let weight = |m: &Match| {
             (

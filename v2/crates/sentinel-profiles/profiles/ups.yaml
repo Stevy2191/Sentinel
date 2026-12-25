@@ -1,0 +1,111 @@
+# Every UPS that knows the standard UPS-MIB (RFC 1628), whoever made it.
+format: 1
+id: ups
+name: UPS
+about: Battery, minutes left, load, voltages and whether it runs on battery, from the standard UPS-MIB.
+extends: generic
+match:
+  # upsOutputSource
+  - answers: 1.3.6.1.2.1.33.1.4.1.0
+facts:
+  model:
+    - value: 1.3.6.1.2.1.33.1.1.2.0
+  version:
+    - value: 1.3.6.1.2.1.33.1.1.3.0
+    - value: 1.3.6.1.2.1.33.1.1.4.0
+  kind: ups
+
+checks:
+  power_source:
+    name: Power
+    metric: power_source
+    recommend: watch
+    snmp:
+      value: 1.3.6.1.2.1.33.1.4.1.0
+      states: { 1: unknown, 2: critical, 3: ok, 4: warning, 5: critical, 6: ok, 7: ok }
+      words:
+        1: The UPS does not know what it runs on
+        2: No power comes out
+        3: On utility power
+        4: On bypass, so an outage would not be covered
+        5: On battery
+        6: On utility power, raised because it is low
+        7: On utility power, lowered because it is high
+  battery_status:
+    name: Battery
+    metric: battery_status
+    recommend: watch
+    snmp:
+      value: 1.3.6.1.2.1.33.1.2.1.0
+      # 1 is what it says when it cannot tell.
+      states: { 1: skip, 2: ok, 3: critical, 4: critical }
+      words: { 2: Normal, 3: Low, 4: Empty }
+  battery_charge:
+    name: Battery charge
+    metric: battery_charge
+    unit: "%"
+    recommend: watch
+    snmp:
+      value: 1.3.6.1.2.1.33.1.2.4.0
+    thresholds:
+      low: { warning: 50, critical: 25 }
+  battery_minutes:
+    name: Battery minutes left
+    metric: battery_minutes
+    unit: min
+    recommend: watch
+    snmp:
+      value: 1.3.6.1.2.1.33.1.2.3.0
+    thresholds:
+      low: { warning: 5, critical: 2 }
+  battery_temperature:
+    name: Battery temperature
+    metric: temperature
+    unit: C
+    recommend: watch
+    snmp:
+      value: 1.3.6.1.2.1.33.1.2.7.0
+    thresholds:
+      high: { warning: 40, critical: 50 }
+      for_minutes: 10
+  battery_voltage:
+    name: Battery voltage
+    metric: battery_voltage
+    unit: V
+    recommend: offer
+    snmp:
+      value: 1.3.6.1.2.1.33.1.2.5.0
+      scale: 0.1
+  load:
+    name: "Load {label}"
+    metric: ups_load
+    unit: "%"
+    recommend: watch
+    snmp:
+      value: 1.3.6.1.2.1.33.1.4.4.1.5
+    thresholds:
+      high: { warning: 80, critical: 95 }
+      for_minutes: 5
+  input_voltage:
+    name: "Input voltage {label}"
+    metric: input_voltage
+    unit: V
+    recommend: graph
+    snmp:
+      value: 1.3.6.1.2.1.33.1.3.3.1.3
+  output_voltage:
+    name: "Output voltage {label}"
+    metric: output_voltage
+    unit: V
+    recommend: graph
+    snmp:
+      value: 1.3.6.1.2.1.33.1.4.4.1.2
+  self_test:
+    name: Self-test
+    metric: self_test
+    recommend: watch
+    snmp:
+      value: 1.3.6.1.2.1.33.1.7.3.0
+      # 4 was stopped by someone, 6 is that none was run yet.
+      states: { 1: ok, 2: warning, 3: critical, 4: ok, 5: ok, 6: skip }
+      words: { 1: Passed, 2: Passed with a warning, 3: Failed, 4: Stopped before it was done, 5: Running }

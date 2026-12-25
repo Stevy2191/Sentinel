@@ -101,6 +101,24 @@ impl Sample {
     }
 }
 
+/// What a check says, with what helps to judge it: how long a UPS that runs
+/// on battery will last.
+pub fn more(s: &Sample, output: String, all: &[Sample]) -> String {
+    let bad = s.word.as_ref().is_some_and(|(state, _)| *state != State::Ok);
+    if s.metric != "power_source" || !bad {
+        return output;
+    }
+    let of = |metric: &str| all.iter().find(|x| x.metric == metric).and_then(|x| x.value);
+    let charge = of("battery_charge").map(|v| format!(", {} % charged", threshold::number(v)));
+    let left = of("battery_minutes").map(|v| format!(", {} min left", threshold::number(v)));
+    let said = output.strip_suffix('.').unwrap_or(&output);
+    format!(
+        "{said}{}{}.",
+        charge.unwrap_or_default(),
+        left.unwrap_or_default()
+    )
+}
+
 type Index = Vec<u32>;
 type Column = BTreeMap<Index, Value>;
 
@@ -266,7 +284,11 @@ fn instances(rows: &BTreeMap<Index, Option<String>>) -> BTreeMap<Index, String> 
 fn sample(id: &str, c: &Check, instance: &str) -> Sample {
     Sample {
         check: id.to_owned(),
-        name: c.name.replace("{label}", instance),
+        name: if instance.is_empty() {
+            c.name.replace(" {label}", "")
+        } else {
+            c.name.replace("{label}", instance)
+        },
         metric: c.metric.clone(),
         instance: instance.to_owned(),
         unit: c.unit.clone(),
@@ -412,7 +434,11 @@ impl Health {
             }
         }
         let [of, free] = other;
-        let called = instances(&names.label);
+        let mut called = instances(&names.label);
+        // The one row of a table without names is all there is: "Load".
+        if names.label.len() == 1 && r.label.is_none() {
+            called.values_mut().for_each(String::clear);
+        }
         let all = called.iter().filter_map(|(n, name)| {
             let name = if r.average { "" } else { name };
             filled(sample(id, c, name), r, values.get(n)?, of.get(n), free.get(n))

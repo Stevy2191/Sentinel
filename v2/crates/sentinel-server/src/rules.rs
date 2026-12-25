@@ -102,6 +102,18 @@ pub static RULE_SETS: &[RuleSetDef] = &[
         ],
     },
     RuleSetDef {
+        key: "thresholds.ups",
+        title: "UPSes: battery and load",
+        topic: "Thresholds",
+        mode: Mode::Merge,
+        checks: true,
+        settings: &[
+            "levels.battery_charge",
+            "levels.battery_minutes",
+            "levels.ups_load",
+        ],
+    },
+    RuleSetDef {
         key: "thresholds.port",
         title: "Ports: traffic, errors and discards",
         topic: "Thresholds",

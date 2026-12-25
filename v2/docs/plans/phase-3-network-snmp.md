@@ -210,7 +210,7 @@ article, loading, empty and error states, and a browser test.
 | --- | --- | --- | --- |
 | E1 | CPU, memory, temperature, fans, power supplies, storage, stack members and modules, from the standard tables and the vendor's own where those are missing | C1 | done |
 | E2 | Restart detection that survives a restart of Sentinel and a missed poll (#44), and tells a restart from the uptime counter wrapping after 497 days | B4 | done |
-| E3 | UPS and power: battery, minutes left, load, voltages, on battery, self-test, outlet load; profiles for APC, Eaton and Tripp Lite; v1's `upsmon` rules and tests | E1 | todo |
+| E3 | UPS and power: battery, minutes left, load, voltages, on battery, self-test, outlet load; profiles for APC, Eaton and Tripp Lite; v1's `upsmon` rules and tests | E1 | done, but outlet load; Eaton and APC wait for a real one |
 | E4 | Printers (Should): toner and drum, page count, jam and door, from the standard printer tables so that any brand works; tested with Brother, HP and Kyocera | E1 | todo |
 
 ### F. Redundancy
@@ -464,3 +464,7 @@ Work follows the suggested answer unless the owner says otherwise.
   its `service_id`. To watch one more: `POST /hosts/{id}/services` with `part: port`
   and the port's id. C3 closes what is left of a port that is gone. H4 shows
   `usual_speed_bps` and the levels (rule explain works for a port's check).
+- **E3 (2026-12-25):** [device-profiles.md](../dev/device-profiles.md#upses). All data
+  in profiles, no code of its own: `built_in: ups` is gone from the format. A match
+  can ask for a value (`answers`), which F3 and E4 can use too (printers are known
+  by the printer MIB). F3's `levels.` settings for UPSes are in with this.

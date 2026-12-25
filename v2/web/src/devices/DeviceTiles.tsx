@@ -3,7 +3,7 @@ import { uptime } from '../system/health'
 import { Tile } from '../system/Tiles'
 import { formatValue } from '../status/graph'
 import { Time } from '../time/Time'
-import { highest } from './values'
+import { highest, powerWord } from './values'
 import { portState, realPorts, useDeviceValues, usePorts, type DeviceValue, type KnownDevice } from './ports'
 
 /** A device at a glance: only what it says. */
@@ -21,9 +21,24 @@ export function DeviceTiles({ host, device }: { host: number; device: KnownDevic
       </Tile>
     )
   }
+  // Of a UPS.
+  const of = (metric: string) => values?.find((v) => v.metric === metric && v.value !== null)
+  const now = (metric: string) => formatValue(Math.round(of(metric)?.value ?? 0), of(metric)?.unit ?? '')
+  const power = values?.find((v) => v.metric === 'power_source' && v.text)
   const which = (v: DeviceValue) => (v.label || v.instance ? `${v.label || v.instance}, ` : '')
   return (
     <dl className="grid gap-4 empty:hidden sm:grid-cols-2 xl:grid-flow-col xl:auto-cols-fr xl:grid-cols-none">
+      {power && (
+        <Tile name="Power" value={powerWord(power.text ?? '')}>
+          {/^On (utility power|battery)$/.test(power.text ?? '') ? '' : power.text}
+        </Tile>
+      )}
+      {of('battery_charge') && (
+        <Tile name="Battery" value={now('battery_charge')}>
+          {of('battery_minutes') && `about ${now('battery_minutes')} left`}
+        </Tile>
+      )}
+      {worst('Load', 'ups_load')}
       {worst('CPU', 'cpu_pct')}
       {worst('Memory', 'memory_pct')}
       {worst('Temperature', 'temperature', which)}
