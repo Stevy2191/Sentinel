@@ -47,16 +47,6 @@ pub fn device(a: &Identity, b: &Identity) -> bool {
     }
 }
 
-/// Whether a host is this device. The other addresses of a host were typed in
-/// by people, so one that both have says enough.
-pub fn host(host: &Identity, found: &Identity) -> bool {
-    let differ = |a: &Option<String>, b: &Option<String>| a.is_some() && b.is_some() && a != b;
-    device(host, found)
-        || (!differ(&host.serial, &found.serial)
-            && !differ(&host.chassis, &found.chassis)
-            && !host.addresses.is_disjoint(&found.addresses))
-}
-
 /// What is known after a device was seen again. It stays at the address it
 /// was found at as long as that is its own. `both`: it was seen there in the
 /// same run.

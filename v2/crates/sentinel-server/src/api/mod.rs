@@ -24,6 +24,7 @@ pub mod downtimes;
 pub mod error;
 pub mod find;
 pub mod folders;
+pub mod found;
 pub mod front_panels;
 pub mod graphs;
 pub mod help;
@@ -53,6 +54,7 @@ pub mod security;
 pub mod services;
 pub mod settings;
 pub mod setup;
+pub mod several;
 pub mod site_map;
 pub mod snmp_checks;
 pub mod snmp_tool;
@@ -358,6 +360,10 @@ pub struct AppState {
         user_groups::create,
         user_groups::update,
         user_groups::remove,
+        found::list,
+        found::add,
+        found::ignore,
+        found::restore,
         discovery::policies,
         discovery::create_policy,
         discovery::update_policy,
@@ -378,6 +384,9 @@ pub struct AppState {
         redundancy::read,
         redundancy::update,
         redundancy::remove,
+        several::read,
+        several::look,
+        several::add,
         snmp_checks::look,
         snmp_checks::profile,
         mibs::list,
@@ -960,6 +969,7 @@ pub fn routes() -> Router<AppState> {
                 .merge(triggers::host_routes())
                 .merge(history::host_routes())
                 .merge(tools::host_routes())
+                .nest("/several", several::routes())
                 .merge(snmp_tool::host_routes())
                 .merge(problems::host_routes()),
         )
@@ -972,6 +982,7 @@ pub fn routes() -> Router<AppState> {
         .merge(devices::routes())
         .merge(circuits::routes())
         .merge(discovery::routes())
+        .merge(found::routes())
         .merge(redundancy::routes())
         .merge(offers::routes())
         .merge(webhooks::routes())

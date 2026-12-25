@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT id, name, ranges, exclusions, credential_ids, policy_id, folder_id, rate, repeat,\n                  to_char(at_time, 'HH24:MI') AS at_time, weekday, every_hours,\n                  extract(epoch FROM next_at)::BIGINT AS next_at\n           FROM scans WHERE $1::BIGINT IS NULL OR id = $1 ORDER BY lower(name)",
+  "query": "SELECT id, name, method, ranges, exclusions, credential_ids, policy_id, folder_id, rate, repeat,\n                  to_char(at_time, 'HH24:MI') AS at_time, weekday, every_hours,\n                  extract(epoch FROM next_at)::BIGINT AS next_at\n           FROM scans WHERE $1::BIGINT IS NULL OR id = $1 ORDER BY lower(name)",
   "describe": {
     "columns": [
       {
@@ -27,6 +27,17 @@
       },
       {
         "ordinal": 2,
+        "name": "method",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "scans",
+            "name": "method"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
         "name": "ranges",
         "type_info": "TextArray",
         "origin": {
@@ -37,7 +48,7 @@
         }
       },
       {
-        "ordinal": 3,
+        "ordinal": 4,
         "name": "exclusions",
         "type_info": "TextArray",
         "origin": {
@@ -48,7 +59,7 @@
         }
       },
       {
-        "ordinal": 4,
+        "ordinal": 5,
         "name": "credential_ids",
         "type_info": "Int8Array",
         "origin": {
@@ -59,7 +70,7 @@
         }
       },
       {
-        "ordinal": 5,
+        "ordinal": 6,
         "name": "policy_id",
         "type_info": "Int8",
         "origin": {
@@ -70,7 +81,7 @@
         }
       },
       {
-        "ordinal": 6,
+        "ordinal": 7,
         "name": "folder_id",
         "type_info": "Int8",
         "origin": {
@@ -81,7 +92,7 @@
         }
       },
       {
-        "ordinal": 7,
+        "ordinal": 8,
         "name": "rate",
         "type_info": "Int4",
         "origin": {
@@ -92,7 +103,7 @@
         }
       },
       {
-        "ordinal": 8,
+        "ordinal": 9,
         "name": "repeat",
         "type_info": "Text",
         "origin": {
@@ -103,13 +114,13 @@
         }
       },
       {
-        "ordinal": 9,
+        "ordinal": 10,
         "name": "at_time",
         "type_info": "Text",
         "origin": "Expression"
       },
       {
-        "ordinal": 10,
+        "ordinal": 11,
         "name": "weekday",
         "type_info": "Int4",
         "origin": {
@@ -120,7 +131,7 @@
         }
       },
       {
-        "ordinal": 11,
+        "ordinal": 12,
         "name": "every_hours",
         "type_info": "Int4",
         "origin": {
@@ -131,7 +142,7 @@
         }
       },
       {
-        "ordinal": 12,
+        "ordinal": 13,
         "name": "next_at",
         "type_info": "Int8",
         "origin": "Expression"
@@ -149,6 +160,7 @@
       false,
       false,
       false,
+      false,
       true,
       false,
       true,
@@ -158,5 +170,5 @@
       null
     ]
   },
-  "hash": "10d6a1e291a3014e2891110a4899e9eee8abea05230ef334876b19d7da28ff2c"
+  "hash": "4022f1802a1eed5b13ccdadcd870a3a1c31f0f44fff9e9193a92dfc955f55ab7"
 }

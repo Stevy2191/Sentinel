@@ -1,0 +1,19 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE scan_runs SET position = least($2::INTEGER, $6::INTEGER), total = $6, answered = answered + $3,\n                known = known + $4, found = found + $5\n         WHERE id = $1 AND ended_at IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int4",
+        "Int4",
+        "Int4",
+        "Int4",
+        "Int4"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "5c7111440ddf822a05edcdc6b5d15a96956369dd1af7d1ed291cd058f9ffddc9"
+}

@@ -92,6 +92,9 @@ pub async fn delete_policy(conn: &mut PgConnection, id: i64) -> Result<bool, Sto
 pub struct ScanFields {
     /// Name.
     pub name: String,
+    /// `every`: each address of the ranges; `neighbors`: those that devices
+    /// know.
+    pub method: String,
     /// Ranges, as typed.
     pub ranges: Vec<String>,
     /// What to leave out, as typed.
@@ -128,7 +131,7 @@ pub struct Scan {
 /// All scans, or one, by name.
 pub async fn scans(conn: &mut PgConnection, only: Option<i64>) -> Result<Vec<Scan>, StoreError> {
     Ok(sqlx::query!(
-        r#"SELECT id, name, ranges, exclusions, credential_ids, policy_id, folder_id, rate, repeat,
+        r#"SELECT id, name, method, ranges, exclusions, credential_ids, policy_id, folder_id, rate, repeat,
                   to_char(at_time, 'HH24:MI') AS at_time, weekday, every_hours,
                   extract(epoch FROM next_at)::BIGINT AS next_at
            FROM scans WHERE $1::BIGINT IS NULL OR id = $1 ORDER BY lower(name)"#,
@@ -142,6 +145,7 @@ pub async fn scans(conn: &mut PgConnection, only: Option<i64>) -> Result<Vec<Sca
         next_at: r.next_at,
         fields: ScanFields {
             name: r.name,
+            method: r.method,
             ranges: r.ranges,
             exclusions: r.exclusions,
             credential_ids: r.credential_ids,
@@ -165,8 +169,8 @@ pub async fn insert_scan(
 ) -> Result<i64, StoreError> {
     Ok(sqlx::query_scalar!(
         "INSERT INTO scans (name, ranges, exclusions, credential_ids, policy_id, folder_id, rate, repeat, at_time,
-                            weekday, every_hours, next_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::TEXT::TIME, $10, $11, to_timestamp($12::BIGINT)) RETURNING id",
+                            weekday, every_hours, next_at, method)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::TEXT::TIME, $10, $11, to_timestamp($12::BIGINT), $13) RETURNING id",
         f.name,
         &f.ranges,
         &f.exclusions,
@@ -178,7 +182,8 @@ pub async fn insert_scan(
         f.at_time,
         f.weekday,
         f.every_hours,
-        next_at
+        next_at,
+        f.method
     )
     .fetch_one(&mut *conn)
     .await?)
@@ -194,7 +199,7 @@ pub async fn update_scan(
     sqlx::query!(
         "UPDATE scans SET name = $2, ranges = $3, exclusions = $4, credential_ids = $5, policy_id = $6,
                 folder_id = $7, rate = $8, repeat = $9, at_time = $10::TEXT::TIME, weekday = $11, every_hours = $12,
-                next_at = to_timestamp($13::BIGINT), updated_at = now()
+                next_at = to_timestamp($13::BIGINT), method = $14, updated_at = now()
          WHERE id = $1",
         id,
         f.name,
@@ -208,7 +213,8 @@ pub async fn update_scan(
         f.at_time,
         f.weekday,
         f.every_hours,
-        next_at
+        next_at,
+        f.method
     )
     .execute(&mut *conn)
     .await?;
@@ -339,26 +345,54 @@ pub struct Tally {
     pub found: i32,
 }
 
-/// Notes how far a run is. `false` when it was stopped or deleted.
+/// Notes how far a run is, of how many. `false` when it was stopped or
+/// deleted.
 pub async fn progress(
     conn: &mut PgConnection,
     run: i64,
-    position: i32,
+    (position, total): (i32, i32),
     t: Tally,
 ) -> Result<bool, StoreError> {
     let done = sqlx::query!(
-        "UPDATE scan_runs SET position = least($2, total), answered = answered + $3, known = known + $4,
-                found = found + $5
+        "UPDATE scan_runs SET position = least($2::INTEGER, $6::INTEGER), total = $6, answered = answered + $3,
+                known = known + $4, found = found + $5
          WHERE id = $1 AND ended_at IS NULL",
         run,
         position,
         t.answered,
         t.known,
-        t.found
+        t.found,
+        total
     )
     .execute(&mut *conn)
     .await?;
     Ok(done.rows_affected() > 0)
+}
+
+/// Lets a run begin anew, for one that cannot go on where it was.
+pub async fn anew(conn: &mut PgConnection, run: i64) -> Result<(), StoreError> {
+    sqlx::query!(
+        "UPDATE scan_runs SET position = 0, answered = 0, known = 0, found = 0 WHERE id = $1 AND ended_at IS NULL",
+        run
+    )
+    .execute(&mut *conn)
+    .await?;
+    Ok(())
+}
+
+/// The IPv4 addresses that our devices know now, and from what: `lldp`,
+/// `cdp` or `arp`. One that several tell of has a row for each.
+pub async fn known_nearby(conn: &mut PgConnection) -> Result<Vec<(String, String)>, StoreError> {
+    Ok(sqlx::query!(
+        r#"SELECT host(address) AS "address!", protocol AS "via!" FROM neighbors
+           WHERE gone_at IS NULL AND family(address) = 4
+           UNION SELECT host(address), 'arp' FROM arp_stays WHERE until IS NULL AND family(address) = 4"#
+    )
+    .fetch_all(&mut *conn)
+    .await?
+    .into_iter()
+    .map(|r| (r.address, r.via))
+    .collect())
 }
 
 /// Whether a run still goes on.
@@ -739,6 +773,29 @@ pub async fn keep(
         at
     )
     .fetch_one(&mut *conn)
+    .await?)
+}
+
+/// Ignores these from now on, or (`by` is `None`) no longer. Returns those
+/// that changed.
+pub async fn ignore(
+    conn: &mut PgConnection,
+    ids: &[i64],
+    by: Option<(&str, &str)>,
+    at: i64,
+) -> Result<Vec<i64>, StoreError> {
+    let (who, why) = by.unwrap_or_default();
+    Ok(sqlx::query_scalar!(
+        "UPDATE found_devices SET ignored_at = CASE WHEN $2 THEN to_timestamp($5::BIGINT) END, ignored_by = $3,
+                ignored_why = $4
+         WHERE id = ANY($1) AND (ignored_at IS NULL) = $2 RETURNING id",
+        ids,
+        by.is_some(),
+        who,
+        why,
+        at
+    )
+    .fetch_all(&mut *conn)
     .await?)
 }
 

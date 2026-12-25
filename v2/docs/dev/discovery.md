@@ -14,7 +14,7 @@ that everything here follows:
 - **What a device says is shown as a fact, and nothing is guessed.** No open port
   makes something a server.
 
-## Tables (migration 0140)
+## Tables (migrations 0140 and 0141)
 
 | Table | What |
 | --- | --- |
@@ -52,6 +52,17 @@ Someone who stops a scan stops it within two seconds; the block at hand is dropp
 A scheduled run that is more than an hour late waits for its next turn, because at
 night is not in the morning. Times are in the time zone of All hosts.
 
+### From neighbor to neighbor (E3)
+
+A scan with `method = 'neighbors'` does not try every address. It starts with what
+our devices know (`neighbors` and `arp_stays`), asks each new device that answers
+over SNMP for its own LLDP, CDP and ARP tables, and goes on from there. Only addresses
+in the ranges count, whoever told of them. For a /16 this takes minutes instead of
+half an hour, but it misses what no device has talked to lately.
+
+How many addresses there are grows on the way (`scan_runs.total`). Whom devices know
+is not kept, so after a restart such a run begins anew (`store::anew`).
+
 ## One device, one proposal
 
 `discovery::same`, without a database, so read its tests first. In this order: the
@@ -75,6 +86,37 @@ offers with "watch". A page gets a web check only when it answers with 200 to 39
 otherwise its port is checked; without a certificate that Sentinel trusts for that
 name, `tls_verify` is off. A page on port 80 that only leads to HTTPS gets no check of
 its own when HTTPS has one.
+
+## The inbox (E4)
+
+`api::found`, for everyone who may change hosts; people limited to some sites see
+what would go there. Rows whose address a host has by now are left out.
+
+- **Add** makes each device a host of its own transaction, with the checks it was
+  proposed for, and deletes its row. One that fails does not hold up the others.
+  A device that only answers on a port gets a host check of that port. Its other
+  addresses go along, except those that another device has too.
+- **Ignore** keeps the row with who, when and why. The next scan finds it and updates
+  it, and it stays ignored; when two rows turn out to be one device, the ignored one
+  wins. Deleting a host does not ignore it, so it is found again.
+
+## Add several (E6)
+
+`/api/v2/hosts/several`, for everyone who may change hosts:
+
+- `read` turns a pasted list or a CSV file into hosts (`crate::several`): one on
+  each line, or columns in any order, known by their headings or, without
+  headings, by whether the address is first. The CSV export of Hosts can be read
+  back. It says where each goes and which are hosts already. A mistake is
+  said beside its line, so one never hides the others.
+- `look` runs the scanner's look (`Scanner::one`) at one address that a person typed.
+  Someone who names an address wants to know, so SNMP is asked even when neither
+  a ping nor a port answers, which a scan does not do. The web app calls it for four
+  at a time, so it can show how far it is.
+- `add` makes each host in a transaction of its own, up to 100 in a request.
+  With `dry_run` the transaction is taken back: everything is checked by the
+  code that saves it, and not by a second copy of the rules. The page always does
+  this first for the whole list.
 
 ## Tests
 
