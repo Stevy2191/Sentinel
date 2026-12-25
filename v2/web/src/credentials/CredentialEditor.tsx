@@ -63,7 +63,7 @@ export function CredentialEditor({ credential, onSaved, onGone, inDialog }: Prop
       <PasswordInput
         key={key}
         label={SECRETS[key]}
-        autoComplete="new-password"
+        autoComplete="off"
         required={!saved}
         placeholder={saved ? 'Saved, hidden' : undefined}
         minLength={key === 'community' ? undefined : 8}

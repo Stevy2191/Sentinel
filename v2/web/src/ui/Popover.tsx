@@ -1,6 +1,10 @@
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { Button } from './Button'
-import { cx } from './cx'
+
+/** Around the panel, in pixels. */
+const GAP = 4
+/** Its height at most. */
+const MOST = 384
 
 export interface PopoverProps {
   /** On the button. */
@@ -13,11 +17,14 @@ export interface PopoverProps {
   children: (close: () => void) => ReactNode
 }
 
-/** A button with a small panel under it. Escape or a click elsewhere closes it. */
+/** A button with a small panel under it, or above it where there is more room.
+ * It lies on top of everything, so no dialog or list cuts it off. Escape or a
+ * click elsewhere closes it. */
 export function Popover({ label, title, align = 'right', children }: PopoverProps) {
   const [open, setOpen] = useState(false)
   const box = useRef<HTMLDivElement>(null)
   const button = useRef<HTMLDivElement>(null)
+  const panel = useRef<HTMLDivElement>(null)
   const id = useId()
   const close = () => {
     setOpen(false)
@@ -33,6 +40,8 @@ export function Popover({ label, title, align = 'right', children }: PopoverProp
     // Not on the panel: choosing something can take away what had the focus.
     const escape = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return
+      // Else a dialog around it closes too.
+      e.preventDefault()
       setOpen(false)
       button.current?.querySelector('button')?.focus()
     }
@@ -43,8 +52,36 @@ export function Popover({ label, title, align = 'right', children }: PopoverProp
       document.removeEventListener('keydown', escape)
     }
   }, [open])
+  useLayoutEffect(() => {
+    const el = panel.current
+    if (!open || !el) return
+    el.setAttribute('popover', 'manual')
+    el.showPopover?.()
+    const place = () => {
+      const at = button.current?.getBoundingClientRect()
+      if (!at) return
+      const below = window.innerHeight - at.bottom - 2 * GAP
+      const above = at.top - 2 * GAP
+      el.style.maxHeight = `${Math.min(MOST, Math.max(below, above))}px`
+      const height = el.offsetHeight
+      el.style.top = `${height <= below || below >= above ? at.bottom + GAP : at.top - GAP - height}px`
+      const left = align === 'left' ? at.left : at.right - el.offsetWidth
+      el.style.left = `${Math.max(GAP, Math.min(left, window.innerWidth - el.offsetWidth - GAP))}px`
+    }
+    place()
+    // Its list can load, and the page behind it can move.
+    const size = new ResizeObserver(place)
+    size.observe(el)
+    window.addEventListener('scroll', place, true)
+    window.addEventListener('resize', place)
+    return () => {
+      size.disconnect()
+      window.removeEventListener('scroll', place, true)
+      window.removeEventListener('resize', place)
+    }
+  }, [open, align])
   return (
-    <div ref={box} className="relative">
+    <div ref={box}>
       <div ref={button}>
         <Button aria-expanded={open} aria-controls={open ? id : undefined} onClick={() => setOpen((o) => !o)}>
           {label}
@@ -54,7 +91,7 @@ export function Popover({ label, title, align = 'right', children }: PopoverProp
         </Button>
       </div>
       {open && (
-        <div id={id} role="dialog" aria-label={title} className={cx('absolute z-30 mt-1 max-h-96 w-72 max-w-[calc(100vw-2rem)] overflow-y-auto rounded-lg border border-line bg-surface p-3 shadow-2xl', align === 'left' ? 'left-0' : 'right-0')}>
+        <div ref={panel} id={id} role="dialog" aria-label={title} className="fixed inset-auto z-30 m-0 w-72 max-w-[calc(100vw-1rem)] overflow-y-auto rounded-lg border border-line bg-surface p-3 text-fg shadow-2xl">
           {children(close)}
         </div>
       )}

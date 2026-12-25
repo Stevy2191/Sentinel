@@ -147,3 +147,16 @@ The build stops, listing every problem, when
 (`src/help/search.ts`, MiniSearch) ranks title, heading, then text, allows
 typos, and has a short list of synonyms (`ALSO`) for words people use that
 the articles do not. Its tests run over the real articles.
+
+## Panels and secrets
+
+- `Popover` draws its panel in the browser's top layer (`showPopover`), placed
+  beside its button, so a dialog or a scrolling list never cuts it off. Escape
+  closes the panel only, not the dialog around it.
+- `PasswordInput` with `autoComplete="off"` is for the secrets of other things:
+  SNMP communities, tokens, mail passwords. It is a text field drawn as dots,
+  so a password manager does not offer to save the secret over the person's
+  password for Sentinel. Only a person's own password is a real password field.
+- `useDetect` asks a device what it is, for Add host and for a host's page.
+  What answered stays when the folder changes; Add host asks by itself on
+  **Save** when nobody has.
