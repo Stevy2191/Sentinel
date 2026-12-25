@@ -93,6 +93,23 @@ export interface Plot {
   xy: Array<[x: number, y: number]>
 }
 
+/** How many readings before and after tell what is usual at a moment. */
+const NEAR = 5
+
+/** Which readings do not follow the one before, as some are missing between
+ * them: more than three times what is usual there. How often something is
+ * read can change on the way, such as every minute once a port has alerts and
+ * every 5 minutes before. */
+export function breaks(at: number[]): boolean[] {
+  const steps = at.slice(1).map((t, i) => t - (at[i] ?? 0))
+  const middle = (of: number[]) => [...of].sort((a, b) => a - b)[Math.floor(of.length / 2)] ?? 0
+  return at.map((_, i) => {
+    if (i === 0) return true
+    const usual = Math.max(middle(steps.slice(Math.max(0, i - 1 - NEAR), i - 1)), middle(steps.slice(i, i + NEAR)))
+    return usual > 0 && (steps[i - 1] ?? 0) > 3 * usual
+  })
+}
+
 /** Fits points into a box. The y axis starts at zero, so a small wobble does
  * not look like an outage; `range` gives the axis instead. */
 export function plot(points: Array<[number, number]>, from: number, to: number, width: number, height: number, range?: [low: number, high: number]): Plot | null {
@@ -107,11 +124,8 @@ export function plot(points: Array<[number, number]>, from: number, to: number, 
     round(((at - from) / (to - from)) * width),
     round(height - ((v - floor) / span) * height),
   ])
-  const steps = points.slice(1).map((p, i) => p[0] - (points[i]?.[0] ?? 0)).sort((a, b) => a - b)
-  const gap = 3 * (steps[Math.floor(steps.length / 2)] ?? 0)
-  const line = xy
-    .map(([x, y], i) => `${i === 0 || (points[i]?.[0] ?? 0) - (points[i - 1]?.[0] ?? 0) > gap ? 'M' : 'L'}${x} ${y}`)
-    .join('')
+  const broken = breaks(points.map((p) => p[0]))
+  const line = xy.map(([x, y], i) => `${broken[i] ? 'M' : 'L'}${x} ${y}`).join('')
   return { line, low, high, last: last[1], xy }
 }
 

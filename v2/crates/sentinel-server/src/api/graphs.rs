@@ -10,7 +10,7 @@ use axum::http::StatusCode;
 use axum::routing::{get, put};
 use axum::{Json, Router};
 use sentinel_store::graphs::{self as store, Find, New, Saved, Span, Value};
-use sentinel_store::metrics::{self, Resolution};
+use sentinel_store::metrics::{self, Bucket, Resolution};
 use sentinel_store::{StoreError, device_values};
 use serde::{Deserialize, Serialize};
 use sqlx::PgConnection;
@@ -306,18 +306,32 @@ async fn line(
 ) -> Result<GraphLine, StoreError> {
     let buckets = metrics::read(&mut *conn, v.id, p.from, p.to + 1, resolution).await?;
     let p95 = store::percentile_95(&mut *conn, v.id, p.from, p.to + 1).await?;
-    #[expect(clippy::cast_precision_loss, reason = "numbers of readings")]
-    let (sum, count) = buckets.iter().fold((0.0, 0.0), |(sum, count), b| {
-        (sum + b.avg * b.samples as f64, count + b.samples as f64)
-    });
     Ok(GraphLine {
         value: v.into(),
         low: buckets.iter().map(|b| b.min).reduce(f64::min),
-        average: (count > 0.0).then_some(sum / count),
+        average: average(&buckets, resolution),
         high: buckets.iter().map(|b| b.max).reduce(f64::max),
         p95,
         points: buckets.into_iter().map(|b| (b.at, b.avg)).collect(),
     })
+}
+
+/// The average over time. A value can be read every minute for one part and
+/// every 5 minutes for another: up to 5-minute averages, each 5 minutes count
+/// the same.
+fn average(buckets: &[Bucket], resolution: Resolution) -> Option<f64> {
+    #[expect(clippy::cast_precision_loss, reason = "numbers of readings")]
+    let mean = |all: &mut dyn Iterator<Item = (f64, i64)>| {
+        let (sum, count) = all.fold((0.0, 0.0), |(sum, count), (avg, n)| {
+            (sum + avg * n as f64, count + n as f64)
+        });
+        (count > 0.0).then_some(sum / count)
+    };
+    if matches!(resolution, Resolution::Hour | Resolution::Day) {
+        return mean(&mut buckets.iter().map(|b| (b.avg, b.samples)));
+    }
+    let parts = buckets.chunk_by(|a, b| a.at.div_euclid(300) == b.at.div_euclid(300));
+    mean(&mut parts.filter_map(|p| Some((mean(&mut p.iter().map(|b| (b.avg, b.samples)))?, 1))))
 }
 
 /// The values of a saved graph and how to draw them.
@@ -525,4 +539,33 @@ pub async fn remove(
     }
     store::delete(&mut conn, id).await.map_err(ApiError::internal)?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_average_is_over_time_not_over_readings() {
+        let one = |at: i64, avg: f64, samples: i64| Bucket {
+            at,
+            avg,
+            min: avg,
+            max: avg,
+            samples,
+        };
+        // Ten minutes read every 5 minutes, then ten read every minute.
+        let raw: Vec<Bucket> = [0, 300]
+            .into_iter()
+            .map(|t| one(t, 10.0, 1))
+            .chain((10..20).map(|m| one(m * 60, 20.0, 1)))
+            .collect();
+        assert_eq!(average(&raw, Resolution::Raw), Some(15.0));
+        let of_5 = [one(0, 10.0, 1), one(300, 20.0, 5)];
+        assert_eq!(average(&of_5, Resolution::FiveMinutes), Some(15.0));
+        // A day that has only begun counts for less.
+        let days = [one(0, 10.0, 300), one(86_400, 20.0, 100)];
+        assert_eq!(average(&days, Resolution::Day), Some(12.5));
+        assert_eq!(average(&[], Resolution::Raw), None);
+    }
 }
