@@ -96,7 +96,7 @@ test('a host and its problem lead to the map', async ({ page }) => {
   await expect(page).toHaveURL(/\/map\?folder=\d+&host=\d+$/)
   await expect(page.getByRole('group', { name: 'Map of Annex' })).toBeVisible()
   const card = page.getByRole('region', { name: 'annex-acc-01' })
-  await expect(card.getByRole('button', { name: 'Ping' })).toBeVisible()
+  await expect(card.getByRole('button', { name: 'Ping', exact: true })).toBeVisible()
   // It is on the map already.
   await expect(card.getByRole('link', { name: 'Show on map' })).toHaveCount(0)
 

@@ -165,6 +165,16 @@ pub async fn ways(device: &mut Device) -> Result<Ways, SnmpError> {
     Ok(out)
 }
 
+/// The addresses that a device has itself, without those that tell nothing.
+pub(crate) async fn own_addresses(device: &mut Device) -> Result<Vec<Ipv4Addr>, SnmpError> {
+    let all = device.walk(&Oid::from_slice(&ADDRESSES)).await?.values;
+    Ok(all
+        .iter()
+        .filter_map(|(oid, _)| address(oid.arcs()))
+        .filter(|a| !(a.is_loopback() || a.is_unspecified() || a.is_link_local()))
+        .collect())
+}
+
 /// The bundle of each port that is in one, both by number.
 pub async fn bundles(
     device: &mut Device,

@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE scan_runs SET state = CASE WHEN $2::TEXT IS NULL THEN 'done' ELSE 'failed' END, error = $2,\n                ended_at = to_timestamp($3::BIGINT)\n         WHERE id = $1 AND ended_at IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "c26c005bf29d157f96e675b812b15d6d674f1b29c951e9cda0ef55e0df0a5a51"
+}

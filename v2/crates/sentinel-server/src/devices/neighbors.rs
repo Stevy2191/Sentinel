@@ -224,15 +224,20 @@ pub async fn read(device: &mut Device, ports: &BTreeMap<u32, Interface>) -> Resu
     Ok(out)
 }
 
+/// What a device calls itself over LLDP.
+pub(crate) async fn chassis(device: &mut Device) -> Result<Option<String>, SnmpError> {
+    let itself = LLDP_ITSELF.map(|o| Oid::from_slice(&o));
+    let said = device.get(&itself).await?;
+    let kind = said.get(&itself[0]).and_then(Value::int);
+    Ok(Some(id(said.get(&itself[1]), kind, 4, 5)).filter(|c| !c.is_empty()))
+}
+
 async fn lldp(
     device: &mut Device,
     ports: &BTreeMap<u32, Interface>,
     out: &mut Said,
 ) -> Result<(), SnmpError> {
-    let itself = LLDP_ITSELF.map(|o| Oid::from_slice(&o));
-    let said = device.get(&itself).await?;
-    let own_kind = said.get(&itself[0]).and_then(Value::int);
-    out.chassis = Some(id(said.get(&itself[1]), own_kind, 4, 5)).filter(|c| !c.is_empty());
+    out.chassis = chassis(device).await?;
 
     let entry = Oid::from_slice(&LLDP);
     // Most of those without neighbors are done after one question.

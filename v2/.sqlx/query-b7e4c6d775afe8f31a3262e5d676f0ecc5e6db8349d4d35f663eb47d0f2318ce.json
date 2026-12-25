@@ -1,0 +1,39 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO scans (name, ranges, exclusions, credential_ids, policy_id, folder_id, rate, repeat, at_time,\n                            weekday, every_hours, next_at)\n         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::TEXT::TIME, $10, $11, to_timestamp($12::BIGINT)) RETURNING id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "scans",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "TextArray",
+        "TextArray",
+        "Int8Array",
+        "Int8",
+        "Int8",
+        "Int4",
+        "Text",
+        "Text",
+        "Int4",
+        "Int4",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "b7e4c6d775afe8f31a3262e5d676f0ecc5e6db8349d4d35f663eb47d0f2318ce"
+}

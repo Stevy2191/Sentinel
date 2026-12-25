@@ -1,0 +1,256 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT f.id, host(f.address) AS \"address!\",\n                  ARRAY(SELECT host(a) FROM unnest(f.addresses) a) AS \"addresses!\", f.mac::TEXT AS mac, f.serial, f.chassis,\n                  f.dns, f.netbios, f.facts AS \"facts: Json<BTreeMap<String, String>>\", f.kind, f.profile,\n                  f.credential_id, f.services, f.checks, f.via, f.folder_id, f.scan_id,\n                  extract(epoch FROM f.first_seen)::BIGINT AS \"first_seen!\",\n                  extract(epoch FROM f.last_seen)::BIGINT AS \"last_seen!\",\n                  extract(epoch FROM f.ignored_at)::BIGINT AS ignored_at, f.ignored_by, f.ignored_why\n           FROM found_devices f\n           WHERE ($1::BIGINT[] IS NULL OR f.id = ANY($1))\n             AND ($2 OR f.address = ANY($3::TEXT[]::INET[]) OR f.addresses && $3::TEXT[]::INET[]\n                  OR f.mac = $4::TEXT::MACADDR OR f.serial = $5 OR f.chassis = $6)\n             AND NOT ($7 AND EXISTS (SELECT 1 FROM hosts h WHERE h.address = f.address OR f.address = ANY(h.addresses)))\n           ORDER BY f.first_seen DESC, f.address",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "found_devices",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "address!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "addresses!",
+        "type_info": "TextArray",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "mac",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 4,
+        "name": "serial",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "found_devices",
+            "name": "serial"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "chassis",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "found_devices",
+            "name": "chassis"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "dns",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "found_devices",
+            "name": "dns"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "netbios",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "found_devices",
+            "name": "netbios"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "facts: Json<BTreeMap<String, String>>",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "found_devices",
+            "name": "facts"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "kind",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "found_devices",
+            "name": "kind"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "profile",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "found_devices",
+            "name": "profile"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "credential_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "found_devices",
+            "name": "credential_id"
+          }
+        }
+      },
+      {
+        "ordinal": 12,
+        "name": "services",
+        "type_info": "TextArray",
+        "origin": {
+          "Table": {
+            "table": "found_devices",
+            "name": "services"
+          }
+        }
+      },
+      {
+        "ordinal": 13,
+        "name": "checks",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "found_devices",
+            "name": "checks"
+          }
+        }
+      },
+      {
+        "ordinal": 14,
+        "name": "via",
+        "type_info": "TextArray",
+        "origin": {
+          "Table": {
+            "table": "found_devices",
+            "name": "via"
+          }
+        }
+      },
+      {
+        "ordinal": 15,
+        "name": "folder_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "found_devices",
+            "name": "folder_id"
+          }
+        }
+      },
+      {
+        "ordinal": 16,
+        "name": "scan_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "found_devices",
+            "name": "scan_id"
+          }
+        }
+      },
+      {
+        "ordinal": 17,
+        "name": "first_seen!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 18,
+        "name": "last_seen!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 19,
+        "name": "ignored_at",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 20,
+        "name": "ignored_by",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "found_devices",
+            "name": "ignored_by"
+          }
+        }
+      },
+      {
+        "ordinal": 21,
+        "name": "ignored_why",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "found_devices",
+            "name": "ignored_why"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8Array",
+        "Bool",
+        "TextArray",
+        "Text",
+        "Text",
+        "Text",
+        "Bool"
+      ]
+    },
+    "nullable": [
+      false,
+      null,
+      null,
+      null,
+      true,
+      true,
+      true,
+      true,
+      false,
+      false,
+      true,
+      true,
+      false,
+      false,
+      false,
+      true,
+      true,
+      null,
+      null,
+      null,
+      false,
+      false
+    ]
+  },
+  "hash": "5c8de2fdfb66a58d60f912001b17a416f72f502503c282de28e88bcbc048eac1"
+}

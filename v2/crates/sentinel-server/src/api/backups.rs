@@ -221,6 +221,9 @@ pub async fn read(
     found: Found,
 ) -> Result<Json<BackupsView>, ApiError> {
     let desk = desk(found, &caller)?;
+    // Before the list: a backup that ends in between must not be missing from
+    // a page that says nothing runs.
+    let job = desk.job();
     let backups = desk.backups();
     // Before the list: what is over by now is on it.
     let job = desk.job();
