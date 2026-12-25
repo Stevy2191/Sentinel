@@ -32,6 +32,7 @@
     ["ups", "how-to"],
     ["printers", "how-to"],
     ["device-profiles", "how-to"],
+    ["custom-snmp-checks", "how-to"],
     ["push-checks", "how-to"],
     ["alerts", "how-to"],
     ["on-call", "how-to"],

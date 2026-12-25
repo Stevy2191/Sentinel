@@ -7,9 +7,17 @@ import { StateBadge } from '../status/StateBadge'
 import { Button, Modal, STICKY_HEAD, TextInput, cx } from '../ui'
 import type { ProfileTry } from './profiles'
 
+interface TryDialogProps {
+  /** With `source` when it is not saved yet. */
+  profile: { id: string; name: string; source?: string }
+  /** The host in the search at first. */
+  start?: { name: string }
+  onClose: () => void
+}
+
 /** Reads a host as a profile says, and shows what comes back. */
-export function TryDialog({ profile, onClose }: { profile: { id: string; name: string }; onClose: () => void }) {
-  const [text, setText] = useState('')
+export function TryDialog({ profile, start, onClose }: TryDialogProps) {
+  const [text, setText] = useState(start?.name ?? '')
   const [host, setHost] = useState<{ id: number; name: string }>()
   const q = useDeferredValue(text.trim())
   const hosts = useQuery({
@@ -17,7 +25,7 @@ export function TryDialog({ profile, onClose }: { profile: { id: string; name: s
     queryFn: ({ signal }) => api<PageOf<HostStatus>>('GET', `/status/hosts?${q ? `q=${encodeURIComponent(q)}&` : ''}sort=name&limit=50`, undefined, signal),
     placeholderData: (last) => last,
   })
-  const run = useMutation({ mutationFn: (id: number) => api<ProfileTry>('POST', '/device-profiles/test', { host_id: id, id: profile.id }) })
+  const run = useMutation({ mutationFn: (id: number) => api<ProfileTry>('POST', '/device-profiles/test', { host_id: id, ...(profile.source === undefined ? { id: profile.id } : { source: profile.source }) }) })
   const pick = (h: { id: number; name: string }) => {
     setHost(h)
     run.mutate(h.id)

@@ -58,6 +58,16 @@ pub struct Sample {
     pub usual: bool,
 }
 
+/// Metrics that tell which way traffic goes. Others can have something usual
+/// too, such as a check that someone made out of a MIB.
+const PATHS: [&str; 5] = [
+    "default_route",
+    "ha_unit",
+    "hsrp_state",
+    "vrrp3_state",
+    "vrrp_state",
+];
+
 /// Whether all that is usual is there: "wan1, wan2" is both of them.
 fn as_usual(now: &str, usual: &str) -> bool {
     let now: BTreeSet<&str> = now.split(", ").collect();
@@ -94,8 +104,15 @@ impl Sample {
         };
         if let Some((state, word)) = &self.word {
             if let Some(usual) = usual.filter(|u| self.usual && *state == State::Ok && !as_usual(word, u)) {
-                let text = format!("{word}, usually {usual}. Traffic is on a backup path.");
-                return (ServiceState::Warning, say(text));
+                let path = if PATHS.contains(&self.metric.as_str()) {
+                    " Traffic is on a backup path."
+                } else {
+                    ""
+                };
+                return (
+                    ServiceState::Warning,
+                    say(format!("{word}, usually {usual}.{path}")),
+                );
             }
             let state = match state {
                 State::Ok => ServiceState::Ok,
@@ -765,6 +782,24 @@ mod tests {
         assert_eq!(worked_out(&free, 0.0, None, Some(0.0)), None);
         assert_eq!(number(&Value::Bytes(b" 41.5 ".to_vec())), Some(41.5));
         assert_eq!(number(&Value::Bytes(b"n/a".to_vec())), None);
+    }
+
+    #[test]
+    fn only_a_way_for_traffic_is_a_backup_path() {
+        let text = |metric: &str| {
+            let s = Sample {
+                metric: metric.to_owned(),
+                word: Some((State::Ok, "Heating".to_owned())),
+                usual: true,
+                ..sample("mode", &check(), "")
+            };
+            s.judge(0, None, Some("Cooling"), &mut Memory::default(), None).1
+        };
+        assert_eq!(text("cooler_mode"), "Heating, usually Cooling.");
+        assert_eq!(
+            text("ha_unit"),
+            "Heating, usually Cooling. Traffic is on a backup path."
+        );
     }
 
     fn check() -> Check {
