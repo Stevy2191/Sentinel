@@ -189,7 +189,7 @@ article, loading, empty and error states, and a browser test.
 | C2 | Detected facts: vendor, model, OS and version, serial, name, location, contact, uptime; a suggested name from reverse DNS (NetBIOS names and vendors looked up by MAC address come with the phase 4 scan); automatic labels (`vendor:`, `os:`, `model:`), the Role tag when sure and Needs a look when not; new host kinds (network device, UPS, printer) | C1 | done |
 | C3 | Service discovery: what a device offers now against what is watched; new, gone and changed, every 4 hours; accept, or ignore with a reason; a "services changed" notice; a problem whose sensor is gone closes (#40) | C1 | done |
 | C4 | Shipped profiles for switches, routers and firewalls: generic; Cisco IOS and IOS-XE (Catalyst 2960, 3850, 4500 and 9300 families, stacks and chassis) and NX-OS; Ubiquiti EdgeSwitch (24 and 48 port, 16 XG) and UniFi switches; FortiGate, from small desktop models to rack models, alone and as a pair; FortiSwitch, on its own and managed by a FortiGate (see Collecting); HP and Aruba. Access points (UniFi) get up or down, uptime and traffic; Wi-Fi clients and channels stay Later. Numeric OIDs for Cisco: its MIB files cannot be shipped. One PR per vendor | C1, E1 | done, not yet tried on real devices |
-| C5 | Hardware inventory: chassis, modules, power supplies, fans and SFPs with part and serial numbers; every change kept with its date ("firmware 17.6.4 to 17.9.3 on Nov 2") | C2 | todo |
+| C5 | Hardware inventory: chassis, modules, power supplies, fans and SFPs with part and serial numbers; every change kept with its date ("firmware 17.6.4 to 17.9.3 on Nov 2") | C2 | done |
 | C6 | Import and export as files: profiles, folders, rules and actions, in the format phase 2's snapshots use (F2); every import shows a preview with the safety check, which hosts it would match and what it would collect; never contains secrets | C1 | todo |
 
 ### D. Ports
@@ -500,3 +500,6 @@ Work follows the suggested answer unless the owner says otherwise.
   and the self-test out of the UPS-MIB, so both now come from Tripp Lite's tables,
   with the serial number. Its battery dates are those of the day the card was set up
   until someone enters the real ones, so nothing is built on them.
+- **C5 (2026-12-25):** [devices.md](../dev/devices.md#what-a-device-is). For H7:
+  `GET /hosts/{id}/inventory` (`parts` with `kind`, those that are gone have
+  `gone_at`; `changes`, where an empty `field` means that the part came or went).

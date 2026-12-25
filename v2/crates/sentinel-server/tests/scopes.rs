@@ -629,6 +629,12 @@ async fn offers_are_decided_where_people_may_change_things() -> Result<()> {
         device_offers::sync(&mut conn, host, &first, now).await?;
         device_offers::sync(&mut conn, host, &later, now + 60).await?;
     }
+    let part = sentinel_store::host_inventory::Facts::from([
+        ("kind".to_owned(), "power_supply".to_owned()),
+        ("serial".to_owned(), "SIMPSU1".to_owned()),
+    ]);
+    let parts = std::collections::BTreeMap::from([("PSU 1".to_owned(), part)]);
+    sentinel_store::host_inventory::sync(&mut conn, annex_host, &parts, true, now).await?;
     drop(conn);
     let path = format!("/api/v2/hosts/{annex_host}/offers");
     let status = |body: &Value| -> Vec<String> {
@@ -650,6 +656,16 @@ async fn offers_are_decided_where_people_may_change_things() -> Result<()> {
     grant(&state, viewer, 3, &[annex]).await?;
     let mut v = sign_in(&state, "annex-viewer").await?;
     assert_eq!(v.send("GET", &path, None).await?.status, StatusCode::OK);
+    let inventory = |host: i64| format!("/api/v2/hosts/{host}/inventory");
+    let r = v.send("GET", &inventory(annex_host), None).await?;
+    assert_eq!(
+        (&r.body["parts"][0]["kind"], &r.body["parts"][0]["serial"]),
+        (&json!("power_supply"), &json!("SIMPSU1")),
+        "{}",
+        r.body
+    );
+    let r = v.send("GET", &inventory(hq_host), None).await?;
+    assert_eq!(r.status, StatusCode::NOT_FOUND);
     let hq = format!("/api/v2/hosts/{hq_host}/offers");
     assert_eq!(v.send("GET", &hq, None).await?.status, StatusCode::NOT_FOUND);
     let changes = v.send("GET", "/api/v2/devices/changes", None).await?.body;

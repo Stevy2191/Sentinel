@@ -45,7 +45,9 @@ pub fn routes() -> Router<AppState> {
 
 /// Routes of one host.
 pub fn host_routes() -> Router<AppState> {
-    Router::new().route("/{id}/device", get(of_host))
+    Router::new()
+        .route("/{id}/device", get(of_host))
+        .route("/{id}/inventory", get(inventory))
 }
 
 /// The profile of a device.
@@ -328,7 +330,7 @@ pub async fn detect(
         };
         let got = match credentials::login_of(state.settings.keys(), c) {
             Ok(login) => match state.snmp.device(to, &login, limits).await {
-                Ok(mut device) => match look::look(&mut device, &PROFILES).await {
+                Ok(mut device) => match look::look(&mut device, &PROFILES, false).await {
                     Ok(f) => {
                         offered = offers(&mut device, &f.profile, f.uptime).await;
                         Ok(f)
@@ -511,16 +513,106 @@ pub async fn of_host(
             restarted_at: up.and_then(|u| u.restarted_at),
             looked_at: d.looked_at,
         }),
-        changes: changes
-            .into_iter()
-            .map(|c| DeviceChange {
-                item: c.item,
-                field: c.field,
-                before: c.before,
-                after: c.after,
-                at: c.at,
-            })
-            .collect(),
+        changes: changes.into_iter().map(DeviceChange::from).collect(),
+    }))
+}
+
+/// What a device consists of.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct HostInventory {
+    /// Its parts by name, those that are gone too. The device itself is in
+    /// `/device`.
+    pub parts: Vec<DevicePart>,
+    /// What changed about the device and its parts, newest first (200 at
+    /// most).
+    pub changes: Vec<DeviceChange>,
+}
+
+/// A part of a device. All of its text comes from the device.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct DevicePart {
+    /// Its name on the device. For an optic often that of its port.
+    pub name: String,
+    /// `chassis`, `module`, `power_supply`, `fan` or `optic`.
+    pub kind: String,
+    /// What the device says of it besides its name.
+    pub description: Option<String>,
+    /// Who made it.
+    pub maker: Option<String>,
+    /// Its part number.
+    pub model: Option<String>,
+    /// Its serial number.
+    pub serial: Option<String>,
+    /// Hardware revision.
+    pub hardware: Option<String>,
+    /// Version of its firmware.
+    pub firmware: Option<String>,
+    /// Version of its software.
+    pub version: Option<String>,
+    /// When it was seen first (Unix seconds).
+    pub first_seen: i64,
+    /// Since when it is not there any more (Unix seconds).
+    pub gone_at: Option<i64>,
+}
+
+impl From<host_inventory::Item> for DevicePart {
+    fn from(i: host_inventory::Item) -> Self {
+        let mut facts = i.facts;
+        let mut take = |k: &str| facts.remove(k);
+        Self {
+            name: i.item,
+            kind: take("kind").unwrap_or_else(|| "module".to_owned()),
+            description: take("description"),
+            maker: take("maker"),
+            model: take("model"),
+            serial: take("serial"),
+            hardware: take("hardware"),
+            firmware: take("firmware"),
+            version: take("version"),
+            first_seen: i.first_seen,
+            gone_at: i.gone_at,
+        }
+    }
+}
+
+impl From<host_inventory::InventoryChange> for DeviceChange {
+    fn from(c: host_inventory::InventoryChange) -> Self {
+        Self {
+            item: c.item,
+            field: c.field,
+            before: c.before,
+            after: c.after,
+            at: c.at,
+        }
+    }
+}
+
+/// Modules, power supplies, fans and optics of a host's device, with part and
+/// serial numbers, and every change with its date.
+#[utoipa::path(get, path = "/api/v2/hosts/{id}/inventory", tag = "devices",
+    params(("id" = i64, Path, description = "Host id")),
+    responses((status = 200, body = HostInventory), (status = 404, body = super::ErrorBody)))]
+pub async fn inventory(
+    State(state): State<AppState>,
+    caller: Caller,
+    Path(id): Path<i64>,
+) -> Result<Json<HostInventory>, ApiError> {
+    let mut conn = state.store.pool().acquire().await.map_err(ApiError::internal)?;
+    sentinel_store::hosts::get(&mut conn, id, false)
+        .await
+        .map_err(ApiError::internal)?
+        .filter(|h| caller.access.scope.sees_folder(h.folder_id))
+        .ok_or_else(|| ApiError::NotFound("The host was not found.".to_owned()))?;
+    let parts = host_inventory::list(&mut conn, id)
+        .await
+        .map_err(ApiError::internal)?;
+    let changes = host_inventory::changes(&mut conn, id, 200)
+        .await
+        .map_err(ApiError::internal)?;
+    let parts = parts.into_iter().filter(|p| p.item != ITSELF);
+    Ok(Json(HostInventory {
+        parts: parts.map(DevicePart::from).collect(),
+        changes: changes.into_iter().map(DeviceChange::from).collect(),
     }))
 }
 

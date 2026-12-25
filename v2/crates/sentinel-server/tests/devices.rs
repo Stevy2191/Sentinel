@@ -471,7 +471,7 @@ async fn changes_of_hardware_have_a_date() -> Result<()> {
         host_inventory::list(&mut conn, lab.host)
             .await?
             .iter()
-            .all(|i| !i.gone)
+            .all(|i| i.gone_at.is_none())
     );
     drop(conn);
     Ok(lab.db.drop_db().await?)
@@ -2058,5 +2058,82 @@ async fn hp_and_aruba_switches_tell_of_themselves() -> Result<()> {
         !now.iter().any(|s| s.starts_with("power_supply_state 1/2")),
         "{now:#?}"
     );
+    Ok(lab.db.drop_db().await?)
+}
+
+/// Parts come, go and are replaced, each with its date (C5).
+#[tokio::test]
+async fn parts_are_kept_with_every_change() -> Result<()> {
+    use sentinel_simdevice::Value as V;
+    let recording = include_str!("../../sentinel-simdevice/devices/cisco.snmprec");
+    let Some(lab) = Lab::with(recording).await? else {
+        return Ok(());
+    };
+    let sim = &lab.sim.device;
+    let entity = |column: u32, n: u32| format!("1.3.6.1.2.1.47.1.1.1.1.{column}.{n}");
+    let part = |n: u32, class: i32, name: &str, model: &str, serial: &str| -> Result<()> {
+        sim.set(&entity(5, n), Cell::Fixed(V::Integer(class)))?;
+        for (column, text) in [(7, name), (13, model), (11, serial)] {
+            sim.set(&entity(column, n), Cell::Fixed(V::from(text)))?;
+        }
+        Ok(())
+    };
+    part(1030, 6, "Switch 1 - Power Supply A", "PWR-EX-350", "SIMPSU1")?;
+    part(1040, 9, "Te1/0/25", "SFP-10G-SR", "SIMOPT1")?;
+    let spec = lab.spec(&[lab.credential("site", "site-ro").await?]);
+    let looked = async || -> Result<Vec<String>> {
+        assert!(lab.collector().collect(&spec, LIMIT).await.ok);
+        let mut conn = lab.db.store.pool().acquire().await?;
+        let mut told: Vec<String> = host_inventory::changes(&mut conn, lab.host, 50)
+            .await?
+            .into_iter()
+            .map(|c| {
+                let side = |s: Option<String>| s.unwrap_or_else(|| "-".to_owned());
+                format!("{} {}: {} > {}", c.item, c.field, side(c.before), side(c.after))
+            })
+            .collect();
+        told.sort();
+        Ok(told)
+    };
+    assert!(looked().await?.is_empty(), "the first look is no change");
+    let mut conn = lab.db.store.pool().acquire().await?;
+    let parts = host_inventory::list(&mut conn, lab.host).await?;
+    let kinds: Vec<(&str, Option<&str>)> = parts
+        .iter()
+        .map(|p| (p.item.as_str(), p.facts.get("kind").map(String::as_str)))
+        .collect();
+    assert_eq!(
+        kinds,
+        [
+            ("Switch 1 - Power Supply A", Some("power_supply")),
+            ("Te1/0/25", Some("optic")),
+            (ITSELF, None),
+        ]
+    );
+
+    let take_out = |n: u32| {
+        sim.change(|t| {
+            for column in [5, 7, 11, 13] {
+                if let Ok(o) = entity(column, n).parse() {
+                    t.remove(&o);
+                }
+            }
+        });
+    };
+    // Another supply in the same place, and the optic is taken out.
+    part(1030, 6, "Switch 1 - Power Supply A", "PWR-EX-350", "SIMPSU2")?;
+    take_out(1040);
+    let told = [
+        "Switch 1 - Power Supply A serial: SIMPSU1 > SIMPSU2",
+        "Te1/0/25 : SFP-10G-SR > -",
+    ];
+    assert_eq!(looked().await?, told);
+    // Right after a restart not everything is there yet: that is no change.
+    sim.restart();
+    take_out(1030);
+    assert_eq!(looked().await?, told);
+    let parts = host_inventory::list(&mut conn, lab.host).await?;
+    assert_eq!(parts.iter().filter(|p| p.gone_at.is_some()).count(), 1);
+    drop(conn);
     Ok(lab.db.drop_db().await?)
 }

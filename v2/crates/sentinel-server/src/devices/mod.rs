@@ -14,6 +14,7 @@ pub mod health;
 pub mod iftable;
 pub mod look;
 pub mod neighbors;
+mod parts;
 pub mod port_check;
 pub mod port_poll;
 pub mod ports;
@@ -613,7 +614,7 @@ impl Shared {
         if !due {
             return;
         }
-        let kept = match look::look(device, &look::PROFILES).await {
+        let kept = match look::look(device, &look::PROFILES, true).await {
             Ok(found) => {
                 let kept = look::keep(&self.store, host, &found, at).await;
                 kept.map(|()| found.profile).map_err(|e| e.to_string())

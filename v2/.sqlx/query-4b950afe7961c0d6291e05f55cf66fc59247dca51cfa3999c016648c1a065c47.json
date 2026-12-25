@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT item, facts, gone_at IS NOT NULL AS \"gone!\" FROM host_inventory WHERE host_id = $1 ORDER BY item",
+  "query": "SELECT item, facts, extract(epoch FROM first_seen)::BIGINT AS \"first_seen!\",\n                  extract(epoch FROM gone_at)::BIGINT AS gone_at\n           FROM host_inventory WHERE host_id = $1 ORDER BY item",
   "describe": {
     "columns": [
       {
@@ -27,8 +27,14 @@
       },
       {
         "ordinal": 2,
-        "name": "gone!",
-        "type_info": "Bool",
+        "name": "first_seen!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "gone_at",
+        "type_info": "Int8",
         "origin": "Expression"
       }
     ],
@@ -40,8 +46,9 @@
     "nullable": [
       false,
       false,
+      null,
       null
     ]
   },
-  "hash": "e126cd093c8166e933a124b730d343dae683cc430bf4eac66373c3a77dfe4bd3"
+  "hash": "4b950afe7961c0d6291e05f55cf66fc59247dca51cfa3999c016648c1a065c47"
 }
