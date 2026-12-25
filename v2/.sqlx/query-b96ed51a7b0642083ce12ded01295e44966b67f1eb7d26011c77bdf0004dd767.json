@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE host_parents SET source = 'person' WHERE host_id = $1 AND source <> 'person'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "b96ed51a7b0642083ce12ded01295e44966b67f1eb7d26011c77bdf0004dd767"
+}

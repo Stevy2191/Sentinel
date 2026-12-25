@@ -1,0 +1,55 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT s.mac::TEXT AS \"mac!\", host(s.address) AS \"address!\", n.dns, n.netbios\n           FROM arp_stays s LEFT JOIN station_names n ON n.address = s.address\n           WHERE s.mac = ANY($1::TEXT[]::MACADDR[])\n             AND coalesce(s.until, to_timestamp($2::BIGINT)) > to_timestamp($2::BIGINT) - INTERVAL '1 day'\n           GROUP BY s.mac, s.address, n.dns, n.netbios ORDER BY s.mac, s.address",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "mac!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "address!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "dns",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "station_names",
+            "name": "dns"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "netbios",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "station_names",
+            "name": "netbios"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "TextArray",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      null,
+      null,
+      true,
+      true
+    ]
+  },
+  "hash": "9212dbec9ce7d26493f9fd3093dbe61d4e7fd670628c65d4cbf52483101dcf0e"
+}

@@ -28,6 +28,7 @@ export const PAGES: PageDef[] = [
   { path: '/problems', title: 'Problems', group: 'Monitor', help: 'problems', load: async () => (await import('../pages/Problems')).Problems },
   { path: '/problems/:id', title: 'Problem', parent: '/problems', help: 'problem-page', load: async () => (await import('../pages/ProblemDetail')).ProblemDetail },
   { path: '/hosts', title: 'Hosts', group: 'Monitor', help: 'lists-and-live-updates', load: async () => (await import('../pages/Hosts')).Hosts },
+  { path: '/hosts/reached-through', title: 'Reached through?', parent: '/hosts', help: 'parents-found-for-you', permission: 'inventory.edit', load: async () => (await import('../pages/FoundParents')).FoundParents },
   { path: '/hosts/retired', title: 'Retired?', parent: '/hosts', help: 'retired-hosts', permission: 'inventory.edit', load: async () => (await import('../pages/RetiredHosts')).RetiredHosts },
   { path: '/hosts/:id', title: 'Host', parent: '/hosts', help: 'host-page', load: async () => (await import('../pages/HostDetail')).HostDetail },
   { path: '/hosts/:id/ports/:port', title: 'Port', parent: '/hosts', help: 'ports', load: async () => (await import('../pages/PortDetail')).PortDetail },

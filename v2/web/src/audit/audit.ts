@@ -117,6 +117,8 @@ const ACTIONS: Record<string, string> = {
   'credential.detect': 'Looked for a device to add to',
   'device.offers_ignore': 'Ignored what a device offers',
   'device.offers_restore': 'Stopped ignoring what a device offers',
+  'place.set': 'Said that Sentinel is plugged into',
+  'place.forget': 'Let Sentinel find out where it is plugged in',
   'tools.ping': 'Pinged',
   'tools.traceroute': 'Ran a traceroute',
   'snmp_checks.look': 'Looked for values of a MIB on',

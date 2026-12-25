@@ -97,3 +97,68 @@ none at all when:
   router or server that is not one of our hosts,
 - there are more than 8 stations on it and the host does not have the other switch
   in its own MAC table. A switch that nobody told us of is in between.
+
+## Parents from links (B5)
+
+`connections::parents` fills in `host_parents` right after the links, so that one
+outage is one alert without anybody typing in what is behind what.
+`store::found_parents` keeps the rest (migration 0092). Rules and tests without a
+database are in the module; `tests/telling.rs` repeats the exit test of phase 2 with
+parents nobody typed in.
+
+- **`sentinel_place`** is what Sentinel's server is plugged into. Until it is known
+  nothing is filled in. It is found by the address Sentinel uses to reach a device:
+  the host with that address, if it has links, or the switch that has its MAC address
+  on the port with the fewest others. In a container that address means nothing to
+  anyone, so there it has to be set by hand (`PUT /system/place`).
+- **A parent is one step closer** to that place, counted over links that are neither
+  hidden nor faded. A host with two uplinks gets two. Only network devices and hosts
+  with a MAC table are passed through: a server with two cables leads nowhere.
+- **Filled in at once** only when every parent the links could mean is certain (both
+  ends say so, or a person drew the link). If one of two uplinks is not certain, all of
+  that host's parents wait: with only half of them, an outage of that half would keep
+  the host quiet.
+- **Everything else waits** in `parent_proposals` for a person. A yes adds the parent
+  with its source, so Sentinel still moves it when the host moves. A no goes into
+  `parents_declined`, as does a found parent that a person takes away.
+- **`host_parents.source`** is `person`, `links` or `traceroute`. When a person changes
+  the parents of a host, all of them become `person`, and Sentinel leaves that host
+  alone.
+- A found parent goes when it is no longer one step closer or the link is gone. Links
+  of a device that is down stay (B2), so parents do too: during an outage nothing moves.
+- **Traceroute** only for hosts that are up and have neither link nor parent, once a
+  day, eight at a time. The last router on the way that is one of our hosts is
+  proposed, never filled in.
+
+| Request | What |
+| --- | --- |
+| `GET /parents/found` | `{place_known, items}`: what waits, by parent |
+| `POST /parents/found/accept`, `/decline` | `{"items": [{"host_id": 7, "parent_id": 3}]}`; what no longer waits is left out |
+| `GET`, `PUT /system/place` | `{"host_id": 3}`, or `null` to let Sentinel look |
+
+## What is connected to a device (B3)
+
+`GET /hosts/{id}/connected` (`api::connected`) works it out when asked; nothing is
+stored but names. `connections::place` holds the rules, without a database.
+
+A station is in the MAC tables of all switches on its way. It is shown on the one it
+is closest to:
+
+| `how` | Means |
+| --- | --- |
+| `port` | On this port |
+| `access_point` | Through the access point on this port |
+| `switch` | Somewhere behind the switch on this port, which Sentinel cannot read. `via` says which one, if it is known; with more than 8 stations and nobody who says what it is, there must be one |
+| `arp` | Only the ARP table of this device has it, and no switch |
+
+Of several ports of the same kind it is the one with the fewest stations of the last
+day. Where it was more than 15 minutes before it was seen last does not count.
+
+- **Makers** come from the IEEE's list (`assets/oui.tsv.gz`, the same as in
+  Sentinel 1). An address the device made up itself has none (`made_up`), as phones do.
+- **`says`** is what a station calls itself over LLDP or CDP, matched by its address. The
+  access point or switch on a port is so on the port, not behind itself.
+- **Names** (`connections::station_names`, table `station_names`): the name in DNS, or
+  else what the device calls itself over NetBIOS. Only private addresses are asked for,
+  once a day each, eight at a time and at most 100 a minute. NetBIOS is one packet to
+  UDP 137; a firewall between Sentinel and a network may note it.

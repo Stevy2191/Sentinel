@@ -34,6 +34,9 @@
 - **Storage:** the database size, how much of it is metrics, how fast it
   grew over the last day, and the share of reads served from memory.
 
+- **Sentinel is plugged into:** the switch, or the host, that Sentinel's own server hangs
+  on. See [Parents found for you](parents-found-for-you.md).
+
 ## Sentinel monitors itself
 
 Sentinel adds a host named **sentinel** the first time it runs, marked

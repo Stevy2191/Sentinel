@@ -110,7 +110,7 @@ fn not_found() -> ApiError {
 }
 
 /// Fails when the caller may not see the host.
-async fn seen(conn: &mut PgConnection, caller: &Caller, host: i64) -> Result<(), ApiError> {
+pub(super) async fn seen(conn: &mut PgConnection, caller: &Caller, host: i64) -> Result<(), ApiError> {
     sentinel_store::hosts::get(&mut *conn, host, false)
         .await
         .map_err(ApiError::internal)?

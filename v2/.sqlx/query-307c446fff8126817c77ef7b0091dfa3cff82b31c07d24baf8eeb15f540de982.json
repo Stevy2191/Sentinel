@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT h.id, h.name, h.folder_id, lower(cs.state) AS state\n           FROM host_parents hp JOIN hosts h ON h.id = hp.parent_id\n           LEFT JOIN check_status cs ON cs.host_id = h.id AND cs.service = ''\n           WHERE hp.host_id = $1 ORDER BY lower(h.name)",
+  "query": "SELECT h.id, h.name, h.folder_id, lower(cs.state) AS state, hp.source\n           FROM host_parents hp JOIN hosts h ON h.id = hp.host_id\n           LEFT JOIN check_status cs ON cs.host_id = h.id AND cs.service = ''\n           WHERE hp.parent_id = $1 ORDER BY lower(h.name)",
   "describe": {
     "columns": [
       {
@@ -41,6 +41,17 @@
         "name": "state",
         "type_info": "Text",
         "origin": "Expression"
+      },
+      {
+        "ordinal": 4,
+        "name": "source",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "host_parents",
+            "name": "source"
+          }
+        }
       }
     ],
     "parameters": {
@@ -52,8 +63,9 @@
       false,
       false,
       false,
-      null
+      null,
+      false
     ]
   },
-  "hash": "f616af361bb833a4d6f575fd4240ecd147ef6b673535851d1e2a3a88d8613b67"
+  "hash": "307c446fff8126817c77ef7b0091dfa3cff82b31c07d24baf8eeb15f540de982"
 }

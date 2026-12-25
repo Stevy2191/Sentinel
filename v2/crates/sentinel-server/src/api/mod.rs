@@ -14,6 +14,7 @@ pub mod auth;
 pub mod backups;
 pub mod changes;
 pub mod circuits;
+pub mod connected;
 pub mod credentials;
 pub mod custom_fields;
 pub mod device_profiles;
@@ -36,6 +37,7 @@ pub mod nagios;
 pub mod offers;
 pub mod on_call;
 pub mod overview;
+pub mod parents;
 pub mod passkeys;
 pub mod ports;
 pub mod problems;
@@ -245,6 +247,11 @@ pub struct AppState {
         system::read,
         system::history,
         system::heartbeat,
+        parents::place,
+        parents::set_place,
+        parents::list,
+        parents::accept,
+        parents::decline,
         overview::read,
         surveillance::read,
         maps::list,
@@ -321,6 +328,7 @@ pub struct AppState {
         ports::months,
         ports::set_role,
         ports::neighbors,
+        connected::connected,
         ports::values,
         webhooks::list,
         webhooks::read,
@@ -656,6 +664,9 @@ pub struct AppState {
         ports::RoleRequest,
         ports::PortRef,
         ports::NeighborView,
+        connected::Connected,
+        connected::Station,
+        connected::StationAddress,
         ports::Bundle,
         ports::BundlePort,
         ports::Neighbors,
@@ -712,6 +723,14 @@ pub struct AppState {
         crate::custom_fields::ChoiceInput,
         crate::custom_fields::HostFieldView,
         custom_fields::HostFieldsRequest,
+        parents::NamedHost,
+        parents::FoundParent,
+        parents::FoundParents,
+        parents::ParentPair,
+        parents::ParentAnswer,
+        parents::Answered,
+        parents::PlaceView,
+        parents::PlaceRequest,
         retired::RetiredView,
         retired::RetiredList,
         retired::RetiredRequest,
@@ -925,7 +944,8 @@ pub fn routes() -> Router<AppState> {
         .nest("/comments", problems::comment_routes())
         .nest("/services", services::routes())
         .nest("/triggers", triggers::routes())
-        .nest("/system", system::routes())
+        .nest("/system", system::routes().merge(parents::place_routes()))
+        .nest("/parents", parents::routes())
         .nest("/backups", backups::routes())
         .nest("/audit", audit::routes())
         .nest("/settings", settings::routes())

@@ -300,6 +300,39 @@ FROM hosts h JOIN (VALUES
 JOIN interfaces i ON i.host_id = h.id AND i.name = v.port
 WHERE h.name = 'core-sw-02';
 
+-- What is in its MAC table, also what does not say who it is: some alone on
+-- their ports, some on Wi-Fi, some behind a switch that tells nothing, and
+-- two that only have an address.
+CREATE TEMP TABLE on_ports AS SELECT * FROM (VALUES
+    (1, '0002a5:10:20:01', '10.20.30.31', 'print-hq-02.example.org', NULL, 30),
+    (2, '00065b:10:20:02', '10.20.50.32', 'pc-front-desk.example.org', 'PC-FRONT-DESK', 50),
+    (3, '020000:10:20:03', '10.20.30.12', NULL, NULL, 30),
+    (3, '020000:10:21:01', '10.20.60.101', NULL, NULL, 60),
+    (3, '00065b:10:21:02', '10.20.60.102', 'laptop-14.example.org', NULL, 60),
+    (3, '020000:10:21:03', '10.20.60.103', NULL, NULL, 60),
+    (4, '001122:33:44:55', '10.20.50.21', NULL, NULL, 50),
+    (4, '000874:10:20:04', '10.20.50.34', NULL, 'PC-PAYROLL-2', 50),
+    (6, '0009dc:10:20:06', '10.20.30.36', NULL, NULL, 30),
+    (7, '000883:10:20:07', NULL, NULL, NULL, 30),
+    (8, '000144:10:20:08', '10.20.61.38', 'backup-hq-01.example.org', NULL, 61)) v (port, mac, address, dns, netbios, vlan)
+UNION ALL
+SELECT 9, '00065b:10:22:' || lpad(n::text, 2, '0'), '10.20.50.' || 60 + n, 'pc-shop-' || lpad(n::text, 2, '0') || '.example.org', NULL, 50 FROM generate_series(1, 11) n;
+UPDATE on_ports SET mac = regexp_replace(mac, '^(..)(..)(..)', '\1:\2:\3');
+
+INSERT INTO mac_stays (host_id, interface_id, vlan, mac, since)
+SELECT i.host_id, i.id, p.vlan, p.mac::macaddr, now() - p.port * interval '3 days' FROM on_ports p
+JOIN interfaces i ON i.if_index = p.port AND i.host_id = (SELECT id FROM hosts WHERE name = 'core-sw-02');
+INSERT INTO table_reads (host_id, kind, vlan, at)
+SELECT id, 'mac', vlan, now() - interval '2 minutes' FROM hosts CROSS JOIN (SELECT DISTINCT vlan FROM on_ports) v WHERE name = 'core-sw-02'
+UNION ALL SELECT id, 'arp', 0, now() - interval '2 minutes' FROM hosts WHERE name = 'core-sw-02';
+INSERT INTO arp_stays (host_id, address, mac, since)
+SELECT h.id, a.address::inet, a.mac::macaddr, now() - interval '2 days'
+FROM (SELECT address, mac FROM on_ports WHERE address IS NOT NULL
+      UNION ALL VALUES ('10.20.70.9', '00:08:02:10:23:01'), ('10.20.70.10', '02:00:00:10:23:02')) a CROSS JOIN hosts h WHERE h.name = 'core-sw-02';
+INSERT INTO station_names (address, dns, netbios, asked_at)
+SELECT address::inet, dns, netbios, now() FROM on_ports WHERE address IS NOT NULL;
+DROP TABLE on_ports;
+
 -- The cables between the network devices, for the network map. The one to
 -- the annex is busy, and what is behind its switch is cut off.
 INSERT INTO interfaces (host_id, key, name, description, if_index, kind, speed_bps, admin_status, oper_status, role)
