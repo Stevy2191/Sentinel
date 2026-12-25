@@ -80,7 +80,7 @@ the levels it is judged by and where they come from.
   within a week at the pace of the last days, and critical within two days.
   It needs two days of measurements first. One large copy does not count as a
   pace. Set other days in the levels of **Storage**, or 0 for never.
-- **A value far from what it was.** Under **Advanced**, port traffic, the
+- **A value far from what it was.** Under **More levels**, port traffic, the
   processor, temperature, power draw and UPS load can be compared with what is
   usual at this hour of the week, or with the hour before. "Port traffic,
   warning when it falls by 50 %" finds a link that is up while the traffic has

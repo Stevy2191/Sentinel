@@ -67,7 +67,7 @@ export function LevelsField({ def, value, onChange }: { def: SettingDef; value: 
       )}
       {box('minutes', 'Only after (minutes)')}
       <details open={more || undefined} className="rounded-lg border border-line px-4 py-3">
-        <summary className="cursor-pointer text-sm font-medium">Advanced</summary>
+        <summary className="cursor-pointer text-sm font-medium">More levels</summary>
         <div className="mt-3 space-y-3">
           <div className="grid grid-cols-2 gap-3">
             {sides.map((s) => box(`${s}.ok`, `OK again at${s === 'low' ? ' or above' : ' or below'}${unit}`, 'So that a value near the level does not come and go.'))}
