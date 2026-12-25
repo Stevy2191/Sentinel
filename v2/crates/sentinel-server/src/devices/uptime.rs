@@ -84,11 +84,16 @@ pub fn tell(before: Option<&Uptime>, hello: &Hello, at: i64) -> Option<Told> {
     Some(Told { now, write, again })
 }
 
-/// `41 days`, `3 hours`, `5 minutes`.
+/// `41 days`, `3 hours`, `1 hour 47 minutes`, `5 minutes`.
 pub fn long(seconds: i64) -> String {
     let (n, word) = match seconds {
         s if s >= 2 * 86_400 => (s / 86_400, "days"),
         s if s >= 2 * 3600 => (s / 3600, "hours"),
+        s if s >= 3660 => {
+            let m = (s - 3600) / 60;
+            return format!("1 hour {m} minute{}", if m == 1 { "" } else { "s" });
+        }
+        s if s >= 3600 => return "1 hour".to_owned(),
         s if s >= 120 => (s / 60, "minutes"),
         _ => return "a minute".to_owned(),
     };
@@ -120,6 +125,21 @@ mod tests {
     use super::*;
 
     const DAY: i64 = 86_400;
+
+    #[test]
+    fn times_in_words() {
+        for (seconds, text) in [
+            (30, "a minute"),
+            (3_599, "59 minutes"),
+            (3_600, "1 hour"),
+            (3_665, "1 hour 1 minute"),
+            (107 * 60, "1 hour 47 minutes"),
+            (7_200, "2 hours"),
+            (2 * DAY, "2 days"),
+        ] {
+            assert_eq!(long(seconds), text);
+        }
+    }
 
     fn hello(system: Option<i64>, agent: Option<i64>) -> Hello {
         let ticks = |s: Option<i64>| s.map(|s| u32::try_from((s * 100) % (1 << 32)).unwrap_or(0));

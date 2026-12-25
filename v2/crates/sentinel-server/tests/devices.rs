@@ -104,7 +104,7 @@ impl Lab {
         let check = |name: &str, part: &str| DeviceCheck {
             name: name.to_owned(),
             params: json!({ "part": part }),
-            levels: None,
+            levels: Default::default(),
         };
         CheckSpec {
             id: CheckId::Device(self.host),
@@ -121,6 +121,7 @@ impl Lab {
                 port: self.sim.addr.port(),
                 credentials: credentials.to_vec(),
                 checks: vec![check("Interface 0/1", "port"), check(ANSWERS_NAME, "answers")],
+                watch: Vec::new(),
             })),
         }
     }
@@ -942,7 +943,7 @@ async fn health_is_read_as_the_profile_says() -> Result<()> {
     let want = |name: &str, metric: &str, instance: &str| DeviceCheck {
         name: name.to_owned(),
         params: json!({"part": "health", "metric": metric, "instance": instance}),
-        levels: None,
+        levels: Default::default(),
     };
     if let Some(d) = spec.device.as_mut().and_then(Arc::get_mut) {
         d.checks.extend([
@@ -1031,8 +1032,10 @@ async fn health_is_read_as_the_profile_says() -> Result<()> {
     if let Some(d) = spec.device.as_mut().and_then(Arc::get_mut) {
         for c in &mut d.checks {
             match c.name.as_str() {
-                "CPU" => c.levels = Some(limits(15.0, 10)),
-                "Storage /config" => c.levels = Some(Limits::default()),
+                "CPU" => c.levels = BTreeMap::from([("cpu_pct".to_owned(), limits(15.0, 10))]),
+                "Storage /config" => {
+                    c.levels = BTreeMap::from([("storage_pct".to_owned(), Limits::default())]);
+                }
                 _ => {}
             }
         }
@@ -1102,7 +1105,7 @@ async fn a_restart_is_noticed_after_sentinel_was_off() -> Result<()> {
         d.checks.push(DeviceCheck {
             name: "Restarted".to_owned(),
             params: json!({"part": "restart"}),
-            levels: None,
+            levels: Default::default(),
         });
     }
     let got = lab.collector().collect(&spec, LIMIT).await;
@@ -1255,6 +1258,111 @@ async fn neighbors_are_found_and_kept() -> Result<()> {
         all.iter()
             .all(|n| n.peer_id.is_none() && n.peer_port_id.is_none())
     );
+    drop(conn);
+    Ok(lab.db.drop_db().await?)
+}
+
+#[tokio::test]
+async fn uplinks_get_a_check_that_says_it_all() -> Result<()> {
+    use sentinel_simdevice::Value as V;
+    let Some(lab) = Lab::new().await? else {
+        return Ok(());
+    };
+    let credential = lab.credential("site", "site-ro").await?;
+    let snmp = lab.collector();
+    let mut spec = lab.spec(&[credential]);
+    if let Some(d) = spec.device.as_mut().and_then(Arc::get_mut) {
+        d.watch = vec!["uplink".to_owned()];
+    }
+    let set = |column: u32, v: V| {
+        let oid = format!("1.3.6.1.2.1.2.2.1.{column}.48");
+        lab.sim.device.set(&oid, Cell::Fixed(v))
+    };
+    set(8, V::Integer(1))?;
+    set(9, V::TimeTicks(1000))?;
+    snmp.collect(&spec, LIMIT).await;
+    let mut conn = lab.db.store.pool().acquire().await?;
+    let known = interfaces::list(&mut conn, lab.host).await?;
+    let find = |n: i64| {
+        known
+            .iter()
+            .find(|p| p.seen.if_index == n)
+            .expect("it has this port")
+    };
+    let (up, other) = (find(48), find(3));
+    assert_eq!(up.role, "uplink");
+    let name = format!("Interface {}", up.seen.name);
+    let checks = async |conn: &mut sqlx::PgConnection| -> Result<Vec<(i64, String)>> {
+        let all = services::for_host(conn, lab.host).await?;
+        Ok(all.into_iter().map(|s| (s.id, s.name)).collect())
+    };
+    let made = checks(&mut conn).await?;
+    let made = made
+        .iter()
+        .find(|(_, n)| *n == name)
+        .expect("it came by itself")
+        .0;
+
+    // What it says at each poll.
+    let watched = |port: i64| {
+        let mut spec = watching(&lab, &[credential], port);
+        if let Some(d) = spec.device.as_mut().and_then(Arc::get_mut) {
+            d.watch = vec!["uplink".to_owned()];
+        }
+        spec
+    };
+    let spec = watched(up.id);
+    let say = async || {
+        pass(&lab, &snmp, 60).await;
+        let got = snmp.collect(&spec, LIMIT).await;
+        of(&got, "Interface 0/1").to_owned()
+    };
+    let speed = up.seen.speed_bps.expect("it has a speed");
+    let fast = sentinel_server::devices::port_check::speed(speed);
+    assert!(say().await.starts_with(&format!("Up, {fast}, ")));
+    set(8, V::Integer(2))?;
+    set(9, V::TimeTicks(2000))?;
+    assert_eq!(say().await, "Down.");
+    set(8, V::Integer(1))?;
+    set(9, V::TimeTicks(3000))?;
+    assert!(
+        say().await.starts_with(&format!("Up, {fast}")),
+        "once is not often"
+    );
+    // There and back between two polls, and slower since.
+    set(9, V::TimeTicks(4000))?;
+    lab.sim
+        .device
+        .set("1.3.6.1.2.1.31.1.1.1.15.48", Cell::Fixed(V::Gauge32(100)))?;
+    set(5, V::Gauge32(100_000_000))?;
+    assert_eq!(
+        say().await,
+        format!("Up, went up or down 4 times in 10 minutes, runs at 100 Mbit/s, usually {fast}.")
+    );
+    set(7, V::Integer(2))?;
+    assert_eq!(say().await, "Shut down on the device.");
+    set(7, V::Integer(1))?;
+
+    // Whoever deletes it does not want it, until someone adds it again.
+    let services = Services::new(lab.db.store.clone(), lab.settings.key_ring());
+    let (actor, origin) = (Actor::user(1, "Dana"), Origin::default());
+    services.delete(&Scope::All, made, &actor, &origin).await?;
+    pass(&lab, &snmp, 300).await;
+    snmp.collect(&spec, LIMIT).await;
+    assert!(checks(&mut conn).await?.iter().all(|(_, n)| *n != name));
+    let add = async |port: i64| {
+        let input: ServiceInput = serde_json::from_value(json!({
+            "name": format!("Port {port}"), "kind": "snmp",
+            "params": {"part": "port", "instance": port.to_string(), "levels": {"port_used": {}}}
+        }))
+        .expect("an input");
+        services
+            .create(&Scope::All, lab.host, &input, &actor, &origin)
+            .await
+    };
+    add(up.id).await?;
+    add(other.id).await?;
+    assert!(matches!(add(1_000_000).await, Err(ServiceError::Invalid(_))));
     drop(conn);
     Ok(lab.db.drop_db().await?)
 }

@@ -7,7 +7,7 @@ export interface SettingDef {
   /** What it does, in a sentence. */
   about: string
   /** Seconds and counts are numbers. */
-  kind: 'seconds' | 'count' | 'time_zone' | 'link' | 'runbook' | 'credentials' | 'levels'
+  kind: 'seconds' | 'count' | 'time_zone' | 'link' | 'runbook' | 'credentials' | 'levels' | 'port_roles'
   min?: number
   max?: number
   /** Of levels: what they are in, and which side is asked for. */
@@ -40,7 +40,27 @@ export const SETTINGS: SettingDef[] = [
   { key: 'levels.humidity', name: 'Humidity', about: '', kind: 'levels', unit: '%', side: 'both' },
   { key: 'levels.fan_speed', name: 'Fan speed', about: '', kind: 'levels', unit: 'rpm', side: 'low' },
   { key: 'levels.power', name: 'Power draw', about: '', kind: 'levels', unit: 'W', side: 'high' },
+  { key: 'levels.port_used', name: 'Port traffic', about: '', kind: 'levels', unit: '%', side: 'high' },
+  { key: 'levels.port_errors', name: 'Port errors', about: '', kind: 'levels', unit: 'per second', side: 'high' },
+  { key: 'levels.port_discards', name: 'Port discards', about: '', kind: 'levels', unit: 'per second', side: 'high' },
+  { key: 'ports.watch', name: 'Ports that are watched', about: 'Ports for one of these get a check by themselves.', kind: 'port_roles' },
 ]
+
+/** What a port can be for. Keep in step with PORT_ROLES in
+ * crates/sentinel-server/src/folders/resolve.rs. */
+export const PORT_ROLES: Record<string, string> = {
+  uplink: 'Uplink',
+  network_link: 'Link to another switch or router',
+  wan: 'Internet',
+  server: 'Server',
+  access_point: 'Access point',
+  phone: 'Phone',
+  access: 'Other device',
+  unused: 'Not in use',
+}
+
+/** "uplink,wan", as a list of what ports are for is kept in a form. */
+export const rolesOf = (text: string) => (text === '' ? [] : text.split(','))
 
 /** Whether a page with everything lists it: levels only once they are set
  * somewhere, as rules are the place for them. */
@@ -93,6 +113,7 @@ export function settingText(key: string, value: unknown, credentials?: ReadonlyM
   if (def?.kind === 'seconds' && typeof value === 'number') return duration(value)
   if (def?.kind === 'credentials' && Array.isArray(value)) return credentialsText(value, credentials)
   if (def?.kind === 'levels') return levelsText(value, def.unit)
+  if (def?.kind === 'port_roles' && Array.isArray(value)) return value.map((r) => PORT_ROLES[String(r)] ?? String(r)).join(', ') || 'None'
   if (Array.isArray(value)) return value.map(String).join(', ') || 'None'
   if (value === '' || value === null || value === undefined) return 'None'
   return String(value)
@@ -104,6 +125,7 @@ export const idsOf = (text: string) => (text === '' ? [] : text.split(',').map(N
 /** What someone typed, as the API wants it. The server checks the limits. */
 export function parseSetting(def: SettingDef, text: string): unknown {
   if (def.kind === 'credentials') return idsOf(text)
+  if (def.kind === 'port_roles') return rolesOf(text)
   if (def.kind === 'levels') return text === '' ? {} : JSON.parse(text)
   if (def.kind !== 'seconds' && def.kind !== 'count') return text.trim()
   const n = Number(text)

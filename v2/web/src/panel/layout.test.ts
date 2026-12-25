@@ -4,7 +4,7 @@ import { fitOf, groupsOf, panelOf, type Block, type PanelDevice, type PortGroup 
 
 const port = (id: number, name: string, more: Partial<Port> = {}): Port => ({
   id, name, long_name: '', description: '', kind: 'physical', number: id, gone: false, mac: null, speed_bps: 1e9, duplex: 'full',
-  vlan: null, tagged_vlans: '', admin_status: 'up', oper_status: 'down', values: {}, read_at: null, ...more,
+  vlan: null, tagged_vlans: '', admin_status: 'up', oper_status: 'down', bundle: null, values: {}, read_at: null, ...more,
 })
 const ports = (from: number, to: number, name: (n: number) => string, more?: Partial<Port>) => Array.from({ length: to - from + 1 }, (_, i) => port(from + i, name(from + i), more))
 const only = (list: Port[], d: Partial<PanelDevice> = {}) => {

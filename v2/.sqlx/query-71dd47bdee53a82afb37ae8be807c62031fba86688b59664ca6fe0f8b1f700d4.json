@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT id, rule_set, position, host_name, check_name, check_types, settings, enabled, note,\n                  to_char(expires_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS expires_at,\n                  (expires_at IS NOT NULL AND expires_at <= now()) AS \"expired!\"\n           FROM rules WHERE $1::TEXT IS NULL OR rule_set = $1\n           ORDER BY rule_set, position, id",
+  "query": "SELECT id, rule_set, position, host_name, check_name, check_types, port_roles, settings, enabled, note,\n                  to_char(expires_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS expires_at,\n                  (expires_at IS NOT NULL AND expires_at <= now()) AS \"expired!\"\n           FROM rules WHERE $1::TEXT IS NULL OR rule_set = $1\n           ORDER BY rule_set, position, id",
   "describe": {
     "columns": [
       {
@@ -71,6 +71,17 @@
       },
       {
         "ordinal": 6,
+        "name": "port_roles",
+        "type_info": "TextArray",
+        "origin": {
+          "Table": {
+            "table": "rules",
+            "name": "port_roles"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
         "name": "settings",
         "type_info": "Jsonb",
         "origin": {
@@ -81,7 +92,7 @@
         }
       },
       {
-        "ordinal": 7,
+        "ordinal": 8,
         "name": "enabled",
         "type_info": "Bool",
         "origin": {
@@ -92,7 +103,7 @@
         }
       },
       {
-        "ordinal": 8,
+        "ordinal": 9,
         "name": "note",
         "type_info": "Text",
         "origin": {
@@ -103,13 +114,13 @@
         }
       },
       {
-        "ordinal": 9,
+        "ordinal": 10,
         "name": "expires_at",
         "type_info": "Text",
         "origin": "Expression"
       },
       {
-        "ordinal": 10,
+        "ordinal": 11,
         "name": "expired!",
         "type_info": "Bool",
         "origin": "Expression"
@@ -130,9 +141,10 @@
       false,
       false,
       false,
+      false,
       null,
       null
     ]
   },
-  "hash": "292ecb909b8a2794a73df95a8379847a38ab0fef90d6ead739f88a0542cf9b10"
+  "hash": "71dd47bdee53a82afb37ae8be807c62031fba86688b59664ca6fe0f8b1f700d4"
 }

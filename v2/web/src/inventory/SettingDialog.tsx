@@ -6,9 +6,9 @@ import type { ChosenFor } from '../credentials/credentials'
 import { FormError } from '../feedback/FormError'
 import { useOwnArticles } from '../help/own'
 import { timeZones } from '../time/zones'
-import { Button, Modal, Select, TextInput } from '../ui'
+import { Button, Checkbox, Modal, Select, TextInput } from '../ui'
 import { LevelsField } from './LevelsField'
-import { idsOf, parseSetting, settingInput, type SettingDef } from './settings'
+import { idsOf, parseSetting, PORT_ROLES, rolesOf, settingInput, type SettingDef } from './settings'
 
 export interface SettingFieldProps {
   def: SettingDef
@@ -24,6 +24,7 @@ export function SettingField({ def, value, onChange, required, at }: SettingFiel
   if (def.kind === 'time_zone') {
     return <Select label={def.name} required={required} value={value} onChange={(e) => onChange(e.target.value)} options={timeZones(value).map((z) => ({ value: z, label: z.replaceAll('_', ' ') }))} />
   }
+  if (def.kind === 'port_roles') return <PortRoles label={def.name} help={def.about} value={rolesOf(value)} onChange={(roles) => onChange(roles.join(','))} />
   if (def.kind === 'levels') return <LevelsField def={def} value={value} onChange={onChange} />
   if (def.kind === 'runbook') return <RunbookField def={def} value={value} onChange={onChange} />
   if (def.kind === 'credentials') return <CredentialOrder label={def.name} help={def.about} value={idsOf(value)} onChange={(ids) => onChange(ids.join(','))} at={at} />
@@ -101,5 +102,20 @@ export function SettingDialog({ of, description, def, value, here, onClose }: Se
         <FormError error={save.error} />
       </form>
     </Modal>
+  )
+}
+
+/** What ports can be for, to pick from. */
+export function PortRoles({ label, help, value, onChange }: { label: string; help?: string; value: string[]; onChange: (roles: string[]) => void }) {
+  return (
+    <fieldset className="space-y-2">
+      <legend className="text-sm font-medium">{label}</legend>
+      {help && <p className="text-sm text-muted">{help}</p>}
+      <div className="grid gap-2 sm:grid-cols-2">
+        {Object.entries(PORT_ROLES).map(([role, name]) => (
+          <Checkbox key={role} label={name} checked={value.includes(role)} onChange={(e) => onChange(Object.keys(PORT_ROLES).filter((r) => (r === role ? e.target.checked : value.includes(r))))} />
+        ))}
+      </div>
+    </fieldset>
   )
 }

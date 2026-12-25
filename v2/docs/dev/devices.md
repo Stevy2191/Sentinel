@@ -193,6 +193,42 @@ who may see that host; what the device itself said is there for everyone.
   changes by itself, until `null` gives it back.
 - When neighbors were read only in part, roles stay as they were.
 
+## Port checks
+
+A port has **one** check (`{"part": "port", "instance": "<interfaces.id>"}`, D5): a
+port in trouble is one problem, whatever is wrong with it. `port_check::judge` says:
+
+| State | When |
+| --- | --- |
+| OK, "Shut down on the device" | `ifAdminStatus` is down: someone did that |
+| CRITICAL | Down, or a part of it is missing |
+| WARNING | Some ports of a bundle are down; 3 or more changes in 10 minutes; half duplex; slower than usual |
+| By levels | `levels.port_used` (percent, the busier direction), `levels.port_errors` and `levels.port_discards` (per second) |
+
+- **Changes** (`Flaps`) count what two polls see, and `ifLastChange` for what
+  happened between them: the same state with another time is there and back. A
+  device that gives the time now there tells nothing. After a restart of the device
+  counting starts again.
+- **Usual speed** (`interfaces.usual_speed_bps`): the highest it ever had. A lower
+  one is the new normal after 7 days (`slow_since`). Physical ports only, as a
+  bundle is slower for a reason that is told already.
+- **After a start of Sentinel** the first poll has no rates. A check that was in
+  trouble then gets no result at all until the second poll, so its problem neither
+  closes nor opens again. The same when a poll cannot say: numbers that moved
+  halfway, or a list of ports that was cut short.
+- `DeviceCheck.levels` is by metric, and so are a port's own levels:
+  `"levels": {"port_used": {"high": {"warning": 90}}}`.
+
+**Which ports.** After each full read, ports whose role is in the setting
+`ports.watch` (uplinks, network links and WAN unless a rule or folder says
+otherwise) get a check by themselves, named "Interface" and the port's name, by the
+system in the audit log. Not those shut down, nor a port of a bundle: the bundle
+speaks for them. No check is ever taken away when a role changes. Deleting one sets
+`interfaces.watch` to false, so it stays away; adding one by hand sets it to true.
+A clone of a host gets no port checks, as ports are of one device.
+
+Rules in `thresholds.port` can have `port_roles`.
+
 ## Health
 
 `health::Health` reads what the device's profile lists under `checks`: single

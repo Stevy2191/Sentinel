@@ -200,7 +200,7 @@ article, loading, empty and error states, and a browser test.
 | D2 | Port identity through renumbering, stack changes and replaced modules (#39), with recordings of each | D1 | done |
 | D3 | Neighbors (LLDP and CDP) and link bundles, matched to Sentinel's own hosts, with when each was last seen. Stored so that phase 4's map draws from it | D1 | done |
 | D4 | Port roles: uplink, network link, WAN, server, access point, phone, access, unused; found from neighbors, bundles and default routes, with the reason shown; one a person set never changes by itself (v1 `portroles`) | D3 | done |
-| D5 | Port checks: status, utilization, errors and discards per second, speed or duplex change, flapping (v1's tracker); which ports are watched, by role and rule; "shut down on purpose" is OK | D4, B5 | todo |
+| D5 | Port checks: status, utilization, errors and discards per second, speed or duplex change, flapping (v1's tracker); which ports are watched, by role and rule; "shut down on purpose" is OK | D4, B5 | done |
 | D6 | 95th percentile and totals per port and per group of ports, by month, from the 5-minute averages, in the site's time zone | D1 | todo |
 | D7 | Optics (light levels and temperature, with the module's own limits) and, as a Should, PoE per port and per switch | D1 | todo |
 
@@ -457,3 +457,10 @@ Work follows the suggested answer unless the owner says otherwise.
   by itself (D5 adds the condition). Phase 4: both ends of a link are two rows of
   `neighbors`, one for each host; `peer_port_id` is the other end. Finding the way
   up by the MAC address of the gateway needs the address tables (phase 4).
+- **D5 (2026-12-24):** [devices.md](../dev/devices.md#port-checks), migration 0073.
+  One check per port that says it all, instead of one for each value. Uplinks,
+  network links and WAN ports get theirs by themselves (`ports.watch`), so the pages
+  need no list of ports to choose from when a device is added; a port in the API has
+  its `service_id`. To watch one more: `POST /hosts/{id}/services` with `part: port`
+  and the port's id. C3 closes what is left of a port that is gone. H4 shows
+  `usual_speed_bps` and the levels (rule explain works for a port's check).

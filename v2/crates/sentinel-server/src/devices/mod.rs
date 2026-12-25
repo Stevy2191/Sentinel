@@ -14,6 +14,7 @@ pub mod health;
 pub mod iftable;
 pub mod look;
 pub mod neighbors;
+pub mod port_check;
 pub mod port_poll;
 pub mod ports;
 pub mod roles;
@@ -21,7 +22,7 @@ pub mod traffic;
 pub mod uptime;
 pub mod values;
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::net::SocketAddr;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
@@ -31,10 +32,11 @@ use sentinel_profiles::library::GENERIC;
 use sentinel_snmp::{self as snmp, Device, Hello, Login, Snmp, SnmpError};
 use sentinel_state::threshold::Memory;
 use sentinel_state::{ServiceState, Timestamp};
+use sentinel_store::audit::{Actor, Origin};
 use sentinel_store::metrics::Kind;
 use sentinel_store::snmp_devices::Uptime;
-use sentinel_store::{Store, StoreError, credentials as saved, problems, snmp_devices};
-use serde_json::Value;
+use sentinel_store::{Store, StoreError, credentials as saved, interfaces, problems, snmp_devices};
+use serde_json::{Value, json};
 
 use crate::folders::resolve::InheritedDef;
 use crate::ingest::{CheckResult, Measured, Verdict};
@@ -42,8 +44,10 @@ use crate::probes::ParamErrors;
 use crate::rules::{self, Check, Evaluator};
 use crate::scheduler::{CheckSpec, CollectFuture, Collected, Collector, DeviceSpec};
 use crate::secrets::KeyRing;
+use crate::services::{ServiceInput, ServiceKind, Services};
 use health::{Health, Sample};
-use port_poll::{Asked, Ports};
+use port_check::METRICS;
+use port_poll::{Asked, Polled, Ports};
 use values::{Reading, Values};
 
 /// The part that is whether SNMP answers.
@@ -78,6 +82,7 @@ const LONG_AGO: i64 = 2 * 86_400;
 pub const ASKED: Check<'static> = Check {
     name: ANSWERS_NAME,
     kind: "snmp",
+    port_role: None,
 };
 
 /// Checks the settings of an `snmp` check.
@@ -100,6 +105,12 @@ pub fn check_params(params: &Value) -> Result<(), ParamErrors> {
             has(3 + usize::from(own))
                 && text("metric").is_some_and(is_metric)
                 && text("instance").is_some_and(|i| i.len() <= 200)
+        }
+        PORT => {
+            let own = params.get("levels");
+            own.map_or(Ok(()), port_check::own_levels)
+                .map_err(|m| ParamErrors::from([("levels".to_owned(), m)]))?;
+            has(2 + usize::from(own.is_some())) && port_id(params).is_some()
         }
         _ => false,
     };
@@ -129,28 +140,53 @@ fn own_levels(metric: Option<&str>, levels: &Value) -> Result<(), String> {
         .map_or(Ok(()), |w| Err(format!("The levels: {w}.")))
 }
 
-/// The metric whose levels a check is judged by.
-pub fn metric(params: &Value) -> Option<&str> {
-    (part(params) == HEALTH).then(|| params.get("metric")?.as_str())?
-}
-
-/// The levels of a check, unless they are left to the device's profile: its
-/// own, or else what is set for it.
-pub fn levels(eval: &Evaluator, host: i64, check: Check<'_>, params: &Value) -> Option<Limits> {
-    let metric = metric(params)?;
-    match params.get("levels") {
-        Some(own) => serde_json::from_value(own.clone()).ok(),
-        None => eval.levels(host, check, metric),
+/// The metrics whose levels a check is judged by.
+pub fn metrics(params: &Value) -> Vec<&str> {
+    match part(params) {
+        HEALTH => params.get("metric").and_then(Value::as_str).into_iter().collect(),
+        PORT => METRICS.to_vec(),
+        _ => Vec::new(),
     }
 }
 
+/// The levels that a check has of its own for a metric.
+pub fn own<'a>(params: &'a Value, metric: &str) -> Option<&'a Value> {
+    let levels = params.get("levels")?;
+    if part(params) == PORT {
+        levels.get(metric)
+    } else {
+        Some(levels)
+    }
+}
+
+/// The id of the port that a check is about.
+pub fn port_id(params: &Value) -> Option<i64> {
+    let id = params.get("instance").filter(|_| part(params) == PORT)?;
+    id.as_str()?.parse().ok().filter(|id| *id > 0)
+}
+
+/// What a check of a port is called unless someone names it otherwise.
+pub fn port_name(port: &str) -> String {
+    format!("Interface {port}").chars().take(128).collect()
+}
+
+/// The levels of a check by metric, without those that are left to the
+/// device's profile: its own, or else what is set for it.
+pub fn levels(eval: &Evaluator, host: i64, check: Check<'_>, params: &Value) -> BTreeMap<String, Limits> {
+    let of = |metric: &str| match own(params, metric) {
+        Some(own) => serde_json::from_value(own.clone()).ok(),
+        None => eval.levels(host, check, metric),
+    };
+    metrics(params)
+        .into_iter()
+        .filter_map(|m| Some((m.to_owned(), of(m)?)))
+        .collect()
+}
+
 /// The levels that a profile has for a metric, and its name.
-pub fn profile_levels(profile: Option<&str>, metric: Option<&str>) -> Option<(String, Limits)> {
+pub fn profile_levels(profile: Option<&str>, metric: &str) -> Option<(String, Limits)> {
     let profile = look::PROFILES.get(profile.unwrap_or(GENERIC))?;
-    let mut checks = profile
-        .checks
-        .values()
-        .filter(|c| Some(c.metric.as_str()) == metric);
+    let mut checks = profile.checks.values().filter(|c| c.metric == metric);
     Some((profile.name.clone(), checks.find_map(|c| c.thresholds)?))
 }
 
@@ -268,6 +304,7 @@ impl Shared {
         let ok = opened.is_ok();
         let mut readings: Vec<Reading> = Vec::new();
         let mut samples: Samples = Ok(Vec::new());
+        let mut ports = Ok(HashMap::new());
         let opened = match opened {
             Ok((_, mut reading, hello)) => {
                 self.uptime(spec.host_id, &hello, at).await;
@@ -286,7 +323,19 @@ impl Shared {
                     .extend(all.iter().filter_map(|s| {
                         s.reading(watched.contains(&(s.metric.clone(), s.instance.clone())))
                     }));
-                readings.extend(self.ports(spec.host_id, &device, &mut reading, &hello, at).await);
+                ports = match self.ports(spec.host_id, &device, &mut reading, &hello, at).await {
+                    Ok(polled) => {
+                        readings.extend(polled.readings);
+                        if polled.all {
+                            self.watch(spec.host_id, &device.watch).await;
+                        }
+                        Ok(polled.now)
+                    }
+                    Err(e) => {
+                        tracing::warn!(error = %e, host_id = spec.host_id, "reading the ports of a device failed");
+                        Err(e.to_string())
+                    }
+                };
                 Ok(hello)
             }
             Err(e) => Err(e),
@@ -301,8 +350,13 @@ impl Shared {
         let findings = {
             let mut levels = lock(&self.levels);
             let levels = levels.entry(spec.host_id).or_default();
-            levels.retain(|name, _| device.checks.iter().any(|c| c.name == *name));
-            judge(&device, opened, &samples, up.as_ref(), at, levels)
+            levels.retain(|key, _| device.checks.iter().any(|c| c.name == port_check::owner(key)));
+            let read = Read {
+                samples: &samples,
+                ports: &ports,
+                up: up.as_ref(),
+            };
+            judge(&device, opened, &read, at, levels)
         };
         let results = findings
             .into_iter()
@@ -405,26 +459,49 @@ impl Shared {
         device: &mut Device,
         hello: &Hello,
         at: i64,
-    ) -> Vec<Reading> {
+    ) -> Result<Polled, port_poll::PortError> {
         let known = lock(&self.ports).entry(host).or_default().clone();
         let mut known = known.lock().await;
-        let watched = spec
-            .checks
-            .iter()
-            .filter(|c| part(&c.params) == PORT)
-            .filter_map(|c| c.params.get("instance")?.as_str()?.parse().ok())
-            .collect();
+        let watched = spec.checks.iter().filter_map(|c| port_id(&c.params)).collect();
         let profile = lock(&self.known).get(&host).and_then(|k| k.profile.clone());
         let role = profile.and_then(|p| look::PROFILES.get(&p)?.facts.role.clone());
         let gateway = role.is_some_and(|r| r == "firewall" || r == "router");
-        match known
-            .poll(&self.store, host, at, device, hello, &Asked { watched, gateway })
-            .await
-        {
-            Ok(readings) => readings,
+        let asked = Asked { watched, gateway };
+        known.poll(&self.store, host, at, device, hello, &asked).await
+    }
+
+    /// Gives a check to ports that are for something that matters. None is
+    /// ever taken away: a port that is for something else now may be one
+    /// that lost its neighbor.
+    async fn watch(&self, host: i64, roles: &[String]) {
+        let ports = async {
+            let mut conn = self.store.pool().acquire().await?;
+            interfaces::unwatched(&mut conn, host, roles).await
+        };
+        let ports = match ports.await {
+            Ok(ports) => ports,
             Err(e) => {
-                tracing::warn!(error = %e, host_id = host, "reading the ports of a device failed");
-                Vec::new()
+                tracing::warn!(error = %e, host_id = host, "finding ports to watch failed");
+                return;
+            }
+        };
+        let services = Services::new(self.store.clone(), Arc::clone(&self.keys));
+        for (id, name) in ports {
+            let input = ServiceInput {
+                name: port_name(&name),
+                kind: ServiceKind::Snmp,
+                params: json!({"part": PORT, "instance": id.to_string()}),
+                secrets: Default::default(),
+            };
+            let (actor, origin) = (Actor::system("ports"), Origin::default());
+            let added = async {
+                let mut tx = self.store.pool().begin().await?;
+                services.create_in(&mut tx, host, &input, &actor, &origin).await?;
+                tx.commit().await.map_err(crate::services::ServiceError::from)
+            };
+            // Someone has another check with this name: it stays as it is.
+            if let Err(e) = added.await {
+                tracing::debug!(error = %e, host_id = host, port = id, "a port got no check");
             }
         }
     }
@@ -639,6 +716,14 @@ fn wants(params: &Value) -> Option<(String, String)> {
     (part(params) == HEALTH).then(|| Some((text("metric")?, text("instance")?)))?
 }
 
+/// What was read of a device.
+struct Read<'a> {
+    samples: &'a Samples,
+    /// Those that a check looks at, by id.
+    ports: &'a Result<HashMap<i64, Option<port_check::PortNow>>, Why>,
+    up: Option<&'a Uptime>,
+}
+
 /// What a poll means for one check.
 struct Finding {
     service: String,
@@ -652,11 +737,11 @@ struct Finding {
 fn judge(
     device: &DeviceSpec,
     got: Result<Hello, Why>,
-    samples: &Samples,
-    up: Option<&Uptime>,
+    read: &Read<'_>,
     at: i64,
     levels: &mut HashMap<String, Memory>,
 ) -> Vec<Finding> {
+    let samples = read.samples;
     let (answers, others): (Vec<_>, Vec<_>) = device.checks.iter().partition(|c| part(&c.params) == ANSWERS);
     let mut out = Vec::with_capacity(device.checks.len());
     for c in answers {
@@ -690,7 +775,21 @@ fn judge(
         let unknown = |text: &str| (ServiceState::Unknown, text.to_owned());
         let (state, output) = match (&got, wants(&c.params)) {
             (Err(_), _) => unknown("Not known: the device does not answer over SNMP."),
-            (Ok(_), None) if part(&c.params) == RESTART => uptime::judge(up, at),
+            (Ok(_), None) if part(&c.params) == RESTART => uptime::judge(read.up, at),
+            (Ok(_), None) if part(&c.params) == PORT => match read.ports {
+                Ok(ports) => {
+                    let now = port_id(&c.params).and_then(|id| ports.get(&id));
+                    if now.is_some_and(Option::is_none) {
+                        continue;
+                    }
+                    let now = now.and_then(Option::as_ref);
+                    match port_check::judge(now, &c.name, at, &c.levels, levels) {
+                        Some(said) => said,
+                        None => continue,
+                    }
+                }
+                Err(why) => (ServiceState::Unknown, format!("It could not be read: {why}")),
+            },
             (Ok(_), None) => unknown("This version of Sentinel does not know what to read for this check."),
             (Ok(_), Some(want)) => {
                 let (Ok(all) | Err((all, _))) = samples;
@@ -698,7 +797,10 @@ fn judge(
                     .iter()
                     .find(|s| (&s.metric, &s.instance) == (&want.0, &want.1));
                 match (sample, samples) {
-                    (Some(s), _) => s.judge(at, c.levels, levels.entry(c.name.clone()).or_default()),
+                    (Some(s), _) => {
+                        let own = c.levels.get(&want.0).copied();
+                        s.judge(at, own, levels.entry(c.name.clone()).or_default())
+                    }
                     (None, Ok(_)) => unknown("The device does not have this any more."),
                     (None, Err((_, why))) => (ServiceState::Unknown, format!("It could not be read: {why}")),
                 }
@@ -747,7 +849,7 @@ mod tests {
         let check = |name: &str, part: &str| DeviceCheck {
             name: name.to_owned(),
             params: json!({ "part": part }),
-            levels: None,
+            levels: BTreeMap::new(),
         };
         let device = DeviceSpec {
             checks: vec![check("Interface 1", "port"), check(ANSWERS_NAME, ANSWERS)],
@@ -756,8 +858,11 @@ mod tests {
         let got = judge(
             &device,
             Err("No answer.".to_owned()),
-            &Ok(Vec::new()),
-            None,
+            &Read {
+                samples: &Ok(Vec::new()),
+                ports: &Ok(HashMap::new()),
+                up: None,
+            },
             0,
             &mut HashMap::new(),
         );
@@ -772,6 +877,7 @@ mod tests {
     #[test]
     fn settings() {
         assert!(check_params(&json!({"part": "answers"})).is_ok());
+        assert!(check_params(&json!({"part": "port", "instance": "7"})).is_ok());
         assert!(check_params(&json!({"part": "health", "metric": "cpu_pct", "instance": ""})).is_ok());
         for levels in [json!({}), json!({"high": {"warning": 70}, "for_minutes": 5})] {
             let params = json!({"part": "health", "metric": "cpu_pct", "instance": "", "levels": levels});
@@ -779,6 +885,9 @@ mod tests {
         }
         for bad in [
             json!({}),
+            json!({"part": "port", "instance": "0"}),
+            json!({"part": "port", "instance": "7", "x": 1}),
+            json!({"part": "port", "instance": "7", "levels": {"cpu_pct": {}}}),
             json!({"part": "x"}),
             json!({"part": "answers", "x": 1}),
             json!({"part": "health", "metric": "cpu_pct"}),

@@ -8,9 +8,9 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use secrecy::ExposeSecret;
-use sentinel_store::audit::{self, Actor, Change, ChangeAction, Origin};
+use sentinel_store::audit::{self, Actor, ActorKind, Change, ChangeAction, Origin};
 use sentinel_store::services::{self, NAME_TAKEN, Service};
-use sentinel_store::{Store, StoreError, hosts, problems};
+use sentinel_store::{Store, StoreError, hosts, interfaces, problems};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use utoipa::ToSchema;
@@ -630,6 +630,24 @@ impl Services {
         if !errors.is_empty() {
             return Err(ServiceError::Invalid(errors));
         }
+        if let Some(port) = devices::port_id(&input.params).filter(|_| input.kind == ServiceKind::Snmp) {
+            // Sentinel itself leaves it open whether a person wants it.
+            let there = if actor.kind == ActorKind::System {
+                interfaces::list(&mut *tx, host_id)
+                    .await?
+                    .iter()
+                    .any(|p| p.id == port)
+            } else {
+                interfaces::set_watch(&mut *tx, host_id, port, true).await?
+            };
+            if !there {
+                errors.insert(
+                    "instance".to_owned(),
+                    "The host does not have this port.".to_owned(),
+                );
+                return Err(ServiceError::Invalid(errors));
+            }
+        }
         if input.kind == ServiceKind::Snmp && !is_answers(&input.params) {
             Self::add_answers(&mut *tx, host_id, actor, origin).await?;
         }
@@ -733,6 +751,10 @@ impl Services {
             // Sentinel's own parts are only on its own host, and a warranty
             // is one device's.
             if matches!(kind, ServiceKind::SelfCheck | ServiceKind::Date) {
+                continue;
+            }
+            // Ports are of one device. The other finds its own.
+            if kind == ServiceKind::Snmp && devices::port_id(&s.params).is_some() {
                 continue;
             }
             let mut params = s.params.clone();
@@ -957,6 +979,10 @@ impl Services {
             if all.iter().any(|o| o.kind == "snmp" && o.id != id) {
                 return Err(ServiceError::Needed);
             }
+        }
+        if let Some(port) = devices::port_id(&s.params).filter(|_| s.kind == "snmp") {
+            // So that it does not come back by itself.
+            interfaces::set_watch(&mut tx, host_id, port, false).await?;
         }
         let before = Self::view(&mut tx, s).await?;
         remove_in(&mut tx, id, host_id, &name, "Service removed").await?;

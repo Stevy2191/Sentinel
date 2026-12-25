@@ -17,7 +17,8 @@ use sentinel_profiles::format::Limits;
 use sentinel_store::audit::{self, Actor, Change, ChangeAction, Origin};
 use sentinel_store::rules::{self, Rule, RuleCondition, RuleFields};
 use sentinel_store::{
-    Store, StoreError, folders, host_groups as group_store, hosts, services, snmp_devices, tags as tag_store,
+    Store, StoreError, folders, host_groups as group_store, hosts, interfaces, services, snmp_devices,
+    tags as tag_store,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
@@ -26,7 +27,7 @@ use utoipa::ToSchema;
 
 use crate::access::Scope;
 use crate::devices;
-use crate::folders::resolve::{INHERITED, Source};
+use crate::folders::resolve::{self, INHERITED, Source};
 use crate::folders::{EffectiveSetting, FolderError};
 use crate::host_groups::{Catalog, ConditionInput, ConditionView, HostFacts, HostGroupError, HostGroups};
 use crate::services::ServiceKind;
@@ -99,6 +100,22 @@ pub static RULE_SETS: &[RuleSetDef] = &[
             "levels.fan_speed",
             "levels.power",
         ],
+    },
+    RuleSetDef {
+        key: "thresholds.port",
+        title: "Ports: traffic, errors and discards",
+        topic: "Thresholds",
+        mode: Mode::Merge,
+        checks: true,
+        settings: &["levels.port_used", "levels.port_errors", "levels.port_discards"],
+    },
+    RuleSetDef {
+        key: "checking.ports",
+        title: "Ports that are watched",
+        topic: "Checking",
+        mode: Mode::Merge,
+        checks: false,
+        settings: &["ports.watch"],
     },
     RuleSetDef {
         key: "checking.agent",
@@ -334,6 +351,9 @@ pub struct RuleInput {
     /// Only checks of these kinds; all when empty.
     #[serde(default)]
     pub check_types: Vec<String>,
+    /// Only checks of ports that are for one of these.
+    #[serde(default)]
+    pub port_roles: Vec<String>,
     /// Setting key to value; keys from the rule set.
     pub settings: Map<String, Value>,
     /// Turned on.
@@ -361,6 +381,9 @@ pub struct RuleView {
     pub check_name: Option<String>,
     /// Only for checks of these kinds; for all when empty.
     pub check_types: Vec<String>,
+    /// Only for checks of ports that are for one of these; for all when
+    /// empty.
+    pub port_roles: Vec<String>,
     /// Setting key to value.
     #[schema(value_type = Object)]
     pub settings: Value,
@@ -398,7 +421,7 @@ pub struct RuleSetView {
     /// How matching rules combine.
     pub mode: Mode,
     /// Its rules can be for some checks of a host only (`check_name`,
-    /// `check_types`).
+    /// `check_types`, `port_roles`).
     pub checks: bool,
     /// The settings its rules may give.
     pub settings: Vec<RuleSetSetting>,
@@ -442,6 +465,8 @@ pub struct Check<'a> {
     pub name: &'a str,
     /// Its kind, as stored: `icmp`, `http`, `snmp` ...
     pub kind: &'a str,
+    /// What its port is for, when it is about a port.
+    pub port_role: Option<&'a str>,
 }
 
 /// Compiles a name pattern: any case, bounded size (the regex crate
@@ -476,7 +501,7 @@ impl Compiled {
 
     /// It is for some checks only.
     fn by_check(&self) -> bool {
-        self.check.is_some() || !self.rule.check_types.is_empty()
+        self.check.is_some() || !self.rule.check_types.is_empty() || !self.rule.port_roles.is_empty()
     }
 }
 
@@ -491,6 +516,14 @@ fn miss_check(c: &Compiled, check: Option<Check<'_>>) -> Option<&'static str> {
     };
     if !c.rule.check_types.is_empty() && !c.rule.check_types.iter().any(|k| k == check.kind) {
         return Some("Another type of check");
+    }
+    let roles = &c.rule.port_roles;
+    if !roles.is_empty() && !check.port_role.is_some_and(|r| roles.iter().any(|x| x == r)) {
+        return Some(if check.port_role.is_some() {
+            "The port is for something else"
+        } else {
+            "Only for ports"
+        });
     }
     let named = c.check.as_ref().is_none_or(|re| re.is_match(check.name));
     (!named).then_some("Check name does not match")
@@ -818,7 +851,7 @@ pub(crate) fn levels_key(metric: &str) -> String {
 /// watch their metric.
 pub(crate) fn is_for(key: &str, params: &Value) -> bool {
     key.strip_prefix(LEVELS)
-        .is_none_or(|metric| devices::metric(params) == Some(metric))
+        .is_none_or(|metric| devices::metrics(params).contains(&metric))
 }
 
 /// A pattern that matches nothing.
@@ -1112,24 +1145,32 @@ impl Rules {
             .await?
             .filter(|s| s.host_id == h.id)
             .ok_or(RuleError::NotFound("The check"))?;
+        let port = match devices::port_id(&service.params) {
+            Some(id) => interfaces::list(&mut conn, h.id)
+                .await?
+                .into_iter()
+                .find(|p| p.id == id),
+            None => None,
+        };
         let check = Check {
             name: &service.name,
             kind: &service.kind,
+            port_role: port.as_ref().map(|p| p.role.as_str()),
         };
         let mut sets = eval.explain(h.id, Some(check)).ok_or(gone)?;
-        let metric = devices::metric(&service.params);
         for set in &mut sets {
             set.settings.retain(|s| is_for(&s.key, &service.params));
             for s in &mut set.settings {
                 if !s.key.starts_with(LEVELS) {
                     continue;
                 }
-                if let Some(own) = service.params.get("levels") {
+                let metric = s.key.strip_prefix(LEVELS).unwrap_or_default().to_owned();
+                if let Some(own) = devices::own(&service.params, &metric) {
                     s.value = own.clone();
                     s.source = Source::Check;
                 } else if s.source == Source::Global {
                     let profile = snmp_devices::get(&mut conn, h.id).await?.and_then(|d| d.profile);
-                    if let Some((profile, limits)) = devices::profile_levels(profile.as_deref(), metric) {
+                    if let Some((profile, limits)) = devices::profile_levels(profile.as_deref(), &metric) {
                         s.value = json!(limits);
                         s.source = Source::Profile { profile };
                     }
@@ -1154,6 +1195,7 @@ struct Checked {
     host_name: Option<String>,
     check_name: Option<String>,
     check_types: Vec<String>,
+    port_roles: Vec<String>,
     settings: Value,
     enabled: bool,
     expires_at: Option<String>,
@@ -1166,6 +1208,7 @@ impl Checked {
             host_name: self.host_name.as_deref(),
             check_name: self.check_name.as_deref(),
             check_types: &self.check_types,
+            port_roles: &self.port_roles,
             settings: &self.settings,
             enabled: self.enabled,
             expires_at: self.expires_at.as_deref(),
@@ -1231,11 +1274,18 @@ async fn check(conn: &mut PgConnection, def: &RuleSetDef, input: &RuleInput) -> 
             check_types.push(word.clone());
         }
     }
-    if !def.checks && (check_name.is_some() || !check_types.is_empty()) {
-        let field = if check_name.is_some() {
-            "check_name"
-        } else {
-            "check_types"
+    let port_roles = json!(input.port_roles);
+    let Some(port_roles) = resolve::port_roles(&port_roles) else {
+        return Err(invalid(
+            "port_roles",
+            format!("A port is for one of: {}.", resolve::PORT_ROLES.join(", ")),
+        ));
+    };
+    if !def.checks && (check_name.is_some() || !check_types.is_empty() || !port_roles.is_empty()) {
+        let field = match (&check_name, check_types.is_empty()) {
+            (Some(_), _) => "check_name",
+            (None, false) => "check_types",
+            (None, true) => "port_roles",
         };
         let why = format!("{} is for whole hosts, not for single checks.", def.title);
         return Err(invalid(field, why));
@@ -1280,6 +1330,7 @@ async fn check(conn: &mut PgConnection, def: &RuleSetDef, input: &RuleInput) -> 
         host_name,
         check_name,
         check_types,
+        port_roles: port_roles.into_iter().map(str::to_owned).collect(),
         settings: Value::Object(settings),
         enabled: input.enabled,
         expires_at,
@@ -1326,6 +1377,7 @@ fn view(
         host_name: rule.host_name.clone(),
         check_name: rule.check_name.clone(),
         check_types: rule.check_types.clone(),
+        port_roles: rule.port_roles.clone(),
         settings: rule.settings.clone(),
         enabled: rule.enabled,
         expires_at: rule.expires_at.clone(),
@@ -1344,6 +1396,7 @@ fn stored(r: &Rule) -> Value {
         "host_name": r.host_name,
         "check_name": r.check_name,
         "check_types": r.check_types,
+        "port_roles": r.port_roles,
         "settings": r.settings,
         "enabled": r.enabled,
         "expires_at": r.expires_at,
@@ -1424,6 +1477,7 @@ mod tests {
             host_name: host_name.map(str::to_owned),
             check_name: None,
             check_types: Vec::new(),
+            port_roles: Vec::new(),
             settings,
             enabled: true,
             expires_at: None,
@@ -1541,6 +1595,31 @@ mod tests {
     }
 
     #[test]
+    fn some_ports_only() {
+        let mut c = rule(
+            0,
+            json!({"levels.port_used": {"high": {"warning": 50}}}),
+            vec![],
+            None,
+        );
+        c.rule.rule_set = "thresholds.port".to_owned();
+        c.rule.port_roles = vec!["wan".to_owned()];
+        let mut e = eval(vec![Compiled::new(c.rule)]);
+        e.facts.insert(1, host());
+        let of = |port_role| {
+            let check = Check {
+                name: "Interface 1",
+                kind: "snmp",
+                port_role,
+            };
+            e.levels(1, check, "port_used").and_then(|l| l.high?.warning)
+        };
+        assert_eq!(of(Some("wan")), Some(50.0));
+        assert_eq!(of(Some("uplink")), Some(80.0));
+        assert_eq!(of(None), Some(80.0));
+    }
+
+    #[test]
     fn some_checks_only() {
         let for_checks = |name: Option<&str>, kinds: &[&str], minutes: i64| {
             let mut c = rule(0, json!({"check.interval_seconds": minutes * 60}), vec![], None);
@@ -1558,7 +1637,11 @@ mod tests {
         e.folder_settings
             .insert(2, vec![("check.interval_seconds".to_owned(), json!(300))]);
         let of = |name, kind| {
-            let check = Some(Check { name, kind });
+            let check = Some(Check {
+                name,
+                kind,
+                port_role: None,
+            });
             let key = "check.interval_seconds";
             let one = e.value_of(1, check, key);
             // Both ways to find a value agree.

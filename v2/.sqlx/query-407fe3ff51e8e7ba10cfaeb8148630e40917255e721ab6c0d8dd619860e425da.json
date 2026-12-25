@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT id, key, name, long_name, description, mac::TEXT AS mac, if_index, if_type, speed_bps,\n                  admin_status, oper_status, kind, duplex, vlan, tagged_vlans, bundle_id,\n                  extract(epoch FROM down_since)::BIGINT AS down_since, role, role_reason, role_set\n           FROM interfaces WHERE host_id = $1 ORDER BY if_index NULLS LAST, key",
+  "query": "SELECT id, key, name, long_name, description, mac::TEXT AS mac, if_index, if_type, speed_bps,\n                  admin_status, oper_status, kind, duplex, vlan, tagged_vlans, bundle_id,\n                  extract(epoch FROM down_since)::BIGINT AS down_since, role, role_reason, role_set,\n                  usual_speed_bps\n           FROM interfaces WHERE host_id = $1 ORDER BY if_index NULLS LAST, key",
   "describe": {
     "columns": [
       {
@@ -212,6 +212,17 @@
             "name": "role_set"
           }
         }
+      },
+      {
+        "ordinal": 20,
+        "name": "usual_speed_bps",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "interfaces",
+            "name": "usual_speed_bps"
+          }
+        }
       }
     ],
     "parameters": {
@@ -239,8 +250,9 @@
       null,
       false,
       false,
-      false
+      false,
+      true
     ]
   },
-  "hash": "d153f158a4fe6383933b20cd82228a970278c57cd2399b1bf1efba74cbb2a0d2"
+  "hash": "407fe3ff51e8e7ba10cfaeb8148630e40917255e721ab6c0d8dd619860e425da"
 }

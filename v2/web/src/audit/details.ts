@@ -75,6 +75,7 @@ const NAMES: Record<string, string> = {
   host_name: 'host name',
   check_name: 'check name',
   check_types: 'types of check',
+  port_roles: 'ports for',
   object_id: 'object ID',
   conditions: 'applies to',
 }

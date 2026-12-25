@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { bits } from '../status/graph'
 import { groupOffers, modelText, offerKey, recommended, type DeviceFacts, type Offer } from './devices'
-import { busiest, errorsOf, loadOf, portState, type Port } from './ports'
+import { busiest, errorsOf, loadOf, portState, realPorts, type Port } from './ports'
 import { highest } from './values'
 
 const NONE: DeviceFacts = { vendor: null, model: null, os: null, version: null, serial: null, name: null, location: null, contact: null }
@@ -13,7 +13,13 @@ const answers: Offer = { ...offer('', ''), name: 'SNMP answers', params: { part:
 
 const port = (part: Partial<Port>): Port => ({
   id: 1, name: '0/1', long_name: '', description: '', kind: 'physical', number: 1, gone: false, mac: null, speed_bps: 1e9, duplex: 'full',
-  vlan: null, tagged_vlans: '', admin_status: 'up', oper_status: 'up', values: {}, read_at: null, ...part,
+  vlan: null, tagged_vlans: '', admin_status: 'up', oper_status: 'up', bundle: null, values: {}, read_at: null, ...part,
+})
+
+it('leaves out bundles that nobody uses', () => {
+  const down = { kind: 'bundle', oper_status: 'down' } as const
+  const all = [port({ id: 1, bundle: 7 }), port({ id: 7, ...down }), port({ id: 8, ...down }), port({ id: 9, kind: 'bundle' }), port({ id: 10, kind: 'virtual' })]
+  expect(realPorts(all).map((p) => p.id)).toEqual([1, 7, 9])
 })
 
 it('says a maker once', () => {
