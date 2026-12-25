@@ -30,6 +30,10 @@ const NAMES: Record<string, string> = {
   'port.out_multicast': 'Multicast out',
   'port.in_broadcast': 'Broadcast in',
   'port.out_broadcast': 'Broadcast out',
+  'port.light_in': 'Light in',
+  'port.light_out': 'Light out',
+  'port.optic_temp': 'Temperature of the optic',
+  'port.poe_power': 'Power over Ethernet',
 }
 
 /** `response_time` -> "Response time". */

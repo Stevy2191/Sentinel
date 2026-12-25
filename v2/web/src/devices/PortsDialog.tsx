@@ -6,7 +6,7 @@ import { Button, Modal, Select, useToast } from '../ui'
 import { portCheck, type Port } from './ports'
 
 const LEAVE = 'leave'
-const AUTOMATIC = 'automatic'
+const NOT_SET = 'none'
 /** Changes on their way at once. */
 const AT_ONCE = 4
 
@@ -18,7 +18,7 @@ export function PortsDialog({ host, ports, onClose, onDone }: { host: number; po
   const [alerts, setAlerts] = useState(LEAVE)
   const losing = alerts === 'off' ? ports.filter((p) => p.service_id !== null).length : 0
   const change = async (p: Port) => {
-    if (role !== LEAVE) await api('PUT', `/hosts/${host}/ports/${p.id}/role`, { role: role === AUTOMATIC ? null : role })
+    if (role !== LEAVE) await api('PUT', `/hosts/${host}/ports/${p.id}/role`, { role: role === NOT_SET ? null : role })
     if (alerts === 'on' && p.service_id === null) await api('POST', `/hosts/${host}/services`, portCheck(p))
     if (alerts === 'off' && p.service_id !== null) await api('DELETE', `/services/${p.service_id}`)
   }
@@ -62,7 +62,7 @@ export function PortsDialog({ host, ports, onClose, onDone }: { host: number; po
           label="Role"
           value={role}
           onChange={(e) => setRole(e.target.value)}
-          options={[{ value: LEAVE, label: 'Leave as it is' }, { value: AUTOMATIC, label: 'Automatic' }, ...Object.entries(PORT_ROLES).map(([value, label]) => ({ value, label }))]}
+          options={[{ value: LEAVE, label: 'Leave as it is' }, { value: NOT_SET, label: 'Not set' }, ...Object.entries(PORT_ROLES).map(([value, label]) => ({ value, label }))]}
         />
         <Select
           label="Alerts"

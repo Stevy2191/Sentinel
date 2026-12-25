@@ -42,6 +42,8 @@ pub struct PortNow {
     pub usual_bps: Option<i64>,
     /// Of a bundle: how many of its ports are up, and how many there are.
     pub members: Option<(usize, usize)>,
+    /// What is wrong with its optic or the power it gives, in words.
+    pub trouble: Vec<String>,
 }
 
 /// When a port went up and down.
@@ -151,8 +153,8 @@ pub fn judge(
         _ => Some((ServiceState::Unknown, "The device does not know how it is")),
     };
     if let Some((state, text)) = down {
-        let more = often.map_or_else(String::new, |o| format!(", {o}"));
-        return Some((state, format!("{text}{more}.")));
+        let more = often.iter().chain(&now.trouble).map(|m| format!(", {m}"));
+        return Some((state, format!("{text}{}.", more.collect::<String>())));
     }
     let mut state = ServiceState::Ok;
     let mut wrong: Vec<String> = Vec::new();
@@ -166,6 +168,7 @@ pub fn judge(
     if let Some(often) = often {
         warn(often);
     }
+    now.trouble.iter().cloned().for_each(&mut warn);
     if s.duplex.as_deref() == Some("half") && s.kind == Kind::Physical {
         warn("half duplex".to_owned());
     }
@@ -276,6 +279,10 @@ mod tests {
             is(ServiceState::Warning, "Up, 1 of 2 ports are up.")
         );
         assert_eq!(with(|p| p.members = Some((2, 2))).0, ServiceState::Ok);
+        assert_eq!(
+            with(|p| p.trouble = vec!["its optic is too hot".to_owned()]),
+            is(ServiceState::Warning, "Up, its optic is too hot.")
+        );
         assert_eq!(
             with(|p| {
                 p.usual_bps = Some(1_000_000_000);

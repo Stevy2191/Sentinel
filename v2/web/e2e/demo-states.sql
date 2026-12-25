@@ -32,6 +32,11 @@ SELECT c.host_id, c.service,
 FROM checks c LEFT JOIN said s ON s.host = c.host AND s.service = c.service
 ON CONFLICT (host_id, service) DO NOTHING;
 
+INSERT INTO device_values (host_id, metric, instance, kind, text, at)
+SELECT i.host_id, 'port.poe', i.id::text, 'text', CASE WHEN i.if_index BETWEEN 3 AND 9 THEN 'on' WHEN i.if_index = 20 THEN 'fault' ELSE 'waiting' END, now() - interval '3 minutes'
+FROM interfaces i JOIN hosts h ON h.id = i.host_id
+WHERE h.name = 'core-sw-02' AND i.if_index <= 24;
+
 INSERT INTO series (host_id, service, metric, kind, unit)
 SELECT c.host_id, c.service, m.metric, 'gauge', m.unit
 FROM check_status c
@@ -142,6 +147,20 @@ CROSS JOIN LATERAL (VALUES
     ('port.in_errors', '/s', CASE i.if_index WHEN 2 THEN 0.4 ELSE 0 END), ('port.out_errors', '/s', 0)) m (metric, unit, value)
 WHERE h.name = 'core-sw-02' AND i.kind = 'physical' AND i.oper_status = 'up'
 UNION ALL
+-- The optics of the uplinks, one of them with too little light, and the
+-- power that some ports give.
+SELECT i.host_id, m.metric, i.id::text, 'gauge', m.unit, m.value, m.value, m.value, now() - interval '3 minutes'
+FROM interfaces i JOIN hosts h ON h.id = i.host_id
+CROSS JOIN LATERAL (VALUES
+    ('port.light_in', 'dBm', CASE i.if_index WHEN 25 THEN -6.1 ELSE -17.3 END), ('port.light_in_low', 'dBm', -14.4), ('port.light_in_high', 'dBm', 0.5),
+    ('port.light_out', 'dBm', -2.4), ('port.light_out_low', 'dBm', -8.2), ('port.light_out_high', 'dBm', 0.5),
+    ('port.optic_temp', 'C', 41.5), ('port.optic_temp_low', 'C', -5), ('port.optic_temp_high', 'C', 75)) m (metric, unit, value)
+WHERE h.name = 'core-sw-02' AND i.if_index IN (25, 26)
+UNION ALL
+SELECT i.host_id, 'port.poe_power', i.id::text, 'gauge', 'W', 3.2 + i.if_index * 0.7, 0, 15.4, now() - interval '3 minutes'
+FROM interfaces i JOIN hosts h ON h.id = i.host_id
+WHERE h.name = 'core-sw-02' AND i.if_index BETWEEN 3 AND 9
+UNION ALL
 SELECT h.id, v.metric, v.instance, 'gauge', v.unit, v.value, v.low, v.high, now() - interval '1 minute'
 FROM hosts h CROSS JOIN (VALUES
     ('cpu_pct', '', '%', 14, 9, 38), ('memory_pct', '', '%', 41, 40, 43),
@@ -149,7 +168,7 @@ FROM hosts h CROSS JOIN (VALUES
 WHERE h.name = 'core-sw-02';
 
 INSERT INTO series (host_id, service, metric, instance, kind, unit)
-SELECT host_id, '@device', metric, instance, 'gauge', unit FROM device_values;
+SELECT host_id, '@device', metric, instance, 'gauge', unit FROM device_values WHERE kind = 'gauge' AND metric !~ '^port\.(light|optic)_.*_(low|high)$';
 
 INSERT INTO metrics (series_id, at, value)
 SELECT s.id, now() - n * interval '5 minutes', v.value * (1 + 0.5 * sin(n / 31.0 + s.id))

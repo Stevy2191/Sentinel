@@ -35,8 +35,8 @@ A device that is read over SNMP also shows, as far as it tells:
 
 Every port of the device, with its state, speed, traffic, load (the busier
 direction, in percent of its speed) and errors. VLANs and tunnels are left out
-until you choose them under **Show**. They are grouped by what they are for,
-with uplinks on top. Click a port for [its own page](ports.md) with its graphs.
+until you choose them under **Show**. They are listed in the
+order of the device. Click a port for [its own page](ports.md) with its graphs.
 
 | State | Means |
 | --- | --- |
@@ -53,9 +53,8 @@ port, click it and choose **Turn on**.
 To change several ports, tick them and choose **Change role or alerts**.
 **Traffic by month** adds up the ports you ticked.
 
-**Role** is what a port is for. Sentinel works it out from what is connected,
-and says why when you click the port. Choose another there if it is wrong, or
-**Automatic** to leave it to Sentinel again, which takes up to five minutes.
+**Role** is what a port is for, such as an uplink or a server. It is empty until
+you choose one.
 
 Traffic is read every 5 minutes, so a new device shows it after about ten.
 A port keeps its history when a restart gives it another number.
@@ -99,6 +98,11 @@ A number beside the tab says that the device changed:
 Only what fits the host is shown: a domain name has no SSH. What a host is
 was chosen when it was added; change it with **Edit**, under **Type**. A host
 from before Sentinel asked is a device unless it was plainly something else.
+
+When a host answers over SNMP and turns out to be something else, such as a
+gateway added as **Device on the network**, its page offers to change the type.
+**Keep it** hides the offer in this browser. Custom fields that the new type
+does not have lose what was filled in.
 
 | Type | Buttons |
 | --- | --- |

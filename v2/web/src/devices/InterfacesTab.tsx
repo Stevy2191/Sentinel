@@ -6,18 +6,19 @@ import { ErrorState } from '../feedback/ErrorState'
 import { PORT_ROLES } from '../inventory/settings'
 import { useListState } from '../list/list-state'
 import { bits, formatValue } from '../status/graph'
-import { Button, Select, Table, TextInput, type Column } from '../ui'
+import { Button, Select, Table, TextInput, cx, type Column } from '../ui'
 import { Load } from './Load'
 import { MonthsDialog } from './MonthsDialog'
 import { PortsDialog } from './PortsDialog'
 import { PortState } from './PortState'
+import { poeShort } from './optic'
 import { byPort, useNeighbors, type Neighbor } from './neighbors'
 import { MAX_TOGETHER, errorsOf, loadOf, notTwice, portPath, portState, realPorts, usePorts, type Port, type Role } from './ports'
 
 const rate = (v: number | null | undefined) => (v === null || v === undefined ? '—' : <span className="whitespace-nowrap">{bits(v)}</span>)
 
 const columnsOf = (host: number, near: Map<number, Neighbor[]>, watched: (p: Port) => boolean): Column<Port>[] => [
-  { key: 'state', header: 'State', width: 'w-28', sortValue: portState, render: (p) => <PortState state={portState(p)} /> },
+  { key: 'state', header: 'State', width: 'w-24', sortValue: portState, render: (p) => <PortState state={portState(p)} /> },
   {
     key: 'name',
     header: 'Port',
@@ -50,10 +51,11 @@ const columnsOf = (host: number, near: Map<number, Neighbor[]>, watched: (p: Por
     },
   },
   { key: 'vlan', header: 'VLAN', sortValue: (p) => p.vlan, render: (p) => p.vlan ?? '—' },
-  { key: 'speed', header: 'Speed', sortValue: (p) => p.speed_bps, render: (p) => (portState(p) === 'up' && p.speed_bps ? bits(p.speed_bps) : '—') },
+  { key: 'speed', header: 'Speed', sortValue: (p) => p.speed_bps, render: (p) => rate(portState(p) === 'up' && p.speed_bps ? p.speed_bps : null) },
   { key: 'in', header: 'In', align: 'right', sortValue: (p) => p.values['port.in'], render: (p) => rate(p.values['port.in']) },
   { key: 'out', header: 'Out', align: 'right', sortValue: (p) => p.values['port.out'], render: (p) => rate(p.values['port.out']) },
   { key: 'load', header: 'Load', sortValue: loadOf, render: (p) => <Load percent={loadOf(p)} /> },
+  { key: 'poe', header: 'PoE', align: 'right', sortValue: (p) => p.values['port.poe_power'], render: (p) => <span className={cx('whitespace-nowrap', p.poe === 'fault' && 'text-warn')}>{poeShort(p)}</span> },
   {
     key: 'errors',
     header: 'Errors',
@@ -68,14 +70,6 @@ const columnsOf = (host: number, near: Map<number, Neighbor[]>, watched: (p: Por
 ]
 
 const nameOn = (near: Map<number, Neighbor[]>, p: Port) => near.get(p.id)?.map((n) => n.host?.name ?? n.name).join(' ') ?? ''
-
-const GROUPS: Array<{ title: string; roles: Role[] }> = [
-  { title: 'Uplinks and network links', roles: ['uplink', 'network_link', 'wan'] },
-  { title: 'Servers and access points', roles: ['server', 'access_point'] },
-  { title: 'Phones and other devices', roles: ['phone', 'access'] },
-  { title: 'Not in use', roles: ['unused'] },
-]
-const groups = GROUPS.map((g) => ({ title: g.title, has: (p: Port) => g.roles.includes(p.role) }))
 
 // The tab itself is in the address too.
 const FILTERS = ['tab', 'q', 'state', 'role', 'show'] as const
@@ -99,18 +93,19 @@ export function InterfacesTab({ host }: { host: number }) {
     return (kind === 'all' || real.length === 0 ? all : real).filter(
       (p) =>
         (state ? portState(p) === state : !p.gone) &&
-        (!role || p.role === role) &&
+        (!role || (p.role_set && p.role === role)) &&
         (!typed || [p.name, p.long_name, p.description, nameOn(on, p)].some((t) => t.toLowerCase().includes(typed))),
     )
   }, [ports.data, q, state, role, kind, on])
   if (!ports.data && ports.isError) return <ErrorState error={ports.error} what="the interfaces" onRetry={() => void ports.refetch()} />
   // A column that would be empty all the way down is left out.
-  const empty = [...(ports.data?.some((p) => p.vlan !== null) ? [] : ['vlan']), ...(on.size > 0 ? [] : ['connected'])]
+  const empty = [...(ports.data?.some((p) => p.vlan !== null) ? [] : ['vlan']), ...(on.size > 0 ? [] : ['connected']), ...(ports.data?.some((p) => poeShort(p) !== '—') ? [] : ['poe'])]
   // A bundle speaks for its ports.
   const alone = new Set((ports.data ?? []).filter((p) => p.service_id !== null).map((p) => p.id))
   const watched = (p: Port) => alone.has(p.id) || (p.bundle !== null && alone.has(p.bundle))
   const columns = columnsOf(host, on, watched).filter((c) => !empty.includes(c.key))
-  const roles = [...new Set((ports.data ?? []).map((p) => p.role))]
+  // Only what a person said a port is for.
+  const roles = [...new Set((ports.data ?? []).filter((p) => p.role_set).map((p) => p.role))]
   // Only what is on the screen is changed.
   const chosen = rows.filter((p) => !p.gone && ticked.has(String(p.id)))
   const together = notTwice(chosen)
@@ -132,7 +127,7 @@ export function InterfacesTab({ host }: { host: number }) {
             { value: 'gone', label: 'Gone' },
           ]}
         />
-        {roles.length > 1 && (
+        {(roles.length > 0 || role) && (
           <Select
             label="Role"
             value={role}
@@ -167,7 +162,7 @@ export function InterfacesTab({ host }: { host: number }) {
         )}
       </div>
       <div className="min-h-0 flex-1">
-        <Table label="Interfaces" columns={columns} rows={rows} groups={roles.length > 1 ? groups : undefined} selection={{ selected: ticked, onChange: setTicked, nameOf: (p) => p.name }} rowKey={(p) => String(p.id)} loading={ports.isPending} onRowClick={(p) => navigate(portPath(host, p.id))} empty={<EmptyState title="No interfaces match">Clear the search or choose another state.</EmptyState>} />
+        <Table tight label="Interfaces" columns={columns} rows={rows} selection={{ selected: ticked, onChange: setTicked, nameOf: (p) => p.name }} rowKey={(p) => String(p.id)} loading={ports.isPending} onRowClick={(p) => navigate(portPath(host, p.id))} empty={<EmptyState title="No interfaces match">Clear the search or choose another state.</EmptyState>} />
       </div>
       {dialog === 'change' && (
         <PortsDialog

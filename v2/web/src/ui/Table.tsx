@@ -24,6 +24,8 @@ export interface TableProps<T> {
   groups?: Array<{ title: string; has: (row: T) => boolean }>
   /** Lets people tick rows, by their keys. */
   selection?: { selected: ReadonlySet<string>; onChange: (selected: Set<string>) => void; nameOf: (row: T) => string }
+  /** Less room between columns, for a table with many. */
+  tight?: boolean
   onRowClick?: (row: T) => void
   loading?: boolean
   /** Shown when there are no rows: say what would appear here and why. */
@@ -35,7 +37,8 @@ export interface TableProps<T> {
  * leave empty space at the bottom), keeps its header visible while the body
  * scrolls, sorts by clicking a header, and opens a row with click or Enter.
  */
-export function Table<T>({ columns, rows, rowKey, label, initialSort, groups, selection, onRowClick, loading, empty }: TableProps<T>) {
+export function Table<T>({ columns, rows, rowKey, label, initialSort, groups, selection, tight, onRowClick, loading, empty }: TableProps<T>) {
+  const pad = tight ? 'px-2' : 'px-4'
   const [sort, setSort] = useState<SortState | undefined>(initialSort)
 
   const sorted = useMemo(() => {
@@ -86,7 +89,8 @@ export function Table<T>({ columns, rows, rowKey, label, initialSort, groups, se
                   scope="col"
                   aria-sort={active ? (sort.dir === 'asc' ? 'ascending' : 'descending') : undefined}
                   className={cx(
-                    'border-b border-line px-4 py-2.5 font-medium text-muted',
+                    'border-b border-line py-2.5 font-medium text-muted',
+                    pad,
                     c.align === 'right' ? 'text-right' : 'text-left',
                     c.width,
                   )}
@@ -146,7 +150,7 @@ export function Table<T>({ columns, rows, rowKey, label, initialSort, groups, se
                         </td>
                       )}
                       {columns.map((c) => (
-                        <td key={c.key} className={cx('px-4 py-2.5', c.align === 'right' && 'text-right tabular-nums')}>
+                        <td key={c.key} className={cx(pad, 'py-2.5', c.align === 'right' && 'text-right tabular-nums')}>
                           {c.render ? c.render(row) : String(c.sortValue?.(row) ?? '')}
                         </td>
                       ))}
