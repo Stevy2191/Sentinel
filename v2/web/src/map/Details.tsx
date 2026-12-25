@@ -134,7 +134,7 @@ function DeviceCard({ map, device, close, onChoose }: { map: NetworkMap; device:
           )}
         </dl>
         {mates.length > 1 && <DeviceList label="Folded together" devices={mates} onChoose={onChoose} />}
-        {host && <QuickActions host={host} services={services} />}
+        {host && <QuickActions host={host} services={services} onMap />}
       </div>
     </Card>
   )

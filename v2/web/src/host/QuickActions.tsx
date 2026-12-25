@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { useMutation, useQuery } from '@tanstack/react-query'
+import { Link } from 'react-router'
 import { api } from '../api/client'
 import { can, useMe } from '../auth/session'
 import type { Detected } from '../devices/devices'
@@ -8,9 +9,10 @@ import { Button, buttonClass, useToast } from '../ui'
 import { copyText } from '../ui/copy'
 import type { Service } from '../service/service'
 import { LIVE } from '../live/live'
+import { useMapOf } from '../map/map'
 import type { ServiceStatus } from '../status/types'
 import { rdpFile, reachBy, sshLink, type Host } from './host'
-import { actionsOf, siteUrl } from './host-kinds'
+import { actionsOf, isDevice, siteUrl } from './host-kinds'
 
 interface Ping {
   address: string
@@ -54,8 +56,8 @@ const snmpLines = (d: Detected) => [
 ]
 
 /** Run something against the host now, and see what came of it. Only what
- * fits the host is offered. */
-export function QuickActions({ host, services }: { host: Host; services: ServiceStatus[] | undefined }) {
+ * fits the host is offered. `onMap`: this is on the network map already. */
+export function QuickActions({ host, services, onMap }: { host: Host; services: ServiceStatus[] | undefined; onMap?: boolean }) {
   const me = useMe()
   const toast = useToast()
   const [result, setResult] = useState<Result | null>(null)
@@ -93,7 +95,9 @@ export function QuickActions({ host, services }: { host: Host; services: Service
   const snmp = !!target && !!services?.some((s) => s.kind === 'snmp') && can(me, 'inventory.edit')
   const remote = fits.includes('ssh') && target
   const desktop = fits.includes('desktop') && target
-  if (!check && !tools && !snmp && !site && !remote) return null
+  const mapOf = useMapOf(host.id, !onMap && isDevice(host.kind)).data
+  const map = !onMap && mapOf
+  if (!map && !check && !tools && !snmp && !site && !remote) return null
   return (
     <section aria-label="Quick actions">
       <div className="flex flex-wrap gap-2">
@@ -134,6 +138,11 @@ export function QuickActions({ host, services }: { host: Host; services: Service
               Open SSH
             </a>
           </>
+        )}
+        {map && (
+          <Link to={`/map?folder=${map}&host=${host.id}`} className={buttonClass('secondary', 'sm')}>
+            Show on map
+          </Link>
         )}
         {desktop && (
           <a href={`data:application/x-rdp;charset=utf-8,${encodeURIComponent(rdpFile(desktop))}`} download={`${host.name}.rdp`} className={buttonClass('secondary', 'sm')}>

@@ -83,3 +83,51 @@ test('a map of one site, with servers, and in other colors', async ({ page }) =>
   await page.reload()
   await expect(map.getByRole('button', { name: /^dc01,/ })).toBeVisible()
 })
+
+test('a host and its problem lead to the map', async ({ page }) => {
+  await page.goto('/map')
+  // Turned off, access switches still show when somebody asks for one.
+  await page.getByRole('button', { name: 'Map settings' }).click()
+  await page.getByLabel('Access switches').uncheck()
+  await expect(page.getByRole('button', { name: /^annex-acc-01,/ })).toHaveCount(0)
+  await page.goto('/hosts?q=annex-acc-01')
+  await page.getByRole('table', { name: 'Hosts' }).getByRole('link', { name: 'annex-acc-01', exact: true }).click()
+  await page.getByRole('link', { name: 'Show on map' }).click()
+  await expect(page).toHaveURL(/\/map\?folder=\d+&host=\d+$/)
+  await expect(page.getByRole('group', { name: 'Map of Annex' })).toBeVisible()
+  const card = page.getByRole('region', { name: 'annex-acc-01' })
+  await expect(card.getByRole('button', { name: 'Ping' })).toBeVisible()
+  // It is on the map already.
+  await expect(card.getByRole('link', { name: 'Show on map' })).toHaveCount(0)
+
+  await page.goto('/problems')
+  await page.getByRole('row').filter({ hasText: 'annex-dist-01' }).getByRole('link', { name: 'Host is down' }).click()
+  await page.getByRole('link', { name: 'Show on map' }).click()
+  await expect(page.getByRole('region', { name: 'annex-dist-01' })).toContainText('Problem')
+
+  // A server is on no map by itself.
+  await page.goto('/hosts?q=dc01')
+  await page.getByRole('table', { name: 'Hosts' }).getByRole('link', { name: 'dc01', exact: true }).click()
+  await expect(page.getByRole('button', { name: 'Ping' })).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Show on map' })).toHaveCount(0)
+})
+
+test('the map is on the page of its site, and on a TV', async ({ page }) => {
+  await page.goto('/sites')
+  await page.getByRole('link', { name: 'Annex', exact: true }).first().click()
+  const card = page.getByRole('region', { name: 'Site map' })
+  await expect(card).toContainText('2 down')
+  await expect(card.locator('svg title', { hasText: /^annex-dist-01, Down/ })).toBeAttached()
+  await card.getByRole('link', { name: 'Open full map' }).click()
+  await expect(page.getByRole('group', { name: 'Map of Annex' })).toBeVisible()
+
+  await page.setViewportSize({ width: 1920, height: 1080 })
+  await page.getByRole('button', { name: 'TV mode' }).click()
+  await expect(page).toHaveURL(/\/tv\/map\?folder=\d+$/)
+  await expect(page.getByRole('heading', { name: 'Network map: Annex' })).toBeVisible()
+  await expect(page.getByRole('navigation', { name: 'Pages' })).toBeHidden()
+  await expect(page.getByRole('region', { name: 'Map' })).toContainText('2 down annex-dist-01, annex-acc-01')
+  expect(await page.evaluate(() => [document.documentElement.scrollWidth - innerWidth, document.documentElement.scrollHeight - innerHeight])).toEqual([0, 0])
+  await page.keyboard.press('Escape')
+  await expect(page).toHaveURL(/\/map\?folder=\d+$/)
+})

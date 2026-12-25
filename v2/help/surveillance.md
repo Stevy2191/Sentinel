@@ -35,3 +35,5 @@ To start a TV there directly, open `/tv` on your Sentinel address. Make an
 account of its own for it with the **Viewer** role, limited to the sites
 that the room may see ([Users and roles](users-and-roles.md)). It stays
 signed in while TV mode is open.
+
+A [network map](network-map.md) has a TV mode of its own.

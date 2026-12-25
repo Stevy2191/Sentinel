@@ -122,6 +122,7 @@ Never put the map of a real network into the repo, not even without names.
 | --- | --- |
 | `GET /api/v2/maps` | The folders with a map: sites, folders with several sites, and the highest one the caller can see |
 | `GET /api/v2/maps/{folder}` | The drawing, and the devices, links and sites on it. `access`, `access_points`, `servers` and `fold` say what to show; each combination has places of its own |
+| `GET /api/v2/hosts/{id}/map` | `{"folder": 3}`: the smallest map with this host that the caller can see, or null. One that somebody hid there is looked for on the maps above |
 | `POST /api/v2/maps/{folder}/tidy` | A new layout for all but what is pinned. Needs `inventory.edit` everywhere, as a map is the same for all |
 | `DELETE /api/v2/maps/{folder}/tidy` | Back to the places from before |
 | `POST /api/v2/maps/{folder}/changes` | Saves changes by hand: `add`, `remove` (ids) and the `revision` that they began with. Answers with the map. 409 when someone saved since. Same permission as tidying up |
@@ -183,7 +184,8 @@ drawing as SVG and never moves anything.
 - **Trunks:** the lines of a trunk are drawn together, the worst last, so the
   part they share has its color.
 - **Three levels of detail** (`Picture.tsx`): everything from a scale of 0.65,
-  names only from 0.5, and below that each site as one box. Words grow in the
+  names only from 0.5, and below that each site as one box (a map with one
+  site keeps its boxes, without names). Words grow in the
   drawing as you zoom out, up to the room they have, so that they stay
   readable. `Drawn` is memoized: moving the map draws nothing anew.
 - **Fresh:** the query has the `LIVE` meta, so a changed state loads the map
@@ -194,6 +196,13 @@ drawing as SVG and never moves anything.
   `Drawing.grids` (`edit.ts`). Undo goes back to the list from before the step.
 - What someone chose to see is kept in their browser (`use-map-view.ts`).
   `?folder=` and `?host=` in the address open a map and choose a device.
+  Access switches then show even when they are turned off, until somebody
+  changes a setting.
+- **Only to look at** (`Still.tsx`): the same picture, always all of it and `inert`,
+  on the page of a site (`SiteMap.tsx`) and at `/tv/map?folder=` (`pages/TvMap.tsx`).
+  What it says must therefore also stand beside it in words.
+- **Show on map** is one of the quick actions of a host (`host/QuickActions.tsx`),
+  so problems have it too.
 
 ## Not here yet
 

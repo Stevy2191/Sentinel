@@ -42,6 +42,20 @@ connected to a site that is not on the map leads to one box, **Other sites**.
   ping it. Click a line to see its ports, traffic and errors. A line can stand
   for several cables.
 
+## From other pages
+
+- **Show on map**, on the page of a device and of its problems, opens the map
+  with that device in the middle.
+- The page of a [site](sites.md) shows the map of that site. Click it for the
+  full map.
+
+## On a TV
+
+Choose **TV mode**. The map fills the screen, and the names of what is down
+stand below it. **Esc** leaves it. To start a TV there directly, open the map,
+choose **TV mode** and keep that address. It needs an account of its own; see
+[Surveillance and TV mode](surveillance.md).
+
 ## Choose what shows
 
 Under **Map settings**, for you alone:
