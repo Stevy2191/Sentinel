@@ -80,6 +80,8 @@ jobs:
             ~/.cargo/git
             v2/target
           key: v2-${{ runner.os }}-${{ hashFiles('v2/Cargo.lock') }}
+      # As the packages and Docker do it: the tests of the tools send pings.
+      - run: sudo sysctl -w net.ipv4.ping_group_range="0 2147483647"
       - run: cargo fmt --all --check
       - run: cargo clippy --all-targets --locked -- -D warnings
       - name: PostgreSQL's programs, as in the image

@@ -64,7 +64,12 @@ test('a run is shown while it goes on, and can be stopped', async ({ page }) => 
 test('subnets and makers', async ({ page }) => {
   await page.setViewportSize({ width: 1512, height: 860 })
   await page.goto('/tools/network')
-  await page.getByRole('navigation', { name: 'Tools' }).getByRole('link', { name: 'Subnet calculator' }).click()
+  // Grouped and folded like the main menu.
+  const menu = page.getByRole('navigation', { name: 'Tools' })
+  await expect(menu.getByRole('button')).toHaveText(['Reachability', 'Services', 'Utilities', 'Past runs'])
+  await menu.getByRole('button', { name: 'Services' }).click()
+  await expect(menu.getByRole('link', { name: 'DNS lookup' })).toBeHidden()
+  await menu.getByRole('link', { name: 'Subnet calculator' }).click()
   await page.getByRole('textbox', { name: 'Network' }).fill('10.20.50.32 255.255.252.0')
   await expect(page.getByRole('main')).toContainText('10.20.48.0/22')
   await page.getByRole('combobox', { name: 'Split into' }).selectOption('/24')

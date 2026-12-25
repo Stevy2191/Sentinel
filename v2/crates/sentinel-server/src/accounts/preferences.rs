@@ -30,7 +30,7 @@ pub struct Preferences {
     pub start_page: Option<String>,
     /// Jokes in loading messages and the like (on unless `false`).
     pub fun: Option<bool>,
-    /// Sidebar groups the person folded.
+    /// Groups of the sidebar and of sub menus (`Tools/Services`) the person folded.
     pub closed_groups: Option<Vec<String>>,
     /// The Getting started card on the Overview (shown unless `false`).
     pub getting_started: Option<bool>,
@@ -105,11 +105,11 @@ impl PreferencesChange {
             return Err(PreferencesError::Invalid("start_page", NOT_A_PAGE));
         }
         if let Some(Some(groups)) = &self.closed_groups
-            && (groups.len() > 20 || groups.iter().any(|g| g.is_empty() || g.len() > 40))
+            && (groups.len() > 60 || groups.iter().any(|g| g.is_empty() || g.len() > 40))
         {
             return Err(PreferencesError::Invalid(
                 "closed_groups",
-                "At most 20 names of up to 40 characters.",
+                "At most 60 names of up to 40 characters.",
             ));
         }
         Ok(())

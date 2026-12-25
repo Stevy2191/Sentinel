@@ -119,6 +119,8 @@ Never run npm as root. Simulator for SNMP work: `deploy/snmpsim` (`SNMPSIM_VERSI
 - Colors only through theme tokens in `web/src/theme/theme.css`; dark is the
   default, light is the second theme. No raw hex in components.
 - Component files export components only; hooks and helpers go in `.ts` files.
+- A menu inside a page is grouped like the sidebar: use `app/SubMenu.tsx`,
+  never a list of its own (owner, 2026-12-25).
 - Status is never color alone: icon or word as well.
 - Logo: the "watchtower eye", a flaming eye with a small network in its pupil,
   between two flared spires. `web/public/logo.svg` is the simple version (browser
