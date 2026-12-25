@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO sentinel_place (host_id, found_by, at) SELECT id, $2, now() FROM hosts WHERE id = $1\n         ON CONFLICT (one) DO UPDATE SET host_id = EXCLUDED.host_id, found_by = EXCLUDED.found_by, at = EXCLUDED.at",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "b682e39090a3f7412f3c176509f0783e6a52bca2ac65ac741c805c342db8e77a"
+}
