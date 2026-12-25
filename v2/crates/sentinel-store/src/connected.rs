@@ -168,21 +168,37 @@ pub async fn said_at(conn: &mut PgConnection, macs: &[String]) -> Result<Vec<Say
     .await?)
 }
 
-/// The host that each of these stations is, by the MAC addresses of its ports
-/// or by the address that routers have for it. One that two hosts have is
-/// none of them.
-pub async fn owners(conn: &mut PgConnection, macs: &[String]) -> Result<Vec<Owner>, StoreError> {
+/// The hosts that each of these stations is, by the MAC addresses of its
+/// ports, or else by the address that routers have for it, or had in the last
+/// day while no other station took it. Two hosts with one address are both
+/// that station, the older first. A MAC address that two hosts have on their
+/// ports, or for two addresses, is none of them.
+pub async fn owners(conn: &mut PgConnection, macs: &[String], at: i64) -> Result<Vec<Owner>, StoreError> {
     Ok(sqlx::query_as!(
         Owner,
-        r#"SELECT o.mac::TEXT AS "mac!", h.id AS host_id, h.name, h.folder_id FROM (
-               SELECT mac, min(host_id) AS host_id FROM (
-                   SELECT i.mac, i.host_id FROM interfaces i WHERE i.mac = ANY($1::TEXT[]::MACADDR[]) AND i.if_index IS NOT NULL
-                   UNION
-                   SELECT s.mac, h.id FROM arp_stays s JOIN hosts h ON host(h.address) = host(s.address)
-                   WHERE s.mac = ANY($1::TEXT[]::MACADDR[]) AND s.until IS NULL
-               ) AS a GROUP BY mac HAVING count(DISTINCT host_id) = 1
-           ) AS o JOIN hosts h ON h.id = o.host_id"#,
-        macs
+        r#"WITH ports AS (
+               SELECT DISTINCT i.mac, i.host_id FROM interfaces i
+               WHERE i.mac = ANY($1::TEXT[]::MACADDR[]) AND i.if_index IS NOT NULL
+           ), held AS (
+               SELECT DISTINCT s.mac, host(s.address) AS address FROM arp_stays s
+               WHERE s.mac = ANY($1::TEXT[]::MACADDR[])
+                 AND coalesce(s.until, to_timestamp($2::BIGINT)) > to_timestamp($2::BIGINT) - INTERVAL '1 day'
+                 AND (s.until IS NULL OR NOT EXISTS (
+                     SELECT 1 FROM arp_stays n WHERE n.address = s.address AND n.mac <> s.mac
+                     AND coalesce(n.until, 'infinity') > s.until))
+           ), routers AS (
+               SELECT a.mac, h.id AS host_id, a.address FROM held a JOIN hosts h ON host(h.address) = a.address
+               WHERE NOT EXISTS (SELECT 1 FROM ports p WHERE p.mac = a.mac)
+           ), owners AS (
+               SELECT mac, min(host_id) AS host_id FROM ports GROUP BY mac HAVING count(*) = 1
+               UNION ALL
+               SELECT mac, host_id FROM routers
+               WHERE mac IN (SELECT mac FROM routers GROUP BY mac HAVING count(DISTINCT address) = 1)
+           )
+           SELECT o.mac::TEXT AS "mac!", h.id AS host_id, h.name, h.folder_id
+           FROM owners o JOIN hosts h ON h.id = o.host_id ORDER BY o.mac, h.id"#,
+        macs,
+        at
     )
     .fetch_all(&mut *conn)
     .await?)

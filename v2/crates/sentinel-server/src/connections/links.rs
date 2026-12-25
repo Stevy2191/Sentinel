@@ -249,14 +249,14 @@ impl Groups {
 /// Where hosts must be that nobody hears: on the port with the fewest others,
 /// among those that lead to nothing we know.
 fn guesses(k: &Known, taken: &HashSet<i64>, groups: &mut Groups) -> Vec<Cable> {
-    let mut leads_on = taken.clone();
-    for s in &k.said {
-        // Something is there, and it is not one of our hosts: the station is
-        // behind it.
-        if s.peer_id.is_none() && !matches!(s.kind.as_str(), "phone" | "other") {
-            leads_on.extend(s.port_id);
-        }
-    }
+    // A server or a phone does not lead on: others can be on its port, such as
+    // the virtual servers that run on it.
+    let end = |s: &&Said| matches!(s.kind.as_str(), "server" | "phone" | "other");
+    let ends: HashSet<i64> = k.said.iter().filter(end).filter_map(|s| s.port_id).collect();
+    // Anything else that is there has the station behind it, also when it is
+    // not one of our hosts.
+    let more = k.said.iter().filter(|s| !end(s)).filter_map(|s| s.port_id);
+    let leads_on: HashSet<i64> = taken.difference(&ends).copied().chain(more).collect();
     let on = |p: i64| leads_on.contains(&p) || k.bundles.get(&p).is_some_and(|b| leads_on.contains(b));
     let mut places: BTreeMap<i64, Vec<&Spotted>> = BTreeMap::new();
     for s in &k.spotted {
@@ -773,6 +773,23 @@ mod tests {
         other.kind = "phone".to_owned();
         k.said.push(other);
         assert_eq!(found(&k).len(), 2);
+    }
+
+    #[test]
+    fn virtual_servers_are_on_the_port_of_their_server() {
+        // The server says what it is; its virtual ones do not.
+        let mut server = said(103, 4, None);
+        server.kind = "server".to_owned();
+        let mut k = heard(vec![server]);
+        k.spotted = vec![on(4, 103, 3), on(5, 103, 3), on(6, 103, 3)];
+        let all = ["103-4?? one_end", "103-5?? worked_out", "103-6?? worked_out"];
+        assert_eq!(found(&k), all);
+        // The same when the server is not in Sentinel.
+        k.said[0].peer_id = None;
+        assert_eq!(found(&k)[1..], all[1..]);
+        // Next to a switch they can be anywhere behind it.
+        k.said.push(said(103, 7, None));
+        assert_eq!(found(&k), ["103-7?? one_end"]);
     }
 
     #[test]

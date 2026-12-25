@@ -7,6 +7,7 @@ use anyhow::Result;
 use sentinel_server::api::connected;
 use sentinel_server::devices::ports;
 use sentinel_server::devices::tables::{self, Ask};
+use sentinel_server::maps::{View, World};
 use sentinel_simdevice::{Access, Cell, Device, Serving, Value, serve};
 use sentinel_snmp::{Login, Oid, Snmp};
 use sentinel_store::hosts::{self, HostFields};
@@ -650,5 +651,77 @@ async fn what_is_connected_to_a_device() -> Result<()> {
     let ask = sentinel_store::connected::nameless(&mut conn, T0 + 90_000, 10).await?;
     assert_eq!(ask, ["10.20.5.1", "10.20.5.7", "10.20.5.9"]);
     drop(conn);
+    Ok(db.drop_db().await?)
+}
+
+#[tokio::test]
+async fn hosts_that_share_a_port_or_an_address() -> Result<()> {
+    let Some(db) = TestDb::migrated().await? else {
+        return Ok(());
+    };
+    let core = host(&db, "core-sw-01", "10.20.0.1").await?;
+    // A server with a virtual one on it, which is in Sentinel twice.
+    let metal = host(&db, "vm-host-01", "10.20.0.8").await?;
+    let vm = host(&db, "app-01", "10.20.0.9").await?;
+    let site = host(&db, "app-01 website", "10.20.0.9").await?;
+    let c = with_ports(&db, core, 4).await?;
+    let mac = |n: u8| format!("02:00:00:00:00:{n:02x}");
+    let arp = async |all: &[(u8, u8)], at: i64| -> Result<()> {
+        let all: Vec<HasAddress> = all
+            .iter()
+            .map(|(n, a)| {
+                Ok::<_, anyhow::Error>(HasAddress {
+                    interface_id: Some(c[3]),
+                    address: format!("10.20.0.{a}").parse()?,
+                    mac: mac(*n),
+                })
+            })
+            .collect::<Result<_>>()?;
+        let mut tx = db.store.pool().begin().await?;
+        stations::sync_arp(&mut tx, core, &all, true, at).await?;
+        Ok(tx.commit().await?)
+    };
+    let who = async |at: i64| -> Result<Vec<(String, Vec<i64>, bool)>> {
+        let mut conn = db.store.pool().acquire().await?;
+        let all = connected::stations(&mut conn, core, at, &|_| true).await?;
+        Ok(all
+            .into_iter()
+            .map(|s| {
+                let hosts = s.host.into_iter().chain(s.also).map(|h| h.id).collect();
+                (s.mac, hosts, s.in_sentinel)
+            })
+            .collect())
+    };
+    let both = [(c[1], mac(8)), (c[1], mac(9))];
+    arp(&[(8, 8), (9, 9)], T0).await?;
+    has(&db, core, &both, T0).await?;
+    let known = vec![(mac(8), vec![metal], true), (mac(9), vec![vm, site], true)];
+    assert_eq!(who(T0 + 60).await?, known);
+    // All of them are on that port.
+    let on = |h: i64| format!("{core} 0/2 - {h} ? worked_out");
+    assert_eq!(links(&db, T0 + 60).await?.0, [on(metal), on(vm), on(site)]);
+    // On the map each has a line of its own to the switch.
+    let mut conn = db.store.pool().acquire().await?;
+    let view = View {
+        access: true,
+        aps: true,
+        servers: true,
+        fold: 6,
+    };
+    let map = World::read(&mut conn, 1).await?.network(view);
+    drop(conn);
+    let lines: Vec<_> = map.links.iter().map(|l| (l.a, l.b)).collect();
+    assert_eq!(lines, [(core, metal), (core, vm), (core, site)]);
+
+    // The router forgot the address for now: it is still theirs,
+    arp(&[(8, 8)], T0 + 3600).await?;
+    has(&db, core, &both, T0 + 3600).await?;
+    assert_eq!(who(T0 + 3660).await?, known);
+    // until something else has it.
+    arp(&[(8, 8), (7, 9)], T0 + 7200).await?;
+    has(&db, core, &both, T0 + 7200).await?;
+    let now = who(T0 + 7260).await?;
+    assert!(now.contains(&(mac(9), vec![], false)), "{now:?}");
+    assert!(now.contains(&(mac(7), vec![vm, site], true)), "{now:?}");
     Ok(db.drop_db().await?)
 }

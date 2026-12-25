@@ -278,20 +278,23 @@ pub struct Spotted {
 /// Where switches have our hosts: only ports with a connector, from the last
 /// time each host was seen anywhere, at most a day ago. A host is known by the
 /// MAC addresses of its ports, or by the one that routers have for its
-/// address. An address that two hosts have says nothing.
+/// address; two hosts with one address are both there. A MAC address that two
+/// hosts have on their ports, or for two addresses, says nothing.
 pub async fn spotted(conn: &mut PgConnection, at: i64) -> Result<Vec<Spotted>, StoreError> {
     Ok(sqlx::query_as!(
         Spotted,
         r#"WITH ports AS (
                SELECT DISTINCT i.mac, i.host_id FROM interfaces i WHERE i.mac IS NOT NULL AND i.if_index IS NOT NULL
            ), routers AS (
-               SELECT DISTINCT s.mac, h.id AS host_id FROM arp_stays s
+               SELECT DISTINCT s.mac, h.id AS host_id, host(s.address) AS address FROM arp_stays s
                JOIN hosts h ON h.address IS NOT NULL AND host(h.address) = host(s.address)
                WHERE coalesce(s.until, to_timestamp($1::BIGINT)) > to_timestamp($1::BIGINT) - INTERVAL '1 day'
                  AND NOT EXISTS (SELECT 1 FROM ports p WHERE p.mac = s.mac)
            ), owners AS (
-               SELECT mac, min(host_id) AS host_id FROM (SELECT * FROM ports UNION SELECT * FROM routers) AS o
-               GROUP BY mac HAVING count(DISTINCT host_id) = 1
+               SELECT mac, min(host_id) AS host_id FROM ports GROUP BY mac HAVING count(*) = 1
+               UNION ALL
+               SELECT mac, host_id FROM routers
+               WHERE mac IN (SELECT mac FROM routers GROUP BY mac HAVING count(DISTINCT address) = 1)
            ), places AS (
                SELECT o.host_id, s.host_id AS on_host_id, s.interface_id, coalesce(s.until, r.at, s.since) AS seen
                FROM owners o JOIN mac_stays s ON s.mac = o.mac AND s.host_id <> o.host_id

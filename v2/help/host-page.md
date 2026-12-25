@@ -90,6 +90,8 @@ list for a day.
   access point or switch is in between; **1 of 11 on this port** means that
   many share the port and nothing says what is in between.
 - **Not seen by a switch**: only this device's list of addresses has it.
+- Several hosts in Sentinel can have the same address, such as a server and its
+  website. All of them are named.
 - **Name** is its name in Sentinel, or what it says it is, or else its name in
   DNS or Windows. Sentinel asks each private address once a day.
 - **Maker** goes by the MAC address. **Hidden by the device**: it made its MAC
