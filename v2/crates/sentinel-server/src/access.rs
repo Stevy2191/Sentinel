@@ -358,6 +358,21 @@ pub struct Access {
 }
 
 impl Access {
+    /// Sentinel itself, for what people set up to happen without them.
+    pub fn system() -> Self {
+        Self {
+            user_id: 0,
+            roles: Vec::new(),
+            admin: true,
+            grants: vec![Grant {
+                permissions: PERMISSIONS.iter().map(|(p, _)| *p).collect(),
+                on: Target::Everywhere,
+            }],
+            scope: Scope::All,
+            start_page: None,
+        }
+    }
+
     /// Loads a user's access. Unknown permission keys are ignored.
     pub async fn load(store: &Store, user_id: i64) -> Result<Self, StoreError> {
         let mut conn = store.pool().acquire().await?;

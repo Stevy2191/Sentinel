@@ -4,7 +4,9 @@
 
 pub mod fast;
 pub mod hand;
+pub mod routing;
 pub mod tiles;
+pub mod tunnels;
 
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -16,8 +18,9 @@ use sentinel_map::sites::{SiteDrawing, SitePlaces, Sites};
 use sentinel_map::{Drawing, Network, Options, Places, Put};
 use sentinel_store::links_between::{self, Link as Cable};
 use sentinel_store::map_changes::{self, Change, Revision};
-use sentinel_store::maps::{self as store, Candidate, Drawn};
+use sentinel_store::maps::{self as store, Candidate, Drawn, Redundant};
 use sentinel_store::{Store, StoreError};
+use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use sqlx::PgConnection;
 
@@ -45,6 +48,23 @@ pub struct View {
     pub servers: bool,
     /// A row longer than this ends in "+ N more".
     pub fold: usize,
+    /// What the frames are.
+    pub group: Group,
+    /// Only what routes, linked where one has the other in its ARP table.
+    pub routing: bool,
+}
+
+/// What stands together in a frame.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Group {
+    /// The devices of a site.
+    #[default]
+    Site,
+    /// Nothing: only the rows by role are left.
+    Role,
+    /// Devices with their address in the same VLAN.
+    Vlan,
 }
 
 /// The rows that can be chosen.
@@ -55,23 +75,47 @@ impl View {
     pub fn variant(self) -> String {
         let on = |b: bool, c: &'static str| if b { c } else { "" };
         format!(
-            "{}{}{}-{}",
+            "{}{}{}-{}{}{}",
             on(self.access, "a"),
             on(self.aps, "p"),
             on(self.servers, "s"),
-            self.fold
+            self.fold,
+            match self.group {
+                Group::Site => "",
+                Group::Role => "-role",
+                Group::Vlan => "-vlan",
+            },
+            on(self.routing, "-routing"),
         )
     }
 
     /// The reverse.
     pub fn from_variant(s: &str) -> Option<Self> {
-        let (on, fold) = s.split_once('-')?;
+        let mut parts = s.split('-');
+        let (on, fold) = (parts.next()?, parts.next()?);
+        let (mut group, mut routing) = (Group::Site, false);
+        for p in parts {
+            match p {
+                "role" => group = Group::Role,
+                "vlan" => group = Group::Vlan,
+                "routing" => routing = true,
+                _ => return None,
+            }
+        }
         Some(Self {
+            group,
+            routing,
             access: on.contains('a'),
             aps: on.contains('p'),
             servers: on.contains('s'),
             fold: fold.parse().ok().filter(|f| FOLDS.contains(f))?,
         })
+    }
+
+    /// As people change it by hand: what they put somewhere is a place in the
+    /// frame of a site, among all devices.
+    pub fn by_hand(self) -> bool {
+        self.group == Group::Site && !self.routing
     }
 }
 
@@ -98,6 +142,18 @@ fn sort(role: Option<&str>, kind: &str) -> Option<Sort> {
     })
 }
 
+/// What a link is for in a redundancy group.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Role {
+    /// It keeps the two devices of a pair in step.
+    Pair,
+    /// It carries traffic only when another one fails.
+    Standby {
+        /// That is now.
+        in_use: bool,
+    },
+}
+
 /// Everything a map is made from, read once.
 #[derive(Debug, Clone)]
 pub struct World {
@@ -109,10 +165,18 @@ pub struct World {
     pub links: Vec<Cable>,
     /// Ports to the internet: host and port.
     pub internet: Vec<(i64, i64)>,
+    /// What backs what up, as people say in redundancy groups.
+    pub redundant: Vec<Redundant>,
     /// What people changed on this map by hand, already applied.
     pub hand: Vec<Change>,
     /// How often they saved.
     pub revision: Revision,
+    /// What the frames are.
+    pub group: Group,
+    /// The VLAN of each device, when those are the frames.
+    pub vlans: HashMap<i64, i64>,
+    /// The devices that route, when only those are wanted.
+    pub routing: Option<BTreeSet<i64>>,
 }
 
 impl World {
@@ -140,8 +204,12 @@ impl World {
                 .filter(|l| !l.hidden)
                 .collect(),
             internet: store::internet_ports(conn).await?,
+            redundant: store::redundant(conn).await?,
             hand: Vec::new(),
             revision,
+            group: Group::Site,
+            vlans: HashMap::new(),
+            routing: None,
         };
         world.find_servers(&store::heard_as_servers(conn).await?);
         world.apply(hand);
@@ -169,6 +237,9 @@ impl World {
     }
 
     fn sort(&self, host: i64) -> Option<Sort> {
+        if self.routing.as_ref().is_some_and(|r| !r.contains(&host)) {
+            return None;
+        }
         let h = self.hosts.get(&host)?;
         sort(self.roles.get(&host).map(String::as_str), &h.kind)
     }
@@ -211,6 +282,68 @@ impl World {
         out.into_iter().map(|(site, h)| (site, h.id)).collect()
     }
 
+    /// The links that redundancy groups say something about, with the ids that
+    /// they have on a map.
+    pub fn redundant_links(&self) -> BTreeMap<i64, Role> {
+        let mut out = BTreeMap::new();
+        if self.redundant.is_empty() {
+            return out;
+        }
+        let ends = self
+            .links
+            .iter()
+            .map(|l| (l.id, (l.a.host_id, l.a.port_id), (l.b.host_id, l.b.port_id)));
+        let internet = self
+            .internet
+            .iter()
+            .map(|(h, p)| (-p, (INTERNET, None), (*h, Some(*p))));
+        let ends: Vec<_> = ends.chain(internet).collect();
+        let linked: BTreeSet<(i64, i64)> = ends
+            .iter()
+            .flat_map(|(_, a, b)| [(a.0, b.0), (b.0, a.0)])
+            .collect();
+        let hosts = |m: &&Redundant, id: i64| m.host_id == Some(id);
+        for (id, a, b) in ends {
+            let pair = self.redundant.iter().filter(|m| hosts(m, a.0)).any(|m| {
+                self.redundant
+                    .iter()
+                    .any(|n| n.group_id == m.group_id && hosts(&n, b.0))
+            });
+            if pair {
+                out.insert(id, Role::Pair);
+                continue;
+            }
+            let mut backups: Vec<&Redundant> = Vec::new();
+            for (own, other) in [(a, b), (b, a)] {
+                let port = |m: &&Redundant| own.1.is_some() && m.port_id == own.1;
+                let (backup, primary): (Vec<&Redundant>, Vec<&Redundant>) =
+                    self.redundant.iter().filter(port).partition(|m| m.backup);
+                if primary.is_empty() {
+                    backups.extend(backup);
+                }
+                // Those of a backup host, where the primary one is linked to
+                // the same device. What hangs only from the backup always
+                // needs its link.
+                backups.extend(
+                    self.redundant
+                        .iter()
+                        .filter(|m| m.backup && hosts(m, own.0))
+                        .filter(|m| {
+                            self.redundant
+                                .iter()
+                                .filter(|n| n.group_id == m.group_id && !n.backup)
+                                .any(|n| n.host_id.is_some_and(|h| linked.contains(&(h, other.0))))
+                        }),
+                );
+            }
+            if !backups.is_empty() {
+                let in_use = backups.iter().any(|m| m.on_backup);
+                out.insert(id, Role::Standby { in_use });
+            }
+        }
+        out
+    }
+
     /// Whether a host is an access point.
     pub fn is_access_point(&self, host: i64) -> bool {
         self.sort(host) == Some(Sort::AccessPoint)
@@ -219,7 +352,10 @@ impl World {
     /// The devices and links of a map. The id of a link to the internet is
     /// that of its port, below zero.
     pub fn network(&self, view: View) -> Network {
-        let mut out = Network::default();
+        let mut out = Network {
+            whole: self.group == Group::Role,
+            ..Network::default()
+        };
         let (hidden, unseen) = (self.hidden_hosts(), self.hidden_links());
         for h in self
             .hosts
@@ -234,19 +370,24 @@ impl World {
             };
             out.devices.push(Device {
                 id: h.id,
-                site: h.site_id,
+                site: match self.group {
+                    Group::Site => h.site_id,
+                    Group::Role => None,
+                    Group::Vlan => self.vlans.get(&h.id).copied(),
+                },
                 kind,
                 tier,
             });
         }
         let on: BTreeMap<i64, Option<i64>> = out.devices.iter().map(|d| (d.id, d.site)).collect();
         let named = self.named_links();
+        let roles = self.redundant_links();
         let link = |id, a, b| Link {
             id,
             a,
             b,
-            standby: false,
-            pair: false,
+            standby: matches!(roles.get(&id), Some(Role::Standby { .. })),
+            pair: roles.get(&id) == Some(&Role::Pair),
             named: named.contains(&id),
         };
         for l in self.links.iter().filter(|l| !unseen.contains(&l.id)) {
@@ -265,7 +406,7 @@ impl World {
         for (host, port) in self.internet.iter().filter(|(h, _)| on.contains_key(h)) {
             out.links.push(link(-port, INTERNET, *host));
         }
-        if !view.access {
+        if !view.access && !view.routing {
             hide_access(&mut out);
         }
         for cloud in [INTERNET, ELSEWHERE] {
@@ -623,6 +764,8 @@ pub async fn keep_up(s: &Store, now: i64) -> Result<(), MapError> {
             world = Some((folder, World::read(&mut conn, folder).await?));
         }
         if let Some((_, w)) = &world {
+            let mut w = w.clone();
+            w.arrange(&mut conn, view).await?;
             match draw(s, folder, view, w.network(view), w.puts(), Do::Keep, now).await {
                 Ok(_) | Err(MapError::Gone) => {}
                 Err(e) => return Err(e),

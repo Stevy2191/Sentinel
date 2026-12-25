@@ -14,6 +14,7 @@ use sentinel_probes::http::{HttpClient, HttpReport, HttpRequest};
 use sentinel_probes::icmp::{PingError, PingOptions, Pinger};
 use sentinel_probes::tcp::{self, TcpOptions};
 use sentinel_snmp::{Device, Limits, Login, Snmp, SnmpError};
+use sentinel_store::certificates::Certificate;
 use sentinel_store::discovery::{Found, Identity};
 use serde_json::{Value, json};
 use tokio::sync::Mutex;
@@ -31,6 +32,11 @@ const WAIT: Duration = Duration::from_secs(1);
 const WAIT_LONGER: Duration = Duration::from_secs(4);
 /// Pages that lead to another on the same address, one after the other.
 const HOPS: usize = 3;
+/// Where certificates are looked for: web pages, LDAPS, and the pages of
+/// appliances.
+pub const TLS_PORTS: [u16; 4] = [443, 636, 8443, 9443];
+/// Most names of a certificate that are kept.
+const MAX_NAMES: usize = 50;
 /// Longest text of a page or a greeting that is kept.
 const MAX_TEXT: usize = 128;
 
@@ -319,6 +325,40 @@ impl Eyes {
         };
         let seen = cert::check(to.ip(), dns, &options).await;
         seen.is_ok_and(|r| r.chain_error.is_none())
+    }
+
+    /// The certificates that an address shows. `name`: what to ask for.
+    pub async fn certificates(&self, a: Ipv4Addr, name: Option<&str>) -> Vec<Certificate> {
+        let mut out = Vec::new();
+        for port in TLS_PORTS {
+            if !self.accepts(a, port).await {
+                continue;
+            }
+            let Some(to) = self.to(a, port) else { continue };
+            let asked = name.map_or_else(|| a.to_string(), str::to_owned);
+            let options = CertOptions {
+                server_name: Some(asked.clone()),
+                ..CertOptions::new(to.port(), WAIT_LONGER)
+            };
+            // What does not speak TLS has none.
+            let Ok(r) = cert::check(to.ip(), None, &options).await else {
+                continue;
+            };
+            out.push(Certificate {
+                address: a.to_string(),
+                port: i32::from(port),
+                name: asked,
+                subject: line(&r.subject).unwrap_or_default(),
+                issuer: line(&r.issuer).unwrap_or_default(),
+                names: r.names.iter().filter_map(|n| line(n)).take(MAX_NAMES).collect(),
+                not_after: r.not_after,
+                key: r.key,
+                weak: r.weak,
+                self_signed: r.self_signed,
+                problem: r.chain_error.as_deref().and_then(line),
+            });
+        }
+        out
     }
 
     /// Finds out what is at an address that answers, and whom it knows.

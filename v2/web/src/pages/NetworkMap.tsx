@@ -85,6 +85,19 @@ export function NetworkMap() {
                 </option>
               ))}
             </select>
+            {shows === 'devices' && (
+              <>
+                <select aria-label="Layer" className={CONTROL} value={view.routing ? '3' : '2+3'} onChange={(e) => settings({ routing: e.target.value === '3' })}>
+                  <option value="2+3">Layer 2 + 3</option>
+                  <option value="3">Layer 3 only</option>
+                </select>
+                <select aria-label="Group by" className={CONTROL} value={view.group} onChange={(e) => settings({ group: e.target.value as MapView['group'] })}>
+                  <option value="site">Group by site</option>
+                  <option value="role">Group by role</option>
+                  <option value="vlan">Group by VLAN</option>
+                </select>
+              </>
+            )}
             {shows !== 'links' && (
               <select aria-label="Color of links" className={CONTROL} value={view.color} onChange={(e) => settings({ color: e.target.value as MapView['color'] })}>
                 <option value="use">Links: utilization</option>
@@ -309,6 +322,8 @@ function Whole({ switcher, map: loaded, view, old, updated, onChange }: WholePro
           </Popover>
           {map.can_edit && !map.drawing.plain && !old && (
             <Button
+              disabled={map.group !== 'site' || map.routing}
+              title={map.group !== 'site' || map.routing ? 'Group by site, with layer 2 + 3, to change the map' : undefined}
               onClick={() => {
                 setWords('')
                 choice(null)
@@ -331,7 +346,7 @@ function Whole({ switcher, map: loaded, view, old, updated, onChange }: WholePro
         </div>
       </div>
       <div className="border-t border-line px-4 py-2.5">
-        <Legend color={view.color} drawn={map.links.some((l) => l.line)} />
+        <Legend color={view.color} drawn={map.links.some((l) => l.line)} standby={map.links.some((l) => l.redundancy)} />
       </div>
     </section>
   )

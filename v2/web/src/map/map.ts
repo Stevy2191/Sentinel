@@ -88,6 +88,8 @@ export interface MapDevice {
   label: string | null
   kind: 'firewall' | 'router' | 'switch' | 'access_point' | 'server'
   site_id: number | null
+  /** The VLAN of its address, when the map is grouped by VLAN. */
+  vlan: number | null
   address: string | null
   state: HostState
   since: number | null
@@ -132,6 +134,9 @@ export interface MapLink {
   line: boolean
   /** Gives it its color. */
   service: { id: number; name: string; host_id: number; state: 'ok' | 'warning' | 'critical' | 'unknown' | 'pending' | 'off' } | null
+  /** Its part in a redundancy group: between the two of a pair, a backup that
+   * waits, or one that carries the traffic now. */
+  redundancy: 'pair' | 'standby' | 'in_use' | null
 }
 
 export type ChangeKind = 'move' | 'name' | 'hide' | 'note' | 'zone' | 'link'
@@ -171,9 +176,15 @@ export interface NetworkMap {
   revision: number
   /** Who did last. */
   changed: { at: number; by: string } | null
+  group: Group
+  /** Only the devices that route are on it. */
+  routing: boolean
   can_edit: boolean
   now: number
 }
+
+/** What stands together in a frame; nothing does by role. */
+export type Group = 'site' | 'role' | 'vlan'
 
 /** What each person sees of a map, kept in their browser. */
 export interface MapView {
@@ -181,16 +192,19 @@ export interface MapView {
   access_points: boolean
   servers: boolean
   fold: number
+  group: Group
+  /** Only the devices that route. */
+  routing: boolean
   /** What gives lines their color. */
   color: 'use' | 'errors'
   /** The address instead of what is on the device. */
   addresses: boolean
 }
 
-export const DEFAULT_VIEW: MapView = { access: true, access_points: false, servers: false, fold: 6, color: 'use', addresses: false }
+export const DEFAULT_VIEW: MapView = { access: true, access_points: false, servers: false, fold: 6, group: 'site', routing: false, color: 'use', addresses: false }
 
 /** The part that the server needs. */
-export const viewRequest = ({ access, access_points, servers, fold }: MapView) => ({ access, access_points, servers, fold })
+export const viewRequest = ({ access, access_points, servers, fold, group, routing }: MapView) => ({ access, access_points, servers, fold, group, routing })
 export const viewQuery = (v: MapView) => new URLSearchParams(Object.entries(viewRequest(v)).map(([k, x]) => [k, String(x)])).toString()
 
 /** Traffic is read once a minute, and nothing announces it. */
@@ -336,7 +350,7 @@ export function boxLook(node: Node, devices: Map<number, MapDevice>, view: Pick<
   return { icon: look.icon, name: nameOf(d), more, tone: look.tone, full: [nameOf(d), d.label && d.name, look.name, d.address, onIt(d)].filter(Boolean).join(', ') }
 }
 
-const SAID: Record<string, string> = { lldp: 'LLDP', cdp: 'CDP', person: 'by hand', mac_table: 'MAC tables' }
+const SAID: Record<string, string> = { lldp: 'LLDP', cdp: 'CDP', person: 'by hand', mac_table: 'MAC tables', arp: 'ARP tables', vpn: 'VPN tunnel' }
 
 /** How a link is known. */
 export function saidBy(l: MapLink): string {
@@ -420,33 +434,54 @@ function cableLook(links: MapLink[], color: MapView['color'], now: number): Line
   return { tone, dash, words: [`${sign}${percent(most)}${speed && ` · ${speed}`}`, `${sign}${percent(most)}`] }
 }
 
+/** How wide a letter is, as a part of its height: rather too much than too
+ * little, because fonts differ. */
+function wide(letter: string): number {
+  if (/\p{M}|\p{Cf}/u.test(letter)) return 0
+  // Chinese, Japanese, Korean and emoji are as wide as they are high.
+  if (/[\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}\p{sc=Hangul}\p{Extended_Pictographic}\u3000-\u303f\u30fc\uff01-\uff60]/u.test(letter)) return 1.05
+  if (/[WM@%mw\u0428\u0429\u042e\u0448\u0449\u044e]/.test(letter)) return /[mw]/.test(letter) ? 0.8 : 0.98
+  return /[\p{Lu}&]/u.test(letter) ? 0.68 : 0.55
+}
+
 /** About how wide words are, in the drawing's units. */
-export const width = (words: string, size: number) => words.length * size * 0.55
+export const width = (words: string, size: number) => [...words].reduce((sum, letter) => sum + wide(letter), 0) * size
 
 /** The first that fits, or nothing. */
 export const fitting = (words: string[], room: number, size: number) => words.find((w) => width(w, size) <= room)
 
 /** Shortened to the room there is. */
 export function cut(words: string, room: number, size: number): string {
-  const most = Math.max(1, Math.floor(room / (size * 0.55)))
-  return words.length <= most ? words : `${words.slice(0, most - 1)}…`
+  if (width(words, size) <= room) return words
+  const letters = [...words]
+  while (letters.length > 0 && width(`${letters.join('')}…`, size) > room) letters.pop()
+  return `${letters.join('')}…`
 }
 
 /** The same for the name of a device. What tells it from others is often at
  * its end, so the middle goes. */
 export function cutName(name: string, room: number, size: number): string {
-  const most = Math.max(3, Math.floor(room / (size * 0.55)))
-  if (name.length <= most) return name
-  const end = Math.floor((most - 1) / 2)
-  return `${name.slice(0, most - 1 - end)}…${name.slice(-end)}`
+  if (width(name, size) <= room) return name
+  const start = [...name]
+  const end = start.splice(Math.ceil(start.length / 2))
+  const words = () => `${start.join('')}…${end.join('')}`
+  while (start.length > 1 && width(words(), size) > room) {
+    if (end.length >= start.length) end.shift()
+    else start.pop()
+  }
+  return words()
 }
+
+/** Thin and dashed: it carries no traffic of people now. */
+export const waits = (line: Line, links: Array<MapLink | undefined>) => line.pair || (line.standby && !links.some((l) => l?.redundancy === 'in_use'))
 
 const ORDER: Array<LineLook['tone']> = ['muted', 'drawn', 'ok', 'warn', 'unkn', 'crit']
 
 /** The order to draw lines in. Those of a trunk come together, the worst
- * last, so that the part they share has its color. */
+ * last, so that the part they share has its color. Those that are not certain
+ * come first: their dots would hide the others. */
 export function inOrder(lines: Line[], looks: LineLook[]): number[][] {
-  const rank = (i: number) => ORDER.indexOf(looks[i]?.tone ?? 'muted')
+  const rank = (i: number) => (looks[i]?.dash === 'guess' ? -ORDER.length : 0) + ORDER.indexOf(looks[i]?.tone ?? 'muted')
   const groups = new Map<string, number[]>()
   lines.forEach((l, i) => {
     const key = l.trunk === null ? `line ${i}` : `trunk ${l.trunk}`

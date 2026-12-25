@@ -708,6 +708,8 @@ async fn hosts_that_share_a_port_or_an_address() -> Result<()> {
         aps: true,
         servers: true,
         fold: 6,
+        group: sentinel_server::maps::Group::Site,
+        routing: false,
     };
     let map = World::read(&mut conn, 1).await?.network(view);
     drop(conn);

@@ -90,7 +90,10 @@ lasted, and starts at the shortest span that shows the beginning
 the page except the list of problems, for the folders in scope. Availability
 is worked out per host with multiranges: watched is the last 30 days since
 the host was added, less its downtime; down is what its own problems cover
-of that. A host behind one that is down is not down. The groups are summed
+of that. A host behind one that is down is not down. With
+`check_mode = 'none'` its `TELLS_UP` services stand in: down is their problems
+without a root cause, less the time `state_changes` says they were not
+critical. The page works out "Not counted" from the totals. The groups are summed
 in Rust, because categories are inherited tags. The dots over the
 bars are the messages that were sent, without tests; a digest is one. Active problems
 leaves out symptoms and what is in downtime. Business services join the

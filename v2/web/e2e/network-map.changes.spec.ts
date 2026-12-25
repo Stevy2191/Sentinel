@@ -84,6 +84,21 @@ test('a map is changed by hand, saved together, and put back', async ({ page }) 
   await expect(map.getByRole('button', { name: /Replication/ })).toHaveCount(0)
 })
 
+test('a link that is not certain is confirmed with one click', async ({ page }) => {
+  await page.goto('/map')
+  await page.getByRole('button', { name: 'Edit layout' }).click()
+  const map = page.getByRole('group', { name: 'Map of All hosts' })
+  const link = map.getByRole('button', { name: /^Link annex-dist-01 to annex-acc-01/ })
+  await link.press('Enter')
+  const card = page.getByRole('region', { name: 'annex-dist-01 to annex-acc-01' })
+  await expect(card).toContainText('Not certain')
+  await card.getByRole('button', { name: 'Confirm link' }).click()
+  await expect(page.getByRole('list', { name: 'Changed by hand' })).toContainText('annex-dist-01 to annex-acc-01')
+  await link.press('Enter')
+  await expect(card).toContainText('Cable drawn by hand')
+  await page.getByRole('button', { name: 'Cancel' }).click()
+})
+
 test('two people who edit the same map hear of each other', async ({ page, context }) => {
   await page.goto('/map')
   await page.getByRole('button', { name: 'Edit layout' }).click()

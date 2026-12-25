@@ -103,6 +103,7 @@ function DeviceCard({ map, device, close, onChoose }: { map: NetworkMap; device:
         <dl className="grid grid-cols-[5.5rem_minmax(0,1fr)] gap-x-3 gap-y-1.5 text-sm">
           {device.label && <Row name="Here">{device.label}</Row>}
           {site && <Row name="Site">{site.name}</Row>}
+          {device.vlan !== null && <Row name="VLAN">{device.vlan}</Row>}
           <Row name="Kind">{KINDS[device.kind]}</Row>
           {device.address && <Row name="Address">{device.address}</Row>}
           {up.length > 0 && (
@@ -179,6 +180,7 @@ function EndName({ map, link, end, portOnly }: { map: NetworkMap; link: MapLink;
   )
 }
 
+const REDUNDANCY = { pair: 'Keeps the pair in step', standby: 'Backup, waiting', in_use: 'Backup, in use now' }
 const STATES = { up: 'Up', down: 'Down', unknown: 'Not known' }
 
 function LinkCard({ map, links, close }: { map: NetworkMap; links: MapLink[]; close: ReactNode }) {
@@ -196,6 +198,7 @@ function LinkCard({ map, links, close }: { map: NetworkMap; links: MapLink[]; cl
               <span className={cx(l.state === 'down' && 'font-semibold text-crit')}>{STATES[l.state]}</span>
               {l.speed_bps !== null && `, ${bits(l.speed_bps)}`}
             </Row>
+            {l.redundancy && <Row name="Redundancy">{REDUNDANCY[l.redundancy]}</Row>}
             {l.forward_bps !== null && l.back_bps !== null && (
               <Row name="Traffic">
                 {bits(l.forward_bps)} to {name(l.b, l)}, {bits(l.back_bps)} back

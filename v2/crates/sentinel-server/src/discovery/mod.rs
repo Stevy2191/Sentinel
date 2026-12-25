@@ -14,6 +14,7 @@ use jiff::civil::Time;
 use jiff::tz::TimeZone;
 use jiff::{Timestamp, ToSpan as _};
 use sentinel_snmp::Snmp;
+use sentinel_store::certificates::{self, Certificate};
 use sentinel_store::discovery::{self as store, Found, Policy, Run, Scan, ScanFields, Tally, Which};
 use sentinel_store::{Store, StoreError, credentials as saved, folders};
 use serde::{Deserialize, Serialize};
@@ -23,9 +24,13 @@ use tokio::task::JoinSet;
 
 use crate::access::Scope;
 use crate::credentials::{self, Allowed, At};
+use crate::mail::Mailer;
 use crate::secrets::KeyRing;
+use crate::settings::Settings;
 use crate::triggers::now;
 
+pub mod auto;
+pub mod inbox;
 pub mod policy;
 pub mod probe;
 pub mod ranges;
@@ -83,6 +88,9 @@ pub struct Plan {
     pub watch: Vec<String>,
     /// Where devices go that are in no site.
     pub folder_id: Option<i64>,
+    /// Look for certificates too.
+    #[serde(default)]
+    pub certificates: bool,
 }
 
 fn count(n: u32) -> i32 {
@@ -95,6 +103,7 @@ struct Block {
     /// So many are hosts already.
     known: i32,
     found: Vec<Found>,
+    certificates: Vec<Certificate>,
     /// Whom the devices in it know.
     nearby: Nearby,
 }
@@ -166,6 +175,7 @@ pub async fn queue(
         look_for: p.look_for.clone(),
         watch: p.watch.clone(),
         folder_id: f.folder_id,
+        certificates: f.certificates,
     };
     let plan = serde_json::to_value(&plan).map_err(|e| ScanError::Not(e.to_string()))?;
     // How many neighbors there are shows on the way.
@@ -180,6 +190,7 @@ pub struct Scanner {
     keys: Arc<KeyRing>,
     snmp: Snmp,
     made: Option<Arc<Made>>,
+    mail: Option<(Settings, Mailer)>,
 }
 
 /// Runs scans from now on.
@@ -231,11 +242,22 @@ impl Scanner {
             keys,
             snmp,
             made: made.map(Arc::new),
+            mail: None,
         }
     }
 
+    /// Lets it send emails about hosts that rules added.
+    #[must_use]
+    pub fn telling(mut self, settings: Settings, mailer: Mailer) -> Self {
+        self.mail = Some((settings, mailer));
+        self
+    }
+
     async fn purge(&self, at: i64) -> Result<(), StoreError> {
-        store::purge(&mut *self.store.pool().acquire().await?, at).await
+        let mut conn = self.store.pool().acquire().await?;
+        store::purge(&mut conn, at).await?;
+        certificates::purge(&mut conn, at).await?;
+        sentinel_store::auto_add::purge(&mut conn, at).await
     }
 
     /// Starts what is due, and does everything that waits.
@@ -248,7 +270,16 @@ impl Scanner {
             };
             drop(conn);
             let failed = match self.run(&run).await {
-                Ok(()) => None,
+                Ok(()) => {
+                    // Not after one that someone stopped.
+                    let mut conn = self.store.pool().acquire().await?;
+                    let whole = store::goes_on(&mut conn, run.id).await?;
+                    drop(conn);
+                    if whole {
+                        self.add_matches(&run).await?;
+                    }
+                    None
+                }
                 Err(ScanError::Not(why)) => Some(why),
                 // The database: it goes on where it was, later.
                 Err(ScanError::Store(e)) => return Err(e),
@@ -466,6 +497,14 @@ impl Scanner {
             folder: plan.folder_id.unwrap_or(TOP),
             keys: HashMap::new(),
         };
+        // Hosts are not looked at again, but their certificates are.
+        let mut known_ones = Vec::new();
+        if plan.certificates {
+            let names: HashMap<String, String> =
+                certificates::dns_names(&mut conn).await?.into_iter().collect();
+            let hosts = block.keys().filter(|a| hosts.contains_key(&a.to_string()));
+            known_ones.extend(hosts.map(|a| (*a, names.get(&a.to_string()).cloned())));
+        }
         let all = block.len();
         let mut new = block;
         new.retain(|a, _| !hosts.contains_key(&a.to_string()));
@@ -483,7 +522,16 @@ impl Scanner {
         }
         drop(conn);
         let (tried, looked) = (Arc::new(Semaphore::new(TRIED)), Arc::new(Semaphore::new(LOOKED)));
+        let mut shown = JoinSet::new();
+        for (a, name) in known_ones {
+            let (eyes, looked) = (Arc::clone(eyes), Arc::clone(&looked));
+            shown.spawn(async move {
+                let _turn = looked.acquire().await.ok();
+                eyes.certificates(a, name.as_deref()).await
+            });
+        }
         let mut tasks = JoinSet::new();
+        let sweep = plan.certificates;
         let task = Arc::new(Task {
             look_for: plan.look_for.clone(),
             watch: plan.watch.clone(),
@@ -504,15 +552,22 @@ impl Scanner {
                 let (mut found, nearby) = eyes.look(a, via, &task, &keys).await;
                 found.via.extend(told.map(str::to_owned));
                 found.folder_id = Some(folder);
-                Ok(Some((a, found, nearby)))
+                let certificates = if sweep {
+                    eyes.certificates(a, found.dns.as_deref()).await
+                } else {
+                    Vec::new()
+                };
+                Ok(Some((a, found, nearby, certificates)))
             });
         }
         let mut nearby = Nearby::new();
+        let mut certificates = Vec::new();
         let mut out: BTreeMap<Ipv4Addr, Found> = BTreeMap::new();
         while let Some(done) = tasks.join_next().await {
             match done {
                 Ok(Ok(None)) => {}
-                Ok(Ok(Some((a, found, knows)))) => {
+                Ok(Ok(Some((a, found, knows, shows)))) => {
+                    certificates.extend(shows);
                     out.insert(a, found);
                     nearby.extend(knows);
                 }
@@ -524,8 +579,15 @@ impl Scanner {
                 Err(e) => tracing::error!(error = %e, "looking at an address failed"),
             }
         }
+        while let Some(done) = shown.join_next().await {
+            match done {
+                Ok(shows) => certificates.extend(shows),
+                Err(e) => tracing::error!(error = %e, "looking for certificates failed"),
+            }
+        }
         Ok(Block {
             known,
+            certificates,
             found: out.into_values().collect(),
             nearby,
         })
@@ -536,9 +598,15 @@ impl Scanner {
     async fn keep(&self, run: &Run, far: (i32, i32), block: Block) -> Result<bool, StoreError> {
         let at = now();
         let Block {
-            known, found: looked, ..
+            known,
+            found: looked,
+            certificates: shown,
+            ..
         } = block;
         let mut tx = self.store.pool().begin().await?;
+        for c in &shown {
+            certificates::keep(&mut tx, c, run.scan_id, at).await?;
+        }
         let mut tally = Tally {
             answered: i32::try_from(looked.len()).unwrap_or(i32::MAX),
             known,
@@ -599,6 +667,7 @@ mod tests {
             at_time: (!at.is_empty()).then(|| at.to_owned()),
             weekday,
             every_hours: at.is_empty().then_some(6),
+            certificates: false,
         }
     }
 

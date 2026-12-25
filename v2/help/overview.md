@@ -22,7 +22,10 @@ right?
 - **Availability** is how much of the time hosts were up, for each category
   (see [Tags and labels](tags-and-labels.md)) or site.
   [Scheduled downtime](downtime.md) does not count, and neither does the time
-  before a host was added.
+  before a host was added. A website or domain name without a host check was
+  down while its web page, port, DNS or push check was critical; a certificate
+  or domain name that runs out soon does not count as down. **Not counted** are
+  hosts that are paused, disabled or without any checks, and Sentinel's own.
 - **Planned downtime** is the [downtime](downtime.md) that goes on now and
   what comes next. A recurring one shows its next time.
 - **Recently fixed** are the last 50 problems that ended, with what fixed

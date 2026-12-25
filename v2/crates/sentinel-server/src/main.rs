@@ -164,12 +164,10 @@ async fn main() -> anyhow::Result<()> {
         sentinel_server::triggers::spawn_evaluator(store.clone());
         sentinel_server::connections::spawn(store.clone());
         sentinel_server::maps::spawn(store.clone());
-        sentinel_server::discovery::spawn(sentinel_server::discovery::Scanner::new(
-            store.clone(),
-            settings.key_ring(),
-            snmp.clone(),
-            None,
-        ));
+        sentinel_server::discovery::spawn(
+            sentinel_server::discovery::Scanner::new(store.clone(), settings.key_ring(), snmp.clone(), None)
+                .telling(settings.clone(), sentinel_server::mail::Mailer::default()),
+        );
         Some(sentinel_server::scheduler::Scheduler::start(
             store.clone(),
             settings.clone(),

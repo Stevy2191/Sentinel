@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest'
-import { around, boxLook, cut, cutName, find, inOrder, lineLook, openWhich, shortSpeed, type Line, type MapDevice, type MapLink, type NetworkMap, type Node } from './map'
+import { around, boxLook, cut, cutName, find, inOrder, lineLook, openWhich, waits, shortSpeed, type Line, type MapDevice, type MapLink, type NetworkMap, type Node } from './map'
 import { fitted, zoomed } from './use-zoom'
 
 const NOW = 1_800_000_000
-const device = (id: number, more: Partial<MapDevice> = {}): MapDevice => ({ id, name: `sw-${id}`, label: null, kind: 'switch', site_id: 1, address: `10.20.0.${id}`, state: 'up', since: NOW - 840, health: 'ok', stations: 0, access_points: 0, servers: 0, ...more })
+const device = (id: number, more: Partial<MapDevice> = {}): MapDevice => ({ id, name: `sw-${id}`, label: null, kind: 'switch', site_id: 1, vlan: null, address: `10.20.0.${id}`, state: 'up', since: NOW - 840, health: 'ok', stations: 0, access_points: 0, servers: 0, ...more })
 const link = (id: number, a: number | null, b: number | null, more: Partial<MapLink> = {}): MapLink => ({
   id,
   a: { host_id: a, port_id: null, port: null, description: null },
@@ -23,6 +23,7 @@ const link = (id: number, a: number | null, b: number | null, more: Partial<MapL
   label: null,
   line: false,
   service: null,
+  redundancy: null,
   ...more,
 })
 const node = (devices: number[], tier: Node['tier'] = 'access'): Node => ({ devices, tier, rect: { x: 0, y: 0, w: 100, h: 46 } })
@@ -49,6 +50,14 @@ describe('lines', () => {
   it('of a trunk come together, the worst last', () => {
     const looks = [['ok'], ['crit'], ['ok'], ['muted'], ['warn']].map(([tone]) => ({ tone: tone as 'ok', dash: null, words: [] }))
     expect(inOrder([line([1]), line([2], 7), line([3], 7), line([4]), line([5])], looks)).toEqual([[3], [0], [4], [2, 1]])
+  })
+  it('of a trunk that are not certain do not hide one that is', () => {
+    const looks = (['guess', null, 'guess'] as const).map((dash, i) => ({ tone: i === 0 ? ('warn' as const) : ('ok' as const), dash, words: [] }))
+    expect(inOrder([line([1], 7), line([2], 7), line([3], 7)], looks)).toEqual([[2, 0, 1]])
+  })
+  it('that are a backup are thin until they are in use', () => {
+    const standby = { ...line([1]), standby: true }
+    expect([waits(line([1]), [link(1, 1, 2)]), waits(standby, [link(1, 1, 2, { redundancy: 'standby' })]), waits(standby, [link(1, 1, 2, { redundancy: 'in_use' })]), waits({ ...line([1]), pair: true }, [])]).toEqual([false, true, false, true])
   })
   it('that were drawn are blue, or as their service', () => {
     const drawn = (more: Partial<MapLink> = {}) => link(1, 1, 2, { line: true, label: 'Replication', speed_bps: null, used: null, read_at: null, ...more })
@@ -82,6 +91,8 @@ describe('boxes', () => {
   })
   it('shorten names in the middle, other words at the end', () => {
     expect([cutName('library-acc-02', 60, 12), cutName('sw', 60, 12), cut('unreachable', 60, 12)]).toEqual(['libr…c-02', 'sw', 'unreacha…'])
+    // Wide letters need more room, and no letter is cut in two.
+    expect([cutName('WWWWWWWW-01', 60, 12), cutName('本社ネットワーク', 60, 12), cut('📡📡📡📡📡📡', 60, 12)]).toEqual(['WWW…01', '本社…ーク', '📡📡📡📡…'])
   })
 })
 

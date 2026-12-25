@@ -153,6 +153,7 @@ struct Campus {
 const FW: usize = 0;
 const CORE: usize = 1;
 const SW1: usize = 2;
+const SW2: usize = 3;
 const ANNEX: usize = 4;
 
 async fn campus(c: &mut Client) -> Result<Campus> {
@@ -346,6 +347,139 @@ async fn a_map_shows_the_network_of_a_folder() -> Result<()> {
 }
 
 /// A NAS that was added as a network device is no switch.
+/// The frames of a drawing: what each stands for.
+fn frames(v: &Value) -> Vec<Option<i64>> {
+    let all = v["drawing"]["frames"].as_array().unwrap();
+    let mut out: Vec<_> = all.iter().map(|f| f["site"].as_i64()).collect();
+    out.sort_unstable();
+    out
+}
+
+#[tokio::test]
+async fn a_map_by_role_by_vlan_and_of_what_routes() -> Result<()> {
+    let Some(db) = TestDb::migrated().await? else {
+        return Ok(());
+    };
+    let mut c = Client::new(&db, "noc", 1).await?;
+    let m = campus(&mut c).await?;
+    let h = m.hosts.clone();
+    let pool = c.state.store.pool().clone();
+    // The firewall and the core route between VLAN 10 and 20; the ports of
+    // the core share one MAC address. An access switch knows its gateway.
+    let mut ports = Vec::new();
+    for (host, name, mac) in [
+        (h[FW], "vlan10", "02:00:00:00:01:10"),
+        (h[FW], "vlan99", "02:00:00:00:01:99"),
+        (h[CORE], "Vlan10", "02:00:00:00:02:00"),
+        (h[CORE], "Vlan20", "02:00:00:00:02:00"),
+        (h[SW1], "vlan10", "02:00:00:00:03:00"),
+    ] {
+        let id: i64 = sqlx::query_scalar(
+            "INSERT INTO interfaces (host_id, key, name, if_index, kind, admin_status, oper_status, mac)
+             VALUES ($1, $2, $2, $4, 'virtual', 'up', 'up', $3::MACADDR) RETURNING id",
+        )
+        .bind(host)
+        .bind(name)
+        .bind(mac)
+        .bind(9000 + ports.len() as i64)
+        .fetch_one(&pool)
+        .await?;
+        ports.push(id);
+    }
+    for (host, port, address, mac) in [
+        (h[FW], ports[0], "10.20.0.2", "02:00:00:00:02:00"),
+        (h[FW], ports[0], "10.20.0.3", "02:00:00:00:03:00"),
+        (h[FW], ports[1], "10.99.0.7", "02:00:00:00:99:07"),
+        (h[CORE], ports[2], "10.20.0.1", "02:00:00:00:01:10"),
+        (h[CORE], ports[3], "10.20.0.4", "02:00:00:00:04:00"),
+        (h[SW1], ports[4], "10.20.0.1", "02:00:00:00:01:10"),
+    ] {
+        sqlx::query(
+            "INSERT INTO arp_stays (host_id, interface_id, address, mac, since)
+             VALUES ($1, $2, $3::INET, $4::MACADDR, now())",
+        )
+        .bind(host)
+        .bind(port)
+        .bind(address)
+        .bind(mac)
+        .execute(&pool)
+        .await?;
+    }
+    for (vlan, mac) in [
+        (10, "02:00:00:00:02:00"),
+        (10, "02:00:00:00:03:00"),
+        (20, "02:00:00:00:04:00"),
+    ] {
+        sqlx::query(
+            "INSERT INTO mac_stays (host_id, interface_id, vlan, mac, since)
+             VALUES ($1, $2, $3, $4::MACADDR, now())",
+        )
+        .bind(h[FW])
+        .bind(ports[0])
+        .bind(vlan)
+        .bind(mac)
+        .execute(&pool)
+        .await?;
+    }
+
+    let path = format!("/api/v2/maps/{}", m.all);
+    let v = c.ok("GET", &path, None).await?;
+    assert_eq!(frames(&v), [Some(m.main), Some(m.annex)]);
+    assert_eq!(device(&v, h[SW1])["vlan"], Value::Null);
+
+    // By role: the same devices and cables, in no site.
+    let role = c.ok("GET", &format!("{path}?group=role"), None).await?;
+    assert_eq!((ids(&role), cables(&role)), (ids(&v), cables(&v)));
+    assert_eq!(frames(&role), []);
+    let rows = role["drawing"]["captions"].as_array().unwrap();
+    assert!(rows.iter().any(|r| r["caption"]["tier"] == "access"), "{rows:?}");
+    assert_eq!(role["sites"].as_array().unwrap().len(), 2);
+
+    // By VLAN: that of the address, and a frame for those not seen in one.
+    let vlan = c.ok("GET", &format!("{path}?group=vlan"), None).await?;
+    assert_eq!(frames(&vlan), [None, Some(10), Some(20)]);
+    assert_eq!(device(&vlan, h[CORE])["vlan"], 10);
+    assert_eq!(device(&vlan, h[SW2])["vlan"], 20);
+    assert_eq!(device(&vlan, h[ANNEX])["vlan"], Value::Null);
+    assert_eq!(vlan["drawing"]["plain"], false);
+
+    // Layer 3: an access switch with one network does not route.
+    let routing = c.ok("GET", &format!("{path}?routing=true"), None).await?;
+    assert_eq!(ids(&routing), [h[FW], h[CORE]]);
+    assert_eq!(cables(&routing), [(Some(h[FW]), Some(h[CORE]))]);
+    let link = &routing["links"][0];
+    assert_eq!(
+        (&link["a"]["port"], &link["b"]["port"]),
+        (&json!("vlan10"), &json!("Vlan10"))
+    );
+    assert_eq!(
+        (&link["basis"], &link["sources"]),
+        (&json!("both_ends"), &json!(["arp"]))
+    );
+    let again = c.ok("GET", &format!("{path}?routing=true"), None).await?;
+    assert_eq!(again["version"], routing["version"]);
+    // The one that nobody is looking at another way is as it was.
+    let plain = c.ok("GET", &path, None).await?;
+    assert_eq!(
+        (&plain["drawing"], &plain["version"]),
+        (&v["drawing"], &v["version"])
+    );
+    sentinel_server::maps::keep_up(&db.store, T0).await?;
+    let kept = c.ok("GET", &format!("{path}?group=vlan"), None).await?;
+    assert_eq!(kept["version"], vlan["version"]);
+
+    // Changes by hand are places in the frames of sites.
+    let change = json!({
+        "view": { "group": "vlan" }, "revision": 0,
+        "add": [{ "kind": "move", "host_id": h[SW1], "row": 0, "column": 4 }],
+    });
+    let r = c.send("POST", &format!("{path}/changes"), Some(change)).await?;
+    assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", r.body);
+    let r = c.send("GET", &format!("{path}?group=color"), None).await?;
+    assert_eq!(r.status, StatusCode::BAD_REQUEST);
+    Ok(())
+}
+
 #[tokio::test]
 async fn servers_are_known_by_what_they_say() -> Result<()> {
     let Some(db) = TestDb::migrated().await? else {
@@ -447,6 +581,93 @@ async fn links_carry_their_traffic_and_state() -> Result<()> {
         .unwrap();
     assert_eq!(wan["a"]["host_id"], Value::Null);
     assert_eq!(wan["b"]["host_id"], h[FW]);
+    Ok(())
+}
+
+#[tokio::test]
+async fn standby_links_and_pairs_come_from_the_redundancy_groups() -> Result<()> {
+    let Some(db) = TestDb::migrated().await? else {
+        return Ok(());
+    };
+    let mut c = Client::new(&db, "noc", 1).await?;
+    let m = campus(&mut c).await?;
+    let h = m.hosts.clone();
+    let pool = c.state.store.pool().clone();
+    let path = format!("/api/v2/maps/{}", m.main);
+    // A second firewall beside the first one, and a ring between switches.
+    let fw2: i64 = sqlx::query_scalar(
+        "INSERT INTO hosts (folder_id, kind, name, address, check_mode)
+         VALUES ($1, 'network', 'fw-02', '10.20.0.99', 'none') RETURNING id",
+    )
+    .bind(m.main)
+    .fetch_one(&pool)
+    .await?;
+    connect(&c, h[FW], fw2).await?;
+    connect(&c, h[CORE], fw2).await?;
+    let sw2 = h[SW1 + 1];
+    let (_, ring) = connect(&c, h[SW1], sw2).await?;
+    connect(&c, h[ANNEX], fw2).await?;
+    let part = |v: &Value, a: i64, b: i64| -> Value {
+        let ends = |l: &&Value| {
+            let (x, y) = (&l["a"]["host_id"], &l["b"]["host_id"]);
+            (*x == a && *y == b) || (*x == b && *y == a)
+        };
+        v["links"].as_array().unwrap().iter().find(ends).unwrap()["redundancy"].clone()
+    };
+    let flags = |v: &Value| -> (usize, usize) {
+        let lines = v["drawing"]["lines"].as_array().unwrap();
+        let count = |what: &str| lines.iter().filter(|l| l[what] == true).count();
+        (count("standby"), count("pair"))
+    };
+    let v = c.ok("GET", &path, None).await?;
+    assert_eq!(part(&v, h[FW], fw2), Value::Null);
+    assert_eq!(flags(&v), (0, 0));
+
+    let group = |name: &'static str| {
+        sqlx::query_scalar::<_, i64>(
+            "INSERT INTO redundancy_groups (folder_id, name, all_down) VALUES ($1, $2, 'high') RETURNING id",
+        )
+        .bind(m.main)
+        .bind(name)
+        .fetch_one(&pool)
+    };
+    let (firewalls, uplinks) = (group("Firewalls").await?, group("Uplinks of sw-02").await?);
+    sqlx::query(
+        "INSERT INTO redundancy_members (group_id, place, used_for, host_id, interface_id)
+         SELECT $1, 1, 'primary', $3, NULL::BIGINT UNION ALL SELECT $1, 2, 'backup', $4, NULL
+         UNION ALL SELECT $2, 1, 'primary', NULL, id FROM interfaces WHERE host_id = $5 AND name = 'to' || $6
+         UNION ALL SELECT $2, 2, 'backup', NULL, $7",
+    )
+    .bind(firewalls)
+    .bind(uplinks)
+    .bind(h[FW])
+    .bind(fw2)
+    .bind(sw2)
+    .bind(h[CORE])
+    .bind(ring)
+    .execute(&pool)
+    .await?;
+    let v = c.ok("GET", &path, None).await?;
+    assert_eq!(part(&v, h[FW], fw2), "pair");
+    assert_eq!(part(&v, h[CORE], fw2), "standby");
+    assert_eq!(part(&v, h[SW1], sw2), "standby");
+    // The primary ones say nothing, and neither does the only way to a
+    // device, though it is on the backup.
+    assert_eq!(part(&v, h[CORE], h[FW]), Value::Null);
+    assert_eq!(part(&v, h[CORE], sw2), Value::Null);
+    assert_eq!(flags(&v), (2, 1));
+    let all = c.ok("GET", &format!("/api/v2/maps/{}", m.all), None).await?;
+    assert_eq!(part(&all, fw2, h[ANNEX]), Value::Null);
+
+    // It carries the traffic now: nothing moves.
+    sqlx::query("UPDATE redundancy_groups SET state = 'on_backup' WHERE id = $1")
+        .bind(uplinks)
+        .execute(&pool)
+        .await?;
+    let now = c.ok("GET", &path, None).await?;
+    assert_eq!(part(&now, h[SW1], sw2), "in_use");
+    assert_eq!(part(&now, h[CORE], fw2), "standby");
+    assert_eq!(now["drawing"], v["drawing"]);
     Ok(())
 }
 
@@ -714,6 +935,57 @@ async fn a_map_is_changed_by_hand() -> Result<()> {
 }
 
 #[tokio::test]
+async fn a_drawn_cable_replaces_a_link_that_is_not_certain() -> Result<()> {
+    let Some(db) = TestDb::migrated().await? else {
+        return Ok(());
+    };
+    let mut c = Client::new(&db, "noc", 1).await?;
+    let m = campus(&mut c).await?;
+    let h = m.hosts.clone();
+    let pool = c.state.store.pool().clone();
+    let path = format!("/api/v2/maps/{}", m.main);
+    // Nobody said it: it comes from a MAC table, with one port only.
+    let port: i64 = sqlx::query_scalar(
+        "UPDATE links SET basis = 'worked_out', sources = '{mac_table}', b_port_id = NULL
+         WHERE a_host_id = $1 AND b_host_id = $2 RETURNING a_port_id",
+    )
+    .bind(h[CORE])
+    .bind(h[SW1])
+    .fetch_one(&pool)
+    .await?;
+    let between = |v: &Value| -> Vec<String> {
+        let links = v["links"].as_array().unwrap().iter();
+        links
+            .filter(|l| {
+                let (a, b) = (&l["a"]["host_id"], &l["b"]["host_id"]);
+                (*a == h[CORE] && *b == h[SW1]) || (*a == h[SW1] && *b == h[CORE])
+            })
+            .map(|l| l["basis"].as_str().unwrap().to_owned())
+            .collect()
+    };
+    assert_eq!(between(&c.ok("GET", &path, None).await?), ["worked_out"]);
+    let add = json!([{"kind": "link", "from": h[SW1], "to": h[CORE], "to_port": port, "cable": true}]);
+    let body = json!({ "revision": 0, "add": add });
+    let tried = c
+        .ok("POST", &format!("{path}/changes/preview"), Some(body.clone()))
+        .await?;
+    assert_eq!(between(&tried), ["person"]);
+    let ports = tried["links"].as_array().unwrap().iter();
+    assert_eq!(ports.filter(|l| l["b"]["port_id"] == port).count(), 1);
+    assert_eq!(between(&c.ok("GET", &path, None).await?), ["worked_out"]);
+    let saved = c.ok("POST", &format!("{path}/changes"), Some(body)).await?;
+    assert_eq!(between(&saved), ["person"]);
+    // The port is in a cable that is certain now.
+    let again = json!({ "revision": 1, "add": [
+        {"kind": "link", "from": h[CORE], "from_port": port, "to": h[SW1 + 1], "cable": true}
+    ]});
+    let r = c.send("POST", &format!("{path}/changes"), Some(again)).await?;
+    assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert!(r.body.to_string().contains("already has a cable"), "{}", r.body);
+    Ok(())
+}
+
+#[tokio::test]
 async fn only_what_makes_sense_can_be_changed() -> Result<()> {
     let Some(db) = TestDb::migrated().await? else {
         return Ok(());
@@ -959,5 +1231,86 @@ async fn a_map_with_one_box_per_site() -> Result<()> {
         (1, &json!([]))
     );
     assert!(!v.to_string().contains("core-sw-01"));
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_vpn_tunnel_links_two_sites() -> Result<()> {
+    let Some(db) = TestDb::migrated().await? else {
+        return Ok(());
+    };
+    let pool = db.store.pool();
+    let mut c = Client::new(&db, "noc", 1).await?;
+    let m = campus(&mut c).await?;
+    // The annex has no cable to the main site, but both firewalls know a tunnel.
+    sqlx::query("DELETE FROM links WHERE a_host_id = $1 AND b_host_id = $2")
+        .bind(m.hosts[CORE])
+        .bind(m.hosts[ANNEX])
+        .execute(pool)
+        .await?;
+    let tell = async |host: i64, name: &str, metric: &str, text: Option<&str>, value: Option<f64>| {
+        sqlx::query(
+            "INSERT INTO device_values (host_id, metric, instance, kind, text, value, at)
+             VALUES ($1, $2, $3, CASE WHEN $4::TEXT IS NULL THEN 'gauge' ELSE 'text' END, $4, $5, now())
+             ON CONFLICT (host_id, metric, instance) DO UPDATE SET text = EXCLUDED.text",
+        )
+        .bind(host)
+        .bind(metric)
+        .bind(name)
+        .bind(text)
+        .bind(value)
+        .execute(pool)
+        .await
+    };
+    let (main, annex) = ("198.51.100.1", "203.0.113.1");
+    for (host, name, local, gateway) in [
+        (m.hosts[FW], "to-annex", main, annex),
+        (m.hosts[ANNEX], "to-main", annex, main),
+    ] {
+        tell(host, name, "tunnel_state", Some("Up"), None).await?;
+        tell(host, name, "tunnel_local", Some(local), None).await?;
+        tell(host, name, "tunnel_gateway", Some(gateway), None).await?;
+        tell(host, name, "tunnel_in", None, Some(2_000_000.0)).await?;
+    }
+    let between = |v: &Value| {
+        let (a, b) = (m.main.min(m.annex), m.main.max(m.annex));
+        let all = v["links"].as_array().unwrap().clone();
+        let own = all.into_iter().find(|l| l["a"] == a && l["b"] == b);
+        own.map(|l| l["links"].clone())
+    };
+    let v = c.ok("GET", "/api/v2/maps/1/sites", None).await?;
+    let links = between(&v).unwrap();
+    assert_eq!(links.as_array().unwrap().len(), 1, "{links}");
+    let t = &links[0];
+    assert_eq!((&t["state"], &t["basis"]), (&json!("up"), &json!("both_ends")));
+    assert_eq!(t["sources"], json!(["vpn"]));
+    assert_eq!(
+        (&t["a"]["port"], &t["b"]["port"]),
+        (&json!("to-annex"), &json!("to-main"))
+    );
+    let ends = v["hosts"].as_array().unwrap();
+    assert!(
+        ends.iter()
+            .any(|h| h["id"] == m.hosts[FW] && h["name"] == "fw-01")
+    );
+
+    // Down, but nobody watches it: that can be how it should be.
+    tell(m.hosts[FW], "to-annex", "tunnel_state", Some("Down"), None).await?;
+    let v = c.ok("GET", "/api/v2/maps/1/sites", None).await?;
+    assert_eq!(between(&v).unwrap()[0]["state"], "unknown");
+
+    // Who sees only the annex learns nothing of the other end.
+    let mut viewer = Client::new(&db, "annex", 2).await?;
+    sqlx::query(
+        "INSERT INTO user_scopes (user_id, folder_id) SELECT id, $1 FROM users WHERE username = 'annex'",
+    )
+    .bind(m.annex)
+    .execute(pool)
+    .await?;
+    let v = viewer
+        .ok("GET", &format!("/api/v2/maps/{}/sites", m.annex), None)
+        .await?;
+    assert_eq!(v["links"], json!([]));
+    assert!(!v.to_string().contains("fw-01"));
     Ok(())
 }

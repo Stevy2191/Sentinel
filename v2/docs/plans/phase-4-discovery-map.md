@@ -237,7 +237,7 @@ after phase 3.
 | B1 † | MAC, ARP and VLAN tables every 5 minutes, kept as "seen from, until" for 30 days: Q-BRIDGE, dot1d, and Cisco per VLAN (community and v3 context). A VLAN that does not answer never empties the others | A1 | done |
 | B2 † | Links: one list from neighbors (both ends, one end), bundles, a person's own, and guesses from MAC tables, each with its sources and when it was last seen. Matching rules from v1 (`sitemap/links.go`, short names, "Port N"). Faded after 24 hours unseen, gone after 7 days, but only while both ends can be read (promise 9) | A1 | done |
 | B3 | Where each device is: on an access port, behind an access point, behind another switch, or only in an ARP table; maker by MAC address; name from DNS and NetBIOS | B1, B2 | done |
-| B4 † | Links between sites: from neighbors, OSPF and BGP, VPN tunnels and the circuits on each site, with speed, use and latency; which path is primary and which is backup (phase 3's redundancy groups), and an alert when the traceroute to a chosen target takes the backup path. Left: OSPF and BGP, VPN tunnels, and the traceroute alert; cables, circuits, speed, use, latency and the backup came with C4 | B2 | in progress (PR #306) |
+| B4 † | Links between sites: from neighbors, OSPF and BGP, VPN tunnels and the circuits on each site, with speed, use and latency; which path is primary and which is backup (phase 3's redundancy groups), and an alert when the traceroute to a chosen target takes the backup path. Left: OSPF and BGP, and the traceroute alert; cables, circuits, speed, use, latency and the backup came with C4, standby links with PR #316, VPN tunnels with "Layer" and "Group by" | B2 | in progress (PR #306) |
 | B5 | Parents: a source on `host_parents`, where Sentinel itself is, parents from links, then from traceroute for hosts without any (parent scan), with a review list (choice 3). The phase 2 exit test (one core down, one alert) passes with parents nobody typed in | B2 | done |
 
 ### C. Map engine (`sentinel-map`)
@@ -247,7 +247,7 @@ after phase 3.
 | C1 | From links to a drawing plan: bundles, pairs, stacks, groups, rows and lanes. Rules for a network without a firewall, with a loop, or in separate pieces ("Not linked" row) | A3, B2 | done (PR #274) |
 | C2 | Slots and lines: tracks, reserved label space, crossing lines kept few and drawn with a gap | C1 | done (PR #274) |
 | C3 | Staying put: stored places, spare slots, a removed device's place kept for 7 days, pins, notes and zones as obstacles, "Tidy up" to start over (with undo) | C2 | done (PR #274) |
-| C4 | Organization view, both layouts, with a box per site on its main switch | C2, B4 | in progress (PR #306) |
+| C4 | Organization view, both layouts, with a box per site on its main switch | C2, B4 | done (PR #306) |
 | C5 | API and live updates: places from the store, states and rates over the live stream, own sites only; a new layout is calculated only when the network changed, away from the main threads and with a time limit; checker and fallback in production | C3 | done (PR #282) |
 | C6 | Fast numbers (Should): while someone looks at a map, its links are read every 10 seconds instead of every minute, at most 64 ports per device; stops a minute after the last viewer leaves | C5 | done (PR #301) |
 
@@ -256,7 +256,7 @@ after phase 3.
 | ID | Task | Design | Needs | Status |
 | --- | --- | --- | --- | --- |
 | D1 | Network map: campus and site view, zoom, Fit, find on map, colors by use, errors or latency, backup paths dashed, details of what you click, map settings. Detail drops away as you zoom out, before it gets too small to read | Network map | C5 | done (PR #285) |
-| D2 | Organization view with the "Links between sites" table | Whole organization | C4, D1 | in progress (PR #306) |
+| D2 | Organization view with the "Links between sites" table | Whole organization | C4, D1 | done (PR #306) |
 | D3 | Edit layout: move, pin, draw a link (its color can follow a service), note, zone, hide, rename, undo, and the list of changes by hand with who and when. Changes are saved together; two people editing get a warning, not a mix | Production and DR | C3, D1 | done (PR #295) |
 | D4 | The map on the site page, "Show on map" on hosts and problems, and the map in TV mode | Site detail | D1 | done (PR #298) |
 | D5 | Sites list with a geographic map, and the Maps page listing the automatic maps (choice 6) | Sites, Maps | none | done (PR #303) |
@@ -269,10 +269,10 @@ after phase 3.
 | E2 | Detection policies: per range or folder, what to look for (SNMP, HTTP and HTTPS, SSH, RDP, SMB, DNS, SMTP, printers) and what to watch; three ready ones | E1 | done |
 | E3 | Neighbor crawl over LLDP, CDP and ARP, within the allowed ranges | B2, E1 | done |
 | E4 | Inbox: one proposal per device, with site from its subnet, profile and what will be watched; add, add all, ignore with a reason. Something ignored stays ignored | E1 | done |
-| E5 | Auto-add rules (Should): by range, maker or name, with a limit per day and a notice of what was added | E4 | todo |
+| E5 | Auto-add rules (Should): by range, maker or name, with a limit per day and a notice of what was added | E4 | done |
 | E6 | Add several: paste a list or drop a CSV, review by group, with a dry run; export of hosts as CSV, safe to open in Excel | E4 | done |
 | E7 | Pages: Discovery (inbox, scans, ignored, service changes from phase 3) and "Several" and "Scan a subnet" on Add host. Designs: Discovery, Add several | E2 to E6 | done |
-| E8 | Certificate sweep (Should): TLS certificates found on scanned addresses, with end date and weak keys, each to be added as a check | E1 | todo |
+| E8 | Certificate sweep (Should): TLS certificates found on scanned addresses, with end date and weak keys, each to be added as a check | E1 | done |
 
 ### F. Find a device, tools and paths
 
@@ -326,7 +326,7 @@ after phase 3.
 
 | ID | Task | Needs | Status |
 | --- | --- | --- | --- |
-| J1 | Map run: all of A2's networks plus 10,000 random ones, and random changes one after another (add, remove, pin, go down) for promises 4 to 6; the drawn page measured in Chromium and Firefox, both themes, zoom 50 to 200 %; 500 devices calculated in under a second. A smaller set runs on every PR | D3 | todo |
+| J1 | Map run: all of A2's networks plus 10,000 random ones, and random changes one after another (add, remove, pin, go down) for promises 4 to 6; the drawn page measured in Chromium and Firefox, both themes, zoom 50 to 200 %; 500 devices calculated in under a second. A smaller set runs on every PR | D3 | done (PR #313) |
 | J2 | **Is the map true?** The owner compares each site's map with the real network. Every missing, extra or wrong link is explained and becomes a test, scrubbed | D2 | todo |
 | J3 | Phase security review: scans, SSH, stored configurations, map text from devices, AD, backups, the migrator. Every finding is fixed, or written down with the reason | all | todo |
 | J4 | Scale: phase 3's 500 devices with neighbor and MAC tables, 20,000 end devices, a /16 scan and nightly config backup at the same time, poll lag under 10 seconds | all of B, E, G | todo |

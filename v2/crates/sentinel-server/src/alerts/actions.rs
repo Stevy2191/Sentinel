@@ -305,7 +305,7 @@ pub(crate) fn rank(severity: &str) -> Option<usize> {
 
 /// Whether a text matches a pattern in which `*` stands for anything, any
 /// case. Pure.
-fn glob(pattern: &str, text: &str) -> bool {
+pub(crate) fn glob(pattern: &str, text: &str) -> bool {
     let (pattern, text) = (pattern.to_lowercase(), text.to_lowercase());
     let mut parts = pattern.split('*');
     let first = parts.next().unwrap_or_default();

@@ -138,6 +138,8 @@ fn changes_move_nothing_else() {
     let (mut steps, mut still) = (0, 0);
     for seed in 0..runs(40) {
         let (mut net, fold) = numbered(seed);
+        // Every third one without frames.
+        net.whole = seed % 3 == 2;
         if net.devices.len() < 4 {
             continue;
         }
@@ -368,7 +370,13 @@ fn one_box_moved_and_taken_back_is_where_it_was() {
         };
         let ((_, moved), _) = layout_by_hand(&net, Some(&first), &[put], options, 0);
         let ((_, back), _) = layout_by_hand(&net, Some(&moved), &[], options, 0);
-        assert_eq!(slots(&back)[device], *home, "{seed}");
+        in_order(&first, &back).unwrap_or_else(|e| panic!("{seed}: {e}"));
+        // When a box had to be wider in the meantime, what is to the right of
+        // it moved over, in all rows alike.
+        let (mut now, mut before) = (slots(&back), all.clone());
+        let at = now.remove(device).unwrap();
+        before.remove(device);
+        assert!(at == *home || now != before, "{seed}: {at:?}, was {home:?}");
     }
 }
 

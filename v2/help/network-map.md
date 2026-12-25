@@ -49,6 +49,9 @@ without a known link to the main one stand below, under **No link known**.
 themselves. A line that Sentinel cannot see, such as one through a provider, is a
 [circuit](sites.md#internet-and-circuits): add it on the page of the site and choose
 where it **Leads to**. Fill in the speed you pay for too, as the map compares with that.
+A [VPN tunnel](vpn-tunnels.md) shows when Sentinel monitors the firewalls at both ends. It has
+no speed of its own. One that is down shows as **Not known** until you turn its alerts on,
+as some tunnels are meant to be down.
 
 **The main site** is the one that most others hang from. The **main switch** of a
 site is the one with the role **core**, else **distribution**, else the one with
@@ -62,15 +65,39 @@ the most cables.
 | Red, dashed line | Down, or a device on it is down |
 | Gray line | Nothing was read in the last 15 minutes |
 | Dotted line with **?** | Not certain: worked out from MAC tables only |
+| Thin, dashed line | Standby: a backup that waits. When it is in use, it looks like any other line |
+| Thin, dashed line with **HA** | Between the two devices of a pair |
 | Blue, long dashes | Drawn by hand |
 | **2×10G** | Two cables of 10 Gb/s |
 | **+ 6 more** | Devices in the same place, folded into one box. It turns red when one of them is down |
+
+Sentinel does not guess what is a backup. Add a [redundancy group](redundancy.md)
+on the page of the site: the links of its backups are standby, and a link between
+two devices of the same group is that of a pair.
 
 **Links: errors** colors the lines by errors per second instead.
 
 While the map is open, also in TV mode, its links are read every ten seconds,
 at most 64 ports per device. Each number is the average of the last 30 seconds.
 Otherwise they are read once a minute.
+
+## Look at it another way
+
+Two choices at the top, for you alone:
+
+- **Group by** says what stands together in a frame. **Site** is the usual one.
+  **Role** has no frames, only the rows: edge, core, distribution, access.
+  **VLAN** puts devices together that have their address in the same VLAN.
+  Sentinel learns that from the ARP table of a router and the MAC tables of
+  switches; without them, a device stands under **VLAN not known**.
+- **Layer 3 only** leaves the routers, firewalls and switches that route. A line
+  means that one has the other in its ARP table, so it can go through switches
+  that are not shown. Two that share two networks have two links. Click a line
+  to see the VLAN on both ends.
+
+A switch counts as one that routes when it has devices on more than one of its
+own networks in its ARP table. To change the map by hand, go back to **Layer 2 + 3**
+and **Group by site**.
 
 ## Get around
 
@@ -125,6 +152,7 @@ shows at once, but only to you, until you press **Save layout**.
 | Move a device | Drag it, or click it and use the arrow keys. It stays where you put it, also after **Tidy up**. Drop it on another device and the two change places. It cannot leave the frame of its site |
 | Let it go back | Click it, then **Unpin** |
 | Draw a link | **Draw link**, then click the two devices |
+| Confirm a dotted link | Click it, then **Confirm link**. It counts as a cable that you drew. To choose other ports, draw the link instead: it takes the place of the dotted one |
 | Write a note | **Add note**, then click where it goes. Drag it to move it |
 | Name a part of a site | **Add zone**, then drag over the devices |
 | Rename a device or a site | Click it. The name is for this map only |

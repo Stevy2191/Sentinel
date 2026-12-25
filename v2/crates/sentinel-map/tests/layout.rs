@@ -27,20 +27,21 @@ fn random_networks_keep_the_promises() {
         .and_then(|n| n.parse().ok())
         .unwrap_or(300);
     let mut bad = Vec::new();
-    for seed in 0..runs {
-        let (net, fold) = numbered(seed);
+    for (seed, whole) in (0..runs).flat_map(|n| [(n, false), (n, true)]) {
+        let (mut net, fold) = numbered(seed);
+        net.whole = whole;
         match draw(&net, None, Options { fold }, 0) {
-            None => bad.push(format!("{seed}: no way for a line")),
+            None => bad.push(format!("{seed}, whole {whole}: no way for a line")),
             Some((d, _)) => {
                 if let Some(f) = check(&net, &d).first() {
-                    bad.push(format!("{seed}: {f}"));
+                    bad.push(format!("{seed}, whole {whole}: {f}"));
                 }
             }
         }
     }
     assert!(
         bad.is_empty(),
-        "{} of {runs}: {:#?}",
+        "{} of twice {runs}: {:#?}",
         bad.len(),
         &bad[..bad.len().min(12)]
     );

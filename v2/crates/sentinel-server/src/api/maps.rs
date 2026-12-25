@@ -14,7 +14,7 @@ use sentinel_map::network::Kind;
 use sentinel_map::{Drawing, Ground, Network, Put};
 use sentinel_store::audit::{self, AuditEvent, Outcome};
 use sentinel_store::folders;
-use sentinel_store::links_between::{End, Link as Cable};
+use sentinel_store::links_between::{Basis, End, Link as Cable};
 use sentinel_store::map_changes::{self, Change, Followed};
 use sentinel_store::maps::{self as store, Port};
 use sentinel_store::overview::{self, Reach};
@@ -29,7 +29,7 @@ use super::{ApiError, ApiJson, AppState};
 use crate::access::{Permission, Scope};
 use crate::maps::fast::{Fast, Wanted};
 use crate::maps::hand::{self, Drawn, Spot};
-use crate::maps::{Do, FOLDS, INTERNET, Map, MapError, View, World, draw, preview as try_out};
+use crate::maps::{Do, FOLDS, Group, INTERNET, Map, MapError, Role, View, World, draw, preview as try_out};
 
 /// The routes.
 pub fn routes() -> Router<AppState> {
@@ -82,6 +82,11 @@ pub struct ViewRequest {
     /// How many switches below the same one before the rest are "+ N more":
     /// 3, 6 or 12.
     pub fold: usize,
+    /// What the frames are: `site`, `role` for none, or `vlan`.
+    pub group: Group,
+    /// Only the devices that route, linked where one has the other in its
+    /// ARP table.
+    pub routing: bool,
     /// Somebody looks at the map right now: read its ports every ten
     /// seconds, until a minute after the last request that says so.
     pub watching: bool,
@@ -94,6 +99,8 @@ impl Default for ViewRequest {
             access_points: false,
             servers: false,
             fold: 6,
+            group: Group::Site,
+            routing: false,
             watching: false,
         }
     }
@@ -109,6 +116,8 @@ impl ViewRequest {
             aps: self.access_points,
             servers: self.servers,
             fold: self.fold,
+            group: self.group,
+            routing: self.routing,
         })
     }
 }
@@ -139,6 +148,10 @@ pub struct MapView {
     pub revision: i64,
     /// Who did last, and when.
     pub changed: Option<Tidied>,
+    /// What the frames are.
+    pub group: Group,
+    /// Only the devices that route are on it.
+    pub routing: bool,
     /// The caller may change the map.
     pub can_edit: bool,
     /// The time on the server (Unix seconds).
@@ -322,6 +335,8 @@ pub struct MapDevice {
     pub kind: String,
     /// Its site.
     pub site_id: Option<i64>,
+    /// The VLAN that its address is in, when the map is grouped by VLAN.
+    pub vlan: Option<i64>,
     /// Its address.
     pub address: Option<String>,
     /// `up`, `down`, `unreachable`, `pending`, `paused`, `disabled`, or
@@ -366,7 +381,8 @@ pub struct MapLink {
     /// How sure it is: `both_ends`, `one_end`, `person`, `worked_out`; or
     /// `port` for one to the internet.
     pub basis: String,
-    /// Who says so: `lldp`, `cdp`, `person`, `mac_table`.
+    /// Who says so: `lldp`, `cdp`, `person`, `mac_table`, `arp` between
+    /// two devices that route, or `vpn` for a tunnel between two sites.
     pub sources: Vec<String>,
     /// `up`, `down` (also when a device on it is), or `unknown`.
     pub state: String,
@@ -395,6 +411,10 @@ pub struct MapLink {
     pub line: bool,
     /// The service that gives it its color.
     pub service: Option<MapService>,
+    /// What it is in a redundancy group: `pair` between the two devices of a
+    /// pair, `standby` while it waits, or `in_use` when it is a backup that
+    /// carries the traffic now.
+    pub redundancy: Option<String>,
 }
 
 /// A service that gives a link its color.
@@ -737,7 +757,8 @@ async fn wanted(
     Ok((out, cables))
 }
 
-/// The ports are of these hosts, and in no other cable.
+/// The ports are of these hosts, and in no other cable. One that Sentinel only
+/// worked out gives way.
 async fn free_ports(
     conn: &mut PgConnection,
     world: &World,
@@ -752,7 +773,8 @@ async fn free_ports(
         {
             return Err(field_error("add", "The port is not on that device any more."));
         }
-        let kept = world.links.iter().flat_map(|l| [l.a.port_id, l.b.port_id]);
+        let certain = world.links.iter().filter(|l| l.basis != Basis::WorkedOut);
+        let kept = certain.flat_map(|l| [l.a.port_id, l.b.port_id]);
         let drawn = new.iter().flat_map(|d| [d.from.1, d.to.1]);
         if kept.chain(drawn).any(|p| p == Some(port)) {
             return Err(field_error("add", "The port already has a cable."));
@@ -796,6 +818,12 @@ async fn attempt(
     now: i64,
 ) -> Result<(View, Tried), ApiError> {
     let view = p.view.view()?;
+    if !view.by_hand() {
+        return Err(field_error(
+            "view",
+            "Group the map by site, with layers 2 and 3, to change it by hand.",
+        ));
+    }
     let mut conn = state.store.pool().acquire().await.map_err(ApiError::internal)?;
     let folder = seen(&mut conn, caller, id).await?;
     if !may_edit(caller) {
@@ -811,6 +839,7 @@ async fn attempt(
     let (add, cables) = wanted(&mut conn, &world, &caller.user.username, p.add).await?;
     drop(conn);
     world.apply(hand::merged(&before, &p.remove, add));
+    world.give_way(&cables);
     let net = world.network(view);
     let (map, applied) = try_out(&state.store, id, view, net.clone(), world.puts(), now)
         .await
@@ -1017,7 +1046,8 @@ async fn show(
     let now = crate::triggers::now();
     let mut conn = state.store.pool().acquire().await.map_err(ApiError::internal)?;
     let folder = seen(&mut conn, caller, id).await?;
-    let world = World::read(&mut conn, id).await.map_err(ApiError::internal)?;
+    let mut world = World::read(&mut conn, id).await.map_err(ApiError::internal)?;
+    world.arrange(&mut conn, view).await.map_err(ApiError::internal)?;
     drop(conn);
     let net = world.network(view);
     let map = draw(&state.store, id, view, net.clone(), world.puts(), what, now)
@@ -1071,6 +1101,8 @@ async fn answer(
         sites: sites(world, net),
         devices: devices(world, net, &health, &stations.into_iter().collect()),
         links,
+        group: view.group,
+        routing: view.routing,
         can_edit: may_edit(caller),
         now,
         version: map.version,
@@ -1138,13 +1170,14 @@ fn sites(world: &World, net: &Network) -> Vec<MapSite> {
         .values()
         .filter_map(|h| Some((h.site_id?, h.site.as_deref()?)))
         .collect();
-    net.sites
-        .iter()
-        .filter_map(|s| {
+    let on = net.devices.iter().filter_map(|d| world.hosts.get(&d.id)?.site_id);
+    on.collect::<BTreeSet<i64>>()
+        .into_iter()
+        .filter_map(|id| {
             Some(MapSite {
-                id: s.id,
-                name: (*names.get(&s.id)?).to_owned(),
-                label: named(world, |c| c.site_id == Some(s.id)),
+                id,
+                name: (*names.get(&id)?).to_owned(),
+                label: named(world, |c| c.site_id == Some(id)),
             })
         })
         .collect()
@@ -1175,6 +1208,7 @@ fn devices(
                 }
                 .to_owned(),
                 site_id: h.site_id,
+                vlan: world.vlans.get(&d.id).copied(),
                 address: h.address.clone(),
                 state: h.state.clone(),
                 since: h.since,
@@ -1264,6 +1298,17 @@ async fn links(
         port_id: None,
         bundle_id: None,
     };
+    let roles = world.redundant_links();
+    let redundancy = |id: i64| {
+        roles.get(&id).map(|r| {
+            match r {
+                Role::Pair => "pair",
+                Role::Standby { in_use: false } => "standby",
+                Role::Standby { in_use: true } => "in_use",
+            }
+            .to_owned()
+        })
+    };
     Ok(net
         .links
         .iter()
@@ -1275,10 +1320,13 @@ async fn links(
                     port_id: Some(-l.id),
                     bundle_id: None,
                 };
-                return Some(link(l.id, (nowhere, end), None, world, &ports));
+                let mut out = link(l.id, (nowhere, end), None, world, &ports);
+                out.redundancy = redundancy(l.id);
+                return Some(out);
             }
             let c = cables.get(&l.id)?;
             let mut out = link(l.id, (hide(c.a), hide(c.b)), Some(c), world, &ports);
+            out.redundancy = redundancy(l.id);
             if let Some(change) = world.drew(l.id) {
                 out.change_id = Some(change.id);
                 out.label = Some(change.words.clone()).filter(|w| !w.is_empty());
@@ -1369,5 +1417,6 @@ pub(super) fn link(
         label: None,
         line: false,
         service: None,
+        redundancy: None,
     }
 }

@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT f.id, host(f.address) AS \"address!\",\n                  ARRAY(SELECT host(a) FROM unnest(f.addresses) a) AS \"addresses!\", f.mac::TEXT AS mac, f.serial, f.chassis,\n                  f.dns, f.netbios, f.facts AS \"facts: Json<BTreeMap<String, String>>\", f.kind, f.profile,\n                  f.credential_id, f.services, f.checks, f.via, f.folder_id, f.scan_id,\n                  extract(epoch FROM f.first_seen)::BIGINT AS \"first_seen!\",\n                  extract(epoch FROM f.last_seen)::BIGINT AS \"last_seen!\",\n                  extract(epoch FROM f.ignored_at)::BIGINT AS ignored_at, f.ignored_by, f.ignored_why\n           FROM found_devices f\n           WHERE ($1::BIGINT[] IS NULL OR f.id = ANY($1))\n             AND ($2 OR f.address = ANY($3::TEXT[]::INET[]) OR f.addresses && $3::TEXT[]::INET[]\n                  OR f.mac = $4::TEXT::MACADDR OR f.serial = $5 OR f.chassis = $6)\n             AND NOT ($7 AND EXISTS (SELECT 1 FROM hosts h WHERE h.address = f.address OR f.address = ANY(h.addresses)))\n           ORDER BY f.first_seen DESC, f.address",
+  "query": "SELECT f.id, host(f.address) AS \"address!\",\n                  ARRAY(SELECT host(a) FROM unnest(f.addresses) a) AS \"addresses!\", f.mac::TEXT AS mac, f.serial, f.chassis,\n                  f.dns, f.netbios, f.facts AS \"facts: Json<BTreeMap<String, String>>\", f.kind, f.profile,\n                  f.credential_id, f.services, f.checks, f.via, f.folder_id, f.scan_id,\n                  extract(epoch FROM f.first_seen)::BIGINT AS \"first_seen!\",\n                  extract(epoch FROM f.last_seen)::BIGINT AS \"last_seen!\",\n                  extract(epoch FROM f.ignored_at)::BIGINT AS ignored_at, f.ignored_by, f.ignored_why, f.not_added\n           FROM found_devices f\n           WHERE ($1::BIGINT[] IS NULL OR f.id = ANY($1))\n             AND ($2 OR f.address = ANY($3::TEXT[]::INET[]) OR f.addresses && $3::TEXT[]::INET[]\n                  OR f.mac = $4::TEXT::MACADDR OR f.serial = $5 OR f.chassis = $6)\n             AND NOT ($7 AND EXISTS (SELECT 1 FROM hosts h WHERE h.address = f.address OR f.address = ANY(h.addresses)))\n           ORDER BY f.first_seen DESC, f.address",
   "describe": {
     "columns": [
       {
@@ -214,6 +214,17 @@
             "name": "ignored_why"
           }
         }
+      },
+      {
+        "ordinal": 22,
+        "name": "not_added",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "found_devices",
+            "name": "not_added"
+          }
+        }
       }
     ],
     "parameters": {
@@ -249,8 +260,9 @@
       null,
       null,
       false,
-      false
+      false,
+      true
     ]
   },
-  "hash": "5c8de2fdfb66a58d60f912001b17a416f72f502503c282de28e88bcbc048eac1"
+  "hash": "3c0311fb7a1079ddb4ab4eca9cb20bd44f1b104f377c78a088b6cbacc8fc5099"
 }

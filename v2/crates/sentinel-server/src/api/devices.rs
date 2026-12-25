@@ -430,7 +430,7 @@ pub async fn detect(
 }
 
 /// `core-sw-01.example.org` is called `core-sw-01`.
-pub(super) fn first_label(name: &str) -> Option<String> {
+pub(crate) fn first_label(name: &str) -> Option<String> {
     let label = name.split('.').next()?.trim();
     let fits = !label.is_empty() && label.len() <= 63 && !label.chars().all(|c| c.is_ascii_digit());
     fits.then(|| label.to_owned())

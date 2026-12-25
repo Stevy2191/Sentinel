@@ -51,12 +51,12 @@ pub fn routes() -> Router<AppState> {
         .route("/discovery/scans/{id}/runs", get(scan_runs))
 }
 
-fn need(caller: &Caller) -> Result<(), ApiError> {
+pub(super) fn need(caller: &Caller) -> Result<(), ApiError> {
     caller.require_all_sites(Permission::InventoryEdit)
 }
 
 /// The text of a name, or what is wrong with it.
-fn name(text: &str, max: usize) -> Result<String, String> {
+pub(super) fn name(text: &str, max: usize) -> Result<String, String> {
     let text = text.trim();
     if text.is_empty() {
         return Err("Give it a name.".to_owned());
@@ -67,7 +67,7 @@ fn name(text: &str, max: usize) -> Result<String, String> {
     Ok(text.to_owned())
 }
 
-async fn record(
+pub(super) async fn record(
     conn: &mut PgConnection,
     caller: &Caller,
     (object_type, id): (&'static str, i64),
@@ -410,6 +410,8 @@ pub struct ScanView {
     pub weekday: Option<i32>,
     /// Every so many hours.
     pub every_hours: Option<i32>,
+    /// It looks for TLS certificates too, also those of hosts.
+    pub certificates: bool,
     /// When it runs next by itself (Unix seconds).
     pub next_at: Option<i64>,
     /// Its newest run.
@@ -465,6 +467,9 @@ pub struct ScanRequest {
     /// 1 to 168, for `hours`.
     #[serde(default)]
     pub every_hours: Option<i32>,
+    /// Look for TLS certificates too, also those of hosts.
+    #[serde(default)]
+    pub certificates: bool,
 }
 
 /// Names of what scans use.
@@ -523,6 +528,7 @@ impl Names {
             at_time: f.at_time,
             weekday: f.weekday,
             every_hours: f.every_hours,
+            certificates: f.certificates,
             next_at: s.next_at,
             last_run: last.map(RunView::from),
         }
@@ -535,12 +541,12 @@ fn scan_logged(s: &Scan, names: &Names) -> Value {
         "name": f.name, "method": f.method, "ranges": f.ranges, "exclusions": f.exclusions, "rate": f.rate,
         "policy": names.policies.get(&f.policy_id), "folder": f.folder_id.map(|id| names.folders.get(&id)),
         "credentials": f.credential_ids, "repeat": f.repeat, "at_time": f.at_time, "weekday": f.weekday,
-        "every_hours": f.every_hours,
+        "every_hours": f.every_hours, "certificates": f.certificates,
     })
 }
 
 /// The lines that say something.
-fn lines(given: &[String]) -> Vec<String> {
+pub(super) fn lines(given: &[String]) -> Vec<String> {
     given
         .iter()
         .map(|l| l.trim().to_owned())
@@ -649,6 +655,7 @@ fn scan_fields(body: ScanRequest, names: &Names) -> Result<ScanFields, ApiError>
         at_time,
         weekday,
         every_hours,
+        certificates: body.certificates,
     })
 }
 

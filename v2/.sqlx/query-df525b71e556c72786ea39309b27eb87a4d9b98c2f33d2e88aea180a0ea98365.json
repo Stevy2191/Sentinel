@@ -1,0 +1,122 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT id, name, enabled, ranges, maker, name_like, folder_id, daily_limit, tell_user_id\n         FROM auto_add_rules ORDER BY lower(name)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "auto_add_rules",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "auto_add_rules",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "enabled",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "auto_add_rules",
+            "name": "enabled"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "ranges",
+        "type_info": "TextArray",
+        "origin": {
+          "Table": {
+            "table": "auto_add_rules",
+            "name": "ranges"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "maker",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "auto_add_rules",
+            "name": "maker"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "name_like",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "auto_add_rules",
+            "name": "name_like"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "folder_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "auto_add_rules",
+            "name": "folder_id"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "daily_limit",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "auto_add_rules",
+            "name": "daily_limit"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "tell_user_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "auto_add_rules",
+            "name": "tell_user_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      false,
+      true
+    ]
+  },
+  "hash": "df525b71e556c72786ea39309b27eb87a4d9b98c2f33d2e88aea180a0ea98365"
+}

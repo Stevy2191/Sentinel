@@ -23,6 +23,7 @@ const cable = (id: number, a: number, b: number, more: Partial<MapLink> = {}): M
   label: null,
   line: false,
   service: null,
+  redundancy: null,
   ...more,
 })
 const circuit = (id: number, site_id: number, more: Partial<SiteCircuit> = {}): SiteCircuit => ({ id, site_id, name: 'MPLS', provider: 'Provider A', used_for: 'primary', state: 'up', speed_bps: 2e8, used: 20, host_id: null, host: null, port: null, link_id: null, ...more })
@@ -46,6 +47,13 @@ describe('a site on the map', () => {
   })
   it('counts what was ordered, not what the port could do', () => {
     expect(look(one({}, [cable(5, 20, 10)], [circuit(1, 2, { link_id: 5, used: 91 })]))).toMatchObject({ tone: 'warn', linkTone: 'crit', link: ['200M · 91% · 6 ms', '200M · 91%', '91%'] })
+  })
+  it('follows a tunnel only where nothing else is known', () => {
+    const tunnel = cable(9, 20, 10, { sources: ['vpn'], state: 'down', speed_bps: null, used: null })
+    expect(look(one({}, [cable(1, 20, 10), tunnel]))).toMatchObject({ tone: 'ok', link: ['1G · 43% · 6 ms', '1G · 43%', '43%'] })
+    expect(look(one({}, [tunnel]))).toMatchObject({ tone: 'warn', linkTone: 'crit' })
+    // The list has both.
+    expect(rowsOf(one({}, [cable(1, 20, 10), tunnel])).map((r) => r.state.word)).toEqual(['Down', 'Up'])
   })
   it('is red only when it is down itself', () => {
     const down = one({ state: 'down', latency_ms: null }, [cable(1, 20, 10)])

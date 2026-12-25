@@ -1,15 +1,16 @@
 # Discovery
 
 Sentinel can look through your subnets and find the devices in them. What it
-finds waits in an inbox. **Nothing is monitored until you add it**, and a scan
-looks only at the ranges you give it.
+finds waits in an inbox. **Nothing is monitored until you add it**, or until a
+rule that you made adds it. A scan looks only at the ranges you give it.
 
-**Configure > Discovery** has four tabs.
+**Configure > Discovery** has five tabs.
 
 | Tab | What it shows |
 | --- | --- |
 | Inbox | Devices that a scan found and that are not hosts yet |
 | Scans | Where Sentinel looks, when, and how the last run went |
+| Added automatically | Hosts that your rules added in the last 90 days |
 | Service changes | Hosts whose device has a new part or sensor, or lost one |
 | Ignored | Devices you do not want to hear about again |
 
@@ -66,6 +67,46 @@ folder that is set for the scan.
 
 A device with many addresses, such as a router, is listed once.
 
+## Add devices automatically
+
+Choose **Add automatically** to make a rule. Without one, everything waits for
+you.
+
+1. Give the rule a name.
+2. Say which devices it is for: the **ranges** their address is in, a part of
+   the **maker's** name, or what their **name looks like**, with `*` for
+   anything. A device must fit everything you fill in. **Try on the inbox** shows
+   what fits now, and adds nothing.
+3. Choose the **folder**, or leave it to the site of their address.
+4. Set how many hosts it may add **in 24 hours**. The others wait in the inbox.
+
+When a scan is done, the rules that are on add what it found, with the checks
+that the inbox shows. If a device fits several rules, the first one by name
+counts. **Email me what it added** sends you a list after each scan that added
+something.
+
+Some devices stay in the inbox although a rule fits. The reason is shown
+there: the limit was reached, another host has the name, or someone deleted the
+host that was added before. Devices that you ignored are never added.
+
+A device can say any name and maker it likes. Where strangers can plug
+something in, use ranges too, and keep the limit low.
+
+## Find certificates
+
+Check **Also look for certificates** in a scan. It then asks each address that
+answers, and your hosts in these ranges too, for a TLS certificate on ports 443,
+636, 8443 and 9443. **Certificates** lists what it found, with the one that ends
+first on top. A weak key is marked: point at it to see why.
+
+To hear about a certificate before it ends, select it and choose **Watch**. Its
+host gets a check, see [Certificate checks](certificate-checks.md). If the
+certificate is not trusted, for example because the device signed it itself, the
+check only watches the end date. What is not a host yet must be added first.
+
+Very old devices that only speak TLS 1.0 or 1.1 are not listed. A
+certificate that no scan has seen for 30 days leaves the list.
+
 ## Detection policies
 
 A policy says which services a scan looks for, and which of those get a check.
@@ -76,8 +117,8 @@ a scan uses cannot be deleted.
 ## Who can use it
 
 You need the **Edit hosts** permission. People who are limited to some sites see the
-devices that would go there. Scans and policies need the permission for all
-sites.
+devices that would go there. Scans, rules and policies need the permission
+for all sites.
 
 You already have a list of your devices? See
 [Add several hosts](add-several.md). For scripts: `/api/v2/discovery`, see
