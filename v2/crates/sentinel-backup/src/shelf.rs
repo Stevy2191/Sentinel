@@ -79,6 +79,16 @@ impl Drop for Draft {
     }
 }
 
+/// Sorts names by time, also those of one second, which [`Shelf::start`]
+/// counts from 2: "…-manual-2" comes after "…-manual".
+fn order(name: &str) -> (&str, u32) {
+    let name = name.strip_suffix(END).unwrap_or(name);
+    name.rsplit_once('-')
+        .filter(|(before, _)| before.ends_with(|c: char| c.is_ascii_lowercase()))
+        .and_then(|(before, n)| Some((before, n.parse().ok()?)))
+        .unwrap_or((name, 1))
+}
+
 /// Whether a name is one of ours. It cannot hold a path.
 pub fn is_name(name: &str) -> bool {
     name.strip_prefix(START)
@@ -178,7 +188,9 @@ impl Shelf {
         }
         out.sort_by(|a, b| {
             let at = |k: &Kept| k.header.as_ref().map(|h| h.created_at);
-            at(b).cmp(&at(a)).then_with(|| b.name.cmp(&a.name))
+            at(b)
+                .cmp(&at(a))
+                .then_with(|| order(&b.name).cmp(&order(&a.name)))
         });
         Ok(out)
     }
@@ -389,6 +401,22 @@ mod tests {
         assert_eq!(fs::read_dir(shelf.dir())?.count(), 2);
         assert!(shelf.remove(&name)?);
         assert!(!shelf.remove(&name)?);
+        Ok(())
+    }
+
+    #[test]
+    fn the_newest_of_one_second_is_the_newest() -> anyhow::Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let shelf = Shelf::new(tmp.path());
+        let mut made = Vec::new();
+        for at in [NOW, NOW + 1] {
+            for _ in 0..11 {
+                made.push(shelf.start(at, Reason::Manual)?.keep()?);
+            }
+        }
+        made.reverse();
+        let listed: Vec<_> = shelf.list()?.into_iter().map(|k| k.name).collect();
+        assert_eq!(listed, made);
         Ok(())
     }
 
