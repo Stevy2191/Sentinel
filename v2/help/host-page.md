@@ -35,7 +35,8 @@ A device that is read over SNMP also shows, as far as it tells:
 
 Every port of the device, with its state, speed, traffic, load (the busier
 direction, in percent of its speed) and errors. VLANs and tunnels are left out
-until you choose them under **Show**. Click a port for its graphs.
+until you choose them under **Show**. They are grouped by what they are for,
+with uplinks on top. Click a port for its graphs.
 
 | State | Means |
 | --- | --- |
@@ -44,8 +45,32 @@ until you choose them under **Show**. Click a port for its graphs.
 | Off | Someone turned the port off on the device |
 | Gone | The device does not have it any more, such as a removed module |
 
+**Connected to** is what the device hears on the port; see Neighbors below.
+**Alerts** says whether you are told when the port is in trouble. Uplinks,
+links to other switches and internet ports are on by themselves; for any other
+port, click it and choose **Turn on**.
+
+**Role** is what a port is for. Sentinel works it out from what is connected,
+and says why when you click the port. Choose another there if it is wrong, or
+**Automatic** to leave it to Sentinel again, which takes up to five minutes.
+
 Traffic is read every 5 minutes, so a new device shows it after about ten.
 A port keeps its history when a restart gives it another number.
+
+## Neighbors
+
+What the device hears on its ports from switches, access points, phones and
+others that speak LLDP or CDP. If nothing shows, both may be turned off on the
+device.
+
+- **Not in Sentinel**: nobody watches it yet. **Add host** opens the form with
+  its name and address filled in.
+- A yellow **Last seen**: the port is down, so nobody can tell whether it is
+  still there.
+- **Gone**: the port is up and it is not there any more. It is taken off the
+  list after 90 days.
+- **Link bundles**: ports that work as one, how many of them are up, and what
+  they can carry together.
 
 ## Graphs
 

@@ -156,3 +156,30 @@ SELECT s.id, now() - n * interval '5 minutes', v.value * (1 + 0.5 * sin(n / 31.0
 FROM series s JOIN device_values v ON v.host_id = s.host_id AND v.metric = s.metric AND v.instance = s.instance
 CROSS JOIN generate_series(0, 287) n
 WHERE s.service = '@device';
+
+-- What is on its ports: two uplinks as one, an access point nobody watches,
+-- a phone, and a switch that is gone.
+INSERT INTO interfaces (host_id, key, name, long_name, description, if_index, kind, speed_bps, admin_status, oper_status)
+SELECT id, '3/1', '3/1', 'Link Aggregate 1', 'To the core', 201, 'bundle', 20000000000, 'up', 'up' FROM hosts WHERE name = 'core-sw-02';
+
+UPDATE interfaces i SET bundle_id = b.id FROM interfaces b
+WHERE b.host_id = i.host_id AND b.name = '3/1' AND i.if_index IN (25, 26);
+
+UPDATE interfaces i SET role = v.role, role_reason = v.reason
+FROM (VALUES (25, 'uplink', 'Part of 3/1. Connected to core-sw-01, port 0/25 (LLDP)'), (26, 'uplink', 'Part of 3/1. Connected to core-sw-01, port 0/26 (LLDP)'),
+             (201, 'uplink', 'Connected to core-sw-01 (LLDP)'), (3, 'access_point', 'Connected to ap-hq-12, port eth0 (LLDP)'),
+             (4, 'phone', 'Connected to SEP001122334455, port Port 1 (CDP)')) v (n, role, reason)
+WHERE i.if_index = v.n AND i.host_id = (SELECT id FROM hosts WHERE name = 'core-sw-02');
+
+INSERT INTO neighbors (host_id, interface_id, protocol, key, name, port, description, address, kind, peer_id, first_seen, last_seen, gone_at)
+SELECT i.host_id, i.id, v.protocol, v.name, v.name, v.port, v.what, v.address::inet, v.kind, p.id, now() - interval '40 days', now() - v.ago, CASE WHEN v.name = 'old-sw-07' THEN now() - v.ago END
+FROM (VALUES
+    (25, 'lldp', 'core-sw-01', '0/25', 'Example switch', '10.20.0.2', 'switch', interval '1 minute'),
+    (25, 'cdp', 'core-sw-01', '0/25', 'Example ES-24', '10.20.0.2', 'switch', interval '1 minute'),
+    (26, 'lldp', 'core-sw-01', '0/26', 'Example switch', '10.20.0.2', 'switch', interval '1 minute'),
+    (3, 'lldp', 'ap-hq-12', 'eth0', 'Example access point', '10.20.30.12', 'access_point', interval '1 minute'),
+    (4, 'cdp', 'SEP001122334455', 'Port 1', 'Example IP phone', '10.20.50.21', 'phone', interval '1 minute'),
+    (18, 'lldp', 'nvr-hq-01', 'eth0', 'Example recorder', '10.20.30.40', 'other', interval '3 hours'),
+    (5, 'cdp', 'old-sw-07', 'Gi0/24', 'Example 2960', '10.20.4.77', 'switch', interval '9 days')) v (n, protocol, name, port, what, address, kind, ago)
+JOIN hosts h ON h.name = 'core-sw-02' JOIN interfaces i ON i.host_id = h.id AND i.if_index = v.n
+LEFT JOIN hosts p ON p.name = v.name;

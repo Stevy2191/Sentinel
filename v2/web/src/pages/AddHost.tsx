@@ -87,8 +87,8 @@ function AddForm({ what }: { what: What }) {
   const folders = useFolders()
   const groups = useTagGroups()
   const form = useRef<HTMLFormElement>(null)
-  const [target, setTarget] = useState('')
-  const [name, setName] = useState<string | null>(null)
+  const [target, setTarget] = useState(params.get('address') ?? '')
+  const [name, setName] = useState<string | null>(params.get('name'))
   const [mode, setMode] = useState<CheckMode>(what.main ? 'none' : 'icmp')
   const [port, setPort] = useState('')
   const [main, setMain] = useState(what.main)
@@ -280,7 +280,7 @@ function AddForm({ what }: { what: What }) {
           </Link>
         }
       />
-      <UnsavedGuard query dirty={!saved && !made && (target !== '' || !!name)} />
+      <UnsavedGuard query dirty={!saved && !made && (target !== (params.get('address') ?? '') || (name ?? '') !== (params.get('name') ?? ''))} />
       {!main && about}
       <div className="grid items-start gap-5 xl:grid-cols-[3fr_2fr]">
         <div className="grid gap-5">

@@ -1,4 +1,5 @@
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
+import { Link } from 'react-router'
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { api } from '../api/client'
 import { LIVE } from '../live/live'
@@ -8,8 +9,11 @@ import { SPANS } from '../status/spans'
 import { SpanPicker } from '../status/SpanPicker'
 import type { GraphData } from '../status/types'
 import { Modal, cx } from '../ui'
+import { PortAlerts } from './PortAlerts'
+import { PortRole } from './PortRole'
 import { PortState } from './PortState'
-import { portState, type Port } from './ports'
+import { useNeighbors } from './neighbors'
+import { portState, usePorts, type Port } from './ports'
 
 const FIRST = ['port.in', 'port.out']
 const TROUBLE = ['port.in_errors', 'port.out_errors', 'port.in_discards', 'port.out_discards']
@@ -22,10 +26,29 @@ export function PortDialog({ host, port, onClose }: { host: number; port: Port; 
   const of = (metrics: string[]) => metrics.flatMap((m) => graph.data?.series.find((s) => s.metric === m && s.points.length > 0) ?? [])
   const wrong = of(TROUBLE).filter((s) => s.points.some(([, v]) => v > 0))
   const drawn = [...of(FIRST), ...wrong]
-  const rows: Array<[string, string | null]> = [
+  const bundle = usePorts(host).data?.find((p) => p.id === port.bundle)
+  const near = useNeighbors(host).data?.neighbors.filter((n) => n.port?.id === port.id && !n.gone) ?? []
+  const rows: Array<[string, ReactNode]> = [
+    [
+      'Connected to',
+      near.length > 0 &&
+        near.map((n) => (
+          <span key={`${n.name} ${n.its_port}`} className="block">
+            {n.host ? (
+              <Link to={`/hosts/${n.host.id}`} className="text-brand hover:underline">
+                {n.host.name}
+              </Link>
+            ) : (
+              n.name
+            )}{' '}
+            {n.its_port}
+          </span>
+        )),
+    ],
     ['Description', port.description || null],
     ['Long name', port.long_name !== port.name ? port.long_name : null],
     ['Speed', port.speed_bps ? `${bits(port.speed_bps)}${port.duplex ? `, ${port.duplex} duplex` : ''}` : null],
+    ['Part of', bundle?.name ?? null],
     ['VLAN', port.vlan !== null ? String(port.vlan) : null],
     ['Tagged VLANs', port.tagged_vlans || null],
     ['MAC address', port.mac],
@@ -44,6 +67,10 @@ export function PortDialog({ host, port, onClose }: { host: number; port: Port; 
               </div>
             ))}
         </dl>
+        <div className="grid gap-5 sm:grid-cols-2">
+          <PortRole host={host} port={port} />
+          <PortAlerts host={host} port={port} bundle={bundle} />
+        </div>
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h3 className="text-sm font-semibold">Traffic, {SPANS.find((s) => s.hours === hours)?.name}</h3>
           <SpanPicker hours={hours} onChange={setHours} />

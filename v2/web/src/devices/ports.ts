@@ -3,6 +3,8 @@ import { api } from '../api/client'
 import { LIVE } from '../live/live'
 import type { DeviceFacts } from './devices'
 
+export type Role = 'uplink' | 'network_link' | 'wan' | 'server' | 'access_point' | 'phone' | 'access' | 'unused'
+
 export interface Port {
   /** Stays when the device gives it another number. */
   id: number
@@ -20,6 +22,13 @@ export interface Port {
   tagged_vlans: string
   admin_status: string
   oper_status: string
+  /** The check that watches it. */
+  service_id: number | null
+  role: Role
+  /** Why, in words. */
+  role_reason: string
+  /** A person chose it. */
+  role_set: boolean
   /** The id of the bundle it is part of. */
   bundle: number | null
   /** How much goes through now, by metric. */

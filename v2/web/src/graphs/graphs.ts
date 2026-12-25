@@ -1,3 +1,4 @@
+import { csvCell } from './csv'
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { api } from '../api/client'
 import { metricName } from '../status/graph'
@@ -119,11 +120,9 @@ export function total(lines: Points[], step: number): Points {
 /** The graph as a table for a spreadsheet; times are UTC. */
 export function csv(lines: GraphLine[], step: number): string {
   const { at, values } = together(lines.map((l) => l.points), step)
-  // A name that starts like a formula must stay text.
-  const cell = (s: string) => `"${(/^[=+\-@\t\r]/.test(s) ? `'${s}` : s).replaceAll('"', '""')}"`
   const head = ['Time (UTC)', ...lines.map((l) => `${l.host} ${valueName(l)}${l.unit ? ` (${l.unit})` : ''}`)]
   const rows = at.map((t, i) => [new Date(t * 1000).toISOString().slice(0, 19).replace('T', ' '), ...values.map((v) => v[i] ?? '')].join(','))
-  return [head.map(cell).join(','), ...rows].join('\r\n') + '\r\n'
+  return [head.map(csvCell).join(','), ...rows].join('\r\n') + '\r\n'
 }
 
 export interface Layout {

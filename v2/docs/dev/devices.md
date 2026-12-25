@@ -173,6 +173,10 @@ and protocol. The API makes one of a neighbor that speaks both.
 `GET /hosts/{id}/neighbors` has both. The name of a host is in it only for those
 who may see that host; what the device itself said is there for everyone.
 
+The Neighbors tab (`web/src/devices/NeighborsTab.tsx`), the Connected to column and
+the port dialog read it. `addLink` fills in the Add host form from the address:
+`?what=network&folder=&address=&name=`.
+
 ## Port roles
 
 `roles::decide` gives every port a role and a sentence that says why. In this order:
