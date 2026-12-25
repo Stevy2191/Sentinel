@@ -6,6 +6,9 @@ export function highest(values: DeviceValue[], metric: string): DeviceValue | un
 }
 
 /** What a UPS runs on, in a word. */
+/** A sensor the device only gives a number is "Sensor 8". */
+export const sensorName = (name: string) => (/^\d+$/.test(name) ? `Sensor ${name}` : name)
+
 export function powerWord(text: string): string {
   if (/^on battery/i.test(text)) return 'Battery'
   if (/^on utility/i.test(text)) return 'Utility'

@@ -109,6 +109,8 @@ pub struct Neighbor {
     pub peer: Option<String>,
     /// Its folder.
     pub peer_folder: Option<i64>,
+    /// Its model, when it is read over SNMP too.
+    pub peer_model: Option<String>,
     /// Which port of it, and that port's name.
     pub peer_port_id: Option<i64>,
     /// The name of that port.
@@ -129,6 +131,7 @@ pub async fn list(conn: &mut PgConnection, host: i64) -> Result<Vec<Neighbor>, S
         Neighbor,
         r#"SELECT n.interface_id, n.protocol, n.key, n.name, n.port, n.port_label, n.description,
                   n.address AS "address: IpNet", n.kind, n.peer_id, h.name AS "peer?", h.folder_id AS "peer_folder?",
+                  (SELECT v.facts ->> 'model' FROM host_inventory v WHERE v.host_id = n.peer_id AND v.item = 'device' LIMIT 1) AS peer_model,
                   n.peer_port_id, p.name AS "peer_port?", b.name AS "peer_bundle?",
                   extract(epoch FROM n.first_seen)::BIGINT AS "first_seen!",
                   extract(epoch FROM n.last_seen)::BIGINT AS "last_seen!",

@@ -21,7 +21,7 @@ export function UdmSe(props: DrawingProps) {
         <i className="rf-baylight" />
       </div>
 
-      <div className="rf-sect" style={{ left: 600, top: 10, width: 300, height: 100 }}>
+      <div className="rf-sect" style={{ left: 788, top: 10, width: 300, height: 100 }}>
         {lanX.map((x, c) => (
           <PrintedLabel key={`t${c}`} x={x + 8} y={2} n={c * 2 + 1} poe={c === 0 ? '+' : ''} />
         ))}

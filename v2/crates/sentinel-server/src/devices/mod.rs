@@ -19,6 +19,7 @@ pub mod port_check;
 pub mod port_extras;
 pub mod port_poll;
 pub mod ports;
+pub mod profiles;
 pub mod roles;
 pub mod tables;
 pub mod traffic;
@@ -27,6 +28,7 @@ pub mod values;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::net::SocketAddr;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -233,7 +235,8 @@ pub fn levels(eval: &Evaluator, host: i64, check: Check<'_>, params: &Value) -> 
 
 /// The levels that a profile has for a metric, and its name.
 pub fn profile_levels(profile: Option<&str>, metric: &str) -> Option<(String, Limits)> {
-    let profile = look::PROFILES.get(profile.unwrap_or(GENERIC))?;
+    let library = profiles::current();
+    let profile = library.get(profile.unwrap_or(GENERIC))?;
     let mut checks = profile.checks.values().filter(|c| c.metric == metric);
     Some((profile.name.clone(), checks.find_map(|c| c.thresholds)?))
 }
@@ -280,6 +283,9 @@ struct Shared {
     /// to leave out, as it has none.
     tables: Mutex<HashMap<i64, Arc<tokio::sync::Mutex<u32>>>>,
     tables_turn: Arc<tokio::sync::Semaphore>,
+    /// The profiles that all of this was worked out with
+    /// ([`profiles::generation`]).
+    generation: AtomicU64,
 }
 
 /// What is remembered of the checks of a device, by their names.
@@ -337,6 +343,7 @@ impl SnmpCollector {
             offered: Mutex::default(),
             tables: Mutex::default(),
             tables_turn: Arc::new(tokio::sync::Semaphore::new(TABLES_AT_ONCE)),
+            generation: AtomicU64::new(profiles::generation()),
         }))
     }
 }
@@ -393,6 +400,7 @@ impl Shared {
             .unwrap_or_default();
         let mut device = spec.device.clone().unwrap_or_default();
         self.with_new_names(spec.host_id, &mut device);
+        self.with_new_profiles();
         let known = self.known(spec.host_id).await;
         let opened = self.open(spec, &device, &known, timeout).await;
         if let Ok(mut all) = self.known.lock() {
@@ -615,11 +623,25 @@ impl Shared {
         }
     }
 
+    /// When someone changed a profile, everything that was worked out from
+    /// the old ones is dropped, and each device is looked at again.
+    fn with_new_profiles(&self) {
+        let now = profiles::generation();
+        if self.generation.swap(now, Ordering::Relaxed) == now {
+            return;
+        }
+        lock(&self.health).clear();
+        for k in lock(&self.known).values_mut() {
+            k.looked = None;
+        }
+    }
+
     /// Reads how the device is, as its profile says.
     async fn health(&self, host: i64, device: &mut Device) -> (Vec<Sample>, Result<(), SnmpError>) {
         let profile = lock(&self.known).get(&host).and_then(|k| k.profile.clone());
-        let profile = profile.and_then(|p| look::PROFILES.get(&p));
-        let Some(profile) = profile.or_else(|| look::PROFILES.get(GENERIC)) else {
+        let library = profiles::current();
+        let profile = profile.and_then(|p| library.get(&p));
+        let Some(profile) = profile.or_else(|| library.get(GENERIC)) else {
             return (Vec::new(), Ok(()));
         };
         let health = lock(&self.health).entry(host).or_default().clone();
@@ -640,7 +662,7 @@ impl Shared {
         let mut known = known.lock().await;
         let watched = spec.checks.iter().filter_map(|c| port_id(&c.params)).collect();
         let profile = lock(&self.known).get(&host).and_then(|k| k.profile.clone());
-        let role = profile.and_then(|p| look::PROFILES.get(&p)?.facts.role.clone());
+        let role = profile.and_then(|p| profiles::current().get(&p)?.facts.role.clone());
         let gateway = role.is_some_and(|r| r == "firewall" || r == "router");
         let asked = Asked { watched, gateway };
         let mut polled = known.poll(&self.store, host, at, device, hello, &asked).await?;
@@ -796,7 +818,7 @@ impl Shared {
         if !due {
             return;
         }
-        let kept = match look::look(device, &look::PROFILES, true).await {
+        let kept = match look::look(device, &profiles::current(), true).await {
             Ok(found) => {
                 let kept = look::keep(&self.store, host, &found, at).await;
                 kept.map(|()| found.profile).map_err(|e| e.to_string())

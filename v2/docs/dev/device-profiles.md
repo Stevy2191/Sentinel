@@ -173,6 +173,34 @@ for a power supply is not offered.
 Written from HP's published MIBs and not read from a real one yet. HP switches with
 Comware (numbers below 1.3.6.1.4.1.25506) get `generic`.
 
+## People's own
+
+Code: `crate::devices::profiles`, `api/device_profiles.rs`,
+`sentinel_store::device_profiles` (migration 0075). A row is the file as it was
+given, with its comments.
+
+- There is **one library for the whole program** (`profiles::current`). Saving or
+  deleting puts a new one in its place and raises `profiles::generation`; the
+  collector then forgets what it worked out from the old one and looks at each
+  device again at its next poll.
+- **One that does not work never takes others down.** `Library::with_own` leaves it
+  out, with those that build on it, and the list says why (`problem`). It can happen
+  with an update of Sentinel: a new profile that ships can have the same id.
+- **Saving** refuses a file with a mistake, the id of one that ships, and a change
+  that would break another own profile. The id in the path has to be the one in the
+  file.
+- **Hidden**: saved, but no device gets it by itself. It can be tried on a host.
+- `POST /device-profiles/preview` says what a file reads and which hosts would get it.
+  Hosts are picked by what was read of them last. What a device `answers` is not
+  kept, so `more_possible` says when others could follow.
+- `POST /device-profiles/test` reads a host's device as a profile says and keeps
+  nothing. It uses the credential that the device accepted last, and only if it may
+  be used there.
+- Everyone who is signed in can read them, changing takes *Manage settings*. A file
+  is limited like those that ship: it can only read.
+
+Export is the `source` of `GET /device-profiles/{id}`.
+
 ## Changing the format
 
 `format` is 1. A new optional field keeps it. Anything an older Sentinel would

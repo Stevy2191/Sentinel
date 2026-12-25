@@ -9,7 +9,7 @@ export function ServiceCounts({ of }: { of: Counts }) {
   const bad = BAD.filter((s) => of[s] > 0)
   if (of.total === 0) return <span className="text-muted">None</span>
   return (
-    <span className="inline-flex flex-wrap items-center gap-1.5 text-muted">
+    <span className="inline-flex items-center gap-1.5 text-muted">
       {bad.map((s) => (
         <span key={s} className={cx('whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-semibold', TONES[SERVICE_STATES[s].tone])}>
           {of[s]} {SERVICE_STATES[s].word}

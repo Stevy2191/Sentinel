@@ -107,7 +107,14 @@ run `docker compose up -d` again.
 
 ## Backups
 
-Back up two things, and keep them apart from the VM:
+Sentinel [backs itself up](backups.md) every night, encrypted, on this
+machine. Save the backup key now:
+
+```
+docker compose exec sentinel /usr/bin/sentinel-server backup-key
+```
+
+That does not help when the machine itself is gone, so also back up two things, and keep them apart from the VM:
 
 1. **The secret key.** It unlocks the passwords Sentinel stores (for
    example website sign-ins). A database backup without it cannot be

@@ -64,6 +64,7 @@ const OBJECTS: Record<string, string> = {
   tag_group: 'tag group',
   custom_field: 'custom field',
   front_panel: 'front panel',
+  device_profile: 'device profile',
   microsoft_group: 'Microsoft group',
 }
 
@@ -108,6 +109,7 @@ const ACTIONS: Record<string, string> = {
   'tags.reset': 'Reset the built-in tags',
   'port.update': 'Changed what a port is for:',
   'credential.test': 'Tried a credential on',
+  'device_profile.test': 'Tried a device profile on',
   'credential.detect': 'Looked for a device to add to',
   'device.offers_ignore': 'Ignored what a device offers',
   'device.offers_restore': 'Stopped ignoring what a device offers',
@@ -137,6 +139,7 @@ const ACTIONS: Record<string, string> = {
   'secrets.key_registered': 'Registered the secrets key',
   'secrets.key_mismatch': 'Wrong secrets key',
   'security.breached_list_loaded': 'Loaded the breached password list',
+  'backup.create': 'Made a backup',
   'audit.export': 'Downloaded the audit log',
   'pending_change.add': 'Left a change for review',
   'pending_change.activate': 'Activated changes',

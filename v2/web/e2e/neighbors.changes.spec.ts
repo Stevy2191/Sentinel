@@ -64,4 +64,12 @@ test('what is on the ports of a switch, and what a port is for', async ({ page }
   await page.getByLabel('Role').selectOption('Server')
   await expect(ports.locator('tbody tr:has(td)')).toHaveCount(2)
   await expect(ports.locator('tbody tr').filter({ hasText: 'SEP001122334455' })).toContainText('Off')
+
+  // After adding one, the list is there again for the next.
+  await page.getByRole('tab', { name: /^Neighbors/ }).click()
+  await near.getByRole('link', { name: 'Add host nvr-hq-01' }).click()
+  await expect(page.getByLabel('Address or DNS name')).toHaveValue('10.20.30.40')
+  await page.getByRole('button', { name: 'Save', exact: true }).click()
+  await expect(page).toHaveURL(/\/hosts\/\d+\?tab=neighbors$/)
+  await expect(near.getByRole('link', { name: 'Add host ap-hq-12' })).toBeVisible()
 })

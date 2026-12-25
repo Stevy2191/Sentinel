@@ -34,6 +34,8 @@ pub enum Kind {
     Text(usize),
     /// An id such as `3f0a7c1e-52b8-4d6f-9c3a-1b2c3d4e5f60`.
     Guid,
+    /// A time of day, `HH:MM`.
+    Time,
     /// A TCP port, 1 to 65535.
     Port,
     /// `true` or `false`.
@@ -119,6 +121,21 @@ fn storm_messages() -> Value {
     Value::from(20)
 }
 
+fn backup_time() -> Value {
+    json!("02:00")
+}
+fn backup_contents() -> Value {
+    json!("full")
+}
+fn backup_daily() -> Value {
+    json!(14)
+}
+fn backup_weekly() -> Value {
+    json!(8)
+}
+fn backup_monthly() -> Value {
+    json!(12)
+}
 fn delivery_log_days() -> Value {
     json!(90)
 }
@@ -314,6 +331,48 @@ pub static REGISTRY: &[SettingDef] = &[
         secret: false,
     },
     SettingDef {
+        key: "backup.nightly",
+        env: Some("SENTINEL_BACKUP_NIGHTLY"),
+        kind: Kind::Bool,
+        default: yes,
+        secret: false,
+    },
+    SettingDef {
+        key: "backup.time",
+        env: Some("SENTINEL_BACKUP_TIME"),
+        kind: Kind::Time,
+        default: backup_time,
+        secret: false,
+    },
+    SettingDef {
+        key: "backup.contents",
+        env: Some("SENTINEL_BACKUP_CONTENTS"),
+        kind: Kind::Choice(&["full", "settings"]),
+        default: backup_contents,
+        secret: false,
+    },
+    SettingDef {
+        key: "backup.keep_daily",
+        env: Some("SENTINEL_BACKUP_KEEP_DAILY"),
+        kind: Kind::Int { min: 1, max: 366 },
+        default: backup_daily,
+        secret: false,
+    },
+    SettingDef {
+        key: "backup.keep_weekly",
+        env: Some("SENTINEL_BACKUP_KEEP_WEEKLY"),
+        kind: Kind::Int { min: 0, max: 260 },
+        default: backup_weekly,
+        secret: false,
+    },
+    SettingDef {
+        key: "backup.keep_monthly",
+        env: Some("SENTINEL_BACKUP_KEEP_MONTHLY"),
+        kind: Kind::Int { min: 0, max: 120 },
+        default: backup_monthly,
+        secret: false,
+    },
+    SettingDef {
         key: "hosts.retired_after_days",
         env: Some("SENTINEL_HOSTS_RETIRED_AFTER_DAYS"),
         kind: Kind::Int { min: 7, max: 3650 },
@@ -434,6 +493,18 @@ impl SettingDef {
                     ))
                 }
             }
+            Kind::Time => match raw.split_once(':') {
+                Some((h, m))
+                    if h.len() == 2
+                        && m.len() == 2
+                        && raw.bytes().all(|b| b == b':' || b.is_ascii_digit())
+                        && h < "24"
+                        && m < "60" =>
+                {
+                    Ok(json!(raw))
+                }
+                _ => Err(format!("{shown} is not a time of day such as 02:00")),
+            },
             Kind::Port => match raw.parse::<u16>() {
                 Ok(p) if p > 0 => Ok(json!(p)),
                 _ => Err(format!("{shown} is not a port number (1 to 65535)")),
@@ -464,7 +535,9 @@ impl SettingDef {
             (_, Value::Null) => Ok(Value::Null),
             (Kind::Port | Kind::Int { .. }, Value::Number(n)) => self.parse(&n.to_string()),
             (Kind::Bool, Value::Bool(b)) => Ok(json!(b)),
-            (Kind::Url | Kind::Text(_) | Kind::Guid | Kind::Choice(_), Value::String(s)) => self.parse(s),
+            (Kind::Url | Kind::Text(_) | Kind::Guid | Kind::Time | Kind::Choice(_), Value::String(s)) => {
+                self.parse(s)
+            }
             _ => Err("has the wrong type".to_owned()),
         }
     }

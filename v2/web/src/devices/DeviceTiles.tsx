@@ -3,7 +3,7 @@ import { uptime } from '../system/health'
 import { Tile } from '../system/Tiles'
 import { formatValue } from '../status/graph'
 import { Time } from '../time/Time'
-import { highest, powerWord } from './values'
+import { highest, powerWord, sensorName } from './values'
 import { portState, useDeviceValues, usePorts, type DeviceValue, type KnownDevice } from './ports'
 
 /** A device at a glance: only what it says. */
@@ -25,7 +25,7 @@ export function DeviceTiles({ host, device }: { host: number; device: KnownDevic
   const of = (metric: string) => values?.find((v) => v.metric === metric && v.value !== null)
   const now = (metric: string) => formatValue(Math.round(of(metric)?.value ?? 0), of(metric)?.unit ?? '')
   const power = values?.find((v) => v.metric === 'power_source' && v.text)
-  const which = (v: DeviceValue) => (v.label || v.instance ? `${v.label || v.instance}, ` : '')
+  const which = (v: DeviceValue) => (v.label || v.instance ? `${sensorName(v.label || v.instance)}, ` : '')
   return (
     <dl className="grid gap-3 empty:hidden grid-cols-2 sm:grid-cols-3 xl:grid-flow-col xl:auto-cols-fr xl:grid-cols-none">
       {power && (
@@ -42,7 +42,7 @@ export function DeviceTiles({ host, device }: { host: number; device: KnownDevic
       {worst('CPU', 'cpu_pct')}
       {worst('Memory', 'memory_pct')}
       {worst('Temperature', 'temperature', which)}
-      {ports.length > 0 && (
+      {ports.length > 1 && (
         <Tile small name="Ports up" value={String(up)}>
           of {ports.length}
         </Tile>

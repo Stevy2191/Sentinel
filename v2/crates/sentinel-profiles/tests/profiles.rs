@@ -1,7 +1,7 @@
 //! The format, building on each other, and which profile a device gets.
 
 use sentinel_profiles::format::{BuiltIn, pattern};
-use sentinel_profiles::library::GENERIC;
+use sentinel_profiles::library::{GENERIC, Own};
 use sentinel_profiles::{Library, Oid, Recommend, Source, State, vendors};
 
 const MAKER: &str = r#"
@@ -314,5 +314,38 @@ fn any_ups_is_known_by_what_it_answers() {
     assert_eq!(
         p.checks["load"].metric, "ups_load",
         "the rest is from the one below"
+    );
+}
+
+#[test]
+fn a_broken_profile_does_not_take_others_down() {
+    let own = |source| Own {
+        source,
+        hidden: false,
+    };
+    let clash = "format: 1\nid: fortigate\nname: X";
+    let (lib, broken) = Library::with_own([own(SYSTEM_TWO), own(clash), own("[1]"), own(MAKER)]);
+    assert!(lib.get("example-two").is_some() && lib.get("example-switch").is_some());
+    let ids: Vec<&str> = broken.iter().map(|b| b.id.as_str()).collect();
+    assert_eq!(ids, ["fortigate", ""]);
+    assert!(lib.get("fortigate").is_some_and(|p| p.name == "FortiGate"));
+
+    // The one that the other builds on is of a newer Sentinel.
+    let newer = MAKER.replace("format: 1", "format: 2");
+    let (lib, broken) = Library::with_own([own(SYSTEM_TWO), own(&newer)]);
+    assert!(lib.get("example-two").is_none() && lib.get(GENERIC).is_some());
+    assert_eq!(broken.len(), 2);
+    assert!(broken[1].error.contains("example-switch"));
+
+    // Hidden ones are there, but no device gets them.
+    let (lib, _) = Library::with_own([Own {
+        source: MAKER,
+        hidden: true,
+    }]);
+    let device = oid("1.3.6.1.4.1.32473.1.2");
+    assert!(lib.is_hidden("example-switch") && lib.get("example-switch").is_some());
+    assert_eq!(
+        lib.pick(Some(&device), "", &[]).map(|p| p.profile.id.as_str()),
+        Some(GENERIC)
     );
 }

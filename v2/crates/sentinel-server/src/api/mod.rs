@@ -14,6 +14,7 @@ pub mod auth;
 pub mod changes;
 pub mod credentials;
 pub mod custom_fields;
+pub mod device_profiles;
 pub mod devices;
 pub mod downtimes;
 pub mod error;
@@ -313,6 +314,12 @@ pub struct AppState {
         user_groups::create,
         user_groups::update,
         user_groups::remove,
+        device_profiles::list,
+        device_profiles::read,
+        device_profiles::preview,
+        device_profiles::save,
+        device_profiles::remove,
+        device_profiles::test,
         front_panels::list,
         front_panels::save,
         front_panels::remove,
@@ -789,6 +796,7 @@ pub struct AppState {
         (name = "webhooks", description = "Problems and changes sent to other systems"),
         (name = "time-periods", description = "Named hours, such as business hours"),
         (name = "user-groups", description = "People alerts go to together"),
+        (name = "device-profiles", description = "What is known about kinds of devices, and people's own profiles"),
         (name = "front-panels", description = "How the ports of a device model are drawn"),
         (name = "graphs", description = "Values of any hosts over time, and graphs people saved"),
         (name = "custom-fields", description = "What people write down about hosts, and reminders before a date"),
@@ -845,6 +853,7 @@ pub fn routes() -> Router<AppState> {
         .nest("/acknowledge", links::acknowledge_routes())
         .nest("/time-periods", time_periods::routes())
         .nest("/user-groups", user_groups::routes())
+        .nest("/device-profiles", device_profiles::routes())
         .nest("/front-panels", front_panels::routes())
         .nest("/graphs", graphs::routes())
         .nest("/custom-fields", custom_fields::routes())

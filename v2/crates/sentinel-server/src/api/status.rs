@@ -390,8 +390,8 @@ async fn find_hosts(
     Ok((rows, total))
 }
 
-/// The tags people set, of each of these hosts.
-async fn set_tags(
+/// The tags of each of these hosts.
+async fn tags_of(
     conn: &mut PgConnection,
     rows: &[HostStatus],
 ) -> Result<HashMap<i64, Vec<HostTagView>>, ApiError> {
@@ -399,7 +399,7 @@ async fn set_tags(
         return Ok(HashMap::new());
     }
     let hosts: Vec<_> = rows.iter().map(|h| (h.id, h.folder_id)).collect();
-    crate::tags::set_by_people(conn, &hosts)
+    crate::tags::listed(conn, &hosts)
         .await
         .map_err(ApiError::internal)
 }
@@ -468,7 +468,7 @@ pub async fn hosts(
             .map_err(ApiError::internal)?;
         crate::rules::web_links(&eval, &hosts)
     };
-    let mut tags = set_tags(&mut conn, &rows).await?;
+    let mut tags = tags_of(&mut conn, &rows).await?;
     let mut items: Vec<HostStatusView> = rows.into_iter().map(Into::into).collect();
     for h in &mut items {
         h.web_link = links.remove(&h.id);
@@ -540,7 +540,7 @@ pub async fn hosts_csv(
         "Tags",
         "Custom fields",
     ]);
-    let tags = set_tags(&mut conn, &rows).await?;
+    let tags = tags_of(&mut conn, &rows).await?;
     let ids: Vec<i64> = rows.iter().map(|h| h.id).collect();
     let mut fields: HashMap<i64, Vec<String>> = HashMap::new();
     for (host, field, value) in sentinel_store::custom_fields::shown_values(&mut conn, &ids)

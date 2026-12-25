@@ -1,6 +1,4 @@
-import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router'
-import { api } from '../api/client'
 import { can, useMe } from '../auth/session'
 import { BusiestPorts } from '../devices/BusiestPorts'
 import { DeviceTiles } from '../devices/DeviceTiles'
@@ -9,13 +7,12 @@ import type { KnownDevice } from '../devices/ports'
 import { EmptyState } from '../feedback/EmptyState'
 import { ErrorState } from '../feedback/ErrorState'
 import { HostFieldsCard } from '../fields/HostFieldsCard'
-import { LIVE } from '../live/live'
 import { settingName } from '../inventory/settings'
 import { FrontPanel } from '../panel/FrontPanel'
-import { MiniGraph } from '../status/MiniGraph'
-import type { GraphData, ServiceStatus } from '../status/types'
+import type { ServiceStatus } from '../status/types'
 import { Time } from '../time/Time'
-import { Button, Card } from '../ui'
+import { Button, Card, cx } from '../ui'
+import { DayGraphs } from './DayGraphs'
 import { changeLines, hostCheckText, reachBy, type ConfigChange, type Host } from './host'
 import { hostKind, isDevice } from './host-kinds'
 import { PastBox } from './PastBox'
@@ -27,8 +24,8 @@ import { SettingsCard } from './SettingsCard'
 import { RecentEvents, StateChanges } from './StateChanges'
 import { TagsCard } from './TagsCard'
 
-/** Services shown on the Overview, the worst first. */
-const FEW = 12
+/** Up to so many services leave room for larger graphs. */
+const ROOMY = 5
 
 interface OverviewTabProps {
   host: Host
@@ -42,24 +39,22 @@ interface OverviewTabProps {
 }
 
 export function OverviewTab({ host, services, device, onTab, onAdd, onSnmp }: OverviewTabProps) {
+  const ports = !!device && host.kind === 'network'
   return (
     <div className="grid gap-4">
       <QuickActions host={host} services={services} />
       {device && <DeviceTiles host={host.id} device={device} />}
       {device && host.kind === 'network' && <FrontPanel host={host} device={device} />}
-      <div className="grid items-start gap-4 lg:grid-cols-2 xl:grid-cols-[5fr_4fr_3fr]">
-        <div className="grid min-w-0 gap-4">
+      <div className="grid gap-4 xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
+        {/* As tall as the cards beside it: the graphs take what is left. */}
+        <div className="flex min-w-0 flex-col gap-4">
+          <DayGraphs host={host.id} kind={host.kind} roomy={services !== undefined && services.length <= ROOMY} onAll={() => onTab('graphs')} />
           <Card
             tight
             title="What’s monitored"
             detail={services && `${services.length} ${services.length === 1 ? 'service' : 'services'}`}
             actions={
               <>
-                {services && services.length > FEW && (
-                  <button type="button" className="text-brand hover:underline" onClick={() => onTab('services')}>
-                    Show all
-                  </button>
-                )}
                 {onSnmp && (
                   <button type="button" className="text-brand hover:underline" onClick={onSnmp}>
                     {services?.some((s) => s.kind === 'snmp') ? 'Watch more' : 'Read over SNMP'}
@@ -78,56 +73,34 @@ export function OverviewTab({ host, services, device, onTab, onAdd, onSnmp }: Ov
             ) : services.length === 0 ? (
               <p className="text-sm text-muted">Nothing but the host check so far.</p>
             ) : (
-              <ServiceTable services={services.slice(0, FEW)} />
+              <div className="-mr-2 max-h-[27rem] overflow-y-auto pr-2">
+                <ServiceTable services={services} lines />
+              </div>
             )}
           </Card>
-          <Card
-            tight
-            title="Recent events"
-            actions={
-              <button type="button" className="text-brand hover:underline" onClick={() => onTab('history')}>
-                All history
-              </button>
-            }
-          >
-            <RecentEvents host={host.id} />
-          </Card>
         </div>
-        <div className="grid min-w-0 gap-4">
-          {device && <BusiestPorts host={host.id} onAll={() => onTab('interfaces')} />}
-          {host.check_mode !== 'none' && <HostGraph host={host.id} />}
-        </div>
-        <div className="grid min-w-0 gap-4 lg:col-span-2 lg:grid-cols-2 xl:col-span-1 xl:grid-cols-1">
+        <div className="grid min-w-0 content-start gap-4 md:grid-cols-2 xl:grid-cols-1">
           <AboutCard host={host} device={device} short />
           <TagsCard host={host.id} />
           {!['none', 'self'].includes(host.check_mode) && <RelativesCard host={host} />}
           <HostFieldsCard host={host.id} />
         </div>
       </div>
+      <div className={cx('grid gap-4', ports && 'xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]')}>
+        <Card
+          tight
+          title="Recent events"
+          actions={
+            <button type="button" className="text-brand hover:underline" onClick={() => onTab('history')}>
+              All history
+            </button>
+          }
+        >
+          <RecentEvents host={host.id} />
+        </Card>
+        {ports && <BusiestPorts host={host.id} onAll={() => onTab('interfaces')} />}
+      </div>
     </div>
-  )
-}
-
-function HostGraph({ host }: { host: number }) {
-  const path = `/status/hosts/${host}/graph`
-  const graph = useQuery({ queryKey: ['graph', path], queryFn: ({ signal }) => api<GraphData>('GET', path, undefined, signal), staleTime: 60_000, meta: LIVE })
-  const drawn = graph.data?.series.filter((s) => s.points.length > 0) ?? []
-  return (
-    <Card tight title="Host check, last 24 hours">
-      {graph.isPending ? (
-        <div className="h-20 animate-pulse rounded bg-raised" />
-      ) : graph.isError ? (
-        <p className="text-sm text-muted">The graph could not be loaded: {graph.error.message}</p>
-      ) : drawn.length === 0 ? (
-        <p className="text-sm text-muted">Nothing measured yet.</p>
-      ) : (
-        <div className="grid gap-5 sm:grid-cols-2">
-          {drawn.map((s) => (
-            <MiniGraph key={s.metric + s.instance} series={s} from={graph.data.from} to={graph.data.to} />
-          ))}
-        </div>
-      )}
-    </Card>
   )
 }
 

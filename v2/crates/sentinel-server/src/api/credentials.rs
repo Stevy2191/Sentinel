@@ -33,7 +33,7 @@ pub fn routes() -> Router<AppState> {
         .route("/credentials/{id}", get(read).put(update).delete(remove))
 }
 
-fn error(e: CredentialError) -> ApiError {
+pub(super) fn error(e: CredentialError) -> ApiError {
     match e {
         CredentialError::NotFound => ApiError::NotFound(e.to_string()),
         CredentialError::Invalid(fields) => ApiError::Validation(fields),
