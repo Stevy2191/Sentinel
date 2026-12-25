@@ -215,6 +215,9 @@ pub fn lasted(seconds: i64) -> String {
     format!("{n} {unit}{}", if n == 1 { "" } else { "s" })
 }
 
+/// How the check of a port begins when that is down.
+const PORT_DOWN: &str = "The port is down";
+
 /// `core-sw-01 is down`, `nas-01: Backup` or `nas-01: Disk almost full`.
 pub fn title(p: &Problem) -> String {
     let what = if p.trigger.is_empty() {
@@ -225,7 +228,10 @@ pub fn title(p: &Problem) -> String {
     if what.is_empty() {
         format!("{} is down", line(&p.host, 100))
     } else {
-        format!("{}: {}", line(&p.host, 100), line(what, 100))
+        // "nas-01: Interface 0/26 (Camera) is down" says more than its name.
+        let down = p.trigger.is_empty() && p.output.starts_with(PORT_DOWN);
+        let down = if down { " is down" } else { "" };
+        format!("{}: {}{down}", line(&p.host, 100), line(what, 100))
     }
 }
 
@@ -455,6 +461,18 @@ mod tests {
             "{subject}"
         );
         assert!(!subject.contains(['\r', '\n']) && subject.chars().count() <= 250);
+    }
+
+    #[test]
+    fn a_port_that_is_down_says_so() {
+        let (mut p, _) = example();
+        p.host = "core-sw-01".to_owned();
+        p.trigger = String::new();
+        p.service = "Interface 0/26 (Kitchen camera)".to_owned();
+        p.output = "The port is down.".to_owned();
+        assert_eq!(title(&p), "core-sw-01: Interface 0/26 (Kitchen camera) is down");
+        p.output = "Up, 1 Gbit/s.".to_owned();
+        assert_eq!(title(&p), "core-sw-01: Interface 0/26 (Kitchen camera)");
     }
 
     #[test]

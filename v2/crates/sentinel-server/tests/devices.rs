@@ -1392,6 +1392,35 @@ async fn uplinks_get_a_check_that_says_it_all() -> Result<()> {
         .expect("it came by itself")
         .0;
 
+    // It is called as people call the port, and follows them.
+    let called = async |conn: &mut sqlx::PgConnection| -> Result<String> {
+        let s = services::get(conn, made, false).await?;
+        Ok(s.map(|s| s.name).unwrap_or_default())
+    };
+    let alias = "1.3.6.1.2.1.31.1.1.1.18.48";
+    let named = lab.collector();
+    lab.sim
+        .device
+        .set(alias, Cell::Fixed(V::from("Kitchen camera")))?;
+    let mut own = watching(&lab, &[credential], up.id);
+    if let Some(d) = own.device.as_mut().and_then(Arc::get_mut) {
+        d.checks[0].name.clone_from(&name);
+    }
+    let got = named.collect(&own, LIMIT).await;
+    let camera = format!("{name} (Kitchen camera)");
+    assert_eq!(called(&mut conn).await?, camera);
+    assert!(!of(&got, &camera).is_empty(), "under its new name: {got:?}");
+    let got = named.collect(&own, LIMIT).await;
+    assert!(!of(&got, &camera).is_empty(), "the scheduler does not know yet");
+    lab.sim.device.set(alias, Cell::Fixed(V::from("Hall camera")))?;
+    lab.collector().collect(&own, LIMIT).await;
+    assert_eq!(called(&mut conn).await?, format!("{name} (Hall camera)"));
+    let ours = services::get(&mut conn, made, false).await?.expect("it is there");
+    services::update(&mut conn, made, "The camera", &ours.params).await?;
+    lab.sim.device.set(alias, Cell::Fixed(V::from("Another")))?;
+    lab.collector().collect(&own, LIMIT).await;
+    assert_eq!(called(&mut conn).await?, "The camera", "a person said so");
+
     // What it says at each poll.
     let watched = |port: i64| {
         let mut spec = watching(&lab, &[credential], port);
@@ -1411,7 +1440,7 @@ async fn uplinks_get_a_check_that_says_it_all() -> Result<()> {
     assert!(say().await.starts_with(&format!("Up, {fast}, ")));
     set(8, V::Integer(2))?;
     set(9, V::TimeTicks(2000))?;
-    assert_eq!(say().await, "Down.");
+    assert_eq!(say().await, "The port is down.");
     set(8, V::Integer(1))?;
     set(9, V::TimeTicks(3000))?;
     assert!(

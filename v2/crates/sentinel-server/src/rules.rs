@@ -537,7 +537,10 @@ fn miss_check(c: &Compiled, check: Option<Check<'_>>) -> Option<&'static str> {
             "Only for ports"
         });
     }
-    let named = c.check.as_ref().is_none_or(|re| re.is_match(check.name));
+    let named = c.check.as_ref().is_none_or(|re| {
+        // Also as it was called before people wrote something on the port.
+        re.is_match(check.name) || re.is_match(devices::bare_port_name(check.name))
+    });
     (!named).then_some("Check name does not match")
 }
 

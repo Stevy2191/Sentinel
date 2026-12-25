@@ -507,3 +507,6 @@ Work follows the suggested answer unless the owner says otherwise.
   CPU, memory, load, temperatures and fan speeds come from Net-SNMP's own tables; it has
   neither HOST-RESOURCES-MIB nor ENTITY-SENSOR-MIB
   ([device-profiles.md](../dev/device-profiles.md#unifi-consoles-and-gateways)).
+- **Port names (2026-12-25):** checks of ports carry the port's description, "Interface
+  0/26 (Kitchen camera)", and are renamed when that changes, migration 0079
+  ([devices.md](../dev/devices.md#port-checks)).

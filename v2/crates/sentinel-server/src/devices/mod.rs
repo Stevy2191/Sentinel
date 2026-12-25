@@ -84,6 +84,9 @@ const SURE: u32 = 3;
 /// How many of those that are gone are named.
 const NAMED: usize = 5;
 
+/// How much of what is written on a port goes into the name of its check.
+const MOST_SAID: usize = 64;
+
 /// Longer than any level waits, in seconds.
 const LONG_AGO: i64 = 2 * 86_400;
 
@@ -179,6 +182,34 @@ pub fn port_name(port: &str) -> String {
     format!("Interface {port}").chars().take(128).collect()
 }
 
+/// The same with what people wrote on the port: "Interface 0/26 (Camera)".
+/// Not when that only repeats which port it is, as "Port 26" does.
+pub fn full_port_name(p: &interfaces::Named) -> String {
+    let bare = port_name(&p.name);
+    let said = p.description.trim();
+    let same = |other: &str| said.eq_ignore_ascii_case(other.trim());
+    let number = said.rsplit(' ').next().unwrap_or_default();
+    let factory = ["port", "interface", "ethernet"]
+        .iter()
+        .any(|w| same(&format!("{w} {number}")) && number.bytes().all(|b| b.is_ascii_digit() || b == b'/'));
+    if said.is_empty() || factory || same(&p.name) || same(&p.long_name) {
+        return bare;
+    }
+    let mut short: String = said.chars().take(MOST_SAID).collect();
+    if short.len() < said.len() {
+        short = format!("{}…", short.trim_end());
+    }
+    format!("{bare} ({short})").chars().take(128).collect()
+}
+
+/// A name of a port's check without what people wrote on the port, for
+/// alert actions that name the check without it.
+pub fn bare_port_name(name: &str) -> &str {
+    name.split_once(" (")
+        .filter(|(bare, rest)| bare.starts_with("Interface ") && rest.ends_with(')'))
+        .map_or(name, |(bare, _)| bare)
+}
+
 /// The levels of a check by metric, without those that are left to the
 /// device's profile: its own, or else what is set for it.
 pub fn levels(eval: &Evaluator, host: i64, check: Check<'_>, params: &Value) -> BTreeMap<String, Limits> {
@@ -232,6 +263,9 @@ struct Shared {
     health: Mutex<HashMap<i64, Arc<tokio::sync::Mutex<Health>>>>,
     /// What is remembered of the checks of a host.
     checks: Mutex<HashMap<i64, Remembered>>,
+    /// Checks that got another name, by the one they had, until the
+    /// scheduler knows.
+    renamed: Mutex<HashMap<i64, HashMap<String, String>>>,
     offered: Mutex<HashMap<i64, Offers>>,
 }
 
@@ -242,6 +276,21 @@ struct Remembered {
     levels: HashMap<String, Memory>,
     /// How many polls in a row did not find what they look at.
     missing: HashMap<String, u32>,
+}
+
+impl Remembered {
+    /// The same for a check that is called otherwise now.
+    fn rename(&mut self, old: &str, new: &str) {
+        let of = |key: &str| port_check::owner(key) == old;
+        for key in self.levels.keys().filter(|k| of(k)).cloned().collect::<Vec<_>>() {
+            if let Some(m) = self.levels.remove(&key) {
+                self.levels.insert(key.replacen(old, new, 1), m);
+            }
+        }
+        if let Some(n) = self.missing.remove(old) {
+            self.missing.insert(new.to_owned(), n);
+        }
+    }
 }
 
 /// What a device offers, as it was written down.
@@ -270,6 +319,7 @@ impl SnmpCollector {
             ports: Mutex::default(),
             health: Mutex::default(),
             checks: Mutex::default(),
+            renamed: Mutex::default(),
             offered: Mutex::default(),
         }))
     }
@@ -316,7 +366,8 @@ impl Shared {
             .duration_since(std::time::UNIX_EPOCH)
             .map(|d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX))
             .unwrap_or_default();
-        let device = spec.device.clone().unwrap_or_default();
+        let mut device = spec.device.clone().unwrap_or_default();
+        self.with_new_names(spec.host_id, &mut device);
         let known = self.known(spec.host_id).await;
         let opened = self.open(spec, &device, &known, timeout).await;
         if let Ok(mut all) = self.known.lock() {
@@ -361,6 +412,10 @@ impl Shared {
                         readings.extend(polled.readings);
                         if polled.all {
                             self.watch(spec.host_id, &device.watch).await;
+                            if let Err(e) = self.name_ports(spec.host_id).await {
+                                tracing::warn!(error = %e, host_id = spec.host_id, "naming the checks of ports failed");
+                            }
+                            self.with_new_names(spec.host_id, &mut device);
                         }
                         Ok(polled.now)
                     }
@@ -581,9 +636,10 @@ impl Shared {
             }
         };
         let services = Services::new(self.store.clone(), Arc::clone(&self.keys));
-        for (id, name) in ports {
+        for port in ports {
+            let (id, name) = (port.id, full_port_name(&port));
             let input = ServiceInput {
-                name: port_name(&name),
+                name: name.clone(),
                 kind: ServiceKind::Snmp,
                 params: json!({"part": PORT, "instance": id.to_string()}),
                 secrets: Default::default(),
@@ -592,6 +648,7 @@ impl Shared {
             let added = async {
                 let mut tx = self.store.pool().begin().await?;
                 services.create_in(&mut tx, host, &input, &actor, &origin).await?;
+                interfaces::set_check_name(&mut tx, id, &name).await?;
                 tx.commit().await.map_err(crate::services::ServiceError::from)
             };
             // Someone has another check with this name: it stays as it is.
@@ -599,6 +656,60 @@ impl Shared {
                 tracing::debug!(error = %e, host_id = host, port = id, "a port got no check");
             }
         }
+    }
+
+    /// Checks are asked for by the names they have now.
+    fn with_new_names(&self, host: i64, device: &mut Arc<DeviceSpec>) {
+        let mut all = lock(&self.renamed);
+        let Some(renamed) = all.get_mut(&host) else { return };
+        renamed.retain(|old, _| device.checks.iter().any(|c| c.name == *old));
+        if renamed.is_empty() {
+            all.remove(&host);
+            return;
+        }
+        for c in &mut Arc::make_mut(device).checks {
+            if let Some(new) = renamed.get(&c.name) {
+                c.name.clone_from(new);
+            }
+        }
+    }
+
+    /// Gives the checks of ports the names that people wrote on the ports,
+    /// and follows them. A name that someone typed stays.
+    async fn name_ports(&self, host: i64) -> Result<(), StoreError> {
+        let mut conn = self.store.pool().acquire().await?;
+        let ports = interfaces::with_check(&mut conn, host).await?;
+        drop(conn);
+        let services = Services::new(self.store.clone(), Arc::clone(&self.keys));
+        let (actor, origin) = (Actor::system("ports"), Origin::default());
+        for p in ports {
+            let Some((id, old)) = &p.check else { continue };
+            let ours = p.check_name.clone().unwrap_or_else(|| port_name(&p.name));
+            let new = full_port_name(&p);
+            if *old != ours || *old == new {
+                continue;
+            }
+            match services.rename(*id, old, &new, &actor, &origin).await {
+                Ok(true) => {}
+                Ok(false) => continue,
+                // Someone has another check with this name.
+                Err(e) => {
+                    tracing::debug!(error = %e, host_id = host, port = p.id, "the check of a port keeps its name");
+                    continue;
+                }
+            }
+            let mut conn = self.store.pool().acquire().await?;
+            interfaces::set_check_name(&mut conn, p.id, &new).await?;
+            drop(conn);
+            lock(&self.renamed)
+                .entry(host)
+                .or_default()
+                .insert(old.clone(), new.clone());
+            if let Some(mem) = lock(&self.checks).get_mut(&host) {
+                mem.rename(old, &new);
+            }
+        }
+        Ok(())
     }
 
     /// Reads what the device is, when it is time.
@@ -1018,6 +1129,26 @@ mod tests {
             (Verdict::Service(ServiceState::Critical), "No answer.")
         );
         assert_eq!(got[1].verdict, Verdict::Service(ServiceState::Unknown));
+    }
+
+    #[test]
+    fn ports_are_called_as_people_do() {
+        let of = |description: &str| {
+            full_port_name(&interfaces::Named {
+                name: "0/26".to_owned(),
+                long_name: "Slot: 0 Port: 26".to_owned(),
+                description: description.to_owned(),
+                ..interfaces::Named::default()
+            })
+        };
+        assert_eq!(of("Kitchen camera"), "Interface 0/26 (Kitchen camera)");
+        for bare in ["", " ", "0/26", "port 26", "Port 0/26", "Slot: 0 Port: 26"] {
+            assert_eq!(of(bare), "Interface 0/26", "{bare:?}");
+        }
+        let long = of(&"ab ".repeat(100));
+        assert!(long.ends_with("…)") && long.chars().count() <= 128, "{long}");
+        assert_eq!(bare_port_name(&of("Camera (old)")), "Interface 0/26");
+        assert_eq!(bare_port_name("Backup (NAS)"), "Backup (NAS)");
     }
 
     #[test]

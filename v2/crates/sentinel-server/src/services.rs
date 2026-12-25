@@ -903,6 +903,32 @@ impl Services {
         Ok(after)
     }
 
+    /// Gives a service the name that Sentinel has for it now, unless it has
+    /// another one than `from` by now. Whether it did.
+    pub(crate) async fn rename(
+        &self,
+        id: i64,
+        from: &str,
+        to: &str,
+        actor: &Actor,
+        origin: &Origin,
+    ) -> Result<bool, ServiceError> {
+        let s = {
+            let mut conn = self.store.pool().acquire().await?;
+            services::get(&mut conn, id, false).await?
+        };
+        let Some(s) = s.filter(|s| s.name == from) else {
+            return Ok(false);
+        };
+        let input = ServiceUpdate {
+            name: to.to_owned(),
+            params: s.params,
+            secrets: SecretChanges::new(),
+        };
+        self.update(&Scope::All, id, &input, actor, origin).await?;
+        Ok(true)
+    }
+
     /// Enables, disables or pauses a service. Pausing or disabling closes
     /// its open problems with a note and drops its latest result (#30).
     pub async fn set_state(

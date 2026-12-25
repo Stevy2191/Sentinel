@@ -36,7 +36,8 @@ const NAMES: Record<string, string> = {
 export function metricName(s: Pick<GraphSeries, 'metric' | 'instance'>): string {
   const words = s.metric.replaceAll('_', ' ')
   const name = NAMES[s.metric] ?? words.charAt(0).toUpperCase() + words.slice(1)
-  return s.instance ? `${name} (${s.instance})` : name
+  // The instance of a port is a number of ours that says nothing to people.
+  return s.instance && !s.metric.startsWith('port.') ? `${name} (${s.instance})` : name
 }
 
 export function formatValue(v: number, unit: string): string {

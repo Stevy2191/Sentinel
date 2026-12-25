@@ -144,8 +144,11 @@ pub fn judge(
     let often =
         (now.changes >= FLAPS).then(|| format!("went up or down {} times in 10 minutes", now.changes));
     let down = match s.oper_status.as_str() {
-        "down" | "lower_layer_down" => Some((ServiceState::Critical, "Down")),
-        "not_present" => Some((ServiceState::Critical, "Down: a part of it is missing")),
+        "down" | "lower_layer_down" => Some((ServiceState::Critical, "The port is down")),
+        "not_present" => Some((
+            ServiceState::Critical,
+            "The port is down: a part of it is missing",
+        )),
         "up" | "dormant" => None,
         "testing" => Some((ServiceState::Unknown, "In a test mode")),
         _ => Some((ServiceState::Unknown, "The device does not know how it is")),
@@ -255,7 +258,7 @@ mod tests {
         assert_eq!(with(|_| {}), is(ServiceState::Ok, "Up, 1 Gbit/s."));
         assert_eq!(
             with(|p| p.seen.oper_status = "down".to_owned()),
-            is(ServiceState::Critical, "Down.")
+            is(ServiceState::Critical, "The port is down.")
         );
         assert_eq!(
             with(|p| {
