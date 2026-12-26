@@ -9,6 +9,8 @@ mod rule;
 mod secrets;
 mod section;
 
+use std::collections::HashMap;
+
 use serde::{Deserialize, Serialize};
 
 pub use diff::{Diff, DiffLine, Hunk, LineKind, diff};
@@ -52,6 +54,18 @@ impl Config {
         let raw: Vec<&str> = text.lines().map(str::trim_end).collect();
         let sections = section::of(dialect, &raw);
         let hidden = secrets::hide(dialect, &raw, &sections);
+        // A line that heads others may hold a secret itself, and the name of a
+        // section is shown to everybody, also in alerts.
+        let secret: HashMap<&str, &str> = raw
+            .iter()
+            .zip(&hidden)
+            .filter(|(raw, h)| **raw != h.shown)
+            .map(|(raw, h)| (*raw, h.shown.as_str()))
+            .collect();
+        let sections: Vec<Option<String>> = sections
+            .into_iter()
+            .map(|s| s.map(|s| secret.get(s.as_str()).map_or(s, |shown| (*shown).to_owned())))
+            .collect();
         let lines = raw
             .iter()
             .zip(sections)

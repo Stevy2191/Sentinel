@@ -228,7 +228,7 @@ impl Around {
             },
             folder: h.folder.clone(),
             state: if h.enabled {
-                plan.state(row)
+                plan.state(row, h.unmet)
             } else {
                 CopyState::Off
             },
@@ -293,10 +293,11 @@ pub async fn copy_all(
     let hosts = store::hosts(&mut conn).await.map_err(ApiError::internal)?;
     let ids: Vec<i64> = hosts
         .iter()
-        .filter(|h| h.enabled && caller.access.scope.sees_folder(h.folder_id))
+        // One that a rule added is asked for the first time on its own page.
+        .filter(|h| h.enabled && !h.unmet && caller.access.scope.sees_folder(h.folder_id))
         .filter(|h| caller.access.allows_host(Permission::ProblemsAct, h.id, &members))
         .filter(|h| {
-            let state = around.plans.of(h.id).state(around.rows.get(&h.id));
+            let state = around.plans.of(h.id).state(around.rows.get(&h.id), h.unmet);
             !matches!(state, CopyState::Off | CopyState::NoSignIn | CopyState::Running)
         })
         .map(|h| h.id)
@@ -390,7 +391,7 @@ pub async fn copy_one(
     if !h.enabled {
         return not_now("The host is paused.");
     }
-    match plans.of(id).state(None) {
+    match plans.of(id).state(None, h.unmet) {
         CopyState::Off => return not_now("Sentinel does not copy the configuration of this host."),
         CopyState::NoSignIn => return not_now("No SSH credential is meant for this host."),
         _ => {}

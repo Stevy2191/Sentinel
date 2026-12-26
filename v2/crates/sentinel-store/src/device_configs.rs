@@ -371,13 +371,18 @@ pub struct CopyHost {
     pub folder: String,
     /// Sentinel looks after it.
     pub enabled: bool,
+    /// A rule added it, and no sign-in worked yet: nobody has said that it is
+    /// what it says it is, so it gets no password by itself.
+    pub unmet: bool,
 }
 
 /// Every host, less those that are turned off.
 pub async fn hosts(conn: &mut PgConnection) -> Result<Vec<CopyHost>, StoreError> {
     Ok(sqlx::query_as!(
         CopyHost,
-        r#"SELECT h.id, h.name, h.folder_id, f.name AS folder, h.state = 'enabled' AS "enabled!"
+        r#"SELECT h.id, h.name, h.folder_id, f.name AS folder, h.state = 'enabled' AS "enabled!",
+                  (EXISTS (SELECT FROM auto_added a WHERE a.host_id = h.id)
+                   AND NOT EXISTS (SELECT FROM ssh_keys k WHERE k.host_id = h.id)) AS "unmet!"
            FROM hosts h JOIN folders f ON f.id = h.folder_id
            WHERE h.state <> 'disabled' ORDER BY lower(h.name)"#
     )

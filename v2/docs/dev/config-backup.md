@@ -41,6 +41,11 @@ log has `ssh.key_changed`. A person takes the new one
 (`store::ssh_keys::accept`). The kind of key that is known is asked for first, so a
 device that gets a second kind stays the same.
 
+A host that a rule of the discovery added, and that has no key yet, is `unmet`: the
+Copier does not sign in there by itself, as the password would go to whatever
+answers. `POST /hosts/{id}/config/copy` is a person who says that it is fine; `POST
+/configs/copy` leaves such hosts out.
+
 ### Encryption
 
 `algorithms.rs` has two lists. The old one (SHA-1 key exchange, CBC, 3DES,
@@ -61,7 +66,7 @@ tells (`crates/sentinel-server/src/configs/`):
 | File | Does |
 | --- | --- |
 | `plan.rs` | For each host: is it on, what does it run (`config.system`, else its device profile), which credentials. `CopyState` comes from that and `config_copies` |
-| `mod.rs` | `Copier`: 8 devices at once, those somebody waits for first. Each runs once after 1:00 (time zone of the top folder), a new one at once |
+| `mod.rs` | `Copier`: 8 devices at once, those somebody waits for first. Each runs once after 1:00 (time zone of the top folder), a new one at once, except one that a rule added (`CopyHost::unmet`): that waits until a person asks |
 | `session.rs` | `signed_in`: finds the address, tries the credentials, one session at a time per device. Ping and traceroute from a device use it, too ([network-tools](network-tools.md)) |
 | `kept.rs` | A version: cleaned text, zlib, sealed with context `device-config:{host}`. The same as the newest only moves its `seen_at` |
 | `rules.rs` | Rules against the newest version of each device |

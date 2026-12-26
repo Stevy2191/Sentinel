@@ -67,6 +67,9 @@ pub enum CopyState {
     Running,
     /// It will be copied in a moment.
     Waiting,
+    /// A rule added the host, and it gets no password until a person asks for
+    /// the first copy.
+    FirstByHand,
     /// The last one failed.
     Failing,
     /// The device has another SSH key than before.
@@ -78,8 +81,8 @@ pub enum CopyState {
 }
 
 impl Plan {
-    /// How it is doing.
-    pub fn state(&self, row: Option<&CopyRow>) -> CopyState {
+    /// How it is doing. `unmet`: see [`store::CopyHost`].
+    pub fn state(&self, row: Option<&CopyRow>, unmet: bool) -> CopyState {
         if !self.on || self.system.is_none() {
             return CopyState::Off;
         }
@@ -90,6 +93,7 @@ impl Plan {
             Some(r) if r.new_key => CopyState::KeyChanged,
             Some(r) if !r.error.is_empty() => CopyState::Failing,
             Some(r) if r.tried_at.is_some() => CopyState::Ok,
+            _ if unmet => CopyState::FirstByHand,
             _ => CopyState::Waiting,
         }
     }
@@ -173,27 +177,28 @@ mod tests {
             on: true,
             credentials: vec![1],
         };
-        assert_eq!(plan.state(None), CopyState::Waiting);
+        assert_eq!(plan.state(None, false), CopyState::Waiting);
+        assert_eq!(plan.state(None, true), CopyState::FirstByHand);
         let ok = CopyRow {
             tried_at: Some(1),
             ..CopyRow::default()
         };
-        assert_eq!(plan.state(Some(&ok)), CopyState::Ok);
+        assert_eq!(plan.state(Some(&ok), false), CopyState::Ok);
         let failing = CopyRow {
             error: "No SSH answer.".to_owned(),
             ..ok.clone()
         };
-        assert_eq!(plan.state(Some(&failing)), CopyState::Failing);
+        assert_eq!(plan.state(Some(&failing), false), CopyState::Failing);
         let key = CopyRow {
             new_key: true,
             ..failing
         };
-        assert_eq!(plan.state(Some(&key)), CopyState::KeyChanged);
+        assert_eq!(plan.state(Some(&key), false), CopyState::KeyChanged);
         let nobody = Plan {
             credentials: Vec::new(),
             ..plan.clone()
         };
-        assert_eq!(nobody.state(Some(&ok)), CopyState::NoSignIn);
-        assert_eq!(Plan { on: false, ..plan }.state(Some(&ok)), CopyState::Off);
+        assert_eq!(nobody.state(Some(&ok), false), CopyState::NoSignIn);
+        assert_eq!(Plan { on: false, ..plan }.state(Some(&ok), false), CopyState::Off);
     }
 }

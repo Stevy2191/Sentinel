@@ -31,6 +31,7 @@ use crate::devices::look::{self, Found};
 use crate::devices::profiles;
 use crate::devices::{ANSWERS, ANSWERS_NAME, RESTART, RESTART_NAME, uptime};
 use crate::folders::Folders;
+use crate::tools::targets;
 
 /// Looks at once, for everyone together.
 static LOOKS: Semaphore = Semaphore::const_new(8);
@@ -328,6 +329,9 @@ pub async fn detect(
     let ip = sentinel_probes::resolve(address, Duration::from_secs(5))
         .await
         .map_err(|e| ApiError::Conflict(format!("{e}.")))?;
+    if targets::never(ip) {
+        return Err(field_error("address", "Sentinel does not ask this address."));
+    }
     let to = SocketAddr::new(ip, port);
     let name = |id: i64| {
         here.iter()

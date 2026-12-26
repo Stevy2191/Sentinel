@@ -35,7 +35,7 @@ const DEVICES: Column<DeviceCopy>[] = [
     header: 'Backup',
     width: 'w-1/3',
     phone: 'wide',
-    sortValue: (d) => ['key_changed', 'failing', 'running', 'waiting', 'no_sign_in', 'ok', 'off'].indexOf(d.state),
+    sortValue: (d) => ['key_changed', 'failing', 'running', 'waiting', 'first_by_hand', 'no_sign_in', 'ok', 'off'].indexOf(d.state),
     render: (d) => (
       <>
         <CopyBadge state={d.state} />

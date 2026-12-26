@@ -24,12 +24,13 @@ system** on its **Settings** tab.
 | --- | --- |
 | **Backed up** | The last copy worked |
 | **Running**, **Waiting** | It is being copied, or will be in a moment |
+| **Start by hand** | A [rule](discovery.md#add-devices-automatically) added the host. Check that it is yours, then choose **Back up now** on its **Configuration** tab |
 | **Failed** | The last try did not work; the reason is below it |
 | **Identity changed** | The device has another SSH key. See [below](#identity-changed) |
 | **No sign-in** | No SSH credential is meant for it |
 | **Off** | **Configuration backup** is off for it |
 
-**Back up all now** copies them without waiting for the night. A host has
+**Back up all now** copies them without waiting for the night, except those that say **Start by hand**. A host has
 **Back up now** on its **Configuration** tab. Both need **Work on problems**.
 
 ## See what changed

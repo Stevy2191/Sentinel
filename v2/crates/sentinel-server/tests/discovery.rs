@@ -853,6 +853,14 @@ async fn several_hosts_from_a_list() -> Result<()> {
         let r = c.send("POST", &format!("{SEVERAL}/look"), Some(wrong)).await?;
         assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY);
     }
+    // Whom somebody looked at is in the audit log: it can send credentials.
+    let ask = json!({"address": "127.0.0.1", "folder_id": 1});
+    c.ok("POST", &format!("{SEVERAL}/look"), Some(ask)).await?;
+    let to: String =
+        sqlx::query_scalar("SELECT detail->>'to' FROM audit_log WHERE action = 'credential.detect'")
+            .fetch_one(db.store.pool())
+            .await?;
+    assert_eq!(to, "127.0.0.1");
 
     // A dry run says what would happen and keeps nothing.
     let ping = json!([{"name": "Ping", "kind": "icmp", "params": {}}]);
