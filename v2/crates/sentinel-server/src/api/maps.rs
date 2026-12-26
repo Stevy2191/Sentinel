@@ -382,7 +382,8 @@ pub struct MapLink {
     /// `port` for one to the internet.
     pub basis: String,
     /// Who says so: `lldp`, `cdp`, `person`, `mac_table`, `arp` between
-    /// two devices that route, or `vpn` for a tunnel between two sites.
+    /// two devices that route, `vpn` for a
+    /// tunnel between two sites, `ospf` and `bgp` for two that exchange routes.
     pub sources: Vec<String>,
     /// `up`, `down` (also when a device on it is), or `unknown`.
     pub state: String,
@@ -1370,9 +1371,10 @@ pub(super) fn link(
     let shut = |p: &Port| !matches!(p.oper_status.as_str(), "up" | "unknown" | "testing" | "dormant");
     let both = [pa, pb];
     let mut known = both.iter().flatten();
-    let state = if gone(a) || gone(b) || known.clone().any(|p| shut(p)) {
+    let session = world.sessions.get(&id);
+    let state = if gone(a) || gone(b) || session == Some(&Some(false)) || known.clone().any(|p| shut(p)) {
         "down"
-    } else if known.any(|p| p.oper_status == "up") {
+    } else if session == Some(&Some(true)) || known.any(|p| p.oper_status == "up") {
         "up"
     } else {
         "unknown"

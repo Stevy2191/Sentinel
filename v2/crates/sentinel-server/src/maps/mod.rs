@@ -177,6 +177,9 @@ pub struct World {
     pub vlans: HashMap<i64, i64>,
     /// The devices that route, when only those are wanted.
     pub routing: Option<BTreeSet<i64>>,
+    /// Links that are only known because the devices exchange routes, and
+    /// whether they do now.
+    pub sessions: HashMap<i64, Option<bool>>,
 }
 
 impl World {
@@ -210,6 +213,7 @@ impl World {
             group: Group::Site,
             vlans: HashMap::new(),
             routing: None,
+            sessions: HashMap::new(),
         };
         world.find_servers(&store::heard_as_servers(conn).await?);
         world.apply(hand);
