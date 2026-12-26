@@ -58,7 +58,7 @@ const FORMS: Array<Omit<What, 'title'>> = [
   {
     id: 'device',
     add: 'Add a device',
-    about: 'A server, camera, phone or anything else with an address. Pick one or more checks.',
+    about: 'A server, NAS, camera, phone or anything else with an address. Pick one or more checks, over SNMP too if it can.',
     target: { label: 'Address or DNS name', example: '10.20.0.2' },
     nameExample: 'core-sw-01',
     picks: OFFERED,
