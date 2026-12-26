@@ -329,7 +329,7 @@ after phase 3.
 | J1 | Map run: all of A2's networks plus 10,000 random ones, and random changes one after another (add, remove, pin, go down) for promises 4 to 6; the drawn page measured in Chromium and Firefox, both themes, zoom 50 to 200 %; 500 devices calculated in under a second. A smaller set runs on every PR | D3 | done (PR #313) |
 | J2 | **Is the map true?** The owner compares each site's map with the real network. Every missing, extra or wrong link is explained and becomes a test, scrubbed | D2 | todo |
 | J3 | Phase security review: scans, SSH, stored configurations, map text from devices, AD, backups, the migrator. Every finding is fixed, or written down with the reason | all | todo |
-| J4 | Scale: phase 3's 500 devices with neighbor and MAC tables, 20,000 end devices, a /16 scan and nightly config backup at the same time, poll lag under 10 seconds | all of B, E, G | todo |
+| J4 | Scale: phase 3's 500 devices with neighbor and MAC tables, 20,000 end devices, a /16 scan and nightly config backup at the same time, poll lag under 10 seconds | all of B, E, G | 4A part done: 0.3 s at worst, with 20,000 services on top (PR #PRNO) |
 | J5 | Owner sign-off, once per round; update the "Phases" line in `v2/CLAUDE.md` | J1 to J4, J6 | todo |
 | J6 | Security testing before production, on a test install with made-up data (see "Testing security without an outside company") | J3 | todo |
 

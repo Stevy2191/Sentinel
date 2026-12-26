@@ -1,0 +1,31 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE problems SET announced = true, held = false WHERE id IN (\n               SELECT p.id FROM problems_held p\n               WHERE ($1::bigint IS NULL OR p.host_id = $1)\n                 AND ($4::text[] IS NULL OR p.service = ANY($4))\n                 AND downtime_at(p.host_id, p.service, to_timestamp($2::BIGINT)) IS NULL\n                 AND (NOT p.waits OR to_timestamp($2::BIGINT) >= p.held_from + make_interval(secs => $3)))\n           RETURNING id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "problems",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8",
+        "Float8",
+        "TextArray"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "ca2b8a985acbf1ecba561b8ef7f033d8193b92401eb6ee25edbf87a6a29d7363"
+}
