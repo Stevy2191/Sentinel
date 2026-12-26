@@ -7,7 +7,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use sentinel_map::network::Kind;
 use sentinel_store::StoreError;
 use sentinel_store::links_between::{Basis, End, Link as Cable};
-use sentinel_store::maps::{self as store, Routed};
+use sentinel_store::maps::{self as store, Routed, Session};
 use sha2::{Digest, Sha256};
 use sqlx::PgConnection;
 
@@ -38,6 +38,21 @@ impl World {
                 !super::hand::is_cable(l) && on.contains(&l.a.host_id) && on.contains(&l.b.host_id)
             });
             self.links.extend(routed(&rows, &on));
+            let sessions = store::sessions(conn).await?;
+            for (cable, up) in exchanges(&sessions, |h| on.contains(&h)) {
+                let ends = (cable.a.host_id, cable.b.host_id);
+                let mut known = false;
+                for l in self.links.iter_mut().filter(|l| l.id >= ROUTED) {
+                    if (l.a.host_id, l.b.host_id) == ends {
+                        l.sources.extend(cable.sources.iter().cloned());
+                        known = true;
+                    }
+                }
+                if !known {
+                    self.sessions.insert(cable.id, up);
+                    self.links.push(cable);
+                }
+            }
             self.routing = Some(on);
         }
         Ok(())
@@ -118,6 +133,46 @@ fn routed(rows: &[Routed], on: &BTreeSet<i64>) -> Vec<Cable> {
     out
 }
 
+/// One link for two devices that exchange routes, and whether they do now;
+/// `None` when they don't, and nobody wants to know.
+pub fn exchanges(rows: &[Session], on: impl Fn(i64) -> bool) -> Vec<(Cable, Option<bool>)> {
+    let mut pairs: BTreeMap<(i64, i64), Vec<&Session>> = BTreeMap::new();
+    for r in rows.iter().filter(|r| on(r.host_id) && on(r.peer_id)) {
+        let key = (r.host_id.min(r.peer_id), r.host_id.max(r.peer_id));
+        pairs.entry(key).or_default().push(r);
+    }
+    let end = |host_id| End {
+        host_id,
+        port_id: None,
+        bundle_id: None,
+    };
+    let one = |((a, b), told): ((i64, i64), Vec<&Session>)| {
+        let up = if told.iter().any(|s| s.up) {
+            Some(true)
+        } else {
+            told.iter().any(|s| s.watched).then_some(false)
+        };
+        let both = told.iter().any(|s| s.host_id == a) && told.iter().any(|s| s.host_id == b);
+        let sources: BTreeSet<&String> = told.iter().map(|s| &s.protocol).collect();
+        let at = told.iter().map(|s| s.at).max().unwrap_or(0);
+        let cable = Cable {
+            id: id(a, None, b, None),
+            a: end(a),
+            b: end(b),
+            basis: if both { Basis::BothEnds } else { Basis::OneEnd },
+            sources: sources.into_iter().cloned().collect(),
+            by_person: false,
+            hidden: false,
+            first_seen: at,
+            last_seen: Some(at),
+            unseen_since: None,
+            faded: false,
+        };
+        (cable, up)
+    };
+    pairs.into_iter().map(one).collect()
+}
+
 /// The same every time, so that a map that did not change is not drawn again.
 fn id(a: i64, pa: Option<i64>, b: i64, pb: Option<i64>) -> i64 {
     let mut hash = Sha256::new();
@@ -189,6 +244,41 @@ mod tests {
         assert_eq!(
             ends(&rows),
             [(Some(10), Some(20), both), (Some(11), Some(21), both)]
+        );
+    }
+
+    #[test]
+    fn two_that_exchange_routes_have_one_link() {
+        let row = |host_id, peer_id, protocol: &str, up, watched| Session {
+            host_id,
+            peer_id,
+            protocol: protocol.to_owned(),
+            up,
+            watched,
+            at: 100,
+        };
+        let ends = |rows: &[Session]| -> Vec<_> {
+            exchanges(rows, |h| h < 9)
+                .into_iter()
+                .map(|(c, up)| (c.a.host_id, c.b.host_id, c.basis, c.sources.join(" "), up))
+                .collect()
+        };
+        let rows = [
+            row(2, 1, "ospf", true, false),
+            row(1, 2, "ospf", true, false),
+            row(1, 2, "bgp", false, true),
+            row(3, 1, "bgp", false, true),
+            row(3, 2, "bgp", false, false),
+            row(3, 9, "bgp", true, true),
+        ];
+        let one = Basis::OneEnd;
+        assert_eq!(
+            ends(&rows),
+            [
+                (1, 2, Basis::BothEnds, "bgp ospf".to_owned(), Some(true)),
+                (1, 3, one, "bgp".to_owned(), Some(false)),
+                (2, 3, one, "bgp".to_owned(), None),
+            ]
         );
     }
 

@@ -1,0 +1,61 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH told AS (\n               SELECT v.host_id, v.instance, split_part(v.metric, '_', 1) AS protocol, v.at,\n                      CASE v.metric WHEN 'bgp_neighbor_state' THEN v.value = 6 ELSE v.value >= 4 END AS up\n               FROM device_values v\n               WHERE v.metric IN ('bgp_neighbor_state', 'ospf_neighbor_state') AND v.value IS NOT NULL\n                 -- Not one that the device does not list any more.\n                 AND v.at > (SELECT max(at) FROM device_values WHERE host_id = v.host_id AND metric = v.metric)\n                            - INTERVAL '30 minutes'\n           ), known AS (\n               SELECT host(address) AS address, id AS host_id, 0 AS way FROM hosts WHERE address IS NOT NULL\n               UNION ALL\n               SELECT host(a.address), min(i.host_id), 1 FROM arp_stays a\n               JOIN interfaces i ON i.mac = a.mac AND i.gone_at IS NULL\n               WHERE a.until IS NULL AND host(a.address) IN (SELECT instance FROM told)\n               GROUP BY 1 HAVING count(DISTINCT i.host_id) = 1\n           )\n           SELECT DISTINCT ON (t.host_id, t.protocol, t.instance)\n                  t.host_id AS \"host_id!\", k.host_id AS \"peer_id!\", t.protocol AS \"protocol!\", t.up AS \"up!\",\n                  extract(epoch FROM t.at)::BIGINT AS \"at!\",\n                  EXISTS (SELECT 1 FROM services s WHERE s.host_id = t.host_id AND s.kind = 'snmp' AND s.state = 'enabled'\n                            AND s.params ->> 'metric' = t.protocol || '_neighbor_state'\n                            AND s.params ->> 'instance' = t.instance) AS \"watched!\"\n           FROM told t JOIN known k ON k.address = t.instance AND k.host_id <> t.host_id\n           ORDER BY t.host_id, t.protocol, t.instance, k.way, k.host_id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "host_id!",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "device_values",
+            "name": "host_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "peer_id!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "protocol!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "up!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 4,
+        "name": "at!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 5,
+        "name": "watched!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false,
+      null,
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "060b849c1ef492908559e61bea46f79eda5b795ad5709f7ae284d130baf8747c"
+}

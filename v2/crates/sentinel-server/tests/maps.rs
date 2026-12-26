@@ -1299,6 +1299,25 @@ async fn a_vpn_tunnel_links_two_sites() -> Result<()> {
     let v = c.ok("GET", "/api/v2/maps/1/sites", None).await?;
     assert_eq!(between(&v).unwrap()[0]["state"], "unknown");
 
+    // Without the tunnel, two that exchange routes say that there is a way.
+    sqlx::query("DELETE FROM device_values").execute(pool).await?;
+    assert_eq!(between(&c.ok("GET", "/api/v2/maps/1/sites", None).await?), None);
+    for (host, peer) in [(m.hosts[CORE], "10.20.0.5"), (m.hosts[ANNEX], "10.20.0.2")] {
+        sqlx::query(
+            "INSERT INTO device_values (host_id, metric, instance, kind, value, at)
+             VALUES ($1, 'ospf_neighbor_state', $2, 'gauge', 8, now())",
+        )
+        .bind(host)
+        .bind(peer)
+        .execute(pool)
+        .await?;
+    }
+    let v = c.ok("GET", "/api/v2/maps/1/sites", None).await?;
+    let l = &between(&v).unwrap()[0];
+    assert_eq!((&l["state"], &l["sources"]), (&json!("up"), &json!(["ospf"])));
+    let map = c.ok("GET", "/api/v2/maps/1?routing=true", None).await?;
+    assert!(cables(&map).contains(&(Some(m.hosts[CORE]), Some(m.hosts[ANNEX]))));
+
     // Who sees only the annex learns nothing of the other end.
     let mut viewer = Client::new(&db, "annex", 2).await?;
     sqlx::query(

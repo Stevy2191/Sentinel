@@ -307,6 +307,10 @@ new one takes a free slot. It is stored in `maps` like the others, with the vari
   one tunnel when their addresses are each other's. One that is down and has no check is `unknown`, as it can be
   meant to be. The line of a site only follows a tunnel when no cable or circuit is known, as a tunnel runs
   through one of those.
+- **OSPF and BGP neighbors** (`store::sessions`, `routing::exchanges`) are a link between two sites only where no
+  cable, circuit or tunnel is known: they use one of those. A neighbor is found by its address, that of a host
+  or of a port of just one host in an ARP table. In the Layer 3 view, they are named on the link that the ARP
+  tables show, or are a link where there is none.
 - `on_backup` comes from the redundancy groups: the site that a group cuts off, else the one it belongs to.
 - Who sees only some sites gets only those, and the links between them.
 
@@ -315,5 +319,5 @@ it, `Organization.tsx` is the page with the list. What to show is kept with the 
 
 ## Not here yet
 
-- Links between sites from OSPF and BGP, and the alert when a
+- The alert when a
   traceroute takes the backup path (the rest of B4).

@@ -350,7 +350,7 @@ export function boxLook(node: Node, devices: Map<number, MapDevice>, view: Pick<
   return { icon: look.icon, name: nameOf(d), more, tone: look.tone, full: [nameOf(d), d.label && d.name, look.name, d.address, onIt(d)].filter(Boolean).join(', ') }
 }
 
-const SAID: Record<string, string> = { lldp: 'LLDP', cdp: 'CDP', person: 'by hand', mac_table: 'MAC tables', arp: 'ARP tables', vpn: 'VPN tunnel' }
+const SAID: Record<string, string> = { lldp: 'LLDP', cdp: 'CDP', person: 'by hand', mac_table: 'MAC tables', arp: 'ARP tables', vpn: 'VPN tunnel', ospf: 'OSPF', bgp: 'BGP' }
 
 /** How a link is known. */
 export function saidBy(l: MapLink): string {
