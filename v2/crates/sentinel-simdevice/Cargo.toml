@@ -12,6 +12,7 @@ anyhow.workspace = true
 async-snmp = { workspace = true, features = ["agent"] }
 bytes = "1"
 regex.workspace = true
+russh.workspace = true
 tokio = { workspace = true, features = ["io-util"] }
 tracing.workspace = true
 tracing-subscriber.workspace = true

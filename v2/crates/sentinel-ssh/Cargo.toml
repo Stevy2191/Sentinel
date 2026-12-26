@@ -1,0 +1,23 @@
+[package]
+name = "sentinel-ssh"
+description = "Sentinel 2 SSH reader: signs in to network devices and runs a few fixed commands"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+regex.workspace = true
+russh.workspace = true
+secrecy.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+zeroize.workspace = true
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+anyhow.workspace = true
+sentinel-simdevice.workspace = true

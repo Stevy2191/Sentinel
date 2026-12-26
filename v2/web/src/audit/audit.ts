@@ -120,6 +120,7 @@ const ACTIONS: Record<string, string> = {
   'map.tidy': 'Tidied up the network map of',
   'map.undo_tidy': 'Undid tidying up the network map of',
   'credential.test': 'Tried a credential on',
+  'ssh.key_changed': 'Found another SSH key on',
   'mib.add': 'Added MIB files',
   'device_profile.test': 'Tried a device profile on',
   'credential.detect': 'Looked for a device to add to',
@@ -206,6 +207,7 @@ const RULE_SETS: Record<string, string> = {
   'access.web_link': 'Device web page',
   'general.runbook': 'Runbook',
   'access.snmp': 'SNMP',
+  'access.ssh': 'SSH',
 }
 
 export function objectText(e: AuditEntry): string {

@@ -47,6 +47,9 @@ inherited value** in the same place to let it inherit again.
 | Runbook | `help.runbook` | None; one of [your own articles](your-own-articles.md) |
 | SNMP credentials | `snmp.credentials` | None; up to 5 [credentials](credentials.md), tried in order |
 | SNMP port | `snmp.port` | 161 |
+| SSH credentials | `ssh.credentials` | None; up to 5 [credentials](ssh-sign-in.md), tried in order |
+| SSH port | `ssh.port` | 22 |
+| Old SSH encryption | `ssh.old_encryption` | Not allowed; see [old switches](ssh-sign-in.md) |
 
 ### Tags
 

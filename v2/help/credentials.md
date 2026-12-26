@@ -1,6 +1,7 @@
 # Credentials
 
-The sign-ins Sentinel uses to read your devices over SNMP. You find them under
+The sign-ins Sentinel uses to read your devices over SNMP, and their
+configuration over SSH. You find them under
 **Configure > Credentials**, with the **Manage credentials** permission.
 
 They are stored encrypted. A community or password is never shown again after
@@ -13,7 +14,8 @@ saving, not even to an administrator.
    password and encrypts what is sent. **SNMPv2c** and **SNMPv1** send their
    community over the network as plain text.
 3. Fill in the same values as on the device. Give the device a user or
-   community that can only read; Sentinel never writes over SNMP.
+   community that can only read; Sentinel never writes over SNMP. For **SSH**, see
+   [Let Sentinel sign in to a device](ssh-sign-in.md).
 4. Under **May be used in**, choose the folders and host groups where it may be
    used, and no more than needed: whoever may add hosts there can have Sentinel
    send it to an address of their own. See below.

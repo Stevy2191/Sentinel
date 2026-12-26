@@ -326,7 +326,7 @@ async fn snapshot(conn: &mut PgConnection, ids: &[i64]) -> Result<Snapshot, Bulk
     for &id in ids {
         let fields = out.entry(id).or_default();
         for s in eval.settings(id).unwrap_or_default() {
-            let value = if s.key == crate::credentials::SETTING {
+            let value = if crate::credentials::is_setting(&s.key) {
                 crate::credentials::in_words(&s.value, &credentials)
             } else {
                 show(&s.value)
@@ -522,7 +522,7 @@ impl BulkEdits {
             crate::tags::autofill(&mut *tx, id).await?;
         }
         // Where the hosts are now, since the edit can move them.
-        for (_, value) in settings.iter().filter(|(k, _)| k == crate::credentials::SETTING) {
+        for (_, value) in settings.iter().filter(|(k, _)| crate::credentials::is_setting(k)) {
             if let Some(v) = value
                 && let Some(why) = crate::credentials::refused_on_hosts(&mut *tx, &edit.host_ids, v).await?
             {

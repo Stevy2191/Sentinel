@@ -80,3 +80,8 @@ cargo run -p sentinel-simdevice -- serve 127.0.0.1:1161 crates/sentinel-simdevic
 
 Each file gets the next address (127.0.0.1, 127.0.0.2, ...), community
 `public`.
+
+## Over SSH
+
+`sentinel_simdevice::ssh` is a command line to sign in to, with made-up
+configurations: see [config-backup.md](config-backup.md#trying-it-without-a-device).

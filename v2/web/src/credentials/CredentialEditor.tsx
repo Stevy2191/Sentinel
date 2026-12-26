@@ -9,12 +9,12 @@ import { Confirm } from '../feedback/Confirm'
 import { FormError } from '../feedback/FormError'
 import { UnsavedGuard } from '../feedback/UnsavedGuard'
 import { folderPath, useFolders } from '../inventory/queries'
-import { Button, PasswordInput, Select, TextInput, useToast } from '../ui'
+import { Button, Checkbox, Field, PasswordInput, Select, TextInput, useToast } from '../ui'
 import { useHostGroups } from '../users/access'
 import { AUTH, KINDS, PRIVACY, credentialDraft, credentialInput, secretsOf, type Credential, type CredentialDraft, type Secret } from './credentials'
 import { TestCredential } from './TestCredential'
 
-const SECRETS: Record<Secret, string> = { community: 'Community', auth_password: 'Auth password', privacy_password: 'Privacy password' }
+const SECRETS: Record<Secret, string> = { community: 'Community', auth_password: 'Auth password', privacy_password: 'Privacy password', password: 'Password', private_key: 'Private key', enable_password: 'Enable password' }
 
 interface Props {
   /** Undefined: a new one. */
@@ -66,7 +66,7 @@ export function CredentialEditor({ credential, onSaved, onGone, inDialog }: Prop
         autoComplete="off"
         required={!saved}
         placeholder={saved ? 'Saved, hidden' : undefined}
-        minLength={key === 'community' ? undefined : 8}
+        minLength={key.endsWith('y_password') || key === 'auth_password' ? 8 : undefined}
         maxLength={255}
         value={draft.secrets[key]}
         onChange={(e) => set({ secrets: { ...draft.secrets, [key]: e.target.value } })}
@@ -95,7 +95,7 @@ export function CredentialEditor({ credential, onSaved, onGone, inDialog }: Prop
       </div>
       {credential?.used_by.length === 0 && (
         <p className="text-sm">
-          No host uses it yet. Choose it under SNMP credentials in{' '}
+          No host uses it yet. Choose it under {credential.kind === 'ssh' ? 'SSH' : 'SNMP'} credentials in{' '}
           <Link to="/config/folders" className="text-brand hover:underline">
             Folders and sites
           </Link>
@@ -114,6 +114,16 @@ export function CredentialEditor({ credential, onSaved, onGone, inDialog }: Prop
             {secretField('auth_password')}
             <Select label="Privacy" value={draft.privacy} onChange={(e) => set({ privacy: e.target.value })} options={PRIVACY} error={error('privacy')} />
             {draft.privacy !== 'none' && secretField('privacy_password')}
+          </>
+        ) : draft.kind === 'ssh' ? (
+          <>
+            <TextInput label="User" required maxLength={64} autoComplete="off" spellCheck={false} value={draft.user} onChange={(e) => set({ user: e.target.value })} error={error('user')} />
+            <Select label="Signs in with" value={draft.by} onChange={(e) => set({ by: e.target.value === 'key' ? 'key' : 'password' })} options={[{ value: 'password', label: 'A password' }, { value: 'key', label: 'A private key' }]} />
+            {draft.by === 'password' ? secretField('password') : <PrivateKey saved={credential} value={draft.secrets.private_key} onChange={(private_key) => set({ secrets: { ...draft.secrets, private_key } })} error={error('private_key')} />}
+            <div className="space-y-3">
+              <Checkbox label="The device asks for an enable password" checked={draft.enable} onChange={(e) => set({ enable: e.target.checked })} />
+              {draft.enable && secretField('enable_password')}
+            </div>
           </>
         ) : (
           secretField('community')
@@ -135,6 +145,21 @@ export function CredentialEditor({ credential, onSaved, onGone, inDialog }: Prop
       )}
       <UnsavedGuard dirty={dirty} query />
     </form>
+  )
+}
+
+/** A key in the form of a file: too long for one line. */
+function PrivateKey({ saved, value, onChange, error }: { saved?: Credential; value: string; onChange: (key: string) => void; error?: string }) {
+  const has = saved?.secrets_set.includes('private_key') ?? false
+  return (
+    <div className="space-y-2">
+      <Field label="Private key" required={!has} error={error}>
+        {({ id, describedBy, invalid }) => (
+          <textarea id={id} rows={4} spellCheck={false} autoComplete="off" required={!has} aria-invalid={invalid || undefined} aria-describedby={describedBy} value={value} onChange={(e) => onChange(e.target.value)} placeholder={has ? 'Saved, hidden' : '-----BEGIN OPENSSH PRIVATE KEY-----'} className="w-full resize-none rounded-md border border-line bg-bg px-3 py-2 font-mono text-xs placeholder:text-muted/70" />
+        )}
+      </Field>
+      {saved?.public_key && value === '' && <p className="break-all font-mono text-xs text-muted">{saved.public_key}</p>}
+    </div>
   )
 }
 

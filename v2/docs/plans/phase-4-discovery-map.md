@@ -293,7 +293,7 @@ after phase 3.
 
 | ID | Task | Needs | Status |
 | --- | --- | --- | --- |
-| G1 | `sentinel-ssh`: sign-in by password or key, host keys, fixed commands, limits on time and size, output cleaned of control codes; SSH credentials on phase 3's Credentials page; a fake SSH device for tests | none | todo |
+| G1 | `sentinel-ssh`: sign-in by password or key, host keys, fixed commands, limits on time and size, output cleaned of control codes; SSH credentials on phase 3's Credentials page; a fake SSH device for tests | none | done |
 | G2 † | Reading the configuration, one PR per vendor: Cisco IOS and IOS-XE, FortiGate, EdgeSwitch, FortiSwitch on its own. What changes by itself (dates, passwords that a FortiGate encrypts anew each time) does not count as a change. UniFi keeps its configuration in the controller: Later | G1 | todo |
 | G3 | Versions: nightly and on demand, stored sealed, compared, with secrets blanked out; "configuration changed" as a notice; a backup that fails 3 nights is a problem | G2 | todo |
 | G4 | Rules a configuration must meet ("no telnet", "time servers set"): a line that must or must not be there, by group of devices; the result per device; a starter set | G3 | todo |

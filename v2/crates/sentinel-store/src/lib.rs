@@ -76,6 +76,7 @@ pub mod services;
 pub mod sessions;
 pub mod settings;
 pub mod snmp_devices;
+pub mod ssh_keys;
 pub mod stations;
 pub mod status;
 pub mod tags;

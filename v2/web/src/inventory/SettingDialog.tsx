@@ -8,7 +8,7 @@ import { useOwnArticles } from '../help/own'
 import { timeZones } from '../time/zones'
 import { Button, Checkbox, Modal, Select, TextInput } from '../ui'
 import { LevelsField } from './LevelsField'
-import { idsOf, parseSetting, PORT_ROLES, rolesOf, settingInput, type SettingDef } from './settings'
+import { idsOf, parseSetting, PORT_ROLES, rolesOf, settingInput, settingText, type SettingDef } from './settings'
 
 export interface SettingFieldProps {
   def: SettingDef
@@ -24,10 +24,13 @@ export function SettingField({ def, value, onChange, required, at }: SettingFiel
   if (def.kind === 'time_zone') {
     return <Select label={def.name} required={required} value={value} onChange={(e) => onChange(e.target.value)} options={timeZones(value).map((z) => ({ value: z, label: z.replaceAll('_', ' ') }))} />
   }
+  if (def.kind === 'yes_no') {
+    return <Select label={def.name} help={def.about} value={value === 'true' ? value : 'false'} onChange={(e) => onChange(e.target.value)} options={[false, true].map((v) => ({ value: String(v), label: settingText(def.key, v) }))} />
+  }
   if (def.kind === 'port_roles') return <PortRoles label={def.name} help={def.about} value={rolesOf(value)} onChange={(roles) => onChange(roles.join(','))} />
   if (def.kind === 'levels') return <LevelsField def={def} value={value} onChange={onChange} />
   if (def.kind === 'runbook') return <RunbookField def={def} value={value} onChange={onChange} />
-  if (def.kind === 'credentials') return <CredentialOrder label={def.name} help={def.about} value={idsOf(value)} onChange={(ids) => onChange(ids.join(','))} at={at} />
+  if (def.kind === 'credentials') return <CredentialOrder label={def.name} help={def.about} value={idsOf(value)} onChange={(ids) => onChange(ids.join(','))} at={{ ...at, ssh: def.key === 'ssh.credentials' }} />
   return (
     <TextInput
       label={def.kind === 'seconds' ? `${def.name} (seconds)` : def.name}

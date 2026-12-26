@@ -7,7 +7,7 @@ export interface SettingDef {
   /** What it does, in a sentence. */
   about: string
   /** Seconds and counts are numbers. */
-  kind: 'seconds' | 'count' | 'time_zone' | 'link' | 'runbook' | 'credentials' | 'levels' | 'port_roles'
+  kind: 'seconds' | 'count' | 'time_zone' | 'link' | 'runbook' | 'credentials' | 'levels' | 'port_roles' | 'yes_no'
   min?: number
   max?: number
   /** Of levels: what they are in, and which side is asked for. */
@@ -47,6 +47,9 @@ export const SETTINGS: SettingDef[] = [
   { key: 'help.runbook', name: 'Runbook', about: 'The article of your own that problems link to.', kind: 'runbook' },
   { key: 'snmp.credentials', name: 'SNMP credentials', about: 'Tried in this order until the device accepts one.', kind: 'credentials' },
   { key: 'snmp.port', name: 'SNMP port', about: 'The UDP port that devices answer SNMP on.', kind: 'count', min: 1, max: 65_535 },
+  { key: 'ssh.credentials', name: 'SSH credentials', about: 'Tried in this order until the device accepts one.', kind: 'credentials' },
+  { key: 'ssh.port', name: 'SSH port', about: 'The TCP port that devices answer SSH on.', kind: 'count', min: 1, max: 65_535 },
+  { key: 'ssh.old_encryption', name: 'Old SSH encryption', about: 'For devices too old for safe encryption.', kind: 'yes_no' },
   { key: 'levels.cpu_pct', name: 'Processor', about: '', kind: 'levels', unit: '%', side: 'high', moves: true },
   { key: 'levels.memory_pct', name: 'Memory', about: '', kind: 'levels', unit: '%', side: 'high' },
   { key: 'levels.storage_pct', name: 'Storage', about: '', kind: 'levels', unit: '%', side: 'high', fills: true },
@@ -135,6 +138,7 @@ const credentialsText = (ids: unknown[], names?: ReadonlyMap<number, string>) =>
 export function settingText(key: string, value: unknown, credentials?: ReadonlyMap<number, string>): string {
   const def = SETTINGS.find((s) => s.key === key)
   if (def?.kind === 'seconds' && typeof value === 'number') return duration(value)
+  if (def?.kind === 'yes_no') return value === true ? 'Allowed' : 'Not allowed'
   if (def?.kind === 'credentials' && Array.isArray(value)) return credentialsText(value, credentials)
   if (def?.kind === 'levels') return levelsText(value, def.unit)
   if (def?.kind === 'port_roles' && Array.isArray(value)) return value.map((r) => PORT_ROLES[String(r)] ?? String(r)).join(', ') || 'None'
@@ -150,6 +154,7 @@ export const idsOf = (text: string) => (text === '' ? [] : text.split(',').map(N
 export function parseSetting(def: SettingDef, text: string): unknown {
   if (def.kind === 'credentials') return idsOf(text)
   if (def.kind === 'port_roles') return rolesOf(text)
+  if (def.kind === 'yes_no') return text === 'true'
   if (def.kind === 'levels') return text === '' ? {} : JSON.parse(text)
   if (def.kind !== 'seconds' && def.kind !== 'count') return text.trim()
   const n = Number(text)

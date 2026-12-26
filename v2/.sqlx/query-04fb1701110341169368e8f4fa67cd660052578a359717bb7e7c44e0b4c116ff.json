@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO ssh_keys (host_id, kind, fingerprint)\n         SELECT id, $2, $3 FROM hosts WHERE id = $1\n         ON CONFLICT (host_id) DO UPDATE SET new_kind = NULL, new_fingerprint = NULL, new_seen_at = NULL\n         WHERE ssh_keys.fingerprint = excluded.fingerprint AND ssh_keys.new_kind IS NOT NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "04fb1701110341169368e8f4fa67cd660052578a359717bb7e7c44e0b4c116ff"
+}

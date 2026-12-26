@@ -25,7 +25,7 @@ use super::auth::{Caller, field_error};
 use super::{ApiError, ApiJson, AppState};
 use crate::access::Permission;
 use crate::access::Scope;
-use crate::credentials::{self, Allowed, At, Named};
+use crate::credentials::{self, Allowed, At, Named, Use};
 use crate::devices::health::{Health, Sample};
 use crate::devices::look::{self, Found};
 use crate::devices::profiles;
@@ -250,7 +250,7 @@ pub(super) async fn to_try(
     (folder, own): (i64, Option<&serde_json::Value>),
     wanted: &[i64],
 ) -> Result<Vec<Named>, ApiError> {
-    let here: Vec<_> = credentials::choices(conn, scope, At::Folder(folder))
+    let here: Vec<_> = credentials::choices(conn, scope, At::Folder(folder), Use::Snmp)
         .await
         .map_err(ApiError::internal)?
         .into_iter()

@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH was AS (SELECT fingerprint FROM ssh_keys WHERE host_id = $1 FOR UPDATE)\n           UPDATE ssh_keys k SET kind = k.new_kind, fingerprint = k.new_fingerprint, first_seen_at = now(),\n                  new_kind = NULL, new_fingerprint = NULL, new_seen_at = NULL\n           FROM was WHERE k.host_id = $1 AND k.new_fingerprint = $2\n           RETURNING was.fingerprint AS \"fingerprint!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "fingerprint!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ssh_keys",
+            "name": "fingerprint"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "74e4e4895749024ef5b18c42a47514a7565a9d4feb9ca812b01a5299a05d246a"
+}

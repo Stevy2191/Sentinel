@@ -684,7 +684,7 @@ impl Folders {
         if folders::get(&mut tx, id).await?.is_none() {
             return Err(FolderError::NotFound);
         }
-        if key == credentials::SETTING
+        if credentials::is_setting(key)
             && let Some(why) = credentials::refused_in_folder(&mut tx, id, &value).await?
         {
             return Err(FolderError::Invalid("value", why));
@@ -809,7 +809,7 @@ pub(crate) async fn check_setting(
         ));
     }
     if def.kind == ValueKind::Credentials
-        && let Some(why) = credentials::check_value(conn, &value).await?
+        && let Some(why) = credentials::check_value(conn, key, &value).await?
     {
         return Err(FolderError::Invalid("value", why));
     }

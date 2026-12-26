@@ -567,7 +567,7 @@ pub async fn test(
         .ok_or_else(|| {
             ApiError::Conflict("The device of this host has not answered over SNMP yet.".to_owned())
         })?;
-    let trial = credentials::trial(&mut conn, &state.settings, body.host_id, Some(credential), None)
+    let trial = credentials::trial(&mut conn, &state.settings, body.host_id, credential)
         .await
         .map_err(super::credentials::error)?;
     audit::audit(

@@ -1,4 +1,4 @@
-# Credentials (developer notes, P3-B1)
+# Credentials (developer notes, P3-B1, P4-G1)
 
 Sign-ins for devices. Code: `crate::credentials`,
 `sentinel_store::credentials`, migration 0065, `src/api/credentials.rs`.
@@ -10,11 +10,11 @@ Page: `web/src/pages/Credentials.tsx` and `web/src/credentials/`, tested in
 
 | Question | Where the answer is |
 | --- | --- |
-| Which ones does a host try, in which order? | The inherited setting `snmp.credentials`, a list of ids (at most 5): host, then rule, then folder |
+| Which ones does a host try, in which order? | The inherited settings `snmp.credentials` and `ssh.credentials`, lists of ids (at most 5): host, then rule, then folder |
 | Where may one be sent at all? | Its **places** (`credential_places`): folders with all below them, and host groups |
 
-**Only `Places::usable` says what may be sent to a host.** It takes the
-list and drops what is not meant for this host. Whoever may add a host can
+**Only `Places::usable` and `usable_of` say what may be sent to a host.** They take the
+list and drop what is not meant for this host. Whoever may add a host can
 give it any address, their own computer's too, and would read the community
 there. Never use the setting by itself.
 
@@ -29,7 +29,8 @@ rule takes any credential, since it can match hosts everywhere.
 | --- | --- | --- |
 | `snmp_v1`, `snmp_v2c` | | `community` |
 | `snmp_v3` | `user`, `auth`, `privacy` | `auth_password`, `privacy_password` |
-| `ssh`, `web` | Reserved for phase 4; the API refuses them | |
+| `ssh` | `user`, `sign_in` (`password` or `key`), `enable`, `public_key` | `password` or `private_key`, `enable_password` |
+| `web` | Reserved; the API refuses it | |
 
 `auth`: `sha1`, `sha224`, `sha256` (default), `sha384`, `sha512`. `privacy`:
 `none`, `aes128` (default), `aes192`, `aes256`, and `aes192c`, `aes256c` for
@@ -51,7 +52,7 @@ whoever sets a place can have a secret sent there.
 | `POST /credentials`, `PUT /credentials/{id}` | Make or change one |
 | `GET /credentials/{id}` | One |
 | `DELETE /credentials/{id}` | 409 with where it is used, if it is |
-| `GET /credentials/choices` | For the setting's picker; needs `inventory.edit` |
+| `GET /credentials/choices` | For the setting's picker; needs `inventory.edit`. `?for=ssh` for `ssh.credentials`, else SNMP |
 
 `POST` and `PUT` take:
 
@@ -65,7 +66,8 @@ whoever sets a place can have a secret sent there.
 }
 ```
 
-or `"kind": "snmp_v2c", "community": "..."`. Folder 1 is everywhere. The
+or `"kind": "snmp_v2c", "community": "..."`, or `"kind": "ssh", "user": "...",
+"sign_in": "key", "private_key": "...", "enable": false`. Folder 1 is everywhere. The
 answer:
 
 ```json
@@ -107,7 +109,8 @@ It answers 200 whether it worked or not:
  "name": "core-sw-01", "description": "EdgeSwitch 48-Port 500W, 1.9.3"}
 ```
 
-With `ok: false`, `message` says what is wrong and the last three are null. The
+For `ssh`, it signs in at `ssh.port`, takes the name from the prompt and
+remembers who answered ([config-backup.md](config-backup.md)). With `ok: false`, `message` says what is wrong and the last three are null. The
 address and `snmp.port` are the host's, never from the request, and the host
 must be in one of the credential's places (422 on `host_id` otherwise). A
 `credential` in the request asks for a recent second step, as saving it would:

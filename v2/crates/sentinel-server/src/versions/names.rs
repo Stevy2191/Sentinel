@@ -180,10 +180,13 @@ pub(super) fn id_of(ids: &Ids, kind: &str, name: &str) -> Result<i64, String> {
     })
 }
 
-/// Settings with names: `snmp.credentials` holds ids.
+/// Settings with names: `snmp.credentials` and `ssh.credentials` hold ids.
 pub(super) fn settings_to_names(settings: &Map<String, Value>, names: &Names) -> Map<String, Value> {
     let mut out = settings.clone();
-    if let Some(Value::Array(ids)) = out.get_mut(crate::credentials::SETTING) {
+    for key in crate::credentials::SETTINGS {
+        let Some(Value::Array(ids)) = out.get_mut(key) else {
+            continue;
+        };
         for id in ids {
             if let Some(n) = id.as_i64() {
                 *id = json!(names.or_number(CREDENTIAL, n));
@@ -196,7 +199,7 @@ pub(super) fn settings_to_names(settings: &Map<String, Value>, names: &Names) ->
 /// One setting with ids, or why not.
 pub(super) fn setting_to_ids(key: &str, value: &Value, ids: &Ids) -> Result<Value, String> {
     match value {
-        Value::Array(all) if key == crate::credentials::SETTING => all
+        Value::Array(all) if crate::credentials::is_setting(key) => all
             .iter()
             .map(|n| id_of(ids, CREDENTIAL, n.as_str().unwrap_or_default()).map(|id| json!(id)))
             .collect::<Result<Vec<_>, _>>()
@@ -208,7 +211,10 @@ pub(super) fn setting_to_ids(key: &str, value: &Value, ids: &Ids) -> Result<Valu
 /// Settings of then, with the names credentials have now.
 pub(super) fn settings_renamed(settings: &Map<String, Value>, then: &Ids, now: &Names) -> Map<String, Value> {
     let mut out = settings.clone();
-    if let Some(Value::Array(all)) = out.get_mut(crate::credentials::SETTING) {
+    for key in crate::credentials::SETTINGS {
+        let Some(Value::Array(all)) = out.get_mut(key) else {
+            continue;
+        };
         for n in all {
             if let Some(name) = n.as_str() {
                 *n = json!(renamed(CREDENTIAL, name, then, now));

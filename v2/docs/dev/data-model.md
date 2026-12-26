@@ -97,7 +97,8 @@ every host.
 | `ticket_desks` | The service desk: its sign-in (sealed), rules and last error ([ticketing.md](ticketing.md)) | At most one per kind |
 | `tickets`, `ticket_problems` | Tickets that Sentinel opened, and the problems each is about | `problems.ticket` is what people see, also when they entered it |
 | `ticket_jobs`, `ticket_comments` | What the desk still has to hear; which of its comments were read | The database itself queues events, except those from the desk |
-| `credentials`, `credential_places` | Sign-ins for devices, and the folders and host groups each may be used in ([credentials.md](credentials.md)) | Secrets are sealed. Which ones a host tries is the setting `snmp.credentials` (ids) |
+| `credentials`, `credential_places` | Sign-ins for devices, and the folders and host groups each may be used in ([credentials.md](credentials.md)) | Secrets are sealed. Which ones a host tries are the settings `snmp.credentials` and `ssh.credentials` (ids) |
+| `ssh_keys` | Who answers when Sentinel signs in to a host's device over SSH ([config-backup.md](config-backup.md)) | The first one stays until a person accepts another |
 | `snmp_devices` | The credential a device accepted last, its profile, description and start ([devices.md](devices.md)) | One row per host; goes with it |
 | `interfaces`, `interface_numbers` | Ports of devices, and which number each had when ([devices.md](devices.md#what-is-kept)) | Ids never change; a port that is gone stays. Its state, speed and VLANs are as of the last poll. `role` is what it is for, `bundle_id` the bundle it is in, `watch` whether a person wants a check of it, `usual_speed_bps` its speed when nothing is wrong |
 | `neighbors` | What devices hear on their ports over LLDP and CDP, and which host that is ([devices.md](devices.md#neighbors)) | Deleted 90 days after it was last heard. The map draws from it (phase 4) |

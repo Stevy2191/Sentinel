@@ -330,6 +330,7 @@ const NO_RETENTION: &[(&str, &str)] = &[
     ("links", "as many as there are cables; gone after 7 days unseen"),
     ("links_changed", "one row"),
     ("station_names", "one row per address"),
+    ("ssh_keys", "one row per device; goes with its host"),
     ("outside_routes", "purged hourly (30 days)"),
     ("outside_services", "one row per host; written by people"),
     ("wall_jacks", "one row per port; written by people"),
