@@ -57,13 +57,13 @@ export function Modal({ open, onClose, title, description, children, footer, siz
         if (e.target === e.currentTarget) onClose()
       }}
       className={cx(
-        'w-full rounded-xl border border-line bg-surface p-0 text-fg shadow-2xl backdrop:bg-black/60',
+        'w-full rounded-xl max-md:max-w-[calc(100vw-1.5rem)] border border-line bg-surface p-0 text-fg shadow-2xl backdrop:bg-black/60',
         size === 'sm' ? 'max-w-sm' : size === 'xl' ? 'max-w-5xl' : size === 'lg' ? 'max-w-3xl' : 'max-w-lg',
       )}
     >
       {open && (
-        <div className="flex max-h-[85vh] flex-col">
-          <header className="border-b border-line px-6 py-4">
+        <div className="flex max-h-[85vh] max-md:max-h-[92dvh] flex-col">
+          <header className="border-b border-line px-4 py-4 sm:px-6">
             <h2 id={titleId} className="text-lg font-semibold">
               {title}
             </h2>
@@ -73,8 +73,8 @@ export function Modal({ open, onClose, title, description, children, footer, siz
               </p>
             )}
           </header>
-          <div className="min-h-0 flex-1 overflow-y-auto px-6 py-4">{children}</div>
-          {footer && <footer className="flex justify-end gap-2 border-t border-line px-6 py-3">{footer}</footer>}
+          <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4 sm:px-6">{children}</div>
+          {footer && <footer className="flex flex-wrap justify-end gap-2 border-t border-line px-4 py-3 sm:px-6">{footer}</footer>}
         </div>
       )}
     </dialog>

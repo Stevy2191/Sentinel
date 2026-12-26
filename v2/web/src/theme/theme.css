@@ -94,3 +94,16 @@
 /* Map servers only have a light map: in the dark theme it is turned around,
  * and its colors stay what they are. */
 [data-theme='dark'] .map-tiles { filter: invert(1) hue-rotate(180deg) brightness(0.9) contrast(0.85); }
+
+/* On a phone a wide table marked "stack" turns its rows into blocks: each cell
+ * is a line, with its column's name (data-h) in front if it has one. `flush` is
+ * for a table without room at its sides. */
+@media (max-width: 767px) {
+  table.stack, table.stack > tbody { display: block; }
+  table.stack > thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  table.stack > tbody > tr { display: flex; flex-direction: column; padding: 0.75rem 1rem; }
+  table.stack.flush > tbody > tr { padding-inline: 0; }
+  table.stack > tbody > tr > td:not(.hidden) { display: block; min-width: 0; padding: 0.1875rem 0; text-align: left; white-space: normal; }
+  table.stack > tbody > tr > td[data-h]:not(.hidden) { display: grid; grid-template-columns: 6.5rem minmax(0, 1fr); gap: 0.75rem; justify-items: start; }
+  table.stack > tbody > tr > td[data-h]::before { content: attr(data-h); color: rgb(var(--muted)); }
+}

@@ -59,7 +59,7 @@ export function HelpHome() {
                 </Link>
               )}
             </div>
-            <ul className="max-h-96 space-y-2 overflow-y-auto text-sm">
+            <ul className="md:max-h-96 space-y-2 overflow-y-auto text-sm">
               {articles
                 .filter((a) => a.group === g)
                 .map((a) => (

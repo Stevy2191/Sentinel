@@ -32,7 +32,7 @@ export function Tags() {
   const [dialog, setDialog] = useState<Dialog | null>(null)
   const close = () => setDialog(null)
   return (
-    <div className={tab === 'fields' ? 'flex h-full flex-col gap-4' : 'flex flex-col gap-4'}>
+    <div className={tab === 'fields' ? 'flex flex-col gap-4 md:h-full' : 'flex flex-col gap-4'}>
       <PageHeader
         title="Tags and labels"
         detail={tab === 'tags' && 'Sentinel ships with a starter set and fills most of it in for you.'}
@@ -123,11 +123,11 @@ function Groups({ groups, onEdit }: { groups: TagGroup[]; onEdit?: (group: TagGr
           placeholder="Search groups or choices"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          className="ml-auto h-10 w-64 rounded-md border border-line bg-bg px-3 text-sm placeholder:text-muted/70"
+          className="ml-auto h-10 w-64 max-md:w-full rounded-md border border-line bg-bg px-3 text-sm placeholder:text-muted/70"
         />
       </div>
       <div className="overflow-x-auto border-t border-line">
-        <table className="w-full text-sm" aria-label="Tag groups">
+        <table className="stack w-full text-sm" aria-label="Tag groups">
           <thead className="text-left text-xs text-muted">
             <tr className="border-b border-line">
               <th className="py-2 pl-5 pr-3 font-medium">Group</th>
@@ -150,11 +150,13 @@ function Groups({ groups, onEdit }: { groups: TagGroup[]; onEdit?: (group: TagGr
                   <br />
                   <Chip kind={g.built_in ? 'plain' : 'own'}>{g.built_in ? 'Built-in' : 'Yours'}</Chip> {g.hidden && <Chip kind="plain">Hidden</Chip>}
                 </td>
-                <td className="min-w-48 px-3 py-2.5">{g.choices.map((c) => c.name).join(' · ') || <span className="text-muted">None yet</span>}</td>
-                <td className="min-w-40 px-3 py-2.5">{g.filled_by || 'You pick'}</td>
-                <td className="min-w-40 px-3 py-2.5">{g.description || <span className="text-muted">—</span>}</td>
-                <td className="whitespace-nowrap px-3 py-2.5 tabular-nums">
-                  {g.hosts.toLocaleString('en-US')} {g.to_check > 0 ? <Chip kind="warn">{g.to_check} to check</Chip> : g.unset > 0 && <Chip kind="plain">{g.unset} unset</Chip>}
+                <td data-h="Choices" className="min-w-48 px-3 py-2.5">{g.choices.map((c) => c.name).join(' · ') || <span className="text-muted">None yet</span>}</td>
+                <td data-h="Filled in by" className="min-w-40 px-3 py-2.5">{g.filled_by || 'You pick'}</td>
+                <td data-h="What it is for" className="min-w-40 px-3 py-2.5">{g.description || <span className="text-muted">—</span>}</td>
+                <td data-h="Hosts" className="whitespace-nowrap px-3 py-2.5 tabular-nums">
+                  <span>
+                    {g.hosts.toLocaleString('en-US')} {g.to_check > 0 ? <Chip kind="warn">{g.to_check} to check</Chip> : g.unset > 0 && <Chip kind="plain">{g.unset} unset</Chip>}
+                  </span>
                 </td>
                 {onEdit && (
                   <td className="py-2 pr-5 text-right">

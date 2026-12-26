@@ -29,12 +29,12 @@ export function PeopleTab({ roles, onEdit, onDelete }: { roles: Role[]; onEdit: 
           placeholder="Search people"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          className="h-10 w-72 rounded-md border border-line bg-bg px-3 text-sm placeholder:text-muted/70"
+          className="h-10 w-72 max-md:w-full rounded-md border border-line bg-bg px-3 text-sm placeholder:text-muted/70"
         />
         <Select label="Role" value={role} onChange={(e) => setRole(e.target.value)} options={[{ value: '', label: 'All roles' }, ...roles.map((r) => ({ value: String(r.id), label: r.name }))]} />
       </div>
       <div className="overflow-x-auto rounded-xl border border-line bg-surface">
-        <table className="w-full text-sm" aria-label="People">
+        <table className="stack w-full text-sm" aria-label="People">
           <thead className="text-left text-xs text-muted">
             <tr className="border-b border-line">
               <th className="py-2 pl-5 pr-3 font-medium">Name</th>
@@ -55,13 +55,13 @@ export function PeopleTab({ roles, onEdit, onDelete }: { roles: Role[]; onEdit: 
                   <span className="font-semibold">{p.display_name || p.username}</span> {p.disabled && <Chip kind="plain">Turned off</Chip>} {p.locked && <Chip kind="warn">Locked for now</Chip>}
                   <span className="block text-muted">{p.username}</span>
                 </td>
-                {sources && <td className="px-3 py-2.5">{SOURCE[p.source]}</td>}
-                <td className="px-3 py-2.5">
-                  <Roles list={p.roles} roles={roles} />
+                {sources && <td data-h="Source" className="px-3 py-2.5">{SOURCE[p.source]}</td>}
+                <td data-h="Role" className="px-3 py-2.5">
+                  <span><Roles list={p.roles} roles={roles} /></span>
                 </td>
-                <td className="px-3 py-2.5">{p.scope.map((s) => s.path).join(', ') || 'Every site'}</td>
-                <td className="px-3 py-2.5">{p.mfa ? <Chip kind="ok">On</Chip> : <Chip kind="warn">Not set up yet</Chip>}</td>
-                <td className="px-3 py-2.5">{p.last_sign_in_at ? <Time at={p.last_sign_in_at} style="relative" /> : <span className="text-muted">Never</span>}</td>
+                <td data-h="Sites" className="px-3 py-2.5">{p.scope.map((s) => s.path).join(', ') || 'Every site'}</td>
+                <td data-h="Second step" className="px-3 py-2.5"><span>{p.mfa ? <Chip kind="ok">On</Chip> : <Chip kind="warn">Not set up yet</Chip>}</span></td>
+                <td data-h="Last sign-in" className="px-3 py-2.5">{p.last_sign_in_at ? <Time at={p.last_sign_in_at} style="relative" /> : <span className="text-muted">Never</span>}</td>
                 <td className="whitespace-nowrap py-2 pr-5 text-right">
                   {p.disabled && (
                     <Button size="sm" className="mr-2" aria-label={`Delete ${p.username}`} onClick={() => onDelete(p)}>

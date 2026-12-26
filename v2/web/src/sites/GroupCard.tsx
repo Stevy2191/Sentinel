@@ -17,7 +17,7 @@ export function GroupCard({ id }: { id: number }) {
         </Link>
       }
     >
-      <ul aria-label="In the group" className="grid max-h-60 gap-3 overflow-y-auto sm:grid-cols-2">
+      <ul aria-label="In the group" className="grid md:max-h-60 gap-3 overflow-y-auto sm:grid-cols-2">
         {group.members.map((m) => {
           const look = MEMBER_STATES[m.state]
           return (

@@ -56,7 +56,7 @@ function columns(list: LatencyList | undefined, hours: number, mayEdit: boolean)
       },
     },
     { key: 'jitter', header: 'Jitter', sortValue: (t) => summary(t.points).jitter ?? -1, render: (t) => <span className="whitespace-nowrap tabular-nums">{time(summary(t.points).jitter)}</span> },
-    { key: 'graph', header: span ? `The ${span.name}` : 'Graph', width: 'w-1/2', render: (t) => <div className="min-w-64">{list && <Strip name={t.name} points={t.points} step={list.step} from={list.from} to={list.to} />}</div> },
+    { key: 'graph', header: span ? `The ${span.name}` : 'Graph', width: 'w-1/2', phone: 'wide', render: (t) => <div className="min-w-64">{list && <Strip name={t.name} points={t.points} step={list.step} from={list.from} to={list.to} />}</div> },
     ...(mayEdit ? [{ key: 'actions', header: '', align: 'right' as const, render: (t: LatencyTarget) => <div className="flex justify-end"><TargetActions target={t} small /></div> }] : []),
   ]
 }

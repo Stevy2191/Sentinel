@@ -1,7 +1,7 @@
 import { Link } from 'react-router'
 import { SeverityBadge } from '../status/SeverityBadge'
 import { Time } from '../time/Time'
-import { STICKY_HEAD } from '../ui'
+import { ScrollBox, STICKY_HEAD } from '../ui'
 import type { PastProblem } from './host'
 import { PastBox } from './PastBox'
 
@@ -13,7 +13,8 @@ export function OpenProblems({ problems }: { problems: PastProblem[] }) {
   if (open.length === 0) return null
   return (
     <section aria-label="Open problems" className="rounded-xl border border-crit/50 bg-surface">
-      <ul className="max-h-64 divide-y divide-line/60 overflow-y-auto">
+      <ScrollBox label="Open problems, a list" low>
+      <ul className="divide-y divide-line/60">
         {open.map((p) => (
           <li key={p.id} className="flex flex-wrap items-baseline gap-x-3 gap-y-1 px-5 py-3 text-sm">
             <SeverityBadge severity={p.severity} />
@@ -25,6 +26,7 @@ export function OpenProblems({ problems }: { problems: PastProblem[] }) {
           </li>
         ))}
       </ul>
+      </ScrollBox>
     </section>
   )
 }
@@ -34,7 +36,7 @@ export function ProblemTable({ host, service }: { host: number; service?: number
   return (
     <PastBox<PastProblem> host={host} what="problems" service={service} name="problems" empty="No problems so far.">
       {(rows) => (
-        <table className="w-full text-sm" aria-label="Problems">
+        <table className="stack flush w-full text-sm" aria-label="Problems">
           <thead className={STICKY_HEAD}>
             <tr>
               <th className="py-2 pr-3 font-medium">Started</th>
@@ -47,21 +49,21 @@ export function ProblemTable({ host, service }: { host: number; service?: number
           <tbody>
             {rows.map((p) => (
               <tr key={p.id} className="border-b border-line/60 last:border-0">
-                <td className="py-2 pr-3 align-top text-muted">
+                <td data-h="Started" className="py-2 pr-3 align-top text-muted">
                   <Time at={p.opened_at} />
                 </td>
-                <td className="py-2 pr-3 align-top">{p.closed_at ? <Time at={p.closed_at} /> : <strong className="font-semibold">Still open</strong>}</td>
-                <td className="py-2 pr-3 align-top">
+                <td data-h="Ended" className="py-2 pr-3 align-top">{p.closed_at ? <Time at={p.closed_at} /> : <strong className="font-semibold">Still open</strong>}</td>
+                <td className="py-2 pr-3 align-top max-md:order-first">
                   <SeverityBadge severity={p.severity} />
                 </td>
-                <td className="py-2 pr-3 align-top">
+                <td className="py-2 pr-3 align-top max-md:order-first">
                   <Link to={`/problems/${p.id}`} className="text-brand hover:underline">
                     {what(p)}
                   </Link>
                   <span className="line-clamp-2 break-words text-muted">{p.output}</span>
                   {p.close_note && <span className="block text-xs text-muted">{p.close_note}</span>}
                 </td>
-                <td className="py-2 pr-3 align-top tabular-nums">{p.times_fired}</td>
+                <td data-h="Times fired" className="py-2 pr-3 align-top tabular-nums">{p.times_fired}</td>
               </tr>
             ))}
           </tbody>

@@ -63,7 +63,7 @@ export function DeviceProfiles() {
               <thead className={STICKY_HEAD}>
                 <tr>
                   {['Profile', 'Given to', 'Hosts', 'From'].map((h) => (
-                    <th key={h} className="px-4 py-2.5 font-medium">
+                    <th key={h} className={cx('px-4 py-2.5 font-medium', h === 'Given to' && 'max-md:hidden')}>
                       {h}
                     </th>
                   ))}
@@ -77,7 +77,7 @@ export function DeviceProfiles() {
                         {p.name}
                       </button>
                     </td>
-                    <td className="px-4 py-2.5 text-muted [overflow-wrap:anywhere]">
+                    <td className="px-4 py-2.5 text-muted max-md:hidden [overflow-wrap:anywhere]">
                       {p.matches[0] ? matchText(p.matches[0]) : '—'}
                       {p.matches.length > 1 && ` +${p.matches.length - 1}`}
                     </td>

@@ -73,7 +73,7 @@ export function AllDataTab({ host, name }: { host: number; name: string }) {
     },
   ]
   return (
-    <div className="flex h-[calc(100dvh-14.5rem)] min-h-[32rem] flex-col gap-4">
+    <div className="flex md:h-[calc(100dvh-14.5rem)] md:min-h-[32rem] flex-col gap-4">
       {offers.data && (fresh.length > 0 || offers.data.gone.length > 0) && (
         <Changes fresh={fresh} gone={offers.data.gone} host={name} mayEdit={mayEdit} busy={decide.isPending} onWatch={() => run({ watch: fresh })} onIgnore={() => setIgnoring(fresh)} />
       )}
@@ -167,7 +167,7 @@ function Changes({ fresh, gone, host, mayEdit, busy, onWatch, onIgnore }: Change
   const [deleting, setDeleting] = useState<DeviceOffers['gone'][number] | null>(null)
   return (
     <Card tight title="Changes on the device">
-      <div className="max-h-48 space-y-3 overflow-auto text-sm">
+      <div className="md:max-h-48 space-y-3 overflow-auto text-sm">
         {fresh.length > 0 && (
           <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
             <p className="min-w-0 flex-1 break-words">

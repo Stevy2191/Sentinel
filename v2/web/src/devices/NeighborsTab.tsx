@@ -151,7 +151,7 @@ function NeighborList({ host, picker }: { host: Host; picker: ReactNode }) {
     saveFile(`${fileName(`${host.name} neighbors`)}.csv`, new Blob([csvTable(table)], { type: 'text/csv;charset=utf-8' }))
   }
   return (
-    <div className="flex h-[calc(100dvh-14.5rem)] min-h-[32rem] flex-col gap-4">
+    <div className="flex md:h-[calc(100dvh-14.5rem)] md:min-h-[32rem] flex-col gap-4">
       {picker}
       {bundles.length > 0 && <Bundles bundles={bundles} host={host.id} />}
       <div className="min-h-0 flex-1">
@@ -201,7 +201,7 @@ const toldBy = (n: Neighbor) => n.told_by.map((t) => t.toUpperCase()).join(', ')
 function Bundles({ bundles, host }: { bundles: Bundle[]; host: number }) {
   return (
     <Card tight title="Link bundles">
-      <div className="max-h-48 overflow-auto">
+      <div className="md:max-h-48 overflow-auto">
         <table className="w-full text-sm" aria-label="Link bundles">
           <thead className="text-left text-xs text-muted">
             <tr className="border-b border-line">

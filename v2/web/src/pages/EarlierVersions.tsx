@@ -62,7 +62,7 @@ export function EarlierVersions() {
     },
   ]
   return (
-    <div className="flex h-full flex-col gap-4">
+    <div className="flex flex-col gap-4 md:h-full">
       <PageHeader
         title="Earlier versions"
         actions={

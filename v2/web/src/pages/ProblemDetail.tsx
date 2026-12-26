@@ -201,7 +201,7 @@ function WhatHappened({ problem: p, host, service }: { problem: Problem; host: H
             ),
           ],
           // Made safe by the server.
-          ['Notes', host?.notes_html && <div className="help-text max-h-48 overflow-y-auto text-sm" dangerouslySetInnerHTML={{ __html: host.notes_html }} />],
+          ['Notes', host?.notes_html && <div className="help-text md:max-h-48 overflow-y-auto text-sm" dangerouslySetInnerHTML={{ __html: host.notes_html }} />],
         ]}
       />
     </Card>

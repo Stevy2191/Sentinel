@@ -118,7 +118,7 @@ export function ProfileSecurity() {
             )
           }
         >
-          <ul aria-label="Where you are signed in" className="max-h-72 space-y-2 overflow-y-auto">
+          <ul aria-label="Where you are signed in" className="md:max-h-72 space-y-2 overflow-y-auto">
             {sessions.data.map((s) => (
               <li key={s.id} className="flex flex-wrap items-baseline gap-x-2">
                 <span className="font-medium" title={s.user_agent ?? undefined}>

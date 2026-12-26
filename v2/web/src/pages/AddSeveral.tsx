@@ -243,7 +243,7 @@ function TryOther({ folder, many, onTry }: { folder: number; many: number; onTry
 function NeedLook({ rows, onChange, onLeaveOut, onLook }: { rows: Row[]; onChange: (key: number, next: (r: Row) => Row) => void; onLeaveOut: (key: number) => void; onLook: (r: Row) => void }) {
   return (
     <Card title="Need a look" detail={String(rows.length)} className="border-warn/40">
-      <div className="max-h-80 overflow-y-auto">
+      <div className="md:max-h-80 overflow-y-auto">
         <table className="w-full text-sm" aria-label="Need a look">
           <tbody>
             {rows.map((r) => (

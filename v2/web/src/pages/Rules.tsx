@@ -40,7 +40,7 @@ export function Rules() {
         title="Thresholds and settings"
         detail="Change settings for many hosts at once, by folder, tag or name"
         actions={
-          <input type="search" aria-label="Find a rule or setting" placeholder="Find a rule or setting…" value={query} onChange={(e) => setQuery(e.target.value)} className="h-10 w-64 rounded-md border border-line bg-bg px-3 text-sm placeholder:text-muted/70" />
+          <input type="search" aria-label="Find a rule or setting" placeholder="Find a rule or setting…" value={query} onChange={(e) => setQuery(e.target.value)} className="h-10 w-64 max-md:w-full rounded-md border border-line bg-bg px-3 text-sm placeholder:text-muted/70" />
         }
       />
       {error ? (

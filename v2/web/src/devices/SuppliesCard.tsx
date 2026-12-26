@@ -8,7 +8,7 @@ export function SuppliesCard({ host }: { host: number }) {
   if (supplies.length === 0) return null
   return (
     <Card tight title="Supplies" detail="what is left">
-      <dl className="grid max-h-80 grid-cols-[auto_minmax(3rem,1fr)_auto] items-center gap-x-4 gap-y-2 overflow-y-auto text-sm">
+      <dl className="grid md:max-h-80 grid-cols-[auto_minmax(3rem,1fr)_auto] items-center gap-x-4 gap-y-2 overflow-y-auto text-sm">
         {supplies.map((s) => (
           <div key={s.name} className="contents">
             <dt className="min-w-0 break-words">{s.name}</dt>

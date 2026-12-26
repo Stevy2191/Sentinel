@@ -20,7 +20,7 @@ export function TimePeriods() {
       }
     >
       {periods.isError && <ErrorState error={periods.error} what="the time periods" onRetry={() => void periods.refetch()} />}
-      <ul className="max-h-96 divide-y divide-line/60 overflow-y-auto text-sm" aria-label="Time periods">
+      <ul className="md:max-h-96 divide-y divide-line/60 overflow-y-auto text-sm" aria-label="Time periods">
         {periods.data?.map((p) => (
           <li key={p.id} className="flex items-center gap-3 py-2.5">
             <div className="min-w-0 flex-1 break-words">

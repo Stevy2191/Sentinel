@@ -49,7 +49,7 @@ export function RedundancyCard({ site, sites }: RedundancyCardProps) {
       ) : all.data.length === 0 ? (
         <p className="text-sm text-muted">No groups yet. A group is two or more lines, ports or hosts that back each other up.</p>
       ) : (
-        <div className="max-h-96 overflow-y-auto">
+        <div className="md:max-h-96 overflow-y-auto">
           <table className="w-full text-sm" aria-label="Redundancy groups">
             <thead className="text-left text-xs text-muted">
               <tr className="border-b border-line">

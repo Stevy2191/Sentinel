@@ -1,4 +1,4 @@
-import { useId, useRef, type KeyboardEvent, type ReactNode } from 'react'
+import { useEffect, useId, useRef, type KeyboardEvent, type ReactNode } from 'react'
 import { cx } from './cx'
 
 export interface TabItem<K extends string> {
@@ -26,6 +26,17 @@ export function Tabs<K extends string>({ items, value, onChange, children, label
   const base = useId()
   const refs = useRef<Array<HTMLButtonElement | null>>([])
 
+  // Where they don't all fit, the open one is in view.
+  const row = useRef<HTMLDivElement>(null)
+  const count = items.length
+  useEffect(() => {
+    const el = row.current
+    const tab = el?.querySelector<HTMLElement>('[aria-selected=true]')
+    if (!el || !tab || el.scrollWidth <= el.clientWidth) return
+    const [box, at] = [el.getBoundingClientRect(), tab.getBoundingClientRect()]
+    if (at.left < box.left || at.right > box.right) el.scrollLeft += at.left - box.left - (box.width - at.width) / 2
+  }, [value, count])
+
   const onKey = (e: KeyboardEvent, i: number) => {
     const last = items.length - 1
     const next =
@@ -44,7 +55,7 @@ export function Tabs<K extends string>({ items, value, onChange, children, label
 
   return (
     <div className={cx(fill && 'flex min-h-0 flex-1 flex-col')}>
-      <div role="tablist" aria-label={label} className="flex gap-1 overflow-x-auto border-b border-line">
+      <div ref={row} role="tablist" aria-label={label} className="flex gap-1 overflow-x-auto border-b border-line">
         {items.map((t, i) => {
           const selected = t.key === value
           return (

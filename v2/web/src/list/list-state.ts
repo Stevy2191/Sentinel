@@ -74,8 +74,10 @@ export function useListState<F extends string>(filters: readonly F[], sorts: rea
     [change],
   )
   const setSort = useCallback((key: string) => change((s) => ({ ...s, sort: nextSort(s.sort, key, usual?.(s.filters)), page: 1 }), true), [change, usual])
+  /** The same from a list of choices; null is the usual order. */
+  const sortBy = useCallback((sort: SortState | null) => change((s) => ({ ...s, sort, page: 1 }), true), [change])
   const setPage = useCallback((page: number) => change((s) => ({ ...s, page })), [change])
   /** Shows a saved view (a query string), or everything. */
   const setAll = useCallback((query: string) => setParams(writeList(readList(new URLSearchParams(query), filters, sorts))), [setParams, filters, sorts])
-  return { state, setFilters, setSort, setPage, setAll }
+  return { state, setFilters, setSort, sortBy, setPage, setAll }
 }

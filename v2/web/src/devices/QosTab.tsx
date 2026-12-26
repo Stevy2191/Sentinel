@@ -46,7 +46,7 @@ export function QosTab({ host }: { host: number }) {
       sortValue: (c) => c.class.toLowerCase(),
       render: (c) => (c.service_id !== null ? <Link to={`/services/${c.service_id}`} className="break-words text-brand hover:underline">{c.class}</Link> : <span className="break-words">{c.class}</span>),
     },
-    { key: 'day', header: 'Traffic, 24 hours', width: 'w-1/3', render: (c) => <DayArea name={c.instance} points={c.day} until={all.dataUpdatedAt} most={bits} /> },
+    { key: 'day', header: 'Traffic, 24 hours', phone: 'wide', width: 'w-1/3', render: (c) => <DayArea name={c.instance} points={c.day} until={all.dataUpdatedAt} most={bits} /> },
     { key: 'bps', header: 'Now', align: 'right', sortValue: (c) => c.bps ?? -1, render: (c) => <span className={cx('whitespace-nowrap tabular-nums', !c.bps && 'text-muted')}>{c.bps ? bits(c.bps) : '—'}</span> },
     {
       key: 'dropped',

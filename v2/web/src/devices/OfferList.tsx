@@ -53,7 +53,7 @@ export function OfferList({ offers, chosen, onChange }: OfferListProps) {
             <summary className="cursor-pointer text-sm font-medium">
               {g.title} <span className="font-normal text-muted">{`${on} of ${keys.length} chosen`}</span>
             </summary>
-            <div className="mt-3 max-h-72 space-y-3 overflow-y-auto">
+            <div className="mt-3 md:max-h-72 space-y-3 overflow-y-auto">
               <Checkbox label={`All ${keys.length}`} checked={on === keys.length} onChange={(e) => set(keys, e.target.checked)} />
               {list}
             </div>

@@ -10,8 +10,8 @@ import { useRetired } from '../host/retired'
 import { BulkEditDialog } from '../inventory/BulkEditDialog'
 import { useHiddenColumns } from '../list/columns'
 import { Chips } from '../list/Chips'
-import { ColumnPicker, DataTable, type DataColumn } from '../list/DataTable'
-import { SearchFilter, SelectFilter, SiteFilter } from '../list/Filters'
+import { ColumnPicker, DataTable, ListSort, type DataColumn } from '../list/DataTable'
+import { FilterBar, SearchFilter, SelectFilter, SiteFilter } from '../list/Filters'
 import { listQuery, useListState, writeList } from '../list/list-state'
 import { SavedViews } from '../list/SavedViews'
 import { TagFilter } from '../list/TagFilter'
@@ -24,7 +24,7 @@ import { UptimeBars } from '../status/UptimeBars'
 import type { HostStatus, PageOf } from '../status/types'
 import { sourceOf } from '../tags/host-tags'
 import { Time } from '../time/Time'
-import { Button, buttonClass, useToast } from '../ui'
+import { Button, buttonClass, useNarrow, useToast } from '../ui'
 
 /** The most hosts one bulk edit takes. */
 const MAX_BULK = 1_000
@@ -47,6 +47,7 @@ const COLUMNS: DataColumn<HostStatus>[] = [
     header: 'State',
     sortable: true,
     fixed: true,
+    phone: 'mark',
     className: 'w-px whitespace-nowrap',
     render: (h) => (
       <span className="flex items-center gap-1.5">
@@ -60,6 +61,7 @@ const COLUMNS: DataColumn<HostStatus>[] = [
     header: 'Host',
     sortable: true,
     fixed: true,
+    phone: 'title',
     render: (h) => (
       <>
         <HoverGraph of={{ host: h.id }}>
@@ -75,21 +77,37 @@ const COLUMNS: DataColumn<HostStatus>[] = [
       </>
     ),
   },
-  { key: 'address', header: 'Address', sortable: true, render: (h) => <Address host={h} /> },
-  { key: 'site', header: 'Site', sortable: true, render: (h) => h.site?.name ?? '—' },
-  { key: 'services', header: 'Services', className: 'whitespace-nowrap', render: (h) => <ServiceCounts of={h.services} /> },
-  { key: 'day', header: 'Last 24 h', className: 'w-72', render: (h) => (h.day ? <UptimeBars name={h.name} day={h.day} /> : '—') },
-  { key: 'since', header: 'Since', sortable: true, render: (h) => (h.since ? <Time at={h.since} style="relative" /> : '—') },
-  { key: 'last_check', header: 'Checked', render: (h) => <span className="text-muted">{h.last_check ? <Time at={h.last_check} style="relative" /> : '—'}</span> },
-  { key: 'output', header: 'Output', className: 'min-w-64', render: (h) => <span className="line-clamp-2 break-words">{h.output || '—'}</span> },
+  { key: 'address', header: 'Address', sortable: true, phone: 'line', render: (h) => <Address host={h} /> },
+  { key: 'site', header: 'Site', sortable: true, phone: 'small', render: (h) => h.site?.name ?? '—' },
+  { key: 'services', header: 'Services', phone: 'line', className: 'whitespace-nowrap', render: (h) => <ServiceCounts of={h.services} /> },
+  {
+    key: 'day',
+    header: 'Last 24 h',
+    phone: 'line',
+    blank: (h) => !h.day,
+    className: 'w-72',
+    render: (h) => (
+      <>
+        <span className="mb-1 block text-xs text-muted md:hidden">Last 24 h</span>
+        {h.day ? <UptimeBars name={h.name} day={h.day} /> : '—'}
+      </>
+    ),
+  },
+  { key: 'since', header: 'Since', sortable: true, phone: 'small', render: (h) => (h.since ? <Time at={h.since} style="relative" /> : '—') },
+  { key: 'last_check', header: 'Checked', phone: 'small', render: (h) => <span className="text-muted">{h.last_check ? <Time at={h.last_check} style="relative" /> : '—'}</span> },
+  { key: 'output', header: 'Output', phone: 'line', blank: (h) => !h.output, className: 'min-w-64', render: (h) => <span className="line-clamp-2 break-words">{h.output || '—'}</span> },
   {
     key: 'tags',
     header: 'Tags',
+    phone: 'line',
+    blank: (h) => h.tags.length === 0,
     render: (h) => <Chips items={h.tags.map((t) => ({ key: String(t.group_id), text: `${t.group}: ${t.choice}`, from: sourceOf(t), own: t.source?.kind === 'host' }))} what="tags" of={h.name} />,
   },
   {
     key: 'labels',
     header: 'Labels',
+    phone: 'line',
+    blank: (h) => h.labels.length === 0,
     render: (h) => <Chips items={h.labels.map((l) => ({ key: l, text: l, own: true }))} what="labels" of={h.name} />,
   },
 ]
@@ -108,9 +126,10 @@ function Address({ host }: { host: HostStatus }) {
 }
 
 export function Hosts() {
-  const { state, setFilters, setSort, setPage, setAll } = useListState(FILTERS, SORTS)
+  const { state, setFilters, setSort, sortBy, setPage, setAll } = useListState(FILTERS, SORTS)
   const { hidden, toggle } = useHiddenColumns('hosts', ['last_check', 'output'])
   const toast = useToast()
+  const narrow = useNarrow()
   const mayEdit = can(useMe(), 'inventory.edit')
   const retired = useRetired(mayEdit).data
   const unsure = useFoundParents(mayEdit).data?.items.length ?? 0
@@ -145,7 +164,7 @@ export function Hosts() {
     onError: (e) => toast.push({ kind: 'error', title: 'Could not select all hosts', detail: e.message }),
   })
   return (
-    <div className="flex h-full flex-col gap-4">
+    <div className="flex flex-col gap-4 md:h-full">
       <PageHeader title="Hosts" detail={hosts.data?.total.toLocaleString('en-US')} actions={
           mayEdit && (
             <Link to="/config/hosts/new" className={buttonClass('primary')}>
@@ -154,17 +173,17 @@ export function Hosts() {
           )
         }
       />
-      <div className="flex flex-wrap items-center gap-2" role="search" aria-label="Filter the hosts">
-        <SearchFilter value={state.filters.q} onChange={(q) => setFilters({ q })} placeholder="Name, address or label" />
+      <FilterBar label="Filter the hosts" on={[state.filters.state, state.filters.folder_id, state.filters.tag].filter(Boolean).length} search={<SearchFilter value={state.filters.q} onChange={(q) => setFilters({ q })} placeholder="Name, address or label" />}>
         <SelectFilter label="State" value={state.filters.state} onChange={(v) => setFilters({ state: v })} options={STATES} />
         <SiteFilter value={state.filters.folder_id} onChange={(v) => setFilters({ folder_id: v })} />
         <TagFilter value={state.filters.tag} onChange={(v) => setFilters({ tag: v })} />
-        <div className="flex flex-wrap gap-2 sm:ml-auto">
+        <div className="flex flex-wrap gap-2 max-md:contents sm:ml-auto">
           <SelectFilter label="Group by" none="site" value={state.filters.group} onChange={(v) => setFilters({ group: v })} options={[{ value: 'none', label: 'nothing' }]} />
           <ColumnPicker columns={COLUMNS} hidden={hidden} onToggle={toggle} />
           <SavedViews page="hosts" current={current} onPick={setAll} />
         </div>
-      </div>
+        <ListSort columns={COLUMNS} sort={state.sort} onSort={sortBy} />
+      </FilterBar>
       {retired && retired.items.length > 0 && (
         <p className="text-sm">
           {retired.items.length === 1 ? '1 host has' : `${retired.items.length.toLocaleString('en-US')} hosts have`} been down for {retired.days} days or longer.{' '}
@@ -181,7 +200,7 @@ export function Hosts() {
           </Link>
         </p>
       )}
-      <div className="min-h-72 flex-1">
+      <div className="flex-1 md:min-h-72">
         <DataTable
           label="Hosts"
           noun="hosts"
@@ -215,14 +234,16 @@ export function Hosts() {
                   </Button>
                 </>
               )}
-              {mayEdit && (
+              {mayEdit && (!narrow || selected.size > 0) && (
                 <Button size="sm" disabled={selected.size === 0 || selected.size > MAX_BULK} title={selected.size === 0 ? 'Tick the hosts to change first' : undefined} onClick={() => setEditing(true)}>
                   Bulk edit
                 </Button>
               )}
-              <a href={`/api/v2/status/hosts.csv?${query}`} download className={buttonClass('secondary', 'sm')}>
-                Export CSV
-              </a>
+              {(!narrow || selected.size === 0) && (
+                <a href={`/api/v2/status/hosts.csv?${query}`} download className={buttonClass('secondary', 'sm')}>
+                  Export CSV
+                </a>
+              )}
             </>
           }
           empty={

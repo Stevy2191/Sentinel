@@ -69,7 +69,7 @@ export function DependenciesCard({ service }: { service: Service }) {
 
 function Rows({ of }: { of: Dependency[] }) {
   return (
-    <ul className="max-h-64 space-y-1.5 overflow-y-auto text-sm">
+    <ul className="md:max-h-64 space-y-1.5 overflow-y-auto text-sm">
       {of.map((s) => (
         <li key={s.id} className="flex items-center gap-3">
           <Link to={`/services/${s.id}`} className="min-w-0 break-words text-brand hover:underline">

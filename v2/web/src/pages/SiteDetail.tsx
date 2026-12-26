@@ -56,7 +56,7 @@ function Detail({ site, folders }: { site: Folder; folders: Folder[] }) {
   )
   const nets = networks.length > 0 && (
     <Card title="Networks">
-      <ul className="max-h-60 space-y-1.5 overflow-y-auto font-mono text-sm">
+      <ul className="md:max-h-60 space-y-1.5 overflow-y-auto font-mono text-sm">
         {networks.map((n) => (
           <li key={n}>{n}</li>
         ))}

@@ -31,7 +31,7 @@ export function Backups() {
   const job = s?.job
   const running = job?.running ?? false
   return (
-    <div className="flex h-full min-h-0 flex-col gap-4">
+    <div className="flex flex-col gap-4 md:h-full md:min-h-0">
       <PageHeader
         title="Backups"
         actions={

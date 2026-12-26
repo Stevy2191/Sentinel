@@ -43,7 +43,7 @@ function Part({ title, to, link, children }: { title: string; to: string; link: 
           {link}
         </Link>
       </h3>
-      <dl className="max-h-60 space-y-2 overflow-y-auto">
+      <dl className="md:max-h-60 space-y-2 overflow-y-auto">
         {children.map(([name, text]) => (
           <div key={name} className="grid grid-cols-[8rem_minmax(0,1fr)] gap-x-3">
             <dt className="break-words text-muted">{name}</dt>

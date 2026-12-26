@@ -54,7 +54,9 @@ test('a map is changed by hand, saved together, and put back', async ({ page }) 
 
   await page.getByRole('button', { name: 'Draw link' }).click()
   await map.getByRole('button', { name: /^Main switch,/ }).click()
-  await map.getByRole('button', { name: /^annex-acc-01,/ }).click()
+  // With the switches that other tests add, the map can be so far away that
+  // its site is one box on top of it. The keys reach it anyway.
+  await map.getByRole('button', { name: /^annex-acc-01,/ }).press('Enter')
   // One end cannot be reached.
   await page.getByLabel('Label').fill('Replication')
   await page.getByRole('button', { name: 'Add', exact: true }).click()

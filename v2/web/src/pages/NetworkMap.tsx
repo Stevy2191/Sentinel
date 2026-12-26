@@ -25,7 +25,7 @@ import { useGrab, type Grab } from '../map/use-grab'
 import { useMapView } from '../map/use-map-view'
 import { useZoom } from '../map/use-zoom'
 import { Time } from '../time/Time'
-import { Button, Popover, cx } from '../ui'
+import { Button, Popover, cx, useNarrow } from '../ui'
 
 /** Room for what was clicked, at the right of the map. */
 const PANEL = 400
@@ -36,6 +36,9 @@ export function NetworkMap() {
   const [params, setParams] = useSearchParams()
   const { view: own, folder: last, shows: kept, change, opened, show } = useMapView()
   const tv = useTv()
+  // On a phone the choices above the map are behind a button.
+  const narrow = useNarrow()
+  const [looks, setLooks] = useState(false)
   const choices = useMapChoices()
   const wanted = Number(params.get('folder')) || null
   // A device that the address names shows, also when access switches are
@@ -74,7 +77,7 @@ export function NetworkMap() {
     />
   )
   return (
-    <div className="flex h-full min-h-[34rem] flex-col gap-4">
+    <div className="flex h-full min-h-[44rem] flex-col gap-4 md:min-h-[34rem]">
       <PageHeader
         title="Network map"
         actions={
@@ -86,24 +89,36 @@ export function NetworkMap() {
                 </option>
               ))}
             </select>
-            {shows === 'devices' && (
-              <>
-                <select aria-label="Layer" className={CONTROL} value={view.routing ? '3' : '2+3'} onChange={(e) => settings({ routing: e.target.value === '3' })}>
-                  <option value="2+3">Layer 2 + 3</option>
-                  <option value="3">Layer 3 only</option>
-                </select>
-                <select aria-label="Group by" className={CONTROL} value={view.group} onChange={(e) => settings({ group: e.target.value as MapView['group'] })}>
-                  <option value="site">Group by site</option>
-                  <option value="role">Group by role</option>
-                  <option value="vlan">Group by VLAN</option>
-                </select>
-              </>
+            {narrow && (
+              <Button aria-expanded={looks} onClick={() => setLooks(!looks)}>
+                Options
+                <span aria-hidden className="text-xs text-muted">
+                  {looks ? '▴' : '▾'}
+                </span>
+              </Button>
             )}
-            {shows !== 'links' && (
-              <select aria-label="Color of links" className={CONTROL} value={view.color} onChange={(e) => settings({ color: e.target.value as MapView['color'] })}>
-                <option value="use">Links: utilization</option>
-                <option value="errors">Links: errors</option>
-              </select>
+            {(!narrow || looks) && (
+              <>
+                {shows === 'devices' && (
+                  <>
+                    <select aria-label="Layer" className={CONTROL} value={view.routing ? '3' : '2+3'} onChange={(e) => settings({ routing: e.target.value === '3' })}>
+                      <option value="2+3">Layer 2 + 3</option>
+                      <option value="3">Layer 3 only</option>
+                    </select>
+                    <select aria-label="Group by" className={CONTROL} value={view.group} onChange={(e) => settings({ group: e.target.value as MapView['group'] })}>
+                      <option value="site">Group by site</option>
+                      <option value="role">Group by role</option>
+                      <option value="vlan">Group by VLAN</option>
+                    </select>
+                  </>
+                )}
+                {shows !== 'links' && (
+                  <select aria-label="Color of links" className={CONTROL} value={view.color} onChange={(e) => settings({ color: e.target.value as MapView['color'] })}>
+                    <option value="use">Links: utilization</option>
+                    <option value="errors">Links: errors</option>
+                  </select>
+                )}
+              </>
             )}
             <Button onClick={() => tv(`/tv/map?folder=${which.id}${which.sites > 1 ? `&view=${shows === 'links' ? 'sites' : shows}` : ''}`)}>TV mode</Button>
           </>
@@ -273,7 +288,7 @@ function Whole({ switcher, map: loaded, view, old, updated, onChange }: WholePro
     <section aria-label="Map" className="flex min-h-0 flex-1 flex-col rounded-xl border border-line bg-surface">
       <UnsavedGuard dirty={editing.dirty} query />
       {on && <EditBar editing={editing} tool={tool} first={map.devices.find((x) => x.id === first)} onTool={choice} onZoom={zoom.zoom} onFit={zoom.fit} />}
-      <div className={cx('flex-wrap items-center gap-3 border-b border-line px-4 py-2.5 text-sm', on ? 'hidden' : 'flex')}>
+      <div className={cx('shrink-0 flex-wrap items-center gap-3 border-b border-line px-4 py-2.5 text-sm', on ? 'hidden' : 'flex')}>
         {switcher}
         <input
           type="search"
@@ -310,7 +325,7 @@ function Whole({ switcher, map: loaded, view, old, updated, onChange }: WholePro
           </span>
         )}
         {map.drawing.plain && <span className="font-medium text-warn">Could not be laid out: shown as a list of boxes without links</span>}
-        <div className="ml-auto flex gap-2">
+        <div className="ml-auto flex flex-wrap gap-2">
           <Button aria-label="Zoom out" onClick={() => zoom.zoom(1 / 1.3)}>
             −
           </Button>

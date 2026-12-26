@@ -21,9 +21,10 @@ export function TunnelsTab({ host }: { host: number }) {
   if (all.data && rows.length === 0) return <EmptyState title="No VPN tunnels">This device has no site-to-site tunnels.</EmptyState>
   const off = rows.filter((t) => !isWatched(t))
   const columns: Column<VpnTunnel>[] = [
-    { key: 'state', header: 'State', sortValue: (t) => (isWatched(t) ? 0 : 1) * 3 + ['down', 'partly', 'up'].indexOf(t.state), render: (t) => <State tunnel={t} /> },
+    { key: 'state', header: 'State', phone: 'mark', sortValue: (t) => (isWatched(t) ? 0 : 1) * 3 + ['down', 'partly', 'up'].indexOf(t.state), render: (t) => <State tunnel={t} /> },
     {
       key: 'name',
+      phone: 'title',
       header: 'Tunnel',
       sortValue: (t) => t.name.toLowerCase(),
       render: (t) =>
@@ -54,7 +55,7 @@ export function TunnelsTab({ host }: { host: number }) {
       header: 'Networks behind it',
       render: (t) => (t.networks.length === 0 ? '—' : t.networks.map((n) => <span key={n} className="block whitespace-nowrap font-mono text-[13px]">{n === '0.0.0.0/0' ? 'Any' : n}</span>)),
     },
-    { key: 'traffic', header: 'Traffic, 24 hours', width: 'w-1/4', render: (t) => <DayArea name={t.name} points={t.traffic} until={all.dataUpdatedAt} most={bits} title=", in and out together" /> },
+    { key: 'traffic', header: 'Traffic, 24 hours', phone: 'wide', width: 'w-1/4', render: (t) => <DayArea name={t.name} points={t.traffic} until={all.dataUpdatedAt} most={bits} title=", in and out together" /> },
     { key: 'in', header: 'In', align: 'right', sortValue: (t) => t.bps_in ?? -1, render: (t) => <Rate of={t.bps_in} /> },
     { key: 'out', header: 'Out', align: 'right', sortValue: (t) => t.bps_out ?? -1, render: (t) => <Rate of={t.bps_out} /> },
     { key: 'since', header: 'Since', sortValue: (t) => t.since ?? 0, render: (t) => (t.since && isWatched(t) ? <Time at={t.since} style="relative" /> : <span className="text-muted">—</span>) },

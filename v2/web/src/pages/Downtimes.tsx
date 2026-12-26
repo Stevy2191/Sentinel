@@ -16,7 +16,7 @@ import { EmptyState } from '../feedback/EmptyState'
 import { DataTable, type DataColumn } from '../list/DataTable'
 import { HostFilter, SearchFilter, SelectFilter } from '../list/Filters'
 import { PAGE_SIZE, listQuery, useListState } from '../list/list-state'
-import { useWide } from '../list/narrow'
+import { useWide } from '../ui/narrow'
 import { LIVE } from '../live/live'
 import { Button, buttonClass } from '../ui'
 
@@ -73,6 +73,7 @@ export function Downtimes() {
       {
         key: 'reason',
         header: 'Reason',
+        phone: 'title',
         fixed: true,
         className: 'w-1/3',
         render: (d) => (
@@ -106,7 +107,7 @@ export function Downtimes() {
   )
   const filtered = Object.values(f).some(Boolean)
   return (
-    <div className="flex h-full flex-col gap-4">
+    <div className="flex flex-col gap-4 md:h-full">
       <PageHeader
         title="Downtimes"
         actions={

@@ -47,8 +47,8 @@ export function CircuitsCard({ site }: { site: { id: number; name: string } }) {
       ) : all.data.length === 0 ? (
         <p className="text-sm text-muted">None yet.</p>
       ) : (
-        <div className="max-h-96 overflow-y-auto">
-          <table className="w-full text-sm" aria-label="Circuits">
+        <div className="md:max-h-96 overflow-y-auto">
+          <table className="stack flush w-full text-sm" aria-label="Circuits">
             <thead className="text-left text-xs text-muted">
               <tr className="border-b border-line">
                 {['State', 'Circuit', 'Used for', 'Port'].map((h) => (
@@ -74,17 +74,17 @@ export function CircuitsCard({ site }: { site: { id: number; name: string } }) {
                 const look = CIRCUIT_STATES[c.state]
                 return (
                   <tr key={c.id} className="border-b border-line/60 last:border-0">
-                    <td className={TD}>
+                    <td className={TD} data-h="State">
                       <span title={look.name} className={cx('whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-semibold', TONES[look.tone])}>
                         <span aria-hidden>{look.icon}</span> {look.word}
                       </span>
                     </td>
-                    <td className={cx(TD, 'break-words')} title={c.notes || undefined}>
+                    <td className={cx(TD, 'break-words max-md:order-first')} title={c.notes || undefined}>
                       <span className="font-medium">{c.name}</span>
                       {contactText(c) && <span className="block text-xs text-muted">{contactText(c)}</span>}
                     </td>
-                    <td className={TD}>{c.used_for === 'primary' ? 'Primary' : 'Backup'}</td>
-                    <td className={cx(TD, 'break-words')}>
+                    <td className={TD} data-h="Used for">{c.used_for === 'primary' ? 'Primary' : 'Backup'}</td>
+                    <td className={cx(TD, 'break-words')} data-h="Port"><span>
                       {c.port ? (
                         <>
                           <Link to={`/hosts/${c.port.host_id}`} className="font-medium text-brand hover:underline">
@@ -98,12 +98,12 @@ export function CircuitsCard({ site }: { site: { id: number; name: string } }) {
                         <span className="text-muted">On a device you may not see</span>
                       ) : (
                         '—'
-                      )}
+                      )}</span>
                     </td>
-                    <td className={NUMBER}>{c.speed_bps === null ? '—' : bits(c.speed_bps)}</td>
-                    <td className={NUMBER}>{c.in_bps === null ? '—' : bits(c.in_bps)}</td>
-                    <td className={NUMBER}>{c.out_bps === null ? '—' : bits(c.out_bps)}</td>
-                    <td className="py-2.5 pr-4">{c.load_pct === null ? '—' : <Load percent={c.load_pct} />}</td>
+                    <td className={NUMBER} data-h="Speed">{c.speed_bps === null ? '—' : bits(c.speed_bps)}</td>
+                    <td className={NUMBER} data-h="In">{c.in_bps === null ? '—' : bits(c.in_bps)}</td>
+                    <td className={NUMBER} data-h="Out">{c.out_bps === null ? '—' : bits(c.out_bps)}</td>
+                    <td className="py-2.5 pr-4" data-h="Load">{c.load_pct === null ? '—' : <Load percent={c.load_pct} />}</td>
                     {mayEdit && (
                       <td className="whitespace-nowrap py-1.5 text-right">
                         <Button size="sm" variant="ghost" aria-label={`Edit ${c.name}`} onClick={() => setEditing(c)}>
