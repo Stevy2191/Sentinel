@@ -70,6 +70,10 @@ pub struct SiteCircuit {
     pub speed_bps: Option<i64>,
     /// The busier direction in percent.
     pub used: Option<f64>,
+    /// Bits per second toward the site.
+    pub in_bps: Option<f64>,
+    /// Bits per second away from it.
+    pub out_bps: Option<f64>,
     /// The device it is plugged in, when the caller sees that.
     pub host_id: Option<i64>,
     /// Its name.
@@ -515,6 +519,8 @@ fn circuit(caller: &Caller, c: Circuit, link_id: Option<i64>) -> SiteCircuit {
         },
         speed_bps: c.fields.down_bps.or(c.port.as_ref().and_then(|p| p.speed_bps)),
         used: live.and_then(|p| super::circuits::load(&c.fields, p)),
+        in_bps: live.and_then(|p| p.in_bps),
+        out_bps: live.and_then(|p| p.out_bps),
         host_id: shown.map(|p| p.host_id),
         host: shown.map(|p| p.host_name.clone()),
         port: shown.map(|p| p.name.clone()),

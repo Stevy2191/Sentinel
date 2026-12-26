@@ -203,9 +203,11 @@ export interface MapView {
   color: 'use' | 'errors'
   /** The address instead of what is on the device. */
   addresses: boolean
+  /** Dots move on the lines, as much as there is traffic. */
+  traffic: boolean
 }
 
-export const DEFAULT_VIEW: MapView = { access: true, access_points: false, servers: false, fold: 6, group: 'site', routing: false, color: 'use', addresses: false }
+export const DEFAULT_VIEW: MapView = { access: true, access_points: false, servers: false, fold: 6, group: 'site', routing: false, color: 'use', addresses: false, traffic: false }
 
 /** The part that the server needs. */
 export const viewRequest = ({ access, access_points, servers, fold, group, routing }: MapView) => ({ access, access_points, servers, fold, group, routing })
@@ -239,6 +241,9 @@ export interface SiteCircuit {
   state: 'up' | 'down' | 'off' | 'unknown'
   speed_bps: number | null
   used: number | null
+  /** Toward the site, and away from it. */
+  in_bps: number | null
+  out_bps: number | null
   host_id: number | null
   host: string | null
   port: string | null
@@ -459,6 +464,7 @@ function wide(letter: string): number {
   if (/\p{M}|\p{Cf}/u.test(letter)) return 0
   // Chinese, Japanese, Korean and emoji are as wide as they are high.
   if (/[\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}\p{sc=Hangul}\p{Extended_Pictographic}\u3000-\u303f\u30fc\uff01-\uff60]/u.test(letter)) return 1.05
+  if (/[\u2190-\u2193]/.test(letter)) return 1
   if (/[WM@%mw\u0428\u0429\u042e\u0448\u0449\u044e]/.test(letter)) return /[mw]/.test(letter) ? 0.8 : 0.98
   return /[\p{Lu}&]/u.test(letter) ? 0.68 : 0.55
 }
@@ -468,6 +474,9 @@ export const width = (words: string, size: number) => [...words].reduce((sum, le
 
 /** The first that fits, or nothing. */
 export const fitting = (words: string[], room: number, size: number) => words.find((w) => width(w, size) <= room)
+
+/** As large as it fits, but not smaller than can be read. */
+export const shrunk = (words: string, room: number, size: number) => Math.max(size * 0.75, Math.min(size, room / width(words, 1)))
 
 /** Shortened to the room there is. */
 export function cut(words: string, room: number, size: number): string {
@@ -509,8 +518,6 @@ export function inOrder(lines: Line[], looks: LineLook[]): number[][] {
   return [...groups.values()].map((g) => g.sort((a, b) => rank(a) - rank(b))).sort((a, b) => rank(a[a.length - 1] ?? 0) - rank(b[b.length - 1] ?? 0))
 }
 
-export const pathOf = (points: Point[]) => points.map((p, i) => `${i === 0 ? 'M' : 'L'}${p.x} ${p.y}`).join('')
-
 /** What someone chose: a box or a line, by what is in it, so that it stays
  * chosen when the map is drawn again. */
 export type Chosen = { device: number } | { link: number } | { note: number } | { zone: number } | { site: number } | null
@@ -518,14 +525,17 @@ export type Chosen = { device: number } | { link: number } | { note: number } | 
 export const nodeOf = (d: Drawing, device: number) => d.nodes.find((n) => n.devices.includes(device))
 export const lineOf = (d: Drawing, link: number) => d.lines.find((l) => l.links.includes(link))
 
+/** The boxes that a link is between. */
+export function endsOf(l: MapLink): [number, number] {
+  const other = l.basis === 'port' ? INTERNET : ELSEWHERE
+  return [l.a.host_id ?? other, l.b.host_id ?? other]
+}
+
 /** The links of a device that lead up or to one in the same row, and what
  * hangs from it on this map. */
 export function around(map: NetworkMap, device: number) {
   const tier = new Map(map.drawing.nodes.flatMap((n) => n.devices.map((d) => [d, TIERS.indexOf(n.tier)] as const)))
-  const ends = (l: MapLink): [number, number] => {
-    const other = l.basis === 'port' ? INTERNET : ELSEWHERE
-    return [l.a.host_id ?? other, l.b.host_id ?? other]
-  }
+  const ends = endsOf
   const rank = (id: number) => tier.get(id) ?? TIERS.length
   const others = map.links.flatMap((l) => {
     const [a, b] = ends(l)

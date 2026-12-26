@@ -19,6 +19,7 @@ import { Organization } from '../map/Organization'
 import { showsOf } from '../map/sites'
 import { Picture } from '../map/Picture'
 import { Switch } from '../map/Switch'
+import { TrafficButton } from '../map/TrafficButton'
 import { useEditing } from '../map/use-editing'
 import { useGrab, type Grab } from '../map/use-grab'
 import { useMapView } from '../map/use-map-view'
@@ -109,7 +110,7 @@ export function NetworkMap() {
         }
       />
       {shows !== 'devices' ? (
-        <Organization key={which.id} folder={which.id} shows={shows} color={view.color} switcher={switcher} />
+        <Organization key={which.id} folder={which.id} shows={shows} color={view.color} traffic={view.traffic} onTraffic={(traffic) => change({ traffic })} switcher={switcher} />
       ) : map.data ? (
         // Another map starts from the beginning, not at the same corner.
         <Whole key={map.data.id} switcher={switcher} map={map.data} view={view} old={map.isError} updated={map.dataUpdatedAt} onChange={settings} />
@@ -317,6 +318,7 @@ function Whole({ switcher, map: loaded, view, old, updated, onChange }: WholePro
             +
           </Button>
           <Button onClick={zoom.fit}>Fit</Button>
+          <TrafficButton on={view.traffic} onChange={(traffic) => onChange({ traffic })} />
           <Popover label="Map settings" title="Map settings">
             {() => <MapSettings map={map} view={view} onChange={onChange} />}
           </Popover>
@@ -337,7 +339,7 @@ function Whole({ switcher, map: loaded, view, old, updated, onChange }: WholePro
       </div>
       <div className="relative min-h-0 flex-1">
         <div className={cx('absolute inset-0', old && 'opacity-50 grayscale', tool && '[&_*]:!cursor-crosshair')} onClickCapture={write}>
-          <Picture map={map} view={view} camera={zoom.camera} box={box} dragging={zoom.dragging} chosen={there} found={found} onChoose={onChoose} onSite={site} edit={edit}>
+          <Picture map={map} view={view} moving={view.traffic && !on && !old} camera={zoom.camera} box={box} dragging={zoom.dragging} chosen={there} found={found} onChoose={onChoose} onSite={site} edit={edit}>
             {on && <Held held={goal?.moved} to={goal?.rect ?? pending} from={first === null ? undefined : nodeOf(d, first)?.rect} scale={zoom.camera.scale} />}
           </Picture>
         </div>
@@ -346,7 +348,7 @@ function Whole({ switcher, map: loaded, view, old, updated, onChange }: WholePro
         </div>
       </div>
       <div className="border-t border-line px-4 py-2.5">
-        <Legend color={view.color} drawn={map.links.some((l) => l.line)} standby={map.links.some((l) => l.redundancy)} hypervisors={map.devices.some((x) => x.kind === 'hypervisor')} />
+        <Legend color={view.color} drawn={map.links.some((l) => l.line)} standby={map.links.some((l) => l.redundancy)} hypervisors={map.devices.some((x) => x.kind === 'hypervisor')} traffic={view.traffic && !on} />
       </div>
     </section>
   )

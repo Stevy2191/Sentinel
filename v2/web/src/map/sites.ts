@@ -87,11 +87,11 @@ const asLink = (c: SiteCircuit, now: number): MapLink => ({
   state: c.state === 'up' || c.state === 'down' ? c.state : 'unknown',
   faded: false,
   speed_bps: c.speed_bps,
-  forward_bps: null,
-  back_bps: null,
+  forward_bps: c.out_bps,
+  back_bps: c.in_bps,
   used: c.used,
   errors: null,
-  read_at: c.used === null ? null : now,
+  read_at: c.used === null && c.in_bps === null ? null : now,
   last_seen: null,
   change_id: null,
   label: null,
@@ -122,11 +122,11 @@ export const isTunnel = (l: MapLink) => l.sources.includes('vpn')
 
 /** Those that carry the traffic: a backup counts only while it is in use, and
  * a tunnel where nothing else is known. */
-function inUse(all: Way[], backup: boolean): MapLink[] {
+function inUse(all: Way[], backup: boolean): Way[] {
   const lines = all.filter((w) => !isTunnel(w.link))
   const ways = lines.length > 0 ? lines : all
   const some = ways.filter((w) => (w.circuit?.used_for === 'backup') === backup)
-  return (some.length > 0 ? some : ways).map((w) => w.link)
+  return some.length > 0 ? some : ways
 }
 
 export const milliseconds = (ms: number) => `${ms < 1 ? '<1' : Math.round(ms)} ms`
@@ -187,6 +187,11 @@ function lookOf(s: SiteOnMap, line: (LineLook & { words: string[] }) | undefined
   }
 }
 
+/** A line, and the links that it stands for. */
+interface SiteLineLook extends LineLook {
+  ways: Way[]
+}
+
 const pair = (a: number, b: number) => (a < b ? `${a} ${b}` : `${b} ${a}`)
 
 /** How everything on the map looks right now. */
@@ -195,13 +200,14 @@ export function looksOf(map: SitesMap, color: MapView['color']) {
   const links = new Map(map.links.map((l) => [pair(l.a, l.b), l]))
   const through = new Map(map.drawing.boxes.map((b) => [b.site, b.through]))
   /** The link of a pair, seen from the site that it leads to. */
-  const line = (a: number, b: number): (LineLook & { words: string[] }) | undefined => {
+  const line = (a: number, b: number): SiteLineLook | undefined => {
     const l = links.get(pair(a, b))
     if (!l) return undefined
     const far = by.get(through.get(a) === b ? a : through.get(b) === a ? b : -1)
-    const own = inUse(waysOf(l, map.now), far?.on_backup ?? false)
+    const used = inUse(waysOf(l, map.now), far?.on_backup ?? false)
+    const own = used.map((w) => w.link)
     const look = lineLook(own, color, map.now)
-    return { ...look, words: wordsOf(own, look, color, far?.latency_ms ?? null, map.now) }
+    return { ...look, ways: used, words: wordsOf(own, look, color, far?.latency_ms ?? null, map.now) }
   }
   const sites = new Map(
     map.sites.map((s) => {
@@ -212,7 +218,7 @@ export function looksOf(map: SitesMap, color: MapView['color']) {
   const lines = map.drawing.lines.map((l) => {
     const far = through.get(l.a) === l.b ? l.a : through.get(l.b) === l.a ? l.b : undefined
     const site = far === undefined ? undefined : by.get(far)
-    const look = line(l.a, l.b) ?? { tone: 'muted' as const, dash: null, words: [] }
+    const look = line(l.a, l.b) ?? { tone: 'muted' as const, dash: null, words: [], ways: [] }
     // What nobody can reach has no working link.
     if (site && siteIsDown(site)) return { ...look, tone: 'crit' as const, dash: 'broken' as const, words: sites.get(site.id)?.link ?? [] }
     return site?.on_backup ? { ...look, tone: 'warn' as const, words: sites.get(site.id)?.link ?? [] } : look

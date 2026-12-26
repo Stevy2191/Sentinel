@@ -153,3 +153,38 @@ test('the map is on the page of its site, and on a TV', async ({ page }) => {
   await page.keyboard.press('Escape')
   await expect(page).toHaveURL(/\/map\?folder=\d+$/)
 })
+
+test('the traffic moves on the map when a person wants it to', async ({ page }) => {
+  /** The picture of the moving traffic, as it is now. */
+  const now = () => page.locator('canvas').evaluate((c: HTMLCanvasElement) => c.toDataURL())
+  await page.emulateMedia({ reducedMotion: 'no-preference' })
+  await page.goto('/map')
+  const map = page.getByRole('group', { name: 'Map of All hosts' })
+  await expect(map.getByRole('button', { name: /^core-sw-01,/ })).toBeVisible()
+  await expect(page.locator('canvas')).toHaveCount(0)
+
+  const show = page.getByRole('button', { name: 'Show traffic' })
+  await show.click()
+  await expect(show).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.locator('canvas')).toHaveAttribute('data-moving', /^[1-9]/)
+  const before = await now()
+  await expect.poll(now).not.toBe(before)
+  // The map under it can still be used.
+  await map.getByRole('button', { name: /^core-sw-01,/ }).click()
+  await expect(page.getByRole('region', { name: 'core-sw-01' })).toBeVisible()
+
+  // It is remembered, also on a TV, and stands still for a person who asked
+  // for less movement.
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await page.goto('/tv/map')
+  await expect(page.locator('canvas')).toHaveAttribute('data-moving', /^[1-9]/)
+  await page.evaluate(() => document.fonts.ready)
+  await page.waitForTimeout(500)
+  const still = await now()
+  await page.waitForTimeout(500)
+  expect(await now()).toBe(still)
+
+  await page.goto('/map')
+  await show.click()
+  await expect(page.locator('canvas')).toHaveCount(0)
+})

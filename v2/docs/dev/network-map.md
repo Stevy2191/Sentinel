@@ -255,6 +255,16 @@ drawing as SVG and never moves anything.
 - **Only to look at** (`Still.tsx`): the same picture, always all of it and `inert`,
   on the page of a site (`SiteMap.tsx`) and at `/tv/map?folder=` (`pages/TvMap.tsx`).
   What it says must therefore also stand beside it in words.
+- **Moving traffic** (`Stream.tsx`): one canvas on top of the SVG, as animating the
+  dashes of every SVG line would have the browser draw all of the map each time. `flow.ts` splits
+  trunks into parts and adds up what they share, and says how many rows, dots and how fast; `traffic.ts`
+  gets the numbers from a map of devices or of sites. A row of dots is one dashed stroke whose offset
+  moves. It draws 30 times a second at most, and spends at most a fifth of the time on it: a slow
+  computer gets fewer pictures. Only what is in view is drawn, a hidden tab draws nothing, and with
+  `prefers-reduced-motion` it draws once per change. Labels and notes are left out of it (`holes`).
+- **Round corners** (`bend.ts`): the server sends right angles; the web app rounds them, for the lines
+  and for the rows of dots beside each other. A line curves out of the one it shares: it starts a bit
+  earlier on it, and is drawn under it (`curved` in `flow.ts`, `halves` in `traffic.ts`).
 - **Show on map** is one of the quick actions of a host (`host/QuickActions.tsx`),
   so problems have it too.
 
