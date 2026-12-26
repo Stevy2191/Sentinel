@@ -217,11 +217,7 @@ impl Session {
         self.screen.take();
         self.type_in(text).await?;
         self.watch(|s, line| line.trim_end() == s.prompt, each).await?;
-        let mut lines = self.screen.take();
-        if lines.first().is_some_and(|l| l.trim_end().ends_with(text)) {
-            lines.remove(0);
-        }
-        Ok(lines)
+        Ok(without(text, self.screen.take()))
     }
 
     /// Asks for the mode that may see the configuration.
@@ -318,27 +314,33 @@ impl Session {
                 "Its user needs the right to ping and trace, as the Help article shows.",
             )),
         };
+        // Everything so far, for people: a first try with a new kind of device
+        // that goes wrong should say why.
+        let mut said = Vec::new();
         match what {
             Reach::Ping { count, every } => {
                 let mut all = reach::ping(system, way);
                 let ping = all.pop().unwrap_or_default();
                 for set in all {
-                    will(&self.ask_and_watch(&set, &mut |_| None).await?)?;
+                    let got = self.ask_and_watch(&set, &mut |_| None).await;
+                    will(&self.told(&set, got, &mut said, heard)?)?;
                 }
                 let mut tick = tokio::time::interval(every);
                 tick.set_missed_tick_behavior(MissedTickBehavior::Delay);
                 for _ in 0..count {
                     tick.tick().await;
-                    let lines = self.ask_and_watch(&ping, &mut |_| None).await?;
+                    let got = self.ask_and_watch(&ping, &mut |_| None).await;
+                    let lines = self.told(&ping, got, &mut said, heard)?;
                     will(&lines)?;
-                    heard(Heard::Ping(reach::round_trip(&lines)));
+                    heard(Heard::Ping(reach::ping_answer(&lines)?));
                 }
             }
             Reach::Trace => {
                 let mut all = reach::trace(system, way);
                 let trace = all.pop().unwrap_or_default();
                 for set in all {
-                    will(&self.ask_and_watch(&set, &mut |_| None).await?)?;
+                    let got = self.ask_and_watch(&set, &mut |_| None).await;
+                    will(&self.told(&set, got, &mut said, heard)?)?;
                 }
                 // Ctrl-Shift-6 on Cisco, Ctrl-C elsewhere.
                 let end: &'static [u8] = match system {
@@ -346,12 +348,16 @@ impl Session {
                     _ => b"\x03",
                 };
                 let mut before = 0;
-                let lines = self
+                let got = self
                     .ask_and_watch(&trace, &mut |lines| {
                         if lines.len() == before {
                             return None;
                         }
                         before = lines.len();
+                        // Somebody may stop it, or it takes too long.
+                        let mut now = said.clone();
+                        now.extend_from_slice(lines);
+                        heard(Heard::Said(now));
                         let steps = reach::steps(lines);
                         let hopeless = reach::hopeless(&steps);
                         if !steps.is_empty() {
@@ -359,12 +365,37 @@ impl Session {
                         }
                         hopeless.then_some(end)
                     })
-                    .await?;
+                    .await;
+                let lines = self.told(&trace, got, &mut said, heard)?;
                 will(&lines)?;
-                heard(Heard::Steps(reach::steps(&lines)));
+                let steps = reach::steps(&lines);
+                if steps.is_empty() {
+                    return Err(SshError::Unreadable);
+                }
+                heard(Heard::Steps(steps));
             }
         }
         Ok(())
+    }
+
+    /// Passes on what was typed and what came, also when it broke off.
+    fn told(
+        &mut self,
+        typed: &str,
+        got: Result<Vec<String>, SshError>,
+        said: &mut Vec<String>,
+        heard: &mut (dyn FnMut(Heard) + Send),
+    ) -> Result<Vec<String>, SshError> {
+        said.push(format!("{} {typed}", self.prompt));
+        if let Ok(lines) = &got {
+            said.extend_from_slice(lines);
+        } else {
+            let last = self.screen.current();
+            said.extend(without(typed, self.screen.take()));
+            said.extend((!last.trim().is_empty()).then_some(last));
+        }
+        heard(Heard::Said(said.clone()));
+        got
     }
 
     /// Says goodbye. Switches have few places for sessions.
@@ -376,6 +407,14 @@ impl Session {
         };
         let _ = tokio::time::timeout(Duration::from_secs(2), bye).await;
     }
+}
+
+/// An answer without the command, which the device writes first.
+fn without(typed: &str, mut lines: Vec<String>) -> Vec<String> {
+    if lines.first().is_some_and(|l| l.trim_end().ends_with(typed)) {
+        lines.remove(0);
+    }
+    lines
 }
 
 /// A prompt without its sign.

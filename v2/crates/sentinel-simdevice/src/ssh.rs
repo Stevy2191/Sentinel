@@ -68,6 +68,8 @@ pub struct Cli {
     pub mute: bool,
     /// Traces only from the address it chooses itself, like IOS 12.2.
     pub plain_trace: bool,
+    /// What it answers to ping and traceroute instead of what others do.
+    pub strange: Option<String>,
 }
 
 impl Cli {
@@ -108,6 +110,7 @@ impl Cli {
             cut: None,
             mute: false,
             plain_trace: false,
+            strange: None,
         }
     }
 }
@@ -408,7 +411,10 @@ impl Person {
                 if from && c.starts_with("trace") && self.device.plain_trace {
                     return Some(self.show("                ^\n% Invalid input detected at '^' marker.\n"));
                 }
-                let text = reach(talk, c);
+                let text = match &self.device.strange {
+                    Some(strange) => strange.clone(),
+                    None => reach(talk, c),
+                };
                 self.show(&text)
             }
             (Talk::Forti, _) => self.show("Unknown action 0\n\nCommand fail. Return code -1"),

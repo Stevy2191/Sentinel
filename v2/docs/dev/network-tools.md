@@ -43,6 +43,10 @@ addresses and numbers only, never from typed text.
 - Pings are sent one at a time, so that each has its own time on every system.
 - A traceroute shows its steps as the device writes them, and is stopped after 5 silent
   steps in a row.
+- Everything typed for the tool and answered is kept as `said` in what was found (at most
+  20,000 characters), never the sign-in. An answer that `reach.rs` does not know is an
+  error (`SshError::Unreadable`) and not a lost ping, so a new kind of device shows
+  what it says instead of a wrong result.
 - IPv4 only. A device resolves nothing: the server looks names up first.
 - The commands of EdgeSwitch could not be checked against its documentation, and none
   were tried on a real device yet.

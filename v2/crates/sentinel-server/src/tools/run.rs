@@ -41,6 +41,7 @@ pub fn nothing(job: &Job, whom: &Whom) -> Found {
         Job::Ping { count, .. } => Found::Ping {
             asked: *count,
             answers: Vec::new(),
+            said: String::new(),
         },
         Job::Path { rounds, .. } => Found::Path {
             reached: false,
@@ -48,6 +49,7 @@ pub fn nothing(job: &Job, whom: &Whom) -> Found {
             asked: rounds.unwrap_or(0),
             steps: Vec::new(),
             names: BTreeMap::new(),
+            said: String::new(),
         },
         Job::Dns { .. } => Found::Dns {
             name: whom.name.clone().unwrap_or_default(),
@@ -393,6 +395,7 @@ mod tests {
             asked: 3,
             steps: (1..=4).map(step).collect(),
             names: BTreeMap::new(),
+            said: String::new(),
         };
         add_round(&mut found, target, &[from(1, 1.0), None, None, there]);
         add_round(&mut found, target, &[from(2, 2.0), from(7, 3.0), there, there]);

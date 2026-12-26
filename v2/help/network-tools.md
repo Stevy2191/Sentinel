@@ -43,6 +43,10 @@ To see it from there, choose the device under **From**, for ping and traceroute.
 - Some old switches refuse to trace from a chosen address. Leave **VLAN or port** alone
   there.
 
+**What … answered**, below the result, shows what Sentinel typed and what the device
+said, word for word. When Sentinel cannot read an answer, it says so and opens this text.
+**Copy as text** then has it too, for a report of the problem.
+
 If a Cisco device says that the command is not allowed, see
 [Ping and traceroute](ssh-sign-in.md#ping-and-traceroute).
 

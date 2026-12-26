@@ -82,8 +82,8 @@ export interface PortFound {
 }
 
 export type Found =
-  | { kind: 'ping'; asked: number; answers: Array<{ n: number; ms: number | null }> }
-  | { kind: 'path'; reached: boolean; rounds: number; asked: number; steps: PathStep[]; names: Record<string, string> }
+  | { kind: 'ping'; asked: number; answers: Array<{ n: number; ms: number | null }>; said?: string }
+  | { kind: 'path'; reached: boolean; rounds: number; asked: number; steps: PathStep[]; names: Record<string, string>; said?: string }
   | { kind: 'dns'; name: string; answers: string[]; ms: number | null }
   | { kind: 'ports'; asked: number; ports: PortFound[] }
   | { kind: 'certificate'; certificate: Certificate | null }
@@ -202,11 +202,19 @@ const pad = (all: string[][]) => {
   return all.map((r) => r.map((c, i) => c.padEnd(wide[i] ?? 0)).join('  ').trimEnd())
 }
 
+/** What a device was told and answered, word for word; '' for the server. */
+export const saidIn = (found: Found | null) => (found && 'said' in found && found.said) || ''
+
+/** Nothing that numbers or a table could show. */
+export const isEmpty = (found: Found) => (found.kind === 'ping' && found.answers.length === 0) || (found.kind === 'path' && found.steps.length === 0)
+
 /** The result as text, for a ticket or a chat. */
 export function asText({ run, found }: RunDetails): string {
   const head = `${TOOL_NAMES[run.tool]} ${run.target}${run.address && run.address !== run.target ? ` (${run.address})` : ''}${run.from ? ` from ${ranFrom(run)}` : ''}, ${new Date(run.started_at * 1000).toISOString().slice(0, 16).replace('T', ' ')} UTC`
   const lines = (): string[] => {
     if (!found) return []
+    // The device's own words say why.
+    if (run.status === 'failed' && saidIn(found)) return ['', saidIn(found)]
     switch (found.kind) {
       case 'ping': {
         const s = statsOf(found.answers.map((a) => a.ms))

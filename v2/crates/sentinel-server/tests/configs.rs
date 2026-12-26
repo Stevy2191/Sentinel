@@ -623,6 +623,31 @@ async fn ping_and_traceroute_from_a_switch() -> Result<()> {
     assert_eq!(done["found"]["steps"][1]["addresses"], json!(["10.20.9.5"]));
     assert_eq!(done["run"]["from"]["address"], Value::Null);
 
+    // Its own words are kept, also when they make no sense.
+    let said = done["found"]["said"].as_str().unwrap_or_default();
+    assert!(
+        said.starts_with("acc-sw-01# traceroute 10.20.9.5\n") && said.contains("Tracing the route"),
+        "{said}"
+    );
+    change(&device, |d| d.strange = Some("Echo: fine\nBye".to_owned()));
+    for tool in ["ping", "traceroute"] {
+        let done = s
+            .tool(json!({"tool": tool, "target": "web-01", "from": {"host": switch}}))
+            .await?;
+        assert_eq!(done["run"]["status"], "failed", "{done}");
+        assert_eq!(
+            done["run"]["error"],
+            "Sentinel cannot read what the device answered."
+        );
+        assert!(
+            done["found"]["said"]
+                .as_str()
+                .is_some_and(|w| w.ends_with("\nEcho: fine\nBye")),
+            "{done}"
+        );
+    }
+    change(&device, |d| d.strange = None);
+
     // What a device does not do, and what it does not have.
     for (ask, field) in [
         (
@@ -677,13 +702,13 @@ async fn ping_and_traceroute_from_a_switch() -> Result<()> {
         .execute(&pool)
         .await?;
     let list = s.c.ok("GET", "/api/v2/tools/runs?q=core-sw", None).await?;
-    assert_eq!(list["items"].as_array().map(Vec::len), Some(3), "{list}");
+    assert_eq!(list["items"].as_array().map(Vec::len), Some(5), "{list}");
     assert_eq!(list["items"][0]["from"]["host_id"], Value::Null);
     let from: Vec<String> = sqlx::query_scalar(
         "SELECT detail->>'from' FROM audit_log WHERE action = 'tools.ping' AND outcome = 'success'",
     )
     .fetch_all(&pool)
     .await?;
-    assert_eq!(from, ["core-sw-01", "core-sw-01"]);
+    assert_eq!(from, ["core-sw-01"; 3]);
     Ok(())
 }

@@ -97,6 +97,8 @@ test('a switch is copied, a change shows, and a rule finds what is wrong', async
   await expect(result).toContainText('Finished')
   await expect(result).toContainText('from acc-sw-07')
   await expect(page.getByLabel('Numbers')).toContainText('3 of 3')
+  await result.getByText('What acc-sw-07 answered').click()
+  await expect(result).toContainText('Success rate is 100 percent')
   await page.reload()
   await expect(page.getByRole('combobox', { name: 'From' })).toHaveValue(String(host))
 

@@ -7,7 +7,7 @@ import { Button, useToast } from '../ui'
 import { Chip } from '../ui/Chip'
 import { copyText } from '../ui/copy'
 import { Result } from './Result'
-import { asText, ranFrom, TOOL_NAMES, useRun, useStop, type Run } from './tools'
+import { asText, isEmpty, ranFrom, saidIn, TOOL_NAMES, useRun, useStop, type Run } from './tools'
 
 const STATUS: Record<Run['status'], [Parameters<typeof Chip>[0]['kind'], string]> = {
   running: ['brand', '● Running'],
@@ -67,7 +67,13 @@ export function RunView({ id, onAgain }: { id: number; onAgain: (run: Run) => vo
       <div className="min-h-0 flex-1 overflow-auto">
         {run.error && <p className="mx-5 mt-4 rounded-md border border-crit/40 bg-crit/10 px-3 py-2 text-sm">{run.error}</p>}
         {run.status === 'interrupted' && <p className="px-5 pt-4 text-sm text-muted">Sentinel was stopped while this ran.</p>}
-        {found && <Result run={run} found={found} hosts={hosts} />}
+        {found && !(run.status === 'failed' && isEmpty(found)) && <Result run={run} found={found} hosts={hosts} />}
+        {saidIn(found) && run.from && (
+          <details key={run.status} open={run.status === 'failed'} className="px-5 py-4 text-sm">
+            <summary className="cursor-pointer text-muted">What {run.from.name} answered</summary>
+            <pre className="mt-3 overflow-x-auto rounded-md border border-line bg-bg p-3 font-mono text-xs leading-relaxed">{saidIn(found)}</pre>
+          </details>
+        )}
       </div>
     </section>
   )
