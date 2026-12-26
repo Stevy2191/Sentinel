@@ -179,8 +179,8 @@ function AddForm({ what }: { what: What }) {
       return
     }
     flushSync(() => setSaved(true))
-    // The form is done with: Back from the new host goes to what was before it.
-    await navigate(back ?? `/hosts/${host.id}`, { replace: back === null })
+    // The form is done with: Back must not return to it.
+    await navigate(back ?? `/hosts/${host.id}`, { replace: true })
   }
 
   const busy = save.isPending || detect.look.isPending

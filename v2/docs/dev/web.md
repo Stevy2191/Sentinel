@@ -102,9 +102,11 @@ good for the second step. An unfinished setup (`GET /setup` says
 - The CSP has no `'unsafe-inline'` and no `data:` fonts, which is why Vite
   inlines nothing (`assetsInlineLimit: 0`). A smoke test fails on any
   console error, CSP violations included.
-- The Back button (`src/app/BackButton.tsx`) is in the top bar of every page;
-  don't add one to a page. It is the browser's Back, or, without a page to go
-  back to, the parent from `useCrumb` or `pages.ts`. So what Back should bring
+- The Back button (`src/app/BackButton.tsx`) is in the top bar of every page
+  without a `group` in `pages.ts`; don't add one to a page. It goes back in
+  the browser's history to where the page was first opened since the last menu
+  page (`trail.ts`), or, without one, to the parent from `useCrumb` or
+  `pages.ts`. So what Back should bring
   back (a tab, filters) belongs in the address, with `replace: true`.
   `src/app/scroll-memory.ts` brings back how far the page and the lists in it
   were scrolled.
