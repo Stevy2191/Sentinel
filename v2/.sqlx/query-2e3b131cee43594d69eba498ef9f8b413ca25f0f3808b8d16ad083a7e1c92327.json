@@ -1,0 +1,47 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH on_now AS (\n               SELECT h.id, h.check_mode FROM outside_services o JOIN hosts h ON h.id = o.host_id\n               WHERE h.state = 'enabled'), all_checks AS (\n               SELECT s.host_id, s.name AS service, s.kind FROM services s JOIN on_now h ON h.id = s.host_id\n               WHERE s.state = 'enabled'\n               UNION ALL\n               SELECT h.id, '', h.check_mode FROM on_now h WHERE h.check_mode <> 'none')\n           SELECT a.host_id AS \"host_id!\", a.kind AS \"kind!\", nullif(cs.state, 'PENDING') AS \"state?\",\n                  cs.state_type AS \"state_type?\"\n           FROM all_checks a\n           LEFT JOIN check_status cs ON cs.host_id = a.host_id AND cs.service = a.service\n           ORDER BY a.host_id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "host_id!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "kind!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "state?",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "state_type?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "check_status",
+            "name": "state_type"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      null,
+      null,
+      null,
+      false
+    ]
+  },
+  "hash": "2e3b131cee43594d69eba498ef9f8b413ca25f0f3808b8d16ad083a7e1c92327"
+}

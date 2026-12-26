@@ -84,8 +84,17 @@ out when the others are counted: that it fails says nothing about this side. It 
 all outside services, also at those that the caller may not see; the answer gives away
 only how many of them fail.
 
-"Likely outside" on a problem is worked out in the browser from `GET /outside`: it shows
-as long as the verdict is `them`.
+The verdict beside a problem (`OutsideVerdict`) comes from `GET /outside`.
+
+## Their problems
+
+`api::outside::elsewhere()` gives the hosts whose problems are somebody else's: all outside
+services but those with the verdict `us`. `GET /problems` works that out anew each time, from
+the states alone (`store::outside::states`). It sets `outside` on a problem, counts them per
+severity in `outside` of the page, filters with `outside=`, and puts them last with
+`own_first=true`. So a problem moves to "On our side" when it starts to look like us, and
+back; nothing is stored. The red counts are `severities` less `outside`. History is one list
+by time.
 
 ## The route
 

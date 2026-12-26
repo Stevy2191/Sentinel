@@ -1,21 +1,28 @@
 import { describe, expect, it } from 'vitest'
 import { readList } from '../list/list-state'
-import { eventTitle, fullTitle, graphHours, hoursFrom, PROBLEM_FILTERS, PROBLEM_SORTS, problemQuery, problemTitle, skippedText } from './problems'
+import { eventTitle, fullTitle, graphHours, hoursFrom, outsideTotal, PROBLEM_FILTERS, PROBLEM_SORTS, problemQuery, problemTitle, skippedText } from './problems'
 
 const query = (address: string) => problemQuery(readList(new URLSearchParams(address), PROBLEM_FILTERS, PROBLEM_SORTS))
 
 describe('problems', () => {
+  it('leaves outside services out, or puts them last', () => {
+    expect(query('outside=no')).toBe('limit=50&state=unfinished&suppressed=false&symptoms=false&outside=false')
+    expect(query('state=closed')).not.toContain('own_first')
+    const page = { items: [], total: 5, severities: { high: 3, warning: 2 }, outside: { high: 1, warning: 2 } }
+    expect(outsideTotal(page, undefined)).toBe(3)
+    expect(outsideTotal(page, 'disaster,high')).toBe(1)
+  })
   it('asks for open ones that are not suppressed by default', () => {
-    expect(query('')).toBe('limit=50&state=unfinished&suppressed=false&symptoms=false')
-    expect(query('suppressed=yes&acked=no')).toBe('limit=50&state=unfinished&acked=false&symptoms=false')
+    expect(query('')).toBe('limit=50&state=unfinished&suppressed=false&symptoms=false&own_first=true')
+    expect(query('suppressed=yes&acked=no')).toBe('limit=50&state=unfinished&acked=false&symptoms=false&own_first=true')
   })
 
   it('keeps the other filters, the sorting and the page', () => {
-    expect(query('q=annex&severity=high&sort=opened&dir=desc&page=2')).toBe('q=annex&severity=high&sort=opened&dir=desc&limit=50&offset=50&state=unfinished&suppressed=false&symptoms=false')
+    expect(query('q=annex&severity=high&sort=opened&dir=desc&page=2')).toBe('q=annex&severity=high&sort=opened&dir=desc&limit=50&offset=50&state=unfinished&suppressed=false&symptoms=false&own_first=true')
   })
 
   it('looks back', () => {
-    expect(query('state=recent&suppressed=yes')).toBe('limit=50&state=all&hours=24&symptoms=false')
+    expect(query('state=recent&suppressed=yes')).toBe('limit=50&state=all&hours=24&symptoms=false&own_first=true')
     expect(query('state=closed')).toBe('sort=opened&dir=desc&limit=50&state=closed')
     expect(query('state=closed&sort=severity')).toBe('sort=severity&limit=50&state=closed')
   })

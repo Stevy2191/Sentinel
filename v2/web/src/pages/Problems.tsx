@@ -15,10 +15,10 @@ import { useListState, writeList } from '../list/list-state'
 import { SavedViews } from '../list/SavedViews'
 import { TagFilter } from '../list/TagFilter'
 import { LIVE } from '../live/live'
-import { LikelyOutside } from '../outside/LikelyOutside'
+import { OutsideVerdict } from '../outside/OutsideVerdict'
 import { ActionDialog } from '../problems/ActionDialog'
 import { HostName } from '../problems/HostName'
-import { causes, PROBLEM_FILTERS, PROBLEM_SORTS, problemQuery, problemTitle, usualSort, type Problem, type ProblemAction, type ProblemPage } from '../problems/problems'
+import { causes, outsideTotal, PROBLEM_FILTERS, PROBLEM_SORTS, problemQuery, problemTitle, usualSort, type Problem, type ProblemAction, type ProblemPage } from '../problems/problems'
 import { SeverityBadge } from '../status/SeverityBadge'
 import { Lasted } from '../time/Lasted'
 import { Time } from '../time/Time'
@@ -78,7 +78,7 @@ function What({ problem: p }: { problem: Problem }) {
           <Chip kind="brand">{causes(p)}</Chip>
         </>
       )}
-      {!p.closed_at && <LikelyOutside host={p.host.id} />}
+      {!p.closed_at && <OutsideVerdict host={p.host.id} />}
       {p.needs_fix && (
         <>
           {' '}
@@ -162,6 +162,8 @@ export function Problems() {
   const canPlan = onPage.length === selected.size && onPage.length <= MOST
   const current = useMemo(() => writeList(state).toString(), [state])
   const filtered = Object.values(f).some(Boolean)
+  const others = problems.data ? outsideTotal(problems.data, f.severity) : 0
+  const grouped = others > 0 && f.state !== 'closed'
   const nothing = selected.size === 0
   const tooMany = selected.size > MAX_AT_ONCE
   const buttons = mayAct && (
@@ -221,7 +223,7 @@ export function Problems() {
       />
       <FilterBar
         label="Filter the problems"
-        on={[f.severity, f.state, f.folder_id, f.tag, f.acked, f.suppressed, f.symptoms].filter(Boolean).length}
+        on={[f.severity, f.state, f.folder_id, f.tag, f.acked, f.suppressed, f.symptoms, f.outside].filter(Boolean).length}
         search={<SearchFilter value={f.q} onChange={(q) => setFilters({ q })} placeholder="Host or problem" />}
         chosen={<HostFilter id={f.host_id} onClear={() => setFilters({ host_id: '' })} clear="Show the problems of all hosts" />}
         more={
@@ -230,6 +232,7 @@ export function Problems() {
               <Checkbox label="Show acknowledged" className="px-1" checked={f.acked !== 'no'} onChange={(e) => setFilters({ acked: e.target.checked ? '' : 'no' })} />
               {f.state !== 'closed' && <Checkbox label="Show suppressed" className="px-1" checked={f.suppressed === 'yes'} onChange={(e) => setFilters({ suppressed: e.target.checked ? 'yes' : '' })} />}
               {f.state !== 'closed' && <Checkbox label="Show symptoms" className="px-1" checked={f.symptoms === 'yes'} onChange={(e) => setFilters({ symptoms: e.target.checked ? 'yes' : '' })} />}
+              <Checkbox label="Show outside services" className="px-1" checked={f.outside !== 'no'} onChange={(e) => setFilters({ outside: e.target.checked ? '' : 'no' })} />
             </div>
             <div className="flex flex-wrap gap-2 max-md:contents sm:ml-auto">
               <ColumnPicker columns={COLUMNS} hidden={hidden} onToggle={toggle} />
@@ -260,6 +263,7 @@ export function Problems() {
           error={problems.error}
           onRetry={() => void problems.refetch()}
           stale={problems.isPlaceholderData}
+          groupOf={grouped ? (p) => (p.outside ? { key: 'outside', name: 'Outside services', total: others } : { key: 'own', name: 'On our side', total: (problems.data?.total ?? 0) - others }) : undefined}
           selection={
             mayAct
               ? {

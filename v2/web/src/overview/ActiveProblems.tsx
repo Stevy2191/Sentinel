@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router'
 import { api } from '../api/client'
 import { can, useMe } from '../auth/session'
+import { OutsideVerdict } from '../outside/OutsideVerdict'
 import { LIVE } from '../live/live'
 import { ActionDialog } from '../problems/ActionDialog'
 import { causes, fullTitle, WORST_FIRST, type Problem, type ProblemPage } from '../problems/problems'
@@ -18,7 +19,7 @@ const EDGE: Record<string, string> = { disaster: 'border-l-crit', high: 'border-
 export function ActiveProblems({ site }: { site: string }) {
   const mayAct = can(useMe(), 'problems.act')
   const [taking, setTaking] = useState<Problem | null>(null)
-  const path = `/problems?acked=false&suppressed=false&symptoms=false&in_downtime=false&limit=50${site && `&folder_id=${site}`}`
+  const path = `/problems?acked=false&suppressed=false&symptoms=false&in_downtime=false&own_first=true&limit=50${site && `&folder_id=${site}`}`
   const query = useQuery({ queryKey: ['problems', 'active', path], queryFn: ({ signal }) => api<ProblemPage>('GET', path, undefined, signal), meta: LIVE })
   const page = query.data
   return (
@@ -65,6 +66,7 @@ export function ActiveProblems({ site }: { site: string }) {
                         {fullTitle(p, p.host.name)}
                       </Link>
                       {p.symptoms + p.hosts_cut_off > 0 && <Chip kind="brand">{causes(p)}</Chip>}
+                      <OutsideVerdict host={p.host.id} />
                     </p>
                     {/* From the device: always plain text. */}
                     {p.output && <p className="mt-1 line-clamp-1 break-words max-md:line-clamp-2 text-muted">{p.output}</p>}

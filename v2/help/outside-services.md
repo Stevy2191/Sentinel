@@ -47,8 +47,14 @@ The verdict is worked out from these two sides; no device tells it. A failure co
 it is [confirmed](check-scheduling.md). The more services you add, the better Sentinel can
 tell "us" from "not clear".
 
-A problem of a service that is **Them** has the mark **▲ Likely outside** on the
-Problems page, so nobody looks for a fault in your own network. **Copy a line for the help
+On the [Problems](problems.md) page, the problems of outside services have a group of their
+own below yours, with the verdict beside each. The red counts at the top and in the menu are
+only your own; **Outside services** in the menu has its own number. When it looks like
+**Us**, their problems count as your own, as it is your internet line, firewall or DNS that
+needs a look. Alerts are the same for both.
+
+Each row here shows the open problem as well, and **Acknowledge** says that you are on it.
+**Copy a line for the help
 desk** gives you a sentence to pass on.
 
 ## What the status page says

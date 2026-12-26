@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api } from '../api/client'
+import type { Severity } from '../host/host'
 import { LIVE } from '../live/live'
 import { formatValue } from '../status/graph'
 import type { ServiceState } from '../status/states'
@@ -36,6 +37,8 @@ export interface OutsideService {
   others: number
   since: number | null
   problems: number
+  /** Those that need someone, the worst first; `opened` in epoch seconds. */
+  open: Array<{ id: number; severity: Severity; opened: number; by: string | null }>
   day: Piece[]
 }
 
@@ -147,9 +150,6 @@ export function timeText(c: Pick<OwnCheck, 'now_ms' | 'usual_ms'>): string | nul
 
 /** A vendor's own words, without the state in front, which the badge shows. */
 export const plain = (said: string | null) => (said ?? '').replace(/^(OK|WARNING|CRITICAL|UNKNOWN): /, '')
-
-/** Services with trouble of their vendor that is felt here, by host. */
-export const likelyOutside = (all: OutsideService[] | undefined) => new Set((all ?? []).filter((s) => s.verdict === 'them').map((s) => s.host.id))
 
 /** The worst first. */
 export const byVerdict = (all: OutsideService[]) => [...all].sort((a, b) => VERDICTS[a.verdict].rank - VERDICTS[b.verdict].rank || a.host.name.localeCompare(b.host.name))

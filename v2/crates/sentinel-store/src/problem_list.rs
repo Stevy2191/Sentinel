@@ -41,6 +41,13 @@ pub struct Filter<'a> {
     pub hours: Option<i32>,
     /// Only this one.
     pub id: Option<i64>,
+    /// Hosts whose problems are somebody else's: outside services, unless it
+    /// looks like this side.
+    pub elsewhere: &'a [i64],
+    /// Only the problems on those, or without them.
+    pub outside: Option<bool>,
+    /// Those come after all others, whatever the order.
+    pub own_first: bool,
 }
 
 /// Columns problems can be sorted by.
@@ -68,6 +75,8 @@ pub struct Row {
     pub host_id: i64,
     /// The host's name.
     pub host: String,
+    /// It is on one of `Filter::elsewhere`.
+    pub outside: bool,
     /// The host is gone; this is what it was called.
     pub host_deleted: bool,
     /// The site the host is in, if any.
@@ -162,7 +171,8 @@ macro_rules! needs_fix {
 
 // $1 scope, $2 folder, $3 text, $4 open, $5 hosts, $6 service, $7 acked,
 // $8 suppressed, $9 hours, $10 id,
-// $11 in downtime, $12 symptoms, $13 or needs a fix note.
+// $11 in downtime, $12 symptoms, $13 or needs a fix note, $14 hosts of
+// somebody else, $15 only on those.
 const WHERE: &str = concat!(
     "($1::bigint[] IS NULL OR h.folder_id = ANY($1))
       AND ($2::bigint IS NULL OR h.folder_id IN (SELECT id FROM below))
@@ -181,7 +191,8 @@ const WHERE: &str = concat!(
       AND ($11::bool IS NULL OR (CASE WHEN p.closed_at IS NULL
                                       THEN downtime_at(p.host_id, p.service, now())
                                       ELSE p.downtime_id END IS NOT NULL) = $11)
-      AND ($12::bool IS NULL OR (p.root_id IS NOT NULL) = $12)"
+      AND ($12::bool IS NULL OR (p.root_id IS NOT NULL) = $12)
+      AND ($15::bool IS NULL OR (p.host_id = ANY($14)) = $15)"
 );
 
 const FROM: &str = "problems p
@@ -208,6 +219,8 @@ macro_rules! bound {
             .bind($f.in_downtime)
             .bind($f.symptoms)
             .bind($f.or_needs_fix)
+            .bind($f.elsewhere)
+            .bind($f.outside)
     };
 }
 
@@ -229,6 +242,11 @@ pub async fn page(
         Sort::Duration => format!("{seconds} {dir}, p.id DESC"),
         Sort::Closed => format!("p.closed_at {dir} NULLS LAST, p.id {dir}"),
     };
+    let order = if f.own_first {
+        format!("p.host_id = ANY($14), {order}")
+    } else {
+        order
+    };
     let needs_fix = needs_fix!();
     // Only fixed text goes into the statement; values are bound. The page is
     // cut first, so the counts per row are made for its rows only.
@@ -236,10 +254,10 @@ pub async fn page(
         "WITH {PLACES}, page AS (
             SELECT row_number() OVER (ORDER BY {order}) AS n, p.id, p.host_id, h.name AS host, h.deleted AS host_deleted,
                    pl.site_id, pl.site, s.id AS service_id, greatest({seconds}, 0)::bigint AS seconds
-            FROM {FROM} WHERE {WHERE} AND ($14::text[] IS NULL OR p.shown_severity = ANY($14))
-            ORDER BY {order} LIMIT $15 OFFSET $16
+            FROM {FROM} WHERE {WHERE} AND ($16::text[] IS NULL OR p.shown_severity = ANY($16))
+            ORDER BY {order} LIMIT $17 OFFSET $18
         )
-        SELECT page.id, page.host_id, page.host, page.host_deleted, page.site_id, page.site, page.service_id, page.seconds,
+        SELECT page.id, page.host_id, page.host, page.host_id = ANY($14) AS outside, page.host_deleted, page.site_id, page.site, page.service_id, page.seconds,
                p.service, p.trigger, t.id AS trigger_id, coalesce(t.manual_close, false) AS manual_close,
                CASE WHEN p.closed_at IS NULL AND p.trigger = '' THEN lower(cs.state) END AS state,
                p.shown_severity AS severity, CASE WHEN p.own_severity <> p.severity THEN p.severity END AS check_severity,
@@ -278,11 +296,11 @@ pub async fn page(
         .await?)
 }
 
-/// How many match per severity; the severity filter itself is left out, so
+/// How many match per severity, and whether they are somebody else's; the severity filter itself is left out, so
 /// a page can show what choosing another would give.
-pub async fn counts(conn: &mut PgConnection, f: &Filter<'_>) -> Result<Vec<(String, i64)>, StoreError> {
+pub async fn counts(conn: &mut PgConnection, f: &Filter<'_>) -> Result<Vec<(String, bool, i64)>, StoreError> {
     let sql = format!(
-        "WITH {PLACES} SELECT p.shown_severity, count(*) FROM {FROM} WHERE {WHERE} GROUP BY p.shown_severity"
+        "WITH {PLACES} SELECT p.shown_severity, p.host_id = ANY($14), count(*) FROM {FROM} WHERE {WHERE} GROUP BY 1, 2"
     );
     Ok(bound!(sqlx::query_as(AssertSqlSafe(sql)), f)
         .fetch_all(&mut *conn)

@@ -40,6 +40,8 @@ that is over.
   services of a host that is down. Without them the list has only what needs
   fixing, and says what each is the **root cause** of. See
   [One outage, one alert](one-outage-one-alert.md).
+- **Show outside services** has the problems of [outside services](outside-services.md) in a
+  group below your own. They are not in the red counts.
 
 Sorting, saved views, the CSV file and live updates work as in
 [every list](lists-and-live-updates.md).

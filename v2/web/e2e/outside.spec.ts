@@ -11,7 +11,7 @@ const fine = { from: now - 86_400, to: now, state: 'OK' as const }
 function services(host: number): OutsideService[] {
   const says = (state: string, text: string) => ({ service_id: 2, state, says: `${state}: ${text}`, since: now - 5400, at: now - 60 })
   const of = (name: string, over: Partial<OutsideService>): OutsideService => ({
-    host: { id: 0, name }, state: 'enabled', affects: '', follow_route: true, page: 'https://status.example.org/', theirs: says('OK', 'They report no trouble.'), ours: [], verdict: 'fine', others: 4, others_failing: 0, since: null, problems: 0, day: [fine], ...over,
+    host: { id: 0, name }, state: 'enabled', affects: '', follow_route: true, page: 'https://status.example.org/', theirs: says('OK', 'They report no trouble.'), ours: [], verdict: 'fine', others: 4, others_failing: 0, since: null, problems: 0, open: [], day: [fine], ...over,
   })
   return [
     of('Example Calls', { host: { id: 900, name: 'Example Calls' }, affects: 'Phones', ours: [own('calls.example.org', 84)] }),
@@ -19,10 +19,10 @@ function services(host: number): OutsideService[] {
     of('Example Meet', {
       host: { id: host, name: 'Example Meet' }, affects: 'Meetings, chat', theirs: says('WARNING', 'They report: Meetings partial outage. Some people cannot join meetings.'),
       ours: [own('meet.example.org', 2400, { state: 'WARNING', output: 'WARNING: 200 OK in 2,400 ms (limit 2,000 ms).', usual_ms: 300 }), own('meet.example.org/chat', 210)],
-      verdict: 'them', since: now - 5400, problems: 2, day: [{ ...fine, to: now - 5400 }, { from: now - 5400, to: now, state: 'WARNING' }],
+      verdict: 'them', since: now - 5400, problems: 2, open: [{ id: 1, severity: 'high', opened: now - 5400, by: null }, { id: 2, severity: 'warning', opened: now - 5000, by: 'sam' }], day: [{ ...fine, to: now - 5400 }, { from: now - 5400, to: now, state: 'WARNING' }],
     }),
     of('Provider A', { host: { id: 903, name: 'Provider A' }, affects: 'Everything outside', page: '', theirs: null, ours: [own('198.51.100.1', 9.2)], day: [{ ...fine, to: now - 60_000 }, { from: now - 60_000, to: now - 59_000, state: 'CRITICAL' }, { from: now - 59_000, to: now, state: 'OK' }] }),
-    of('Website host', { host: { id: 904, name: 'Website host' }, affects: 'Website, payments', theirs: null, ours: [own('www.example.org', null, { state: 'CRITICAL', output: 'CRITICAL: No answer within 10 seconds.' })], verdict: 'unclear', since: now - 300, day: [{ ...fine, to: now - 300 }, { from: now - 300, to: now, state: 'CRITICAL' }] }),
+    of('Website host', { host: { id: 904, name: 'Website host' }, affects: 'Website, payments', theirs: null, ours: [own('www.example.org', null, { state: 'CRITICAL', output: 'CRITICAL: No answer within 10 seconds.' })], verdict: 'unclear', since: now - 300, open: [{ id: 3, severity: 'high', opened: now - 300, by: 'alex' }], day: [{ ...fine, to: now - 300 }, { from: now - 300, to: now, state: 'CRITICAL' }] }),
   ]
 }
 
@@ -46,8 +46,18 @@ test('is it them or us', async ({ page }) => {
   await expect(rows.nth(1)).toContainText('No open status feed')
   await expect(rows.nth(2)).toContainText('Them, not felt here')
   await expect(rows.filter({ hasText: 'Provider A' }).getByRole('img')).toHaveAccessibleName('Provider A, last 24 hours: trouble for 17 min')
+  // Its problem, and who has it.
+  await expect(rows.nth(0).getByRole('link', { name: /^2 problems, ?for 1 h 30 min$/ })).toHaveAttribute('href', `/problems?host_id=${id}`)
+  await expect(rows.nth(1).getByRole('link', { name: 'for 5 min' })).toHaveAttribute('href', '/problems/3')
+  await expect(rows.nth(1)).toContainText('✓ alex')
+  await rows.nth(0).getByRole('button', { name: 'Acknowledge Example Meet' }).click()
+  await expect(page.getByRole('dialog', { name: 'Acknowledge the problem' })).toBeVisible()
+  await page.keyboard.press('Escape')
+  // Nothing is cut off at the right.
+  const box = page.getByRole('table', { name: 'Outside services' }).locator('..')
+  expect(await box.evaluate((e) => e.scrollWidth - e.clientWidth)).toBeLessThanOrEqual(0)
   // The name leads to the service's page, and the route is an action of its own.
-  await expect(rows.nth(0).getByRole('cell').first()).toHaveText('Example Meet')
+  await expect(rows.nth(0).getByRole('cell').first()).toHaveText('Example MeetMeetings, chat')
   await expect(rows.nth(0).getByRole('link', { name: 'View route to Example Meet' })).toHaveAttribute('href', `/outside/${id}/route`)
   await shot(page, 'outside')
   await page.setViewportSize({ width: 390, height: 844 })
@@ -55,10 +65,26 @@ test('is it them or us', async ({ page }) => {
   await shot(page, 'outside-phone')
 
   await page.setViewportSize({ width: 1512, height: 860 })
+  // Of the open ones, those on sql-01 stand for the outside service's.
+  await page.route(/api\/v2\/problems\?/, async (r) => {
+    const answer = await r.fetch()
+    const json = (await answer.json()) as { items: Array<{ host: { id: number }; outside: boolean }>; outside: Record<string, number> }
+    for (const p of json.items) p.outside = p.host.id === id
+    json.items.sort((a, b) => Number(a.outside) - Number(b.outside))
+    await r.fulfill({ json: { ...json, outside: { high: 1 } } })
+  })
   await page.goto('/problems')
+  const list = page.getByRole('table', { name: 'Problems' })
+  await expect(list.getByRole('rowheader', { name: /On our side|Outside services/ }).or(list.locator('th[scope=colgroup]'))).toHaveText([/^On our side\d+$/, 'Outside services1'])
+  const menu = page.getByRole('navigation', { name: 'Pages' })
+  await expect(menu.getByRole('link', { name: 'Outside services 1 open' })).toBeVisible()
+  const asked = page.waitForRequest((r) => r.url().includes('outside=false'))
+  await page.getByRole('checkbox', { name: 'Show outside services' }).uncheck()
+  await asked
+  await page.getByRole('checkbox', { name: 'Show outside services' }).check()
   const row = page.getByRole('row').filter({ hasText: 'sql-01' }).first()
-  await expect(row.getByRole('link', { name: 'Likely outside' })).toHaveAttribute('href', '/outside')
-  await expect(page.getByRole('link', { name: 'Likely outside' })).toHaveCount(await page.getByRole('row').filter({ hasText: 'sql-01' }).count())
+  await expect(row.getByRole('link', { name: 'Them' })).toHaveAttribute('href', '/outside')
+  await expect(page.getByRole('table', { name: 'Problems' }).getByRole('link', { name: 'Them' })).toHaveCount(await page.getByRole('row').filter({ hasText: 'sql-01' }).count())
   await shot(page, 'outside-problems')
 })
 
