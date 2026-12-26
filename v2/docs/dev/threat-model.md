@@ -23,6 +23,9 @@ gets its own section before it ships.
 | Accounts | `users` (Argon2id hashes), TOTP seeds sealed, passkeys, recovery codes hashed | Who can change what |
 | Session and API tokens | Only SHA-256 hashes in the database; the token is shown once | A token is the user |
 | Push tokens | SHA-256 hash in the database; the token is in the URL | Lets a script report on its own check |
+| The server's agent key | `agent_server_key`, sealed with the secret key | Whoever has it can give agents orders in Sentinel's name |
+| Agents | Only their public keys (`agents`); the private one never leaves its host | Say how a host is |
+| Install tokens | SHA-256 hash in the database; shown once | Let a new server in without a person |
 | Audit log | `audit_log`, hash chained | Shows who did what; tampering must show |
 | Monitoring data | Metrics, problems, state | Wrong data hides an outage |
 | Availability | The server and its database | Sentinel down = nobody is told about outages |
@@ -302,6 +305,28 @@ and physical access.
   token does not end up in Sentinel's logs. Reverse proxies log full
   paths too; the push Help article says to keep proxy logs as private as
   the URLs.
+
+### Agents (servers -> Sentinel, phase 5)
+
+One address without a sign-in, `POST /api/v2/agent`. Details:
+[agent.md](agent.md).
+
+- Every message is signed with the agent's own key, for this server only, and
+  has a number that goes up. A stranger, a message sent again and one meant for
+  another server are refused.
+- Answers are signed too, so a proxy in between can block an agent and not give
+  it orders.
+- A new agent is only trusted with a good install token, or after a person
+  approved it. Until then nothing it reports is kept.
+- Two machines with one key are noticed; both lose their trust.
+- Revoking, approving and making a token need a fresh second step and are in
+  the audit log. A revoked key never works again.
+- What is inside is unpacked only after the signature, the trust and the number
+  are checked, and never beyond 8 MB.
+- At most 20 wrong messages or unknown agents a minute from one address, and at
+  most 500 agents that wait.
+- What is left: an agent on a host that was broken into can report lies about
+  that host, and only that one.
 
 ### Service desk (Zoho Desk -> server, P2-D13)
 
