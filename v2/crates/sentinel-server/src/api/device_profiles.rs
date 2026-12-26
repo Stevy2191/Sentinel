@@ -230,6 +230,8 @@ fn checks(p: &Profile) -> Vec<ProfileCheck> {
                     BuiltIn::Ports => "ports",
                     BuiltIn::DefaultRoute => "default_route",
                     BuiltIn::FortinetTunnels => "tunnels",
+                    BuiltIn::CiscoIpSla => "ip_sla",
+                    BuiltIn::CiscoQos => "qos",
                     BuiltIn::Sensors | BuiltIn::CiscoSensors => "sensors",
                     BuiltIn::PrinterState => "printer",
                     BuiltIn::PrinterSupplies | BuiltIn::BrotherSupplies => "supplies",

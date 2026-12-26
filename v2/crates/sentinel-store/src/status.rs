@@ -438,8 +438,12 @@ pub async fn check_series(
         "SELECT id, metric, instance, unit FROM series
          WHERE host_id = $1 AND kind = 'gauge'
            AND (service = $2 OR service = '@device' AND (instance, metric) IN (
-                -- The check of a VPN tunnel has a word; its traffic is what there is to draw.
-                SELECT v.instance, CASE WHEN s.params ->> 'metric' = 'tunnel_state' AND v.metric IN ('tunnel_in', 'tunnel_out')
+                -- The check of a VPN tunnel has a word; its traffic is what there is to draw. So with others.
+                SELECT v.instance, CASE WHEN (s.params ->> 'metric', v.metric) IN (
+                                             ('tunnel_state', 'tunnel_in'), ('tunnel_state', 'tunnel_out'),
+                                             ('sla_state', 'sla_rtt'), ('sla_state', 'sla_jitter'),
+                                             ('sla_state', 'sla_loss_pct'), ('sla_state', 'sla_mos'),
+                                             ('qos_dropped_pct', 'qos_offered'))
                                         THEN v.metric ELSE coalesce(s.params ->> 'metric', v.metric) END
                 FROM services s JOIN series v ON v.host_id = s.host_id AND v.service = '@device'
                                              AND v.instance = s.params ->> 'instance'

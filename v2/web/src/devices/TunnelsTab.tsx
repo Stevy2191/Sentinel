@@ -6,15 +6,16 @@ import { FormError } from '../feedback/FormError'
 import { bits } from '../status/graph'
 import { Time } from '../time/Time'
 import { Button, Table, cx, type Column } from '../ui'
-import { area, isWatched, useAlerts, useTunnels, type VpnTunnel } from './tunnels'
-
-const [W, H] = [240, 32]
+import { AlertsButton } from './AlertsButton'
+import { DayArea } from './DayArea'
+import { useTunnels, type VpnTunnel } from './tunnels'
+import { isWatched, useWatch } from './watching'
 
 /** The site-to-site VPN tunnels of a firewall. */
 export function TunnelsTab({ host }: { host: number }) {
   const all = useTunnels(host)
   const mayEdit = can(useMe(), 'inventory.edit')
-  const alerts = useAlerts(host)
+  const alerts = useWatch(host, 'tunnel_state')
   if (!all.data && all.isError) return <ErrorState error={all.error} what="the VPN tunnels" onRetry={() => void all.refetch()} />
   const rows = all.data ?? []
   if (all.data && rows.length === 0) return <EmptyState title="No VPN tunnels">This device has no site-to-site tunnels.</EmptyState>
@@ -53,23 +54,14 @@ export function TunnelsTab({ host }: { host: number }) {
       header: 'Networks behind it',
       render: (t) => (t.networks.length === 0 ? '—' : t.networks.map((n) => <span key={n} className="block whitespace-nowrap font-mono text-[13px]">{n === '0.0.0.0/0' ? 'Any' : n}</span>)),
     },
-    { key: 'traffic', header: 'Traffic, 24 hours', render: (t) => <Traffic tunnel={t} /> },
+    { key: 'traffic', header: 'Traffic, 24 hours', width: 'w-1/4', render: (t) => <DayArea name={t.name} points={t.traffic} until={all.dataUpdatedAt} most={bits} title=", in and out together" /> },
     { key: 'in', header: 'In', align: 'right', sortValue: (t) => t.bps_in ?? -1, render: (t) => <Rate of={t.bps_in} /> },
     { key: 'out', header: 'Out', align: 'right', sortValue: (t) => t.bps_out ?? -1, render: (t) => <Rate of={t.bps_out} /> },
     { key: 'since', header: 'Since', sortValue: (t) => t.since ?? 0, render: (t) => (t.since && isWatched(t) ? <Time at={t.since} style="relative" /> : <span className="text-muted">—</span>) },
     {
       key: 'alerts',
       header: 'Alerts',
-      render: (t) => {
-        const on = isWatched(t)
-        const word = on ? 'On' : t.service_state === 'paused' ? 'Paused' : 'Off'
-        if (!mayEdit) return <span className={cx(!on && 'text-muted')}>{word}</span>
-        return (
-          <Button size="sm" variant={on ? 'secondary' : 'ghost'} aria-pressed={on} aria-label={`Alerts for ${t.name}`} title={on ? 'Turn off' : 'Turn on'} disabled={alerts.isPending} onClick={() => alerts.mutate({ tunnels: [t], on: !on })}>
-            {word}
-          </Button>
-        )
-      },
+      render: (t) => <AlertsButton item={t} instance={t.name} watch={alerts} mayEdit={mayEdit} />,
     },
   ]
   return (
@@ -77,13 +69,13 @@ export function TunnelsTab({ host }: { host: number }) {
       {mayEdit && off.length > 1 && off.length === rows.length && (
         <div className="flex flex-wrap items-center gap-3 rounded-xl border border-line bg-surface px-5 py-3 text-sm">
           <span>Nobody is told yet when one of these goes down.</span>
-          <Button size="sm" className="ml-auto" busy={alerts.isPending} onClick={() => alerts.mutate({ tunnels: off, on: true })}>
+          <Button size="sm" className="ml-auto" busy={alerts.isPending} onClick={() => alerts.mutate({ items: off.map((t) => ({ ...t, instance: t.name })), on: true })}>
             Alerts on for all {off.length}
           </Button>
         </div>
       )}
       {alerts.isError && <FormError error={alerts.error} />}
-      <div className="lg:h-[max(24rem,calc(100dvh-19rem))]">
+      <div className="lg:h-[max(24rem,calc(100dvh-15rem))]">
         <Table label="VPN tunnels" columns={columns} rows={rows} rowKey={(t) => t.name} loading={all.isPending} />
       </div>
     </div>
@@ -108,16 +100,3 @@ function State({ tunnel }: { tunnel: VpnTunnel }) {
 }
 
 const Rate = ({ of }: { of: number | null }) => <span className="whitespace-nowrap tabular-nums">{of ? bits(of) : <span className="text-muted">—</span>}</span>
-
-function Traffic({ tunnel }: { tunnel: VpnTunnel }) {
-  const drawn = area(tunnel.traffic, W, H)
-  if (!drawn) return <span className="text-muted">Nothing</span>
-  const most = tunnel.traffic.reduce((m, p) => Math.max(m, p[1]), 0)
-  return (
-    <svg role="img" aria-label={`${tunnel.name}: up to ${bits(most)}`} viewBox={`0 -1 ${W} ${H + 2}`} preserveAspectRatio="none" className="block h-9 w-60 max-w-full text-brand">
-      <title>{`Up to ${bits(most)}, in and out together`}</title>
-      <path d={drawn.fill} fill="currentColor" fillOpacity={0.2} />
-      <path d={drawn.line} fill="none" stroke="currentColor" strokeWidth={1.5} vectorEffect="non-scaling-stroke" />
-    </svg>
-  )
-}

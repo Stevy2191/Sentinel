@@ -35,6 +35,7 @@
     ["latency", "how-to"],
     ["outside-services", "how-to"],
     ["vpn-tunnels", "how-to"],
+    ["ip-sla-and-qos", "how-to"],
     ["website-checks", "reference"],
     ["certificate-checks", "reference"],
     ["dns-checks", "reference"],

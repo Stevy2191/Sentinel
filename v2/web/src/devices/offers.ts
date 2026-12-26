@@ -56,6 +56,8 @@ export interface Fact {
 
 const GROUPS: Array<{ title: string; is: RegExp }> = [
   { title: 'VPN tunnels', is: /^tunnel_/ },
+  { title: 'IP SLA', is: /^sla_/ },
+  { title: 'QoS', is: /^qos_/ },
   { title: 'Printer', is: /^(printer_|supply_|page_count)/ },
   { title: 'Power and battery', is: /^(battery|power|ups|input_|output_|self_test|outlet)/ },
   { title: 'CPU, memory and storage', is: /^(cpu|memory|storage|load|disk)/ },

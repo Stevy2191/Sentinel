@@ -74,3 +74,20 @@ checks:
           rows: 2
       states: { 1: ok, 2: warning, 3: warning }
       words: { 1: All connected, 2: Down, 3: Turned off }
+
+  # CISCO-RTTMON-MIB
+  ip_sla:
+    name: "IP SLA {label}"
+    metric: sla_state
+    recommend: offer
+    built_in: cisco_ip_sla
+  # CISCO-CLASS-BASED-QOS-MIB: how much of a class is dropped.
+  qos:
+    name: "QoS drops {label}"
+    metric: qos_dropped_pct
+    unit: "%"
+    recommend: offer
+    built_in: cisco_qos
+    thresholds:
+      high: { warning: 1, critical: 5 }
+      for_minutes: 15

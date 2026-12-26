@@ -211,6 +211,10 @@ pub enum BuiltIn {
     DefaultRoute,
     /// Site-to-site VPN tunnels of a FortiGate, with what goes through.
     FortinetTunnels,
+    /// What the IP SLA operations of a Cisco device measure.
+    CiscoIpSla,
+    /// The QoS classes on the ports of a Cisco device.
+    CiscoQos,
 }
 
 /// One thing that can be watched.
@@ -659,9 +663,15 @@ impl Check {
             return Err("usual is for a word or a text, without a unit and thresholds".to_owned());
         }
         let read = match (&self.built_in, &self.snmp) {
-            (Some(BuiltIn::DefaultRoute | BuiltIn::FortinetTunnels), None)
-                if !is_id(&self.metric, '_', 60) =>
-            {
+            (
+                Some(
+                    BuiltIn::DefaultRoute
+                    | BuiltIn::FortinetTunnels
+                    | BuiltIn::CiscoIpSla
+                    | BuiltIn::CiscoQos,
+                ),
+                None,
+            ) if !is_id(&self.metric, '_', 60) => {
                 return Err("metric: use lower-case letters, digits and _".to_owned());
             }
             (Some(_), None) => return Ok(()),
