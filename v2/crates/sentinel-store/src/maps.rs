@@ -131,12 +131,15 @@ pub async fn vlans(conn: &mut PgConnection) -> Result<Vec<(i64, i64)>, StoreErro
     .collect())
 }
 
-/// Devices with stations on more than one of their networks: those route,
-/// also when they are switches.
+/// Devices with stations on more than one of their networks, or that exchange
+/// routes with others: those route, also when they are switches.
 pub async fn routing_switches(conn: &mut PgConnection) -> Result<Vec<i64>, StoreError> {
     Ok(sqlx::query_scalar!(
-        "SELECT host_id FROM arp_stays WHERE until IS NULL AND interface_id IS NOT NULL
-         GROUP BY host_id HAVING count(DISTINCT interface_id) > 1 ORDER BY 1"
+        r#"SELECT host_id AS "id!" FROM arp_stays WHERE until IS NULL AND interface_id IS NOT NULL
+         GROUP BY host_id HAVING count(DISTINCT interface_id) > 1
+         UNION SELECT host_id FROM device_values
+         WHERE metric IN ('bgp_neighbor_state', 'ospf_neighbor_state') AND at > now() - INTERVAL '1 day'
+         ORDER BY 1"#
     )
     .fetch_all(&mut *conn)
     .await?)
@@ -175,6 +178,58 @@ pub async fn routed(conn: &mut PgConnection) -> Result<Vec<Routed>, StoreError> 
            WHERE a.until IS NULL AND a.interface_id IS NOT NULL
            GROUP BY a.host_id, a.interface_id, p.host_id
            ORDER BY a.host_id, a.interface_id, p.host_id"#
+    )
+    .fetch_all(&mut *conn)
+    .await?)
+}
+
+/// A neighbor that a router has over OSPF or BGP, and is a host.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Session {
+    /// Whose neighbor it is.
+    pub host_id: i64,
+    /// The neighbor.
+    pub peer_id: i64,
+    /// `ospf` or `bgp`.
+    pub protocol: String,
+    /// They exchange routes.
+    pub up: bool,
+    /// Somebody wants to know when they do not.
+    pub watched: bool,
+    /// When that was read (Unix seconds).
+    pub at: i64,
+}
+
+/// Who exchanges routes with whom. A neighbor is known by its address: that
+/// of a host, or one that an ARP table has with the MAC address of a port of
+/// just one host.
+pub async fn sessions(conn: &mut PgConnection) -> Result<Vec<Session>, StoreError> {
+    Ok(sqlx::query_as!(
+        Session,
+        r#"WITH told AS (
+               SELECT v.host_id, v.instance, split_part(v.metric, '_', 1) AS protocol, v.at,
+                      CASE v.metric WHEN 'bgp_neighbor_state' THEN v.value = 6 ELSE v.value >= 4 END AS up
+               FROM device_values v
+               WHERE v.metric IN ('bgp_neighbor_state', 'ospf_neighbor_state') AND v.value IS NOT NULL
+                 -- Not one that the device does not list any more.
+                 AND v.at > (SELECT max(at) FROM device_values WHERE host_id = v.host_id AND metric = v.metric)
+                            - INTERVAL '30 minutes'
+           ), known AS (
+               SELECT host(address) AS address, id AS host_id, 0 AS way FROM hosts WHERE address IS NOT NULL
+               UNION ALL
+               SELECT host(a.address), min(i.host_id), 1 FROM arp_stays a
+               JOIN interfaces i ON i.mac = a.mac AND i.gone_at IS NULL
+               WHERE a.until IS NULL AND host(a.address) IN (SELECT instance FROM told)
+               GROUP BY 1 HAVING count(DISTINCT i.host_id) = 1
+           )
+           SELECT DISTINCT ON (t.host_id, t.protocol, t.instance)
+                  t.host_id AS "host_id!", k.host_id AS "peer_id!", t.protocol AS "protocol!", t.up AS "up!",
+                  extract(epoch FROM t.at)::BIGINT AS "at!",
+                  EXISTS (SELECT 1 FROM services s WHERE s.host_id = t.host_id AND s.kind = 'snmp' AND s.state = 'enabled'
+                            AND s.params ->> 'metric' = t.protocol || '_neighbor_state'
+                            AND s.params ->> 'instance' = t.instance) AS "watched!"
+           FROM told t JOIN known k ON k.address = t.instance AND k.host_id <> t.host_id
+           ORDER BY t.host_id, t.protocol, t.instance, k.way, k.host_id"#
     )
     .fetch_all(&mut *conn)
     .await?)

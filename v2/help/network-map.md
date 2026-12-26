@@ -52,7 +52,8 @@ themselves. A line that Sentinel cannot see, such as one through a provider, is 
 where it **Leads to**. Fill in the speed you pay for too, as the map compares with that.
 A [VPN tunnel](vpn-tunnels.md) shows when Sentinel monitors the firewalls at both ends. It has
 no speed of its own. One that is down shows as **Not known** until you turn its alerts on,
-as some tunnels are meant to be down.
+as some tunnels are meant to be down. Where none of these is known, two routers that exchange
+routes over OSPF or BGP show as a link, which says that there is a line to write down.
 
 **The main site** is the one that most others hang from. The **main switch** of a
 site is the one with the role **core**, else **distribution**, else the one with
@@ -97,8 +98,8 @@ Two choices at the top, for you alone:
   to see the VLAN on both ends.
 
 A switch counts as one that routes when it has devices on more than one of its
-own networks in its ARP table. To change the map by hand, go back to **Layer 2 + 3**
-and **Group by site**.
+own networks in its ARP table, or exchanges routes over OSPF or BGP. To change
+the map by hand, go back to **Layer 2 + 3** and **Group by site**.
 
 ## Get around
 

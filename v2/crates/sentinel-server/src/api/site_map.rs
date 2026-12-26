@@ -1,7 +1,8 @@
 //! The map with one box per site, and the links between sites (phase 4, B4,
 //! C4, D2 and D5). A link is known from cables between network devices of two
 //! sites, from a circuit that somebody wrote down with the site it leads to,
-//! or from a VPN tunnel that a firewall tells of. Developer notes: `v2/docs/dev/network-map.md`.
+//! or from a VPN tunnel that a firewall tells of. Where none is known, two
+//! routers that exchange routes say that there is one. Developer notes: `v2/docs/dev/network-map.md`.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
@@ -20,6 +21,7 @@ use super::auth::Caller;
 use super::maps::{MapEnd, MapLink, failed, link, named, seen};
 use super::status::folders as scoped;
 use super::{ApiError, AppState};
+use crate::maps::routing::exchanges;
 use crate::maps::tiles::Tiles;
 use crate::maps::tunnels::{Tunnel, paired};
 use crate::maps::{World, draw_sites, hand};
@@ -338,6 +340,8 @@ struct Found<'a> {
     cables: Vec<&'a Cable>,
     circuits: Vec<SiteCircuit>,
     tunnels: Vec<Tunnel>,
+    /// Devices that exchange routes, and whether they do now.
+    sessions: Vec<(Cable, Option<bool>)>,
 }
 
 /// Everything between these sites.
@@ -398,6 +402,19 @@ async fn between(
             found.entry((*a.min(b), *a.max(b))).or_default().tunnels.push(t);
         }
     }
+    // Two that exchange routes do so over a link: this says something only
+    // where that is not known.
+    let sessions = store::sessions(conn).await.map_err(ApiError::internal)?;
+    for (cable, up) in exchanges(&sessions, |h| at.contains_key(&h)) {
+        if let (Some(a), Some(b)) = (at.get(&cable.a.host_id), at.get(&cable.b.host_id))
+            && a != b
+        {
+            let f = found.entry((*a.min(b), *a.max(b))).or_default();
+            if f.cables.is_empty() && f.circuits.is_empty() && f.tunnels.is_empty() {
+                f.sessions.push((cable, up));
+            }
+        }
+    }
     let mut ids: Vec<i64> = Vec::new();
     for f in found.values() {
         for l in &f.cables {
@@ -415,10 +432,25 @@ async fn between(
                 .into_iter()
                 .map(|l| link(l.id, (l.a, l.b), Some(l), world, &ports))
                 .chain(f.tunnels.into_iter().map(|t| tunnel(t, world)))
+                .chain(f.sessions.into_iter().map(|(c, up)| session(&c, up, world)))
                 .collect(),
             circuits: f.circuits,
         })
         .collect())
+}
+
+/// Two devices that exchange routes, as a link.
+fn session(c: &Cable, up: Option<bool>, world: &World) -> MapLink {
+    let mut out = link(c.id, (c.a, c.b), Some(c), world, &HashMap::new());
+    if out.state != "down" {
+        match up {
+            Some(true) => "up",
+            Some(false) => "down",
+            None => "unknown",
+        }
+        .clone_into(&mut out.state);
+    }
+    out
 }
 
 /// A tunnel as a link. Its ends have its names in place of ports.
