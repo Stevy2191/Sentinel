@@ -25,6 +25,19 @@ test.describe('hosts', () => {
     expect(errors).toEqual([])
   })
 
+  test('shows the last 24 hours of each host', async ({ page }) => {
+    await page.goto('/hosts?q=backup-01')
+    const row = rows(page, 'Hosts').first()
+    const bars = row.getByRole('img', { name: 'backup-01. Last 24 hours: down for 15 min' })
+    await expect(row).toContainText('98.95%')
+    await bars.locator('[data-state=down]').last().hover()
+    await expect(page.getByRole('tooltip')).toHaveText(/Down \d\d:\d\d to \d\d:\d\d \(4 min\)/)
+    await page.getByRole('searchbox').fill('ahv-04')
+    // Down while that was planned: not an outage.
+    await expect(rows(page, 'Hosts').getByRole('img', { name: 'ahv-04. Last 24 hours: planned downtime for 2 h 30 min' })).toBeVisible()
+    await expect(rows(page, 'Hosts').first()).toContainText('100%')
+  })
+
   test('keeps filters and sorting in the address', async ({ page }) => {
     await page.goto('/hosts')
     await page.getByRole('searchbox').fill('annex')

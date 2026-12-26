@@ -89,7 +89,8 @@ lasted, and starts at the shortest span that shows the beginning
 `GET /overview` (`store/overview.rs`, `api/overview.rs`) has every figure of
 the page except the list of problems, for the folders in scope. Availability
 is worked out per host with multiranges: watched is the last 30 days since
-the host was added, less its downtime; down is what its own problems cover
+the host was added, less its downtime and pauses (`uptime::seen`, which the
+Hosts list uses too); down is what its own problems cover
 of that. A host behind one that is down is not down. With
 `check_mode = 'none'` its `TELLS_UP` services stand in: down is their problems
 without a root cause, less the time `state_changes` says they were not

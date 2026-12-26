@@ -1,6 +1,6 @@
 import type { Piece } from './outside'
 
-const COLOR = { OK: 'bg-ok', WARNING: 'bg-warn', CRITICAL: 'bg-crit', UNKNOWN: 'bg-unknown' }
+const COLOR = { OK: 'bg-ok', WARNING: 'bg-warn', CRITICAL: 'bg-crit', UNKNOWN: 'bg-unkn' }
 
 const minutes = (s: number) => (s >= 5400 ? `${(s / 3600).toFixed(1).replace('.0', '')} h` : `${Math.max(1, Math.round(s / 60))} min`)
 

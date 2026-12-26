@@ -20,6 +20,7 @@ import { HoverGraph } from '../status/HoverGraph'
 import { ServiceCounts } from '../status/ServiceCounts'
 import { PlannedMark } from '../downtime/PlannedMark'
 import { StateBadge } from '../status/StateBadge'
+import { UptimeBars } from '../status/UptimeBars'
 import type { HostStatus, PageOf } from '../status/types'
 import { sourceOf } from '../tags/host-tags'
 import { Time } from '../time/Time'
@@ -77,6 +78,7 @@ const COLUMNS: DataColumn<HostStatus>[] = [
   { key: 'address', header: 'Address', sortable: true, render: (h) => <Address host={h} /> },
   { key: 'site', header: 'Site', sortable: true, render: (h) => h.site?.name ?? '—' },
   { key: 'services', header: 'Services', className: 'whitespace-nowrap', render: (h) => <ServiceCounts of={h.services} /> },
+  { key: 'day', header: 'Last 24 h', className: 'w-72', render: (h) => (h.day ? <UptimeBars name={h.name} day={h.day} /> : '—') },
   { key: 'since', header: 'Since', sortable: true, render: (h) => (h.since ? <Time at={h.since} style="relative" /> : '—') },
   { key: 'last_check', header: 'Checked', render: (h) => <span className="text-muted">{h.last_check ? <Time at={h.last_check} style="relative" /> : '—'}</span> },
   { key: 'output', header: 'Output', className: 'min-w-64', render: (h) => <span className="line-clamp-2 break-words">{h.output || '—'}</span> },
@@ -118,9 +120,10 @@ export function Hosts() {
   const grouped = state.filters.group !== 'none'
   // Outside services have a page of their own.
   const query = `${listQuery({ ...state, filters: { ...state.filters, group: grouped ? 'site' : '' } })}&outside=false`
+  const list = hidden.includes('day') ? query : `${query}&day=true`
   const hosts = useQuery({
-    queryKey: ['status', 'hosts', query],
-    queryFn: ({ signal }) => api<PageOf<HostStatus>>('GET', `/status/hosts?${query}`, undefined, signal),
+    queryKey: ['status', 'hosts', list],
+    queryFn: ({ signal }) => api<PageOf<HostStatus>>('GET', `/status/hosts?${list}`, undefined, signal),
     placeholderData: keepPreviousData,
     meta: LIVE,
   })

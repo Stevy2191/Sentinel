@@ -13,6 +13,7 @@ use sentinel_store::metrics::{self, Resolution};
 use sentinel_store::status::{
     self, Group, HOST_STATES, HostSort, HostStatus, Page, SERVICE_STATES, ServiceSort, ServiceStatus,
 };
+use sentinel_store::uptime;
 use serde::{Deserialize, Serialize};
 use sqlx::PgConnection;
 use utoipa::{IntoParams, ToSchema};
@@ -78,6 +79,8 @@ pub struct StatusParams {
     /// `false` leaves out outside services (for services, their checks);
     /// `true` leaves out everything else. Without it, both are there.
     pub outside: Option<bool>,
+    /// Hosts only: `true` adds each host's last 24 hours (`day`).
+    pub day: Option<bool>,
     /// Column. Hosts: `state` (default), `name`, `address`, `site`,
     /// `since`. Services: `state` (default), `host`, `name`, `kind`,
     /// `since`, `last_check`.
@@ -165,8 +168,37 @@ pub struct HostStatusView {
     pub labels: Vec<String>,
     /// The device's own web page.
     pub web_link: Option<String>,
+    /// With `day=true`: its last 24 hours. Null when nothing tells whether it
+    /// is up, for a disabled host and for Sentinel itself.
+    pub day: Option<DayView>,
     /// With `group`: how many match in this row's group.
     pub group_total: Option<i64>,
+}
+
+/// A host's last 24 hours. It was up whenever no stretch says otherwise.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct DayView {
+    /// Where they begin (Unix seconds).
+    pub from: i64,
+    /// Now (Unix seconds).
+    pub to: i64,
+    /// Percent of the time it was watched that it was not down, as on the
+    /// Overview page. Null when it was not watched at all.
+    pub up_pct: Option<f64>,
+    /// When it was not simply up, the oldest first.
+    pub stretches: Vec<StretchView>,
+}
+
+/// A stretch of a day.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct StretchView {
+    /// `down`, `unreachable` (behind something that was down), `planned`
+    /// (downtime, however it was), `paused` or `unwatched` (not added yet).
+    pub state: String,
+    /// When it began (Unix seconds).
+    pub from: i64,
+    /// When it ended; now, if it has not.
+    pub to: i64,
 }
 
 /// Services by state.
@@ -212,6 +244,7 @@ impl From<HostStatus> for HostStatusView {
             tags: Vec::new(),
             labels: h.labels,
             web_link: None,
+            day: None,
             group_total: h.group_total,
         }
     }
@@ -444,6 +477,28 @@ async fn find_services(
     Ok((rows, total))
 }
 
+/// The last 24 hours of each of these hosts.
+async fn days(conn: &mut PgConnection, hosts: &[i64]) -> Result<HashMap<i64, DayView>, ApiError> {
+    let mut out: HashMap<i64, DayView> = HashMap::new();
+    for s in uptime::last_day(conn, hosts).await.map_err(ApiError::internal)? {
+        let day = out.entry(s.host_id).or_insert_with(|| DayView {
+            from: s.now - 86_400,
+            to: s.now,
+            up_pct: (s.watched > 0.0).then(|| (100.0 * (1.0 - s.down / s.watched)).clamp(0.0, 100.0)),
+            stretches: Vec::new(),
+        });
+        if let (Some(state), Some(starts), Some(ends)) = (s.state, s.starts, s.ends) {
+            #[expect(clippy::cast_possible_truncation, reason = "Unix seconds of the last day")]
+            day.stretches.push(StretchView {
+                state,
+                from: starts.round() as i64,
+                to: ends.round() as i64,
+            });
+        }
+    }
+    Ok(out)
+}
+
 /// Hosts with their state and their services' states. Always says how many
 /// match in all, so a page never looks like everything.
 #[utoipa::path(
@@ -476,8 +531,14 @@ pub async fn hosts(
         crate::rules::web_links(&eval, &hosts)
     };
     let mut tags = tags_of(&mut conn, &rows).await?;
+    let mut days = if p.day == Some(true) {
+        days(&mut conn, &rows.iter().map(|h| h.id).collect::<Vec<_>>()).await?
+    } else {
+        HashMap::new()
+    };
     let mut items: Vec<HostStatusView> = rows.into_iter().map(Into::into).collect();
     for h in &mut items {
+        h.day = days.remove(&h.id);
         h.web_link = links.remove(&h.id);
         h.tags = tags.remove(&h.id).unwrap_or_default();
     }
