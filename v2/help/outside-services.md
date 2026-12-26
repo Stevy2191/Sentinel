@@ -73,7 +73,7 @@ firewall keeps it from them, the state stays Unknown.
 
 ## The route to a service
 
-**Route** under a service's name shows the way from the Sentinel server to it, router by
+**View route** at the right end of a service's row shows the way from the Sentinel server to it, router by
 router, like [MTR](network-tools.md) that never stops. Sentinel follows it every 10 minutes
 with 10 packets for each step, and keeps it for 30 days.
 

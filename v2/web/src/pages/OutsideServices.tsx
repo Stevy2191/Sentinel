@@ -58,9 +58,6 @@ function columns(edit?: (s: OutsideService) => void): Column<OutsideService>[] {
           <Link to={`/hosts/${s.host.id}`} className={`break-words font-medium ${LINK}`}>
             {s.host.name}
           </Link>
-          <Link to={`/outside/${s.host.id}/route`} aria-label={`Route to ${s.host.name}`} className={`block text-xs ${LINK}`}>
-            Route
-          </Link>
           {s.state !== 'enabled' && (
             <span className="mt-1 block">
               <Chip kind="plain">{s.state === 'paused' ? 'Paused' : 'Disabled'}</Chip>
@@ -116,9 +113,23 @@ function columns(edit?: (s: OutsideService) => void): Column<OutsideService>[] {
     },
     { key: 'affects', header: 'Affects', sortValue: (s) => s.affects.toLowerCase(), render: (s) => <span className="block min-w-24 break-words">{s.affects || '—'}</span> },
     { key: 'day', header: '24 h', width: 'w-40', render: (s) => <DayStrip name={s.host.name} day={s.day} /> },
-    ...(edit
-      ? [{ key: 'edit', header: '', render: (s: OutsideService) => <Button size="sm" variant="ghost" aria-label={`Edit ${s.host.name}`} onClick={() => edit(s)}>Edit</Button> }]
-      : []),
+    {
+      key: 'actions',
+      header: '',
+      align: 'right',
+      render: (s) => (
+        <span className="whitespace-nowrap">
+          <Link to={`/outside/${s.host.id}/route`} aria-label={`View route to ${s.host.name}`} className={buttonClass('ghost', 'sm')}>
+            View route
+          </Link>
+          {edit && (
+            <Button size="sm" variant="ghost" aria-label={`Edit ${s.host.name}`} onClick={() => edit(s)}>
+              Edit
+            </Button>
+          )}
+        </span>
+      ),
+    },
   ]
 }
 
