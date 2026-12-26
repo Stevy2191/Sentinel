@@ -63,6 +63,7 @@ Everything else is set in Sentinel. Plain `http` only works to the same machine.
 | `identity.rs` | Keys, token, and the number that goes up. The number is not saved: it is the clock, or above what the server saw last |
 | `machine.rs` | Name, system, UUID, network cards |
 | `sample.rs` | What is measured; averages over a minute |
+| `backlog.rs` | What waits on disk while the server is away |
 | `budget.rs` | Under 2 % of one core and 64 MB |
 
 - **Certificates** are checked against those the system trusts, so a company's
@@ -70,7 +71,7 @@ Everything else is set in Sentinel. Plain `http` only works to the same machine.
   the proxy that Windows is set to. On Linux a proxy comes from `HTTPS_PROXY`.
 - **When the server is away** the agent tries again after 5 s, then up to every
   minute, each agent a little different, so that they do not all return at
-  once. Until B4 what it measured meanwhile is lost.
+  once. What it measured meanwhile waits on disk, see below.
 - **When it was revoked** it asks once an hour.
 - **Budget.** Five minutes in a row over 2 % CPU: samples half as often, at most
   6 times slower, and back when there is room. Five over 64 MB: it ends, and
@@ -79,6 +80,27 @@ Everything else is set in Sentinel. Plain `http` only works to the same machine.
   request that is under way, 30 s.
 - `service/sentinel-agent.service` is the systemd unit. The service in Windows
   is called `SentinelAgent`; its `extern` entry is in `sentinel-winapi`.
+
+### While the server is away (P5-B4)
+
+`backlog.rs` keeps a file for each minute in `waiting/` in the state folder: the
+averages, and nothing about now. At most 24 hours and 200 MB; then the oldest
+go. Each file is written whole or not at all, so a crash costs one minute at
+most. When the disk is full the agent goes on and loses what does not fit.
+
+- **When the server is back**, the newest report goes first. Its answer says how
+  much of the backlog may come and when (`Pace`), and so does each answer to
+  that. The oldest go first, and a file is removed once the server has it. If
+  the answer gets lost it is sent twice; the same value twice changes no
+  average.
+- **The clock.** A report from this run of the agent is dated by how long ago it
+  was, which a clock that is set in between does not change. After a restart
+  only the time in the file is left.
+- An agent that waits for approval keeps nothing: the server would not take it.
+- When the agent stops, the minute that was not sent yet goes to disk too.
+
+Not yet: a problem that came and went while the server was away does not appear
+in the host's history. That needs the checks (D2).
 
 `the_agent_and_the_server_understand_each_other` in the server's tests runs the
 real agent against the real server.
@@ -245,8 +267,7 @@ counted twice.
 - **The host's clock is not trusted.** Each message says what time the host
   has. All times in it are moved by the difference, and none is later than now.
   The difference is kept as `clock_difference`, in seconds, above zero when the
-  host is ahead. A time inside a message is wrong when the host's clock was set
-  in between; the agent has to correct what it keeps (B4).
+  host is ahead.
 - **Late reports never alert.** They become graphs and nothing else. So does a
   `Report` that is more than 10 minutes old. Reports older than 25 hours are
   dropped.
@@ -261,6 +282,5 @@ stayed a hole in every longer graph.
 
 ## Not here yet
 
-Waiting requests are answered with "later" until B5; keeping reports while the
-server is away is B4. Packages and the installer: section C. The Agents page and
+Waiting requests are answered with "later" until B5. Packages and the installer: section C. The Agents page and
 its Help article: I1.

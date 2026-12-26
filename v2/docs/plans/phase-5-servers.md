@@ -256,7 +256,7 @@ and **S** is Should, as in the feature list.
 | B1 | Enrollment: keys, one-time and limited tokens, host made or matched (UUID, MAC, then a suggestion by name), Waiting for approval, clones, revoke, move to a new key; audit log | A3 | M | done |
 | B2 | Reports **(T)**: signature, rising number, clock difference, limits per agent; one transaction per report through phase 3's path; a full queue answers "later" and the agent keeps the data | B1 | M | done |
 | B3 | Agent core: schedule, sampling, own budget, settings from the server, clean stop, log; service on systemd and Windows | A2, A3 | M | done |
-| B4 | Buffer on disk: survives a crash and a full disk, 24 hours, 200 MB; newest first, then the backlog at the server's pace; late data never alerts | B2, B3 | M | todo |
+| B4 | Buffer on disk: survives a crash and a full disk, 24 hours, 200 MB; newest first, then the backlog at the server's pace; late data never alerts | B2, B3 | M | done |
 | B5 | The waiting request: Check now, changed settings within 5 seconds, one-off jobs with time and size limits | B2, B3 | M | todo |
 | B6 | "Agent reports" check with its automatic dependency; the alert says when the host was restarted or shut down on purpose; host check mode chosen by itself: ping when Sentinel can reach the host, else the agent | B2 | M | todo |
 | B7 | Load test tool: 300 agents, and all of them returning after 24 hours | B4 | M | todo |
@@ -642,3 +642,5 @@ All settled by the owner on 2026-12-24.
 - B3: TLS is rustls on Linux and Windows' own on Windows, so the Windows code can
   still be checked from Linux. The installers (C1, C2) write `agent.toml`,
   `install-token` and, on Linux, `machine-uuid`, which only root can read.
+- B4: the agent keeps values, not states. D2 has to say how the server works out,
+  from late values, that a problem came and went, without an alert.

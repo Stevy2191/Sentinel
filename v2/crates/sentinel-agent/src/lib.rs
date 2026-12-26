@@ -1,9 +1,12 @@
 //! What the agent is made of. The program itself is in `main.rs`; developer
 //! notes: `docs/dev/agent.md`.
 
+pub mod backlog;
 pub mod budget;
+pub mod clock;
 pub mod config;
 pub mod engine;
+mod files;
 pub mod identity;
 pub mod link;
 pub mod logs;
@@ -23,6 +26,7 @@ pub fn work(paths: &config::Paths, stop: &Receiver<()>) -> anyhow::Result<engine
     let config = config::Config::read(&paths.config)?;
     let me = identity::Identity::open(&paths.state)?;
     tracing::info!("sentinel-agent {} reports to {}", sentinel_version(), config.url);
-    let engine = engine::Engine::new(link::Https::new(&config.url), me, paths.state.clone());
+    let backlog = backlog::Backlog::open(&paths.state)?;
+    let engine = engine::Engine::new(link::Https::new(&config.url), me, backlog, paths.state.clone());
     Ok(engine.run(stop))
 }
