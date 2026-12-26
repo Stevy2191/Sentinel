@@ -62,9 +62,8 @@ Statuses: `todo`, `in progress (PR #n)`, `done`, `dropped (reason)`.
   with "full in N days" (B5, B6), profiles that offer and recommend checks
   (C1, C3), and credentials limited to folders (B1).
 - From phase 4: the "found, add it?" list of discovery, IP address
-  management, network tools with a "run from" field for each run, host
-  parents that say who set them, and a signed Linux package repository that
-  can carry the agent too. Everything there runs from the server; what needs
+  management, network tools with a "run from" field for each run, and
+  host parents that say who set them. Everything there runs from the server; what needs
   an agent (Windows DHCP scopes, tools and outside checks from each site)
   comes here.
 - v1's agent in `backend/cmd/agent`, for its tested reading of Linux, Windows

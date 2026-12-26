@@ -265,12 +265,21 @@ pub struct Elsewhere {
     pub points_to: Vec<String>,
 }
 
-/// All of these.
+/// All of these. A device with several addresses, such as a router, often has
+/// one name for all of them, so names that stay on the same device are left out.
 pub async fn elsewhere(conn: &mut PgConnection) -> Result<Vec<Elsewhere>, StoreError> {
     Ok(sqlx::query!(
-        r#"SELECT host(address) AS "address!", dns AS "name!", ARRAY(SELECT host(p) FROM unnest(points_to) AS p) AS "points_to!"
-           FROM station_names WHERE dns IS NOT NULL AND cardinality(points_to) > 0 AND NOT (address = ANY(points_to))
-             AND family(address) = 4"#
+        r#"WITH has AS (
+               SELECT a.host_id, host(a.address) AS address FROM interface_addresses a
+               JOIN interfaces i ON i.id = a.interface_id WHERE i.gone_at IS NULL
+               UNION SELECT id, host(address) FROM hosts WHERE address IS NOT NULL),
+           away AS (
+               SELECT host(address) AS address, dns, ARRAY(SELECT host(p) FROM unnest(points_to) AS p) AS points_to
+               FROM station_names WHERE dns IS NOT NULL AND cardinality(points_to) > 0
+                 AND NOT (address = ANY(points_to)) AND family(address) = 4)
+           SELECT address AS "address!", dns AS "name!", points_to AS "points_to!" FROM away
+           WHERE NOT EXISTS (SELECT 1 FROM has a JOIN has b ON b.host_id = a.host_id
+                             WHERE a.address = away.address AND b.address = ANY(away.points_to))"#
     )
     .fetch_all(&mut *conn)
     .await?

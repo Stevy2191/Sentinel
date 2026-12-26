@@ -47,7 +47,7 @@ in two rounds, each signed off by itself.
 | Round | What | Tasks |
 | --- | --- | --- |
 | **4A. Know the network** | Discovery, the network map, Find a device, config backup, network tools, address use, latency | A to G |
-| **4B. Move in** | Backups and restore, Active Directory, Linux packages, the move from v1 | H to J |
+| **4B. Move in** | Backups and restore, Active Directory, the move from v1 | H to J |
 
 Sentinel's own backups (H1 to H3) depend on nothing in 4A. Build them first,
 next to the map: the homelab install has no built-in backup until then.
@@ -309,8 +309,8 @@ after phase 3.
 | H4 | Active Directory: LDAPS only, several servers, certificate checked, only members of mapped groups, nested groups, sync every 15 minutes, a disabled account locked out within 15 minutes (#79), Domain Admins refused. An empty password is refused before it reaches the server, which would let it in. People are recognized by the directory's own id, never by name or mail address; someone who also uses Sign in with Microsoft stays one person. Sentinel's second step always applies. Page: Authentication | none | todo |
 | H5 | What is left of the rules for local accounts: allowed networks, and a notice to the other administrators when one signs in | none | todo |
 | H6 | The `sentinel` command: import, export, backup, restore, migrate, reset a user | H2 | todo |
-| H7 | Linux packages `.deb` and `.rpm` for x86-64 and ARM: service with its own user, a setup command for PostgreSQL 16 and TimescaleDB or an existing database, upgrades; tested on Debian 12 and 13, Ubuntu 24.04 and 26.04, RHEL 9 and 10 ([supported by TimescaleDB](https://www.tigerdata.com/docs/get-started/timescaledb-supported-platforms)); a signed repository | H6 | todo |
-| H8 | Versions: numbered releases next to `edge`, "update available" (can be switched off, sends nothing about the install), "What's new" after an update linked to Help (Should) | H7 | todo |
+| H7 | Linux packages `.deb` and `.rpm` for the server, in a signed repository | H6 | dropped (moved to Later by the owner, 2026-12-26; see "Linux packages" in the feature list) |
+| H8 | Versions: numbered releases next to `edge`, "update available" (can be switched off, sends nothing about the install), "What's new" after an update linked to Help (Should) | none | todo |
 | H9 | Documentation set per release: guides and API reference made from Help and the API; screenshots in Help taken from the demo by a script (Should) | none | todo |
 
 ### I. Moving from v1
@@ -345,7 +345,7 @@ after phase 3.
    to learn that early.
 4. **Then in parallel:** one thread takes E, one takes G, one takes F.
 5. **Round 4A ends** with J1, J2 and the 4A part of J3 and J4.
-6. **Round 4B:** H4 to H9, then I in order. J3 and J6 come before the
+6. **Round 4B:** H4 to H6, H8 and H9, then I in order. J3 and J6 come before the
    cut-over (I4), with time left to fix what they find.
 
 **Can slip without holding up the cut-over:** C6, E5, E8, F2, F8, F9, F10
@@ -389,6 +389,7 @@ is changed when the owner agrees with this plan.
 | --- | --- | --- | --- |
 | Path outages, automatic parents | 6 | 4 (B5) | Needs only what this phase reads |
 | Windows DHCP ranges | 4 | 5 | Needs the agent |
+| Linux packages for the server (H7) | 4 | Later | Docker Compose is enough for now (owner, 2026-12-26) |
 | Network tools, NetPath and Outside services from another site | 4 | 5 | Needs an agent there; from the server in 4 |
 | TV mode for any dashboard, public links (map included) | 4 | 8 | Dashboards are phase 8. The map gets its own TV mode here |
 
@@ -441,7 +442,7 @@ graph, parent review list, VPN tunnels on a firewall, "What's new".
 | `discovery.md`, `add-several.md`, `parents-found-for-you.md` | Scans, inbox, lists, parents |
 | `find-a-device.md`, `network-tools.md`, `latency.md`, `address-use.md`, `vpn-tunnels.md`, `ip-sla-and-qos.md`, `outside-services.md` | One per page |
 | `config-backup.md`, `config-rules.md` | A read-only sign-in per vendor, versions, rules |
-| `backups.md`, `restore.md`, `active-directory.md`, `install-linux-packages.md`, `command-line.md` | Running Sentinel |
+| `backups.md`, `restore.md`, `active-directory.md`, `command-line.md` | Running Sentinel |
 | `moving-from-v1.md` | The move, and the way back |
 
 ## Needed from the owner before or during this phase
@@ -451,8 +452,7 @@ graph, parent review list, VPN tunnels on a firewall, "What's new".
 - A copy of the production v1 database and its key, used at the owner's site
   only (I3).
 - A read-only account in Active Directory and groups for Sentinel's roles (H4).
-- A place for backup copies (H3), and a signing key for the packages, kept
-  in the repo's secrets (H7).
+- A place for backup copies (H3).
 - An hour per site to compare the map with reality (J2).
 
 ## The owner's choices
