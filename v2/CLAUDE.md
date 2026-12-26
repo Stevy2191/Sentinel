@@ -12,6 +12,8 @@ never only in a chat.
   `phase-2-problems-alerting.md`.
 - **Next phase:** `v2/docs/plans/phase-4-discovery-map.md` (started
   2026-12-24 with the owner's go, next to the last tasks of phase 3).
+- **Phase 5:** `v2/docs/plans/phase-5-servers.md` (started 2026-12-26 with the
+  owner's go, next to phase 4; its migrations are 0200 to 0299).
 - **Look ahead:** `v2/docs/plans/look-ahead.md` (what phases 4 to 9 need from
   earlier ones; read it before writing or changing a phase plan).
 - **Page designs:** `v2/docs/mockups/phase-N/` (renders of the locked mockups).
@@ -112,6 +114,7 @@ Never run npm as root. Simulator for SNMP work: `deploy/snmpsim` (`SNMPSIM_VERSI
 | `crates/sentinel-offsite` | Copies of the backups on a share (SMB) or in S3 storage (see `docs/dev/backups.md`) |
 | `crates/sentinel-backup` | Backups: encrypted file, backup key, which to keep, and `pg_dump`, the only program Sentinel may start (see `docs/dev/backups.md`) |
 | `crates/sentinel-agent` | Linux and Windows agent; footprint budget under 2 % CPU, 64 MB, ~10 MB binary |
+| `crates/sentinel-winapi` | Windows calls of the agent that have no safe wrapper; the only crate that may use `unsafe` (see `docs/dev/agent.md`) |
 | `web/` | React UI (see `docs/dev/web.md`); pages listed in `web/src/app/pages.ts`, kit in `web/src/ui` |
 | `spikes/` | Throwaway experiments and their findings |
 | `docs/` | Plan and feature list (source of truth), phase plans in `docs/plans/`, page designs in `docs/mockups/`, developer notes in `docs/dev/` |

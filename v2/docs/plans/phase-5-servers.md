@@ -1,7 +1,7 @@
 # Phase 5 build plan: servers
 
-Status: **approved by the owner** (2026-12-24), not started. Nothing here is
-built until the owner has tried phases 2, 3 and 4.
+Status: **approved by the owner** (2026-12-24), started 2026-12-26 with the
+owner's go, next to the last tasks of phase 4 (another account works on those).
 It was written while phase 2 was being built, so it gets a small update
 before work starts: tasks marked **(T)** depend on how the earlier phases
 turn out, and "What earlier tests may change" says why. Source of truth for
@@ -38,8 +38,8 @@ The differences:
 - Branches are `p5/<task-id>-<short-name>` and PR titles start `P5-XX:`.
 - Ask the owner again before the first merge of phase 5. The standing
   approval covered phases 1 and 2.
-- Migrations: take the next free number (`ls v2/migrations | tail -1`) and
-  claim it in the PR title or the thread first.
+- Migrations: numbers 0200 to 0299 only (owner, 2026-12-26), so that they never
+  meet those of phase 4. Take the next free one of these.
 - Agent code is tested on Linux and on Windows in CI from the first task (A2).
 - **No real server's output goes into the repo as it was.** Names, domains,
   addresses, serials, account names and software lists are scrubbed first,
@@ -244,7 +244,7 @@ and **S** is Should, as in the feature list.
 | --- | --- | --- | --- | --- |
 | A0 | Copy the page designs from the canvas into `v2/docs/mockups/phase-5/`, names scrubbed; draw the missing ones (see "Page designs") and show those to the owner before they are built | none | M | todo |
 | A1 | Spikes, findings in `v2/spikes/README.md`: every Windows value under the service account, also on a domain controller; what a Windows Update search costs, and whether the offline search returns Windows's own last look; signed requests and a 50 s wait through Nginx Proxy Manager and a Cloudflare Tunnel; Word and PDF output; Redfish, Proxmox and Prism Central v4 with read-only accounts; tools to build an MSI and their license terms (WiX now has a [maintenance fee](https://docs.firegiant.com/wix/osmf/)) | none | M | todo |
-| A2 | Build and CI: agent for Linux amd64 and arm64 (one static program, no libraries needed) and Windows amd64; tests on both systems; size limit; `sentinel-winapi` with its own rules. Rust's Windows builds need [Server 2016 or newer](https://doc.rust-lang.org/stable/rustc/platform-support/windows-msvc.html) (choice 5) | none | M | todo |
+| A2 | Build and CI: agent for Linux amd64 and arm64 (one static program, no libraries needed) and Windows amd64; tests on both systems; size limit; `sentinel-winapi` with its own rules. Rust's Windows builds need [Server 2016 or newer](https://doc.rust-lang.org/stable/rustc/platform-support/windows-msvc.html) (choice 5) | none | M | done |
 | A3 | Wire types in `sentinel-core`: enroll, report, wait, instruction, late data; version numbers so that a newer server speaks with older agents; size limits; fuzz tests | none | M | todo |
 
 ### B. Agent and server speak
@@ -614,3 +614,7 @@ All settled by the owner on 2026-12-24.
 ## Notes for later tasks
 
 (Add one line per lesson, newest last.)
+
+- A2: the agent is built for musl and tested on that target, not on the
+  developer's own. A dependency with C code needs `musl-tools` in
+  `v2-agent.yml`, and ends checking the Windows code from Linux: prefer pure Rust.

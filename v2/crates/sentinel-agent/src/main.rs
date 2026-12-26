@@ -1,5 +1,5 @@
-//! Sentinel 2 agent. Phase 0 holds only the skeleton; collection, the push
-//! protocol (mTLS) and the footprint budget arrive in phase 5.
+//! The Sentinel 2 agent: one small program for Linux and Windows. It holds
+//! only what the builds need so far; see `docs/dev/agent.md`.
 
 fn main() -> anyhow::Result<()> {
     println!("sentinel-agent {}", sentinel_core::VERSION);

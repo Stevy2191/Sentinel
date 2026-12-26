@@ -11,5 +11,8 @@ rust-version.workspace = true
 sentinel-core.workspace = true
 anyhow.workspace = true
 
+[target.'cfg(windows)'.dependencies]
+sentinel-winapi.workspace = true
+
 [lints]
 workspace = true
