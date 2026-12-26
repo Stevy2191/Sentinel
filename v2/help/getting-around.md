@@ -17,10 +17,12 @@ On a phone or a narrow window, open the page list with the **☰** button.
 
 ## The top bar
 
-- **← Back** goes to the page you came from, as you left it: the same tab,
-  filters and place in the list. If you opened a page straight from a link,
-  such as one in an alert, it goes to the page above it: from a port to its
-  host, from a host to the list of hosts.
+- **← Back** is on every page that is not in the page list, such as a host
+  or a port. It goes to the page you came from, as you left it: the same tab,
+  filters and place in the list. It ends at a page of the page list, which
+  has no Back button. If you opened a page straight from a link, such as one
+  in an alert, it goes to the page above it: from a port to its host, from a
+  host to the list of hosts.
 - Next to it: the group and page you are on. The pages above it are links.
 - **Search**: see below.
 - **Live**: what you see keeps itself up to date (see

@@ -27,7 +27,7 @@ export function TopBar({ crumb, helpOpen, onMenu, onHelp }: TopBarProps) {
       <button type="button" onClick={onMenu} aria-label="Open the page list" className="h-9 w-9 rounded-md text-lg hover:bg-raised lg:hidden">
         <span aria-hidden>☰</span>
       </button>
-      <BackButton up={crumb?.parent?.to ?? parent?.path} />
+      <BackButton menu={page?.group !== undefined} up={crumb?.parent?.to ?? parent?.path} />
       <nav aria-label="Where you are" className="min-w-0 flex-1 truncate text-sm text-muted">
         {group && `${group} / `}
         {parent && (

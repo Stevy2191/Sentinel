@@ -6,8 +6,6 @@ test('Back goes to where you came from, as you left it', async ({ page }) => {
   await page.goto('/hosts')
   const back = page.getByRole('button', { name: 'Back', exact: true })
   await expect(page.getByRole('table', { name: 'Hosts' })).toBeVisible()
-  // The first page there is: nowhere to go.
-  await expect(back).toHaveCount(0)
   await page.getByRole('searchbox').fill('core-sw-02')
   // The box waits for a pause in the typing.
   await expect(page).toHaveURL('/hosts?q=core-sw-02')
@@ -31,6 +29,36 @@ test('Back goes to where you came from, as you left it', async ({ page }) => {
   await expect.poll(places).toEqual(before)
   await back.click()
   await expect(page).toHaveURL('/hosts?q=core-sw-02')
+  // A page of the menu is where it ends, whatever came before.
+  await expect(back).toHaveCount(0)
+})
+
+test('Back ends at the menu, without going to and fro', async ({ page }) => {
+  const back = page.getByRole('button', { name: 'Back', exact: true })
+  const menu = page.getByRole('navigation', { name: 'Pages', exact: true })
+  const where = page.getByRole('navigation', { name: 'Where you are' })
+  await page.goto('/problems')
+  await menu.getByRole('link', { name: 'Services', exact: true }).click()
+  await expect(page).toHaveURL('/services')
+  await expect(back).toHaveCount(0)
+  await menu.getByRole('link', { name: 'Hosts', exact: true }).click()
+  await page.getByRole('table', { name: 'Hosts' }).getByRole('link', { name: 'core-sw-02', exact: true }).first().click()
+  await expect(page).toHaveURL(/\/hosts\/\d+$/)
+  const host = new URL(page.url()).pathname
+  // To a port and up again by the links, twice.
+  for (let i = 0; i < 2; i++) {
+    await page.getByRole('tab', { name: /^Interfaces/ }).click()
+    await page.getByRole('table', { name: 'Interfaces' }).getByRole('link', { name: '0/25', exact: true }).click()
+    await expect(page).toHaveURL(/\/ports\/\d+$/)
+    await where.getByRole('link', { name: 'core-sw-02' }).click()
+    await expect(page).toHaveURL(`${host}?tab=interfaces`)
+  }
+  // The way is known after a reload too.
+  await page.reload()
+  await back.click()
+  await expect(page).toHaveURL('/hosts')
+  await expect(page.getByRole('table', { name: 'Hosts' })).toBeVisible()
+  await expect(back).toHaveCount(0)
 })
 
 test('a page opened from a link goes up, a step at a time', async ({ page }) => {
