@@ -52,6 +52,7 @@ function Copies({ host, config }: { host: Host; config: HostConfig }) {
         )}
         <span className="text-muted">{systemName(config.system)}</span>
         {config.state === 'failing' && <span className="min-w-0 basis-full break-words text-warn sm:basis-auto">{config.error}</span>}
+        {config.state === 'first_by_hand' && <span className="min-w-0 basis-full sm:basis-auto">A rule added this host. Check that it is yours, then make the first copy: that sends it the password.</span>}
         <span className="ml-auto flex gap-2">
           {mayEdit && def && (
             <Button size="sm" onClick={() => setChoosing(true)}>

@@ -90,6 +90,7 @@ pub enum Feed {
 
 /// Plain text on one line, cut to a length that fits.
 fn clean(text: &str) -> String {
+    let text: String = text.chars().filter(|c| !sentinel_snmp::unseen(*c)).collect();
     let words: Vec<&str> = text
         .split(|c: char| c.is_whitespace() || c.is_control())
         .filter(|w| !w.is_empty())

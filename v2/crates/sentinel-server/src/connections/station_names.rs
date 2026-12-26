@@ -19,7 +19,9 @@ const TIMEOUT: Duration = Duration::from_secs(2);
 /// A name from another device: one line of plain text, or none.
 fn clean(name: &str, most: usize) -> Option<String> {
     let name = name.trim().trim_end_matches('.');
-    let fine = !name.is_empty() && name.len() <= most && !name.chars().any(char::is_control);
+    let fine = !name.is_empty()
+        && name.len() <= most
+        && !name.chars().any(|c| c.is_control() || sentinel_snmp::unseen(c));
     fine.then(|| name.to_owned())
 }
 
@@ -107,6 +109,7 @@ mod tests {
             Some("pc-0042.example.org")
         );
         assert_eq!(clean("a\nb", 255), None);
+        assert_eq!(clean("core\u{202e}10-ws", 255), None);
         assert_eq!(clean("  ", 255), None);
         assert_eq!(clean("sixteen-letters!", 15), None);
     }

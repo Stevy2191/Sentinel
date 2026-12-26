@@ -9,8 +9,10 @@ use std::time::Duration;
 use axum::extract::State;
 use axum::routing::post;
 use axum::{Json, Router};
+use sentinel_store::audit::{AuditEvent, Outcome};
 use sentinel_store::discovery as store;
 use serde::{Deserialize, Serialize};
+use serde_json::json;
 use sqlx::PgConnection;
 use tokio::sync::Semaphore;
 use utoipa::ToSchema;
@@ -30,6 +32,7 @@ use crate::hosts::Hosts;
 use crate::labels::Labels;
 use crate::services::Services;
 use crate::several;
+use crate::tools::targets;
 
 /// Most hosts added in one request.
 const AT_ONCE: usize = 100;
@@ -314,6 +317,9 @@ pub async fn look(
         Ok(ip) => ip,
         Err(e) => return Ok(Json(nothing("unknown", format!("{e}."), None))),
     };
+    if targets::never(ip) {
+        return Err(field_error("address", "Sentinel does not ask this address."));
+    }
     let to = ip.to_string();
     let IpAddr::V4(v4) = ip.to_canonical() else {
         let why = "Sentinel cannot look at IPv6 addresses yet.".to_owned();
@@ -327,6 +333,28 @@ pub async fn look(
         None,
     );
     let seen = one(&scanner, v4, body.folder_id, &ids, &task).await?;
+    state
+        .store
+        .audit(
+            &caller.actor(),
+            &caller.origin(),
+            &AuditEvent {
+                action: "credential.detect",
+                outcome: if seen.is_some() {
+                    Outcome::Success
+                } else {
+                    Outcome::Failure
+                },
+                target: Some(("folder", &body.folder_id.to_string())),
+                detail: json!({
+                    "to": to,
+                    "credential_id": seen.as_ref().and_then(|f| f.credential_id),
+                    "tried": ids,
+                }),
+            },
+        )
+        .await
+        .map_err(ApiError::internal)?;
     let Some(mut f) = seen else {
         let why = "Nothing answers at this address.".to_owned();
         return Ok(Json(nothing("silent", why, Some(to))));

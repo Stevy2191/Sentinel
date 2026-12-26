@@ -3,7 +3,7 @@ import { api } from '../api/client'
 import type { PageOf } from '../status/types'
 
 /** How the nightly copy of a device is doing. */
-export type CopyState = 'ok' | 'running' | 'waiting' | 'failing' | 'key_changed' | 'no_sign_in' | 'off'
+export type CopyState = 'ok' | 'running' | 'waiting' | 'first_by_hand' | 'failing' | 'key_changed' | 'no_sign_in' | 'off'
 
 export interface DeviceCopy {
   host: { id: number; name: string }

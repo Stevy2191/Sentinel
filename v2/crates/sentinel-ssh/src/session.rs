@@ -149,7 +149,7 @@ impl Session {
     ) -> Result<String, SshError> {
         let mut ended = false;
         loop {
-            let line = self.screen.current();
+            let line = self.screen.prompt();
             let there = wanted(self, &line);
             let patience = match there {
                 true => QUIET,
@@ -170,13 +170,16 @@ impl Session {
                         return Err(SshError::TooMuch);
                     }
                     self.screen.feed(&data);
+                    if self.screen.too_many() {
+                        return Err(SshError::TooMuch);
+                    }
                     if let Some(end) = each(self.screen.lines())
                         && !ended
                     {
                         ended = true;
                         self.send(end).await?;
                     }
-                    let line = self.screen.current();
+                    let line = self.screen.prompt();
                     if self.pager.is_match(&line) {
                         self.screen.wipe();
                         self.send(b" ").await?;

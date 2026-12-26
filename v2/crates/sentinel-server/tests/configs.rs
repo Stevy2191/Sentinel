@@ -466,6 +466,52 @@ async fn nights_without_a_copy_and_another_key() -> Result<()> {
     Ok(s.db.drop_db().await?)
 }
 
+/// A computer that says it is a switch, and that a rule added, gets no password
+/// before a person asks for it.
+#[tokio::test]
+async fn a_host_that_a_rule_added_waits_for_a_person() -> Result<()> {
+    let Some(mut s) = Setup::new().await? else {
+        return Ok(());
+    };
+    let switch = serve_ssh(Cli::cisco(), host_key(false)?).await?;
+    let new = s.host("acc-sw-09", "cisco_ios", &switch).await?;
+    sqlx::query(
+        "INSERT INTO auto_added (rule_name, host_id, host_name, address, added_at)
+         VALUES ('Switches', $1, 'acc-sw-09', '10.20.0.9', now())",
+    )
+    .bind(new)
+    .execute(s.db.store.pool())
+    .await?;
+    s.round(now()).await?;
+    s.round(now() + DAY).await?;
+    // Not with all the others either.
+    let asked = s.c.ok("POST", "/api/v2/configs/copy", None).await?;
+    assert_eq!(asked["devices"], 0);
+    s.round(now()).await?;
+    assert_eq!(switch.seen().passwords, 0);
+    assert_eq!(s.config(new).await?["state"], "first_by_hand");
+
+    // It refuses: still no try by itself, on any night.
+    change(&switch, |d| d.password = "another".to_owned());
+    s.ask(new).await?;
+    let sent = switch.seen().passwords;
+    assert_eq!((sent, &s.config(new).await?["state"]), (1, &json!("failing")));
+    s.round(now() + 2 * DAY).await?;
+    assert_eq!(switch.seen().passwords, sent);
+
+    // Once a person's try worked, it is like any other.
+    change(&switch, |d| d.password = "example-password".to_owned());
+    s.ask(new).await?;
+    assert_eq!(s.config(new).await?["state"], "ok");
+    let sent = switch.seen().passwords;
+    sqlx::query("UPDATE config_copies SET tried_at = now() - interval '1 day'")
+        .execute(s.db.store.pool())
+        .await?;
+    s.round(now()).await?;
+    assert!(switch.seen().passwords > sent);
+    Ok(s.db.drop_db().await?)
+}
+
 #[tokio::test]
 async fn rules_that_configurations_must_meet() -> Result<()> {
     const RULES: &str = "/api/v2/configs/rules";
