@@ -122,6 +122,8 @@ nothing was measured then. On a phone, tap a service's name.
 
 **Live** in the top bar means the list keeps itself up to date: when
 something goes down, you see it within a few seconds without reloading.
+Times and numbers that change with every check, such as **Checked**, are
+brought up to date once a minute.
 While the browser tab is in the background, updates pause; they catch up
 when you come back.
 

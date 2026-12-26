@@ -177,6 +177,8 @@ export const KINDS: KindDef[] = [
     fields: [
       { key: 'url', label: 'Status feed', type: 'text', required: true, example: 'https://status.example.org/api/v2/summary.json', about: 'JSON, RSS or Atom.' },
       { key: 'parts', label: 'Only these parts', type: 'lines', example: 'Meetings', about: 'One on each line. All of them when empty. In a feed of notices: only notices with one of these words.' },
+      { key: 'edition', label: 'Edition', type: 'select', standard: '', options: [{ value: '', label: 'All' }, { value: 'commercial', label: 'Commercial' }, { value: 'government', label: 'Government' }], about: 'Only Webex has these.', advanced: true },
+      { key: 'regions', label: 'Only these regions', type: 'lines', example: 'N. America (West)', about: 'As Webex writes them, one on each line. All of them when empty.', advanced: true },
     ],
   },
   {

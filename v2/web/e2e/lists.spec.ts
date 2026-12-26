@@ -208,6 +208,22 @@ test.describe('services', () => {
     await expect(row).toContainText('OK: said the test.', { timeout: 10_000 })
   })
 
+  test('shows what a check found again within a minute', async ({ page }) => {
+    // The same state as before announces nothing.
+    const says = (output: string) =>
+      sql(`UPDATE check_status SET output = '${output}'
+           WHERE service = 'Ping' AND host_id = (SELECT id FROM hosts WHERE name = 'backup-01')`)
+    says('OK: the first answer.')
+    await page.clock.install()
+    await page.goto('/services?q=backup-01')
+    const row = rows(page, 'Services').filter({ hasText: 'Ping' })
+    await expect(row).toContainText('OK: the first answer.')
+    await expect(page.getByText('Live', { exact: true })).toBeVisible()
+    says('OK: the next answer.')
+    await page.clock.fastForward(61_000)
+    await expect(row).toContainText('OK: the next answer.')
+  })
+
   test('pauses in a hidden tab and catches up', async ({ page }) => {
     let streams = 0
     let loads = 0

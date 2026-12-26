@@ -89,6 +89,15 @@ pub const KNOWN: &[Known] = &[
         "https://www.githubstatus.com/api/v2/summary.json",
         &["https://github.com/"],
     ),
+    Known {
+        note: "Choose the parts you use, such as DNS.",
+        ..known(
+            "GoDaddy",
+            "https://status.godaddy.com/",
+            "https://status.godaddy.com/api/v2/summary.json",
+            &["https://www.godaddy.com/"],
+        )
+    },
     known(
         "Google Workspace",
         "https://www.google.com/appsstatus/dashboard/",
@@ -96,7 +105,7 @@ pub const KNOWN: &[Known] = &[
         &["https://mail.google.com/"],
     ),
     Known {
-        note: "Microsoft tells how it is only to people who sign in, so Sentinel checks it from here.",
+        note: "Microsoft tells how it is only to people who sign in, so Sentinel checks it from here. For SharePoint, add a line with your own address, such as https://example.sharepoint.com/.",
         ..known(
             "Microsoft 365",
             "https://status.cloud.microsoft/",

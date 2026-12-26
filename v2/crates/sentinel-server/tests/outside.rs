@@ -197,7 +197,11 @@ async fn finds_the_feed_of_a_status_page() -> Result<()> {
             "url": format!("{base}/api/v2/summary.json"),
             "state": "WARNING",
             "says": "They report: Meetings partial outage. Some people cannot join.",
-            "parts": [{"name": "Meetings", "state": "WARNING"}, {"name": "Chat", "state": "OK"}],
+            "parts": [
+                {"name": "Meetings", "state": "WARNING", "product": false, "edition": null},
+                {"name": "Chat", "state": "OK", "product": false, "edition": null}
+            ],
+            "regions": [],
         })
     );
 
@@ -686,5 +690,65 @@ async fn kept_apart_from_own_hosts() -> Result<()> {
     c.ok("DELETE", &format!("/api/v2/outside/{meet}"), None).await?;
     let own_only = names(&mut c, "/api/v2/status/hosts?outside=false").await?;
     assert!(own_only.to_string().contains("Example Meet"), "{own_only}");
+    Ok(())
+}
+
+/// A vendor's page that refuses a program works (Outlook: 417).
+#[tokio::test]
+async fn a_page_that_refuses_programs_is_an_answer() -> Result<()> {
+    const GOOD: &str = "200-399,401,403,405,406,417,429";
+    let Some(db) = TestDb::migrated().await? else {
+        return Ok(());
+    };
+    let mut c = Client::new(&db, "noc", 1).await?;
+    let known = c.ok("GET", "/api/v2/outside/known", None).await?;
+    let pages: Vec<(String, String)> = known
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|k| Some((k["name"].as_str()?.to_owned(), k["checks"].as_array()?)))
+        .flat_map(|(name, checks)| {
+            let urls = checks
+                .iter()
+                .filter_map(Value::as_str)
+                .filter(|u| u.contains("://"));
+            urls.map(|u| (name.clone(), u.to_owned())).collect::<Vec<_>>()
+        })
+        .collect();
+    let mut hosts = Vec::new();
+    for (i, (_, url)) in pages.iter().enumerate() {
+        hosts.push(add(&mut c, &format!("Vendor {i}"), json!({"checks": [url]})).await?);
+    }
+    let params = async || -> Result<Vec<Value>> {
+        Ok(
+            sqlx::query_scalar("SELECT params FROM services WHERE kind = 'http' ORDER BY host_id")
+                .fetch_all(db.store.pool())
+                .await?,
+        )
+    };
+    for ((_, url), p) in pages.iter().zip(params().await?) {
+        assert_eq!(p, json!({"url": url, "status_codes": GOOD}));
+    }
+
+    // As they were added before; a person changed the first one.
+    sqlx::query("UPDATE services SET params = params - 'status_codes' WHERE kind = 'http'")
+        .execute(db.store.pool())
+        .await?;
+    sqlx::query("UPDATE services SET params = params || '{\"status_codes\": \"200\"}' WHERE host_id = $1 AND kind = 'http'")
+        .bind(hosts[0])
+        .execute(db.store.pool())
+        .await?;
+    sqlx::raw_sql(include_str!("../../../migrations/0156_outside_answers.sql"))
+        .execute(db.store.pool())
+        .await?;
+    for (i, ((name, url), p)) in pages.iter().zip(params().await?).enumerate() {
+        let want = match (i, name.as_str()) {
+            (0, _) => json!("200"),
+            // Joined the list together with this migration.
+            (_, "GoDaddy") => Value::Null,
+            _ => json!(GOOD),
+        };
+        assert_eq!((&p["url"], &p["status_codes"]), (&json!(url), &want));
+    }
     Ok(())
 }

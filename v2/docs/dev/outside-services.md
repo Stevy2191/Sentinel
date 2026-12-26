@@ -31,6 +31,14 @@ person picks a host use that, and a host's own page too. A new list or count of 
 to choose; `status::OUTSIDE` is the condition. System health counts everything, as that is
 about load.
 
+## What counts as an answer
+
+A vendor's web page often refuses a program: Outlook answers Sentinel with 417, Webex with
+403. That is still an answer, so the web checks added on this page get
+`ANSWERS` (`api::outside`) as `status_codes`. A person can change it on the host.
+Sentinel says who it is and does not pretend to be a browser. Migration 0156 gave the same to
+checks from the built-in list that nobody had changed.
+
 ## Reading a feed
 
 `feed::read` tells the kinds apart by what is in them, not by the address:
@@ -45,6 +53,18 @@ about load.
 Everything in a feed is untrusted: text becomes one line of 200 characters at most, the
 answer is cut at 1 MB, and XML with a DTD is refused (`roxmltree`), so entities cannot
 grow. A state that Sentinel does not know is `UNKNOWN`, never OK.
+
+Webex marks its groups with `isGroup` and gives them a state. They are its products, so they
+can be chosen as well, and stand for every part in them. Choices made before Sentinel read
+the groups hold a part's name alone; `chosen()` then takes the parts with that name in any
+group.
+
+The feed of Webex covers Commercial and Government: each product has `commercial` and
+`fedRAMP`, its parts do not. `narrowed()` leaves out the other `edition`. A part has one
+state for the whole world (`regionStatusMap` is always null); only incidents and maintenance
+have `regions`, and the ids of what they touch. So with `regions` set, a part is taken for
+fine when every open notice about it names other regions, and counts when none explains it.
+The feed's "Webex Teams" is "Webex App" on the page, so Sentinel says that too.
 
 A chosen part that is gone from the feed gives `UNKNOWN` too: the vendor renamed it, and a
 person has to choose again.

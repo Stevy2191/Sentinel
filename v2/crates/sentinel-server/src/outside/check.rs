@@ -6,7 +6,7 @@ use sentinel_probes::http::{HttpClient, HttpReport, HttpRequest};
 use sentinel_state::ServiceState;
 use serde_json::Value;
 
-use super::feed::{self, Feed};
+use super::feed::{self, Edition, Feed};
 use crate::probes::{ParamErrors, bad_params, text, unknown, unknown_keys, word};
 use crate::scheduler::{CheckSpec, Probe, ProbeFuture, ProbeOutput};
 use crate::triggers::now;
@@ -24,6 +24,10 @@ pub struct VendorParams {
     /// Only these parts count; in a feed of notices, only notices with one of
     /// these words. Empty: all.
     pub parts: Vec<String>,
+    /// Only this edition counts, for a feed that has several.
+    pub edition: Option<Edition>,
+    /// Only trouble in these regions counts, for a feed that says where.
+    pub regions: Vec<String>,
 }
 
 /// A web address without a user name or password in it.
@@ -40,33 +44,49 @@ impl VendorParams {
     /// Reads and checks the settings.
     pub fn parse(params: &Value) -> Result<Self, ParamErrors> {
         let mut e = ParamErrors::new();
-        unknown_keys(params, &["url", "parts"], &mut e);
+        unknown_keys(params, &["url", "parts", "edition", "regions"], &mut e);
         let url = text(params, "url", 2000, &mut e).unwrap_or_default();
         if web_address(&url).is_none() {
             e.entry("url".to_owned())
                 .or_insert_with(|| "Enter the address of a status feed, with https://.".to_owned());
         }
-        let parts = match params.get("parts") {
-            None | Some(Value::Null) => Some(Vec::new()),
-            Some(Value::Array(all)) if all.len() <= MAX_PARTS => all
-                .iter()
-                .map(|p| {
-                    let p = p.as_str()?.trim();
-                    (!p.is_empty() && p.chars().count() <= 200).then(|| p.to_owned())
-                })
-                .collect(),
-            Some(_) => None,
+        let mut names = |key: &str| {
+            let all: Option<Vec<String>> = match params.get(key) {
+                None | Some(Value::Null) => Some(Vec::new()),
+                Some(Value::Array(all)) if all.len() <= MAX_PARTS => all
+                    .iter()
+                    .map(|p| {
+                        let p = p.as_str()?.trim();
+                        (!p.is_empty() && p.chars().count() <= 200).then(|| p.to_owned())
+                    })
+                    .collect(),
+                Some(_) => None,
+            };
+            all.unwrap_or_else(|| {
+                e.insert(
+                    key.to_owned(),
+                    format!("At most {MAX_PARTS} {key}, each with 1 to 200 characters."),
+                );
+                Vec::new()
+            })
         };
-        if parts.is_none() {
-            e.insert(
-                "parts".to_owned(),
-                format!("At most {MAX_PARTS} parts, each with 1 to 200 characters."),
-            );
-        }
+        let (parts, regions) = (names("parts"), names("regions"));
+        let edition = match params.get("edition") {
+            None | Some(Value::Null) => None,
+            Some(v) => serde_json::from_value(v.clone()).unwrap_or_else(|_| {
+                e.insert(
+                    "edition".to_owned(),
+                    "Choose commercial or government.".to_owned(),
+                );
+                None
+            }),
+        };
         if e.is_empty() {
             Ok(Self {
                 url,
-                parts: parts.unwrap_or_default(),
+                parts,
+                edition,
+                regions,
             })
         } else {
             Err(e)
@@ -118,6 +138,7 @@ impl Probe for Vendor {
                 .and_then(|r| read(&r))
             {
                 Ok(feed) => {
+                    let feed = feed.narrowed(params.edition, &params.regions);
                     let (state, said) = feed.judge(&params.parts, now());
                     ProbeOutput::new(state, format!("{}: {said}", word(state)))
                 }
@@ -181,6 +202,8 @@ mod tests {
             json!({"url": "https://status.example.org", "parts": "Mail"}),
             json!({"url": "https://status.example.org", "parts": [""]}),
             json!({"url": "https://status.example.org", "color": 1}),
+            json!({"url": "https://status.example.org", "edition": "private"}),
+            json!({"url": "https://status.example.org", "regions": "EMEA"}),
         ] {
             assert!(VendorParams::parse(&bad).is_err(), "{bad}");
         }

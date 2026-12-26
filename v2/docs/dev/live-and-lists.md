@@ -24,6 +24,9 @@ row changes -> trigger -> NOTIFY sentinel_live '<host id>'
 - **One stream per tab** (#57), closed while the tab is hidden. Queries
   load at most every 2 s, never twice at once (`paced`). Without a stream
   they load every 30 s.
+- **A check that finds the same announces nothing**, so with a stream the
+  queries also load once a minute. Otherwise "Checked" and the numbers stay
+  as old as the last change of state anywhere.
 - **Scope.** People limited to sites hear only about hosts there. Session
   and scope are checked again every 60 s; the stream ends when the session
   does. At most 20 streams per user, 1,000 in all (429).

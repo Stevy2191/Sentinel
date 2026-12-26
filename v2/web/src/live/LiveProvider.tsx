@@ -8,6 +8,9 @@ import { LiveContext, paced, retryDelay, type LiveState } from './live'
 const GAP = 2_000
 /** Without a connection (a proxy may block it), look this often. */
 const FALLBACK = 30_000
+/** With one, too: a check that finds the same as before is no change, but
+ * its time and numbers are new. */
+const REFRESH = 60_000
 
 /** One stream of changes for the whole tab (#57). It is closed while the tab
  * is hidden; coming back connects again and loads what is on screen. */
@@ -63,11 +66,15 @@ export function LiveProvider({ children }: { children: ReactNode }) {
         void checkForUpdate()
       }
     }, FALLBACK)
+    const refresh = setInterval(() => {
+      if (source?.readyState === EventSource.OPEN) load.run()
+    }, REFRESH)
     document.addEventListener('visibilitychange', onVisibility)
     onVisibility()
     return () => {
       document.removeEventListener('visibilitychange', onVisibility)
       clearInterval(fallback)
+      clearInterval(refresh)
       load.stop()
       disconnect()
     }
