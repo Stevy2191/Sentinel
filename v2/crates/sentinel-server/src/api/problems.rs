@@ -92,6 +92,11 @@ pub struct ProblemParams {
     /// `true`: only symptoms of other problems (a service of a host that is
     /// down, a host behind one that is); `false`: without them.
     pub symptoms: Option<bool>,
+    /// `true`: only those of outside services; `false`: without them. While
+    /// it looks like this side ("us"), they count as your own.
+    pub outside: Option<bool>,
+    /// Those of outside services come after all others, whatever the order.
+    pub own_first: Option<bool>,
     /// Closed ones only if they were open in the last this many hours.
     pub hours: Option<i32>,
     /// `severity` (default: open first, worst first, then the newest),
@@ -115,6 +120,8 @@ pub struct ProblemPage {
     pub total: i64,
     /// How many match per severity, leaving out the `severity` filter.
     pub severities: BTreeMap<String, i64>,
+    /// How many of these are of outside services.
+    pub outside: BTreeMap<String, i64>,
 }
 
 /// A problem.
@@ -124,6 +131,8 @@ pub struct ProblemView {
     pub id: i64,
     /// Its host.
     pub host: HostRef,
+    /// It is of an outside service, and does not look like this side.
+    pub outside: bool,
     /// The host was deleted; this is what it was called. The problem is
     /// closed and only its history is left.
     pub host_deleted: bool,
@@ -262,6 +271,7 @@ impl From<Row> for ProblemView {
                 id: r.host_id,
                 name: r.host,
             },
+            outside: r.outside,
             host_deleted: r.host_deleted,
             site: r.site_id.zip(r.site).map(|(id, name)| SiteRef { id, name }),
             service: r.service,
@@ -419,20 +429,28 @@ impl ProblemParams {
     }
 }
 
-/// The matching rows and how many match per severity.
+/// How many match, per severity.
+type Counts = BTreeMap<String, i64>;
+
+/// The matching rows, how many match per severity, and how many of those are
+/// of outside services.
 async fn find(
     conn: &mut PgConnection,
     caller: &Caller,
     p: &ProblemParams,
     (limit, offset): (i64, i64),
-) -> Result<(Vec<Row>, BTreeMap<String, i64>), ApiError> {
+) -> Result<(Vec<Row>, Counts, Counts), ApiError> {
     let (open, severities, sort) = (p.open()?, p.severities()?, p.sort()?);
     if p.hours.is_some_and(|h| !(1..=87_600).contains(&h)) {
         return Err(bad("hours must be 1 to 87600."));
     }
     let scope = folders(&caller.access.scope);
     let hosts = chosen_hosts(conn, p).await?;
+    let elsewhere = super::outside::elsewhere(conn).await?;
     let f = Filter {
+        elsewhere: &elsewhere,
+        outside: p.outside,
+        own_first: p.own_first == Some(true),
         scope: scope.as_deref(),
         folder_id: p.folder_id,
         search: p.q.as_deref(),
@@ -453,7 +471,14 @@ async fn find(
         .await
         .map_err(ApiError::internal)?;
     let counts = problem_list::counts(conn, &f).await.map_err(ApiError::internal)?;
-    Ok((rows, counts.into_iter().collect()))
+    let (mut severities, mut outside) = (Counts::new(), Counts::new());
+    for (severity, is_outside, n) in counts {
+        if is_outside {
+            outside.insert(severity.clone(), n);
+        }
+        *severities.entry(severity).or_default() += n;
+    }
+    Ok((rows, severities, outside))
 }
 
 /// Problems across hosts. Always says how many match in all.
@@ -472,7 +497,7 @@ pub async fn list(
 ) -> Result<Json<ProblemPage>, ApiError> {
     let Query(p) = params.map_err(|e| bad(&e.body_text()))?;
     let mut conn = state.store.pool().acquire().await.map_err(ApiError::internal)?;
-    let (rows, severities) = find(&mut conn, &caller, &p, p.limits()?).await?;
+    let (rows, severities, outside) = find(&mut conn, &caller, &p, p.limits()?).await?;
     let wanted = p.severities()?;
     let total = severities
         .iter()
@@ -483,6 +508,7 @@ pub async fn list(
         items: rows.into_iter().map(Into::into).collect(),
         total,
         severities,
+        outside,
     }))
 }
 
@@ -502,7 +528,7 @@ pub async fn csv(
 ) -> Result<Response, ApiError> {
     let Query(p) = params.map_err(|e| bad(&e.body_text()))?;
     let mut conn = state.store.pool().acquire().await.map_err(ApiError::internal)?;
-    let (rows, _) = find(&mut conn, &caller, &p, (MAX_EXPORT, 0)).await?;
+    let (rows, _, _) = find(&mut conn, &caller, &p, (MAX_EXPORT, 0)).await?;
     let mut csv = Csv::new(&[
         "Severity",
         "Host",
@@ -542,7 +568,9 @@ pub async fn csv(
 /// A problem this person may see.
 pub(super) async fn one(conn: &mut PgConnection, caller: &Caller, id: i64) -> Result<Row, ApiError> {
     let scope = folders(&caller.access.scope);
+    let elsewhere = super::outside::elsewhere(conn).await?;
     let f = Filter {
+        elsewhere: &elsewhere,
         scope: scope.as_deref(),
         id: Some(id),
         ..Filter::default()

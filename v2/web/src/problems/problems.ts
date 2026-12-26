@@ -11,6 +11,8 @@ import type { SortState } from '../ui'
 export interface Problem {
   id: number
   host: { id: number; name: string }
+  /** Of an outside service, and it does not look like our side. */
+  outside: boolean
   /** The host is gone; its problems are kept under its old name. */
   host_deleted: boolean
   site: SiteRef | null
@@ -56,6 +58,8 @@ export interface Problem {
 export interface ProblemPage extends PageOf<Problem> {
   /** How many match per severity, leaving out the severity filter. */
   severities: Partial<Record<Severity, number>>
+  /** How many of these are of outside services. */
+  outside: Partial<Record<Severity, number>>
 }
 
 /** Worst first. */
@@ -67,7 +71,7 @@ export function problemTitle(p: Pick<Problem, 'service' | 'trigger'>): string {
   return p.service || 'Host is down'
 }
 
-export const PROBLEM_FILTERS = ['q', 'severity', 'folder_id', 'tag', 'state', 'acked', 'suppressed', 'symptoms', 'host_id'] as const
+export const PROBLEM_FILTERS = ['q', 'severity', 'folder_id', 'tag', 'state', 'acked', 'suppressed', 'symptoms', 'outside', 'host_id'] as const
 export const PROBLEM_SORTS = ['severity', 'opened', 'host', 'duration']
 export type ProblemFilter = (typeof PROBLEM_FILTERS)[number]
 
@@ -88,7 +92,7 @@ export const causes = (p: Pick<Problem, 'symptoms' | 'hosts_cut_off'>) => `root 
  * acknowledged ones; suppressed ones and symptoms of other problems show only
  * with `suppressed=yes` and `symptoms=yes`. */
 export function problemQuery(s: ListState<ProblemFilter>): string {
-  const { state, acked, suppressed, symptoms, ...rest } = s.filters
+  const { state, acked, suppressed, symptoms, outside, ...rest } = s.filters
   const out = new URLSearchParams(listQuery({ ...s, filters: rest, sort: s.sort ?? usualSort(s.filters) }))
   if (state === 'recent') {
     out.set('state', 'all')
@@ -97,16 +101,29 @@ export function problemQuery(s: ListState<ProblemFilter>): string {
   if (acked === 'no') out.set('acked', 'false')
   if (state !== 'closed' && suppressed !== 'yes') out.set('suppressed', 'false')
   if (state !== 'closed' && symptoms !== 'yes') out.set('symptoms', 'false')
+  if (outside === 'no') out.set('outside', 'false')
+  // History is in the order of time; the others have a group of their own.
+  else if (state !== 'closed') out.set('own_first', 'true')
   return out.toString()
 }
 
+/** How many match of outside services, with the severities chosen. */
+export function outsideTotal(page: ProblemPage, severity: string | undefined): number {
+  const chosen = severity ? severity.split(',') : null
+  return Object.entries(page.outside).reduce((n, [s, count]) => n + (!chosen || chosen.includes(s) ? count : 0), 0)
+}
+
 /** Open problems per severity that need someone: without suppressed ones,
- * symptoms and planned work, which the Problems page does list. */
+ * symptoms and planned work, which the Problems page does list. Those of
+ * outside services are counted apart. */
 export function useOpenCounts() {
   return useQuery({
     queryKey: ['problems', 'counts'],
     queryFn: ({ signal }) => api<ProblemPage>('GET', '/problems?suppressed=false&symptoms=false&in_downtime=false&limit=1', undefined, signal),
-    select: (p) => p.severities,
+    select: ({ severities, outside }) => ({
+      own: Object.fromEntries(WORST_FIRST.map(({ value }) => [value, (severities[value] ?? 0) - (outside[value] ?? 0)])),
+      outside: Object.values(outside).reduce((a, b) => a + b, 0),
+    }),
     meta: LIVE,
   })
 }

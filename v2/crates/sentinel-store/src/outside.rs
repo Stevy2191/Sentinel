@@ -22,7 +22,10 @@ pub struct Outside {
     pub page: String,
     /// The way to it is followed.
     pub follow: bool,
-    /// Open problems on the host.
+    /// Open problems on the host that need someone, the worst first, at most
+    /// 50: `[{id, severity, opened, by}]`.
+    pub open: serde_json::Value,
+    /// All open problems on it.
     pub problems: i64,
 }
 
@@ -31,7 +34,17 @@ pub async fn list(conn: &mut PgConnection) -> Result<Vec<Outside>, StoreError> {
     Ok(sqlx::query_as!(
         Outside,
         r#"SELECT o.host_id, h.name AS host, h.folder_id, h.state, o.affects, o.page, o.follow,
-                  (SELECT count(*) FROM problems p WHERE p.host_id = h.id AND p.closed_at IS NULL) AS "problems!"
+                  (SELECT count(*) FROM problems p WHERE p.host_id = h.id AND p.closed_at IS NULL) AS "problems!",
+                  (SELECT coalesce(jsonb_agg(to_jsonb(x) - 'rank' ORDER BY x.rank, x.opened), '[]') FROM (
+                      SELECT p.id, p.shown_severity AS severity, extract(epoch FROM p.opened_at)::BIGINT AS opened,
+                             p.acked_by AS "by",
+                             array_position(ARRAY['disaster', 'high', 'average', 'warning', 'information'],
+                                            p.shown_severity) AS rank
+                      FROM problems p
+                      WHERE p.host_id = h.id AND p.closed_at IS NULL AND p.root_id IS NULL
+                        AND coalesce(p.suppressed_until <= now(), true)
+                        AND downtime_at(p.host_id, p.service, now()) IS NULL
+                      ORDER BY rank, p.opened_at LIMIT 50) x) AS "open!"
            FROM outside_services o JOIN hosts h ON h.id = o.host_id
            ORDER BY lower(h.name), h.id"#
     )
@@ -141,6 +154,50 @@ pub async fn checks(conn: &mut PgConnection, hosts: &[i64]) -> Result<Vec<Check>
     )
     .fetch_all(&mut *conn)
     .await?)
+}
+
+/// The state of a check, as far as the verdict needs it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CheckState {
+    /// Its host.
+    pub host_id: i64,
+    /// `services.kind`; the check mode of the host for its own check.
+    pub kind: String,
+    /// The latest state; `None` before the first.
+    pub state: Option<String>,
+    /// `soft` or `hard`.
+    pub state_type: Option<String>,
+}
+
+/// The states of all outside services' checks that are turned on, by host.
+/// Every count of problems asks for this, so it reads no measurements.
+pub async fn states(conn: &mut PgConnection) -> Result<Vec<CheckState>, StoreError> {
+    Ok(sqlx::query_as!(
+        CheckState,
+        r#"WITH on_now AS (
+               SELECT h.id, h.check_mode FROM outside_services o JOIN hosts h ON h.id = o.host_id
+               WHERE h.state = 'enabled'), all_checks AS (
+               SELECT s.host_id, s.name AS service, s.kind FROM services s JOIN on_now h ON h.id = s.host_id
+               WHERE s.state = 'enabled'
+               UNION ALL
+               SELECT h.id, '', h.check_mode FROM on_now h WHERE h.check_mode <> 'none')
+           SELECT a.host_id AS "host_id!", a.kind AS "kind!", nullif(cs.state, 'PENDING') AS "state?",
+                  cs.state_type AS "state_type?"
+           FROM all_checks a
+           LEFT JOIN check_status cs ON cs.host_id = a.host_id AND cs.service = a.service
+           ORDER BY a.host_id"#
+    )
+    .fetch_all(&mut *conn)
+    .await?)
+}
+
+/// The hosts that are outside services.
+pub async fn hosts(conn: &mut PgConnection) -> Result<Vec<i64>, StoreError> {
+    Ok(
+        sqlx::query_scalar!("SELECT host_id FROM outside_services ORDER BY host_id")
+            .fetch_all(&mut *conn)
+            .await?,
+    )
 }
 
 /// A confirmed change of a check.

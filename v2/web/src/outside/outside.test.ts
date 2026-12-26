@@ -1,8 +1,8 @@
 import { expect, test } from 'vitest'
-import { badgeState, because, byVerdict, likelyOutside, plain, timeText, worstOf, type OutsideService, type OwnCheck } from './outside'
+import { badgeState, because, byVerdict, plain, timeText, worstOf, type OutsideService, type OwnCheck } from './outside'
 
 const service = (id: number, over: Partial<OutsideService>): OutsideService => ({
-  host: { id, name: `s${id}` }, state: 'enabled', affects: '', page: '', follow_route: true, theirs: null, ours: [], verdict: 'fine', others: 3, others_failing: 0, since: null, problems: 0, day: [], ...over,
+  host: { id, name: `s${id}` }, state: 'enabled', affects: '', page: '', follow_route: true, theirs: null, ours: [], verdict: 'fine', others: 3, others_failing: 0, since: null, problems: 0, open: [], day: [], ...over,
 })
 const check = (state: string | null, now: number | null = null, usual: number | null = null): OwnCheck => ({ service_id: 1, name: 'x', state, state_type: 'hard', output: null, now_ms: now, usual_ms: usual })
 
@@ -30,7 +30,6 @@ test('names what is usual only when it is much slower', () => {
   expect(timeText(check('OK', 2400, 300))).toBe('2,400 ms (usually 300 ms)')
 })
 
-test('marks hosts whose vendor has the trouble', () => {
-  expect([...likelyOutside([service(1, { verdict: 'them' }), service(2, { verdict: 'us' }), service(3, { verdict: 'them_unfelt' })])]).toEqual([1])
+test('takes the state off a vendor’s words', () => {
   expect(plain('WARNING: They report: slow.')).toBe('They report: slow.')
 })

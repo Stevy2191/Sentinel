@@ -282,6 +282,37 @@ async fn them_or_us() -> Result<()> {
     let list = c.ok("GET", "/api/v2/outside", None).await?;
     assert_eq!(list[0]["verdict"], json!("unknown"));
 
+    // One problem each: on a server, the service and the line.
+    let server: i64 = sqlx::query_scalar(
+        "INSERT INTO hosts (name, folder_id, address) VALUES ('fs-01', 1, '10.20.0.9') RETURNING id",
+    )
+    .fetch_one(db.store.pool())
+    .await?;
+    for (host, severity) in [(server, "warning"), (meet, "high"), (line, "high")] {
+        sqlx::query("INSERT INTO problems (host_id, service, trigger, severity, output, opened_at, last_change_at) VALUES ($1, 'Test', '', $2, '', now(), now())")
+            .bind(host)
+            .bind(severity)
+            .execute(db.store.pool())
+            .await?;
+    }
+    // Hosts in order, and how many are somebody else's.
+    let problems = async |c: &mut Client, query: &str| -> Result<(Value, Value)> {
+        let page = c
+            .ok(
+                "GET",
+                &format!("/api/v2/problems?own_first=true&sort=host&{query}"),
+                None,
+            )
+            .await?;
+        let hosts: Vec<&Value> = page["items"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(|p| &p["host"]["name"])
+            .collect();
+        Ok((json!(hosts), page["outside"].clone()))
+    };
+
     let verdicts = |list: &Value| json!([list[0]["verdict"], list[1]["verdict"]]);
     says(&c, line, "198.51.100.1", "OK", "OK: fine.").await?;
     says(&c, meet, "meet.example.org/join", "OK", "OK: fine.").await?;
@@ -289,6 +320,20 @@ async fn them_or_us() -> Result<()> {
     says(&c, meet, "Vendor status", "OK", "OK: They report no trouble.").await?;
     let list = c.ok("GET", "/api/v2/outside", None).await?;
     assert_eq!(verdicts(&list), json!(["unclear", "fine"]));
+    assert_eq!(list[0]["open"][0]["severity"], json!("high"));
+    assert_eq!(list[0]["open"][0]["by"], Value::Null);
+    assert_eq!(
+        problems(&mut c, "").await?,
+        (json!(["fs-01", "Example Meet", "Provider A"]), json!({"high": 2}))
+    );
+    assert_eq!(
+        problems(&mut c, "outside=false").await?,
+        (json!(["fs-01"]), json!({}))
+    );
+    assert_eq!(
+        problems(&mut c, "outside=true").await?.0,
+        json!(["Example Meet", "Provider A"])
+    );
     assert_eq!(
         (&list[0]["others"], &list[0]["others_failing"], &list[0]["since"]),
         (&json!(1), &json!(0), &json!(1_798_200_000))
@@ -299,6 +344,11 @@ async fn them_or_us() -> Result<()> {
     says(&c, line, "198.51.100.1", "CRITICAL", "CRITICAL: lost.").await?;
     let list = c.ok("GET", "/api/v2/outside", None).await?;
     assert_eq!(verdicts(&list), json!(["us", "us"]));
+    // Then they are ours too.
+    assert_eq!(
+        problems(&mut c, "outside=false").await?,
+        (json!(["Example Meet", "fs-01", "Provider A"]), json!({}))
+    );
 
     says(
         &c,

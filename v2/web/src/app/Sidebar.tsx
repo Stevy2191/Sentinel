@@ -44,6 +44,7 @@ export function Sidebar({ under, onNavigate }: { under?: string; onNavigate?: ()
                     <Link to={p.path} onClick={onNavigate} aria-current={marked(p.path) ? 'page' : undefined} className={menuItemClass(marked(p.path))}>
                       {p.title}
                       {p.path === '/problems' && <OpenBadge />}
+                      {p.path === '/outside' && <OpenBadge outside />}
                     </Link>
                   </li>
                 ))}

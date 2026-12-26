@@ -113,8 +113,24 @@ pub struct OutsideService {
     pub since: Option<i64>,
     /// Open problems on its host.
     pub problems: i64,
+    /// Those that need someone, the worst first, at most 50: without
+    /// suppressed ones, symptoms and planned work.
+    pub open: Vec<OpenProblem>,
     /// Sentinel's own checks in the last 24 hours.
     pub day: Vec<Piece>,
+}
+
+/// An open problem of an outside service.
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+pub struct OpenProblem {
+    /// Id.
+    pub id: i64,
+    /// `information`, `warning`, `average`, `high` or `disaster`.
+    pub severity: String,
+    /// Since when (Unix seconds).
+    pub opened: i64,
+    /// Who acknowledged it; null when nobody did.
+    pub by: Option<String>,
 }
 
 fn is_vendor(c: &Check) -> bool {
@@ -131,18 +147,48 @@ fn wrong(state: Option<&str>, kind: Option<&str>) -> Option<bool> {
     }
 }
 
-fn signs(checks: &[&Check]) -> Signs {
-    let of = |vendor: bool| {
-        checks
-            .iter()
-            .filter(|c| is_vendor(c) == vendor)
-            .filter_map(|c| wrong(c.state.as_deref(), c.state_type.as_deref()))
-            .max()
+/// From the kind, state and state type of each check that is on.
+fn signs<'a>(checks: impl Iterator<Item = (&'a str, Option<&'a str>, Option<&'a str>)>) -> Signs {
+    let mut out = Signs {
+        theirs: None,
+        ours: None,
     };
-    Signs {
-        theirs: of(true),
-        ours: of(false),
+    for (kind, state, state_type) in checks {
+        let side = if kind == ServiceKind::Vendor.as_str() {
+            &mut out.theirs
+        } else {
+            &mut out.ours
+        };
+        *side = (*side).max(wrong(state, state_type));
     }
+    out
+}
+
+/// The hosts whose problems are somebody else's: all outside services but
+/// those where it looks like this side.
+pub(super) async fn elsewhere(conn: &mut PgConnection) -> Result<Vec<i64>, ApiError> {
+    let hosts = store::hosts(conn).await.map_err(ApiError::internal)?;
+    if hosts.is_empty() {
+        return Ok(hosts);
+    }
+    let checks = store::states(conn).await.map_err(ApiError::internal)?;
+    let all: Vec<Signs> = hosts
+        .iter()
+        .map(|h| {
+            signs(
+                checks
+                    .iter()
+                    .filter(|c| c.host_id == *h)
+                    .map(|c| (c.kind.as_str(), c.state.as_deref(), c.state_type.as_deref())),
+            )
+        })
+        .collect();
+    Ok(hosts
+        .into_iter()
+        .enumerate()
+        .filter(|(i, _)| verdict(&all, *i) != Verdict::Us)
+        .map(|(_, h)| h)
+        .collect())
 }
 
 /// Every outside service you may see, with the verdict on each.
@@ -179,7 +225,15 @@ pub async fn list(
             checks.iter().filter(on).collect()
         })
         .collect();
-    let signs: Vec<Signs> = on.iter().map(|c| signs(c)).collect();
+    let signs: Vec<Signs> = on
+        .iter()
+        .map(|mine| {
+            signs(
+                mine.iter()
+                    .map(|c| (c.kind.as_str(), c.state.as_deref(), c.state_type.as_deref())),
+            )
+        })
+        .collect();
     let mut out = Vec::new();
     for (i, (o, mine)) in all.into_iter().zip(&on).enumerate() {
         if !caller.access.scope.sees_folder(o.folder_id) {
@@ -236,6 +290,7 @@ pub async fn list(
             page: o.page,
             follow_route: o.follow,
             problems: o.problems,
+            open: serde_json::from_value(o.open).map_err(ApiError::internal)?,
         });
     }
     Ok(Json(out))

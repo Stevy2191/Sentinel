@@ -15,6 +15,9 @@ import { Time } from '../time/Time'
 import { Button, Table, buttonClass, type Column } from '../ui'
 import { Chip } from '../ui/Chip'
 import { copyText } from '../ui/copy'
+import { ActionDialog } from '../problems/ActionDialog'
+import { SeverityBadge } from '../status/SeverityBadge'
+import { Lasted } from '../time/Lasted'
 import { useToast } from '../ui/toast-context'
 
 const LINK = 'text-brand hover:underline'
@@ -47,7 +50,32 @@ function Ours({ of: s }: { of: OutsideService }) {
   )
 }
 
-function columns(edit?: (s: OutsideService) => void): Column<OutsideService>[] {
+/** Its open problems, and who has them. */
+function Open({ of: s, acknowledge }: { of: OutsideService; acknowledge?: (ids: number[]) => void }) {
+  const worst = s.open[0]
+  if (!worst) return <span className="text-muted">—</span>
+  const free = s.open.filter((p) => p.by === null).map((p) => p.id)
+  const taken = s.open.find((p) => p.by !== null)?.by
+  return (
+    <div className="min-w-28 space-y-1.5">
+      <SeverityBadge severity={worst.severity} />
+      <Link to={s.open.length === 1 ? `/problems/${worst.id}` : `/problems?host_id=${s.host.id}`} className={`block text-sm ${LINK}`}>
+        {s.open.length > 1 && <span className="block">{s.open.length} problems,</span>}for <Lasted from={iso(worst.opened)} />
+      </Link>
+      {free.length === 0 ? (
+        <Chip kind="ok">✓ {taken}</Chip>
+      ) : (
+        acknowledge && (
+          <Button size="sm" aria-label={`Acknowledge ${s.host.name}`} onClick={() => acknowledge(free)}>
+            Acknowledge
+          </Button>
+        )
+      )}
+    </div>
+  )
+}
+
+function columns(edit?: (s: OutsideService) => void, acknowledge?: (ids: number[]) => void): Column<OutsideService>[] {
   return [
     {
       key: 'name',
@@ -58,6 +86,7 @@ function columns(edit?: (s: OutsideService) => void): Column<OutsideService>[] {
           <Link to={`/hosts/${s.host.id}`} className={`break-words font-medium ${LINK}`}>
             {s.host.name}
           </Link>
+          {s.affects && <span className="mt-0.5 block break-words text-xs text-muted">{s.affects}</span>}
           {s.state !== 'enabled' && (
             <span className="mt-1 block">
               <Chip kind="plain">{s.state === 'paused' ? 'Paused' : 'Disabled'}</Chip>
@@ -111,8 +140,8 @@ function columns(edit?: (s: OutsideService) => void): Column<OutsideService>[] {
         )
       },
     },
-    { key: 'affects', header: 'Affects', sortValue: (s) => s.affects.toLowerCase(), render: (s) => <span className="block min-w-24 break-words">{s.affects || '—'}</span> },
-    { key: 'day', header: '24 h', width: 'w-40', render: (s) => <DayStrip name={s.host.name} day={s.day} /> },
+    { key: 'open', header: 'Problem', render: (s) => <Open of={s} acknowledge={acknowledge} /> },
+    { key: 'day', header: '24 h', width: 'w-32', render: (s) => <DayStrip name={s.host.name} day={s.day} /> },
     {
       key: 'actions',
       header: '',
@@ -196,6 +225,7 @@ export function OutsideServices() {
   const toast = useToast()
   const list = useOutside()
   const [adding, setAdding] = useState(false)
+  const [taking, setTaking] = useState<number[] | null>(null)
   const [editing, setEditing] = useState<OutsideService | null>(null)
   const check = useMutation({
     mutationFn: () => api<{ queued: number }>('POST', '/outside/check-now'),
@@ -242,11 +272,12 @@ export function OutsideServices() {
               <Them key={s.host.id} of={s} />
             ))}
           <div className="min-h-80 flex-1">
-            <Table label="Outside services" columns={columns(mayEdit ? setEditing : undefined)} rows={rows} rowKey={(s) => String(s.host.id)} loading={list.isPending} />
+            <Table label="Outside services" columns={columns(mayEdit ? setEditing : undefined, can(me, 'problems.act') ? setTaking : undefined)} rows={rows} rowKey={(s) => String(s.host.id)} loading={list.isPending} />
           </div>
         </>
       )}
       {adding && <AddOutside onClose={() => setAdding(false)} />}
+      {taking && <ActionDialog action="acknowledge" ids={taking} onClose={() => setTaking(null)} onDone={() => setTaking(null)} />}
       {editing && <EditOutside service={editing} onClose={() => setEditing(null)} />}
     </div>
   )

@@ -6,10 +6,10 @@ import { WORST_FIRST, useOpenCounts } from './problems'
 const SHOWN = WORST_FIRST.filter((s) => s.value !== 'information')
 const isBad = (severity: string) => severity === 'disaster' || severity === 'high'
 
-/** In the top bar: how many problems are open, by severity, planned work left
- * out. Not there when nothing is wrong. */
+/** In the top bar: how many problems of our own are open, by severity,
+ * planned work left out. Not there when nothing is wrong. */
 export function OpenCounts() {
-  const counts = useOpenCounts().data
+  const counts = useOpenCounts().data?.own
   const parts = SHOWN.flatMap((s) => {
     const n = counts?.[s.value] ?? 0
     return n > 0 ? [{ ...s, n, word: s.label.toLowerCase() }] : []
@@ -31,13 +31,13 @@ export function OpenCounts() {
   )
 }
 
-/** Beside "Problems" in the page list. */
-export function OpenBadge() {
+/** Beside "Problems" and "Outside services" in the page list. */
+export function OpenBadge({ outside = false }: { outside?: boolean }) {
   const counts = useOpenCounts().data
-  const n = Object.values(counts ?? {}).reduce((a, b) => a + b, 0)
+  const n = outside ? (counts?.outside ?? 0) : Object.values(counts?.own ?? {}).reduce((a, b) => a + b, 0)
   if (n === 0) return null
   return (
-    <span className="rounded-full border border-crit/40 bg-bg px-1.5 text-xs font-semibold leading-[1.125rem] tabular-nums text-crit">
+    <span className={cx('rounded-full border bg-bg px-1.5 text-xs font-semibold leading-[1.125rem] tabular-nums', outside ? 'border-warn/40 text-warn' : 'border-crit/40 text-crit')}>
       {n.toLocaleString('en-US')}
       <span className="sr-only"> open</span>
     </span>
