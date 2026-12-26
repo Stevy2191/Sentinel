@@ -72,8 +72,10 @@ pub struct Parts {
     pub complete: bool,
 }
 
-/// One line without control characters, or nothing.
+/// One line without control characters and those that nobody can see, or
+/// nothing.
 pub(crate) fn clean(text: &str) -> Option<String> {
+    let text: String = text.chars().filter(|c| !sentinel_snmp::unseen(*c)).collect();
     let words: Vec<&str> = text
         .split(|c: char| c.is_control() || c.is_whitespace())
         .filter(|w| !w.is_empty())
@@ -385,6 +387,7 @@ mod tests {
     #[test]
     fn text_from_devices_is_one_line() {
         assert_eq!(clean(" a\r\n\tb \0").as_deref(), Some("a b"));
+        assert_eq!(clean("core\u{202e}\u{200b}-sw").as_deref(), Some("core-sw"));
         assert_eq!(clean(" \n"), None);
         assert_eq!(clean(&"x".repeat(500)).map(|t| t.len()), Some(MAX_FACT));
     }

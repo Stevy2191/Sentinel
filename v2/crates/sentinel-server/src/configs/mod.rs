@@ -153,7 +153,9 @@ impl Copier {
             let row = rows.remove(&h.id).unwrap_or_default();
             let nightly = row.tried_at.is_some_and(|t| t < night);
             // `running`: it fell over in the middle.
-            let by_itself = row.tried_at.is_none() || nightly || row.running;
+            // Not where only a rule vouches for the device: a password would go to
+            // whatever computer says that it is a switch.
+            let by_itself = !h.unmet && (row.tried_at.is_none() || nightly || row.running);
             if row.asked_at.is_some() || (by_itself && !self.asked_only) {
                 let of = Due {
                     host: h.id,

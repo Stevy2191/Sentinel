@@ -94,7 +94,8 @@ test('a switch is copied, a change shows, and a rule finds what is wrong', async
   await page.getByRole('spinbutton', { name: 'Pings' }).fill('3')
   await page.getByRole('button', { name: 'Run', exact: true }).click()
   const result = page.getByRole('region', { name: 'Result' })
-  await expect(result).toContainText('Finished', { timeout: 15_000 })
+  // The sign-in, three pings a second apart and the goodbye take close to 5 seconds.
+  await expect(result).toContainText('Finished', { timeout: 20_000 })
   await expect(result).toContainText('from acc-sw-07')
   await expect(page.getByLabel('Numbers')).toContainText('3 of 3')
   await result.getByText('What acc-sw-07 answered').click()

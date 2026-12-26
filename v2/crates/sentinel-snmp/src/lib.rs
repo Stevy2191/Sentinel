@@ -17,7 +17,7 @@ pub use async_snmp::Oid;
 pub use device::{Device, Hello, Limits, Snmp, Table, Walk};
 pub use error::SnmpError;
 pub use login::{Auth, Login, Privacy};
-pub use value::Value;
+pub use value::{Value, unseen};
 
 /// `1.3.6.1.2.1.1`: the system group.
 pub const SYSTEM: [u32; 7] = [1, 3, 6, 1, 2, 1, 1];
