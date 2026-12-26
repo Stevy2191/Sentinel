@@ -1,5 +1,6 @@
 //! Agents that come in (phase 5, B1): install tokens, matching a machine with
-//! a host, waiting for approval, copied machines, revoking. Against a test
+//! a host, waiting for approval, copied machines, revoking; and what they
+//! report (B2). Against a test
 //! database; skips without one (see `scripts/test-db.sh`).
 
 use std::net::SocketAddr;
@@ -13,13 +14,15 @@ use http_body_util::BodyExt;
 use secrecy::SecretString;
 use sentinel_core::agent::frame::{Header, KeyPair, PublicKey, Stamp, Unverified, open_answer, seal};
 use sentinel_core::agent::messages::{
-    Answer, Ask, Enroll, Enrolled, Machine, Os, Own, Refusal, Report, Wait,
+    Answer, Ask, Average, Enroll, Enrolled, Is, Late, Machine, Os, Own, Refusal, Report, Value as Now, Wait,
 };
 use sentinel_core::agent::token::InstallToken;
 use sentinel_server::accounts::breach::BreachChecker;
 use sentinel_server::accounts::password::Hasher;
 use sentinel_server::accounts::{Accounts, NewAccount};
 use sentinel_server::api::security::default_trusted_proxies;
+use sentinel_server::ingest::{Ingest, IngestConfig};
+use sentinel_server::push::PushIntake;
 use sentinel_server::secrets::{KeyRing, SecretKey};
 use sentinel_server::settings::Settings;
 use sentinel_server::{AppState, app};
@@ -51,10 +54,7 @@ impl Client {
             Hasher::with_params(1024, 1)?,
             BreachChecker::with_api("http://127.0.0.1:1"),
         );
-        let push = sentinel_server::push::PushIntake::new(sentinel_server::ingest::Ingest::start(
-            store.clone(),
-            sentinel_server::ingest::IngestConfig::default(),
-        ));
+        let push = PushIntake::new(Ingest::start(store.clone(), IngestConfig::default()));
         let state = AppState {
             store,
             settings,
@@ -306,8 +306,7 @@ async fn a_token_lets_one_server_in() -> Result<()> {
     );
     // It asks again when it lost the answer; that is not another host.
     assert!(matches!(web.enroll(&c, Some(&token)).await?, Answer::Ok(_)));
-    // Trusted: what it sends is taken from B2 on.
-    assert!(matches!(web.report(&c).await?, Answer::Later { .. }));
+    assert!(matches!(web.report(&c).await?, Answer::Ok(_)));
 
     // The token is used up: the second one waits, and nothing is made for it.
     let mut db1 = Server::new(&token, "db-01", 2)?;
@@ -514,7 +513,7 @@ async fn a_copied_machine_is_noticed() -> Result<()> {
         ..Server::new(&token, "web-01", 1)?
     };
     copy.number = 200;
-    assert!(matches!(copy.report(&c).await?, Answer::Later { .. }));
+    assert!(matches!(copy.report(&c).await?, Answer::Ok(_)));
     web.number = 300;
     assert_eq!(refused(&web.report(&c).await?), Some(Refusal::NewKey));
     assert_eq!(refused(&copy.report(&c).await?), Some(Refusal::NewKey));
@@ -585,7 +584,7 @@ async fn trust_can_be_taken_away() -> Result<()> {
         Some(json!({"host_id": new["may_be"]["host"]["id"]})),
     )
     .await?;
-    assert!(matches!(renewed.report(&c).await?, Answer::Later { .. }));
+    assert!(matches!(renewed.report(&c).await?, Answer::Ok(_)));
 
     // Without a second step lately nothing about trust changes.
     sqlx::query("UPDATE sessions SET mfa_at = now() - interval '1 day'")
@@ -660,5 +659,140 @@ async fn strangers_get_nothing() -> Result<()> {
         made += 1;
     }
     assert_eq!(made, sentinel_server::push::MISSES_PER_MINUTE);
+    Ok(())
+}
+
+/// A report with the CPU, `ago` milliseconds before it is sent.
+fn cpu(server: &Server, ago: i64, percent: f64) -> Result<Report> {
+    let metric = || "cpu_util".to_owned();
+    Ok(Report {
+        at: i64::try_from(server.number + 1)? - ago,
+        values: vec![Now {
+            metric: metric(),
+            instance: String::new(),
+            is: Is::Number(percent),
+        }],
+        minute: vec![Average {
+            metric: metric(),
+            instance: String::new(),
+            average: percent,
+            highest: None,
+        }],
+        agent: Own {
+            cpu_percent: 0.1,
+            memory_bytes: 9_000_000,
+            waiting: 0,
+        },
+    })
+}
+
+/// The CPU in the graphs, oldest first: how many minutes ago, and how much.
+async fn graph(c: &Client) -> Result<Vec<(i64, f64)>> {
+    if let Some(ingest) = &c.state.push.ingest {
+        ingest.flush().await;
+    }
+    Ok(sqlx::query_as(
+        "SELECT (extract(epoch FROM now() - m.at) / 60)::BIGINT, m.value
+         FROM metrics m JOIN series s ON s.id = m.series_id
+         WHERE s.metric = 'cpu_util' AND s.service = '@device' ORDER BY m.at",
+    )
+    .fetch_all(c.state.store.pool())
+    .await?)
+}
+
+async fn cpu_now(c: &Client) -> Result<Option<f64>> {
+    Ok(
+        sqlx::query_scalar("SELECT value FROM device_values WHERE metric = 'cpu_util'")
+            .fetch_optional(c.state.store.pool())
+            .await?,
+    )
+}
+
+#[tokio::test]
+async fn reports_become_values_and_graphs() -> Result<()> {
+    let Some(db) = TestDb::migrated().await? else {
+        return Ok(());
+    };
+    let mut c = Client::new(&db).await?;
+    let token = c.token(json!({})).await?;
+    let mut web = Server::new(&token, "web-01", 1)?;
+    web.enroll(&c, Some(&token)).await?;
+
+    // The test's agents have a clock that is off by decades.
+    let report = cpu(&web, 0, 40.0)?;
+    let Answer::Ok(taken) = web.say(&c, &report).await? else {
+        anyhow::bail!("not taken");
+    };
+    assert!(taken.late.reports > 0);
+    assert_eq!(cpu_now(&c).await?, Some(40.0));
+    assert_eq!(graph(&c).await?, [(0, 40.0)]);
+
+    // The same message again changes nothing.
+    let again = web.say_as(&c, &report, web.number).await?;
+    assert_eq!(refused(&again), Some(Refusal::OldNumber));
+
+    // From while the server was away: history, and not how it is now.
+    let late = Late {
+        reports: vec![cpu(&web, 120 * 60_000, 99.0)?, cpu(&web, 60 * 60_000, 98.0)?],
+    };
+    assert!(matches!(web.say(&c, &late).await?, Answer::Ok(_)));
+    assert_eq!(graph(&c).await?, [(120, 99.0), (60, 98.0), (0, 40.0)]);
+    assert_eq!(cpu_now(&c).await?, Some(40.0));
+    let problems: i64 = sqlx::query_scalar("SELECT count(*) FROM problems")
+        .fetch_one(c.state.store.pool())
+        .await?;
+    assert_eq!(problems, 0);
+
+    // Of a paused host nothing is kept, and its agent need not keep it either.
+    sqlx::query("UPDATE hosts SET state = 'paused' WHERE check_mode = 'agent'")
+        .execute(c.state.store.pool())
+        .await?;
+    let paused = cpu(&web, 0, 70.0)?;
+    assert!(matches!(web.say(&c, &paused).await?, Answer::Ok(_)));
+    assert_eq!((graph(&c).await?.len(), cpu_now(&c).await?), (3, Some(40.0)));
+    db.drop_db().await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_busy_server_takes_it_later() -> Result<()> {
+    let Some(db) = TestDb::migrated().await? else {
+        return Ok(());
+    };
+    let mut c = Client::new(&db).await?;
+    let token = c.token(json!({})).await?;
+    let mut web = Server::new(&token, "web-01", 1)?;
+    web.enroll(&c, Some(&token)).await?;
+
+    // A queue with one place, which is taken.
+    let ingest = Ingest::start(
+        c.state.store.clone(),
+        IngestConfig {
+            capacity: 1,
+            ..IngestConfig::default()
+        },
+    );
+    c.state.push = PushIntake::new(ingest.clone());
+    let place = ingest.room()?;
+    let report = cpu(&web, 0, 40.0)?;
+    assert!(matches!(web.say(&c, &report).await?, Answer::Later { .. }));
+    drop(place);
+    // The very same message is good the next time: nothing of it was kept.
+    assert_eq!(cpu_now(&c).await?, None);
+    let again = web.say_as(&c, &report, web.number).await?;
+    assert!(matches!(again, Answer::Ok(_)));
+    assert_eq!(graph(&c).await?, [(0, 40.0)]);
+
+    // An agent that sends without end is told to wait; others are not.
+    let mut later = false;
+    for _ in 0..25 {
+        later = matches!(web.report(&c).await?, Answer::Later { .. });
+    }
+    assert!(later);
+    let token = c.token(json!({})).await?;
+    let mut mail = Server::new(&token, "mail-01", 2)?;
+    mail.enroll(&c, Some(&token)).await?;
+    assert!(matches!(mail.report(&c).await?, Answer::Ok(_)));
+    db.drop_db().await?;
     Ok(())
 }

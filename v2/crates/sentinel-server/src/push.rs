@@ -18,6 +18,7 @@ use sentinel_store::metrics::Kind;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
+use crate::agents::reports::Reports;
 use crate::ingest::{Ingest, Measured};
 use crate::probes::ParamErrors;
 
@@ -251,13 +252,13 @@ pub fn human(secs: i64) -> String {
 
 /// Fixed one-minute windows per key.
 #[derive(Debug)]
-struct Windows<K> {
+pub(crate) struct Windows<K> {
     limit: u32,
     map: HashMap<K, (Instant, u32)>,
 }
 
 impl<K: std::hash::Hash + Eq + Clone> Windows<K> {
-    fn new(limit: u32) -> Self {
+    pub(crate) fn new(limit: u32) -> Self {
         Self {
             limit,
             map: HashMap::new(),
@@ -265,7 +266,7 @@ impl<K: std::hash::Hash + Eq + Clone> Windows<K> {
     }
 
     /// Counts a hit; `Some(retry after)` when over the limit.
-    fn hit(&mut self, key: &K, now: Instant) -> Option<Duration> {
+    pub(crate) fn hit(&mut self, key: &K, now: Instant) -> Option<Duration> {
         if self.map.len() > 50_000 {
             self.map
                 .retain(|_, (start, _)| now.duration_since(*start) < WINDOW);
@@ -286,11 +287,14 @@ pub const PINGS_PER_MINUTE: u32 = 30;
 /// Unknown tokens per client address per minute.
 pub const MISSES_PER_MINUTE: u32 = 20;
 
-/// Where pings go: the ingest pipeline and the rate limits. Cheap to clone.
+/// Where pings and the reports of agents go: the ingest pipeline and the rate
+/// limits. Cheap to clone.
 #[derive(Debug, Clone, Default)]
 pub struct PushIntake {
     /// The pipeline; `None` where it is not running (some tests).
     pub ingest: Option<Ingest>,
+    /// What agents report.
+    pub reports: Reports,
     limits: Arc<Mutex<Limits>>,
 }
 
@@ -314,6 +318,7 @@ impl PushIntake {
     pub fn new(ingest: Ingest) -> Self {
         Self {
             ingest: Some(ingest),
+            reports: Reports::default(),
             limits: Arc::default(),
         }
     }

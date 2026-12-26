@@ -5,6 +5,7 @@
 
 pub mod intake;
 mod machine;
+pub mod reports;
 pub mod tokens;
 
 use sentinel_core::agent::frame::KeyPair;
