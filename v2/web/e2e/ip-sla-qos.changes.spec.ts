@@ -6,16 +6,23 @@ test('what a Cisco switch measures itself, and what its QoS classes drop', async
   await page.setViewportSize({ width: 1512, height: 860 })
   await page.goto('/hosts?q=core-sw-01')
   await page.getByRole('table', { name: 'Hosts' }).getByRole('link', { name: 'core-sw-01', exact: true }).click()
-  await page.getByRole('tab', { name: /IP SLA 1 in trouble/ }).click()
+  await page.getByRole('tab', { name: /IP SLA/ }).click()
   const row = (table: string, name: string) => page.getByRole('table', { name: table }).getByRole('row').filter({ hasText: name })
   await expect(row('IP SLA operations', 'cloud-calls')).toContainText(/OK.*UDP jitter, every 60 s.*203\.0\.113\.60.*24\.6 ms.*1\.8 ms.*0\.4%.*4\.3/)
-  await expect(row('IP SLA operations', 'annex-gateway')).toContainText(/✕.*No answer in time/)
+  await expect(row('IP SLA operations', 'annex-gateway')).toContainText(/✕.*Failed.*No answer in time/)
   await expect(row('IP SLA operations', 'Operation 90')).toContainText('Not running')
+  const alerts = (name: string) => row('IP SLA operations', name).getByRole('button', { name: `Alerts for ${name}` })
+  for (const name of ['annex-gateway', 'cloud-calls']) {
+    await alerts(name).click()
+    await expect(alerts(name)).toHaveText('On')
+    await expect(row('IP SLA operations', name).getByRole('link', { name })).toBeVisible()
+  }
+  await expect(page.getByRole('tab', { name: 'IP SLA 1 in trouble' })).toBeVisible()
   await shot(page, 'ip-sla')
-  await row('IP SLA operations', 'annex-voice').getByRole('button', { name: 'Alerts for annex-voice' }).click()
-  await expect(page.getByRole('tab', { name: /IP SLA \d+ in trouble/ })).toBeVisible()
-  await expect(row('IP SLA operations', 'annex-voice').getByRole('link', { name: 'annex-voice' })).toBeVisible()
-  await row('IP SLA operations', 'annex-voice').getByRole('button', { name: 'Alerts for annex-voice' }).click()
+  for (const name of ['annex-gateway', 'cloud-calls']) {
+    await alerts(name).click()
+    await expect(alerts(name)).toHaveText('Off')
+  }
 
   await page.getByRole('tab', { name: /^QoS/ }).click()
   const classes = page.getByRole('table', { name: 'QoS classes' })

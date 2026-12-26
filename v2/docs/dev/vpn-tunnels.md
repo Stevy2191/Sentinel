@@ -7,7 +7,7 @@ Task F6 of phase 4. Help: [VPN tunnels](../../help/vpn-tunnels.md).
 | Reading | `devices/tunnels.rs` in `sentinel-server`, `built_in: fortinet_tunnels` in the profile `fortigate` |
 | Store | `sentinel_store::tunnels`: `list`, `peers`, `traffic` |
 | API | `GET /api/v2/hosts/{id}/tunnels` (`api/tunnels.rs`) |
-| Tab | `web/src/devices/TunnelsTab.tsx`, `tunnels.ts` |
+| Tab | `web/src/devices/TunnelsTab.tsx`, `tunnels.ts`, `watching.ts` |
 
 ## What a FortiGate tells
 

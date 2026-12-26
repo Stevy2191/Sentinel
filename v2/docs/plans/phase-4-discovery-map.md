@@ -285,7 +285,7 @@ after phase 3.
 | F5 | Latency graphs: 20 pings a minute to chosen targets and circuits, drawn as a band of best to worst with loss. Kept as five numbers per minute, not 20 | none | done (PR #311) |
 | F6 † | VPN tunnels: each site-to-site tunnel up or down, with traffic, as checks on the firewall | A1 | done for FortiGate (PR #311) |
 | F7 | Address use: subnets with name and VLAN, used and free, two devices on one address, names in DNS that do not match, DHCP ranges nearly full where the network device tells. Windows DHCP needs the agent (phase 5) | B1, E1 | done |
-| F8 † | QoS classes and Cisco IP SLA results (Should) | A1 | todo |
+| F8 † | QoS classes and Cisco IP SLA results (Should) | A1 | done for Cisco |
 | F9 | Outside services (Should): "is it them or us" from the vendor's status and Sentinel's own checks; the built-in list; related problems marked "Likely outside". Checks from other sites follow in phase 5. Design: Outside services | F5 | done |
 | F10 | NetPath (Should): the route to an outside service with latency and loss per hop, and its history, from the server | F9 | done |
 
@@ -439,7 +439,7 @@ graph, parent review list, VPN tunnels on a firewall, "What's new".
 | --- | --- |
 | `network-map.md`, `edit-the-map.md`, `map-links.md` | Reading the map, changing it, why a link is there or missing |
 | `discovery.md`, `add-several.md`, `parents-found-for-you.md` | Scans, inbox, lists, parents |
-| `find-a-device.md`, `network-tools.md`, `latency.md`, `address-use.md`, `vpn-tunnels.md`, `outside-services.md` | One per page |
+| `find-a-device.md`, `network-tools.md`, `latency.md`, `address-use.md`, `vpn-tunnels.md`, `ip-sla-and-qos.md`, `outside-services.md` | One per page |
 | `config-backup.md`, `config-rules.md` | A read-only sign-in per vendor, versions, rules |
 | `backups.md`, `restore.md`, `active-directory.md`, `install-linux-packages.md`, `command-line.md` | Running Sentinel |
 | `moving-from-v1.md` | The move, and the way back |

@@ -5,14 +5,16 @@ const [W, H] = [240, 32]
 interface DayAreaProps {
   name: string
   points: Array<[at: number, value: number]>
+  /** When they were asked for, in milliseconds. */
+  until: number
   /** The highest one, in words. */
   most: (value: number) => string
   title?: string
 }
 
 /** The last 24 hours of a value in a row of a list. */
-export function DayArea({ name, points, most, title = '' }: DayAreaProps) {
-  const drawn = area(points, W, H)
+export function DayArea({ name, points, until, most, title = '' }: DayAreaProps) {
+  const drawn = area(points, until / 1000, W, H)
   if (!drawn) return <span className="text-muted">Nothing</span>
   const top = most(points.reduce((m, p) => Math.max(m, p[1]), 0))
   return (

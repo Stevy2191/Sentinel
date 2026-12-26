@@ -46,7 +46,7 @@ export function QosTab({ host }: { host: number }) {
       sortValue: (c) => c.class.toLowerCase(),
       render: (c) => (c.service_id !== null ? <Link to={`/services/${c.service_id}`} className="break-words text-brand hover:underline">{c.class}</Link> : <span className="break-words">{c.class}</span>),
     },
-    { key: 'day', header: 'Traffic, 24 hours', width: 'w-1/3', render: (c) => <DayArea name={c.instance} points={c.day} most={bits} /> },
+    { key: 'day', header: 'Traffic, 24 hours', width: 'w-1/3', render: (c) => <DayArea name={c.instance} points={c.day} until={all.dataUpdatedAt} most={bits} /> },
     { key: 'bps', header: 'Now', align: 'right', sortValue: (c) => c.bps ?? -1, render: (c) => <span className={cx('whitespace-nowrap tabular-nums', !c.bps && 'text-muted')}>{c.bps ? bits(c.bps) : '—'}</span> },
     {
       key: 'dropped',
@@ -64,7 +64,7 @@ export function QosTab({ host }: { host: number }) {
         {all.data?.more && <span className="text-muted">This device has more classes than Sentinel reads. What goes out comes first.</span>}
       </div>
       {watch.isError && <FormError error={watch.error} />}
-      <div className="lg:h-[max(24rem,calc(100dvh-21rem))]">
+      <div className="lg:h-[max(24rem,calc(100dvh-17rem))]">
         <Table label="QoS classes" columns={columns} rows={rows} rowKey={(c) => c.instance} loading={all.isPending} empty={only ? 'Nothing is dropped right now.' : undefined} />
       </div>
     </div>

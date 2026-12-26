@@ -24,12 +24,24 @@ export function useWatch(host: number, metric: string) {
   })
 }
 
-/** A day as a line and the area below it, in a box of this size. */
-export function area(points: Array<[number, number]>, width: number, height: number): { line: string; fill: string } | null {
-  const [first, last] = [points[0], points.at(-1)]
-  const most = points.reduce((m, p) => Math.max(m, p[1]), 0)
-  if (!first || !last || last[0] === first[0] || most === 0) return null
-  const xy = points.map(([at, v]) => `${(((at - first[0]) / (last[0] - first[0])) * width).toFixed(1)} ${(height - (v / most) * height).toFixed(1)}`)
-  const line = `M${xy.join('L')}`
-  return { line, fill: `${line}L${width} ${height}L0 ${height}Z` }
+/** Points a quarter of an hour apart. When one is missing nothing is drawn. */
+const GAP = 30 * 60
+
+/** The day up to `until` as a line and the area below it, in a box of this
+ * size. */
+export function area(points: Array<[at: number, value: number]>, until: number, width: number, height: number): { line: string; fill: string } | null {
+  const from = until - 86_400
+  const shown = points.filter(([at]) => at >= from && at <= until)
+  const most = shown.reduce((m, p) => Math.max(m, p[1]), 0)
+  if (most === 0) return null
+  const runs: Array<typeof points> = []
+  shown.forEach((p, n) => {
+    const before = shown[n - 1]
+    if (before && p[0] - before[0] <= GAP) runs.at(-1)?.push(p)
+    else runs.push([p])
+  })
+  const x = (at: number) => (((at - from) / 86_400) * width).toFixed(1)
+  const y = (v: number) => (height - (v / most) * height).toFixed(1)
+  const lines = runs.map((run) => ({ first: x((run[0] as [number, number])[0]), last: x((run.at(-1) as [number, number])[0]), line: `M${run.map(([at, v]) => `${x(at)} ${y(v)}`).join('L')}` }))
+  return { line: lines.map((l) => l.line).join(''), fill: lines.map((l) => `${l.line}L${l.last} ${height}L${l.first} ${height}Z`).join('') }
 }

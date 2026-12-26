@@ -534,14 +534,14 @@ INSERT INTO subnets (network, name, dhcp_first, dhcp_last) VALUES
 -- What the core switch measures itself (IP SLA), and its QoS classes on two
 -- ports: the line to the annex is too small for all that wants through.
 INSERT INTO snmp_devices (host_id, profile, description, booted_at, looked_at)
-SELECT id, 'cisco-ios-xe', 'Example switch', now() - interval '41 days 7 hours', now() FROM hosts WHERE name = 'core-sw-01';
+SELECT id, 'generic', 'Example switch', now() - interval '41 days 7 hours', now() FROM hosts WHERE name = 'core-sw-01';
 CREATE TEMP TABLE sla AS SELECT h.id AS host_id, v.* FROM (VALUES
-    ('annex-gateway', 'No answer in time', 'Ping', '10.20.40.1', 60, NULL::float8, NULL::float8, NULL::float8, NULL::float8, 1.9, 42),
-    ('annex-voice', 'No answer in time', 'UDP jitter', '10.20.40.1', 60, NULL, NULL, 100, NULL, 3.4, NULL),
-    ('cloud-calls', 'OK', 'UDP jitter', '203.0.113.60', 60, 24.6, 1.8, 0.4, 4.34, 24, 17280),
-    ('internet', 'OK', 'Ping', '198.51.100.1', 30, 4.1, NULL, NULL, NULL, 4, 60480),
-    ('intranet', 'Over its threshold', 'Web page', 'http://intranet.example.org/', 300, 812, NULL, NULL, NULL, 420, NULL),
-    ('Operation 90', 'Not running', 'DNS lookup', '10.20.0.53', 60, NULL, NULL, NULL, NULL, NULL, NULL)) v (name, word, kind, target, every, rtt, jitter, loss, mos, usual, minutes) JOIN hosts h ON h.name = 'core-sw-01';
+    ('annex-gateway', 'No answer in time', 'Ping', '10.20.40.1', 60, NULL::float8, NULL::float8, NULL::float8, NULL::float8, 1.9),
+    ('annex-voice', 'No answer in time', 'UDP jitter', '10.20.40.1', 60, NULL, NULL, 100, NULL, 3.4),
+    ('cloud-calls', 'OK', 'UDP jitter', '203.0.113.60', 60, 24.6, 1.8, 0.4, 4.34, 24),
+    ('internet', 'OK', 'Ping', '198.51.100.1', 30, 4.1, NULL, NULL, NULL, 4),
+    ('intranet', 'Over its threshold', 'Web page', 'http://intranet.example.org/', 300, 812, NULL, NULL, NULL, 420),
+    ('Operation 90', 'Not running', 'DNS lookup', '10.20.0.53', 60, NULL, NULL, NULL, NULL, NULL)) v (name, word, kind, target, every, rtt, jitter, loss, mos, usual) JOIN hosts h ON h.name = 'core-sw-01';
 INSERT INTO device_values (host_id, metric, instance, label, kind, text, at)
 SELECT host_id, m.metric, name, name, 'text', m.text, now() FROM sla CROSS JOIN LATERAL (VALUES
     ('sla_state', word), ('sla_kind', kind), ('sla_target', target), ('sla_every', every::text)) m (metric, text);
@@ -560,11 +560,6 @@ SELECT host_id, m.metric, name, name, 'gauge', m.unit, m.value, 0, m.value * 1.4
 INSERT INTO device_offers (host_id, metric, instance, name, recommend, is_new, first_seen)
 SELECT host_id, 'sla_state', name, 'IP SLA ' || name, 'offer', false, now() - interval '20 days' FROM sla
 UNION ALL SELECT host_id, 'qos_dropped_pct', name, 'QoS drops ' || name, 'offer', false, now() - interval '20 days' FROM qos;
-INSERT INTO services (host_id, name, kind, params)
-SELECT host_id, 'IP SLA ' || name, 'snmp', jsonb_build_object('part', 'health', 'metric', 'sla_state', 'instance', name) FROM sla WHERE minutes IS NOT NULL;
-INSERT INTO check_status (host_id, service, state, state_type, output, last_check, status)
-SELECT host_id, 'IP SLA ' || name, CASE word WHEN 'OK' THEN 'OK' ELSE 'CRITICAL' END, 'hard', CASE word WHEN 'OK' THEN 'OK: ' ELSE 'CRITICAL: ' END || name || ': ' || word || '.', now(),
-       jsonb_build_object('last_change', extract(epoch FROM now())::bigint - 60 * minutes) FROM sla WHERE minutes IS NOT NULL;
 INSERT INTO series (host_id, service, metric, instance, kind, unit)
 SELECT host_id, '@device', 'sla_rtt', name, 'gauge', 'ms' FROM sla WHERE usual IS NOT NULL
 UNION ALL SELECT host_id, '@device', 'qos_offered', name, 'gauge', 'bps' FROM qos;

@@ -77,7 +77,8 @@ Beside `snmp`, a check can say:
 `built_in` is for what a file cannot describe: `answers`, `restart`, `ports`,
 `default_route` and `sensors` (ENTITY-SENSOR-MIB), or `cisco_sensors` for Cisco's own
 copy of it, and for printers `printer_state`, `printer_supplies` and `brother_supplies`. `fortinet_tunnels` reads the
-[VPN tunnels](vpn-tunnels.md) of a FortiGate.
+[VPN tunnels](vpn-tunnels.md) of a FortiGate, and `cisco_ip_sla` and `cisco_qos` what a Cisco device
+[measures itself and drops](ip-sla-and-qos.md).
 
 ## Starting from a LibreNMS definition
 

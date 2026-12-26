@@ -37,7 +37,7 @@ export function IpSlaTab({ host }: { host: number }) {
           ) : (
             <span className="font-medium">{o.name}</span>
           )}
-          <span className="block text-xs text-muted">{[o.kind, o.every_seconds && `every ${o.every_seconds} s`].filter(Boolean).join(', ')}</span>
+          <span className="block whitespace-nowrap text-xs text-muted">{[o.kind, o.every_seconds && `every ${o.every_seconds} s`].filter(Boolean).join(', ')}</span>
         </>
       ),
     },
@@ -46,28 +46,31 @@ export function IpSlaTab({ host }: { host: number }) {
     { key: 'jitter', header: 'Jitter', align: 'right', sortValue: (o) => o.jitter_ms ?? -1, render: (o) => number(o.jitter_ms, ms) },
     { key: 'loss', header: 'Lost', align: 'right', sortValue: (o) => o.loss_pct ?? -1, render: (o) => number(o.loss_pct, percent, !!o.loss_pct) },
     { key: 'mos', header: 'Call quality', align: 'right', sortValue: (o) => o.mos ?? -1, render: (o) => <span title={o.mos === null ? undefined : 'MOS, from 1 (bad) to 5'}>{number(o.mos, (n) => n.toFixed(1))}</span> },
-    { key: 'day', header: 'Time, 24 hours', width: 'w-1/4', render: (o) => <DayArea name={o.name} points={o.day} most={ms} /> },
+    { key: 'day', header: 'Time, 24 hours', width: 'w-1/5', render: (o) => <DayArea name={o.name} points={o.day} until={all.dataUpdatedAt} most={ms} /> },
     { key: 'since', header: 'Since', sortValue: (o) => o.since ?? 0, render: (o) => (o.since && isWatched(o) ? <Time at={o.since} style="relative" /> : <span className="text-muted">—</span>) },
     { key: 'alerts', header: 'Alerts', render: (o) => <AlertsButton item={o} instance={o.name} watch={watch} mayEdit={mayEdit} /> },
   ]
   return (
     <div className="flex flex-col gap-3">
       {watch.isError && <FormError error={watch.error} />}
-      <div className="lg:h-[max(24rem,calc(100dvh-19rem))]">
+      <div className="lg:h-[max(24rem,calc(100dvh-15rem))]">
         <Table label="IP SLA operations" columns={columns} rows={rows} rowKey={(o) => o.name} loading={all.isPending} />
       </div>
     </div>
   )
 }
 
-const LOOKS = { ok: ['✓', 'bg-ok/15 text-ok'], warn: ['▲', 'bg-warn/15 text-warn'], bad: ['✕', 'bg-crit/15 text-crit'], none: ['', 'bg-raised text-muted'] } as const
+const LOOKS = { ok: ['✓', 'bg-ok/15 text-ok', ''], warn: ['▲', 'bg-warn/15 text-warn', 'Warning'], bad: ['✕', 'bg-crit/15 text-crit', 'Failed'], none: ['', 'bg-raised text-muted', ''] } as const
 
 function State({ operation }: { operation: SlaOperation }) {
-  const [icon, tone] = LOOKS[lookOf(operation)]
+  const [icon, tone, word] = LOOKS[lookOf(operation)]
   return (
-    <span className={cx('inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-semibold', tone)}>
-      {icon && <span aria-hidden>{icon}</span>}
-      {operation.says}
-    </span>
+    <>
+      <span className={cx('inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-semibold', tone)}>
+        {icon && <span aria-hidden>{icon}</span>}
+        {word || operation.says}
+      </span>
+      {word && <span className="mt-1 block min-w-28 text-xs text-muted">{operation.says}</span>}
+    </>
   )
 }

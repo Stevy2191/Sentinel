@@ -104,6 +104,11 @@ list for a day.
 The site-to-site tunnels of a firewall, and who is told when one goes down. See
 [VPN tunnels](vpn-tunnels.md).
 
+## QoS and IP SLA
+
+What a Cisco device drops in each class of traffic, and what it measures itself. See
+[IP SLA and QoS](ip-sla-and-qos.md).
+
 ## Graphs
 
 What is measured on the host, over the last hour up to a year. Drag over a
