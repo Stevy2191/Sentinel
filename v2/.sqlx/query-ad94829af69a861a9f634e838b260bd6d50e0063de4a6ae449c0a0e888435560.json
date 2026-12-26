@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT g.id, g.folder_id, g.name, g.one_down, g.on_backup, g.all_down, g.cuts_off,\n                  f.name AS \"cuts_off_name?\", g.service_id, s.host_id AS \"check_host?\", s.name AS \"check_name?\",\n                  g.state, g.known, extract(epoch FROM g.since)::BIGINT AS \"since!\"\n           FROM redundancy_groups g\n           LEFT JOIN folders f ON f.id = g.cuts_off\n           LEFT JOIN services s ON s.id = g.service_id\n           WHERE ($1::BIGINT IS NULL OR g.folder_id = $1) AND ($2::BIGINT IS NULL OR g.id = $2)\n           ORDER BY lower(g.name), g.id",
+  "query": "SELECT g.id, g.folder_id, g.name, g.one_down, g.on_backup, g.all_down, g.cuts_off,\n                  f.name AS \"cuts_off_name?\", g.service_id, s.host_id AS \"check_host?\", s.name AS \"check_name?\",\n                  g.state, g.known, extract(epoch FROM g.since)::BIGINT AS \"since!\",\n                  g.route_to, extract(epoch FROM g.route_at)::BIGINT AS route_at, g.route_error\n           FROM redundancy_groups g\n           LEFT JOIN folders f ON f.id = g.cuts_off\n           LEFT JOIN services s ON s.id = g.service_id\n           WHERE ($1::BIGINT IS NULL OR g.folder_id = $1) AND ($2::BIGINT IS NULL OR g.id = $2)\n           ORDER BY lower(g.name), g.id",
   "describe": {
     "columns": [
       {
@@ -151,6 +151,34 @@
         "name": "since!",
         "type_info": "Int8",
         "origin": "Expression"
+      },
+      {
+        "ordinal": 14,
+        "name": "route_to",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "redundancy_groups",
+            "name": "route_to"
+          }
+        }
+      },
+      {
+        "ordinal": 15,
+        "name": "route_at",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 16,
+        "name": "route_error",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "redundancy_groups",
+            "name": "route_error"
+          }
+        }
       }
     ],
     "parameters": {
@@ -173,8 +201,11 @@
       false,
       false,
       false,
-      null
+      null,
+      true,
+      null,
+      true
     ]
   },
-  "hash": "d81a3938c0a725ca814fcdce638e51d6fbd359fe2fb4f95b535519cb19316be1"
+  "hash": "ad94829af69a861a9f634e838b260bd6d50e0063de4a6ae449c0a0e888435560"
 }

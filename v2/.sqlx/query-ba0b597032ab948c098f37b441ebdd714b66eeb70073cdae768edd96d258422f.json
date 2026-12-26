@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "INSERT INTO redundancy_groups (folder_id, name, one_down, on_backup, all_down, cuts_off)\n         SELECT $1, $2, $3, $4, $5, $6\n         WHERE (SELECT count(*) FROM redundancy_groups WHERE folder_id = $1) < $7\n         RETURNING id",
+  "query": "INSERT INTO redundancy_groups (folder_id, name, one_down, on_backup, all_down, cuts_off, route_to)\n         SELECT $1, $2, $3, $4, $5, $6, $8\n         WHERE (SELECT count(*) FROM redundancy_groups WHERE folder_id = $1) < $7\n         RETURNING id",
   "describe": {
     "columns": [
       {
@@ -23,12 +23,13 @@
         "Text",
         "Text",
         "Int8",
-        "Int8"
+        "Int8",
+        "Text"
       ]
     },
     "nullable": [
       false
     ]
   },
-  "hash": "2477a14a8799bb37d351ea6a42509c17db00621a7d898fc38768ae4b9216882e"
+  "hash": "ba0b597032ab948c098f37b441ebdd714b66eeb70073cdae768edd96d258422f"
 }

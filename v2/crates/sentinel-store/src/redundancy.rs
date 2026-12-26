@@ -29,6 +29,8 @@ pub struct GroupFields {
     pub all_down: String,
     /// The site that is cut off then.
     pub cuts_off: Option<i64>,
+    /// An address or DNS name on the other side; the way to it is traced.
+    pub route_to: Option<String>,
 }
 
 /// A group.
@@ -54,6 +56,10 @@ pub struct Group {
     pub known: bool,
     /// Since when it is in this state (Unix seconds).
     pub since: i64,
+    /// When the way to `route_to` was last traced (Unix seconds).
+    pub route_at: Option<i64>,
+    /// Why that failed.
+    pub route_error: Option<String>,
 }
 
 /// A member as it is now.
@@ -87,8 +93,11 @@ pub struct Member {
     pub oper_status: Option<String>,
     /// The device does not have the port any more.
     pub gone: bool,
-    /// The default route goes out here.
+    /// The traffic goes over it: the way to the group's address when that was
+    /// found, else the default route.
     pub way_out: bool,
+    /// The way to the group's address went over it.
+    pub on_route: bool,
 }
 
 /// The groups of a site, or one of them, or all; by name.
@@ -100,7 +109,8 @@ pub async fn list(
     Ok(sqlx::query!(
         r#"SELECT g.id, g.folder_id, g.name, g.one_down, g.on_backup, g.all_down, g.cuts_off,
                   f.name AS "cuts_off_name?", g.service_id, s.host_id AS "check_host?", s.name AS "check_name?",
-                  g.state, g.known, extract(epoch FROM g.since)::BIGINT AS "since!"
+                  g.state, g.known, extract(epoch FROM g.since)::BIGINT AS "since!",
+                  g.route_to, extract(epoch FROM g.route_at)::BIGINT AS route_at, g.route_error
            FROM redundancy_groups g
            LEFT JOIN folders f ON f.id = g.cuts_off
            LEFT JOIN services s ON s.id = g.service_id
@@ -121,6 +131,7 @@ pub async fn list(
             on_backup: r.on_backup,
             all_down: r.all_down,
             cuts_off: r.cuts_off,
+            route_to: r.route_to,
         },
         cuts_off_name: r.cuts_off_name,
         service_id: r.service_id,
@@ -129,6 +140,8 @@ pub async fn list(
         state: r.state,
         known: r.known,
         since: r.since,
+        route_at: r.route_at,
+        route_error: r.route_error,
     })
     .collect())
 }
@@ -146,8 +159,15 @@ pub async fn members(conn: &mut PgConnection, groups: &[i64]) -> Result<Vec<Memb
                       ::BIGINT AS asked_at,
                   i.admin_status AS "admin_status?", i.oper_status AS "oper_status?",
                   coalesce(i.gone_at IS NOT NULL, false) AS "gone!",
-                  coalesce(i.default_route, false) AS "way_out!"
+                  CASE WHEN way.found THEN m.on_route ELSE coalesce(i.default_route, false) END AS "way_out!",
+                  m.on_route
            FROM redundancy_members m
+           JOIN redundancy_groups g ON g.id = m.group_id
+           -- What was found is not true forever.
+           CROSS JOIN LATERAL (
+               SELECT coalesce(g.route_at > now() - interval '10 minutes', false)
+                      AND EXISTS (SELECT 1 FROM redundancy_members o WHERE o.group_id = g.id AND o.on_route)
+                      AS found) way
            LEFT JOIN circuits c ON c.id = m.circuit_id
            LEFT JOIN interfaces i ON i.id = coalesce(m.interface_id, c.interface_id)
            LEFT JOIN hosts h ON h.id = coalesce(m.host_id, i.host_id)
@@ -188,6 +208,7 @@ pub async fn members(conn: &mut PgConnection, groups: &[i64]) -> Result<Vec<Memb
             oper_status: r.oper_status,
             gone: r.gone,
             way_out: r.way_out,
+            on_route: r.on_route,
         })
     })
     .collect())
@@ -211,8 +232,8 @@ pub async fn insert(
     max: i64,
 ) -> Result<Option<i64>, StoreError> {
     Ok(sqlx::query_scalar!(
-        "INSERT INTO redundancy_groups (folder_id, name, one_down, on_backup, all_down, cuts_off)
-         SELECT $1, $2, $3, $4, $5, $6
+        "INSERT INTO redundancy_groups (folder_id, name, one_down, on_backup, all_down, cuts_off, route_to)
+         SELECT $1, $2, $3, $4, $5, $6, $8
          WHERE (SELECT count(*) FROM redundancy_groups WHERE folder_id = $1) < $7
          RETURNING id",
         folder,
@@ -221,7 +242,8 @@ pub async fn insert(
         f.on_backup,
         f.all_down,
         f.cuts_off,
-        max
+        max,
+        f.route_to
     )
     .fetch_optional(&mut *conn)
     .await?)
@@ -230,14 +252,16 @@ pub async fn insert(
 /// Changes a group.
 pub async fn update(conn: &mut PgConnection, id: i64, f: &GroupFields) -> Result<(), StoreError> {
     sqlx::query!(
-        "UPDATE redundancy_groups SET name = $2, one_down = $3, on_backup = $4, all_down = $5, cuts_off = $6
+        "UPDATE redundancy_groups SET name = $2, one_down = $3, on_backup = $4, all_down = $5, cuts_off = $6,
+                route_to = $7, route_at = NULL, route_error = NULL
          WHERE id = $1",
         id,
         f.name,
         f.one_down,
         f.on_backup,
         f.all_down,
-        f.cuts_off
+        f.cuts_off,
+        f.route_to
     )
     .execute(&mut *conn)
     .await?;
@@ -344,6 +368,89 @@ pub async fn save_state(
             port,
             host,
             state
+        )
+        .execute(&mut *conn)
+        .await?;
+    }
+    Ok(())
+}
+
+/// The groups whose way was not traced since `before` (Unix seconds), with
+/// the address to trace.
+pub async fn to_trace(conn: &mut PgConnection, before: i64) -> Result<Vec<(i64, String)>, StoreError> {
+    let rows = sqlx::query!(
+        r#"SELECT id, route_to AS "route_to!" FROM redundancy_groups
+           WHERE route_to IS NOT NULL AND (route_at IS NULL OR route_at <= to_timestamp($1::BIGINT))
+           ORDER BY id"#,
+        before
+    )
+    .fetch_all(&mut *conn)
+    .await?;
+    Ok(rows.into_iter().map(|r| (r.id, r.route_to)).collect())
+}
+
+/// Which members the way over these routers uses, and which it used at the
+/// last look. A router is on a port when it is the device itself, with its
+/// address there, or its neighbor in the device's ARP table.
+pub async fn on_the_way(
+    conn: &mut PgConnection,
+    group: i64,
+    routers: &[String],
+) -> Result<(Vec<i64>, Vec<i64>), StoreError> {
+    let rows = sqlx::query!(
+        r#"SELECT m.id, m.on_route,
+                  CASE WHEN m.host_id IS NOT NULL THEN
+                      EXISTS (SELECT 1 FROM hosts h WHERE h.id = m.host_id
+                                AND (h.address = ANY(r.way) OR h.addresses && r.way))
+                      OR EXISTS (SELECT 1 FROM interface_addresses i WHERE i.host_id = m.host_id
+                                   AND host(i.address)::INET = ANY(r.way))
+                  ELSE
+                      EXISTS (SELECT 1 FROM interface_addresses i WHERE i.interface_id = p.interface_id
+                                AND host(i.address)::INET = ANY(r.way))
+                      OR EXISTS (SELECT 1 FROM arp_stays a WHERE a.interface_id = p.interface_id
+                                   AND a.until IS NULL AND a.address = ANY(r.way))
+                  END AS "now!"
+           FROM redundancy_members m
+           JOIN redundancy_parts p ON p.id = m.id
+           CROSS JOIN (SELECT $2::TEXT[]::INET[] AS way) r
+           WHERE m.group_id = $1 ORDER BY m.place, m.id"#,
+        group,
+        routers
+    )
+    .fetch_all(&mut *conn)
+    .await?;
+    let ids = |now: bool| {
+        let on = rows.iter().filter(|r| if now { r.now } else { r.on_route });
+        on.map(|r| r.id).collect()
+    };
+    Ok((ids(true), ids(false)))
+}
+
+/// Keeps which members the way to `to` uses, or why it could not be traced.
+/// Nothing is kept when the group has another address by now.
+pub async fn save_route(
+    conn: &mut PgConnection,
+    group: i64,
+    to: &str,
+    found: Result<&[i64], &str>,
+    at: i64,
+) -> Result<(), StoreError> {
+    let kept = sqlx::query!(
+        "UPDATE redundancy_groups SET route_at = to_timestamp($3::BIGINT), route_error = $4
+         WHERE id = $1 AND route_to = $2",
+        group,
+        to,
+        at,
+        found.err()
+    )
+    .execute(&mut *conn)
+    .await?
+    .rows_affected();
+    if kept > 0 {
+        sqlx::query!(
+            "UPDATE redundancy_members SET on_route = id = ANY($2) WHERE group_id = $1 AND on_route <> (id = ANY($2))",
+            group,
+            found.unwrap_or_default()
         )
         .execute(&mut *conn)
         .await?;

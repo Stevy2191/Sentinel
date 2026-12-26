@@ -74,7 +74,25 @@ Did you change it on purpose, such as a new provider? Open the check or its prob
 choose **This is how it should be**. The next check writes down what it sees then.
 
 If a group has the port with the default route, the group says it too: "Running on the
-backup, though Fiber is up."
+backup, Radio, though Fiber is up."
+
+## Watch the route to an address
+
+Two links between your own sites have no default route that tells which one is used.
+Let Sentinel follow the traffic instead: edit the group, and in **Watch the route to**
+enter an address on the other side, such as a server at Annex.
+
+- Sentinel runs a traceroute to it every minute, and the **Redundancy** card says which
+  part of the group it goes over.
+- When it goes over a backup though a primary is up, the group is **On backup** and you
+  get a problem, with the severity you chose for **When it runs on a backup**.
+- Choose an address behind the router of the other side, not that router itself.
+
+**"Passes none of these"** means that Sentinel did not recognize any part of the group on
+the way. Sentinel knows a port by its own address and by the router at its other end, from
+the ARP table of the device. So put the ports in the group that have the addresses, such as
+the WAN port of a firewall or the VLAN of a switch. Routers that do not answer a traceroute
+are not seen either. The group then works as it does without an address.
 
 ## Where you find it
 

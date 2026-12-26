@@ -20,12 +20,17 @@ export interface Group {
   state: 'ok' | 'one_down' | 'on_backup' | 'all_down' | 'unknown'
   /** Unix seconds. */
   since: number
-  members: Array<GroupMember & { host_id: number | null; state: 'up' | 'down' | 'off' | 'unknown'; in_use: boolean }>
+  members: Array<GroupMember & { host_id: number | null; state: 'up' | 'down' | 'off' | 'unknown'; in_use: boolean; on_route: boolean }>
   one_down: Severity | null
   on_backup: Severity | null
   all_down: Severity
   cuts_off: number | null
   service_id: number | null
+  /** An address or name on the other side, to which the route is traced. */
+  route_to: string | null
+  /** Unix seconds; null until the first trace. */
+  route_at: number | null
+  route_error: string | null
 }
 
 export const useGroups = (site: number) => useQuery({ queryKey: ['redundancy', site], queryFn: ({ signal }) => api<Group[]>('GET', `/folders/${site}/redundancy`, undefined, signal), meta: LIVE, refetchInterval: 60_000 })
@@ -43,12 +48,21 @@ export const MEMBER_STATES: Record<Group['members'][number]['state'], StateLook>
 export const GROUP_STATES: Record<Group['state'], StateLook> = {
   ok: { icon: '✓', word: 'ALL UP', name: 'Everything is up', tone: 'ok' },
   one_down: { icon: '▲', word: 'ONE DOWN', name: 'One is lost, a primary still works', tone: 'warn' },
-  on_backup: { icon: '▲', word: 'ON BACKUP', name: 'No primary works, a backup does', tone: 'warn' },
+  on_backup: { icon: '▲', word: 'ON BACKUP', name: 'Traffic goes over a backup', tone: 'warn' },
   all_down: { icon: '✕', word: 'ALL DOWN', name: 'Nothing works', tone: 'crit' },
   unknown: { icon: '?', word: 'UNKNOWN', name: 'The devices do not answer', tone: 'unkn' },
 }
 
 export const memberName = (m: Pick<GroupMember, 'name'>) => m.name ?? 'On a device you may not see'
+
+/** Which way the traffic goes to the group's address; '' when it has none. */
+export function routeText(g: Pick<Group, 'route_to' | 'route_at' | 'route_error' | 'members'>): string {
+  if (!g.route_to) return ''
+  if (g.route_error) return `Route to ${g.route_to}: ${g.route_error}`
+  if (!g.route_at) return `Route to ${g.route_to}: traced within a minute`
+  const over = g.members.filter((m) => m.on_route).map(memberName)
+  return over.length ? `Route to ${g.route_to} goes over ${over.join(' and ')}` : `Route to ${g.route_to} passes none of these`
+}
 
 export interface GroupDraft {
   name: string
@@ -58,6 +72,7 @@ export interface GroupDraft {
   on_backup: string
   all_down: string
   cuts_off: string
+  route_to: string
 }
 
 export const groupDraft = (g?: Group): GroupDraft => ({
@@ -67,6 +82,7 @@ export const groupDraft = (g?: Group): GroupDraft => ({
   on_backup: g ? (g.on_backup ?? '') : 'warning',
   all_down: g?.all_down ?? 'high',
   cuts_off: String(g?.cuts_off ?? ''),
+  route_to: g?.route_to ?? '',
 })
 
 export const groupInput = (d: GroupDraft) => ({
@@ -76,6 +92,7 @@ export const groupInput = (d: GroupDraft) => ({
   on_backup: d.on_backup || null,
   all_down: d.all_down,
   cuts_off: d.cuts_off === '' ? null : Number(d.cuts_off),
+  route_to: d.route_to.trim() || null,
 })
 
 /** With one more, once. The first of it is what is normally used. */

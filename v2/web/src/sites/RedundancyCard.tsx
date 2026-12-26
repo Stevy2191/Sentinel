@@ -8,7 +8,7 @@ import { TONES } from '../status/states'
 import { Time } from '../time/Time'
 import { Button, Card, cx } from '../ui'
 import { GroupDialog } from './GroupDialog'
-import { GROUP_STATES, memberName, useGroups, type Group } from './groups'
+import { GROUP_STATES, memberName, routeText, useGroups, type Group } from './groups'
 
 interface RedundancyCardProps {
   site: { id: number; name: string }
@@ -86,6 +86,7 @@ export function RedundancyCard({ site, sites }: RedundancyCardProps) {
                         <span className="font-medium">{g.name}</span>
                       )}
                       <span className="block text-xs text-muted">{g.members.map(memberName).join(', ')}</span>
+                      {g.route_to && <span className="block text-xs text-muted">{routeText(g)}</span>}
                     </td>
                     <td className={cx(TD, 'break-words')}>
                       {g.state === 'unknown' || used.length === 0 ? '—' : used.join(', ')}
