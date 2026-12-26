@@ -26,7 +26,8 @@ cargo clippy -p sentinel-agent -p sentinel-winapi --all-targets --target x86_64-
 ```
 
 The last one checks the Windows code without building a program. It stops
-working once a dependency has C code in it.
+working once a dependency **for Windows** has C code in it. The Linux agent has
+some, for TLS, and needs `musl-gcc` (Debian and Ubuntu: `musl-tools`).
 
 ## `unsafe` and Windows
 
@@ -40,10 +41,47 @@ Put something there only when neither the standard library nor a safe crate
 has it. A function there returns plain values; what they mean is decided in
 the agent, where it can be tested on Linux too.
 
-## Own use
+## The program (P5-B3)
 
-`usage::own()` says what processor time and memory the agent uses itself. The
-budget (under 2 % CPU, under 64 MB) is kept with it.
+```
+sentinel-agent run [--config FILE] [--state FOLDER]    # Linux: what systemd starts
+sentinel-agent service                                 # Windows: only its service manager starts this
+```
+
+| File | Linux | Windows |
+| --- | --- | --- |
+| `agent.toml`: `server = "https://sentinel.example.org"` | `/etc/sentinel-agent/` | `%ProgramData%\Sentinel Agent\` |
+| `agent.key` (the private key), `server.key` (whom to believe), `install-token` until the agent is trusted, `machine-uuid` (Linux, from the installer) | `/var/lib/sentinel-agent/` | `state\` beside it |
+| Log | The journal | `state\agent.log`, 5 MB and the one before |
+
+Everything else is set in Sentinel. Plain `http` only works to the same machine.
+
+| Module | What |
+| --- | --- |
+| `engine.rs` | One thread: a sample every 10 s, a report every 30 s (or as set in Sentinel), a look at itself every minute. What each answer of the server leads to is `not_taken` |
+| `link.rs` | One HTTPS request; `ask` seals the message and opens the answer. An answer that the server did not sign counts as none |
+| `identity.rs` | Keys, token, and the number that goes up. The number is not saved: it is the clock, or above what the server saw last |
+| `machine.rs` | Name, system, UUID, network cards |
+| `sample.rs` | What is measured; averages over a minute |
+| `budget.rs` | Under 2 % of one core and 64 MB |
+
+- **Certificates** are checked against those the system trusts, so a company's
+  own authority works. Linux uses rustls; Windows its own TLS, which also takes
+  the proxy that Windows is set to. On Linux a proxy comes from `HTTPS_PROXY`.
+- **When the server is away** the agent tries again after 5 s, then up to every
+  minute, each agent a little different, so that they do not all return at
+  once. Until B4 what it measured meanwhile is lost.
+- **When it was revoked** it asks once an hour.
+- **Budget.** Five minutes in a row over 2 % CPU: samples half as often, at most
+  6 times slower, and back when there is room. Five over 64 MB: it ends, and
+  the service manager starts it again.
+- **Stopping** (SIGTERM, Windows' stop, Ctrl+C) takes at most as long as a
+  request that is under way, 30 s.
+- `service/sentinel-agent.service` is the systemd unit. The service in Windows
+  is called `SentinelAgent`; its `extern` entry is in `sentinel-winapi`.
+
+`the_agent_and_the_server_understand_each_other` in the server's tests runs the
+real agent against the real server.
 
 ## How agent and server speak (P5-A3)
 
@@ -223,6 +261,6 @@ stayed a hole in every longer graph.
 
 ## Not here yet
 
-Waiting requests are answered with "later" until B5. Keys on disk, the requests
-themselves and everything the agent measures: B3 and later. The Agents page and
+Waiting requests are answered with "later" until B5; keeping reports while the
+server is away is B4. Packages and the installer: section C. The Agents page and
 its Help article: I1.

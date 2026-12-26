@@ -1,3 +1,28 @@
-//! What the agent is made of. The program itself is in `main.rs`.
+//! What the agent is made of. The program itself is in `main.rs`; developer
+//! notes: `docs/dev/agent.md`.
 
+pub mod budget;
+pub mod config;
+pub mod engine;
+pub mod identity;
+pub mod link;
+pub mod logs;
+pub mod machine;
+pub mod sample;
 pub mod usage;
+
+use std::sync::mpsc::Receiver;
+
+/// The version it tells the server.
+pub fn sentinel_version() -> &'static str {
+    sentinel_core::VERSION
+}
+
+/// Starts the agent with these files and works until it is stopped.
+pub fn work(paths: &config::Paths, stop: &Receiver<()>) -> anyhow::Result<engine::End> {
+    let config = config::Config::read(&paths.config)?;
+    let me = identity::Identity::open(&paths.state)?;
+    tracing::info!("sentinel-agent {} reports to {}", sentinel_version(), config.url);
+    let engine = engine::Engine::new(link::Https::new(&config.url), me, paths.state.clone());
+    Ok(engine.run(stop))
+}

@@ -9,3 +9,11 @@
 mod process;
 #[cfg(windows)]
 pub use process::{OwnUsage, own_usage};
+
+#[cfg(windows)]
+mod system;
+#[cfg(windows)]
+pub use system::{CpuTimes, cpu_times, firmware_table};
+
+#[cfg(windows)]
+pub mod service;

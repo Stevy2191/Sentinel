@@ -61,6 +61,8 @@ uuid.workspace = true
 webauthn-rs.workspace = true
 
 [dev-dependencies]
+# The real agent against the real server (tests/agents.rs).
+sentinel-agent = { path = "../sentinel-agent" }
 sentinel-simdevice.workspace = true
 serde.workspace = true
 sqlx.workspace = true

@@ -8,7 +8,8 @@ repository.workspace = true
 rust-version.workspace = true
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_ProcessStatus", "Win32_System_Threading"] }
+windows-service = "0.8"
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_ProcessStatus", "Win32_System_SystemInformation", "Win32_System_Threading"] }
 
 # The only crate without the workspace's lints, because those forbid `unsafe`.
 # Its own rules instead: every block says why it is sound, and does one thing.

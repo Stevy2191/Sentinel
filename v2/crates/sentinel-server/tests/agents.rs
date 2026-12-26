@@ -796,3 +796,50 @@ async fn a_busy_server_takes_it_later() -> Result<()> {
     db.drop_db().await?;
     Ok(())
 }
+
+/// The real agent, over a real connection: it enrolls, reports and stops.
+#[tokio::test]
+async fn the_agent_and_the_server_understand_each_other() -> Result<()> {
+    let Some(db) = TestDb::migrated().await? else {
+        return Ok(());
+    };
+    let mut c = Client::new(&db).await?;
+    let token = c.token(json!({})).await?;
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+    let address = listener.local_addr()?;
+    let service = app(c.state.clone()).into_make_service_with_connect_info::<SocketAddr>();
+    let server = tokio::spawn(async move { axum::serve(listener, service).await });
+
+    let dir = tempfile::tempdir()?;
+    let paths = sentinel_agent::config::Paths {
+        config: dir.path().join("agent.toml"),
+        state: dir.path().into(),
+    };
+    std::fs::write(&paths.config, format!("server = \"http://{address}\""))?;
+    std::fs::write(dir.path().join("install-token"), &token)?;
+    let (stop, stopped) = std::sync::mpsc::channel();
+    let agent = tokio::task::spawn_blocking(move || sentinel_agent::work(&paths, &stopped));
+
+    let memory = async {
+        loop {
+            let found: Option<f64> =
+                sqlx::query_scalar("SELECT value FROM device_values WHERE metric = 'agent_memory'")
+                    .fetch_optional(c.state.store.pool())
+                    .await?;
+            match found {
+                Some(bytes) => return anyhow::Ok(bytes),
+                None => tokio::time::sleep(std::time::Duration::from_millis(100)).await,
+            }
+        }
+    };
+    let memory = tokio::time::timeout(std::time::Duration::from_secs(30), memory).await??;
+    assert!(memory > 100_000.0);
+    stop.send(())?;
+    assert_eq!(agent.await??, sentinel_agent::engine::End::Stopped);
+    assert!(!dir.path().join("install-token").exists());
+    let agent = c.agent("trusted").await?;
+    assert_eq!(agent["address"], "127.0.0.1");
+    server.abort();
+    db.drop_db().await?;
+    Ok(())
+}

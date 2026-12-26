@@ -65,6 +65,9 @@ jobs:
             ~/.cargo/git
             v2/target
           key: v2-agent-${{ matrix.name }}-${{ hashFiles('v2/Cargo.lock') }}
+      - name: C compiler for musl
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y musl-tools
       - run: cargo clippy $AGENT --all-targets -- -D warnings
       - run: cargo test $AGENT
       - run: cargo build $AGENT --release
