@@ -264,7 +264,11 @@ drawing as SVG and never moves anything.
   `prefers-reduced-motion` it draws once per change. Labels and notes are left out of it (`holes`).
 - **Round corners** (`bend.ts`): the server sends right angles; the web app rounds them, for the lines
   and for the rows of dots beside each other. A line curves out of the one it shares: it starts a bit
-  earlier on it, and is drawn under it (`curved` in `flow.ts`, `halves` in `traffic.ts`).
+  earlier on it, and is drawn under it (`curved` in `flow.ts`, `ownPart` in `traffic.ts`). A trunk with
+  more rows than what goes on from it gets narrower at its end (`narrow`).
+- **Colors of shared lines**: moving, each link's dots keep their color, in proportion to the traffic
+  (`mix`, `dotsOf`). Standing still, a line that sites share has the color most of its links have, so
+  that one busy link does not color all of them (`order` in `SitesPicture.tsx`).
 - **Show on map** is one of the quick actions of a host (`host/QuickActions.tsx`),
   so problems have it too.
 

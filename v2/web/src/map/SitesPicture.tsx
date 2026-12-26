@@ -6,7 +6,7 @@ import { pathOf } from './bend'
 import { cut, cutName, fitting, shrunk, type LineLook, type Rect } from './map'
 import type { SiteLook, SitesMap, looksOf } from './sites'
 import { Stream } from './Stream'
-import { halves, routesOf, siteFlows } from './traffic'
+import { ownPart, routesOf, siteFlows } from './traffic'
 import type { Camera } from './use-zoom'
 
 const STROKE: Record<LineLook['tone'], string> = { ok: 'stroke-ok', warn: 'stroke-warn', crit: 'stroke-crit', unkn: 'stroke-unkn', muted: 'stroke-muted', drawn: 'stroke-brand' }
@@ -51,9 +51,15 @@ export function SitesPicture({ map, looks, camera, box, dragging, traffic, found
   const moving = useMemo(() => (traffic ? siteFlows(map, looks) : null), [traffic, map, looks])
   const flows = useMemo(() => moving && flowsOf(moving.lines), [moving])
   const holes = useMemo(() => (all ? [d.internet_label, ...d.lines.map((l) => l.label)].filter((r) => r !== null) : []), [all, d])
-  /** Lines curve out of the shared ones. */
-  const routes = useMemo(() => routesOf(d).map((r) => r && halves(r)), [d])
-  const shared = routes.flatMap((r) => (r ? [r.shared] : []))
+  const routes = useMemo(() => routesOf(d), [d])
+  /** A shared line has the color that most lines on it have, so that one that
+   * is busy does not color them all: the most common one is drawn last. */
+  const order = useMemo(() => {
+    const kind = (i: number) => `${looks.lines[i]?.tone} ${looks.lines[i]?.dash}`
+    const common = new Map<string, number>()
+    d.lines.forEach((_, i) => common.set(kind(i), (common.get(kind(i)) ?? 0) + 1))
+    return d.lines.map((_, i) => i).sort((a, b) => (common.get(kind(a)) ?? 0) - (common.get(kind(b)) ?? 0) || (kind(a) < kind(b) ? -1 : 1))
+  }, [d, looks])
   const boxes = new Map(d.boxes.map((b) => [b.site, b.rect]))
   /** With moving traffic, a line says how much goes each way. */
   const words = (rates: Rates | null | undefined, a: Rect | null | undefined, b: Rect | null | undefined) => (rates && a && b ? rateWords(rates, a, b) : undefined)
@@ -62,21 +68,30 @@ export function SitesPicture({ map, looks, camera, box, dragging, traffic, found
     <div ref={box} className={cx('relative h-full min-h-0 w-full select-none overflow-hidden', onSite && 'touch-none', onSite && (dragging ? 'cursor-grabbing' : 'cursor-grab'))}>
       <svg width="100%" height="100%" role="group" aria-label={`Sites of ${map.name}`} className="block bg-bg text-fg">
         <g transform={`translate(${camera.x} ${camera.y}) scale(${camera.scale})`}>
-          <path d={(shared.length > 0 ? shared : d.trunks).map((t) => pathOf(t)).join('')} fill="none" strokeWidth={4 * wide} className={cx('stroke-muted', found && 'opacity-30')} />
+          <g className={cx(found && 'opacity-30')}>
+            {order.map((i) => {
+              const [look, path] = [looks.lines[i], pathOf(routes[i]?.path ?? d.lines[i]?.path ?? [])]
+              return (
+                look && (
+                  <g key={i}>
+                    {look.dash && <path d={path} fill="none" strokeWidth={5 * wide} className="stroke-bg" />}
+                    <path d={path} fill="none" strokeWidth={3 * wide} strokeDasharray={look.dash ? DASH[look.dash] : undefined} className={STROKE[look.tone]} />
+                  </g>
+                )
+              )
+            })}
+          </g>
           {d.internet_path.length > 0 && <path d={pathOf(d.internet_path)} fill="none" strokeWidth={3 * wide} className={STROKE[looks.internet?.tone ?? 'muted']} strokeDasharray={looks.internet?.dash ? DASH[looks.internet.dash] : undefined} />}
           {d.lines.map((l, i) => {
             const look = looks.lines[i]
             if (!look) return null
-            const path = pathOf(routes[i]?.own ?? l.path)
             const words = `${name(l.a)} to ${name(l.b)}${look.words[0] ? `, ${look.words[0]}` : ''}`
             // The one of the two that is further from the main site.
             const far = d.boxes.find((b) => b.site === l.a)?.through === l.b ? l.a : l.b
             return (
-              <g key={`${l.a} ${l.b}`} {...(onLine ? press(() => onLine(far)) : {})} aria-label={`Link ${words}`} className={cx('group outline-none', onLine && 'cursor-pointer', found && 'opacity-30')}>
+              <g key={`${l.a} ${l.b}`} {...(onLine ? press(() => onLine(far)) : {})} aria-label={`Link ${words}`} className={cx('group outline-none', onLine && 'cursor-pointer')}>
                 <title>{words}</title>
-                <path d={path} fill="none" strokeWidth={14} pointerEvents="stroke" className="stroke-transparent group-hover:stroke-brand/40 group-focus-visible:stroke-brand/40" />
-                {look.dash && <path d={path} fill="none" strokeWidth={5 * wide} className="stroke-bg" />}
-                <path d={path} fill="none" strokeWidth={3 * wide} strokeDasharray={look.dash ? DASH[look.dash] : undefined} className={STROKE[look.tone]} />
+                <path d={pathOf(routes[i] ? ownPart(routes[i]) : l.path)} fill="none" strokeWidth={14} pointerEvents="stroke" className="stroke-transparent group-hover:stroke-brand/40 group-focus-visible:stroke-brand/40" />
               </g>
             )
           })}

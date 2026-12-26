@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react'
 import { cx } from '../ui'
 import { pathOf } from './bend'
-import { PERIOD, PITCH, dashes, rowsOf, speedOf, strength, type Flow } from './flow'
+import { PERIOD, PITCH, dotsOf, rowsOf, speedOf, strength, type Dots, type Flow } from './flow'
 import type { LineLook, Rect } from './map'
 import type { Camera } from './use-zoom'
 
@@ -25,7 +25,7 @@ interface StreamProps {
 
 interface Row {
   path: Path2D
-  dash: number[]
+  dots: Array<Dots & { color: string }>
   /** 1: along the path. */
   way: 1 | -1
   /** How far it moves in a second. */
@@ -36,7 +36,8 @@ interface Row {
 interface Drawn {
   flow: Flow
   bed: Path2D
-  width: number
+  /** The color that has the most of the traffic. */
+  most: string
   box: { left: number; top: number; right: number; bottom: number }
   rows: Row[]
 }
@@ -48,10 +49,15 @@ function drawn(flow: Flow): Drawn {
   const rows = Array.from({ length: all }, (_, i): Row => {
     const forward = i < count.forward
     const bps = forward ? flow.forward : flow.back
-    return { path: new Path2D(pathOf(flow.path, (i - (all - 1) / 2) * PITCH)), dash: dashes(bps), way: forward ? 1 : -1, speed: speedOf(bps), key: `${flow.key} ${forward ? i : `back ${i - count.forward}`}` }
+    const dots = dotsOf(bps, flow.mix.map((m) => (forward ? m.forward : m.back)))
+    return { path: new Path2D(pathOf(flow.path, (i - (all - 1) / 2) * PITCH, flow.narrow)), dots: dots.map((d, n) => ({ ...d, color: COLOR[flow.mix[n]?.tone ?? 'muted'] })).filter((d) => d.dash.length > 0), way: forward ? 1 : -1, speed: speedOf(bps), key: `${flow.key} ${forward ? i : `back ${i - count.forward}`}` }
   })
   const [xs, ys] = [flow.path.map((p) => p.x), flow.path.map((p) => p.y)]
-  return { flow, bed: new Path2D(pathOf(flow.path)), width, rows, box: { left: Math.min(...xs) - width, top: Math.min(...ys) - width, right: Math.max(...xs) + width, bottom: Math.max(...ys) + width } }
+  // All rows, each with its width, are what the dots lie on.
+  const bed = new Path2D()
+  for (const r of rows) bed.addPath(r.path)
+  const [most] = [...flow.mix].sort((a, b) => b.forward + b.back - a.forward - a.back)
+  return { flow, most: COLOR[most?.tone ?? 'muted'], bed, rows, box: { left: Math.min(...xs) - width, top: Math.min(...ys) - width, right: Math.max(...xs) + width, bottom: Math.max(...ys) + width } }
 }
 
 /** Traffic as moving dots on top of the lines of a map. One canvas draws all
@@ -97,17 +103,15 @@ export function Stream({ flows, camera, holes, faint }: StreamProps) {
       ink.setTransform(c.scale * sharp, 0, 0, c.scale * sharp, c.x * sharp, c.y * sharp)
       ink.lineJoin = 'miter'
       const seen = { left: -c.x / c.scale, top: -c.y / c.scale, right: (w - c.x) / c.scale, bottom: (h - c.y) / c.scale }
-      for (const { flow, bed, width, box, rows: own } of lines) {
+      for (const { flow, bed, most, box, rows: own } of lines) {
         if (box.right < seen.left || box.left > seen.right || box.bottom < seen.top || box.top > seen.bottom) continue
-        const tone = COLOR[flow.tone]
         ink.setLineDash([])
         ink.strokeStyle = color('--bg')
-        ink.lineWidth = width + 2
+        ink.lineWidth = PITCH + 2
         ink.stroke(bed)
-        ink.strokeStyle = color(tone, 0.12 + 0.2 * strength(Math.max(flow.forward, flow.back)))
-        ink.lineWidth = width
+        ink.strokeStyle = color(most, 0.12 + 0.2 * strength(Math.max(flow.forward, flow.back)))
+        ink.lineWidth = PITCH
         ink.stroke(bed)
-        ink.strokeStyle = color(tone)
         ink.lineWidth = PITCH - 1
         for (const r of own) {
           let now = rows.current.get(r.key)
@@ -118,9 +122,12 @@ export function Stream({ flows, camera, holes, faint }: StreamProps) {
           }
           now.speed += (r.speed - now.speed) * Math.min(1, passed / EASE)
           now.at = (now.at + (r.way * now.speed * passed) / 1000 + PERIOD) % PERIOD
-          ink.setLineDash(r.dash)
-          ink.lineDashOffset = -now.at
-          ink.stroke(r.path)
+          for (const d of r.dots) {
+            ink.strokeStyle = color(d.color)
+            ink.setLineDash(d.dash)
+            ink.lineDashOffset = -now.at - d.at
+            ink.stroke(r.path)
+          }
         }
       }
       for (const r of holes) ink.clearRect(r.x, r.y, r.w, r.h)

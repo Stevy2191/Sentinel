@@ -13,9 +13,12 @@ export interface Flow extends Rates {
   /** The same as long as the drawing is. */
   key: string
   path: Point[]
-  tone: LineLook['tone']
+  /** What each color has of the traffic, the most important one last. */
+  mix: Array<Rates & { tone: LineLook['tone'] }>
   /** How wide it may get before it touches the next line. */
   room: number
+  /** How wide its rows are apart at its start and end, 1 for as anywhere. */
+  narrow: [number, number]
 }
 
 export interface FlowLine {
@@ -25,9 +28,6 @@ export interface FlowLine {
   tone: LineLook['tone']
   /** Null: nothing moves on it. */
   rates: Rates | null
-  /** Up to this point of its path the line is a shared one, which stays gray:
-   * it is not that of one site. */
-  gray?: number
 }
 
 const ORDER: Array<LineLook['tone']> = ['muted', 'drawn', 'ok', 'warn', 'unkn', 'crit']
@@ -49,7 +49,7 @@ function split(path: Point[], corners: Point[]): Point[] {
 }
 
 /** A part of a trunk that the same lines go over. */
-interface Part extends Omit<Flow, 'room'> {
+interface Part extends Omit<Flow, 'narrow'> {
   users: number[]
   /** The more lines go over it, the higher: they leave from under it. */
   weight: number
@@ -57,25 +57,34 @@ interface Part extends Omit<Flow, 'room'> {
 
 /** The path of a part, so that lines curve out of a trunk: a turning line
  * begins a bit earlier, on the trunk, and a trunk that ends there leaves the
- * corner to those that go on. */
-function curved(part: Part, all: Part[]): Point[] {
-  const end = (path: Point[]): Point[] => {
+ * corner to those that go on. `narrow`: a trunk with more rows than what goes
+ * on from it gets as narrow as that at its end. */
+function curved(part: Part, all: Part[], rows: (p: Part) => number): Pick<Flow, 'path' | 'narrow'> {
+  const end = (path: Point[]): [path: Point[], narrow: number] => {
     const [at, on] = path
-    if (!at || !on) return path
+    if (!at || !on) return [path, 1]
     /** Those that meet here and share a line with it, from here on. */
     const met = all.flatMap((other) => {
-      if (other === part || !other.users.some((n) => part.users.includes(n))) return []
+      if (other === part || rows(other) === 0 || !other.users.some((n) => part.users.includes(n))) return []
       const from = [other.path, [...other.path].reverse()].find(([p]) => p && same(p, at))
-      return from?.[1] ? [{ weight: other.weight, path: from, ahead: (from[1].x === at.x) === (on.x === at.x) }] : []
+      return from?.[1] ? [{ weight: other.weight, path: from, rows: rows(other), ahead: (from[1].x === at.x) === (on.x === at.x) }] : []
     })
     const trunk = met.filter((m) => m.weight > part.weight).sort((a, b) => b.weight - a.weight)[0]
-    if (trunk) return trunk.ahead ? path : [along(trunk.path, roundness([...trunk.path].reverse(), path)), ...path]
-    if (met.length === 0 || met.some((m) => m.ahead)) return path
+    if (trunk) return [trunk.ahead ? path : [along(trunk.path, roundness([...trunk.path].reverse(), path)), ...path], 1]
+    if (met.length === 0) return [path, 1]
+    const ahead = met.filter((m) => m.ahead)
+    const [mine, next] = [rows(part), Math.max(...(ahead.length > 0 ? ahead : met).map((m) => m.rows))]
+    const narrow = next < mine ? (next - 1) / (mine - 1) : 1
+    if (ahead.length > 0) return [path, narrow]
     const first = along(path, Math.min(...met.map((m) => roundness([...path].reverse(), m.path))))
-    return same(first, on) ? path.slice(1) : [first, ...path.slice(1)]
+    return [same(first, on) ? path.slice(1) : [first, ...path.slice(1)], narrow]
   }
-  return end(end(part.path).reverse()).reverse()
+  const [begun, first] = end(part.path)
+  const [ended, last] = end([...begun].reverse())
+  return { path: ended.reverse(), narrow: [first, last] }
 }
+
+const worst = ({ mix }: Pick<Flow, 'mix'>) => ORDER.indexOf(mix[mix.length - 1]?.tone ?? 'muted')
 
 /** What moves where. Where lines share the way, their traffic adds up. */
 export function flowsOf(lines: FlowLine[]): Flow[] {
@@ -85,17 +94,12 @@ export function flowsOf(lines: FlowLine[]): Flow[] {
     const key = l.trunk === null ? `line ${i}` : `trunk ${l.trunk}`
     trunks.set(key, [...(trunks.get(key) ?? []), l])
   })
-  const parts: Array<Part & Flow> = []
+  const parts: Array<Flow & Part> = []
   const room = roomBeside(lines)
   for (const own of trunks.values()) {
     const here: Part[] = []
     const corners = own.length > 1 ? own.flatMap((l) => l.path) : []
     const paths = own.map((l) => split(l.path, corners))
-    /** Up to where each is gray. */
-    const grays = paths.map((path, i) => {
-      const until = own[i]?.path[own[i].gray ?? 0]
-      return until ? path.findIndex((p) => same(p, until)) : 0
-    })
     /** Who uses each piece, and which way. */
     const users = new Map<string, Map<number, boolean>>()
     const piece = (a: Point, b: Point): [key: string, turned: boolean] => (a.x < b.x || (a.x === b.x && a.y < b.y) ? [`${a.x} ${a.y} ${b.x} ${b.y}`, false] : [`${b.x} ${b.y} ${a.x} ${a.y}`, true])
@@ -106,45 +110,46 @@ export function flowsOf(lines: FlowLine[]): Flow[] {
       }
     })
     const done = new Set<string>()
-    paths.forEach((path, i) => {
+    paths.forEach((path) => {
       let part: Point[] = []
       let who = ''
-      let gray = false
       const end = () => {
         const [a, b] = part
         if (!a || !b) return
         const [first, turned] = piece(a, b)
         let [forward, back] = [0, 0]
-        let tone: LineLook['tone'] = 'muted'
+        const colors = new Map<LineLook['tone'], Rates>()
         const using = users.get(first) ?? new Map<number, boolean>()
         for (const [n, other] of using) {
           const l = own[n]
           if (!l?.rates) continue
-          forward += other === turned ? l.rates.forward : l.rates.back
-          back += other === turned ? l.rates.back : l.rates.forward
-          if (!gray && ORDER.indexOf(l.tone) > ORDER.indexOf(tone)) tone = l.tone
+          const [there, here] = other === turned ? [l.rates.forward, l.rates.back] : [l.rates.back, l.rates.forward]
+          forward += there
+          back += here
+          const sum = colors.get(l.tone)
+          colors.set(l.tone, { forward: (sum?.forward ?? 0) + there, back: (sum?.back ?? 0) + here })
         }
-        here.push({ key: first, path: straight(part), forward, back, tone, users: [...using.keys()], weight: 2 * using.size + (gray ? 1 : 0) })
+        const mix = ORDER.flatMap((tone) => (colors.has(tone) ? [{ tone, ...(colors.get(tone) as Rates) }] : []))
+        here.push({ key: first, path: straight(part), forward, back, mix, users: [...using.keys()], weight: using.size, room: room(part) })
       }
       for (let n = 1; n < path.length; n++) {
         const [from, to] = [path[n - 1] as Point, path[n] as Point]
         const [key] = piece(from, to)
-        const shared = n <= (grays[i] ?? 0)
-        const all = done.has(key) ? '' : `${[...(users.get(key)?.keys() ?? [])].join()}${shared ? ' gray' : ''}`
+        const all = done.has(key) ? '' : [...(users.get(key)?.keys() ?? [])].join()
         done.add(key)
         if (all !== who) {
           end()
           part = []
           who = all
-          gray = shared
         }
         if (all) part = part.length > 0 ? [...part, to] : [from, to]
       }
       end()
     })
-    for (const p of here) if (p.forward + p.back > 0) parts.push({ ...p, room: room(p.path), path: curved(p, here) })
+    const rows = new Map(here.map((p) => [p, rowsOf(p).forward + rowsOf(p).back]))
+    for (const p of here) if (rows.get(p)) parts.push({ ...p, ...curved(p, here, (other) => rows.get(other) ?? 0) })
   }
-  return parts.sort((a, b) => a.weight - b.weight || ORDER.indexOf(a.tone) - ORDER.indexOf(b.tone))
+  return parts.sort((a, b) => a.weight - b.weight || worst(a) - worst(b))
 }
 
 /** How far it is from a path to the nearest line that runs beside it. */
@@ -190,12 +195,35 @@ const SLOTS = 55
 const ORDERED = Array.from({ length: SLOTS }, (_, i) => (i * 34) % SLOTS)
 export const PERIOD = SLOTS * PITCH
 
-/** Dots and gaps, as a dash pattern: how many dots, from one in eight to
- * nearly all. */
-export function dashes(bps: number): number[] {
-  const count = Math.round(SLOTS * (0.12 + 0.8 * strength(bps)))
-  const lit = ORDERED.slice(0, count).sort((a, b) => a - b)
-  return lit.flatMap((at, i) => [DOT, ((lit[i + 1] ?? SLOTS + (lit[0] ?? 0)) - at) * PITCH - DOT])
+/** Which places of a row have a dot: from one in eight to nearly all. */
+const litOf = (bps: number) =>
+  ORDERED.slice(0, Math.round(SLOTS * (0.12 + 0.8 * strength(bps)))).sort((a, b) => a - b)
+
+export interface Dots {
+  /** Dots and gaps, as a dash pattern. */
+  dash: number[]
+  /** Where its first dot is. */
+  at: number
+}
+
+/** The dots of a row, one pattern for each color: a color has as much of them
+ * as it has of the traffic, and at least one, so that it can be seen. */
+export function dotsOf(bps: number, shares: number[]): Dots[] {
+  const lit = litOf(bps)
+  const all = shares.reduce((sum, s) => sum + s, 0)
+  const wants = shares.map((s) => (s > 0 ? Math.max(1 / lit.length, s / all) : 0))
+  const total = wants.reduce((sum, w) => sum + w, 0)
+  const own = shares.map((): number[] => [])
+  // Each dot goes to the color that is furthest behind, so that they mix.
+  lit.forEach((slot, n) => {
+    let next = 0
+    wants.forEach((w, i) => {
+      const behind = (k: number, want: number) => ((n + 1) * want) / total - (own[k]?.length ?? 0)
+      if (behind(i, w) > behind(next, wants[next] ?? 0)) next = i
+    })
+    own[next]?.push(slot)
+  })
+  return own.map((slots) => ({ at: (slots[0] ?? 0) * PITCH, dash: slots.flatMap((at, i) => [DOT, ((slots[i + 1] ?? SLOTS + (slots[0] ?? 0)) - at) * PITCH - DOT]) }))
 }
 
 /** 361 Mb/s as "361M". */

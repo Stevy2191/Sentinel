@@ -64,7 +64,7 @@ describe('traffic between sites', () => {
     expect(rates).toEqual([{ forward: 20, back: 300 }, { forward: 7000, back: 500 }])
     expect(internet).toEqual({ forward: 90, back: 9 })
     expect(lines.slice(1, 2)).toEqual([
-      { path: at([100, 40], [100, 200], [180, 200], [180, 220]), trunk: 0, tone: 'ok', rates: { forward: 7000, back: 500 }, gray: 2 },
+      { path: at([100, 40], [100, 200], [180, 200], [180, 220]), trunk: 0, tone: 'ok', rates: { forward: 7000, back: 500 } },
     ])
   })
 })

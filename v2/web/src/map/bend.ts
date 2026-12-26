@@ -47,22 +47,41 @@ export function beside(path: Point[], by: number): Point[] {
 }
 
 const round = (n: number) => Math.round(n * 100) / 100
+const xy = (p: Point) => `${round(p.x)} ${round(p.y)}`
 
 /** The path as SVG writes it, with round corners. `by`: moved to its right
- * side by so much, with the same distance all around the corners. */
-export function pathOf(points: Point[], by = 0): string {
+ * side by so much, with the same distance all around the corners. `narrow`:
+ * at its start and end, only that part of it, with a soft bend. */
+export function pathOf(points: Point[], by = 0, narrow: [number, number] = [1, 1]): string {
   const path = straight(points)
   const moved = by === 0 ? path : beside(path, by)
+  /** From the end of a path to where it is as far aside as it should be. */
+  const soft = (way: Point[], aside: Point[], part: number): [end: Point, near: Point, other: Point, on: Point] | null => {
+    const [a, b, c] = way
+    const [from, to] = aside
+    if (part === 1 || by === 0 || !a || !b || !from || !to) return null
+    const long = Math.min(ROUND, far(a, b) - (c ? Math.min(ROUND, far(a, b), roundness([a, b], [b, c])) : 0))
+    if (long <= 1) return null
+    const end = { x: a.x + (from.x - a.x) * part, y: a.y + (from.y - a.y) * part }
+    const half = long / 2
+    const near = along([end, { x: end.x + to.x - from.x, y: end.y + to.y - from.y }], half)
+    const other = along([from, to], half)
+    return [end, near, other, along([from, to], long)]
+  }
+  const first = soft(path, moved, narrow[0])
+  const last = soft([...path].reverse(), [...moved].reverse(), narrow[1])
   return moved
     .map((p, i) => {
       const [a, b, c] = [path[i - 1], path[i], path[i + 1]]
       const [from, to] = [moved[i - 1], moved[i + 1]]
-      if (!a || !b || !c || !from || !to) return `${i === 0 ? 'M' : 'L'}${round(p.x)} ${round(p.y)}`
+      if (i === 0 && first) return `M${xy(first[0])}C${first.slice(1).map(xy).join(' ')}`
+      if (i > 0 && !to && last) return `L${xy(last[3])}C${[last[2], last[1], last[0]].map(xy).join(' ')}`
+      if (!a || !b || !c || !from || !to) return `${i === 0 ? 'M' : 'L'}${xy(p)}`
       const right = (b.x - a.x) * (c.y - b.y) - (b.y - a.y) * (c.x - b.x) > 0
       const r = Math.min(ROUND, part(path, i - 1), part(path, i)) + (right ? -by : by)
-      if (r <= 0) return `L${round(p.x)} ${round(p.y)}`
+      if (r <= 0) return `L${xy(p)}`
       const [start, end] = [along([p, from], r), along([p, to], r)]
-      return `L${round(start.x)} ${round(start.y)}A${round(r)} ${round(r)} 0 0 ${right ? 1 : 0} ${round(end.x)} ${round(end.y)}`
+      return `L${xy(start)}A${round(r)} ${round(r)} 0 0 ${right ? 1 : 0} ${xy(end)}`
     })
     .join('')
 }

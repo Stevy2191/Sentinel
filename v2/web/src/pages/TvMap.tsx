@@ -81,7 +81,7 @@ function Sites({ map, color, traffic, old }: { map: SitesMap; color: MapView['co
         ) : (
           <Down down={map.sites.filter(siteIsDown)} />
         )}
-        <Legend color={color} shared={map.drawing.trunks.length > 0} traffic={traffic} />
+        <Legend color={color} traffic={traffic} />
       </div>
     </section>
   )

@@ -76,16 +76,15 @@ export function routesOf(d: SitesMap['drawing']): Array<Route | null> {
   })
 }
 
-/** The shared part of a route, and its own, which curves out of it. */
-export function halves({ path, join }: Route): { shared: Point[]; own: Point[] } {
+/** The part of a route that is its own, which curves out of the shared one. */
+export function ownPart({ path, join }: Route): Point[] {
   const [before, after] = [path.slice(0, join + 1), path.slice(join)]
   const back = [...before].reverse()
   const [at, last] = [back[0], back[1]]
   const next = after[1]
   // Straight on, there is no corner.
-  if (!at || !last || !next || (last.x === at.x) === (next.x === at.x)) return { shared: before, own: after }
-  const leaves = along(back, roundness(before, after))
-  return { shared: [...before.slice(0, -1), leaves], own: [leaves, ...after] }
+  if (!at || !last || !next || (last.x === at.x) === (next.x === at.x)) return after
+  return [along(back, roundness(before, after)), ...after]
 }
 
 /** Both ways between two sites, from the first one on. */
@@ -120,7 +119,7 @@ export function siteFlows(map: SitesMap, looks: ReturnType<typeof looksOf>): Sit
     const own = rates[i] ?? null
     const turned = own && !onward ? { forward: own.back, back: own.forward } : own
     const [route, tone] = [routes[i], looks.lines[i]?.tone ?? 'muted']
-    return route ? { path: route.path, trunk: 0, tone, rates: turned, gray: route.join } : { path: l.path, trunk: null, tone, rates: turned }
+    return route ? { path: route.path, trunk: 0, tone, rates: turned } : { path: l.path, trunk: null, tone, rates: turned }
   })
   const internet = looks.internet && moves(looks.internet) ? ratesOf(map.internet, map.now, () => true) : null
   if (d.internet_path.length > 1) {

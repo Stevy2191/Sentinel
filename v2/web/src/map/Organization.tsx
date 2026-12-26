@@ -152,7 +152,7 @@ function SitesView(props: ViewProps) {
         <SitesPicture map={map} looks={looks} camera={zoom.camera} box={box} dragging={zoom.dragging} traffic={traffic && old === null} found={w ? new Set(hits.map((h) => h.id)) : null} onSite={(id) => void (zoom.dragged() || open(id))} onLine={(id) => void (zoom.dragged() || onLinks(nameOf(map.sites.find((s) => s.id === id) ?? { name: '', label: null })))} />
       </div>
       <div className="flex flex-wrap items-center justify-between gap-x-8 gap-y-2 border-t border-line px-4 py-2.5">
-        <Legend color={color} shared={map.drawing.trunks.length > 0} traffic={traffic} />
+        <Legend color={color} traffic={traffic} />
         {more > 0 && (
           <button type="button" className="text-xs text-brand hover:underline" onClick={() => onLinks('')}>
             {count(more, 'more link is', 'more links are')} in the list
