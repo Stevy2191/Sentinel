@@ -61,7 +61,7 @@ test('the overview shows what is wrong and leads there', async ({ page }) => {
   await planned.getByRole('button', { name: 'UPS battery swap' }).click()
   await page.getByRole('dialog', { name: 'UPS battery swap' }).getByRole('button', { name: 'Close', exact: true }).last().click()
   const fixed = page.getByRole('region', { name: 'Recently fixed' })
-  await expect(fixed.getByRole('listitem').first()).toContainText(/core-sw-01: SSH.*Replaced the fan tray.*lasted 7 min/)
+  await expect(fixed.getByRole('listitem').filter({ hasText: 'core-sw-01: SSH' }).first()).toContainText(/Replaced the fan tray.*lasted 7 min/)
   expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0)
   await page.getByRole('button', { name: '30 d' }).click()
   await expect(page.getByRole('list', { name: 'Open problems over time' }).getByRole('listitem')).toHaveCount(30)

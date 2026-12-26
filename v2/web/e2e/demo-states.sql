@@ -85,6 +85,21 @@ FROM hosts h CROSS JOIN (VALUES
 WHERE h.name = 'core-sw-01';
 
 
+-- Outages of the last day, and one that was planned, for the Hosts list.
+INSERT INTO problems (host_id, service, severity, output, opened_at, last_change_at, closed_at, times_fired)
+SELECT h.id, '', 'high', 'No replies (5 sent).', now() - v.ago, now() - v.ago, now() - v.ago + v.took, 1
+FROM hosts h JOIN (VALUES
+    ('backup-01', interval '19 hours 40 min', interval '11 min'),
+    ('backup-01', interval '6 hours 5 min', interval '4 min'),
+    ('ahv-04', interval '14 hours', interval '1 hour 50 min')
+) v (name, ago, took) ON v.name = h.name;
+
+WITH d AS (INSERT INTO downtimes (reason, starts_at, ends_at, author)
+           VALUES ('New firmware', now() - interval '14 hours 30 min', now() - interval '12 hours', 'Alex Morgan') RETURNING id, starts_at, ends_at),
+t AS (INSERT INTO downtime_targets (downtime_id, position, kind, ref_id, name) SELECT d.id, 0, 'host', h.id, h.name FROM d, hosts h WHERE h.name = 'ahv-04')
+INSERT INTO downtime_hosts (downtime_id, host_id, starts_at, ends_at)
+SELECT d.id, h.id, d.starts_at, d.ends_at FROM d, hosts h WHERE h.name = 'ahv-04';
+
 -- The demo was set up long ago, so that availability has its 30 days.
 UPDATE hosts SET created_at = now() - interval '90 days';
 

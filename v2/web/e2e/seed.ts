@@ -148,7 +148,7 @@ export async function seed(): Promise<void> {
   const { items } = await c.call<{ items: Array<{ id: number; service: string }> }>('GET', '/problems?q=certificate')
   await c.call('POST', '/problems/actions', { ids: items.map((p) => p.id), action: 'acknowledge', note: 'New certificate ordered.' })
 
-  const past = await c.call<{ items: Array<{ id: number }> }>('GET', '/problems?state=closed&sort=closed&dir=desc')
+  const past = await c.call<{ items: Array<{ id: number }> }>('GET', '/problems?q=ssh&state=closed&sort=closed&dir=desc')
   await c.call('POST', '/problems/actions', { ids: past.items.slice(0, 1).map((p) => p.id), action: 'comment', note: 'Replaced the fan tray, the switch kept restarting.', fixed: true })
 
   // Work that goes on, and work to come.

@@ -87,6 +87,7 @@ pub mod time_periods;
 pub mod tool_runs;
 pub mod triggers;
 pub mod tunnels;
+pub mod uptime;
 pub mod user_groups;
 pub mod users;
 pub mod views;
