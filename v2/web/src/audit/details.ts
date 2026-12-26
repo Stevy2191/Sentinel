@@ -82,6 +82,10 @@ const NAMES: Record<string, string> = {
   port_roles: 'ports for',
   object_id: 'object ID',
   conditions: 'applies to',
+  called: 'its name',
+  vlan: 'VLAN',
+  dhcp_first: 'first DHCP address',
+  dhcp_last: 'last DHCP address',
 }
 
 const VALUES: Record<string, Record<string, string>> = {
@@ -163,7 +167,7 @@ function fieldText(e: AuditEntry, key: string, v: unknown): string {
   if (key === 'conditions' && Array.isArray(v)) return v.length > 0 ? v.map((c) => conditionText(e, c)).join(', ') : 'every host'
   if (v === null || v === undefined || v === '') return 'nothing'
   if (typeof v === 'string' && v !== HIDDEN) return VALUES[key]?.[v] ?? v
-  if (key === 'parent_id') return named(e, 'folder', v)
+  if (key === 'parent_id' || key === 'folder_id') return named(e, 'folder', v)
   if (key === 'role_ids' && Array.isArray(v)) return v.map((id) => named(e, 'role', id)).join(', ') || 'nothing'
   if (key === 'roles' && Array.isArray(v)) return v.map((r) => (isObject(r) ? String(r.name) : valueText(r))).join(', ') || 'nothing'
   if (key === 'permissions' && Array.isArray(v)) return v.map((p) => PERMISSIONS[String(p)] ?? String(p)).join(', ') || 'nothing'

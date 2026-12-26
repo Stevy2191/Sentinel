@@ -267,20 +267,25 @@ pub async fn nameless(conn: &mut PgConnection, at: i64, limit: i64) -> Result<Ve
     .await?)
 }
 
-/// Keeps the names of an address. One that did not answer has none.
+/// Keeps the names of an address, and the addresses that DNS gives for the
+/// first of them. One that did not answer has none.
 pub async fn named(
     conn: &mut PgConnection,
     address: &str,
     dns: Option<&str>,
     netbios: Option<&str>,
+    points_to: Option<&[String]>,
     at: i64,
 ) -> Result<(), StoreError> {
     sqlx::query!(
-        "INSERT INTO station_names (address, dns, netbios, asked_at) VALUES ($1::TEXT::INET, $2, $3, to_timestamp($4::BIGINT))
-         ON CONFLICT (address) DO UPDATE SET dns = EXCLUDED.dns, netbios = EXCLUDED.netbios, asked_at = EXCLUDED.asked_at",
+        "INSERT INTO station_names (address, dns, netbios, points_to, asked_at)
+         VALUES ($1::TEXT::INET, $2, $3, $4::TEXT[]::INET[], to_timestamp($5::BIGINT))
+         ON CONFLICT (address) DO UPDATE SET dns = EXCLUDED.dns, netbios = EXCLUDED.netbios,
+             points_to = EXCLUDED.points_to, asked_at = EXCLUDED.asked_at",
         address,
         dns,
         netbios,
+        points_to,
         at
     )
     .execute(&mut *conn)

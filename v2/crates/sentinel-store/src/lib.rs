@@ -9,6 +9,7 @@ use std::str::FromStr;
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
+pub mod address_use;
 pub mod alerts;
 pub mod api_tokens;
 pub mod audit;

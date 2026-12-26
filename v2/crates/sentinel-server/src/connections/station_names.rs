@@ -43,6 +43,21 @@ pub(crate) async fn ask(address: IpAddr) -> (Option<String>, Option<String>) {
     (known, own.and_then(|n| clean(&n, 15)))
 }
 
+/// Where the name of an address leads. `None` when DNS does not answer or has
+/// no address for it.
+async fn addresses_of(name: &str, address: IpAddr) -> Option<Vec<String>> {
+    let query = dns::DnsQuery {
+        name: name.to_owned(),
+        rtype: dns::record_type(if address.is_ipv4() { "A" } else { "AAAA" })?,
+        server: None,
+        timeout: TIMEOUT,
+    };
+    let said = dns::lookup(&query).await.ok()?;
+    let all = said.answers.iter().filter_map(|a| a.parse::<IpAddr>().ok());
+    let all: Vec<String> = all.map(|a| a.to_string()).collect();
+    (!all.is_empty()).then_some(all)
+}
+
 /// Asks for the names of some addresses that were not asked for a day.
 pub async fn round(s: &Store, at: i64) -> Result<(), StoreError> {
     let mut conn = s.pool().acquire().await?;
@@ -55,15 +70,28 @@ pub async fn round(s: &Store, at: i64) -> Result<(), StoreError> {
         let turns = Arc::clone(&turns);
         tasks.spawn(async move {
             let _turn = turns.acquire().await.ok()?;
-            Some((a, ask(ip).await))
+            let names = ask(ip).await;
+            let there = match &names.0 {
+                Some(name) => addresses_of(name, ip).await,
+                None => None,
+            };
+            Some((a, names, there))
         });
     }
     while let Some(done) = tasks.join_next().await {
-        let Some((address, (known, own))) = done.ok().flatten() else {
+        let Some((address, (known, own), there)) = done.ok().flatten() else {
             continue;
         };
         let mut conn = s.pool().acquire().await?;
-        store::named(&mut conn, &address, known.as_deref(), own.as_deref(), at).await?;
+        store::named(
+            &mut conn,
+            &address,
+            known.as_deref(),
+            own.as_deref(),
+            there.as_deref(),
+            at,
+        )
+        .await?;
     }
     Ok(())
 }

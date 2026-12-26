@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO interface_addresses (host_id, address, interface_id, at)\n         SELECT DISTINCT ON (address) $1::BIGINT, address, port, to_timestamp($4::BIGINT)\n         FROM unnest($2::BIGINT[], $3::TEXT[]::INET[]) AS n (port, address) ORDER BY address, port\n         ON CONFLICT (host_id, address) DO UPDATE SET interface_id = EXCLUDED.interface_id, at = EXCLUDED.at",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8Array",
+        "TextArray",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "beaa3a5aa950c4d8012e4a0c50d713c54047aa8a22d9aa827d95ae424db3f023"
+}

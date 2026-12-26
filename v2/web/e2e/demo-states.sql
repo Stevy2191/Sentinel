@@ -487,3 +487,39 @@ SELECT s.id, now() - n * interval '5 minutes',
        round((CASE s.metric WHEN 'tunnel_in' THEN t.coming ELSE t.going END * (0.65 + 0.35 * cos(n / 30.0) + 0.12 * sin(n / 3.0)))::numeric)
 FROM series s JOIN tunnels t ON t.host_id = s.host_id AND t.name = s.instance CROSS JOIN generate_series(0, 287) n
 WHERE s.service = '@device' AND s.metric IN ('tunnel_in', 'tunnel_out') AND t.word = 'Up';
+
+-- Subnets of the firewall, with what it has in its ARP table. Two devices use
+-- 10.20.50.77, and the name of 10.20.50.90 leads elsewhere.
+INSERT INTO interfaces (host_id, key, name, description, if_index, kind, admin_status, oper_status)
+SELECT id, v.name, v.name, v.description, v.n, 'virtual', 'up', 'up' FROM (VALUES
+    (101, 'lan1.1', 'Network devices'), (110, 'lan1.10', 'Servers'), (112, 'lan1.12', 'Printers'), (150, 'lan1.50', 'Office'),
+    (152, 'lan1.52', 'Phones'), (170, 'lan1.70', 'Wi-Fi guests')) v (n, name, description) JOIN hosts h ON h.name = 'fw-hq-01';
+INSERT INTO interface_addresses (host_id, address, interface_id, at)
+SELECT h.id, v.address::INET, i.id, now() FROM (VALUES
+    ('lan1.1', '10.20.0.1/24'), ('lan1.10', '10.20.10.1/24'), ('lan1.12', '10.20.12.1/24'), ('lan1.50', '10.20.50.1/24'),
+    ('lan1.52', '10.20.52.1/23'), ('lan1.70', '10.20.70.1/24')) v (port, address)
+JOIN hosts h ON h.name = 'fw-hq-01' JOIN interfaces i ON i.host_id = h.id AND i.name = v.port;
+INSERT INTO table_reads (host_id, kind, vlan, at) SELECT id, 'arp', 0, now() FROM hosts WHERE name = 'fw-hq-01'
+ON CONFLICT (host_id, kind, vlan) DO UPDATE SET at = EXCLUDED.at;
+INSERT INTO arp_stays (host_id, interface_id, address, mac, since, until)
+SELECT h.id, i.id, v.net::INET + n, ('02:00:5e:' || to_hex(v.k) || ':' || lpad(to_hex(n / 256), 2, '0') || ':' || lpad(to_hex(n % 256), 2, '0'))::MACADDR,
+       now() - interval '25 days', CASE WHEN (n * 7919) % 100 < v.quiet THEN now() - (n % 20 + 2) * interval '1 day' END
+FROM (VALUES ('lan1.10', '10.20.10.0', 16, 100, 85, 4), ('lan1.12', '10.20.12.0', 17, 30, 75, 10), ('lan1.50', '10.20.50.0', 18, 254, 89, 14),
+             ('lan1.52', '10.20.52.0', 19, 300, 70, 9), ('lan1.70', '10.20.70.0', 20, 240, 58, 40)) v (port, net, k, most, share, quiet)
+JOIN hosts h ON h.name = 'fw-hq-01' JOIN interfaces i ON i.host_id = h.id AND i.name = v.port
+CROSS JOIN generate_series(2, 300) n
+WHERE n <= v.most AND (n * 6151) % 100 < v.share AND NOT (v.port = 'lan1.50' AND n IN (77, 90, 112))
+  AND NOT EXISTS (SELECT 1 FROM arp_stays s WHERE s.address = v.net::INET + n);
+INSERT INTO arp_stays (host_id, interface_id, address, mac, since, until)
+SELECT h.id, i.id, v.address::INET, v.mac::MACADDR, now() - v.since::INTERVAL, now() - v.until::INTERVAL FROM (VALUES
+    ('10.20.50.77', '02:00:5e:21:00:01', '3 hours', '40 minutes'), ('10.20.50.77', '02:00:5e:21:00:02', '40 minutes', '10 minutes'),
+    ('10.20.50.77', '02:00:5e:21:00:01', '10 minutes', NULL), ('10.20.50.90', '02:00:5e:21:00:03', '20 days', '6 days'),
+    ('10.20.50.112', '02:00:5e:21:00:03', '6 days', NULL)) v (address, mac, since, until)
+JOIN hosts h ON h.name = 'fw-hq-01' JOIN interfaces i ON i.host_id = h.id AND i.name = 'lan1.50';
+INSERT INTO station_names (address, dns, points_to, asked_at) VALUES
+    ('10.20.50.77', 'pc-till-02.example.org', '{10.20.50.77}', now()), ('10.20.50.90', 'old-pc.example.org', '{10.20.50.112}', now()),
+    ('10.20.50.112', 'old-pc.example.org', '{10.20.50.112}', now())
+ON CONFLICT (address) DO UPDATE SET dns = EXCLUDED.dns, points_to = EXCLUDED.points_to;
+INSERT INTO subnets (network, name, dhcp_first, dhcp_last) VALUES
+    ('10.20.50.0/24', '', '10.20.50.60', '10.20.50.249'), ('10.20.52.0/23', '', '10.20.52.10', '10.20.53.200'),
+    ('10.20.90.0/24', 'Annex office', NULL, NULL);

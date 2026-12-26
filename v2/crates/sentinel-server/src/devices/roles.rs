@@ -7,6 +7,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::net::Ipv4Addr;
 use std::sync::LazyLock;
 
+use ipnet::Ipv4Net;
 use regex::Regex;
 use sentinel_snmp::{Device, Oid, SnmpError, Value};
 use sentinel_store::interfaces::{Interface, Kind, Place};
@@ -23,6 +24,8 @@ const STACK: [u32; 11] = [1, 3, 6, 1, 2, 1, 31, 1, 2, 1, 3];
 pub const FORWARDS: [u32; 9] = [1, 3, 6, 1, 2, 1, 4, 1, 0];
 /// `ipAdEntIfIndex`, by address.
 const ADDRESSES: [u32; 10] = [1, 3, 6, 1, 2, 1, 4, 20, 1, 2];
+/// `ipAdEntNetMask`, the same way.
+const MASKS: [u32; 10] = [1, 3, 6, 1, 2, 1, 4, 20, 1, 3];
 /// Where the default routes go out, in three generations of the table. The
 /// next hop is the end of the index, or beside it in the oldest.
 const ROUTES: [&[u32]; 3] = [
@@ -69,6 +72,8 @@ pub struct Ways {
     pub next: BTreeSet<Ipv4Addr>,
     /// The numbers of ports with an address of the internet.
     pub public: BTreeSet<u32>,
+    /// Its own addresses, by the number of the port.
+    pub own: Vec<(u32, Ipv4Net)>,
 }
 
 /// An address that a provider could have given: also the shared ones of
@@ -153,12 +158,24 @@ pub async fn ways(device: &mut Device) -> Result<Ways, SnmpError> {
         next: routes.iter().filter_map(|r| r.1).collect(),
         ..Ways::default()
     };
+    let mut ports = BTreeMap::new();
     if out.forwards {
         for (oid, v) in device.walk(&Oid::from_slice(&ADDRESSES)).await?.values {
-            if let (Some(n), Some(a)) = (number(&v), address(oid.arcs()))
-                && public(a)
-            {
+            let (Some(n), Some(a)) = (number(&v), address(oid.arcs())) else {
+                continue;
+            };
+            if public(a) {
                 out.public.insert(n);
+            }
+            ports.insert(a, n);
+        }
+        for (oid, v) in device.walk(&Oid::from_slice(&MASKS)).await?.values {
+            if let (Some(a), Value::Ip(mask)) = (address(oid.arcs()), v)
+                && let Some(n) = ports.get(&a)
+                && !(a.is_loopback() || a.is_unspecified() || a.is_link_local())
+                && let Ok(net) = Ipv4Net::with_netmask(a, mask)
+            {
+                out.own.push((*n, net));
             }
         }
     }

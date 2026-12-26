@@ -1,0 +1,34 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO subnets (network, name, vlan, folder_id, dhcp_first, dhcp_last, hidden)\n         VALUES ($1::TEXT::CIDR, $2, $3, $4, $5::TEXT::INET, $6::TEXT::INET, $7)\n         ON CONFLICT (network) DO UPDATE SET name = EXCLUDED.name, vlan = EXCLUDED.vlan, folder_id = EXCLUDED.folder_id,\n             dhcp_first = EXCLUDED.dhcp_first, dhcp_last = EXCLUDED.dhcp_last, hidden = EXCLUDED.hidden, updated_at = now()\n         RETURNING id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "subnets",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Int4",
+        "Int8",
+        "Text",
+        "Text",
+        "Bool"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "a632f3b751bd21230cae85c322b0bd5fa3f8b0a6584eb675abd941842f75fab0"
+}

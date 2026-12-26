@@ -612,9 +612,10 @@ async fn what_is_connected_to_a_device() -> Result<()> {
         })
         .collect::<Result<_>>()?;
     stations::sync_arp(&mut tx, core, &arp, true, T0).await?;
-    sentinel_store::connected::named(&mut tx, "10.20.5.1", Some("pc-0042.example.org"), None, T0).await?;
-    sentinel_store::connected::named(&mut tx, "10.20.5.7", None, Some("NAS"), T0).await?;
-    sentinel_store::connected::named(&mut tx, "10.20.5.9", None, None, T0).await?;
+    sentinel_store::connected::named(&mut tx, "10.20.5.1", Some("pc-0042.example.org"), None, None, T0)
+        .await?;
+    sentinel_store::connected::named(&mut tx, "10.20.5.7", None, Some("NAS"), None, T0).await?;
+    sentinel_store::connected::named(&mut tx, "10.20.5.9", None, None, None, T0).await?;
     tx.commit().await?;
     has(&db, core, &[(c[0], mac(1)), (c[0], mac(2)), (c[1], mac(3))], T0).await?;
     has(

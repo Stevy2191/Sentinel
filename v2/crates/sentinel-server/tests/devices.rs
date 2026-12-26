@@ -2077,6 +2077,15 @@ async fn traffic_on_a_backup_path_is_a_problem() -> Result<()> {
     set(&format!("{ospf}.1.10.20.7.2.0"), V::IpAddress([10, 20, 7, 2]))?;
     set(&format!("{ospf}.6.10.20.7.2.0"), V::Integer(8))?;
     set(vrrp, V::Integer(3))?;
+    // Its own addresses, two of them of no use.
+    for (address, port, mask) in [
+        ("10.20.0.2", 1, [255, 255, 255, 0]),
+        ("127.0.0.1", 2, [255, 0, 0, 0]),
+        ("10.20.9.2", 99, [255, 255, 255, 0]),
+    ] {
+        set(&format!("1.3.6.1.2.1.4.20.1.2.{address}"), V::Integer(port))?;
+        set(&format!("1.3.6.1.2.1.4.20.1.3.{address}"), V::IpAddress(mask))?;
+    }
 
     let services = Services::new(lab.db.store.clone(), lab.settings.key_ring());
     let (actor, origin) = (Actor::system("test"), Origin::default());
@@ -2132,6 +2141,9 @@ async fn traffic_on_a_backup_path_is_a_problem() -> Result<()> {
     let way = "SELECT name FROM interfaces WHERE default_route";
     let ways: Vec<String> = sqlx::query_scalar(way).fetch_all(lab.db.store.pool()).await?;
     assert_eq!(ways, ["0/1"]);
+    let own = "SELECT a.address::TEXT || ' ' || i.name FROM interface_addresses a JOIN interfaces i ON i.id = a.interface_id";
+    let own: Vec<String> = sqlx::query_scalar(own).fetch_all(lab.db.store.pool()).await?;
+    assert_eq!(own, ["10.20.0.2/24 0/1"]);
 
     // The other way out, and the other router of the pair took over.
     gone(&route(1))?;
@@ -2204,6 +2216,8 @@ async fn a_fortigate_tells_of_itself_and_its_pair() -> Result<()> {
         set(&format!("1.4.3.2.1.2.{n}"), V::from(name))?;
         set(&format!("1.4.3.2.1.4.{n}"), V::Integer(alarm))?;
     }
+    set("1.3.2.1.1.2.1", V::from("root"))?;
+    set("1.23.2.1.1.2.1", V::Integer(91))?;
     set("1.4.8.2.1.2.1", V::from("wan1"))?;
     set("1.4.8.2.1.3.1", V::Integer(0))?;
     set("1.4.8.2.1.4.1", V::from("8.512"))?;
@@ -2243,6 +2257,7 @@ async fn a_fortigate_tells_of_itself_and_its_pair() -> Result<()> {
         "hardware_state : PS2 Status: Alarm",
         "link_monitor_state wan1: Alive",
         "link_monitor_latency wan1: 8.512",
+        "dhcp_usage root: 91",
         "tunnel_state to-annex: Down",
         "tunnel_gateway to-annex: 203.0.113.20",
         "tunnel_local to-annex: 198.51.100.2",

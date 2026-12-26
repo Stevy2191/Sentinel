@@ -68,6 +68,7 @@ const OBJECTS: Record<string, string> = {
   mib: 'MIB file',
   circuit: 'circuit',
   detection_policy: 'detection policy',
+  subnet: 'subnet',
   auto_add_rule: 'rule that adds hosts',
   redundancy_group: 'redundancy group',
   microsoft_group: 'Microsoft group',

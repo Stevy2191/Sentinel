@@ -282,9 +282,9 @@ after phase 3.
 | F2 | Wall jacks (Should): import of a patch list (switch, port, room, jack) for people without Rackpath | F1 | todo |
 | F3 | Network tools: ping and MTR, traceroute, DNS, port check, TLS check, subnet calculator, MAC maker, live output, history of every run. Guard rails from v1: permission, limits, allowed targets, audit log (#20). A run has a "from" field, so phase 5 can add agents. Design: Network tools | none | done (PR #304) |
 | F4 | Ping and traceroute from a switch, from a VLAN you choose | F3, G1 | todo |
-| F5 | Latency graphs: 20 pings a minute to chosen targets and circuits, drawn as a band of best to worst with loss. Kept as five numbers per minute, not 20 | none | done |
-| F6 † | VPN tunnels: each site-to-site tunnel up or down, with traffic, as checks on the firewall | A1 | done for FortiGate |
-| F7 | Address use: subnets with name and VLAN, used and free, two devices on one address, names in DNS that do not match, DHCP ranges nearly full where the network device tells. Windows DHCP needs the agent (phase 5) | B1, E1 | todo |
+| F5 | Latency graphs: 20 pings a minute to chosen targets and circuits, drawn as a band of best to worst with loss. Kept as five numbers per minute, not 20 | none | done (PR #311) |
+| F6 † | VPN tunnels: each site-to-site tunnel up or down, with traffic, as checks on the firewall | A1 | done for FortiGate (PR #311) |
+| F7 | Address use: subnets with name and VLAN, used and free, two devices on one address, names in DNS that do not match, DHCP ranges nearly full where the network device tells. Windows DHCP needs the agent (phase 5) | B1, E1 | done |
 | F8 † | QoS classes and Cisco IP SLA results (Should) | A1 | todo |
 | F9 | Outside services (Should): "is it them or us" from the vendor's status and Sentinel's own checks; the built-in list; related problems marked "Likely outside". Checks from other sites follow in phase 5. Design: Outside services | F5 | todo |
 | F10 | NetPath (Should): the route to an outside service with latency and loss per hop, and its history, from the server | F9 | todo |
