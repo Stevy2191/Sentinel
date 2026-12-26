@@ -46,6 +46,7 @@ pub mod net_tools;
 pub mod offers;
 pub mod on_call;
 pub mod outside;
+pub mod outside_routes;
 pub mod overview;
 pub mod parents;
 pub mod passkeys;
@@ -448,6 +449,8 @@ pub struct AppState {
         outside::change,
         outside::forget,
         outside::check_now,
+        outside_routes::history,
+        outside_routes::one,
         graphs::values,
         graphs::data,
         graphs::list,
@@ -854,6 +857,12 @@ pub struct AppState {
         outside::OutsideNotes,
         outside::FeedChoice,
         outside::NewOutside,
+        outside_routes::RoutePoint,
+        outside_routes::RouteHistory,
+        outside_routes::ShownStep,
+        outside_routes::RouteFound,
+        crate::outside::route::RouteStep,
+        crate::outside::route::RouteChange,
         crate::outside::known::Known,
         crate::outside::verdict::Verdict,
         crate::outside::day::Piece,

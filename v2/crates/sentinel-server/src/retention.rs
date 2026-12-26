@@ -42,6 +42,7 @@ pub async fn apply(store: &Store, settings: &Settings) -> Result<Vec<(&'static s
     sentinel_store::neighbors::purge(&mut conn).await?;
     sentinel_store::stations::purge(&mut conn).await?;
     sentinel_store::device_offers::purge(&mut conn).await?;
+    sentinel_store::outside_routes::purge(&mut conn).await?;
     sentinel_store::tool_runs::purge(&mut conn).await?;
     sentinel_store::backups::purge(&mut conn).await?;
     Ok(changed)

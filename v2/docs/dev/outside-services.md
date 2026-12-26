@@ -1,4 +1,4 @@
-# Outside services (developer notes, P4-F9)
+# Outside services (developer notes, P4-F9 and F10)
 
 "Is it them or us?" Help: [outside services](../../help/outside-services.md).
 
@@ -11,6 +11,7 @@
 | The line of 24 hours | `outside::day` |
 | The built-in list | `outside::known` |
 | Database, answers | `store::outside`, `api::outside` |
+| The way there, over time | `outside::route`, `store::outside_routes`, `api::outside_routes` (migration 0155) |
 | Page | `web/src/pages/OutsideServices.tsx`, `web/src/outside/` |
 
 Tests: `tests/outside.rs`, `web/e2e/outside*.spec.ts`, and those beside the code.
@@ -57,6 +58,24 @@ only how many of them fail.
 
 "Likely outside" on a problem is worked out in the browser from `GET /outside`: it shows
 as long as the verdict is `them`.
+
+## The route
+
+`route::spawn` looks every minute for services that were not tried for 10 minutes, and
+runs the MTR of the network tools (`tools::run`, 10 rounds over ICMP) for at most 4 at
+once. It is not a check: it has no state, makes no problems and waits for nobody. A row of
+`outside_routes` keeps the numbers of each step, not each packet; `retention::apply`
+removes rows after 30 days. What went wrong is in `outside_services.route_error`.
+
+- `changes()`: a router is new at its step when it was not seen there for 24 hours, so
+  ways with several equal routers do not change all day. The answer reads one more day
+  before the span for that.
+- `real_loss()`: loss that at least half goes on at every later step, and only when the end
+  answers.
+- When the end never answers in the span, the points are those of the last router that
+  does, and `lost` is null: nobody can tell. When it answers at other times, a route
+  without it counts as 100% lost.
+- At most 300 points: where one stands for several routes, it is the worst of them.
 
 ## Later
 

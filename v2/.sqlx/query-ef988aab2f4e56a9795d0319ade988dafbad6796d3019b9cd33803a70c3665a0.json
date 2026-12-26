@@ -1,0 +1,35 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT o.host_id, coalesce(host(h.address), h.dns_name) AS \"target!\"\n           FROM outside_services o JOIN hosts h ON h.id = o.host_id\n           WHERE o.follow AND h.state = 'enabled' AND coalesce(host(h.address), h.dns_name) IS NOT NULL\n             AND (o.route_tried_at IS NULL OR o.route_tried_at < to_timestamp($1::BIGINT))\n           ORDER BY o.route_tried_at NULLS FIRST, o.host_id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "host_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "outside_services",
+            "name": "host_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "target!",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      null
+    ]
+  },
+  "hash": "ef988aab2f4e56a9795d0319ade988dafbad6796d3019b9cd33803a70c3665a0"
+}

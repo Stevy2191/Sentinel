@@ -28,6 +28,7 @@ export interface OutsideService {
   state: 'enabled' | 'disabled' | 'paused'
   affects: string
   page: string
+  follow_route: boolean
   theirs: { service_id: number; state: string | null; says: string | null; since: number | null; at: number | null } | null
   ours: OwnCheck[]
   verdict: Verdict
@@ -56,9 +57,10 @@ export interface FoundFeed {
 export interface OutsideNotes {
   affects: string
   page: string
+  follow_route: boolean
 }
 
-export interface NewOutside extends OutsideNotes {
+export interface NewOutside extends Omit<OutsideNotes, 'follow_route'> {
   name: string
   folder_id: number
   checks: string[]

@@ -19,12 +19,18 @@ interface BandChartProps {
   from: number
   to: number
   step: number
-  onZoom: (from: number, to: number) => void
+  onZoom?: (from: number, to: number) => void
+  /** A click on a point, instead of a closer look. */
+  onPick?: (point: LatencyPoint) => void
+  /** The time of the point that is open. */
+  picked?: number
+  /** Times worth a mark. */
+  marks?: Array<{ at: number; title: string }>
 }
 
 /** Best to worst as a band, the typical time as a line, and loss below. Drag
- * over a piece of it to look closer. */
-export function BandChart({ points, from, to, step, onZoom }: BandChartProps) {
+ * over a piece of it to look closer, or click on a point. */
+export function BandChart({ points, from, to, step, onZoom, onPick, picked, marks = [] }: BandChartProps) {
   const zone = useTimeZone()
   const box = useRef<HTMLDivElement>(null)
   const [{ width, height }, setSize] = useState({ width: 0, height: 0 })
@@ -69,15 +75,16 @@ export function BandChart({ points, from, to, step, onZoom }: BandChartProps) {
           height={height}
           className="absolute inset-0 block cursor-crosshair"
           onPointerDown={(e) => {
-            if (e.button !== 0 || e.pointerType === 'touch') return
+            if (!onZoom || e.button !== 0 || e.pointerType === 'touch') return
             e.currentTarget.setPointerCapture(e.pointerId)
             setDrag(over(e))
           }}
+          onClick={() => near && onPick?.(near)}
           onPointerMove={(e) => setAt(over(e))}
           onPointerLeave={() => setAt(null)}
           onPointerCancel={() => setDrag(null)}
           onPointerUp={(e) => {
-            if (drag === null) return
+            if (drag === null || !onZoom) return
             const [a, b] = [drag, over(e)].sort((m, n) => m - n) as [number, number]
             setDrag(null)
             if (x(b) - x(a) > 8 && b - a >= 300) onZoom(Math.round(a), Math.round(b))
@@ -116,6 +123,16 @@ export function BandChart({ points, from, to, step, onZoom }: BandChartProps) {
               {when(t)}
             </text>
           ))}
+          {marks.map((m) => (
+            <g key={m.at} className="text-warn">
+              <title>{m.title}</title>
+              <line x1={x(m.at)} x2={x(m.at)} y1={TOP} y2={floor} stroke="currentColor" strokeDasharray="4 4" />
+              <text x={x(m.at) + (x(m.at) > LEFT + w - 24 ? -4 : 4)} y={TOP + 10} textAnchor={x(m.at) > LEFT + w - 24 ? 'end' : 'start'} fill="currentColor" className="text-xs">
+                ⇄
+              </text>
+            </g>
+          ))}
+          {picked !== undefined && <line x1={x(picked)} x2={x(picked)} y1={TOP} y2={floor} className="text-brand" stroke="currentColor" strokeWidth={2} />}
           {at !== null && <line x1={x(at)} x2={x(at)} y1={TOP} y2={floor} className="stroke-muted" />}
           {near && near.typical !== null && <circle cx={x(near.at)} cy={y(near.typical)} r={4} fill="currentColor" className="stroke-surface text-brand" strokeWidth={2} />}
           {drag !== null && at !== null && <rect x={Math.min(x(drag), x(at))} y={TOP} width={Math.abs(x(at) - x(drag))} height={floor - TOP} className="text-brand" fill="currentColor" fillOpacity={0.2} />}

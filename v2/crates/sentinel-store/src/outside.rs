@@ -20,6 +20,8 @@ pub struct Outside {
     pub affects: String,
     /// The status page for people; `''` for none.
     pub page: String,
+    /// The way to it is followed.
+    pub follow: bool,
     /// Open problems on the host.
     pub problems: i64,
 }
@@ -28,7 +30,7 @@ pub struct Outside {
 pub async fn list(conn: &mut PgConnection) -> Result<Vec<Outside>, StoreError> {
     Ok(sqlx::query_as!(
         Outside,
-        r#"SELECT o.host_id, h.name AS host, h.folder_id, h.state, o.affects, o.page,
+        r#"SELECT o.host_id, h.name AS host, h.folder_id, h.state, o.affects, o.page, o.follow,
                   (SELECT count(*) FROM problems p WHERE p.host_id = h.id AND p.closed_at IS NULL) AS "problems!"
            FROM outside_services o JOIN hosts h ON h.id = o.host_id
            ORDER BY lower(h.name), h.id"#
@@ -38,24 +40,32 @@ pub async fn list(conn: &mut PgConnection) -> Result<Vec<Outside>, StoreError> {
 }
 
 /// What a person wrote about one.
-pub async fn get(conn: &mut PgConnection, host: i64) -> Result<Option<(String, String)>, StoreError> {
+pub async fn get(conn: &mut PgConnection, host: i64) -> Result<Option<(String, String, bool)>, StoreError> {
     Ok(sqlx::query!(
-        "SELECT affects, page FROM outside_services WHERE host_id = $1",
+        "SELECT affects, page, follow FROM outside_services WHERE host_id = $1",
         host
     )
     .fetch_optional(&mut *conn)
     .await?
-    .map(|r| (r.affects, r.page)))
+    .map(|r| (r.affects, r.page, r.follow)))
 }
 
 /// Makes a host an outside service, or changes what is written about it.
-pub async fn save(conn: &mut PgConnection, host: i64, affects: &str, page: &str) -> Result<(), StoreError> {
+pub async fn save(
+    conn: &mut PgConnection,
+    host: i64,
+    affects: &str,
+    page: &str,
+    follow: bool,
+) -> Result<(), StoreError> {
     sqlx::query!(
-        "INSERT INTO outside_services (host_id, affects, page) VALUES ($1, $2, $3)
-         ON CONFLICT (host_id) DO UPDATE SET affects = EXCLUDED.affects, page = EXCLUDED.page, updated_at = now()",
+        "INSERT INTO outside_services (host_id, affects, page, follow) VALUES ($1, $2, $3, $4)
+         ON CONFLICT (host_id) DO UPDATE SET affects = EXCLUDED.affects, page = EXCLUDED.page,
+             follow = EXCLUDED.follow, updated_at = now()",
         host,
         affects,
-        page
+        page,
+        follow
     )
     .execute(&mut *conn)
     .await?;

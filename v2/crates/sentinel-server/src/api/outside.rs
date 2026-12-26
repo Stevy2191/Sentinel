@@ -47,6 +47,8 @@ pub fn routes() -> Router<AppState> {
         .route("/look", post(look))
         .route("/check-now", post(check_now))
         .route("/{host}", put(change).delete(forget))
+        .route("/{host}/route", get(super::outside_routes::history))
+        .route("/{host}/route/{id}", get(super::outside_routes::one))
 }
 
 /// What the vendor says.
@@ -94,6 +96,8 @@ pub struct OutsideService {
     pub affects: String,
     /// The status page for people; empty without one.
     pub page: String,
+    /// Sentinel follows the way to it.
+    pub follow_route: bool,
     /// What the vendor says; null without a status feed.
     pub theirs: Option<VendorSays>,
     /// Sentinel's own checks that are turned on.
@@ -229,6 +233,7 @@ pub async fn list(
             state: o.state,
             affects: o.affects,
             page: o.page,
+            follow_route: o.follow,
             problems: o.problems,
         });
     }
@@ -319,6 +324,13 @@ pub struct OutsideNotes {
     /// The status page for people; empty without one.
     #[serde(default)]
     pub page: String,
+    /// Follow the way to it, step by step.
+    #[serde(default = "yes")]
+    pub follow_route: bool,
+}
+
+fn yes() -> bool {
+    true
 }
 
 /// The status feed to watch.
@@ -357,7 +369,7 @@ pub struct NewOutside {
 }
 
 /// The texts as they are kept.
-fn notes(affects: &str, page: &str) -> Result<OutsideNotes, ApiError> {
+fn notes(affects: &str, page: &str, follow_route: bool) -> Result<OutsideNotes, ApiError> {
     let affects = affects.trim();
     if affects.chars().count() > 200 || affects.chars().any(char::is_control) {
         return Err(field_error("affects", "Use at most 200 characters."));
@@ -372,6 +384,7 @@ fn notes(affects: &str, page: &str) -> Result<OutsideNotes, ApiError> {
     Ok(OutsideNotes {
         affects: affects.to_owned(),
         page: page.to_owned(),
+        follow_route,
     })
 }
 
@@ -417,7 +430,7 @@ pub async fn create(
     ApiJson(body): ApiJson<NewOutside>,
 ) -> Result<(StatusCode, Json<HostRef>), ApiError> {
     caller.require(Permission::InventoryEdit)?;
-    let notes = notes(&body.affects, &body.page)?;
+    let notes = notes(&body.affects, &body.page, true)?;
     let mut checks: Vec<&str> = Vec::new();
     for c in body.checks.iter().map(|c| c.trim()).filter(|c| !c.is_empty()) {
         if !checks.contains(&c) {
@@ -484,7 +497,7 @@ pub async fn create(
         )
         .await
         .map_err(host_error)?;
-    store::save(&mut tx, host.id, &notes.affects, &notes.page)
+    store::save(&mut tx, host.id, &notes.affects, &notes.page, notes.follow_route)
         .await
         .map_err(ApiError::internal)?;
     record(&mut tx, &caller, (host.id, &host.name), None, Some(&notes)).await?;
@@ -505,7 +518,7 @@ async fn record(
     after: Option<&OutsideNotes>,
 ) -> Result<(), ApiError> {
     let view = |n: &OutsideNotes| -> Value {
-        json!({ "name": name, "host_id": id, "affects": n.affects, "page": n.page })
+        json!({ "name": name, "host_id": id, "affects": n.affects, "page": n.page, "follow_route": n.follow_route })
     };
     let change = Change {
         object_type: "outside_service",
@@ -535,7 +548,7 @@ async fn mine(
         .require_on_host(&state.store, Permission::InventoryEdit, host)
         .await?;
     let not_found = || ApiError::NotFound("The outside service was not found.".to_owned());
-    let (affects, page) = store::get(conn, host)
+    let (affects, page, follow_route) = store::get(conn, host)
         .await
         .map_err(ApiError::internal)?
         .ok_or_else(not_found)?;
@@ -544,7 +557,14 @@ async fn mine(
         .await
         .map_err(host_error)?
         .name;
-    Ok((name, OutsideNotes { affects, page }))
+    Ok((
+        name,
+        OutsideNotes {
+            affects,
+            page,
+            follow_route,
+        },
+    ))
 }
 
 /// Changes what is written about an outside service. Its checks are changed
@@ -559,10 +579,10 @@ pub async fn change(
     Path(host): Path<i64>,
     ApiJson(body): ApiJson<OutsideNotes>,
 ) -> Result<StatusCode, ApiError> {
-    let after = notes(&body.affects, &body.page)?;
+    let after = notes(&body.affects, &body.page, body.follow_route)?;
     let mut tx = state.store.pool().begin().await.map_err(ApiError::internal)?;
     let (name, before) = mine(&state, &mut tx, &caller, host).await?;
-    store::save(&mut tx, host, &after.affects, &after.page)
+    store::save(&mut tx, host, &after.affects, &after.page, after.follow_route)
         .await
         .map_err(ApiError::internal)?;
     record(&mut tx, &caller, (host, &name), Some(&before), Some(&after)).await?;

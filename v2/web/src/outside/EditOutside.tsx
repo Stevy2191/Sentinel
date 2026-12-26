@@ -3,12 +3,12 @@ import { Link } from 'react-router'
 import { ApiError } from '../api/client'
 import { fieldError } from '../api/field-error'
 import { FormError } from '../feedback/FormError'
-import { Button, Modal, TextInput } from '../ui'
+import { Button, Checkbox, Modal, TextInput } from '../ui'
 import { useForgetOutside, useSaveOutside, type OutsideService } from './outside'
 
 /** What is written about a service; its checks are changed on its host. */
 export function EditOutside({ service, onClose }: { service: OutsideService; onClose: () => void }) {
-  const [draft, setDraft] = useState({ affects: service.affects, page: service.page })
+  const [draft, setDraft] = useState({ affects: service.affects, page: service.page, follow_route: service.follow_route })
   const save = useSaveOutside()
   const forget = useForgetOutside()
   return (
@@ -38,6 +38,7 @@ export function EditOutside({ service, onClose }: { service: OutsideService; onC
       >
         <TextInput label="What needs it here" maxLength={200} value={draft.affects} onChange={(e) => setDraft({ ...draft, affects: e.target.value })} error={fieldError(save.error, 'affects')} />
         <TextInput label="Status page for people" value={draft.page} onChange={(e) => setDraft({ ...draft, page: e.target.value })} error={fieldError(save.error, 'page')} />
+        <Checkbox label="Follow the route to it" help="Every 10 minutes, step by step." checked={draft.follow_route} onChange={(e) => setDraft({ ...draft, follow_route: e.target.checked })} />
         <p className="text-sm">
           <Link to={`/hosts/${service.host.id}?tab=services`} className="text-brand hover:underline">
             Change its checks

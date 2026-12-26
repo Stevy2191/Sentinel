@@ -58,6 +58,9 @@ function columns(edit?: (s: OutsideService) => void): Column<OutsideService>[] {
           <Link to={`/hosts/${s.host.id}`} className={`break-words font-medium ${LINK}`}>
             {s.host.name}
           </Link>
+          <Link to={`/outside/${s.host.id}/route`} aria-label={`Route to ${s.host.name}`} className={`block text-xs ${LINK}`}>
+            Route
+          </Link>
           {s.state !== 'enabled' && (
             <span className="mt-1 block">
               <Chip kind="plain">{s.state === 'paused' ? 'Paused' : 'Disabled'}</Chip>

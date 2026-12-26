@@ -1,0 +1,40 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT follow, route_error FROM outside_services WHERE host_id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "follow",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "outside_services",
+            "name": "follow"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "route_error",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "outside_services",
+            "name": "route_error"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "5a7ede08709c00f023c45c74e468d4bbff3fc45d7529e98fc497a5d75e0ae7c9"
+}

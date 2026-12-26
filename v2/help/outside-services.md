@@ -65,3 +65,24 @@ counts.
 
 The Sentinel server must be able to reach the status pages (HTTPS). If a proxy or
 firewall keeps it from them, the state stays Unknown.
+
+## The route to a service
+
+**Route** under a service's name shows the way from the Sentinel server to it, router by
+router, like [MTR](network-tools.md) that never stops. Sentinel follows it every 10 minutes
+with 10 packets for each step, and keeps it for 30 days.
+
+- The graph is the end of the way: how long an answer takes, and what was lost.
+- **⇄** marks where the route changed: a router answered that was not seen at that step
+  in the 24 hours before. Routers that take turns are no change.
+- Click on the graph, or on a change, for the steps at that time. **‹** and **›** go to the
+  route before and after.
+- Loss with **✕** goes on to the end, so it is real. Loss at one step alone is harmless:
+  many routers answer only some of these packets, and pass on all others.
+
+When a service is slow, find the first step where the time jumps and stays high, or where
+the **✕** starts. That is where to look: the first steps are your network, then comes your
+provider, and the last ones are the vendor's.
+
+Some services do not answer these packets. Then the graph shows the last router that
+does. **Edit** turns off **Follow the route to it**.

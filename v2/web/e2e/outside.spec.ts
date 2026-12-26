@@ -11,7 +11,7 @@ const fine = { from: now - 86_400, to: now, state: 'OK' as const }
 function services(host: number): OutsideService[] {
   const says = (state: string, text: string) => ({ service_id: 2, state, says: `${state}: ${text}`, since: now - 5400, at: now - 60 })
   const of = (name: string, over: Partial<OutsideService>): OutsideService => ({
-    host: { id: 0, name }, state: 'enabled', affects: '', page: 'https://status.example.org/', theirs: says('OK', 'They report no trouble.'), ours: [], verdict: 'fine', others: 4, others_failing: 0, since: null, problems: 0, day: [fine], ...over,
+    host: { id: 0, name }, state: 'enabled', affects: '', follow_route: true, page: 'https://status.example.org/', theirs: says('OK', 'They report no trouble.'), ours: [], verdict: 'fine', others: 4, others_failing: 0, since: null, problems: 0, day: [fine], ...over,
   })
   return [
     of('Example Calls', { host: { id: 900, name: 'Example Calls' }, affects: 'Phones', ours: [own('calls.example.org', 84)] }),

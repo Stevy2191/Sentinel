@@ -2,7 +2,7 @@ import { expect, test } from 'vitest'
 import { badgeState, because, byVerdict, likelyOutside, plain, timeText, worstOf, type OutsideService, type OwnCheck } from './outside'
 
 const service = (id: number, over: Partial<OutsideService>): OutsideService => ({
-  host: { id, name: `s${id}` }, state: 'enabled', affects: '', page: '', theirs: null, ours: [], verdict: 'fine', others: 3, others_failing: 0, since: null, problems: 0, day: [], ...over,
+  host: { id, name: `s${id}` }, state: 'enabled', affects: '', page: '', follow_route: true, theirs: null, ours: [], verdict: 'fine', others: 3, others_failing: 0, since: null, problems: 0, day: [], ...over,
 })
 const check = (state: string | null, now: number | null = null, usual: number | null = null): OwnCheck => ({ service_id: 1, name: 'x', state, state_type: 'hard', output: null, now_ms: now, usual_ms: usual })
 

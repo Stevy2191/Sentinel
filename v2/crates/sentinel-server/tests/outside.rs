@@ -450,3 +450,145 @@ async fn the_check_reads_the_feed() -> Result<()> {
     );
     Ok(())
 }
+
+#[tokio::test]
+async fn the_way_over_time() -> Result<()> {
+    use sentinel_store::outside_routes::{self as routes, NewRoute};
+    let Some(db) = TestDb::migrated().await? else {
+        return Ok(());
+    };
+    let mut c = Client::new(&db, "noc", 1).await?;
+    let id = add(
+        &mut c,
+        "Example Meet",
+        json!({"checks": ["meet.example.invalid"]}),
+    )
+    .await?;
+    let path = format!("/api/v2/outside/{id}/route");
+    let none = c.ok("GET", &path, None).await?;
+    assert_eq!(
+        (&none["followed"], &none["points"], &none["error"]),
+        (&json!(true), &json!([]), &json!(""))
+    );
+
+    // A name that leads nowhere: the page says so.
+    sentinel_server::outside::route::follow_all(&c.state.store).await?;
+    let tried = c.ok("GET", &path, None).await?;
+    assert_ne!(tried["error"], "", "{tried}");
+    let mut conn = c.state.store.pool().acquire().await?;
+    let now = i64::try_from(
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)?
+            .as_secs(),
+    )?;
+    assert_eq!(routes::due(&mut conn, now - 600).await?, []);
+    assert_eq!(routes::due(&mut conn, now + 60).await?.len(), 1);
+
+    let step = |number: u8, address: &str, lost: f64, typical: f64| {
+        json!({"number": number, "addresses": [address], "name": null, "lost": lost,
+               "best": typical, "typical": typical, "worst": typical})
+    };
+    let way = |second: &str, lost: f64| {
+        json!([
+            step(1, "10.20.0.1", 0.0, 1.0),
+            step(2, second, lost, 9.0),
+            step(3, "203.0.113.9", lost, 20.0)
+        ])
+    };
+    // The first is from before the time that is asked for.
+    for (ago, second, lost, reached) in [
+        (30 * 3600, "198.51.100.1", 0.0, true),
+        (3 * 3600, "198.51.100.1", 0.0, true),
+        (2 * 3600, "198.51.100.2", 10.0, true),
+        (3600, "198.51.100.2", 0.0, false),
+    ] {
+        let route = NewRoute {
+            host_id: id,
+            at: now - ago,
+            address: "203.0.113.9".parse()?,
+            reached,
+            steps: &way(second, lost),
+        };
+        routes::add(&mut conn, &route).await?;
+    }
+    routes::tried(&mut conn, id, now, "").await?;
+    let day = c.ok("GET", &path, None).await?;
+    let lost: Vec<&Value> = day["points"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|p| &p["lost"])
+        .collect();
+    assert_eq!(lost, [&json!(0.0), &json!(10.0), &json!(100.0)]);
+    assert_eq!(day["end_answers"], true);
+    assert_eq!(day["error"], "");
+    let changes = &day["changes"];
+    assert_eq!(changes.as_array().map(Vec::len), Some(1), "{changes}");
+    assert_eq!(
+        (&changes[0]["step"], &changes[0]["before"], &changes[0]["now"]),
+        (&json!(2), &json!("198.51.100.1"), &json!("198.51.100.2"))
+    );
+    let month = c.ok("GET", &format!("{path}?hours=720"), None).await?;
+    assert_eq!(month["step"], 8640);
+    assert_eq!(
+        c.send("GET", &format!("{path}?hours=721"), None).await?.status,
+        422
+    );
+
+    let one = c
+        .ok("GET", &format!("{path}/{}", changes[0]["route"]), None)
+        .await?;
+    assert_eq!(
+        (&one["reached"], &one["address"]),
+        (&json!(true), &json!("203.0.113.9"))
+    );
+    assert_eq!(
+        (&one["steps"][0]["real_loss"], &one["steps"][1]["real_loss"]),
+        (&json!(false), &json!(true))
+    );
+
+    // Not by way of another host, and not by those who may not see it.
+    let other = add(
+        &mut c,
+        "Example Desk",
+        json!({"checks": ["desk.example.invalid"]}),
+    )
+    .await?;
+    let wrong = format!("/api/v2/outside/{other}/route/{}", changes[0]["route"]);
+    assert_eq!(c.send("GET", &wrong, None).await?.status, 404);
+    let elsewhere = c
+        .ok(
+            "POST",
+            "/api/v2/folders",
+            Some(json!({"name": "Annex", "parent_id": 1, "site": {}})),
+        )
+        .await?;
+    let mut viewer = Client::new(&db, "sam", 3).await?;
+    assert_eq!(viewer.send("GET", &path, None).await?.status, 200);
+    sqlx::query(
+        "INSERT INTO user_scopes (user_id, folder_id) SELECT id, $1 FROM users WHERE username = 'sam'",
+    )
+    .bind(elsewhere["id"].as_i64())
+    .execute(&mut *conn)
+    .await?;
+    assert_eq!(viewer.send("GET", &path, None).await?.status, 404);
+    assert_eq!(
+        viewer
+            .send("GET", &format!("{path}/{}", changes[0]["route"]), None)
+            .await?
+            .status,
+        404
+    );
+
+    // Turned off: it is no longer followed, what is there stays.
+    let notes = json!({"affects": "", "page": "", "follow_route": false});
+    c.ok("PUT", &format!("/api/v2/outside/{id}"), Some(notes)).await?;
+    assert_eq!(c.ok("GET", &path, None).await?["followed"], false);
+    assert!(
+        routes::due(&mut conn, now + 60)
+            .await?
+            .iter()
+            .all(|d| d.host_id != id)
+    );
+    Ok(())
+}

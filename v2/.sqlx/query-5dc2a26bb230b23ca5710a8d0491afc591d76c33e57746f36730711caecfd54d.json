@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT o.host_id, h.name AS host, h.folder_id, h.state, o.affects, o.page,\n                  (SELECT count(*) FROM problems p WHERE p.host_id = h.id AND p.closed_at IS NULL) AS \"problems!\"\n           FROM outside_services o JOIN hosts h ON h.id = o.host_id\n           ORDER BY lower(h.name), h.id",
+  "query": "SELECT o.host_id, h.name AS host, h.folder_id, h.state, o.affects, o.page, o.follow,\n                  (SELECT count(*) FROM problems p WHERE p.host_id = h.id AND p.closed_at IS NULL) AS \"problems!\"\n           FROM outside_services o JOIN hosts h ON h.id = o.host_id\n           ORDER BY lower(h.name), h.id",
   "describe": {
     "columns": [
       {
@@ -71,6 +71,17 @@
       },
       {
         "ordinal": 6,
+        "name": "follow",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "outside_services",
+            "name": "follow"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
         "name": "problems!",
         "type_info": "Int8",
         "origin": "Expression"
@@ -86,8 +97,9 @@
       false,
       false,
       false,
+      false,
       null
     ]
   },
-  "hash": "63fb1d7736829e1764a65c4aa41e8da80ad1979d4fa2d5128261a31a42ba6408"
+  "hash": "5dc2a26bb230b23ca5710a8d0491afc591d76c33e57746f36730711caecfd54d"
 }

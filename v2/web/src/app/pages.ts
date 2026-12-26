@@ -35,6 +35,7 @@ export const PAGES: PageDef[] = [
   { path: '/services', title: 'Services', group: 'Monitor', help: 'lists-and-live-updates', load: async () => (await import('../pages/Services')).Services },
   { path: '/services/:id', title: 'Service', parent: '/hosts', help: 'service-page', load: async () => (await import('../pages/ServiceDetail')).ServiceDetail },
   { path: '/outside', title: 'Outside services', group: 'Monitor', help: 'outside-services', load: async () => (await import('../pages/OutsideServices')).OutsideServices },
+  { path: '/outside/:host/route', title: 'Route', parent: '/outside', help: 'outside-services', load: async () => (await import('../pages/OutsideRoute')).OutsideRoute },
   { path: '/downtimes', title: 'Downtimes', group: 'Monitor', help: 'downtime', load: async () => (await import('../pages/Downtimes')).Downtimes },
   { path: '/downtimes/calendar', title: 'Calendar', parent: '/downtimes', help: 'downtime', load: async () => (await import('../pages/DowntimeCalendar')).DowntimeCalendar },
   { path: '/dashboards', title: 'Dashboards', group: 'Visualize', help: 'surveillance', load: async () => (await import('../pages/Dashboards')).Dashboards },
