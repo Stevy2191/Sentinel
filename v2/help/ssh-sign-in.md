@@ -2,7 +2,8 @@
 
 Sentinel signs in to switches and firewalls over SSH to read their
 configuration ([Config backup](config-backup.md)). It types only a few commands that read, such as
-`show running-config`. They are built in: nobody can make it type anything else.
+`show running-config`, and ping and traceroute when someone starts them under
+[Network tools](network-tools.md). They are built in: nobody can make it type anything else.
 
 ## 1. Give the device a user
 
@@ -39,6 +40,20 @@ write memory
 Newer versions (IOS-XE 16 and later) also need `file privilege 3`. Without
 these lines, a switch leaves out what the user may not change and does not say
 so. Sentinel notices, and tells you instead of keeping half a configuration.
+
+#### Ping and traceroute
+
+[Network tools](network-tools.md) can ping and trace from the switch. Only if
+Sentinel says there that the switch did not allow it, add these lines. They also mean
+that users below level 3 can no longer use the two commands:
+
+```
+configure terminal
+privilege exec level 3 ping
+privilege exec level 3 traceroute
+end
+write memory
+```
 
 If your switches use TACACS+ or RADIUS, give the user the same rights there.
 

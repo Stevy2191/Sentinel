@@ -4,8 +4,9 @@ use std::time::{Duration, Instant};
 
 use sentinel_simdevice::ssh::{configs, host_key};
 use sentinel_simdevice::{Cli, ServingSsh, serve_ssh};
+use sentinel_ssh::reach::{Heard, Reach, Way};
 use sentinel_ssh::{
-    Answer, Device, HostKey, Limits, Login, SshError, System, hello, public_key, read_config,
+    Answer, Device, HostKey, Limits, Login, SshError, System, hello, public_key, reach, read_config,
 };
 
 fn limits() -> Limits {
@@ -304,5 +305,50 @@ async fn devices_that_misbehave() -> anyhow::Result<()> {
     let got = hello(&other, &login()).await.got;
     assert!(matches!(got, Err(SshError::Unreachable(_))), "{got:?}");
     assert!(began.elapsed() < Duration::from_secs(20));
+    Ok(())
+}
+
+async fn reaches(device: Cli, system: System, what: Reach, to: [u8; 4]) -> anyhow::Result<Vec<Heard>> {
+    let on = on(device).await?;
+    let way = Way {
+        to: to.into(),
+        from: Some([10, 20, 0, 2].into()),
+    };
+    let mut heard = Vec::new();
+    let answer = reach(&at(&on), &login(), system, what, way, |h| heard.push(h)).await;
+    answer.got?;
+    Ok(heard)
+}
+
+#[tokio::test]
+async fn devices_ping_and_trace() -> anyhow::Result<()> {
+    let ping = Reach::Ping {
+        count: 2,
+        every: Duration::from_millis(10),
+    };
+    for (device, system, ms) in [
+        (Cli::cisco(), System::CiscoIos, 4.0),
+        (Cli::fortigate(), System::FortiGate, 0.3),
+        (Cli::edgeswitch(), System::EdgeSwitch, 5.278),
+    ] {
+        let got = reaches(device.clone(), system, ping, [10, 20, 0, 5]).await?;
+        assert_eq!(got, [Heard::Ping(Some(ms)), Heard::Ping(Some(ms))], "{system:?}");
+        let got = reaches(device.clone(), system, ping, [10, 99, 0, 5]).await?;
+        assert_eq!(got, [Heard::Ping(None), Heard::Ping(None)], "{system:?}");
+        let got = reaches(device.clone(), system, Reach::Trace, [10, 20, 9, 5]).await?;
+        let Some(Heard::Steps(steps)) = got.last() else {
+            anyhow::bail!("no steps from {system:?}");
+        };
+        assert_eq!(steps.len(), 2, "{system:?}");
+        assert_eq!(steps[1].addresses, [std::net::Ipv4Addr::new(10, 20, 9, 5)]);
+        assert_eq!(steps[1].times_ms, [Some(8.0), None, Some(8.0)]);
+    }
+    // One that only traces from where it likes.
+    let old = Cli {
+        plain_trace: true,
+        ..Cli::cisco()
+    };
+    let e = reaches(old, System::CiscoIos, Reach::Trace, [10, 20, 9, 5]).await;
+    assert!(e.is_err_and(|e| e.to_string().contains("choose themselves")));
     Ok(())
 }

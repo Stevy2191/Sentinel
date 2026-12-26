@@ -7,7 +7,7 @@ import { Button, useToast } from '../ui'
 import { Chip } from '../ui/Chip'
 import { copyText } from '../ui/copy'
 import { Result } from './Result'
-import { asText, TOOL_NAMES, useRun, useStop, type Run } from './tools'
+import { asText, ranFrom, TOOL_NAMES, useRun, useStop, type Run } from './tools'
 
 const STATUS: Record<Run['status'], [Parameters<typeof Chip>[0]['kind'], string]> = {
   running: ['brand', '● Running'],
@@ -45,7 +45,7 @@ export function RunView({ id, onAgain }: { id: number; onAgain: (run: Run) => vo
           {run.address && run.address !== run.target && <span className="text-muted"> {run.address}</span>}
         </span>
         <span className="text-muted">
-          <Time at={run.started_at} /> from the Sentinel server{!run.mine && `, by ${run.by}`}
+          <Time at={run.started_at} /> from {run.from?.host_id ? <><Link to={`/hosts/${run.from.host_id}`} className="hover:underline">{run.from.name}</Link>{run.from.address && ` (${run.from.address})`}</> : ranFrom(run)}{!run.mine && `, by ${run.by}`}
         </span>
         <span className="ml-auto flex gap-2">
           {run.status === 'running' ? (

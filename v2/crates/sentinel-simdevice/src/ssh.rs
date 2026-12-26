@@ -66,6 +66,8 @@ pub struct Cli {
     pub cut: Option<usize>,
     /// Never answers a command.
     pub mute: bool,
+    /// Traces only from the address it chooses itself, like IOS 12.2.
+    pub plain_trace: bool,
 }
 
 impl Cli {
@@ -105,6 +107,7 @@ impl Cli {
             welcome: String::new(),
             cut: None,
             mute: false,
+            plain_trace: false,
         }
     }
 }
@@ -216,6 +219,62 @@ fn config(device: &Cli, key: PrivateKey) -> Config {
         };
     }
     config
+}
+
+fn reaches(command: &str) -> bool {
+    let c = command.strip_prefix("execute ").unwrap_or(command);
+    c.starts_with("ping") || c.starts_with("traceroute")
+}
+
+/// What it says to ping and traceroute. Everything in 10.20.0.0/16 answers,
+/// behind the router 10.20.0.1.
+fn reach(talk: Talk, command: &str) -> String {
+    let Some(to) = command
+        .split(' ')
+        .find_map(|w| w.parse::<Ipv4Addr>().ok())
+        .filter(|_| !command.contains("-options"))
+    else {
+        // "execute ping-options ..." says nothing.
+        return String::new();
+    };
+    let there = to.octets()[..2] == [10, 20];
+    if command.contains("trace") {
+        let head = match talk {
+            Talk::Cisco => format!("Type escape sequence to abort.\nTracing the route to {to}\n"),
+            Talk::Forti => {
+                format!("traceroute to {to} ({to}), 32 hops max, 3 probe packets per hop, 84 byte packets")
+            }
+            Talk::EdgeSwitch => format!("Traceroute to {to} ,30 hops max 0 byte packets:"),
+        };
+        let unit = if talk == Talk::Forti { "ms" } else { "msec" };
+        let first = format!("  1  10.20.0.1  4 {unit}  1 {unit}  1 {unit}");
+        let rest = if there {
+            format!("  2  {to}  8 {unit}  *  8 {unit}")
+        } else {
+            (2..=30).map(|n| format!("  {n}  *  *  *\n")).collect()
+        };
+        return format!("{head}\n{first}\n{rest}");
+    }
+    match (talk, there) {
+        (Talk::Cisco, true) => format!(
+            "Type escape sequence to abort.\nSending 1, 100-byte ICMP Echos to {to}, timeout is 2 seconds:\n!\nSuccess rate is 100 percent (1/1), round-trip min/avg/max = 4/4/4 ms"
+        ),
+        (Talk::Cisco, false) => format!(
+            "Type escape sequence to abort.\nSending 1, 100-byte ICMP Echos to {to}, timeout is 2 seconds:\n.\nSuccess rate is 0 percent (0/1)"
+        ),
+        (Talk::Forti, true) => format!(
+            "PING {to} ({to}): 56 data bytes\n64 bytes from {to}: icmp_seq=0 ttl=64 time=0.3 ms\n\n--- {to} ping statistics ---\n1 packets transmitted, 1 packets received, 0% packet loss"
+        ),
+        (Talk::Forti, false) => format!(
+            "PING {to} ({to}): 56 data bytes\nTimeout ...\n\n--- {to} ping statistics ---\n1 packets transmitted, 0 packets received, 100% packet loss"
+        ),
+        (Talk::EdgeSwitch, true) => {
+            format!("Pinging {to} with 0 bytes of data:\n\nReply From {to}: icmp_seq = 0. time= 5278 usec.")
+        }
+        (Talk::EdgeSwitch, false) => {
+            format!("Pinging {to} with 0 bytes of data:\n\nRequest timed out.")
+        }
+    }
 }
 
 /// Rows of the terminal.
@@ -344,6 +403,14 @@ impl Person {
                 self.config()
             }
             (Talk::Forti, "show") => self.config(),
+            (_, c) if reaches(c) => {
+                let from = c.contains(" source ");
+                if from && c.starts_with("trace") && self.device.plain_trace {
+                    return Some(self.show("                ^\n% Invalid input detected at '^' marker.\n"));
+                }
+                let text = reach(talk, c);
+                self.show(&text)
+            }
             (Talk::Forti, _) => self.show("Unknown action 0\n\nCommand fail. Return code -1"),
             _ => self.show("                ^\n% Invalid input detected at '^' marker.\n"),
         })
@@ -447,7 +514,10 @@ impl Handler for Person {
                 continue;
             }
             if b != b'\n' && b != b'\r' {
-                self.line.push(b);
+                // Ctrl-C and the like: nothing takes long here.
+                if b >= b' ' {
+                    self.line.push(b);
+                }
                 continue;
             }
             let line = String::from_utf8_lossy(&std::mem::take(&mut self.line)).into_owned();

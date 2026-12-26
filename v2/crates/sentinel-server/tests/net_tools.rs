@@ -243,7 +243,7 @@ async fn runs_go_on_live_and_are_kept() -> Result<()> {
     assert_eq!(r["run"]["status"], "done", "{r}");
     assert_eq!(r["run"]["host"], json!({"id": host, "name": "This server"}));
     assert_eq!(r["run"]["address"], "127.0.0.1");
-    assert_eq!(r["run"]["from"], "server");
+    assert_eq!(r["run"]["from"], Value::Null);
     assert_eq!(r["run"]["summary"], format!("1 of 1 open: {open}"));
     assert_eq!(r["found"]["ports"][0]["state"], "open");
 

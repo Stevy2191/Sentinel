@@ -19,6 +19,7 @@ const COLUMNS: Column<Run>[] = [
     ),
   },
   { key: 'summary', header: 'Result', render: (r) => (r.status === 'done' ? r.summary : <span className="flex flex-wrap items-center gap-2"><RunStatus status={r.status} /> {r.error ?? r.summary}</span>) },
+  { key: 'from', header: 'From', render: (r) => r.from?.name ?? 'Sentinel server' },
   { key: 'by', header: 'By', render: (r) => r.by },
 ]
 
@@ -47,7 +48,7 @@ export function History() {
         </div>
         <div className="min-w-0 flex-[0_1_20rem]">
           <TextInput
-            label="Target or person"
+            label="Target, device or person"
             type="search"
             autoComplete="off"
             value={text}

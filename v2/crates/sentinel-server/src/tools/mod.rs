@@ -1,8 +1,10 @@
 //! The network tools (phase 4, F3): ping, MTR, traceroute, DNS lookup, port
-//! check and certificate check from this server, a few at a time. While one
+//! check and certificate check from this server, a few at a time; ping and
+//! traceroute also from a device ([`device`]). While one
 //! runs, what it found so far is here; at the end it goes to the database.
 //! Developer notes: `v2/docs/dev/network-tools.md`.
 
+pub mod device;
 pub mod found;
 pub mod job;
 pub mod run;
@@ -17,6 +19,7 @@ use sentinel_store::{Store, StoreError};
 use tokio::sync::oneshot;
 use tokio::task::AbortHandle;
 
+use device::Through;
 use found::Found;
 use job::Job;
 use run::{Shared, Whom};
@@ -128,7 +131,8 @@ impl Tools {
         })
     }
 
-    /// Starts a run; returns its id, and what tells of its end.
+    /// Starts a run, on this server or through a device; returns its id, and
+    /// what tells of its end.
     ///
     /// # Errors
     /// When too many run, or the database fails.
@@ -138,6 +142,7 @@ impl Tools {
         new: &NewRun<'_>,
         job: Job,
         whom: Whom,
+        through: Option<Through>,
     ) -> Result<(i64, oneshot::Receiver<Ended>), CannotStart> {
         let _place = self.place(new.user_id)?;
         let mut conn = store.pool().acquire().await.map_err(StoreError::from)?;
@@ -149,7 +154,13 @@ impl Tools {
         let mut inner = self.lock();
         let (tools, store, shared) = (self.clone(), store.clone(), Arc::clone(&found));
         let task = tokio::spawn(async move {
-            let done = tokio::time::timeout(LONGEST, run::run(job, whom, shared)).await;
+            let work = async {
+                match through {
+                    Some(device) => device.run(job, whom, shared).await,
+                    None => run::run(job, whom, shared).await,
+                }
+            };
+            let done = tokio::time::timeout(LONGEST, work).await;
             let error = match done {
                 Ok(Ok(())) => None,
                 Ok(Err(e)) => Some(e),

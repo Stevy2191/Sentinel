@@ -113,6 +113,11 @@ impl Screen {
         }
     }
 
+    /// The lines that are done.
+    pub(crate) fn lines(&self) -> &[String] {
+        &self.lines
+    }
+
     /// Forgets that line: it was a question that is answered.
     pub(crate) fn wipe(&mut self) {
         self.line.clear();

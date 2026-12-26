@@ -9,11 +9,13 @@ use russh::client::{self, AuthResult, GexParams, Handle, KeyboardInteractiveAuth
 use russh::keys::{PrivateKeyWithHashAlg, PublicKeyOrCertificate};
 use russh::{Channel, ChannelMsg, Disconnect, MethodKind};
 use secrecy::ExposeSecret;
+use tokio::time::MissedTickBehavior;
 use zeroize::Zeroizing;
 
 use crate::algorithms::{nothing_in_common, preferred};
 use crate::commands::{Command, System};
 use crate::login::{By, private_key};
+use crate::reach::{self, Heard, Reach, Way};
 use crate::screen::Screen;
 use crate::{Device, HostKey, Limits, Login, SshError};
 
@@ -135,6 +137,17 @@ impl Session {
 
     /// Reads until the last line is what it waits for and nothing follows.
     async fn wait_for(&mut self, wanted: impl Fn(&Self, &str) -> bool) -> Result<String, SshError> {
+        self.watch(wanted, &mut |_| None).await
+    }
+
+    /// The same, and shows the lines so far each time something came. What
+    /// `each` answers is sent once, to end the command early.
+    async fn watch(
+        &mut self,
+        wanted: impl Fn(&Self, &str) -> bool,
+        each: &mut (dyn FnMut(&[String]) -> Option<&'static [u8]> + Send),
+    ) -> Result<String, SshError> {
+        let mut ended = false;
         loop {
             let line = self.screen.current();
             let there = wanted(self, &line);
@@ -157,6 +170,12 @@ impl Session {
                         return Err(SshError::TooMuch);
                     }
                     self.screen.feed(&data);
+                    if let Some(end) = each(self.screen.lines())
+                        && !ended
+                    {
+                        ended = true;
+                        self.send(end).await?;
+                    }
                     let line = self.screen.current();
                     if self.pager.is_match(&line) {
                         self.screen.wipe();
@@ -186,14 +205,20 @@ impl Session {
 
     /// Runs a command; answers with what came, without the command.
     async fn ask(&mut self, command: Command) -> Result<Vec<String>, SshError> {
+        self.ask_and_watch(command.text(), &mut |_| None).await
+    }
+
+    /// `text` is a [`Command`], or comes from [`crate::reach`].
+    async fn ask_and_watch(
+        &mut self,
+        text: &str,
+        each: &mut (dyn FnMut(&[String]) -> Option<&'static [u8]> + Send),
+    ) -> Result<Vec<String>, SshError> {
         self.screen.take();
-        self.type_in(command.text()).await?;
-        self.wait_for(|s, line| line.trim_end() == s.prompt).await?;
+        self.type_in(text).await?;
+        self.watch(|s, line| line.trim_end() == s.prompt, each).await?;
         let mut lines = self.screen.take();
-        if lines
-            .first()
-            .is_some_and(|l| l.trim_end().ends_with(command.text()))
-        {
+        if lines.first().is_some_and(|l| l.trim_end().ends_with(text)) {
             lines.remove(0);
         }
         Ok(lines)
@@ -270,6 +295,78 @@ impl Session {
         Ok(lines)
     }
 
+    pub(crate) async fn reach(
+        &mut self,
+        login: &Login,
+        system: System,
+        what: Reach,
+        way: Way,
+        heard: &mut (dyn FnMut(Heard) + Send),
+    ) -> Result<(), SshError> {
+        if system == System::CiscoIos {
+            if login.enable.is_some() {
+                self.enable(login).await?;
+            }
+            self.ask(Command::NoPaging).await?;
+        }
+        let will = |lines: &[String]| match lines.iter().any(|l| will_not(l)) {
+            false => Ok(()),
+            true if what == Reach::Trace && way.from.is_some() => Err(SshError::WillNot(
+                "Some versions can only trace from the address they choose themselves.",
+            )),
+            true => Err(SshError::WillNot(
+                "Its user needs the right to ping and trace, as the Help article shows.",
+            )),
+        };
+        match what {
+            Reach::Ping { count, every } => {
+                let mut all = reach::ping(system, way);
+                let ping = all.pop().unwrap_or_default();
+                for set in all {
+                    will(&self.ask_and_watch(&set, &mut |_| None).await?)?;
+                }
+                let mut tick = tokio::time::interval(every);
+                tick.set_missed_tick_behavior(MissedTickBehavior::Delay);
+                for _ in 0..count {
+                    tick.tick().await;
+                    let lines = self.ask_and_watch(&ping, &mut |_| None).await?;
+                    will(&lines)?;
+                    heard(Heard::Ping(reach::round_trip(&lines)));
+                }
+            }
+            Reach::Trace => {
+                let mut all = reach::trace(system, way);
+                let trace = all.pop().unwrap_or_default();
+                for set in all {
+                    will(&self.ask_and_watch(&set, &mut |_| None).await?)?;
+                }
+                // Ctrl-Shift-6 on Cisco, Ctrl-C elsewhere.
+                let end: &'static [u8] = match system {
+                    System::CiscoIos => b"\x1e",
+                    _ => b"\x03",
+                };
+                let mut before = 0;
+                let lines = self
+                    .ask_and_watch(&trace, &mut |lines| {
+                        if lines.len() == before {
+                            return None;
+                        }
+                        before = lines.len();
+                        let steps = reach::steps(lines);
+                        let hopeless = reach::hopeless(&steps);
+                        if !steps.is_empty() {
+                            heard(Heard::Steps(steps));
+                        }
+                        hopeless.then_some(end)
+                    })
+                    .await?;
+                will(&lines)?;
+                heard(Heard::Steps(reach::steps(&lines)));
+            }
+        }
+        Ok(())
+    }
+
     /// Says goodbye. Switches have few places for sessions.
     pub(crate) async fn close(self) {
         let bye = async {
@@ -295,6 +392,16 @@ fn refused(lines: &[String]) -> bool {
             || l.starts_with("Command authorization failed")
             || l.starts_with("% Permission denied")
     })
+}
+
+/// A line that says that a ping or traceroute does not even start.
+fn will_not(line: &str) -> bool {
+    let l = line.trim();
+    refused(&[l.to_owned()])
+        || l.starts_with("% Invalid source")
+        || l.starts_with("% Unrecognized")
+        || l.starts_with("Command fail")
+        || l.starts_with("Unknown action")
 }
 
 fn may_not(system: System) -> SshError {

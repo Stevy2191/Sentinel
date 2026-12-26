@@ -281,7 +281,7 @@ after phase 3.
 | F1 | Find a device: by name, address, MAC in any form, its last 4 characters, maker or serial; the switch and port, VLAN, path from the core and 30 days of history; a pasted list. Who is signed in and port actions come in phases 7 and 8. Design: Find a device | B3 | done (PR #300) |
 | F2 | Wall jacks (Should): import of a patch list (switch, port, room, jack) for people without Rackpath | F1 | done |
 | F3 | Network tools: ping and MTR, traceroute, DNS, port check, TLS check, subnet calculator, MAC maker, live output, history of every run. Guard rails from v1: permission, limits, allowed targets, audit log (#20). A run has a "from" field, so phase 5 can add agents. Design: Network tools | none | done (PR #304) |
-| F4 | Ping and traceroute from a switch, from a VLAN you choose | F3, G1 | todo |
+| F4 | Ping and traceroute from a switch, from a VLAN you choose | F3, G1 | done |
 | F5 | Latency graphs: 20 pings a minute to chosen targets and circuits, drawn as a band of best to worst with loss. Kept as five numbers per minute, not 20 | none | done (PR #311) |
 | F6 † | VPN tunnels: each site-to-site tunnel up or down, with traffic, as checks on the firewall | A1 | done for FortiGate (PR #311) |
 | F7 | Address use: subnets with name and VLAN, used and free, two devices on one address, names in DNS that do not match, DHCP ranges nearly full where the network device tells. Windows DHCP needs the agent (phase 5) | B1, E1 | done |

@@ -62,6 +62,7 @@ tells (`crates/sentinel-server/src/configs/`):
 | --- | --- |
 | `plan.rs` | For each host: is it on, what does it run (`config.system`, else its device profile), which credentials. `CopyState` comes from that and `config_copies` |
 | `mod.rs` | `Copier`: 8 devices at once, those somebody waits for first. Each runs once after 1:00 (time zone of the top folder), a new one at once |
+| `session.rs` | `signed_in`: finds the address, tries the credentials, one session at a time per device. Ping and traceroute from a device use it, too ([network-tools](network-tools.md)) |
 | `kept.rs` | A version: cleaned text, zlib, sealed with context `device-config:{host}`. The same as the newest only moves its `seen_at` |
 | `rules.rs` | Rules against the newest version of each device |
 | `told.rs` | The three checks |

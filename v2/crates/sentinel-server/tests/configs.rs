@@ -203,6 +203,20 @@ impl Setup {
         self.round(now()).await
     }
 
+    /// Runs a tool and waits for its end.
+    async fn tool(&mut self, ask: Value) -> Result<Value> {
+        let run = id(&self.c.ok("POST", "/api/v2/tools/runs", Some(ask)).await?);
+        for _ in 0..200 {
+            let path = format!("/api/v2/tools/runs/{run}");
+            let now = self.c.ok("GET", &path, None).await?;
+            if now["run"]["status"] != "running" {
+                return Ok(now);
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+        anyhow::bail!("run {run} does not end")
+    }
+
     async fn config(&mut self, host: i64) -> Result<Value> {
         self.c
             .ok("GET", &format!("/api/v2/hosts/{host}/config"), None)
@@ -554,4 +568,122 @@ async fn rules_that_configurations_must_meet() -> Result<()> {
     s.c.ok("DELETE", &format!("/api/v2/host-groups/{group}"), None)
         .await?;
     Ok(s.db.drop_db().await?)
+}
+
+#[tokio::test]
+async fn ping_and_traceroute_from_a_switch() -> Result<()> {
+    let Some(mut s) = Setup::new().await? else {
+        return Ok(());
+    };
+    let device = serve_ssh(Cli::cisco(), host_key(false)?).await?;
+    let switch = s.host("core-sw-01", "cisco_ios", &device).await?;
+    // Works without copies of the configuration.
+    s.set(switch, "config.backup", json!(false)).await?;
+    let pool = s.db.store.pool().clone();
+    sqlx::query(
+        "WITH i AS (INSERT INTO interfaces (host_id, if_index, key, name, description)
+                    VALUES ($1, 50, 'Vlan50', 'Vlan50', 'Phones') RETURNING id)
+         INSERT INTO interface_addresses SELECT $1, '10.20.50.1/24', id, now() FROM i",
+    )
+    .bind(switch)
+    .execute(&pool)
+    .await?;
+    let plain = json!({"name": "web-01", "folder_id": 1, "address": "10.20.0.5", "check": {"mode": "icmp"}});
+    let web = id(&s.c.ok("POST", "/api/v2/hosts", Some(plain)).await?);
+
+    let places = s.c.ok("GET", "/api/v2/tools/places", None).await?;
+    assert_eq!(
+        places,
+        json!([{"host": {"id": switch, "name": "core-sw-01"},
+                "addresses": [{"address": "10.20.50.1", "port": "Vlan50", "description": "Phones"}]}])
+    );
+
+    let from = json!({"host": switch, "address": "10.20.50.1"});
+    let ping =
+        json!({"tool": "ping", "target": "web-01", "options": {"count": 2, "every_ms": 200}, "from": from});
+    let done = s.tool(ping).await?;
+    let run = &done["run"];
+    assert_eq!(run["status"], "done", "{done}");
+    assert_eq!(
+        run["from"],
+        json!({"host_id": switch, "name": "core-sw-01", "address": "10.20.50.1"})
+    );
+    assert_eq!(
+        (&run["host"]["id"], &run["options"]),
+        (&json!(web), &json!({"count": 2}))
+    );
+    assert_eq!(
+        done["found"]["answers"],
+        json!([{"n": 1, "ms": 4.0}, {"n": 2, "ms": 4.0}])
+    );
+
+    let trace = json!({"tool": "traceroute", "target": "10.20.9.5", "from": {"host": switch}});
+    let done = s.tool(trace).await?;
+    assert_eq!(done["found"]["reached"], true, "{done}");
+    assert_eq!(done["found"]["steps"][1]["addresses"], json!(["10.20.9.5"]));
+    assert_eq!(done["run"]["from"]["address"], Value::Null);
+
+    // What a device does not do, and what it does not have.
+    for (ask, field) in [
+        (
+            json!({"tool": "mtr", "target": "web-01", "from": {"host": switch}}),
+            "from",
+        ),
+        (
+            json!({"tool": "ping", "target": "web-01", "options": {"count": 31}, "from": {"host": switch}}),
+            "count",
+        ),
+        (
+            json!({"tool": "ping", "target": "web-01", "from": {"host": web}}),
+            "from",
+        ),
+        (
+            json!({"tool": "ping", "target": "web-01", "from": {"host": switch, "address": "10.20.51.1"}}),
+            "from",
+        ),
+        (
+            json!({"tool": "ping", "target": "2001:db8::5", "from": {"host": switch}}),
+            "target",
+        ),
+        (
+            json!({"tool": "ping", "target": "core-sw-01", "from": {"host": switch}}),
+            "target",
+        ),
+        (
+            json!({"tool": "ping", "target": "169.254.169.254", "from": {"host": switch}}),
+            "target",
+        ),
+    ] {
+        let r = s.c.send("POST", "/api/v2/tools/runs", Some(ask.clone())).await?;
+        assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{ask}: {}", r.body);
+        assert!(r.body["error"]["fields"][field].is_string(), "{ask}: {}", r.body);
+    }
+
+    // Another key gets no password, here neither.
+    drop(device);
+    let other = serve_ssh(Cli::cisco(), host_key(false)?).await?;
+    s.set(switch, "ssh.port", json!(other.addr.port())).await?;
+    let ask = json!({"tool": "ping", "target": "web-01", "from": {"host": switch}});
+    let done = s.tool(ask).await?;
+    assert_eq!(done["run"]["status"], "failed", "{done}");
+    assert!(
+        done["run"]["error"].as_str().is_some_and(|e| e.contains("key")),
+        "{done}"
+    );
+
+    // The name stays when the host goes.
+    sqlx::query("DELETE FROM hosts WHERE id = $1")
+        .bind(switch)
+        .execute(&pool)
+        .await?;
+    let list = s.c.ok("GET", "/api/v2/tools/runs?q=core-sw", None).await?;
+    assert_eq!(list["items"].as_array().map(Vec::len), Some(3), "{list}");
+    assert_eq!(list["items"][0]["from"]["host_id"], Value::Null);
+    let from: Vec<String> = sqlx::query_scalar(
+        "SELECT detail->>'from' FROM audit_log WHERE action = 'tools.ping' AND outcome = 'success'",
+    )
+    .fetch_all(&pool)
+    .await?;
+    assert_eq!(from, ["core-sw-01", "core-sw-01"]);
+    Ok(())
 }
