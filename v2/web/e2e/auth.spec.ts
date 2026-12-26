@@ -310,7 +310,7 @@ test('first-run setup, passkeys and your profile', async ({ page, context, brows
   await page.getByLabel('Time zone').selectOption('Europe/Berlin')
   await page.getByLabel('Start page').selectOption('/hosts')
   await page.getByLabel('Theme').selectOption('light')
-  await page.getByRole('navigation', { name: 'Pages', exact: true }).getByRole('link', { name: 'Services' }).click()
+  await page.getByRole('navigation', { name: 'Pages', exact: true }).getByRole('link', { name: 'Services', exact: true }).click()
   await expect(page.getByRole('dialog', { name: 'Leave without saving?' })).toBeVisible()
   await page.getByRole('button', { name: 'Keep editing' }).click()
   await page.getByRole('button', { name: 'Save' }).click()
