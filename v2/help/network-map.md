@@ -9,7 +9,8 @@ cables between them. Sentinel draws it by itself and keeps it up to date.
   **firewall**, and hosts added as a network device. Set the role on the host's
   page, under **Tags**.
 - Servers, NAS devices, cameras, printers and phones are not on it. You can add
-  servers under **Map settings**. A NAS or server that tells the switch what it
+  servers and hypervisors under **Map settings**. A box with a double border is a
+  hypervisor: a host with that role. A NAS or server that tells the switch what it
   is counts as a server even if it was added as a network device. If one still
   shows, set its role to **server** or **storage**.
 - Links come from LLDP and CDP, which devices use to say what they are connected
@@ -129,7 +130,7 @@ choose **TV mode** and keep that address. It needs an account of its own; see
 
 Under **Map settings**, for you alone:
 
-- **Show** adds access points and servers, or leaves out access switches. What
+- **Show** adds access points, servers and hypervisors, or leaves out access switches. What
   is left out is counted on the switch it is connected to.
 - **Collapse a group** says how many devices stand side by side before the rest
   is folded.

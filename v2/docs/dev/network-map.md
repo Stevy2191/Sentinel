@@ -144,7 +144,8 @@ Never put the map of a real network into the repo, not even without names.
 - **On the map:** hosts whose Role is core, distribution, access, router or
   firewall, and those added as a network device without a role. Access points
   and servers when asked for; otherwise the switch they are on says how many
-  there are. A host without a role whose neighbors all hear a server
+  there are. Hypervisors show with the servers, but have a `kind` and a count of
+  their own (`World::is_hypervisor`). A host without a role whose neighbors all hear a server
   (`heard_as_servers`) counts as one, also when it was added as a network
   device, unless it leads to a second device or to the internet.
 - **Lines:** the links of [`connections`](connections.md), and one to the internet

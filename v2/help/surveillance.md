@@ -19,7 +19,7 @@ Choose a mark to see its hosts.
 
 ## Servers
 
-Hosts of the category **Servers**, by role.
+Hosts of the categories **Servers** and **Hypervisors**, by role.
 
 ## Active problems
 

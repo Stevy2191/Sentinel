@@ -20,7 +20,7 @@ use super::{ApiError, AppState};
 pub struct SurveillanceView {
     /// Sites by name, then the hosts outside every site.
     pub sites: Vec<SiteHealth>,
-    /// The hosts of the category "Servers", by role.
+    /// The hosts of the categories "Servers" and "Hypervisors", by role.
     pub servers: Vec<HealthCell>,
 }
 
@@ -126,7 +126,7 @@ pub async fn read(State(state): State<AppState>, caller: Caller) -> Result<Json<
         .filter(|h| {
             categories
                 .get(&h.host_id)
-                .is_some_and(|c| c.built_in.as_deref() == Some("servers"))
+                .is_some_and(|c| matches!(c.built_in.as_deref(), Some("servers" | "hypervisors")))
         })
         .collect();
     Ok(Json(SurveillanceView {

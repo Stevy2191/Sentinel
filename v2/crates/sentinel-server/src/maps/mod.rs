@@ -142,6 +142,17 @@ fn sort(role: Option<&str>, kind: &str) -> Option<Sort> {
     })
 }
 
+/// How much is on a device that the map does not show.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Behind {
+    /// Access points.
+    pub access_points: usize,
+    /// Servers and storage.
+    pub servers: usize,
+    /// Hypervisors.
+    pub hypervisors: usize,
+}
+
 /// What a link is for in a redundancy group.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Role {
@@ -353,6 +364,12 @@ impl World {
         self.sort(host) == Some(Sort::AccessPoint)
     }
 
+    /// Whether a host is a hypervisor. It is shown with the servers, and
+    /// looks different.
+    pub fn is_hypervisor(&self, host: i64) -> bool {
+        self.sort(host) == Some(Sort::Server) && self.roles.get(&host).is_some_and(|r| r == "hypervisor")
+    }
+
     /// The devices and links of a map. The id of a link to the internet is
     /// that of its port, below zero.
     pub fn network(&self, view: View) -> Network {
@@ -427,26 +444,33 @@ impl World {
         out
     }
 
-    /// Links from a device on the map to access points and to servers that
-    /// are not on it: how many of each.
-    pub fn behind(&self, network: &Network) -> HashMap<i64, (usize, usize)> {
+    /// Links from a device on the map to access points, servers and
+    /// hypervisors that are not on it: how many of each.
+    pub fn behind(&self, network: &Network) -> HashMap<i64, Behind> {
         let on: std::collections::BTreeSet<i64> = network.devices.iter().map(|d| d.id).collect();
-        let mut out: HashMap<i64, (std::collections::BTreeSet<i64>, std::collections::BTreeSet<i64>)> =
-            HashMap::new();
+        let mut out: HashMap<i64, [BTreeSet<i64>; 3]> = HashMap::new();
         for l in &self.links {
             for (a, b) in [(l.a.host_id, l.b.host_id), (l.b.host_id, l.a.host_id)] {
                 if !on.contains(&a) || on.contains(&b) {
                     continue;
                 }
                 match self.sort(b) {
-                    Some(Sort::AccessPoint) => out.entry(a).or_default().0.insert(b),
-                    Some(Sort::Server) => out.entry(a).or_default().1.insert(b),
+                    Some(Sort::AccessPoint) => out.entry(a).or_default()[0].insert(b),
+                    Some(Sort::Server) if self.is_hypervisor(b) => out.entry(a).or_default()[2].insert(b),
+                    Some(Sort::Server) => out.entry(a).or_default()[1].insert(b),
                     _ => false,
                 };
             }
         }
         out.into_iter()
-            .map(|(h, (a, s))| (h, (a.len(), s.len())))
+            .map(|(host, [access_points, servers, hypervisors])| {
+                let n = Behind {
+                    access_points: access_points.len(),
+                    servers: servers.len(),
+                    hypervisors: hypervisors.len(),
+                };
+                (host, n)
+            })
             .collect()
     }
 }

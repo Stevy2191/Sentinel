@@ -5,8 +5,8 @@ const LEGEND = {
   errors: ['No errors', 'Under 1 per second', '1 per second or more'],
 }
 
-/** What the lines say. */
-export function Legend({ color, drawn, shared, standby }: { color: MapView['color']; drawn?: boolean; shared?: boolean; standby?: boolean }) {
+/** What the lines and boxes say. */
+export function Legend({ color, drawn, shared, standby, hypervisors }: { color: MapView['color']; drawn?: boolean; shared?: boolean; standby?: boolean; hypervisors?: boolean }) {
   const [ok, warn, crit] = LEGEND[color]
   const items = [
     { name: ok, look: 'stroke-ok' },
@@ -29,6 +29,15 @@ export function Legend({ color, drawn, shared, standby }: { color: MapView['colo
           {i.name}
         </li>
       ))}
+      {hypervisors && (
+        <li className="flex items-center gap-2">
+          <svg aria-hidden width="22" height="14" className="fill-none stroke-muted">
+            <rect x="0.6" y="0.6" width="20.8" height="12.8" rx="3" strokeWidth={1.2} />
+            <rect x="3.2" y="3.2" width="15.6" height="7.6" rx="1.5" strokeWidth={1.2} />
+          </svg>
+          Hypervisor
+        </li>
+      )}
     </ul>
   )
 }

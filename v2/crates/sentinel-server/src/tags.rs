@@ -192,7 +192,8 @@ fn derived_from_role(role: &str) -> [(&'static str, Option<&'static str>); 3] {
     let category = match role {
         "core" | "distribution" | "access" | "router" | "firewall" => Some("network"),
         "wireless_ap" => Some("wireless"),
-        "server" | "hypervisor" | "storage" => Some("servers"),
+        "server" | "storage" => Some("servers"),
+        "hypervisor" => Some("hypervisors"),
         "ups" => Some("power"),
         "camera" => Some("cameras"),
         "phone" => Some("phones"),
@@ -1275,11 +1276,12 @@ mod tests {
         assert_eq!(
             derived_from_role("hypervisor"),
             [
-                ("category", Some("servers")),
+                ("category", Some("hypervisors")),
                 ("criticality", Some("high")),
                 ("patch_group", Some("group_a"))
             ]
         );
+        assert_eq!(derived_from_role("server")[0].1, Some("servers"));
         assert_eq!(derived_from_role("printer")[0].1, None);
     }
 

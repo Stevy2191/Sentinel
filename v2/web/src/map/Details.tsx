@@ -11,7 +11,7 @@ import { around, count, deviceLook, isDown, lineOf, nameOf, nodeOf, saidBy, type
 /** It lies on the map, which stays where it is. */
 const PANEL = 'max-h-full overflow-y-auto shadow-2xl'
 
-const KINDS: Record<MapDevice['kind'], string> = { firewall: 'Firewall', router: 'Router', switch: 'Switch', access_point: 'Access point', server: 'Server' }
+const KINDS: Record<MapDevice['kind'], string> = { firewall: 'Firewall', router: 'Router', switch: 'Switch', access_point: 'Access point', server: 'Server', hypervisor: 'Hypervisor' }
 
 function State({ device }: { device: MapDevice }) {
   const look = deviceLook(device)
@@ -83,6 +83,7 @@ function DeviceCard({ map, device, close, onChoose }: { map: NetworkMap; device:
     below.switches > 0 && count(below.switches, 'network device'),
     below.access_points > 0 && count(below.access_points, 'AP'),
     below.servers > 0 && count(below.servers, 'server'),
+    below.hypervisors > 0 && count(below.hypervisors, 'hypervisor'),
     below.stations > 0 && count(below.stations, 'end device'),
   ].filter(Boolean)
   return (

@@ -52,7 +52,7 @@ export function TvMap() {
             ) : (
               <Down down={downOn(map)} />
             )}
-            <Legend color={view.color} drawn={map.links.some((l) => l.line)} standby={map.links.some((l) => l.redundancy)} />
+            <Legend color={view.color} drawn={map.links.some((l) => l.line)} standby={map.links.some((l) => l.redundancy)} hypervisors={map.devices.some((x) => x.kind === 'hypervisor')} />
           </div>
         </section>
       ) : choices.isError || query.isError ? (

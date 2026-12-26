@@ -622,8 +622,8 @@ async fn surveillance_sums_up_every_site() -> Result<()> {
         "INSERT INTO host_tags (host_id, group_id, choice_id, source)
          SELECT v.h, g.id, c.id, 'manual' FROM (VALUES
             ($1, 'category', 'network'), ($2, 'category', 'network'),
-            ($3, 'category', 'servers'), ($4, 'category', 'servers'),
-            ($3, 'role', 'server'), ($4, 'role', 'storage')) AS v(h, g, c)
+            ($3, 'category', 'servers'), ($4, 'category', 'hypervisors'),
+            ($3, 'role', 'server'), ($4, 'role', 'hypervisor')) AS v(h, g, c)
          JOIN tag_groups g ON g.built_in = v.g
          JOIN tag_choices c ON c.group_id = g.id AND c.built_in = v.c
          ON CONFLICT (host_id, group_id) DO UPDATE SET choice_id = excluded.choice_id",
@@ -669,7 +669,12 @@ async fn surveillance_sums_up_every_site() -> Result<()> {
     );
     assert_eq!(
         cell(&s["sites"][1]["cells"][0]),
-        expect(json!("Servers"), 2, 0, "ok"),
+        expect(json!("Servers"), 1, 0, "ok"),
+        "{s}"
+    );
+    assert_eq!(
+        cell(&s["sites"][1]["cells"][1]),
+        expect(json!("Hypervisors"), 1, 0, "ok"),
         "{s}"
     );
     assert_eq!(s["sites"][2]["name"], Value::Null, "{s}");
@@ -681,7 +686,7 @@ async fn surveillance_sums_up_every_site() -> Result<()> {
     assert_eq!(cell(&s["servers"][0]), expect(json!("server"), 1, 0, "ok"), "{s}");
     assert_eq!(
         cell(&s["servers"][1]),
-        expect(json!("storage"), 1, 0, "ok"),
+        expect(json!("hypervisor"), 1, 0, "ok"),
         "{s}"
     );
 

@@ -86,7 +86,7 @@ export interface MapDevice {
   name: string
   /** Its name on this map, when that is another one. */
   label: string | null
-  kind: 'firewall' | 'router' | 'switch' | 'access_point' | 'server'
+  kind: 'firewall' | 'router' | 'switch' | 'access_point' | 'server' | 'hypervisor'
   site_id: number | null
   /** The VLAN of its address, when the map is grouped by VLAN. */
   vlan: number | null
@@ -99,6 +99,7 @@ export interface MapDevice {
   /** On it, but not on the map. */
   access_points: number
   servers: number
+  hypervisors: number
 }
 
 export interface MapEnd {
@@ -312,9 +313,9 @@ export const count = (n: number, one: string, more = `${one}s`) => `${n.toLocale
 
 /** "38 dev. · 8 APs": what is on a device but not on the map. */
 export function onIt(d: MapDevice): string {
-  const parts = [d.servers > 0 && count(d.servers, 'server'), d.access_points > 0 && count(d.access_points, 'AP')].filter(Boolean)
-  // The servers and access points are among the stations.
-  if (d.stations > 0 && d.servers === 0) parts.unshift(parts.length > 0 ? `${d.stations} dev.` : count(d.stations, 'device'))
+  const parts = [d.servers > 0 && count(d.servers, 'server'), d.hypervisors > 0 && count(d.hypervisors, 'hypervisor'), d.access_points > 0 && count(d.access_points, 'AP')].filter(Boolean)
+  // The servers, hypervisors and access points are among the stations.
+  if (d.stations > 0 && d.servers + d.hypervisors === 0) parts.unshift(parts.length > 0 ? `${d.stations} dev.` : count(d.stations, 'device'))
   return parts.join(' · ')
 }
 
@@ -326,6 +327,8 @@ export interface BoxLook {
   tone: Tone
   /** All of it in words, on hover and for screen readers. */
   full: string
+  /** It has a second line around it, as other machines run on it. */
+  hypervisor?: boolean
 }
 
 /** How a box looks. A folded one never hides that something is down. */
@@ -345,9 +348,10 @@ export function boxLook(node: Node, devices: Map<number, MapDevice>, view: Pick<
   const d = own[0]
   if (!d) return { icon: '', name: '', more: '', tone: 'muted', full: '' }
   const look = deviceLook(d)
+  const hypervisor = d.kind === 'hypervisor'
   const since = d.since === null ? '' : ` ${relative(new Date(d.since * 1000), new Date(now * 1000)).replace(/ ago$/, '')}`
-  const more = d.state === 'down' ? `down${since}` : d.state === 'unreachable' ? 'unreachable' : view.addresses ? (d.address ?? '') : onIt(d)
-  return { icon: look.icon, name: nameOf(d), more, tone: look.tone, full: [nameOf(d), d.label && d.name, look.name, d.address, onIt(d)].filter(Boolean).join(', ') }
+  const more = d.state === 'down' ? `down${since}` : d.state === 'unreachable' ? 'unreachable' : view.addresses ? (d.address ?? '') : onIt(d) || (hypervisor ? 'hypervisor' : '')
+  return { icon: look.icon, name: nameOf(d), more, tone: look.tone, hypervisor, full: [nameOf(d), d.label && d.name, hypervisor && 'hypervisor', look.name, d.address, onIt(d)].filter(Boolean).join(', ') }
 }
 
 const SAID: Record<string, string> = { lldp: 'LLDP', cdp: 'CDP', person: 'by hand', mac_table: 'MAC tables', arp: 'ARP tables', vpn: 'VPN tunnel', ospf: 'OSPF', bgp: 'BGP' }
@@ -529,9 +533,10 @@ export function around(map: NetworkMap, device: number) {
   return {
     up: others.filter((o) => o.rank < rank(device)).map((o) => o.l),
     beside: others.filter((o) => o.rank === rank(device)).map((o) => o.l),
-    switches: own.filter((d) => !['access_point', 'server'].includes(d.kind)).length,
+    switches: own.filter((d) => !['access_point', 'server', 'hypervisor'].includes(d.kind)).length,
     access_points: sum((d) => d.access_points) + kind('access_point'),
     servers: sum((d) => d.servers) + kind('server'),
+    hypervisors: sum((d) => d.hypervisors) + kind('hypervisor'),
     stations: sum((d) => d.stations),
   }
 }

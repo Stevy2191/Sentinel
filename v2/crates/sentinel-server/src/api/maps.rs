@@ -331,7 +331,8 @@ pub struct MapDevice {
     pub name: String,
     /// Another name that it has on this map.
     pub label: Option<String>,
-    /// `firewall`, `router`, `switch`, `access_point` or `server`.
+    /// `firewall`, `router`, `switch`, `access_point`, `server` or
+    /// `hypervisor`.
     pub kind: String,
     /// Its site.
     pub site_id: Option<i64>,
@@ -354,6 +355,8 @@ pub struct MapDevice {
     pub access_points: usize,
     /// Servers on it that the map does not show.
     pub servers: usize,
+    /// Hypervisors on it that the map does not show.
+    pub hypervisors: usize,
 }
 
 /// One end of a link.
@@ -1195,7 +1198,7 @@ fn devices(
         .iter()
         .filter_map(|d| Some((d, world.hosts.get(&d.id)?)))
         .map(|(d, h)| {
-            let (access_points, servers) = behind.get(&d.id).copied().unwrap_or_default();
+            let on_it = behind.get(&d.id).copied().unwrap_or_default();
             MapDevice {
                 id: d.id,
                 name: h.name.clone(),
@@ -1205,6 +1208,7 @@ fn devices(
                     Kind::Router => "router",
                     Kind::Switch | Kind::Internet => "switch",
                     Kind::Other if world.is_access_point(d.id) => "access_point",
+                    Kind::Other if world.is_hypervisor(d.id) => "hypervisor",
                     Kind::Other => "server",
                 }
                 .to_owned(),
@@ -1215,8 +1219,9 @@ fn devices(
                 since: h.since,
                 health: health.get(&d.id).cloned(),
                 stations: stations.get(&d.id).copied().unwrap_or(0),
-                access_points,
-                servers,
+                access_points: on_it.access_points,
+                servers: on_it.servers,
+                hypervisors: on_it.hypervisors,
             }
         })
         .collect()

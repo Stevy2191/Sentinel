@@ -290,3 +290,120 @@ async fn old_host_check_results_are_cleared() -> Result<()> {
     assert_eq!(changes, 4, "the past stays");
     Ok(db.drop_db().await?)
 }
+
+/// Migration 0160 gives hypervisors a category of their own, and whatever
+/// was set up for "Servers" still covers them.
+#[tokio::test]
+async fn hypervisors_get_a_category_and_nothing_loses_them() -> Result<()> {
+    for own in [false, true] {
+        let Some(db) = TestDb::new().await? else {
+            return Ok(());
+        };
+        let pool = db.store.pool();
+        MIGRATOR.run_to(159, pool).await?;
+        if own {
+            // Someone made one already.
+            sqlx::query("INSERT INTO tag_choices (group_id, name) VALUES (5, 'hypervisors')")
+                .execute(pool)
+                .await?;
+        }
+        sqlx::raw_sql(
+            "INSERT INTO folders (parent_id, name) VALUES (1, 'Cluster');
+             INSERT INTO folders (parent_id, name) SELECT id, 'Rack' FROM folders WHERE name = 'Cluster';
+             INSERT INTO hosts (folder_id, name, check_mode)
+                 SELECT CASE WHEN n LIKE 'rack%' THEN (SELECT id FROM folders WHERE name = 'Rack') ELSE 1 END, n, 'none'
+                 FROM unnest('{own-hv,rack-hv,rack-srv,srv,by-hand}'::text[]) n;
+             CREATE FUNCTION pg_temp.choice(g BIGINT, k TEXT) RETURNS BIGINT LANGUAGE sql
+                 AS 'SELECT id FROM public.tag_choices WHERE group_id = g AND built_in = k';
+             INSERT INTO folder_tags SELECT id, 1, pg_temp.choice(1, 'hypervisor') FROM folders WHERE name = 'Cluster';
+             INSERT INTO host_tags SELECT h.id, 1, pg_temp.choice(1, v.role), 'manual'
+                 FROM hosts h JOIN (VALUES ('own-hv', 'hypervisor'), ('rack-srv', 'server'), ('srv', 'server'),
+                                           ('by-hand', 'hypervisor')) v (name, role) USING (name);
+             INSERT INTO host_tags SELECT id, 5, pg_temp.choice(5, 'servers'),
+                 CASE name WHEN 'by-hand' THEN 'manual' ELSE 'auto' END FROM hosts;
+             INSERT INTO host_groups (name) VALUES ('Servers'), ('Network');
+             INSERT INTO host_group_conditions (group_id, kind, tag_group_id, choice_id)
+                 SELECT id, 'tag', 5, pg_temp.choice(5, lower(name)) FROM host_groups;
+             INSERT INTO rules (rule_set, position, settings) VALUES ('test', 0, '{\"a\": 1}');
+             INSERT INTO rule_conditions (rule_id, kind, tag_group_id, choice_id)
+                 SELECT id, 'tag', 5, pg_temp.choice(5, 'servers') FROM rules;
+             INSERT INTO alert_actions (name, steps, conditions) VALUES ('Admin', '[]', jsonb_build_array(
+                 jsonb_build_object('kind', 'severity', 'at_least', 'high'),
+                 jsonb_build_object('kind', 'tag', 'group_id', 5, 'choice_ids',
+                                    jsonb_build_array(pg_temp.choice(5, 'servers')))));
+             INSERT INTO downtimes (starts_at, ends_at, reason, author)
+                 VALUES (now() - interval '3 days', now() - interval '2 days', 'over', 'a'),
+                        (now(), now() + interval '1 day', 'now', 'a');
+             INSERT INTO downtime_targets SELECT id, 0, 'tag', pg_temp.choice(5, 'servers'), 5, 'Category: Servers'
+                 FROM downtimes;",
+        )
+        .execute(pool)
+        .await?;
+        db.store.migrate().await?;
+
+        let key = "(SELECT built_in FROM tag_choices WHERE id = choice_id)";
+        let texts = async |sql: String| {
+            sqlx::query_scalar::<_, String>(sqlx::AssertSqlSafe(sql))
+                .fetch_all(pool)
+                .await
+        };
+        assert_eq!(
+            texts(format!(
+                "SELECT h.name || ' ' || {key} FROM host_tags t JOIN hosts h ON h.id = host_id
+                 WHERE group_id = 5 ORDER BY h.name"
+            ))
+            .await?,
+            [
+                "by-hand servers",
+                "own-hv hypervisors",
+                "rack-hv hypervisors",
+                "rack-srv servers",
+                "srv servers"
+            ]
+        );
+        let choices =
+            texts("SELECT built_in FROM tag_choices WHERE group_id = 5 ORDER BY position, id".to_owned())
+                .await?;
+        assert_eq!(choices.iter().filter(|c| *c == "hypervisors").count(), 1);
+        if !own {
+            assert_eq!(choices[..4], ["network", "servers", "hypervisors", "power"]);
+        }
+        assert_eq!(
+            texts("SELECT built_in FROM tag_choices WHERE group_id = 5 ORDER BY shipped_position".to_owned())
+                .await?[..4],
+            ["network", "servers", "hypervisors", "power"]
+        );
+        assert_eq!(
+            texts(format!(
+                "SELECT g.name || ' ' || {key} FROM host_group_conditions c JOIN host_groups g ON g.id = c.group_id
+                 ORDER BY 1"
+            ))
+            .await?,
+            ["Network network", "Servers hypervisors", "Servers servers"]
+        );
+        assert_eq!(
+            texts(format!("SELECT {key} FROM rule_conditions ORDER BY 1")).await?,
+            ["hypervisors", "servers"]
+        );
+        assert_eq!(
+            texts(
+                "SELECT c.built_in FROM alert_actions a, jsonb_array_elements(a.conditions->1->'choice_ids') i
+                 JOIN tag_choices c ON c.id = i::BIGINT WHERE a.name = 'Admin' ORDER BY 1"
+                    .to_owned()
+            )
+            .await?,
+            ["hypervisors", "servers"]
+        );
+        assert_eq!(
+            texts(
+                "SELECT d.reason || ' ' || c.built_in FROM downtime_targets t JOIN downtimes d ON d.id = t.downtime_id
+                 JOIN tag_choices c ON c.id = t.ref_id ORDER BY 1"
+                    .to_owned()
+            )
+            .await?,
+            ["now hypervisors", "now servers", "over servers"]
+        );
+        db.drop_db().await?;
+    }
+    Ok(())
+}

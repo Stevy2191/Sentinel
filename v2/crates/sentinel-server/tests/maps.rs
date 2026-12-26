@@ -337,6 +337,23 @@ async fn a_map_shows_the_network_of_a_folder() -> Result<()> {
     assert_eq!(ids(&v), h[..8]);
     assert_eq!(device(&v, h[6])["kind"], "access_point");
     assert_eq!(device(&v, h[CORE])["servers"], 0);
+    assert_eq!(device(&v, h[7])["kind"], "server");
+
+    // A hypervisor shows with the servers, as what it is.
+    sqlx::query(
+        "UPDATE host_tags SET choice_id = (SELECT id FROM tag_choices WHERE group_id = 1 AND built_in = 'hypervisor')
+         WHERE host_id = $1 AND group_id = 1",
+    )
+    .bind(h[7])
+    .execute(c.state.store.pool())
+    .await?;
+    let v = c.ok("GET", &path, None).await?;
+    let core = device(&v, h[CORE]);
+    assert_eq!((&core["servers"], &core["hypervisors"]), (&json!(0), &json!(1)));
+    let v = c.ok("GET", &format!("{path}?servers=true"), None).await?;
+    assert_eq!(device(&v, h[7])["kind"], "hypervisor");
+    assert_eq!(device(&v, h[CORE])["hypervisors"], 0);
+
     let v = c.ok("GET", &format!("{path}?access=false"), None).await?;
     assert_eq!(ids(&v), [h[FW], h[CORE], h[ANNEX]]);
     let r = c.send("GET", &format!("{path}?fold=5"), None).await?;
