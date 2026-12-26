@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest'
-import { area, troubled, type VpnTunnel } from './tunnels'
+import { troubled, type VpnTunnel } from './tunnels'
+import { area } from './watching'
 
 const tunnel = (more: Partial<VpnTunnel>): VpnTunnel => ({ name: 'a', state: 'up', says: 'Up', gateway: null, peer: null, networks: [], bps_in: null, bps_out: null, service_id: 1, service_state: 'enabled', since: null, traffic: [], ...more })
 

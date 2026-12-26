@@ -12,8 +12,10 @@ use sentinel_snmp::{Device, Oid, SnmpError, Value};
 use sentinel_state::threshold::{self, Memory};
 use sentinel_state::{ServiceState, Timestamp};
 
+use super::ip_sla::IpSla;
 use super::look::clean;
 use super::printer;
+use super::qos::Qos;
 use super::roles::{FORWARDS, way_out};
 use super::trend::{self, Past};
 use super::tunnels::Tunnels;
@@ -245,6 +247,8 @@ pub struct Health {
     names: HashMap<String, Names>,
     sensors: Sensors,
     tunnels: Tunnels,
+    ip_sla: IpSla,
+    qos: Qos,
     /// What else was read, to show it: nothing to watch.
     pub notes: Vec<Reading>,
     /// It gave single values before.
@@ -530,7 +534,9 @@ impl Health {
             self.sensors(device, id, c, table, out).await?;
         }
         printer::read(device, profile, out).await?;
-        self.tunnels.read(device, profile, out, &mut self.notes).await
+        self.tunnels.read(device, profile, out, &mut self.notes).await?;
+        self.ip_sla.read(device, profile, out, &mut self.notes).await?;
+        self.qos.read(device, profile, out, &mut self.notes).await
     }
 
     async fn table(

@@ -2290,6 +2290,90 @@ async fn a_fortigate_tells_of_itself_and_its_pair() -> Result<()> {
     Ok(lab.db.drop_db().await?)
 }
 
+/// What a Cisco device measures itself, and its QoS classes (phase 4, F8).
+#[tokio::test]
+async fn cisco_ip_sla_and_qos() -> Result<()> {
+    use sentinel_simdevice::Value as V;
+    let recording = include_str!("../../sentinel-simdevice/devices/cisco.snmprec");
+    let Some(lab) = Lab::with(recording).await? else {
+        return Ok(());
+    };
+    let set = |oid: &str, v: V| {
+        lab.sim
+            .device
+            .set(&format!("1.3.6.1.4.1.9.9.{oid}"), Cell::Fixed(v))
+    };
+    // 10: a ping with a tag. 20: test calls, in microseconds. 30: not started.
+    for (n, kind, sense, state) in [(10, 1, 4, 6), (20, 9, 1, 6), (30, 1, 1, 5)] {
+        set(&format!("42.1.2.1.1.4.{n}"), V::Integer(kind))?;
+        set(&format!("42.1.2.1.1.6.{n}"), V::Integer(60))?;
+        set(&format!("42.1.2.2.1.2.{n}"), V::from(&[10, 20, 40, 1][..]))?;
+        set(&format!("42.1.2.9.1.10.{n}"), V::Integer(state))?;
+        set(&format!("42.1.2.10.1.1.{n}"), V::Gauge32(12))?;
+        set(&format!("42.1.2.10.1.2.{n}"), V::Integer(sense))?;
+    }
+    set("42.1.2.1.1.3.10", V::from("annex"))?;
+    set("42.1.2.2.1.37.20", V::Integer(2))?;
+    for (column, v) in [
+        (1, 990),
+        (2, 19_800_000),
+        (26, 6),
+        (27, 3),
+        (29, 1),
+        (42, 434),
+        (46, 1500),
+    ] {
+        set(&format!("42.1.5.2.1.{column}.20"), V::Gauge32(v))?;
+    }
+    // One policy, out of port 1, with two classes.
+    set("166.1.1.1.1.3.18", V::Integer(2))?;
+    set("166.1.1.1.1.4.18", V::Integer(1))?;
+    for (object, config, kind, parent) in [(1, 50, 1, 0), (2, 100, 2, 1), (3, 101, 2, 1), (4, 60, 4, 2)] {
+        set(&format!("166.1.5.1.1.2.18.{object}"), V::Gauge32(config))?;
+        set(&format!("166.1.5.1.1.3.18.{object}"), V::Integer(kind))?;
+        set(&format!("166.1.5.1.1.4.18.{object}"), V::Gauge32(parent))?;
+    }
+    set("166.1.7.1.1.1.100", V::from("voice"))?;
+    set("166.1.7.1.1.1.101", V::from("class-default"))?;
+    for object in [2, 3] {
+        set(&format!("166.1.15.1.1.6.18.{object}"), V::Counter64(1000))?;
+        set(&format!("166.1.15.1.1.17.18.{object}"), V::Counter64(0))?;
+    }
+
+    let spec = lab.spec(&[lab.credential("site", "site-ro").await?]);
+    assert!(lab.collector().collect(&spec, LIMIT).await.ok);
+    let now = said(&lab).await?;
+    for want in [
+        "sla_state annex: No answer in time",
+        "sla_kind annex: Ping",
+        "sla_target annex: 10.20.40.1",
+        "sla_state Operation 20: OK",
+        "sla_kind Operation 20: UDP jitter",
+        "sla_every Operation 20: 60",
+        "sla_rtt Operation 20: 20",
+        "sla_loss_pct Operation 20: 1",
+        "sla_jitter Operation 20: 1.5",
+        "sla_mos Operation 20: 4.34",
+        "sla_state Operation 30: Not running",
+    ] {
+        assert!(now.iter().any(|s| s == want), "{want}: {now:#?}");
+    }
+    assert!(!now.iter().any(|s| s.starts_with("sla_rtt annex")), "{now:#?}");
+    let mut conn = lab.db.store.pool().acquire().await?;
+    let classes = sentinel_store::ip_sla::classes(&mut conn, lab.host).await?;
+    let names: Vec<(&str, &str)> = classes
+        .iter()
+        .map(|c| (c.way.as_str(), c.class.as_str()))
+        .collect();
+    assert_eq!(names, [("out", "class-default"), ("out", "voice")]);
+    assert!(classes.iter().all(|c| c.port_id.is_some()), "{classes:#?}");
+    let all = sentinel_store::ip_sla::operations(&mut conn, lab.host).await?;
+    assert_eq!(all.len(), 3);
+    assert_eq!((all[0].rtt, all[1].rtt), (None, Some(20.0)));
+    drop(conn);
+    Ok(lab.db.drop_db().await?)
+}
+
 /// Cisco: a stack with IOS, one of its switches lost, and a Nexus (C4).
 #[tokio::test]
 async fn cisco_switches_tell_of_themselves() -> Result<()> {

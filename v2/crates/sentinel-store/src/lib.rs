@@ -42,6 +42,7 @@ pub mod host_inventory;
 pub mod host_parents;
 pub mod hosts;
 pub mod interfaces;
+pub mod ip_sla;
 pub mod jacks;
 pub mod labels;
 pub mod latency;

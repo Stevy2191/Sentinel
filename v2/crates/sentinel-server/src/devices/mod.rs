@@ -12,6 +12,7 @@
 
 pub mod health;
 pub mod iftable;
+pub mod ip_sla;
 pub mod look;
 pub mod neighbors;
 mod parts;
@@ -21,6 +22,7 @@ pub mod port_poll;
 pub mod ports;
 pub mod printer;
 pub mod profiles;
+pub mod qos;
 pub mod roles;
 pub mod single;
 pub mod tables;

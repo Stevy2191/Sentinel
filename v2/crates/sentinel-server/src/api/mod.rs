@@ -34,6 +34,7 @@ pub mod help;
 pub mod history;
 pub mod host_groups;
 pub mod hosts;
+pub mod ip_sla;
 pub mod jacks;
 pub mod latency;
 pub mod links;
@@ -356,6 +357,8 @@ pub struct AppState {
         ports::neighbors,
         connected::connected,
         tunnels::list,
+        ip_sla::operations,
+        ip_sla::classes,
         find::search,
         find::list,
         find::details,
@@ -760,6 +763,9 @@ pub struct AppState {
         ports::NeighborView,
         connected::Connected,
         tunnels::VpnTunnel,
+        ip_sla::SlaOperation,
+        ip_sla::QosClass,
+        ip_sla::Qos,
         find::FoundDevices,
         find::FoundDevice,
         find::FoundPlace,

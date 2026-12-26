@@ -18,6 +18,9 @@ import { useOffers } from '../devices/offers'
 import { SnmpDialog } from '../devices/SnmpDialog'
 import { troubled, useTunnels } from '../devices/tunnels'
 import { TunnelsTab } from '../devices/TunnelsTab'
+import { dropping, failing, useIpSla, useQos } from '../devices/ip-sla'
+import { IpSlaTab } from '../devices/IpSlaTab'
+import { QosTab } from '../devices/QosTab'
 import { modelText, versionText } from '../devices/devices'
 import { realPorts, useDevice, usePorts } from '../devices/ports'
 import { ErrorState } from '../feedback/ErrorState'
@@ -37,7 +40,7 @@ import { Time } from '../time/Time'
 import { Chip } from '../ui/Chip'
 import { Button, Popover, Tabs, buttonClass, useToast } from '../ui'
 
-const TABS = ['overview', 'services', 'interfaces', 'tunnels', 'neighbors', 'graphs', 'inventory', 'data', 'triggers', 'history', 'settings'] as const
+const TABS = ['overview', 'services', 'interfaces', 'tunnels', 'qos', 'ip-sla', 'neighbors', 'graphs', 'inventory', 'data', 'triggers', 'history', 'settings'] as const
 type Tab = (typeof TABS)[number]
 type Dialog = 'downtime' | 'edit' | 'clone' | 'delete' | 'paused' | 'disabled' | 'service' | 'snmp'
 
@@ -74,6 +77,8 @@ function Detail({ host }: { host: Host }) {
   const device = useDevice(host.id, isDevice(host.kind)).data
   const ports = usePorts(host.id, !!device).data
   const tunnels = useTunnels(host.id, !!device).data
+  const qos = useQos(host.id, !!device).data?.classes
+  const sla = useIpSla(host.id, !!device).data
   const around = useNeighbors(host.id, !!device).data
   const inventory = useInventory(host.id, !!device).data
   // Quiet devices are asked for only when nobody says who it is.
@@ -150,6 +155,8 @@ function Detail({ host }: { host: Host }) {
           { key: 'services', label: 'Services', count: list?.length },
           ...(ports?.length ? [{ key: 'interfaces' as const, label: 'Interfaces', count: (realPorts(ports).length ? realPorts(ports) : ports).filter((p) => !p.gone).length }] : []),
           ...(tab === 'tunnels' || tunnels?.length ? [{ key: 'tunnels' as const, label: 'VPN tunnels', count: tunnels?.length, bad: troubled(tunnels ?? []) }] : []),
+          ...(tab === 'qos' || qos?.length ? [{ key: 'qos' as const, label: 'QoS', bad: dropping(qos ?? []) }] : []),
+          ...(tab === 'ip-sla' || sla?.length ? [{ key: 'ip-sla' as const, label: 'IP SLA', count: sla?.length, bad: failing(sla ?? []) }] : []),
           { key: 'graphs', label: 'Graphs' },
           ...(device && (inventory?.parts.length || inventory?.changes.length) ? [{ key: 'inventory' as const, label: 'Inventory' }] : []),
           ...(tab === 'neighbors' || around?.neighbors.length || quiet || around?.bundles.some((b) => b.ports.length > 0) ? [{ key: 'neighbors' as const, label: 'Neighbors', count: around?.neighbors.filter((n) => !n.gone).length || quiet }] : []),
@@ -163,6 +170,8 @@ function Detail({ host }: { host: Host }) {
         {tab === 'services' && <ServicesTab services={list} error={services.error} onRetry={() => void services.refetch()} onAdd={onAdd} />}
         {tab === 'interfaces' && <InterfacesTab host={host.id} />}
         {tab === 'tunnels' && <TunnelsTab host={host.id} />}
+        {tab === 'qos' && <QosTab host={host.id} />}
+        {tab === 'ip-sla' && <IpSlaTab host={host.id} />}
         {tab === 'neighbors' && <NeighborsTab host={host} />}
         {tab === 'graphs' && <GraphsTab host={host.id} device={!!device} />}
         {tab === 'inventory' && device && <InventoryTab host={host} device={device} />}
