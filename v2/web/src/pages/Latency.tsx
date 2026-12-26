@@ -5,6 +5,7 @@ import { can, useMe } from '../auth/session'
 import { EmptyState } from '../feedback/EmptyState'
 import { ErrorState } from '../feedback/ErrorState'
 import { AddTarget } from '../latency/AddTarget'
+import { TargetActions } from '../latency/TargetActions'
 import { Key, Strip } from '../latency/Strip'
 import { LATENCY_SPANS, lossText, summary, useLatencyList, type LatencyList, type LatencyTarget } from '../latency/latency'
 import { formatValue } from '../status/graph'
@@ -16,7 +17,7 @@ import { Chip } from '../ui/Chip'
 
 const time = (v: number | null | undefined) => (v === null || v === undefined ? '—' : formatValue(v, 'ms'))
 
-function columns(list: LatencyList | undefined, hours: number): Column<LatencyTarget>[] {
+function columns(list: LatencyList | undefined, hours: number, mayEdit: boolean): Column<LatencyTarget>[] {
   const span = LATENCY_SPANS.find((s) => s.hours === hours)
   return [
     {
@@ -55,7 +56,8 @@ function columns(list: LatencyList | undefined, hours: number): Column<LatencyTa
       },
     },
     { key: 'jitter', header: 'Jitter', sortValue: (t) => summary(t.points).jitter ?? -1, render: (t) => <span className="whitespace-nowrap tabular-nums">{time(summary(t.points).jitter)}</span> },
-    { key: 'graph', header: span ? `The ${span.name}` : 'Graph', render: (t) => <div className="w-[36rem] max-w-full">{list && <Strip name={t.name} points={t.points} step={list.step} from={list.from} to={list.to} />}</div> },
+    { key: 'graph', header: span ? `The ${span.name}` : 'Graph', render: (t) => <div className="w-[28rem] max-w-full">{list && <Strip name={t.name} points={t.points} step={list.step} from={list.from} to={list.to} />}</div> },
+    ...(mayEdit ? [{ key: 'actions', header: '', align: 'right' as const, render: (t: LatencyTarget) => <div className="flex justify-end"><TargetActions target={t} small /></div> }] : []),
   ]
 }
 
@@ -67,7 +69,8 @@ export function Latency() {
   const asked = Number(params.get('hours'))
   const hours = LATENCY_SPANS.some((s) => s.hours === asked) ? asked : 24
   const list = useLatencyList(hours)
-  const add = can(me, 'inventory.edit') && (
+  const mayEdit = can(me, 'inventory.edit')
+  const add = mayEdit && (
     <Button variant="primary" onClick={() => setAdding(true)}>
       + Target
     </Button>
@@ -93,7 +96,7 @@ export function Latency() {
       ) : (
         <>
           <div className="min-h-80 flex-1">
-            <Table label="Latency targets" columns={columns(list.data, hours)} rows={list.data?.targets ?? []} rowKey={(t) => String(t.id)} loading={list.isPending} />
+            <Table label="Latency targets" columns={columns(list.data, hours, mayEdit)} rows={list.data?.targets ?? []} rowKey={(t) => String(t.id)} loading={list.isPending} />
           </div>
           <Key lost />
         </>

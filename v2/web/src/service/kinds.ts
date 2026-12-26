@@ -64,7 +64,7 @@ export const LATENCY: KindDef = {
   about: '20 pings a minute, all day: how fast it answers, how steady, and when packets get lost.',
   article: 'latency',
   fields: [
-    { key: 'target', label: 'Ask another address', type: 'text', example: '198.51.100.1', about: 'The host itself when empty.' },
+    { key: 'target', label: 'Ping another address', type: 'text', example: '198.51.100.1', about: 'Empty: the host itself.' },
     { key: 'circuit', label: 'Shows this circuit', type: 'circuit' },
     { key: 'warn_loss_pct', label: 'Warning at a loss of', type: 'number', unit: '%', standard: 10, limit: { level: 'warn', metric: 'loss' } },
     { key: 'crit_loss_pct', label: 'Critical at a loss of', type: 'number', unit: '%', standard: 50, limit: { level: 'crit', metric: 'loss' } },
