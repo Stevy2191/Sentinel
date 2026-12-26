@@ -321,6 +321,10 @@ const NO_RETENTION: &[(&str, &str)] = &[
     ("passkeys", "a few per account"),
     ("api_tokens", "a few per account"),
     ("breached_passwords", "offline list an admin loads"),
+    ("agent_server_key", "one row"),
+    ("agent_tokens", "purged hourly, 30 days after they end"),
+    ("agents", "a few per server; those that wait are purged hourly"),
+    ("agent_runs", "at most 20 per agent"),
     // Purged every hour by `Store::purge_sessions`.
     ("state_changes", "purged hourly (`retention.state_history_days`)"),
     ("sessions", "purged hourly"),

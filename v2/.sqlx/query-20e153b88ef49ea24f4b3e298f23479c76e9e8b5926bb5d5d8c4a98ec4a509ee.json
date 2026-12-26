@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM agents WHERE state = 'waiting' AND last_seen_at < now() - interval '7 days'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "20e153b88ef49ea24f4b3e298f23479c76e9e8b5926bb5d5d8c4a98ec4a509ee"
+}

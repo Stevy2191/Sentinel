@@ -1,0 +1,664 @@
+//! Agents that come in (phase 5, B1): install tokens, matching a machine with
+//! a host, waiting for approval, copied machines, revoking. Against a test
+//! database; skips without one (see `scripts/test-db.sh`).
+
+use std::net::SocketAddr;
+use std::sync::Arc;
+
+use anyhow::{Result, anyhow};
+use axum::body::Body;
+use axum::extract::ConnectInfo;
+use axum::http::{Request, StatusCode, header};
+use http_body_util::BodyExt;
+use secrecy::SecretString;
+use sentinel_core::agent::frame::{Header, KeyPair, PublicKey, Stamp, Unverified, open_answer, seal};
+use sentinel_core::agent::messages::{
+    Answer, Ask, Enroll, Enrolled, Machine, Os, Own, Refusal, Report, Wait,
+};
+use sentinel_core::agent::token::InstallToken;
+use sentinel_server::accounts::breach::BreachChecker;
+use sentinel_server::accounts::password::Hasher;
+use sentinel_server::accounts::{Accounts, NewAccount};
+use sentinel_server::api::security::default_trusted_proxies;
+use sentinel_server::secrets::{KeyRing, SecretKey};
+use sentinel_server::settings::Settings;
+use sentinel_server::{AppState, app};
+use sentinel_store::audit::{Actor, Origin};
+use sentinel_store::testing::TestDb;
+use serde_json::{Value, json};
+use tower::ServiceExt;
+
+const PASSWORD: &str = "correct horse battery staple";
+
+struct Reply {
+    status: StatusCode,
+    body: Value,
+}
+
+/// A signed-in client.
+struct Client {
+    state: AppState,
+    cookie: String,
+}
+
+impl Client {
+    async fn new(db: &TestDb) -> Result<Self> {
+        let store = db.store.clone();
+        let settings = Settings::new(store.clone(), Arc::new(KeyRing::new(SecretKey::generate()?)));
+        let accounts = Accounts::with(
+            store.clone(),
+            settings.clone(),
+            Hasher::with_params(1024, 1)?,
+            BreachChecker::with_api("http://127.0.0.1:1"),
+        );
+        let push = sentinel_server::push::PushIntake::new(sentinel_server::ingest::Ingest::start(
+            store.clone(),
+            sentinel_server::ingest::IngestConfig::default(),
+        ));
+        let state = AppState {
+            store,
+            settings,
+            accounts,
+            web_dir: None,
+            trusted_proxies: default_trusted_proxies().into(),
+            checks: None,
+            push,
+            live: sentinel_server::live::Live::default(),
+            snmp: sentinel_snmp::Snmp::default(),
+            tools: sentinel_server::tools::Tools::default(),
+        };
+        let pw = SecretString::from(PASSWORD);
+        state
+            .accounts
+            .create_local(
+                &NewAccount {
+                    username: "noc",
+                    display_name: "",
+                    email: None,
+                    password: &pw,
+                    must_change_password: false,
+                },
+                &Actor::system("test"),
+                &Origin::default(),
+            )
+            .await?;
+        // New accounts are Viewers; these tests change things.
+        sqlx::query("UPDATE user_roles SET role_id = 1")
+            .execute(state.store.pool())
+            .await?;
+        let mut client = Self {
+            state,
+            cookie: String::new(),
+        };
+        let r = client
+            .send(
+                "POST",
+                "/api/v2/auth/sign-in",
+                Some(json!({"username": "noc", "password": PASSWORD})),
+            )
+            .await?;
+        assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+        sqlx::query("UPDATE sessions SET mfa_pending = false, mfa_at = now() WHERE mfa_pending")
+            .execute(client.state.store.pool())
+            .await?;
+        Ok(client)
+    }
+
+    async fn send(&mut self, method: &str, path: &str, body: Option<Value>) -> Result<Reply> {
+        let mut b = Request::builder()
+            .method(method)
+            .uri(path)
+            .header(header::HOST, "monitor.example.org");
+        if !self.cookie.is_empty() {
+            b = b.header(header::COOKIE, &self.cookie);
+        }
+        let mut req = match body {
+            Some(v) => b
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(v.to_string()))?,
+            None => b.body(Body::empty())?,
+        };
+        let addr: SocketAddr = "10.20.1.50:40000".parse()?;
+        req.extensions_mut().insert(ConnectInfo(addr));
+        let res = app(self.state.clone()).oneshot(req).await?;
+        let status = res.status();
+        if let Some(c) = res
+            .headers()
+            .get(header::SET_COOKIE)
+            .and_then(|v| v.to_str().ok())
+            .and_then(|v| v.split(';').next())
+        {
+            c.clone_into(&mut self.cookie);
+        }
+        let bytes = res.into_body().collect().await?.to_bytes();
+        let body = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
+        Ok(Reply { status, body })
+    }
+
+    async fn ok(&mut self, method: &str, path: &str, body: Option<Value>) -> Result<Value> {
+        let r = self.send(method, path, body).await?;
+        assert!(r.status.is_success(), "{method} {path}: {} {}", r.status, r.body);
+        Ok(r.body)
+    }
+
+    /// Makes an install token; `more` changes what is asked for.
+    async fn token(&mut self, more: Value) -> Result<String> {
+        let mut ask = json!({"name": "Servers at HQ", "folder_id": 1});
+        for (k, v) in more.as_object().into_iter().flatten() {
+            ask[k] = v.clone();
+        }
+        let made = self.ok("POST", "/api/v2/agents/tokens", Some(ask)).await?;
+        let token = made["token"].as_str().ok_or_else(|| anyhow!("no token"))?;
+        Ok(token.to_owned())
+    }
+
+    /// The agents as the page shows them: hostname, state, reason, host.
+    async fn agents(&mut self) -> Result<Vec<Value>> {
+        let all = self.ok("GET", "/api/v2/agents", None).await?;
+        Ok(all.as_array().cloned().unwrap_or_default())
+    }
+
+    /// The one agent in this state.
+    async fn agent(&mut self, state: &str) -> Result<Value> {
+        let mut all = self.agents().await?;
+        all.retain(|a| a["state"] == state);
+        anyhow::ensure!(all.len() == 1, "{state}: {all:?}");
+        Ok(all.remove(0))
+    }
+
+    async fn audited(&self, action: &str) -> Result<i64> {
+        Ok(
+            sqlx::query_scalar("SELECT count(*) FROM audit_log WHERE action = $1")
+                .bind(action)
+                .fetch_one(self.state.store.pool())
+                .await?,
+        )
+    }
+
+    async fn hosts(&self) -> Result<i64> {
+        Ok(
+            sqlx::query_scalar("SELECT count(*) FROM hosts WHERE check_mode = 'agent'")
+                .fetch_one(self.state.store.pool())
+                .await?,
+        )
+    }
+}
+
+/// A server with an agent.
+#[derive(Debug)]
+struct Server {
+    key: KeyPair,
+    sentinel: PublicKey,
+    machine: Machine,
+    address: &'static str,
+    run: u64,
+    number: u64,
+}
+
+impl Server {
+    /// `n` makes its UUID and network card.
+    fn new(token: &str, name: &str, n: u8) -> Result<Self> {
+        Ok(Self {
+            key: KeyPair::generate()?,
+            sentinel: token.parse::<InstallToken>()?.server,
+            machine: Machine {
+                hostname: name.into(),
+                os: Os::Linux,
+                os_name: "Debian GNU/Linux 13 (trixie)".into(),
+                kernel: "6.12.0".into(),
+                arch: "x86_64".into(),
+                uuid: Some(format!("4c4c4544-0051-3010-8052-b4c04f4b31{n:02x}")),
+                macs: vec![[0x52, 0x54, 0, 1, 2, n]],
+            },
+            address: "10.20.4.11",
+            run: 1,
+            number: 100,
+        })
+    }
+
+    /// Sends the next message; the header with the answer.
+    async fn say<A: Ask>(&mut self, c: &Client, message: &A) -> Result<Answer<A::Reply>> {
+        self.number += 1;
+        self.say_as(c, message, self.number).await
+    }
+
+    async fn say_as<A: Ask>(&self, c: &Client, message: &A, number: u64) -> Result<Answer<A::Reply>> {
+        let stamp = Stamp {
+            run: self.run,
+            number,
+            time: i64::try_from(number)?,
+        };
+        let frame = seal(&self.key, &self.sentinel, stamp, message)?;
+        let asked: Header = *Unverified::parse(&frame)?.claims();
+        let (status, body) = post(c, self.address, frame).await?;
+        anyhow::ensure!(
+            status == StatusCode::OK,
+            "{status}: {}",
+            String::from_utf8_lossy(&body)
+        );
+        Ok(open_answer::<A>(&body, &self.sentinel, &asked)?.1)
+    }
+
+    async fn enroll(&mut self, c: &Client, token: Option<&str>) -> Result<Answer<Enrolled>> {
+        let ask = Enroll {
+            token: token.map(str::to_owned),
+            version: "0.1.0".into(),
+            machine: self.machine.clone(),
+        };
+        self.say(c, &ask).await
+    }
+
+    async fn report(&mut self, c: &Client) -> Result<Answer<sentinel_core::agent::messages::Taken>> {
+        let report = Report {
+            at: 0,
+            values: Vec::new(),
+            minute: Vec::new(),
+            agent: Own {
+                cpu_percent: 0.1,
+                memory_bytes: 9_000_000,
+                waiting: 0,
+            },
+        };
+        self.say(c, &report).await
+    }
+}
+
+/// Bytes to the agents' door, from an address.
+async fn post(c: &Client, from: &str, body: Vec<u8>) -> Result<(StatusCode, Vec<u8>)> {
+    let mut req = Request::post("/api/v2/agent")
+        .header(header::HOST, "monitor.example.org")
+        .header(header::CONTENT_TYPE, "application/octet-stream")
+        .body(Body::from(body))?;
+    let addr: SocketAddr = format!("{from}:40000").parse()?;
+    req.extensions_mut().insert(ConnectInfo(addr));
+    let res = app(c.state.clone()).oneshot(req).await?;
+    let status = res.status();
+    Ok((status, res.into_body().collect().await?.to_bytes().to_vec()))
+}
+
+fn waits<T>(answer: &Answer<T>) -> bool {
+    matches!(answer, Answer::Waiting { .. })
+}
+
+fn refused<T>(answer: &Answer<T>) -> Option<Refusal> {
+    match answer {
+        Answer::Refused { reason, .. } => Some(*reason),
+        _ => None,
+    }
+}
+
+#[tokio::test]
+async fn a_token_lets_one_server_in() -> Result<()> {
+    let Some(db) = TestDb::migrated().await? else {
+        return Ok(());
+    };
+    let mut c = Client::new(&db).await?;
+    let token = c.token(json!({})).await?;
+
+    // The first server becomes a host in the token's folder.
+    let mut web = Server::new(&token, "web-01", 1)?;
+    assert!(matches!(web.enroll(&c, Some(&token)).await?, Answer::Ok(_)));
+    let agent = c.agent("trusted").await?;
+    assert_eq!(agent["host"]["name"], "web-01");
+    assert_eq!(
+        (&agent["os"], &agent["address"]),
+        (&json!("linux"), &json!("10.20.4.11"))
+    );
+    // It asks again when it lost the answer; that is not another host.
+    assert!(matches!(web.enroll(&c, Some(&token)).await?, Answer::Ok(_)));
+    // Trusted: what it sends is taken from B2 on.
+    assert!(matches!(web.report(&c).await?, Answer::Later { .. }));
+
+    // The token is used up: the second one waits, and nothing is made for it.
+    let mut db1 = Server::new(&token, "db-01", 2)?;
+    assert!(waits(&db1.enroll(&c, Some(&token)).await?));
+    assert!(waits(&db1.report(&c).await?));
+    let waiting = c.agent("waiting").await?;
+    assert_eq!(
+        (&waiting["reason"], &waiting["host"]),
+        (&json!("used_token"), &Value::Null)
+    );
+    assert_eq!(c.hosts().await?, 1);
+
+    // A person lets it in, under another name.
+    let path = format!("/api/v2/agents/{}/approve", waiting["id"]);
+    let nothing = c.send("POST", &path, Some(json!({}))).await?;
+    assert_eq!(nothing.status, StatusCode::UNPROCESSABLE_ENTITY);
+    c.ok("POST", &path, Some(json!({"folder_id": 1, "name": "db-main"})))
+        .await?;
+    assert!(matches!(db1.enroll(&c, Some(&token)).await?, Answer::Ok(_)));
+    assert_eq!(c.hosts().await?, 2);
+    let again = c.send("POST", &path, Some(json!({"folder_id": 1}))).await?;
+    assert_eq!(again.status, StatusCode::CONFLICT);
+
+    let tokens = c.ok("GET", "/api/v2/agents/tokens", None).await?;
+    assert_eq!(
+        (&tokens[0]["uses"], &tokens[0]["active"]),
+        (&json!(1), &json!(false))
+    );
+    assert!(!tokens.to_string().contains(&token), "the token is shown once");
+    for (action, times) in [
+        ("agent_token.create", 1),
+        ("agent.enroll", 1),
+        ("agent.approve", 1),
+    ] {
+        assert_eq!(c.audited(action).await?, times, "{action}");
+    }
+    let secret: bool = sqlx::query_scalar("SELECT bool_or(position($1 IN detail::TEXT) > 0) FROM audit_log")
+        .bind(&token)
+        .fetch_one(db.store.pool())
+        .await?;
+    assert!(!secret, "the audit log has the token");
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_token_that_is_not_good_makes_an_agent_wait() -> Result<()> {
+    let Some(db) = TestDb::migrated().await? else {
+        return Ok(());
+    };
+    let mut c = Client::new(&db).await?;
+    let many = json!({"max_uses": 5, "networks": ["10.20.4.0/24"]});
+    let token = c.token(many).await?;
+    let mut server = Server::new(&token, "web-01", 1)?;
+
+    // From another network, and then from its own.
+    server.address = "10.20.9.9";
+    assert!(waits(&server.enroll(&c, Some(&token)).await?));
+    assert_eq!(c.agent("waiting").await?["reason"], "wrong_address");
+    server.address = "10.20.4.11";
+    assert!(matches!(server.enroll(&c, Some(&token)).await?, Answer::Ok(_)));
+
+    let reason = async |c: &mut Client, n: u8, token: Option<&str>, sentinel: &str| -> Result<String> {
+        let mut s = Server::new(sentinel, &format!("app-{n:02}"), n)?;
+        assert!(waits(&s.enroll(c, token).await?));
+        let waiting = c.agent("waiting").await?;
+        let path = format!("/api/v2/agents/{}/revoke", waiting["id"]);
+        c.ok("POST", &path, None).await?;
+        assert_eq!(refused(&s.enroll(c, token).await?), Some(Refusal::Revoked));
+        Ok(waiting["reason"].as_str().unwrap_or_default().to_owned())
+    };
+    assert_eq!(reason(&mut c, 2, None, &token).await?, "no_token");
+    assert_eq!(
+        reason(&mut c, 3, Some("snta_other"), &token).await?,
+        "unknown_token"
+    );
+    sqlx::query("UPDATE agent_tokens SET created_at = now() - interval '2 days', expires_at = now() - interval '1 day'")
+        .execute(db.store.pool())
+        .await?;
+    assert_eq!(reason(&mut c, 4, Some(&token), &token).await?, "expired_token");
+    let other = c.token(json!({})).await?;
+    let id = c.ok("GET", "/api/v2/agents/tokens", None).await?[0]["id"].clone();
+    c.ok("DELETE", &format!("/api/v2/agents/tokens/{id}"), None)
+        .await?;
+    assert_eq!(reason(&mut c, 5, Some(&other), &other).await?, "revoked_token");
+    // Nor does one work whose maker may not sign in any more.
+    let left = c.token(json!({})).await?;
+    sqlx::query("UPDATE users SET disabled = true")
+        .execute(db.store.pool())
+        .await?;
+    let mut s = Server::new(&left, "app-06", 6)?;
+    assert!(waits(&s.enroll(&c, Some(&left)).await?));
+
+    // What cannot be a token's limits.
+    sqlx::query("UPDATE users SET disabled = false")
+        .execute(db.store.pool())
+        .await?;
+    for wrong in [
+        json!({"name": " "}),
+        json!({"max_uses": 0}),
+        json!({"hours": 2161}),
+        json!({"networks": ["10.20.x.x"]}),
+        json!({"folder_id": 999}),
+        json!({"host_id": 999}),
+    ] {
+        let mut ask = json!({"name": "x", "folder_id": 1});
+        ask.as_object_mut()
+            .into_iter()
+            .for_each(|o| o.extend(wrong.as_object().cloned().unwrap_or_default()));
+        let r = c.send("POST", "/api/v2/agents/tokens", Some(ask)).await?;
+        assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{wrong}: {}", r.body);
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_machine_finds_its_host() -> Result<()> {
+    let Some(db) = TestDb::migrated().await? else {
+        return Ok(());
+    };
+    let mut c = Client::new(&db).await?;
+    let host = async |c: &mut Client, name: &str, address: &str| -> Result<Value> {
+        let body = json!({"folder_id": 1, "name": name, "address": address});
+        Ok(c.ok("POST", "/api/v2/hosts", Some(body)).await?["id"].clone())
+    };
+    let router = host(&mut c, "core-sw-01", "10.20.0.1").await?;
+    let files = host(&mut c, "Files", "10.20.4.20").await?;
+    let print = host(&mut c, "print-01.example.org", "10.20.4.21").await?;
+    let token = c.token(json!({"max_uses": 20})).await?;
+
+    // The router has the address of Files on this server's card.
+    sqlx::query("INSERT INTO arp_stays (host_id, address, mac, since) VALUES ($1, '10.20.4.20', '52:54:00:01:02:01', now())")
+        .bind(router.as_i64())
+        .execute(db.store.pool())
+        .await?;
+    let mut fs = Server::new(&token, "fs-01", 1)?;
+    assert!(matches!(fs.enroll(&c, Some(&token)).await?, Answer::Ok(_)));
+    assert_eq!(c.agent("trusted").await?["host"]["id"], files);
+
+    // Only its name says that this is print-01: a person has to.
+    let mut p = Server::new(&token, "PRINT-01", 2)?;
+    assert!(waits(&p.enroll(&c, Some(&token)).await?));
+    let waiting = c.agent("waiting").await?;
+    assert_eq!(waiting["reason"], "same_name");
+    assert_eq!(
+        (&waiting["may_be"]["host"]["id"], &waiting["may_be"]["by"]),
+        (&print, &json!("name"))
+    );
+    let path = format!("/api/v2/agents/{}/approve", waiting["id"]);
+    c.ok("POST", &path, Some(json!({"host_id": print}))).await?;
+
+    // Installed anew: the same machine with a new key. Windows and some
+    // hypervisors write the UUID the other way around.
+    let mut again = Server::new(&token, "fs-01", 1)?;
+    again.machine.uuid = Some("44454C4C-5100-1030-8052-B4C04F4B3101".into());
+    again.machine.macs.clear();
+    assert!(waits(&again.enroll(&c, Some(&token)).await?));
+    let waiting = c.agent("waiting").await?;
+    assert_eq!(
+        (&waiting["reason"], &waiting["may_be"]["by"]),
+        (&json!("host_has_agent"), &json!("uuid"))
+    );
+    let path = format!("/api/v2/agents/{}/approve", waiting["id"]);
+    c.ok("POST", &path, Some(json!({"host_id": files}))).await?;
+    assert!(matches!(again.enroll(&c, None).await?, Answer::Ok(_)));
+    assert_eq!(refused(&fs.report(&c).await?), Some(Refusal::Revoked));
+    assert_eq!(c.agent("revoked").await?["reason"], "replaced");
+
+    // A token for one host does not turn another host's machine into it.
+    let one = c.token(json!({"host_id": router})).await?;
+    let mut wrong = Server::new(&one, "fs-01", 1)?;
+    assert!(waits(&wrong.enroll(&c, Some(&one)).await?));
+    assert_eq!(c.agent("waiting").await?["reason"], "other_host");
+    let mut right = Server::new(&one, "something-else", 9)?;
+    assert!(matches!(right.enroll(&c, Some(&one)).await?, Answer::Ok(_)));
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_copied_machine_is_noticed() -> Result<()> {
+    let Some(db) = TestDb::migrated().await? else {
+        return Ok(());
+    };
+    let mut c = Client::new(&db).await?;
+    let token = c.token(json!({"max_uses": 20})).await?;
+    let mut web = Server::new(&token, "web-01", 1)?;
+    web.enroll(&c, Some(&token)).await?;
+    web.report(&c).await?;
+
+    // Someone sends an old message again: refused, and no alarm.
+    let old = web.say_as(&c, &Wait { settings: 0 }, 101).await?;
+    assert!(
+        matches!(old, Answer::Later { .. }),
+        "a waiting request counts apart"
+    );
+    let old = web.say_as(&c, &Wait { settings: 0 }, 101).await?;
+    assert_eq!(refused(&old), Some(Refusal::OldNumber));
+
+    // The copy starts with the same key, and then the first speaks again.
+    let mut copy = Server {
+        key: KeyPair::from_secret(&web.key.secret()),
+        machine: web.machine.clone(),
+        address: "10.20.4.99",
+        run: 2,
+        ..Server::new(&token, "web-01", 1)?
+    };
+    copy.number = 200;
+    assert!(matches!(copy.report(&c).await?, Answer::Later { .. }));
+    web.number = 300;
+    assert_eq!(refused(&web.report(&c).await?), Some(Refusal::NewKey));
+    assert_eq!(refused(&copy.report(&c).await?), Some(Refusal::NewKey));
+    let agent = c.agent("renew").await?;
+    assert_eq!(agent["reason"], "clone");
+    let mut from: Vec<&str> = agent["addresses"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .collect();
+    from.sort_unstable();
+    assert_eq!(from, ["10.20.4.11", "10.20.4.99"]);
+    assert_eq!(c.audited("agent.cloned").await?, 1);
+
+    // Each makes a key. Both wait, although the token is good.
+    let mut web = Server::new(&token, "web-01", 1)?;
+    let mut copy = Server::new(&token, "web-01", 7)?;
+    copy.address = "10.20.4.99";
+    assert!(waits(&web.enroll(&c, Some(&token)).await?));
+    assert!(waits(&copy.enroll(&c, Some(&token)).await?));
+    let mut waiting = c.agents().await?;
+    waiting.retain(|a| a["state"] == "waiting");
+    assert_eq!(waiting.len(), 2);
+    assert!(waiting.iter().all(|a| a["reason"] == "clone"), "{waiting:?}");
+
+    // A person picks the real one; the copy still waits.
+    let real = waiting
+        .iter()
+        .find(|a| a["address"] == "10.20.4.11")
+        .ok_or_else(|| anyhow!("gone"))?;
+    let path = format!("/api/v2/agents/{}/approve", real["id"]);
+    c.ok(
+        "POST",
+        &path,
+        Some(json!({"host_id": real["may_be"]["host"]["id"]})),
+    )
+    .await?;
+    assert!(matches!(web.enroll(&c, Some(&token)).await?, Answer::Ok(_)));
+    assert!(waits(&copy.enroll(&c, Some(&token)).await?));
+    assert_eq!(c.agent("waiting").await?["reason"], "same_name");
+    Ok(())
+}
+
+#[tokio::test]
+async fn trust_can_be_taken_away() -> Result<()> {
+    let Some(db) = TestDb::migrated().await? else {
+        return Ok(());
+    };
+    let mut c = Client::new(&db).await?;
+    let token = c.token(json!({"max_uses": 20})).await?;
+    let mut web = Server::new(&token, "web-01", 1)?;
+    web.enroll(&c, Some(&token)).await?;
+    let id = c.agent("trusted").await?["id"].clone();
+
+    // It makes a new key, and waits with it.
+    c.ok("POST", &format!("/api/v2/agents/{id}/new-key"), None)
+        .await?;
+    assert_eq!(refused(&web.report(&c).await?), Some(Refusal::NewKey));
+    let mut renewed = Server::new(&token, "web-01", 1)?;
+    assert!(waits(&renewed.enroll(&c, None).await?));
+    let new = c.agent("waiting").await?;
+    assert_eq!(new["may_be"]["by"], "uuid");
+    let path = format!("/api/v2/agents/{}/approve", new["id"]);
+    c.ok(
+        "POST",
+        &path,
+        Some(json!({"host_id": new["may_be"]["host"]["id"]})),
+    )
+    .await?;
+    assert!(matches!(renewed.report(&c).await?, Answer::Later { .. }));
+
+    // Without a second step lately nothing about trust changes.
+    sqlx::query("UPDATE sessions SET mfa_at = now() - interval '1 day'")
+        .execute(db.store.pool())
+        .await?;
+    let revoke = format!("/api/v2/agents/{}/revoke", new["id"]);
+    for (path, body) in [
+        (revoke.as_str(), None),
+        (
+            "/api/v2/agents/tokens",
+            Some(json!({"name": "x", "folder_id": 1})),
+        ),
+        (path.as_str(), Some(json!({"folder_id": 1}))),
+    ] {
+        let r = c.send("POST", path, body).await?;
+        assert_eq!(
+            (r.status, &r.body["error"]["code"]),
+            (StatusCode::FORBIDDEN, &json!("mfa_step_up_required"))
+        );
+    }
+    sqlx::query("UPDATE sessions SET mfa_at = now()")
+        .execute(db.store.pool())
+        .await?;
+    c.ok("POST", &revoke, None).await?;
+    assert_eq!(refused(&renewed.report(&c).await?), Some(Refusal::Revoked));
+    assert_eq!(
+        refused(&renewed.enroll(&c, Some(&token)).await?),
+        Some(Refusal::Revoked)
+    );
+    assert_eq!(c.audited("agent.revoke").await?, 1);
+
+    // A host that is gone takes its agent along; the machine may ask again.
+    let host = new["may_be"]["host"]["id"].clone();
+    c.ok("DELETE", &format!("/api/v2/hosts/{host}"), None).await?;
+    assert_eq!(refused(&renewed.report(&c).await?), Some(Refusal::NotEnrolled));
+
+    // Who may only look sees agents of hosts, and none that wait.
+    let mut stranger = Server::new(&token, "app-09", 9)?;
+    stranger.enroll(&c, None).await?;
+    let viewer = "UPDATE user_roles SET role_id = (SELECT id FROM roles WHERE name = 'Viewer')";
+    sqlx::query(viewer).execute(db.store.pool()).await?;
+    assert_eq!(c.agents().await?.len(), 0);
+    let tokens = c.send("GET", "/api/v2/agents/tokens", None).await?;
+    assert_eq!(tokens.status, StatusCode::FORBIDDEN);
+    Ok(())
+}
+
+#[tokio::test]
+async fn strangers_get_nothing() -> Result<()> {
+    let Some(db) = TestDb::migrated().await? else {
+        return Ok(());
+    };
+    let mut c = Client::new(&db).await?;
+    let token = c.token(json!({})).await?;
+
+    // Not a frame, or one for another server: no signed answer.
+    let (status, _) = post(&c, "10.20.4.11", b"hello".to_vec()).await?;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let mut lost = Server::new(&token, "web-01", 1)?;
+    lost.sentinel = KeyPair::generate()?.public();
+    assert!(lost.enroll(&c, Some(&token)).await.is_err());
+    assert_eq!(c.agents().await?.len(), 0);
+
+    // New keys from one address: at most a few a minute.
+    let mut made = 0;
+    for n in 0..40 {
+        let mut s = Server::new(&token, &format!("x-{n}"), n)?;
+        s.address = "10.20.4.66";
+        if s.enroll(&c, None).await.is_err() {
+            break;
+        }
+        made += 1;
+    }
+    assert_eq!(made, sentinel_server::push::MISSES_PER_MINUTE);
+    Ok(())
+}

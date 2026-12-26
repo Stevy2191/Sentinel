@@ -7,6 +7,8 @@
 
 pub mod frame;
 pub mod messages;
+pub mod token;
 
 pub use frame::{FrameError, Header, KeyPair, PublicKey, Unverified, Verified, open_answer, seal};
 pub use messages::{Answer, Ask, Message};
+pub use token::InstallToken;

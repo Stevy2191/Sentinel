@@ -116,7 +116,81 @@ Both sides check, before sending and after reading; the agent checks its server
 too. `random_content_never_panics` changes good messages at random, 20,000
 times with a fixed seed.
 
+## Letting an agent in (P5-B1)
+
+`crates/sentinel-server/src/agents.rs` and `agents/` decide, `sentinel-store`'s
+`agents.rs` keeps (migration 0200), `api/agent.rs` is the agents' door and
+`api/agents.rs` what people do. All an agent sends goes to one address,
+`POST /api/v2/agent`, as `application/octet-stream`. That address is left out
+of the rule that bodies are JSON, because a frame is signed and no browser
+sends it.
+
+**The server's key** is made at first use and kept sealed with the secret key
+(`agent_server_key`). It moves along with a backup.
+
+**An install token** (`snta_...`) holds a secret and the server's public key,
+so the agent knows from its first message on whom to believe. Only its SHA-256
+is kept. It has a folder for new hosts, or one host; how many servers (1 unless
+said otherwise), how long (24 hours), and networks. It stops working when the
+account of the person who made it is disabled.
+
+### Who is trusted
+
+`intake.rs` looks for the host first: by the token (made for one host), then
+the machine's UUID, then its network cards, then its name.
+
+| Token | Host found | What happens |
+| --- | --- | --- |
+| Good | None | A new host in the token's folder; trusted |
+| Good | By token, UUID or card, without an agent | That host; trusted |
+| Good | It has an agent | Waits: `host_has_agent`. Approving replaces the old one |
+| Good | Only by name | Waits: `same_name` |
+| Good | More than one, or another than the token's | Waits: `several_hosts`, `other_host` |
+| Any | Its agent was found on two machines | Waits: `clone` |
+| None, unknown, used, expired, revoked, wrong network | Any | Waits, with that as the reason |
+
+While an agent waits it asks again every minute, and is judged anew each time.
+Nothing else it sends is taken.
+
+- **UUIDs** are kept in the lower of their two byte orders, so both ways to
+  write one are equal. Those that makers left in many machines do not count
+  (`machine.rs`), nor do cards that many have, such as Docker's.
+- **Cards** also match a host without an agent, when a router has its address
+  on that card (`arp_stays`). Not when that host's agent gave another UUID.
+
+### Runs, and copied machines
+
+`agent_runs` keeps the last 20 starts of an agent. `next()` in `intake.rs` is
+the table above in code, with two additions: a new run must begin above every
+number before, so that nothing of a forgotten run comes back; and a message of
+an earlier run that is older than the later one's start is only late, not a
+second machine.
+
+When two machines have one key, the agent goes to `renew`. Both are told
+`new_key`, make one, and enroll again. Then there are two that wait, each with
+its own address, and a person picks. `POST /agents/{id}/new-key` does the same
+for one machine. A virtual machine that goes back to a snapshot **with memory**
+looks like a copy and has to be approved again.
+
+### Taking trust away
+
+Revoking, approving, asking for a new key and making a token need a second step
+in the last minutes. A revoked key never works again; the agent has to make
+another one. Deleting a host forgets its agent, which then waits like a new one.
+
+### Strangers
+
+The door is open to anyone who reaches the server. Bytes that are no frame, or
+not signed for this server, get a plain error. At most 20 wrong messages or new
+agents a minute from one address (shared with wrong push tokens), at most 500
+that wait, and those not heard of for a week are forgotten.
+
+The audit log has `agent.enroll`, `agent.approve`, `agent.revoke`,
+`agent.new_key`, `agent.cloned`, `agent_token.create` and `agent_token.revoke`.
+An agent that only waits is not in it, or strangers could fill it.
+
 ## Not here yet
 
-Keys on disk, enrollment, the requests themselves and everything the agent
-measures: B1 and later.
+Reports are answered with "later" until B2. Keys on disk, the requests
+themselves and everything the agent measures: B3 and later. The Agents page and
+its Help article: I1.

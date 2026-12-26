@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT host(address) AS \"address!\" FROM agent_runs\n           WHERE agent_id = $1 AND address IS NOT NULL\n           GROUP BY address ORDER BY max(last_seen_at) DESC LIMIT 5",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "address!",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "7b73ba65b66e1b49331ff373c91e72721752c5e1a8a28baa6b3b0859b6b1a6c2"
+}

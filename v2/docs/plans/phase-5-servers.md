@@ -253,7 +253,7 @@ and **S** is Should, as in the feature list.
 
 | ID | Task | Needs | | Status |
 | --- | --- | --- | --- | --- |
-| B1 | Enrollment: keys, one-time and limited tokens, host made or matched (UUID, MAC, then a suggestion by name), Waiting for approval, clones, revoke, move to a new key; audit log | A3 | M | todo |
+| B1 | Enrollment: keys, one-time and limited tokens, host made or matched (UUID, MAC, then a suggestion by name), Waiting for approval, clones, revoke, move to a new key; audit log | A3 | M | done |
 | B2 | Reports **(T)**: signature, rising number, clock difference, limits per agent; one transaction per report through phase 3's path; a full queue answers "later" and the agent keeps the data | B1 | M | todo |
 | B3 | Agent core: schedule, sampling, own budget, settings from the server, clean stop, log; service on systemd and Windows | A2, A3 | M | todo |
 | B4 | Buffer on disk: survives a crash and a full disk, 24 hours, 200 MB; newest first, then the backlog at the server's pace; late data never alerts | B2, B3 | M | todo |
@@ -632,3 +632,7 @@ All settled by the owner on 2026-12-24.
   `v2-agent.yml`, and ends checking the Windows code from Linux: prefer pure Rust.
 - A3: read a frame in the order `parse`, `verify`, agent trusted and number new,
   `read`. The content is unpacked last, so an unknown sender costs little.
+- B1: a message is known by its agent, its run and its number, all three;
+  `Wait` counts apart, because it is open while the others come and go.
+  Anything new that an agent sends goes through `agents/intake.rs`, so that
+  the checks stand in one place.

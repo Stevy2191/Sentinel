@@ -1,0 +1,126 @@
+//! `POST /api/v2/agent`: everything an agent sends (phase 5). No sign-in: the
+//! body is a signed frame, and so is the answer. Developer notes:
+//! `v2/docs/dev/agent.md`.
+
+use axum::body::Bytes;
+use axum::extract::State;
+use axum::http::header::CONTENT_TYPE;
+use axum::response::IntoResponse;
+use axum::routing::post;
+use axum::{Extension, Router};
+use sentinel_core::agent::frame::{KeyPair, Unverified, Verified, seal_answer};
+use sentinel_core::agent::messages::{Answer, Ask, Enroll, Late, Refusal, Report, Wait};
+
+use super::security::ClientInfo;
+use super::{ApiError, AppState};
+use crate::agents::intake::{self, Admitted};
+use crate::agents::{AgentError, server_key};
+
+/// Where agents send to.
+pub const PATH: &str = "/api/v2/agent";
+/// The type of a frame.
+pub const FRAME: &str = "application/octet-stream";
+
+/// The `/api/v2/agent` route.
+pub fn routes() -> Router<AppState> {
+    Router::new().route("/agent", post(speak))
+}
+
+fn internal(e: AgentError) -> ApiError {
+    ApiError::internal(e)
+}
+
+/// Takes one signed message of an agent.
+#[utoipa::path(
+    post, path = "/api/v2/agent", tag = "agents",
+    request_body(content = Vec<u8>, description = "A signed frame; see docs/dev/agent.md", content_type = "application/octet-stream"),
+    responses(
+        (status = 200, description = "A signed frame with the answer, also when the agent is refused", body = Vec<u8>, content_type = "application/octet-stream"),
+        (status = 400, description = "Not a frame, or not signed for this server", body = super::ErrorBody),
+        (status = 429, description = "Too many wrong messages or new agents from this address", body = super::ErrorBody),
+    )
+)]
+pub async fn speak(
+    State(state): State<AppState>,
+    client: Option<Extension<ClientInfo>>,
+    body: Bytes,
+) -> Result<impl IntoResponse, ApiError> {
+    let client = client.map(|Extension(c)| c).unwrap_or_default();
+    // Shared with the guesses at push tokens: a stranger is a stranger.
+    if state.push.miss_blocked(client.ip).is_some() {
+        return Err(ApiError::RateLimited);
+    }
+    let wrong = |e: &dyn std::fmt::Display| {
+        state.push.miss(client.ip);
+        ApiError::BadRequest(format!("This is not for this server: {e}."))
+    };
+    let frame = Unverified::parse(&body).map_err(|e| wrong(&e))?;
+    let mut conn = state.store.pool().acquire().await.map_err(ApiError::internal)?;
+    let me = server_key(&mut conn, state.settings.keys())
+        .await
+        .map_err(internal)?;
+    drop(conn);
+    let frame = frame.verify(&me.public()).map_err(|e| wrong(&e))?;
+
+    let answer = match frame.header().kind {
+        Enroll::KIND => enroll(&state, &client, &frame, &me).await?,
+        Report::KIND => not_yet::<Report>(&state, &client, &frame, &me).await?,
+        Late::KIND => not_yet::<Late>(&state, &client, &frame, &me).await?,
+        Wait::KIND => not_yet::<Wait>(&state, &client, &frame, &me).await?,
+        kind => return Err(wrong(&format!("messages of kind {kind} are not known"))),
+    };
+    Ok(([(CONTENT_TYPE, FRAME)], answer))
+}
+
+fn sealed<A: Ask>(
+    frame: &Verified<'_>,
+    me: &KeyPair,
+    answer: &Answer<A::Reply>,
+) -> Result<Vec<u8>, ApiError> {
+    let now = jiff::Timestamp::now().as_millisecond();
+    seal_answer::<A>(me, frame.header(), now, answer).map_err(ApiError::internal)
+}
+
+async fn enroll(
+    state: &AppState,
+    client: &ClientInfo,
+    frame: &Verified<'_>,
+    me: &KeyPair,
+) -> Result<Vec<u8>, ApiError> {
+    let answer = match frame.read::<Enroll>() {
+        Ok(asked) => intake::enroll(&state.store, frame.header(), &asked, &client.audit_origin())
+            .await
+            .map_err(internal)?,
+        Err(_) => Answer::Refused {
+            reason: Refusal::Unreadable,
+            last_number: None,
+        },
+    };
+    // Anybody can make up keys, and tokens to go with them.
+    if !matches!(answer, Answer::Ok(_)) {
+        state.push.miss(client.ip);
+    }
+    sealed::<Enroll>(frame, me, &answer)
+}
+
+/// Checks who it is; B2 and B5 take what is inside.
+async fn not_yet<A: Ask>(
+    state: &AppState,
+    client: &ClientInfo,
+    frame: &Verified<'_>,
+    me: &KeyPair,
+) -> Result<Vec<u8>, ApiError> {
+    let mut tx = state.store.pool().begin().await.map_err(ApiError::internal)?;
+    let admitted = intake::admit(&mut tx, frame.header(), &client.audit_origin())
+        .await
+        .map_err(internal)?;
+    tx.commit().await.map_err(ApiError::internal)?;
+    if admitted == Admitted::Refused(Refusal::NotEnrolled, None) {
+        state.push.miss(client.ip);
+    }
+    sealed::<A>(
+        frame,
+        me,
+        &admitted.answer().unwrap_or(Answer::Later { seconds: 60 }),
+    )
+}

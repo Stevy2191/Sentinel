@@ -1,0 +1,421 @@
+//! `/api/v2/agents`: what people do with agents and install tokens (phase 5,
+//! B1). An agent that waits is on no site yet, and a token lets in servers, so
+//! both are for those who may change hosts on every site. Trusting and
+//! revoking need a recent second step. Developer notes: `v2/docs/dev/agent.md`.
+
+use std::collections::HashMap;
+
+use axum::extract::{Path, State};
+use axum::http::StatusCode;
+use axum::routing::{delete, get, post};
+use axum::{Json, Router};
+use sentinel_store::agents::{self as store, Agent, Token};
+use sentinel_store::hosts;
+use serde::{Deserialize, Serialize};
+use utoipa::ToSchema;
+
+use super::auth::{Caller, field_error};
+use super::{ApiError, ApiJson, AppState};
+use crate::access::Permission;
+use crate::agents::{AgentError, Agents, Place, tokens};
+use crate::hosts::HostError;
+
+/// Routes merged into `/api/v2`.
+pub fn routes() -> Router<AppState> {
+    Router::new()
+        .route("/agents", get(list))
+        .route("/agents/{id}/approve", post(approve))
+        .route("/agents/{id}/revoke", post(revoke))
+        .route("/agents/{id}/new-key", post(new_key))
+        .route("/agents/tokens", get(tokens).post(create_token))
+        .route("/agents/tokens/{id}", delete(revoke_token))
+}
+
+fn agent_error(e: AgentError) -> ApiError {
+    match e {
+        AgentError::Invalid(field, text) => field_error(field, &text),
+        AgentError::NotFound | AgentError::TokenNotFound | AgentError::Host(HostError::NotFound) => {
+            ApiError::NotFound(e.to_string())
+        }
+        AgentError::NotNow(_) => ApiError::Conflict(e.to_string()),
+        AgentError::Host(HostError::Invalid(field, text)) => field_error(field, &text),
+        AgentError::Host(HostError::NameTaken) => field_error("name", &e.to_string()),
+        AgentError::Host(HostError::NotYours) => ApiError::Forbidden,
+        e => ApiError::internal(e),
+    }
+}
+
+fn need(caller: &Caller) -> Result<(), ApiError> {
+    caller.require_all_sites(Permission::InventoryEdit)
+}
+
+/// Who may take away an agent's trust: whoever may change its host.
+async fn need_for(state: &AppState, caller: &Caller, id: i64) -> Result<(), ApiError> {
+    let mut conn = state.store.pool().acquire().await.map_err(ApiError::internal)?;
+    let agent = store::list(&mut conn, Some(id))
+        .await
+        .map_err(ApiError::internal)?
+        .pop();
+    drop(conn);
+    match agent.and_then(|a| a.host_id) {
+        Some(host) => {
+            caller
+                .require_on_host(&state.store, Permission::InventoryEdit, host)
+                .await
+        }
+        None => need(caller),
+    }
+}
+
+/// A host by its id and name.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
+pub struct AgentHost {
+    pub id: i64,
+    pub name: String,
+}
+
+/// The host that an agent which waits may be.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
+pub struct AgentMatch {
+    pub host: AgentHost,
+    /// What says so: `token` (made for that host), `uuid`, `mac`, or only
+    /// its `name`.
+    pub by: String,
+}
+
+/// An agent.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
+pub struct AgentView {
+    pub id: i64,
+    /// `waiting` for approval, `trusted`, `revoked`, or `renew`: it must make
+    /// a new key and then waits with that one.
+    pub state: String,
+    /// Why. Waiting: `no_token`, `unknown_token`, `revoked_token`,
+    /// `used_token`, `expired_token`, `wrong_address`, `same_name`,
+    /// `host_has_agent`, `several_hosts`, `other_host`, `no_name` or `clone`.
+    /// Renew: `clone` or `asked`. Revoked: `by_person` or `replaced`.
+    pub reason: String,
+    /// RFC 3339, UTC.
+    pub state_since: String,
+    /// The host it reports for.
+    pub host: Option<AgentHost>,
+    /// While it waits: the host it may be.
+    pub may_be: Option<AgentMatch>,
+    /// What the machine calls itself.
+    pub hostname: String,
+    /// `linux`, `windows` or `unknown`.
+    pub os: String,
+    /// Such as `Debian GNU/Linux 13 (trixie)`.
+    pub os_name: String,
+    pub kernel: String,
+    pub arch: String,
+    /// Version of the agent.
+    pub version: String,
+    /// Where its last message came from.
+    pub address: Option<String>,
+    /// Where it was heard from lately. For a clone these are the two machines.
+    pub addresses: Vec<String>,
+    /// RFC 3339, UTC.
+    pub first_seen_at: String,
+    /// RFC 3339, UTC.
+    pub last_seen_at: String,
+}
+
+/// Agents, those that wait for approval first. Those without a host are only
+/// shown to people who may let them in.
+#[utoipa::path(get, path = "/api/v2/agents", tag = "agents",
+    responses((status = 200, body = [AgentView]), (status = 401, body = super::ErrorBody)))]
+pub async fn list(State(state): State<AppState>, caller: Caller) -> Result<Json<Vec<AgentView>>, ApiError> {
+    let mut conn = state.store.pool().acquire().await.map_err(ApiError::internal)?;
+    let seen: HashMap<i64, String> = hosts::list(&mut conn)
+        .await
+        .map_err(ApiError::internal)?
+        .into_iter()
+        .filter(|h| caller.access.scope.sees_folder(h.folder_id))
+        .map(|h| (h.id, h.name))
+        .collect();
+    let named = |id: i64| {
+        seen.get(&id).map(|name| AgentHost {
+            id,
+            name: name.clone(),
+        })
+    };
+    let all = need(&caller).is_ok();
+    let mut views = Vec::new();
+    for agent in store::list(&mut conn, None).await.map_err(ApiError::internal)? {
+        let host = agent.host_id.and_then(named);
+        if host.is_none() && !all {
+            continue;
+        }
+        let may_be = agent
+            .match_host_id
+            .and_then(named)
+            .zip(agent.match_by.clone())
+            .map(|(host, by)| AgentMatch { host, by });
+        let addresses = if agent.state == "renew" {
+            store::addresses(&mut conn, agent.id)
+                .await
+                .map_err(ApiError::internal)?
+        } else {
+            Vec::new()
+        };
+        views.push(view(agent, host, may_be, addresses));
+    }
+    Ok(Json(views))
+}
+
+fn view(a: Agent, host: Option<AgentHost>, may_be: Option<AgentMatch>, addresses: Vec<String>) -> AgentView {
+    AgentView {
+        id: a.id,
+        state: a.state,
+        reason: a.reason,
+        state_since: a.state_since,
+        host,
+        may_be,
+        hostname: a.hostname,
+        os: a.os,
+        os_name: a.os_name,
+        kernel: a.kernel,
+        arch: a.arch,
+        version: a.version,
+        address: a.address.map(|ip| ip.addr().to_string()),
+        addresses,
+        first_seen_at: a.first_seen_at,
+        last_seen_at: a.last_seen_at,
+    }
+}
+
+/// Which host an agent reports for: one that is there, or a new one.
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ApproveRequest {
+    /// A host that is there. Its agent, if it has one, is replaced.
+    #[serde(default)]
+    pub host_id: Option<i64>,
+    /// For a new host: its folder.
+    #[serde(default)]
+    pub folder_id: Option<i64>,
+    /// For a new host: its name; what the machine calls itself when left out.
+    #[serde(default)]
+    pub name: Option<String>,
+}
+
+/// The host that an agent now reports for.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct ApprovedView {
+    pub host_id: i64,
+}
+
+/// Lets in an agent that waits. Needs a recent second step.
+#[utoipa::path(post, path = "/api/v2/agents/{id}/approve", tag = "agents", request_body = ApproveRequest,
+    params(("id" = i64, Path, description = "Agent id")),
+    responses((status = 200, body = ApprovedView), (status = 403, body = super::ErrorBody),
+              (status = 404, body = super::ErrorBody), (status = 409, body = super::ErrorBody),
+              (status = 422, body = super::ErrorBody)))]
+pub async fn approve(
+    State(state): State<AppState>,
+    caller: Caller,
+    Path(id): Path<i64>,
+    ApiJson(body): ApiJson<ApproveRequest>,
+) -> Result<Json<ApprovedView>, ApiError> {
+    need(&caller)?;
+    caller.require_recent_mfa()?;
+    let place = match (body.host_id, body.folder_id) {
+        (Some(host), None) if body.name.is_none() => Place::Host(host),
+        (None, Some(folder)) => Place::New {
+            folder,
+            name: body.name.filter(|n| !n.trim().is_empty()),
+        },
+        _ => {
+            return Err(field_error(
+                "host_id",
+                "Choose a host, or a folder for a new one.",
+            ));
+        }
+    };
+    let host_id = Agents::new(state.store)
+        .approve(&caller.access, id, &place, (&caller.actor(), &caller.origin()))
+        .await
+        .map_err(agent_error)?;
+    Ok(Json(ApprovedView { host_id }))
+}
+
+/// Takes away an agent's trust, or turns away one that waits. Its next message
+/// is refused. Needs a recent second step.
+#[utoipa::path(post, path = "/api/v2/agents/{id}/revoke", tag = "agents",
+    params(("id" = i64, Path, description = "Agent id")),
+    responses((status = 204), (status = 403, body = super::ErrorBody),
+              (status = 404, body = super::ErrorBody), (status = 409, body = super::ErrorBody)))]
+pub async fn revoke(
+    State(state): State<AppState>,
+    caller: Caller,
+    Path(id): Path<i64>,
+) -> Result<StatusCode, ApiError> {
+    need_for(&state, &caller, id).await?;
+    caller.require_recent_mfa()?;
+    Agents::new(state.store)
+        .revoke(id, (&caller.actor(), &caller.origin()))
+        .await
+        .map_err(agent_error)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Has a trusted agent make a new key; it then waits for approval. Needs a
+/// recent second step.
+#[utoipa::path(post, path = "/api/v2/agents/{id}/new-key", tag = "agents",
+    params(("id" = i64, Path, description = "Agent id")),
+    responses((status = 204), (status = 403, body = super::ErrorBody),
+              (status = 404, body = super::ErrorBody), (status = 409, body = super::ErrorBody)))]
+pub async fn new_key(
+    State(state): State<AppState>,
+    caller: Caller,
+    Path(id): Path<i64>,
+) -> Result<StatusCode, ApiError> {
+    need_for(&state, &caller, id).await?;
+    caller.require_recent_mfa()?;
+    Agents::new(state.store)
+        .ask_new_key(id, (&caller.actor(), &caller.origin()))
+        .await
+        .map_err(agent_error)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+// ---------------------------------------------------------------------------
+// Install tokens
+
+/// An install token (never the token itself).
+#[derive(Debug, Serialize, ToSchema)]
+pub struct InstallTokenView {
+    pub id: i64,
+    pub name: String,
+    /// Its first characters, to recognize it.
+    pub prefix: String,
+    /// Where new hosts go.
+    pub folder_id: i64,
+    /// Only for this host.
+    pub host_id: Option<i64>,
+    /// How many servers it can add, and how many it has.
+    pub max_uses: i32,
+    pub uses: i32,
+    /// Where it can be used from; empty for anywhere.
+    pub networks: Vec<String>,
+    pub created_by: String,
+    /// RFC 3339, UTC.
+    pub created_at: String,
+    /// RFC 3339, UTC.
+    pub expires_at: String,
+    /// It still lets servers in.
+    pub active: bool,
+    /// Someone took it back, or the account of its maker is disabled.
+    pub revoked: bool,
+}
+
+impl From<Token> for InstallTokenView {
+    fn from(t: Token) -> Self {
+        Self {
+            active: !t.revoked && !t.expired && t.uses < t.max_uses,
+            id: t.id,
+            name: t.name,
+            prefix: t.prefix,
+            folder_id: t.folder_id,
+            host_id: t.host_id,
+            max_uses: t.max_uses,
+            uses: t.uses,
+            networks: t.networks.iter().map(ToString::to_string).collect(),
+            created_by: t.created_by,
+            created_at: t.created_at,
+            expires_at: t.expires_at,
+            revoked: t.revoked,
+        }
+    }
+}
+
+/// A new install token.
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct InstallTokenRequest {
+    /// Such as `Servers at HQ` (1 to 64 characters).
+    pub name: String,
+    /// Where new hosts go.
+    pub folder_id: i64,
+    /// Only for this host, which gets the agent.
+    #[serde(default)]
+    pub host_id: Option<i64>,
+    /// How many servers it can add: 1 to 1,000 (default 1).
+    #[serde(default)]
+    pub max_uses: Option<i32>,
+    /// How long it works: 1 to 2,160 hours (default 24).
+    #[serde(default)]
+    pub hours: Option<i32>,
+    /// Where it can be used from, such as `10.20.0.0/16`; empty for anywhere.
+    #[serde(default)]
+    pub networks: Vec<String>,
+}
+
+/// A token just made: the only time it is shown.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct NewInstallToken {
+    /// The token. Copy it now; Sentinel keeps only a hash.
+    pub token: String,
+    #[serde(flatten)]
+    pub details: InstallTokenView,
+}
+
+/// Install tokens, newest first; those that ended stay for 30 days.
+#[utoipa::path(get, path = "/api/v2/agents/tokens", tag = "agents",
+    responses((status = 200, body = [InstallTokenView]), (status = 403, body = super::ErrorBody)))]
+pub async fn tokens(
+    State(state): State<AppState>,
+    caller: Caller,
+) -> Result<Json<Vec<InstallTokenView>>, ApiError> {
+    need(&caller)?;
+    let mut conn = state.store.pool().acquire().await.map_err(ApiError::internal)?;
+    let all = store::tokens(&mut conn, None).await.map_err(ApiError::internal)?;
+    Ok(Json(all.into_iter().map(Into::into).collect()))
+}
+
+/// Makes an install token. Needs a recent second step.
+#[utoipa::path(post, path = "/api/v2/agents/tokens", tag = "agents", request_body = InstallTokenRequest,
+    responses((status = 201, body = NewInstallToken), (status = 403, body = super::ErrorBody),
+              (status = 422, body = super::ErrorBody)))]
+pub async fn create_token(
+    State(state): State<AppState>,
+    caller: Caller,
+    ApiJson(body): ApiJson<InstallTokenRequest>,
+) -> Result<(StatusCode, Json<NewInstallToken>), ApiError> {
+    need(&caller)?;
+    caller.require_recent_mfa()?;
+    let wanted = tokens::Wanted {
+        name: body.name,
+        folder_id: body.folder_id,
+        host_id: body.host_id,
+        max_uses: body.max_uses.unwrap_or(1),
+        hours: body.hours.unwrap_or(tokens::DEFAULT_HOURS),
+        networks: body.networks,
+    };
+    let who = (&caller.actor(), &caller.origin());
+    let (token, made) = tokens::create(&state.store, state.settings.keys(), &caller.access, &wanted, who)
+        .await
+        .map_err(agent_error)?;
+    let made = NewInstallToken {
+        token: token.to_string(),
+        details: made.into(),
+    };
+    Ok((StatusCode::CREATED, Json(made)))
+}
+
+/// Takes a token back. Agents that came in with it stay.
+#[utoipa::path(delete, path = "/api/v2/agents/tokens/{id}", tag = "agents",
+    params(("id" = i64, Path, description = "Token id")),
+    responses((status = 204), (status = 403, body = super::ErrorBody), (status = 404, body = super::ErrorBody)))]
+pub async fn revoke_token(
+    State(state): State<AppState>,
+    caller: Caller,
+    Path(id): Path<i64>,
+) -> Result<StatusCode, ApiError> {
+    need(&caller)?;
+    tokens::revoke(&state.store, id, (&caller.actor(), &caller.origin()))
+        .await
+        .map_err(agent_error)?;
+    Ok(StatusCode::NO_CONTENT)
+}

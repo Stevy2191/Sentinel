@@ -6,6 +6,7 @@ use sentinel_core::agent::frame::{
     seal_answer,
 };
 use sentinel_core::agent::messages::*;
+use sentinel_core::agent::token::InstallToken;
 
 type Result<T = ()> = std::result::Result<T, Box<dyn std::error::Error>>;
 
@@ -487,5 +488,31 @@ fn a_key_can_be_written_down_and_says_nothing_of_its_secret() -> Result {
     assert_eq!(KeyPair::from_secret(&pair.secret()).public(), pair.public());
     assert_ne!(KeyPair::generate()?.public(), pair.public());
     assert_eq!(format!("{pair:?}"), format!("KeyPair({text})"));
+    Ok(())
+}
+
+#[test]
+fn an_install_token_brings_the_servers_key() -> Result {
+    let server = KeyPair::generate()?.public();
+    let token = InstallToken::generate(server)?;
+    let text = token.text();
+    assert!(text.starts_with("snta_"));
+    // One end of a line pasted along does not matter.
+    let read: InstallToken = format!(" {}\n", *text).parse()?;
+    assert!(read == token && read.server == server);
+    assert!(!format!("{token:?}").contains(&text[5..20]));
+    assert_ne!(*InstallToken::generate(server)?.text(), *text);
+
+    let cut = &text[..text.len() - 1];
+    for wrong in [
+        "",
+        "snta_",
+        cut,
+        &text[5..],
+        "sntl_abc",
+        &format!("{}AAAA", *text),
+    ] {
+        assert!(wrong.parse::<InstallToken>().is_err(), "{wrong}");
+    }
     Ok(())
 }

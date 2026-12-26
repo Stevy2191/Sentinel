@@ -9,6 +9,8 @@
 //!   every documented path is served.
 
 pub mod address_use;
+pub mod agent;
+pub mod agents;
 pub mod alerts;
 pub mod audit;
 pub mod auth;
@@ -520,6 +522,14 @@ pub struct AppState {
         triggers::update,
         triggers::remove,
         push::ping,
+        agent::speak,
+        agents::list,
+        agents::approve,
+        agents::revoke,
+        agents::new_key,
+        agents::tokens,
+        agents::create_token,
+        agents::revoke_token,
         setup::status,
         setup::account,
         setup::restore_start,
@@ -966,6 +976,14 @@ pub struct AppState {
         crate::parents::RelativeView,
         crate::parents::RelativesRequest,
         push::PingAnswer,
+        agents::AgentView,
+        agents::AgentHost,
+        agents::AgentMatch,
+        agents::ApproveRequest,
+        agents::ApprovedView,
+        agents::InstallTokenView,
+        agents::InstallTokenRequest,
+        agents::NewInstallToken,
         crate::bulk::BulkEdit,
         crate::bulk::BulkResult,
         crate::bulk::HostChanges,
@@ -1083,6 +1101,7 @@ pub struct AppState {
         (name = "on-call", description = "Who of a user group is on duty"),
         (name = "nagios", description = "Bring over a Nagios setup"),
         (name = "push", description = "Pings from cron jobs, backups and scripts to their push checks (no sign-in: the URL token is the credential)"),
+        (name = "agents", description = "Agents on servers: install tokens, approval and revoking"),
         (name = "setup", description = "First-run setup"),
         (name = "help", description = "Your own Help articles and their pictures"),
         (name = "pending changes", description = "Changes that wait to be looked at and activated together. Send `x-sentinel-review: 1` with a change of folders, rules, tag groups, host groups, time periods, alerting or several hosts at once to have it wait; the answer is then 202 with `{\"held\": id}`. An administrator can make all of them wait."),
@@ -1167,6 +1186,8 @@ pub fn routes() -> Router<AppState> {
         .nest("/audit", audit::routes())
         .nest("/settings", settings::routes())
         .nest("/push", push::routes())
+        .merge(agent::routes())
+        .merge(agents::routes())
         .nest("/setup", setup::routes())
         .nest("/live", live::routes())
         .nest("/nagios", nagios::routes())

@@ -244,6 +244,7 @@ impl Store {
         let mut conn = self.pool().acquire().await?;
         crate::passkeys::purge_ceremonies(&mut conn).await?;
         crate::links::purge(&mut conn).await?;
+        crate::agents::purge(&mut conn).await?;
         drop(conn);
         let done = sqlx::query!(
             "DELETE FROM sessions s USING users u
