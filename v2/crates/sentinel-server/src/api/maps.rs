@@ -370,6 +370,8 @@ pub struct MapEnd {
     pub port: Option<String>,
     /// What people wrote on the device about it.
     pub description: Option<String>,
+    /// Whether the port is up; `null` when the device does not say.
+    pub up: Option<bool>,
 }
 
 /// A cable on a map.
@@ -1269,6 +1271,10 @@ async fn links(
             // Nothing of a device that is not on the map.
             let own = [c.a, c.b].into_iter().filter(|e| on.contains(&e.host_id));
             ids.extend(own.filter_map(|e| e.port_id));
+            if world.routing.is_some() {
+                let under = world.under.get(&(c.a.host_id, c.b.host_id));
+                ids.extend(under.into_iter().flatten().flatten().flatten());
+            }
         }
     }
     let ids: Vec<i64> = ids.into_iter().collect();
@@ -1332,6 +1338,9 @@ async fn links(
             }
             let c = cables.get(&l.id)?;
             let mut out = link(l.id, (hide(c.a), hide(c.b)), Some(c), world, &ports);
+            if world.routing.is_some() && out.speed_bps.is_none() {
+                over_cable(&mut out, (c.a.host_id, c.b.host_id), world, &ports);
+            }
             out.redundancy = redundancy(l.id);
             if let Some(change) = world.drew(l.id) {
                 out.change_id = Some(change.id);
@@ -1352,6 +1361,24 @@ async fn links(
         .collect())
 }
 
+/// The share of the cable that a link of layer 3 uses, as a VLAN has no speed
+/// of its own. The fastest cable between the two counts.
+fn over_cable(l: &mut MapLink, ends: (i64, i64), world: &World, ports: &HashMap<i64, Port>) {
+    let speed = |cable: &[Option<i64>; 2]| {
+        let ends = cable.iter().flatten().filter_map(|p| ports.get(p));
+        ends.filter_map(|p| p.speed_bps).filter(|s| *s > 0).min()
+    };
+    let cables = world.under.get(&ends).into_iter().flatten();
+    l.speed_bps = cables.filter_map(speed).max();
+    let most = l.forward_bps.into_iter().chain(l.back_bps).reduce(f64::max);
+    l.used = share(most, l.speed_bps);
+}
+
+fn share(bps: Option<f64>, speed: Option<i64>) -> Option<f64> {
+    let (bps, speed) = bps.zip(speed)?;
+    Some((bps / speed as f64 * 100.0).min(100.0))
+}
+
 pub(super) fn link(
     id: i64,
     (a, b): (End, End),
@@ -1360,11 +1387,13 @@ pub(super) fn link(
     ports: &HashMap<i64, Port>,
 ) -> MapLink {
     let port = |e: End| e.port_id.and_then(|p| ports.get(&p));
+    let shut = |p: &Port| !matches!(p.oper_status.as_str(), "up" | "unknown" | "testing" | "dormant");
     let end = |e: End| MapEnd {
         host_id: (e.host_id > 0).then_some(e.host_id),
         port_id: e.port_id.filter(|p| ports.contains_key(p)),
         port: port(e).map(|p| p.name.clone()),
         description: port(e).map(|p| p.description.clone()).filter(|d| !d.is_empty()),
+        up: port(e).and_then(|p| (p.oper_status == "up" || shut(p)).then(|| !shut(p))),
     };
     let (pa, pb) = (port(a), port(b));
     let gone = |e: End| {
@@ -1373,7 +1402,6 @@ pub(super) fn link(
             .get(&e.host_id)
             .is_some_and(|h| matches!(h.state.as_str(), "down" | "unreachable"))
     };
-    let shut = |p: &Port| !matches!(p.oper_status.as_str(), "up" | "unknown" | "testing" | "dormant");
     let both = [pa, pb];
     let mut known = both.iter().flatten();
     let session = world.sessions.get(&id);
@@ -1414,9 +1442,7 @@ pub(super) fn link(
         speed_bps,
         forward_bps,
         back_bps,
-        used: most
-            .zip(speed_bps)
-            .map(|(m, s)| (m / s as f64 * 100.0).min(100.0)),
+        used: share(most, speed_bps),
         errors,
         read_at: read(pa).max(read(pb)),
         last_seen: cable.and_then(|c| c.last_seen),

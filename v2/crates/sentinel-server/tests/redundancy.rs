@@ -176,8 +176,8 @@ async fn place(c: &mut Client, db: &TestDb) -> Result<Place> {
         .as_i64()
         .unwrap_or(0);
     let ports = sqlx::query_scalar(
-        "INSERT INTO interfaces (host_id, key, name, if_index, speed_bps, admin_status, oper_status)
-         SELECT $1, n, n, i, 1000000000, 'up', 'up' FROM (VALUES ('wan1', 1), ('wan2', 2)) v (n, i) RETURNING id",
+        "INSERT INTO interfaces (host_id, key, name, if_index, kind, speed_bps, admin_status, oper_status)
+         SELECT $1, n, n, i, 'physical', 1000000000, 'up', 'up' FROM (VALUES ('wan1', 1), ('wan2', 2)) v (n, i) RETURNING id",
     )
     .bind(fw)
     .fetch_all(db.store.pool())
@@ -258,6 +258,15 @@ async fn circuits_say_how_their_port_is() -> Result<()> {
             json!(["Cable", "up", 500_000_000, 1e8, 50.0, "fw-hq-01"]),
         ]
     );
+
+    // A VLAN has no speed of its own, whatever it says.
+    set("UPDATE interfaces SET kind = 'virtual' WHERE name = 'wan1'").await?;
+    let vlan = c.ok("GET", &url, None).await?;
+    assert_eq!(
+        short(&vlan)[0],
+        json!(["Fiber", "down", null, null, null, "fw-hq-01"])
+    );
+    set("UPDATE interfaces SET kind = 'physical' WHERE name = 'wan1'").await?;
 
     // Its device does not answer: nobody knows.
     sqlx::query(

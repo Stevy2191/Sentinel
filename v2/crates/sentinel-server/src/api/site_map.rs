@@ -464,6 +464,7 @@ fn tunnel(t: Tunnel, world: &World) -> MapLink {
         port_id: None,
         port,
         description: None,
+        up: None,
     };
     MapLink {
         id: t.id,

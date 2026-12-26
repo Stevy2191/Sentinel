@@ -157,7 +157,9 @@ pub async fn list(
                   c.interface_id, c.leads_to, c.notes,
                   i.name AS "port_name?", h.id AS "host_id?", h.name AS "host_name?", h.folder_id AS "host_folder_id?",
                   i.admin_status AS "admin_status?", i.oper_status AS "oper_status?",
-                  coalesce(i.gone_at IS NOT NULL, false) AS "gone!", i.speed_bps AS "speed_bps?",
+                  coalesce(i.gone_at IS NOT NULL, false) AS "gone!", 
+                  -- That of a VLAN or a tunnel means nothing.
+                  CASE WHEN i.kind <> 'virtual' THEN i.speed_bps END AS speed_bps,
                   hs.state AS "host_state?",
                   (SELECT cs.state FROM services s
                    JOIN check_status cs ON cs.host_id = s.host_id AND cs.service = s.name

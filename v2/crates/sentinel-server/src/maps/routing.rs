@@ -33,6 +33,11 @@ impl World {
             });
             let on: BTreeSet<i64> = on.collect();
             let rows = store::routed(conn).await?;
+            for l in self.links.iter().filter(|l| super::hand::is_cable(l)) {
+                let ends = (l.a.host_id, l.b.host_id);
+                let ports = [l.a.port_id, l.b.port_id];
+                self.under.entry(ends).or_default().push(ports);
+            }
             // What somebody drew is no cable of layer 2.
             self.links.retain(|l| {
                 !super::hand::is_cable(l) && on.contains(&l.a.host_id) && on.contains(&l.b.host_id)

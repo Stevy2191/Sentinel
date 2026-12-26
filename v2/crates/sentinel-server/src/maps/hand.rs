@@ -146,13 +146,18 @@ impl World {
             .retain(|l| l.basis != Basis::WorkedOut || !cables.iter().any(|d| d.replaces(l)));
     }
 
-    /// Links that somebody gave a name.
+    /// Links that somebody gave a name, and those between devices that route:
+    /// they are few, and say how busy they are.
     pub fn named_links(&self) -> BTreeSet<i64> {
         let links = self
             .hand
             .iter()
             .filter(|c| c.kind == "link" && !c.words.is_empty());
-        links.map(|c| c.link_id.unwrap_or(LINE + c.id)).collect()
+        let mut all: BTreeSet<i64> = links.map(|c| c.link_id.unwrap_or(LINE + c.id)).collect();
+        if self.routing.is_some() {
+            all.extend(self.links.iter().map(|l| l.id));
+        }
+        all
     }
 
     /// Hosts that somebody hid on this map.

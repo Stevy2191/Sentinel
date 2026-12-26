@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT c.id, c.folder_id, c.name, c.provider, c.reference, c.phone, c.used_for, c.down_bps, c.up_bps,\n                  c.interface_id, c.leads_to, c.notes,\n                  i.name AS \"port_name?\", h.id AS \"host_id?\", h.name AS \"host_name?\", h.folder_id AS \"host_folder_id?\",\n                  i.admin_status AS \"admin_status?\", i.oper_status AS \"oper_status?\",\n                  coalesce(i.gone_at IS NOT NULL, false) AS \"gone!\", i.speed_bps AS \"speed_bps?\",\n                  hs.state AS \"host_state?\",\n                  (SELECT cs.state FROM services s\n                   JOIN check_status cs ON cs.host_id = s.host_id AND cs.service = s.name\n                   WHERE s.host_id = h.id AND s.kind = 'snmp' AND s.params ->> 'part' = 'answers'\n                     AND s.state = 'enabled' LIMIT 1) AS answers,\n                  (SELECT v.value FROM device_values v WHERE v.host_id = h.id AND v.metric = 'port.in'\n                     AND v.instance = i.id::TEXT AND v.at > now() - INTERVAL '15 minutes') AS in_bps,\n                  (SELECT v.value FROM device_values v WHERE v.host_id = h.id AND v.metric = 'port.out'\n                     AND v.instance = i.id::TEXT AND v.at > now() - INTERVAL '15 minutes') AS out_bps\n           FROM circuits c\n           LEFT JOIN interfaces i ON i.id = c.interface_id\n           LEFT JOIN hosts h ON h.id = i.host_id\n           LEFT JOIN check_status hs ON hs.host_id = h.id AND hs.service = ''\n           WHERE ($1::BIGINT IS NULL OR c.folder_id = $1) AND ($2::BIGINT IS NULL OR c.id = $2)\n           ORDER BY c.used_for = 'backup', lower(c.name)",
+  "query": "SELECT c.id, c.folder_id, c.name, c.provider, c.reference, c.phone, c.used_for, c.down_bps, c.up_bps,\n                  c.interface_id, c.leads_to, c.notes,\n                  i.name AS \"port_name?\", h.id AS \"host_id?\", h.name AS \"host_name?\", h.folder_id AS \"host_folder_id?\",\n                  i.admin_status AS \"admin_status?\", i.oper_status AS \"oper_status?\",\n                  coalesce(i.gone_at IS NOT NULL, false) AS \"gone!\", \n                  -- That of a VLAN or a tunnel means nothing.\n                  CASE WHEN i.kind <> 'virtual' THEN i.speed_bps END AS speed_bps,\n                  hs.state AS \"host_state?\",\n                  (SELECT cs.state FROM services s\n                   JOIN check_status cs ON cs.host_id = s.host_id AND cs.service = s.name\n                   WHERE s.host_id = h.id AND s.kind = 'snmp' AND s.params ->> 'part' = 'answers'\n                     AND s.state = 'enabled' LIMIT 1) AS answers,\n                  (SELECT v.value FROM device_values v WHERE v.host_id = h.id AND v.metric = 'port.in'\n                     AND v.instance = i.id::TEXT AND v.at > now() - INTERVAL '15 minutes') AS in_bps,\n                  (SELECT v.value FROM device_values v WHERE v.host_id = h.id AND v.metric = 'port.out'\n                     AND v.instance = i.id::TEXT AND v.at > now() - INTERVAL '15 minutes') AS out_bps\n           FROM circuits c\n           LEFT JOIN interfaces i ON i.id = c.interface_id\n           LEFT JOIN hosts h ON h.id = i.host_id\n           LEFT JOIN check_status hs ON hs.host_id = h.id AND hs.service = ''\n           WHERE ($1::BIGINT IS NULL OR c.folder_id = $1) AND ($2::BIGINT IS NULL OR c.id = $2)\n           ORDER BY c.used_for = 'backup', lower(c.name)",
   "describe": {
     "columns": [
       {
@@ -209,14 +209,9 @@
       },
       {
         "ordinal": 19,
-        "name": "speed_bps?",
+        "name": "speed_bps",
         "type_info": "Int8",
-        "origin": {
-          "Table": {
-            "table": "interfaces",
-            "name": "speed_bps"
-          }
-        }
+        "origin": "Expression"
       },
       {
         "ordinal": 20,
@@ -274,12 +269,12 @@
       false,
       false,
       null,
-      true,
+      null,
       false,
       null,
       null,
       null
     ]
   },
-  "hash": "6d14f147c206c93019d3c3925dfc526021697ff7cadce0da3f2d1f4c16327404"
+  "hash": "99d2d3023d0b9689b4da151f2584cc668b9da9b2b0594f15b15384453e2dfcd8"
 }

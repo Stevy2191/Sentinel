@@ -93,6 +93,7 @@ const Drawn = memo(function Drawn({ map, view, level, scale, chosen, found, onCh
     return d.lines.map((l) => waits(l, l.links.map((id) => links.get(id))))
   }, [d.lines, map.links])
   const groups = useMemo(() => inOrder(d.lines, looks), [d.lines, looks])
+  const isGuess = (i: number) => looks[i]?.dash === 'guess'
   const has = (n: Node) => chosen !== null && 'device' in chosen && n.devices.includes(chosen.device)
   const names = new Map(map.sites.map((s) => [s.id, nameOf(s)]))
   const frames = d.frames.map((f) => {
@@ -122,9 +123,14 @@ const Drawn = memo(function Drawn({ map, view, level, scale, chosen, found, onCh
           {g.map((i) => (
             <path key={i} d={pathOf(d.lines[i]?.path ?? [])} fill="none" className="stroke-bg" strokeWidth={7} strokeLinejoin="round" />
           ))}
-          {g.map((i) => (
-            <LineShape key={i} path={pathOf(d.lines[i]?.path ?? [])} look={looks[i]} thin={Boolean(thin[i])} scale={scale} />
-          ))}
+          {[...g.filter(isGuess), null, ...g.filter((i) => !isGuess(i))].map((i) =>
+            i === null ? (
+              // Dots would shine through at the edges of a line on top of them.
+              g.some(isGuess) && <path key="between" d={g.filter((n) => !isGuess(n)).map((n) => pathOf(d.lines[n]?.path ?? [])).join('')} fill="none" className="stroke-bg" strokeWidth={5} strokeLinejoin="round" />
+            ) : (
+              <LineShape key={i} path={pathOf(d.lines[i]?.path ?? [])} look={looks[i]} thin={Boolean(thin[i])} scale={scale} />
+            ),
+          )}
         </g>
       ))}
       {d.lines.map((l, i) => {

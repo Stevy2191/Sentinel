@@ -6,7 +6,7 @@ import { bits, formatValue } from '../status/graph'
 import { TONES } from '../status/states'
 import { Time } from '../time/Time'
 import { Button, Card, buttonClass, cx } from '../ui'
-import { around, count, deviceLook, isDown, lineOf, nameOf, nodeOf, saidBy, type Chosen, type MapDevice, type MapEnd, type MapLink, type NetworkMap } from './map'
+import { around, count, deviceLook, isDown, lineOf, nameOf, nodeOf, odd, saidBy, type Chosen, type MapDevice, type MapEnd, type MapLink, type NetworkMap } from './map'
 
 /** It lies on the map, which stays where it is. */
 const PANEL = 'max-h-full overflow-y-auto shadow-2xl'
@@ -187,18 +187,22 @@ const STATES = { up: 'Up', down: 'Down', unknown: 'Not known' }
 function LinkCard({ map, links, close }: { map: NetworkMap; links: MapLink[]; close: ReactNode }) {
   const name = (e: MapEnd | undefined, l: MapLink | undefined) => map.devices.find((d) => d.id === e?.host_id)?.name ?? (l?.basis === 'port' ? 'Internet' : 'Another site')
   const [first] = links
+  const cables = links.filter((l) => !l.line).length
   return (
-    <Card className={PANEL} title={`${name(first?.a, first)} to ${name(first?.b, first)}`} detail={links.length > 1 ? count(links.length, 'cable') : undefined} actions={close}>
+    <Card className={PANEL} title={`${name(first?.a, first)} to ${name(first?.b, first)}`} detail={cables > 1 ? count(cables, 'cable') : undefined} actions={close}>
       <div className="grid gap-4">
         {links.map((l) => (
           <dl key={l.id} className="grid grid-cols-[5.5rem_minmax(0,1fr)] gap-x-3 gap-y-1.5 border-t border-line/60 pt-3 text-sm first:border-0 first:pt-0">
-            <Row name="Ports">
+            <Row name={l.line ? 'Line' : 'Ports'}>
               <EndName map={map} link={l} end={l.a} /> to <EndName map={map} link={l} end={l.b} />
             </Row>
-            <Row name="State">
-              <span className={cx(l.state === 'down' && 'font-semibold text-crit')}>{STATES[l.state]}</span>
-              {l.speed_bps !== null && `, ${bits(l.speed_bps)}`}
-            </Row>
+            {(!l.line || l.service) && (
+              <Row name="State">
+                <span className={cx(l.state === 'down' && 'font-semibold text-crit')}>{STATES[l.state]}</span>
+                {l.speed_bps !== null && `, ${bits(l.speed_bps)}`}
+                {odd(l) && <span className="block">{odd(l)}</span>}
+              </Row>
+            )}
             {l.redundancy && <Row name="Redundancy">{REDUNDANCY[l.redundancy]}</Row>}
             {l.forward_bps !== null && l.back_bps !== null && (
               <Row name="Traffic">
@@ -209,6 +213,7 @@ function LinkCard({ map, links, close }: { map: NetworkMap; links: MapLink[]; cl
             {l.errors !== null && <Row name="Errors">{l.errors === 0 ? 'None' : `${l.errors < 0.1 ? 'Under 0.1' : l.errors.toFixed(1)} per second`}</Row>}
             <Row name="Found by">
               {saidBy(l)}
+              {l.line && ', not a cable'}
               {l.faded && l.last_seen !== null && (
                 <>
                   , last seen <Time at={l.last_seen} style="relative" />

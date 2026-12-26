@@ -475,6 +475,31 @@ async fn a_map_by_role_by_vlan_and_of_what_routes() -> Result<()> {
     );
     let again = c.ok("GET", &format!("{path}?routing=true"), None).await?;
     assert_eq!(again["version"], routing["version"]);
+    // A VLAN has no speed of its own, whatever it says: the cable has.
+    sqlx::query("UPDATE interfaces SET kind = 'virtual', speed_bps = 10000000 WHERE name ILIKE 'vlan10'")
+        .execute(&pool)
+        .await?;
+    sqlx::query(
+        "INSERT INTO device_values (host_id, metric, instance, kind, value, at)
+         SELECT host_id, m, id::TEXT, 'gauge', 50000000, now() FROM interfaces, unnest(ARRAY['port.in', 'port.out']) m
+         WHERE name = 'vlan10'",
+    )
+    .execute(&pool)
+    .await?;
+    let busy = c.ok("GET", &format!("{path}?routing=true"), None).await?;
+    let link = &busy["links"][0];
+    let cable =
+        &v["links"].as_array().unwrap().iter().find(|l| {
+            (l["a"]["host_id"].as_i64(), l["b"]["host_id"].as_i64()) == (Some(h[FW]), Some(h[CORE]))
+        });
+    let speed = cable.and_then(|l| l["speed_bps"].as_i64());
+    assert_eq!(
+        (link["speed_bps"].as_i64(), &link["forward_bps"]),
+        (speed, &json!(5e7)),
+        "{link:#}"
+    );
+    assert_eq!(link["used"].as_f64(), speed.map(|s| 5e9 / s as f64));
+    assert!(!busy["drawing"]["lines"][0]["label"].is_null());
     // The one that nobody is looking at another way is as it was.
     let plain = c.ok("GET", &path, None).await?;
     assert_eq!(

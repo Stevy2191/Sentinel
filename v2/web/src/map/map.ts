@@ -1,6 +1,7 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { api } from '../api/client'
 import { LIVE } from '../live/live'
+import { bits } from '../status/graph'
 import { HOST_STATES, type HostState, type StateLook, type Tone } from '../status/states'
 import { relative } from '../time/format'
 import type { Tiles } from './geo'
@@ -108,6 +109,8 @@ export interface MapEnd {
   port_id: number | null
   port: string | null
   description: string | null
+  /** Null when the device does not say. */
+  up: boolean | null
 }
 
 export interface MapLink {
@@ -365,6 +368,14 @@ export function saidBy(l: MapLink): string {
   return l.basis === 'both_ends' ? `Both ends (${by})` : `One end (${by})`
 }
 
+/** The ports that do not agree, when only one of them is up: mostly the wrong
+ * port was chosen. */
+export function odd({ a, b, state }: Pick<MapLink, 'a' | 'b' | 'state'>): string {
+  if (state !== 'down' || a.up === null || b.up === null || a.up === b.up) return ''
+  const [up, down] = a.up ? [a, b] : [b, a]
+  return `${down.port} is down, ${up.port} is up`
+}
+
 /** Older than this, a reading says nothing about now. */
 export const STALE = 15 * 60
 
@@ -428,7 +439,11 @@ function cableLook(links: MapLink[], color: MapView['color'], now: number): Line
   const read = links.filter((l) => l.read_at !== null && now - l.read_at < STALE)
   const values = read.flatMap((l) => (color === 'use' ? l.used : l.errors) ?? [])
   const speed = speeds(links)
-  if (values.length === 0) return { tone: 'muted', dash, words: [`${sign}${speed}`.trim()].filter(Boolean) }
+  if (values.length === 0) {
+    // Without a speed there is no share, but still how much goes through.
+    const flow = color === 'use' && !speed ? read.flatMap((l) => [l.forward_bps, l.back_bps]).filter((v) => v !== null) : []
+    return { tone: 'muted', dash, words: [`${sign}${flow.length ? bits(Math.max(...flow)) : speed}`.trim()].filter(Boolean) }
+  }
   const most = Math.max(...values)
   if (color === 'errors') {
     const tone = most === 0 ? 'ok' : most < 1 ? 'warn' : 'crit'

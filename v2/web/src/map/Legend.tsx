@@ -1,8 +1,8 @@
 import type { MapView } from './map'
 
 const LEGEND = {
-  use: ['Under 70%', '70 to 90%', 'Over 90%'],
-  errors: ['No errors', 'Under 1 per second', '1 per second or more'],
+  use: ['Under 70%', '70 to 90%', 'Over 90%, or some down'],
+  errors: ['No errors', 'Under 1 per second', '1 per second or more, or some down'],
 }
 
 /** What the lines and boxes say. */
@@ -13,7 +13,7 @@ export function Legend({ color, drawn, shared, standby, hypervisors }: { color: 
     { name: warn, look: 'stroke-warn' },
     { name: crit, look: 'stroke-crit' },
     { name: 'Down', look: 'stroke-crit', dash: '6 4' },
-    { name: 'No reading', look: 'stroke-muted' },
+    { name: 'Not known', look: 'stroke-muted' },
     { name: 'Not certain', look: 'stroke-muted', dash: '2 3' },
     ...(standby ? [{ name: 'Standby', look: 'stroke-muted', dash: '6 5', thin: true }] : []),
     ...(shared ? [{ name: 'Shared line', look: 'stroke-muted', wide: true }] : []),

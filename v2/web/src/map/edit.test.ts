@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { again, area, cleared, confirmed, describe as said, gridAt, isUnsaved, moves, NOTHING, slotAt, withMore, without, type Change } from './edit'
+import { again, area, cleared, confirmed, describe as said, gridAt, isUnsaved, moves, NOTHING, portChoices, slotAt, withMore, without, type Change } from './edit'
+import type { Port } from '../devices/ports'
 import type { Drawing, MapChange, MapLink, Node } from './map'
 
 const HALF = 88
@@ -71,7 +72,16 @@ describe('the list', () => {
 })
 
 it('a link that was worked out is confirmed with the ports that are known', () => {
-  const end = (host_id: number | null, port_id: number | null) => ({ host_id, port_id, port: null, description: null })
+  const end = (host_id: number | null, port_id: number | null) => ({ host_id, port_id, port: null, description: null, up: null })
   expect(confirmed({ a: end(1, 11), b: end(2, null) } as MapLink)).toEqual([{ kind: 'link', from: 1, to: 2, label: '', cable: true, from_port: 11 }])
   expect(confirmed({ a: end(1, 11), b: end(null, null) } as MapLink)).toEqual([])
+})
+
+it('ports that are up come first, with their speed', () => {
+  const port = (id: number, name: string, oper_status: string, more = {}) => ({ id, name, description: '', kind: 'physical', gone: false, admin_status: 'up', oper_status, speed_bps: null, ...more }) as Port
+  const all = [port(1, 'eth0', 'down'), port(2, 'eth1', 'up', { speed_bps: 1e10, description: 'To core' }), port(3, 'lo', 'up', { kind: 'virtual' }), port(4, 'eth2', 'up', { gone: true })]
+  expect(portChoices(all)).toEqual([
+    { value: '2', label: 'eth1 · To core · up, 10 Gb/s' },
+    { value: '1', label: 'eth0 · down' },
+  ])
 })
