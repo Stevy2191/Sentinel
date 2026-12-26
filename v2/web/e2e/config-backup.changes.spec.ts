@@ -11,7 +11,7 @@ const PORT = 3222
 let device: ChildProcess
 test.beforeAll(async () => {
   rmSync(FILE, { force: true })
-  device = spawn(BIN, ['ssh', `127.0.0.1:${PORT}`, 'cisco', FILE], { stdio: ['ignore', 'pipe', 'inherit'] })
+  device = spawn(BIN, ['ssh', `127.0.0.2:${PORT}`, 'cisco', FILE], { stdio: ['ignore', 'pipe', 'inherit'] })
   await new Promise((on, off) => {
     device.stdout?.once('data', on)
     device.once('exit', () => off(new Error('the switch did not start')))
@@ -20,6 +20,8 @@ test.beforeAll(async () => {
 test.afterAll(() => device.kill())
 
 test('a switch is copied, a change shows, and a rule finds what is wrong', async ({ page }) => {
+  // Every sign-in to the switch takes a moment.
+  test.slow()
   await page.goto('/tools/configs')
   // The API as the page uses it: the form for a host has its own test.
   const post = async (method: 'post' | 'put', path: string, data: object) => {
@@ -27,7 +29,7 @@ test('a switch is copied, a change shows, and a rule finds what is wrong', async
     expect(r.ok(), `${path}: ${await r.text()}`).toBe(true)
     return (await r.json().catch(() => ({}))) as { id: number }
   }
-  const { id: host } = await post('post', '/hosts', { name: 'acc-sw-07', folder_id: 1, address: '127.0.0.1', check: { mode: 'icmp' } })
+  const { id: host } = await post('post', '/hosts', { name: 'acc-sw-07', folder_id: 1, address: '127.0.0.2', check: { mode: 'icmp' } })
   await post('put', `/hosts/${host}/settings/ssh.port`, { value: PORT })
   await post('put', `/hosts/${host}/settings/config.system`, { value: 'cisco_ios' })
   const ssh = await post('post', '/credentials', { name: 'config-ro', kind: 'ssh', user: 'sentinel', password: 'example-password', folders: [1] })
@@ -88,7 +90,7 @@ test('a switch is copied, a change shows, and a rule finds what is wrong', async
   // Another device at its address gets no password until somebody says so.
   device.kill()
   await new Promise((on) => device.once('exit', on))
-  device = spawn(BIN, ['ssh', `127.0.0.1:${PORT}`, 'cisco', FILE], { stdio: ['ignore', 'pipe', 'inherit'] })
+  device = spawn(BIN, ['ssh', `127.0.0.2:${PORT}`, 'cisco', FILE], { stdio: ['ignore', 'pipe', 'inherit'] })
   await new Promise((on) => device.stdout?.once('data', on))
   await page.goto(`/hosts/${host}?tab=config`)
   await page.getByRole('button', { name: 'Back up now' }).click()
