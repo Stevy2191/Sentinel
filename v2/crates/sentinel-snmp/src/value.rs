@@ -127,8 +127,9 @@ impl Value {
     }
 }
 
-/// Zero width, marks and turns of the direction.
-fn unseen(c: char) -> bool {
+/// Zero width, marks and turns of the direction: with them, a name can look
+/// like another one. For text from anywhere, not only from SNMP.
+pub fn unseen(c: char) -> bool {
     matches!(c, '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{2069}' | '\u{feff}')
 }
 

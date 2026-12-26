@@ -66,6 +66,18 @@ pub struct Device<'a> {
     pub limits: Limits,
 }
 
+/// Bytes that a ping, a traceroute or a prompt may take.
+const SHORT: usize = 256 * 1024;
+
+impl Device<'_> {
+    /// For what has a short answer.
+    fn briefly(&self) -> Self {
+        let mut device = self.clone();
+        device.limits.bytes = device.limits.bytes.min(SHORT);
+        device
+    }
+}
+
 /// What a sign-in came to. The host key is there as soon as the device
 /// proved it, also when something failed later.
 #[derive(Debug)]
@@ -94,7 +106,7 @@ pub async fn reach(
     way: Way,
     mut heard: impl FnMut(Heard) + Send,
 ) -> Answer<()> {
-    run(device, login, async |s: &mut Session| {
+    run(&device.briefly(), login, async |s: &mut Session| {
         s.reach(login, system, what, way, &mut heard).await
     })
     .await
@@ -103,7 +115,10 @@ pub async fn reach(
 /// Signs in and out again; answers with the prompt, which has the device's
 /// name in it.
 pub async fn hello(device: &Device<'_>, login: &Login) -> Answer<String> {
-    run(device, login, async |s: &mut Session| Ok(s.prompt().to_owned())).await
+    run(&device.briefly(), login, async |s: &mut Session| {
+        Ok(s.prompt().to_owned())
+    })
+    .await
 }
 
 async fn run<T>(

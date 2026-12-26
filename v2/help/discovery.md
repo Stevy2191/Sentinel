@@ -90,7 +90,9 @@ there: the limit was reached, another host has the name, or someone deleted the
 host that was added before. Devices that you ignored are never added.
 
 A device can say any name and maker it likes. Where strangers can plug
-something in, use ranges too, and keep the limit low.
+something in, use ranges too, and keep the limit low. For the same reason, a host that a
+rule added gets no SSH password until you make its first
+[configuration backup](config-backup.md) by hand.
 
 ## Find certificates
 

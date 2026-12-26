@@ -1,6 +1,7 @@
-# Threat model (phases 1 to 3)
+# Threat model (phases 1 to 4A)
 
-Tasks G3 (phase 1), P2-H2 (phase 2) and P3-J3 (phase 3). Sentinel is a tier-0 system: it holds credentials for devices
+Tasks G3 (phase 1), P2-H2 (phase 2), P3-J3 (phase 3) and P4-J3 (phase 4,
+round 4A). Sentinel is a tier-0 system: it holds credentials for devices
 and, from phase 8, may hold write access to switches. Anyone who takes it
 over can watch and later change the network. This page lists what we
 protect, who we defend against, where the trust boundaries are, what
@@ -184,14 +185,17 @@ and physical access.
 - The device's key is remembered at the first sign-in. With another one, neither the
   user name nor the password is sent until a person accepts it, and the audit
   log says so. Accepted: at the very first sign-in nobody can tell a wrong device from the
-  right one.
+  right one, and each password meant for that place is tried until one works.
+- So a host that a *rule* added gets no SSH password by itself. Any computer can say
+  that it is a switch. The first copy waits until a person asks for it on that host
+  (state `first_by_hand`), and "Back up all now" leaves it out.
 - A credential goes only to hosts in its *places*. Accepted, as for SNMP: whoever may
   add hosts there can name their own computer, and a **password** arrives there
   readable. So: narrow places, a user that can only read, and a private key where
   the device takes one, since that cannot be reused.
 - Old encryption is off. It is allowed for one host or folder, by someone with
   *Edit inventory*; new encryption still goes first.
-- What a device sends has a longest size and time and loses its control
+- What a device sends has a longest size, number of lines and time, and loses its control
   characters. One session at a time per device, and it is closed again.
 - The configurations it keeps hold passwords, some of them easy to turn back. They are
   sealed with the secrets key, bound to their host. Who sees the host sees them with secrets blanked out
@@ -203,6 +207,34 @@ and physical access.
   *public*" works. Whoever has *Manage settings* could therefore guess at a secret,
   one rule at a time. Accepted: that permission is for administrators, every change of a rule is in the audit
   log, and the lines shown for a broken rule are blanked out.
+
+### Server -> whole ranges (discovery scans, phase 4)
+
+- A scan, a rule and a policy take *Edit inventory* for all sites. Only private ranges,
+  and public ones that somebody named as their own; never this server, link-local
+  addresses (cloud servers keep secrets there) or multicast. The number of packets a second is limited.
+- What answers is unknown, so everything it says is text with a longest length, without control
+  characters or characters that cannot be seen. React writes it as text; the map's SVG
+  and CSV files escape it.
+- A scan sends the SNMP credentials of the folder it is for. Accepted, as above: v2c is
+  readable for whoever answers. SNMPv3 goes first.
+- A device can claim the address or serial number of another one. That can hide or join
+  entries in the inbox. Accepted: it changes no host, and the scan shows what it saw.
+- Rules add with a daily limit, never an ignored or deleted device again, and the audit log names the
+  rule.
+- "Look at this device" (one host or a list) takes *Edit inventory*, refuses the same
+  special addresses, and is in the audit log.
+
+### Server -> what the network tools and outside services ask
+
+- Tools take *Use tools*. Port and certificate checks go to hosts the person sees and to the list in the
+  settings, never to `tools::targets::never`. The address that was checked is the one that is
+  asked, so a DNS name cannot change in between.
+- Accepted: a host's own addresses count, also those it only says it has. Somebody
+  limited to one site who also controls a device there could reach a port check to an address of
+  their choice. It says open or closed, and is in the log.
+- A status page is asked like a website check, with redirects, by people who may add such
+  checks anyway. Accepted. What comes back is parsed with limits, and only its names and states are shown.
 
 ### Files from outside: device profiles, MIBs, exports
 
@@ -297,6 +329,17 @@ and physical access.
   key can make one that a restore accepts. The key is shown on the server's
   command line only: an administrator in the browser cannot turn a backup
   into the passwords in it.
+- A restore only takes a file that opens with a key; the key is checked before anything of
+  it reaches the database. It is made beside the database in use. Restoring and
+  downloading take an administrator and a recent second step.
+- On a server without accounts, the setup code from its log is needed before an upload
+  begins. Accepted: whoever has it can fill the disk of a server that is still empty.
+- File names come from Sentinel and are checked against a fixed form, so none is a path.
+  `pg_dump` and `pg_restore` are the only programs it starts, without a shell and with
+  fixed arguments; passwords go in their environment.
+- Copies elsewhere are the encrypted files. The S3 client follows no redirects, and the
+  signed address stays out of errors. S3 over plain `http` is possible for storage
+  at home; the files are encrypted, the names are not.
 - Whoever has both a backup and the backup key has everything. The Help
   article says to keep the key away from the server.
 - The install guide backs up the key and the database separately and
@@ -364,6 +407,26 @@ failure names. `SENTINEL_NONSENSE=40 cargo test -p sentinel-server --test device
 nonsense` makes 40 times as many rounds; that was done once for all but profiles. They
 are plain tests and not `cargo fuzz`, which needs a nightly compiler and does not reach
 the database.
+
+## J3 review results (phase 4, round 4A)
+
+Scans, SSH to devices, stored configurations, text from devices on maps and lists, network
+tools, outside services and Sentinel's own backups. Active Directory (H4 to H9) and
+the migrator (I) are not built yet; they are reviewed with round 4B.
+
+| # | Finding | Severity | Status |
+| --- | --- | --- | --- |
+| 1 | A host that a rule added got the SSH passwords of its folder within seconds. A computer that a stranger plugs in and that says it is a switch could collect them | High where rules, passwords and open network jacks come together | Fixed: such a host waits until a person asks for its first copy; test in `configs.rs` |
+| 2 | Some secrets in configurations were shown to everybody who sees the host: OSPF, VRRP and NHRP keys in some forms, SHA-2 SNMPv3 users, EdgeSwitch RADIUS keys and communities, FortiGate communities below `config global`, numbered passwords, tokens, passwords in links and scripts | Medium | Fixed for about 50 forms, with a test. It counts for copies that are there already |
+| 3 | The name of a section is shown in changes and alerts as the device wrote it. A line that heads others can hold a password | Low | Fixed, with a test |
+| 4 | A hostile device could take hundreds of megabytes by sending nothing but line ends, and much time with long lines and traceroutes | Low | Fixed: at most 200,000 lines, 256 KiB for ping and traceroute |
+| 5 | "Add several" looked at any address, also those where cloud servers keep secrets, and wrote nothing to the audit log although it sends credentials. "Add a device" had no such limit either | Low | Fixed: both refuse them, both are logged; test in `credentials.rs` |
+| 6 | Names from DNS, NetBIOS, web pages, certificates and status feeds could hold characters that turn the text around, and so look like another's | Low | Fixed |
+| 7 | Passwords at the first sign-in, claimed addresses, redirects of status pages, guessing with configuration rules | Accepted | Written down in the sections above |
+
+Read by hand: the endpoints of round 4A ask for their permission and leave out what is
+outside the person's sites; backups open only with their key; no file name or
+address from outside becomes a path or a command.
 
 Checked and found sound in phase 1: auth on every route, permission and scope
 checks, cookie flags, CSRF layer, CSP, token storage (hashes only, shown

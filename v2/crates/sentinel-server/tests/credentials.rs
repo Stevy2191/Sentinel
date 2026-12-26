@@ -665,6 +665,24 @@ async fn a_device_says_what_it_is_before_it_is_added() -> Result<()> {
         .fetch_one(db.store.pool())
         .await?;
     assert_eq!(logged, 2);
+    // Where cloud servers keep their secrets, and other places without devices.
+    for (path, extra) in [
+        (DETECT, json!({"port": 161})),
+        ("/api/v2/hosts/several/look", json!({})),
+    ] {
+        for address in ["169.254.169.254", "0.0.0.0", "224.0.0.1"] {
+            let mut ask = json!({"address": address, "folder_id": hq});
+            if let (Some(ask), Some(extra)) = (ask.as_object_mut(), extra.as_object()) {
+                ask.extend(extra.clone());
+            }
+            let r = c.send("POST", path, Some(ask)).await?;
+            assert!(
+                r.body["error"]["fields"]["address"].is_string(),
+                "{path}: {}",
+                r.body
+            );
+        }
+    }
 
     // Added with what was found, the host tries the credential that worked.
     let site = made[1];

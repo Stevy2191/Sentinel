@@ -4,6 +4,11 @@
 
 /// Longest line. A certificate in one line is shorter.
 const LONGEST: usize = 64 * 1024;
+/// Most lines. A configuration has some ten thousand; a device that sends
+/// nothing but line ends would fill the memory, as every line takes some.
+const MOST: usize = 200_000;
+/// Prompts and questions are shorter than this.
+const PROMPT: usize = 1024;
 
 #[derive(Debug, Default, Clone, Copy, PartialEq)]
 enum Escape {
@@ -75,6 +80,7 @@ impl Screen {
         }
         match b {
             0x1b => self.escape = Escape::Began,
+            b'\n' if self.too_many() => {}
             b'\n' => {
                 let line = self.current();
                 self.lines.push(line);
@@ -111,6 +117,21 @@ impl Screen {
         } else {
             text
         }
+    }
+
+    /// The same, when it is short enough for a prompt: this is looked at each
+    /// time something came.
+    pub(crate) fn prompt(&self) -> String {
+        if self.line.len() > PROMPT {
+            String::new()
+        } else {
+            self.current()
+        }
+    }
+
+    /// Whether it sent more lines than any device has.
+    pub(crate) fn too_many(&self) -> bool {
+        self.lines.len() >= MOST
     }
 
     /// The lines that are done.
@@ -161,6 +182,22 @@ mod tests {
         );
         assert_eq!(lines(b"--More--\r\x1b[Kb\r\n"), ["b"]);
         assert_eq!(lines(b"one\r\r\ntwo\n"), ["one", "two"]);
+    }
+
+    #[test]
+    fn there_is_an_end() {
+        let mut s = Screen::default();
+        s.feed(&vec![b'\n'; MOST - 1]);
+        assert!(!s.too_many());
+        s.feed(&vec![b'\n'; 1000]);
+        assert!(s.too_many());
+        assert_eq!(s.lines().len(), MOST);
+        s.take();
+        s.feed(&[b'>'; PROMPT]);
+        assert_eq!(s.prompt().len(), PROMPT);
+        s.feed(b">");
+        assert_eq!(s.prompt(), "");
+        assert_eq!(s.current().len(), PROMPT + 1);
     }
 
     #[test]

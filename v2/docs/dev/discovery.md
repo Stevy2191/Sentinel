@@ -117,6 +117,8 @@ device with several addresses is one device only then. It looks at what this run
   run tries again.
 - A host that someone deletes would be found and added again every night. So an address
   that `auto_added` has without a host is left to people.
+- A host that a rule added gets no SSH password by itself, see
+  [config-backup.md](config-backup.md).
 - Hosts are made with `Access::system()`, and the audit log names the rule. Making a rule
   needs the right to change hosts everywhere.
 - The email goes to a user, and only to one who asked for it and may still see every

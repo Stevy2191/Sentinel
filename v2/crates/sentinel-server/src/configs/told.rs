@@ -163,7 +163,7 @@ pub(super) async fn tell(
         let plan = plans.of(h.id);
         let mut want: BTreeMap<Part, Said> = BTreeMap::new();
         if let (true, Some(system), Some(row)) = (plan.on, plan.system, rows.get(&h.id)) {
-            want.extend(backup(row, plan.state(Some(row))).map(|s| (Part::Backup, s)));
+            want.extend(backup(row, plan.state(Some(row), h.unmet)).map(|s| (Part::Backup, s)));
             if let Some(v) = newest.get(&h.id) {
                 want.insert(Part::Change, change(v, at));
                 want.extend(of_rules(plans, h.id, system, &all, &results).map(|s| (Part::Rules, s)));
