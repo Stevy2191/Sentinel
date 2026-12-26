@@ -1,7 +1,8 @@
-import type { ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import { Link, useParams } from 'react-router'
 import { useCrumb } from '../app/crumb'
 import { usePageTitle } from '../app/page-title'
+import { can, useMe } from '../auth/session'
 import { MonthTable } from '../devices/MonthTable'
 import { PortAlerts } from '../devices/PortAlerts'
 import { PortRole } from '../devices/PortRole'
@@ -14,6 +15,8 @@ import { ErrorState } from '../feedback/ErrorState'
 import { Loading } from '../feedback/Loading'
 import { useHost, useProblems, type Host } from '../host/host'
 import { OpenProblems } from '../host/Problems'
+import { JackDialog } from '../jacks/JackDialog'
+import { jackText, useJacks } from '../jacks/jacks'
 import { LimitsCard } from '../service/LimitsCard'
 import { useService } from '../service/service'
 import { bits, formatValue } from '../status/graph'
@@ -49,6 +52,11 @@ const LINK = 'text-brand hover:underline'
 function Detail({ host, port, ports }: { host: Host; port: Port; ports: Port[] }) {
   const near = useNeighbors(host.id).data?.neighbors.filter((n) => n.port?.id === port.id && !n.gone) ?? []
   const bundle = ports.find((p) => p.id === port.bundle)
+  const jacks = useJacks(host.id)
+  const jack = jacks.data?.find((j) => j.port.id === port.id)
+  // Not on a VLAN interface or a bundle.
+  const mayEdit = can(useMe(), 'inventory.edit') && port.kind === 'physical' && jacks.isSuccess
+  const [patching, setPatching] = useState(false)
   const members = ports.filter((p) => p.bundle === port.id)
   // The bundle speaks for its ports.
   const check = useService(port.service_id ?? 0, port.service_id !== null).data
@@ -91,6 +99,19 @@ function Detail({ host, port, ports }: { host: Host; port: Port; ports: Port[] }
     ['Long name', port.long_name !== port.name && port.long_name],
     ['Part of', bundle && list([bundle])],
     ['Ports in it', members.length > 0 && list(members)],
+    [
+      'Wall jack',
+      (jack || mayEdit) && (
+        <span className="inline-flex flex-wrap items-center gap-x-3">
+          {jack && jackText(jack)}
+          {mayEdit && (
+            <button type="button" onClick={() => setPatching(true)} className={LINK}>
+              {jack ? 'Edit' : 'Add'}
+            </button>
+          )}
+        </span>
+      ),
+    ],
     ['VLAN', port.vlan],
     ['Tagged VLANs', port.tagged_vlans],
     ['Power over Ethernet', poeOf(port)],
@@ -101,6 +122,7 @@ function Detail({ host, port, ports }: { host: Host; port: Port; ports: Port[] }
   const known = rows.filter(([, v]) => v)
   return (
     <div className="grid gap-4">
+      {patching && <JackDialog port={port.id} at={`${host.name} ${port.name}`} jack={jack} onClose={() => setPatching(false)} />}
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
         <PortState state={state} />
         <h1 className="break-all text-2xl font-semibold">{port.name || port.long_name}</h1>

@@ -9,13 +9,14 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 use sentinel_store::find::{self as store, Addressed, Asks};
 use sentinel_store::links_between::{self, Basis};
-use sentinel_store::{StoreError, connected as known, maps};
+use sentinel_store::{StoreError, connected as known, jacks, maps};
 use serde::{Deserialize, Serialize};
 use sqlx::PgConnection;
 use utoipa::{IntoParams, ToSchema};
 
 use super::auth::Caller;
 use super::connected::StationAddress;
+use super::jacks::{JackView, WallJack};
 use super::ports::PortRef;
 use super::status::HostRef;
 use super::{ApiError, ApiJson, AppState};
@@ -26,6 +27,8 @@ use crate::connections::{asked, maker};
 
 /// Most devices in one answer.
 const MOST: i64 = 200;
+/// Most wall jacks in one answer.
+const MOST_JACKS: i64 = 50;
 /// Most lines of a list.
 const MOST_LINES: usize = 500;
 /// Longest text to look for.
@@ -60,6 +63,8 @@ pub struct FoundPlace {
     pub since: i64,
     /// When it was seen there last (Unix seconds).
     pub seen: i64,
+    /// The wall jack that this port is patched to.
+    pub jack: Option<WallJack>,
 }
 
 /// A device that was found. Names are text from the network.
@@ -93,6 +98,9 @@ pub struct FoundDevices {
     pub devices: Vec<FoundDevice>,
     /// There are more: type more of it.
     pub more: bool,
+    /// The wall jacks and rooms that fit, at most 50. The devices on them are
+    /// among the others.
+    pub jacks: Vec<JackView>,
 }
 
 /// What to look for.
@@ -132,6 +140,8 @@ pub struct WasThere {
     pub on: Option<HostRef>,
     /// Its port.
     pub port: Option<PortRef>,
+    /// The wall jack that this port is patched to now.
+    pub jack: Option<WallJack>,
     /// Its VLANs there.
     pub vlans: Vec<i32>,
     /// `port`, `access_point` or `switch`, as in a place.
@@ -193,6 +203,7 @@ struct About<'a> {
     hosts: HashMap<i64, (String, i64)>,
     ports: HashMap<i64, maps::Port>,
     serials: HashMap<i64, String>,
+    jacks: HashMap<i64, WallJack>,
 }
 
 impl<'a> About<'a> {
@@ -251,7 +262,13 @@ impl<'a> About<'a> {
             hosts: HashMap::new(),
             ports: HashMap::new(),
             serials: HashMap::new(),
+            jacks: HashMap::new(),
         };
+        about.jacks = jacks::of_ports(conn, &all_ports)
+            .await?
+            .into_iter()
+            .map(|(port, room, jack)| (port, WallJack { room, jack }))
+            .collect();
         about.name_ports(conn, &all_ports).await?;
         let hosts: BTreeSet<i64> = about
             .stays
@@ -297,6 +314,12 @@ impl<'a> About<'a> {
             id: p.id,
             name: p.name.clone(),
         })
+    }
+
+    /// The wall jack of a port, when the caller may see its host.
+    fn jack(&self, host: i64, port: i64) -> Option<WallJack> {
+        self.host(host)?;
+        self.jacks.get(&port).cloned()
     }
 
     fn sighting(&self, s: &store::Stay) -> Sighting {
@@ -346,6 +369,7 @@ impl<'a> About<'a> {
                 via,
                 since: s.since,
                 seen: s.seen,
+                jack: self.jack(s.host_id, s.port_id),
             });
         }
         address.map(|a| FoundPlace {
@@ -356,6 +380,7 @@ impl<'a> About<'a> {
             via: None,
             since: a.since,
             seen: a.seen,
+            jack: None,
         })
     }
 
@@ -492,13 +517,48 @@ pub async fn devices(
     } else {
         Vec::new()
     };
-    let (fits, total) = fitting(conn, &asks, &makers, scope, MOST)
+    let (mut fits, total) = fitting(conn, &asks, &makers, scope, MOST)
         .await?
         .remove(&0)
         .unwrap_or_default();
     let more = total > fits.len();
+    let jacks = jacks_of(conn, text, scope).await?;
+    if !jacks.is_empty() {
+        let had: HashSet<String> = fits
+            .iter()
+            .filter_map(|f| match f {
+                Fits::Station(mac) => Some(mac.clone()),
+                Fits::Host(_) => None,
+            })
+            .collect();
+        let ports: Vec<i64> = jacks.iter().map(|j| j.port.id).collect();
+        let on = jacks::stations_on(conn, &ports).await?;
+        let new = on
+            .into_iter()
+            .map(|(_, mac)| mac)
+            .filter(|mac| !had.contains(mac));
+        let new: BTreeSet<String> = new.collect();
+        let room = usize::try_from(MOST).unwrap_or(0).saturating_sub(fits.len());
+        fits.extend(new.into_iter().take(room).map(Fits::Station));
+    }
     let devices = look_up(conn, fits, scope, at).await?;
-    Ok(FoundDevices { devices, more })
+    Ok(FoundDevices { devices, more, jacks })
+}
+
+/// The wall jacks and rooms that fit a text.
+async fn jacks_of(conn: &mut PgConnection, text: &str, scope: &Scope) -> Result<Vec<JackView>, StoreError> {
+    let text = text.trim().to_lowercase();
+    if text.chars().count() < 2 || text.parse::<std::net::IpAddr>().is_ok() {
+        return Ok(Vec::new());
+    }
+    let all = jacks::find(
+        conn,
+        &asked::escaped(&text),
+        folders(scope).as_deref(),
+        MOST_JACKS,
+    )
+    .await?;
+    Ok(all.into_iter().map(JackView::from).collect())
 }
 
 async fn look_up(
@@ -643,6 +703,7 @@ fn was_there(about: &About<'_>, mac: &str, b: Been, had: &[Addressed]) -> WasThe
     WasThere {
         on: about.host(b.host_id),
         port: about.port(b.host_id, Some(b.port_id)),
+        jack: about.jack(b.host_id, b.port_id),
         vlans: b.vlans.into_iter().collect(),
         how: how.as_str().to_owned(),
         via,

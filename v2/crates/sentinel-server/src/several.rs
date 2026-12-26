@@ -203,17 +203,26 @@ fn targets(at: &Line, text: &str) -> Vec<Line> {
     }]
 }
 
-/// Reads a list. Lines that start with `#` are left out. Says what is wrong
-/// when there is nothing to read or too much.
-pub fn read(text: &str) -> Result<Vec<Line>, String> {
+/// The cells of a list or a table that was typed, pasted or uploaded, each row
+/// with its line. Rows that start with `#` are left out.
+pub fn rows(text: &str) -> Vec<(usize, Vec<String>)> {
     let text = text.trim_start_matches('\u{feff}');
-    let first = text.lines().find(|l| !l.trim().is_empty()).unwrap_or_default();
+    let first = text
+        .lines()
+        .find(|l| !l.trim().is_empty() && !l.starts_with('#'))
+        .unwrap_or_default();
     let by = ['\t', ';', ',']
         .into_iter()
         .max_by_key(|c| first.matches(*c).count())
         .unwrap_or(',');
     let mut rows = table(text, by);
     rows.retain(|(_, r)| !r.first().is_some_and(|c| c.starts_with('#')));
+    rows
+}
+
+/// Reads a list. Says what is wrong when there is nothing to read or too much.
+pub fn read(text: &str) -> Result<Vec<Line>, String> {
+    let mut rows = rows(text);
     let Some((_, first)) = rows.first() else {
         return Err("Enter at least one address or name.".to_owned());
     };

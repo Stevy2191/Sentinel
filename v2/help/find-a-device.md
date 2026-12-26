@@ -16,6 +16,7 @@ Type what you know:
 | Part of a MAC address | `104e`: at least 4 characters from its start or end |
 | Maker | `brother`, at least 3 characters |
 | Serial number | Of a host in Sentinel |
+| Room or wall jack | `Room 214`, `2B-17`, once your [patch list](wall-jacks.md) is in |
 
 When one device fits you see all about it, or else a list to choose from. The search
 at the top of every page (`/`) also has **Find … on the network**.

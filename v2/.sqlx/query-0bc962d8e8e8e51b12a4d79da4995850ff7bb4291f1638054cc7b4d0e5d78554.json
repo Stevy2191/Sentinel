@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM wall_jacks WHERE interface_id = ANY($1)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8Array"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "0bc962d8e8e8e51b12a4d79da4995850ff7bb4291f1638054cc7b4d0e5d78554"
+}

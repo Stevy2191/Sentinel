@@ -34,6 +34,7 @@ pub mod help;
 pub mod history;
 pub mod host_groups;
 pub mod hosts;
+pub mod jacks;
 pub mod latency;
 pub mod links;
 pub mod live;
@@ -428,6 +429,10 @@ pub struct AppState {
         front_panels::list,
         front_panels::save,
         front_panels::remove,
+        jacks::list,
+        jacks::read,
+        jacks::import,
+        jacks::set,
         address_use::list,
         address_use::look,
         address_use::read,
@@ -812,6 +817,12 @@ pub struct AppState {
         front_panels::FrontPanelRequest,
         front_panels::PortGroup,
         front_panels::Connector,
+        jacks::JackView,
+        jacks::JackList,
+        jacks::ReadJack,
+        jacks::ReadJacks,
+        jacks::SavedJacks,
+        jacks::WallJack,
         address_use::SubnetView,
         address_use::SubnetRouter,
         address_use::DhcpUse,
@@ -1063,6 +1074,7 @@ pub fn routes() -> Router<AppState> {
         .nest("/find", find::routes())
         .nest("/graphs", graphs::routes())
         .nest("/address-use", address_use::routes())
+        .nest("/wall-jacks", jacks::routes())
         .nest("/latency", latency::routes())
         .nest("/maps", maps::routes())
         .nest("/custom-fields", custom_fields::routes())

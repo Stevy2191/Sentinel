@@ -6,6 +6,7 @@ import { poeOf } from '../devices/optic'
 import { errorsOf, portPath, portState, usePorts, type Port } from '../devices/ports'
 import { ErrorState } from '../feedback/ErrorState'
 import { Loading } from '../feedback/Loading'
+import { jackText, type WallJack } from '../jacks/jacks'
 import { bits, formatValue } from '../status/graph'
 import { Time } from '../time/Time'
 import { Card, Table, buttonClass, type Column } from '../ui'
@@ -15,7 +16,7 @@ import { addLink, makerOf, titleOf, useDetails, wayTo, type Been, type Details, 
 const LINK = 'font-medium text-brand hover:underline'
 
 /** A switch and its port, as far as they may be seen. */
-export function Where({ place }: { place: Pick<Place, 'on' | 'port' | 'how' | 'via'> }) {
+export function Where({ place, jack = place.jack }: { place: Pick<Place, 'on' | 'port' | 'how' | 'via' | 'jack'>; jack?: WallJack | null }) {
   const { on, port } = place
   const more = wayTo(place)
   return (
@@ -36,6 +37,7 @@ export function Where({ place }: { place: Pick<Place, 'on' | 'port' | 'how' | 'v
         </>
       )}
       {more && <span className="block break-words text-xs text-muted">{more}</span>}
+      {jack && <span className="block break-words text-xs text-muted">{jackText(jack)}</span>}
     </>
   )
 }
@@ -113,7 +115,8 @@ function Facts({ details: { device, way }, back }: { details: Details; back: str
         {place ? (
           <Rows
             rows={[
-              [place.how === 'arp' ? 'Address known by' : 'Plugged into', <Where key="w" place={place} />],
+              [place.how === 'arp' ? 'Address known by' : 'Plugged into', <Where key="w" place={place} jack={null} />],
+              ['Wall jack', place.jack && jackText(place.jack)],
               ['There since', <Time key="t" at={place.since} />],
               ['VLAN', place.vlan],
               ...(port ? portRows(port) : []),

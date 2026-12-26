@@ -371,6 +371,13 @@ FROM (VALUES
     ('annex-dist-01', '0/2', 50, '00:06:5b:10:20:02', '20 days', '6 days 2 hours'),
     ('annex-acc-01', '0/9', 50, '00:06:5b:10:20:02', '20 days', '6 days 2 hours')) v (host, port, vlan, mac, since, until)
 JOIN hosts h ON h.name = v.host JOIN interfaces i ON i.host_id = h.id AND i.name = v.port;
+-- The patch list (migration 0153).
+INSERT INTO wall_jacks (interface_id, room, jack)
+SELECT i.id, v.room, v.jack FROM (VALUES
+    ('core-sw-02', '0/2', 'Room 101', '1A-02'), ('core-sw-02', '0/4', 'Room 118', '1A-04'), ('core-sw-02', '0/6', 'Room 118', '1A-06'),
+    ('core-sw-02', '0/9', 'Shop', '1C-01'), ('core-sw-02', '0/12', 'Room 122', '1A-12'), ('annex-acc-01', '0/9', 'Room 214', '2B-17')) v (host, port, room, jack)
+JOIN hosts h ON h.name = v.host JOIN interfaces i ON i.host_id = h.id AND i.name = v.port;
+
 INSERT INTO table_reads (host_id, kind, vlan, at)
 SELECT id, 'mac', vlan, now() - interval '3 minutes' FROM hosts, (VALUES (50), (60)) v (vlan) WHERE name = 'core-sw-01';
 INSERT INTO arp_stays (host_id, address, mac, since, until)

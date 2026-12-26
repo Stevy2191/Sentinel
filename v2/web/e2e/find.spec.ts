@@ -14,7 +14,7 @@ test('where a device is plugged in, and where it was', async ({ page }) => {
   await expect(main.getByRole('listitem').first()).toContainText(/core-sw-01 0\/25/)
   const been = page.getByRole('table', { name: 'Where it has been' })
   await expect(been.locator('tbody tr')).toHaveCount(2)
-  await expect(been.locator('tbody tr').nth(1)).toContainText(/annex-acc-01 0\/950/)
+  await expect(been.locator('tbody tr').nth(1)).toContainText(/annex-acc-01 0\/9Room 214, jack 2B-1750/)
   if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/find-one.png` })
 
   // Several that fit, and one of them.
