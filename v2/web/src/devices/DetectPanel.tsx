@@ -12,10 +12,12 @@ interface DetectPanelProps {
   /** From `useDetect`. */
   detect: Detecting
   found: Detected | null
+  /** Not everything that is added here speaks SNMP. */
+  optional?: boolean
 }
 
 /** Asks a device what it is, and says so. */
-export function DetectPanel({ detect, found }: DetectPanelProps) {
+export function DetectPanel({ detect, found, optional }: DetectPanelProps) {
   const me = useMe()
   const { usable, credential, setCredential, look, barred } = detect
   const [adding, setAdding] = useState(false)
@@ -23,6 +25,11 @@ export function DetectPanel({ detect, found }: DetectPanelProps) {
   const none = usable?.length === 0
   return (
     <div className="space-y-3">
+      {optional && (
+        <p className="text-sm">
+          <strong className="font-medium">Read it over SNMP</strong> <span className="text-muted">if it can, such as a printer, switch, UPS or NAS. Leave this for anything else.</span>
+        </p>
+      )}
       {none ? (
         <p className="text-sm">
           Sentinel needs an SNMP user or community to read the device.{' '}
@@ -39,7 +46,7 @@ export function DetectPanel({ detect, found }: DetectPanelProps) {
             />
           </div>
           {/* Add host presses it on Enter in the address. */}
-          <Button variant={found?.ok ? 'secondary' : 'primary'} data-detect busy={look.isPending} disabled={!detect.ready} onClick={() => look.mutate()}>
+          <Button variant={found?.ok || optional ? 'secondary' : 'primary'} data-detect busy={look.isPending} disabled={!detect.ready} onClick={() => look.mutate()}>
             {found ? 'Look again' : 'Find out what it is'}
           </Button>
           {manages && (
@@ -50,7 +57,7 @@ export function DetectPanel({ detect, found }: DetectPanelProps) {
         </div>
       )}
       {none && manages && (
-        <Button variant="primary" onClick={() => setAdding(true)}>
+        <Button variant={optional ? 'secondary' : 'primary'} onClick={() => setAdding(true)}>
           Add a credential
         </Button>
       )}

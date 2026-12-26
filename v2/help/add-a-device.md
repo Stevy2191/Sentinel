@@ -10,7 +10,7 @@ list, and what Sentinel checks about it are its **services**.
 | Network device | A switch, router, firewall or access point, read over SNMP | Its address, then pick what to watch |
 | UPS | A battery backup with a network card, read over SNMP | The same |
 | Printer | A printer or copier, read over SNMP | The same |
-| Device on the network | A server, camera, phone: anything else with an address | Its address, then pick the checks |
+| Device on the network | A server, NAS, camera, phone: anything else with an address | Its address, then pick the checks |
 | Website | A page loads, in time and with the right content | Its web address |
 | Domain name | Its registration is about to run out | The domain |
 | Certificate | A TLS (SSL) certificate is about to end or is not valid | Where it is |
@@ -105,6 +105,12 @@ For a job, saving shows the address the job must call, **once**. Copy it.
   first part.
 - **It is up when:** it answers a ping (right for most devices), a port
   answers (for devices that block ping), or no host check at all.
+
+**Read it over SNMP** when it can, such as a NAS, or a printer that you came to from
+[Find a device](find-a-device.md): choose the credential, or leave it at the one that works,
+and press **Find out what it is**. When it says that it is a printer, switch or UPS, it is
+added as one, with the same choices as [there](#a-network-device-ups-or-printer). If you
+leave this alone, or it does not answer, the device is watched without SNMP.
 
 Then pick what to watch. The recommended check is on already:
 

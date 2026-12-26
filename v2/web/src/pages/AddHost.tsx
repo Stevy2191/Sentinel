@@ -17,7 +17,7 @@ import { useDetect } from '../devices/use-detect'
 import { FormError } from '../feedback/FormError'
 import { UnsavedGuard } from '../feedback/UnsavedGuard'
 import type { CheckMode, Host } from '../host/host'
-import { hostKind, readsSnmp } from '../host/host-kinds'
+import { hostKind, isDevice, readsSnmp } from '../host/host-kinds'
 import { folderPath, useFolders, useTagGroups } from '../inventory/queries'
 import { KINDS, kindDef } from '../service/kinds'
 import { PushUrlsDialog } from '../service/PushUrlsDialog'
@@ -103,8 +103,10 @@ function AddForm({ what }: { what: What }) {
   const [made, setMade] = useState<{ host: Made; again: boolean } | null>(null)
   const [saved, setSaved] = useState(false)
   const back = backOf(params)
-  // For what is read over SNMP: what it said, and what to watch of that.
-  const snmp = readsSnmp(what.id)
+  // What it said over SNMP, and what to watch of that. A camera or a server
+  // may not speak it, so for those it is there to use and nothing waits for it.
+  const snmp = isDevice(what.id)
+  const expected = readsSnmp(what.id)
   const [found, setFound] = useState<Detected | null>(null)
   const [chosen, setChosen] = useState<Set<string>>(new Set())
   const onFound = (d: Detected | null) => {
@@ -127,7 +129,7 @@ function AddForm({ what }: { what: What }) {
   const detect = useDetect({ address: address ?? dns_name ?? '', folder: folderId, found, onFound, enabled: snmp })
   // Nobody has looked yet, so saving looks first. No answer: they are told,
   // and saving again adds it without SNMP.
-  const lookFirst = snmp && !found && !detect.look.isError && detect.ready
+  const lookFirst = expected && !found && !detect.look.isError && detect.ready
 
   const save = useMutation({
     mutationFn: async ({ again, found, read }: { again: boolean; found: Detected | null; read: Detected['offers'] }) => {
@@ -221,7 +223,7 @@ function AddForm({ what }: { what: What }) {
             }}
             onKeyDown={(e) => {
               // First see what is there.
-              const look = e.key === 'Enter' && snmp && !found && form.current?.querySelector<HTMLButtonElement>('[data-detect]')
+              const look = e.key === 'Enter' && expected && !found && form.current?.querySelector<HTMLButtonElement>('[data-detect]')
               if (!look) return
               e.preventDefault()
               look.click()
@@ -251,7 +253,7 @@ function AddForm({ what }: { what: What }) {
         <div className="mt-4 grid gap-4 border-t border-line pt-4 sm:grid-cols-[1fr_2fr]">
           {where}
           <div className="space-y-2">
-            <DetectPanel detect={detect} found={found} />
+            <DetectPanel detect={detect} found={found} optional={!expected} />
             {found?.kind && found.kind !== what.id && <p className="text-sm">It says what it is, so it is added as: {hostKind(found.kind).title}.</p>}
           </div>
         </div>
@@ -293,8 +295,8 @@ function AddForm({ what }: { what: What }) {
         <div className="grid gap-5">
           {main && about}
           {what.id !== 'job' && (
-            <Card title={main ? 'Also watch' : 'What should Sentinel watch?'} detail={main ? (what.also ?? 'if you like') : snmp ? 'the recommended ones are checked' : 'the recommended one is checked'}>
-              {snmp && !found?.ok && <p className="mb-3 text-sm text-muted">What it has to offer over SNMP shows here once it answers. You can also add it now and do that later, on its page.</p>}
+            <Card title={main ? 'Also watch' : 'What should Sentinel watch?'} detail={main ? (what.also ?? 'if you like') : expected || found?.ok ? 'the recommended ones are checked' : 'the recommended one is checked'}>
+              {expected && !found?.ok && <p className="mb-3 text-sm text-muted">What it has to offer over SNMP shows here once it answers. You can also add it now and do that later, on its page.</p>}
               {found?.ok && (
                 <div className="mb-4">
                   <OfferList offers={found.offers} chosen={chosen} onChange={setChosen} />
@@ -352,7 +354,7 @@ function AddForm({ what }: { what: What }) {
             </details>
             <p className="rounded-lg bg-raised px-4 py-3 text-sm">
               <strong className="font-semibold">On save:</strong> {lookFirst ? 'Sentinel asks the device what it is, and starts the recommended checks.' : summary(mode !== 'none', count)}
-              {snmp && !lookFirst && !found?.ok && ' It will not be read over SNMP.'}
+              {expected && !lookFirst && !found?.ok && ' It will not be read over SNMP.'}
             </p>
             {!taken && <FormError error={save.error} shown={shown} />}
             {wrong.length > 0 && (

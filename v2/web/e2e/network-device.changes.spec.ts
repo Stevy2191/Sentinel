@@ -1,3 +1,4 @@
+const shot = (page: import('@playwright/test').Page, name: string) => (process.env.SHOTS ? page.screenshot({ path: `${process.env.SHOTS}/${name}.png` }) : undefined)
 import { expect, test } from './test'
 
 const FOUND = {
@@ -141,4 +142,25 @@ test('changing the folder keeps what was found, and saving looks first', async (
   await page.getByRole('button', { name: 'Delete…' }).click()
   await page.getByRole('dialog').getByRole('button', { name: /^Delete/ }).last().click()
   await expect(page.getByRole('heading', { name: 'Hosts', level: 1 })).toBeVisible()
+})
+
+test('a device from Find a device can be read over SNMP right away', async ({ page }) => {
+  await page.route('**/api/v2/credentials/choices*', async (route) => {
+    const real = await route.fetch()
+    await route.fulfill({ json: [...((await real.json()) as object[]), { id: 990, name: 'printers-ro', kind: 'snmp_v2c', allowed: 'yes' }] })
+  })
+  await page.route('**/api/v2/devices/detect', (route) => route.fulfill({ json: { ...FOUND, suggested_name: 'printer-annex', kind: 'printer', credential: { id: 990, name: 'printers-ro' }, offers: FOUND.offers.slice(0, 2) } }))
+  await page.goto('/config/hosts/new?what=device&address=10.20.0.78&name=Annex%20printer')
+  // Nothing is asked, and nothing waits, until somebody wants it.
+  await expect(page.getByText('the host check and 1 service will start.')).toBeVisible()
+  await expect(page.getByText('Read it over SNMP')).toBeVisible()
+  await shot(page, 'add-device')
+  await page.getByRole('button', { name: 'Find out what it is' }).click()
+  await expect(page.getByText('It says what it is, so it is added as: Printer.')).toBeVisible()
+  await expect(page.getByLabel('Name', { exact: false }).nth(1)).toHaveValue('Annex printer')
+  await expect(page.getByRole('checkbox', { name: 'CPU' })).toBeChecked()
+  await expect(page.getByText('the host check and 3 services will start.')).toBeVisible()
+  await shot(page, 'add-device-found')
+  await page.setViewportSize({ width: 390, height: 844 })
+  await shot(page, 'add-device-phone')
 })
