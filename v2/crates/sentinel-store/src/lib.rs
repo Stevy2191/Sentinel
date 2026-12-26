@@ -58,6 +58,7 @@ pub mod nagios;
 pub mod neighbors;
 pub mod on_call;
 pub mod outside;
+pub mod outside_routes;
 pub mod overview;
 pub mod passkeys;
 pub mod pending_changes;
