@@ -26,6 +26,21 @@ export function zoomed(c: Camera, by: number, at: Point, least: number, most = M
   return { scale, x: at.x - (at.x - c.x) * k, y: at.y - (at.y - c.y) * k }
 }
 
+/** The same part, but no smaller than `least`: then it starts at the top. */
+export function atLeast(c: Camera, size: { w: number }, of: Rect, least: number, pad = PAD): Camera {
+  if (c.scale >= least) return c
+  return { scale: least, x: size.w / 2 - (of.x + of.w / 2) * least, y: pad - of.y * least }
+}
+
+/** Two fingers: what was between them stays there. */
+export function pinched(c: Camera, from: [Point, Point], to: [Point, Point], least: number, most = MOST): Camera {
+  const apart = ([a, b]: [Point, Point]) => Math.max(1, Math.hypot(a.x - b.x, a.y - b.y))
+  const middle = ([a, b]: [Point, Point]) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 })
+  const [m, n] = [middle(from), middle(to)]
+  const z = zoomed(c, apart(to) / apart(from), m, least, most)
+  return { ...z, x: z.x + n.x - m.x, y: z.y + n.y - m.y }
+}
+
 /** A drawing that nobody moves: all of it, in the middle of its box. */
 export function useFitted(box: RefObject<HTMLElement>, w: number, h: number, most?: number): Camera {
   const [size, setSize] = useState({ w: 0, h: 0 })
@@ -60,8 +75,8 @@ export function useZoom(box: RefObject<HTMLElement>, w: number, h: number, held?
   const fit = (of: Rect) => fitted(size, of, limits?.fit, limits?.pad, limits?.doubles)
   const all = fit({ x: 0, y: 0, w, h })
   const now = camera ?? all
-  const latest = useRef({ now, all, held, limits, fit })
-  latest.current = { now, all, held, limits, fit }
+  const latest = useRef({ now, all, held, limits, fit, size })
+  latest.current = { now, all, held, limits, fit, size }
 
   const zoom = useCallback((by: number, at?: Point) => {
     const el = box.current
@@ -71,8 +86,8 @@ export function useZoom(box: RefObject<HTMLElement>, w: number, h: number, held?
 
   /** The click at the end of a drag chooses nothing. */
   const dragged = useCallback(() => moved.current, [])
-  /** Shows this part, as large as it fits. */
-  const look = useCallback((at: Rect) => setCamera(latest.current.fit(at)), [])
+  /** Shows this part, as large as it fits, and at least so large. */
+  const look = useCallback((at: Rect, least = 0) => setCamera(atLeast(latest.current.fit(at), latest.current.size, at, least)), [])
 
   useEffect(() => {
     const el = box.current
@@ -87,13 +102,43 @@ export function useZoom(box: RefObject<HTMLElement>, w: number, h: number, held?
       zoom(Math.exp(-Math.max(-60, Math.min(60, e.deltaY)) / 120), { x: e.clientX - at.left, y: e.clientY - at.top })
     }
     let from: (Point & { camera: Camera; id: number }) | null = null
+    // Where the fingers are, in the box, and where a pinch started.
+    const fingers = new Map<number, Point>()
+    let pinch: { camera: Camera; at: [Point, Point] } | null = null
+    const inBox = (e: PointerEvent) => {
+      const r = el.getBoundingClientRect()
+      return { x: e.clientX - r.left, y: e.clientY - r.top }
+    }
+    const two = (): [Point, Point] | null => {
+      const [a, b] = [...fingers.values()]
+      return a && b ? [a, b] : null
+    }
     const down = (e: PointerEvent) => {
       if (e.button !== 0) return
-      moved.current = false
+      if (fingers.size === 0) moved.current = false
       if (latest.current.held?.(e)) return
+      if (e.pointerType === 'touch') {
+        fingers.set(e.pointerId, inBox(e))
+        const at = fingers.size === 2 && two()
+        if (at) {
+          pinch = { camera: latest.current.now, at }
+          from = null
+          moved.current = true
+          for (const id of fingers.keys()) el.setPointerCapture(id)
+          setDragging(true)
+        }
+        if (fingers.size > 1) return
+      }
       from = { x: e.clientX, y: e.clientY, camera: latest.current.now, id: e.pointerId }
     }
     const move = (e: PointerEvent) => {
+      if (fingers.has(e.pointerId)) fingers.set(e.pointerId, inBox(e))
+      const to = pinch && two()
+      if (pinch && to) {
+        const { all, limits } = latest.current
+        setCamera(pinched(pinch.camera, pinch.at, to, Math.min(all.scale, limits?.least ?? 1), limits?.most))
+        return
+      }
       if (from?.id !== e.pointerId) return
       const [dx, dy] = [e.clientX - from.x, e.clientY - from.y]
       if (!moved.current && Math.hypot(dx, dy) < 4) return
@@ -104,7 +149,9 @@ export function useZoom(box: RefObject<HTMLElement>, w: number, h: number, held?
       }
       setCamera({ ...from.camera, x: from.camera.x + dx, y: from.camera.y + dy })
     }
-    const up = () => {
+    const up = (e: PointerEvent) => {
+      fingers.delete(e.pointerId)
+      pinch = null
       from = null
       setDragging(false)
     }
