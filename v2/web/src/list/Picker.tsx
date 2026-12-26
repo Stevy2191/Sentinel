@@ -13,12 +13,15 @@ interface PickListProps<T> {
   rows: T[] | undefined
   error: Error | null
   most: number
+  placeholder?: string
+  /** Instead of "Nothing found." */
+  none?: ReactNode
   /** Between the chosen ones and the search box. */
   children?: ReactNode
 }
 
 /** The chosen things as chips, a search box, and what it finds. */
-export function PickList<T extends { name: string }>({ label, text, onText, picked, onChange, keyOf, rows, error, most, children }: PickListProps<T>) {
+export function PickList<T extends { name: string }>({ label, text, onText, picked, onChange, keyOf, rows, error, most, placeholder = label, none, children }: PickListProps<T>) {
   const full = picked.length >= most
   return (
     <div className="space-y-3 text-sm">
@@ -42,7 +45,7 @@ export function PickList<T extends { name: string }>({ label, text, onText, pick
         // Enter would send the form around it.
         onKeyDown={(e) => e.key === 'Enter' && e.preventDefault()}
         aria-label={label}
-        placeholder={label}
+        placeholder={placeholder}
         maxLength={200}
         className="h-10 w-full rounded-md border border-line bg-bg px-3 text-fg placeholder:text-muted/70"
       />
@@ -50,7 +53,7 @@ export function PickList<T extends { name: string }>({ label, text, onText, pick
         {error ? (
           <li className="px-3 py-2 text-muted">Could not search: {error.message}</li>
         ) : rows?.length === 0 ? (
-          <li className="px-3 py-2 text-muted">Nothing found.</li>
+          <li className="px-3 py-2 text-muted">{none ?? 'Nothing found.'}</li>
         ) : (
           rows?.map((r) => (
             <li key={keyOf(r)}>
@@ -76,17 +79,21 @@ interface PickerProps {
   /** Those that cannot be picked, such as the host itself. */
   without?: number[]
   most: number
+  placeholder?: string
+  /** What to say when nothing is found; `clear` empties the search box. */
+  none?: (text: string, clear: () => void) => ReactNode
   children?: ReactNode
 }
 
 /** Finds hosts or services by typing, and keeps the chosen ones above. */
-export function Picker({ of, label, picked, onChange, without = [], most, children }: PickerProps) {
+export function Picker({ of, label, picked, onChange, without = [], most, placeholder, none, children }: PickerProps) {
   const [text, setText] = useState('')
   const taken = new Set([...without, ...picked.map((p) => p.id)])
-  const found = useFound(of, useSettled(text), taken.size)
+  const settled = useSettled(text)
+  const found = useFound(of, settled, taken.size)
   const rows = found.data?.filter((r) => !taken.has(r.id)).slice(0, FEW)
   return (
-    <PickList label={label} text={text} onText={setText} picked={picked} onChange={onChange} keyOf={(r) => r.id} rows={rows} error={found.error} most={most}>
+    <PickList label={label} text={text} onText={setText} picked={picked} onChange={onChange} keyOf={(r) => r.id} rows={rows} error={found.error} most={most} placeholder={placeholder} none={none?.(settled.trim(), () => setText(''))}>
       {children}
     </PickList>
   )

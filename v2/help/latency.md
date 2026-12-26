@@ -24,14 +24,18 @@ shows where on the way packets get lost.
 ## Add a target
 
 1. **+ Target**, then choose the host it belongs to.
-2. Leave **Ask another address** empty to ping the host itself. For an internet line,
-   choose your firewall and enter the address of the provider's router.
+2. Leave **Ping another address** empty to ping the host itself. For something outside,
+   such as your provider's router, choose your firewall and enter the address there. You
+   can also type the address in the search box and press **Ping … anyway**; it still needs
+   a host to be shown on.
 3. **Shows this circuit** puts the name of a line from the page of a
    [site](sites.md) next to the target.
 4. **Add target**. The first minute shows up a little later.
 
 A target is a [service](services.md) of the kind **Latency**. You also find it on the page
-of its host, and you can pause it, put it in a downtime or delete it there.
+of its host, and you can pause it or put it in a downtime there. **Change** and **Delete**
+are in the list of targets and on the target's page; deleting one also deletes what it
+measured.
 
 An address outside your network should be one you may ping all day: the router of your
 provider, or a server of your own.

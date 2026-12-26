@@ -15,6 +15,7 @@ import { useListState, writeList } from '../list/list-state'
 import { SavedViews } from '../list/SavedViews'
 import { TagFilter } from '../list/TagFilter'
 import { LIVE } from '../live/live'
+import { LikelyOutside } from '../outside/LikelyOutside'
 import { ActionDialog } from '../problems/ActionDialog'
 import { HostName } from '../problems/HostName'
 import { causes, PROBLEM_FILTERS, PROBLEM_SORTS, problemQuery, problemTitle, usualSort, type Problem, type ProblemAction, type ProblemPage } from '../problems/problems'
@@ -76,6 +77,7 @@ function What({ problem: p }: { problem: Problem }) {
           <Chip kind="brand">{causes(p)}</Chip>
         </>
       )}
+      {!p.closed_at && <LikelyOutside host={p.host.id} />}
       {p.needs_fix && (
         <>
           {' '}

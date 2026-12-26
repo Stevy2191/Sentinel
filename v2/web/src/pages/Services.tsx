@@ -33,6 +33,7 @@ const STATES = [
 const KINDS = [
   { value: 'icmp', label: 'Ping' },
   { value: 'latency', label: 'Latency' },
+  { value: 'vendor', label: 'Vendor status' },
   { value: 'tcp', label: 'Port' },
   { value: 'http', label: 'Website' },
   { value: 'tls', label: 'Certificate' },

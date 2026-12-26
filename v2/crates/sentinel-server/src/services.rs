@@ -52,6 +52,9 @@ pub enum ServiceKind {
     /// Pings all through the minute, for the Latency page
     /// ([`crate::probes::LatencyParams`]).
     Latency,
+    /// What a vendor says about its own service
+    /// ([`crate::outside::check::VendorParams`]).
+    Vendor,
     /// A part of Sentinel, judged by the server itself
     /// ([`crate::health`]). Only on Sentinel's own host; cannot be added.
     #[serde(rename = "self")]
@@ -73,6 +76,7 @@ impl ServiceKind {
             Self::Date => "date",
             Self::Group => "group",
             Self::Latency => "latency",
+            Self::Vendor => "vendor",
             Self::SelfCheck => "self",
         }
     }
@@ -1187,6 +1191,7 @@ mod tests {
             ServiceKind::Dns,
             ServiceKind::Domain,
             ServiceKind::Latency,
+            ServiceKind::Vendor,
             ServiceKind::Date,
             ServiceKind::Push,
             ServiceKind::Snmp,

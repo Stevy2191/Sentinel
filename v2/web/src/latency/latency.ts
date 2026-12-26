@@ -63,6 +63,9 @@ export function useLatency(id: number, from: number, to: number) {
   })
 }
 
+/** An IP address, or a DNS name with a dot in it. */
+export const isAddress = (text: string) => /^(\d{1,3}(\.\d{1,3}){3}|[0-9a-f]*:[0-9a-f:.]+|([a-z0-9_-]+\.)+[a-z][a-z0-9-]*)$/i.test(text)
+
 const known = (all: Array<number | null>) => all.filter((v): v is number => v !== null)
 const mean = (all: number[]) => (all.length ? all.reduce((a, b) => a + b, 0) / all.length : null)
 

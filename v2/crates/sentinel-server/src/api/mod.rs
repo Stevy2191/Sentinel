@@ -45,6 +45,7 @@ pub mod nagios;
 pub mod net_tools;
 pub mod offers;
 pub mod on_call;
+pub mod outside;
 pub mod overview;
 pub mod parents;
 pub mod passkeys;
@@ -440,6 +441,13 @@ pub struct AppState {
         address_use::remove,
         latency::list,
         latency::read,
+        outside::list,
+        outside::known,
+        outside::look,
+        outside::create,
+        outside::change,
+        outside::forget,
+        outside::check_now,
         graphs::values,
         graphs::data,
         graphs::list,
@@ -837,6 +845,18 @@ pub struct AppState {
         latency::LatencyLimits,
         latency::LatencyTarget,
         latency::LatencyList,
+        outside::VendorSays,
+        outside::OwnCheck,
+        outside::OutsideService,
+        outside::FeedLink,
+        outside::FeedPart,
+        outside::FoundFeed,
+        outside::OutsideNotes,
+        outside::FeedChoice,
+        outside::NewOutside,
+        crate::outside::known::Known,
+        crate::outside::verdict::Verdict,
+        crate::outside::day::Piece,
         graphs::GraphValue,
         graphs::GraphLine,
         graphs::GraphSpan,
@@ -1004,6 +1024,7 @@ pub struct AppState {
         (name = "graphs", description = "Values of any hosts over time, and graphs people saved"),
         (name = "address use", description = "Subnets, and which of their addresses are in use"),
         (name = "latency", description = "Latency targets: time and loss of 20 pings a minute"),
+        (name = "outside services", description = "Services of others: is it them or us?"),
         (name = "custom-fields", description = "What people write down about hosts, and reminders before a date"),
         (name = "on-call", description = "Who of a user group is on duty"),
         (name = "nagios", description = "Bring over a Nagios setup"),
@@ -1076,6 +1097,7 @@ pub fn routes() -> Router<AppState> {
         .nest("/address-use", address_use::routes())
         .nest("/wall-jacks", jacks::routes())
         .nest("/latency", latency::routes())
+        .nest("/outside", outside::routes())
         .nest("/maps", maps::routes())
         .nest("/custom-fields", custom_fields::routes())
         .nest("/on-call", on_call::routes())

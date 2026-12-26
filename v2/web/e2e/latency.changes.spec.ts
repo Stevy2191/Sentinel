@@ -1,13 +1,18 @@
 import { expect, test } from './test'
 
-test('a target is added, changed and keeps its circuit', async ({ page }) => {
+test('a target is added, changed, keeps its circuit and is deleted', async ({ page }) => {
   await page.goto('/latency')
   await page.getByRole('button', { name: '+ Target' }).click()
   const add = page.getByRole('dialog', { name: 'Add a latency target' })
+  // An address of no host becomes the address to ping; a host is still needed.
+  await add.getByRole('searchbox', { name: 'Host' }).fill('203.0.113.9')
+  await add.getByRole('button', { name: 'Ping 203.0.113.9 anyway' }).click()
+  await expect(add).toContainText('203.0.113.9 will be pinged. Now choose the host')
+  await expect(add.getByRole('button', { name: 'Add target' })).toBeDisabled()
   await add.getByRole('searchbox', { name: 'Host' }).fill('core-sw-02')
   await add.getByRole('button', { name: /core-sw-02/ }).click()
   await add.getByRole('textbox', { name: 'Name' }).fill('Annex over the radio link')
-  await add.getByRole('textbox', { name: 'Ask another address' }).fill('10.20.40.2')
+  await expect(add.getByRole('textbox', { name: 'Ping another address' })).toHaveValue('203.0.113.9')
   await add.getByRole('combobox', { name: 'Shows this circuit' }).selectOption('Radio link to Annex, HQ')
   await add.getByRole('button', { name: 'Add target' }).click()
 
@@ -20,4 +25,11 @@ test('a target is added, changed and keeps its circuit', async ({ page }) => {
   await edit.getByRole('button', { name: 'Save' }).click()
   await expect(page.getByRole('main')).toContainText('Warning when 5% is lost')
   await expect(page.getByRole('main')).toContainText('Radio link to Annex, HQ')
+
+  await page.goto('/latency')
+  await page.getByRole('button', { name: 'Delete Annex over the radio link' }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Delete service' }).click()
+  await expect(page.getByRole('table', { name: 'Latency targets' })).toBeVisible()
+  await expect(page.getByText('Annex over the radio link was deleted')).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Annex over the radio link' })).toHaveCount(0)
 })

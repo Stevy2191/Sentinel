@@ -1,0 +1,51 @@
+import { expect, test } from './test'
+
+const shot = (page: import('@playwright/test').Page, name: string) => (process.env.SHOTS ? page.screenshot({ path: `${process.env.SHOTS}/${name}.png` }) : undefined)
+
+test('add an outside service, change it and take it off', async ({ page }) => {
+  await page.setViewportSize({ width: 1512, height: 860 })
+  // The demo reaches nobody.
+  await page.route('**/api/v2/outside/look', (r) => {
+    const { link } = r.request().postDataJSON() as { link: string }
+    return r.fulfill({ json: { url: link, state: 'WARNING', says: 'They report: Meetings degraded performance.', parts: ['Meetings', 'Phone', 'Team Chat', 'Webinars', 'Zoom Rooms', 'Website', 'Developer Platform', 'Recordings', 'Calendar'].map((name) => ({ name, state: name === 'Meetings' ? 'WARNING' : 'OK' })) } })
+  })
+  await page.goto('/outside')
+  await expect(page.getByText('No outside services yet')).toBeVisible()
+  await page.getByRole('button', { name: '+ Service' }).click()
+  const add = page.getByRole('dialog', { name: 'Add an outside service' })
+  await expect(add.getByRole('button', { name: 'Add service' })).toBeDisabled()
+  await add.getByLabel('Service', { exact: true }).selectOption('Zoom')
+  await expect(add.getByText('They report: Meetings degraded performance.')).toBeVisible()
+  await add.getByRole('checkbox', { name: 'Phone' }).check()
+  await add.getByRole('searchbox', { name: 'Find a part' }).fill('meet')
+  await add.getByRole('checkbox', { name: 'Meetings' }).check()
+  await expect(add.getByText('Parts you use (2)')).toBeVisible()
+  await expect(add.getByLabel('What Sentinel checks itself')).toHaveValue('https://zoom.us/')
+  await add.getByLabel('What needs it here').fill('Meetings')
+  await shot(page, 'outside-add')
+  await add.getByRole('button', { name: 'Add service' }).click()
+  const row = page.getByRole('table', { name: 'Outside services' }).getByRole('row').filter({ hasText: 'Zoom' })
+  await expect(row).toContainText('Not known yet')
+  await expect(row).toContainText('zoom.us')
+
+  await page.getByRole('button', { name: '+ Service' }).click()
+  await add.getByLabel('Service', { exact: true }).selectOption('Another service…')
+  await add.getByLabel('Name').fill('Provider A')
+  await add.getByRole('button', { name: 'Add service' }).click()
+  await expect(add.getByRole('alert').or(add.getByText('Enter a web page or an address to check, or choose a status page.')).first()).toBeVisible()
+  await add.getByLabel('What Sentinel checks itself').fill('198.51.100.1')
+  await add.getByRole('button', { name: 'Add service' }).click()
+  const line = page.getByRole('row').filter({ hasText: 'Provider A' })
+  await expect(line).toContainText('No open status feed')
+
+  await line.getByRole('button', { name: 'Edit Provider A' }).click()
+  const edit = page.getByRole('dialog', { name: 'Provider A' })
+  await edit.getByLabel('What needs it here').fill('Everything outside')
+  await edit.getByRole('button', { name: 'Save' }).click()
+  await expect(line).toContainText('Everything outside')
+  await line.getByRole('button', { name: 'Edit Provider A' }).click()
+  await edit.getByRole('button', { name: 'Take off this page' }).click()
+  await expect(line).toHaveCount(0)
+  await row.getByRole('link', { name: 'Zoom', exact: true }).click()
+  await expect(page.getByText('Vendor status').first()).toBeVisible()
+})

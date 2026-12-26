@@ -1,5 +1,5 @@
-import { useState, type ReactNode } from 'react'
-import { Link, useParams, useSearchParams } from 'react-router'
+import { type ReactNode } from 'react'
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router'
 import { useCrumb } from '../app/crumb'
 import { PageHeader } from '../app/PageHeader'
 import { can, useMe } from '../auth/session'
@@ -7,17 +7,16 @@ import { ErrorState } from '../feedback/ErrorState'
 import { Loading } from '../feedback/Loading'
 import { useWindow } from '../graphs/use-window'
 import { BandChart } from '../latency/BandChart'
+import { TargetActions } from '../latency/TargetActions'
 import { Key } from '../latency/Strip'
 import { LATENCY_SPANS, lossText, summary, useLatency } from '../latency/latency'
-import { ServiceDialog } from '../service/ServiceDialog'
-import { useService } from '../service/service'
 import { formatValue } from '../status/graph'
 import type { ServiceState } from '../status/states'
 import { StateBadge } from '../status/StateBadge'
 import { SpanPicker } from '../status/SpanPicker'
 import { formatTime } from '../time/format'
 import { useTimeZone } from '../time/useTimeZone'
-import { Button, buttonClass, cx } from '../ui'
+import { buttonClass, cx } from '../ui'
 
 const time = (v: number | null | undefined) => (v === null || v === undefined ? '—' : formatValue(v, 'ms'))
 
@@ -27,7 +26,7 @@ export function LatencyTarget() {
   const me = useMe()
   const zone = useTimeZone()
   const [params, setParams] = useSearchParams()
-  const [editing, setEditing] = useState(false)
+  const navigate = useNavigate()
   const service = Number(id) || 0
   const asked = Number(params.get('hours'))
   const hours = LATENCY_SPANS.some((s) => s.hours === asked) ? asked : 24
@@ -36,7 +35,6 @@ export function LatencyTarget() {
   const [from, to] = useWindow(hours, between)
   const data = useLatency(service, from, to)
   const target = data.data?.targets[0]
-  const edited = useService(service, editing)
   useCrumb(target?.name)
   if (!target)
     return data.isError ? (
@@ -73,6 +71,7 @@ export function LatencyTarget() {
             <Link to={`/services/${target.id}`} className={buttonClass()}>
               Service
             </Link>
+            <TargetActions target={target} onDeleted={() => void navigate('/latency', { replace: true })} />
           </>
         }
       />
@@ -117,15 +116,9 @@ export function LatencyTarget() {
             <p className="text-muted">
               Warning when {l.warn_loss_pct}% is lost or the typical time is {l.warn_rtt_ms} ms; critical at {l.crit_loss_pct}% or {l.crit_rtt_ms} ms. It has to last a few minutes.
             </p>
-            {can(me, 'inventory.edit') && (
-              <Button size="sm" className="ml-auto" onClick={() => setEditing(true)}>
-                Change
-              </Button>
-            )}
           </div>
         )}
       </section>
-      {editing && edited.data && <ServiceDialog host={target.host_id} service={edited.data} onClose={() => setEditing(false)} />}
     </div>
   )
 }
