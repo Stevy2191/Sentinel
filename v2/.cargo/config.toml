@@ -1,0 +1,4 @@
+# The Windows agent brings the C runtime along, so that a server needs nothing
+# installed first. (Linux: the agent is built for musl, which is static anyway.)
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]
