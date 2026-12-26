@@ -17,7 +17,7 @@ pub struct Credential {
     pub id: i64,
     /// Name.
     pub name: String,
-    /// `snmp_v1`, `snmp_v2c`, `snmp_v3`, later `ssh` and `web`.
+    /// `snmp_v1`, `snmp_v2c`, `snmp_v3`, `ssh`, later `web`.
     pub kind: String,
     /// What may be shown: user name and algorithms.
     pub settings: Value,
@@ -169,13 +169,14 @@ pub async fn uses(conn: &mut PgConnection, id: i64) -> Result<Vec<String>, Store
     Ok(sqlx::query_scalar!(
         r#"SELECT u.what AS "what!" FROM (
                SELECT 'the folder ' || f.name AS what FROM folder_settings s JOIN folders f ON f.id = s.folder_id
-               WHERE s.key = 'snmp.credentials' AND s.value @> to_jsonb($1::BIGINT)
+               WHERE s.key IN ('snmp.credentials', 'ssh.credentials') AND s.value @> to_jsonb($1::BIGINT)
                UNION ALL
                SELECT 'the host ' || h.name FROM host_settings s JOIN hosts h ON h.id = s.host_id
-               WHERE s.key = 'snmp.credentials' AND s.value @> to_jsonb($1::BIGINT)
+               WHERE s.key IN ('snmp.credentials', 'ssh.credentials') AND s.value @> to_jsonb($1::BIGINT)
                UNION ALL
                SELECT 'a rule in Thresholds and settings' FROM rules r
                WHERE r.settings -> 'snmp.credentials' @> to_jsonb($1::BIGINT)
+                  OR r.settings -> 'ssh.credentials' @> to_jsonb($1::BIGINT)
            ) u ORDER BY 1 LIMIT 5"#,
         id
     )

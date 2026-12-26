@@ -188,7 +188,7 @@ async fn secrets_go_in_and_never_out() -> Result<()> {
     assert!(r.body["error"]["fields"]["name"].is_string(), "{}", r.body);
     // Later kinds are reserved, and it needs a place that exists.
     for (field, change) in [
-        ("kind", json!({"kind": "ssh"})),
+        ("kind", json!({"kind": "web"})),
         ("folders", json!({"folders": []})),
         ("folders", json!({"folders": [999_999]})),
         ("host_groups", json!({"host_groups": [999_999]})),
@@ -723,6 +723,138 @@ async fn a_device_says_what_it_is_before_it_is_added() -> Result<()> {
     assert_eq!(
         c.send("POST", DETECT, look(hq, &[])).await?.status,
         StatusCode::FORBIDDEN
+    );
+    Ok(db.drop_db().await?)
+}
+
+#[tokio::test]
+async fn ssh_signs_in_and_remembers_who_answered() -> Result<()> {
+    use sentinel_simdevice::ssh::host_key;
+    use sentinel_simdevice::{Cli, serve_ssh};
+    let Some(db) = TestDb::migrated().await? else {
+        return Ok(());
+    };
+    let mut c = Client::new(&db).await?;
+    let switch = serve_ssh(Cli::cisco(), host_key(false)?).await?;
+    let core = host(&mut c, "core-sw-01", 1).await?;
+    let ssh = json!({"name": "config-backup", "kind": "ssh", "user": "sentinel", "password": "example-password",
+                     "enable": true, "enable_password": "example-enable", "folders": [1]});
+    let made = c.ok("POST", URL, Some(ssh.clone())).await?;
+    assert_eq!(made["secrets_set"], json!(["enable_password", "password"]));
+    assert_eq!(
+        (&made["sign_in"], &made["encrypted"]),
+        (&json!("password"), &json!(true))
+    );
+    let snmp = id(&c.ok("POST", URL, Some(v3("network-ro", 1))).await?);
+
+    // Each setting takes its own kind, and the choices say which those are.
+    let set = |key: &str| format!("/api/v2/hosts/{core}/settings/{key}");
+    for (key, wrong) in [("ssh.credentials", snmp), ("snmp.credentials", id(&made))] {
+        let r = c.send("PUT", &set(key), Some(json!({"value": [wrong]}))).await?;
+        assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{key}: {}", r.body);
+    }
+    c.ok(
+        "PUT",
+        &set("ssh.credentials"),
+        Some(json!({"value": [id(&made)]})),
+    )
+    .await?;
+    for (query, want) in [("", "network-ro"), ("?for=ssh", "config-backup")] {
+        let r = c.ok("GET", &format!("{URL}/choices{query}"), None).await?;
+        assert_eq!(
+            (r.as_array().map(Vec::len), &r[0]["name"]),
+            (Some(1), &json!(want))
+        );
+    }
+    let now = c.ok("GET", &format!("{URL}/{}", id(&made)), None).await?;
+    assert_eq!(
+        (&now["hosts"], &now["used_by"]),
+        (&json!(1), &json!(["the host core-sw-01"]))
+    );
+    let r = c.send("DELETE", &format!("{URL}/{}", id(&made)), None).await?;
+    assert_eq!(r.status, StatusCode::CONFLICT);
+
+    // The test goes to the port of the setting, and keeps who answered.
+    c.ok(
+        "PUT",
+        &format!("/api/v2/hosts/{core}"),
+        Some(
+            json!({"name": "core-sw-01", "folder_id": 1, "address": "127.0.0.1", "check": {"mode": "icmp"}}),
+        ),
+    )
+    .await?;
+    c.ok(
+        "PUT",
+        &set("ssh.port"),
+        Some(json!({"value": switch.addr.port()})),
+    )
+    .await?;
+    let test = Some(json!({"host_id": core, "credential_id": id(&made)}));
+    let r = c.ok("POST", &format!("{URL}/test"), test.clone()).await?;
+    assert_eq!((&r["ok"], &r["name"]), (&json!(true), &json!("acc-sw-01")), "{r}");
+    let key = async || -> Result<sentinel_store::ssh_keys::Known> {
+        let mut conn = db.store.pool().acquire().await?;
+        sentinel_store::ssh_keys::get(&mut conn, core)
+            .await?
+            .ok_or_else(|| anyhow::anyhow!("no key"))
+    };
+    let first = key().await?;
+    assert!(first.fingerprint.starts_with("SHA256:") && first.new_kind.is_none());
+
+    // Somebody else at that address gets no password, until a person says so.
+    let other = serve_ssh(Cli::cisco(), host_key(false)?).await?;
+    c.ok("PUT", &set("ssh.port"), Some(json!({"value": other.addr.port()})))
+        .await?;
+    for _ in 0..2 {
+        let r = c.ok("POST", &format!("{URL}/test"), test.clone()).await?;
+        assert!(
+            r["message"]
+                .as_str()
+                .is_some_and(|m| m.contains("another SSH key")),
+            "{r}"
+        );
+    }
+    assert_eq!(other.seen().passwords, 0);
+    let now = key().await?;
+    assert_eq!(now.fingerprint, first.fingerprint);
+    let told: i64 = sqlx::query_scalar("SELECT count(*) FROM audit_log WHERE action = 'ssh.key_changed'")
+        .fetch_one(db.store.pool())
+        .await?;
+    assert_eq!(told, 1);
+    let mut conn = db.store.pool().acquire().await?;
+    let new = now.new_fingerprint.unwrap_or_default();
+    assert_eq!(
+        sentinel_store::ssh_keys::accept(&mut conn, core, "SHA256:x").await?,
+        None
+    );
+    assert_eq!(
+        sentinel_store::ssh_keys::accept(&mut conn, core, &new).await?,
+        Some(first.fingerprint)
+    );
+    drop(conn);
+    let r = c.ok("POST", &format!("{URL}/test"), test).await?;
+    assert_eq!(r["ok"], true, "{r}");
+
+    // With a key: its public half can be read, the rest not.
+    let mine = host_key(false)?.to_openssh(Default::default())?;
+    let with = json!({"name": "by-key", "kind": "ssh", "user": "sentinel", "sign_in": "key", "private_key": *mine, "folders": [1]});
+    let made = c.ok("POST", URL, Some(with.clone())).await?;
+    assert!(
+        made["public_key"]
+            .as_str()
+            .is_some_and(|k| k.starts_with("ssh-ed25519 ")),
+        "{made}"
+    );
+    assert_eq!(made["secrets_set"], json!(["private_key"]));
+    let mut bad = with;
+    bad["private_key"] = json!("hello");
+    bad["name"] = json!("bad");
+    let r = c.send("POST", URL, Some(bad)).await?;
+    assert!(r.body["error"]["fields"]["private_key"].is_string(), "{}", r.body);
+    let said = c.ok("GET", URL, None).await?.to_string();
+    assert!(
+        !said.contains("PRIVATE KEY") && !said.contains("example-"),
+        "{said}"
     );
     Ok(db.drop_db().await?)
 }

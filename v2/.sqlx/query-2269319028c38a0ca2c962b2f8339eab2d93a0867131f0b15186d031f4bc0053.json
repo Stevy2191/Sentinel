@@ -1,0 +1,78 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT kind, fingerprint, extract(epoch FROM first_seen_at)::BIGINT AS \"first_seen_at!\",\n                  new_kind, new_fingerprint, extract(epoch FROM new_seen_at)::BIGINT AS new_seen_at\n           FROM ssh_keys WHERE host_id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "kind",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ssh_keys",
+            "name": "kind"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "fingerprint",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ssh_keys",
+            "name": "fingerprint"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "first_seen_at!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "new_kind",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ssh_keys",
+            "name": "new_kind"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "new_fingerprint",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ssh_keys",
+            "name": "new_fingerprint"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "new_seen_at",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      null,
+      true,
+      true,
+      null
+    ]
+  },
+  "hash": "2269319028c38a0ca2c962b2f8339eab2d93a0867131f0b15186d031f4bc0053"
+}

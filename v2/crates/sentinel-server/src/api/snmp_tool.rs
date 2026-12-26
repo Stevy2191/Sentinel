@@ -183,7 +183,7 @@ pub(super) async fn reach(
         .ok_or_else(|| {
             ApiError::Conflict("The device of this host has not answered over SNMP yet.".to_owned())
         })?;
-    let trial = credentials::trial(&mut conn, &state.settings, host, Some(known.0), None)
+    let trial = credentials::trial(&mut conn, &state.settings, host, known.0)
         .await
         .map_err(super::credentials::error)?;
     audit::audit(

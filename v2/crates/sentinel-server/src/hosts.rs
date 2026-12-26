@@ -1303,7 +1303,7 @@ impl Hosts {
     ) -> Result<(), HostError> {
         let value = crate::folders::check_setting(&mut *tx, key, value).await?;
         in_scope(scope, hosts::get(&mut *tx, id, true).await?)?;
-        if key == crate::credentials::SETTING
+        if crate::credentials::is_setting(key)
             && let Some(why) = crate::credentials::refused_on_hosts(&mut *tx, &[id], &value).await?
         {
             return Err(HostError::Invalid("value", why));

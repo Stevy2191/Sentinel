@@ -30,7 +30,7 @@ describe('credentials', () => {
   it('sends only the secrets that were typed and fit the kind', () => {
     const draft = credentialDraft(v3)
     expect(credentialInput(draft)).toEqual({ name: 'network-ro', kind: 'snmp_v3', user: 'sentinel', auth: 'sha256', privacy: 'aes256', folders: [1], host_groups: [] })
-    const secrets = { community: 'c', auth_password: 'a-secret', privacy_password: 'p-secret' }
+    const secrets = { community: 'c', auth_password: 'a-secret', privacy_password: 'p-secret', password: '', private_key: '', enable_password: '' }
     expect(credentialInput({ ...draft, secrets, privacy: 'none' })).toMatchObject({ auth_password: 'a-secret' })
     expect(credentialInput({ ...draft, secrets, privacy: 'none' })).not.toHaveProperty('privacy_password')
     expect(credentialInput({ ...draft, secrets, kind: 'snmp_v2c' })).toEqual({ name: 'network-ro', kind: 'snmp_v2c', community: 'c', folders: [1], host_groups: [] })

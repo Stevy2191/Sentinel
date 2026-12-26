@@ -21,7 +21,7 @@ use utoipa::ToSchema;
 use super::auth::Caller;
 use super::{ApiError, ApiJson, AppState};
 use crate::access::{Permission, Scope};
-use crate::credentials::{self, At, Named};
+use crate::credentials::{self, At, Named, Use};
 use crate::discovery::policy::{self, LOOKS, Look};
 use crate::discovery::ranges::{Ranges, Wrong};
 use crate::discovery::{self, ScanError};
@@ -492,7 +492,7 @@ impl Names {
         Ok(Self {
             folders,
             policies: policies.into_iter().map(|p| (p.id, p.name)).collect(),
-            credentials: credentials::choices(conn, &Scope::All, At::Anywhere).await?,
+            credentials: credentials::choices(conn, &Scope::All, At::Anywhere, Use::Snmp).await?,
         })
     }
 

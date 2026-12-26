@@ -46,6 +46,8 @@ pub enum ValueKind {
     },
     /// What ports can be for: a list of [`PORT_ROLES`].
     PortRoles,
+    /// Yes or no.
+    Bool,
 }
 
 /// What a port can be for. Keep in step with the CHECK of `interfaces.role`.
@@ -141,6 +143,21 @@ pub static INHERITED: &[InheritedDef] = &[
         kind: ValueKind::Int { min: 1, max: 65_535 },
         default: || json!(161),
     },
+    InheritedDef {
+        key: "ssh.credentials",
+        kind: ValueKind::Credentials,
+        default: || json!([]),
+    },
+    InheritedDef {
+        key: "ssh.port",
+        kind: ValueKind::Int { min: 1, max: 65_535 },
+        default: || json!(22),
+    },
+    InheritedDef {
+        key: "ssh.old_encryption",
+        kind: ValueKind::Bool,
+        default: || json!(false),
+    },
     // `levels.` and the metric: see `crate::rules::Evaluator::levels`.
     levels("levels.cpu_pct", 0, 100),
     levels("levels.memory_pct", 0, 100),
@@ -219,6 +236,8 @@ impl InheritedDef {
                     )),
                 }
             }
+            (ValueKind::Bool, Value::Bool(_)) => Ok(value.clone()),
+            (ValueKind::Bool, _) => Err("must be true or false".to_owned()),
             (ValueKind::PortRoles, v) => port_roles(v)
                 .map(|r| json!(r))
                 .ok_or_else(|| format!("must be a list of what ports are for: {}", PORT_ROLES.join(", "))),

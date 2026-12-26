@@ -177,6 +177,14 @@ pub static RULE_SETS: &[RuleSetDef] = &[
         checks: false,
         settings: &["snmp.credentials", "snmp.port"],
     },
+    RuleSetDef {
+        key: "access.ssh",
+        title: "SSH",
+        topic: "Access",
+        mode: Mode::Merge,
+        checks: false,
+        settings: &["ssh.credentials", "ssh.port", "ssh.old_encryption"],
+    },
 ];
 
 impl RuleSetDef {

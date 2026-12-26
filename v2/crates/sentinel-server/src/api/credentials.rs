@@ -2,7 +2,7 @@
 //! notes: `v2/docs/dev/credentials.md`.
 
 use std::net::SocketAddr;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use axum::extract::rejection::QueryRejection;
 use axum::extract::{Path, Query, State};
@@ -10,6 +10,7 @@ use axum::http::StatusCode;
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use sentinel_snmp::Limits;
+use sentinel_ssh::Limits as SshLimits;
 use sentinel_store::audit::{AuditEvent, Outcome};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -19,7 +20,11 @@ use utoipa::{IntoParams, ToSchema};
 use super::auth::Caller;
 use super::{ApiError, ApiJson, AppState};
 use crate::access::Permission;
-use crate::credentials::{self, At, CredentialChoice, CredentialError, CredentialInput, CredentialView};
+use crate::credentials::{
+    self, At, CredentialChoice, CredentialError, CredentialInput, CredentialView, SignIn, Use,
+};
+use crate::rules::Evaluator;
+use crate::ssh;
 
 /// Tries at once, for everyone together.
 static TRIES: Semaphore = Semaphore::const_new(4);
@@ -75,10 +80,14 @@ pub struct ChoiceParams {
     pub folder_id: Option<i64>,
     /// This host.
     pub host_id: Option<i64>,
+    /// `snmp` (default) for the setting `snmp.credentials`, `ssh` for
+    /// `ssh.credentials`.
+    #[serde(rename = "for")]
+    pub to: Use,
 }
 
-/// Credentials to choose from in the setting `snmp.credentials`, by name,
-/// for people who may change hosts.
+/// Credentials to choose from in the settings `snmp.credentials` and
+/// `ssh.credentials`, by name, for people who may change hosts.
 #[utoipa::path(get, path = "/api/v2/credentials/choices", tag = "credentials", params(ChoiceParams),
     responses((status = 200, body = [CredentialChoice]), (status = 403, body = super::ErrorBody),
               (status = 404, body = super::ErrorBody)))]
@@ -115,7 +124,7 @@ pub async fn choices(
         }
         (None, None) => At::Anywhere,
     };
-    let all = credentials::choices(&mut conn, scope, at).await;
+    let all = credentials::choices(&mut conn, scope, at, q.to).await;
     all.map(Json).map_err(ApiError::internal)
 }
 
@@ -239,7 +248,36 @@ pub struct TestReply {
     pub description: Option<String>,
 }
 
-/// Tries a credential on a host's device. It only reads who the device is.
+type Told = Result<(Duration, Option<String>, Option<String>), String>;
+
+/// Signs in to a device and out again. Its prompt has its name.
+async fn sign_in(
+    state: &AppState,
+    host: i64,
+    to: SocketAddr,
+    login: &sentinel_ssh::Login,
+) -> Result<Told, ApiError> {
+    let mut conn = state.store.pool().acquire().await.map_err(ApiError::internal)?;
+    let eval = Evaluator::load(&mut conn).await.map_err(ApiError::internal)?;
+    let before = ssh::Before::load(&mut conn, &eval, host)
+        .await
+        .map_err(ApiError::internal)?;
+    drop(conn);
+    let began = Instant::now();
+    let answer = sentinel_ssh::hello(&before.device(to, SshLimits::default()), login).await;
+    let time = began.elapsed();
+    let mut conn = state.store.pool().acquire().await.map_err(ApiError::internal)?;
+    ssh::note(&mut conn, host, &answer)
+        .await
+        .map_err(ApiError::internal)?;
+    Ok(match answer.got {
+        Ok(name) => Ok((time, Some(name), None)),
+        Err(e) => Err(e.to_string()),
+    })
+}
+
+/// Tries a credential on a host's device. It only reads who the device is:
+/// over SSH it signs in, looks at the prompt and signs out.
 #[utoipa::path(post, path = "/api/v2/credentials/test", tag = "credentials", request_body = TestInput,
     responses((status = 200, description = "How it went; `ok` says whether it worked", body = TestReply),
               (status = 403, body = super::ErrorBody), (status = 404, body = super::ErrorBody),
@@ -261,7 +299,7 @@ pub async fn test(
     })?;
     let trial = {
         let mut conn = state.store.pool().acquire().await.map_err(ApiError::internal)?;
-        credentials::trial(
+        credentials::trial_of_any(
             &mut conn,
             &state.settings,
             body.host_id,
@@ -275,19 +313,25 @@ pub async fn test(
         .await
         .map_err(|e| ApiError::Conflict(format!("{e}.")))?;
     let to = SocketAddr::new(address, trial.port);
-    let got = state.snmp.hello(to, &trial.login, Limits::quick()).await;
+    let got = match &trial.login {
+        SignIn::Snmp(login) => match state.snmp.hello(to, login, Limits::quick()).await {
+            Ok(hello) => Ok((hello.time, hello.name, hello.description)),
+            Err(e) => Err(e.to_string()),
+        },
+        SignIn::Ssh(login) => sign_in(&state, body.host_id, to, login).await?,
+    };
     let reply = match &got {
-        Ok(hello) => TestReply {
+        Ok((time, name, description)) => TestReply {
             ok: true,
             message: format!("{} accepts it.", trial.name),
             address: to.to_string(),
-            time_ms: Some(sentinel_probes::millis(hello.time)),
-            name: hello.name.clone(),
-            description: hello.description.clone(),
+            time_ms: Some(sentinel_probes::millis(*time)),
+            name: name.clone(),
+            description: description.clone(),
         },
         Err(e) => TestReply {
             ok: false,
-            message: e.to_string(),
+            message: e.clone(),
             address: to.to_string(),
             time_ms: None,
             name: None,
@@ -299,7 +343,7 @@ pub async fn test(
         use sentinel_store::credentials as store;
         match &got {
             Ok(_) => store::worked(&mut conn, id, body.host_id).await,
-            Err(e) => store::failed(&mut conn, id, body.host_id, &e.to_string()).await,
+            Err(e) => store::failed(&mut conn, id, body.host_id, e).await,
         }
         .map_err(ApiError::internal)?;
     }
@@ -320,7 +364,7 @@ pub async fn test(
                     "credential_id": body.credential_id,
                     "saved": body.credential.is_none(),
                     "to": reply.address,
-                    "error": got.err().map(|e| e.to_string()),
+                    "error": got.err(),
                 }),
             },
         )

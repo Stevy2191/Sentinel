@@ -17,6 +17,8 @@ interface BulkResult {
 
 const KEEP = ''
 const CLEAR = 'clear'
+/** Settings with a control of their own, label and all. */
+const WHOLE = new Set(['runbook', 'credentials', 'yes_no'])
 
 interface BulkEditDialogProps {
   hosts: number[]
@@ -176,8 +178,8 @@ export function BulkEditDialog({ hosts, onClose, onDone }: BulkEditDialogProps) 
                     { value: 'inherit', label: 'Inherit from the folder or a rule' },
                   ]}
                 />
-                {mode === 'set' && (def.kind === 'runbook' || def.kind === 'credentials') && <SettingField def={def} value={value} onChange={setValue} />}
-                {mode === 'set' && def.kind !== 'runbook' && def.kind !== 'credentials' && (
+                {mode === 'set' && WHOLE.has(def.kind) && <SettingField def={def} value={value} onChange={setValue} />}
+                {mode === 'set' && !WHOLE.has(def.kind) && (
                   <TextInput
                     label={def.kind === 'seconds' ? 'Seconds' : def.name}
                     type={def.kind === 'seconds' || def.kind === 'count' ? 'number' : 'text'}

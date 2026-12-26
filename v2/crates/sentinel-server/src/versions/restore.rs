@@ -523,6 +523,8 @@ impl Restore<'_> {
             user: text("user"),
             auth: text("auth"),
             privacy: text("privacy"),
+            sign_in: text("sign_in"),
+            enable: c.settings.get("enable").and_then(Value::as_bool).unwrap_or(false),
             folders: all(names::FOLDER, &c.folders)?,
             host_groups: all(names::HOST_GROUP, &c.host_groups)?,
             ..CredentialInput::default()

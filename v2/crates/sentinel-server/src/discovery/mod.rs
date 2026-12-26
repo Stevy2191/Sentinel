@@ -23,7 +23,7 @@ use tokio::sync::{Notify, Semaphore};
 use tokio::task::JoinSet;
 
 use crate::access::Scope;
-use crate::credentials::{self, Allowed, At};
+use crate::credentials::{self, Allowed, At, Use};
 use crate::mail::Mailer;
 use crate::secrets::KeyRing;
 use crate::settings::Settings;
@@ -322,7 +322,7 @@ impl Scanner {
     /// scan that may be used there, SNMPv3 first. Nothing goes to a place
     /// that a credential is not meant for.
     async fn keys_of(&self, conn: &mut PgConnection, folder: i64, ids: &[i64]) -> Result<Keys, StoreError> {
-        let mut may: Vec<_> = credentials::choices(conn, &Scope::All, At::Folder(folder))
+        let mut may: Vec<_> = credentials::choices(conn, &Scope::All, At::Folder(folder), Use::Snmp)
             .await?
             .into_iter()
             .filter(|c| c.allowed == Allowed::Yes)

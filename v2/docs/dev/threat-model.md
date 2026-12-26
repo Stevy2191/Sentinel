@@ -12,7 +12,7 @@ gets its own section before it ships.
 
 | Asset | Where it lives | Why it matters |
 | --- | --- | --- |
-| Secret key (`secrets.key`) | Secrets volume, mode 0600 in a 0700 folder, owned by the server user | Unseals every stored credential (HTTP sign-in passwords, header values, later SNMP/SSH) |
+| Secret key (`secrets.key`) | Secrets volume, mode 0600 in a 0700 folder, owned by the server user | Unseals every stored credential (HTTP sign-in passwords, header values, SNMP and SSH sign-ins) |
 | Sealed secrets | `services.config` and settings, AES-256-GCM with the key above | Device and site credentials |
 | Device credentials | `credentials.secrets`, one sealed JSON object each | Reads every device it is used on; v1 and v2c communities cross the network in the clear |
 | Alert channel secrets | `alert_channels.secrets`, one sealed JSON object per channel | A token can post as Sentinel; a webhook address is a token itself |
@@ -170,6 +170,24 @@ and physical access.
   ([network-tools.md](network-tools.md)).
 - The SNMP tool takes *Use tools* on the host, asks with the credential that works
   for it, never says it, and is in the audit log.
+
+### Server -> network devices (SSH, phase 4)
+
+- Sentinel types a fixed list of commands that read. No text from a setting, a
+  profile, an import or the API becomes a command; `sentinel-ssh/tests/fixed.rs` has
+  the list, and fails when another crate speaks SSH.
+- The device's key is remembered at the first sign-in. With another one, neither the
+  user name nor the password is sent until a person accepts it, and the audit
+  log says so. Accepted: at the very first sign-in nobody can tell a wrong device from the
+  right one.
+- A credential goes only to hosts in its *places*. Accepted, as for SNMP: whoever may
+  add hosts there can name their own computer, and a **password** arrives there
+  readable. So: narrow places, a user that can only read, and a private key where
+  the device takes one, since that cannot be reused.
+- Old encryption is off. It is allowed for one host or folder, by someone with
+  *Edit inventory*; new encryption still goes first.
+- What a device sends has a longest size and time and loses its control
+  characters. One session at a time per device, and it is closed again.
 
 ### Files from outside: device profiles, MIBs, exports
 

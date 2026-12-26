@@ -268,7 +268,7 @@ impl Shared {
             .await?
             .and_then(|d| d.credential)
             .ok_or_else(|| anyhow::anyhow!("it has not answered over SNMP yet"))?;
-        let trial = credentials::trial(&mut conn, &self.settings, host, Some(known.0), None).await?;
+        let trial = credentials::trial(&mut conn, &self.settings, host, known.0).await?;
         drop(conn);
         let address = sentinel_probes::resolve(&trial.to, Duration::from_secs(5))
             .await

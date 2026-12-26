@@ -20,6 +20,7 @@ sentinel-state.workspace = true
 sentinel-probes.workspace = true
 sentinel-profiles.workspace = true
 sentinel-snmp.workspace = true
+sentinel-ssh.workspace = true
 sentinel-tickets.workspace = true
 aes-gcm.workspace = true
 ammonia.workspace = true
