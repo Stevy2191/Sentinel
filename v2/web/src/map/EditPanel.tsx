@@ -1,9 +1,9 @@
 import { useState, type FormEvent, type ReactNode } from 'react'
-import { usePorts } from '../devices/ports'
+import { portState, usePorts } from '../devices/ports'
 import { useHostServices } from '../host/host'
 import { Time } from '../time/Time'
 import { Button, Card, Checkbox, Select, TextInput } from '../ui'
-import { again, cleared, confirmed, describe, isUnsaved, MOST, movedHosts, without, withMore, type Change, type Pending } from './edit'
+import { again, cleared, confirmed, describe, isUnsaved, MOST, movedHosts, portChoices, without, withMore, type Change, type Pending } from './edit'
 import { lineOf, nameOf, type Chosen, type MapLink, type NetworkMap } from './map'
 import type { Editing } from './use-editing'
 
@@ -200,6 +200,7 @@ function LinkForm({ map, from, to, busy, close, onSave }: { map: NetworkMap; fro
     >
       {end('from', 'From')}
       {end('to', 'To')}
+      {cable && <OnlyOneUp ends={ends} ports={ports} />}
       <TextInput label="Label" value={label} maxLength={MOST.name} onChange={(e) => setLabel(e.target.value)} />
       <Checkbox label="This is a cable" help="It shows on every map with both devices." checked={cable} onChange={(e) => setCable(e.target.checked)} />
       {!cable && <ServiceSelect hosts={[ends.from, ends.to]} map={map} value={service} onChange={setService} />}
@@ -211,8 +212,19 @@ function LinkForm({ map, from, to, busy, close, onSave }: { map: NetworkMap; fro
 }
 
 function PortSelect({ label, host, value, onChange }: { label: string; host: number; value: string; onChange: (port: string) => void }) {
-  const ports = usePorts(host).data?.filter((p) => !p.gone && p.kind === 'physical') ?? []
-  return <Select label={label} options={[{ value: '', label: 'Not known' }, ...ports.map((p) => ({ value: String(p.id), label: [p.name, p.description].filter(Boolean).join(' · ') }))]} value={value} onChange={(e) => onChange(e.target.value)} />
+  return <Select label={label} options={[{ value: '', label: 'Not known' }, ...portChoices(usePorts(host).data ?? [])]} value={value} onChange={(e) => onChange(e.target.value)} />
+}
+
+/** A cable is up at both ends or at none. */
+function OnlyOneUp({ ends, ports }: { ends: { from: number; to: number }; ports: { from: string; to: string } }) {
+  const [a, b] = [usePorts(ends.from).data?.find((p) => String(p.id) === ports.from), usePorts(ends.to).data?.find((p) => String(p.id) === ports.to)]
+  if (!a || !b || portState(a) === portState(b) || ![a, b].some((p) => portState(p) === 'up')) return null
+  const [up, down] = portState(a) === 'up' ? [a, b] : [b, a]
+  return (
+    <p role="status" className="text-sm text-warn">
+      {down.name} is down, but {up.name} is up. The cable is probably in another port.
+    </p>
+  )
 }
 
 function ServiceSelect({ hosts: [a, b], map, value, onChange }: { hosts: [number, number]; map: NetworkMap; value: string; onChange: (service: string) => void }) {

@@ -1,3 +1,5 @@
+import { portState, type Port } from '../devices/ports'
+import { bits } from '../status/graph'
 import type { ChangeKind, Drawing, Grid, Ground, MapChange, MapLink, NetworkMap, Point, Rect } from './map'
 
 /** What the server takes (`POST /maps/{id}/changes`). */
@@ -43,6 +45,17 @@ export function withMore(p: Pending, ...more: Change[]): Pending {
 /** Draws a link that was only worked out as the cable it is. */
 export const confirmed = ({ a, b }: MapLink): Change[] =>
   a.host_id === null || b.host_id === null ? [] : [{ kind: 'link', from: a.host_id, to: b.host_id, label: '', cable: true, ...(a.port_id !== null && { from_port: a.port_id }), ...(b.port_id !== null && { to_port: b.port_id }) }]
+
+/** The ports a cable can be in, those that are up first, as only these can
+ * have one that works. */
+export function portChoices(ports: Port[]): Array<{ value: string; label: string }> {
+  const up = (p: Port) => portState(p) === 'up'
+  const can = ports.filter((p) => !p.gone && p.kind === 'physical')
+  return [...can.filter(up), ...can.filter((p) => !up(p))].map((p) => {
+    const state = up(p) ? ['up', p.speed_bps && bits(p.speed_bps)].filter(Boolean).join(', ') : 'down'
+    return { value: String(p.id), label: [p.name, p.description, state].filter(Boolean).join(' · ') }
+  })
+}
 
 /** Without this one. */
 export function without(p: Pending, id: number): Pending {

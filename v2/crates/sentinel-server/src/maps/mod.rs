@@ -180,6 +180,9 @@ pub struct World {
     /// Links that are only known because the devices exchange routes, and
     /// whether they do now.
     pub sessions: HashMap<i64, Option<bool>>,
+    /// The ports of the cables between two devices, the lower id first, while
+    /// the links are not these cables but what goes over them.
+    pub under: HashMap<(i64, i64), Vec<[Option<i64>; 2]>>,
 }
 
 impl World {
@@ -214,6 +217,7 @@ impl World {
             vlans: HashMap::new(),
             routing: None,
             sessions: HashMap::new(),
+            under: HashMap::new(),
         };
         world.find_servers(&store::heard_as_servers(conn).await?);
         world.apply(hand);

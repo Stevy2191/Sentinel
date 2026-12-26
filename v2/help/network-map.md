@@ -64,7 +64,7 @@ the most cables.
 | --- | --- |
 | Green, amber or red line | Under 70%, 70 to 90%, or over 90% of its speed is used, in the busier direction |
 | Red, dashed line | Down, or a device on it is down |
-| Gray line | Nothing was read in the last 15 minutes |
+| Gray line | Nothing was read in the last 15 minutes, or its speed is not known |
 | Dotted line with **?** | Not certain: worked out from MAC tables only |
 | Thin, dashed line | Standby: a backup that waits. When it is in use, it looks like any other line |
 | Thin, dashed line with **HA** | Between the two devices of a pair |
@@ -94,7 +94,9 @@ Two choices at the top, for you alone:
 - **Layer 3 only** leaves the routers, firewalls and switches that route. A line
   means that one has the other in its ARP table, so it can go through switches
   that are not shown. Two that share two networks have two links. Click a line
-  to see the VLAN on both ends.
+  to see the VLAN on both ends. The line shows how much of the cable between the
+  two is used, as a VLAN has no speed of its own. Without a direct cable, it is
+  gray and shows only the traffic.
 
 A switch counts as one that routes when it has devices on more than one of its
 own networks in its ARP table, or exchanges routes over OSPF or BGP. To change
@@ -162,7 +164,9 @@ shows at once, but only to you, until you press **Save layout**.
 A drawn link is one of two things:
 
 - **A cable** that Sentinel did not find. Check **This is a cable** and choose the
-  ports. It then counts as a real link, on every map with both devices.
+  ports: those that are up come first. It then counts as a real link, on every map
+  with both devices. When only one of the two ports is up, the link shows as down:
+  the cable is probably in another port.
 - **Anything else**, such as replication between two servers. It is on this map
   only. Under **Color it by**, choose a check: the line turns red when that check
   is critical.

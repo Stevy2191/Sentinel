@@ -80,8 +80,8 @@ export const useSitesMap = (folder: number | undefined) =>
 /** A circuit as a line of the map. */
 const asLink = (c: SiteCircuit, now: number): MapLink => ({
   id: -c.id,
-  a: { host_id: c.host_id, port_id: null, port: c.port, description: null },
-  b: { host_id: null, port_id: null, port: null, description: null },
+  a: { host_id: c.host_id, port_id: null, port: c.port, description: null, up: null },
+  b: { host_id: null, port_id: null, port: null, description: null, up: null },
   basis: 'person',
   sources: [],
   state: c.state === 'up' || c.state === 'down' ? c.state : 'unknown',

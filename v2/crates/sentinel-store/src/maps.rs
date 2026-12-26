@@ -268,7 +268,9 @@ pub struct Port {
 pub async fn ports(conn: &mut PgConnection, ids: &[i64]) -> Result<Vec<Port>, StoreError> {
     Ok(sqlx::query_as!(
         Port,
-        r#"SELECT i.id, i.host_id, i.if_index, i.name, i.description, i.speed_bps, i.oper_status, i.bundle_id,
+        r#"SELECT i.id, i.host_id, i.if_index, i.name, i.description, i.oper_status, i.bundle_id,
+                  -- VLANs and bridges name a speed that means nothing.
+                  CASE WHEN i.kind <> 'virtual' THEN i.speed_bps END AS speed_bps,
                   max(v.value) FILTER (WHERE v.metric = 'port.in') AS coming,
                   max(v.value) FILTER (WHERE v.metric = 'port.out') AS going,
                   max(v.value) FILTER (WHERE v.metric = 'port.errors') AS errors,

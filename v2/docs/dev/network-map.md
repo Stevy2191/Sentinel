@@ -163,7 +163,9 @@ Never put the map of a real network into the repo, not even without names.
   table. `routing=true` keeps routers, firewalls and switches with ARP entries on
   two ports or more, and links those that have each other in their ARP tables, by the
   MAC of a port or by the address of the host (`store::routed`). Such a link has an id
-  above `ROUTED`, made from its ends, and `arp` as its source. Each way is a variant
+  above `ROUTED`, made from its ends, and `arp` as its source. A virtual interface has no speed that means anything
+  (`maps::ports` leaves it out), so the use is that of the cable between the two, kept in
+  `World::under`. Each way is a variant
   with places of its own; pins, notes and zones only count in the usual one.
 - **Own sites only.** A link to a network device outside the folder ends at one
   box, `ELSEWHERE` (-2), whoever looks. Neither its name nor its port is

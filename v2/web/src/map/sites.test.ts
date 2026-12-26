@@ -6,8 +6,8 @@ const NOW = 1_800_000_000
 const site = (id: number, more: Partial<SiteOnMap> = {}): SiteOnMap => ({ id, name: `Branch ${id}`, label: null, head_id: id * 10, head: `br${id}-l3-01`, state: 'up', since: NOW - 840, devices: 24, down: 0, downtime: false, latency_ms: 6.2, on_backup: false, ...more })
 const cable = (id: number, a: number, b: number, more: Partial<MapLink> = {}): MapLink => ({
   id,
-  a: { host_id: a, port_id: a + 1, port: '0/48', description: null },
-  b: { host_id: b, port_id: b + 1, port: '1/0/7', description: null },
+  a: { host_id: a, port_id: a + 1, port: '0/48', description: null, up: null },
+  b: { host_id: b, port_id: b + 1, port: '1/0/7', description: null, up: null },
   basis: 'both_ends',
   sources: ['lldp'],
   state: 'up',

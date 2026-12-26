@@ -1,13 +1,13 @@
 import { describe, expect, it } from 'vitest'
-import { around, boxLook, cut, cutName, find, inOrder, lineLook, openWhich, waits, shortSpeed, type Line, type MapDevice, type MapLink, type NetworkMap, type Node } from './map'
+import { around, boxLook, cut, cutName, find, inOrder, lineLook, odd, openWhich, waits, shortSpeed, type Line, type MapDevice, type MapLink, type NetworkMap, type Node } from './map'
 import { fitted, zoomed } from './use-zoom'
 
 const NOW = 1_800_000_000
 const device = (id: number, more: Partial<MapDevice> = {}): MapDevice => ({ id, name: `sw-${id}`, label: null, kind: 'switch', site_id: 1, vlan: null, address: `10.20.0.${id}`, state: 'up', since: NOW - 840, health: 'ok', stations: 0, access_points: 0, servers: 0, ...more })
 const link = (id: number, a: number | null, b: number | null, more: Partial<MapLink> = {}): MapLink => ({
   id,
-  a: { host_id: a, port_id: null, port: null, description: null },
-  b: { host_id: b, port_id: null, port: null, description: null },
+  a: { host_id: a, port_id: null, port: null, description: null, up: null },
+  b: { host_id: b, port_id: null, port: null, description: null, up: null },
   basis: 'both_ends',
   sources: ['lldp'],
   state: 'up',
@@ -131,4 +131,16 @@ describe('zoom', () => {
     expect(zoomed(c, 0.01, { x: 0, y: 0 }, 0.5).scale).toBe(0.5)
     expect(zoomed(c, 100, { x: 0, y: 0 }, 0.5).scale).toBe(2.5)
   })
+})
+
+it('says which port is down when the other is up', () => {
+  const end = (port: string, up: boolean | null) => ({ host_id: 1, port_id: 1, port, description: null, up })
+  expect(odd({ state: 'down', a: end('0/49', true), b: end('eth0', false) })).toBe('eth0 is down, 0/49 is up')
+  expect(odd({ state: 'down', a: end('0/49', false), b: end('eth0', false) })).toBe('')
+  expect(odd({ state: 'up', a: end('0/49', true), b: end('eth0', null) })).toBe('')
+})
+
+it('says how much goes through where no speed is known', () => {
+  const vlan = link(1, 1, 2, { speed_bps: null, used: null, forward_bps: 69e6, back_bps: 2e6 })
+  expect(lineLook([vlan], 'use', NOW)).toEqual({ tone: 'muted', dash: null, words: ['69 Mb/s'] })
 })
