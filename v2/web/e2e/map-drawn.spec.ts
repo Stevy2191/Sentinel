@@ -94,6 +94,8 @@ for (const [which, shows] of [['campus', 'devices'], ['organization', 'sites'], 
         await expect(picture.locator('text').filter({ hasText: /./ }).first()).toBeVisible()
         await page.evaluate(() => document.fonts.ready)
         const least = shows === 'sites' ? map.sites.length : 4
+        // How much runs is written in the same places as how full it is.
+        if (theme === 'dark') await page.getByRole('button', { name: 'Show traffic' }).click()
         // All of it, then closer and closer.
         for (const closer of [0, 1, 2, 3]) {
           if (closer) await page.getByRole('button', { name: 'Zoom in' }).click()

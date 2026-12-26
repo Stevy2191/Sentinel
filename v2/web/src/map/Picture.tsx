@@ -1,7 +1,11 @@
 import { memo, useMemo, type KeyboardEvent, type ReactNode, type RefObject } from 'react'
 import { cx } from '../ui'
 import type { Tone } from '../status/states'
-import { boxLook, count, cut, cutName, deviceLook, fitting, inOrder, isDown, lineLook, nameOf, pathOf, waits, width, worstTone, type BoxLook, type Chosen, type LineLook, type MapChange, type MapDevice, type MapView, type NetworkMap, type Node, type Rect } from './map'
+import { flowsOf, rateWords, type FlowLine } from './flow'
+import { flowLines } from './traffic'
+import { pathOf } from './bend'
+import { boxLook, count, cut, cutName, deviceLook, fitting, inOrder, isDown, lineLook, nameOf, shrunk, waits, width, worstTone, type BoxLook, type Chosen, type LineLook, type MapChange, type MapDevice, type MapView, type NetworkMap, type Node, type Rect } from './map'
+import { Stream } from './Stream'
 import type { Camera } from './use-zoom'
 
 const STROKE: Record<Tone, string> = { ok: 'stroke-ok', warn: 'stroke-warn', crit: 'stroke-crit', unkn: 'stroke-unkn', muted: 'stroke-muted' }
@@ -21,6 +25,8 @@ const levelOf = (scale: number): Level => (scale >= 0.65 ? 'all' : scale >= 0.5 
 export interface PictureProps {
   map: NetworkMap
   view: MapView
+  /** Dots move on the lines, as much as there is traffic. */
+  moving?: boolean
   camera: Camera
   /** The box around it. */
   box: RefObject<HTMLDivElement>
@@ -44,19 +50,28 @@ export interface EditProps {
 }
 
 /** The map as it was laid out on the server, in the colors of right now. */
-export function Picture({ map, view, camera, box, dragging, chosen, found, onChoose, onSite, edit, children }: PictureProps) {
+export function Picture({ map, view, moving = false, camera, box, dragging, chosen, found, onChoose, onSite, edit, children }: PictureProps) {
   const level = levelOf(camera.scale)
   // The size of words follows the zoom in steps, so that dragging and small
   // moves draw nothing again.
   const step = camera.scale >= 1 ? 1 : Math.floor(camera.scale * 20) / 20
+  const lines = useMemo(() => (moving ? flowLines(map, view.color) : null), [moving, map, view.color])
+  const flows = useMemo(() => lines && flowsOf(lines), [lines])
+  // What stands on lines, or in front of them, stays free of dots.
+  const holes = useMemo(() => {
+    const d = map.drawing
+    if (level === 'far') return !found && d.frames.length > 1 ? d.frames.map((f) => f.rect) : []
+    return [...d.notes.map((n) => n.rect), ...(level === 'all' && !found ? d.lines.flatMap((l) => l.label ?? []) : [])]
+  }, [map.drawing, level, found])
   return (
     <div ref={box} className={cx('relative h-full min-h-0 w-full touch-none select-none overflow-hidden', dragging ? 'cursor-grabbing' : 'cursor-grab')}>
       <svg width="100%" height="100%" role="group" aria-label={`Map of ${map.name}`} className="block text-fg" onClick={(e) => e.target === e.currentTarget && onChoose(null)}>
         <g transform={`translate(${camera.x} ${camera.y}) scale(${camera.scale})`}>
-          <Drawn map={map} view={view} level={level} scale={step} chosen={chosen} found={found} onChoose={onChoose} onSite={onSite} edit={edit} />
+          <Drawn map={map} view={view} level={level} scale={step} chosen={chosen} found={found} rates={lines} onChoose={onChoose} onSite={onSite} edit={edit} />
           {children}
         </g>
       </svg>
+      {flows && <Stream flows={flows} camera={camera} holes={holes} faint={found !== null} />}
     </div>
   )
 }
@@ -79,9 +94,14 @@ const press = (run: () => void, nudge?: (columns: number, rows: number) => void)
   },
 })
 
-type DrawnProps = Pick<PictureProps, 'map' | 'view' | 'chosen' | 'found' | 'onChoose' | 'onSite' | 'edit'> & { level: Level; scale: number }
+type DrawnProps = Pick<PictureProps, 'map' | 'view' | 'chosen' | 'found' | 'onChoose' | 'onSite' | 'edit'> & {
+  level: Level
+  scale: number
+  /** With moving traffic: what each line carries. */
+  rates: FlowLine[] | null
+}
 
-const Drawn = memo(function Drawn({ map, view, level, scale, chosen, found, onChoose, onSite, edit }: DrawnProps) {
+const Drawn = memo(function Drawn({ map, view, level, scale, chosen, found, rates, onChoose, onSite, edit }: DrawnProps) {
   const { drawing: d } = map
   const devices = useMemo(() => new Map(map.devices.map((x) => [x.id, x])), [map.devices])
   const looks = useMemo(() => {
@@ -108,6 +128,12 @@ const Drawn = memo(function Drawn({ map, view, level, scale, chosen, found, onCh
     const l = d.lines[i]
     const [a, b] = l ? [d.nodes[l.from], d.nodes[l.to]] : []
     return [a, b].map((n) => n && boxLook(n, devices, view, map.now).name).join(' to ')
+  }
+  /** With moving traffic, a line says how much goes each way. */
+  const ratesAt = (i: number) => {
+    const [l, both] = [d.lines[i], rates?.[i]?.rates]
+    const [a, b] = l ? [d.nodes[l.from], d.nodes[l.to]] : []
+    return both && a && b ? rateWords(both, a.rect, b.rect) : undefined
   }
   const changes = useMemo(() => new Map(map.changes.map((c) => [c.id, c])), [map.changes])
   return (
@@ -142,11 +168,11 @@ const Drawn = memo(function Drawn({ map, view, level, scale, chosen, found, onCh
           <g key={id} {...press(() => onChoose({ link: id }))} aria-label={`Link ${label(i)}${words ? `, ${words}` : ''}`} aria-pressed={on} className="group cursor-pointer outline-none">
             <title>{`${label(i)}${words ? `\n${words}` : ''}`}</title>
             <path d={pathOf(l.path)} fill="none" stroke="transparent" strokeWidth={14} pointerEvents="stroke" />
-            <path d={pathOf(l.path)} fill="none" strokeWidth={9} strokeLinejoin="round" className={cx('stroke-brand/40 group-hover:opacity-100 group-focus-visible:opacity-100', on ? 'opacity-100' : 'opacity-0')} />
+            <path d={pathOf(l.path)} fill="none" strokeWidth={rates?.[i]?.rates ? 20 : 9} strokeLinejoin="round" className={cx('stroke-brand/40 group-hover:opacity-100 group-focus-visible:opacity-100', on ? 'opacity-100' : 'opacity-0')} />
           </g>
         )
       })}
-      {level === 'all' && !found && d.lines.map((l, i) => l.label && looks[i] && <Words key={l.links[0]} at={l.label} look={looks[i]} size={sized(10, scale, 12)} plain={Boolean(thin[i])} pair={l.pair} />)}
+      {level === 'all' && !found && d.lines.map((l, i) => l.label && looks[i] && <Words key={l.links[0]} at={l.label} look={looks[i]} rates={ratesAt(i)} size={sized(10, scale, 12)} plain={Boolean(thin[i])} pair={l.pair} />)}
       {level !== 'far' &&
         frames.map((f) => {
           const { site } = f
@@ -228,9 +254,10 @@ function LineShape({ path, look, thin, scale }: { path: string; look: LineLook |
   )
 }
 
-function Words({ at, look, size, plain, pair }: { at: Rect; look: LineLook; size: number; plain: boolean; pair: boolean }) {
+function Words({ at, look, rates, size: most, plain, pair }: { at: Rect; look: LineLook; rates: string | undefined; size: number; plain: boolean; pair: boolean }) {
+  const size = rates ? shrunk(rates, at.w - 8, most) : most
   // What somebody wrote is shortened before it is left out.
-  const words = pair ? 'HA' : (fitting(look.words, at.w - 8, size) ?? (look.dash === 'drawn' && look.words[0] ? cut(look.words[0], at.w - 8, size) : undefined))
+  const words = pair ? 'HA' : (rates ?? fitting(look.words, at.w - 8, size) ?? (look.dash === 'drawn' && look.words[0] ? cut(look.words[0], at.w - 8, size) : undefined))
   if (!words) return null
   return (
     <g pointerEvents="none">

@@ -6,7 +6,7 @@ const LEGEND = {
 }
 
 /** What the lines and boxes say. */
-export function Legend({ color, drawn, shared, standby, hypervisors }: { color: MapView['color']; drawn?: boolean; shared?: boolean; standby?: boolean; hypervisors?: boolean }) {
+export function Legend({ color, drawn, standby, hypervisors, traffic }: { color: MapView['color']; drawn?: boolean; standby?: boolean; hypervisors?: boolean; traffic?: boolean }) {
   const [ok, warn, crit] = LEGEND[color]
   const items = [
     { name: ok, look: 'stroke-ok' },
@@ -16,7 +16,7 @@ export function Legend({ color, drawn, shared, standby, hypervisors }: { color: 
     { name: 'Not known', look: 'stroke-muted' },
     { name: 'Not certain', look: 'stroke-muted', dash: '2 3' },
     ...(standby ? [{ name: 'Standby', look: 'stroke-muted', dash: '6 5', thin: true }] : []),
-    ...(shared ? [{ name: 'Shared line', look: 'stroke-muted', wide: true }] : []),
+    ...(traffic ? [{ name: 'Traffic: more, faster dots for more', look: 'stroke-ok', dash: '2 1 2 4 2 7', wide: true }] : []),
     ...(drawn ? [{ name: 'Drawn by hand', look: 'stroke-brand', dash: '9 3' }] : []),
   ]
   return (

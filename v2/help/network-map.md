@@ -41,7 +41,7 @@ is a line of 200 Mb/s that is 43% used.
 - **✕, red:** the main switch of the site is down, or cannot be reached.
 - **▲, amber:** something else needs a look: a device there is down, its link is
   busy or down, or the site runs on its [backup](redundancy.md).
-- A thick gray line is shared: it stands for the links of all sites on it.
+- Sites in a row share a line. It has the color that most of their links have.
 
 Click a site for its devices, or its line for the links in the list. Sites
 without a known link to the main one stand below, under **No link known**.
@@ -82,6 +82,22 @@ two devices of the same group is that of a pair.
 While the map is open, also in TV mode, its links are read every ten seconds,
 at most 64 ports per device. Each number is the average of the last 30 seconds.
 Otherwise they are read once a minute.
+
+## See the traffic move
+
+**Show traffic**, above the map, lets dots run along the links, in both directions
+at once. More traffic means more dots that move faster, and a wider line. The words on
+a line then say how much goes each way: `↓361M ↑4M` is 361 Mb/s to the lower box and
+4 Mb/s back. The choice is for you alone, and counts in TV mode and for the map of the
+sites too.
+
+- Dots have the color of their link and keep it where links share a line, so you can
+  follow a busy one all the way.
+- Ten times the traffic is always the same step, from 1 kb/s to 10 Gb/s, so that small
+  networks show a difference too. Where links share a line, their traffic adds up.
+- A link stays still when it has no traffic or nothing was read lately, and when it is
+  down, standby, not certain or drawn as a line that is no cable.
+- If your computer is set to show less motion, the dots do not move.
 
 ## Look at it another way
 

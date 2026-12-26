@@ -9,17 +9,21 @@ import { Legend } from './Legend'
 import { count, nameOf, percent, saidBy, shortSpeed, type MapView } from './map'
 import { inTrouble, looksOf, milliseconds, rowsOf, rowsWith, useSitesMap, type End, type LinkRow, type Shows, type SiteLook, type SiteOnMap, type SitesMap } from './sites'
 import { SitesPicture } from './SitesPicture'
+import { TrafficButton } from './TrafficButton'
 import { useZoom } from './use-zoom'
 
 interface OrganizationProps {
   folder: number
   shows: Shows
   color: MapView['color']
+  /** Dots move on the lines, as much as there is traffic. */
+  traffic: boolean
+  onTraffic: (on: boolean) => void
   switcher: ReactNode
 }
 
 /** A map with one box per site, or the list of the links between them. */
-export function Organization({ folder, shows, color, switcher }: OrganizationProps) {
+export function Organization({ folder, shows, color, traffic, onTraffic, switcher }: OrganizationProps) {
   const query = useSitesMap(folder)
   const [words, setWords] = useState('')
   const [, setParams] = useSearchParams()
@@ -28,6 +32,8 @@ export function Organization({ folder, shows, color, switcher }: OrganizationPro
   const props: ViewProps = {
     map,
     color,
+    traffic,
+    onTraffic,
     switcher,
     words,
     onWords: setWords,
@@ -43,6 +49,8 @@ export function Organization({ folder, shows, color, switcher }: OrganizationPro
 interface ViewProps {
   map: SitesMap
   color: MapView['color']
+  traffic: boolean
+  onTraffic: (on: boolean) => void
   switcher: ReactNode
   words: string
   onWords: (words: string) => void
@@ -112,7 +120,7 @@ function Frame({ map, switcher, words, onWords, old, looks, status, onEnter, act
 }
 
 function SitesView(props: ViewProps) {
-  const { map, color, words, onLinks } = props
+  const { map, color, traffic, onTraffic, words, old, onLinks } = props
   const looks = useMemo(() => looksOf(map, color), [map, color])
   const open = useOpenSite(map)
   const box = useRef<HTMLDivElement>(null)
@@ -136,14 +144,15 @@ function SitesView(props: ViewProps) {
             +
           </Button>
           <Button onClick={zoom.fit}>Fit</Button>
+          <TrafficButton on={traffic} onChange={onTraffic} />
         </>
       }
     >
       <div className="min-h-0 flex-1">
-        <SitesPicture map={map} looks={looks} camera={zoom.camera} box={box} dragging={zoom.dragging} found={w ? new Set(hits.map((h) => h.id)) : null} onSite={(id) => void (zoom.dragged() || open(id))} onLine={(id) => void (zoom.dragged() || onLinks(nameOf(map.sites.find((s) => s.id === id) ?? { name: '', label: null })))} />
+        <SitesPicture map={map} looks={looks} camera={zoom.camera} box={box} dragging={zoom.dragging} traffic={traffic && old === null} found={w ? new Set(hits.map((h) => h.id)) : null} onSite={(id) => void (zoom.dragged() || open(id))} onLine={(id) => void (zoom.dragged() || onLinks(nameOf(map.sites.find((s) => s.id === id) ?? { name: '', label: null })))} />
       </div>
       <div className="flex flex-wrap items-center justify-between gap-x-8 gap-y-2 border-t border-line px-4 py-2.5">
-        <Legend color={color} shared={map.drawing.trunks.length > 0} />
+        <Legend color={color} traffic={traffic} />
         {more > 0 && (
           <button type="button" className="text-xs text-brand hover:underline" onClick={() => onLinks('')}>
             {count(more, 'more link is', 'more links are')} in the list

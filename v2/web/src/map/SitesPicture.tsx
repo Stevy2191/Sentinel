@@ -1,8 +1,12 @@
-import type { KeyboardEvent, RefObject } from 'react'
+import { useMemo, type KeyboardEvent, type RefObject } from 'react'
 import type { Tone } from '../status/states'
 import { cx } from '../ui'
-import { cut, cutName, fitting, pathOf, type LineLook, type Rect } from './map'
+import { flowsOf, rateWords, type Rates } from './flow'
+import { pathOf } from './bend'
+import { cut, cutName, fitting, shrunk, type LineLook, type Rect } from './map'
 import type { SiteLook, SitesMap, looksOf } from './sites'
+import { Stream } from './Stream'
+import { ownPart, routesOf, siteFlows } from './traffic'
 import type { Camera } from './use-zoom'
 
 const STROKE: Record<LineLook['tone'], string> = { ok: 'stroke-ok', warn: 'stroke-warn', crit: 'stroke-crit', unkn: 'stroke-unkn', muted: 'stroke-muted', drawn: 'stroke-brand' }
@@ -15,6 +19,8 @@ interface SitesPictureProps {
   camera: Camera
   box: RefObject<HTMLDivElement>
   dragging?: boolean
+  /** Dots move on the lines, as much as there is traffic. */
+  traffic?: boolean
   /** What the search found; null when nobody searches. */
   found?: Set<number> | null
   /** The one that was looked for. */
@@ -36,39 +42,61 @@ const press = (run: () => void) => ({
 })
 
 /** One box per site, as it was laid out on the server. */
-export function SitesPicture({ map, looks, camera, box, dragging, found = null, chosen = null, onSite, onLine }: SitesPictureProps) {
+export function SitesPicture({ map, looks, camera, box, dragging, traffic, found = null, chosen = null, onSite, onLine }: SitesPictureProps) {
   const { drawing: d } = map
   // Words cannot be read from further away; the names stay a bit longer.
   const all = camera.scale >= 0.6
   // From far away, a line stays wide enough to see its color.
   const wide = camera.scale < 0.5 ? 0.5 / camera.scale : 1
+  const moving = useMemo(() => (traffic ? siteFlows(map, looks) : null), [traffic, map, looks])
+  const flows = useMemo(() => moving && flowsOf(moving.lines), [moving])
+  const holes = useMemo(() => (all ? [d.internet_label, ...d.lines.map((l) => l.label)].filter((r) => r !== null) : []), [all, d])
+  const routes = useMemo(() => routesOf(d), [d])
+  /** A shared line has the color that most lines on it have, so that one that
+   * is busy does not color them all: the most common one is drawn last. */
+  const order = useMemo(() => {
+    const kind = (i: number) => `${looks.lines[i]?.tone} ${looks.lines[i]?.dash}`
+    const common = new Map<string, number>()
+    d.lines.forEach((_, i) => common.set(kind(i), (common.get(kind(i)) ?? 0) + 1))
+    return d.lines.map((_, i) => i).sort((a, b) => (common.get(kind(a)) ?? 0) - (common.get(kind(b)) ?? 0) || (kind(a) < kind(b) ? -1 : 1))
+  }, [d, looks])
+  const boxes = new Map(d.boxes.map((b) => [b.site, b.rect]))
+  /** With moving traffic, a line says how much goes each way. */
+  const words = (rates: Rates | null | undefined, a: Rect | null | undefined, b: Rect | null | undefined) => (rates && a && b ? rateWords(rates, a, b) : undefined)
   const name = (id: number) => looks.sites.get(id)?.name ?? ''
   return (
     <div ref={box} className={cx('relative h-full min-h-0 w-full select-none overflow-hidden', onSite && 'touch-none', onSite && (dragging ? 'cursor-grabbing' : 'cursor-grab'))}>
       <svg width="100%" height="100%" role="group" aria-label={`Sites of ${map.name}`} className="block bg-bg text-fg">
         <g transform={`translate(${camera.x} ${camera.y}) scale(${camera.scale})`}>
-          {d.trunks.map((t, i) => (
-            <path key={i} d={pathOf(t)} fill="none" strokeWidth={4 * wide} strokeLinecap="square" className={cx('stroke-muted', found && 'opacity-30')} />
-          ))}
+          <g className={cx(found && 'opacity-30')}>
+            {order.map((i) => {
+              const [look, path] = [looks.lines[i], pathOf(routes[i]?.path ?? d.lines[i]?.path ?? [])]
+              return (
+                look && (
+                  <g key={i}>
+                    {look.dash && <path d={path} fill="none" strokeWidth={5 * wide} className="stroke-bg" />}
+                    <path d={path} fill="none" strokeWidth={3 * wide} strokeDasharray={look.dash ? DASH[look.dash] : undefined} className={STROKE[look.tone]} />
+                  </g>
+                )
+              )
+            })}
+          </g>
           {d.internet_path.length > 0 && <path d={pathOf(d.internet_path)} fill="none" strokeWidth={3 * wide} className={STROKE[looks.internet?.tone ?? 'muted']} strokeDasharray={looks.internet?.dash ? DASH[looks.internet.dash] : undefined} />}
           {d.lines.map((l, i) => {
             const look = looks.lines[i]
             if (!look) return null
-            const path = pathOf(l.path)
             const words = `${name(l.a)} to ${name(l.b)}${look.words[0] ? `, ${look.words[0]}` : ''}`
             // The one of the two that is further from the main site.
             const far = d.boxes.find((b) => b.site === l.a)?.through === l.b ? l.a : l.b
             return (
-              <g key={`${l.a} ${l.b}`} {...(onLine ? press(() => onLine(far)) : {})} aria-label={`Link ${words}`} className={cx('group outline-none', onLine && 'cursor-pointer', found && 'opacity-30')}>
+              <g key={`${l.a} ${l.b}`} {...(onLine ? press(() => onLine(far)) : {})} aria-label={`Link ${words}`} className={cx('group outline-none', onLine && 'cursor-pointer')}>
                 <title>{words}</title>
-                <path d={path} fill="none" strokeWidth={14} pointerEvents="stroke" className="stroke-transparent group-hover:stroke-brand/40 group-focus-visible:stroke-brand/40" />
-                {look.dash && <path d={path} fill="none" strokeWidth={5 * wide} className="stroke-bg" />}
-                <path d={path} fill="none" strokeWidth={3 * wide} strokeDasharray={look.dash ? DASH[look.dash] : undefined} className={STROKE[look.tone]} />
+                <path d={pathOf(routes[i] ? ownPart(routes[i]) : l.path)} fill="none" strokeWidth={14} pointerEvents="stroke" className="stroke-transparent group-hover:stroke-brand/40 group-focus-visible:stroke-brand/40" />
               </g>
             )
           })}
-          {all && d.internet_label && looks.internet && <Words at={d.internet_label} look={looks.internet} />}
-          {all && d.lines.map((l, i) => l.label && looks.lines[i] && <Words key={`${l.a} ${l.b}`} at={l.label} look={looks.lines[i]} />)}
+          {all && d.internet_label && looks.internet && <Words at={d.internet_label} look={looks.internet} rates={words(moving?.internet, d.internet, d.main === null ? null : boxes.get(d.main))} />}
+          {all && d.lines.map((l, i) => l.label && looks.lines[i] && <Words key={`${l.a} ${l.b}`} at={l.label} look={looks.lines[i]} rates={words(moving?.rates[i], boxes.get(l.a), boxes.get(l.b))} />)}
           {d.not_linked && (
             <text x={d.not_linked.x} y={d.not_linked.y + 13} fontSize={12} fontWeight={600} className="fill-muted">
               NO LINK KNOWN
@@ -87,6 +115,7 @@ export function SitesPicture({ map, looks, camera, box, dragging, found = null, 
           })}
         </g>
       </svg>
+      {flows && <Stream flows={flows} camera={camera} holes={holes} faint={found !== null} />}
     </div>
   )
 }
@@ -103,13 +132,14 @@ function Internet({ at: r }: { at: Rect }) {
   )
 }
 
-function Words({ at, look }: { at: Rect; look: LineLook }) {
-  const words = fitting(look.words, at.w - 8, 11.5)
+function Words({ at, look, rates }: { at: Rect; look: LineLook; rates: string | undefined }) {
+  const size = rates ? shrunk(rates, at.w - 8, 11.5) : 11.5
+  const words = rates ?? fitting(look.words, at.w - 8, 11.5)
   if (!words) return null
   return (
     <g pointerEvents="none">
       <rect x={at.x} y={at.y} width={at.w} height={at.h} rx={at.h / 2} className="fill-surface stroke-line" />
-      <text x={at.x + at.w / 2} y={at.y + at.h / 2} dy="0.35em" fontSize={11.5} textAnchor="middle" className={FILL[look.tone]}>
+      <text x={at.x + at.w / 2} y={at.y + at.h / 2} dy="0.35em" fontSize={size} textAnchor="middle" className={FILL[look.tone]}>
         {words}
       </text>
     </g>
