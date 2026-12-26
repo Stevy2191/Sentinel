@@ -46,6 +46,9 @@ test('is it them or us', async ({ page }) => {
   await expect(rows.nth(1)).toContainText('No open status feed')
   await expect(rows.nth(2)).toContainText('Them, not felt here')
   await expect(rows.filter({ hasText: 'Provider A' }).getByRole('img')).toHaveAccessibleName('Provider A, last 24 hours: trouble for 17 min')
+  // The name leads to the service's page, and the route is an action of its own.
+  await expect(rows.nth(0).getByRole('cell').first()).toHaveText('Example Meet')
+  await expect(rows.nth(0).getByRole('link', { name: 'View route to Example Meet' })).toHaveAttribute('href', `/outside/${id}/route`)
   await shot(page, 'outside')
   await page.setViewportSize({ width: 390, height: 844 })
   await expect(banner).toBeVisible()
