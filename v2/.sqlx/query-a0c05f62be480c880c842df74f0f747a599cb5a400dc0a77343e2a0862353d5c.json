@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT affects, page FROM outside_services WHERE host_id = $1",
+  "query": "SELECT affects, page, follow FROM outside_services WHERE host_id = $1",
   "describe": {
     "columns": [
       {
@@ -24,6 +24,17 @@
             "name": "page"
           }
         }
+      },
+      {
+        "ordinal": 2,
+        "name": "follow",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "outside_services",
+            "name": "follow"
+          }
+        }
       }
     ],
     "parameters": {
@@ -33,8 +44,9 @@
     },
     "nullable": [
       false,
+      false,
       false
     ]
   },
-  "hash": "fd170b94c2de98d4384ea4f061d2b16c4068f147fbb3892a3005c24cd98e1ccc"
+  "hash": "a0c05f62be480c880c842df74f0f747a599cb5a400dc0a77343e2a0862353d5c"
 }
