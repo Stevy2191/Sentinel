@@ -920,6 +920,156 @@ async fn availability_counts_websites() -> Result<()> {
     Ok(db.drop_db().await?)
 }
 
+/// (state, hours ago it began, hours ago it ended).
+type Hours = (String, i64, i64);
+
+/// The last day in the Hosts list, and that it agrees with the Overview.
+#[tokio::test]
+async fn hosts_say_when_they_were_up() -> Result<()> {
+    let Some(db) = TestDb::migrated().await? else {
+        return Ok(());
+    };
+    let mut c = Client::new(&db).await?;
+    let pool = db.store.pool().clone();
+    let nas = host(&mut c, "nas-01", 1).await?;
+    let behind = host(&mut c, "annex-fs-01", 1).await?;
+    let fresh = host(&mut c, "new-01", 1).await?;
+    let site = host(&mut c, "www.example.org", 1).await?;
+    let cert = host(&mut c, "cert.example.org", 1).await?;
+    let off = host(&mut c, "old-01", 1).await?;
+    for (h, name, kind) in [(site, "Web page", "http"), (cert, "Certificate", "tls")] {
+        sqlx::query("INSERT INTO services (host_id, name, kind) VALUES ($1, $2, $3)")
+            .bind(h)
+            .bind(name)
+            .bind(kind)
+            .execute(&pool)
+            .await?;
+    }
+    sqlx::query("UPDATE hosts SET check_mode = 'icmp', address = '10.20.0.2' WHERE id = ANY($1)")
+        .bind([nas, behind, fresh, off])
+        .execute(&pool)
+        .await?;
+    sqlx::query("UPDATE hosts SET created_at = now() - CASE id WHEN $1 THEN INTERVAL '6 hours' ELSE INTERVAL '90 days' END")
+        .bind(fresh)
+        .execute(&pool)
+        .await?;
+    sqlx::query("UPDATE hosts SET state = 'disabled' WHERE id = $1")
+        .bind(off)
+        .execute(&pool)
+        .await?;
+    // The NAS: down before the day began until 23 hours ago, down for 2 hours
+    // of which the last was planned, and paused for the 2 hours after that.
+    // The website is down now.
+    sqlx::query(
+        "INSERT INTO problems (host_id, service, severity, output, opened_at, last_change_at, closed_at)
+         VALUES ($1, '', 'high', '', now() - INTERVAL '30 hours', now(), now() - INTERVAL '23 hours'),
+                ($1, '', 'high', '', now() - INTERVAL '10 hours', now(), now() - INTERVAL '8 hours'),
+                ($2, 'Web page', 'high', '', now() - INTERVAL '6 hours', now(), NULL),
+                ($3, 'Certificate', 'high', '', now() - INTERVAL '6 hours', now(), NULL)",
+    )
+    .bind(nas)
+    .bind(site)
+    .bind(cert)
+    .execute(&pool)
+    .await?;
+    sqlx::query(
+        "WITH d AS (INSERT INTO downtimes (reason, starts_at, ends_at, author)
+                    VALUES ('Disks', now() - INTERVAL '9 hours', now() - INTERVAL '8 hours', 'noc') RETURNING id)
+         INSERT INTO downtime_hosts (downtime_id, host_id, starts_at, ends_at)
+         SELECT id, $1, now() - INTERVAL '9 hours', now() - INTERVAL '8 hours' FROM d",
+    )
+    .bind(nas)
+    .execute(&pool)
+    .await?;
+    sqlx::query(
+        "INSERT INTO host_pauses (host_id, started_at, ended_at) VALUES
+            ($1, now() - INTERVAL '8 hours', now() - INTERVAL '6 hours'), ($2, now() - INTERVAL '1 hour', NULL)",
+    )
+    .bind(nas)
+    .bind(fresh)
+    .execute(&pool)
+    .await?;
+    sqlx::query(
+        "INSERT INTO state_changes (host_id, service, at, state, state_type, output) VALUES
+            ($1, '', now() - INTERVAL '50 hours', 'UP', 'hard', ''), ($1, '', now() - INTERVAL '4 hours', 'UNREACHABLE', 'hard', ''),
+            ($1, '', now() - INTERVAL '3 hours', 'UP', 'hard', '')",
+    )
+    .bind(behind)
+    .execute(&pool)
+    .await?;
+
+    let list = c.ok("GET", "/api/v2/status/hosts?day=true", None).await?;
+    // Its stretches and the percentage.
+    let day = |id: i64| -> Option<(Vec<Hours>, f64)> {
+        let row = list["items"].as_array()?.iter().find(|h| h["id"] == id)?;
+        let to = row["day"]["to"].as_i64()?;
+        let ago = |v: &Value| v.as_i64().map(|at| (to - at + 1_800).div_euclid(3_600));
+        let stretches = row["day"]["stretches"]
+            .as_array()?
+            .iter()
+            .map(|s| Some((s["state"].as_str()?.to_owned(), ago(&s["from"])?, ago(&s["to"])?)))
+            .collect::<Option<_>>()?;
+        Some((
+            stretches,
+            (row["day"]["up_pct"].as_f64()? * 100.0).round() / 100.0,
+        ))
+    };
+    let s = |state: &str, from: i64, to: i64| (state.to_owned(), from, to);
+    // Watched for 21 hours, down for 2 of them.
+    assert_eq!(
+        day(nas),
+        Some((
+            vec![
+                s("down", 24, 23),
+                s("down", 10, 9),
+                s("planned", 9, 8),
+                s("paused", 8, 6)
+            ],
+            90.48
+        ))
+    );
+    assert_eq!(day(behind), Some((vec![s("unreachable", 4, 3)], 100.0)));
+    assert_eq!(
+        day(fresh),
+        Some((vec![s("unwatched", 24, 6), s("paused", 1, 0)], 100.0))
+    );
+    assert_eq!(day(site), Some((vec![s("down", 6, 0)], 75.0)));
+    // A certificate that runs out does not tell whether anything is up.
+    assert_eq!(day(cert), None);
+    assert_eq!(day(off), None);
+
+    // The page is slow since 3 hours ago: that is not down.
+    sqlx::query(
+        "INSERT INTO state_changes (host_id, service, at, state, state_type, output) VALUES
+            ($1, 'Web page', now() - INTERVAL '6 hours', 'CRITICAL', 'hard', ''), ($1, 'Web page', now() - INTERVAL '3 hours', 'WARNING', 'hard', '')",
+    )
+    .bind(site)
+    .execute(&pool)
+    .await?;
+    let list = c
+        .ok(
+            "GET",
+            &format!("/api/v2/status/hosts?day=true&host_id={site}"),
+            None,
+        )
+        .await?;
+    let pct = list["items"][0]["day"]["up_pct"].as_f64().unwrap_or_default();
+    assert!((pct - 87.5).abs() < 0.1, "{list}");
+
+    // The Overview says the same of all of them together: 21 + 24 + 5 + 24
+    // + 24 hours watched, 2 + 3 down.
+    let o = c.ok("GET", "/api/v2/overview", None).await?;
+    let pct = o["availability"]["sites"][0]["day_pct"]
+        .as_f64()
+        .unwrap_or_default();
+    assert!((pct - 100.0 * (1.0 - 5.0 / 98.0)).abs() < 0.1, "{o}");
+
+    // Nobody asked: no answer.
+    let list = c.ok("GET", "/api/v2/status/hosts", None).await?;
+    assert_eq!(list["items"][0]["day"], Value::Null);
+    Ok(db.drop_db().await?)
+}
+
 #[tokio::test]
 async fn the_overview_counts_planned_work_apart() -> Result<()> {
     let Some(db) = TestDb::migrated().await? else {

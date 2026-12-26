@@ -36,7 +36,24 @@ before it calls something a problem (see
 **Since** is how long it has been in this state, **Checked** when it was
 last looked at. Click a host's name to see its services.
 
-On Hosts, **Tags** and **Labels** show the first two of each. **+2** opens the
+On Hosts, **Last 24 h** has a bar for each half hour, the newest on the right:
+
+| Bar | Meaning |
+| --- | --- |
+| Green | Up |
+| Red | Down at some time in that half hour, however short |
+| Purple | Could not be reached, because something in front of it was down |
+| Blue | [Planned downtime](downtime.md) |
+| Gray | Paused; darker gray: not added yet |
+
+Point at a bar, or tap it, to see the exact times. The number beside the bars
+is how much of the day the host was up. Planned downtime and paused time do
+not count, and neither does an outage of something in front of it. A website
+without a host check is down while its page, port, DNS, ping or push check is
+critical. **—** means that nothing on the host tells whether it is up, that it
+is disabled, or that it is the Sentinel server.
+
+**Tags** and **Labels** show the first two of each. **+2** opens the
 rest, with where each comes from. A filled tag was set on the host itself. One
 with only an outline comes from its folder, from Sentinel or from a default.
 

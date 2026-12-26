@@ -47,8 +47,21 @@ export interface HostStatus {
   labels: string[]
   /** The device's own web page. */
   web_link: string | null
+  /** Its last 24 hours, when asked for; null when nothing tells whether it is up. */
+  day: HostDay | null
   /** Rows in its group on all pages, when grouped. */
   group_total: number | null
+}
+
+export type NotUp = 'down' | 'unreachable' | 'planned' | 'paused' | 'unwatched'
+
+/** A host's last 24 hours: it was up whenever no stretch says otherwise. Times are epoch seconds. */
+export interface HostDay {
+  from: number
+  to: number
+  /** Null when it was not watched at all. */
+  up_pct: number | null
+  stretches: Array<{ state: NotUp; from: number; to: number }>
 }
 
 export interface ServiceStatus {

@@ -75,6 +75,13 @@ worst row comes first. `/status/hosts.csv` and `services.csv` take the same
 parameters, without paging. `crate::csv` quotes cells and defuses formulas:
 outputs and names come from devices.
 
+`/status/hosts?day=true` adds each host's last 24 hours (`day`), for the
+column **Last 24 h**; the page asks for it only while that column shows. The
+server sends the stretches in which a host was not simply up
+(`store/uptime.rs`, `last_day`), and `status/day.ts` makes a bar of each half
+hour, on the clock's half hours. The percentage comes from the same SQL
+(`uptime::seen`) as availability on the Overview, so the two agree.
+
 In the web app:
 
 | Piece | What |
