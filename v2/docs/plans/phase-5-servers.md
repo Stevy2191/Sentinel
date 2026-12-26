@@ -299,6 +299,7 @@ and **S** is Should, as in the feature list.
 | E6 | Looking on the host from a problem: top processes, largest folders, services; results go in the timeline | B5 | M | todo |
 | E7 | Changing: restart a service, run an approved script, also as a step of an action; both switches, kill switch, MFA, audit (choice 3). Last of this list, after its part of the threat model | E6 | M | todo |
 | E8 | Live view: one value a second for 10 minutes, then it stops by itself | B5 | S | todo |
+| E9 | Internet speed test (owner, 2026-12-25): download, upload and latency of an internet line, by a button on the circuit (phase 3, F1) or on a schedule; off by default, a few runs a day at most, since each run fills the line. Runs from the server for its own line, or from an agent at a site for that site's line (built on E4). Results graphed on the circuit against the speed entered there; warn when the line stays well under it. Settle before building: which test service (its terms must allow automated tests; a self-hosted test server is an option) and how the page shows that a result is capped by the testing machine's own connection | E4 | M | todo |
 
 ### F. Updates and change tickets
 
