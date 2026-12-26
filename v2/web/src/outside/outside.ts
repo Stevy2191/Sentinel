@@ -47,11 +47,16 @@ export interface Known {
   note: string
 }
 
+export type Edition = 'commercial' | 'government'
+
 export interface FoundFeed {
   url: string
   state: string
   says: string
-  parts: Array<{ name: string; state: string }>
+  /** `product`: stands for all the parts in it. */
+  parts: Array<{ name: string; state: string; product: boolean; edition: Edition | null }>
+  /** Empty when it does not say where trouble is. */
+  regions: string[]
 }
 
 export interface OutsideNotes {
@@ -64,7 +69,7 @@ export interface NewOutside extends Omit<OutsideNotes, 'follow_route'> {
   name: string
   folder_id: number
   checks: string[]
-  feed: { url: string; parts: string[] } | null
+  feed: { url: string; parts: string[]; edition: Edition | null; regions: string[] } | null
 }
 
 export function useOutside(enabled = true) {

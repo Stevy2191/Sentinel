@@ -12,11 +12,14 @@ checks from your network.
 1. **+ Service**, and choose it from the list. For any other, choose
    **Another service**, enter its status page and press **Read it**. Most status pages have
    a feed that Sentinel finds by itself.
-2. Tick the **parts you use**. Trouble with the others then does not count. When a page
-   only has notices, enter words such as your region, so that only notices with one of them
-   count.
+2. Tick the **parts you use**. Trouble with the others then does not count. A part has its
+   group before its name. When a page only has notices, enter words such as your region, so
+   that only notices with one of them count.
 3. Look at **What Sentinel checks itself**: web pages to load, and addresses or names to
    ping, one on each line. A service without a status page needs at least one.
+   Each page counts as working when it answers, even if it refuses programs like Sentinel,
+   as Outlook does (HTTP 417). No answer, a missing page (404) or an error on their side
+   (500 and up) is trouble.
 4. **What needs it here** is for people, such as "Phones". **Add service**.
 
 It becomes a [host](host-page.md) with a service for each check, so
@@ -65,8 +68,18 @@ hours that does not say it is resolved counts as a warning. Not every vendor wri
 clearly, so a notice can count for some hours too long.
 
 **Microsoft 365** tells how it is only to people who sign in. Sentinel checks it from
-here only. For **AWS** and **Azure**, enter your region, or trouble anywhere in the world
+here only. SharePoint has an address of your own: add it as a line, such as
+`https://example.sharepoint.com/`. For **AWS** and **Azure**, enter your region, or trouble anywhere in the world
 counts.
+
+**Webex** has one feed for two services, so choose the **edition**: Commercial, or
+Government (FedRAMP). The list then has the products of
+[its status page](https://status.webex.com/commercial/status), such as Webex Calling, and
+each stands for everything in it. Search to find a smaller part, such as
+"Webex Calling: Voicemail". Under **Regions you use**, tick yours, so that trouble elsewhere
+does not count. Webex names the region only in its notices: trouble without a notice
+counts, wherever it is. To change these later, open the service's host, then the settings
+of **Vendor status**. The edition and the regions are under **Advanced** there.
 
 The Sentinel server must be able to reach the status pages (HTTPS). If a proxy or
 firewall keeps it from them, the state stays Unknown.

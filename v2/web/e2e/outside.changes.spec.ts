@@ -7,7 +7,7 @@ test('add an outside service, change it and take it off', async ({ page }) => {
   // The demo reaches nobody.
   await page.route('**/api/v2/outside/look', (r) => {
     const { link } = r.request().postDataJSON() as { link: string }
-    return r.fulfill({ json: { url: link, state: 'WARNING', says: 'They report: Meetings degraded performance.', parts: ['Meetings', 'Phone', 'Team Chat', 'Webinars', 'Zoom Rooms', 'Website', 'Developer Platform', 'Recordings', 'Calendar'].map((name) => ({ name, state: name === 'Meetings' ? 'WARNING' : 'OK' })) } })
+    return r.fulfill({ json: { url: link, state: 'WARNING', says: 'They report: Meetings degraded performance.', parts: ['Meetings', 'Phone', 'Team Chat', 'Webinars', 'Zoom Rooms', 'Website', 'Developer Platform', 'Recordings', 'Calendar'].map((name) => ({ name, state: name === 'Meetings' ? 'WARNING' : 'OK', product: false, edition: null })), regions: [] } })
   })
   await page.goto('/outside')
   await expect(page.getByText('No outside services yet')).toBeVisible()
@@ -65,4 +65,46 @@ test('add an outside service, change it and take it off', async ({ page }) => {
   await page.goto('/outside')
   await row.getByRole('link', { name: 'Zoom', exact: true }).click()
   await expect(page.getByText('Vendor status').first()).toBeVisible()
+})
+
+test('Webex: one edition, whole products and regions', async ({ page }) => {
+  await page.setViewportSize({ width: 1512, height: 1000 })
+  const products = ['Collaboration Control Hub', 'Webex App', 'Webex Calling', 'Webex Meetings']
+  await page.route('**/api/v2/outside/look', (r) =>
+    r.fulfill({
+      json: {
+        url: 'https://status.webex.com/index.json',
+        state: 'OK',
+        says: 'They report no trouble.',
+        parts: [
+          ...products.flatMap((name) => [
+            { name, state: 'OK', product: true, edition: 'commercial' },
+            { name: `${name}: Sign in`, state: 'OK', product: false, edition: 'commercial' },
+          ]),
+          { name: 'Webex Calling (FedRAMP)', state: 'OK', product: true, edition: 'government' },
+        ],
+        regions: ['N. America (West)', 'N. America (East)', 'South America', 'Canada', 'EMEA', 'APAC', 'ANZ'],
+      },
+    }),
+  )
+  await page.goto('/outside')
+  await page.getByRole('button', { name: '+ Service' }).click()
+  const add = page.getByRole('dialog', { name: 'Add an outside service' })
+  await add.getByLabel('Service', { exact: true }).selectOption('Webex')
+  const parts = add.getByRole('group', { name: /Parts you use/ })
+  await expect(parts.getByRole('checkbox')).toHaveCount(4)
+  await parts.getByRole('checkbox', { name: 'Webex Calling' }).check()
+  await add.getByRole('searchbox', { name: 'Find a part' }).fill('app: sign')
+  await parts.getByRole('checkbox', { name: 'Webex App: Sign in' }).check()
+  await add.getByRole('searchbox', { name: 'Find a part' }).fill('')
+  await expect(parts.getByRole('checkbox')).toHaveCount(5)
+  await add.getByRole('checkbox', { name: 'N. America (West)' }).check()
+  await expect(add.getByText('Regions you use (1)')).toBeVisible()
+  await shot(page, 'outside-webex')
+  const sent = page.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith('/api/v2/outside'))
+  await add.getByRole('button', { name: 'Add service' }).click()
+  expect((await sent).postDataJSON()).toMatchObject({
+    feed: { parts: ['Webex Calling', 'Webex App: Sign in'], edition: 'commercial', regions: ['N. America (West)'] },
+  })
+  await expect(page.getByRole('row').filter({ hasText: 'Webex' })).toContainText('Not known yet')
 })

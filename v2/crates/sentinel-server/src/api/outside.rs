@@ -26,6 +26,7 @@ use crate::access::Permission;
 use crate::hosts::{CheckMode, HostInput, HostKind, Hosts};
 use crate::outside::check::{self, web_address};
 use crate::outside::day::{Line, Piece, worst};
+use crate::outside::feed::Edition;
 use crate::outside::known::{KNOWN, Known};
 use crate::outside::verdict::{Signs, Verdict, others, verdict};
 use crate::services::{ServiceInput, ServiceKind, Services};
@@ -263,6 +264,10 @@ pub struct FeedPart {
     /// How it is.
     #[schema(value_type = String, example = "OK")]
     pub state: ServiceState,
+    /// It stands for a whole product, with every part in it.
+    pub product: bool,
+    /// The edition it belongs to, when the feed has several.
+    pub edition: Option<Edition>,
 }
 
 /// What was found behind the link.
@@ -277,6 +282,9 @@ pub struct FoundFeed {
     pub says: String,
     /// The parts one can choose; empty when the feed only has notices.
     pub parts: Vec<FeedPart>,
+    /// The regions one can choose; empty when the feed does not say where
+    /// trouble is.
+    pub regions: Vec<&'static str>,
 }
 
 /// Finds the status feed behind a link and reads it once.
@@ -309,8 +317,11 @@ pub async fn look(caller: Caller, ApiJson(body): ApiJson<FeedLink>) -> Result<Js
             .map(|p| FeedPart {
                 name: p.name.clone(),
                 state: p.state,
+                product: p.product,
+                edition: p.edition,
             })
             .collect(),
+        regions: feed.regions().to_vec(),
     }))
 }
 
@@ -343,6 +354,12 @@ pub struct FeedChoice {
     /// these words. All when empty.
     #[serde(default)]
     pub parts: Vec<String>,
+    /// Only this edition counts, when the feed has several.
+    #[serde(default)]
+    pub edition: Option<Edition>,
+    /// Only trouble in these regions counts. All when empty.
+    #[serde(default)]
+    pub regions: Vec<String>,
 }
 
 /// A new outside service.
@@ -388,6 +405,11 @@ fn notes(affects: &str, page: &str, follow_route: bool) -> Result<OutsideNotes, 
     })
 }
 
+/// Good answers of a vendor's web page. Many refuse a program, or want a
+/// sign-in: that they say so shows that they work (migration 0156 has the
+/// same). A missing page (404) and trouble of theirs (5xx) still count.
+const ANSWERS: &str = "200-399,401,403,405,406,417,429";
+
 /// A check that Sentinel does itself, and the host it is about.
 fn own_check(text: &str) -> Result<(ServiceInput, String), ApiError> {
     let input = |name: &str, kind, params| ServiceInput {
@@ -400,7 +422,8 @@ fn own_check(text: &str) -> Result<(ServiceInput, String), ApiError> {
         let url = web_address(text)
             .ok_or_else(|| field_error("checks", &format!("{text} is not a web address.")))?;
         let host = url.host_str().unwrap_or_default().to_owned();
-        return Ok((input(&host, ServiceKind::Http, json!({ "url": text })), host));
+        let params = json!({ "url": text, "status_codes": ANSWERS });
+        return Ok((input(&host, ServiceKind::Http, params), host));
     }
     let plain = text.parse::<IpAddr>().is_ok()
         || (text.contains('.')
@@ -464,10 +487,17 @@ pub async fn create(
         services.push(service);
     }
     if let Some(feed) = &body.feed {
+        let mut params = json!({ "url": feed.url.trim(), "parts": feed.parts });
+        if let Some(edition) = feed.edition {
+            params["edition"] = json!(edition);
+        }
+        if !feed.regions.is_empty() {
+            params["regions"] = json!(feed.regions);
+        }
         services.push(ServiceInput {
             name: VENDOR.to_owned(),
             kind: ServiceKind::Vendor,
-            params: json!({ "url": feed.url.trim(), "parts": feed.parts }),
+            params,
             secrets: BTreeMap::default(),
         });
     }
