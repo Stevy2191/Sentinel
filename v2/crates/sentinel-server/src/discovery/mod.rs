@@ -48,7 +48,7 @@ const STOP_EVERY: Duration = Duration::from_secs(2);
 const BLOCK: usize = 256;
 /// Addresses that are tried at the same time, and devices looked at.
 const TRIED: usize = 128;
-const LOOKED: usize = 16;
+const LOOKED: usize = 64;
 /// A run that is later than this (seconds) waits for its next turn: at night
 /// is not in the morning.
 const TOO_LATE: i64 = 3600;

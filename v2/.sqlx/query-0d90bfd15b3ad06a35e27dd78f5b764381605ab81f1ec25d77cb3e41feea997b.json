@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "WITH h AS (\n               SELECT h.id, h.addresses || h.address AS addresses,\n                      ARRAY(SELECT split_part(lower(btrim(n)), '.', 1)\n                            FROM unnest(ARRAY[h.name, h.dns_name, d.sys_name]) n WHERE n <> '') AS names,\n                      ARRAY(SELECT lower(m::TEXT) FROM unnest(ARRAY[d.chassis] ||\n                            ARRAY(SELECT i.mac::TEXT FROM interfaces i WHERE i.host_id = h.id)) m) AS keys\n               FROM hosts h LEFT JOIN snmp_devices d ON d.host_id = h.id WHERE h.id = $1)\n           SELECT n.id, n.host_id, n.interface_id, n.protocol, n.key, n.name, n.port, n.port_label,\n                  n.description, host(n.address) AS address, n.kind\n           FROM neighbors n JOIN h ON n.host_id <> h.id\n           WHERE n.peer_id IS NULL AND n.gone_at IS NULL\n             AND (split_part(lower(btrim(n.name)), '.', 1) = ANY(h.names) OR lower(n.key) = ANY(h.keys)\n                  OR host(n.address) = ANY(SELECT host(a) FROM unnest(h.addresses) a))\n           ORDER BY n.id LIMIT 200",
+  "query": "WITH h AS MATERIALIZED (\n               SELECT h.id, h.addresses || h.address AS addresses, h.name, h.dns_name, d.sys_name, d.chassis\n               FROM hosts h LEFT JOIN snmp_devices d ON d.host_id = h.id WHERE h.id = $1\n           ), names AS (\n               SELECT split_part(lower(btrim(n)), '.', 1) AS name\n               FROM h, unnest(ARRAY[h.name, h.dns_name, h.sys_name]) n WHERE n <> ''\n           ), keys AS (\n               SELECT lower(chassis) AS key FROM h WHERE chassis IS NOT NULL\n               UNION SELECT i.mac::TEXT FROM interfaces i WHERE i.host_id = $1 AND i.mac IS NOT NULL\n           ), addresses AS (\n               SELECT host(a) AS address FROM h, unnest(h.addresses) a WHERE a IS NOT NULL\n           )\n           -- Each list is worked out once, not for each neighbor: there can be thousands.\n           SELECT n.id, n.host_id, n.interface_id, n.protocol, n.key, n.name, n.port, n.port_label,\n                  n.description, host(n.address) AS address, n.kind\n           FROM neighbors n\n           WHERE n.host_id <> $1 AND n.peer_id IS NULL AND n.gone_at IS NULL\n             AND (split_part(lower(btrim(n.name)), '.', 1) IN (SELECT name FROM names)\n                  OR lower(n.key) IN (SELECT key FROM keys)\n                  OR host(n.address) IN (SELECT address FROM addresses))\n           ORDER BY n.id LIMIT 200",
   "describe": {
     "columns": [
       {
@@ -139,5 +139,5 @@
       false
     ]
   },
-  "hash": "9d529f3e54913025f26a19fbc740abd99b0bd75d6ca453d90896d23ce9bbc15b"
+  "hash": "0d90bfd15b3ad06a35e27dd78f5b764381605ab81f1ec25d77cb3e41feea997b"
 }

@@ -43,7 +43,7 @@ mine" (`own_public`), because a typo there scans a stranger.
 2. `Eyes::alive`: two pings, and then a TCP connection to HTTPS, SSH and Remote
    Desktop, as far as the policy looks for them. Only an accepted connection
    counts: a firewall can refuse for addresses that nobody has.
-3. `Eyes::look`, 16 at a time: names (DNS only when the name leads back to the
+3. `Eyes::look`, 64 at a time: names (DNS only when the name leads back to the
    address, and NetBIOS), SNMP with phase 3's `devices::look`, then each port of
    the policy, with the greeting of SSH and the title of a web page.
 4. `Scanner::keep`: everything of a block and the new position in one transaction.

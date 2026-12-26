@@ -164,19 +164,26 @@ pub struct Unknown {
 /// name, address, chassis id or MAC address.
 pub async fn maybe(conn: &mut PgConnection, host: i64) -> Result<Vec<Unknown>, StoreError> {
     Ok(sqlx::query!(
-        r#"WITH h AS (
-               SELECT h.id, h.addresses || h.address AS addresses,
-                      ARRAY(SELECT split_part(lower(btrim(n)), '.', 1)
-                            FROM unnest(ARRAY[h.name, h.dns_name, d.sys_name]) n WHERE n <> '') AS names,
-                      ARRAY(SELECT lower(m::TEXT) FROM unnest(ARRAY[d.chassis] ||
-                            ARRAY(SELECT i.mac::TEXT FROM interfaces i WHERE i.host_id = h.id)) m) AS keys
-               FROM hosts h LEFT JOIN snmp_devices d ON d.host_id = h.id WHERE h.id = $1)
+        r#"WITH h AS MATERIALIZED (
+               SELECT h.id, h.addresses || h.address AS addresses, h.name, h.dns_name, d.sys_name, d.chassis
+               FROM hosts h LEFT JOIN snmp_devices d ON d.host_id = h.id WHERE h.id = $1
+           ), names AS (
+               SELECT split_part(lower(btrim(n)), '.', 1) AS name
+               FROM h, unnest(ARRAY[h.name, h.dns_name, h.sys_name]) n WHERE n <> ''
+           ), keys AS (
+               SELECT lower(chassis) AS key FROM h WHERE chassis IS NOT NULL
+               UNION SELECT i.mac::TEXT FROM interfaces i WHERE i.host_id = $1 AND i.mac IS NOT NULL
+           ), addresses AS (
+               SELECT host(a) AS address FROM h, unnest(h.addresses) a WHERE a IS NOT NULL
+           )
+           -- Each list is worked out once, not for each neighbor: there can be thousands.
            SELECT n.id, n.host_id, n.interface_id, n.protocol, n.key, n.name, n.port, n.port_label,
                   n.description, host(n.address) AS address, n.kind
-           FROM neighbors n JOIN h ON n.host_id <> h.id
-           WHERE n.peer_id IS NULL AND n.gone_at IS NULL
-             AND (split_part(lower(btrim(n.name)), '.', 1) = ANY(h.names) OR lower(n.key) = ANY(h.keys)
-                  OR host(n.address) = ANY(SELECT host(a) FROM unnest(h.addresses) a))
+           FROM neighbors n
+           WHERE n.host_id <> $1 AND n.peer_id IS NULL AND n.gone_at IS NULL
+             AND (split_part(lower(btrim(n.name)), '.', 1) IN (SELECT name FROM names)
+                  OR lower(n.key) IN (SELECT key FROM keys)
+                  OR host(n.address) IN (SELECT address FROM addresses))
            ORDER BY n.id LIMIT 200"#,
         host
     )

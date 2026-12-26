@@ -3,6 +3,7 @@
 //! the scrubbing of recordings from real ones. Never part of a release.
 //! Developer notes: `v2/docs/dev/simulated-devices.md`.
 
+pub mod campus;
 pub mod device;
 pub mod made;
 pub mod nonsense;
@@ -14,4 +15,4 @@ pub mod ssh;
 pub use async_snmp::{ErrorStatus, Value};
 pub use device::{Cell, Device, Quirks, Tree};
 pub use serve::{Access, Serving, User, serve};
-pub use ssh::{Cli, ServingSsh, serve_ssh};
+pub use ssh::{Cli, ServingSsh, host_key, serve_ssh, serve_ssh_at};
