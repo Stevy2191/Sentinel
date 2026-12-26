@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { around, boxLook, cut, cutName, find, inOrder, lineLook, odd, openWhich, waits, shortSpeed, type Line, type MapDevice, type MapLink, type NetworkMap, type Node } from './map'
-import { fitted, zoomed } from './use-zoom'
+import { atLeast, fitted, pinched, zoomed } from './use-zoom'
 
 const NOW = 1_800_000_000
 const device = (id: number, more: Partial<MapDevice> = {}): MapDevice => ({ id, name: `sw-${id}`, label: null, kind: 'switch', site_id: 1, vlan: null, address: `10.20.0.${id}`, state: 'up', since: NOW - 840, health: 'ok', stations: 0, access_points: 0, servers: 0, hypervisors: 0, ...more })
@@ -133,6 +133,16 @@ describe('zoom', () => {
     expect(c).toEqual({ scale: 2, x: -90, y: -80 })
     expect(zoomed(c, 0.01, { x: 0, y: 0 }, 0.5).scale).toBe(0.5)
     expect(zoomed(c, 100, { x: 0, y: 0 }, 0.5).scale).toBe(2.5)
+  })
+  it('follows two fingers', () => {
+    const c = { scale: 1, x: 0, y: 0 }
+    expect(pinched(c, [{ x: 100, y: 100 }, { x: 200, y: 100 }], [{ x: 60, y: 120 }, { x: 260, y: 120 }], 0.5)).toEqual({ scale: 2, x: -140, y: -80 })
+    expect(pinched(c, [{ x: 0, y: 0 }, { x: 100, y: 0 }], [{ x: 50, y: 0 }, { x: 51, y: 0 }], 0.5).scale).toBe(0.5)
+  })
+  it('goes to a site close enough to see its devices', () => {
+    const of = { x: 100, y: 200, w: 1000, h: 2000 }
+    expect(atLeast({ scale: 0.3, x: 0, y: 0 }, { w: 400 }, of, 0.5)).toEqual({ scale: 0.5, x: -100, y: -88 })
+    expect(atLeast({ scale: 0.8, x: 1, y: 2 }, { w: 400 }, of, 0.5)).toEqual({ scale: 0.8, x: 1, y: 2 })
   })
 })
 

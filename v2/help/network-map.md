@@ -123,6 +123,8 @@ the map by hand, go back to **Layer 2 + 3** and **Group by site**.
 
 - Drag to move. Zoom with **+** and **−**, by pinching, or with the mouse wheel
   while you hold Ctrl (Cmd on a Mac). **Fit** shows everything again.
+- On a phone, drag with one finger and zoom with two. **Show
+  traffic**, **Map settings** and **Edit layout** are under **Options**.
 - From far away, a site is one box. Click it to go there.
 - **Find on map** takes a name or the start of an address. Press Enter to go
   to the device, and again for the next one.

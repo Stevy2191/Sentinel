@@ -20,6 +20,8 @@ const sized = (pixels: number, scale: number, most: number) => Math.min(most, pi
 
 /** What can still be read. Further away, a site is one box with its name. */
 type Level = 'all' | 'names' | 'far'
+/** A box that is narrower on the screen has no room for a name. */
+const NAMED = 40
 const levelOf = (scale: number): Level => (scale >= 0.65 ? 'all' : scale >= 0.5 ? 'names' : 'far')
 
 export interface PictureProps {
@@ -122,6 +124,9 @@ const Drawn = memo(function Drawn({ map, view, level, scale, chosen, found, rate
     const name = vlans ? f.site !== null && `VLAN ${f.site}` : f.site !== null && names.get(f.site)
     return { ...f, own, name: name || (vlans ? 'VLAN not known' : 'No site'), down: own.filter(isDown).length }
   })
+  // From far away one large box stands for each site. One site alone keeps
+  // its boxes, and so does a search: they have their names then.
+  const whole = level === 'far' && !found && frames.length > 1
   // The same size for every site.
   const site = Math.max(9 / scale, Math.min(14 / scale, ...frames.map((f) => Math.min(f.rect.h / 3, (f.rect.w * 0.9) / width(f.name, 1)))))
   const label = (i: number) => {
@@ -194,7 +199,7 @@ const Drawn = memo(function Drawn({ map, view, level, scale, chosen, found, rate
         if (id === undefined) return null
         const look = boxLook(n, devices, view, map.now)
         const faint = found !== null && !n.devices.some((x) => found.has(x))
-        const shape = <Box node={n} look={look} level={level} scale={scale} on={has(n)} />
+        const shape = <Box node={n} look={look} level={level} named={!whole} scale={scale} on={has(n)} />
         if (id < 0) {
           return (
             <g key={id} className={cx(faint && 'opacity-30')}>
@@ -219,8 +224,7 @@ const Drawn = memo(function Drawn({ map, view, level, scale, chosen, found, rate
         )
       })}
       {level !== 'far' && d.notes.map((n) => <NoteShape key={`note ${n.id}`} rect={n.rect} change={changes.get(n.id)} size={sized(11, scale, 13)} on={chosen !== null && 'note' in chosen && chosen.note === n.id} grab={edit && `note ${n.id}`} onChoose={edit && (() => onChoose({ note: n.id }))} />)}
-      {/* One site alone keeps its boxes: a single large one would say little. */}
-      {level === 'far' && !found && frames.length > 1 && frames.map((f) => <Site key={`site ${f.site}`} rect={f.rect} name={f.name} own={f.own} size={site} scale={scale} onOpen={() => onSite(f.rect)} />)}
+      {whole && frames.map((f) => <Site key={`site ${f.site}`} rect={f.rect} name={f.name} own={f.own} size={site} scale={scale} onOpen={() => onSite(f.rect)} />)}
     </g>
   )
 })
@@ -269,7 +273,7 @@ function Words({ at, look, rates, size: most, plain, pair }: { at: Rect; look: L
   )
 }
 
-function Box({ node, look, level, scale, on }: { node: Node; look: BoxLook; level: Level; scale: number; on: boolean }) {
+function Box({ node, look, level, named, scale, on }: { node: Node; look: BoxLook; level: Level; named: boolean; scale: number; on: boolean }) {
   const r = node.rect
   const cloud = (node.devices[0] ?? 0) < 0
   const folded = node.devices.length > 1
@@ -278,7 +282,7 @@ function Box({ node, look, level, scale, on }: { node: Node; look: BoxLook; leve
   const more = level === 'all' ? look.more : ''
   // Status is never color alone; when it is small, only trouble has a sign.
   const icon = level === 'all' || look.tone !== 'ok' ? look.icon || (folded && look.tone !== 'ok' && look.tone !== 'muted' ? '!' : '') : ''
-  const name = level === 'far' ? icon : [icon, look.name].filter(Boolean).join(' ')
+  const name = level === 'far' && !(named && r.w * scale >= NAMED) ? icon : [icon, look.name].filter(Boolean).join(' ')
   // Smaller before it is shortened, as long as it can be read.
   const large = level === 'far' ? sized(12, scale, r.h * 0.6) : sized(12, scale, more ? 14 : 18)
   const size = Math.max(Math.min(large, (r.w - 10) / width(name || ' ', 1)), sized(9, scale, large))

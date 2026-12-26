@@ -238,7 +238,8 @@ drawing as SVG and never moves anything.
   part they share has its color.
 - **Three levels of detail** (`Picture.tsx`): everything from a scale of 0.65,
   names only from 0.5, and below that each site as one box (a map with one
-  site keeps its boxes, without names). Words grow in the
+  site keeps its boxes and their names, as long as a box is 40 pixels wide).
+  A click on a site goes to at least 0.5, so that its devices show. Words grow in the
   drawing as you zoom out, up to the room they have, so that they stay
   readable. `Drawn` is memoized: moving the map draws nothing anew.
 - **Fresh:** the query has the `LIVE` meta, so a changed state loads the map

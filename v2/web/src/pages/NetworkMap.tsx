@@ -27,6 +27,8 @@ import { useZoom } from '../map/use-zoom'
 import { Time } from '../time/Time'
 import { Button, Popover, cx, useNarrow } from '../ui'
 
+/** At this size the devices of a site show, not one box for all of it. */
+const SITE_LEAST = 0.5
 /** Room for what was clicked, at the right of the map. */
 const PANEL = 400
 
@@ -77,7 +79,7 @@ export function NetworkMap() {
     />
   )
   return (
-    <div className="flex h-full min-h-[44rem] flex-col gap-4 md:min-h-[34rem]">
+    <div className="flex h-full min-h-[47rem] flex-col gap-4 md:min-h-[34rem]">
       <PageHeader
         title="Network map"
         actions={
@@ -128,7 +130,7 @@ export function NetworkMap() {
         <Organization key={which.id} folder={which.id} shows={shows} color={view.color} traffic={view.traffic} onTraffic={(traffic) => change({ traffic })} switcher={switcher} />
       ) : map.data ? (
         // Another map starts from the beginning, not at the same corner.
-        <Whole key={map.data.id} switcher={switcher} map={map.data} view={view} old={map.isError} updated={map.dataUpdatedAt} onChange={settings} />
+        <Whole key={map.data.id} more={!narrow || looks} switcher={switcher} map={map.data} view={view} old={map.isError} updated={map.dataUpdatedAt} onChange={settings} />
       ) : map.isError ? (
         <ErrorState error={map.error} what="the network map" onRetry={() => void map.refetch()} />
       ) : (
@@ -139,6 +141,8 @@ export function NetworkMap() {
 }
 
 interface WholeProps {
+  /** With the buttons that a phone keeps under Options. */
+  more: boolean
   switcher: ReactNode
   map: Shown
   view: MapView
@@ -148,7 +152,7 @@ interface WholeProps {
   onChange: (view: Partial<MapView>) => void
 }
 
-function Whole({ switcher, map: loaded, view, old, updated, onChange }: WholeProps) {
+function Whole({ more, switcher, map: loaded, view, old, updated, onChange }: WholeProps) {
   const editing = useEditing(loaded, view)
   const { map } = editing
   const on = editing.editing
@@ -181,7 +185,7 @@ function Whole({ switcher, map: loaded, view, old, updated, onChange }: WholePro
   const latest = useRef(choose)
   latest.current = choose
   const onChoose = useCallback((next: Chosen) => latest.current(next), [])
-  const site = useCallback((at: Rect) => void (dragged() || look(at)), [dragged, look])
+  const site = useCallback((at: Rect) => void (dragged() || look(at, SITE_LEAST)), [dragged, look])
   // Enter goes from one to the next.
   const next = () => {
     const at = hits.findIndex((h) => chosen && 'device' in chosen && h.id === chosen.device)
@@ -325,7 +329,7 @@ function Whole({ switcher, map: loaded, view, old, updated, onChange }: WholePro
           </span>
         )}
         {map.drawing.plain && <span className="font-medium text-warn">Could not be laid out: shown as a list of boxes without links</span>}
-        <div className="ml-auto flex flex-wrap gap-2">
+        <div className="ml-auto flex flex-wrap gap-2 max-md:ml-0">
           <Button aria-label="Zoom out" onClick={() => zoom.zoom(1 / 1.3)}>
             −
           </Button>
@@ -333,22 +337,26 @@ function Whole({ switcher, map: loaded, view, old, updated, onChange }: WholePro
             +
           </Button>
           <Button onClick={zoom.fit}>Fit</Button>
-          <TrafficButton on={view.traffic} onChange={(traffic) => onChange({ traffic })} />
-          <Popover label="Map settings" title="Map settings">
-            {() => <MapSettings map={map} view={view} onChange={onChange} />}
-          </Popover>
-          {map.can_edit && !map.drawing.plain && !old && (
-            <Button
-              disabled={map.group !== 'site' || map.routing}
-              title={map.group !== 'site' || map.routing ? 'Group by site, with layer 2 + 3, to change the map' : undefined}
-              onClick={() => {
-                setWords('')
-                choice(null)
-                editing.begin()
-              }}
-            >
-              Edit layout
-            </Button>
+          {more && (
+            <>
+              <TrafficButton on={view.traffic} onChange={(traffic) => onChange({ traffic })} />
+              <Popover label="Map settings" title="Map settings">
+                {() => <MapSettings map={map} view={view} onChange={onChange} />}
+              </Popover>
+              {map.can_edit && !map.drawing.plain && !old && (
+                <Button
+                  disabled={map.group !== 'site' || map.routing}
+                  title={map.group !== 'site' || map.routing ? 'Group by site, with layer 2 + 3, to change the map' : undefined}
+                  onClick={() => {
+                    setWords('')
+                    choice(null)
+                    editing.begin()
+                  }}
+                >
+                  Edit layout
+                </Button>
+              )}
+            </>
           )}
         </div>
       </div>
