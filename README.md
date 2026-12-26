@@ -29,9 +29,9 @@ just as well for a homelab as for a multi-site organization.
 
 ## Download
 
-There is no Sentinel 2 release yet. It will ship two ways: a Docker Compose stack
-(server, web UI, PostgreSQL with TimescaleDB), or `.deb` and `.rpm` packages that run
-the server as a systemd service and set up the database for you. Agents come as a
+There is no Sentinel 2 release yet. It will ship as a Docker Compose stack
+(server, web UI, PostgreSQL with TimescaleDB); `.deb` and `.rpm` packages that run
+the server without Docker are planned for later. Agents come as a
 Windows installer and Linux packages. Progress
 by phase is in the **[plan](v2/docs/plan.md)**.
 

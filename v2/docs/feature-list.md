@@ -1,6 +1,6 @@
 # Sentinel 2: feature list
 
-Last updated 2026-12-24. Copied from the planning documents; this file is now the source of truth.
+Last updated 2026-12-26. Copied from the planning documents; this file is now the source of truth.
 
 Every feature Sentinel 2 will have, with where the idea comes from, the phase it ships in (see the project plan) and its priority. Source codes: **Z** Zabbix, **L** LibreNMS, **N** Nagios, **C** Checkmk, O OpenNMS, **v1** current Sentinel, **new** none of these. Priority: **Must** for v2.0, **Should** for v2.0 if time allows, **Later** for v2.1+.
 
@@ -466,7 +466,7 @@ Built on Zabbix's notification model, which the owner named as the one to copy.
 | Feature | Detail | Source | Phase | Priority |
 | --- | --- | --- | --- | --- |
 | Install | Docker Compose with pinned images, non-root containers, generated secrets, migrations before serving (#62, #65) | v1 | 0 | Must |
-| Linux packages | `.deb` and `.rpm` for the server with a systemd service, its own non-root user and hardening (read-only paths, no new privileges); a setup command installs PostgreSQL 16 and TimescaleDB from their official repositories or points at an existing database; upgrades through the package manager, migrations before serving; signed packages and a signed apt/dnf repository | new | 4 | Must |
+| Linux packages | `.deb` and `.rpm` for the server with a systemd service, its own non-root user and hardening (read-only paths, no new privileges); a setup command installs PostgreSQL 16 and TimescaleDB from their official repositories or points at an existing database; upgrades through the package manager, migrations before serving; signed packages and a signed apt/dnf repository; for x86-64 and ARM, tested on Debian 12 and 13, Ubuntu 24.04 and 26.04, RHEL 9 and 10 ([supported by TimescaleDB](https://www.tigerdata.com/docs/get-started/timescaledb-supported-platforms)). Moved to Later by the owner, 2026-12-26: Docker Compose is enough for now | new | Later | Later |
 | VM appliance | Ready-made VM image (Nutanix, Proxmox, VMware) and a Proxmox container template | new | later | Could |
 | Upgrades | In-app "update available" notice and changelog; schema version checks | new | 4 | Must |
 | Backups | Nightly config backup and full backup with metrics option; download; restore with version check and real restore test (v1 rules) | v1 | 4 | Must |
