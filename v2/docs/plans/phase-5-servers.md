@@ -312,8 +312,8 @@ and **S** is Should, as in the feature list.
 | F2 | Updates on Windows: waiting updates with KB number and kind, last look, last installed, failed ones with their error, restart pending | D2, A1 | M | todo |
 | F3 | Default checks: a security update waits longer than 30 days, a restart is pending longer than 7 days, the last look failed. One check per host, not one per update | F1, F2 | M | todo |
 | F4 | Updates page: hosts by patch group, what waits, for how long, what failed; filters, CSV | F3 | M | todo |
-| F5 | Patch rounds: per patch group and window, what was planned, and afterward who was updated, needs a restart, failed or did not report | F4 | M | todo |
-| F6 | One change ticket per round, its approval, and the approved window as planned downtime | F5 | M | todo |
+| F5 | One change ticket per patch group and window: opened ahead with what is planned, and the result per server added afterward. Off until someone turns it on | F4 | M | todo |
+| F6 | Option, off by default: the ticket waits for approval, and only an approved window becomes planned downtime | F5 | S | todo |
 
 ### G. Hypervisors, hardware and storage
 
@@ -362,7 +362,7 @@ vulnerabilities" below.
 | I2 | Hosts > Add host > Server: pick the system, copy the command, watch it arrive, choose what to watch, add your own checks (also later, on the server's page) | [add-server.png](../mockups/phase-5/add-server.png), [add-check.png](../mockups/phase-5/add-check.png) | C1, D3; D9, D10, D12, D13, E1 to finish | todo |
 | I3 | Host page for a server: tiles, disks with forecast, services, containers, updates, inventory, live view; only what this host has | Host detail; server parts to be drawn | D2, D3 | todo |
 | I4 | Problem page for a server, with the looking and changing actions | Problem detail: disk full | E6 | todo |
-| I5 | Updates and patch rounds | To be drawn | F4, F5 | todo |
+| I5 | Updates, with the next patch nights and their tickets | To be drawn | F4, F5 | todo |
 | I6 | Virtualization: clusters, nodes, machines; adding a cluster and picking machines | To be drawn | G5 | todo |
 | I7 | Reports: the page with its Incidents part, the incident report editor, the viewer. The other report kinds appear in phase 8, not as empty cards | Reports, Incident report, Report viewer | H1 to H4 | todo |
 | I8 | Missing checks, a tab of Hosts, and the end of a shared link as a visitor sees it | [missing-checks.png](../mockups/phase-5/missing-checks.png); link to be approved | H5, H6 | todo |
@@ -379,30 +379,35 @@ vulnerabilities" below.
 
 ## Change tickets for updates (F5 and F6)
 
-Decided by the owner on 2026-12-24 (choice 9).
+Decided by the owner on 2026-12-24 (choice 9), and made smaller on
+2026-12-26: what is needed is to know when servers have updates, and a ticket
+that documents that they were installed. So there are no pages about "patch
+rounds", and that name is not used.
 
 1. **Before.** Patch group A has the window "2nd Tuesday, 22:00 to 02:00".
-   Three days earlier (the default; a setting) Sentinel opens **one** change ticket for the
-   group. It lists each server, the updates it needs, the window, and who
-   looks after the servers. If nothing is waiting, no ticket is opened.
-2. **Approval stays in the desk.** Sentinel reads the answer from the ticket:
-   an approval if the desk has them (Zoho Desk's interface lists a ticket's
-   approvals), or a status you choose, such as "Approved". Without a desk,
-   someone with the right permission approves in Sentinel.
-3. **An approved window becomes planned downtime**, so patching alerts
-   nobody. Not approved in time: no downtime, a note on the ticket, a message
-   to the group's owner, and alerts work as always.
-4. **The list is final when the window opens.** Updates that appear later
-   belong to the next round.
-5. **After.** Two hours after the window Sentinel adds what happened to the
+   Three days earlier (the default; a setting) Sentinel opens **one** change
+   ticket for the group. It lists each server, the updates it needs, the
+   window, and who looks after the servers. If nothing is waiting, no ticket
+   is opened.
+2. **The window is planned downtime**, so patching alerts nobody.
+3. **The list is final when the window opens.** Updates that appear later
+   belong to the next ticket.
+4. **After.** Two hours after the window Sentinel adds what happened to the
    ticket: updated, still needs a restart, failed (with the error), or did
    not report. A person closes the ticket.
 
+**Approval is an option, off by default (F6).** When it is on, Sentinel reads
+the answer from the ticket: an approval if the desk has them (Zoho Desk's
+interface lists a ticket's approvals), or a status you choose, such as
+"Approved". Not approved in time: no downtime, a note on the ticket, a message
+to the group's owner, and alerts work as always.
+
 What it needs from others: phase 2's ticketing ties a ticket to a problem, so
-F6 lets one belong to a patch round as well; phase 2's downtime series needs
-a "waits for approval" state. Phase 7's unplanned change detection and phase
-8's change calendar then read the same rounds. PRISM gets it through the same
-layer. Someone's own patch tool does the installing; Sentinel only looks.
+F5 lets one belong to a patch group's window as well; with F6, phase 2's
+downtime series needs a "waits for approval" state. Phase 7's unplanned change
+detection and phase 8's change calendar then read the same windows. PRISM gets
+it through the same layer. Someone's own patch tool does the installing;
+Sentinel only looks.
 
 ## Known vulnerabilities (K)
 
@@ -433,8 +438,8 @@ data files instead of asking a website about each package.
 - **Alerts stay few.** One check per server. By default it warns only for a
   vulnerability that is being exploited and has a fix. A new one on 12
   servers is one message. Everything else waits on the page for the next
-  patch round.
-- **Patch rounds (F5) use it:** the change ticket marks updates that fix an
+  patch night.
+- **Change tickets (F5) use it:** the change ticket marks updates that fix an
   exploited vulnerability. It does not list the open ones, because more
   people read the help desk than may see findings.
 - **Who may see it.** The list is a map for an attacker. A new permission,
@@ -546,7 +551,7 @@ Whatever has to do with monitoring hosts is reached from Monitor > Hosts, so
 that nobody has to search for it (2026-12-26). Discovery stays in Configure.
 
 **No design yet**, to be drawn in A0 and shown to the owner first: the server
-parts of the host page, Updates and patch rounds, Security, Virtualization, Monitoring
+parts of the host page, Updates and its change ticket, Security, Virtualization, Monitoring
 gaps, a shared link's page.
 
 | Help article | Covers |
@@ -556,7 +561,7 @@ gaps, a shared link's page.
 | `old-windows-servers.md` | Watching servers that cannot run the agent |
 | `server-checks.md`, `windows-roles.md`, `docker.md`, `database-checks.md` | What is watched and what the alerts mean |
 | `local-checks.md`, `nagios-plugins.md`, `server-actions.md` | Your own scripts, and turning on changes |
-| `os-updates.md`, `patch-rounds.md` | Waiting updates, change tickets |
+| `os-updates.md`, `change-tickets.md` | Waiting updates, change tickets |
 | `known-vulnerabilities.md`, `server-settings-checks.md` | What is checked, what cannot be seen, who may look |
 | `proxmox.md`, `nutanix.md`, `hardware-health.md` | The read-only account in each, adding machines |
 | `incident-reports.md`, `incident-summary.md`, `share-a-link.md` | Reports for leadership |
@@ -605,7 +610,8 @@ All settled by the owner on 2026-12-24.
    be one on the machine that hosts Sentinel.
 9. **Change tickets for updates.** Decided: yes, F5 and F6 as
    described above. One ticket per patch group and window, opened 3 days
-   ahead, and a round needs approval.
+   ahead. Changed on 2026-12-26: no patch round pages, and approval is
+   an option that is off by default.
 10. **Where to test.** Decided: homelab first, with at least one Windows
     server, one Linux server, one Docker host and Proxmox. Then a group of
     less important servers for the 20-server week. Nutanix needs a real
