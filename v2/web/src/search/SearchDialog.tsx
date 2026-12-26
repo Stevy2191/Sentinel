@@ -32,8 +32,9 @@ export function SearchDialog({ onClose }: { onClose: () => void }) {
 
   const q = encodeURIComponent(asked)
   const options = { enabled: asked !== '', placeholderData: keepPreviousData, staleTime: 10_000 }
-  const hosts = useQuery({ queryKey: ['search', 'hosts', asked], queryFn: ({ signal }) => api<PageOf<HostStatus>>('GET', `/status/hosts?q=${q}&sort=name&limit=${FEW}`, undefined, signal), ...options })
-  const services = useQuery({ queryKey: ['search', 'services', asked], queryFn: ({ signal }) => api<PageOf<ServiceStatus>>('GET', `/status/services?q=${q}&limit=${FEW}`, undefined, signal), ...options })
+  const hosts = useQuery({ queryKey: ['search', 'hosts', asked], queryFn: ({ signal }) => api<PageOf<HostStatus>>('GET', `/status/hosts?q=${q}&outside=false&sort=name&limit=${FEW}`, undefined, signal), ...options })
+  const services = useQuery({ queryKey: ['search', 'services', asked], queryFn: ({ signal }) => api<PageOf<ServiceStatus>>('GET', `/status/services?q=${q}&outside=false&limit=${FEW}`, undefined, signal), ...options })
+  const outside = useQuery({ queryKey: ['search', 'outside', asked], queryFn: ({ signal }) => api<PageOf<HostStatus>>('GET', `/status/hosts?q=${q}&outside=true&sort=name&limit=${FEW}`, undefined, signal), ...options })
   const folders = useFolders()
   const help = useHelp()
 
@@ -41,8 +42,9 @@ export function SearchDialog({ onClose }: { onClose: () => void }) {
   // box shows nothing.
   const found = query === '' ? [] : [...(hosts.data?.items ?? [])]
   const running = query === '' ? [] : [...(services.data?.items ?? [])]
+  const others = query === '' ? [] : [...(outside.data?.items ?? [])]
   const state = new Map<string, ReactNode>([
-    ...found.map((h) => [`h${h.id}`, <StateBadge key="s" of="host" state={h.state} soft={h.soft} services={h.services} />] as const),
+    ...[...found, ...others].map((h) => [`h${h.id}`, <StateBadge key="s" of="host" state={h.state} soft={h.soft} services={h.services} />] as const),
     ...running.map((s) => [`s${s.id}`, <StateBadge key="s" of="service" state={s.state} soft={s.soft} />] as const),
   ])
   const more = (group: 'Hosts' | 'Services', page: PageOf<unknown> | undefined): Hit[] =>
@@ -52,14 +54,15 @@ export function SearchDialog({ onClose }: { onClose: () => void }) {
     ...more('Hosts', hosts.data),
     ...running.map((s): Hit => ({ group: 'Services', key: `s${s.id}`, to: `/services/${s.id}`, title: s.name, detail: `on ${s.host.name}` })),
     ...more('Services', services.data),
+    ...others.map((h): Hit => ({ group: 'Outside services', key: `h${h.id}`, to: `/hosts/${h.id}`, title: h.name, detail: h.address ?? h.dns_name ?? undefined })),
     ...(query === '' ? [] : findFolders(query, folders.data ?? [])),
     ...findPages(query, me),
     ...(query === '' ? [] : [{ group: 'On the network', key: 'find', to: `/tools/find?q=${encodeURIComponent(query)}`, title: `Find “${query}”`, detail: 'where it is plugged in' } satisfies Hit]),
     ...(query === '' ? [] : (help.data?.search(query, 5) ?? []).map((h): Hit => ({ group: 'Help', key: `?${h.article.slug}`, to: helpPath(h.article.slug, h.section.id), title: h.article.title, detail: h.section.title || undefined }))),
   ]
   const now = Math.min(at, Math.max(0, hits.length - 1))
-  const failed = query !== '' && (hosts.isError || services.isError)
-  const busy = query !== '' && (query !== asked || hosts.isFetching || services.isFetching)
+  const failed = query !== '' && (hosts.isError || services.isError || outside.isError)
+  const busy = query !== '' && (query !== asked || hosts.isFetching || services.isFetching || outside.isFetching)
 
   useEffect(() => {
     list.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest' })

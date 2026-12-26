@@ -75,6 +75,9 @@ pub struct StatusParams {
     pub host_id: Option<i64>,
     /// Services only: this one.
     pub service_id: Option<i64>,
+    /// `false` leaves out outside services (for services, their checks);
+    /// `true` leaves out everything else. Without it, both are there.
+    pub outside: Option<bool>,
     /// Column. Hosts: `state` (default), `name`, `address`, `site`,
     /// `since`. Services: `state` (default), `host`, `name`, `kind`,
     /// `since`, `last_check`.
@@ -149,6 +152,8 @@ pub struct HostStatusView {
     pub services: ServiceCounts,
     /// It is the Sentinel server itself.
     pub is_sentinel: bool,
+    /// It is an outside service.
+    pub outside: bool,
     /// In downtime now: checks go on, nobody is told.
     pub in_downtime: bool,
     /// People are told about its problems; `false`: it is only checked.
@@ -201,6 +206,7 @@ impl From<HostStatus> for HostStatusView {
                 pending: h.pending,
             },
             is_sentinel: h.is_sentinel,
+            outside: h.outside,
             in_downtime: h.in_downtime,
             alerts: h.alerts,
             tags: Vec::new(),
@@ -323,6 +329,7 @@ impl StatusParams {
             kind: self.kind.as_deref().filter(|k| !k.is_empty()),
             host_id: self.host_id,
             service_id: self.service_id,
+            outside: self.outside,
             group: self.group,
             desc: self.dir == Some(Direction::Desc),
             limit,

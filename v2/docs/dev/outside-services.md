@@ -23,6 +23,14 @@ page, `latency` for an address, `vendor` for the status feed. So problems, alert
 downtimes, history, permissions and "check now" are those of every host. The table only
 holds what a host has no place for: what depends on it, and the page for people.
 
+People want them apart from their own equipment, so these leave them out: the pages Hosts
+and Services (`outside=false` on `GET /status/hosts` and `/status/services`), the totals
+and availability of the Overview (`outside` in its answer has them), the board, and the
+number of hosts of a folder. Without `outside`, the lists have both: the fields where a
+person picks a host use that, and a host's own page too. A new list or count of hosts has
+to choose; `status::OUTSIDE` is the condition. System health counts everything, as that is
+about load.
+
 ## Reading a feed
 
 `feed::read` tells the kinds apart by what is in them, not by the address:

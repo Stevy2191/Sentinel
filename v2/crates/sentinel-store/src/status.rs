@@ -24,6 +24,9 @@ pub struct Page<'a> {
     pub service_id: Option<i64>,
     /// Only these hosts (what a tag filter comes down to).
     pub hosts: Option<&'a [i64]>,
+    /// `Some(false)` leaves out outside services (services: their checks),
+    /// `Some(true)` everything else.
+    pub outside: Option<bool>,
     /// Keep rows that belong together next to each other.
     pub group: Option<Group>,
     /// Descending.
@@ -163,6 +166,8 @@ pub struct HostStatus {
     pub pending: i64,
     /// It is the Sentinel server itself.
     pub is_sentinel: bool,
+    /// It is an outside service.
+    pub outside: bool,
     /// In downtime now.
     pub in_downtime: bool,
     /// People are told about its problems.
@@ -221,6 +226,9 @@ pub(crate) const PLACES: &str = "RECURSIVE places AS (
     SELECT f.id FROM folders f JOIN below b ON f.parent_id = b.id
 )";
 
+/// Whether host `h` is an outside service.
+pub(crate) const OUTSIDE: &str = "EXISTS (SELECT 1 FROM outside_services x WHERE x.host_id = h.id)";
+
 pub(crate) const TIME: &str = r#"'YYYY-MM-DD"T"HH24:MI:SS"Z"'"#;
 
 pub(crate) fn direction(desc: bool) -> &'static str {
@@ -263,7 +271,7 @@ pub async fn hosts(
     // Only fixed text goes into the statement; values are bound.
     let sql = format!(
         "WITH {PLACES}, rows AS (
-            SELECT h.id, h.name, h.check_mode = 'self' AS is_sentinel, h.alerts, h.address AS inet, host(h.address) AS address, h.dns_name, h.folder_id,
+            SELECT h.id, h.name, h.check_mode = 'self' AS is_sentinel, {OUTSIDE} AS outside, h.alerts, h.address AS inet, host(h.address) AS address, h.dns_name, h.folder_id,
                    p.site_id, p.site,
                    CASE WHEN h.state <> 'enabled' THEN h.state
                         WHEN h.check_mode = 'none' THEN 'none'
@@ -286,6 +294,7 @@ pub async fn hosts(
                               WHERE v.host_id = h.id AND v.value ILIKE $3))
               AND ($7::bigint[] IS NULL OR h.id = ANY($7))
               AND ($8::bigint IS NULL OR h.id = $8)
+              AND ($9::boolean IS NULL OR {OUTSIDE} = $9)
         ), counted AS (
             SELECT rows.*, c.*,
                    CASE state WHEN 'down' THEN 0 WHEN 'unreachable' THEN 1 WHEN 'paused' THEN 8
@@ -308,7 +317,7 @@ pub async fn hosts(
         SELECT id, name, address, dns_name, folder_id, site_id, site, state, soft,
                to_char(to_timestamp(since_s) AT TIME ZONE 'UTC', {TIME}) AS since,
                to_char(last_check AT TIME ZONE 'UTC', {TIME}) AS last_check, output,
-               services, critical, warning, unknown, pending, is_sentinel,
+               services, critical, warning, unknown, pending, is_sentinel, outside,
                downtime_at(id, '', now()) IS NOT NULL AS in_downtime, alerts,
                ARRAY(SELECT l.key || ':' || l.value FROM host_labels l
                      WHERE l.host_id = counted.id ORDER BY l.key) AS labels,
@@ -324,6 +333,7 @@ pub async fn hosts(
         .bind(page.offset)
         .bind(page.hosts)
         .bind(page.host_id)
+        .bind(page.outside)
         .fetch_all(&mut *conn)
         .await?;
     let total = rows.first().map_or(0, |r| r.total);
@@ -370,6 +380,7 @@ pub async fn services(
               AND ($8::bigint IS NULL OR s.host_id = $8)
               AND ($9::bigint[] IS NULL OR s.host_id = ANY($9))
               AND ($10::bigint IS NULL OR s.id = $10)
+              AND ($11::boolean IS NULL OR {OUTSIDE} = $11)
         ), ranked AS (
             SELECT rows.*, array_position(ARRAY['critical', 'warning', 'unknown', 'pending', 'ok',
                                                 'paused', 'disabled'], state) AS rank
@@ -393,6 +404,7 @@ pub async fn services(
         .bind(page.host_id)
         .bind(page.hosts)
         .bind(page.service_id)
+        .bind(page.outside)
         .fetch_all(&mut *conn)
         .await?;
     let total = rows.first().map_or(0, |r| r.total);

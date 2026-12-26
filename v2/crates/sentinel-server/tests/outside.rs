@@ -592,3 +592,99 @@ async fn the_way_over_time() -> Result<()> {
     );
     Ok(())
 }
+
+/// Outside services are kept apart from people's own hosts where hosts are
+/// listed and counted, and are still found where one is picked.
+#[tokio::test]
+async fn kept_apart_from_own_hosts() -> Result<()> {
+    let Some(db) = TestDb::migrated().await? else {
+        return Ok(());
+    };
+    let mut c = Client::new(&db, "noc", 1).await?;
+    let own = c
+        .ok(
+            "POST",
+            "/api/v2/hosts",
+            Some(json!({"name": "core-sw-01", "address": "10.20.0.1", "check_mode": "icmp"})),
+        )
+        .await?;
+    let meet = add(
+        &mut c,
+        "Example Meet",
+        json!({"checks": ["https://meet.example.org/"]}),
+    )
+    .await?;
+    let other = add(
+        &mut c,
+        "Example Desk",
+        json!({"checks": ["https://desk.example.org/"]}),
+    )
+    .await?;
+    says(&c, meet, "meet.example.org", "CRITICAL", "CRITICAL: No answer.").await?;
+    says(&c, other, "desk.example.org", "OK", "OK: fine.").await?;
+
+    async fn names(c: &mut Client, path: &str) -> Result<Value> {
+        let page = c.ok("GET", path, None).await?;
+        let rows = page["items"].as_array().cloned().unwrap_or_default();
+        assert_eq!(page["total"], json!(rows.len()), "{path}");
+        Ok(rows.iter().map(|r| r["name"].clone()).collect())
+    }
+    let own_only = names(&mut c, "/api/v2/status/hosts?sort=name&outside=false").await?;
+    assert!(own_only.as_array().is_some_and(|n| n.contains(&own["name"])));
+    assert!(!own_only.to_string().contains("Example"), "{own_only}");
+    assert_eq!(
+        names(&mut c, "/api/v2/status/hosts?sort=name&outside=true").await?,
+        json!(["Example Desk", "Example Meet"])
+    );
+    // Where one is picked, nothing is left out.
+    assert_eq!(
+        names(&mut c, "/api/v2/status/hosts?q=example&sort=name").await?,
+        json!(["Example Desk", "Example Meet"])
+    );
+    let services = names(&mut c, "/api/v2/status/services?outside=false").await?;
+    assert!(!services.to_string().contains("example.org"), "{services}");
+    assert_eq!(
+        names(
+            &mut c,
+            &format!("/api/v2/status/services?outside=true&host_id={meet}")
+        )
+        .await?,
+        json!(["meet.example.org"])
+    );
+
+    let figures = c.ok("GET", "/api/v2/overview", None).await?;
+    assert_eq!(figures["outside"], json!({"ok": 1, "trouble": 1}));
+    let sum = |of: &Value| -> i64 {
+        of.as_object()
+            .into_iter()
+            .flat_map(|m| m.values())
+            .filter_map(Value::as_i64)
+            .sum()
+    };
+    let own_hosts = own_only.as_array().map_or(0, Vec::len);
+    assert_eq!(usize::try_from(sum(&figures["hosts"]))?, own_hosts);
+    assert_eq!(
+        usize::try_from(sum(&figures["services"]))?,
+        services.as_array().map_or(0, Vec::len)
+    );
+    assert_eq!(
+        figures["availability"]["sites"][0]["hosts"],
+        json!(1),
+        "{figures}"
+    );
+    let folders = c.ok("GET", "/api/v2/folders", None).await?;
+    assert_eq!(folders[0]["hosts"], json!(own_hosts));
+    let board = c.ok("GET", "/api/v2/surveillance", None).await?;
+    let cells = board["sites"][0]["cells"].as_array().cloned().unwrap_or_default();
+    assert_eq!(
+        cells.iter().filter_map(|x| x["hosts"].as_i64()).sum::<i64>(),
+        1,
+        "{board}"
+    );
+
+    // Taken off that page, it is one of their own.
+    c.ok("DELETE", &format!("/api/v2/outside/{meet}"), None).await?;
+    let own_only = names(&mut c, "/api/v2/status/hosts?outside=false").await?;
+    assert!(own_only.to_string().contains("Example Meet"), "{own_only}");
+    Ok(())
+}

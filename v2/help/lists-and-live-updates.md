@@ -2,7 +2,8 @@
 
 **Monitor > Hosts** and **Monitor > Services** list everything Sentinel
 watches, with its state right now. Whatever is wrong is at the top. What
-follows also goes for the [Problems](problems.md) list.
+follows also goes for the [Problems](problems.md) list. What somebody else
+runs is under [Outside services](outside-services.md) instead.
 
 ## What the states mean
 

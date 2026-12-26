@@ -5,7 +5,7 @@
 use sqlx::{AssertSqlSafe, FromRow, PgConnection};
 
 use crate::StoreError;
-use crate::status::{PLACES, TIME};
+use crate::status::{OUTSIDE, PLACES, TIME};
 
 /// What the figures are about.
 #[derive(Debug, Clone, Copy, Default)]
@@ -42,8 +42,9 @@ fn planned_cause(service: &str) -> String {
     )
 }
 
-// Every service in reach as the totals count it.
-fn counted_services() -> String {
+// Every service in reach as the totals count it: of outside services, or of
+// all other hosts.
+fn counted_services(outside: bool) -> String {
     format!(
         "counted_services AS (
             SELECT s.host_id, CASE WHEN h.state <> 'enabled' THEN h.state
@@ -53,7 +54,7 @@ fn counted_services() -> String {
                                    ELSE lower(coalesce(cs.state, 'PENDING')) END AS state
             FROM services s JOIN hosts h ON h.id = s.host_id
             LEFT JOIN check_status cs ON cs.host_id = s.host_id AND cs.service = s.name
-            WHERE {IN_REACH}
+            WHERE {IN_REACH} AND {OUTSIDE} = {outside}
         )",
         planned_cause("s.name")
     )
@@ -63,8 +64,13 @@ fn counted_services() -> String {
 /// the Hosts page there are `downtime` (in downtime now, however it is),
 /// `affected` (unreachable because of something in downtime) and, for hosts
 /// without a check of their own, `ok` and `trouble`, as their services are;
-/// `none` has no services either.
-pub async fn hosts(conn: &mut PgConnection, reach: Reach<'_>) -> Result<Vec<(String, i64)>, StoreError> {
+/// `none` has no services either. With `outside` it is only the outside
+/// services, and without it only the others.
+pub async fn hosts(
+    conn: &mut PgConnection,
+    reach: Reach<'_>,
+    outside: bool,
+) -> Result<Vec<(String, i64)>, StoreError> {
     let sql = format!(
         "WITH {PLACES}, {}
          SELECT CASE WHEN h.state <> 'enabled' THEN h.state
@@ -78,8 +84,8 @@ pub async fn hosts(conn: &mut PgConnection, reach: Reach<'_>) -> Result<Vec<(Str
                      WHEN cs.state = 'UNREACHABLE' AND {} THEN 'affected'
                      ELSE lower(coalesce(cs.state, 'PENDING')) END, count(*)
          FROM hosts h LEFT JOIN check_status cs ON cs.host_id = h.id AND cs.service = ''
-         WHERE {IN_REACH} GROUP BY 1",
-        counted_services(),
+         WHERE {IN_REACH} AND {OUTSIDE} = {outside} GROUP BY 1",
+        counted_services(outside),
         planned_cause("''")
     );
     states(conn, reach, sql).await
@@ -87,11 +93,11 @@ pub async fn hosts(conn: &mut PgConnection, reach: Reach<'_>) -> Result<Vec<(Str
 
 /// How many services are in each state, each counted once. Beside the states
 /// of the Services page there are `downtime` and `affected`, as for
-/// [`hosts`].
+/// [`hosts`]. Those of outside services are left out.
 pub async fn services(conn: &mut PgConnection, reach: Reach<'_>) -> Result<Vec<(String, i64)>, StoreError> {
     let sql = format!(
         "WITH {PLACES}, {} SELECT state, count(*) FROM counted_services GROUP BY 1",
-        counted_services()
+        counted_services(false)
     );
     states(conn, reach, sql).await
 }
@@ -243,7 +249,8 @@ pub struct Uptime {
 // value over SNMP, is trouble, but nothing is down.
 const TELLS_UP: &str = "('http', 'tcp', 'dns', 'icmp', 'push')";
 
-/// Every enabled host that is checked, Sentinel's own left out. Down is what
+/// Every enabled host that is checked; Sentinel's own and outside services are
+/// left out. Down is what
 /// its "host is down" problems cover. One without a check of its own is down
 /// while one of its [`TELLS_UP`] services is critical, unless something else
 /// causes that. Scheduled downtime counts neither as watched nor as down.
@@ -292,7 +299,7 @@ pub async fn uptimes(conn: &mut PgConnection, reach: Reach<'_>) -> Result<Vec<Up
                              FROM problems p WHERE p.host_id = h.id AND p.service = '' AND p.trigger = ''
                                AND (p.closed_at IS NULL OR p.closed_at > now() - INTERVAL '30 days')), '{{}}') END AS down
             FROM hosts h JOIN places pl ON pl.id = h.folder_id
-            WHERE {IN_REACH} AND h.state = 'enabled' AND h.check_mode <> 'self'
+            WHERE {IN_REACH} AND h.state = 'enabled' AND h.check_mode <> 'self' AND NOT {OUTSIDE}
               AND (h.check_mode <> 'none' OR EXISTS (SELECT 1 FROM services s WHERE s.host_id = h.id AND s.state = 'enabled'))
         )
         SELECT host_id, site_id, site, {watched_day} AS watched_day, {down_day} AS down_day,
@@ -321,13 +328,15 @@ pub struct Health {
     pub state: String,
     /// The whole host is in downtime until then (UTC, RFC 3339).
     pub downtime_until: Option<String>,
+    /// It is an outside service.
+    pub outside: bool,
 }
 
 /// Every enabled host with its health, Sentinel's own left out.
 pub async fn health(conn: &mut PgConnection, reach: Reach<'_>) -> Result<Vec<Health>, StoreError> {
     let sql = format!(
         "WITH {PLACES}, own AS (
-            SELECT h.id AS host_id, pl.site_id, pl.site, h.check_mode,
+            SELECT h.id AS host_id, pl.site_id, pl.site, h.check_mode, {OUTSIDE} AS outside,
                    (SELECT d.ends_at FROM downtimes d WHERE d.id = downtime_at(h.id, '', now())) AS until
             FROM hosts h JOIN places pl ON pl.id = h.folder_id
             WHERE {IN_REACH} AND h.state = 'enabled' AND h.check_mode <> 'self'
@@ -346,7 +355,7 @@ pub async fn health(conn: &mut PgConnection, reach: Reach<'_>) -> Result<Vec<Hea
         SELECT o.host_id, o.site_id, o.site,
                (ARRAY['ok', 'pending', 'unknown', 'warning', 'critical'])[
                    coalesce((SELECT max(bad) FROM states s WHERE s.host_id = o.host_id), 1)] AS state,
-               to_char(o.until AT TIME ZONE 'UTC', {TIME}) AS downtime_until
+               to_char(o.until AT TIME ZONE 'UTC', {TIME}) AS downtime_until, o.outside
         FROM own o"
     );
     Ok(sqlx::query_as(AssertSqlSafe(sql))

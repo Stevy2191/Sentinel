@@ -20,7 +20,7 @@ export interface TopBarProps {
 /** On every page: where you are, help for this page, and your menu. */
 export function TopBar({ crumb, helpOpen, onMenu, onHelp }: TopBarProps) {
   const page = useCurrentPage()
-  const parent = pageAt(page?.parent)
+  const parent = pageAt(crumb?.under ?? page?.parent)
   const group = parent?.group ?? page?.group
   return (
     <header className="flex h-14 shrink-0 items-center gap-3 border-b border-line px-4 lg:px-7">

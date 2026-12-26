@@ -1,4 +1,4 @@
-import { NavLink } from 'react-router'
+import { Link, useLocation } from 'react-router'
 import { mayOpen, useMe } from '../auth/session'
 import { OpenBadge } from '../problems/OpenCounts'
 import { usePrefs } from '../prefs/prefs'
@@ -9,10 +9,13 @@ import { menuItemClass } from './menu-item'
 import { groupOf, NAV_GROUPS, PAGES } from './pages'
 
 /** Every page, by group. All groups start open; the list scrolls on its own.
- * Folding a group is remembered. */
-export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
+ * Folding a group is remembered. `under`: the page to mark, when the address
+ * does not say it. */
+export function Sidebar({ under, onNavigate }: { under?: string; onNavigate?: () => void }) {
   const me = useMe()
   const { prefs, update } = usePrefs()
+  const { pathname } = useLocation()
+  const marked = (path: string) => (under ? path === under : path === '/' ? pathname === '/' : pathname === path || pathname.startsWith(`${path}/`))
 
   const here = groupOf(useCurrentPage())
 
@@ -38,10 +41,10 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
               <MenuGroup name={group} icon={group} here={group === here} open={!prefs.closedGroups.includes(group)} onToggle={() => toggle(group)}>
                 {pages.map((p) => (
                   <li key={p.path}>
-                    <NavLink to={p.path} end={p.path === '/'} onClick={onNavigate} className={({ isActive }) => menuItemClass(isActive)}>
+                    <Link to={p.path} onClick={onNavigate} aria-current={marked(p.path) ? 'page' : undefined} className={menuItemClass(marked(p.path))}>
                       {p.title}
                       {p.path === '/problems' && <OpenBadge />}
-                    </NavLink>
+                    </Link>
                   </li>
                 ))}
               </MenuGroup>

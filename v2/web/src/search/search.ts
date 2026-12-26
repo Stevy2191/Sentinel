@@ -3,7 +3,7 @@ import { mayOpen } from '../auth/session'
 import { PAGES } from '../app/pages'
 import { folderPath, type Folder } from '../inventory/queries'
 
-export type HitGroup = 'Hosts' | 'Services' | 'Folders' | 'On the network' | 'Pages' | 'Help'
+export type HitGroup = 'Hosts' | 'Services' | 'Outside services' | 'Folders' | 'On the network' | 'Pages' | 'Help'
 
 export interface Hit {
   group: HitGroup
