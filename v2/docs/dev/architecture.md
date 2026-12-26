@@ -43,6 +43,7 @@ flowchart TD
     server --> state[sentinel-state]
     server --> core[sentinel-core]
     agent[sentinel-agent] --> core
+    agent --> winapi[sentinel-winapi]
 ```
 
 | Crate | Job | Must not |
@@ -56,7 +57,8 @@ flowchart TD
 | `sentinel-tickets` | Opens, changes and reads tickets in another system: Zoho Desk ([ticketing.md](ticketing.md)) | Decide which problem gets a ticket |
 | `sentinel-store` | The pool, the migrations and the SQL ([database.md](database.md)) | Decide things. Checks and permissions belong to the server |
 | `sentinel-server` | Everything else: API, accounts, inventory, scheduler, ingest, judging | |
-| `sentinel-agent` | A stub that prints its version. Phase 5 builds it | |
+| `sentinel-agent` | The agent: builds for Linux and Windows, and measures itself so far ([notes](agent.md)) | |
+| `sentinel-winapi` | Windows calls without a safe wrapper, for the agent; the only crate that may use `unsafe` | |
 | `sentinel-loadtest` | Load test tool for test servers ([load-test.md](load-test.md)) | Ship in a release image or point at production |
 
 The library crates do not depend on each other, with one exception:
