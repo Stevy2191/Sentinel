@@ -1,0 +1,131 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT r.id, r.revision, r.name, r.must, r.lines, r.regex, r.systems, r.state, r.enabled,\n                  ARRAY(SELECT g.host_group_id FROM config_rule_groups g WHERE g.rule_id = r.id\n                        ORDER BY g.host_group_id) AS \"host_groups!\"\n           FROM config_rules r WHERE $1::BIGINT IS NULL OR r.id = $1 ORDER BY lower(r.name)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "config_rules",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "revision",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "config_rules",
+            "name": "revision"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "config_rules",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "must",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "config_rules",
+            "name": "must"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "lines",
+        "type_info": "TextArray",
+        "origin": {
+          "Table": {
+            "table": "config_rules",
+            "name": "lines"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "regex",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "config_rules",
+            "name": "regex"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "systems",
+        "type_info": "TextArray",
+        "origin": {
+          "Table": {
+            "table": "config_rules",
+            "name": "systems"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "state",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "config_rules",
+            "name": "state"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "enabled",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "config_rules",
+            "name": "enabled"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "host_groups!",
+        "type_info": "Int8Array",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      null
+    ]
+  },
+  "hash": "7a94cb810bf63eb4c39364ac9597b02e6f915e8ed0fc82e525b750c19f095906"
+}

@@ -1,3 +1,5 @@
+import { SYSTEMS } from '../configs/systems'
+
 // The settings hosts take from their folder, a rule, or their own override.
 // Keep in step with INHERITED in crates/sentinel-server/src/folders/resolve.rs.
 
@@ -7,9 +9,13 @@ export interface SettingDef {
   /** What it does, in a sentence. */
   about: string
   /** Seconds and counts are numbers. */
-  kind: 'seconds' | 'count' | 'time_zone' | 'link' | 'runbook' | 'credentials' | 'levels' | 'port_roles' | 'yes_no'
+  kind: 'seconds' | 'count' | 'time_zone' | 'link' | 'runbook' | 'credentials' | 'levels' | 'port_roles' | 'yes_no' | 'choice'
   min?: number
   max?: number
+  /** Of a choice: what there is, and its name. */
+  options?: Record<string, string>
+  /** Of yes and no: the words for them. */
+  words?: { yes: string; no: string }
   /** Of levels: what they are in, and which side is asked for. */
   unit?: string
   side?: 'high' | 'low' | 'both'
@@ -49,7 +55,9 @@ export const SETTINGS: SettingDef[] = [
   { key: 'snmp.port', name: 'SNMP port', about: 'The UDP port that devices answer SNMP on.', kind: 'count', min: 1, max: 65_535 },
   { key: 'ssh.credentials', name: 'SSH credentials', about: 'Tried in this order until the device accepts one.', kind: 'credentials' },
   { key: 'ssh.port', name: 'SSH port', about: 'The TCP port that devices answer SSH on.', kind: 'count', min: 1, max: 65_535 },
-  { key: 'ssh.old_encryption', name: 'Old SSH encryption', about: 'For devices too old for safe encryption.', kind: 'yes_no' },
+  { key: 'ssh.old_encryption', name: 'Old SSH encryption', about: 'For devices too old for safe encryption.', kind: 'yes_no', words: { yes: 'Allowed', no: 'Not allowed' } },
+  { key: 'config.backup', name: 'Configuration backup', about: 'Copies the configuration every night, once there is an SSH credential.', kind: 'yes_no', words: { yes: 'On', no: 'Off' } },
+  { key: 'config.system', name: 'Configuration system', about: 'What the device runs, when Sentinel cannot tell over SNMP.', kind: 'choice', options: { auto: 'Found over SNMP', ...SYSTEMS } },
   { key: 'levels.cpu_pct', name: 'Processor', about: '', kind: 'levels', unit: '%', side: 'high', moves: true },
   { key: 'levels.memory_pct', name: 'Memory', about: '', kind: 'levels', unit: '%', side: 'high' },
   { key: 'levels.storage_pct', name: 'Storage', about: '', kind: 'levels', unit: '%', side: 'high', fills: true },
@@ -138,7 +146,8 @@ const credentialsText = (ids: unknown[], names?: ReadonlyMap<number, string>) =>
 export function settingText(key: string, value: unknown, credentials?: ReadonlyMap<number, string>): string {
   const def = SETTINGS.find((s) => s.key === key)
   if (def?.kind === 'seconds' && typeof value === 'number') return duration(value)
-  if (def?.kind === 'yes_no') return value === true ? 'Allowed' : 'Not allowed'
+  if (def?.kind === 'yes_no') return (value === true ? def.words?.yes : def.words?.no) ?? String(value)
+  if (def?.kind === 'choice') return def.options?.[String(value)] ?? String(value)
   if (def?.kind === 'credentials' && Array.isArray(value)) return credentialsText(value, credentials)
   if (def?.kind === 'levels') return levelsText(value, def.unit)
   if (def?.kind === 'port_roles' && Array.isArray(value)) return value.map((r) => PORT_ROLES[String(r)] ?? String(r)).join(', ') || 'None'

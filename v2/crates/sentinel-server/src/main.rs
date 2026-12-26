@@ -159,6 +159,8 @@ async fn main() -> anyhow::Result<()> {
             snmp.clone(),
         )),
     );
+    // "Back up now" works without checks too, as the network tools do.
+    sentinel_server::configs::spawn(store.clone(), settings.key_ring(), !config.checks);
     let checks = if config.checks {
         sentinel_server::ingest::spawn_stale_sweep(store.clone());
         sentinel_server::triggers::spawn_evaluator(store.clone());

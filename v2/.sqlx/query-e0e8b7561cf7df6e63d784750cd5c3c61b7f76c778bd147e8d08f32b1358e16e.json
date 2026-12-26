@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT r.name FROM config_rules r JOIN config_rule_groups g ON g.rule_id = r.id\n         WHERE g.host_group_id = $1 ORDER BY lower(r.name)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "config_rules",
+            "name": "name"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "e0e8b7561cf7df6e63d784750cd5c3c61b7f76c778bd147e8d08f32b1358e16e"
+}

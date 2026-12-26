@@ -10,6 +10,7 @@ pub mod backups;
 pub mod bulk;
 pub mod compare_v1;
 pub mod config;
+pub mod configs;
 pub mod connections;
 pub mod credentials;
 pub mod csv;

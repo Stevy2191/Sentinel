@@ -1,0 +1,26 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT DISTINCT c.host_id\n         FROM (SELECT DISTINCT ON (host_id) host_id, id, system FROM device_configs ORDER BY host_id, id DESC) c\n         JOIN config_rules r ON r.enabled AND c.system = ANY(r.systems)\n         LEFT JOIN config_results x ON x.host_id = c.host_id AND x.rule_id = r.id\n              AND x.config_id = c.id AND x.revision = r.revision\n         WHERE x.host_id IS NULL ORDER BY c.host_id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "host_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "device_configs",
+            "name": "host_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "b5e16217a902c4add46bffcd5f3bf30cf6b1a79cf3ce39ce6f8a19b8eb84c4e7"
+}

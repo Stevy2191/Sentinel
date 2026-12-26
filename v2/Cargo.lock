@@ -4054,6 +4054,7 @@ dependencies = [
  "rustls",
  "secrecy",
  "sentinel-backup",
+ "sentinel-configs",
  "sentinel-core",
  "sentinel-map",
  "sentinel-mibs",

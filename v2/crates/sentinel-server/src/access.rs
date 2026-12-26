@@ -38,6 +38,8 @@ pub enum Permission {
     CredentialsManage,
     /// Read the audit log.
     AuditView,
+    /// See passwords and keys in copies of device configurations (phase 4).
+    ConfigsView,
     /// Change network devices: ports, VLANs, configuration (phase 8; also
     /// needs the write sign-in).
     DevicesConfigure,
@@ -125,6 +127,15 @@ pub const PERMISSIONS: &[(Permission, PermissionInfo)] = &[
             name: "Read the audit log",
             description: "See who changed what and when",
             on_hosts: false,
+        },
+    ),
+    (
+        Permission::ConfigsView,
+        PermissionInfo {
+            key: "configs.view",
+            name: "See secrets in configurations",
+            description: "See the passwords and keys in the copies of device configurations; without it they are hidden",
+            on_hosts: true,
         },
     ),
     (
@@ -254,7 +265,8 @@ impl TokenScope {
 }
 
 /// Permissions a `write` token never has.
-const ADMIN_ONLY: [Permission; 3] = [
+const ADMIN_ONLY: [Permission; 4] = [
+    Permission::ConfigsView,
     Permission::UsersManage,
     Permission::SettingsManage,
     Permission::AuditView,

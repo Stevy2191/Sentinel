@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE config_copies SET tried_at = now(), error = left($2, 500), running_since = NULL,\n                failed_nights = failed_nights + $3 WHERE host_id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text",
+        "Int4"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "b55b9db8503fc4afca20162ec789da0e262df2af26cc675ec1e762606307760f"
+}

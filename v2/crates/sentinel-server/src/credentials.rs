@@ -424,6 +424,11 @@ fn ssh_login(settings: &Value, secrets: &Object) -> sentinel_ssh::Login {
     }
 }
 
+/// The sign-in of a stored SSH credential.
+pub fn ssh_login_of(keys: &KeyRing, c: &store::Sealed) -> Result<sentinel_ssh::Login, SecretsError> {
+    Ok(ssh_login(&c.settings, &open(keys, c.id, c.secrets.as_deref())?))
+}
+
 /// A sign-in of either sort.
 pub enum SignIn {
     /// For the SNMP reader.

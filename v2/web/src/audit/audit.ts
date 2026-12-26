@@ -72,6 +72,7 @@ const OBJECTS: Record<string, string> = {
   auto_add_rule: 'rule that adds hosts',
   wall_jacks: 'wall jack',
   outside_service: 'outside service',
+  config_rule: 'configuration rule',
   redundancy_group: 'redundancy group',
   microsoft_group: 'Microsoft group',
 }
@@ -121,6 +122,8 @@ const ACTIONS: Record<string, string> = {
   'map.undo_tidy': 'Undid tidying up the network map of',
   'credential.test': 'Tried a credential on',
   'ssh.key_changed': 'Found another SSH key on',
+  'ssh.key_accepted': 'Accepted the new SSH key of',
+  'configuration.secrets_shown': 'Looked at the secrets in the configuration of',
   'mib.add': 'Added MIB files',
   'device_profile.test': 'Tried a device profile on',
   'credential.detect': 'Looked for a device to add to',
@@ -208,6 +211,7 @@ const RULE_SETS: Record<string, string> = {
   'general.runbook': 'Runbook',
   'access.snmp': 'SNMP',
   'access.ssh': 'SSH',
+  'access.config': 'Configuration backup',
 }
 
 export function objectText(e: AuditEntry): string {

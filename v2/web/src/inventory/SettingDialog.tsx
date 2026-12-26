@@ -27,6 +27,7 @@ export function SettingField({ def, value, onChange, required, at }: SettingFiel
   if (def.kind === 'yes_no') {
     return <Select label={def.name} help={def.about} value={value === 'true' ? value : 'false'} onChange={(e) => onChange(e.target.value)} options={[false, true].map((v) => ({ value: String(v), label: settingText(def.key, v) }))} />
   }
+  if (def.kind === 'choice') return <Select label={def.name} help={def.about} value={value} onChange={(e) => onChange(e.target.value)} options={Object.entries(def.options ?? {}).map(([value, label]) => ({ value, label }))} />
   if (def.kind === 'port_roles') return <PortRoles label={def.name} help={def.about} value={rolesOf(value)} onChange={(roles) => onChange(roles.join(','))} />
   if (def.kind === 'levels') return <LevelsField def={def} value={value} onChange={onChange} />
   if (def.kind === 'runbook') return <RunbookField def={def} value={value} onChange={onChange} />

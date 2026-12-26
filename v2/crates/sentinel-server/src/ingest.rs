@@ -408,6 +408,16 @@ impl Judge {
         store: &Store,
         results: &[CheckResult],
     ) -> Result<Vec<Result<Vec<String>, Skipped>>, StoreError> {
+        self.results_as(store, results, None).await
+    }
+
+    /// [`Judge::results`], where a WARNING is a problem of this severity.
+    pub async fn results_as(
+        &mut self,
+        store: &Store,
+        results: &[CheckResult],
+        warning: Option<Severity>,
+    ) -> Result<Vec<Result<Vec<String>, Skipped>>, StoreError> {
         let Some(first) = results.first() else {
             return Ok(Vec::new());
         };
@@ -423,7 +433,7 @@ impl Judge {
         let mut judged = false;
         for r in results {
             let one = if r.host_id == first.host_id {
-                self.one(&mut tx, &host, r).await?
+                self.one(&mut tx, &host, r, warning).await?
             } else {
                 Err(Skipped::Mismatch)
             };
@@ -442,6 +452,7 @@ impl Judge {
         tx: &mut PgConnection,
         host: &hosts::Host,
         r: &CheckResult,
+        warning: Option<Severity>,
     ) -> Result<Result<Vec<String>, Skipped>, StoreError> {
         if r.verdict == Verdict::Values {
             return Ok(if r.service == DEVICE {
@@ -457,6 +468,9 @@ impl Judge {
         let mut cfg = self.config(&mut *tx, r.host_id, &r.service, None).await?;
         if r.passive {
             cfg.max_attempts = 1;
+        }
+        if let Some(s) = warning {
+            cfg.severity.warning = s;
         }
         let events = match (r.verdict, r.service.is_empty()) {
             (Verdict::Host(s), true) => {

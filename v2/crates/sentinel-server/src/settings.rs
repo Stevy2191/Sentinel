@@ -151,6 +151,9 @@ fn backup_copies() -> Value {
 fn delivery_log_days() -> Value {
     json!(90)
 }
+fn device_configs_days() -> Value {
+    json!(730)
+}
 fn server_name() -> Value {
     json!("Sentinel")
 }
@@ -361,6 +364,13 @@ pub static REGISTRY: &[SettingDef] = &[
         env: Some("SENTINEL_RETENTION_DELIVERY_LOG_DAYS"),
         kind: Kind::Int { min: 7, max: 3650 },
         default: delivery_log_days,
+        secret: false,
+    },
+    SettingDef {
+        key: "retention.device_configs_days",
+        env: Some("SENTINEL_RETENTION_DEVICE_CONFIGS_DAYS"),
+        kind: Kind::Int { min: 30, max: 7300 },
+        default: device_configs_days,
         secret: false,
     },
     SettingDef {

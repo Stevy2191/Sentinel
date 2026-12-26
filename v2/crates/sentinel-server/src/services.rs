@@ -55,6 +55,9 @@ pub enum ServiceKind {
     /// What a vendor says about its own service
     /// ([`crate::outside::check::VendorParams`]).
     Vendor,
+    /// How the copies of a device's configuration do ([`crate::configs`]),
+    /// which adds and removes it; cannot be added by hand.
+    Config,
     /// A part of Sentinel, judged by the server itself
     /// ([`crate::health`]). Only on Sentinel's own host; cannot be added.
     #[serde(rename = "self")]
@@ -77,6 +80,7 @@ impl ServiceKind {
             Self::Group => "group",
             Self::Latency => "latency",
             Self::Vendor => "vendor",
+            Self::Config => "config",
             Self::SelfCheck => "self",
         }
     }
@@ -234,6 +238,9 @@ pub enum ServiceError {
     /// It is that of a redundancy group.
     #[error("This check belongs to a redundancy group. Change or delete the group on the page of its site.")]
     FromGroup,
+    /// It is about the copies of a configuration.
+    #[error("Sentinel adds this check by itself. Pause it, or turn configuration backup off for this host.")]
+    FromConfig,
     /// Others are read from the device too, and need this one.
     #[error("Other checks of this host are read over SNMP and need this one. Remove them first.")]
     Needed,
@@ -286,7 +293,10 @@ fn check_name(name: &str, errors: &mut ParamErrors) -> String {
 }
 
 fn check_settings(kind: ServiceKind, params: &Value, errors: &mut ParamErrors) {
-    if matches!(kind, ServiceKind::SelfCheck | ServiceKind::Group) {
+    if matches!(
+        kind,
+        ServiceKind::SelfCheck | ServiceKind::Group | ServiceKind::Config
+    ) {
         // Only which part or group it is: `update` refuses to change it.
         return;
     }
@@ -635,6 +645,9 @@ impl Services {
         let by_itself = match input.kind {
             ServiceKind::SelfCheck => Some("Sentinel adds these checks to its own host by itself."),
             ServiceKind::Group => Some("Add a redundancy group to the site; Sentinel adds the check."),
+            ServiceKind::Config => {
+                Some("Sentinel adds these checks to devices whose configuration it copies.")
+            }
             ServiceKind::Date => Some("Fill in a custom field that reminds; Sentinel adds the check."),
             _ => None,
         };
@@ -769,11 +782,11 @@ impl Services {
         let mut out = Vec::new();
         for s in services::for_host(&mut *tx, from).await? {
             let kind = ServiceKind::parse(&s.kind).ok_or(ServiceError::NotFound)?;
-            // Sentinel's own parts are only on its own host; a warranty and a
-            // redundancy group are of one device.
+            // Sentinel's own parts are only on its own host; a warranty, a
+            // redundancy group and copies are of one device.
             if matches!(
                 kind,
-                ServiceKind::SelfCheck | ServiceKind::Date | ServiceKind::Group
+                ServiceKind::SelfCheck | ServiceKind::Date | ServiceKind::Group | ServiceKind::Config
             ) {
                 continue;
             }
@@ -882,8 +895,10 @@ impl Services {
             }
             params
         };
-        if matches!(kind, ServiceKind::SelfCheck | ServiceKind::Snmp)
-            && watched(&input.params) != watched(&s.params)
+        if matches!(
+            kind,
+            ServiceKind::SelfCheck | ServiceKind::Snmp | ServiceKind::Config
+        ) && watched(&input.params) != watched(&s.params)
         {
             errors.insert(
                 "params".to_owned(),
@@ -1037,6 +1052,9 @@ impl Services {
         }
         if s.kind == ServiceKind::Group.as_str() {
             return Err(ServiceError::FromGroup);
+        }
+        if s.kind == ServiceKind::Config.as_str() {
+            return Err(ServiceError::FromConfig);
         }
         let (host_id, name) = (s.host_id, s.name.clone());
         if s.kind == "snmp" && is_answers(&s.params) {

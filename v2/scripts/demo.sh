@@ -28,7 +28,7 @@ trap cleanup EXIT
 trap 'exit 0' INT TERM
 
 [ -f web/dist/index.html ] || { echo "Build the web app first: cd web && npm ci && npm run build" >&2; exit 1; }
-cargo build --locked -p sentinel-server
+cargo build --locked -p sentinel-server -p sentinel-simdevice
 
 url="${SENTINEL_DEMO_DATABASE_URL:-}"
 if [ -z "$url" ]; then

@@ -52,9 +52,58 @@ the new ones. russh needs RSA keys of 1024 bits or more, and no SSH version 1.
 Kind `ssh` in [credentials.md](credentials.md). `Places::usable_of(eval, host,
 SSH_SETTING)` says which may go to a host.
 
+## Copies (G2, G3)
+
+`crates/sentinel-configs` is pure: `clean` takes out what changes by itself, `diff`
+compares, `secrets` blanks out, `rules` matches. The server keeps, asks and
+tells (`crates/sentinel-server/src/configs/`):
+
+| File | Does |
+| --- | --- |
+| `plan.rs` | For each host: is it on, what does it run (`config.system`, else its device profile), which credentials. `CopyState` comes from that and `config_copies` |
+| `mod.rs` | `Copier`: 8 devices at once, those somebody waits for first. Each runs once after 1:00 (time zone of the top folder), a new one at once |
+| `kept.rs` | A version: cleaned text, zlib, sealed with context `device-config:{host}`. The same as the newest only moves its `seen_at` |
+| `rules.rs` | Rules against the newest version of each device |
+| `told.rs` | The three checks |
+
+A Copier that ends in the middle leaves `running`; the next start takes it up again.
+Another credential is tried only if this one was the trouble (refused, wrong
+enable password), never when the device cannot be reached or has another key.
+With `SENTINEL_CHECKS=off` only what a person asks for is copied.
+
+A FortiGate encrypts its `ENC` values anew each time it shows them, so they do not count when
+two versions are compared. A changed password there makes no version.
+
+The checks are services of kind `config`, made and removed by `told::tell` (as
+with `group` and `date`), so problems, alerts and downtimes work as for any other. A change
+is *Information* for 15 minutes. Only nightly failures count towards the 3 nights.
+
+## Rules (G4)
+
+`config_rules` hold lines with `*`, or expressions of the `regex` crate (no
+backtracking, limited size). `config_results` has the outcome per host and rule, with
+the version and the `revision` of the rule it was made for; `unchecked` finds what is out of
+date. Saving a rule waits up to 3 seconds for the results; the Copier does the rest.
+
+Rules are not part of [earlier versions](config-versions.md): the audit log has
+their changes, and backups have them.
+
+## API and pages (G5)
+
+`src/api/configs.rs`. Seeing the host is enough for everything with secrets blanked out;
+`POST …/original` takes `configs.view` and `require_recent_mfa`. `web/src/configs/` has
+the host's tab, `pages/ConfigBackup.tsx` the overview.
+
 ## Trying it without a device
 
-`sentinel_simdevice::ssh` is a device with a command line, a pager and four
+```
+cargo run -p sentinel-simdevice -- ssh 127.0.0.1:2222 cisco /tmp/switch.txt
+```
+
+is a switch for a running Sentinel: user `sentinel`, password `example-password`. Edit
+the file and copy again to see a change, as `web/e2e/config-backup.changes.spec.ts` does.
+
+In tests, `sentinel_simdevice::ssh` is a device with a command line, a pager and four
 made-up configurations (`crates/sentinel-simdevice/configs/`):
 
 ```rust

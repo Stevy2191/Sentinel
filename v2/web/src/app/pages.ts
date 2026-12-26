@@ -51,6 +51,7 @@ export const PAGES: PageDef[] = [
   { path: '/tools/network', title: 'Network tools', group: 'Tools', help: 'network-tools', permission: 'tools.use', load: async () => (await import('../pages/NetworkTools')).NetworkTools },
   { path: '/tools/addresses', title: 'Address use', group: 'Tools', help: 'address-use', load: async () => (await import('../pages/AddressUse')).AddressUse },
   { path: '/tools/addresses/:subnet', title: 'Subnet', parent: '/tools/addresses', help: 'address-use', load: async () => (await import('../pages/SubnetDetail')).SubnetDetail },
+  { path: '/tools/configs', title: 'Config backup', group: 'Tools', help: 'config-backup', load: async () => (await import('../pages/ConfigBackup')).ConfigBackup },
   { path: '/config/hosts/new', title: 'Add host', group: 'Configure', help: 'add-a-device', permission: 'inventory.edit', load: async () => (await import('../pages/AddHost')).AddHost },
   { path: '/config/hosts/several', title: 'Add several hosts', parent: '/config/hosts/new', help: 'add-several', permission: 'inventory.edit', load: async () => (await import('../pages/AddSeveral')).AddSeveral },
   { path: '/config/discovery', title: 'Discovery', group: 'Configure', help: 'discovery', permission: 'inventory.edit', load: async () => (await import('../pages/Discovery')).Discovery },

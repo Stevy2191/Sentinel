@@ -188,6 +188,16 @@ and physical access.
   *Edit inventory*; new encryption still goes first.
 - What a device sends has a longest size and time and loses its control
   characters. One session at a time per device, and it is closed again.
+- The configurations it keeps hold passwords, some of them easy to turn back. They are
+  sealed with the secrets key, bound to their host. Who sees the host sees them with secrets blanked out
+  (`sentinel_configs::secrets`); the whole text takes *See secrets in configurations*,
+  a recent second step, and an audit entry that is written first. No API token has it.
+- Blanking works by the names of commands. A secret in a command we do not know shows, as
+  does one that somebody wrote in a description. Accepted; add the command there.
+- A configuration rule is matched against the text with its secrets, so that "no community
+  *public*" works. Whoever has *Manage settings* could therefore guess at a secret,
+  one rule at a time. Accepted: that permission is for administrators, every change of a rule is in the audit
+  log, and the lines shown for a broken rule are blanked out.
 
 ### Files from outside: device profiles, MIBs, exports
 

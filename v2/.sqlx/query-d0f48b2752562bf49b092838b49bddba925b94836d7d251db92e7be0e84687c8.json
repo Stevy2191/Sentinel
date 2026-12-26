@@ -1,0 +1,38 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT host_id, profile AS \"profile!\" FROM snmp_devices WHERE profile IS NOT NULL",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "host_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "snmp_devices",
+            "name": "host_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "profile!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "snmp_devices",
+            "name": "profile"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false,
+      true
+    ]
+  },
+  "hash": "d0f48b2752562bf49b092838b49bddba925b94836d7d251db92e7be0e84687c8"
+}

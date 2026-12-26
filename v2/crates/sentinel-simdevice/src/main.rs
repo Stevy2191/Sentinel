@@ -7,7 +7,8 @@ use std::time::Duration;
 use anyhow::{Context, bail};
 use async_snmp::{Auth, AuthProtocol, Client, Oid, PrivProtocol, Retry, UsmConfig, WalkOptions};
 use sentinel_simdevice::device::{Cell, Tree};
-use sentinel_simdevice::{Access, Device, scrub, serve, snmprec};
+use sentinel_simdevice::ssh::{host_key, serve_ssh_at};
+use sentinel_simdevice::{Access, Cli, Device, scrub, serve, snmprec};
 
 const USAGE: &str = "usage:
   simdevice serve ADDRESS:PORT FILE.snmprec...   each file on the next address; community \"public\"
@@ -17,6 +18,10 @@ const USAGE: &str = "usage:
       SNMP_AUTH (SHA-256) and SNMP_AUTH_PASSWORD, SNMP_PRIV (AES-128) and SNMP_PRIV_PASSWORD.
       --keep: a vendor's text column that may stay as it is (look at it first)
       --under: walk only this (default: everything standard, and the vendor's own)
+  simdevice ssh ADDRESS:PORT cisco|fortigate|fortiswitch|edgeswitch FILE.txt
+      a command line to sign in to, as sentinel with example-password. It shows
+      the file as its configuration, also after the file changes; without the
+      file it writes a made-up one there first
   simdevice check FILE.snmprec...                says what looks private";
 
 /// Values a recording may have at most.
@@ -29,9 +34,36 @@ async fn main() -> anyhow::Result<()> {
     let words: Vec<&str> = args.iter().map(String::as_str).collect();
     match words.as_slice() {
         ["serve", addr, files @ ..] if !files.is_empty() => serve_files(addr, files).await,
+        ["ssh", addr, kind, file] => ssh(addr, kind, file).await,
         ["record", host, file, options @ ..] => record(host, file, options).await,
         ["check", files @ ..] if !files.is_empty() => check(files),
         _ => bail!("{USAGE}"),
+    }
+}
+
+async fn ssh(addr: &str, kind: &str, file: &str) -> anyhow::Result<()> {
+    let addr: SocketAddr = addr.parse().context("ADDRESS:PORT")?;
+    let device = match kind {
+        "cisco" => Cli::cisco(),
+        "fortigate" => Cli::fortigate(),
+        "fortiswitch" => Cli::fortiswitch(),
+        "edgeswitch" => Cli::edgeswitch(),
+        _ => bail!("{USAGE}"),
+    };
+    if !std::path::Path::new(file).exists() {
+        std::fs::write(file, &device.config).with_context(|| file.to_owned())?;
+    }
+    let on = serve_ssh_at(device, host_key(false)?, addr).await?;
+    println!("{} {file}", on.addr);
+    let mut every = tokio::time::interval(Duration::from_millis(200));
+    loop {
+        tokio::select! {
+            _ = every.tick() => {
+                let text = std::fs::read_to_string(file).with_context(|| file.to_owned())?;
+                on.device.lock().map_err(|_| anyhow::anyhow!("the device fell over"))?.config = text;
+            }
+            end = tokio::signal::ctrl_c() => return Ok(end?),
+        }
     }
 }
 

@@ -839,6 +839,13 @@ impl HostGroups {
         {
             return Err(HostGroupError::InCredential(c));
         }
+        if let Some(r) = sentinel_store::config_rules::of_group(&mut tx, id)
+            .await?
+            .into_iter()
+            .next()
+        {
+            return Err(HostGroupError::InRule(format!("{r}, on the Config backup page")));
+        }
         host_groups::delete(&mut tx, id).await?;
         record(
             &mut tx,
