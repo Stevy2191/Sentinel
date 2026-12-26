@@ -5,8 +5,8 @@ import { api } from '../api/client'
 import { PageHeader } from '../app/PageHeader'
 import { EmptyState } from '../feedback/EmptyState'
 import { useHiddenColumns } from '../list/columns'
-import { ColumnPicker, DataTable, type DataColumn } from '../list/DataTable'
-import { SearchFilter, SelectFilter, SiteFilter } from '../list/Filters'
+import { ColumnPicker, DataTable, ListSort, type DataColumn } from '../list/DataTable'
+import { FilterBar, SearchFilter, SelectFilter, SiteFilter } from '../list/Filters'
 import { listQuery, useListState, writeList } from '../list/list-state'
 import { SavedViews } from '../list/SavedViews'
 import { TagFilter } from '../list/TagFilter'
@@ -51,6 +51,7 @@ const COLUMNS: DataColumn<ServiceStatus>[] = [
     header: 'State',
     sortable: true,
     fixed: true,
+    phone: 'mark',
     className: 'w-52',
     render: (s) => (
       <span className="flex flex-wrap items-center gap-1.5">
@@ -62,6 +63,7 @@ const COLUMNS: DataColumn<ServiceStatus>[] = [
   {
     key: 'host',
     header: 'Host',
+    phone: 'line',
     sortable: true,
     fixed: true,
     render: (s) => (
@@ -73,6 +75,7 @@ const COLUMNS: DataColumn<ServiceStatus>[] = [
   {
     key: 'name',
     header: 'Service',
+    phone: 'title',
     sortable: true,
     fixed: true,
     render: (s) => (
@@ -83,15 +86,15 @@ const COLUMNS: DataColumn<ServiceStatus>[] = [
       </HoverGraph>
     ),
   },
-  { key: 'kind', header: 'Kind', sortable: true, render: (s) => KINDS.find((k) => k.value === s.kind)?.label ?? s.kind },
-  { key: 'site', header: 'Site', render: (s) => s.site?.name ?? '—' },
-  { key: 'output', header: 'Output', className: 'min-w-64', render: (s) => <span className="line-clamp-2 break-words">{s.output || '—'}</span> },
-  { key: 'since', header: 'Since', sortable: true, render: (s) => (s.since ? <Time at={s.since} style="relative" /> : '—') },
-  { key: 'last_check', header: 'Checked', sortable: true, render: (s) => <span className="text-muted">{s.last_check ? <Time at={s.last_check} style="relative" /> : '—'}</span> },
+  { key: 'kind', header: 'Kind', sortable: true, phone: 'small', render: (s) => KINDS.find((k) => k.value === s.kind)?.label ?? s.kind },
+  { key: 'site', header: 'Site', phone: 'small', render: (s) => s.site?.name ?? '—' },
+  { key: 'output', header: 'Output', phone: 'line', blank: (s) => !s.output, className: 'min-w-64', render: (s) => <span className="line-clamp-2 break-words">{s.output || '—'}</span> },
+  { key: 'since', header: 'Since', sortable: true, phone: 'small', render: (s) => (s.since ? <Time at={s.since} style="relative" /> : '—') },
+  { key: 'last_check', header: 'Checked', sortable: true, phone: 'small', render: (s) => <span className="text-muted">{s.last_check ? <Time at={s.last_check} style="relative" /> : '—'}</span> },
 ]
 
 export function Services() {
-  const { state, setFilters, setSort, setPage, setAll } = useListState(FILTERS, SORTS)
+  const { state, setFilters, setSort, sortBy, setPage, setAll } = useListState(FILTERS, SORTS)
   const { hidden, toggle } = useHiddenColumns('services', ['kind', 'site'])
   // Outside services have a page of their own; their checks are here only for
   // one that is asked for.
@@ -112,41 +115,51 @@ export function Services() {
   const filtered = Object.entries(state.filters).some(([k, v]) => k !== 'group' && v)
   const group = state.filters.group
   return (
-    <div className="flex h-full flex-col gap-4">
+    <div className="flex flex-col gap-4 md:h-full">
       <PageHeader title="Services" detail={services.data?.total.toLocaleString('en-US')} />
-      <div className="flex flex-wrap items-center gap-2" role="search" aria-label="Filter the services">
-        <SearchFilter value={state.filters.q} onChange={(q) => setFilters({ q })} placeholder="Service or host" />
+      <FilterBar
+        label="Filter the services"
+        on={[state.filters.state, state.filters.kind, state.filters.folder_id, state.filters.tag].filter(Boolean).length}
+        search={<SearchFilter value={state.filters.q} onChange={(q) => setFilters({ q })} placeholder="Service or host" />}
+        chosen={
+          host && (
+            <button
+              type="button"
+              onClick={() => setFilters({ host_id: '' })}
+              aria-label="Show the services of all hosts"
+              className="flex h-10 items-center gap-2 rounded-md bg-nav-active px-3 text-sm hover:bg-nav-active/80"
+            >
+              Host: {hostName.data?.name ?? '…'}
+              <span aria-hidden>✕</span>
+            </button>
+          )
+        }
+        more={
+          <>
+            <div className="flex flex-wrap gap-2 max-md:contents sm:ml-auto">
+              <SelectFilter
+                label="Group by"
+                none="nothing"
+                value={state.filters.group}
+                onChange={(v) => setFilters({ group: v })}
+                options={[
+                  { value: 'host', label: 'host' },
+                  { value: 'site', label: 'site' },
+                ]}
+              />
+              <ColumnPicker columns={COLUMNS} hidden={hidden} onToggle={toggle} />
+              <SavedViews page="services" current={current} onPick={setAll} />
+            </div>
+            <ListSort columns={COLUMNS} sort={state.sort} onSort={sortBy} />
+          </>
+        }
+      >
         <SelectFilter label="State" value={state.filters.state} onChange={(v) => setFilters({ state: v })} options={STATES} />
         <SelectFilter label="Kind" value={state.filters.kind} onChange={(v) => setFilters({ kind: v })} options={KINDS} />
         <SiteFilter value={state.filters.folder_id} onChange={(v) => setFilters({ folder_id: v })} />
         <TagFilter value={state.filters.tag} onChange={(v) => setFilters({ tag: v })} />
-        {host && (
-          <button
-            type="button"
-            onClick={() => setFilters({ host_id: '' })}
-            aria-label="Show the services of all hosts"
-            className="flex h-10 items-center gap-2 rounded-md bg-nav-active px-3 text-sm hover:bg-nav-active/80"
-          >
-            Host: {hostName.data?.name ?? '…'}
-            <span aria-hidden>✕</span>
-          </button>
-        )}
-        <div className="flex flex-wrap gap-2 sm:ml-auto">
-          <SelectFilter
-            label="Group by"
-            none="nothing"
-            value={state.filters.group}
-            onChange={(v) => setFilters({ group: v })}
-            options={[
-              { value: 'host', label: 'host' },
-              { value: 'site', label: 'site' },
-            ]}
-          />
-          <ColumnPicker columns={COLUMNS} hidden={hidden} onToggle={toggle} />
-          <SavedViews page="services" current={current} onPick={setAll} />
-        </div>
-      </div>
-      <div className="min-h-72 flex-1">
+      </FilterBar>
+      <div className="flex-1 md:min-h-72">
         <DataTable
           label="Services"
           noun="services"

@@ -23,7 +23,7 @@ export function LabelsCard() {
       ) : keys.isError ? (
         <p className="text-sm text-muted">The labels could not be loaded: {keys.error.message}</p>
       ) : (
-        <div className="max-h-96 overflow-auto">
+        <div className="md:max-h-96 overflow-auto">
           <table className="w-full text-sm" aria-label="Labels">
             <thead className="text-left text-xs text-muted">
               <tr className="border-b border-line">

@@ -17,13 +17,13 @@ export interface CardProps {
 export function Card({ title, detail, actions, tight, className, children }: CardProps) {
   const id = useId()
   return (
-    <section aria-labelledby={id} className={cx('min-w-0 rounded-xl border border-line bg-surface', tight ? 'px-4 py-3.5' : 'p-5', className)}>
+    <section aria-labelledby={id} className={cx('min-w-0 rounded-xl border border-line bg-surface', tight ? 'px-4 py-3.5' : 'p-4 sm:p-5', className)}>
       <div className="mb-3 flex flex-wrap items-baseline gap-x-3 gap-y-1">
         <h2 id={id} className="font-semibold">
           {title}
         </h2>
         {detail && <p className="text-sm text-muted">{detail}</p>}
-        {actions && <div className="ml-auto flex items-center gap-3 text-sm">{actions}</div>}
+        {actions && <div className="ml-auto flex flex-wrap items-center justify-end gap-3 text-sm">{actions}</div>}
       </div>
       {children}
     </section>

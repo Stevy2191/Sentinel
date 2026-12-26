@@ -23,9 +23,10 @@ export function IpSlaTab({ host }: { host: number }) {
   if (all.data && rows.length === 0) return <EmptyState title="No IP SLA operations">None are set up on this device.</EmptyState>
   const number = (n: number | null, text: (n: number) => string, bad = false) => (n === null ? <span className="text-muted">—</span> : <span className={cx('whitespace-nowrap tabular-nums', bad && 'font-medium text-crit')}>{bad ? `✕ ${text(n)}` : text(n)}</span>)
   const columns: Column<SlaOperation>[] = [
-    { key: 'state', header: 'State', sortValue: (o) => ['bad', 'warn', 'none', 'ok'].indexOf(lookOf(o)), render: (o) => <State operation={o} /> },
+    { key: 'state', header: 'State', phone: 'mark', sortValue: (o) => ['bad', 'warn', 'none', 'ok'].indexOf(lookOf(o)), render: (o) => <State operation={o} /> },
     {
       key: 'name',
+      phone: 'title',
       header: 'Operation',
       sortValue: (o) => o.name.toLowerCase(),
       render: (o) => (
@@ -46,7 +47,7 @@ export function IpSlaTab({ host }: { host: number }) {
     { key: 'jitter', header: 'Jitter', align: 'right', sortValue: (o) => o.jitter_ms ?? -1, render: (o) => number(o.jitter_ms, ms) },
     { key: 'loss', header: 'Lost', align: 'right', sortValue: (o) => o.loss_pct ?? -1, render: (o) => number(o.loss_pct, percent, !!o.loss_pct) },
     { key: 'mos', header: 'Call quality', align: 'right', sortValue: (o) => o.mos ?? -1, render: (o) => <span title={o.mos === null ? undefined : 'MOS, from 1 (bad) to 5'}>{number(o.mos, (n) => n.toFixed(1))}</span> },
-    { key: 'day', header: 'Time, 24 hours', width: 'w-1/5', render: (o) => <DayArea name={o.name} points={o.day} until={all.dataUpdatedAt} most={ms} /> },
+    { key: 'day', header: 'Time, 24 hours', phone: 'wide', width: 'w-1/5', render: (o) => <DayArea name={o.name} points={o.day} until={all.dataUpdatedAt} most={ms} /> },
     { key: 'since', header: 'Since', sortValue: (o) => o.since ?? 0, render: (o) => (o.since && isWatched(o) ? <Time at={o.since} style="relative" /> : <span className="text-muted">—</span>) },
     { key: 'alerts', header: 'Alerts', render: (o) => <AlertsButton item={o} instance={o.name} watch={watch} mayEdit={mayEdit} /> },
   ]

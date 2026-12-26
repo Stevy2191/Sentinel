@@ -75,7 +75,7 @@ export function OverviewTab({ host, services, device, onTab, onAdd, onSnmp }: Ov
             ) : services.length === 0 ? (
               <p className="text-sm text-muted">Nothing but the host check so far.</p>
             ) : (
-              <div className="-mr-2 max-h-[27rem] overflow-y-auto pr-2">
+              <div className="-mr-2 md:max-h-[27rem] overflow-y-auto pr-2">
                 <ServiceTable services={services} lines />
               </div>
             )}

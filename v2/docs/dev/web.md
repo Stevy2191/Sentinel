@@ -110,6 +110,14 @@ good for the second step. An unfinished setup (`GET /setup` says
   back (a tab, filters) belongs in the address, with `replace: true`.
   `src/app/scroll-memory.ts` brings back how far the page and the lists in it
   were scrolled.
+- On a phone (under 768 px, `useNarrow`, Tailwind's `md:`) only the page
+  scrolls, never a box in it. So write a list's height limit as
+  `md:max-h-…` and a page's as `md:h-full`, or use `ScrollBox`, which ends a
+  long list in "Show all" there. Pickers above what they pick for, such as the
+  device list on Graphs, are the exception. Rows become cards: `DataTable` and
+  `ui/Table` do it themselves; a hand-written `<table>` gets the class `stack`
+  (`theme.css`) and `data-h` with the column's name on its cells.
+  `e2e/phone.spec.ts` checks every page in its list for this.
 - Scrollbars are styled once, in `src/theme/theme.css` (`--scroll`), for every
   box. Don't style them in a component.
 - Jokes go in `src/feedback/fun.ts` and respect `useFun()`.

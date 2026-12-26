@@ -9,7 +9,7 @@ import { detailText } from '../audit/details'
 import { EntryDialog } from '../audit/EntryDialog'
 import { EmptyState } from '../feedback/EmptyState'
 import { ErrorState } from '../feedback/ErrorState'
-import { SearchFilter, SelectFilter } from '../list/Filters'
+import { FilterBar, SearchFilter, SelectFilter } from '../list/Filters'
 import { Time } from '../time/Time'
 import { Button, buttonClass, cx } from '../ui'
 import { Chip } from '../ui/Chip'
@@ -63,7 +63,7 @@ export function Audit() {
   const rows = log.data?.pages.flat()
 
   return (
-    <div className="flex h-full flex-col gap-4">
+    <div className="flex flex-col gap-4 md:h-full">
       <PageHeader
         title="Audit log"
         actions={
@@ -75,13 +75,12 @@ export function Audit() {
           </>
         }
       />
-      <div className="flex flex-wrap items-center gap-2" role="search" aria-label="Filter the audit log">
-        <SearchFilter value={params.get('q') ?? ''} onChange={search} placeholder="Who, what, object, IP" />
+      <FilterBar label="Filter the audit log" on={['kind', 'result', 'period'].filter((k) => params.get(k)).length} search={<SearchFilter value={params.get('q') ?? ''} onChange={search} placeholder="Who, what, object, IP" />}>
         <SelectFilter label="About" none="everything" value={params.get('kind') ?? ''} onChange={(v) => set('kind', v)} options={KINDS} />
         <SelectFilter label="Result" value={params.get('result') ?? ''} onChange={(v) => set('result', v)} options={[{ value: 'refused', label: 'failed or refused' }]} />
         <SelectFilter label="When" none="last 7 days" value={period} onChange={(v) => set('period', v)} options={PERIODS} />
-      </div>
-      <div className={cx('min-h-72 flex-1 overflow-y-auto overflow-x-hidden rounded-xl [container-type:inline-size] border border-line bg-surface', log.isPlaceholderData && 'opacity-60')} aria-busy={log.isFetching}>
+      </FilterBar>
+      <div className={cx('flex-1 md:min-h-72 overflow-y-auto overflow-x-hidden rounded-xl [container-type:inline-size] border border-line bg-surface', log.isPlaceholderData && 'opacity-60')} aria-busy={log.isFetching}>
         {log.isError && !rows ? (
           <ErrorState error={log.error} what="the audit log" onRetry={() => void log.refetch()} />
         ) : !rows ? (
@@ -92,7 +91,7 @@ export function Audit() {
           </EmptyState>
         ) : (
           <>
-            <table className="w-full table-fixed text-sm [overflow-wrap:anywhere]" aria-label="Audit log">
+            <table className="stack w-full table-fixed text-sm [overflow-wrap:anywhere]" aria-label="Audit log">
               <thead className={STICKY_HEAD}>
                 <tr>
                   <th className="w-36 py-2 pl-5 pr-3 font-medium">When</th>
@@ -121,7 +120,7 @@ export function Audit() {
                         {e.source_ip && <div className={cx(NARROW, 'font-mono text-xs text-muted')}>{e.source_ip}</div>}
                       </td>
                       <td className={cx(WIDE, 'px-3 py-2')}>{who}</td>
-                      <td className="px-3 py-2">
+                      <td className="px-3 py-2 max-md:order-first max-md:font-medium">
                         <button type="button" onClick={() => setShown(e)} className="text-left text-brand hover:underline">
                           {actionText(e)}
                         </button>{' '}

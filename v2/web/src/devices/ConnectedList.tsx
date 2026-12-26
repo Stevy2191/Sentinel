@@ -105,7 +105,7 @@ export function ConnectedList({ host, picker }: { host: Host; picker: ReactNode 
     saveFile(`${fileName(`${host.name} connected devices`)}.csv`, new Blob([csvTable(table)], { type: 'text/csv;charset=utf-8' }))
   }
   return (
-    <div className="flex h-[calc(100dvh-14.5rem)] min-h-[32rem] flex-col gap-4">
+    <div className="flex md:h-[calc(100dvh-14.5rem)] md:min-h-[32rem] flex-col gap-4">
       <div className="flex flex-wrap items-end gap-3">
         {picker}
         <div className="w-full sm:w-72">

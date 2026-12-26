@@ -212,7 +212,7 @@ function Done({ plan }: { plan: Plan }) {
           {push.length > 0 && (
             <div>
               <p>These wait for reports. Make an address for each on its page and send the reports there:</p>
-              <ul className="mt-1 max-h-60 list-disc overflow-auto pl-5">
+              <ul className="mt-1 md:max-h-60 list-disc overflow-auto pl-5">
                 {push.map((name) => (
                   <li key={name}>{name}</li>
                 ))}

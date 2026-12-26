@@ -18,9 +18,10 @@ import { MAX_TOGETHER, errorsOf, loadOf, notTwice, portPath, portState, realPort
 const rate = (v: number | null | undefined) => (v === null || v === undefined ? '—' : <span className="whitespace-nowrap">{bits(v)}</span>)
 
 const columnsOf = (host: number, near: Map<number, Neighbor[]>, watched: (p: Port) => boolean): Column<Port>[] => [
-  { key: 'state', header: 'State', width: 'w-24', sortValue: portState, render: (p) => <PortState state={portState(p)} /> },
+  { key: 'state', header: 'State', phone: 'mark', width: 'w-24', sortValue: portState, render: (p) => <PortState state={portState(p)} /> },
   {
     key: 'name',
+    phone: 'title',
     header: 'Port',
     render: (p) => (
       <Link to={portPath(host, p.id)} className="font-medium text-brand hover:underline" onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
@@ -50,15 +51,16 @@ const columnsOf = (host: number, near: Map<number, Neighbor[]>, watched: (p: Por
       )
     },
   },
-  { key: 'vlan', header: 'VLAN', sortValue: (p) => p.vlan, render: (p) => p.vlan ?? '—' },
-  { key: 'speed', header: 'Speed', sortValue: (p) => p.speed_bps, render: (p) => rate(portState(p) === 'up' && p.speed_bps ? p.speed_bps : null) },
-  { key: 'in', header: 'In', align: 'right', sortValue: (p) => p.values['port.in'], render: (p) => rate(p.values['port.in']) },
-  { key: 'out', header: 'Out', align: 'right', sortValue: (p) => p.values['port.out'], render: (p) => rate(p.values['port.out']) },
-  { key: 'load', header: 'Load', sortValue: loadOf, render: (p) => <Load percent={loadOf(p)} /> },
-  { key: 'poe', header: 'PoE', align: 'right', sortValue: (p) => p.values['port.poe_power'], render: (p) => <span className={cx('whitespace-nowrap', p.poe === 'fault' && 'text-warn')}>{poeShort(p)}</span> },
+  { key: 'vlan', header: 'VLAN', phone: 'small', sortValue: (p) => p.vlan, render: (p) => p.vlan ?? '—' },
+  { key: 'speed', header: 'Speed', phone: 'small', sortValue: (p) => p.speed_bps, render: (p) => rate(portState(p) === 'up' && p.speed_bps ? p.speed_bps : null) },
+  { key: 'in', header: 'In', phone: 'small', align: 'right', sortValue: (p) => p.values['port.in'], render: (p) => rate(p.values['port.in']) },
+  { key: 'out', header: 'Out', phone: 'small', align: 'right', sortValue: (p) => p.values['port.out'], render: (p) => rate(p.values['port.out']) },
+  { key: 'load', header: 'Load', phone: 'small', sortValue: loadOf, render: (p) => <Load percent={loadOf(p)} /> },
+  { key: 'poe', header: 'PoE', phone: 'small', align: 'right', sortValue: (p) => p.values['port.poe_power'], render: (p) => <span className={cx('whitespace-nowrap', p.poe === 'fault' && 'text-warn')}>{poeShort(p)}</span> },
   {
     key: 'errors',
     header: 'Errors',
+    phone: 'small',
     align: 'right',
     sortValue: errorsOf,
     render: (p) => {
@@ -66,7 +68,7 @@ const columnsOf = (host: number, near: Map<number, Neighbor[]>, watched: (p: Por
       return n === null ? '—' : n > 0 && n < 0.1 ? '<0.1/s' : formatValue(n, '/s')
     },
   },
-  { key: 'alerts', header: 'Alerts', sortValue: (p) => (watched(p) ? 1 : 0), render: (p) => (watched(p) ? 'On' : <span className="text-muted">Off</span>) },
+  { key: 'alerts', header: 'Alerts', phone: 'small', sortValue: (p) => (watched(p) ? 1 : 0), render: (p) => (watched(p) ? 'On' : <span className="text-muted">Off</span>) },
 ]
 
 const nameOn = (near: Map<number, Neighbor[]>, p: Port) => near.get(p.id)?.map((n) => n.host?.name ?? n.name).join(' ') ?? ''
@@ -110,7 +112,7 @@ export function InterfacesTab({ host }: { host: number }) {
   const chosen = rows.filter((p) => !p.gone && ticked.has(String(p.id)))
   const together = notTwice(chosen)
   return (
-    <div className="flex h-[calc(100dvh-14.5rem)] min-h-96 flex-col gap-4">
+    <div className="flex md:h-[calc(100dvh-14.5rem)] md:min-h-96 flex-col gap-4">
       <div className="flex flex-wrap items-end gap-3">
         <div className="w-full sm:w-64">
           <TextInput label="Search" type="search" value={q} onChange={(e) => setFilters({ q: e.target.value })} placeholder="Port, description or neighbor" />

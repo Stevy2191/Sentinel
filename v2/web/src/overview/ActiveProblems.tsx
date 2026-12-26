@@ -57,8 +57,8 @@ export function ActiveProblems({ site }: { site: string }) {
           <ScrollBox label="Active problems">
             <ul className="border-t border-line/60 text-sm">
               {page.items.map((p) => (
-                <li key={p.id} className={cx('flex items-center gap-3 border-b border-l-4 border-b-line/60 py-2.5 pl-3 pr-1', EDGE[p.severity] ?? 'border-l-line')}>
-                  <div className="min-w-0 flex-1">
+                <li key={p.id} className={cx('flex items-center gap-3 max-md:flex-wrap border-b border-l-4 border-b-line/60 py-2.5 pl-3 pr-1', EDGE[p.severity] ?? 'border-l-line')}>
+                  <div className="min-w-0 flex-1 max-md:basis-full">
                     <p className="flex flex-wrap items-center gap-x-3 gap-y-1">
                       <SeverityBadge severity={p.severity} />
                       <Link to={`/problems/${p.id}`} className="min-w-0 break-words font-semibold text-brand hover:underline">
@@ -67,9 +67,9 @@ export function ActiveProblems({ site }: { site: string }) {
                       {p.symptoms + p.hosts_cut_off > 0 && <Chip kind="brand">{causes(p)}</Chip>}
                     </p>
                     {/* From the device: always plain text. */}
-                    {p.output && <p className="mt-1 line-clamp-1 break-words text-muted">{p.output}</p>}
+                    {p.output && <p className="mt-1 line-clamp-1 break-words max-md:line-clamp-2 text-muted">{p.output}</p>}
                   </div>
-                  <span className="shrink-0 text-right text-muted">
+                  <span className="shrink-0 text-right text-muted max-md:flex-1 max-md:text-left">
                     {!site && p.site && `${p.site.name} · `}
                     <Lasted from={p.opened_at} />
                   </span>

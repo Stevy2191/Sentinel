@@ -1,9 +1,8 @@
 import { Fragment, useRef, type ReactNode } from 'react'
 import { useKeys } from '../app/keys'
 import { ErrorState } from '../feedback/ErrorState'
-import { Button, Checkbox, Popover, cx, type SortState } from '../ui'
+import { Button, Checkbox, PhoneSort, Popover, cx, useNarrow, type SortState } from '../ui'
 import { PAGE_SIZE } from './list-state'
-import { useNarrow } from './narrow'
 
 export interface DataColumn<T> {
   key: string
@@ -17,6 +16,12 @@ export interface DataColumn<T> {
   opens?: boolean
   /** Tailwind classes for the cells, such as a width. */
   className?: string
+  /** Where it goes on a phone, where a row is a card: its heading, the badge
+   * beside that, a line without its name, or small with others on one line.
+   * Without it, a line with its name in front. */
+  phone?: 'title' | 'mark' | 'line' | 'small'
+  /** Has nothing to say about this row, so its card leaves it out. */
+  blank?: (row: T) => boolean
 }
 
 export interface RowGroup {
@@ -64,17 +69,19 @@ export interface DataTableProps<T> {
 /**
  * A list the server pages, sorts and filters. It fills the height it is
  * given, always says how many rows there are in all (#51), and turns into
- * cards on a phone. For short lists that are all in the page, use `Table`.
+ * cards on a phone, where the page scrolls instead of the list. For short lists that are all in the page, use `Table`.
  */
 export function DataTable<T>(props: DataTableProps<T>) {
   const { columns, hidden, rows, total, page, onPage, error, onRetry, stale, empty, label, noun, actions } = props
   const narrow = useNarrow()
+  /** On a phone the footer follows along with what the ticked rows need. */
+  const acting = narrow && Boolean(props.selection?.selected.size)
   const shown = columns.filter((c) => c.fixed || !hidden.includes(c.key))
   // Rows already on screen stay there when an update fails; the note in the
   // footer says so.
   if (error && !rows) {
     return (
-      <div className="h-full rounded-lg border border-line bg-surface">
+      <div className="rounded-lg border md:h-full border-line bg-surface">
         <ErrorState error={error} what="the list" onRetry={onRetry} full />
       </div>
     )
@@ -82,13 +89,18 @@ export function DataTable<T>(props: DataTableProps<T>) {
   const pages = Math.max(1, Math.ceil((total ?? 0) / PAGE_SIZE))
   const first = (page - 1) * PAGE_SIZE + 1
   return (
-    <div className="flex h-full min-h-0 flex-col rounded-lg border border-line bg-surface">
-      <div aria-busy={!rows || stale || undefined} className={cx('min-h-0 flex-1 overflow-auto transition-opacity', stale && 'opacity-60')}>
+    <div className={narrow ? undefined : 'flex h-full min-h-0 flex-col rounded-lg border border-line bg-surface'}>
+      <div aria-busy={!rows || stale || undefined} className={cx('transition-opacity', !narrow && 'min-h-0 flex-1 overflow-auto', stale && 'opacity-60')}>
         {narrow ? <Cards {...props} columns={shown} /> : <Rows {...props} columns={shown} />}
         {rows?.length === 0 && empty}
       </div>
-      <footer className="flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-line px-4 py-2 text-sm text-muted">
-        <span role="status" className="tabular-nums">
+      <footer
+        className={cx(
+          'flex flex-wrap items-center gap-x-4 gap-y-2 text-sm text-muted',
+          !narrow ? 'border-t border-line px-4 py-2' : acting ? 'sticky -bottom-4 z-10 -mx-4 -mb-4 mt-3 border-t border-line bg-surface px-4 py-3' : 'px-1 pt-3',
+        )}
+      >
+        <span role="status" className={cx('tabular-nums', acting && 'sr-only')}>
           {!rows || total === undefined
             ? 'Loading…'
             : rows.length === 0
@@ -103,8 +115,8 @@ export function DataTable<T>(props: DataTableProps<T>) {
             </button>
           </span>
         )}
-        <div className="ml-auto flex items-center gap-2">
-          {pages > 1 && (
+        <div className={cx('ml-auto flex flex-wrap items-center gap-2', acting ? 'w-full justify-between gap-x-1' : 'justify-end')}>
+          {pages > 1 && !acting && (
             <nav aria-label={`Pages of ${label}`} className="flex items-center gap-2">
               <Button size="sm" disabled={page <= 1} onClick={() => onPage(Math.min(page - 1, pages))}>
                 Previous
@@ -253,24 +265,102 @@ function GroupRow({ group, above, span }: { group: RowGroup; above: RowGroup | u
   )
 }
 
-function Cards<T>({ columns, rows, rowKey, label }: DataTableProps<T>) {
-  if (!rows) return <div className="m-4 h-40 animate-pulse rounded bg-raised" />
+function Cards<T>({ columns, rows, rowKey, label, groupOf, selection }: DataTableProps<T>) {
+  if (!rows) return <div className="h-40 animate-pulse rounded-lg bg-raised" />
+  const at = (phone: DataColumn<T>['phone'], row: T) => columns.filter((c) => c.phone === phone && !c.blank?.(row))
   return (
-    <ul aria-label={label}>
-      {rows.map((row) => (
-        <li key={rowKey(row)} className="border-b border-line/60 px-4 py-3 text-sm">
-          <dl className="grid grid-cols-[6rem_1fr] items-baseline gap-x-3 gap-y-1">
-            {columns.map((c) => (
-              <div key={c.key} className="contents">
-                <dt className="text-xs text-muted">{c.header}</dt>
-                <dd className="min-w-0 break-words">{c.render(row)}</dd>
-              </div>
-            ))}
-          </dl>
-        </li>
-      ))}
+    <ul aria-label={label} className="space-y-3 text-sm">
+      {rows.map((row, i) => {
+        const key = rowKey(row)
+        const picked = selection?.selected.has(key) ?? false
+        const group = groupOf?.(row)
+        const title = at('title', row)
+        const small = at('small', row)
+        const named = at(undefined, row)
+        return (
+          <li key={key}>
+            {group && (i === 0 || groupOf?.(rows[i - 1]!).key !== group.key) && (
+              <p className={cx('mb-2 px-1 font-semibold', i > 0 && 'pt-3')}>
+                {group.name}
+                {group.total !== null && <span className="ml-2 font-normal tabular-nums text-muted">{group.total.toLocaleString('en-US')}</span>}
+              </p>
+            )}
+            <div data-row={key} className={cx('space-y-2 rounded-lg border bg-surface px-4 py-3', picked ? 'border-brand' : 'border-line')}>
+              {title.length > 0 && (
+                <div className="flex items-start gap-3">
+                  {selection && <Tick selection={selection} row={key} />}
+                  <div className="min-w-0 flex-1 break-words text-base">{title.map((c) => <Fragment key={c.key}>{c.render(row)}</Fragment>)}</div>
+                  <div className="shrink-0 pt-0.5">{at('mark', row).map((c) => <Fragment key={c.key}>{c.render(row)}</Fragment>)}</div>
+                </div>
+              )}
+              {at('line', row).map((c) => (
+                <div key={c.key} className="min-w-0 break-words">
+                  {c.render(row)}
+                </div>
+              ))}
+              {named.length > 0 && (
+                <div className="flex gap-3">
+                  {selection && title.length === 0 && <Tick selection={selection} row={key} />}
+                  <dl className="grid min-w-0 flex-1 grid-cols-[6rem_minmax(0,1fr)] items-baseline gap-x-3 gap-y-1.5">
+                    {named.map((c) =>
+                      c.header ? (
+                        <div key={c.key} className="contents [&:has(dd:empty)]:hidden">
+                          <dt className="text-muted">{c.header}</dt>
+                          <dd className="min-w-0 break-words">{c.render(row)}</dd>
+                        </div>
+                      ) : (
+                        <div key={c.key} className="col-span-2">
+                          <dt className="sr-only">Actions</dt>
+                          <dd>{c.render(row)}</dd>
+                        </div>
+                      ),
+                    )}
+                  </dl>
+                </div>
+              )}
+              {small.length > 0 && (
+                <dl className="flex flex-wrap items-center gap-x-4 gap-y-1 text-muted">
+                  {small.map((c) => (
+                    <div key={c.key} className="flex items-center gap-1.5">
+                      <dt className="text-xs">{c.header}</dt>
+                      <dd className="text-fg">{c.render(row)}</dd>
+                    </div>
+                  ))}
+                </dl>
+              )}
+            </div>
+          </li>
+        )
+      })}
     </ul>
   )
+}
+
+/** A card's box, with room around it for a thumb. */
+function Tick({ selection, row }: { selection: Selection; row: number }) {
+  const on = selection.selected.has(row)
+  return (
+    <label className="-my-3 -ml-4 py-3.5 pl-4 pr-1">
+      <input
+        type="checkbox"
+        aria-label={`Select ${selection.nameOf(row)}`}
+        checked={on}
+        onChange={() => {
+          const next = new Set(selection.selected)
+          if (on) next.delete(row)
+          else next.add(row)
+          selection.onChange(next)
+        }}
+        className="block h-5 w-5 accent-brand"
+      />
+    </label>
+  )
+}
+
+/** Among the filters on a phone; a wide list is sorted by its headings. */
+export function ListSort<T>({ columns, sort, onSort }: { columns: DataColumn<T>[]; sort: SortState | null; onSort: (sort: SortState | null) => void }) {
+  if (!useNarrow()) return null
+  return <PhoneSort columns={columns.filter((c) => c.sortable)} sort={sort} onSort={onSort} usual />
 }
 
 /** Picks which columns show. */

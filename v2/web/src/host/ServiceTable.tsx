@@ -29,7 +29,7 @@ export function ServiceTable({ services, times, lines }: ServiceTableProps) {
   const close = () => setOpen(null)
   return (
     <div className={lines ? undefined : 'overflow-x-auto'}>
-      <table className={cx('w-full text-sm', lines && 'table-fixed')} aria-label="Services">
+      <table className={cx('stack flush w-full text-sm', lines && 'table-fixed')} aria-label="Services">
         <thead className={lines ? STICKY_HEAD : 'text-left text-xs text-muted'}>
           <tr className="border-b border-line">
             <th className="w-28 py-2 pr-3 font-medium">State</th>
@@ -61,10 +61,10 @@ export function ServiceTable({ services, times, lines }: ServiceTableProps) {
                 </HoverGraph>
               </td>
               <td className={cx('pr-3 align-top', lines ? 'py-1.5' : 'py-2.5')}>
-                <span className={cx('text-muted', lines ? 'block truncate' : 'line-clamp-2 break-words')} title={lines ? s.output : undefined}>{s.output || '—'}</span>
+                <span className={cx('text-muted', lines ? 'block truncate max-md:whitespace-normal' : 'line-clamp-2 break-words')} title={lines ? s.output : undefined}>{s.output || '—'}</span>
               </td>
-              {times && <td className={cx('pr-3 align-top', lines ? 'py-1.5' : 'py-2.5')}>{s.since ? <Time at={s.since} style="relative" /> : '—'}</td>}
-              {times && <td className="py-2.5 pr-3 align-top text-muted">{s.last_check ? <Time at={s.last_check} style="relative" /> : '—'}</td>}
+              {times && <td data-h="Since" className={cx('pr-3 align-top', lines ? 'py-1.5' : 'py-2.5')}>{s.since ? <Time at={s.since} style="relative" /> : '—'}</td>}
+              {times && <td data-h="Checked" className="py-2.5 pr-3 align-top text-muted">{s.last_check ? <Time at={s.last_check} style="relative" /> : '—'}</td>}
               {mayEdit && (
                 <td className={cx('whitespace-nowrap text-right align-top', lines ? 'py-0.5' : 'py-1.5')}>
                   {!ownKind(s.kind) && (

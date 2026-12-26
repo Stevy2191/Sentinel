@@ -70,7 +70,7 @@ export function WallJacks() {
         actions={
           all.data?.length ? (
             <>
-              <input type="search" aria-label="Find a wall jack" placeholder="Room, jack or switch" value={text} onChange={(e) => setText(e.target.value)} className="h-9 w-56 rounded-md border border-line bg-bg px-3 text-sm" />
+              <input type="search" aria-label="Find a wall jack" placeholder="Room, jack or switch" value={text} onChange={(e) => setText(e.target.value)} className="h-9 w-56 max-md:w-full rounded-md border border-line bg-bg px-3 text-sm" />
               <Button onClick={() => saveFile('wall-jacks.csv', new Blob([csv()], { type: 'text/csv;charset=utf-8' }))}>Export</Button>
               {add}
             </>

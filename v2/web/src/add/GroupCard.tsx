@@ -57,7 +57,7 @@ export function GroupCard({ group, usual, folderName, taken, onChange, onLeaveOu
         ))}
       </div>
       {shown && (
-        <div className="mt-4 max-h-80 overflow-y-auto">
+        <div className="mt-4 md:max-h-80 overflow-y-auto">
           <table className="w-full text-sm" aria-label={`Hosts: ${group.title}`}>
             <thead className={STICKY_HEAD}>
               <tr>

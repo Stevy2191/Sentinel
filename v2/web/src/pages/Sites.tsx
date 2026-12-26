@@ -26,6 +26,7 @@ export function Sites() {
   const columns: Column<Row>[] = [
     {
       key: 'state',
+      phone: 'mark',
       header: 'State',
       render: (r) => {
         const all = cells(r.id)
@@ -41,6 +42,7 @@ export function Sites() {
     },
     {
       key: 'name',
+      phone: 'title',
       header: 'Site',
       sortValue: (r) => r.name,
       render: (r) => (
@@ -64,7 +66,7 @@ export function Sites() {
     },
   ]
   return (
-    <div className="flex h-full min-h-[32rem] flex-col gap-4">
+    <div className="flex flex-col gap-4 md:h-full md:min-h-[32rem]">
       <PageHeader
         title="Sites"
         actions={

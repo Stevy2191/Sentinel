@@ -52,7 +52,7 @@ export function NeedsALook() {
       ) : list.length === 0 ? (
         <p className="text-sm text-muted">Nothing to look at. Guesses show here when hosts are added.</p>
       ) : (
-        <div className="max-h-96 overflow-auto">
+        <div className="md:max-h-96 overflow-auto">
           <table className="w-full text-sm" aria-label="Needs a look">
             <thead className="text-left text-xs text-muted">
               <tr className="border-b border-line">

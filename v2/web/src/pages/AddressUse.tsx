@@ -29,8 +29,8 @@ const SUBNETS: Column<Subnet>[] = [
     ),
   },
   { key: 'name', header: 'Name', sortValue: (s) => s.name.toLowerCase(), render: (s) => <span className="block min-w-32 break-words">{s.name || '—'}{s.hidden && <> <Chip kind="plain">Hidden</Chip></>}</span> },
-  { key: 'vlan', header: 'VLAN', align: 'right', sortValue: (s) => s.vlan ?? 0, render: (s) => <span title={(s.vlan_from && VLAN_FROM[s.vlan_from]) ?? undefined}>{s.vlan ?? '—'}</span> },
-  { key: 'site', header: 'Site', sortValue: (s) => s.folder?.toLowerCase(), render: (s) => s.folder ?? '—' },
+  { key: 'vlan', header: 'VLAN', phone: 'small', align: 'right', sortValue: (s) => s.vlan ?? 0, render: (s) => <span title={(s.vlan_from && VLAN_FROM[s.vlan_from]) ?? undefined}>{s.vlan ?? '—'}</span> },
+  { key: 'site', header: 'Site', phone: 'small', sortValue: (s) => s.folder?.toLowerCase(), render: (s) => s.folder ?? '—' },
   {
     key: 'share',
     header: 'Used',
@@ -44,8 +44,8 @@ const SUBNETS: Column<Subnet>[] = [
       </span>
     ),
   },
-  { key: 'used', header: 'Addresses', align: 'right', sortValue: (s) => s.used, render: (s) => <span className="tabular-nums">{s.used.toLocaleString('en-US')}</span> },
-  { key: 'free', header: 'Free', align: 'right', sortValue: (s) => s.size - s.used, render: (s) => <span className="tabular-nums">{(s.size - s.used).toLocaleString('en-US')}</span> },
+  { key: 'used', header: 'Addresses', phone: 'small', align: 'right', sortValue: (s) => s.used, render: (s) => <span className="tabular-nums">{s.used.toLocaleString('en-US')}</span> },
+  { key: 'free', header: 'Free', phone: 'small', align: 'right', sortValue: (s) => s.size - s.used, render: (s) => <span className="tabular-nums">{(s.size - s.used).toLocaleString('en-US')}</span> },
   { key: 'dhcp', header: 'DHCP range', sortValue: (s) => (s.dhcp ? s.dhcp.used / s.dhcp.size : -1), render: (s) => (s.dhcp ? <span className="whitespace-nowrap tabular-nums">{`${s.dhcp.used} of ${s.dhcp.size}`}</span> : '—') },
   { key: 'look', header: 'Needs a look', sortValue: (s) => -looks(s), render: (s) => <SubnetLooks of={s} /> },
 ]
@@ -142,7 +142,7 @@ export function AddressUse() {
                 {tab(false, 'Subnets')}
                 {tab(true, 'Needs a look')}
               </div>
-              {!looking && <input type="search" aria-label="Find a subnet" placeholder="Address, name or VLAN" value={text} onChange={(e) => setText(e.target.value)} className="h-9 w-56 rounded-md border border-line bg-bg px-3 text-sm" />}
+              {!looking && <input type="search" aria-label="Find a subnet" placeholder="Address, name or VLAN" value={text} onChange={(e) => setText(e.target.value)} className="h-9 w-56 max-md:w-full rounded-md border border-line bg-bg px-3 text-sm" />}
               {!looking && <Button onClick={() => saveFile('subnets.csv', new Blob([csv(rows)], { type: 'text/csv;charset=utf-8' }))}>Export</Button>}
               {add}
             </>

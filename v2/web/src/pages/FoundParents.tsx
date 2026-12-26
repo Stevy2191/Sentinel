@@ -18,7 +18,7 @@ const name = (h: { id: number; name: string }) => (
 )
 
 const COLUMNS: DataColumn<FoundParent>[] = [
-  { key: 'host', header: 'Host', fixed: true, render: (p) => name(p.host) },
+  { key: 'host', header: 'Host', fixed: true, phone: 'title', render: (p) => name(p.host) },
   { key: 'parent', header: 'Reached through', render: (p) => name(p.parent) },
   { key: 'why', header: 'Why it is not certain', render: reason },
   { key: 'found', header: 'Found', render: (p) => <Time at={new Date(p.found_at * 1000).toISOString()} style="relative" /> },
@@ -62,7 +62,7 @@ export function FoundParents() {
     ),
   }
   return (
-    <div className="flex h-full flex-col gap-4">
+    <div className="flex flex-col gap-4 md:h-full">
       <PageHeader
         title="Reached through?"
         actions={
@@ -74,7 +74,7 @@ export function FoundParents() {
           )
         }
       />
-      <div className="min-h-72 flex-1">
+      <div className="flex-1 md:min-h-72">
         <DataTable
           label="Found parents"
           noun="hosts"

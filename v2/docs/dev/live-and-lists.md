@@ -81,7 +81,9 @@ In the web app:
 | --- | --- |
 | `useListState(filters, sorts)` | Filters, sort and page, kept in the address. The names are the API's parameter names |
 | `listQuery(state)` | The same as the API's query string |
-| `DataTable` | Fills its height, skeleton, errors, count, paging; cards on phones. Short lists that are all in the page use `ui/Table` |
+| `DataTable` | Fills its height, skeleton, errors, count, paging; cards on phones. Short lists that are all in the page use `ui/Table`, which does the same (`Column`'s `phone`) |
+| `DataColumn`'s `phone`, `blank` | Where a column goes on a phone's card (heading, badge, line, small), and when it is left out |
+| `FilterBar`, `ListSort` | The filter row; on a phone all but the search box is behind "Filters", with a choice for sorting |
 | `ColumnPicker`, `useHiddenColumns` | Hidden columns, per browser |
 | `SearchFilter`, `SelectFilter`, `SiteFilter`, `TagFilter` | The filter row |
 | `DataTable`'s `groupOf`, `selection`, `actions` | Headings between rows, tick boxes, footer buttons |

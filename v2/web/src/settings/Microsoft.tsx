@@ -110,7 +110,7 @@ function Groups({ onGroup }: { onGroup: (group: MicrosoftGroup | null) => void }
       {error && <ErrorState error={error} what="the groups" onRetry={() => void groups.refetch()} />}
       {groups.data?.length === 0 && <p className="text-muted">Nobody yet. Add a group from Microsoft and what its members can do.</p>}
       {groups.data && groups.data.length > 0 && (
-        <div className="max-h-80 overflow-auto">
+        <div className="md:max-h-80 overflow-auto">
           <table className="w-full" aria-label="Microsoft groups">
             <thead className="text-left text-xs text-muted">
               <tr className="border-b border-line">

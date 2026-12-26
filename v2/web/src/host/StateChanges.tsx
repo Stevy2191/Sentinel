@@ -23,7 +23,7 @@ function Badge({ change, state }: { change: StateChange; state: string }) {
 
 function Rows({ rows, withCheck }: { rows: StateChange[]; withCheck: boolean }) {
   return (
-    <table className="w-full text-sm" aria-label="State changes">
+    <table className="stack flush w-full text-sm" aria-label="State changes">
       <thead className={STICKY_HEAD}>
         <tr>
           <th className="py-2 pr-3 font-medium">When</th>
@@ -34,15 +34,15 @@ function Rows({ rows, withCheck }: { rows: StateChange[]; withCheck: boolean }) 
       </thead>
       <tbody>
         {rows.map((c) => (
-          <tr key={c.id} className="border-b border-line/60 last:border-0">
-            <td className="py-2 pr-3 align-top text-muted">
+          <tr key={c.id} className="border-b max-md:!flex-row max-md:flex-wrap max-md:gap-x-3 border-line/60 last:border-0">
+            <td className="py-2 pr-3 align-top text-muted max-md:order-1 max-md:ml-auto">
               <Time at={c.at} />
             </td>
-            <td className="py-2 pr-3 align-top">
+            <td className="py-2 pr-3 align-top max-md:order-first">
               <Badge change={c} state={c.state} />
             </td>
             {withCheck && <td className="py-2 pr-3 align-top">{c.service_id ? <Link to={`/services/${c.service_id}`} className="hover:underline">{c.service}</Link> : c.service || 'Host check'}</td>}
-            <td className="py-2 align-top">
+            <td className="py-2 align-top max-md:order-last max-md:basis-full">
               <span className="line-clamp-2 break-words text-muted">{c.output}</span>
             </td>
           </tr>

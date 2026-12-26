@@ -57,6 +57,11 @@ with only an outline comes from its folder, from Sentinel or from a default.
 The line under the list says how many there are in all. A list shows 50 at
 a time; use **Next** for more.
 
+On a phone each row is a card and the whole page scrolls. The filters,
+**Columns** and the order (**Sort**) are behind **Filters**, which says how
+many are set. Tick cards, and what you can do with them stays at the bottom of
+the screen.
+
 The filters are in the page's address. Bookmark it, or send it to a
 colleague; they see the same list, limited to the sites they have access to.
 

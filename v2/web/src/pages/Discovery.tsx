@@ -35,7 +35,7 @@ export function Discovery() {
     if (params.has('new')) show(tab)
   }
   return (
-    <div className="flex h-full flex-col gap-4">
+    <div className="flex flex-col gap-4 md:h-full">
       <PageHeader
         title="Discovery"
         actions={

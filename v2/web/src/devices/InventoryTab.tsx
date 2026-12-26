@@ -55,7 +55,7 @@ function Hardware({ host, parts }: { host: Host; parts: Part[] }) {
       }
     >
       <ScrollBox label="Hardware">
-        <table className="w-full text-sm" aria-label="Hardware">
+        <table className="stack flush w-full text-sm" aria-label="Hardware">
           <thead className={STICKY_HEAD}>
             <tr>
               {['Part', 'Name', 'Model', 'Serial number', 'Version'].map((h) => (
@@ -68,8 +68,8 @@ function Hardware({ host, parts }: { host: Host; parts: Part[] }) {
           <tbody>
             {parts.map((p) => (
               <tr key={p.name} className={cx('border-b border-line/60 last:border-0', p.gone_at !== null && 'text-muted')}>
-                <td className={cx(TD, 'whitespace-nowrap')}>{KINDS[p.kind] ?? p.kind}</td>
-                <td className={TD}>
+                <td data-h="Part" className={cx(TD, 'whitespace-nowrap')}>{KINDS[p.kind] ?? p.kind}</td>
+                <td className={cx(TD, 'max-md:order-first max-md:font-medium')}>
                   {p.name}{' '}
                   {p.gone_at && (
                     <Chip kind="plain">
@@ -77,11 +77,11 @@ function Hardware({ host, parts }: { host: Host; parts: Part[] }) {
                     </Chip>
                   )}
                 </td>
-                <td className={TD} title={p.description ?? undefined}>
+                <td data-h="Model" className={TD} title={p.description ?? undefined}>
                   {modelOf(p) || '—'}
                 </td>
-                <td className={cx(TD, 'break-all')}>{p.serial || '—'}</td>
-                <td className={TD}>{versionOf(p) || '—'}</td>
+                <td data-h="Serial number" className={cx(TD, 'break-all')}>{p.serial || '—'}</td>
+                <td data-h="Version" className={TD}>{versionOf(p) || '—'}</td>
               </tr>
             ))}
           </tbody>

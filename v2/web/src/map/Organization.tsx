@@ -85,7 +85,7 @@ function Frame({ map, switcher, words, onWords, old, looks, status, onEnter, act
   const down = trouble.filter((s) => looks.get(s.id)?.tone === 'crit').length
   return (
     <section aria-label="Map" className="flex min-h-0 flex-1 flex-col rounded-xl border border-line bg-surface">
-      <div className="flex flex-wrap items-center gap-3 border-b border-line px-4 py-2.5 text-sm">
+      <div className="flex shrink-0 flex-wrap items-center gap-3 border-b border-line px-4 py-2.5 text-sm">
         {switcher}
         <input
           type="search"
@@ -112,7 +112,7 @@ function Frame({ map, switcher, words, onWords, old, looks, status, onEnter, act
             Not updated since <Time at={old / 1000} style="clock" />
           </span>
         )}
-        {actions && <div className="ml-auto flex items-center gap-2">{actions}</div>}
+        {actions && <div className="ml-auto flex flex-wrap items-center gap-2">{actions}</div>}
       </div>
       <div className={cx('flex min-h-0 flex-1 flex-col', old !== null && 'opacity-50 grayscale')}>{children}</div>
     </section>
@@ -190,6 +190,7 @@ function SiteList({ sites, looks, onOpen }: { sites: SiteOnMap[]; looks: Map<num
 const COLUMNS: Column<LinkRow>[] = [
   {
     key: 'state',
+    phone: 'mark',
     header: 'State',
     width: 'w-40',
     sortValue: (r) => r.state.rank,
@@ -201,6 +202,7 @@ const COLUMNS: Column<LinkRow>[] = [
   },
   {
     key: 'site',
+    phone: 'title',
     header: 'Site',
     sortValue: (r) => nameOf(r.site),
     render: (r) => (

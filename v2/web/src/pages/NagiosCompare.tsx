@@ -156,7 +156,7 @@ function Outages({ answer, now, days, onDays }: { answer: Comparison; now: numbe
       {rows.length === 0 ? (
         <p className="py-8 text-center text-sm text-muted">{narrow.found === 'one' && narrow.least === 0 && answer.compared > 0 ? 'They agree on everything.' : 'None.'}</p>
       ) : (
-        <div className="max-h-[36rem] overflow-auto rounded-lg border border-line" role="group" aria-label="List of outages" tabIndex={0}>
+        <div className="md:max-h-[36rem] overflow-auto rounded-lg border border-line" role="group" aria-label="List of outages" tabIndex={0}>
           <table className="w-full text-sm" aria-label="Outages">
             <thead className="sticky top-0 z-10 bg-raised text-left text-xs text-muted">
               <tr>

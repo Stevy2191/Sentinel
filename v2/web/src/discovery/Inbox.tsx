@@ -10,8 +10,8 @@ import { ReviewDialog } from './ReviewDialog'
 const NONE: ReadonlySet<number> = new Set()
 
 const BASE: DataColumn<Found>[] = [
-  { key: 'address', header: 'Address', fixed: true, className: 'font-mono', render: (f) => <span title={f.addresses.length ? `Also ${f.addresses.join(', ')}` : undefined}>{f.address}</span> },
-  { key: 'name', header: 'Name', render: (f) => (f.name === f.address ? <span className="text-muted">—</span> : <span className="font-medium">{f.name}</span>) },
+  { key: 'address', header: 'Address', fixed: true, phone: 'title', className: 'font-mono', render: (f) => <span title={f.addresses.length ? `Also ${f.addresses.join(', ')}` : undefined}>{f.address}</span> },
+  { key: 'name', header: 'Name', phone: 'line', blank: (f) => f.name === f.address, render: (f) => (f.name === f.address ? <span className="text-muted">—</span> : <span className="font-medium">{f.name}</span>) },
   { key: 'what', header: 'What it is', render: (f) => <span title={f.description ?? undefined}>{whatText(f) || <span className="text-muted">—</span>}</span> },
   { key: 'site', header: 'Folder', render: (f) => f.folder.name },
 ]

@@ -1,5 +1,7 @@
 import { Fragment, useMemo, useState, type ReactNode } from 'react'
 import { cx } from './cx'
+import { useNarrow } from './narrow'
+import { PhoneSort } from './PhoneSort'
 import { sortRows, type SortState } from './table-sort'
 
 export interface Column<T> {
@@ -12,6 +14,10 @@ export interface Column<T> {
   align?: 'left' | 'right'
   /** Tailwind width class, e.g. "w-32". */
   width?: string
+  /** On a phone a row is a card: this heads it (else the first column does),
+   * is the badge beside that, has a line of its own because it is wide, or is
+   * small and shares a line with others. */
+  phone?: 'title' | 'mark' | 'wide' | 'small'
 }
 
 export interface TableProps<T> {
@@ -36,8 +42,11 @@ export interface TableProps<T> {
  * Data table. It fills the height of its container (list pages must not
  * leave empty space at the bottom), keeps its header visible while the body
  * scrolls, sorts by clicking a header, and opens a row with click or Enter.
+ * On a phone each row is a card, headed by its first column, and the page
+ * scrolls instead of the table.
  */
 export function Table<T>({ columns, rows, rowKey, label, initialSort, groups, selection, tight, onRowClick, loading, empty }: TableProps<T>) {
+  const narrow = useNarrow()
   const pad = tight ? 'px-2' : 'px-4'
   const [sort, setSort] = useState<SortState | undefined>(initialSort)
 
@@ -61,6 +70,96 @@ export function Table<T>({ columns, rows, rowKey, label, initialSort, groups, se
 
   const toggle = (key: string) =>
     setSort((s) => (s?.key === key ? { key, dir: s.dir === 'asc' ? 'desc' : 'asc' } : { key, dir: 'asc' }))
+
+  if (narrow) {
+    const head = columns.find((c) => c.phone === 'title') ?? columns[0]
+    const marks = columns.filter((c) => c.phone === 'mark')
+    const small = columns.filter((c) => c.phone === 'small')
+    const rest = columns.filter((c) => c !== head && c.phone !== 'mark' && c.phone !== 'small')
+    const sortable = columns.filter((c) => c.sortValue && c.header)
+    const cell = (c: Column<T>, row: T) => (c.render ? c.render(row) : String(c.sortValue?.(row) ?? ''))
+    return (
+      <div>
+        {loading ? (
+          <div className="h-40 animate-pulse rounded-lg bg-raised" />
+        ) : rows.length === 0 ? (
+          <div className="rounded-lg border border-line bg-surface px-6 py-12 text-center text-sm text-muted">{empty ?? 'Nothing here yet.'}</div>
+        ) : (
+          <>
+            {(selection || (sortable.length > 0 && rows.length > 2)) && (
+              <div className="mb-3 flex items-center gap-3">
+                {selection && (
+                  <label className="flex h-10 shrink-0 items-center gap-2 text-sm">
+                    <input type="checkbox" checked={ticked > 0 && ticked === keys.length} onChange={(e) => pick(keys, e.target.checked)} className="h-5 w-5 accent-brand" />
+                    All
+                  </label>
+                )}
+                {sortable.length > 0 && rows.length > 2 && <PhoneSort columns={sortable} sort={sort ?? null} onSort={(s) => setSort(s ?? undefined)} usual={!initialSort} />}
+              </div>
+            )}
+            {parts.map((part) => (
+              <Fragment key={part.title}>
+                {part.title && (
+                  <p className="mb-2 mt-4 px-1 text-sm font-semibold">
+                    {part.title} <span className="ml-1 font-normal text-muted">{part.rows.length}</span>
+                  </p>
+                )}
+                <ul aria-label={part.title ? `${label}, ${part.title}` : label} className="space-y-3 text-sm">
+                  {part.rows.map((row) => {
+                    const key = rowKey(row)
+                    return (
+                      <li
+                        key={key}
+                        tabIndex={onRowClick ? 0 : undefined}
+                        onClick={onRowClick ? () => onRowClick(row) : undefined}
+                        onKeyDown={onRowClick ? (e) => e.key === 'Enter' && e.target === e.currentTarget && onRowClick(row) : undefined}
+                        className={cx('rounded-lg border bg-surface px-4 py-3', selection?.selected.has(key) ? 'border-brand' : 'border-line', onRowClick && 'cursor-pointer')}
+                      >
+                        <div className="flex items-start gap-3">
+                          {selection && (selection.can?.(row) ?? true) && (
+                            <label className="-my-3 -ml-4 py-3.5 pl-4" onClick={(e) => e.stopPropagation()}>
+                              <input type="checkbox" aria-label={`Select ${selection.nameOf(row)}`} checked={selection.selected.has(key)} onChange={(e) => pick([key], e.target.checked)} className="block h-5 w-5 accent-brand" />
+                            </label>
+                          )}
+                          <div className="min-w-0 flex-1 break-words text-base font-medium">{head && cell(head, row)}</div>
+                          {marks.length > 0 && <div className="shrink-0 pt-0.5 text-right">{marks.map((c) => <Fragment key={c.key}>{cell(c, row)}</Fragment>)}</div>}
+                        </div>
+                        <dl className="mt-2 grid grid-cols-[6.5rem_minmax(0,1fr)] items-baseline gap-x-3 gap-y-1.5">
+                          {rest.map((c) =>
+                            c.header && c.phone !== 'wide' ? (
+                              <div key={c.key} className="contents [&:has(dd:empty)]:hidden">
+                                <dt className="text-muted">{c.header}</dt>
+                                <dd className="min-w-0 break-words">{cell(c, row)}</dd>
+                              </div>
+                            ) : (
+                              <div key={c.key} className="col-span-2 min-w-0 [&:has(dd:empty)]:hidden">
+                                <dt className="sr-only">{c.header || 'Actions'}</dt>
+                                <dd>{cell(c, row)}</dd>
+                              </div>
+                            ),
+                          )}
+                        </dl>
+                        {small.length > 0 && (
+                          <dl className="mt-2 flex flex-wrap gap-x-4 gap-y-1">
+                            {small.map((c) => (
+                              <div key={c.key} className="flex items-baseline gap-1.5">
+                                <dt className="text-xs text-muted">{c.header}</dt>
+                                <dd>{cell(c, row)}</dd>
+                              </div>
+                            ))}
+                          </dl>
+                        )}
+                      </li>
+                    )
+                  })}
+                </ul>
+              </Fragment>
+            ))}
+          </>
+        )}
+      </div>
+    )
+  }
 
   return (
     <div className="h-full min-h-0 overflow-auto rounded-lg border border-line bg-surface">

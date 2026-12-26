@@ -17,6 +17,7 @@ const COLUMNS: DataColumn<RetiredHost>[] = [
   {
     key: 'name',
     header: 'Host',
+    phone: 'title',
     fixed: true,
     render: (h) => (
       <Link to={`/hosts/${h.id}`} className="font-medium text-brand hover:underline">
@@ -82,9 +83,9 @@ export function RetiredHosts() {
     ),
   }
   return (
-    <div className="flex h-full flex-col gap-4">
+    <div className="flex flex-col gap-4 md:h-full">
       <PageHeader title="Retired hosts?" detail={days && `Down for ${days} days or longer`} actions={maySet && days && <Button onClick={() => setSetting(true)}>Change the {days} days</Button>} />
-      <div className="min-h-72 flex-1">
+      <div className="flex-1 md:min-h-72">
         <DataTable
           label="Retired hosts"
           noun="hosts"

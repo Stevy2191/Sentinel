@@ -38,7 +38,7 @@ export function HostsTab({ hosts, folders, without, onWithout }: HostsTabProps) 
           options={[{ value: '', label: 'All' }, ...(['new', 'existing', 'out'] as const).map((o) => ({ value: o, label: OUTCOMES[o] }))]}
         />
       </div>
-      <div className="max-h-[36rem] overflow-auto rounded-lg border border-line" role="group" aria-label="List of hosts" tabIndex={0}>
+      <div className="md:max-h-[36rem] overflow-auto rounded-lg border border-line" role="group" aria-label="List of hosts" tabIndex={0}>
         <table className="w-full text-sm" aria-label="Hosts">
           <thead className="sticky top-0 z-10 bg-raised text-left text-xs text-muted">
             <tr>

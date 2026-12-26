@@ -18,10 +18,11 @@ const NO_SORTS: string[] = []
 const STATES = (['sent', 'failed', 'queued', 'canceled'] as const).map((value) => ({ value, label: OUTCOMES[value].word.toLowerCase() }))
 
 const COLUMNS: DataColumn<Delivery>[] = [
-  { key: 'at', header: 'Time', fixed: true, className: 'w-36', render: (d) => <Time at={d.at} /> },
+  { key: 'at', header: 'Time', phone: 'small', fixed: true, className: 'w-36', render: (d) => <Time at={d.at} /> },
   {
     key: 'problem',
     header: 'Problem',
+    phone: 'title',
     fixed: true,
     opens: true,
     render: (d) => (
@@ -37,7 +38,7 @@ const COLUMNS: DataColumn<Delivery>[] = [
       </span>
     ),
   },
-  { key: 'action', header: 'Action, step', className: 'w-1/6', render: (d) => <span className="break-words">{[d.action, d.step].filter(Boolean).join(', ') || <span className="text-muted">—</span>}</span> },
+  { key: 'action', header: 'Action, step', blank: (d) => !d.action && !d.step, className: 'w-1/6', render: (d) => <span className="break-words">{[d.action, d.step].filter(Boolean).join(', ') || <span className="text-muted">—</span>}</span> },
   {
     key: 'to',
     header: 'To',
@@ -54,6 +55,7 @@ const COLUMNS: DataColumn<Delivery>[] = [
   {
     key: 'state',
     header: 'Outcome',
+    phone: 'line',
     className: 'w-1/4',
     render: (d) => {
       const { word, icon, kind } = OUTCOMES[d.state]
@@ -86,7 +88,7 @@ export function DeliveryLog() {
   const csv = useMemo(() => new URLSearchParams(Object.entries(f).filter(([, v]) => v)).toString(), [f])
   const filtered = Object.values(f).some(Boolean)
   return (
-    <div className="flex h-full flex-col gap-4">
+    <div className="flex flex-col gap-4 md:h-full">
       <PageHeader
         title="Delivery log"
         actions={
@@ -104,7 +106,7 @@ export function DeliveryLog() {
           </button>
         )}
       </div>
-      <div className="min-h-72 flex-1">
+      <div className="flex-1 md:min-h-72">
         <DataTable
           label="Messages"
           noun="messages"

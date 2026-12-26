@@ -31,10 +31,10 @@ function Health({ h }: { h: SystemHealth }) {
   const beat = HEARTBEAT[h.heartbeat.state]
   return (
     <>
-      <dl className="grid gap-4 md:grid-cols-3">
+      <dl className="grid grid-cols-2 gap-3 sm:gap-4 md:grid-cols-3">
         <MachineTiles h={h} />
       </dl>
-      <dl className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <dl className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
         <CheckTiles h={h} />
         <Tile name="Results per minute" value={rate(h.results_per_minute)}>
           {refused === 0 ? 'None refused' : `▲ ${refused.toLocaleString('en-US')} refused since the start`}
@@ -57,23 +57,23 @@ function Health({ h }: { h: SystemHealth }) {
             <tbody>
               {h.components.map((c) => (
                 <tr key={c.part} className="border-t border-line/60">
-                  <td className="whitespace-nowrap py-2.5 pl-5 pr-3">{c.part}</td>
+                  <td className="py-2.5 pl-5 pr-3 sm:whitespace-nowrap">{c.part}</td>
                   <td className="px-3 py-2.5">
                     <Chip kind={STATE[c.state].kind}>
                       {STATE[c.state].icon} {STATE[c.state].name}
                     </Chip>
                   </td>
-                  <td className="py-2.5 pl-3 pr-5">{c.detail}</td>
+                  <td className="py-2.5 pl-3 pr-5 [overflow-wrap:anywhere]">{c.detail}</td>
                 </tr>
               ))}
               <tr className="border-t border-line/60">
-                <td className="whitespace-nowrap py-2.5 pl-5 pr-3">Heartbeat</td>
+                <td className="py-2.5 pl-5 pr-3 sm:whitespace-nowrap">Heartbeat</td>
                 <td className="px-3 py-2.5">
                   <Chip kind={beat.kind}>
                     {beat.icon} {beat.name}
                   </Chip>
                 </td>
-                <td className="py-2.5 pl-3 pr-5">
+                <td className="py-2.5 pl-3 pr-5 [overflow-wrap:anywhere]">
                   {h.heartbeat.state === 'off' ? (
                     <>
                       Nobody notices when this server goes down.{' '}

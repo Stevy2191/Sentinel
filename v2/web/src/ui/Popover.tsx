@@ -90,7 +90,7 @@ export function Popover({ label, title, align = 'right', chip, children }: Popov
             {label}
           </button>
         ) : (
-          <Button aria-expanded={open} aria-controls={open ? id : undefined} onClick={() => setOpen((o) => !o)}>
+          <Button className="max-md:w-full" aria-expanded={open} aria-controls={open ? id : undefined} onClick={() => setOpen((o) => !o)}>
             {label}
             <span aria-hidden className="text-xs text-muted">
               ▾

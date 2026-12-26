@@ -25,7 +25,7 @@ export function Board({ wall }: { wall?: boolean }) {
   const sites = board.data && byNeed(board.data.sites)
   return (
     <div className="grid min-h-0 flex-1 gap-5 lg:grid-cols-2">
-      <section aria-labelledby="sites" className={cx(BOX, 'max-lg:max-h-[32rem]')}>
+      <section aria-labelledby="sites" className={cx(BOX, 'md:max-lg:max-h-[32rem]')}>
         <h2 id="sites" className="mb-2 text-lg font-semibold">
           Sites
         </h2>
@@ -92,7 +92,7 @@ function Active({ wall }: { wall?: boolean }) {
   const problems = useQuery({ queryKey: ['problems', 'active', path], queryFn: ({ signal }) => api<ProblemPage>('GET', path, undefined, signal), meta: LIVE, refetchInterval: wall ? WALL : false })
   const page = problems.data
   return (
-    <section aria-labelledby="active" className={cx(BOX, 'flex-1 max-lg:max-h-[32rem]')}>
+    <section aria-labelledby="active" className={cx(BOX, 'flex-1 md:max-lg:max-h-[32rem]')}>
       <h2 id="active" className="mb-2 text-lg font-semibold">
         Active problems {page && page.total > page.items.length && <span className="text-sm font-normal text-muted">the worst {page.items.length} of {page.total.toLocaleString('en-US')}</span>}
       </h2>

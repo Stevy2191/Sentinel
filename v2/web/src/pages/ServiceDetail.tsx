@@ -99,7 +99,7 @@ function Detail({ service, host }: { service: Service; host: Host }) {
             </>
           )}
         </p>
-        <div className="ml-auto flex gap-2">
+        <div className="ml-auto flex flex-wrap justify-end gap-2">
           {can(me, 'problems.act') && !['push', 'self'].includes(service.kind) && !off && (
             <Button busy={check.isPending} onClick={() => check.mutate()} title="Runs all checks of the host">
               Check now
