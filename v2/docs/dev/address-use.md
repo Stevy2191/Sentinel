@@ -33,7 +33,10 @@ else, so two sites with the same network are one row, and their numbers add up.
 Name: the person's, or the description of the port, or its name. Site: the person's, or the
 site with that network, or the site of the router. VLAN: the person's, or the one in the
 name of the port (`Vlan50`, `lan1.50`), or the one that switches have at least four of five of
-its devices in, and at least three. `vlan_from` says which.
+its devices in, and at least three. `vlan_from` says which. On a UniFi gateway (profile
+`unifi-gateway`) the bridge `br50` is VLAN 50 as well, and `br0` is the default network
+without a number (`vlan_of_bridge`). Other devices number their bridges as they like, so
+nothing is read from them.
 
 ## Which addresses are in use
 
@@ -50,6 +53,12 @@ of one host do not count.
 
 A router is read every five minutes, so two devices that take turns are found within some of
 these, and not at once.
+
+## Names that lead elsewhere
+
+`elsewhere` lists addresses whose DNS name leads only to others. Left out are those where the
+name leads to another address of the same host (`interface_addresses` and `hosts.address`):
+a router has an address in every subnet, and often one name for all.
 
 ## DHCP
 

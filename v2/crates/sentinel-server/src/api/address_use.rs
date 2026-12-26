@@ -13,7 +13,7 @@ use ipnet::Ipv4Net;
 use sentinel_store::address_use::{self as store, Elsewhere, Seen, Subnet};
 use sentinel_store::audit::{self, Change, ChangeAction};
 use sentinel_store::folders::{self, Folder};
-use sentinel_store::{StoreError, discovery};
+use sentinel_store::{StoreError, device_configs, discovery};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sqlx::PgConnection;
@@ -24,9 +24,12 @@ use super::find::{self, FoundDevice, FoundPlace};
 use super::status::HostRef;
 use super::{ApiError, ApiJson, AppState};
 use crate::access::{Permission, Scope};
-use crate::connections::address_use::{Index, size, twice, usable, vlan_most, vlan_of};
+use crate::connections::address_use::{Index, size, twice, usable, vlan_most, vlan_of, vlan_of_bridge};
+use crate::devices::profiles;
 use crate::triggers::now;
 
+/// The profile of UniFi gateways.
+const UNIFI_GATEWAY: &str = "unifi-gateway";
 const DAY: i64 = 86_400;
 /// Addresses of a subnet that are shown together: those of a /24.
 const PART: u8 = 24;
@@ -286,6 +289,7 @@ impl World {
                 all.entry(net).or_default().1.push(o);
             }
         }
+        let unifi = unifi_gateways(conn).await?;
         let mut subnets = Vec::new();
         for (net, (written, mut own)) in all {
             // Where it is, as far as anyone can tell.
@@ -303,7 +307,7 @@ impl World {
             if folder.is_none() && own.is_empty() && !scope.is_all() {
                 continue;
             }
-            subnets.push((net, view(net, written, &own, folder, &folders)));
+            subnets.push((net, view(net, written, &own, &unifi, folder, &folders)));
         }
         let limit = match scope {
             Scope::All => None,
@@ -382,10 +386,19 @@ impl World {
     }
 }
 
+/// The hosts that are UniFi gateways.
+async fn unifi_gateways(conn: &mut PgConnection) -> Result<BTreeSet<i64>, StoreError> {
+    let library = profiles::current();
+    let is = |p: &str| p == UNIFI_GATEWAY || library.ancestors(p).contains(&UNIFI_GATEWAY);
+    let all = device_configs::profiles(conn).await?.into_iter();
+    Ok(all.filter(|(_, p)| is(p)).map(|(host, _)| host).collect())
+}
+
 fn view(
     net: Ipv4Net,
     written: Option<Subnet>,
     own: &[store::Own],
+    unifi: &BTreeSet<i64>,
     folder: Option<i64>,
     folders: &HashMap<i64, Folder>,
 ) -> SubnetView {
@@ -393,7 +406,11 @@ fn view(
     let w = written.unwrap_or_default();
     let found = own.iter().map(|o| o.description.trim()).find(|d| !d.is_empty());
     let found = found.or_else(|| own.first().map(|o| o.port.as_str()));
-    let (vlan, from) = match (w.vlan, own.iter().find_map(|o| vlan_of(&o.port))) {
+    let named = |o: &store::Own| {
+        let bridge = || vlan_of_bridge(&o.port).filter(|_| unifi.contains(&o.host_id));
+        vlan_of(&o.port).or_else(bridge)
+    };
+    let (vlan, from) = match (w.vlan, own.iter().find_map(named)) {
         (Some(v), _) => (Some(v), Some("person")),
         (None, Some(v)) => (Some(v), Some("port")),
         (None, None) => (None, None),

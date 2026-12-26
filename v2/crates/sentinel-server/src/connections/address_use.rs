@@ -61,6 +61,16 @@ pub fn vlan_of(port: &str) -> Option<i32> {
     n.parse().ok().filter(|n| (1..=4094).contains(n))
 }
 
+/// The VLAN that a UniFi gateway names a bridge after: `br50`. `br0` is the
+/// default network, which has no number. Other devices number their bridges
+/// as they like, so ask this only for a UniFi gateway.
+pub fn vlan_of_bridge(port: &str) -> Option<i32> {
+    let n = port.trim().strip_prefix("br")?;
+    let digits = !n.starts_with('0') && n.bytes().all(|b| b.is_ascii_digit());
+    let n = n.parse().ok().filter(|_| digits)?;
+    (1..=4094).contains(&n).then_some(n)
+}
+
 /// The VLAN that switches have nearly all of these devices in: four of five,
 /// and at least three.
 pub fn vlan_most(all: &BTreeMap<i32, usize>) -> Option<i32> {
@@ -128,6 +138,24 @@ mod tests {
             ("internal", None),
         ] {
             assert_eq!(vlan_of(name), vlan, "{name}");
+        }
+    }
+
+    #[test]
+    fn the_vlan_from_a_bridge() {
+        for (name, vlan) in [
+            ("br50", Some(50)),
+            ("br4040", Some(4040)),
+            ("br0", None),
+            ("br4095", None),
+            ("br", None),
+            ("br+5", None),
+            ("br-lan", None),
+            ("br50.1", None),
+            ("eth5", None),
+            ("One-Click VPN", None),
+        ] {
+            assert_eq!(vlan_of_bridge(name), vlan, "{name}");
         }
     }
 
