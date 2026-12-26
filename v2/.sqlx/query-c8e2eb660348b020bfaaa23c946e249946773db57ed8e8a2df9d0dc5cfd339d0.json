@@ -1,0 +1,115 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT id, host_id, extract(epoch FROM at)::BIGINT AS \"at!\",\n                  extract(epoch FROM seen_at)::BIGINT AS \"seen_at!\", system, lines, added, removed, sections\n           FROM device_configs WHERE host_id = $1 ORDER BY id DESC LIMIT $2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "device_configs",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "host_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "device_configs",
+            "name": "host_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "at!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "seen_at!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 4,
+        "name": "system",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "device_configs",
+            "name": "system"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "lines",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "device_configs",
+            "name": "lines"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "added",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "device_configs",
+            "name": "added"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "removed",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "device_configs",
+            "name": "removed"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "sections",
+        "type_info": "TextArray",
+        "origin": {
+          "Table": {
+            "table": "device_configs",
+            "name": "sections"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      null,
+      null,
+      false,
+      false,
+      true,
+      true,
+      false
+    ]
+  },
+  "hash": "c8e2eb660348b020bfaaa23c946e249946773db57ed8e8a2df9d0dc5cfd339d0"
+}

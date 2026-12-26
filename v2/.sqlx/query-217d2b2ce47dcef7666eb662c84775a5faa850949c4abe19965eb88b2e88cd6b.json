@@ -1,0 +1,71 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT s.id, s.host_id, s.name, s.params ->> 'part' AS \"part!\",\n                  (s.state = 'enabled' AND h.state = 'enabled') AS \"on!\", cs.host_id IS NOT NULL AS \"judged!\"\n           FROM services s JOIN hosts h ON h.id = s.host_id\n           LEFT JOIN check_status cs ON cs.host_id = s.host_id AND cs.service = s.name\n           WHERE s.kind = 'config' AND s.params ? 'part'",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "services",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "host_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "services",
+            "name": "host_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "services",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "part!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 4,
+        "name": "on!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 5,
+        "name": "judged!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "217d2b2ce47dcef7666eb662c84775a5faa850949c4abe19965eb88b2e88cd6b"
+}

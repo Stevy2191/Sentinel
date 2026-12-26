@@ -17,6 +17,7 @@ pub mod backups;
 pub mod certificates;
 pub mod changes;
 pub mod circuits;
+pub mod configs;
 pub mod connected;
 pub mod credentials;
 pub mod custom_fields;
@@ -337,6 +338,19 @@ pub struct AppState {
         tickets::people,
         tickets::fields,
         problems::ticket,
+        configs::list,
+        configs::copy_all,
+        configs::changes,
+        configs::rule_list,
+        configs::rule_create,
+        configs::rule_update,
+        configs::rule_delete,
+        configs::of_host,
+        configs::copy_one,
+        configs::accept_key,
+        configs::compare,
+        configs::text,
+        configs::original,
         credentials::list,
         credentials::choices,
         credentials::read,
@@ -731,6 +745,26 @@ pub struct AppState {
         crate::tickets::ProblemTicket,
         crate::tickets::TicketState,
         crate::alerts::actions::OpenTicket,
+        configs::BrokenRule,
+        configs::DeviceCopy,
+        configs::ConfigVersion,
+        configs::RuleResult,
+        configs::DeviceKey,
+        configs::HostConfig,
+        configs::Asked,
+        configs::AcceptKey,
+        configs::ConfigDiff,
+        configs::ConfigText,
+        configs::ConfigChange,
+        configs::ConfigChanges,
+        configs::RuleView,
+        crate::configs::plan::CopyState,
+        crate::configs::rules::RuleState,
+        crate::configs::rules::RuleInput,
+        crate::configs::rules::FoundLine,
+        sentinel_configs::Hunk,
+        sentinel_configs::DiffLine,
+        sentinel_configs::LineKind,
         crate::credentials::CredentialInput,
         crate::credentials::CredentialView,
         crate::credentials::CredentialChoice,
@@ -1047,6 +1081,7 @@ pub struct AppState {
         (name = "setup", description = "First-run setup"),
         (name = "help", description = "Your own Help articles and their pictures"),
         (name = "pending changes", description = "Changes that wait to be looked at and activated together. Send `x-sentinel-review: 1` with a change of folders, rules, tag groups, host groups, time periods, alerting or several hosts at once to have it wait; the answer is then 202 with `{\"held\": id}`. An administrator can make all of them wait."),
+        (name = "configurations", description = "Copies of the configurations of network devices, what changed, and what they must have"),
         (name = "config versions", description = "Earlier versions of the configuration, going back to one, and the configuration as a file"),
         (name = "users", description = "Users, roles, site scopes and invitations"),
         (name = "tokens", description = "API tokens for scripts"),
@@ -1088,6 +1123,7 @@ pub fn routes() -> Router<AppState> {
         .merge(alerts::routes())
         .nest("/ticketing", tickets::routes())
         .merge(credentials::routes())
+        .nest("/configs", configs::routes())
         .merge(devices::routes())
         .merge(circuits::routes())
         .merge(discovery::routes())

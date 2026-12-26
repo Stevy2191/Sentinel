@@ -185,6 +185,14 @@ pub static RULE_SETS: &[RuleSetDef] = &[
         checks: false,
         settings: &["ssh.credentials", "ssh.port", "ssh.old_encryption"],
     },
+    RuleSetDef {
+        key: "access.config",
+        title: "Configuration backup",
+        topic: "Access",
+        mode: Mode::Merge,
+        checks: false,
+        settings: &["config.backup", "config.system"],
+    },
 ];
 
 impl RuleSetDef {

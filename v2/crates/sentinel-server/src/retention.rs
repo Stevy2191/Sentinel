@@ -36,6 +36,8 @@ pub async fn apply(store: &Store, settings: &Settings) -> Result<Vec<(&'static s
     sentinel_store::alerts::purge(&mut conn, log).await?;
     sentinel_store::webhooks::purge(&mut conn, log).await?;
     sentinel_store::tickets::purge(&mut conn, log).await?;
+    let configs = days(settings, DEVICE_CONFIGS).await?;
+    sentinel_store::device_configs::purge(&mut conn, configs).await?;
     sentinel_store::config_versions::purge(&mut conn).await?;
     sentinel_store::pending_changes::purge(&mut conn).await?;
     sentinel_store::device_values::purge(&mut conn).await?;
@@ -50,6 +52,10 @@ pub async fn apply(store: &Store, settings: &Settings) -> Result<Vec<(&'static s
 
 /// How long state changes are kept; removed here, hour by hour.
 const STATE_HISTORY: &str = "retention.state_history_days";
+
+/// How long copies of device configurations are kept, from the last time a
+/// device had one.
+const DEVICE_CONFIGS: &str = "retention.device_configs_days";
 
 /// How long messages stay in the delivery log, and events in the one of a
 /// webhook.

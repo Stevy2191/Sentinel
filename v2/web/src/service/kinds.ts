@@ -2,7 +2,7 @@
 // shows them. Keep in step with crates/sentinel-server/src/probes.rs and
 // push.rs, which decide what is valid; defaults here are only shown.
 
-export type Kind = 'icmp' | 'tcp' | 'http' | 'tls' | 'dns' | 'domain' | 'push' | 'snmp' | 'date' | 'group' | 'latency' | 'vendor' | 'self'
+export type Kind = 'icmp' | 'tcp' | 'http' | 'tls' | 'dns' | 'domain' | 'push' | 'snmp' | 'date' | 'group' | 'latency' | 'vendor' | 'config' | 'self'
 
 export interface FieldDef {
   key: string
@@ -235,16 +235,19 @@ const DATE: KindDef = { kind: 'date', name: 'Reminder', about: 'How long until a
 /** How a redundancy group is; it is changed on the page of its site. */
 const GROUP: KindDef = { kind: 'group', name: 'Redundancy', about: 'Is everything that backs each other up still there?', article: 'redundancy', fields: [] }
 
+/** About the copies of a device's configuration. */
+const CONFIG: KindDef = { kind: 'config', name: 'Configuration', about: 'Sentinel looks at this each time it copies the configuration.', article: 'config-backup', fields: [] }
+
 /** Sentinel adds these itself, so nobody edits or deletes them. */
-export const ownKind = (kind: string) => kind === 'date' || kind === 'group'
+export const ownKind = (kind: string) => kind === 'date' || kind === 'group' || kind === 'config'
 
 /** What it usually is, for a check that says which way traffic goes. */
 export const usualOf = (s: { kind: string; params: Record<string, unknown> }) => (s.kind === 'snmp' && typeof s.params.usual === 'string' ? s.params.usual : null)
 
 /** Whether it has numbers to draw. */
-export const isMeasured = (s: { kind: string; params: Record<string, unknown> }) => s.kind !== 'self' && s.kind !== 'group' && s.kind !== 'vendor' && usualOf(s) === null
+export const isMeasured = (s: { kind: string; params: Record<string, unknown> }) => s.kind !== 'self' && s.kind !== 'group' && s.kind !== 'config' && s.kind !== 'vendor' && usualOf(s) === null
 
-export const kindDef = (kind: string, params?: Record<string, unknown>) => (isValue(kind, params) ? SNMP_VALUE : kind === 'self' ? SELF : kind === 'snmp' ? SNMP : kind === 'date' ? DATE : kind === 'group' ? GROUP : KINDS.find((k) => k.kind === kind))
+export const kindDef = (kind: string, params?: Record<string, unknown>) => (isValue(kind, params) ? SNMP_VALUE : kind === 'self' ? SELF : kind === 'snmp' ? SNMP : kind === 'date' ? DATE : kind === 'group' ? GROUP : kind === 'config' ? CONFIG : KINDS.find((k) => k.kind === kind))
 
 /** Typed values; switches are "true" or "false". Empty takes the default. */
 export type ParamDraft = Record<string, string>

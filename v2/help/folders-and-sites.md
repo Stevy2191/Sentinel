@@ -50,6 +50,8 @@ inherited value** in the same place to let it inherit again.
 | SSH credentials | `ssh.credentials` | None; up to 5 [credentials](ssh-sign-in.md), tried in order |
 | SSH port | `ssh.port` | 22 |
 | Old SSH encryption | `ssh.old_encryption` | Not allowed; see [old switches](ssh-sign-in.md) |
+| Configuration backup | `config.backup` | On; see [Config backup](config-backup.md) |
+| Configuration system | `config.system` | Found over SNMP |
 
 ### Tags
 

@@ -1,3 +1,6 @@
+import { useQuery } from '@tanstack/react-query'
+import { api } from '../api/client'
+
 export type Source =
   | { kind: 'check' }
   | { kind: 'host' }
@@ -40,3 +43,7 @@ export function sourceText(source: Source, sets: RuleSetExplain[] = []): string 
       return 'Default for everything'
   }
 }
+
+/** Every setting of a host, with where it comes from and why. */
+export const useHostRules = (host: number, enabled = true) =>
+  useQuery({ queryKey: ['host', host, 'rules'], queryFn: ({ signal }) => api<RuleSetExplain[]>('GET', `/hosts/${host}/rules`, undefined, signal), enabled })

@@ -22,6 +22,7 @@ sentinel-tickets = { path = "crates/sentinel-tickets" }
 sentinel-nagios = { path = "crates/sentinel-nagios" }
 sentinel-simdevice = { path = "crates/sentinel-simdevice" }
 sentinel-ssh = { path = "crates/sentinel-ssh" }
+sentinel-configs = { path = "crates/sentinel-configs" }
 sentinel-snmp = { path = "crates/sentinel-snmp" }
 sentinel-profiles = { path = "crates/sentinel-profiles" }
 sentinel-mibs = { path = "crates/sentinel-mibs" }

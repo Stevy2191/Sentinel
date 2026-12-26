@@ -24,6 +24,8 @@
     ["wall-jacks", "how-to"],
     ["network-tools", "how-to"],
     ["address-use", "how-to"],
+    ["config-backup", "how-to"],
+    ["config-rules", "how-to"],
     ["retired-hosts", "how-to"],
     ["services", "how-to"],
     ["service-page", "how-to"],

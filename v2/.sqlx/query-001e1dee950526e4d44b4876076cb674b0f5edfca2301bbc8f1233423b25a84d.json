@@ -1,0 +1,100 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT x.host_id, x.rule_id, x.config_id, x.revision, x.ok, x.found, x.missing\n         FROM config_results x JOIN config_rules r ON r.id = x.rule_id\n         JOIN device_configs c ON c.id = x.config_id\n         WHERE r.enabled AND c.system = ANY(r.systems) AND ($1::BIGINT IS NULL OR x.host_id = $1)\n         ORDER BY x.host_id, lower(r.name)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "host_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "config_results",
+            "name": "host_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "rule_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "config_results",
+            "name": "rule_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "config_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "config_results",
+            "name": "config_id"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "revision",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "config_results",
+            "name": "revision"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "ok",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "config_results",
+            "name": "ok"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "found",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "config_results",
+            "name": "found"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "missing",
+        "type_info": "TextArray",
+        "origin": {
+          "Table": {
+            "table": "config_results",
+            "name": "missing"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "001e1dee950526e4d44b4876076cb674b0f5edfca2301bbc8f1233423b25a84d"
+}

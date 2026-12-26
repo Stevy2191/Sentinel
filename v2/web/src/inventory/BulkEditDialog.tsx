@@ -18,7 +18,7 @@ interface BulkResult {
 const KEEP = ''
 const CLEAR = 'clear'
 /** Settings with a control of their own, label and all. */
-const WHOLE = new Set(['runbook', 'credentials', 'yes_no'])
+const WHOLE = new Set(['runbook', 'credentials', 'yes_no', 'choice'])
 
 interface BulkEditDialogProps {
   hosts: number[]

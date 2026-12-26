@@ -356,8 +356,9 @@ pub async fn quiet(conn: &mut PgConnection, before: i64) -> Result<Vec<Quiet>, S
            LEFT JOIN services s ON s.host_id = cs.host_id AND s.name = cs.service AND s.state = 'enabled'
            WHERE cs.last_check IS NOT NULL
              AND CASE WHEN cs.service = '' THEN h.check_mode = 'agent' ELSE s.id IS NOT NULL END
-             -- That of a redundancy group says nothing while its devices do not.
-             AND s.kind IS DISTINCT FROM 'group'
+             -- That of a redundancy group says nothing while its devices do not; those
+             -- of a configuration are judged when there is something new.
+             AND (s.kind IS NULL OR s.kind NOT IN ('group', 'config'))
              AND (s.kind = 'push' OR cs.last_check <= to_timestamp($1::BIGINT))
            ORDER BY cs.host_id, cs.service"#,
         before

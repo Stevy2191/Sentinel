@@ -99,6 +99,10 @@ every host.
 | `ticket_jobs`, `ticket_comments` | What the desk still has to hear; which of its comments were read | The database itself queues events, except those from the desk |
 | `credentials`, `credential_places` | Sign-ins for devices, and the folders and host groups each may be used in ([credentials.md](credentials.md)) | Secrets are sealed. Which ones a host tries are the settings `snmp.credentials` and `ssh.credentials` (ids) |
 | `ssh_keys` | Who answers when Sentinel signs in to a host's device over SSH ([config-backup.md](config-backup.md)) | The first one stays until a person accepts another |
+| `config_copies` | How the nightly copy of a device is doing ([config-backup.md](config-backup.md#copies-g2-g3)) | One row per host; goes with it |
+| `device_configs` | Each configuration a device had, one row per change | Sealed. The numbers and names of sections beside it are plain |
+| `config_rules`, `config_rule_groups` | What configurations must have, and for whom ([config-backup.md](config-backup.md#rules-g4)) | A host group that a rule names cannot be deleted |
+| `config_results` | Whether a device meets a rule, for its newest version | Worked out again when either changes |
 | `snmp_devices` | The credential a device accepted last, its profile, description and start ([devices.md](devices.md)) | One row per host; goes with it |
 | `interfaces`, `interface_numbers` | Ports of devices, and which number each had when ([devices.md](devices.md#what-is-kept)) | Ids never change; a port that is gone stays. Its state, speed and VLANs are as of the last poll. `role` is what it is for, `bundle_id` the bundle it is in, `watch` whether a person wants a check of it, `usual_speed_bps` its speed when nothing is wrong |
 | `neighbors` | What devices hear on their ports over LLDP and CDP, and which host that is ([devices.md](devices.md#neighbors)) | Deleted 90 days after it was last heard. The map draws from it (phase 4) |
@@ -197,6 +201,7 @@ retention policy, or a line with a reason in `NO_RETENTION`
 | Password reset links; invitations nobody accepted | 1 day; 30 days after they expire | The same |
 | `notifications`, `delivery_attempts` | 90 days | `retention::apply`, hourly, `retention.delivery_log_days` |
 | `state_changes` | 1 year | `retention::apply`, hourly, `retention.state_history_days` |
+| `device_configs` | 2 years, and always the newest of each host | `retention::apply`, hourly, `retention.device_configs_days` |
 | `outside_routes` | 30 days | `retention::apply`, hourly |
 | `tool_runs` | 90 days | `retention::apply`, hourly |
 | `pending_changes` | 1 year after they are decided | `retention::apply`, hourly |

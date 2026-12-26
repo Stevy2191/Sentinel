@@ -52,6 +52,7 @@ const SERVER_SETTINGS: Record<string, string> = {
   'retention.metrics_1h_days': 'Days to keep hourly averages',
   'retention.state_history_days': 'Days to keep state changes',
   'retention.delivery_log_days': 'Days to keep sent messages',
+  'retention.device_configs_days': 'Days to keep old configurations',
   'scheduler.concurrency_icmp': 'Pings at once',
   'scheduler.concurrency_tcp': 'Port checks at once',
   'scheduler.concurrency_http': 'Website checks at once',
@@ -98,6 +99,7 @@ const VALUES: Record<string, Record<string, string>> = {
 /** As the roles page calls them (`PERMISSIONS` in access.rs). */
 const PERMISSIONS: Record<string, string> = {
   'inventory.edit': 'Edit inventory',
+  'configs.view': 'See secrets in configurations',
   'problems.act': 'Work on problems',
   'tools.use': 'Use tools',
   'users.manage': 'Manage users',

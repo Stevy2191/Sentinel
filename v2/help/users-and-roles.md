@@ -30,6 +30,7 @@ A role is a list of **grants**. Each grant gives some permissions either
 | Permission | Allows | On host groups? |
 | --- | --- | --- |
 | **Edit inventory** | Add and change hosts, their settings, tags and labels; everywhere: also folders, sites and host groups | yes |
+| **See secrets in configurations** | See the passwords and keys in the [copies of device configurations](config-backup.md); without it they are hidden | yes |
 | **Work on problems** | Acknowledge, comment, schedule downtime and check now | yes |
 | **Use tools** | [Network tools](network-tools.md) such as ping, traceroute and port checks | yes |
 | **Change network devices** | Run commands on and push configuration to switches, routers and firewalls | yes |

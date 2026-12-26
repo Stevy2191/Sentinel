@@ -48,6 +48,8 @@ pub enum ValueKind {
     PortRoles,
     /// Yes or no.
     Bool,
+    /// One of these words.
+    Choice(&'static [&'static str]),
 }
 
 /// What a port can be for. Keep in step with the CHECK of `interfaces.role`.
@@ -158,6 +160,16 @@ pub static INHERITED: &[InheritedDef] = &[
         kind: ValueKind::Bool,
         default: || json!(false),
     },
+    InheritedDef {
+        key: "config.backup",
+        kind: ValueKind::Bool,
+        default: || json!(true),
+    },
+    InheritedDef {
+        key: "config.system",
+        kind: ValueKind::Choice(crate::configs::plan::SYSTEMS),
+        default: || json!(crate::configs::plan::AUTO),
+    },
     // `levels.` and the metric: see `crate::rules::Evaluator::levels`.
     levels("levels.cpu_pct", 0, 100),
     levels("levels.memory_pct", 0, 100),
@@ -238,6 +250,8 @@ impl InheritedDef {
             }
             (ValueKind::Bool, Value::Bool(_)) => Ok(value.clone()),
             (ValueKind::Bool, _) => Err("must be true or false".to_owned()),
+            (ValueKind::Choice(of), Value::String(s)) if of.contains(&s.as_str()) => Ok(value.clone()),
+            (ValueKind::Choice(of), _) => Err(format!("must be one of {}", of.join(", "))),
             (ValueKind::PortRoles, v) => port_roles(v)
                 .map(|r| json!(r))
                 .ok_or_else(|| format!("must be a list of what ports are for: {}", PORT_ROLES.join(", "))),

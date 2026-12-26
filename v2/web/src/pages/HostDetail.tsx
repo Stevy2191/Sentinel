@@ -2,6 +2,8 @@ import { useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Link, useParams, useSearchParams } from 'react-router'
 import { api } from '../api/client'
+import { ConfigTab } from '../configs/ConfigTab'
+import { useHostConfig } from '../configs/configs'
 import { useCrumb } from '../app/crumb'
 import { usePageTitle } from '../app/page-title'
 import { can, useMe } from '../auth/session'
@@ -40,7 +42,7 @@ import { Time } from '../time/Time'
 import { Chip } from '../ui/Chip'
 import { Button, Popover, Tabs, buttonClass, useToast } from '../ui'
 
-const TABS = ['overview', 'services', 'interfaces', 'tunnels', 'qos', 'ip-sla', 'neighbors', 'graphs', 'inventory', 'data', 'triggers', 'history', 'settings'] as const
+const TABS = ['overview', 'services', 'interfaces', 'tunnels', 'qos', 'ip-sla', 'neighbors', 'graphs', 'inventory', 'config', 'data', 'triggers', 'history', 'settings'] as const
 type Tab = (typeof TABS)[number]
 type Dialog = 'downtime' | 'edit' | 'clone' | 'delete' | 'paused' | 'disabled' | 'service' | 'snmp'
 
@@ -85,6 +87,7 @@ function Detail({ host }: { host: Host }) {
   const inventory = useInventory(host.id, !!device).data
   // Quiet devices are asked for only when nobody says who it is.
   const quiet = useConnected(host.id, around?.neighbors.length === 0).data?.stations.length
+  const config = useHostConfig(host.id, isDevice(host.kind)).data
   const offers = useOffers(host.id, !!device).data
   // Something to decide about, there or gone.
   const changes = offers ? offers.offers.filter((o) => o.status === 'new').length + offers.gone.length : 0
@@ -165,6 +168,7 @@ function Detail({ host }: { host: Host }) {
           ...(tab === 'qos' || qos?.length ? [{ key: 'qos' as const, label: 'QoS', bad: dropping(qos ?? []) }] : []),
           ...(tab === 'ip-sla' || sla?.length ? [{ key: 'ip-sla' as const, label: 'IP SLA', count: sla?.length, bad: failing(sla ?? []) }] : []),
           { key: 'graphs', label: 'Graphs' },
+          ...(tab === 'config' || config?.system ? [{ key: 'config' as const, label: 'Configuration', bad: config?.broken.length }] : []),
           ...(device && (inventory?.parts.length || inventory?.changes.length) ? [{ key: 'inventory' as const, label: 'Inventory' }] : []),
           ...(tab === 'neighbors' || around?.neighbors.length || quiet || around?.bundles.some((b) => b.ports.length > 0) ? [{ key: 'neighbors' as const, label: 'Neighbors', count: around?.neighbors.filter((n) => !n.gone).length || quiet }] : []),
           ...(device ? [{ key: 'data' as const, label: 'All data', count: changes || undefined }] : []),
@@ -182,6 +186,7 @@ function Detail({ host }: { host: Host }) {
         {tab === 'neighbors' && <NeighborsTab host={host} />}
         {tab === 'graphs' && <GraphsTab host={host.id} device={!!device} />}
         {tab === 'inventory' && device && <InventoryTab host={host} device={device} />}
+        {tab === 'config' && <ConfigTab host={host} />}
         {tab === 'data' && <AllDataTab host={host.id} name={host.name} />}
         {tab === 'triggers' && <TriggersTab host={host.id} services={list?.map((s) => s.name) ?? []} />}
         {tab === 'history' && <HistoryTab host={host.id} />}

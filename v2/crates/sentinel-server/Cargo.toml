@@ -9,6 +9,7 @@ rust-version.workspace = true
 
 [dependencies]
 sentinel-backup.workspace = true
+sentinel-configs.workspace = true
 sentinel-core = { workspace = true, features = ["openapi"] }
 sentinel-map = { workspace = true, features = ["openapi"] }
 sentinel-store.workspace = true

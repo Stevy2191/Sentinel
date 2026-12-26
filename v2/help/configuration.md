@@ -60,6 +60,7 @@ over the variable.)
 | `SENTINEL_RETENTION_METRICS_5M_DAYS` | `retention.metrics_5m_days` | Days to keep 5-minute averages (default 365) |
 | `SENTINEL_RETENTION_METRICS_1H_DAYS` | `retention.metrics_1h_days` | Days to keep hourly averages (default 1825, five years). Daily averages are kept forever |
 | `SENTINEL_RETENTION_DELIVERY_LOG_DAYS` | `retention.delivery_log_days` | Days to keep messages in the delivery log (default 90) |
+| `SENTINEL_RETENTION_DEVICE_CONFIGS_DAYS` | `retention.device_configs_days` | Days to keep old [configurations of devices](config-backup.md) (default 730, two years). The newest of each device always stays |
 | `SENTINEL_ALERTS_DIGEST_SECONDS` | `alerts.digest_seconds` | Seconds between two alert messages to one address; what comes in between arrives as one message (default 10, 0 = at once). See [Alerts](alerts.md#many-at-once) |
 | `SENTINEL_CHANGES_REVIEW_ALL` | `changes.review_all` | `true` keeps [every change of the configuration](pending-changes.md) until somebody activates it (default `false`) |
 | `SENTINEL_ALERTS_STORM_MESSAGES` | `alerts.storm_messages` | After this many messages to one address in 10 minutes, one every 5 minutes (default 20) |

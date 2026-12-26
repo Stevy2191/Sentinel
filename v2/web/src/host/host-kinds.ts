@@ -42,7 +42,7 @@ export function actionsOf(host: { kind: HostKind; check_mode: string }, services
 }
 
 /** Settings that only mean something for a device. */
-const DEVICE_SETTINGS = ['agent.report_interval_seconds', 'web.link', 'snmp.credentials', 'snmp.port', 'ssh.credentials', 'ssh.port', 'ssh.old_encryption']
+const DEVICE_SETTINGS = ['agent.report_interval_seconds', 'web.link', 'snmp.credentials', 'snmp.port', 'ssh.credentials', 'ssh.port', 'ssh.old_encryption', 'config.backup', 'config.system']
 
 /** Something with an address of its own, and not only a service. */
 export const isDevice = (kind: HostKind) => kind === 'device' || kind === 'network' || kind === 'ups' || kind === 'printer'

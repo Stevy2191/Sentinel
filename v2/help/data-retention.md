@@ -12,6 +12,7 @@ forever.
 | Daily averages, lows and highs | forever | |
 | Messages in the delivery log, and events in the log of a [webhook](webhooks.md) | 90 days | `retention.delivery_log_days` |
 | [Earlier versions](earlier-versions.md) of the configuration | 1 year, and always the newest 50 | Fixed |
+| Old [configurations of devices](config-backup.md) | 2 years, and always the newest | `retention.device_configs_days` |
 | State changes of hosts and services | 1 year | `retention.state_history_days` |
 | [Backups](backups.md) | 14 days, 8 weeks and 12 months | `backup.keep_daily`, `backup.keep_weekly`, `backup.keep_monthly` |
 | Problems | forever | |

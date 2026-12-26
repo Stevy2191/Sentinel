@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE config_copies SET running_since = NULL, asked_at = now() WHERE running_since IS NOT NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "b49ba82e6c2c8df5caf53c967c1b9073d5c73dd44dd5ec83ea4b2bdbe73553db"
+}

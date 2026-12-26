@@ -1,7 +1,7 @@
 # Let Sentinel sign in to a device
 
 Sentinel signs in to switches and firewalls over SSH to read their
-configuration. It types only a few commands that read, such as
+configuration ([Config backup](config-backup.md)). It types only a few commands that read, such as
 `show running-config`. They are built in: nobody can make it type anything else.
 
 ## 1. Give the device a user
@@ -81,8 +81,7 @@ folder with newer devices.
 
 Every device proves who it is with a key. Sentinel remembers the first one it
 signed in to. When a device shows another one, Sentinel sends no
-password and says so. That is right after you replaced or reset a device;
-otherwise find out why before you go on.
+password and says so. See [Identity changed](config-backup.md#identity-changed).
 
 ## Settings
 

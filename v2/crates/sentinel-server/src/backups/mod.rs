@@ -326,7 +326,7 @@ fn lock(shelf: &Shelf) -> Result<File, BackupsError> {
 /// The last time before `now` that a nightly backup was to be made. Pure.
 /// A time that the clocks skip counts an hour later; one that comes twice,
 /// the first time.
-fn last_due(now: i64, at: Time, zone: &TimeZone) -> i64 {
+pub(crate) fn last_due(now: i64, at: Time, zone: &TimeZone) -> i64 {
     let today = Timestamp::from_second(now)
         .unwrap_or_default()
         .to_zoned_datetime(zone.clone())
