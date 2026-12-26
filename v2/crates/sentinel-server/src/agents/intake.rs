@@ -20,7 +20,7 @@ const ASK_AGAIN: u32 = 60;
 /// that a stranger cannot fill the database.
 const MAX_WAITING: i64 = 500;
 /// Seconds between reports.
-const REPORT_SECONDS: u32 = 30;
+pub(super) const REPORT_SECONDS: u32 = 30;
 
 /// Whether a message of a known agent is taken.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -45,10 +45,11 @@ impl Admitted {
     }
 }
 
-/// How an agent works for now; B3 makes it a setting.
+/// How an agent works until its first waiting request, which brings what is
+/// set for its host.
 pub fn settings() -> Settings {
     Settings {
-        version: 1,
+        version: 0,
         report_seconds: REPORT_SECONDS,
     }
 }

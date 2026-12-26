@@ -14,7 +14,8 @@ use http_body_util::BodyExt;
 use secrecy::SecretString;
 use sentinel_core::agent::frame::{Header, KeyPair, PublicKey, Stamp, Unverified, open_answer, seal};
 use sentinel_core::agent::messages::{
-    Answer, Ask, Average, Enroll, Enrolled, Is, Late, Machine, Os, Own, Refusal, Report, Value as Now, Wait,
+    Answer, Ask, Average, Enroll, Enrolled, Is, Late, Machine, Os, Outcome, Own, Refusal, Report, ToDo,
+    Value as Now, Wait, What,
 };
 use sentinel_core::agent::token::InstallToken;
 use sentinel_server::accounts::breach::BreachChecker;
@@ -223,6 +224,10 @@ impl Server {
     }
 
     async fn say_as<A: Ask>(&self, c: &Client, message: &A, number: u64) -> Result<Answer<A::Reply>> {
+        self.say_to(&c.state, message, number).await
+    }
+
+    async fn say_to<A: Ask>(&self, state: &AppState, message: &A, number: u64) -> Result<Answer<A::Reply>> {
         let stamp = Stamp {
             run: self.run,
             number,
@@ -230,7 +235,7 @@ impl Server {
         };
         let frame = seal(&self.key, &self.sentinel, stamp, message)?;
         let asked: Header = *Unverified::parse(&frame)?.claims();
-        let (status, body) = post(c, self.address, frame).await?;
+        let (status, body) = post(state, self.address, frame).await?;
         anyhow::ensure!(
             status == StatusCode::OK,
             "{status}: {}",
@@ -264,14 +269,14 @@ impl Server {
 }
 
 /// Bytes to the agents' door, from an address.
-async fn post(c: &Client, from: &str, body: Vec<u8>) -> Result<(StatusCode, Vec<u8>)> {
+async fn post(state: &AppState, from: &str, body: Vec<u8>) -> Result<(StatusCode, Vec<u8>)> {
     let mut req = Request::post("/api/v2/agent")
         .header(header::HOST, "monitor.example.org")
         .header(header::CONTENT_TYPE, "application/octet-stream")
         .body(Body::from(body))?;
     let addr: SocketAddr = format!("{from}:40000").parse()?;
     req.extensions_mut().insert(ConnectInfo(addr));
-    let res = app(c.state.clone()).oneshot(req).await?;
+    let res = app(state.clone()).oneshot(req).await?;
     let status = res.status();
     Ok((status, res.into_body().collect().await?.to_bytes().to_vec()))
 }
@@ -496,12 +501,27 @@ async fn a_copied_machine_is_noticed() -> Result<()> {
     web.report(&c).await?;
 
     // Someone sends an old message again: refused, and no alarm.
-    let old = web.say_as(&c, &Wait { settings: 0 }, 101).await?;
-    assert!(
-        matches!(old, Answer::Later { .. }),
-        "a waiting request counts apart"
-    );
-    let old = web.say_as(&c, &Wait { settings: 0 }, 101).await?;
+    let old = web
+        .say_as(
+            &c,
+            &Wait {
+                settings: 0,
+                seconds: 1,
+            },
+            101,
+        )
+        .await?;
+    assert!(matches!(old, Answer::Ok(_)), "a waiting request counts apart");
+    let old = web
+        .say_as(
+            &c,
+            &Wait {
+                settings: 0,
+                seconds: 1,
+            },
+            101,
+        )
+        .await?;
     assert_eq!(refused(&old), Some(Refusal::OldNumber));
 
     // The copy starts with the same key, and then the first speaks again.
@@ -641,7 +661,7 @@ async fn strangers_get_nothing() -> Result<()> {
     let token = c.token(json!({})).await?;
 
     // Not a frame, or one for another server: no signed answer.
-    let (status, _) = post(&c, "10.20.4.11", b"hello".to_vec()).await?;
+    let (status, _) = post(&c.state, "10.20.4.11", b"hello".to_vec()).await?;
     assert_eq!(status, StatusCode::BAD_REQUEST);
     let mut lost = Server::new(&token, "web-01", 1)?;
     lost.sentinel = KeyPair::generate()?.public();
@@ -797,6 +817,70 @@ async fn a_busy_server_takes_it_later() -> Result<()> {
     Ok(())
 }
 
+/// A waiting request hears of new settings, and that trust is gone.
+#[tokio::test]
+async fn a_waiting_request_is_answered_when_there_is_something() -> Result<()> {
+    let Some(db) = TestDb::migrated().await? else {
+        return Ok(());
+    };
+    let mut c = Client::new(&db).await?;
+    let token = c.token(json!({})).await?;
+    let mut web = Server::new(&token, "web-01", 1)?;
+    assert!(matches!(web.enroll(&c, Some(&token)).await?, Answer::Ok(_)));
+    let asks = |settings, seconds| Wait { settings, seconds };
+
+    // Without settings it gets them at once.
+    let Answer::Ok(ToDo {
+        settings: Some(first),
+        ..
+    }) = web.say(&c, &asks(0, 50)).await?
+    else {
+        anyhow::bail!("no settings");
+    };
+    assert_eq!(first.report_seconds, 30);
+    // With them it waits, as long as it said.
+    let began = std::time::Instant::now();
+    let nothing = web.say(&c, &asks(first.version, 1)).await?;
+    assert_eq!(nothing, Answer::Ok(ToDo::default()));
+    assert!(began.elapsed() >= std::time::Duration::from_secs(1));
+
+    // Someone changes the setting on the folder above, while it waits.
+    let agent = c.agent("trusted").await?;
+    let changed = std::time::Instant::now();
+    sqlx::query("INSERT INTO folder_settings (folder_id, key, value) VALUES (1, 'agent.report_interval_seconds', '60')")
+        .execute(c.state.store.pool())
+        .await?;
+    let Answer::Ok(ToDo {
+        settings: Some(new), ..
+    }) = web.say(&c, &asks(first.version, 50)).await?
+    else {
+        anyhow::bail!("no new settings");
+    };
+    assert_eq!(new.report_seconds, 60);
+    assert!(changed.elapsed() < std::time::Duration::from_secs(5));
+
+    // Revoked while it waits.
+    let revoke = format!("/api/v2/agents/{}/revoke", agent["id"]);
+    let wait = asks(new.version, 50);
+    let state = c.state.clone();
+    let waits = async {
+        web.number += 1;
+        let answer = web.say_to(&state, &wait, web.number).await;
+        anyhow::Ok((answer?, std::time::Instant::now()))
+    };
+    let revokes = async {
+        tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+        c.ok("POST", &revoke, None).await?;
+        anyhow::Ok(std::time::Instant::now())
+    };
+    let ((answer, heard), done) = tokio::try_join!(waits, revokes)?;
+    assert_eq!(answer, Answer::Later { seconds: 1 });
+    assert!(heard.saturating_duration_since(done) < std::time::Duration::from_secs(2));
+    assert_eq!(refused(&web.say(&c, &wait).await?), Some(Refusal::Revoked));
+    db.drop_db().await?;
+    Ok(())
+}
+
 /// The real agent, over a real connection: it enrolls, reports and stops.
 #[tokio::test]
 async fn the_agent_and_the_server_understand_each_other() -> Result<()> {
@@ -818,7 +902,7 @@ async fn the_agent_and_the_server_understand_each_other() -> Result<()> {
     std::fs::write(&paths.config, format!("server = \"http://{address}\""))?;
     std::fs::write(dir.path().join("install-token"), &token)?;
     let (stop, stopped) = std::sync::mpsc::channel();
-    let agent = tokio::task::spawn_blocking(move || sentinel_agent::work(&paths, &stopped));
+    let agent = tokio::task::spawn_blocking(move || sentinel_agent::work(&paths, stopped));
 
     let memory = async {
         loop {
@@ -834,6 +918,20 @@ async fn the_agent_and_the_server_understand_each_other() -> Result<()> {
     };
     let memory = tokio::time::timeout(std::time::Duration::from_secs(30), memory).await??;
     assert!(memory > 100_000.0);
+    // Its request waits: "Check now" is there and back at once.
+    let host = c.agent("trusted").await?["host"]["id"].as_i64().unwrap_or(1);
+    let calls = c.state.push.calls.clone();
+    let result = tokio::time::timeout(std::time::Duration::from_secs(10), async {
+        loop {
+            match calls.ask(host, What::CheckNow, 30) {
+                Ok(result) => break result.await,
+                Err(_) => tokio::time::sleep(std::time::Duration::from_millis(100)).await,
+            }
+        }
+    });
+    assert_eq!(result.await??, Outcome::Done { text: String::new() });
+    // The server stops: the waiting request does not hold it.
+    calls.close();
     stop.send(())?;
     assert_eq!(agent.await??, sentinel_agent::engine::End::Stopped);
     assert!(!dir.path().join("install-token").exists());

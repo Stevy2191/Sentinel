@@ -75,6 +75,19 @@ impl Identity {
         })
     }
 
+    /// The same agent for a second thread. The server counts the numbers of
+    /// waiting requests apart, so the two do not have to agree.
+    pub fn twin(&self) -> Self {
+        Self {
+            dir: self.dir.clone(),
+            key: KeyPair::from_secret(&self.key.secret()),
+            server: self.server,
+            token: None,
+            run: self.run,
+            number: 0,
+        }
+    }
+
     /// The next message's number: the clock in milliseconds, so that nothing
     /// has to be remembered, or one more than the last.
     pub fn stamp(&mut self) -> Stamp {

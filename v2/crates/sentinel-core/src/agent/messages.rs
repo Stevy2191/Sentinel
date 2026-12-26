@@ -24,6 +24,13 @@ pub const MAX_MACS: usize = 256;
 pub const MAX_NAME: usize = 256;
 /// Characters of a text value.
 pub const MAX_TEXT: usize = 4_096;
+/// Characters of what an instruction brought.
+pub const MAX_RESULT: usize = 256 * 1024;
+/// The longest that a request waits at the server: common proxies give up on
+/// it after 60 seconds.
+pub const HOLD_SECONDS: u32 = 50;
+/// The longest that an instruction may take.
+pub const MAX_JOB_SECONDS: u32 = 600;
 
 /// Why a message is not sent, or not taken.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
@@ -228,11 +235,31 @@ impl Ask for Late {
 }
 
 /// Asks whether there is something to do. The server answers when there is, or
-/// after 50 seconds that there is not.
+/// after a while that there is not.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Wait {
     /// The version of the settings that the agent has; 0 for none.
     pub settings: u64,
+    /// How long the server may take to answer. Shorter where a proxy does not
+    /// wait for [`HOLD_SECONDS`].
+    #[serde(default = "hold_seconds", skip_serializing_if = "is_usual")]
+    pub seconds: u32,
+}
+
+fn hold_seconds() -> u32 {
+    HOLD_SECONDS
+}
+
+#[allow(clippy::trivially_copy_pass_by_ref, reason = "serde asks for it")]
+fn is_usual(seconds: &u32) -> bool {
+    *seconds == HOLD_SECONDS
+}
+
+impl Wait {
+    /// The time to take, whatever was asked for.
+    pub fn hold(&self) -> u32 {
+        self.seconds.clamp(1, HOLD_SECONDS)
+    }
 }
 
 impl Message for Wait {
@@ -244,6 +271,46 @@ impl Message for Wait {
 impl Ask for Wait {
     const KIND: u8 = 4;
     type Reply = ToDo;
+}
+
+/// What came of an [`Instruction`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Done {
+    pub id: u64,
+    #[serde(flatten)]
+    pub outcome: Outcome,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "outcome", rename_all = "snake_case")]
+pub enum Outcome {
+    Done {
+        /// What there is to show.
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        text: String,
+    },
+    /// It did not work, and why.
+    Failed { why: String },
+    /// It took too long and was stopped.
+    TooLong,
+    /// This agent does not know how.
+    #[serde(other)]
+    Cannot,
+}
+
+impl Message for Done {
+    fn check(&self) -> Result<(), Unfit> {
+        match &self.outcome {
+            Outcome::Done { text } => fits(text, MAX_RESULT, Unfit("a result is too long")),
+            Outcome::Failed { why } => fits(why, MAX_TEXT, Unfit("a text is too long")),
+            Outcome::TooLong | Outcome::Cannot => Ok(()),
+        }
+    }
+}
+
+impl Ask for Done {
+    const KIND: u8 = 5;
+    type Reply = Noted;
 }
 
 // --- What the server answers ---
@@ -322,10 +389,20 @@ impl Message for Enrolled {
     }
 }
 
+/// The server has the result.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Noted {}
+
+impl Message for Noted {
+    fn check(&self) -> Result<(), Unfit> {
+        Ok(())
+    }
+}
+
 /// How the agent works, set in Sentinel.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Settings {
-    /// Goes up with every change.
+    /// Another one for every other content; 0 before the server said any.
     pub version: u64,
     /// Time between reports.
     pub report_seconds: u32,
@@ -380,6 +457,8 @@ pub struct ToDo {
 pub struct Instruction {
     /// An agent does nothing twice with the same one.
     pub id: u64,
+    /// How long it may take.
+    pub seconds: u32,
     #[serde(flatten)]
     pub what: What,
 }
@@ -400,6 +479,10 @@ impl Message for ToDo {
     fn check(&self) -> Result<(), Unfit> {
         if self.instructions.len() > MAX_INSTRUCTIONS {
             return Err(Unfit("too many instructions"));
+        }
+        let odd = |i: &Instruction| !(1..=MAX_JOB_SECONDS).contains(&i.seconds);
+        if self.instructions.iter().any(odd) {
+            return Err(Unfit("an odd time for an instruction"));
         }
         self.settings.as_ref().map_or(Ok(()), Message::check)
     }

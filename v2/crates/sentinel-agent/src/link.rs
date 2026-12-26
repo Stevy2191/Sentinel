@@ -26,11 +26,11 @@ pub enum LinkError {
 
 /// Something that brings bytes to the server and back.
 pub trait Carry {
-    fn carry(&self, frame: Vec<u8>) -> Result<Vec<u8>, LinkError>;
+    fn carry(&self, frame: Vec<u8>, patience: Duration) -> Result<Vec<u8>, LinkError>;
 }
 
 /// Over HTTPS.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct Https {
     agent: ureq::Agent,
     url: String,
@@ -40,7 +40,6 @@ impl Https {
     pub fn new(url: &str) -> Self {
         let agent = ureq::Agent::config_builder()
             .tls_config(tls())
-            .timeout_global(Some(PATIENCE))
             .http_status_as_error(false)
             // The address in the settings is the one to use.
             .max_redirects(0)
@@ -73,12 +72,15 @@ fn tls() -> TlsConfig {
 }
 
 impl Carry for Https {
-    fn carry(&self, frame: Vec<u8>) -> Result<Vec<u8>, LinkError> {
+    fn carry(&self, frame: Vec<u8>, patience: Duration) -> Result<Vec<u8>, LinkError> {
         let away = |e: ureq::Error| LinkError::Unreachable(e.to_string());
         let mut answer = self
             .agent
             .post(&self.url)
             .content_type("application/octet-stream")
+            .config()
+            .timeout_global(Some(patience))
+            .build()
             .send(&frame[..])
             .map_err(away)?;
         if answer.status() != 200 {
@@ -96,10 +98,20 @@ impl Carry for Https {
 
 /// Asks the server something. An answer that it did not sign is no answer.
 pub fn ask<A: Ask>(way: &impl Carry, me: &mut Identity, message: &A) -> Result<Answer<A::Reply>, LinkError> {
+    ask_for(way, me, message, PATIENCE)
+}
+
+/// The same, with another patience.
+pub fn ask_for<A: Ask>(
+    way: &impl Carry,
+    me: &mut Identity,
+    message: &A,
+    patience: Duration,
+) -> Result<Answer<A::Reply>, LinkError> {
     let stamp = me.stamp();
     let frame = seal(&me.key, &me.server, stamp, message).map_err(LinkError::Message)?;
     let asked = *Unverified::parse(&frame).map_err(LinkError::Message)?.claims();
-    let answer = way.carry(frame)?;
+    let answer = way.carry(frame, patience)?;
     open_answer::<A>(&answer, &me.server, &asked)
         .map(|(_, answer)| answer)
         .map_err(LinkError::Answer)

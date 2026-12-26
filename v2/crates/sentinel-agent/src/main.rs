@@ -77,7 +77,7 @@ fn run(paths: &Paths) -> ExitCode {
     // On Windows Ctrl+C ends the program by itself; nothing has to be saved.
     #[cfg(windows)]
     let _stop = stop;
-    match work(paths, &stopped) {
+    match work(paths, stopped) {
         Ok(End::Stopped) => {
             tracing::info!("stopped");
             ExitCode::SUCCESS
@@ -103,7 +103,7 @@ mod windows {
             let paths = Paths::usual();
             // Without a log it can still work.
             let _ = logs::file::start(&paths.state);
-            match work(&paths, &stopped) {
+            match work(&paths, stopped) {
                 Ok(End::Stopped) => {
                     tracing::info!("stopped");
                     0
