@@ -93,7 +93,9 @@ const COLUMNS: DataColumn<ServiceStatus>[] = [
 export function Services() {
   const { state, setFilters, setSort, setPage, setAll } = useListState(FILTERS, SORTS)
   const { hidden, toggle } = useHiddenColumns('services', ['kind', 'site'])
-  const query = listQuery(state)
+  // Outside services have a page of their own; their checks are here only for
+  // one that is asked for.
+  const query = `${listQuery(state)}${state.filters.host_id ? '' : '&outside=false'}`
   const services = useQuery({
     queryKey: ['status', 'services', query],
     queryFn: ({ signal }) => api<PageOf<ServiceStatus>>('GET', `/status/services?${query}`, undefined, signal),

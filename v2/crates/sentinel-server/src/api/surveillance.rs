@@ -105,9 +105,11 @@ pub async fn read(State(state): State<AppState>, caller: Caller) -> Result<Json<
         folder_id: None,
     };
     let mut conn = state.store.pool().acquire().await.map_err(ApiError::internal)?;
-    let hosts = overview::health(&mut conn, reach)
+    let mut hosts = overview::health(&mut conn, reach)
         .await
         .map_err(ApiError::internal)?;
+    // Not equipment of any site.
+    hosts.retain(|h| !h.outside);
     let categories = crate::tags::by_built_in(&mut conn, "category")
         .await
         .map_err(ApiError::internal)?;

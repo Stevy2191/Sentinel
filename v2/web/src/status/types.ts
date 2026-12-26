@@ -36,6 +36,8 @@ export interface HostStatus {
   services: ServiceCounts
   /** It is the Sentinel server itself. */
   is_sentinel: boolean
+  /** Somebody else runs it; it is on the page Outside services. */
+  outside: boolean
   /** Planned work: checks go on, nobody is told. */
   in_downtime: boolean
   /** False: it is checked, but nobody is told about its problems. */

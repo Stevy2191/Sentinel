@@ -6,7 +6,8 @@ right?
 - **The top line** says it in one sentence, with how many hosts and services
   you have and in which state. Click a number to see those. **Site** narrows
   the whole page to one site. A website or domain name without a host check
-  counts as up when its services are OK.
+  counts as up when its services are OK. [Outside services](outside-services.md)
+  have a number of their own.
 - **Planned work is not an alarm.** What is in [downtime](downtime.md) counts
   as "in downtime", whether it is up or down, and the top line stays green.
   "Affected" is what cannot be reached, or fails, only because of that work.

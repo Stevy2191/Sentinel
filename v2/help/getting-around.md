@@ -39,6 +39,7 @@ through:
 
 - **Hosts**, with their state, by name, DNS name, address or label.
 - **Services**, by their name or their host's.
+- **Outside services**, by their name or address.
 - **Folders**: opens the hosts in them.
 - **Pages**, also under other names: "home" finds the Overview.
 - **Help** articles, forgiving small typos.

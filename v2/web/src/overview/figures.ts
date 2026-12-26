@@ -12,7 +12,9 @@ export type ServiceTotals = Partial<Record<ServiceState | Planned, number>>
 
 /** `GET /overview`. */
 export interface Figures {
+  /** Without outside services, which are in `outside`. */
   hosts: HostTotals
+  outside: HostTotals
   services: ServiceTotals
   trend: TrendStep[]
   noisiest: Array<{ host: { id: number; name: string }; service: string; trigger: string; problem_id: number; times: number }>
@@ -39,6 +41,9 @@ const count = (n: number, one: string, many: string) => `${n.toLocaleString('en-
 
 export const troubled = (s: ServiceTotals) => (s.critical ?? 0) + (s.warning ?? 0) + (s.unknown ?? 0)
 
+/** Outside services that are not well. */
+export const failing = (o: HostTotals) => (o.trouble ?? 0) + (o.down ?? 0) + (o.unreachable ?? 0)
+
 /** Planned work in a few words; empty without any. A host in downtime has its
  * services in it too, so those are named only when no host is. */
 function planned({ hosts, services }: Pick<Figures, 'hosts' | 'services'>): string {
@@ -48,16 +53,20 @@ function planned({ hosts, services }: Pick<Figures, 'hosts' | 'services'>): stri
 }
 
 /** Is everything all right, in one line? Planned work is no trouble. */
-export function verdict(f: Pick<Figures, 'hosts' | 'services'>): { icon: string; tone: 'ok' | 'warn' | 'crit' | 'muted'; text: string } {
-  const { hosts, services } = f
+export function verdict(f: Pick<Figures, 'hosts' | 'services' | 'outside'>): { icon: string; tone: 'ok' | 'warn' | 'crit' | 'muted'; text: string } {
+  const { hosts, services, outside } = f
   const down = (hosts.down ?? 0) + (hosts.unreachable ?? 0)
   const trouble = troubled(services)
   const inTrouble = `${count(trouble, 'service is', 'services are')} in trouble`
+  const others = failing(outside)
+  const outsideTrouble = `${count(others, 'outside service is', 'outside services are')} in trouble`
+  const too = others > 0 ? `, ${outsideTrouble}` : ''
   const work = planned(f)
   const affected = hosts.downtime ? hosts.affected : services.affected
-  if (total(hosts) === 0) return { icon: '○', tone: 'muted', text: 'Nothing is being watched yet' }
-  if (down > 0) return { icon: '▼', tone: 'crit', text: `${count(down, 'host is', 'hosts are')} not up${trouble > 0 ? `, ${inTrouble}` : ''}` }
-  if (trouble > 0) return { icon: '▲', tone: 'warn', text: work ? `${inTrouble}, ${work}` : `All hosts are up, ${inTrouble}` }
+  if (total(hosts) + total(outside) === 0) return { icon: '○', tone: 'muted', text: 'Nothing is being watched yet' }
+  if (down > 0) return { icon: '▼', tone: 'crit', text: `${count(down, 'host is', 'hosts are')} not up${trouble > 0 ? `, ${inTrouble}` : ''}${too}` }
+  if (trouble > 0) return { icon: '▲', tone: 'warn', text: work ? `${inTrouble}${too}, ${work}` : `All hosts are up, ${inTrouble}${too}` }
+  if (others > 0) return { icon: '▲', tone: 'warn', text: work ? `${outsideTrouble}, ${work}` : `Your hosts are fine, ${outsideTrouble}` }
   return { icon: '✓', tone: 'ok', text: work ? `All good, ${work}${affected ? `, ${affected.toLocaleString('en-US')} more affected by it` : ''}` : 'Everything is OK' }
 }
 

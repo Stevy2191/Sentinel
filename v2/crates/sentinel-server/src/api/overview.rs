@@ -36,10 +36,13 @@ pub struct OverviewView {
     /// `pending`, `paused`, `disabled`, `downtime` (in downtime now, however
     /// it is) or `affected` (unreachable only because of something in
     /// downtime). Hosts without a check of their own are `ok` or `trouble`,
-    /// as their services are, or `none`.
+    /// as their services are, or `none`. Outside services are in `outside`.
     pub hosts: BTreeMap<String, i64>,
+    /// Outside services per state, as for `hosts`.
+    pub outside: BTreeMap<String, i64>,
     /// Services per state, each counted once: `ok`, `warning`, `critical`,
     /// `unknown`, `pending`, `paused`, `disabled`, `downtime` or `affected`.
+    /// The checks of outside services are left out.
     pub services: BTreeMap<String, i64>,
     /// Open problems over time, oldest first; the last step ends now.
     pub trend: Vec<TrendStep>,
@@ -76,7 +79,7 @@ pub struct NoisyCheck {
 }
 
 /// Availability in groups, by name. Counted are enabled hosts with a host
-/// check, from when they were added.
+/// check, from when they were added; outside services are not.
 #[derive(Debug, Serialize, ToSchema)]
 pub struct Availability {
     /// Per site.
@@ -163,7 +166,10 @@ pub async fn read(
         folder_id: p.folder_id,
     };
     let mut conn = state.store.pool().acquire().await.map_err(ApiError::internal)?;
-    let hosts = overview::hosts(&mut conn, reach)
+    let hosts = overview::hosts(&mut conn, reach, false)
+        .await
+        .map_err(ApiError::internal)?;
+    let outside = overview::hosts(&mut conn, reach, true)
         .await
         .map_err(ApiError::internal)?;
     let services = overview::services(&mut conn, reach)
@@ -202,6 +208,7 @@ pub async fn read(
         .map_err(ApiError::internal)?;
     Ok(Json(OverviewView {
         hosts: hosts.into_iter().collect(),
+        outside: outside.into_iter().collect(),
         services: services.into_iter().collect(),
         trend,
         noisiest: noisiest

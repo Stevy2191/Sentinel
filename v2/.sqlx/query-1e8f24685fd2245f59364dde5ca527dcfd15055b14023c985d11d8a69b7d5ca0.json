@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT folder_id, count(*) AS \"hosts!\" FROM hosts GROUP BY folder_id",
+  "query": "SELECT folder_id, count(*) AS \"hosts!\" FROM hosts h\n               WHERE NOT EXISTS (SELECT 1 FROM outside_services o WHERE o.host_id = h.id) GROUP BY folder_id",
   "describe": {
     "columns": [
       {
@@ -29,5 +29,5 @@
       null
     ]
   },
-  "hash": "0478c3f998b0056f67ddd36c38231d24ac25b9a3bc1565ab51f3aa580f0ff17a"
+  "hash": "1e8f24685fd2245f59364dde5ca527dcfd15055b14023c985d11d8a69b7d5ca0"
 }

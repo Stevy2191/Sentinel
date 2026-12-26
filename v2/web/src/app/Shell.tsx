@@ -54,7 +54,7 @@ export function Shell() {
         Skip to the page
       </a>
       <aside className="hidden w-60 shrink-0 border-r border-line lg:block">
-        <Sidebar />
+        <Sidebar under={crumb?.under} />
       </aside>
       <dialog
         ref={dialog}
@@ -65,7 +65,7 @@ export function Shell() {
         }}
         className="m-0 h-full max-h-none w-64 border-r border-line bg-surface p-0 text-fg backdrop:bg-black/60 lg:hidden"
       >
-        {drawer && <Sidebar onNavigate={() => setDrawer(false)} />}
+        {drawer && <Sidebar under={crumb?.under} onNavigate={() => setDrawer(false)} />}
       </dialog>
       <div className="relative flex min-w-0 flex-1 flex-col">
         {loading && <div className="absolute inset-x-0 top-0 h-0.5 animate-pulse bg-brand" role="progressbar" aria-label="Loading the page" />}

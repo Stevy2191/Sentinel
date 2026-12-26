@@ -46,8 +46,10 @@ type Dialog = 'downtime' | 'edit' | 'clone' | 'delete' | 'paused' | 'disabled' |
 
 export function HostDetail() {
   const { id = '' } = useParams()
-  const host = useHost(/^\d+$/.test(id) ? Number(id) : 0)
-  useCrumb(host.data?.name)
+  const known = /^\d+$/.test(id) ? Number(id) : 0
+  const host = useHost(known)
+  const outside = useHostStatus(known).data?.outside
+  useCrumb(host.data?.name, undefined, outside ? '/outside' : undefined)
   usePageTitle(host.data?.name ?? 'Host')
   if (host.data) return <Detail key={host.data.id} host={host.data} />
   if (host.isError)
@@ -99,6 +101,11 @@ function Detail({ host }: { host: Host }) {
         {status?.in_downtime && (
           <Link to={`/downtimes?host_id=${host.id}`} title="Show the downtime">
             <Chip kind="brand">In downtime</Chip>
+          </Link>
+        )}
+        {status?.outside && (
+          <Link to="/outside" title="Show all outside services">
+            <Chip kind="plain">Outside service</Chip>
           </Link>
         )}
         {status?.alerts === false && <Chip kind="plain">Alerts off</Chip>}

@@ -116,7 +116,8 @@ export function Hosts() {
   const [editing, setEditing] = useState(false)
   // By site unless they say otherwise; the site with the worst host is first.
   const grouped = state.filters.group !== 'none'
-  const query = listQuery({ ...state, filters: { ...state.filters, group: grouped ? 'site' : '' } })
+  // Outside services have a page of their own.
+  const query = `${listQuery({ ...state, filters: { ...state.filters, group: grouped ? 'site' : '' } })}&outside=false`
   const hosts = useQuery({
     queryKey: ['status', 'hosts', query],
     queryFn: ({ signal }) => api<PageOf<HostStatus>>('GET', `/status/hosts?${query}`, undefined, signal),
@@ -132,7 +133,7 @@ export function Hosts() {
       for (let offset = 0; offset < Math.min(total, MAX_BULK); offset += 500) {
         const params = writeList(state)
         params.delete('group')
-        const page = await api<PageOf<HostStatus>>('GET', `/status/hosts?${params}&limit=500&offset=${offset}`)
+        const page = await api<PageOf<HostStatus>>('GET', `/status/hosts?${params}&outside=false&limit=500&offset=${offset}`)
         ids.push(...page.items.map((h) => h.id))
       }
       return ids
@@ -225,7 +226,13 @@ export function Hosts() {
             hosts.data && hosts.data.total > 0 ? (
               <EmptyState title="This page is empty" action={<Button onClick={() => setPage(1)}>Go to the first page</Button>} />
             ) : filtered ? (
-              <EmptyState title="No host matches" action={<Button onClick={() => setAll('')}>Show all hosts</Button>} />
+              <EmptyState title="No host matches" action={<Button onClick={() => setAll('')}>Show all hosts</Button>}>
+                Services that somebody else runs are under{' '}
+                <Link to="/outside" className="text-brand hover:underline">
+                  Outside services
+                </Link>
+                .
+              </EmptyState>
             ) : (
               <EmptyState title="No hosts yet">Everything Sentinel watches is a host: a switch, a server, a website, a domain name. Add the first one under Configure &gt; Add host.</EmptyState>
             )

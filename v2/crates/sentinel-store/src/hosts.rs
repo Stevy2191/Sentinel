@@ -263,17 +263,18 @@ pub async fn pauses(conn: &mut PgConnection, id: i64) -> Result<Vec<Pause>, Stor
     Ok(rows)
 }
 
-/// How many hosts are directly in each folder: `(folder id, hosts)`. Empty
-/// folders are left out.
+/// How many hosts are directly in each folder: `(folder id, hosts)`. Outside
+/// services do not count. Empty folders are left out.
 pub async fn count_by_folder(conn: &mut PgConnection) -> Result<Vec<(i64, i64)>, StoreError> {
-    Ok(
-        sqlx::query!(r#"SELECT folder_id, count(*) AS "hosts!" FROM hosts GROUP BY folder_id"#)
-            .fetch_all(&mut *conn)
-            .await?
-            .into_iter()
-            .map(|r| (r.folder_id, r.hosts))
-            .collect(),
+    Ok(sqlx::query!(
+        r#"SELECT folder_id, count(*) AS "hosts!" FROM hosts h
+               WHERE NOT EXISTS (SELECT 1 FROM outside_services o WHERE o.host_id = h.id) GROUP BY folder_id"#
     )
+    .fetch_all(&mut *conn)
+    .await?
+    .into_iter()
+    .map(|r| (r.folder_id, r.hosts))
+    .collect())
 }
 
 /// Whether any host lives in this folder.

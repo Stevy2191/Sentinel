@@ -6,7 +6,7 @@ import { ErrorState } from '../feedback/ErrorState'
 import { SiteFilter } from '../list/Filters'
 import { LIVE } from '../live/live'
 import { ActiveProblems } from '../overview/ActiveProblems'
-import { total, troubled, verdict, type Figures } from '../overview/figures'
+import { failing, total, troubled, verdict, type Figures } from '../overview/figures'
 import { GettingStarted } from '../overview/GettingStarted'
 import { PlannedDowntime } from '../overview/PlannedDowntime'
 import { RecentlyFixed } from '../overview/RecentlyFixed'
@@ -68,11 +68,11 @@ export function Overview() {
 
 function Verdict({ f, site, onSite }: { f: Figures; site: string; onSite: (v: string) => void }) {
   const v = verdict(f)
-  const { hosts: h, services: s } = f
+  const { hosts: h, services: s, outside: o } = f
   const at = site && `&folder_id=${site}`
   return (
-    <section aria-label="In short" className={cx('flex flex-wrap items-center gap-x-10 gap-y-4 rounded-xl border bg-surface px-5 py-4', EDGE[v.tone])}>
-      <h1 className="flex min-w-0 flex-1 basis-72 items-center gap-3 text-2xl font-semibold">
+    <section aria-label="In short" className={cx('flex flex-wrap items-center gap-x-8 gap-y-4 rounded-xl border bg-surface px-5 py-4', EDGE[v.tone])}>
+      <h1 className="flex min-w-0 flex-1 basis-56 items-center gap-3 text-2xl font-semibold">
         <span aria-hidden className={TONE[v.tone]}>
           {v.icon}
         </span>
@@ -100,6 +100,15 @@ function Verdict({ f, site, onSite }: { f: Figures; site: string; onSite: (v: st
         <Part n={s.paused} word="paused" tone="text-muted" to={`/services?state=paused${at}`} />
         <Part n={s.disabled} word="disabled" tone="text-muted" to={`/services?state=disabled${at}`} />
       </Total>
+      {total(o) > 0 && (
+        <Total name="Outside services" n={total(o)}>
+          <Part n={(o.up ?? 0) + (o.ok ?? 0)} word="OK" tone="text-ok" to="/outside" />
+          <Part n={failing(o)} word="in trouble" tone="text-warn" to="/outside" />
+          <Part n={(o.downtime ?? 0) + (o.affected ?? 0)} word="in downtime" tone="text-muted" to="/downtimes" />
+          <Part n={(o.pending ?? 0) + (o.none ?? 0)} word="not known yet" tone="text-muted" to="/outside" />
+          <Part n={(o.paused ?? 0) + (o.disabled ?? 0)} word="off" tone="text-muted" to="/outside" />
+        </Total>
+      )}
       <SiteFilter value={site} onChange={onSite} />
     </section>
   )
@@ -107,7 +116,7 @@ function Verdict({ f, site, onSite }: { f: Figures; site: string; onSite: (v: st
 
 function Total({ name, n, children }: { name: string; n: number; children: ReactNode }) {
   return (
-    <div className="max-w-72">
+    <div className="max-w-56 self-start">
       <p className="text-sm text-muted">{name}</p>
       <p className="text-2xl font-semibold tabular-nums">{n.toLocaleString('en-US')}</p>
       <p className="flex flex-wrap gap-x-3 text-sm">{children}</p>

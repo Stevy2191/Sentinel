@@ -22,7 +22,12 @@ checks from your network.
 It becomes a [host](host-page.md) with a service for each check, so
 [problems](problems.md), [alerts](alerts.md) and [downtimes](downtime.md) work as
 always. Change its checks on the page of that host. **Edit** has the rest, and **Take off
-this page** leaves the host and its checks as they are.
+this page** makes it one of your own hosts again, with its checks as they are.
+
+Outside services are kept apart from your own equipment: they are not in the lists under
+**Hosts** and **Services**, on the TV wall, or in the numbers of hosts, services and
+availability. The Overview counts them by themselves. Search finds them, and you can choose
+them wherever you choose a host, as in a downtime or a rule.
 
 ## Them or us?
 
