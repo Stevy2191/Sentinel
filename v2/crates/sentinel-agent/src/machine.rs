@@ -1,5 +1,6 @@
 //! Which machine this is: what the server matches with a host.
 
+use std::net::{IpAddr, ToSocketAddrs, UdpSocket};
 use std::path::Path;
 
 use sentinel_core::agent::messages::{Machine, Os};
@@ -34,6 +35,7 @@ pub fn this(state: &Path) -> Machine {
         arch: std::env::consts::ARCH.to_owned(),
         uuid,
         macs: macs(Path::new("/sys/class/net")),
+        address: None,
     }
 }
 
@@ -65,7 +67,31 @@ pub fn this(_state: &Path) -> Machine {
             .and_then(|t| smbios_uuid(&t)),
         // The UUID is enough to tell a machine; D1 reads the network cards.
         macs: Vec::new(),
+        address: None,
     }
+}
+
+/// The address from which this host reaches the server. Nothing is sent: the
+/// system only picks the way.
+pub fn address_toward(server: &str) -> Option<IpAddr> {
+    let (secure, rest) = match server.split_once("://")? {
+        ("https", rest) => (true, rest),
+        (_, rest) => (false, rest),
+    };
+    let host = rest.split('/').next()?;
+    let has_port = host
+        .rsplit_once(':')
+        .is_some_and(|(_, port)| port.parse::<u16>().is_ok());
+    let host = if has_port {
+        host.to_owned()
+    } else {
+        format!("{host}:{}", if secure { 443 } else { 80 })
+    };
+    let to = host.to_socket_addrs().ok()?.next()?;
+    let from = if to.is_ipv4() { "0.0.0.0:0" } else { "[::]:0" };
+    let socket = UdpSocket::bind(from).ok()?;
+    socket.connect(to).ok()?;
+    socket.local_addr().ok().map(|a| a.ip())
 }
 
 #[cfg(target_os = "linux")]
@@ -136,6 +162,14 @@ fn smbios_uuid(raw: &[u8]) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn it_knows_the_address_toward_the_server() {
+        let own = "127.0.0.1".parse().ok();
+        assert_eq!(address_toward("http://127.0.0.1:3199/api/v2/agent"), own);
+        assert_eq!(address_toward("https://127.0.0.1"), own);
+        assert_eq!(address_toward("127.0.0.1"), None);
+    }
 
     #[test]
     fn the_uuid_is_found_in_the_firmware() {

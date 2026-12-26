@@ -9,13 +9,15 @@ use axum::response::IntoResponse;
 use axum::routing::post;
 use axum::{Extension, Router};
 use sentinel_core::agent::frame::{KeyPair, Unverified, Verified, seal_answer};
-use sentinel_core::agent::messages::{Answer, Ask, Done, Enroll, Late, Noted, Refusal, Report, Taken, Wait};
+use sentinel_core::agent::messages::{
+    Answer, Ask, Done, Enroll, Late, Leave, Noted, Refusal, Report, Taken, Wait,
+};
 
 use super::security::ClientInfo;
 use super::{ApiError, AppState};
 use crate::agents::intake::Admitted;
 use crate::agents::reports::Sent;
-use crate::agents::{AgentError, intake, server_key};
+use crate::agents::{AgentError, intake, server_key, silence};
 
 /// Where agents send to.
 pub const PATH: &str = "/api/v2/agent";
@@ -68,6 +70,7 @@ pub async fn speak(
         Report::KIND => reports::<Report>(&state, &client, &frame, &me).await?,
         Late::KIND => reports::<Late>(&state, &client, &frame, &me).await?,
         Wait::KIND => wait(&state, &client, &frame, &me).await?,
+        Leave::KIND => leave(&state, &client, &frame, &me).await?,
         Done::KIND => done(&state, &client, &frame, &me).await?,
         kind => return Err(wrong(&format!("messages of kind {kind} are not known"))),
     };
@@ -183,6 +186,27 @@ async fn wait(
         }
     };
     sealed::<Wait>(frame, me, &answer)
+}
+
+/// Writes down that an agent stops, and why.
+async fn leave(
+    state: &AppState,
+    client: &ClientInfo,
+    frame: &Verified<'_>,
+    me: &KeyPair,
+) -> Result<Vec<u8>, ApiError> {
+    let answer = match (known(state, client, frame).await?, frame.read::<Leave>()) {
+        (Err(answer), _) => answer,
+        (_, Err(_)) => unreadable(),
+        (Ok((agent, _)), Ok(leave)) => {
+            let mut conn = state.store.pool().acquire().await.map_err(ApiError::internal)?;
+            sentinel_store::agents::left(&mut conn, agent, Some(silence::word(leave.why)))
+                .await
+                .map_err(ApiError::internal)?;
+            Answer::Ok(Noted {})
+        }
+    };
+    sealed::<Leave>(frame, me, &answer)
 }
 
 /// Takes what came of an instruction.

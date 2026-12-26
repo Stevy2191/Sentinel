@@ -64,7 +64,7 @@ fn run(paths: &Paths) -> ExitCode {
             Ok(mut signals) => {
                 std::thread::spawn(move || {
                     for _ in signals.forever() {
-                        let _ = stop.send(());
+                        let _ = stop.send(sentinel_agent::leaving::system_stops());
                     }
                 });
             }

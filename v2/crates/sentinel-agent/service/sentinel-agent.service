@@ -3,7 +3,8 @@
 Description=Sentinel agent
 Documentation=https://github.com/Stevy2191/Sentinel
 Wants=network-online.target
-After=network-online.target
+# So that the goodbye can still ask systemd, and be sent, while the system stops.
+After=network-online.target dbus.service dbus-broker.service
 
 [Service]
 ExecStart=/usr/bin/sentinel-agent run

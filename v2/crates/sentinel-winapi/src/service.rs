@@ -12,10 +12,11 @@ use windows_service::service::{
 use windows_service::service_control_handler::{self, ServiceControlHandlerResult};
 use windows_service::service_dispatcher;
 
-/// The service's work: goes on until it hears that it must stop. The number is
+/// The service's work: goes on until it hears that it must stop, and whether
+/// that is because Windows does. The number is
 /// what Windows is told; anything but 0 is a failure, after which Windows
 /// starts the service again when it is set to.
-pub type Work = fn(Receiver<()>) -> u32;
+pub type Work = fn(Receiver<bool>) -> u32;
 
 static JOB: OnceLock<(&'static str, Work)> = OnceLock::new();
 
@@ -41,7 +42,7 @@ fn serve() -> windows_service::Result<()> {
     let handle = service_control_handler::register(name, move |control| match control {
         ServiceControl::Interrogate => ServiceControlHandlerResult::NoError,
         ServiceControl::Stop | ServiceControl::Shutdown => {
-            let _ = stop.send(());
+            let _ = stop.send(control == ServiceControl::Shutdown);
             ServiceControlHandlerResult::NoError
         }
         _ => ServiceControlHandlerResult::NotImplemented,

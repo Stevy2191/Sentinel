@@ -16,6 +16,7 @@ use serde_json::{Value, json};
 use utoipa::ToSchema;
 
 use crate::access::Scope;
+use crate::agents::silence;
 use crate::devices;
 use crate::hosts::HostState;
 use crate::probes::{HTTP_SECRETS, HttpParams, ParamErrors, check_params, secret_context, secret_label};
@@ -58,6 +59,9 @@ pub enum ServiceKind {
     /// How the copies of a device's configuration do ([`crate::configs`]),
     /// which adds and removes it; cannot be added by hand.
     Config,
+    /// What an agent on the host says ([`crate::agents::silence`]). Sentinel
+    /// adds it with the agent; cannot be added by hand.
+    Agent,
     /// A part of Sentinel, judged by the server itself
     /// ([`crate::health`]). Only on Sentinel's own host; cannot be added.
     #[serde(rename = "self")]
@@ -81,6 +85,7 @@ impl ServiceKind {
             Self::Latency => "latency",
             Self::Vendor => "vendor",
             Self::Config => "config",
+            Self::Agent => "agent",
             Self::SelfCheck => "self",
         }
     }
@@ -241,6 +246,9 @@ pub enum ServiceError {
     /// It is about the copies of a configuration.
     #[error("Sentinel adds this check by itself. Pause it, or turn configuration backup off for this host.")]
     FromConfig,
+    /// It is about the host's agent.
+    #[error("Sentinel adds this check to every host with an agent. Pause it, or revoke the agent.")]
+    FromAgent,
     /// Others are read from the device too, and need this one.
     #[error("Other checks of this host are read over SNMP and need this one. Remove them first.")]
     Needed,
@@ -295,7 +303,7 @@ fn check_name(name: &str, errors: &mut ParamErrors) -> String {
 fn check_settings(kind: ServiceKind, params: &Value, errors: &mut ParamErrors) {
     if matches!(
         kind,
-        ServiceKind::SelfCheck | ServiceKind::Group | ServiceKind::Config
+        ServiceKind::SelfCheck | ServiceKind::Group | ServiceKind::Config | ServiceKind::Agent
     ) {
         // Only which part or group it is: `update` refuses to change it.
         return;
@@ -648,6 +656,7 @@ impl Services {
             ServiceKind::Config => {
                 Some("Sentinel adds these checks to devices whose configuration it copies.")
             }
+            ServiceKind::Agent => Some("Sentinel adds this check when the host gets an agent."),
             ServiceKind::Date => Some("Fill in a custom field that reminds; Sentinel adds the check."),
             _ => None,
         };
@@ -740,7 +749,71 @@ impl Services {
             return Ok(());
         }
         let params = json!({"part": devices::ANSWERS});
-        let id = services::insert(&mut *tx, host_id, devices::ANSWERS_NAME, "snmp", &params)
+        Self::add_own(
+            tx,
+            (host_id, devices::ANSWERS_NAME, "snmp", &params),
+            actor,
+            origin,
+        )
+        .await
+    }
+
+    /// Adds "Agent reports" to a host without it. Does nothing when another
+    /// check has the name.
+    pub(crate) async fn add_agent_reports(
+        tx: &mut sqlx::PgConnection,
+        host_id: i64,
+        actor: &Actor,
+        origin: &Origin,
+    ) -> Result<(), ServiceError> {
+        let all = services::for_host(&mut *tx, host_id).await?;
+        if all.iter().any(|s| silence::is(&s.kind, &s.params)) {
+            return Ok(());
+        }
+        let mut name = silence::NAME.to_owned();
+        while all.iter().any(|s| s.name.eq_ignore_ascii_case(&name)) {
+            name.push_str(" (Sentinel)");
+        }
+        Self::add_own(tx, (host_id, &name, "agent", &silence::params()), actor, origin).await
+    }
+
+    /// Removes "Agent reports" of a host whose agent is gone for good.
+    pub(crate) async fn remove_agent_reports(
+        tx: &mut sqlx::PgConnection,
+        host_id: i64,
+        actor: &Actor,
+        origin: &Origin,
+    ) -> Result<(), ServiceError> {
+        let all = services::for_host(&mut *tx, host_id).await?;
+        let Some(s) = all.into_iter().find(|s| silence::is(&s.kind, &s.params)) else {
+            return Ok(());
+        };
+        let (id, name) = (s.id, s.name.clone());
+        let before = Self::view(&mut *tx, s).await?;
+        remove_in(&mut *tx, id, host_id, &name, "The agent was revoked").await?;
+        let none = SecretChanges::new();
+        record(
+            tx,
+            actor,
+            origin,
+            id,
+            ChangeAction::Delete,
+            Some(&before),
+            None,
+            &none,
+        )
+        .await?;
+        Ok(())
+    }
+
+    /// Adds a check that Sentinel made: host, name, kind and settings.
+    async fn add_own(
+        tx: &mut sqlx::PgConnection,
+        (host_id, name, kind, params): (i64, &str, &str, &Value),
+        actor: &Actor,
+        origin: &Origin,
+    ) -> Result<(), ServiceError> {
+        let id = services::insert(&mut *tx, host_id, name, kind, params)
             .await
             .map_err(taken)?;
         let s = services::get(&mut *tx, id, false)
@@ -786,7 +859,11 @@ impl Services {
             // redundancy group and copies are of one device.
             if matches!(
                 kind,
-                ServiceKind::SelfCheck | ServiceKind::Date | ServiceKind::Group | ServiceKind::Config
+                ServiceKind::SelfCheck
+                    | ServiceKind::Date
+                    | ServiceKind::Group
+                    | ServiceKind::Config
+                    | ServiceKind::Agent
             ) {
                 continue;
             }
@@ -897,7 +974,7 @@ impl Services {
         };
         if matches!(
             kind,
-            ServiceKind::SelfCheck | ServiceKind::Snmp | ServiceKind::Config
+            ServiceKind::SelfCheck | ServiceKind::Snmp | ServiceKind::Config | ServiceKind::Agent
         ) && watched(&input.params) != watched(&s.params)
         {
             errors.insert(
@@ -1055,6 +1132,9 @@ impl Services {
         }
         if s.kind == ServiceKind::Config.as_str() {
             return Err(ServiceError::FromConfig);
+        }
+        if s.kind == ServiceKind::Agent.as_str() {
+            return Err(ServiceError::FromAgent);
         }
         let (host_id, name) = (s.host_id, s.name.clone());
         if s.kind == "snmp" && is_answers(&s.params) {

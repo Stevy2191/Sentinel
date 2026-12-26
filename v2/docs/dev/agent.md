@@ -63,6 +63,7 @@ Everything else is set in Sentinel. Plain `http` only works to the same machine.
 | `identity.rs` | Keys, token, and the number that goes up. The number is not saved: it is the clock, or above what the server saw last |
 | `machine.rs` | Name, system, UUID, network cards |
 | `sample.rs` | What is measured; averages over a minute |
+| `leaving.rs` | Whether the whole system stops |
 | `listen.rs` | The request that waits at the server |
 | `backlog.rs` | What waits on disk while the server is away |
 | `budget.rs` | Under 2 % of one core and 64 MB |
@@ -309,6 +310,27 @@ to do (`agents/calls.rs`), or after 50 seconds.
 
 The first job that takes time (E6) also has to stop itself on the agent when its
 seconds are over. "Check now" does not need that.
+
+## "Agent reports" (P5-B6)
+
+`agents/silence.rs`. Every host with an agent has this check (kind `agent`, part
+`reports`). Sentinel adds it when the agent is trusted and removes it when the
+agent is revoked; people can pause it, not delete it.
+
+- **OK** with every report. **CRITICAL** when three are missing, 90 seconds at
+  least; the stale sweep looks once a minute.
+- **One problem.** Whatever else an agent finds (kind `agent`, another part)
+  depends on it by itself (view `service_links`), as with "SNMP answers".
+- **The host check.** A new host is `agent`: up while its agent reports, down with
+  the same rule. When the agent's own address is also where it spoke from, nobody
+  translated it, so Sentinel tries a ping (`agents/reach.rs`). With an answer the
+  host is checked with ping from then on, which tells a dead host from an agent
+  that does not run. A host that was there before keeps its check.
+- **On purpose.** An agent that is told to stop says `Leave`, and whether the whole
+  system stops. Then both checks, and a ping that fails, begin with "The host was
+  shut down or restarted on purpose." Windows says so itself. On Linux the agent
+  asks systemd over D-Bus (`leaving.rs`), by hand, because it starts no programs.
+  Without an answer it says only that the agent stopped.
 
 ## Not here yet
 

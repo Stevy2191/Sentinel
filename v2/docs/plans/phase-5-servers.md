@@ -258,7 +258,7 @@ and **S** is Should, as in the feature list.
 | B3 | Agent core: schedule, sampling, own budget, settings from the server, clean stop, log; service on systemd and Windows | A2, A3 | M | done |
 | B4 | Buffer on disk: survives a crash and a full disk, 24 hours, 200 MB; newest first, then the backlog at the server's pace; late data never alerts | B2, B3 | M | done |
 | B5 | The waiting request: Check now, changed settings within 5 seconds, one-off jobs with time and size limits | B2, B3 | M | done |
-| B6 | "Agent reports" check with its automatic dependency; the alert says when the host was restarted or shut down on purpose; host check mode chosen by itself: ping when Sentinel can reach the host, else the agent | B2 | M | todo |
+| B6 | "Agent reports" check with its automatic dependency; the alert says when the host was restarted or shut down on purpose; host check mode chosen by itself: ping when Sentinel can reach the host, else the agent | B2 | M | done |
 | B7 | Load test tool: 300 agents, and all of them returning after 24 hours | B4 | M | todo |
 
 ### C. Install, update, remove
@@ -647,3 +647,6 @@ All settled by the owner on 2026-12-24.
 - B5: instructions have a time and a size limit in the protocol, and the server
   gives up after it. Stopping a job on the agent comes with the first one that
   takes time (E6); "Check now" takes a moment.
+- B6: whether a real server says "on purpose" when it shuts down or restarts has
+  to be tried with A1, on Debian or Ubuntu, a Red Hat relative and Windows. Tests
+  here only cover the conversation.
