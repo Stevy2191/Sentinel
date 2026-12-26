@@ -8,7 +8,8 @@ DNS that leads to the wrong address.
 
 Your routers and firewalls tell which subnets they have, when Sentinel reads them over
 SNMP. They show up by themselves, with the name and the VLAN of the router's port. Point
-at a VLAN to see who says so.
+at a VLAN to see who says so. On a UniFi gateway the VLAN is the number in the name of the
+interface: `br50` is VLAN 50. `br0` is its default network and has no number.
 
 **+ Subnet** adds one that no router tells of. To give a subnet another name, VLAN or
 site, open it and choose **Edit**. What you leave empty stays as it was found.
@@ -64,7 +65,9 @@ Sentinel cannot read the range from most devices. Open the subnet, choose **Edit
 the first and the last address that your DHCP server hands out.
 
 **▲ DNS says …**: DNS has a name for this address, and that name leads to another address.
-Mostly it is an old entry that nobody deleted. Sentinel asks DNS once a day.
+Mostly it is an old entry that nobody deleted. Sentinel asks DNS once a day. A device with
+several addresses, such as a router, may have one name for all of them; when Sentinel knows
+that both addresses are on the same device, it does not warn.
 
 ## A FortiGate that hands out addresses
 

@@ -166,5 +166,5 @@ after 3 x 12 h, not 3 minutes). Tests use local HTTP and WHOIS servers through
 
 Docker sets `net.ipv4.ping_group_range` to allow all groups inside
 containers by default, so the image needs no capability. The .deb/.rpm
-packages (phase 4) must set the sysctl or `AmbientCapabilities=CAP_NET_RAW`
+packages (Later) must set the sysctl or `AmbientCapabilities=CAP_NET_RAW`
 in the systemd unit.
