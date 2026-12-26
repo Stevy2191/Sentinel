@@ -46,6 +46,9 @@ pub enum Found {
         asked: u16,
         /// Those that have come to an end.
         answers: Vec<PingAnswer>,
+        /// What a device was told and answered, word for word.
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        said: String,
     },
     /// Traceroute and MTR.
     Path {
@@ -59,6 +62,9 @@ pub enum Found {
         steps: Vec<PathStep>,
         /// DNS names of the addresses.
         names: BTreeMap<String, String>,
+        /// What a device was told and answered, word for word.
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        said: String,
     },
     /// DNS lookup.
     Dns {
@@ -193,6 +199,7 @@ mod tests {
         let ping = Found::Ping {
             asked: 10,
             answers: (1..).zip(answers).map(|(n, ms)| PingAnswer { n, ms }).collect(),
+            said: String::new(),
         };
         assert_eq!(ping.summary(), "2 of 3 answered, 1.5 ms");
         let path = |reached| Found::Path {
@@ -205,6 +212,7 @@ mod tests {
                 times_ms: vec![Some(12.4), None],
             }],
             names: BTreeMap::new(),
+            said: String::new(),
         };
         assert_eq!(path(true).summary(), "Reached in 1 step, 12 ms");
         assert_eq!(

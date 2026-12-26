@@ -6,6 +6,7 @@ use std::net::Ipv4Addr;
 use std::time::Duration;
 
 use crate::commands::System;
+use crate::error::SshError;
 
 /// What to find out.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -49,6 +50,8 @@ pub enum Heard {
     Ping(Option<f64>),
     /// All steps so far.
     Steps(Vec<Step>),
+    /// Everything typed and answered so far, word for word.
+    Said(Vec<String>),
 }
 
 /// Lines to type for one ping: what is set first, then the ping.
@@ -103,8 +106,25 @@ fn number(text: &str) -> Option<f64> {
     text[..end].parse().ok()
 }
 
-/// The round trip in the answer to one ping.
-pub(crate) fn round_trip(lines: &[String]) -> Option<f64> {
+/// The answer to one ping: its round trip, or `None` when it got lost.
+/// Anything else is no answer to a ping, and must not count as lost.
+pub(crate) fn ping_answer(lines: &[String]) -> Result<Option<f64>, SshError> {
+    if let Some(ms) = round_trip(lines) {
+        return Ok(Some(ms));
+    }
+    let lost = lines.iter().any(|l| {
+        let l = l.to_ascii_lowercase();
+        l.contains("success rate is 0 percent")
+            || l.contains("100% packet loss")
+            || l.contains("100% loss")
+            || l.contains("timed out")
+            || l.contains("unreachable")
+            || l.contains("no response")
+    });
+    if lost { Ok(None) } else { Err(SshError::Unreadable) }
+}
+
+fn round_trip(lines: &[String]) -> Option<f64> {
     lines.iter().find_map(|l| {
         // "round-trip min/avg/max = 1/2/4 ms"
         if let Some((_, times)) = l.split_once("min/avg/max = ") {
@@ -201,6 +221,21 @@ mod tests {
             "Pinging 10.20.0.5 with 0 bytes of data:\n\nReply From 10.20.0.5: icmp_seq = 0. time= 5278 usec.";
         assert_eq!(round_trip(&lines(edge)), Some(5.278));
         assert_eq!(round_trip(&lines("Request timed out.")), None);
+    }
+
+    #[test]
+    fn a_strange_answer_is_no_lost_ping() {
+        let lost = |text: &str| ping_answer(&lines(text));
+        for text in [
+            ".\nSuccess rate is 0 percent (0/1)",
+            "1 packets transmitted, 0 packets received, 100% packet loss",
+            "Request timed out.",
+        ] {
+            assert!(matches!(lost(text), Ok(None)), "{text}");
+        }
+        for text in ["", "Success rate is 100 percent (1/1)", "Done."] {
+            assert!(matches!(lost(text), Err(SshError::Unreadable)), "{text}");
+        }
     }
 
     #[test]

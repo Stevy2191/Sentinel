@@ -41,6 +41,9 @@ pub enum SshError {
     /// It does not ping or trace for this user, or not from there.
     #[error("The device refused the command. {0}")]
     WillNot(&'static str),
+    /// It pinged or traced, but the answer looks like none that is known.
+    #[error("Sentinel cannot read what the device answered.")]
+    Unreadable,
     /// It ended too early or is something else. It is never kept.
     #[error("What the device sent is not a whole {0} configuration.")]
     Incomplete(&'static str),

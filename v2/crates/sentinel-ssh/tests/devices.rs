@@ -315,7 +315,11 @@ async fn reaches(device: Cli, system: System, what: Reach, to: [u8; 4]) -> anyho
         from: Some([10, 20, 0, 2].into()),
     };
     let mut heard = Vec::new();
-    let answer = reach(&at(&on), &login(), system, what, way, |h| heard.push(h)).await;
+    let answer = reach(&at(&on), &login(), system, what, way, |h| match h {
+        Heard::Said(_) => {}
+        h => heard.push(h),
+    })
+    .await;
     answer.got?;
     Ok(heard)
 }

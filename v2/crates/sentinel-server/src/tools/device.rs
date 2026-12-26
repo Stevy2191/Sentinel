@@ -17,6 +17,9 @@ use crate::secrets::KeyRing;
 /// Most pings from a device: each is a command of its own.
 pub const MOST_PINGS: u16 = 30;
 
+/// Longest text of a device that is kept (characters).
+const MOST_SAID: usize = 20_000;
+
 /// The device that asks.
 #[derive(Debug, Clone)]
 pub struct Through {
@@ -99,6 +102,9 @@ fn add(found: &mut Found, target: Ipv4Addr, heard: Heard) {
                     times_ms: s.times_ms,
                 })
                 .collect();
+        }
+        (Found::Ping { said, .. } | Found::Path { said, .. }, Heard::Said(lines)) => {
+            *said = lines.join("\n").chars().take(MOST_SAID).collect();
         }
         _ => {}
     }
