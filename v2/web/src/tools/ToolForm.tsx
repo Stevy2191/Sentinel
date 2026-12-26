@@ -2,7 +2,7 @@ import { useState, type FormEvent } from 'react'
 import { ApiError } from '../api/client'
 import { FormError } from '../feedback/FormError'
 import { Button, Select, TextInput } from '../ui'
-import { RECORDS, type Options, type Tool } from './tools'
+import { fromDevice, MOST_FROM_DEVICE, placeName, RECORDS, usePlaces, type From, type Options, type Tool } from './tools'
 
 const ABOUT: Record<Tool, { title: string; detail: string; target: string; hint: string }> = {
   ping: { title: 'Ping', detail: 'Does it answer, how fast, and does anything get lost?', target: 'Host', hint: 'Host, address or DNS name' },
@@ -52,17 +52,23 @@ const WITH = [
   { value: 'udp', label: 'UDP' },
 ]
 
-/** What to ask, and how. */
-export function ToolForm({ tool, target, options, busy, error, onRun, onTarget }: { tool: Tool; target: string; options: Options; busy: boolean; error: Error | null; onRun: (target: string, options: Options) => void; onTarget: (target: string) => void }) {
+/** What to ask, how, and from where. */
+export function ToolForm({ tool, target, options, from, busy, error, onRun, onTarget }: { tool: Tool; target: string; options: Options; from: From | undefined; busy: boolean; error: Error | null; onRun: (target: string, options: Options, from?: From) => void; onTarget: (target: string) => void }) {
   const [typed, setTyped] = useState(() => typedOf(tool, options))
+  const [host, setHost] = useState(String(from?.host ?? ''))
+  const [address, setAddress] = useState(from?.address ?? '')
+  const places = usePlaces(tool).data ?? []
+  const place = fromDevice(tool) ? places.find((p) => String(p.host.id) === host) : undefined
   const about = ABOUT[tool]
   const fields = error instanceof ApiError ? error.fields : {}
   const set = (key: keyof Typed) => (e: { target: { value: string } }) => setTyped({ ...typed, [key]: e.target.value })
   const run = (e: FormEvent) => {
     e.preventDefault()
-    onRun(target.trim(), optionsOf(tool, typed))
+    if (!place) return onRun(target.trim(), optionsOf(tool, typed))
+    // The device decides about the rest.
+    onRun(target.trim(), tool === 'ping' ? { count: Number(typed.count) } : {}, { host: place.host.id, ...(address && { address }) })
   }
-  const count = <TextInput label={tool === 'ping' ? 'Pings' : 'Rounds'} type="number" required min={1} max={100} value={typed.count} onChange={set('count')} error={fields.count} />
+  const count = <TextInput label={tool === 'ping' ? 'Pings' : 'Rounds'} type="number" required min={1} max={place ? MOST_FROM_DEVICE : 100} value={typed.count} onChange={set('count')} error={fields.count} />
   const every = <Select label="How often" options={EVERY} value={typed.every} onChange={set('every')} error={fields.every_ms} />
   const kind = <Select label="With" options={WITH} value={typed.with} onChange={set('with')} />
   return (
@@ -73,21 +79,40 @@ export function ToolForm({ tool, target, options, busy, error, onRun, onTarget }
       </div>
       {Object.keys(fields).length === 0 && <FormError error={error} />}
       <form onSubmit={run} className="flex flex-wrap items-start gap-3">
-        <div className="min-w-0 flex-[3_1_16rem]">
+        <div className="min-w-0 flex-[2_1_11rem]">
           <TextInput label={about.target} required autoFocus autoComplete="off" spellCheck={false} maxLength={253} placeholder={about.hint} value={target} onChange={(e) => onTarget(e.target.value)} error={fields.target} />
         </div>
+        {fromDevice(tool) && places.length > 0 && (
+          <div className="min-w-0 flex-[1_1_10rem]">
+            <Select
+              label="From"
+              options={[{ value: '', label: 'Sentinel server' }, ...places.map((p) => ({ value: String(p.host.id), label: p.host.name }))]}
+              value={place ? host : ''}
+              onChange={(e) => {
+                setHost(e.target.value)
+                setAddress('')
+              }}
+              error={fields.from}
+            />
+          </div>
+        )}
+        {place && place.addresses.length > 0 && (
+          <div className="min-w-0 flex-[2_1_14rem]">
+            <Select label="VLAN or port" options={[{ value: '', label: 'The device chooses' }, ...place.addresses.map((a) => ({ value: a.address, label: placeName(a) }))]} value={address} onChange={(e) => setAddress(e.target.value)} />
+          </div>
+        )}
         {(tool === 'ping' || tool === 'mtr') && (
           <>
             <div className="w-24">{count}</div>
-            <div className="w-44">{every}</div>
+            {!place && <div className="w-44">{every}</div>}
           </>
         )}
-        {tool === 'ping' && (
+        {tool === 'ping' && !place && (
           <div className="w-24">
             <TextInput label="Bytes" type="number" required min={0} max={1472} value={typed.size} onChange={set('size')} error={fields.size} />
           </div>
         )}
-        {(tool === 'mtr' || tool === 'traceroute') && <div className="w-40">{kind}</div>}
+        {(tool === 'mtr' || tool === 'traceroute') && !place && <div className="w-40">{kind}</div>}
         {tool === 'dns' && (
           <>
             <div className="w-28">

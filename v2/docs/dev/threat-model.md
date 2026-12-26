@@ -176,6 +176,11 @@ and physical access.
 - Sentinel types a fixed list of commands that read. No text from a setting, a
   profile, an import or the API becomes a command; `sentinel-ssh/tests/fixed.rs` has
   the list, and fails when another crate speaks SSH.
+- Ping and traceroute are the only commands with something filled in: IPv4 addresses
+  and a number, as types and not as text. The target passes the same checks as a tool
+  on the server, the address to ask from must be the device's own, and the caller needs
+  *Use tools* on the device. So a switch in a closed VLAN is no way for a person to
+  reach what they may not ask from the server.
 - The device's key is remembered at the first sign-in. With another one, neither the
   user name nor the password is sent until a person accepts it, and the audit
   log says so. Accepted: at the very first sign-in nobody can tell a wrong device from the

@@ -62,7 +62,7 @@ pub fn nothing(job: &Job, whom: &Whom) -> Found {
     }
 }
 
-fn change(found: &Shared, f: impl FnOnce(&mut Found)) {
+pub(super) fn change(found: &Shared, f: impl FnOnce(&mut Found)) {
     f(&mut found.lock().unwrap_or_else(PoisonError::into_inner));
 }
 
@@ -248,7 +248,7 @@ fn add_round(found: &mut Found, target: IpAddr, answers: &[Option<trace::Answer>
 }
 
 /// Asks the server's own DNS for the names of the steps.
-async fn name(addresses: Vec<IpAddr>, found: &Shared) {
+pub(super) async fn name(addresses: Vec<IpAddr>, found: &Shared) {
     let mut tasks = JoinSet::new();
     for address in addresses {
         tasks.spawn(async move {

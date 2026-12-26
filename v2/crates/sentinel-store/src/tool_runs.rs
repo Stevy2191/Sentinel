@@ -1,5 +1,5 @@
 //! What people ran with the network tools, and what came of it (migration
-//! 0150). Developer notes: `v2/docs/dev/network-tools.md`.
+//! 0150, 0172). Developer notes: `v2/docs/dev/network-tools.md`.
 
 use serde_json::Value;
 use sqlx::PgConnection;
@@ -23,6 +23,19 @@ pub struct NewRun<'a> {
     pub host_id: Option<i64>,
     /// How it runs.
     pub options: &'a Value,
+    /// The device that asks, instead of the server.
+    pub from: Option<FromDevice<'a>>,
+}
+
+/// A device that asks.
+#[derive(Debug, Clone, Copy)]
+pub struct FromDevice<'a> {
+    /// Its host.
+    pub host_id: i64,
+    /// The name of that.
+    pub name: &'a str,
+    /// Which of its addresses it asks from; `None` when it chooses.
+    pub address: Option<std::net::Ipv4Addr>,
 }
 
 /// A run.
@@ -38,8 +51,14 @@ pub struct Run {
     pub user_id: Option<i64>,
     /// Their name.
     pub user_name: String,
-    /// `server`.
+    /// `server` or `device`.
     pub ran_from: String,
+    /// The host of that device, while there is one.
+    pub from_host_id: Option<i64>,
+    /// Its name.
+    pub from_name: Option<String>,
+    /// Which of its addresses it asked from; `None` when it chose.
+    pub from_address: Option<String>,
     /// As it was typed.
     pub target: String,
     /// The address that was asked.
@@ -91,15 +110,20 @@ pub async fn hosts_called(conn: &mut PgConnection, texts: &[String]) -> Result<V
 /// Writes down a run that starts; returns its id.
 pub async fn insert(conn: &mut PgConnection, run: &NewRun<'_>) -> Result<i64, StoreError> {
     Ok(sqlx::query_scalar!(
-        "INSERT INTO tool_runs (tool, user_id, user_name, target, address, host_id, options)
-         VALUES ($1, $2, $3, $4, $5::TEXT::INET, $6, $7) RETURNING id",
+        "INSERT INTO tool_runs (tool, user_id, user_name, target, address, host_id, options,
+                                ran_from, from_host_id, from_name, from_address)
+         VALUES ($1, $2, $3, $4, $5::TEXT::INET, $6, $7,
+                 CASE WHEN $9::TEXT IS NULL THEN 'server' ELSE 'device' END, $8, $9, $10::TEXT::INET) RETURNING id",
         run.tool,
         run.user_id,
         run.user_name,
         run.target,
         run.address.map(|a| a.to_string()) as _,
         run.host_id,
-        run.options
+        run.options,
+        run.from.map(|f| f.host_id),
+        run.from.map(|f| f.name) as _,
+        run.from.and_then(|f| f.address).map(|a| a.to_string()) as _
     )
     .fetch_one(&mut *conn)
     .await?)
@@ -155,13 +179,15 @@ pub struct Which<'a> {
 pub async fn list(conn: &mut PgConnection, which: Which<'_>, limit: i64) -> Result<Vec<Run>, StoreError> {
     Ok(sqlx::query_as!(
         Run,
-        r#"SELECT id, tool, status, user_id, user_name, ran_from, target, host(address) AS address, host_id,
+        r#"SELECT id, tool, status, user_id, user_name, ran_from, from_host_id, from_name,
+                  host(from_address) AS from_address, target, host(address) AS address, host_id,
                   options, summary, error, extract(epoch FROM started_at)::BIGINT AS "started_at!",
                   extract(epoch FROM finished_at)::BIGINT AS finished_at
            FROM tool_runs
            WHERE ($1::BIGINT IS NULL OR user_id = $1) AND ($2::TEXT IS NULL OR tool = $2)
              AND ($3::TEXT IS NULL OR strpos(lower(target), lower($3)) > 0
-                  OR strpos(coalesce(host(address), ''), $3) > 0 OR strpos(lower(user_name), lower($3)) > 0)
+                  OR strpos(coalesce(host(address), ''), $3) > 0 OR strpos(lower(user_name), lower($3)) > 0
+                  OR strpos(lower(coalesce(from_name, '')), lower($3)) > 0)
              AND ($4::BIGINT IS NULL OR id < $4)
            ORDER BY id DESC LIMIT $5"#,
         which.user_id,
@@ -178,7 +204,8 @@ pub async fn list(conn: &mut PgConnection, which: Which<'_>, limit: i64) -> Resu
 pub async fn get(conn: &mut PgConnection, id: i64) -> Result<Option<(Run, Option<Value>)>, StoreError> {
     let Some(run) = sqlx::query_as!(
         Run,
-        r#"SELECT id, tool, status, user_id, user_name, ran_from, target, host(address) AS address, host_id,
+        r#"SELECT id, tool, status, user_id, user_name, ran_from, from_host_id, from_name,
+                  host(from_address) AS from_address, target, host(address) AS address, host_id,
                   options, summary, error, extract(epoch FROM started_at)::BIGINT AS "started_at!",
                   extract(epoch FROM finished_at)::BIGINT AS finished_at
            FROM tool_runs WHERE id = $1"#,

@@ -1,5 +1,5 @@
-//! Signs in to network devices over SSH and reads their configuration. The
-//! only crate that does. It types a few commands that are built in
+//! Signs in to network devices over SSH, reads their configuration, and lets
+//! them ping. The only crate that does. It types a few commands that are built in
 //! ([`commands`]) and cannot be told to type anything else, so whoever can
 //! change settings, profiles or imports still cannot make Sentinel change a
 //! device.
@@ -15,6 +15,7 @@ mod algorithms;
 pub mod commands;
 mod error;
 mod login;
+pub mod reach;
 mod screen;
 mod session;
 
@@ -24,6 +25,7 @@ use std::time::Duration;
 pub use commands::System;
 pub use error::SshError;
 pub use login::{By, HostKey, Login, public_key};
+use reach::{Heard, Reach, Way};
 use session::Session;
 
 /// How long a sign-in and a command may take, and how much may come back.
@@ -78,6 +80,22 @@ pub struct Answer<T> {
 pub async fn read_config(device: &Device<'_>, login: &Login, system: System) -> Answer<String> {
     run(device, login, async |s: &mut Session| {
         s.read_config(system, login).await
+    })
+    .await
+}
+
+/// Lets the device ping an address or find the way to it, and hands on what
+/// comes while it comes.
+pub async fn reach(
+    device: &Device<'_>,
+    login: &Login,
+    system: System,
+    what: Reach,
+    way: Way,
+    mut heard: impl FnMut(Heard) + Send,
+) -> Answer<()> {
+    run(device, login, async |s: &mut Session| {
+        s.reach(login, system, what, way, &mut heard).await
     })
     .await
 }

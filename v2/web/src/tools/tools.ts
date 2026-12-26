@@ -15,13 +15,34 @@ export interface Options {
   port?: number
 }
 
+/** A device to ask from, instead of the Sentinel server. */
+export interface From {
+  host: number
+  address?: string
+}
+
+/** A device that can ping and trace, with the addresses it has itself. */
+export interface Place {
+  host: { id: number; name: string }
+  addresses: Array<{ address: string; port: string; description: string }>
+}
+
+/** Most pings from a device; the server says so, too. */
+export const MOST_FROM_DEVICE = 30
+
+export const fromDevice = (tool: Tool) => tool === 'ping' || tool === 'traceroute'
+
+/** "Vlan50, Phones: 10.20.50.1". */
+export const placeName = (a: Place['addresses'][number]) => `${[a.port, a.description].filter(Boolean).join(', ')}: ${a.address}`
+
 export interface Run {
   id: number
   tool: Tool
   status: 'running' | 'done' | 'stopped' | 'failed' | 'interrupted'
   by: string
   mine: boolean
-  from: string
+  /** The device it ran on; null for the Sentinel server. */
+  from: { host_id: number | null; name: string; address: string | null } | null
   target: string
   address: string | null
   host: { id: number; name: string } | null
@@ -107,7 +128,13 @@ export function useRuns(tool: Tool | '', q: string, before: number | null) {
   return useQuery({ queryKey: ['tools', 'runs', query.toString()], queryFn: ({ signal }) => api<{ items: Run[]; more: boolean }>('GET', `/tools/runs?${query}`, undefined, signal), placeholderData: keepPreviousData })
 }
 
-export const useStart = () => useMutation({ mutationFn: (ask: { tool: Tool; target: string; options: Options }) => api<{ id: number }>('POST', '/tools/runs', ask) })
+/** "core-sw-01 (10.20.50.1)", or the Sentinel server. */
+export const ranFrom = ({ from }: Run) => (from ? `${from.name}${from.address ? ` (${from.address})` : ''}` : 'the Sentinel server')
+
+/** The devices from which a tool can run. */
+export const usePlaces = (tool: Tool) => useQuery({ enabled: fromDevice(tool), queryKey: ['tools', 'places'], queryFn: ({ signal }) => api<Place[]>('GET', '/tools/places', undefined, signal), staleTime: 60_000 })
+
+export const useStart = () => useMutation({ mutationFn: (ask: { tool: Tool; target: string; options: Options; from?: From }) => api<{ id: number }>('POST', '/tools/runs', ask) })
 
 export function useStop() {
   const client = useQueryClient()
@@ -177,7 +204,7 @@ const pad = (all: string[][]) => {
 
 /** The result as text, for a ticket or a chat. */
 export function asText({ run, found }: RunDetails): string {
-  const head = `${TOOL_NAMES[run.tool]} ${run.target}${run.address && run.address !== run.target ? ` (${run.address})` : ''}, ${new Date(run.started_at * 1000).toISOString().slice(0, 16).replace('T', ' ')} UTC`
+  const head = `${TOOL_NAMES[run.tool]} ${run.target}${run.address && run.address !== run.target ? ` (${run.address})` : ''}${run.from ? ` from ${ranFrom(run)}` : ''}, ${new Date(run.started_at * 1000).toISOString().slice(0, 16).replace('T', ' ')} UTC`
   const lines = (): string[] => {
     if (!found) return []
     switch (found.kind) {

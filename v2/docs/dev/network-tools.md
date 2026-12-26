@@ -1,14 +1,15 @@
 # Network tools
 
-Task F3 of phase 4. Help: [network-tools](../../help/network-tools.md).
+Tasks F3 and F4 of phase 4. Help: [network-tools](../../help/network-tools.md).
 
 | Part | Where |
 | --- | --- |
-| API | `crates/sentinel-server/src/api/net_tools.rs`: `/tools/runs`, `/tools/makers` |
+| API | `crates/sentinel-server/src/api/net_tools.rs`: `/tools/runs`, `/tools/makers`, `/tools/places` |
 | Host page buttons | `api/tools.rs`: the same `begin()`, so they are runs with a history too |
-| Running, limits | `crates/sentinel-server/src/tools/`: `mod` (registry), `job` (options), `run`, `found` (results), `targets` (whom) |
+| Running, limits | `crates/sentinel-server/src/tools/`: `mod` (registry), `job` (options), `run`, `device` (from a switch), `found` (results), `targets` (whom) |
 | Packets | `sentinel_probes::trace`, `sentinel_probes::ping`, `dns`, `tls` |
-| Kept | `tool_runs` (migration 0150), `sentinel_store::tool_runs` |
+| Commands of devices | `sentinel_ssh::reach` |
+| Kept | `tool_runs` (migrations 0150 and 0172), `sentinel_store::tool_runs` |
 | Page | `web/src/pages/NetworkTools.tsx`, `web/src/tools/` |
 
 ## A run
@@ -24,8 +25,27 @@ Task F3 of phase 4. Help: [network-tools](../../help/network-tools.md).
 Limits: 3 at once for one person, 10 for everyone, 30 starts a minute for one person,
 180 seconds for a run. Rows are deleted after 90 days (`retention::apply`).
 
-`ran_from` is always `server` now. Agents (phase 5) and switches (F4) add their own
-values with a migration that changes its CHECK.
+`ran_from` is `server` or `device`; agents (phase 5) add their own value with a migration
+that changes its CHECK. The name of the device stays when its host is deleted.
+
+## From a device
+
+`ToolAsk.from` names a host and, if wanted, one of its own addresses. `place()` checks
+that the caller has `tools.use` on it, that Sentinel knows its system and a credential,
+and that the address is really its own (`interface_addresses`). The target goes through
+`aim()` like any other, so a device is no way around the rules below.
+
+`tools::device::Through` then signs in with `configs::session::signed_in`, which the
+copies of configurations use as well: the same credentials and remembered keys, and one
+session at a time per device. What is sent is built in `sentinel_ssh::reach` from
+addresses and numbers only, never from typed text.
+
+- Pings are sent one at a time, so that each has its own time on every system.
+- A traceroute shows its steps as the device writes them, and is stopped after 5 silent
+  steps in a row.
+- IPv4 only. A device resolves nothing: the server looks names up first.
+- The commands of EdgeSwitch could not be checked against its documentation, and none
+  were tried on a real device yet.
 
 ## Whom it may ask (#20)
 

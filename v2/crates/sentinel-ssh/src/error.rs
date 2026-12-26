@@ -38,6 +38,9 @@ pub enum SshError {
     /// The user may not see the configuration.
     #[error("This user may not see the whole configuration. {0}")]
     NotAllowed(&'static str),
+    /// It does not ping or trace for this user, or not from there.
+    #[error("The device refused the command. {0}")]
+    WillNot(&'static str),
     /// It ended too early or is something else. It is never kept.
     #[error("What the device sent is not a whole {0} configuration.")]
     Incomplete(&'static str),

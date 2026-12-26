@@ -1,7 +1,8 @@
 # Network tools
 
 **Tools > Network tools** asks questions from the Sentinel server: does it answer,
-which way do packets go, what does DNS say. Results show up while a tool runs, and are
+which way do packets go, what does DNS say. Ping and traceroute can also run on a
+switch or a firewall. Results show up while a tool runs, and are
 kept for 90 days.
 
 It needs the **Use tools** permission.
@@ -25,6 +26,25 @@ result, so you can send it to others who may use the tools.
 | Certificate | What a TLS server shows: names, days left, who signed it, and why it is not trusted |
 | Subnet calculator | Mask, first and last address, and how to split a network. IPv4 and IPv6 |
 | MAC address maker | Who made a device; up to 200 addresses at once |
+
+## Ping from a switch or a firewall
+
+The way from a phone VLAN can be broken while the Sentinel server reaches everything.
+To see it from there, choose the device under **From**, for ping and traceroute.
+
+- **VLAN or port** is the address of its own that the device asks from. With the one of
+  the phone VLAN, you ask from the phone VLAN. Without a choice, the device decides.
+  Sentinel lists the addresses it read over SNMP.
+- A device is listed when Sentinel knows its **Configuration system** and has an
+  [SSH credential](ssh-sign-in.md) for it. Copies of its configuration may be off.
+- At most 30 pings at a time, one after the other, and IPv4 only.
+- A device does one thing at a time for Sentinel: while its configuration is copied, a
+  ping waits.
+- Some old switches refuse to trace from a chosen address. Leave **VLAN or port** alone
+  there.
+
+If a Cisco device says that the command is not allowed, see
+[Ping and traceroute](ssh-sign-in.md#ping-and-traceroute).
 
 ## Read a path
 
@@ -60,7 +80,7 @@ out their secrets.
 
 One person can run 3 tools at once, and everyone together 10. A run takes at most
 3 minutes. Each start, and each one that was refused, is in the
-[audit log](audit-log.md).
+[audit log](audit-log.md), with the device it ran on.
 
 ## History
 

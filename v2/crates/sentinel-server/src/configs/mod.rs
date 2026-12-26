@@ -1,35 +1,33 @@
 //! Copies of the configurations of network devices (phase 4, G2 to G4):
 //! every night and on demand, over SSH. [`plan`] says which devices, [`kept`]
-//! how a copy is stored, [`rules`] what it must have, [`told`] who hears of
+//! how a copy is stored, [`session`] signs in, [`rules`] what it must have, [`told`] who hears of
 //! it. Developer notes: `v2/docs/dev/config-backup.md`; user-facing:
 //! `v2/help/config-backup.md`.
 
 pub mod kept;
 pub mod plan;
 pub mod rules;
+pub mod session;
 pub mod told;
 
 use std::collections::{HashMap, HashSet};
-use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Duration;
 
 use jiff::civil::Time;
 use jiff::tz::TimeZone;
-use sentinel_ssh::{Limits, SshError, read_config};
 use sentinel_store::device_configs as store;
-use sentinel_store::{Store, StoreError, credentials as saved, hosts};
+use sentinel_store::{Store, StoreError};
 use tokio::sync::Notify;
 use tokio::task::JoinSet;
 use zeroize::Zeroizing;
 
 use crate::backups::last_due;
-use crate::credentials::ssh_login_of;
 use crate::ingest::Judge;
 use crate::secrets::{KeyRing, SecretsError};
-use crate::ssh::{Before, PORT, note};
 use crate::triggers::now;
 use plan::{Plan, Plans};
+use session::{NO_SYSTEM, Task, signed_in};
 
 /// Devices that are read at the same time.
 const AT_ONCE: usize = 8;
@@ -64,86 +62,28 @@ pub enum ConfigError {
     Store(StoreError),
 }
 
-/// Where a host answers.
-async fn address(store_: &Store, plans: &Plans, host: i64) -> Result<Result<SocketAddr, String>, StoreError> {
-    let mut conn = store_.pool().acquire().await?;
-    let to = hosts::get(&mut conn, host, false).await?;
-    drop(conn);
-    let to = to.and_then(|h| h.address.map(|a| a.addr().to_string()).or(h.dns_name));
-    let Some(to) = to else {
-        return Ok(Err("The host has no address or DNS name.".to_owned()));
-    };
-    let port = plans.eval.value(host, PORT).and_then(|v| v.as_u64());
-    let port = port.and_then(|p| u16::try_from(p).ok()).unwrap_or(22);
-    let found = sentinel_probes::resolve(&to, Duration::from_secs(5)).await;
-    Ok(found
-        .map(|ip| SocketAddr::new(ip, port))
-        .map_err(|e| format!("{e}.")))
-}
-
-/// Copies one device: tries its sign-ins until one works.
+/// Copies one device.
 async fn copy(
     store_: &Store,
     keys: &Arc<KeyRing>,
     plans: &Plans,
-    host: i64,
-    plan: &Plan,
-    last: Option<i64>,
+    due: &Due,
 ) -> Result<Result<i64, String>, ConfigError> {
-    let Some(system) = plan.system else {
-        return Ok(Err("Sentinel does not know what this device runs.".to_owned()));
+    let Some(system) = due.plan.system else {
+        return Ok(Err(NO_SYSTEM.to_owned()));
     };
-    let to = match address(store_, plans, host).await? {
-        Ok(to) => to,
-        Err(why) => return Ok(Err(why)),
-    };
-    let mut conn = store_.pool().acquire().await.map_err(StoreError::from)?;
-    let before = Before::load(&mut conn, &plans.eval, host).await?;
-    let logins = plan::sealed(&mut conn, plan, last).await?;
-    drop(conn);
-    let mut why = "No SSH credential is meant for this device.".to_owned();
-    for c in logins {
-        let login = match ssh_login_of(keys, &c) {
-            Ok(login) => login,
-            Err(e) => {
-                why = e.to_string();
-                continue;
-            }
-        };
-        let answer = read_config(&before.device(to, Limits::default()), &login, system).await;
+    let mut task = Task::Config(Zeroizing::default());
+    let done = signed_in(store_, keys, plans, due.host, &due.plan, due.last, &mut task).await?;
+    if let (Ok(_), Task::Config(sent)) = (&done, task) {
         let mut conn = store_.pool().acquire().await.map_err(StoreError::from)?;
-        note(&mut conn, host, &answer).await?;
-        match answer.got {
-            Ok(sent) => {
-                saved::worked(&mut conn, c.id, host).await?;
-                kept::keep(&mut conn, keys, host, system, Zeroizing::new(sent)).await?;
-                return Ok(Ok(c.id));
-            }
-            Err(e) => {
-                why = e.to_string();
-                // Another sign-in may do better only where this one was the
-                // trouble. That also keeps passwords from a stranger.
-                let its_own = matches!(
-                    e,
-                    SshError::Refused(_)
-                        | SshError::WrongKind(_)
-                        | SshError::BadKey(_)
-                        | SshError::Enable(_)
-                        | SshError::NotAllowed(_)
-                );
-                if !its_own {
-                    break;
-                }
-                saved::failed(&mut conn, c.id, host, &why).await?;
-            }
-        }
+        kept::keep(&mut conn, keys, due.host, system, sent).await?;
     }
-    Ok(Err(why))
+    Ok(done)
 }
 
 /// Copies one device and writes down how it went.
 async fn one(store_: Store, keys: Arc<KeyRing>, plans: Arc<Plans>, due: Due) -> Result<(), ConfigError> {
-    let done = copy(&store_, &keys, &plans, due.host, &due.plan, due.last).await;
+    let done = copy(&store_, &keys, &plans, &due).await;
     let mut conn = store_.pool().acquire().await.map_err(StoreError::from)?;
     match done {
         Ok(Ok(credential)) => store::worked(&mut conn, due.host, credential).await?,

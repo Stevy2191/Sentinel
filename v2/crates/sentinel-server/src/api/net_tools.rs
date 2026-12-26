@@ -2,7 +2,7 @@
 //! `v2/docs/dev/network-tools.md`.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
-use std::net::IpAddr;
+use std::net::{IpAddr, Ipv4Addr};
 use std::time::Duration;
 
 use axum::extract::rejection::QueryRejection;
@@ -11,7 +11,8 @@ use axum::http::StatusCode;
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use sentinel_store::audit::{AuditEvent, Outcome};
-use sentinel_store::tool_runs::{self, Meant, NewRun, Run, Which};
+use sentinel_store::tool_runs::{self, FromDevice, Meant, NewRun, Run, Which};
+use sentinel_store::{address_use, device_configs};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sqlx::PgConnection;
@@ -22,16 +23,21 @@ use super::auth::Caller;
 use super::status::HostRef;
 use super::{ApiError, ApiJson, AppState};
 use crate::access::Permission;
+use crate::configs::plan::Plans;
 use crate::connections::maker;
 use crate::settings::SettingDef;
+use crate::tools::device::{MOST_PINGS, Through};
 use crate::tools::found::Found;
-use crate::tools::job::{self, Options, Tool};
+use crate::tools::job::{self, Job, Options, Tool};
 use crate::tools::run::Whom;
 use crate::tools::targets::{self, Targets};
 use crate::tools::{CannotStart, Ended};
 
 const PAGE: i64 = 50;
 const MOST_MACS: usize = 200;
+
+/// Why a tool cannot start on a device.
+const NO_DEVICE: &str = "Sentinel cannot sign in to this device, or you may not use tools on it.";
 
 /// Routes nested under `/api/v2/tools`.
 pub fn routes() -> Router<AppState> {
@@ -40,6 +46,7 @@ pub fn routes() -> Router<AppState> {
         .route("/runs/{id}", get(read))
         .route("/runs/{id}/stop", post(stop))
         .route("/makers", get(makers))
+        .route("/places", get(places))
 }
 
 /// A tool to run.
@@ -54,6 +61,54 @@ pub struct ToolAsk {
     /// How it runs.
     #[serde(default)]
     pub options: Options,
+    /// The device to ask from, for ping and traceroute; the Sentinel server
+    /// when left out.
+    #[serde(default)]
+    pub from: Option<FromPlace>,
+}
+
+/// A device to ask from.
+#[derive(Debug, Clone, Copy, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct FromPlace {
+    /// Its host.
+    pub host: i64,
+    /// One of its own addresses, and with it the VLAN; the device chooses
+    /// when left out.
+    #[serde(default)]
+    #[schema(value_type = Option<String>)]
+    pub address: Option<Ipv4Addr>,
+}
+
+/// An address that a device has itself.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct PlaceAddress {
+    /// `10.20.50.1`.
+    pub address: String,
+    /// The VLAN interface or port it is on: `Vlan50`.
+    pub port: String,
+    /// What people wrote on that.
+    pub description: String,
+}
+
+/// A device from which ping and traceroute can run.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct Place {
+    /// Its host.
+    pub host: HostRef,
+    /// Its own IPv4 addresses, as far as SNMP told.
+    pub addresses: Vec<PlaceAddress>,
+}
+
+/// The device that asked.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct RanFrom {
+    /// Its host; null when it was deleted or the caller may not see it.
+    pub host_id: Option<i64>,
+    /// Its name.
+    pub name: String,
+    /// The address it asked from; null when it chose.
+    pub address: Option<String>,
 }
 
 /// A run, briefly.
@@ -70,8 +125,8 @@ pub struct ToolRun {
     pub by: String,
     /// The caller started it.
     pub mine: bool,
-    /// Where it ran: `server`.
-    pub from: String,
+    /// The device it ran on; null for the Sentinel server.
+    pub from: Option<RanFrom>,
     /// As it was typed.
     pub target: String,
     /// The address that was asked.
@@ -117,7 +172,8 @@ pub struct ToolStarted {
 pub struct RunParams {
     /// Only this tool.
     pub tool: Option<Tool>,
-    /// Only with this in the target, the address or the name of the person.
+    /// Only with this in the target, the address, the name of the person or the
+    /// device it ran on.
     pub q: Option<String>,
     /// Only those before the run with this id.
     pub before: Option<i64>,
@@ -301,7 +357,21 @@ pub async fn begin(
         return Err(field("target", "Enter a host, an address or a DNS name."));
     }
     let (job, options) = job::job(ask.tool, &ask.options).map_err(|(f, why)| field(f, why))?;
-    let options = serde_json::to_value(&options).unwrap_or_default();
+    let mut options = serde_json::to_value(&options).unwrap_or_default();
+    let through = match ask.from {
+        None => None,
+        Some(from) => {
+            // The device decides about the rest.
+            if let Some(o) = options.as_object_mut() {
+                o.retain(|k, _| k == "count");
+            }
+            Some(place(state, caller, ask, &job, from).await?)
+        }
+    };
+    let mut from_words = json!("server");
+    if let Some((_, name)) = &through {
+        from_words = json!(name);
+    }
     let aimed = if ask.tool == Tool::Dns {
         let name = crate::hosts::dns_name(Some(typed))
             .ok()
@@ -333,10 +403,20 @@ pub async fn begin(
             (whom, a.host_id)
         })
     };
+    let aimed = aimed.and_then(|(whom, host)| match whom.address {
+        Some(IpAddr::V4(a)) if through.is_some() && a.is_loopback() => {
+            Err(field("target", "That is the device itself."))
+        }
+        Some(IpAddr::V6(_)) if through.is_some() => Err(field(
+            "target",
+            "From a device, Sentinel asks IPv4 addresses only.",
+        )),
+        _ => Ok((whom, host)),
+    });
     let (whom, host_id) = match aimed {
         Ok(a) => a,
         Err(e) => {
-            let mut detail = json!({ "to": typed, "options": options });
+            let mut detail = json!({ "to": typed, "from": from_words, "options": options });
             if let ApiError::Validation(why) = &e {
                 detail["why"] = json!(why.values().next());
             }
@@ -352,21 +432,119 @@ pub async fn begin(
         address: whom.address,
         host_id,
         options: &options,
+        from: through.as_ref().map(|(t, name)| FromDevice {
+            host_id: t.host,
+            name,
+            address: t.from,
+        }),
     };
+    let device = through.as_ref().map(|(t, _)| t.clone());
     let started = state
         .tools
-        .start(&state.store, &new, job, whom)
+        .start(&state.store, &new, job, whom, device)
         .await
         .map_err(|e| match e {
             CannotStart::TooMany(why) => ApiError::Unavailable(why.to_owned()),
             CannotStart::Store(e) => ApiError::internal(e),
         })?;
-    let detail = json!({ "to": typed, "run": started.0, "options": options });
+    let detail = json!({ "to": typed, "from": from_words, "run": started.0, "options": options });
     note(state, caller, ask.tool, host_id, Outcome::Success, detail).await?;
     Ok(started)
 }
 
-/// Starts a tool on the Sentinel server.
+/// Checks that a tool can run on a device, and that the caller may; returns
+/// the way there and the device's name.
+async fn place(
+    state: &AppState,
+    caller: &Caller,
+    ask: &ToolAsk,
+    job: &Job,
+    from: FromPlace,
+) -> Result<(Through, String), ApiError> {
+    match job {
+        Job::Ping { count, .. } if *count > MOST_PINGS => {
+            return Err(field("count", format!("From a device, enter 1 to {MOST_PINGS}.")));
+        }
+        Job::Ping { .. } | Job::Path { rounds: None, .. } => {}
+        _ => return Err(field("from", "Only ping and traceroute run on a device.")),
+    }
+    let mut conn = state.store.pool().acquire().await.map_err(ApiError::internal)?;
+    let places = usable_places(&mut conn, caller, Some(from.host)).await?;
+    drop(conn);
+    let Some(place) = places.into_iter().next() else {
+        let detail = json!({ "to": ask.target.trim(), "from": from.host, "why": NO_DEVICE });
+        note(state, caller, ask.tool, None, Outcome::Denied, detail).await?;
+        return Err(field("from", NO_DEVICE));
+    };
+    if let Some(a) = from.address {
+        let a = a.to_string();
+        if !place.addresses.iter().any(|own| own.address == a) {
+            return Err(field("from", "The device does not have this address."));
+        }
+    }
+    let through = Through {
+        store: state.store.clone(),
+        keys: state.settings.key_ring(),
+        host: from.host,
+        from: from.address,
+    };
+    Ok((through, place.host.name))
+}
+
+/// The devices that Sentinel can sign in to and on which the caller may use
+/// tools: all of them, or `only` this one.
+async fn usable_places(
+    conn: &mut PgConnection,
+    caller: &Caller,
+    only: Option<i64>,
+) -> Result<Vec<Place>, ApiError> {
+    let plans = Plans::load(&mut *conn).await.map_err(ApiError::internal)?;
+    let members = crate::host_groups::HostGroups::membership(&mut *conn)
+        .await
+        .map_err(ApiError::internal)?;
+    let mut own: HashMap<i64, Vec<PlaceAddress>> = HashMap::new();
+    for o in address_use::own(&mut *conn).await.map_err(ApiError::internal)? {
+        let address = o.address.split('/').next().unwrap_or_default();
+        if address.parse::<Ipv4Addr>().is_ok_and(|a| !a.is_loopback()) {
+            own.entry(o.host_id).or_default().push(PlaceAddress {
+                address: address.to_owned(),
+                port: o.port,
+                description: o.description,
+            });
+        }
+    }
+    let hosts = device_configs::hosts(conn).await.map_err(ApiError::internal)?;
+    Ok(hosts
+        .into_iter()
+        .filter(|h| h.enabled && only.is_none_or(|id| id == h.id))
+        .filter(|h| caller.access.scope.sees_folder(h.folder_id))
+        .filter(|h| caller.access.allows_host(Permission::ToolsUse, h.id, &members))
+        .filter(|h| {
+            let plan = plans.of(h.id);
+            plan.system.is_some() && !plan.credentials.is_empty()
+        })
+        .map(|h| Place {
+            addresses: own.remove(&h.id).unwrap_or_default(),
+            host: HostRef {
+                id: h.id,
+                name: h.name,
+            },
+        })
+        .collect())
+}
+
+/// The devices from which ping and traceroute can run: Sentinel knows what
+/// they run and has an SSH credential for them.
+#[utoipa::path(get, path = "/api/v2/tools/places", tag = "tools",
+    responses((status = 200, body = [Place]),
+              (status = 403, description = "Needs tools.use", body = super::ErrorBody)))]
+pub async fn places(State(state): State<AppState>, caller: Caller) -> Result<Json<Vec<Place>>, ApiError> {
+    caller.require(Permission::ToolsUse)?;
+    let mut conn = state.store.pool().acquire().await.map_err(ApiError::internal)?;
+    Ok(Json(usable_places(&mut conn, &caller, None).await?))
+}
+
+/// Starts a tool on the Sentinel server, or on a device.
 #[utoipa::path(post, path = "/api/v2/tools/runs", tag = "tools", request_body = ToolAsk,
     responses((status = 201, body = ToolStarted),
               (status = 403, description = "Needs tools.use", body = super::ErrorBody),
@@ -400,7 +578,11 @@ async fn seen(conn: &mut PgConnection, caller: &Caller, id: i64) -> Result<(Run,
 }
 
 async fn views(conn: &mut PgConnection, caller: &Caller, runs: Vec<Run>) -> Result<Vec<ToolRun>, ApiError> {
-    let ids: BTreeSet<i64> = runs.iter().filter_map(|r| r.host_id).collect();
+    let ids: BTreeSet<i64> = runs
+        .iter()
+        .flat_map(|r| [r.host_id, r.from_host_id])
+        .flatten()
+        .collect();
     let ids: Vec<i64> = ids.into_iter().collect();
     let hosts: HashMap<i64, String> = sentinel_store::find::host_names(conn, &ids)
         .await
@@ -423,7 +605,11 @@ async fn views(conn: &mut PgConnection, caller: &Caller, runs: Vec<Run>) -> Resu
             tool: r.tool,
             status: r.status,
             by: r.user_name,
-            from: r.ran_from,
+            from: r.from_name.map(|name| RanFrom {
+                host_id: r.from_host_id.filter(|id| hosts.contains_key(id)),
+                name,
+                address: r.from_address,
+            }),
             target: r.target,
             address: r.address,
             options: r.options,

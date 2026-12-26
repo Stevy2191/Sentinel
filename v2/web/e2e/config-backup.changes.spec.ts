@@ -87,6 +87,19 @@ test('a switch is copied, a change shows, and a rule finds what is wrong', async
   await expect(change).toContainText('+1 −1')
   await expect(change).toContainText('interface GigabitEthernet1/0/7')
 
+  // It pings, from an address of its own choice.
+  await page.goto('/tools/network?tool=ping&target=10.20.0.5')
+  await page.getByRole('combobox', { name: 'From' }).selectOption('acc-sw-07')
+  await expect(page.getByRole('spinbutton', { name: 'Bytes' })).toBeHidden()
+  await page.getByRole('spinbutton', { name: 'Pings' }).fill('3')
+  await page.getByRole('button', { name: 'Run', exact: true }).click()
+  const result = page.getByRole('region', { name: 'Result' })
+  await expect(result).toContainText('Finished')
+  await expect(result).toContainText('from acc-sw-07')
+  await expect(page.getByLabel('Numbers')).toContainText('3 of 3')
+  await page.reload()
+  await expect(page.getByRole('combobox', { name: 'From' })).toHaveValue(String(host))
+
   // Another device at its address gets no password until somebody says so.
   device.kill()
   await new Promise((on) => device.once('exit', on))

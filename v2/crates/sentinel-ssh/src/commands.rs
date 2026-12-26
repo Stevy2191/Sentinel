@@ -2,7 +2,8 @@
 //!
 //! Do not add a command that takes text from anywhere else: whoever controls
 //! that text controls the device. `tests/fixed.rs` has the whole list, so
-//! that a new one is seen in review.
+//! that a new one is seen in review. Ping and traceroute ([`crate::reach`])
+//! have an IP address in them, as a number and never as text.
 
 /// What a device runs, which decides what is typed and what comes back.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]

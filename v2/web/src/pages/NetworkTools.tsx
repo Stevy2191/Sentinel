@@ -9,7 +9,7 @@ import { MakerTool } from '../tools/MakerTool'
 import { RunView } from '../tools/RunView'
 import { SubnetTool } from '../tools/SubnetTool'
 import { ToolForm } from '../tools/ToolForm'
-import { useRun, useStart, type Options, type Tool } from '../tools/tools'
+import { useRun, useStart, type From, type Options, type Run, type Tool } from '../tools/tools'
 
 type Item = Tool | 'subnet' | 'maker' | 'history'
 
@@ -21,7 +21,7 @@ const MENU: Array<{ name: string; icon: MenuIcon; items: Array<[Item, string]> }
 ]
 const ITEMS = MENU.flatMap(({ items }) => items.map(([key]) => key))
 
-/** Tools that ask from the Sentinel server, and two that ask nobody. */
+/** Tools that ask from the Sentinel server or a device, and two that ask nobody. */
 export function NetworkTools() {
   const [params] = useSearchParams()
   const asked = params.get('tool')
@@ -41,6 +41,9 @@ export function NetworkTools() {
   )
 }
 
+/** Where a run was asked from, to ask from there again. */
+const placeOf = ({ from }: Run): From | undefined => (from?.host_id ? { host: from.host_id, ...(from.address && { address: from.address }) } : undefined)
+
 /** The form of a tool, and the run below it. */
 function Runner({ tool }: { tool: Tool }) {
   const [params, setParams] = useSearchParams()
@@ -53,12 +56,12 @@ function Runner({ tool }: { tool: Tool }) {
   const [opened] = useState(id)
   if (opened !== null && opened === id && shown.isPending) return <Loading />
   const target = typed ?? run?.target ?? ''
-  const go = (what: string, options: Options) =>
-    start.mutate({ tool, target: what, options }, { onSuccess: (r) => setParams({ tool, target: what, run: String(r.id) }, { replace: id !== null }) })
+  const go = (what: string, options: Options, from?: From) =>
+    start.mutate({ tool, target: what, options, ...(from && { from }) }, { onSuccess: (r) => setParams({ tool, target: what, run: String(r.id) }, { replace: id !== null }) })
   return (
     <>
-      <ToolForm tool={tool} target={target} options={run?.options ?? {}} busy={start.isPending} error={start.error} onRun={go} onTarget={setTyped} />
-      {id !== null && <RunView key={id} id={id} onAgain={(r) => go(r.target, r.options)} />}
+      <ToolForm tool={tool} target={target} options={run?.options ?? {}} from={run && placeOf(run)} busy={start.isPending} error={start.error} onRun={go} onTarget={setTyped} />
+      {id !== null && <RunView key={id} id={id} onAgain={(r) => go(r.target, r.options, placeOf(r))} />}
     </>
   )
 }
