@@ -3,7 +3,7 @@ import { around, boxLook, cut, cutName, find, inOrder, lineLook, openWhich, wait
 import { fitted, zoomed } from './use-zoom'
 
 const NOW = 1_800_000_000
-const device = (id: number, more: Partial<MapDevice> = {}): MapDevice => ({ id, name: `sw-${id}`, label: null, kind: 'switch', site_id: 1, vlan: null, address: `10.20.0.${id}`, state: 'up', since: NOW - 840, health: 'ok', stations: 0, access_points: 0, servers: 0, ...more })
+const device = (id: number, more: Partial<MapDevice> = {}): MapDevice => ({ id, name: `sw-${id}`, label: null, kind: 'switch', site_id: 1, vlan: null, address: `10.20.0.${id}`, state: 'up', since: NOW - 840, health: 'ok', stations: 0, access_points: 0, servers: 0, hypervisors: 0, ...more })
 const link = (id: number, a: number | null, b: number | null, more: Partial<MapLink> = {}): MapLink => ({
   id,
   a: { host_id: a, port_id: null, port: null, description: null },
@@ -78,6 +78,9 @@ describe('boxes', () => {
     expect(look({ stations: 38, access_points: 8 })).toEqual(['✓', '38 dev. · 8 APs', 'ok'])
     expect(look({ stations: 1 })).toEqual(['✓', '1 device', 'ok'])
     expect(look({ stations: 30, servers: 22 })).toEqual(['✓', '22 servers', 'ok'])
+    expect(look({ stations: 9, servers: 3, hypervisors: 2 })).toEqual(['✓', '3 servers · 2 hypervisors', 'ok'])
+    expect(look({ kind: 'hypervisor' })).toEqual(['✓', 'hypervisor', 'ok'])
+    expect(look({ kind: 'hypervisor' }, true)).toEqual(['✓', '10.20.0.1', 'ok'])
     expect(look({ state: 'down' })).toEqual(['▼', 'down 14 min', 'crit'])
     expect(look({ state: 'unreachable' }, true)).toEqual(['?', 'unreachable', 'unkn'])
     expect(look({ health: 'warning' }, true)).toEqual(['▲', '10.20.0.1', 'warn'])
@@ -99,13 +102,13 @@ describe('boxes', () => {
 describe('a map', () => {
   const map = {
     drawing: { nodes: [node([-1], 'internet'), node([1], 'core'), node([2], 'distribution'), node([3, 4])], lines: [] },
-    devices: [device(1, { servers: 2 }), device(2, { name: 'Annex-Dist' }), device(3, { stations: 5, access_points: 1 }), device(4, { stations: 7 })],
+    devices: [device(1, { servers: 2, hypervisors: 1 }), device(2, { name: 'Annex-Dist' }), device(3, { stations: 5, access_points: 1 }), device(4, { stations: 7 })],
     links: [link(-9, null, 1, { basis: 'port' }), link(1, 1, 2), link(2, 3, 2), link(3, 2, 4)],
   } as unknown as NetworkMap
 
   it('knows what is above and behind a device', () => {
     expect(around(map, 2)).toMatchObject({ up: [{ id: 1 }], switches: 2, access_points: 1, servers: 0, stations: 12 })
-    expect(around(map, 1)).toMatchObject({ up: [{ id: -9 }], switches: 3, servers: 2 })
+    expect(around(map, 1)).toMatchObject({ up: [{ id: -9 }], switches: 3, servers: 2, hypervisors: 1 })
     expect(around(map, 4)).toMatchObject({ up: [{ id: 3 }], beside: [], switches: 0, stations: 7 })
   })
   it('is searched by name and address', () => {

@@ -34,7 +34,7 @@ To set them, open the host, choose **Settings**, and then **Change** beside
 | **Criticality** | critical, high, normal, low, test | Starts at normal; core, firewall and hypervisor start high | Alert severity, after-hours paging, problem order |
 | **Environment** | production, DR, test, lab | The folder or site (production if nothing is set) | Test and lab never page; DR map; reports leave out test |
 | **Site** | your sites | The host's site in Folders and sites (read only here) | Site-limited roles, site maps and reports |
-| **Category** | Network, Servers, Power, Wireless, Phones, Cameras, Websites | Role | Dashboard tiles, Overview totals |
+| **Category** | Network, Servers, Hypervisors, Power, Wireless, Phones, Cameras, Websites | Role | Dashboard tiles, Overview totals |
 | **Owner team** | IT, Facilities, Public safety (examples) | You, per folder or per host | Who gets the alert, on-call, ticket queue |
 | **Patch group** | Group A (Tue night), Group B (Sat), Never automatic | You; servers and hypervisors start in Group A | Recurring downtimes while patching |
 

@@ -62,7 +62,9 @@ a guess is accepted. It takes `tags::lock` (an advisory lock) first.
   to Needs a look, never straight to the tag.
 - Environment: a name word (`test`, `lab`, `dr`) that differs from the
   resolved value becomes a guess, unless a person set the host's own tag.
-- From the resolved Role: Category, Criticality (`high` for core, firewall,
+- From the resolved Role: Category (`hypervisors` for hypervisors since
+  migration 0160, which also added it wherever people had chosen `servers`),
+  Criticality (`high` for core, firewall,
   hypervisor) and Patch group (`group_a` for servers and hypervisors) as
   `auto` host tags. `auto` never replaces `manual` (SQL guard in
   `set_host_tag`), and a folder tag beats `auto`.

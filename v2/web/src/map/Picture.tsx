@@ -267,6 +267,7 @@ function Box({ node, look, level, scale, on }: { node: Node; look: BoxLook; leve
         strokeDasharray={folded ? '4 3' : undefined}
         className={cx(cloud ? 'fill-brand/15 stroke-brand' : STROKE[look.tone], !cloud && (down ? 'fill-crit/20' : 'fill-transparent'))}
       />
+      {look.hypervisor && <rect x={r.x + 3} y={r.y + 3} width={r.w - 6} height={r.h - 6} rx={5} strokeWidth={1.2 / Math.min(1, scale)} className={cx('fill-none', STROKE[look.tone])} />}
       <text x={middle} y={more ? y - 3 : y + size * 0.35} fontSize={size} fontWeight={down ? 600 : 500} textAnchor="middle" className="fill-fg">
         {words}
       </text>
