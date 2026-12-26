@@ -85,6 +85,7 @@ fn actions(kind: &str) -> Option<&'static [&'static str]> {
             "subnet",
             "auto_add_rule",
             "wall_jacks",
+            "outside_service",
             "rule",
             "rule_set",
             "pending_change",

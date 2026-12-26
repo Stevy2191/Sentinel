@@ -2,7 +2,7 @@
 // shows them. Keep in step with crates/sentinel-server/src/probes.rs and
 // push.rs, which decide what is valid; defaults here are only shown.
 
-export type Kind = 'icmp' | 'tcp' | 'http' | 'tls' | 'dns' | 'domain' | 'push' | 'snmp' | 'date' | 'group' | 'latency' | 'self'
+export type Kind = 'icmp' | 'tcp' | 'http' | 'tls' | 'dns' | 'domain' | 'push' | 'snmp' | 'date' | 'group' | 'latency' | 'vendor' | 'self'
 
 export interface FieldDef {
   key: string
@@ -170,6 +170,16 @@ export const KINDS: KindDef[] = [
     fields: [{ key: 'domain', label: 'Domain', type: 'text', example: 'example.org', about: 'From the host’s DNS name when empty.' }, ...days(7)],
   },
   {
+    kind: 'vendor',
+    name: 'Vendor status',
+    about: 'What does the status page of a vendor say about its service?',
+    article: 'outside-services',
+    fields: [
+      { key: 'url', label: 'Status feed', type: 'text', required: true, example: 'https://status.example.org/api/v2/summary.json', about: 'JSON, RSS or Atom.' },
+      { key: 'parts', label: 'Only these parts', type: 'lines', example: 'Meetings', about: 'One on each line. All of them when empty. In a feed of notices: only notices with one of these words.' },
+    ],
+  },
+  {
     kind: 'push',
     name: 'Push',
     about: 'Did a job, such as a backup, report in on time?',
@@ -232,7 +242,7 @@ export const ownKind = (kind: string) => kind === 'date' || kind === 'group'
 export const usualOf = (s: { kind: string; params: Record<string, unknown> }) => (s.kind === 'snmp' && typeof s.params.usual === 'string' ? s.params.usual : null)
 
 /** Whether it has numbers to draw. */
-export const isMeasured = (s: { kind: string; params: Record<string, unknown> }) => s.kind !== 'self' && s.kind !== 'group' && usualOf(s) === null
+export const isMeasured = (s: { kind: string; params: Record<string, unknown> }) => s.kind !== 'self' && s.kind !== 'group' && s.kind !== 'vendor' && usualOf(s) === null
 
 export const kindDef = (kind: string, params?: Record<string, unknown>) => (isValue(kind, params) ? SNMP_VALUE : kind === 'self' ? SELF : kind === 'snmp' ? SNMP : kind === 'date' ? DATE : kind === 'group' ? GROUP : KINDS.find((k) => k.kind === kind))
 

@@ -46,6 +46,8 @@ export function LimitsCard({ service }: { service: Service }) {
               ? row(s.key, settingName(s.key), '1 h', 'Days do not change more often')
               : service.kind === 'latency' && s.key !== 'check.max_attempts'
               ? row(s.key, settingName(s.key), '1 min', 'A run is the pings of a minute')
+              : service.kind === 'vendor' && s.key === 'check.interval_seconds' && Number(s.value) < 120
+              ? row(s.key, settingName(s.key), '2 min', 'Status pages are not asked more often')
               : service.kind === 'domain' && s.key === 'check.interval_seconds' && Number(s.value) < 43_200
               ? row(s.key, settingName(s.key), '12 h', 'Registries allow no more')
               : row(s.key, settingName(s.key), settingText(s.key, s.value), sourceText(s.source, sets.data)),

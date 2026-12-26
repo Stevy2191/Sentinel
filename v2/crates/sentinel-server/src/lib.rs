@@ -36,6 +36,7 @@ pub mod mibs;
 pub mod microsoft;
 pub mod nagios;
 pub mod on_call;
+pub mod outside;
 pub mod parents;
 pub mod probes;
 pub mod problems;

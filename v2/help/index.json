@@ -33,6 +33,7 @@
   "Checks": [
     ["ping-and-port-checks", "reference"],
     ["latency", "how-to"],
+    ["outside-services", "how-to"],
     ["vpn-tunnels", "how-to"],
     ["website-checks", "reference"],
     ["certificate-checks", "reference"],

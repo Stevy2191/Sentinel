@@ -42,7 +42,11 @@ pub fn all(keys: Arc<KeyRing>) -> Probes {
         .register(ProbeKind::Dns, Arc::new(Dns))
         .register(ProbeKind::Domain, Arc::new(Domain::new()))
         .register(ProbeKind::Date, Arc::new(DateLeft))
-        .register(ProbeKind::Latency, Arc::new(Latency::default()));
+        .register(ProbeKind::Latency, Arc::new(Latency::default()))
+        .register(
+            ProbeKind::Vendor,
+            Arc::new(crate::outside::check::Vendor::default()),
+        );
     p
 }
 
@@ -90,7 +94,7 @@ fn int(params: &Value, key: &str, min: u64, max: u64, default: u64, errors: &mut
     }
 }
 
-fn text(params: &Value, key: &str, max: usize, errors: &mut ParamErrors) -> Option<String> {
+pub(crate) fn text(params: &Value, key: &str, max: usize, errors: &mut ParamErrors) -> Option<String> {
     match params.get(key) {
         None | Some(Value::Null) => None,
         Some(Value::String(s)) if s.is_empty() => None,
@@ -117,7 +121,7 @@ fn flag(params: &Value, key: &str, default: bool, errors: &mut ParamErrors) -> b
     }
 }
 
-fn unknown_keys(params: &Value, known: &[&str], errors: &mut ParamErrors) {
+pub(crate) fn unknown_keys(params: &Value, known: &[&str], errors: &mut ParamErrors) {
     if let Some(map) = params.as_object() {
         for k in map.keys() {
             if !known.contains(&k.as_str()) {
@@ -274,7 +278,7 @@ impl PingParams {
     }
 }
 
-fn word(s: ServiceState) -> &'static str {
+pub(crate) fn word(s: ServiceState) -> &'static str {
     match s {
         ServiceState::Ok => "OK",
         ServiceState::Warning => "WARNING",
@@ -291,11 +295,11 @@ fn capitalize(s: &str) -> String {
         .unwrap_or_default()
 }
 
-fn unknown(why: impl Into<String>) -> ProbeOutput {
+pub(crate) fn unknown(why: impl Into<String>) -> ProbeOutput {
     ProbeOutput::new(ServiceState::Unknown, format!("UNKNOWN: {}", why.into()))
 }
 
-fn bad_params(errors: &ParamErrors) -> ProbeOutput {
+pub(crate) fn bad_params(errors: &ParamErrors) -> ProbeOutput {
     let list: Vec<String> = errors
         .iter()
         .map(|(k, v)| {
@@ -2129,6 +2133,7 @@ pub fn check_params(kind: ProbeKind, params: &Value) -> Result<(), ParamErrors> 
         ProbeKind::Snmp => crate::devices::check_params(params),
         ProbeKind::Date => DateParams::parse(params).map(|_| ()),
         ProbeKind::Latency => LatencyParams::parse(params).map(|_| ()),
+        ProbeKind::Vendor => crate::outside::check::VendorParams::parse(params).map(|_| ()),
     }
 }
 

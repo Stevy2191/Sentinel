@@ -71,6 +71,7 @@ const OBJECTS: Record<string, string> = {
   subnet: 'subnet',
   auto_add_rule: 'rule that adds hosts',
   wall_jacks: 'wall jack',
+  outside_service: 'outside service',
   redundancy_group: 'redundancy group',
   microsoft_group: 'Microsoft group',
 }

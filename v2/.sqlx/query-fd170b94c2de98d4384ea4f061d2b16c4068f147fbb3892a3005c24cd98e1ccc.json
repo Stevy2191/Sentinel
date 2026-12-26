@@ -1,0 +1,40 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT affects, page FROM outside_services WHERE host_id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "affects",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "outside_services",
+            "name": "affects"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "page",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "outside_services",
+            "name": "page"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "fd170b94c2de98d4384ea4f061d2b16c4068f147fbb3892a3005c24cd98e1ccc"
+}

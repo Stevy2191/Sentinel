@@ -78,6 +78,8 @@ pub enum ProbeKind {
     Date,
     /// Pings all through the minute.
     Latency,
+    /// The status page of a vendor.
+    Vendor,
 }
 
 impl ProbeKind {
@@ -94,6 +96,7 @@ impl ProbeKind {
             "snmp" => Self::Snmp,
             "date" => Self::Date,
             "latency" => Self::Latency,
+            "vendor" => Self::Vendor,
             _ => return None,
         })
     }
@@ -110,6 +113,7 @@ impl ProbeKind {
             Self::Snmp => "snmp",
             Self::Date => "date",
             Self::Latency => "latency",
+            Self::Vendor => "vendor",
         }
     }
 
@@ -118,7 +122,7 @@ impl ProbeKind {
         match self {
             Self::Icmp => Pool::Icmp,
             Self::Tcp => Pool::Tcp,
-            Self::Http | Self::Tls => Pool::Http,
+            Self::Http | Self::Tls | Self::Vendor => Pool::Http,
             Self::Dns | Self::Domain | Self::Date => Pool::Dns,
             Self::Snmp => Pool::Snmp,
             Self::Latency => Pool::Latency,
@@ -134,6 +138,8 @@ impl ProbeKind {
             Self::Domain => (43_200, 3_600),
             // Changes once a day; an hour keeps "in 14 days" about right.
             Self::Date => (3_600, 60),
+            // A page that everybody asks: not more often than people do.
+            Self::Vendor => (120, 60),
             _ => (1, 1),
         }
     }
@@ -1558,7 +1564,7 @@ mod tests {
         assert_eq!(ProbeKind::parse("push"), None);
         assert_eq!(ProbeKind::parse("agent"), None);
         assert_eq!(ProbeKind::parse("tls").map(ProbeKind::pool), Some(Pool::Http));
-        for k in ["icmp", "tcp", "http", "tls", "dns", "domain", "latency"] {
+        for k in ["icmp", "tcp", "http", "tls", "dns", "domain", "latency", "vendor"] {
             assert_eq!(ProbeKind::parse(k).map(ProbeKind::as_str), Some(k));
         }
         for p in Pool::ALL {

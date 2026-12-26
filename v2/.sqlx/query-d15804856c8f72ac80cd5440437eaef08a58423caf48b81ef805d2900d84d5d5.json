@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO outside_services (host_id, affects, page) VALUES ($1, $2, $3)\n         ON CONFLICT (host_id) DO UPDATE SET affects = EXCLUDED.affects, page = EXCLUDED.page, updated_at = now()",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "d15804856c8f72ac80cd5440437eaef08a58423caf48b81ef805d2900d84d5d5"
+}

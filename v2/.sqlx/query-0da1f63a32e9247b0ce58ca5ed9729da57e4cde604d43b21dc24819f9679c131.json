@@ -1,0 +1,45 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT host_id AS \"host_id!\", service AS \"service!\", extract(epoch FROM at)::BIGINT AS \"at!\",\n                  state AS \"state!\"\n           FROM (SELECT id, host_id, service, at, state FROM state_changes\n                 WHERE host_id = ANY($1) AND state_type = 'hard' AND at >= to_timestamp($2::BIGINT)\n                 UNION ALL\n                 (SELECT DISTINCT ON (host_id, service) id, host_id, service, at, state FROM state_changes\n                  WHERE host_id = ANY($1) AND state_type = 'hard' AND at < to_timestamp($2::BIGINT)\n                  ORDER BY host_id, service, id DESC)) c\n           ORDER BY id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "host_id!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "service!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "at!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "state!",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8Array",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "0da1f63a32e9247b0ce58ca5ed9729da57e4cde604d43b21dc24819f9679c131"
+}

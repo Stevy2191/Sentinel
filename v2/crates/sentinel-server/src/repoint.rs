@@ -107,6 +107,7 @@ impl Repoint {
             // One with an address of its own goes on asking that.
             ServiceKind::Icmp
             | ServiceKind::Latency
+            | ServiceKind::Vendor
             | ServiceKind::Push
             | ServiceKind::Snmp
             | ServiceKind::Date

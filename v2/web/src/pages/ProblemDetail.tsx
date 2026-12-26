@@ -14,6 +14,7 @@ import { hostCheckText, useHost, useHostServices, type Host } from '../host/host
 import { QuickActions } from '../host/QuickActions'
 import type { Trigger } from '../host/triggers'
 import { LIVE } from '../live/live'
+import { LikelyOutside } from '../outside/LikelyOutside'
 import { ActionDialog } from '../problems/ActionDialog'
 import { alertLines, useProblemAlerts } from '../problems/alerts'
 import { useEvents } from '../problems/events'
@@ -82,6 +83,7 @@ function Detail({ problem: p, title }: { problem: Problem; title: string }) {
       <div className="flex flex-wrap items-center gap-3">
         <SeverityBadge severity={p.severity} />
         {!open && <Chip kind="ok">✓ Over</Chip>}
+        {open && <LikelyOutside host={p.host.id} />}
         {p.needs_fix && <Chip kind="warn">Needs a fix note</Chip>}
         <h1 className="min-w-0 break-words text-2xl font-semibold">{title}</h1>
       </div>
