@@ -1,0 +1,40 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH has AS (\n               SELECT a.host_id, host(a.address) AS address FROM interface_addresses a\n               JOIN interfaces i ON i.id = a.interface_id WHERE i.gone_at IS NULL\n               UNION SELECT id, host(address) FROM hosts WHERE address IS NOT NULL),\n           away AS (\n               SELECT host(address) AS address, dns, ARRAY(SELECT host(p) FROM unnest(points_to) AS p) AS points_to\n               FROM station_names WHERE dns IS NOT NULL AND cardinality(points_to) > 0\n                 AND NOT (address = ANY(points_to)) AND family(address) = 4)\n           SELECT address AS \"address!\", dns AS \"name!\", points_to AS \"points_to!\" FROM away\n           WHERE NOT EXISTS (SELECT 1 FROM has a JOIN has b ON b.host_id = a.host_id\n                             WHERE a.address = away.address AND b.address = ANY(away.points_to))",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "address!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "name!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "station_names",
+            "name": "dns"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "points_to!",
+        "type_info": "TextArray",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      null,
+      true,
+      null
+    ]
+  },
+  "hash": "74c88dbe226997ab77db3c003bdf1c87eb97a1871b7980684c671b2fed52d4d6"
+}

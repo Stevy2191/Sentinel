@@ -353,6 +353,87 @@ async fn subnets_and_what_is_in_use() -> Result<()> {
     Ok(db.drop_db().await?)
 }
 
+/// A router has an address in every subnet, and often one name for all.
+#[tokio::test]
+async fn a_name_that_stays_on_the_device_is_fine() -> Result<()> {
+    let Some(db) = TestDb::migrated().await? else {
+        return Ok(());
+    };
+    let mut c = Client::new(&db).await?;
+    let p = place(&mut c, &db).await?;
+    let (o, at) = (p.office, now());
+    knows(&db, &p, &[(o, "10.20.50.30", 3)], at - 60).await?;
+    let mut conn = db.store.pool().acquire().await?;
+    for (address, there) in [
+        // Another address of the firewall, and the one that Sentinel asks.
+        ("10.20.50.1", "10.20.60.1"),
+        ("10.20.60.1", "10.20.0.1"),
+        // The firewall's address, but this is somebody else.
+        ("10.20.50.30", "10.20.60.1"),
+        // The firewall's name leads to another host.
+        ("10.20.0.1", "10.20.60.9"),
+    ] {
+        let there = [there.to_owned()];
+        sentinel_store::connected::named(&mut conn, address, Some("fw.example.org"), None, Some(&there), at)
+            .await?;
+    }
+    let left: Vec<String> = store::elsewhere(&mut conn)
+        .await?
+        .into_iter()
+        .map(|e| e.address.to_string())
+        .collect();
+    assert_eq!(left.len(), 2, "{left:?}");
+    assert!(left.contains(&"10.20.50.30".to_owned()) && left.contains(&"10.20.0.1".to_owned()));
+    drop(conn);
+
+    let all = c.ok("GET", "/api/v2/address-use", None).await?;
+    assert_eq!(of(&all, "10.20.50.0/24")["dns"], 1);
+    assert_eq!(of(&all, "10.20.60.0/24")["dns"], 0);
+    let look = c.ok("GET", "/api/v2/address-use/look", None).await?;
+    assert_eq!(look.as_array().map(Vec::len), Some(1), "{look}");
+    assert_eq!(look[0]["address"]["address"], "10.20.50.30");
+    Ok(db.drop_db().await?)
+}
+
+/// `br50` is VLAN 50 on a UniFi gateway, and only there.
+#[tokio::test]
+async fn bridges_of_a_unifi_gateway() -> Result<()> {
+    let Some(db) = TestDb::migrated().await? else {
+        return Ok(());
+    };
+    let mut c = Client::new(&db).await?;
+    let p = place(&mut c, &db).await?;
+    sqlx::query("UPDATE interfaces SET name = CASE id WHEN $1 THEN 'br50' ELSE 'br0' END WHERE host_id = $2")
+        .bind(p.office)
+        .bind(p.fw)
+        .execute(db.store.pool())
+        .await?;
+    for (profile, vlan, from) in [
+        ("generic", json!(null), json!(null)),
+        ("unifi-console", json!(null), json!(null)),
+        ("unifi-gateway", json!(50), json!("port")),
+    ] {
+        sqlx::query(
+            "INSERT INTO snmp_devices (host_id, profile) VALUES ($1, $2)
+             ON CONFLICT (host_id) DO UPDATE SET profile = excluded.profile",
+        )
+        .bind(p.fw)
+        .bind(profile)
+        .execute(db.store.pool())
+        .await?;
+        let all = c.ok("GET", "/api/v2/address-use", None).await?;
+        let office = of(&all, "10.20.50.0/24");
+        assert_eq!(
+            (&office["vlan"], &office["vlan_from"]),
+            (&vlan, &from),
+            "{profile}"
+        );
+        // The default network has no number.
+        assert_eq!(of(&all, "10.20.60.0/24")["vlan"], json!(null), "{profile}");
+    }
+    Ok(db.drop_db().await?)
+}
+
 #[tokio::test]
 async fn what_people_write_down() -> Result<()> {
     let Some(db) = TestDb::migrated().await? else {
