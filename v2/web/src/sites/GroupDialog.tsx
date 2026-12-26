@@ -83,6 +83,14 @@ export function GroupDialog({ site, sites, group, onClose }: GroupDialogProps) {
             </p>
           )}
         </fieldset>
+        <TextInput
+          label="Watch the route to (optional)"
+          maxLength={255}
+          value={draft.route_to}
+          onChange={(e) => set({ route_to: e.target.value })}
+          help="An address on the other side, such as a server at Annex. Sentinel traces the route to it every minute and warns when it goes over a backup."
+          error={error('route_to')}
+        />
         <div className="grid gap-4 sm:grid-cols-2">
           <Select label="When one is down" value={draft.one_down} onChange={(e) => set({ one_down: e.target.value })} options={OR_NOBODY} error={error('one_down')} />
           <Select label="When it runs on a backup" value={draft.on_backup} onChange={(e) => set({ on_backup: e.target.value })} options={OR_NOBODY} error={error('on_backup')} />
@@ -96,7 +104,7 @@ export function GroupDialog({ site, sites, group, onClose }: GroupDialogProps) {
             error={error('cuts_off')}
           />
         </div>
-        <FormError error={save.error} shown={['name', 'members', 'one_down', 'on_backup', 'all_down', 'cuts_off']} />
+        <FormError error={save.error} shown={['name', 'members', 'one_down', 'on_backup', 'all_down', 'cuts_off', 'route_to']} />
       </form>
     </Modal>
   )

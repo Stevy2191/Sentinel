@@ -319,8 +319,3 @@ new one takes a free slot. It is stored in `maps` like the others, with the vari
 
 **In the browser:** `map/sites.ts` turns that into words and colors without React, `SitesPicture.tsx` draws
 it, `Organization.tsx` is the page with the list. What to show is kept with the other choices in `use-map-view.ts`.
-
-## Not here yet
-
-- The alert when a
-  traceroute takes the backup path (the rest of B4).

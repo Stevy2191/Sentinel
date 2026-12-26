@@ -57,6 +57,18 @@ first primary member. When that host is deleted, the next look puts it on anothe
 - **Which way traffic goes** counts too: when the default route goes out of a backup
   that is up (`interfaces.default_route`, from the full look at the ports), and not
   of a primary that is up, the group is `on_backup` though nothing is down.
+- **`route_to`** (phase 4, B4; migration 0103, `src/redundancy/route.rs`) is an address or
+  name on the other side. It is traced every 60 s, and `store::on_the_way` finds the
+  members on the way: a port by its own address (`interface_addresses`, from
+  `ipAdEntIfIndex` at the full look) or a neighbor in the ARP table on it, a host by any
+  address of it. `redundancy_members.on_route` then takes the place of `default_route` in
+  `Member::way_out`; the rest of the group works as before.
+  - The address itself is no router, as it answers whichever way leads there.
+  - When the members differ from the last look, a second trace is made at once, and both
+    count together, so that traffic shared over two lines is not "on the backup".
+  - Without a member on the way, after an error, and after 10 minutes without a trace, the
+    default route counts again.
+  - Tested with made-up hops (`tests/redundancy.rs`), not on a real network yet.
 
 ### A site that is cut off
 

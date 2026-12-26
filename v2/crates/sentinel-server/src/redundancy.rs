@@ -3,6 +3,8 @@
 //! on the device of its first member. Developer notes:
 //! `v2/docs/dev/redundancy.md`; user-facing: `v2/help/redundancy.md`.
 
+mod route;
+
 use std::collections::BTreeMap;
 use std::time::Duration;
 
@@ -14,6 +16,8 @@ use sqlx::PgConnection;
 
 use crate::ingest::{GroupResult, Judge, parse_severity};
 use crate::services::remove_in;
+
+pub use route::{may_trace, save_way};
 
 /// How often every group is looked at. It costs one query: the devices were
 /// asked already.
@@ -279,8 +283,9 @@ pub async fn tick(store_: &Store, judge: &mut Judge, now: i64) -> Result<(), Sto
     look(store_, judge, None, now).await
 }
 
-/// Runs [`tick`] every 15 seconds.
+/// Runs [`tick`] every 15 seconds, and traces the ways beside it.
 pub fn spawn(store_: Store) {
+    route::spawn(store_.clone());
     tokio::spawn(async move {
         let mut every = tokio::time::interval(EVERY);
         every.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
@@ -315,6 +320,7 @@ mod tests {
             oper_status: Some(oper.to_owned()),
             gone: false,
             way_out: false,
+            on_route: false,
         }
     }
 

@@ -2,7 +2,7 @@ import { Link } from 'react-router'
 import { TONES } from '../status/states'
 import { Card, cx } from '../ui'
 import { Chip } from '../ui/Chip'
-import { MEMBER_STATES, memberName, useGroup } from './groups'
+import { MEMBER_STATES, memberName, routeText, useGroup } from './groups'
 
 /** What is in a redundancy group and what of it is used now, for its check. */
 export function GroupCard({ id }: { id: number }) {
@@ -40,6 +40,7 @@ export function GroupCard({ id }: { id: number }) {
           )
         })}
       </ul>
+      {group.route_to && <p className="mt-3 text-sm text-muted">{routeText(group)}</p>}
     </Card>
   )
 }

@@ -1,0 +1,20 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE redundancy_groups SET name = $2, one_down = $3, on_backup = $4, all_down = $5, cuts_off = $6,\n                route_to = $7, route_at = NULL, route_error = NULL\n         WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Int8",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "75ed455655a7cc0bcb206149ae3688e6ca96f6c6d63481541fa462c294c0bf91"
+}

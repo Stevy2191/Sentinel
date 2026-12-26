@@ -730,3 +730,103 @@ async fn tunnels_and_who_is_at_the_other_end() -> Result<()> {
     assert_eq!(r.status, StatusCode::NOT_FOUND);
     Ok(db.drop_db().await?)
 }
+
+#[tokio::test]
+async fn the_way_to_an_address_goes_over_a_backup() -> Result<()> {
+    let Some(db) = TestDb::migrated().await? else {
+        return Ok(());
+    };
+    let mut c = Client::new(&db).await?;
+    let p = place(&mut c, &db).await?;
+    let mut w = World {
+        db: &db,
+        judge: Judge::default(),
+        now: sentinel_server::health::now(),
+    };
+    w.say(p.fw, "", Verdict::Host(HostState::Up)).await?;
+    // The router at the other end of each line, and the firewall itself.
+    sqlx::query(
+        "INSERT INTO arp_stays (host_id, interface_id, address, mac, since)
+         SELECT host_id, id, ('192.0.2.' || if_index)::INET, '02:00:00:00:00:01', now() FROM interfaces",
+    )
+    .execute(db.store.pool())
+    .await?;
+    let mut conn = db.store.pool().acquire().await?;
+    let own = [(p.ports[1], "198.51.100.7/24".parse()?)];
+    sentinel_store::address_use::sync_own(&mut conn, p.fw, &own, 1).await?;
+    drop(conn);
+
+    let url = format!("/api/v2/folders/{}/redundancy", p.hq);
+    let mut group = json!({"name": "Link to Annex", "one_down": "warning", "on_backup": "warning",
+        "all_down": "high", "route_to": "10.30.0.300",
+        "members": [{"kind": "port", "id": p.ports[0], "used_for": "primary"},
+                    {"kind": "port", "id": p.ports[1], "used_for": "backup"}]});
+    let r = c.send("POST", &url, Some(group.clone())).await?;
+    assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY);
+    group["route_to"] = json!(" 10.30.0.10 ");
+    let made = c.ok("POST", &url, Some(group.clone())).await?;
+    assert_eq!(made["route_to"], "10.30.0.10");
+    let id = made["id"].as_i64().unwrap_or(0);
+    let one = format!("/api/v2/redundancy/{id}");
+
+    let to = "10.30.0.10";
+    let (fiber, radio) = (
+        ["192.0.2.1".to_owned()],
+        ["10.20.0.9".to_owned(), "192.0.2.2".to_owned()],
+    );
+    let now = w.now;
+    // Another way than before counts when a second trace was made.
+    assert!(!redundancy::save_way(&db.store, id, to, Ok(&fiber), false, now).await?);
+    assert!(redundancy::save_way(&db.store, id, to, Ok(&fiber), true, now).await?);
+    w.pass(3).await?;
+    let g = c.ok("GET", &one, None).await?;
+    assert_eq!(
+        (&g["state"], &g["members"][0]["on_route"]),
+        (&json!("ok"), &json!(true)),
+        "{g:#}"
+    );
+    assert_eq!(open(&db).await?, Vec::<String>::new());
+
+    // Both lines are up, and the traffic goes over the radio.
+    assert!(redundancy::save_way(&db.store, id, to, Ok(&radio), true, now).await?);
+    w.pass(3).await?;
+    let g = c.ok("GET", &one, None).await?;
+    assert_eq!(
+        (&g["state"], &g["members"][1]["in_use"]),
+        (&json!("on_backup"), &json!(true)),
+        "{g:#}"
+    );
+    assert_eq!(open(&db).await?, ["fw-hq-01 | Link to Annex | warning | told"]);
+
+    // Its own address on the port says the same as its neighbor's.
+    let own = ["198.51.100.7".to_owned()];
+    assert!(redundancy::save_way(&db.store, id, to, Ok(&own), false, now).await?);
+    // Over both, it is not on the backup.
+    let both = [fiber.clone(), own.clone()].concat();
+    assert!(redundancy::save_way(&db.store, id, to, Ok(&both), true, now).await?);
+    w.pass(3).await?;
+    assert_eq!(c.ok("GET", &one, None).await?["state"], "ok");
+    assert_eq!(open(&db).await?, Vec::<String>::new());
+
+    // A trace that failed says nothing, and what is old says nothing either.
+    assert!(redundancy::save_way(&db.store, id, to, Err("No route"), false, now).await?);
+    let g = c.ok("GET", &one, None).await?;
+    assert_eq!(
+        (&g["route_error"], &g["members"][1]["on_route"]),
+        (&json!("No route"), &json!(false))
+    );
+    assert!(redundancy::save_way(&db.store, id, to, Ok(&radio), true, now - 700).await?);
+    w.pass(1).await?;
+    assert_eq!(c.ok("GET", &one, None).await?["state"], "ok");
+
+    // What was traced for another address is not kept.
+    group["route_to"] = json!("10.30.0.11");
+    c.ok("PUT", &one, Some(group)).await?;
+    assert!(redundancy::save_way(&db.store, id, to, Ok(&radio), true, now).await?);
+    let g = c.ok("GET", &one, None).await?;
+    assert_eq!(
+        (&g["route_at"], &g["members"][1]["on_route"]),
+        (&Value::Null, &json!(false))
+    );
+    Ok(db.drop_db().await?)
+}

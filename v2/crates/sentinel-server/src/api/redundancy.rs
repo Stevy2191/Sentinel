@@ -54,6 +54,8 @@ pub struct GroupMemberView {
     pub state: String,
     /// It is what carries the traffic now.
     pub in_use: bool,
+    /// The way to the group's address goes over it.
+    pub on_route: bool,
 }
 
 /// What backs each other up.
@@ -82,6 +84,13 @@ pub struct GroupView {
     pub cuts_off: Option<i64>,
     /// Its check, which has the problems and the history.
     pub service_id: Option<i64>,
+    /// An address or DNS name on the other side. Sentinel traces the way to
+    /// it every minute.
+    pub route_to: Option<String>,
+    /// When that was last done (Unix seconds).
+    pub route_at: Option<i64>,
+    /// Why it failed.
+    pub route_error: Option<String>,
 }
 
 /// Something to put into a group.
@@ -115,6 +124,10 @@ pub struct GroupRequest {
     /// make no problems of their own.
     #[serde(default)]
     pub cuts_off: Option<i64>,
+    /// An address or DNS name on the other side, behind its router. When the
+    /// way to it goes over a backup, the group runs on a backup.
+    #[serde(default)]
+    pub route_to: Option<String>,
 }
 
 fn sees(caller: &Caller, m: &Member) -> bool {
@@ -147,6 +160,7 @@ fn view(caller: &Caller, g: Group, members: Vec<Member>) -> GroupView {
                 } else {
                     (m.used_for == "primary") == primary
                 },
+            on_route: m.on_route,
             host_id: m.device_id.filter(|_| seen),
             name: (seen || kind == "circuit").then_some(m.name),
             used_for: m.used_for,
@@ -164,6 +178,9 @@ fn view(caller: &Caller, g: Group, members: Vec<Member>) -> GroupView {
         all_down: g.fields.all_down,
         cuts_off: g.fields.cuts_off,
         service_id: g.service_id,
+        route_to: g.fields.route_to,
+        route_at: g.route_at,
+        route_error: g.route_error,
     }
 }
 
@@ -259,6 +276,13 @@ async fn checked(
             no("cuts_off", "Choose a site.");
         }
     }
+    let route_to = body
+        .route_to
+        .map(|t| t.trim().to_owned())
+        .filter(|t| !t.is_empty());
+    if let Some(Err(why)) = route_to.as_deref().map(redundancy::may_trace) {
+        wrong.insert("route_to".to_owned(), why.to_owned());
+    }
     if !wrong.is_empty() {
         return Err(ApiError::Validation(wrong));
     }
@@ -268,6 +292,7 @@ async fn checked(
         on_backup: body.on_backup,
         all_down: body.all_down,
         cuts_off: body.cuts_off,
+        route_to,
     };
     Ok((fields, members))
 }
@@ -287,7 +312,7 @@ fn logged((g, members): &(Group, Vec<Member>)) -> Value {
     let f = &g.fields;
     json!({
         "site": g.folder_id, "name": f.name, "one_down": f.one_down, "on_backup": f.on_backup,
-        "all_down": f.all_down, "cuts_off": g.cuts_off_name,
+        "all_down": f.all_down, "cuts_off": g.cuts_off_name, "route_to": f.route_to,
         "members": members.iter().map(|m| format!("{} ({})", m.name, m.used_for)).collect::<Vec<_>>(),
     })
 }

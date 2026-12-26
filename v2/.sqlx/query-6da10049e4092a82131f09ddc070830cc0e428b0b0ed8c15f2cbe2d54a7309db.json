@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT m.group_id, m.used_for, m.circuit_id, m.interface_id, m.host_id,\n                  coalesce(c.name, CASE WHEN i.id IS NULL THEN h.name ELSE h.name || ' ' || i.name END, '') AS \"name!\",\n                  i.id AS \"port_id?\", h.id AS \"device_id?\", h.folder_id AS \"device_folder?\",\n                  coalesce(h.state = 'enabled', false) AS \"device_enabled!\",\n                  hs.state AS \"device_state?\",\n                  a.state AS \"answers?\",\n                  extract(epoch FROM greatest(a.last_check, CASE WHEN m.host_id IS NOT NULL THEN own.last_check END))\n                      ::BIGINT AS asked_at,\n                  i.admin_status AS \"admin_status?\", i.oper_status AS \"oper_status?\",\n                  coalesce(i.gone_at IS NOT NULL, false) AS \"gone!\",\n                  coalesce(i.default_route, false) AS \"way_out!\"\n           FROM redundancy_members m\n           LEFT JOIN circuits c ON c.id = m.circuit_id\n           LEFT JOIN interfaces i ON i.id = coalesce(m.interface_id, c.interface_id)\n           LEFT JOIN hosts h ON h.id = coalesce(m.host_id, i.host_id)\n           LEFT JOIN check_status own ON own.host_id = h.id AND own.service = ''\n           LEFT JOIN check_status hs ON hs.host_id = h.id AND hs.service = '' AND hs.state_type = 'hard'\n           LEFT JOIN LATERAL (\n               SELECT cs.state, cs.last_check FROM services s\n               JOIN check_status cs ON cs.host_id = s.host_id AND cs.service = s.name\n               WHERE s.host_id = h.id AND s.kind = 'snmp' AND s.params ->> 'part' = 'answers'\n                 AND s.state = 'enabled' LIMIT 1) a ON true\n           WHERE m.group_id = ANY($1)\n           ORDER BY m.group_id, m.place, m.id",
+  "query": "SELECT m.group_id, m.used_for, m.circuit_id, m.interface_id, m.host_id,\n                  coalesce(c.name, CASE WHEN i.id IS NULL THEN h.name ELSE h.name || ' ' || i.name END, '') AS \"name!\",\n                  i.id AS \"port_id?\", h.id AS \"device_id?\", h.folder_id AS \"device_folder?\",\n                  coalesce(h.state = 'enabled', false) AS \"device_enabled!\",\n                  hs.state AS \"device_state?\",\n                  a.state AS \"answers?\",\n                  extract(epoch FROM greatest(a.last_check, CASE WHEN m.host_id IS NOT NULL THEN own.last_check END))\n                      ::BIGINT AS asked_at,\n                  i.admin_status AS \"admin_status?\", i.oper_status AS \"oper_status?\",\n                  coalesce(i.gone_at IS NOT NULL, false) AS \"gone!\",\n                  CASE WHEN way.found THEN m.on_route ELSE coalesce(i.default_route, false) END AS \"way_out!\",\n                  m.on_route\n           FROM redundancy_members m\n           JOIN redundancy_groups g ON g.id = m.group_id\n           -- What was found is not true forever.\n           CROSS JOIN LATERAL (\n               SELECT coalesce(g.route_at > now() - interval '10 minutes', false)\n                      AND EXISTS (SELECT 1 FROM redundancy_members o WHERE o.group_id = g.id AND o.on_route)\n                      AS found) way\n           LEFT JOIN circuits c ON c.id = m.circuit_id\n           LEFT JOIN interfaces i ON i.id = coalesce(m.interface_id, c.interface_id)\n           LEFT JOIN hosts h ON h.id = coalesce(m.host_id, i.host_id)\n           LEFT JOIN check_status own ON own.host_id = h.id AND own.service = ''\n           LEFT JOIN check_status hs ON hs.host_id = h.id AND hs.service = '' AND hs.state_type = 'hard'\n           LEFT JOIN LATERAL (\n               SELECT cs.state, cs.last_check FROM services s\n               JOIN check_status cs ON cs.host_id = s.host_id AND cs.service = s.name\n               WHERE s.host_id = h.id AND s.kind = 'snmp' AND s.params ->> 'part' = 'answers'\n                 AND s.state = 'enabled' LIMIT 1) a ON true\n           WHERE m.group_id = ANY($1)\n           ORDER BY m.group_id, m.place, m.id",
   "describe": {
     "columns": [
       {
@@ -164,6 +164,17 @@
         "name": "way_out!",
         "type_info": "Bool",
         "origin": "Expression"
+      },
+      {
+        "ordinal": 17,
+        "name": "on_route",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "redundancy_members",
+            "name": "on_route"
+          }
+        }
       }
     ],
     "parameters": {
@@ -188,8 +199,9 @@
       false,
       false,
       null,
-      null
+      null,
+      false
     ]
   },
-  "hash": "1c92759ea00c553c3cb1388e2c81ea226cd20802165d4af225093d0b56fa9b01"
+  "hash": "6da10049e4092a82131f09ddc070830cc0e428b0b0ed8c15f2cbe2d54a7309db"
 }

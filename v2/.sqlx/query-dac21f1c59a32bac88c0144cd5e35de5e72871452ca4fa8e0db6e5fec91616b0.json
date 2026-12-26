@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE redundancy_groups SET route_at = to_timestamp($3::BIGINT), route_error = $4\n         WHERE id = $1 AND route_to = $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text",
+        "Int8",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "dac21f1c59a32bac88c0144cd5e35de5e72871452ca4fa8e0db6e5fec91616b0"
+}
