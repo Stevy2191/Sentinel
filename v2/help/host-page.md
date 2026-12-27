@@ -34,6 +34,17 @@ A device that is read over SNMP also shows, as far as it tells:
   **Uptime**.
 - **Busiest ports**: those with the most traffic right now.
 
+A server with the [agent](install-the-agent.md) also shows:
+
+- Its system, beside its address.
+- **CPU**, **Memory**, **Uptime** and **Signed in now**: how many people are signed
+  in on the server.
+- **Disks**: how full each one is, and when it is **Full in** at the pace of the
+  last week. That takes two days to know. The color is that of the disk's check;
+  click the name to open it.
+- **Agent**: its last report, its version, what it uses itself, and whether the
+  server's clock is right. **Reports waiting** shows only while it catches up.
+
 ## Interfaces
 
 Every port of the device, with its state, speed, traffic, load (the busier

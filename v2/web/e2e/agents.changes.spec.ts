@@ -39,6 +39,27 @@ test('a server is added with the agent, and chosen what to watch', async ({ page
   const services = page.getByRole('table', { name: 'Services' })
   await expect(services.getByRole('link', { name: 'Swap', exact: true })).toBeVisible()
   await expect(services.getByRole('link', { name: 'Memory', exact: true })).toHaveCount(0)
+
+  // Its page: only what the agent said.
+  sql(`
+    INSERT INTO services (host_id, name, kind, params) SELECT id, 'Storage /var', 'agent', '{"part": "health", "metric": "storage_pct", "instance": "/var"}'::jsonb FROM hosts WHERE name = 'app-01';
+    INSERT INTO device_offers (host_id, kind, metric, instance, name, recommend, first_seen) SELECT id, 'agent', 'storage_pct', '/var', 'Storage /var', 'watch', now() FROM hosts WHERE name = 'app-01';
+    INSERT INTO device_values (host_id, metric, instance, kind, unit, value, high, at) SELECT h.id, v.metric, v.instance, 'gauge', v.unit, v.value, v.value, now() FROM hosts h,
+      (VALUES ('cpu_pct', '', '%', 27.0), ('load_5', '', '', 1.1), ('memory_pct', '', '%', 64), ('memory_used', '', 'B', 10e9), ('memory_total', '', 'B', 16e9), ('swap_pct', '', '%', 0),
+        ('uptime', '', 's', 3715200), ('signed_in_users', '', '', 2), ('agent_cpu', '', '%', 0.3), ('agent_memory', '', 'B', 19e6), ('agent_waiting', '', '', 0), ('clock_difference', '', 's', 0.04),
+        ('storage_pct', '/', '%', 35), ('storage_used', '/', 'B', 21e9), ('storage_total', '/', 'B', 60e9), ('storage_pct', '/var', '%', 91), ('storage_used', '/var', 'B', 182e9), ('storage_total', '/var', 'B', 200e9)) v (metric, instance, unit, value)
+      WHERE h.name = 'app-01';`)
+  await page.reload()
+  await expect(page.getByText('43 days')).toBeVisible()
+  await expect(page.getByText('2 users')).toBeVisible()
+  const disks = page.getByRole('table', { name: 'Disks' })
+  await expect(disks.getByRole('row', { name: /^\/ / })).toContainText('35%')
+  await expect(disks.getByRole('row', { name: /^\/var/ })).toContainText('Known after two days')
+  await expect(disks.getByRole('link', { name: '/var' })).toHaveAttribute('href', /^\/services\/\d+$/)
+  const agent = page.getByRole('region', { name: 'Agent', exact: true })
+  await expect(agent).toContainText('On time')
+  await expect(agent.getByRole('link', { name: 'All agents' })).toBeVisible()
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/server.png`, fullPage: true })
 })
 
 test('a host that is there already gets the agent', async ({ page }) => {

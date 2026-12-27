@@ -1297,3 +1297,88 @@ async fn the_installer_knows_its_server() -> Result<()> {
     assert_eq!(made["address"], "https://sentinel.example.org");
     Ok(())
 }
+
+/// What the page of a server shows of its disks (I3).
+#[tokio::test]
+async fn a_server_says_when_its_disks_are_full() -> Result<()> {
+    let Some(db) = TestDb::migrated().await? else {
+        return Ok(());
+    };
+    let mut c = Client::new(&db).await?;
+    let token = c.token(json!({})).await?;
+    let mut web = Server::new(&token, "web-01", 1)?;
+    web.enroll(&c, Some(&token)).await?;
+    let pool = c.state.store.pool().clone();
+    let host: i64 = sqlx::query_scalar("SELECT id FROM hosts WHERE name = 'web-01'")
+        .fetch_one(&pool)
+        .await?;
+    let path = format!("/api/v2/hosts/{host}/server");
+    let none = c.ok("GET", &path, None).await?;
+    assert_eq!(none["disks"], json!([]));
+
+    let three = [("/", 40.0), ("/new", 10.0), ("/var", 80.0)];
+    let mut report = server(&web, &three, 90_000.0)?;
+    for (metric, bytes) in [("storage_used", 160.0), ("storage_total", 200.0)] {
+        report.values.push(Now {
+            metric: metric.to_owned(),
+            instance: "/var".to_owned(),
+            is: Is::Number(bytes),
+        });
+    }
+    web.say(&c, &report).await?;
+    // Four days: "/" stays as it is, "/var" gets 5 % fuller each day.
+    for (name, from, day) in [("/", 40.0, 0.0), ("/var", 60.0, 5.0)] {
+        sqlx::query(
+            "INSERT INTO series (host_id, service, metric, instance, kind, unit)
+             VALUES ($1, '@device', 'storage_pct', $2, 'gauge', '%')
+             ON CONFLICT DO NOTHING",
+        )
+        .bind(host)
+        .bind(name)
+        .execute(&pool)
+        .await?;
+        sqlx::query(
+            "INSERT INTO metrics (series_id, at, value)
+             SELECT s.id, now() - INTERVAL '4 days' + h * INTERVAL '1 hour', $3 + $4 * h / 24.0
+             FROM series s, generate_series(0, 95) h
+             WHERE s.host_id = $1 AND s.metric = 'storage_pct' AND s.instance = $2",
+        )
+        .bind(host)
+        .bind(name)
+        .bind(from)
+        .bind(day)
+        .execute(&pool)
+        .await?;
+    }
+    let seen = c.ok("GET", &path, None).await?;
+    assert_eq!((&seen["os"], &seen["silent"]), (&json!("linux"), &json!(false)));
+    let disk = |i: usize| &seen["disks"][i];
+    assert_eq!(
+        (&disk(0)["name"], &disk(0)["pace_known"]),
+        (&json!("/"), &json!(true))
+    );
+    assert_eq!(disk(0)["full_in_days"], Value::Null);
+    assert_eq!(
+        (&disk(1)["name"], &disk(1)["pace_known"]),
+        (&json!("/new"), &json!(false))
+    );
+    assert_eq!(
+        (&disk(2)["used_bytes"], &disk(2)["total_bytes"]),
+        (&json!(160.0), &json!(200.0))
+    );
+    let days = disk(2)["full_in_days"].as_f64().unwrap_or_default();
+    assert!((3.8..4.2).contains(&days), "{days}");
+
+    // Other hosts have no agent.
+    let other: i64 = sqlx::query_scalar(
+        "INSERT INTO hosts (folder_id, name, address) VALUES (1, 'sw-01', '10.20.4.2') RETURNING id",
+    )
+    .fetch_one(&pool)
+    .await?;
+    let other = c
+        .ok("GET", &format!("/api/v2/hosts/{other}/server"), None)
+        .await?;
+    assert_eq!(other, Value::Null);
+    db.drop_db().await?;
+    Ok(())
+}

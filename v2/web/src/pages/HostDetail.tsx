@@ -28,6 +28,7 @@ import { realPorts, useDevice, usePorts } from '../devices/ports'
 import { ErrorState } from '../feedback/ErrorState'
 import { Loading } from '../feedback/Loading'
 import { GraphsTab } from '../graphs/GraphsTab'
+import { useServer } from '../agents/server'
 import { reachBy, useHost, useHostServices, useHostStatus, useProblems, type Host } from '../host/host'
 import { isDevice } from '../host/host-kinds'
 import { CloneHostDialog, DeleteHostDialog, EditHostDialog } from '../host/HostDialogs'
@@ -89,10 +90,11 @@ function Detail({ host }: { host: Host }) {
   const quiet = useConnected(host.id, around?.neighbors.length === 0).data?.stations.length
   const config = useHostConfig(host.id, isDevice(host.kind)).data
   const hasAgent = !!list?.some((s) => s.kind === 'agent')
+  const server = useServer(host.id, hasAgent).data
   const offers = useOffers(host.id, !!device || hasAgent).data
   // Something to decide about, there or gone.
   const changes = offers ? offers.offers.filter((o) => o.status === 'new').length + offers.gone.length : 0
-  const model = device && [modelText(device.facts), versionText(device.facts)].filter(Boolean).join(' · ')
+  const model = (device && [modelText(device.facts), versionText(device.facts)].filter(Boolean).join(' · ')) || server?.os_name
   const target = reachBy(host)
   const close = () => setDialog(null)
   const onAdd = mayEdit ? () => setDialog('service') : undefined
@@ -178,7 +180,7 @@ function Detail({ host }: { host: Host }) {
           { key: 'settings', label: 'Settings' },
         ]}
       >
-        {tab === 'overview' && <OverviewTab host={host} services={list} device={device} onTab={setTab} onAdd={onAdd} onSnmp={onSnmp} />}
+        {tab === 'overview' && <OverviewTab host={host} services={list} device={device} server={server} onTab={setTab} onAdd={onAdd} onSnmp={onSnmp} />}
         {tab === 'services' && <ServicesTab services={list} error={services.error} onRetry={() => void services.refetch()} onAdd={onAdd} />}
         {tab === 'interfaces' && <InterfacesTab host={host.id} />}
         {tab === 'tunnels' && <TunnelsTab host={host.id} />}
