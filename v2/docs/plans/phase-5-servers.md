@@ -276,7 +276,7 @@ and **S** is Should, as in the feature list.
 
 | ID | Task | Needs | | Status |
 | --- | --- | --- | --- | --- |
-| D1 | System values on both systems: CPU with per core, steal and waiting for disk; load, memory, swap, disk space, inodes, disk speed and delay, network, uptime, processes, signed-in users, clock difference | B2 | M | todo |
+| D1 | System values on both systems: CPU with per core, steal and waiting for disk; load, memory, swap, disk space, inodes, disk speed and delay, network, uptime, processes, signed-in users, clock difference | B2 | M | Linux done, Windows with C2 |
 | D2 | Profiles for Linux and Windows Server **(T)**: found, recommended and default thresholds, in phase 3's format. By default: CPU, memory, disks with "full in N days", services set to start by themselves, failed units, restart, updates | D1 | M | todo |
 | D3 | Found on the host: file systems, network cards, systemd units, Windows services, containers, listening ports; new and gone go through phase 3's service changes. Temporary and per-user things are left out by default | D2 | M | todo |
 | D4 | Hardware and software inventory with history: CPU, memory, disks, cards, BIOS, serial; installed packages and programs, sent only when they changed (Must since K needs them) | D1 | M | todo |
@@ -637,8 +637,10 @@ All settled by the owner on 2026-12-24.
   Anything new that an agent sends goes through `agents/intake.rs`, so that
   the checks stand in one place.
 - B2: a new value goes in `sentinel_core::agent::catalog` first; others are
-  skipped. D1 adds values of which there are several (disks): also limit how
-  many of them one agent can make, because each becomes a series.
+  skipped.
+- D1: a graph costs a series for each disk, card and file system. Keep `graph`
+  off for what only matters now, such as each core. The percentage of a ZFS pool
+  leaves out snapshots and virtual disks; H or D5 can read the pool itself.
 - B3: TLS is rustls on Linux and Windows' own on Windows, so the Windows code can
   still be checked from Linux. The installers (C1, C2) write `agent.toml`,
   `install-token` and, on Linux, `machine-uuid`, which only root can read.

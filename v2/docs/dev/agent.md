@@ -64,7 +64,8 @@ Everything else is set in Sentinel. Plain `http` only works to the same machine.
 | `link.rs` | One HTTPS request; `ask` seals the message and opens the answer. An answer that the server did not sign counts as none |
 | `identity.rs` | Keys, token, and the number that goes up. The number is not saved: it is the clock, or above what the server saw last |
 | `machine.rs` | Name, system, UUID, network cards |
-| `sample.rs` | What is measured; averages over a minute |
+| `sample.rs` | From counters to speeds, and averages over a minute |
+| `system.rs`, `system/` | How the system is at one moment: what each system can say, without root |
 | `leaving.rs` | Whether the whole system stops |
 | `listen.rs` | The request that waits at the server |
 | `status.rs` | `sentinel-agent status`. The agent leaves `status.json` in its folder; the way to the server is tried at that moment |
@@ -109,6 +110,29 @@ needs the internet.
 - `scripts/try-agent.ts` installs it for real, in containers with systemd, against
   an empty server. CI runs it with the image that it has built
   (`v2-image.yml`).
+
+### What it reads on Linux (P5-D1)
+
+| Values | From | Note |
+| --- | --- | --- |
+| CPU, each core, waiting for a disk, taken by the hypervisor | `/proc/stat` | Waiting for a disk counts as idle, as in `top` |
+| Load, uptime | `/proc/loadavg`, `/proc/uptime` | |
+| Memory, swap | `/proc/meminfo` | In use is what programs cannot get any more: total less `MemAvailable` |
+| File systems: space and places for files | `/proc/self/mountinfo`, `statvfs` | As `df` counts: what is kept for root is not free |
+| Disks: read, written, busy, delay | `/proc/diskstats` | Whole disks only (`/sys/block/*/device`), so nothing counts twice |
+| Network cards: in, out, errors, dropped | `/proc/net/dev` | Those that are hardware; in a container, where none is, what it has |
+| Processes, people signed in | `/proc`, `/run/systemd/sessions` | A person with three sessions counts once |
+
+- **Left out:** file systems from another host (asking about one waits forever
+  when that host is away), those in memory, those of containers and snaps,
+  sticks, and those that are mounted when someone looks (`autofs`).
+- **ZFS:** the parts of a pool share its space, so a pool counts as one, at the
+  first of its folders. Snapshots and the disks of virtual machines in the pool
+  are not seen this way, so the percentage is too low there; what is left is
+  right.
+- A value that cannot be read is left out, and the log says so once.
+- Averages count each sample as long as it lasted. A counter that went back
+  started again: that sample is left out.
 
 ### While the server is away (P5-B4)
 
@@ -289,7 +313,11 @@ counted twice.
 - **What values there are** is a list in `sentinel_core::agent::catalog`, used
   by both sides. A name that is not in it is skipped. So an agent cannot fill
   the database with names of its own, and may be newer than its server. Add a
-  value there first.
+  value there first, with whether there are several of it (`many`) and whether
+  the graphs keep it (`graph`). What a network device has too is called the same.
+- **Several of one** (disks, cards, cores) are told apart by `instance`, and each
+  becomes a series. So a host can have 1,000 of them in a day; what comes after
+  that is skipped, and the log says so.
 - **Now and graphs.** What a report says about now goes to `device_values`
   ("All data"). The averages over a minute become series of the service
   `@device`, as with a device that is asked over SNMP.

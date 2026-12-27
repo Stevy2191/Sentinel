@@ -1,7 +1,7 @@
 //! What agents report (phase 5, B2): how a host is now, and what it kept while
 //! the server was away. The caller has checked the signature.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -27,6 +27,10 @@ const NOW: i64 = 10 * 60 * 1000;
 /// The oldest late report that is kept: what an agent keeps, and an hour. The
 /// averages are only made again for this long (migration 0201).
 const OLDEST: i64 = 25 * 3600 * 1000;
+/// Values of disks, cards and cores that one host may have in a day. Each
+/// becomes a series, so an agent that makes up names must end somewhere.
+const NAMES: usize = 1_000;
+const DAY: i64 = 24 * 3600 * 1000;
 
 /// What came in one message.
 #[derive(Debug)]
@@ -54,13 +58,43 @@ pub struct Reports(Arc<Inner>);
 struct Inner {
     /// By agent, and whether it was late.
     limits: Mutex<Windows<(i64, bool)>>,
+    /// By host.
+    names: Mutex<HashMap<i64, Names>>,
     values: Values,
+}
+
+/// What a host has had more than one of today.
+#[derive(Debug, Default)]
+struct Names {
+    day: i64,
+    known: HashSet<(&'static str, String)>,
+    told: bool,
+}
+
+impl Names {
+    fn admit(&mut self, host: i64, metric: &'static str, instance: &str) -> bool {
+        let key = (metric, instance.to_owned());
+        if self.known.contains(&key) {
+            return true;
+        }
+        if self.known.len() >= NAMES {
+            if !std::mem::replace(&mut self.told, true) {
+                tracing::warn!(
+                    host,
+                    "an agent sends too many different values; the new ones are skipped"
+                );
+            }
+            return false;
+        }
+        self.known.insert(key)
+    }
 }
 
 impl Default for Inner {
     fn default() -> Self {
         Self {
             limits: Mutex::new(Windows::new(PER_MINUTE)),
+            names: Mutex::default(),
             values: Values::default(),
         }
     }
@@ -119,7 +153,13 @@ impl Reports {
         // Of a paused host nothing is kept, as with every other check.
         let mut found = Found::default();
         if let Some(about) = about {
-            found = Found::new(host, &clock, sent.into());
+            let mut names = self.names(host, clock.now);
+            found = Found::new(host, &clock, sent.into(), &mut names);
+            self.0
+                .names
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .insert(host, names);
             if !late {
                 store_agents::left(&mut tx, agent, None).await?;
                 let here = silence::here(&mut tx, host, &about.check_mode, clock.now / 1000).await?;
@@ -146,6 +186,21 @@ impl Reports {
             tracing::warn!(host, error = %e, "keeping what an agent reported failed");
         }
         Ok(taken)
+    }
+
+    /// What this host has had today. Its reports come one after another.
+    fn names(&self, host: i64, now: i64) -> Names {
+        let mut all = self.0.names.lock().unwrap_or_else(PoisonError::into_inner);
+        let names = all.remove(&host).unwrap_or_default();
+        let day = now.div_euclid(DAY);
+        if names.day == day {
+            names
+        } else {
+            Names {
+                day,
+                ..Names::default()
+            }
+        }
     }
 
     /// Seconds to wait, for an agent that sends too much.
@@ -205,12 +260,13 @@ struct Found {
 }
 
 impl Found {
-    fn new(host: i64, clock: &Clock, sent: Sent) -> Self {
+    fn new(host: i64, clock: &Clock, sent: Sent, names: &mut Names) -> Self {
+        let mut admit = |metric, instance: &str| names.admit(host, metric, instance);
         let mut found = Self::default();
         match sent {
             Sent::Now(report) => {
                 let at = clock.right(report.at);
-                let readings = readings(&report, Some(clock.difference()));
+                let readings = readings(&report, Some(clock.difference()), &mut admit);
                 if clock.now - at <= OLDEST {
                     found.graphs.extend(values::graphs(host, at / 1000, &readings));
                 }
@@ -222,7 +278,7 @@ impl Found {
                 for report in reports {
                     let at = clock.right(report.at);
                     if clock.now - at <= OLDEST {
-                        let readings = readings(&report, None);
+                        let readings = readings(&report, None, &mut admit);
                         found.graphs.extend(values::graphs(host, at / 1000, &readings));
                     }
                 }
@@ -232,22 +288,33 @@ impl Found {
     }
 }
 
+/// The value that an agent calls so, if Sentinel knows it and it may be kept.
+fn known(name: &str, instance: &str, admit: &mut impl FnMut(&'static str, &str) -> bool) -> Option<Metric> {
+    let m = catalog::reported(name).filter(|m| m.many != instance.is_empty())?;
+    let fits = !m.many || (!instance.chars().any(char::is_control) && admit(m.name, instance));
+    fits.then_some(m)
+}
+
 /// The values of a report that Sentinel knows. Those over the last minute are
 /// kept as graphs.
-fn readings(report: &Report, clock: Option<f64>) -> Vec<Reading> {
+fn readings(
+    report: &Report,
+    clock: Option<f64>,
+    admit: &mut impl FnMut(&'static str, &str) -> bool,
+) -> Vec<Reading> {
     let mut found = BTreeMap::new();
-    let mut add = |name: &'static str, reading: Reading| found.insert(name, reading);
-    let gauge = |m: Metric, value: f64| Reading::gauge(m.name, "", m.unit, value);
+    let gauge = |m: Metric, instance: &str, value: f64| Reading::gauge(m.name, instance, m.unit, value);
 
-    for value in report.values.iter().filter(|v| v.instance.is_empty()) {
-        let Some(m) = catalog::reported(&value.metric) else {
+    for value in &report.values {
+        let Some(m) = known(&value.metric, &value.instance, admit) else {
             continue;
         };
-        match &value.is {
-            Is::Number(n) if !m.text => add(m.name, gauge(m, *n)),
-            Is::Text(t) if m.text => add(m.name, Reading::text(m.name, "", t)),
+        let reading = match &value.is {
+            Is::Number(n) if !m.text => gauge(m, &value.instance, *n),
+            Is::Text(t) if m.text => Reading::text(m.name, value.instance.as_str(), t),
             _ => continue,
         };
+        found.insert((m.name, value.instance.as_str()), reading);
     }
     // The agent's own, once a minute like the others.
     let own = [
@@ -258,17 +325,19 @@ fn readings(report: &Report, clock: Option<f64>) -> Vec<Reading> {
         clock.map(|difference| (catalog::CLOCK_DIFFERENCE, difference)),
     ];
     for (m, value) in own.into_iter().flatten() {
-        let reading = gauge(m, value);
+        let reading = gauge(m, "", value);
         let graph = !report.minute.is_empty();
-        add(m.name, if graph { reading.graphed() } else { reading });
+        found.insert((m.name, ""), if graph { reading.graphed() } else { reading });
     }
-    for value in report.minute.iter().filter(|v| v.instance.is_empty()) {
-        let Some(m) = catalog::reported(&value.metric).filter(|m| !m.text) else {
+    for value in &report.minute {
+        let instance = value.instance.as_str();
+        let Some(m) = known(&value.metric, instance, admit).filter(|m| m.graph && !m.text) else {
             continue;
         };
-        add(m.name, gauge(m, value.average).graphed());
+        found.insert((m.name, instance), gauge(m, instance, value.average).graphed());
         if let (Some(name), Some(highest)) = (m.highest, value.highest) {
-            add(name, gauge(Metric { name, ..m }, highest).graphed());
+            let highest = gauge(Metric { name, ..m }, instance, highest).graphed();
+            found.insert((name, instance), highest);
         }
     }
     found.into_values().collect()
@@ -291,9 +360,9 @@ mod tests {
         Report {
             at,
             values: vec![
-                value("cpu_util", "", Is::Number(12.5)),
+                value("cpu_pct", "", Is::Number(12.5)),
                 value("made_up", "", Is::Number(1.0)),
-                value("cpu_util", "one of many", Is::Number(1.0)),
+                value("cpu_pct", "one of many", Is::Number(1.0)),
                 value("clock_difference", "", Is::Number(77.0)),
             ],
             minute: Vec::new(),
@@ -308,7 +377,7 @@ mod tests {
     fn with_minute(at: i64) -> Report {
         Report {
             minute: vec![Average {
-                metric: "cpu_util".into(),
+                metric: "cpu_pct".into(),
                 instance: String::new(),
                 average: 40.0,
                 highest: Some(95.0),
@@ -330,7 +399,12 @@ mod tests {
             theirs: TODAY + 2 * HOUR,
         };
         assert!((clock.difference() - 7200.0).abs() < 0.01);
-        let found = Found::new(1, &clock, report(TODAY + 2 * HOUR - 4_000).into());
+        let found = Found::new(
+            1,
+            &clock,
+            report(TODAY + 2 * HOUR - 4_000).into(),
+            &mut Names::default(),
+        );
         let (at, readings) = found.now.unwrap_or_default();
         assert_eq!(at, TODAY / 1000 - 4);
         // The server's own, and not what the agent says it is.
@@ -349,11 +423,70 @@ mod tests {
 
     #[test]
     fn only_known_values_are_kept() {
-        let readings = readings(&report(TODAY), None);
+        let readings = readings(&report(TODAY), None, &mut |_, _| true);
         let names: Vec<&str> = readings.iter().map(|r| r.measured.metric.as_str()).collect();
-        assert_eq!(names, ["agent_cpu", "agent_memory", "agent_waiting", "cpu_util"]);
-        assert_eq!(value(&readings, "cpu_util"), Some(12.5));
+        assert_eq!(names, ["agent_cpu", "agent_memory", "agent_waiting", "cpu_pct"]);
+        assert_eq!(value(&readings, "cpu_pct"), Some(12.5));
         assert!(readings.iter().all(|r| !r.graph));
+    }
+
+    #[test]
+    fn each_disk_and_core_has_its_own() {
+        let mut from = with_minute(TODAY);
+        let value = |metric: &str, instance: &str, n| Value {
+            metric: metric.into(),
+            instance: instance.into(),
+            is: Is::Number(n),
+        };
+        from.values.extend([
+            value("storage_pct", "/", 40.0),
+            value("storage_pct", "/home", 60.0),
+            value("storage_pct", "", 1.0),
+            value("storage_pct", "/odd\n", 1.0),
+            value("cpu_core_pct", "0", 5.0),
+        ]);
+        let average = |metric: &str, instance: &str| Average {
+            metric: metric.into(),
+            instance: instance.into(),
+            average: 41.0,
+            highest: None,
+        };
+        // A core is kept as it is now, whatever the agent sends.
+        from.minute
+            .extend([average("storage_pct", "/"), average("cpu_core_pct", "0")]);
+        let readings = readings(&from, None, &mut |_, _| true);
+        let of = |metric: &str| -> Vec<(&str, Option<f64>, bool)> {
+            let found = readings.iter().filter(|r| r.measured.metric == metric);
+            found
+                .map(|r| (r.measured.instance.as_str(), r.measured.value, r.graph))
+                .collect()
+        };
+        assert_eq!(
+            of("storage_pct"),
+            [("/", Some(41.0), true), ("/home", Some(60.0), false)]
+        );
+        assert_eq!(of("cpu_core_pct"), [("0", Some(5.0), false)]);
+    }
+
+    #[test]
+    fn made_up_names_end_somewhere() {
+        let mut names = Names::default();
+        for n in 0..NAMES {
+            assert!(names.admit(1, "storage_pct", &format!("/{n}")));
+        }
+        assert!(!names.admit(1, "storage_pct", "/one more"));
+        // Those that were there go on.
+        assert!(names.admit(1, "storage_pct", "/0"));
+
+        let all = Reports::default();
+        names.day = 5;
+        all.0
+            .names
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(1, names);
+        assert!(!all.names(1, 5 * DAY + 1).admit(1, "storage_pct", "/one more"));
+        assert!(all.names(1, 6 * DAY).admit(1, "storage_pct", "/one more"));
     }
 
     #[test]
@@ -362,8 +495,12 @@ mod tests {
             now: TODAY,
             theirs: TODAY,
         };
-        assert!(Found::new(1, &clock, report(TODAY).into()).graphs.is_empty());
-        let found = Found::new(1, &clock, with_minute(TODAY).into());
+        assert!(
+            Found::new(1, &clock, report(TODAY).into(), &mut Names::default())
+                .graphs
+                .is_empty()
+        );
+        let found = Found::new(1, &clock, with_minute(TODAY).into(), &mut Names::default());
         let names: Vec<&str> = found.graphs[0].values.iter().map(|m| m.metric.as_str()).collect();
         assert_eq!(
             names,
@@ -372,8 +509,8 @@ mod tests {
                 "agent_memory",
                 "agent_waiting",
                 "clock_difference",
-                "cpu_util",
-                "cpu_util_highest"
+                "cpu_pct",
+                "cpu_pct_highest"
             ]
         );
     }
@@ -385,13 +522,13 @@ mod tests {
             theirs: TODAY,
         };
         let late = vec![with_minute(TODAY - HOUR), with_minute(TODAY - 30 * HOUR)];
-        let found = Found::new(1, &clock, Late { reports: late }.into());
+        let found = Found::new(1, &clock, Late { reports: late }.into(), &mut Names::default());
         assert!(found.now.is_none());
         // One is older than an agent keeps them.
         assert_eq!(found.graphs.len(), 1);
         assert_eq!(found.graphs[0].at, (TODAY - HOUR) / 1000);
         // Nor does an old one that comes as if it were new.
-        let old = Found::new(1, &clock, with_minute(TODAY - HOUR).into());
+        let old = Found::new(1, &clock, with_minute(TODAY - HOUR).into(), &mut Names::default());
         assert!(old.now.is_none() && old.graphs.len() == 1);
     }
 

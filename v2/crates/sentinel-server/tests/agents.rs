@@ -686,7 +686,7 @@ async fn strangers_get_nothing() -> Result<()> {
 
 /// A report with the CPU, `ago` milliseconds before it is sent.
 fn cpu(server: &Server, ago: i64, percent: f64) -> Result<Report> {
-    let metric = || "cpu_util".to_owned();
+    let metric = || "cpu_pct".to_owned();
     Ok(Report {
         at: i64::try_from(server.number + 1)? - ago,
         values: vec![Now {
@@ -716,7 +716,7 @@ async fn graph(c: &Client) -> Result<Vec<(i64, f64)>> {
     Ok(sqlx::query_as(
         "SELECT (extract(epoch FROM now() - m.at) / 60)::BIGINT, m.value
          FROM metrics m JOIN series s ON s.id = m.series_id
-         WHERE s.metric = 'cpu_util' AND s.service = '@device' ORDER BY m.at",
+         WHERE s.metric = 'cpu_pct' AND s.service = '@device' ORDER BY m.at",
     )
     .fetch_all(c.state.store.pool())
     .await?)
@@ -724,7 +724,7 @@ async fn graph(c: &Client) -> Result<Vec<(i64, f64)>> {
 
 async fn cpu_now(c: &Client) -> Result<Option<f64>> {
     Ok(
-        sqlx::query_scalar("SELECT value FROM device_values WHERE metric = 'cpu_util'")
+        sqlx::query_scalar("SELECT value FROM device_values WHERE metric = 'cpu_pct'")
             .fetch_optional(c.state.store.pool())
             .await?,
     )

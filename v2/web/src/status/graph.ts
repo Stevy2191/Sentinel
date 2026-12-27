@@ -1,4 +1,4 @@
-import { bytes } from '../system/health'
+import { bytes, uptime } from '../system/health'
 import type { GraphSeries } from './types'
 
 const NAMES: Record<string, string> = {
@@ -40,6 +40,25 @@ const NAMES: Record<string, string> = {
   qos_port: 'Port',
   qos_way: 'Way',
   qos_class: 'QoS class',
+  cpu_pct_highest: 'CPU, highest of the minute',
+  cpu_core_pct: 'CPU core',
+  cpu_iowait_pct: 'CPU waiting for a disk',
+  cpu_steal_pct: 'CPU taken by the hypervisor',
+  load_1: 'Load, 1 minute',
+  load_5: 'Load, 5 minutes',
+  load_15: 'Load, 15 minutes',
+  swap_pct: 'Swap',
+  storage_total: 'Storage, size',
+  storage_inodes_pct: 'Places for files',
+  disk_read: 'Disk, read',
+  disk_write: 'Disk, written',
+  disk_busy_pct: 'Disk, busy',
+  network_in: 'Network in',
+  network_out: 'Network out',
+  signed_in_users: 'People signed in',
+  agent_cpu: 'CPU of the agent',
+  agent_memory: 'Memory of the agent',
+  agent_waiting: 'Reports waiting on the host',
   'port.in': 'In',
   'port.out': 'Out',
   'port.in_used': 'In, share of its speed',
@@ -77,7 +96,9 @@ export function formatValue(v: number, unit: string): string {
 /** A number as it is, such as a step of an axis. */
 export function withUnit(n: number, unit: string): string {
   if (unit === 'B') return bytes(n)
+  if (unit === 'B/s') return `${bytes(n)}/s`
   if (unit === 'bps') return bits(n)
+  if (unit === 's' && n >= 3600) return uptime(n)
   const text = n.toLocaleString('en-US')
   if (unit === 'C') return `${text} °C`
   if (unit === '/s') return `${text}/s`

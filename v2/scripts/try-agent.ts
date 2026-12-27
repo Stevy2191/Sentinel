@@ -107,6 +107,16 @@ for (const system of wanted) {
     const agents = await c.call<{ state: string; host: { id: number } | null }[]>('GET', '/agents')
     const mine = agents.filter((a) => a.state === 'trusted')
     expect('one agent', mine.length === 1 && mine[0]?.host != null, JSON.stringify(agents))
+    // The first report has what needs no second look; the next ones the rest.
+    const need = ['cpu_pct', 'memory_pct', 'load_5', 'uptime', 'processes']
+    let has: { metric: string; instance: string; value: number | null }[] = []
+    for (let i = 0; i < 90 && !need.every((m) => has.some((v) => v.metric === m)); i++) {
+      await sleep(1000)
+      has = await c.call('GET', `/hosts/${mine[0]?.host?.id}/values`)
+    }
+    const shown = has.map((v) => `${v.metric}${v.instance && ` ${v.instance}`} ${v.value}`).join('\n')
+    expect('its values', need.every((m) => has.some((v) => v.metric === m)), shown)
+    console.log(shown)
     sh('if command -v dpkg > /dev/null && dpkg -s sentinel-agent > /dev/null 2>&1; then dpkg -P sentinel-agent; elif rpm -q sentinel-agent; then rpm -e sentinel-agent; else systemctl disable --now sentinel-agent; fi >&2')
     expect('stopped', sh('systemctl is-active sentinel-agent || true').trim() !== 'active', '')
     await c.call('DELETE', `/hosts/${mine[0]?.host?.id}`)
