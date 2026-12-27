@@ -185,7 +185,7 @@ Microsoft's page on
 only says that it decides whether a search goes online. Whether an offline
 search gives what Windows last found has to be tried on a real server.
 
-# Phase 5 spikes (L1): media servers
+# Media server spikes (L1 of the later plan)
 
 Tried on 2026-12-27 on test servers of our own with two short test films: Silo built
 from its source (commit d5b08d2b, pre-release), Jellyfin 12.4.0 and Plex 1.43.6
