@@ -12,16 +12,17 @@ import { reasonOf, type Agent } from './agents'
 
 type Place = 'same' | 'new' | 'other'
 
-const HOW = { token: 'its token was made for it', uuid: 'it is the same machine', mac: 'it has the same network card', name: 'it has the same name' }
+const HOW = { token: 'its token was made for it', uuid: 'it is the same machine', mac: 'it has the same network card', name_address: 'it has the same name and address', name: 'it has the same name', address: 'it has the same address' }
 
-/** Lets in an agent that waits: as a host that is there, or as a new one. */
-export function ApproveDialog({ agent, onClose }: { agent: Agent; onClose: () => void }) {
+/** Lets in an agent that waits: as a host that is there, or as a new one.
+ * `asNew`: they said already that it is new. */
+export function ApproveDialog({ agent, asNew, onClose }: { agent: Agent; asNew?: boolean; onClose: () => void }) {
   const client = useQueryClient()
   const toast = useToast()
   const guard = useStepUp()
   const folders = useFolders()
   const seems = agent.may_be
-  const [place, setPlace] = useState<Place>(seems ? 'same' : 'new')
+  const [place, setPlace] = useState<Place>(seems && !asNew ? 'same' : 'new')
   const [name, setName] = useState(agent.hostname)
   const [folder, setFolder] = useState('')
   const [host, setHost] = useState<Picked>()

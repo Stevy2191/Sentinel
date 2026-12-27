@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { byName, installCommand, lookOf, matches, reachable, reasonOf, rootCommand, windowsCommand, type Agent } from './agents'
+import { byName, installCommand, lookOf, looksLike, matches, reachable, reasonOf, rootCommand, windowsCommand, type Agent } from './agents'
 
 const AGENT: Agent = {
   id: 1,
@@ -7,6 +7,7 @@ const AGENT: Agent = {
   reason: '',
   state_since: '',
   host: { id: 7, name: 'app-01' },
+  joined: false,
   may_be: null,
   hostname: 'app-01.example.org',
   os: 'linux',
@@ -53,4 +54,12 @@ test('an agent is found by what the list shows', () => {
 test('the list is in the order of the names it shows', () => {
   const named = (hostname: string, host: string | null): Agent => ({ ...AGENT, hostname, host: host === null ? null : { id: 1, name: host } })
   expect([named('a', 'web-10'), named('b', 'web-2'), named('app-01', null)].sort(byName).map((a) => a.hostname)).toEqual(['app-01', 'b', 'a'])
+})
+
+test('an agent that looks like a host is a question', () => {
+  const host = { id: 8, name: 'Files 01' }
+  const asks = (reason: string, state: Agent['state'] = 'waiting') => looksLike({ state, reason, may_be: { host, by: 'name' } })
+  expect(['same_name', 'same_address', 'host_has_agent'].map((r) => asks(r))).toEqual([host, host, host])
+  // Something else is wrong with these.
+  expect([asks('used_token'), asks('clone'), asks('same_name', 'revoked')]).toEqual([undefined, undefined, undefined])
 })

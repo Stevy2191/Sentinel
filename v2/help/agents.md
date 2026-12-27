@@ -6,19 +6,22 @@ what it uses itself. To put one on a server, see
 
 ## Waiting for approval
 
-An agent that brings a valid install token is let in at once. Any other one waits here,
+An agent that brings a valid install token is let in at once. It joins the host that has
+its name and address, or becomes a new one. Any other one waits here,
 and nothing it sends is kept.
 
 | It says | What it means |
 | --- | --- |
 | No install token, Token not known, Token expired, Token used up, Token taken back | It has no token that still works |
 | Other network | The token may not be used from its address |
-| Name is taken | A host with this name exists, and nothing else shows that it is the same server |
+| Same name, Same address | A host with this name or this address exists, and nothing else shows that it is the same server |
 | Host has an agent | The server was probably installed again |
 | Another host | The token was made for one host and used on another |
 | Fits several hosts | More than one host has its address or name |
 | Copied machine | Two servers use one key: a virtual machine was cloned with the agent in it. Each makes a new key; approve both |
 
+When it looks like a host that is there, choose **Same server** or **New server**. As the
+same server it joins that host, which keeps its history, checks and settings. Otherwise
 **Approve** asks which host it is: one that is there, or a new one. If that host has an
 agent already, the new one replaces it. **Reject** turns it away for good; to let it in
 later, install it again with a new token.

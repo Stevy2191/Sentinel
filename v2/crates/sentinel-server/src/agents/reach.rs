@@ -60,14 +60,19 @@ pub async fn use_ping(store: &Store, host: i64, address: IpAddr) -> Result<(), A
 /// The host gets the address that its agent says, and is not pinged: at another
 /// site the same private address may be another device here, which would answer.
 pub async fn use_address(store: &Store, host: i64, address: IpAddr) -> Result<(), AgentError> {
+    if !leads_somewhere(address) {
+        return Ok(());
+    }
+    fill(store, host, address, CheckMode::Agent).await
+}
+
+/// Not an address that every machine has, or none.
+pub(super) fn leads_somewhere(address: IpAddr) -> bool {
     let link_local = match address {
         IpAddr::V4(ip) => ip.is_link_local(),
         IpAddr::V6(ip) => ip.is_unicast_link_local(),
     };
-    if address.is_loopback() || address.is_unspecified() || address.is_multicast() || link_local {
-        return Ok(());
-    }
-    fill(store, host, address, CheckMode::Agent).await
+    !(address.is_loopback() || address.is_unspecified() || address.is_multicast() || link_local)
 }
 
 async fn fill(store: &Store, host: i64, address: IpAddr, check_mode: CheckMode) -> Result<(), AgentError> {

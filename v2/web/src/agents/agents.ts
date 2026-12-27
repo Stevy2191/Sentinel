@@ -15,8 +15,10 @@ export interface Agent {
   reason: string
   state_since: string
   host: AgentHost | null
+  /** That host was in Sentinel before the agent. */
+  joined: boolean
   /** While it waits: the host it may be, and what says so. */
-  may_be: { host: AgentHost; by: 'token' | 'uuid' | 'mac' | 'name' } | null
+  may_be: { host: AgentHost; by: 'token' | 'uuid' | 'mac' | 'name_address' | 'name' | 'address' } | null
   hostname: string
   os: 'linux' | 'windows' | 'unknown'
   os_name: string
@@ -85,7 +87,8 @@ const REASONS: Record<string, Reason> = {
   used_token: { short: 'Token used up', long: 'Its token was already used for another server.' },
   expired_token: { short: 'Token expired', long: 'Its token was used after its time.' },
   wrong_address: { short: 'Other network', long: 'Its token may not be used from this address.' },
-  same_name: { short: 'Name is taken', long: 'A host with this name exists. Is it the same server?' },
+  same_name: { short: 'Same name', long: 'A host with this name exists. Is it the same server?' },
+  same_address: { short: 'Same address', long: 'A host with this address exists. Is it the same server?' },
   host_has_agent: { short: 'Host has an agent', long: 'That host already has an agent. Was the server installed again?' },
   several_hosts: { short: 'Fits several hosts', long: 'More than one host fits this server.' },
   other_host: { short: 'Another host', long: 'Its token was made for another host.' },
@@ -98,6 +101,9 @@ const REASONS: Record<string, Reason> = {
 
 /** What this page does not know yet is shown as it is. */
 export const reasonOf = (reason: string): Reason => REASONS[reason] ?? { short: reason.replaceAll('_', ' ') || 'Waiting', long: '' }
+
+/** The host that an agent which waits may well be: a question with two answers. */
+export const looksLike = (a: Pick<Agent, 'state' | 'reason' | 'may_be'>) => (a.state === 'waiting' && ['same_name', 'same_address', 'host_has_agent'].includes(a.reason) ? a.may_be?.host : undefined)
 
 export function matches(a: Agent, text: string): boolean {
   const find = text.trim().toLowerCase()

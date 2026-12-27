@@ -1,9 +1,11 @@
 //! What an agent's message means for its trust. The caller has checked the
 //! signature: the agent has the private half of the key it names.
 
+use std::net::IpAddr;
+
 use sentinel_core::agent::frame::Header;
 use sentinel_core::agent::messages::{Answer, Ask, Enroll, Enrolled, Refusal, Settings, Wait};
-use sentinel_store::agents::{self as store, About, Agent, Run, Standing, Token};
+use sentinel_store::agents::{self as store, About, Agent, Alike, Run, Standing, Token};
 use sentinel_store::audit::{Actor, ActorKind, Origin};
 use sentinel_store::{Store, StoreError};
 use serde_json::json;
@@ -11,7 +13,7 @@ use sqlx::PgConnection;
 
 use super::machine::{self, Said};
 use super::{AgentError, log, new_host, stands, tokens};
-use crate::access::Access;
+use crate::access::{Access, Permission};
 use crate::hosts::HostError;
 use crate::services::Services;
 
@@ -241,7 +243,7 @@ async fn try_enroll(
         (Some(_), None) => Err("unknown_token"),
         (_, Some(token)) => tokens::refused(token, origin.ip).map_or(Ok(token), Err),
     };
-    let found = find_host(&mut tx, &about).await?;
+    let found = find_host(&mut tx, &about, asked.machine.address, token).await?;
     let verdict = judge(&mut tx, token, found, &said.hostname).await?;
 
     let (token, host) = match verdict {
@@ -324,12 +326,20 @@ async fn try_enroll(
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Found {
     One(i64, &'static str),
-    /// More than one has its UUID or its network cards.
+    /// More than one has its UUID, its network cards or its address.
     Several,
     None,
 }
 
-async fn find_host(tx: &mut PgConnection, about: &About<'_>) -> Result<Found, StoreError> {
+/// `own` is the address that the machine says it has. A name and an address are
+/// easy to claim, so they only count together while the token's maker may still
+/// approve agents: then it is as if they had chosen the host.
+async fn find_host(
+    tx: &mut PgConnection,
+    about: &About<'_>,
+    own: Option<IpAddr>,
+    token: Result<&Token, &'static str>,
+) -> Result<Found, StoreError> {
     let mut by = Vec::new();
     if let Some(uuid) = about.machine_uuid {
         by.push(("uuid", store::hosts_by_uuid(tx, uuid).await?));
@@ -338,9 +348,22 @@ async fn find_host(tx: &mut PgConnection, about: &About<'_>) -> Result<Found, St
         "mac",
         store::hosts_by_mac(tx, about.macs, about.machine_uuid).await?,
     ));
-    if !about.hostname.is_empty() {
-        by.push(("name", store::hosts_by_name(tx, about.hostname).await?));
+    let own = own.filter(|ip| super::reach::leads_somewhere(*ip));
+    let alike = store::hosts_alike(tx, about.hostname, own).await?;
+    let mut both: Vec<&Alike> = alike.iter().filter(|h| h.same_name && h.same_address).collect();
+    if let (Ok(token), false) = (token, both.is_empty()) {
+        let maker = Access::read(tx, token.created_by_id).await?;
+        if !maker.can_everywhere(Permission::InventoryEdit) {
+            both.clear();
+        }
     }
+    let ids = |hosts: &[&Alike]| hosts.iter().map(|h| h.id).collect();
+    by.push(("name_address", ids(&both)));
+    // The best one: a person looks at it anyway.
+    let named: Vec<&Alike> = alike.iter().filter(|h| h.same_name).take(1).collect();
+    by.push(("name", ids(&named)));
+    let placed: Vec<&Alike> = alike.iter().filter(|h| h.same_address).collect();
+    by.push(("address", ids(&placed)));
     Ok(by
         .iter()
         .find_map(|(by, hosts)| match hosts.as_slice() {
@@ -391,8 +414,10 @@ async fn judge<'a>(
     }
     match token {
         Err(why) => wait(why, matched),
-        // Two machines can have one name; a person has to say.
+        // Two machines can have one name, and at two sites one address; a
+        // person has to say.
         Ok(_) if by == "name" => wait("same_name", matched),
+        Ok(_) if by == "address" => wait("same_address", matched),
         Ok(_) if store::of_host(tx, host).await?.is_some() => wait("host_has_agent", matched),
         Ok(token) => Ok(Verdict::Trust {
             token,

@@ -72,7 +72,7 @@ test('a server is added with the agent, and chosen what to watch', async ({ page
 })
 
 test('a host that is there already gets the agent', async ({ page }) => {
-  sql(`INSERT INTO hosts (folder_id, name, address) SELECT id, 'files-09', '10.20.4.39' FROM folders WHERE name = 'HQ';`)
+  sql(`INSERT INTO hosts (folder_id, name, address, created_at) SELECT id, 'files-09', '10.20.4.39', now() - INTERVAL '1 day' FROM folders WHERE name = 'HQ';`)
   await page.goto('/hosts?q=files-09')
   await page.getByRole('link', { name: 'files-09', exact: true }).click()
   await page.getByRole('button', { name: 'More', exact: true }).click()
@@ -86,6 +86,7 @@ test('a host that is there already gets the agent', async ({ page }) => {
     INSERT INTO agents (public_key, state, host_id, version, hostname, os, os_name, kernel, arch, address, token_id)
     SELECT decode(repeat('a9', 32), 'hex'), 'trusted', t.host_id, '2.0.0', 'files-09', 'linux', 'Debian GNU/Linux 13 (trixie)', '6.12', 'x86_64', '10.20.4.39', t.id FROM agent_tokens t ORDER BY t.id DESC LIMIT 1;`)
   await expect(page.getByRole('status').getByRole('link', { name: 'files-09' })).toBeVisible()
+  await expect(page.getByText('✓ Joined')).toBeVisible()
   await expect(page.getByRole('region', { name: 'What should Sentinel watch on files-09?' })).toBeVisible()
   await page.getByRole('link', { name: 'Back to the host' }).click()
   await expect(page.getByRole('heading', { level: 1, name: 'files-09' })).toBeVisible()
@@ -118,4 +119,25 @@ test('an agent waits for approval, and one is revoked', async ({ page }) => {
   await expect(old).toContainText('Revoked')
   await page.getByLabel('State').selectOption('revoked')
   await expect(agents.getByRole('row', { name: /app-02/ })).toHaveCount(0)
+})
+
+test('an agent that looks like a host asks whether it is that one', async ({ page }) => {
+  sql(`
+    INSERT INTO hosts (folder_id, name, address, created_at) VALUES (1, 'Mail 09', '10.20.4.49', now() - INTERVAL '1 day');
+    INSERT INTO agents (public_key, state, reason, match_host_id, match_by, version, hostname, os, os_name, kernel, arch, address)
+    SELECT decode(repeat(v.key, 32), 'hex'), 'waiting', v.reason, h.id, v.by, '2.0.0', v.name, 'linux', 'Ubuntu 24.04 LTS', '6.8', 'x86_64', '10.20.4.49'::inet
+    FROM hosts h, (VALUES ('c1', 'same_name', 'name', 'mail-09'), ('c2', 'same_address', 'address', 'web-09')) v (key, reason, by, name) WHERE h.name = 'Mail 09';`)
+  await page.goto('/hosts/agents')
+  const waiting = page.getByRole('region', { name: 'Waiting for approval' })
+  await expect(waiting).toContainText('A host with this name exists. Is it the same server? It may be Mail 09.')
+  await waiting.getByRole('button', { name: 'web-09 is a new server' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Approve web-09' })
+  await expect(dialog.getByRole('radio', { name: 'A new host' })).toBeChecked()
+  await dialog.getByRole('button', { name: 'Approve' }).click()
+  await expect(dialog).toBeHidden()
+  await waiting.getByRole('button', { name: 'mail-09 is the same server as Mail 09' }).click()
+  await expect(page.getByText('mail-09 joined Mail 09')).toBeVisible()
+  const agents = page.getByRole('table', { name: 'Agents' })
+  await expect(agents.getByRole('row', { name: /Mail 09/ })).toContainText('Reports')
+  await expect(agents.getByRole('row', { name: /web-09/ })).toContainText('Reports')
 })
