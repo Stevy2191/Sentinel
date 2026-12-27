@@ -12,7 +12,7 @@ Do this once, right after installing. A backup opens only with this key, and
 if the server is lost, the key on it is lost too.
 
 ```
-docker compose exec sentinel /usr/bin/sentinel-server backup-key
+docker compose exec sentinel sentinel backup-key
 ```
 
 Keep what it prints away from the server, for example in your password
@@ -38,13 +38,13 @@ only the small ones.
 Choose **Back up now**. Or on the server:
 
 ```
-docker compose exec sentinel /usr/bin/sentinel-server backup
+docker compose exec sentinel sentinel backup
 ```
 
 Add `--settings-only` for a small one. To see all of them:
 
 ```
-docker compose exec sentinel /usr/bin/sentinel-server backups
+docker compose exec sentinel sentinel backups
 ```
 
 ## Which ones are kept

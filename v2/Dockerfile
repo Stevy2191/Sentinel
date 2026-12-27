@@ -30,7 +30,9 @@ COPY migrations/ migrations/
 COPY spikes/ spikes/
 RUN cargo build --release --locked -p sentinel-server \
  && mkdir -p /out/secrets /out/backups \
- && cp target/release/sentinel-server /out/
+ && mkdir -p /out/bin \
+ && cp target/release/sentinel-server /out/bin/ \
+ && ln -s sentinel-server /out/bin/sentinel
 
 # --- PostgreSQL's pg_dump and pg_restore, for backups, with the libraries
 # they need. The C library is the runtime's: both are Debian 12.
@@ -46,7 +48,8 @@ LABEL org.opencontainers.image.title="Sentinel" \
       org.opencontainers.image.description="Self-hosted network and server monitoring" \
       org.opencontainers.image.source="https://github.com/Stevy2191/Sentinel" \
       org.opencontainers.image.licenses="AGPL-3.0-only"
-COPY --from=server /out/sentinel-server /usr/bin/sentinel-server
+# Also as `sentinel`, the name people type.
+COPY --from=server /out/bin/ /usr/bin/
 COPY --from=web /src/web/dist /usr/share/sentinel/web
 # The secret key lives here; mount a volume on it and back it up.
 COPY --from=server --chown=65532:65532 /out/secrets /var/lib/sentinel/secrets

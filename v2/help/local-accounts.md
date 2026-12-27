@@ -42,7 +42,7 @@ line, `HASH` or `HASH:count`, as Have I Been Pwned publishes them; the
 most common few million are plenty), copy it to the server, and run:
 
 ```
-sentinel-server load-breached-passwords /path/to/list.txt
+sentinel load-breached-passwords /path/to/list.txt
 ```
 
 It uses the same database settings as the server, can run while Sentinel
@@ -58,6 +58,8 @@ the audit log with the address it came from.
 
 To unlock an account early, an administrator gives it a new password in
 **Admin > Users and roles** (see [Users, roles and sites](users-and-roles.md)).
+If no administrator can sign in, use [the sentinel command](command-line.md)
+on the server.
 
 ## Changing a password
 

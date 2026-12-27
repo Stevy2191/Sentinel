@@ -7,7 +7,7 @@
 #
 # Sentinel backs itself up every night to the volume sentinel-backups. Print
 # the key that opens the backups once, and keep it somewhere else:
-#   docker compose exec sentinel /usr/bin/sentinel-server backup-key
+#   docker compose exec sentinel sentinel backup-key
 
 name: sentinel
 

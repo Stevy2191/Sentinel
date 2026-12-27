@@ -16,7 +16,7 @@ tries (the code is then replaced and the new one logged), print a fresh
 code:
 
 ```
-sentinel-server setup-code
+sentinel setup-code
 ```
 
 Once the admin account exists there is no code, and `/setup` sends people

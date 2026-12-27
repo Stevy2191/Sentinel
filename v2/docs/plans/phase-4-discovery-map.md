@@ -308,7 +308,7 @@ after phase 3.
 | H3 | Copies elsewhere (SMB share, S3), a weekly trial restore, an alert when a backup fails or is too old. Page: Backups. The runbook "The server is gone" | H2 | done |
 | H4 | Active Directory: LDAPS only, several servers, certificate checked, only members of mapped groups, nested groups, sync every 15 minutes, a disabled account locked out within 15 minutes (#79), Domain Admins refused. An empty password is refused before it reaches the server, which would let it in. People are recognized by the directory's own id, never by name or mail address; someone who also uses Sign in with Microsoft stays one person. Sentinel's second step always applies. Page: Authentication | none | todo |
 | H5 | What is left of the rules for local accounts: allowed networks, and a notice to the other administrators when one signs in | none | todo |
-| H6 | The `sentinel` command: import, export, backup, restore, migrate, reset a user | H2 | todo |
+| H6 | The `sentinel` command: import, export, backup, restore, migrate, reset a user | H2 | done |
 | H7 | Linux packages `.deb` and `.rpm` for the server, in a signed repository | H6 | dropped (moved to Later by the owner, 2026-12-26; see "Linux packages" in the feature list) |
 | H8 | Versions: numbered releases next to `edge`, "update available" (can be switched off, sends nothing about the install), "What's new" after an update linked to Help (Should) | none | todo |
 | H9 | Documentation set per release: guides and API reference made from Help and the API; screenshots in Help taken from the demo by a script (Should) | none | todo |

@@ -26,13 +26,13 @@ cd ~/sentinel
 1. List the backups, newest first:
 
    ```
-   docker compose exec sentinel /usr/bin/sentinel-server backups
+   docker compose exec sentinel sentinel backups
    ```
 
 2. Restore one by its name:
 
    ```
-   docker compose exec sentinel /usr/bin/sentinel-server restore NAME
+   docker compose exec sentinel sentinel restore NAME
    ```
 
    Type `yes` when it asks. Sentinel starts again by itself.
@@ -44,7 +44,7 @@ cd ~/sentinel
 If the restore was a mistake, this brings back the database from before it:
 
 ```
-docker compose exec sentinel /usr/bin/sentinel-server restore --undo
+docker compose exec sentinel sentinel restore --undo
 ```
 
 It works for a week, or until the next restore. The same command again
@@ -69,7 +69,7 @@ Or without a browser: put the backup next to `compose.yaml`, then
 ```
 chmod 644 NAME
 docker compose cp NAME sentinel:/var/lib/sentinel/backups/
-docker compose exec sentinel /usr/bin/sentinel-server restore NAME
+docker compose exec sentinel sentinel restore NAME
 ```
 
 Type `yes`, then the backup key.
@@ -82,7 +82,7 @@ version can use only that one.
 1. Find it: its name ends in `-update.backup`.
 
    ```
-   docker compose exec sentinel /usr/bin/sentinel-server backups
+   docker compose exec sentinel sentinel backups
    ```
 
 2. Set the version you had in `.env`, for example

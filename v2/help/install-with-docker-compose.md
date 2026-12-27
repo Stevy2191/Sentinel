@@ -111,7 +111,7 @@ Sentinel [backs itself up](backups.md) every night, encrypted, on this
 machine. Save the backup key now:
 
 ```
-docker compose exec sentinel /usr/bin/sentinel-server backup-key
+docker compose exec sentinel sentinel backup-key
 ```
 
 The machine itself can go, so keep a copy of the newest backup somewhere
@@ -146,7 +146,7 @@ Pages that were open during the update say **Sentinel was updated. Reload**
 | --- | --- |
 | `set POSTGRES_PASSWORD in .env` | `.env` is missing or the password is empty: see step 2 |
 | `sentinel` stays **starting** or **unhealthy** | `docker compose logs sentinel` shows why; most often the database is still starting, so wait a minute |
-| No setup code in the logs | Run `docker compose exec sentinel /usr/bin/sentinel-server setup-code`. If it says an account exists, someone already made it: sign in |
+| No setup code in the logs | Run `docker compose exec sentinel sentinel setup-code`. If it says an account exists, someone already made it: sign in |
 | The page loads but sign-in says the request came from another site | The proxy does not pass the `Host` header: see [Running behind a reverse proxy](reverse-proxy.md) |
 | Ping checks fail with a permission error | Keep the `sysctls` lines in `compose.yaml`; they let Sentinel ping without root |
 | Every visitor shows the proxy's address in the audit log | Put the proxy's address in `TRUSTED_PROXIES` |

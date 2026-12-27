@@ -56,7 +56,7 @@ example from a scheduled job (with the same environment variables as the
 server, e.g. `docker compose exec sentinel ...`):
 
 ```
-sentinel-server verify-audit-log
+sentinel verify-audit-log
 ```
 
 It prints either

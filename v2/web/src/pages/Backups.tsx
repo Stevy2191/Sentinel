@@ -103,7 +103,7 @@ function SaveKey({ onSaved }: { onSaved: () => Promise<unknown> }) {
         <p>
           <strong>Save the backup key.</strong> Without it no backup opens. Print it on the server, and keep it somewhere else:
         </p>
-        <code className="block select-all break-all font-mono text-xs">docker compose exec sentinel /usr/bin/sentinel-server backup-key</code>
+        <code className="block select-all break-all font-mono text-xs">docker compose exec sentinel sentinel backup-key</code>
         <FormError error={saved.error} />
       </div>
       <Button size="sm" busy={saved.isPending} onClick={() => saved.mutate()}>
