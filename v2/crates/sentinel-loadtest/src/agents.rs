@@ -197,6 +197,7 @@ impl Agent {
         let hello = Enroll {
             token: Some(token),
             version: "0.0.0-loadtest".into(),
+            copied: false,
             machine: self.machine(),
         };
         let mut took = Duration::ZERO;

@@ -7,6 +7,8 @@ Wants=network-online.target
 After=network-online.target dbus.service dbus-broker.service
 
 [Service]
+# Which machine this is, read as root. The agent works without it too.
+ExecStartPre=-+/usr/libexec/sentinel-agent/which-machine
 ExecStart=/usr/bin/sentinel-agent run
 User=sentinel-agent
 StateDirectory=sentinel-agent

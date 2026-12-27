@@ -74,6 +74,9 @@ pub struct Enroll {
     pub token: Option<String>,
     /// Version of the agent.
     pub version: String,
+    /// It found itself on another machine than before, and made a new key.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub copied: bool,
     pub machine: Machine,
 }
 

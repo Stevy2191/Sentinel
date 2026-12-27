@@ -359,9 +359,10 @@ impl<C: Carry> Engine<C> {
         let hello = Enroll {
             token: self.me.token.as_ref().map(|t| t.to_string()),
             version: sentinel_version().to_owned(),
+            copied: self.me.copied,
             machine: Machine {
                 address: self.way.own_address(),
-                ..machine::this(&self.state)
+                ..machine::this()
             },
         };
         Ok(match ask(&self.way, &mut self.me, &hello)? {
@@ -370,6 +371,7 @@ impl<C: Carry> Engine<C> {
                 self.standing = Standing::Trusted;
                 self.settings = enrolled.settings;
                 self.me.forget_token();
+                self.me.settled();
                 Duration::ZERO
             }
             other => self.not_taken(&other),

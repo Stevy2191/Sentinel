@@ -12,6 +12,10 @@ use crate::{clock, files};
 
 const KEY: &str = "agent.key";
 const SERVER: &str = "server.key";
+/// The UUID of the machine that the key was made on; `COPIED` below it until
+/// the agent of a copy is let in.
+const MACHINE: &str = "agent.machine";
+const COPIED: &str = "copied";
 /// The installer writes the token here. It is gone once the agent is trusted or turned away.
 pub const TOKEN: &str = "install-token";
 
@@ -37,6 +41,8 @@ pub struct Identity {
     pub server: PublicKey,
     /// Until the agent is trusted.
     pub token: Option<Zeroizing<String>>,
+    /// The key was made because this machine is a copy, and nobody let it in yet.
+    pub copied: bool,
     run: u64,
     number: u64,
 }
@@ -70,6 +76,7 @@ impl Identity {
             key,
             server,
             token,
+            copied: false,
             run: u64::from_le_bytes(run),
             number: 0,
         })
@@ -83,6 +90,7 @@ impl Identity {
             key: KeyPair::from_secret(&self.key.secret()),
             server: self.server,
             token: None,
+            copied: self.copied,
             run: self.run,
             number: 0,
         }
@@ -111,6 +119,48 @@ impl Identity {
         Ok(())
     }
 
+    /// Compares this machine with the one that the key was made on. Copied with
+    /// the agent in it, it is another one: then it gets a key of its own, so
+    /// that the original goes on. Returns whether it did. Without a UUID
+    /// nobody can tell, and the server notices two that report.
+    pub fn is_on(&mut self, uuid: Option<&str>) -> Result<bool, IdentityError> {
+        let path = self.dir.join(MACHINE);
+        let known = read(&path)?.map(|b| String::from_utf8_lossy(&b).into_owned());
+        let mut lines = known.iter().flat_map(|t| t.lines());
+        let before = lines.next();
+        self.copied = lines.next() == Some(COPIED);
+        let Some(uuid) = uuid else { return Ok(false) };
+        match before {
+            Some(before) if same_uuid(before, uuid) => return Ok(false),
+            Some(_) => {
+                // The key first: cut off between the two, it makes another one.
+                self.renew()?;
+                self.copied = true;
+                write(&path, format!("{uuid}\n{COPIED}\n").as_bytes())?;
+            }
+            None => write(&path, format!("{uuid}\n").as_bytes())?,
+        }
+        Ok(before.is_some())
+    }
+
+    /// Someone let it in: it is no copy any more, but a server like others.
+    pub fn settled(&mut self) {
+        if !std::mem::take(&mut self.copied) {
+            return;
+        }
+        let path = self.dir.join(MACHINE);
+        let kept = read(&path).and_then(|text| {
+            let text = String::from_utf8_lossy(text.as_deref().map_or(&[], |t| t)).into_owned();
+            write(
+                &path,
+                format!("{}\n", text.lines().next().unwrap_or_default()).as_bytes(),
+            )
+        });
+        if let Err(e) = kept {
+            tracing::warn!("{e}");
+        }
+    }
+
     /// The token has done its work: the agent is trusted, or was turned away.
     pub fn forget_token(&mut self) {
         if self.token.take().is_some()
@@ -119,6 +169,19 @@ impl Identity {
             tracing::warn!(error = %e, "the install token could not be removed; please delete {TOKEN}");
         }
     }
+}
+
+/// Systems and hypervisors do not agree on the order of the bytes in its first
+/// half, and an update may change it.
+fn same_uuid(a: &str, b: &str) -> bool {
+    let plain = |t: &str| t.trim().to_ascii_lowercase().replace('-', "");
+    let (a, b) = (plain(a), plain(b));
+    let swapped = |t: &str| {
+        let mut at = [3, 2, 1, 0, 5, 4, 7, 6].iter().map(|i| t.get(i * 2..i * 2 + 2));
+        let first: Option<String> = at.by_ref().collect();
+        Some(first? + t.get(16..)?)
+    };
+    a == b || swapped(&a).is_some_and(|a| a == b)
 }
 
 /// Whether the agent in this folder was installed for some server.
@@ -188,6 +251,38 @@ mod tests {
         // Installed again, for another server.
         let other = with_token(dir.path())?;
         assert_eq!(Identity::open(dir.path())?.server, other);
+        Ok(())
+    }
+
+    #[test]
+    fn a_copy_gets_its_own_key_and_the_original_keeps_its() -> Outcome {
+        const HERE: &str = "4c4c4544-0051-3010-8052-b4c04f4b3132";
+        const THERE: &str = "4c4c4544-0051-3010-8052-b4c04f4b3133";
+        let dir = tempfile::tempdir()?;
+        with_token(dir.path())?;
+        let mut me = Identity::open(dir.path())?;
+        let key = me.key.public();
+        // Installed by an older version, it is where it always was.
+        for uuid in [
+            None,
+            Some(HERE),
+            Some(HERE),
+            None,
+            Some("44454C4C-5100-1030-8052-B4C04F4B3132\n"),
+        ] {
+            assert!(!me.is_on(uuid)?, "{uuid:?}");
+        }
+        assert_eq!((me.key.public(), me.copied), (key, false));
+
+        assert!(me.is_on(Some(THERE))?);
+        assert_ne!(me.key.public(), key);
+        // Once, and it remembers what it is until it is let in.
+        let mut again = Identity::open(dir.path())?;
+        assert!(!again.is_on(Some(THERE))? && again.copied);
+        assert_eq!(again.key.public(), me.key.public());
+        again.settled();
+        let mut again = Identity::open(dir.path())?;
+        assert!(!again.is_on(Some(THERE))? && !again.copied);
         Ok(())
     }
 

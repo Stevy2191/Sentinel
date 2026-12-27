@@ -33,9 +33,14 @@ pub fn sentinel_version() -> &'static str {
 /// says whether the whole system does.
 pub fn work(paths: &config::Paths, stop: Receiver<bool>) -> anyhow::Result<engine::End> {
     let config = config::Config::read(&paths.config)?;
-    let me = identity::Identity::open(&paths.state)?;
+    let mut me = identity::Identity::open(&paths.state)?;
+    let moved = me.is_on(machine::this().uuid.as_deref())?;
     tracing::info!("sentinel-agent {} reports to {}", sentinel_version(), config.url);
-    let backlog = backlog::Backlog::open(&paths.state)?;
+    let mut backlog = backlog::Backlog::open(&paths.state)?;
+    if moved {
+        tracing::warn!("this is a copy of another server; the agent makes its own key and asks to be let in");
+        backlog.clear();
+    }
     let engine = engine::Engine::new(
         link::Https::new(&config.url, config.proxy.as_deref()),
         me,

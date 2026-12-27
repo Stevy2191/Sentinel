@@ -12,7 +12,7 @@ use serde_json::json;
 use sqlx::PgConnection;
 
 use super::machine::{self, Said};
-use super::{AgentError, log, new_host, stands, tokens};
+use super::{AgentError, log, new_host, silence, stands, tokens};
 use crate::access::{Access, Permission};
 use crate::hosts::HostError;
 use crate::services::Services;
@@ -243,6 +243,7 @@ async fn try_enroll(
     };
     let came = token.as_ref().map(|t| t.id);
     let token = match (&asked.token, &token) {
+        (None, _) if asked.copied => Err("copy"),
         (None, _) => Err("no_token"),
         (Some(_), None) => Err("unknown_token"),
         (_, Some(token)) => tokens::refused(token, origin.ip).map_or(Ok(token), Err),
@@ -250,8 +251,12 @@ async fn try_enroll(
     let found = find_host(&mut tx, &about, asked.machine.address, token).await?;
     let verdict = judge(&mut tx, token, found, &said.hostname).await?;
 
-    let (token, host) = match verdict {
-        Verdict::Trust { token, host } => (token, host),
+    let (token, host, replaced) = match verdict {
+        Verdict::Trust {
+            token,
+            host,
+            replaces,
+        } => (token, host, replaces),
         Verdict::Wait { reason, matched } => {
             // Without a token that works, it does not learn which hosts exist.
             let tell = token.map_or_else(|why| why == reason, |_| true);
@@ -300,6 +305,9 @@ async fn try_enroll(
             new_host(store, &mut tx, &Access::system(), place, (&actor, origin)).await?
         }
     };
+    if let Some(old) = replaced {
+        store::decide(&mut tx, old, &stands("revoked", "replaced", Some(host))).await?;
+    }
     let standing = stands("trusted", "", Some(host));
     let id = match &known {
         Some(agent) => {
@@ -315,7 +323,7 @@ async fn try_enroll(
     }
     Services::add_agent_reports(&mut tx, host, &actor, origin).await?;
     if let Some(agent) = store::get(&mut tx, id).await? {
-        let detail = json!({ "hosts": [host], "new_host": new, "token": token.name });
+        let detail = json!({ "hosts": [host], "new_host": new, "replaced": replaced, "token": token.name });
         log(&mut tx, (&actor, origin), "agent.enroll", &agent, detail).await?;
     }
     tx.commit().await?;
@@ -379,8 +387,13 @@ async fn find_host(
 }
 
 enum Verdict<'a> {
-    /// In, with this token: as this host, or as a new one.
-    Trust { token: &'a Token, host: Option<i64> },
+    /// In, with this token: as this host, or as a new one. The agent that it
+    /// had is silent, and loses its trust.
+    Trust {
+        token: &'a Token,
+        host: Option<i64>,
+        replaces: Option<i64>,
+    },
     /// A person decides.
     Wait {
         reason: &'static str,
@@ -407,7 +420,11 @@ async fn judge<'a>(
             return match token {
                 Err(why) => wait(why, None),
                 Ok(_) if hostname.is_empty() => wait("no_name", None),
-                Ok(token) => Ok(Verdict::Trust { token, host: None }),
+                Ok(token) => Ok(Verdict::Trust {
+                    token,
+                    host: None,
+                    replaces: None,
+                }),
             };
         }
     };
@@ -422,11 +439,21 @@ async fn judge<'a>(
         // person has to say.
         Ok(_) if by == "name" => wait("same_name", matched),
         Ok(_) if by == "address" => wait("same_address", matched),
-        Ok(_) if store::of_host(tx, host).await?.is_some() => wait("host_has_agent", matched),
-        Ok(token) => Ok(Verdict::Trust {
-            token,
-            host: Some(host),
-        }),
+        Ok(token) => {
+            let replaces = store::of_host(tx, host).await?;
+            // Installed again, it is the same machine with a new key. A name and
+            // an address another machine can have too.
+            if replaces.is_some()
+                && !(matches!(by, "token" | "uuid" | "mac") && silence::gone(tx, host).await?)
+            {
+                return wait("host_has_agent", matched);
+            }
+            Ok(Verdict::Trust {
+                token,
+                host: Some(host),
+                replaces,
+            })
+        }
     }
 }
 

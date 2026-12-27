@@ -16,6 +16,9 @@ contents:
     dst: /usr/bin/sentinel-agent
     expand: true
     file_info: { mode: 0755 }
+  - src: which-machine.sh
+    dst: /usr/libexec/sentinel-agent/which-machine
+    file_info: { mode: 0755 }
   - src: sentinel-agent.service
     dst: /usr/lib/systemd/system/sentinel-agent.service
     file_info: { mode: 0644 }

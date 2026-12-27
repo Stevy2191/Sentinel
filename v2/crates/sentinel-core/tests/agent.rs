@@ -33,6 +33,7 @@ fn enroll() -> Enroll {
     Enroll {
         token: Some("example-token".into()),
         version: "0.1.0".into(),
+        copied: false,
         machine: Machine {
             hostname: "app-01".into(),
             os: Os::Linux,
