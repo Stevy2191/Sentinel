@@ -13,7 +13,12 @@ const SYSTEMS: Record<string, { image: string; prepare?: string }> = {
   debian: { image: 'debian:13', prepare: 'apt-get update && apt-get install -y systemd systemd-sysv dbus curl' },
   ubuntu: { image: 'ubuntu:24.04', prepare: 'apt-get update && apt-get install -y systemd systemd-sysv dbus curl' },
   alma: { image: 'almalinux/9-init' },
-  opensuse: { image: 'opensuse/leap:15.6', prepare: 'zypper -n install systemd dbus-1 curl gawk' },
+  opensuse: {
+    image: 'opensuse/leap:15.6',
+    // The packages of the release itself are enough. When one of the other
+    // sources cannot be read, zypper installs everything and still fails (106).
+    prepare: 'zypper -n modifyrepo --disable --all && zypper -n modifyrepo --enable repo-oss && zypper -n install systemd dbus-1 curl gawk',
+  },
   // Neither .deb nor .rpm.
   arch: { image: 'archlinux:latest' },
 }
