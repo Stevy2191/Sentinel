@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT s.name FROM service_links l JOIN services s ON s.id = l.service_id\n             WHERE l.depends_on_id = ANY(ARRAY(SELECT d.id FROM services d\n                                               WHERE d.host_id = $1 AND d.name = ANY($2)))\n               AND s.host_id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "services",
+            "name": "name"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "TextArray"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "4aa4808d868cc5d65e3abb543de744097121ed14a554a4a33167eec279217a26"
+}

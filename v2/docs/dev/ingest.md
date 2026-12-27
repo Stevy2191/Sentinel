@@ -67,6 +67,11 @@ read and lock every check each minute. Other host checks are run by the schedule
 watched instead. Push pings arrive as `CheckResult { passive: true, .. }`,
 which `Judge` also treats as HARD at once.
 
+The sweep pauses while the results queue is at least half full: then Sentinel is
+late, not the checks. Otherwise it opens a "no data" problem for each of
+thousands of checks, and those keep it from catching up (P4-J4). System health
+warns about the queue and the late checks instead.
+
 ## Not here yet
 
 Notifications for `Notify`/`notify: true` events (phase 2), triggers on

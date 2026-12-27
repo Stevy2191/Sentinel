@@ -430,19 +430,19 @@ impl Judge {
             return all(|| Skipped::NotEnabled);
         }
         let mut out = Vec::with_capacity(results.len());
-        let mut judged = false;
+        let mut judged = Vec::new();
         for r in results {
             let one = if r.host_id == first.host_id {
                 self.one(&mut tx, &host, r, warning).await?
             } else {
                 Err(Skipped::Mismatch)
             };
-            judged |= one.is_ok() && r.verdict != Verdict::Values;
+            if one.is_ok() && r.verdict != Verdict::Values {
+                judged.push(r.service.as_str());
+            }
             out.push(one);
         }
-        if judged {
-            telling::settle(&mut tx, Some(first.host_id), first.at).await?;
-        }
+        telling::settle_checks(&mut tx, first.host_id, &judged, first.at).await?;
         tx.commit().await?;
         Ok(out)
     }
@@ -648,7 +648,7 @@ impl Judge {
                 }
             };
             if judged {
-                telling::settle(&mut tx, Some(host_id), now).await?;
+                telling::settle_checks(&mut tx, host_id, &[&service], now).await?;
             }
             tx.commit().await?;
             n += usize::from(judged);
@@ -1045,8 +1045,11 @@ pub fn utc(at: i64) -> String {
     )
 }
 
-/// Runs the stale sweep every minute.
-pub fn spawn_stale_sweep(store: Store) {
+/// Runs the stale sweep every minute. Not while results wait to be judged
+/// in numbers: then Sentinel is late, not the checks, and thousands of "no
+/// data" problems would make it later still. That has a warning of its own
+/// (`docs/dev/self-monitoring.md`).
+pub fn spawn_stale_sweep(store: Store, ingest: Ingest) {
     tokio::spawn(async move {
         let mut judge = Judge::default();
         let mut every = tokio::time::interval(Duration::from_secs(60));
@@ -1057,6 +1060,14 @@ pub fn spawn_stale_sweep(store: Store) {
         every.tick().await;
         loop {
             every.tick().await;
+            let s = ingest.stats();
+            if s.queued * 2 >= s.capacity {
+                tracing::warn!(
+                    queued = s.queued,
+                    "results wait to be judged; not looking for quiet checks"
+                );
+                continue;
+            }
             let now = std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
                 .map(|d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX))

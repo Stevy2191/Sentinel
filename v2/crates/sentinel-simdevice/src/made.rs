@@ -8,18 +8,21 @@ use crate::device::{Cell, Quirks, Tree};
 use crate::snmprec::Recording;
 
 const SYSTEM: [u32; 7] = [1, 3, 6, 1, 2, 1, 1];
-const IF_ENTRY: [u32; 9] = [1, 3, 6, 1, 2, 1, 2, 2, 1];
+pub(crate) const IF_ENTRY: [u32; 9] = [1, 3, 6, 1, 2, 1, 2, 2, 1];
 const IFX_ENTRY: [u32; 10] = [1, 3, 6, 1, 2, 1, 31, 1, 1, 1];
-const LLDP_NEIGHBOR: [u32; 10] = [1, 0, 8802, 1, 1, 2, 1, 4, 1, 1];
+pub(crate) const LLDP_NEIGHBOR: [u32; 10] = [1, 0, 8802, 1, 1, 2, 1, 4, 1, 1];
 /// The enterprise number that is set aside for examples (RFC 5612).
 const EXAMPLE: [u32; 8] = [1, 3, 6, 1, 4, 1, 32473, 1];
+
+pub(crate) fn text(s: String) -> Value {
+    Value::OctetString(Bytes::from(s))
+}
 
 /// Switch number `n` with this many ports. Four of five ports are up; every
 /// 24th is an uplink with much more traffic, to the same other switch. The same number is always the
 /// same switch.
 pub fn switch(n: u32, ports: u32) -> Recording {
     let mut tree = Tree::new();
-    let text = |s: String| Value::OctetString(Bytes::from(s));
     let mut put = |base: &[u32], tail: &[u32], cell: Cell| {
         tree.insert(Oid::from_slice(&[base, tail].concat()), cell);
     };

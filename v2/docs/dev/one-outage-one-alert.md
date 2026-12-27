@@ -54,8 +54,8 @@ parent went down. `cause_of` adds service dependencies to it. The timeline gets 
 
 **The only place that sets `announced`.** The engine is always asked with
 `suppressed`, and triggers open problems the same way, so every problem
-starts `held`. `settle` runs in the same transaction (for that host) and
-every 15 s (for all). It lets go of a held problem unless
+starts `held`. `settle_checks` runs in the same transaction (for that check) and
+`settle` every 15 s (for all). It lets go of a held problem unless
 
 - its host or service is in downtime, or it flaps;
 - alerts are off for the host;
@@ -72,6 +72,18 @@ needless alert than none.
 
 When a cause is over (`root_over_at`), its symptoms count again only after a
 newer check of their own, for the same reason.
+
+**It must cost next to nothing**, because it runs after every single result.
+Two things made it too slow for 20,000 checks a minute (P4-J4):
+
+- After a result, `settle_checks` looks only at the problems of that check and
+  of the host's services that depend on it, or at all of the host after its host
+  check. A server with 67 failing checks had all 67 looked at for each of its
+  results. The rest follows within 15 s, with the `settle` for all. A host
+  without open problems is done after one quick question.
+- PostgreSQL takes about 7 ms to plan the statement on `problems_held` and under
+  1 ms to run it. It is only asked when something is held, and uses one plan per
+  connection (`plan_cache_mode`, for that statement only).
 
 What `settle` returns is due to be sent (D1). A problem that was announced
 and then became a symptom, or is in downtime, must not be repeated or

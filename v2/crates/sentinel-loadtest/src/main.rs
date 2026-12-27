@@ -34,8 +34,10 @@ Sentinel load test harness (run against a test server only)
                             [--address 127.0.0.1] [--http-port 20999] [--tcp-base 21000] [--tcp-ports 100]
                             [--push-share 5] [--http-share 30] [--push-period 300] [--pushes pushes.txt] [--first 0]
   sentinel-loadtest devices [--devices 500] [--ports 50] [--bind 127.1.0.1] [--port 21610] [--dead 0]
-                            [--delay-ms 2]
+                            [--delay-ms 2] [--stations 0] [--sites 10] [--moves 20] [--ssh-port 0]
+                            [--stations-at 10.20.0.1]
   sentinel-loadtest seed-devices --url URL --token TOKEN [--devices 500] [--address 127.1.0.1] [--port 21610]
+                            [--stations 0] [--sites 10] [--ssh-port 0]
   sentinel-loadtest push    --url URL [--pushes pushes.txt] [--period 300]
   sentinel-loadtest report  --url URL --token TOKEN [--minutes 4320] [--every 60] [--pid PID] [--csv report.csv]
   sentinel-loadtest cleanup --url URL --token TOKEN

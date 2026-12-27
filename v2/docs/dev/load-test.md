@@ -93,8 +93,84 @@ per point: single readings 17 GB, 5-minute averages 70 GB, hourly ones 45 GB aft
 years. That is about 130 GB, in line with
 [Data retention](../../help/data-retention.md).
 
-Still open: the 72 hours. They need a machine that is on that long, with `report
---minutes 4320` as above.
+## A whole network (phase 4, J4)
+
+The switches can also make up one network: 10 sites with a head switch each,
+the first switch of all as the core with the ARP table, LLDP between them, and
+end devices spread over the access ports, some of which move now and then.
+Every fourth is a phone that LLDP names. Each switch has a Cisco configuration to
+copy over SSH, and one in ten changes between two copies.
+`sentinel_simdevice::Campus` holds it, for tests too.
+
+A scan needs addresses that answer, so this runs in two network namespaces
+without a way out: the server in `lt-app`, the switches in `lt-net`. Nothing in
+them reaches a real network. In `10.20.0.0/16`, 4,096 addresses answer a ping,
+half of them behind a firewall that drops all else.
+
+```
+sudo ./scripts/load-test-net.sh up             # "down" removes it again
+IN="sudo ip netns exec lt-net"; APP="sudo ip netns exec lt-app"
+C="--devices 500 --sites 10 --stations 20000 --ssh-port 22"
+$IN $L devices --bind 10.20.240.1 --port 161 --ports 50 --dead 50 --moves 20 $C &
+$IN $L targets --bind 10.99.0.2 &              # for "seed --address 10.99.0.2"
+$APP target/release/sentinel-server &          # its database over a Unix socket
+$APP $L seed-devices --url http://127.0.0.1:3000 --token sntl_... --address 10.20.240.1 --port 161 $C
+```
+
+Add two credentials by hand first, both used everywhere: `lt-devices` as above, and
+`lt-ssh`, kind SSH, user `sentinel`, password `example-password`. Then scan
+`10.20.0.0/16` in Discovery, and copy with Tools > Config backup, **Back up all
+now**, or wait for the night.
+
+2026-12-26, 4 vCPU, everything on one machine, 500 switches (50 dead), 25,000
+ports, 20,000 end devices, a scan of the /16 at 200 packets a second with
+certificates, and the config backup, all at the same time (the second column: 10 minutes):
+
+| Measure | Devices, scan and backup | With phase 1's 20,000 services on top |
+| --- | --- | --- |
+| Checks per second | 9 | 338 |
+| Poll lag p99 (allowed: 10 s) | 32 ms at worst | 92 ms median, 286 ms at worst |
+| Longest poll lag | 107 ms | 342 ms |
+| Server CPU | 4 to 24 % of a core | 35 % of a core median, 64 % peak |
+| Server memory | 350 MB, 600 MB after opening the largest pages | 600 MB, level for the 10 minutes after the pages were opened |
+| Refused results, write errors | 0 | 0 |
+
+- **MAC and ARP tables**: the first round, 943,000 MAC entries and 20,500 ARP
+  entries, was read and stored in 90 seconds.
+- **The scan** found all devices: 4,096 addresses that answer in 10 to 18 minutes,
+  the 61,000 silent ones at 40 a second, which makes about 45 minutes in all (worked out, not waited for).
+- **The nightly backup** of 450 switches took under 2 minutes. The 50 dead ones
+  failed, as they should.
+- **Pages** under that load: most under 0.35 s, Overview up to 0.9 s, Find 0.3 to 0.7 s, Address use 0.9 s,
+  the map of the whole organization 0.6 s.
+
+Found by it and fixed:
+
+- **After every single result Sentinel worked out again who should be told.** With
+  20,000 services results were judged at 115 a second where 340 came in: the queue
+  filled up, checks ran up to 2 minutes late. Now it looks only at what the result can
+  change, and PostgreSQL no longer plans that statement each time
+  ([one-outage-one-alert.md](one-outage-one-alert.md)).
+- **Being late made it later.** Sentinel took checks whose results still waited
+  for checks without data and opened a problem for each, 12,000 in all. It
+  no longer looks for quiet checks while results wait ([ingest.md](ingest.md)). From
+  that state it caught up in 90 seconds.
+- **Matching neighbors with hosts** took 170 ms a switch, now 3 ms.
+- **Scans were slow where many devices answer**: 256 of them took 49 s, and 149 s
+  behind a firewall. Sentinel now looks closer at 64 at a time instead of 16: 20 s
+  and 61 s.
+
+Known and left as it is:
+
+- The Connected page of the core switch takes 2.8 s: all 20,000 devices are behind its
+  ports, and it reads every MAC table of the network to tell on which switch each is.
+  An access switch takes 0.6 s.
+- A computer behind a firewall holds a scan up for the time its ports take to
+  not answer.
+
+## Still open: the 72 hours
+
+They need a machine that is on that long, with `report --minutes 4320` as above.
 
 ## Results
 
