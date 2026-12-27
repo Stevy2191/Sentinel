@@ -21,6 +21,7 @@ use utoipa::{IntoParams, ToSchema};
 use super::auth::Caller;
 use super::{ApiError, AppState};
 use crate::access::Scope;
+use crate::agents::silence;
 use crate::csv::Csv;
 use crate::tags::HostTagView;
 
@@ -259,6 +260,8 @@ pub struct ServiceStatusView {
     pub name: String,
     /// Kind, e.g. `http`.
     pub kind: String,
+    /// Sentinel adds and removes it: nobody edits or deletes it.
+    pub automatic: bool,
     /// Its host.
     pub host: HostRef,
     /// The host's site.
@@ -294,6 +297,11 @@ impl From<ServiceStatus> for ServiceStatusView {
         Self {
             id: s.id,
             name: s.name,
+            automatic: match s.kind.as_str() {
+                "date" | "group" | "config" => true,
+                "agent" => s.part.as_deref() == Some(silence::PART),
+                _ => false,
+            },
             kind: s.kind,
             host: HostRef {
                 id: s.host_id,

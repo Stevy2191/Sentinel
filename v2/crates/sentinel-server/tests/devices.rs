@@ -1811,7 +1811,7 @@ async fn things_come_and_go() -> Result<()> {
     assert!(first.is_new, "nobody was asked: {first:?}");
     assert!(!second.is_new && second.service_id.is_some(), "{second:?}");
     let named = [("part_state".to_owned(), "Power supply 1".to_owned())];
-    device_offers::ignore(&mut conn, lab.host, &named, "sam", "A spare").await?;
+    device_offers::ignore(&mut conn, lab.host, device_offers::SNMP, &named, "sam", "A spare").await?;
 
     // A read that fails says nothing about what is there.
     let parts: sentinel_snmp::Oid = "1.3.6.1.2.1.131".parse().expect("an OID");

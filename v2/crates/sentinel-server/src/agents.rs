@@ -4,6 +4,7 @@
 //! [`Agents`]. Developer notes: `v2/docs/dev/agent.md`.
 
 pub mod calls;
+pub mod checks;
 pub mod install;
 pub mod intake;
 mod machine;

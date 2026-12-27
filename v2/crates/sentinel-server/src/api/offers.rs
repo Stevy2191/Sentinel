@@ -45,6 +45,9 @@ pub struct DeviceOffers {
 /// Something of a device that can be watched.
 #[derive(Debug, Serialize, ToSchema)]
 pub struct DeviceOffer {
+    /// The kind of a check of it: `snmp`, or `agent` for what the host's agent
+    /// reports.
+    pub kind: String,
     /// Metric; with `instance` it is the value in `/values`.
     pub metric: String,
     /// Which one; empty when there is one.
@@ -95,6 +98,9 @@ pub struct GoneCheck {
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct OfferKey {
+    /// `snmp` when left out, or `agent`.
+    #[serde(default = "over_snmp")]
+    pub kind: String,
     /// Metric.
     pub metric: String,
     /// Which one.
@@ -130,8 +136,8 @@ pub struct ChangedDevice {
     pub gone: i64,
 }
 
-fn params(metric: &str, instance: &str) -> serde_json::Value {
-    json!({"part": devices::HEALTH, "metric": metric, "instance": instance})
+fn over_snmp() -> String {
+    saved::SNMP.to_owned()
 }
 
 impl From<saved::Offer> for DeviceOffer {
@@ -149,7 +155,8 @@ impl From<saved::Offer> for DeviceOffer {
         };
         let (by, reason) = (o.ignored_by.unwrap_or_default(), o.ignored_reason);
         Self {
-            params: params(&o.metric, &o.instance),
+            params: devices::health_params(&o.metric, &o.instance),
+            kind: o.kind,
             metric: o.metric,
             instance: o.instance,
             name: o.name,
@@ -231,7 +238,7 @@ pub async fn decide(
     let find = |k: &OfferKey| {
         offers
             .iter()
-            .find(|o| (&o.metric, &o.instance) == (&k.metric, &k.instance))
+            .find(|o| (&o.kind, &o.metric, &o.instance) == (&k.kind, &k.metric, &k.instance))
     };
     let services = Services::new(state.store.clone(), state.settings.key_ring());
     for key in &body.watch {
@@ -243,8 +250,12 @@ pub async fn decide(
         }
         let input = ServiceInput {
             name: o.name.chars().take(128).collect(),
-            kind: ServiceKind::Snmp,
-            params: params(&o.metric, &o.instance),
+            kind: if o.kind == saved::AGENT {
+                ServiceKind::Agent
+            } else {
+                ServiceKind::Snmp
+            },
+            params: devices::health_params(&o.metric, &o.instance),
             secrets: Default::default(),
         };
         services
@@ -252,19 +263,20 @@ pub async fn decide(
             .await
             .map_err(service_error)?;
     }
-    let keys = |of: &[OfferKey]| -> Vec<saved::Key> {
-        of.iter()
-            .map(|k| (k.metric.clone(), k.instance.clone()))
-            .collect()
+    let keys = |kind: &str| -> Vec<saved::Key> {
+        let of = body.ignore.iter().filter(|k| k.kind == kind);
+        of.map(|k| (k.metric.clone(), k.instance.clone())).collect()
     };
     let by = actor.name.as_str();
-    let ignored = saved::ignore(&mut tx, id, &keys(&body.ignore), by, reason)
-        .await
-        .map_err(ApiError::internal)?;
+    let mut ignored = Vec::new();
+    for kind in [saved::SNMP, saved::AGENT] {
+        let names = saved::ignore(&mut tx, id, kind, &keys(kind), by, reason).await;
+        ignored.extend(names.map_err(ApiError::internal)?);
+    }
     let mut restored = Vec::new();
     for key in &body.restore {
         if let Some(o) = find(key).filter(|o| o.ignored_at.is_some()) {
-            saved::decided(&mut tx, id, &o.metric, &o.instance)
+            saved::decided(&mut tx, id, &o.kind, &o.metric, &o.instance)
                 .await
                 .map_err(ApiError::internal)?;
             restored.push(&o.name);

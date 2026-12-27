@@ -16,7 +16,7 @@ use sentinel_core::agent::messages::{
 use super::security::ClientInfo;
 use super::{ApiError, AppState};
 use crate::agents::intake::Admitted;
-use crate::agents::reports::Sent;
+use crate::agents::reports::{Sent, With};
 use crate::agents::{AgentError, intake, server_key, silence};
 
 /// Where agents send to.
@@ -118,9 +118,14 @@ where
     A: Ask<Reply = Taken> + Into<Sent>,
 {
     let push = &state.push;
+    let with = With {
+        ingest: push.ingest.as_ref(),
+        calls: &push.calls,
+        keys: &state.settings.key_ring(),
+    };
     let answer = push
         .reports
-        .take::<A>(&state.store, push.ingest.as_ref(), frame, &client.audit_origin())
+        .take::<A>(&state.store, with, frame, &client.audit_origin())
         .await
         .map_err(internal)?;
     stranger(state, client, &answer);

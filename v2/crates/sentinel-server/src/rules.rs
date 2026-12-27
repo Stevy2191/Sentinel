@@ -26,6 +26,7 @@ use sqlx::{Connection as _, PgConnection};
 use utoipa::ToSchema;
 
 use crate::access::Scope;
+use crate::agents::checks;
 use crate::devices;
 use crate::folders::resolve::{self, INHERITED, Source};
 use crate::folders::{EffectiveSetting, FolderError};
@@ -95,6 +96,9 @@ pub static RULE_SETS: &[RuleSetDef] = &[
             "levels.cpu_pct",
             "levels.memory_pct",
             "levels.storage_pct",
+            "levels.storage_inodes_pct",
+            "levels.swap_pct",
+            "levels.clock_difference",
             "levels.temperature",
             "levels.humidity",
             "levels.fan_speed",
@@ -1219,7 +1223,11 @@ impl Rules {
                     s.value = own.clone();
                     s.source = Source::Check;
                 } else if s.source == Source::Global {
-                    let profile = snmp_devices::get(&mut conn, h.id).await?.and_then(|d| d.profile);
+                    let profile = if service.kind == checks::KIND {
+                        checks::profile(&mut conn, h.id).await?
+                    } else {
+                        snmp_devices::get(&mut conn, h.id).await?.and_then(|d| d.profile)
+                    };
                     if let Some((profile, limits)) = devices::profile_levels(profile.as_deref(), &metric) {
                         s.value = json!(limits);
                         s.source = Source::Profile { profile };

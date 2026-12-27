@@ -84,6 +84,7 @@ struct Known {
     at: Instant,
     /// By agent.
     settings: HashMap<i64, Settings>,
+    rules: Arc<Evaluator>,
 }
 
 impl Known {
@@ -102,6 +103,7 @@ impl Known {
         Ok(Self {
             at: Instant::now(),
             settings,
+            rules: Arc::new(eval),
         })
     }
 }
@@ -191,6 +193,11 @@ impl Calls {
             // No one listening is fine.
             let _ = done.send(outcome);
         }
+    }
+
+    /// The rules as they are now, or were a moment ago.
+    pub(super) async fn rules(&self, store: &Store) -> Result<Arc<Evaluator>, StoreError> {
+        Ok(Arc::clone(&self.known(store).await?.rules))
     }
 
     /// Someone's trust changed: those that wait look again at once.

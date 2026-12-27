@@ -617,7 +617,9 @@ impl Judge {
             let (host_id, service) = (q.host_id, q.service);
             // Most have a longer interval than the shortest one: no need to
             // look closer.
-            let agent = service.is_empty()
+            // What it finds is as old as its last report.
+            let agent = service.is_empty() || q.kind.as_deref() == Some("agent");
+            let reports = service.is_empty()
                 || enabled
                     .get(&(host_id, service.clone()))
                     .is_some_and(|s| silence::is(&s.kind, &s.params));
@@ -667,7 +669,11 @@ impl Judge {
             if agent {
                 cfg.check_interval =
                     u32::try_from(after).unwrap_or(u32::MAX) / cfg.stale_after_intervals.max(1);
-                said = Some(silence::why(&mut tx, host_id, silent).await?);
+                said = Some(if reports {
+                    silence::why(&mut tx, host_id, silent).await?
+                } else {
+                    "Not known: the agent does not report.".to_owned()
+                });
             }
             let judged = match svc {
                 None => {
@@ -691,7 +697,12 @@ impl Judge {
                     let verdict = if svc.kind == "push" {
                         push_late(svc, &status, now)
                     } else if let Some(said) = said {
-                        stale(&cfg, &status, ts(now), ServiceState::Critical).map(|input| Input {
+                        let state = if reports {
+                            ServiceState::Critical
+                        } else {
+                            ServiceState::Unknown
+                        };
+                        stale(&cfg, &status, ts(now), state).map(|input| Input {
                             output: said,
                             ..input
                         })

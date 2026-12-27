@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT metric, instance FROM device_offers WHERE host_id = $1 AND gone_at IS NULL",
+  "query": "SELECT metric, instance FROM device_offers WHERE host_id = $1 AND kind = $2 AND gone_at IS NULL",
   "describe": {
     "columns": [
       {
@@ -28,7 +28,8 @@
     ],
     "parameters": {
       "Left": [
-        "Int8"
+        "Int8",
+        "Text"
       ]
     },
     "nullable": [
@@ -36,5 +37,5 @@
       false
     ]
   },
-  "hash": "b53d3a2d6ff3ba3009a793f66bca7ac731c6d15bee73781ce9fc18c63efba505"
+  "hash": "e30fec2afe90dd333feeae0dd84ae32d0b847833febcd37f9ba0ff7b2b7d87c5"
 }

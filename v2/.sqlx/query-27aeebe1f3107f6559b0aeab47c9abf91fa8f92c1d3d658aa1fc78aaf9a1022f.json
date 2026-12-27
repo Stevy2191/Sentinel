@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "UPDATE device_offers d SET is_new = false, ignored_at = now(), ignored_by = $4, ignored_reason = $5\n         FROM unnest($2::TEXT[], $3::TEXT[]) AS o (metric, instance)\n         WHERE d.host_id = $1 AND d.metric = o.metric AND d.instance = o.instance RETURNING d.name",
+  "query": "UPDATE device_offers d SET is_new = false, ignored_at = now(), ignored_by = $4, ignored_reason = $5\n         FROM unnest($2::TEXT[], $3::TEXT[]) AS o (metric, instance)\n         WHERE d.host_id = $1 AND d.kind = $6 AND d.metric = o.metric AND d.instance = o.instance\n         RETURNING d.name",
   "describe": {
     "columns": [
       {
@@ -21,6 +21,7 @@
         "TextArray",
         "TextArray",
         "Text",
+        "Text",
         "Text"
       ]
     },
@@ -28,5 +29,5 @@
       false
     ]
   },
-  "hash": "987cf4663bae63bd9f6d969efb270401bf8b9d59b913552d029a6e92e52aab78"
+  "hash": "27aeebe1f3107f6559b0aeab47c9abf91fa8f92c1d3d658aa1fc78aaf9a1022f"
 }

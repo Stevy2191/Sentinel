@@ -962,6 +962,157 @@ async fn a_silent_agent_is_one_problem() -> Result<()> {
     Ok(())
 }
 
+/// A report as a small Linux server sends it.
+fn server(from: &Server, disks: &[(&str, f64)], uptime: f64) -> Result<Report> {
+    let mut report = cpu(from, 0, 10.0)?;
+    let mut add = |metric: &str, instance: &str, value| {
+        report.values.push(Now {
+            metric: metric.to_owned(),
+            instance: instance.to_owned(),
+            is: Is::Number(value),
+        });
+    };
+    add("memory_pct", "", 40.0);
+    add("swap_pct", "", 5.0);
+    add("uptime", "", uptime);
+    for (name, used) in disks {
+        add("storage_pct", name, *used);
+    }
+    Ok(report)
+}
+
+/// Services of the host, with the state of each.
+async fn checks(c: &Client) -> Result<Vec<(String, String)>> {
+    if let Some(ingest) = &c.state.push.ingest {
+        ingest.flush().await;
+    }
+    Ok(sqlx::query_as(
+        "SELECT s.name, coalesce(c.state, 'PENDING') FROM services s
+         LEFT JOIN check_status c ON c.host_id = s.host_id AND c.service = s.name ORDER BY s.name",
+    )
+    .fetch_all(c.state.store.pool())
+    .await?)
+}
+
+/// The first report brings the checks that are worth having (D2).
+#[tokio::test]
+async fn a_server_gets_its_checks() -> Result<()> {
+    let Some(db) = TestDb::migrated().await? else {
+        return Ok(());
+    };
+    let mut c = Client::new(&db).await?;
+    let token = c.token(json!({})).await?;
+    let mut web = Server::new(&token, "web-01", 1)?;
+    web.enroll(&c, Some(&token)).await?;
+    let pool = c.state.store.pool().clone();
+    let host: i64 = sqlx::query_scalar("SELECT id FROM hosts WHERE name = 'web-01'")
+        .fetch_one(&pool)
+        .await?;
+
+    // One that is not whole says nothing yet.
+    web.report(&c).await?;
+    assert_eq!(checks(&c).await?.len(), 1);
+
+    let two = [("/", 40.0), ("/srv", 96.0)];
+    web.say(&c, &server(&web, &two, 300.0)?).await?;
+    let found = checks(&c).await?;
+    let found: Vec<(&str, &str)> = found.iter().map(|(n, s)| (n.as_str(), s.as_str())).collect();
+    assert_eq!(
+        found,
+        [
+            ("Agent reports", "OK"),
+            ("CPU", "OK"),
+            // Off by decades here, but not for five minutes yet.
+            ("Clock", "OK"),
+            ("Memory", "OK"),
+            ("Restarted", "WARNING"),
+            ("Storage /", "OK"),
+            ("Storage /srv", "CRITICAL"),
+        ]
+    );
+
+    // What is not watched is offered, and can be.
+    let path = format!("/api/v2/hosts/{host}/offers");
+    let offers = c.ok("GET", &path, None).await?;
+    let offers = offers["offers"].as_array().ok_or_else(|| anyhow!("no offers"))?;
+    let swap = offers.iter().find(|o| o["metric"] == "swap_pct");
+    let swap = swap.ok_or_else(|| anyhow!("no swap"))?;
+    assert_eq!(
+        (&swap["kind"], &swap["status"]),
+        (&json!("agent"), &json!("available"))
+    );
+    let watch = json!({"watch": [{"kind": "agent", "metric": "swap_pct"}]});
+    c.ok("POST", &path, Some(watch)).await?;
+    // Over SNMP there is no such thing.
+    let wrong = json!({"watch": [{"metric": "load_5"}]});
+    let wrong = c.send("POST", &path, Some(wrong)).await?;
+    assert_eq!(wrong.status, StatusCode::UNPROCESSABLE_ENTITY);
+
+    // It has levels of its own, and goes for good when someone deletes it.
+    let id = async |name: &str| -> Result<i64> {
+        Ok(sqlx::query_scalar("SELECT id FROM services WHERE name = $1")
+            .bind(name)
+            .fetch_one(&pool)
+            .await?)
+    };
+    let srv = format!("/api/v2/services/{}", id("Storage /srv").await?);
+    let levels = |metric: &str| {
+        json!({"name": "Archive", "params": {"part": "health", "metric": metric, "instance": "/srv",
+               "levels": {"high": {"warning": 97, "critical": 99}, "for_minutes": 0}}})
+    };
+    c.ok("PUT", &srv, Some(levels("storage_pct"))).await?;
+    let other = c.send("PUT", &srv, Some(levels("cpu_pct"))).await?;
+    assert_eq!(other.status, StatusCode::UNPROCESSABLE_ENTITY);
+    let memory = format!("/api/v2/services/{}", id("Memory").await?);
+    c.send("DELETE", &memory, None).await?;
+    web.say(&c, &server(&web, &two, 2_000.0)?).await?;
+    let found = checks(&c).await?;
+    let state = |name: &str| found.iter().find(|(n, _)| n == name).map(|(_, s)| s.as_str());
+    assert_eq!(state("Archive"), Some("OK"));
+    assert_eq!(state("Restarted"), Some("OK"));
+    assert_eq!(state("Swap"), Some("OK"));
+    assert_eq!(state("Memory"), None);
+
+    // A disk that is not there three times in a row is gone; a new one is
+    // only offered.
+    for _ in 0..4 {
+        web.say(&c, &server(&web, &[("/", 40.0), ("/new", 1.0)], 3_000.0)?)
+            .await?;
+        c.state
+            .push
+            .ingest
+            .as_ref()
+            .ok_or_else(|| anyhow!("no ingest"))?
+            .flush()
+            .await;
+    }
+    let said: String = sqlx::query_scalar("SELECT output FROM check_status WHERE service = 'Agent reports'")
+        .fetch_one(&pool)
+        .await?;
+    assert_eq!(said, "The agent reports. Not there any more: Archive.");
+    let offers = c.ok("GET", &path, None).await?;
+    let status = |instance: &str| {
+        let all = offers["offers"].as_array()?;
+        let found = all
+            .iter()
+            .find(|o| o["metric"] == "storage_pct" && o["instance"] == instance)?;
+        found["status"].as_str().map(str::to_owned)
+    };
+    assert_eq!(status("/new").as_deref(), Some("new"));
+    assert_eq!(status("/srv").as_deref(), Some("gone"));
+    assert_eq!(offers["gone"][0]["name"], "Archive");
+
+    // Without reports nothing is known, and only the agent is the problem.
+    let now = jiff::Timestamp::now().as_second();
+    Judge::default().sweep_stale(&c.state.store, now + 95).await?;
+    let found = checks(&c).await?;
+    let state = |name: &str| found.iter().find(|(n, _)| n == name).map(|(_, s)| s.as_str());
+    assert_eq!(state("Agent reports"), Some("CRITICAL"));
+    assert_eq!(state("CPU"), Some("UNKNOWN"));
+    db.drop_db().await?;
+    Ok(())
+}
+
 /// A new host that answers is pinged from then on; one that somebody changed
 /// stays as it is.
 #[tokio::test]

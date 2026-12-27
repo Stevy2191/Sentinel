@@ -188,6 +188,8 @@ pub struct ServiceStatus {
     pub name: String,
     /// Kind (`icmp`, `http`...).
     pub kind: String,
+    /// What of the kind, for those that have parts.
+    pub part: Option<String>,
     /// Its host.
     pub host_id: i64,
     /// The host's name.
@@ -361,7 +363,7 @@ pub async fn services(
     let group_total = Group::total(page.group);
     let sql = format!(
         "WITH {PLACES}, rows AS (
-            SELECT s.id, s.name, s.kind, s.host_id, h.name AS host, p.site_id, p.site,
+            SELECT s.id, s.name, s.kind, s.params ->> 'part' AS part, s.host_id, h.name AS host, p.site_id, p.site,
                    CASE WHEN h.state <> 'enabled' THEN h.state
                         WHEN s.state <> 'enabled' THEN s.state
                         ELSE lower(coalesce(cs.state, 'PENDING')) END AS state,
@@ -386,7 +388,7 @@ pub async fn services(
                                                 'paused', 'disabled'], state) AS rank
             FROM rows WHERE $4::text[] IS NULL OR state = ANY($4)
         )
-        SELECT id, name, kind, host_id, host, site_id, site, state, soft,
+        SELECT id, name, kind, part, host_id, host, site_id, site, state, soft,
                to_char(to_timestamp(since_s) AT TIME ZONE 'UTC', {TIME}) AS since,
                to_char(last_check AT TIME ZONE 'UTC', {TIME}) AS last_check, output,
                downtime_at(host_id, name, now()) IS NOT NULL AS in_downtime,
@@ -459,7 +461,7 @@ pub async fn check_series(
                                         THEN v.metric ELSE coalesce(s.params ->> 'metric', v.metric) END
                 FROM services s JOIN series v ON v.host_id = s.host_id AND v.service = '@device'
                                              AND v.instance = s.params ->> 'instance'
-                WHERE s.host_id = $1 AND s.name = $2 AND s.kind = 'snmp'))
+                WHERE s.host_id = $1 AND s.name = $2 AND s.kind IN ('snmp', 'agent')))
          ORDER BY array_position(ARRAY['rtt_avg', 'response_time', 'connect_time', 'days_left', 'loss', 'cpu_pct', 'memory_pct'], metric), id
          LIMIT $3",
         host_id,

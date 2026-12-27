@@ -6,6 +6,8 @@ import type { DeviceValue } from './ports'
 
 /** Something of a device that can be watched, and what became of it. */
 export interface DeviceOffer {
+  /** Of a check of it: read over SNMP, or reported by the host's agent. */
+  kind: 'snmp' | 'agent'
   metric: string
   instance: string
   name: string
@@ -21,7 +23,7 @@ export interface DeviceOffers {
   gone: Array<{ service_id: number; name: string; since: number }>
 }
 
-type Key = Pick<DeviceOffer, 'metric' | 'instance'>
+type Key = Pick<DeviceOffer, 'kind' | 'metric' | 'instance'>
 
 export interface Decision {
   watch?: Key[]
@@ -37,7 +39,7 @@ export const useOffers = (host: number, enabled = true) =>
 
 export function useDecide(host: number) {
   const client = useQueryClient()
-  const key = ({ metric, instance }: Key): Key => ({ metric, instance })
+  const key = ({ kind, metric, instance }: Key): Key => ({ kind, metric, instance })
   return useMutation({
     mutationFn: ({ watch = [], ignore = [], restore = [], reason = '' }: Decision) => api('POST', path(host), { watch: watch.map(key), ignore: ignore.map(key), restore: restore.map(key), reason }),
     onSuccess: () => client.invalidateQueries(),
@@ -60,7 +62,8 @@ const GROUPS: Array<{ title: string; is: RegExp }> = [
   { title: 'QoS', is: /^qos_/ },
   { title: 'Printer', is: /^(printer_|supply_|page_count)/ },
   { title: 'Power and battery', is: /^(battery|power|ups|input_|output_|self_test|outlet)/ },
-  { title: 'CPU, memory and storage', is: /^(cpu|memory|storage|load|disk)/ },
+  { title: 'CPU, memory and storage', is: /^(cpu|memory|storage|swap|load|disk)/ },
+  { title: 'Network', is: /^network_/ },
   { title: 'Environment and parts', is: /^(temperature|fan|part_|voltage|current|humidity|watts|airflow)/ },
 ]
 const OTHER = 'Other'
@@ -69,14 +72,13 @@ const groupOf = (metric: string) => GROUPS.find((g) => g.is.test(metric))?.title
 
 /** Everything the device tells, but its ports: those have a tab of their own. */
 export function factsOf(values: DeviceValue[], offers: DeviceOffer[]): Fact[] {
-  const id = (k: Key) => `${k.metric} ${k.instance}`
+  const id = (k: Pick<Key, 'metric' | 'instance'>) => `${k.metric} ${k.instance}`
   const read = new Map(values.filter((v) => !v.metric.startsWith('port.')).map((v) => [id(v), v]))
-  const offered = new Map(offers.map((o) => [id(o), o]))
-  return [...new Set([...offered.keys(), ...read.keys()])].map((key) => {
-    const [value, offer] = [read.get(key), offered.get(key)]
-    const { metric, instance } = (offer ?? value) as Key
-    return { key, metric, name: offer?.name ?? metricName({ metric, instance: value?.label || instance }), group: groupOf(metric), value, offer }
-  })
+  const offered = new Set(offers.map(id))
+  return [
+    ...offers.map((o) => ({ key: `${o.kind} ${id(o)}`, metric: o.metric, name: o.name, group: groupOf(o.metric), value: read.get(id(o)), offer: o })),
+    ...[...read].filter(([key]) => !offered.has(key)).map(([key, v]) => ({ key, metric: v.metric, name: metricName({ metric: v.metric, instance: v.label || v.instance }), group: groupOf(v.metric), value: v, offer: undefined })),
+  ]
 }
 
 export const nowText = (v: DeviceValue | undefined) => v?.text ?? (v?.value == null ? '—' : formatValue(v.value, v.unit))

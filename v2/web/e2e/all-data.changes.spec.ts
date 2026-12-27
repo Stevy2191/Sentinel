@@ -10,7 +10,7 @@ test('everything a device tells, and what to watch of it', async ({ page }) => {
   await expect(data.getByRole('row').filter({ hasText: 'Temp 1' })).toContainText('36 °C to 41 °C')
 
   // The new sensor is not wanted, then it is.
-  const changes = page.getByRole('region', { name: 'Changes on the device' })
+  const changes = page.getByRole('region', { name: 'What changed' })
   await changes.getByRole('button', { name: 'Ignore it' }).click()
   const why = page.getByRole('dialog', { name: 'Ignore Temperature Temp 2' })
   await why.getByLabel('Why').fill('Empty slot')

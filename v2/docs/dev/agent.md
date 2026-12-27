@@ -387,6 +387,30 @@ agent is revoked; people can pause it, not delete it.
   asks systemd over D-Bus (`leaving.rs`), by hand, because it starts no programs.
   Without an answer it says only that the agent stopped.
 
+## Checks of what it reports (P5-D2)
+
+`agents/checks.rs`. What a server is watched for is in a profile, as for a device:
+`crates/sentinel-profiles/profiles/linux.yaml`. Its `match` is `agent: linux`, and a
+check says `agent: true` and the metric; the catalog in `sentinel-core` knows the
+rest. One of people's own for the same system comes first.
+
+- **The agent sends values, the server judges.** Each live report is judged with
+  the same code as an SNMP poll (`Sample::judge`, `trend::Past`): the levels of the
+  check, of a rule or folder, or of the profile. Rules are at most 3 seconds old.
+- **The first whole report adds the checks** that the profile recommends (kind
+  `agent`, part `health`), all in one transaction. Whole means with `cpu_pct`: the
+  first report after a start lacks what takes two samples. After that nothing is
+  added by itself; what is new is an offer (`device_offers`, kind `agent`).
+- **Offers and things that are gone** work as with devices, and share
+  `devices/remember.rs`: three reports have to say the same.
+- **"Restarted"** is a warning while the uptime is under 15 minutes.
+- **Silence:** they become unknown after the same time as "Agent reports", on which
+  they depend.
+- **Late reports become graphs only.** A problem that came and went while the
+  server was away is in the graph, and not in the history of problems.
+- A host with both SNMP and an agent has one value for a metric that both give:
+  the newest. Its checks are apart.
+
 ## Not here yet
 
 The installer for Windows: C2. Signed packages: C3. The Agents page and

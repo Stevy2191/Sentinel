@@ -5,7 +5,6 @@ import { PlannedMark } from '../downtime/PlannedMark'
 import { ErrorState } from '../feedback/ErrorState'
 import { DeleteServiceDialog } from '../service/DeleteServiceDialog'
 import { useService } from '../service/service'
-import { ownKind } from '../service/kinds'
 import { ServiceDialog } from '../service/ServiceDialog'
 import { HoverGraph } from '../status/HoverGraph'
 import { StateBadge } from '../status/StateBadge'
@@ -67,7 +66,7 @@ export function ServiceTable({ services, times, lines }: ServiceTableProps) {
               {times && <td data-h="Checked" className="py-2.5 pr-3 align-top text-muted">{s.last_check ? <Time at={s.last_check} style="relative" /> : '—'}</td>}
               {mayEdit && (
                 <td className={cx('whitespace-nowrap text-right align-top', lines ? 'py-0.5' : 'py-1.5')}>
-                  {!ownKind(s.kind) && (
+                  {!s.automatic && (
                     <>
                       <Button size="sm" variant="ghost" aria-label={`Edit ${s.name}`} onClick={() => setOpen({ do: 'edit', service: s })}>
                         Edit

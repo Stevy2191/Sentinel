@@ -241,18 +241,26 @@ const GROUP: KindDef = { kind: 'group', name: 'Redundancy', about: 'Is everythin
 const CONFIG: KindDef = { kind: 'config', name: 'Configuration', about: 'Sentinel looks at this each time it copies the configuration.', article: 'config-backup', fields: [] }
 
 /** What the agent on the host says. */
-const AGENT: KindDef = { kind: 'agent', name: 'Agent', about: 'Does the Sentinel agent on this host report?', article: 'check-scheduling', fields: [] }
+const REPORTS: KindDef = { kind: 'agent', name: 'Agent', about: 'Does the Sentinel agent on this host report?', article: 'install-the-agent', fields: [] }
+const AGENT: KindDef = { ...REPORTS, about: 'The Sentinel agent on this host reports this.', article: 'server-checks' }
+
+interface Kinded {
+  kind: string
+  params: Record<string, unknown>
+}
+
+const reports = (s: Kinded) => s.kind === 'agent' && s.params.part === 'reports'
 
 /** Sentinel adds these itself, so nobody edits or deletes them. */
-export const ownKind = (kind: string) => kind === 'date' || kind === 'group' || kind === 'config' || kind === 'agent'
+export const isAutomatic = (s: Kinded) => ['date', 'group', 'config'].includes(s.kind) || reports(s)
 
 /** What it usually is, for a check that says which way traffic goes. */
-export const usualOf = (s: { kind: string; params: Record<string, unknown> }) => (s.kind === 'snmp' && typeof s.params.usual === 'string' ? s.params.usual : null)
+export const usualOf = (s: Kinded) => (s.kind === 'snmp' && typeof s.params.usual === 'string' ? s.params.usual : null)
 
 /** Whether it has numbers to draw. */
-export const isMeasured = (s: { kind: string; params: Record<string, unknown> }) => s.kind !== 'self' && s.kind !== 'group' && s.kind !== 'config' && s.kind !== 'agent' && s.kind !== 'vendor' && usualOf(s) === null
+export const isMeasured = (s: Kinded) => !['self', 'group', 'config', 'vendor'].includes(s.kind) && !reports(s) && usualOf(s) === null
 
-export const kindDef = (kind: string, params?: Record<string, unknown>) => (isValue(kind, params) ? SNMP_VALUE : kind === 'self' ? SELF : kind === 'snmp' ? SNMP : kind === 'date' ? DATE : kind === 'group' ? GROUP : kind === 'config' ? CONFIG : kind === 'agent' ? AGENT : KINDS.find((k) => k.kind === kind))
+export const kindDef = (kind: string, params: Record<string, unknown> = {}) => (isValue(kind, params) ? SNMP_VALUE : kind === 'self' ? SELF : kind === 'snmp' ? SNMP : kind === 'date' ? DATE : kind === 'group' ? GROUP : kind === 'config' ? CONFIG : kind === 'agent' ? (reports({ kind, params }) ? REPORTS : AGENT) : KINDS.find((k) => k.kind === kind))
 
 /** Typed values; switches are "true" or "false". Empty takes the default. */
 export type ParamDraft = Record<string, string>

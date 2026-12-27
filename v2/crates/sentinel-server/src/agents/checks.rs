@@ -1,0 +1,372 @@
+//! Checks of what agents report (phase 5, D2). The profile of the system says
+//! what a server has to watch and from when on it is a problem, as for a
+//! device over SNMP, and each report is judged by it. The first report of a
+//! host adds the checks that are worth having; what comes later is offered.
+//! Developer notes: `v2/docs/dev/agent.md`.
+
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+
+use sentinel_profiles::format::{AgentOs, Limits, Recommend};
+use sentinel_profiles::library::Library;
+use sentinel_state::ServiceState;
+use sentinel_store::agents::{self as store_agents, HealthCheck};
+use sentinel_store::audit::{Actor, Origin};
+use sentinel_store::snmp_devices::Uptime;
+use sentinel_store::{Store, StoreError, device_offers};
+use sqlx::PgConnection;
+
+use crate::devices::health::{self, Sample};
+use crate::devices::remember::{self, News, Offered, Remembered};
+use crate::devices::trend::{Graph, Past};
+use crate::devices::values::Reading;
+use crate::devices::{self, profiles, uptime};
+use crate::ingest::{CheckResult, Verdict};
+use crate::rules::{Check, Evaluator};
+use crate::secrets::KeyRing;
+use crate::services::{ServiceError, ServiceInput, ServiceKind, Services};
+
+/// The kind of these checks.
+pub const KIND: &str = device_offers::AGENT;
+/// Without this one a report is not whole: the first after a start has
+/// nothing that is worked out from two.
+const WHOLE: &str = "cpu_pct";
+/// How long a server has been up. It has no level: that it started again is
+/// what counts.
+const UPTIME: &str = "uptime";
+
+/// The checks of all agents.
+#[derive(Debug)]
+pub struct Checks {
+    offered: Offered,
+    /// By host.
+    remembered: Mutex<HashMap<i64, Remembered>>,
+}
+
+impl Default for Checks {
+    fn default() -> Self {
+        Self {
+            offered: Offered::new(KIND),
+            remembered: Mutex::default(),
+        }
+    }
+}
+
+/// The system of an agent, as profiles call it.
+fn os(name: &str) -> Option<AgentOs> {
+    match name {
+        "linux" => Some(AgentOs::Linux),
+        "windows" => Some(AgentOs::Windows),
+        _ => None,
+    }
+}
+
+/// The id of the profile that the host's agent gets.
+pub async fn profile(conn: &mut PgConnection, host: i64) -> Result<Option<String>, StoreError> {
+    let system = store_agents::system(conn, host).await?;
+    let library = profiles::current();
+    Ok(system
+        .and_then(|s| library.pick_agent(os(&s)?))
+        .map(|p| p.id.clone()))
+}
+
+/// What a server has to watch, with how it is now.
+fn samples(library: &Library, os: AgentOs, readings: &[Reading]) -> Vec<Sample> {
+    let Some(profile) = library.pick_agent(os) else {
+        return Vec::new();
+    };
+    let of = |metric: &str| {
+        let metric = metric.to_owned();
+        readings.iter().filter(move |r| r.measured.metric == metric)
+    };
+    let agents = profile.checks.iter().filter(|(_, c)| c.agent);
+    agents
+        .flat_map(|(id, c)| {
+            of(&c.metric).filter_map(move |r| {
+                let value = Some(r.measured.value?);
+                Some(Sample {
+                    value,
+                    ..health::sample(id, c, &r.measured.instance)
+                })
+            })
+        })
+        .collect()
+}
+
+/// A report of a host, to be judged.
+#[derive(Debug, Clone, Copy)]
+pub struct Reported<'a> {
+    pub host: i64,
+    /// When it was so (seconds).
+    pub at: i64,
+    pub readings: &'a [Reading],
+}
+
+impl Checks {
+    fn remembered(&self) -> MutexGuard<'_, HashMap<i64, Remembered>> {
+        self.remembered.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// What a report means for the checks of its host.
+    pub async fn judge(
+        &self,
+        store: &Store,
+        keys: &Arc<KeyRing>,
+        eval: &Evaluator,
+        reported: Reported<'_>,
+    ) -> Result<Vec<CheckResult>, StoreError> {
+        let Reported { host, at, readings } = reported;
+        if !readings.iter().any(|r| r.measured.metric == WHOLE) {
+            return Ok(Vec::new());
+        }
+        let system = {
+            let mut conn = store.pool().acquire().await?;
+            store_agents::system(&mut conn, host).await?
+        };
+        let Some(os) = system.as_deref().and_then(os) else {
+            return Ok(Vec::new());
+        };
+        let samples = samples(&profiles::current(), os, readings);
+        if let Some(news) = self.offered.news(store, host, &samples).await? {
+            write(store, keys, host, &news, &samples, at).await?;
+            self.offered.written(news);
+        }
+
+        let checks = {
+            let mut conn = store.pool().acquire().await?;
+            store_agents::health_checks(&mut conn, host).await?
+        };
+        let watched: Vec<Watched<'_>> = checks
+            .iter()
+            .filter_map(|c| Watched::new(c, eval, host, &samples))
+            .collect();
+        if !self.remembered().contains_key(&host) {
+            let remembered = Remembered::read(store, host, at).await?;
+            self.remembered().entry(host).or_insert(remembered);
+        }
+        self.before(store, host, &watched, at).await?;
+
+        let mut all = self.remembered();
+        let mem = all.entry(host).or_default();
+        let there = |name: &str| watched.iter().any(|w| w.name == name);
+        mem.levels.retain(|name, _| there(name));
+        mem.missing.retain(|name, _| there(name));
+        mem.past.retain(|name, _| there(name));
+        let judged = watched.iter().filter_map(|w| {
+            let (verdict, output) = w.judge(at, mem)?;
+            Some(CheckResult {
+                host_id: host,
+                service: w.name.to_owned(),
+                at,
+                verdict,
+                output,
+                values: Vec::new(),
+                passive: false,
+            })
+        });
+        Ok(judged.collect())
+    }
+
+    /// Reads what was before, for checks that compare with it.
+    async fn before(
+        &self,
+        store: &Store,
+        host: i64,
+        watched: &[Watched<'_>],
+        at: i64,
+    ) -> Result<(), StoreError> {
+        let mut due: Vec<(&Watched<'_>, &Sample, Limits, Past, bool)> = Vec::new();
+        {
+            let all = self.remembered();
+            let mem = all.get(&host);
+            for w in watched {
+                let Some(sample) = w.sample else { continue };
+                let limits = sample.levels(w.own);
+                let past = mem.and_then(|m| m.past.get(w.name)).cloned().unwrap_or_default();
+                if past.due(&limits, at) {
+                    let was = mem.and_then(|m| m.levels.get(w.name)?.level_state);
+                    due.push((w, sample, limits, past, was == Some(ServiceState::Warning)));
+                }
+            }
+        }
+        if due.is_empty() {
+            return Ok(());
+        }
+        let mut conn = store.pool().acquire().await?;
+        for (_, sample, limits, past, bad) in &mut due {
+            let graph = Graph {
+                metrics: vec![sample.metric.clone()],
+                instance: sample.instance.clone(),
+                factor: 1.0,
+            };
+            past.read(&mut conn, host, &graph, limits, at, *bad).await?;
+        }
+        drop(conn);
+        let mut all = self.remembered();
+        let mem = all.entry(host).or_default();
+        mem.past.extend(
+            due.into_iter()
+                .map(|(w, _, _, past, _)| (w.name.to_owned(), past)),
+        );
+        Ok(())
+    }
+}
+
+/// Writes down what a host offers. The first time it also adds the checks
+/// that are worth having, all or none.
+async fn write(
+    store: &Store,
+    keys: &Arc<KeyRing>,
+    host: i64,
+    news: &News,
+    samples: &[Sample],
+    at: i64,
+) -> Result<(), StoreError> {
+    let mut tx = store.pool().begin().await?;
+    let first = !device_offers::any(&mut tx, host, KIND).await?;
+    news.write(&mut tx, at).await?;
+    if first {
+        let there = sentinel_store::services::for_host(&mut tx, host).await?;
+        let taken = |name: &str| there.iter().any(|s| s.name.to_lowercase() == name.to_lowercase());
+        let services = Services::new(store.clone(), Arc::clone(keys));
+        let (actor, origin) = (Actor::system("agents"), Origin::default());
+        for s in samples.iter().filter(|s| s.recommend == Recommend::Watch) {
+            // The same can be read over SNMP already.
+            let more = if taken(&s.name) { " (agent)" } else { "" };
+            let short: String = s.name.chars().take(128 - more.len()).collect();
+            let input = ServiceInput {
+                name: format!("{short}{more}"),
+                kind: ServiceKind::Agent,
+                params: s.params(),
+                secrets: Default::default(),
+            };
+            let mut one = sqlx::Acquire::begin(&mut *tx).await?;
+            match services.create_in(&mut one, host, &input, &actor, &origin).await {
+                Ok(_) => one.commit().await?,
+                Err(ServiceError::Store(e)) => return Err(e),
+                // It stays an offer.
+                Err(e) => {
+                    tracing::warn!(error = %e, host_id = host, check = s.check, "a server got one check less");
+                    one.rollback().await?;
+                }
+            }
+        }
+    }
+    tx.commit().await?;
+    Ok(())
+}
+
+/// A check, and what it looks at in this report.
+struct Watched<'a> {
+    name: &'a str,
+    /// Its levels, when they are not those of the profile.
+    own: Option<Limits>,
+    /// `None`: the report does not have it.
+    sample: Option<&'a Sample>,
+}
+
+impl<'a> Watched<'a> {
+    fn new(c: &'a HealthCheck, eval: &Evaluator, host: i64, samples: &'a [Sample]) -> Option<Self> {
+        let (metric, instance) = devices::wants(&c.params)?;
+        let check = Check {
+            name: &c.name,
+            kind: KIND,
+            port_role: None,
+        };
+        Some(Self {
+            name: &c.name,
+            own: devices::levels(eval, host, check, &c.params).remove(&metric),
+            sample: samples
+                .iter()
+                .find(|s| (&s.metric, &s.instance) == (&metric, &instance)),
+        })
+    }
+
+    /// `None` when this report cannot say.
+    fn judge(&self, at: i64, mem: &mut Remembered) -> Option<(Verdict, String)> {
+        let Some(sample) = self.sample else {
+            return remember::missed(&mut mem.missing, self.name).then(|| {
+                let output = "The server does not have this any more.";
+                (Verdict::Gone, output.to_owned())
+            });
+        };
+        mem.missing.remove(self.name);
+        let (state, output) = if sample.metric == UPTIME {
+            restarted(sample.value.unwrap_or_default(), at)
+        } else {
+            let levels = mem.levels.entry(self.name.to_owned()).or_default();
+            sample.judge(at, self.own, None, levels, mem.past.get_mut(self.name))
+        };
+        Some((Verdict::Service(state), output))
+    }
+}
+
+/// Whether the server started again a moment ago.
+fn restarted(up: f64, at: i64) -> (ServiceState, String) {
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "seconds; far too many become the most"
+    )]
+    let booted_at = at.saturating_sub(up.max(0.0) as i64);
+    let up = Uptime {
+        ticks: 0,
+        of: KIND.to_owned(),
+        seen_at: at,
+        booted_at,
+        restarted_at: Some(booted_at),
+        up_before: None,
+    };
+    uptime::judge(Some(&up), at)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn readings() -> Vec<Reading> {
+        vec![
+            Reading::gauge("cpu_pct", "", "%", 12.0),
+            Reading::gauge("storage_pct", "/", "%", 40.0),
+            Reading::gauge("storage_pct", "/srv", "%", 96.0),
+            Reading::gauge("cpu_pct_highest", "", "%", 99.0),
+        ]
+    }
+
+    #[test]
+    fn a_report_becomes_what_can_be_watched() {
+        let all = samples(&profiles::current(), AgentOs::Linux, &readings());
+        let names: Vec<&str> = all.iter().map(|s| s.name.as_str()).collect();
+        assert_eq!(names, ["CPU", "Storage /", "Storage /srv"]);
+    }
+
+    #[test]
+    fn what_is_missing_is_gone_after_a_while() {
+        let all = samples(&profiles::current(), AgentOs::Linux, &readings());
+        let mut mem = Remembered::default();
+        let full = Watched {
+            name: "Storage /srv",
+            own: None,
+            sample: all.get(2),
+        };
+        let judged = full.judge(0, &mut mem);
+        assert_eq!(
+            judged.map(|j| j.0),
+            Some(Verdict::Service(ServiceState::Critical))
+        );
+        let gone = Watched { sample: None, ..full };
+        assert!(gone.judge(60, &mut mem).is_none());
+        assert!(gone.judge(120, &mut mem).is_none());
+        assert_eq!(gone.judge(180, &mut mem).map(|j| j.0), Some(Verdict::Gone));
+    }
+
+    #[test]
+    fn a_server_that_started_again_says_so() {
+        let (state, output) = restarted(300.0, 1_000_000);
+        assert_eq!(
+            (state, output.as_str()),
+            (ServiceState::Warning, "Restarted 5 minutes ago.")
+        );
+        let (state, output) = restarted(864_000.0, 1_000_000);
+        assert_eq!((state, output.as_str()), (ServiceState::Ok, "Up for 10 days."));
+    }
+}

@@ -125,3 +125,9 @@ const REPORTED: [Metric; 26] = [
 pub fn reported(name: &str) -> Option<Metric> {
     REPORTED.into_iter().find(|m| m.name == name)
 }
+
+/// The value that is kept under this name, whoever measured it.
+pub fn kept(name: &str) -> Option<Metric> {
+    let own = [AGENT_CPU, AGENT_MEMORY, AGENT_WAITING, CLOCK_DIFFERENCE];
+    reported(name).or_else(|| own.into_iter().find(|m| m.name == name))
+}

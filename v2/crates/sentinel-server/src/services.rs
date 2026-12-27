@@ -303,13 +303,15 @@ fn check_name(name: &str, errors: &mut ParamErrors) -> String {
 fn check_settings(kind: ServiceKind, params: &Value, errors: &mut ParamErrors) {
     if matches!(
         kind,
-        ServiceKind::SelfCheck | ServiceKind::Group | ServiceKind::Config | ServiceKind::Agent
-    ) {
+        ServiceKind::SelfCheck | ServiceKind::Group | ServiceKind::Config
+    ) || silence::is(kind.as_str(), params)
+    {
         // Only which part or group it is: `update` refuses to change it.
         return;
     }
     let result = match ProbeKind::parse(kind.as_str()) {
         Some(probe) => check_params(probe, params),
+        None if kind == ServiceKind::Agent => devices::check_health(params),
         None => crate::push::PushParams::parse(params).map(|_| ()),
     };
     if let Err(e) = result {
@@ -656,7 +658,9 @@ impl Services {
             ServiceKind::Config => {
                 Some("Sentinel adds these checks to devices whose configuration it copies.")
             }
-            ServiceKind::Agent => Some("Sentinel adds this check when the host gets an agent."),
+            ServiceKind::Agent if silence::is("agent", &input.params) => {
+                Some("Sentinel adds this check when the host gets an agent.")
+            }
             ServiceKind::Date => Some("Fill in a custom field that reminds; Sentinel adds the check."),
             _ => None,
         };
@@ -686,10 +690,10 @@ impl Services {
                 return Err(ServiceError::Invalid(errors));
             }
         }
-        if let Some((metric, instance)) =
-            devices::wants(&input.params).filter(|_| input.kind == ServiceKind::Snmp)
+        if let Some((metric, instance)) = devices::wants(&input.params)
+            .filter(|_| matches!(input.kind, ServiceKind::Snmp | ServiceKind::Agent))
         {
-            device_offers::decided(&mut *tx, host_id, &metric, &instance).await?;
+            device_offers::decided(&mut *tx, host_id, input.kind.as_str(), &metric, &instance).await?;
         }
         if input.kind == ServiceKind::Snmp && !is_answers(&input.params) {
             Self::add_answers(&mut *tx, host_id, actor, origin).await?;
@@ -960,7 +964,7 @@ impl Services {
         // it usually is. Without that, the next poll says what is usual.
         let watched = |params: &Value| {
             let mut params = params.clone();
-            if kind == ServiceKind::Snmp
+            if matches!(kind, ServiceKind::Snmp | ServiceKind::Agent)
                 && let Some(p) = params.as_object_mut()
             {
                 p.remove("levels");
@@ -1133,7 +1137,7 @@ impl Services {
         if s.kind == ServiceKind::Config.as_str() {
             return Err(ServiceError::FromConfig);
         }
-        if s.kind == ServiceKind::Agent.as_str() {
+        if silence::is(&s.kind, &s.params) {
             return Err(ServiceError::FromAgent);
         }
         let (host_id, name) = (s.host_id, s.name.clone());

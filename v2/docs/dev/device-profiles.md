@@ -74,6 +74,10 @@ Beside `snmp`, a check can say:
   that check, as for a routing neighbor. Without it, it is something that was taken
   out ([devices.md](devices.md#offered-and-watched)).
 
+`agent: true` is for servers with the Sentinel agent (`docs/dev/agent.md`): the metric
+is one that the agent reports, in the unit it has there. Such a profile has
+`match: [{ agent: linux }]` and is never picked for a device.
+
 `built_in` is for what a file cannot describe: `answers`, `restart`, `ports`,
 `default_route` and `sensors` (ENTITY-SENSOR-MIB), or `cisco_sensors` for Cisco's own
 copy of it, and for printers `printer_state`, `printer_supplies` and `brother_supplies`. `fortinet_tunnels` reads the
