@@ -3,16 +3,17 @@
 
 use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, RecvTimeoutError};
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant};
 
-use sentinel_core::agent::messages::{Answer, Enroll, Own, Refusal, Report, Settings};
+use sentinel_core::agent::messages::{Answer, Enroll, Late, Own, Pace, Refusal, Report, Settings};
 
+use crate::backlog::Backlog;
 use crate::budget::{Budget, Verdict};
 use crate::identity::Identity;
 use crate::link::{Carry, LinkError, ask};
 use crate::sample::Sampler;
 use crate::usage::{self, Usage};
-use crate::{machine, sentinel_version};
+use crate::{clock, machine, sentinel_version};
 
 /// Between two samples.
 const SAMPLE: Duration = Duration::from_secs(10);
@@ -49,6 +50,11 @@ pub struct Engine<C> {
     state: PathBuf,
     standing: Standing,
     settings: Settings,
+    /// The last minute, until it was sent, and how long the system was up.
+    fresh: Option<(Report, Duration)>,
+    backlog: Backlog,
+    /// When the next part of the backlog may go, and how much.
+    late: Option<(Instant, u32)>,
     /// In a row.
     failures: u32,
     sampler: Sampler,
@@ -58,7 +64,7 @@ pub struct Engine<C> {
 }
 
 impl<C: Carry> Engine<C> {
-    pub fn new(way: C, me: Identity, state: PathBuf) -> Self {
+    pub fn new(way: C, me: Identity, backlog: Backlog, state: PathBuf) -> Self {
         Self {
             way,
             me,
@@ -68,6 +74,9 @@ impl<C: Carry> Engine<C> {
                 version: 0,
                 report_seconds: 30,
             },
+            fresh: None,
+            backlog,
+            late: None,
             failures: 0,
             sampler: Sampler::default(),
             budget: Budget::default(),
@@ -89,10 +98,12 @@ impl<C: Carry> Engine<C> {
             let now = Instant::now();
             if now >= sample {
                 self.sampler.take(now);
+                self.minute(now);
                 sample = now + self.budget.every(SAMPLE);
             }
             if now >= look {
                 if self.look(now) == Verdict::Restart {
+                    self.put_away();
                     return End::Restart;
                 }
                 look = now + LOOK;
@@ -101,10 +112,21 @@ impl<C: Carry> Engine<C> {
                 // From the start of this one, so that reports keep their beat.
                 talk = now + self.talk(now);
             }
+            // After the report, so that the host is seen as up first.
+            if let Some((when, most)) = self.late
+                && now >= when
+            {
+                self.late = None;
+                self.catch_up(now, most);
+            }
             let next = sample.min(look).min(talk);
+            let next = self.late.map_or(next, |(when, _)| next.min(when));
             match stop.recv_timeout(next.saturating_duration_since(Instant::now())) {
                 Err(RecvTimeoutError::Timeout) => {}
-                Ok(()) | Err(RecvTimeoutError::Disconnected) => return End::Stopped,
+                Ok(()) | Err(RecvTimeoutError::Disconnected) => {
+                    self.put_away();
+                    return End::Stopped;
+                }
             }
         }
     }
@@ -178,19 +200,108 @@ impl<C: Carry> Engine<C> {
         })
     }
 
-    fn report(&mut self, now: Instant) -> Result<Duration, LinkError> {
+    /// Whether the server would want to have what is measured now. Of an
+    /// agent that waits for approval it takes nothing, also not later.
+    fn counts(&self) -> bool {
+        match self.standing {
+            Standing::Trusted => true,
+            // It was trusted before it started again.
+            Standing::New => self.me.token.is_none(),
+            Standing::Waiting | Standing::Revoked => false,
+        }
+    }
+
+    /// Makes the averages when a minute is over. The minute before goes to
+    /// disk when it could not be sent until now.
+    fn minute(&mut self, now: Instant) {
+        let minute = self.sampler.minute(now);
+        if minute.is_empty() || !self.counts() {
+            return;
+        }
+        self.put_away();
         let report = Report {
-            at: SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .map_or(0, |d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX)),
+            at: clock::now(),
+            values: Vec::new(),
+            minute,
+            agent: self.own,
+        };
+        self.fresh = Some((report, clock::up()));
+    }
+
+    /// Writes down what was not sent.
+    fn put_away(&mut self) {
+        if let Some((report, up)) = self.fresh.take() {
+            self.backlog.keep(&report, up);
+        }
+    }
+
+    fn report(&mut self, now: Instant) -> Result<Duration, LinkError> {
+        self.own.waiting = u32::try_from(self.backlog.len()).unwrap_or(u32::MAX);
+        let fresh = self.fresh.as_ref();
+        let report = Report {
+            at: clock::now(),
             values: self.sampler.values(),
-            minute: self.sampler.minute(now),
+            minute: fresh.map_or_else(Vec::new, |(report, _)| report.minute.clone()),
             agent: self.own,
         };
         Ok(match ask(&self.way, &mut self.me, &report)? {
-            Answer::Ok(_) => Duration::from_secs(self.settings.report_seconds.into()),
+            Answer::Ok(taken) => {
+                self.fresh = None;
+                self.pace(now, taken.late);
+                Duration::from_secs(self.settings.report_seconds.into())
+            }
             other => self.not_taken(&other),
         })
+    }
+
+    /// The server says how fast the backlog may come.
+    fn pace(&mut self, now: Instant, late: Pace) {
+        let sooner = self.late.is_none();
+        if sooner && late.reports > 0 && !self.backlog.is_empty() {
+            self.late = Some((now + Duration::from_secs(late.seconds.into()), late.reports));
+        }
+    }
+
+    /// Sends a part of the backlog. What was not taken waits for the answer
+    /// to the next report.
+    fn catch_up(&mut self, now: Instant, most: u32) {
+        if self.standing != Standing::Trusted {
+            return;
+        }
+        let mut part = self.backlog.oldest(most, clock::now(), clock::up());
+        let reports = std::mem::take(&mut part.reports);
+        if reports.is_empty() {
+            self.backlog.sent(&part);
+            return;
+        }
+        match ask(&self.way, &mut self.me, &Late { reports }) {
+            Ok(Answer::Ok(taken)) => {
+                self.backlog.sent(&part);
+                if self.backlog.is_empty() {
+                    tracing::info!("the server has all that was kept for it");
+                }
+                self.pace(now, taken.late);
+            }
+            Ok(other) => {
+                // It will not be better the next time, and would block the rest.
+                if matches!(
+                    other,
+                    Answer::Refused {
+                        reason: Refusal::Unreadable,
+                        ..
+                    }
+                ) {
+                    self.backlog.sent(&part);
+                }
+                self.not_taken(&other);
+            }
+            // Of our own making, for the same reason.
+            Err(e @ LinkError::Message(_)) => {
+                tracing::warn!("{e}");
+                self.backlog.sent(&part);
+            }
+            Err(e) => tracing::info!("what was kept could not be sent: {e}"),
+        }
     }
 
     /// What follows when the server did not take a message.
@@ -292,6 +403,8 @@ mod tests {
         key: KeyPair,
         does: RefCell<Vec<Does>>,
         came: RefCell<Vec<Came>>,
+        /// The times of late reports that it took.
+        late: RefCell<Vec<i64>>,
     }
 
     impl Carry for &Server {
@@ -318,10 +431,19 @@ mod tests {
                 seal_answer::<Enroll>(&key, asked, 0, &answer(does, ok))
             } else {
                 let late = Pace {
-                    reports: 0,
-                    seconds: 60,
+                    reports: 2,
+                    seconds: 30,
                 };
-                seal_answer::<Report>(&key, asked, 0, &answer(does, Taken { late }))
+                let taken = answer(does, Taken { late });
+                if asked.kind == Late::KIND {
+                    let late = frame.read::<Late>().map_err(LinkError::Answer)?;
+                    if matches!(does, Does::Take) {
+                        self.late.borrow_mut().extend(late.reports.iter().map(|r| r.at));
+                    }
+                    seal_answer::<Late>(&key, asked, 0, &taken)
+                } else {
+                    seal_answer::<Report>(&key, asked, 0, &taken)
+                }
             };
             sealed.map_err(LinkError::Answer)
         }
@@ -342,11 +464,12 @@ mod tests {
             key: KeyPair::generate()?,
             does: RefCell::new(does.to_vec()),
             came: RefCell::default(),
+            late: RefCell::default(),
         };
         let token = InstallToken::generate(server.key.public())?;
         std::fs::write(dir.path().join(TOKEN), &*token.text())?;
         let me = Identity::open(dir.path())?;
-        let mut engine = Engine::new(&server, me, dir.path().into());
+        let mut engine = Engine::new(&server, me, Backlog::open(dir.path())?, dir.path().into());
         let mut next = Vec::new();
         let mut standing = Vec::new();
         for _ in does {
@@ -429,13 +552,106 @@ mod tests {
             key: KeyPair::generate()?,
             does: RefCell::new(vec![Does::Wait]),
             came: RefCell::default(),
+            late: RefCell::default(),
         };
         let token = InstallToken::generate(server.key.public())?;
         std::fs::write(dir.path().join(TOKEN), &*token.text())?;
         let (stop, stopped) = std::sync::mpsc::channel();
         stop.send(())?;
-        let engine = Engine::new(&server, Identity::open(dir.path())?, dir.path().into());
+        let engine = Engine::new(
+            &server,
+            Identity::open(dir.path())?,
+            Backlog::open(dir.path())?,
+            dir.path().into(),
+        );
         assert_eq!(engine.run(&stopped), End::Stopped);
+        Ok(())
+    }
+
+    /// A minute with something in it.
+    fn a_minute(engine: &mut Engine<&Server>, at: i64) {
+        engine.put_away();
+        let report = Report {
+            at,
+            values: Vec::new(),
+            minute: Vec::new(),
+            agent: engine.own,
+        };
+        engine.fresh = Some((report, clock::up()));
+    }
+
+    #[test]
+    fn what_was_kept_goes_after_the_newest() -> Outcome {
+        let dir = tempfile::tempdir()?;
+        let server = Server {
+            key: KeyPair::generate()?,
+            does: RefCell::new(vec![Does::Take, Does::NotAnswer]),
+            came: RefCell::default(),
+            late: RefCell::default(),
+        };
+        let token = InstallToken::generate(server.key.public())?;
+        std::fs::write(dir.path().join(TOKEN), &*token.text())?;
+        let state = || dir.path().to_path_buf();
+        let start = Instant::now();
+        let mut engine = Engine::new(
+            &server,
+            Identity::open(&state())?,
+            Backlog::open(&state())?,
+            state(),
+        );
+        engine.talk(start);
+        for n in 1..=4 {
+            a_minute(&mut engine, n);
+        }
+        engine.talk(start);
+        assert_eq!((engine.backlog.len(), engine.fresh.is_some()), (3, true));
+        // Stopped before the server is back; nothing is lost.
+        engine.put_away();
+        drop(engine);
+        let mut engine = Engine::new(
+            &server,
+            Identity::open(&state())?,
+            Backlog::open(&state())?,
+            state(),
+        );
+        assert_eq!(engine.backlog.len(), 4);
+        assert!(engine.counts(), "it was trusted before");
+
+        // Hello, the newest, and then two at a time, when the server says.
+        *server.does.borrow_mut() = vec![Does::Take; 3];
+        engine.talk(start);
+        assert!(engine.late.is_none());
+        engine.talk(start);
+        assert_eq!(engine.late, Some((start + Duration::from_secs(30), 2)));
+        engine.late = None;
+        engine.catch_up(start, 2);
+        assert_eq!(*server.late.borrow(), [1, 2]);
+
+        // It is busy: nothing is lost, and the next report asks again.
+        *server.does.borrow_mut() = vec![Does::NotAnswer, Does::Take, Does::Take];
+        engine.late = None;
+        engine.catch_up(start, 2);
+        assert_eq!((engine.backlog.len(), engine.late), (2, None));
+        engine.talk(start);
+        assert!(engine.late.is_some());
+        engine.late = None;
+        engine.catch_up(start, 2);
+        assert_eq!(*server.late.borrow(), [1, 2, 3, 4]);
+        assert!(engine.backlog.is_empty() && engine.late.is_none());
+        Ok(())
+    }
+
+    #[test]
+    fn nothing_is_kept_before_it_is_trusted() -> Outcome {
+        let (_, _, standing) = talks(&[Does::Wait])?;
+        assert_eq!(standing, [Standing::Waiting]);
+        let dir = tempfile::tempdir()?;
+        let server = KeyPair::generate()?.public();
+        std::fs::write(dir.path().join(TOKEN), &*InstallToken::generate(server)?.text())?;
+        let me = Identity::open(dir.path())?;
+        let way = crate::link::Https::new("https://127.0.0.1:9");
+        let engine = Engine::new(way, me, Backlog::open(dir.path())?, dir.path().into());
+        assert!(!engine.counts());
         Ok(())
     }
 }

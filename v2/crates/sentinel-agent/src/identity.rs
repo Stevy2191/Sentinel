@@ -1,13 +1,14 @@
 //! Who the agent is: its key, the server it believes, and the number that goes
 //! up with every message. The private key never leaves this host.
 
-use std::io::{self, Write};
+use std::io;
 use std::path::{Path, PathBuf};
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use sentinel_core::agent::frame::{KeyPair, PublicKey, Stamp};
 use sentinel_core::agent::token::InstallToken;
 use zeroize::Zeroizing;
+
+use crate::{clock, files};
 
 const KEY: &str = "agent.key";
 const SERVER: &str = "server.key";
@@ -77,9 +78,7 @@ impl Identity {
     /// The next message's number: the clock in milliseconds, so that nothing
     /// has to be remembered, or one more than the last.
     pub fn stamp(&mut self) -> Stamp {
-        let now = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map_or(0, |d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX));
+        let now = clock::now();
         self.number = now.cast_unsigned().max(self.number.saturating_add(1));
         Stamp {
             run: self.run,
@@ -132,26 +131,8 @@ fn read(path: &Path) -> Result<Option<Zeroizing<Vec<u8>>>, IdentityError> {
     }
 }
 
-/// Writes a file that only the agent may read, all of it or nothing. On
-/// Windows its folder says who may read it (the installer, C2).
 fn write(path: &Path, bytes: &[u8]) -> Result<(), IdentityError> {
-    let new = path.with_extension("new");
-    let written = || -> io::Result<()> {
-        // What an interrupted write left may have other rights.
-        match std::fs::remove_file(&new) {
-            Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
-            _ => {}
-        }
-        let mut options = std::fs::OpenOptions::new();
-        options.write(true).create_new(true);
-        #[cfg(unix)]
-        std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
-        let mut file = options.open(&new)?;
-        file.write_all(bytes)?;
-        file.sync_all()?;
-        std::fs::rename(&new, path)
-    };
-    written().map_err(|e| IdentityError::File(path.into(), e))
+    files::write_private(path, bytes).map_err(|e| IdentityError::File(path.into(), e))
 }
 
 #[cfg(test)]
