@@ -8,6 +8,7 @@ use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::routing::{get, post, put};
 use axum::{Json, Router};
+use sentinel_core::agent::messages::What;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use utoipa::{IntoParams, ToSchema};
@@ -518,7 +519,8 @@ pub async fn set_state(
 /// How many checks Check now queued.
 #[derive(Debug, Serialize, ToSchema)]
 pub struct CheckNowReply {
-    /// Checks queued (the host check and its services). Checks already
+    /// Checks queued (the host check and its services, and one for a host
+    /// whose agent is connected). Checks already
     /// running, and hosts that are paused or disabled, add nothing.
     pub queued: usize,
 }
@@ -545,7 +547,16 @@ pub async fn check_now(
             "Checks are not running on this server.".to_owned(),
         ));
     };
-    let queued = checks.check_now(id).await;
+    let mut queued = checks.check_now(id).await;
+    // The agent looks too; what it finds comes as a report.
+    let mut conn = state.store.pool().acquire().await.map_err(ApiError::internal)?;
+    let host = sentinel_store::hosts::get(&mut conn, id, false).await;
+    let enabled = host
+        .map_err(ApiError::internal)?
+        .is_some_and(|h| h.state == "enabled");
+    if enabled && state.push.calls.ask(id, What::CheckNow, 30).is_ok() {
+        queued += 1;
+    }
     Ok((StatusCode::ACCEPTED, Json(CheckNowReply { queued })))
 }
 

@@ -150,7 +150,7 @@ impl Reports {
     }
 }
 
-fn seconds(wait: Duration) -> u32 {
+pub(super) fn seconds(wait: Duration) -> u32 {
     u32::try_from(wait.as_secs()).unwrap_or(BUSY).max(1)
 }
 

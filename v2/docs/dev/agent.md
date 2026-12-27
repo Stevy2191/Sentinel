@@ -63,6 +63,7 @@ Everything else is set in Sentinel. Plain `http` only works to the same machine.
 | `identity.rs` | Keys, token, and the number that goes up. The number is not saved: it is the clock, or above what the server saw last |
 | `machine.rs` | Name, system, UUID, network cards |
 | `sample.rs` | What is measured; averages over a minute |
+| `listen.rs` | The request that waits at the server |
 | `backlog.rs` | What waits on disk while the server is away |
 | `budget.rs` | Under 2 % of one core and 64 MB |
 
@@ -280,7 +281,36 @@ Migration 0201 makes the 5-minute and hourly averages again for the last 26 and
 30 hours, where something changed. Before, an outage of a few hours would have
 stayed a hole in every longer graph.
 
+## Asking an agent for something (P5-B5)
+
+The agent opens no port. It keeps one request (`Wait`) open at the server, in a
+thread of its own (`listen.rs`), and the server answers when there is something
+to do (`agents/calls.rs`), or after 50 seconds.
+
+- **Settings.** The first answer brings what is set for the host ("Agent reports
+  every", on a folder, a rule or the host), and later ones what changed. The
+  version is made from the content, so nobody counts. While agents wait, the
+  server reads the settings every 3 seconds, once for all of them.
+- **Instructions.** `Calls::ask` gives one to the agent of a host, with the
+  seconds that it may take, and returns a channel for the outcome. The agent says
+  `Done`, with at most 256 KB. An instruction without a result goes out again
+  after 15 seconds; the agent remembers the last 100 and does nothing twice.
+  There is no "run this command", and there will not be one.
+- **Check now** (`POST /hosts/{id}/check-now`) is the first: look, report, done.
+- **Trust.** Who asks is checked when the request comes, and again before each
+  answer. Revoking ends a waiting request at once.
+- **Proxies.** When a request that waited breaks, the next asks for half the time
+  (25, 12, 6, 5 seconds), so a proxy that gives up early costs nothing but a few
+  more requests.
+- **Limits.** 60 of these messages a minute from one agent, 10 open instructions
+  for one host. An agent that came back counts once: the newest request wins. A
+  request that waits holds no database connection, and a server that stops
+  answers all of them first.
+
+The first job that takes time (E6) also has to stop itself on the agent when its
+seconds are over. "Check now" does not need that.
+
 ## Not here yet
 
-Waiting requests are answered with "later" until B5. Packages and the installer: section C. The Agents page and
+Packages and the installer: section C. The Agents page and
 its Help article: I1.

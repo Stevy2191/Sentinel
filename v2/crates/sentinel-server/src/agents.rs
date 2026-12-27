@@ -3,6 +3,7 @@
 //! What agents send comes through [`intake`], what people do through
 //! [`Agents`]. Developer notes: `v2/docs/dev/agent.md`.
 
+pub mod calls;
 pub mod intake;
 mod machine;
 pub mod reports;

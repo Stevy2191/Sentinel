@@ -9,10 +9,11 @@ use axum::response::IntoResponse;
 use axum::routing::post;
 use axum::{Extension, Router};
 use sentinel_core::agent::frame::{KeyPair, Unverified, Verified, seal_answer};
-use sentinel_core::agent::messages::{Answer, Ask, Enroll, Late, Refusal, Report, Taken, Wait};
+use sentinel_core::agent::messages::{Answer, Ask, Done, Enroll, Late, Noted, Refusal, Report, Taken, Wait};
 
 use super::security::ClientInfo;
 use super::{ApiError, AppState};
+use crate::agents::intake::Admitted;
 use crate::agents::reports::Sent;
 use crate::agents::{AgentError, intake, server_key};
 
@@ -66,7 +67,8 @@ pub async fn speak(
         Enroll::KIND => enroll(&state, &client, &frame, &me).await?,
         Report::KIND => reports::<Report>(&state, &client, &frame, &me).await?,
         Late::KIND => reports::<Late>(&state, &client, &frame, &me).await?,
-        Wait::KIND => not_yet::<Wait>(&state, &client, &frame, &me).await?,
+        Wait::KIND => wait(&state, &client, &frame, &me).await?,
+        Done::KIND => done(&state, &client, &frame, &me).await?,
         kind => return Err(wrong(&format!("messages of kind {kind} are not known"))),
     };
     Ok(([(CONTENT_TYPE, FRAME)], answer))
@@ -135,19 +137,68 @@ fn stranger<T>(state: &AppState, client: &ClientInfo, answer: &Answer<T>) {
     }
 }
 
-/// Checks who it is; B5 takes what is inside.
-async fn not_yet<A: Ask>(
+/// Whether an agent is trusted: its own and its host's id, or what it hears.
+async fn known<T>(
     state: &AppState,
     client: &ClientInfo,
     frame: &Verified<'_>,
-    me: &KeyPair,
-) -> Result<Vec<u8>, ApiError> {
+) -> Result<Result<(i64, i64), Answer<T>>, ApiError> {
     let mut tx = state.store.pool().begin().await.map_err(ApiError::internal)?;
     let admitted = intake::admit(&mut tx, frame.header(), &client.audit_origin())
         .await
         .map_err(internal)?;
     tx.commit().await.map_err(ApiError::internal)?;
+    if let Admitted::Yes { agent, host } = admitted {
+        let over = state.push.calls.over(agent);
+        return Ok(over.map_or(Ok((agent, host)), |seconds| Err(Answer::Later { seconds })));
+    }
     let answer = admitted.answer().unwrap_or(Answer::Later { seconds: 60 });
     stranger(state, client, &answer);
-    sealed::<A>(frame, me, &answer)
+    Ok(Err(answer))
+}
+
+fn unreadable<T>() -> Answer<T> {
+    Answer::Refused {
+        reason: Refusal::Unreadable,
+        last_number: None,
+    }
+}
+
+/// Holds a waiting request until there is something to do.
+async fn wait(
+    state: &AppState,
+    client: &ClientInfo,
+    frame: &Verified<'_>,
+    me: &KeyPair,
+) -> Result<Vec<u8>, ApiError> {
+    let answer = match (known(state, client, frame).await?, frame.read::<Wait>()) {
+        (Err(answer), _) => answer,
+        (_, Err(_)) => unreadable(),
+        (Ok(who), Ok(asked)) => {
+            let calls = &state.push.calls;
+            calls
+                .wait(&state.store, who, asked)
+                .await
+                .map_err(ApiError::internal)?
+        }
+    };
+    sealed::<Wait>(frame, me, &answer)
+}
+
+/// Takes what came of an instruction.
+async fn done(
+    state: &AppState,
+    client: &ClientInfo,
+    frame: &Verified<'_>,
+    me: &KeyPair,
+) -> Result<Vec<u8>, ApiError> {
+    let answer = match (known(state, client, frame).await?, frame.read::<Done>()) {
+        (Err(answer), _) => answer,
+        (_, Err(_)) => unreadable(),
+        (Ok((_, host)), Ok(done)) => {
+            state.push.calls.finish(host, done.id, done.outcome);
+            Answer::Ok(Noted {})
+        }
+    };
+    sealed::<Done>(frame, me, &answer)
 }

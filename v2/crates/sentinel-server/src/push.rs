@@ -18,6 +18,7 @@ use sentinel_store::metrics::Kind;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
+use crate::agents::calls::Calls;
 use crate::agents::reports::Reports;
 use crate::ingest::{Ingest, Measured};
 use crate::probes::ParamErrors;
@@ -295,6 +296,8 @@ pub struct PushIntake {
     pub ingest: Option<Ingest>,
     /// What agents report.
     pub reports: Reports,
+    /// What agents are asked to do.
+    pub calls: Calls,
     limits: Arc<Mutex<Limits>>,
 }
 
@@ -319,6 +322,7 @@ impl PushIntake {
         Self {
             ingest: Some(ingest),
             reports: Reports::default(),
+            calls: Calls::default(),
             limits: Arc::default(),
         }
     }

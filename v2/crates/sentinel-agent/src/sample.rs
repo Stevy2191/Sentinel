@@ -9,6 +9,9 @@ use sentinel_core::agent::messages::{Average, Is, Value};
 /// What the graphs keep one value of.
 const MINUTE: Duration = Duration::from_secs(60);
 
+/// Between an extra sample and the one before.
+const EXTRA: Duration = Duration::from_secs(2);
+
 /// Processor time since the system started, in whatever unit.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct Times {
@@ -24,15 +27,25 @@ pub struct Sampler {
     cpu: Vec<f64>,
     now: Option<f64>,
     since: Option<Instant>,
+    at: Option<Instant>,
 }
 
 impl Sampler {
     /// Takes one sample. One that fails is left out, and tried again.
     pub fn take(&mut self, now: Instant) {
+        self.at = Some(now);
         self.since.get_or_insert(now);
         match cpu_times() {
             Ok(times) => self.cpu(times),
             Err(e) => tracing::warn!(error = %e, "the CPU's use cannot be read"),
+        }
+    }
+
+    /// One in between. A share of a moment says little, so not right after
+    /// the last.
+    pub fn take_extra(&mut self, now: Instant) {
+        if self.at.is_none_or(|at| now.duration_since(at) >= EXTRA) {
+            self.take(now);
         }
     }
 

@@ -351,6 +351,16 @@ pub async fn of_host(conn: &mut PgConnection, host: i64) -> Result<Option<i64>, 
     .await?)
 }
 
+/// The trusted agents with their hosts.
+pub async fn trusted(conn: &mut PgConnection) -> Result<Vec<(i64, i64)>, StoreError> {
+    let rows = sqlx::query!(
+        r#"SELECT id, host_id AS "host_id!" FROM agents WHERE state = 'trusted' AND host_id IS NOT NULL"#
+    )
+    .fetch_all(conn)
+    .await?;
+    Ok(rows.into_iter().map(|r| (r.id, r.host_id)).collect())
+}
+
 /// Whether the agent of a host was found on two machines, and nobody has
 /// chosen one of them yet.
 pub async fn is_cloned(conn: &mut PgConnection, host: i64) -> Result<bool, StoreError> {

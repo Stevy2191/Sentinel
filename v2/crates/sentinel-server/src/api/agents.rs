@@ -237,6 +237,8 @@ pub async fn approve(
         .approve(&caller.access, id, &place, (&caller.actor(), &caller.origin()))
         .await
         .map_err(agent_error)?;
+    // The host's old agent, if it had one, is out.
+    state.push.calls.trust_changed().await;
     Ok(Json(ApprovedView { host_id }))
 }
 
@@ -257,6 +259,7 @@ pub async fn revoke(
         .revoke(id, (&caller.actor(), &caller.origin()))
         .await
         .map_err(agent_error)?;
+    state.push.calls.trust_changed().await;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -277,6 +280,7 @@ pub async fn new_key(
         .ask_new_key(id, (&caller.actor(), &caller.origin()))
         .await
         .map_err(agent_error)?;
+    state.push.calls.trust_changed().await;
     Ok(StatusCode::NO_CONTENT)
 }
 

@@ -213,6 +213,7 @@ async fn main() -> anyhow::Result<()> {
     let fast = checks
         .is_some()
         .then(|| sentinel_server::maps::fast::Fast::new(store.clone(), settings.clone(), snmp.clone()));
+    let calls = push.calls.clone();
     let state = AppState {
         accounts,
         store,
@@ -256,7 +257,8 @@ async fn main() -> anyhow::Result<()> {
                 tokio::time::sleep(std::time::Duration::from_secs(2)).await;
             }
         }
-        // Open streams would keep the server from stopping.
+        // Open streams and waiting agents would keep the server from stopping.
+        calls.close();
         live.send(sentinel_server::live::Change::Closing);
     })
     .await

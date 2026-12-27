@@ -16,6 +16,11 @@ const STAMP: Stamp = Stamp {
     time: 1_798_000_000_000,
 };
 
+const WAIT: Wait = Wait {
+    settings: 3,
+    seconds: HOLD_SECONDS,
+};
+
 fn agent() -> KeyPair {
     KeyPair::from_secret(&[1; 32])
 }
@@ -95,14 +100,14 @@ fn what_an_agent_sends_arrives() -> Result {
         reports: vec![report(3), report(2)],
     };
     assert_eq!(read::<Late>(&sealed(&late)?)?, late);
-    assert_eq!(read::<Wait>(&sealed(&Wait { settings: 3 })?)?.settings, 3);
+    assert_eq!(read::<Wait>(&sealed(&WAIT)?)?.settings, 3);
     Ok(())
 }
 
 /// Agents of this version are out there: these bytes must stay readable.
 #[test]
 fn the_format_stays_as_it_is() -> Result {
-    let frame = sealed(&Wait { settings: 3 })?;
+    let frame = sealed(&WAIT)?;
     assert_eq!(&frame[..8], b"SNTL\x01\x04\x00\x00");
     assert_eq!(&frame[8..40], &agent().public().0);
     assert_eq!(&frame[40..48], &7_u64.to_be_bytes());
@@ -268,8 +273,8 @@ fn an_earlier_answer_is_refused() -> Result {
 fn a_newer_server_does_not_confuse_an_older_agent() -> Result {
     let answer: Answer<ToDo> = serde_json::from_str(
         r#"{"answer":"ok","color":"blue","instructions":[
-            {"id":1,"do":"check_now","soon":true},
-            {"id":2,"do":"make_coffee","cups":2}]}"#,
+            {"id":1,"seconds":30,"do":"check_now","soon":true},
+            {"id":2,"seconds":30,"do":"make_coffee","cups":2}]}"#,
     )?;
     let Answer::Ok(todo) = answer else {
         return Err("not ok".into());
@@ -277,6 +282,11 @@ fn a_newer_server_does_not_confuse_an_older_agent() -> Result {
     assert_eq!(todo.settings, None);
     let what: Vec<_> = todo.instructions.iter().map(|i| (i.id, &i.what)).collect();
     assert_eq!(what, [(1, &What::CheckNow), (2, &What::Unknown)]);
+
+    let done: Done = serde_json::from_str(r#"{"id":2,"outcome":"tomorrow","at":9}"#)?;
+    assert_eq!(done.outcome, Outcome::Cannot);
+    let wait: Wait = serde_json::from_str(r#"{"settings":3}"#)?;
+    assert_eq!(wait, WAIT);
 
     let odd: Answer<ToDo> = serde_json::from_str(r#"{"answer":"maybe","when":"tomorrow"}"#)?;
     assert_eq!(odd, Answer::Unknown);
@@ -302,6 +312,7 @@ fn every_answer_survives_the_way() -> Result {
             settings: Some(settings),
             instructions: vec![Instruction {
                 id: u64::MAX,
+                seconds: 30,
                 what: What::CheckNow,
             }],
         }),
@@ -347,6 +358,25 @@ fn an_agent_does_not_take_odd_settings_from_its_server() -> Result {
     assert!(answer.check().is_err());
     assert!(Answer::<ToDo>::Later { seconds: 0 }.check().is_err());
     assert!(Answer::<ToDo>::Waiting { seconds: u32::MAX }.check().is_err());
+    let endless = Instruction {
+        id: 1,
+        seconds: MAX_JOB_SECONDS + 1,
+        what: What::CheckNow,
+    };
+    let to_do = ToDo {
+        settings: None,
+        instructions: vec![endless],
+    };
+    assert!(to_do.check().is_err());
+    let long = Outcome::Done {
+        text: "x".repeat(MAX_RESULT + 1),
+    };
+    assert!(Done { id: 1, outcome: long }.check().is_err());
+    let forever = Wait {
+        seconds: u32::MAX,
+        ..WAIT
+    };
+    assert_eq!(forever.hold(), HOLD_SECONDS);
     Ok(())
 }
 
@@ -429,6 +459,7 @@ fn random_content_never_panics() -> Result {
         (Report::KIND, serde_json::to_vec(&report(3))?),
         (Late::KIND, br#"{"reports":[]}"#.to_vec()),
         (Wait::KIND, br#"{"settings":3}"#.to_vec()),
+        (Done::KIND, br#"{"id":3,"outcome":"done","text":"ok"}"#.to_vec()),
     ];
     let words: [&[u8]; 8] = [b"null", b"{", b"]", b"\"", b"-1", b"1e308", b"\\u0000", b","];
     let mut read_well = 0;
@@ -452,6 +483,7 @@ fn random_content_never_panics() -> Result {
             Enroll::KIND => fine::<Enroll>(&content),
             Report::KIND => fine::<Report>(&content),
             Late::KIND => fine::<Late>(&content),
+            Done::KIND => fine::<Done>(&content),
             _ => fine::<Wait>(&content),
         });
         fine::<Answer<ToDo>>(&content);
