@@ -655,6 +655,11 @@ async fn trust_can_be_taken_away() -> Result<()> {
     );
     assert_eq!(c.audited("agent.revoke").await?, 1);
 
+    // Installed again, it makes another key, and the token lets that one in.
+    let mut back = Server::new(&token, "web-01", 1)?;
+    assert!(matches!(back.enroll(&c, Some(&token)).await?, Answer::Ok(_)));
+    assert_eq!(c.agent("trusted").await?["host"], new["may_be"]["host"]);
+
     // A host that is gone takes its agent along; the machine may ask again.
     let host = new["may_be"]["host"]["id"].clone();
     c.ok("DELETE", &format!("/api/v2/hosts/{host}"), None).await?;

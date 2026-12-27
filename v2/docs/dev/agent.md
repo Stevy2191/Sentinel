@@ -81,7 +81,9 @@ Everything else is set in Sentinel. Plain `http` only works to the same machine.
 - **When the server is away** the agent tries again after 5 s, then up to every
   minute, each agent a little different, so that they do not all return at
   once. What it measured meanwhile waits on disk, see below.
-- **When it was revoked** it asks once an hour.
+- **When it was revoked** it asks once an hour. A token that was put there since
+  makes it ask at once, with a new key (C7). A token is gone after it was turned
+  away, so a restart is not taken for a new installation.
 - **Budget.** Five minutes in a row over 2 % CPU: samples half as often, at most
   6 times slower, and back when there is room. Five over 64 MB: it ends, and
   the service manager starts it again.
