@@ -7,6 +7,7 @@
 //!   and memory from `/proc`) into a CSV and prints a summary.
 //! - `devices`: hundreds of simulated switches that answer SNMP.
 //! - `seed-devices`: adds them as hosts named `lt-sw-NNNN`.
+//! - `agents`: hundreds of made-up agents, with hours of kept reports.
 //! - `cleanup`: removes the `lt-` hosts, and what `seed-devices` made.
 //!
 //! Run it only against a test server: it adds thousands of checks. How to
@@ -23,6 +24,7 @@ use serde_json::{Value, json};
 use tokio::io::AsyncWriteExt;
 use tokio::sync::Semaphore;
 
+mod agents;
 mod devices;
 mod stats;
 
@@ -38,6 +40,7 @@ Sentinel load test harness (run against a test server only)
                             [--stations-at 10.20.0.1]
   sentinel-loadtest seed-devices --url URL --token TOKEN [--devices 500] [--address 127.1.0.1] [--port 21610]
                             [--stations 0] [--sites 10] [--ssh-port 0]
+  sentinel-loadtest agents  --url URL --install-token FILE [--agents 300] [--hours 0] [--minutes 60] [--every 30]
   sentinel-loadtest push    --url URL [--pushes pushes.txt] [--period 300]
   sentinel-loadtest report  --url URL --token TOKEN [--minutes 4320] [--every 60] [--pid PID] [--csv report.csv]
   sentinel-loadtest cleanup --url URL --token TOKEN
@@ -60,6 +63,7 @@ async fn main() -> Result<()> {
         "seed" => seed(&opts).await,
         "devices" => devices::serve(&opts).await,
         "seed-devices" => devices::seed(&opts).await,
+        "agents" => agents::run(&opts).await,
         "push" => push(&opts).await,
         "report" => report(&opts).await,
         "cleanup" => cleanup(&opts).await,

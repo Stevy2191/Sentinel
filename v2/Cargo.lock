@@ -4024,6 +4024,7 @@ dependencies = [
  "anyhow",
  "axum",
  "reqwest",
+ "sentinel-core",
  "sentinel-simdevice",
  "serde_json",
  "tokio",
