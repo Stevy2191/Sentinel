@@ -113,6 +113,7 @@ impl Repoint {
             | ServiceKind::Date
             | ServiceKind::Group
             | ServiceKind::Config
+            | ServiceKind::Agent
             | ServiceKind::SelfCheck => {}
         }
         Ok(())

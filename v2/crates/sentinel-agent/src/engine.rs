@@ -7,13 +7,14 @@ use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender};
 use std::time::{Duration, Instant};
 
 use sentinel_core::agent::messages::{
-    Answer, Done, Enroll, Instruction, Late, Outcome, Own, Pace, Refusal, Report, Settings, ToDo, What,
+    Answer, Done, Enroll, Instruction, Late, Leave, Machine, Outcome, Own, Pace, Refusal, Report, Settings,
+    ToDo, What, Why,
 };
 
 use crate::backlog::Backlog;
 use crate::budget::{Budget, Verdict};
 use crate::identity::Identity;
-use crate::link::{Carry, LinkError, ask};
+use crate::link::{Carry, LinkError, ask, ask_for};
 use crate::listen::{Event, Heard, Listener};
 use crate::sample::Sampler;
 use crate::usage::{self, Usage};
@@ -26,6 +27,8 @@ const LOOK: Duration = Duration::from_secs(60);
 /// After the first failure, and at most.
 const RETRY: Duration = Duration::from_secs(5);
 pub(crate) const LONGEST_RETRY: Duration = Duration::from_secs(60);
+/// How long a goodbye may take: the system waits for the agent.
+const GOODBYE: Duration = Duration::from_secs(3);
 /// When only a person can help.
 const HELPLESS: Duration = Duration::from_secs(3_600);
 
@@ -147,11 +150,27 @@ impl<C: Carry> Engine<C> {
                         talk = self.hear(heard, talk);
                     }
                 }
-                Ok(Event::Stop) | Err(RecvTimeoutError::Disconnected) => {
+                Ok(Event::Stop { system }) => {
+                    self.put_away();
+                    self.leave(system);
+                    return End::Stopped;
+                }
+                Err(RecvTimeoutError::Disconnected) => {
                     self.put_away();
                     return End::Stopped;
                 }
             }
+        }
+    }
+
+    /// Says goodbye, when the server listens. Nobody waits long for it.
+    fn leave(&mut self, system: bool) {
+        if self.standing != Standing::Trusted || self.failures > 0 {
+            return;
+        }
+        let why = if system { Why::Shutdown } else { Why::Stopped };
+        if let Err(e) = ask_for(&self.way, &mut self.me, &Leave { why }, GOODBYE) {
+            tracing::info!("the server does not know that the agent stops: {e}");
         }
     }
 
@@ -298,7 +317,10 @@ impl<C: Carry> Engine<C> {
         let hello = Enroll {
             token: self.me.token.as_ref().map(|t| t.to_string()),
             version: sentinel_version().to_owned(),
-            machine: machine::this(&self.state),
+            machine: Machine {
+                address: self.way.own_address(),
+                ..machine::this(&self.state)
+            },
         };
         Ok(match ask(&self.way, &mut self.me, &hello)? {
             Answer::Ok(enrolled) => {
@@ -558,6 +580,8 @@ mod tests {
                     let done = frame.read::<Done>().map_err(LinkError::Answer)?;
                     self.done.borrow_mut().push(done);
                     seal_answer::<Done>(&key, asked, 0, &answer(does, Noted {}))
+                } else if asked.kind == Leave::KIND {
+                    seal_answer::<Leave>(&key, asked, 0, &answer(does, Noted {}))
                 } else if asked.kind == Late::KIND {
                     let late = frame.read::<Late>().map_err(LinkError::Answer)?;
                     if matches!(does, Does::Take) {
@@ -675,7 +699,7 @@ mod tests {
         let server = KeyPair::generate()?.public();
         std::fs::write(dir.path().join(TOKEN), &*InstallToken::generate(server)?.text())?;
         let (events, inbox) = std::sync::mpsc::channel();
-        events.send(Event::Stop)?;
+        events.send(Event::Stop { system: false })?;
         // Nobody listens there.
         let engine = Engine::new(
             crate::link::Https::new("https://127.0.0.1:9"),
@@ -831,6 +855,13 @@ mod tests {
         *server.does.borrow_mut() = vec![Does::Refuse(Refusal::Revoked, None)];
         engine.hear(Heard::Refused, far);
         assert_eq!(engine.standing, Standing::Revoked);
+
+        // A goodbye only from an agent that is trusted.
+        engine.leave(true);
+        engine.standing = Standing::Trusted;
+        *server.does.borrow_mut() = vec![Does::Take];
+        engine.leave(true);
+        assert_eq!(kinds().last(), Some(&Leave::KIND));
         Ok(())
     }
 }

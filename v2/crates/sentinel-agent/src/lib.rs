@@ -8,6 +8,8 @@ pub mod config;
 pub mod engine;
 mod files;
 pub mod identity;
+#[cfg(unix)]
+pub mod leaving;
 pub mod link;
 pub mod listen;
 pub mod logs;
@@ -22,8 +24,9 @@ pub fn sentinel_version() -> &'static str {
     sentinel_core::VERSION
 }
 
-/// Starts the agent with these files and works until it is stopped.
-pub fn work(paths: &config::Paths, stop: Receiver<()>) -> anyhow::Result<engine::End> {
+/// Starts the agent with these files and works until it is stopped: `stop`
+/// says whether the whole system does.
+pub fn work(paths: &config::Paths, stop: Receiver<bool>) -> anyhow::Result<engine::End> {
     let config = config::Config::read(&paths.config)?;
     let me = identity::Identity::open(&paths.state)?;
     tracing::info!("sentinel-agent {} reports to {}", sentinel_version(), config.url);
@@ -33,8 +36,8 @@ pub fn work(paths: &config::Paths, stop: Receiver<()>) -> anyhow::Result<engine:
     let stops = events.clone();
     std::thread::spawn(move || {
         // Whoever could stop it is gone: that stops it too.
-        let _ = stop.recv();
-        let _ = stops.send(listen::Event::Stop);
+        let system = stop.recv().unwrap_or(false);
+        let _ = stops.send(listen::Event::Stop { system });
     });
     Ok(engine.run(&inbox, &events))
 }

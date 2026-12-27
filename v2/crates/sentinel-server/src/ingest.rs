@@ -36,6 +36,7 @@ use sqlx::PgConnection;
 use tokio::sync::{mpsc, oneshot};
 use utoipa::ToSchema;
 
+use crate::agents::silence;
 use crate::devices;
 use crate::parents;
 use crate::rules::{Check, Evaluator};
@@ -504,7 +505,12 @@ impl Judge {
         }
         let events = match (r.verdict, r.service.is_empty()) {
             (Verdict::Host(s), true) => {
-                let (s, output) = parents::judged(&mut *tx, r.host_id, s, r.output.clone()).await?;
+                let output = if s == HostState::Down {
+                    silence::because(&mut *tx, r.host_id, r.output.clone()).await?
+                } else {
+                    r.output.clone()
+                };
+                let (s, output) = parents::judged(&mut *tx, r.host_id, s, output).await?;
                 judge(&mut *tx, &cfg, r.host_id, "", Input::new(ts(r.at), s, output)).await?
             }
             (Verdict::Service(s), false) => {
@@ -594,7 +600,9 @@ impl Judge {
             .shortest_interval()
             .and_then(|n| u32::try_from(n).ok())
             .unwrap_or(1);
-        let rows = services::quiet(&mut conn, now - limit(shortest)).await?;
+        // Agents have a time of their own.
+        let longest = limit(shortest).min(silence::AT_LEAST);
+        let rows = services::quiet(&mut conn, now - longest).await?;
         if rows.is_empty() {
             return Ok(0);
         }
@@ -609,7 +617,17 @@ impl Judge {
             let (host_id, service) = (q.host_id, q.service);
             // Most have a longer interval than the shortest one: no need to
             // look closer.
-            if q.kind.as_deref() != Some("push") {
+            let agent = service.is_empty()
+                || enabled
+                    .get(&(host_id, service.clone()))
+                    .is_some_and(|s| silence::is(&s.kind, &s.params));
+            let silent = now - q.last_check;
+            let after = silence::after(&eval, host_id);
+            if agent {
+                if silent < after {
+                    continue;
+                }
+            } else if q.kind.as_deref() != Some("push") {
                 let check = q.kind.as_deref().map(|kind| timed_as(&service, kind));
                 let every = eval
                     .value_of(host_id, check, "check.interval_seconds")
@@ -636,7 +654,7 @@ impl Judge {
             if host.state != "enabled" {
                 continue;
             }
-            let cfg = Config {
+            let mut cfg = Config {
                 max_attempts: 1,
                 ..self
                     .config(&mut tx, host_id, &service, svc.map(|s| s.kind.as_str()))
@@ -645,6 +663,12 @@ impl Judge {
             let Some(stored) = problems::status(&mut tx, host_id, &service).await? else {
                 continue;
             };
+            let mut said = None;
+            if agent {
+                cfg.check_interval =
+                    u32::try_from(after).unwrap_or(u32::MAX) / cfg.stale_after_intervals.max(1);
+                said = Some(silence::why(&mut tx, host_id, silent).await?);
+            }
             let judged = match svc {
                 None => {
                     if host.check_mode != "agent" {
@@ -653,6 +677,7 @@ impl Judge {
                     let status: Status<HostState> = serde_json::from_value(stored).unwrap_or_default();
                     match stale(&cfg, &status, ts(now), HostState::Down) {
                         Some(mut input) => {
+                            input.output = said.unwrap_or(input.output);
                             (input.state, input.output) =
                                 parents::judged(&mut tx, host_id, input.state, input.output).await?;
                             judge(&mut tx, &cfg, host_id, "", input).await?;
@@ -665,6 +690,11 @@ impl Judge {
                     let status: Status<ServiceState> = serde_json::from_value(stored).unwrap_or_default();
                     let verdict = if svc.kind == "push" {
                         push_late(svc, &status, now)
+                    } else if let Some(said) = said {
+                        stale(&cfg, &status, ts(now), ServiceState::Critical).map(|input| Input {
+                            output: said,
+                            ..input
+                        })
                     } else {
                         stale(&floored(cfg, &svc.kind), &status, ts(now), ServiceState::Unknown)
                     };

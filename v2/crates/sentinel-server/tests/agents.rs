@@ -14,15 +14,16 @@ use http_body_util::BodyExt;
 use secrecy::SecretString;
 use sentinel_core::agent::frame::{Header, KeyPair, PublicKey, Stamp, Unverified, open_answer, seal};
 use sentinel_core::agent::messages::{
-    Answer, Ask, Average, Enroll, Enrolled, Is, Late, Machine, Os, Outcome, Own, Refusal, Report, ToDo,
-    Value as Now, Wait, What,
+    Answer, Ask, Average, Enroll, Enrolled, Is, Late, Leave, Machine, Os, Outcome, Own, Refusal, Report,
+    ToDo, Value as Now, Wait, What, Why,
 };
 use sentinel_core::agent::token::InstallToken;
 use sentinel_server::accounts::breach::BreachChecker;
 use sentinel_server::accounts::password::Hasher;
 use sentinel_server::accounts::{Accounts, NewAccount};
+use sentinel_server::agents::reach;
 use sentinel_server::api::security::default_trusted_proxies;
-use sentinel_server::ingest::{Ingest, IngestConfig};
+use sentinel_server::ingest::{Ingest, IngestConfig, Judge};
 use sentinel_server::push::PushIntake;
 use sentinel_server::secrets::{KeyRing, SecretKey};
 use sentinel_server::settings::Settings;
@@ -210,6 +211,7 @@ impl Server {
                 arch: "x86_64".into(),
                 uuid: Some(format!("4c4c4544-0051-3010-8052-b4c04f4b31{n:02x}")),
                 macs: vec![[0x52, 0x54, 0, 1, 2, n]],
+                address: None,
             },
             address: "10.20.4.11",
             run: 1,
@@ -881,6 +883,131 @@ async fn a_waiting_request_is_answered_when_there_is_something() -> Result<()> {
     Ok(())
 }
 
+/// An agent that goes silent is one problem, which says what is known.
+#[tokio::test]
+async fn a_silent_agent_is_one_problem() -> Result<()> {
+    let Some(db) = TestDb::migrated().await? else {
+        return Ok(());
+    };
+    let mut c = Client::new(&db).await?;
+    let ingest = c.state.push.ingest.clone().ok_or_else(|| anyhow!("no ingest"))?;
+    let token = c.token(json!({})).await?;
+    let mut web = Server::new(&token, "web-01", 1)?;
+    assert!(matches!(web.enroll(&c, Some(&token)).await?, Answer::Ok(_)));
+    let pool = c.state.store.pool().clone();
+    let host: i64 = sqlx::query_scalar("SELECT id FROM hosts WHERE name = 'web-01'")
+        .fetch_one(&pool)
+        .await?;
+    let says = async |service: &str| -> Result<(String, String)> {
+        Ok(
+            sqlx::query_as("SELECT state, output FROM check_status WHERE host_id = $1 AND service = $2")
+                .bind(host)
+                .bind(service)
+                .fetch_one(&pool)
+                .await?,
+        )
+    };
+    assert!(matches!(web.report(&c).await?, Answer::Ok(_)));
+    ingest.flush().await;
+    assert_eq!(says("").await?.0, "UP");
+    assert_eq!(says("Agent reports").await?.0, "OK");
+
+    // Nobody can delete it while there is an agent.
+    let id: i64 = sqlx::query_scalar("SELECT id FROM services WHERE host_id = $1")
+        .bind(host)
+        .fetch_one(&pool)
+        .await?;
+    let refused = c.send("DELETE", &format!("/api/v2/services/{id}"), None).await?;
+    assert_eq!(refused.status, StatusCode::CONFLICT);
+
+    // What the agent finds depends on it.
+    sqlx::query("INSERT INTO services (host_id, name, kind, params) VALUES ($1, 'Disk', 'agent', '{\"part\": \"disk\"}')")
+        .bind(host)
+        .execute(&pool)
+        .await?;
+    let links: Vec<(i64, bool)> = sqlx::query_as("SELECT depends_on_id, automatic FROM service_links")
+        .fetch_all(&pool)
+        .await?;
+    assert_eq!(links, [(id, true)]);
+
+    // Three reports are missing.
+    let now = jiff::Timestamp::now().as_second();
+    let mut judge = Judge::default();
+    assert_eq!(judge.sweep_stale(&c.state.store, now + 60).await?, 0);
+    assert_eq!(judge.sweep_stale(&c.state.store, now + 95).await?, 2);
+    let (state, output) = says("Agent reports").await?;
+    assert_eq!(state, "CRITICAL");
+    assert!(output.starts_with("No report for 1 min 3"), "{output}");
+    assert_eq!(says("").await?.0, "DOWN");
+
+    // It comes back, and then the host is shut down on purpose.
+    tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+    assert!(matches!(web.report(&c).await?, Answer::Ok(_)));
+    ingest.flush().await;
+    let left: Option<String> = sqlx::query_scalar("SELECT left_why FROM agents")
+        .fetch_one(&pool)
+        .await?;
+    assert_eq!(left, None);
+    let bye = Leave { why: Why::Shutdown };
+    assert!(matches!(web.say(&c, &bye).await?, Answer::Ok(_)));
+    assert_eq!(judge.sweep_stale(&c.state.store, now + 200).await?, 2);
+    for check in ["", "Agent reports"] {
+        let output = says(check).await?.1;
+        assert!(
+            output.starts_with("The host was shut down or restarted on purpose."),
+            "{output}"
+        );
+    }
+    db.drop_db().await?;
+    Ok(())
+}
+
+/// A new host that answers is pinged from then on; one that somebody changed
+/// stays as it is.
+#[tokio::test]
+async fn a_host_that_answers_is_pinged() -> Result<()> {
+    let Some(db) = TestDb::migrated().await? else {
+        return Ok(());
+    };
+    let mut c = Client::new(&db).await?;
+    let token = c.token(json!({"max_uses": 5})).await?;
+    let mut web = Server::new(&token, "web-01", 1)?;
+    web.machine.address = Some(web.address.parse()?);
+    let mut far = Server::new(&token, "far-01", 2)?;
+    far.machine.address = Some("192.168.7.7".parse()?);
+    for server in [&mut web, &mut far] {
+        assert!(matches!(server.enroll(&c, Some(&token)).await?, Answer::Ok(_)));
+    }
+    let store = c.state.store.clone();
+    let host = async |name: &'static str| -> Result<(i64, String, Option<String>)> {
+        Ok(
+            sqlx::query_as("SELECT id, check_mode, host(address) FROM hosts WHERE name = $1")
+                .bind(name)
+                .fetch_one(store.pool())
+                .await?,
+        )
+    };
+    let mut conn = store.pool().acquire().await?;
+    let (web_id, mode, _) = host("web-01").await?;
+    assert_eq!(mode, "agent");
+    let reach = sentinel_store::agents::reach(&mut conn, web_id).await?;
+    assert_eq!(reach, Some("10.20.4.11".parse()?));
+    // Behind address translation Sentinel would ping the router.
+    let far_id = host("far-01").await?.0;
+    assert_eq!(sentinel_store::agents::reach(&mut conn, far_id).await?, None);
+
+    reach::use_ping(&store, web_id, "10.20.4.11".parse()?).await?;
+    assert_eq!(
+        host("web-01").await?,
+        (web_id, "icmp".into(), Some("10.20.4.11".into()))
+    );
+    reach::use_ping(&store, web_id, "10.20.4.12".parse()?).await?;
+    assert_eq!(host("web-01").await?.2, Some("10.20.4.11".into()));
+    drop(conn);
+    db.drop_db().await?;
+    Ok(())
+}
+
 /// The real agent, over a real connection: it enrolls, reports and stops.
 #[tokio::test]
 async fn the_agent_and_the_server_understand_each_other() -> Result<()> {
@@ -932,7 +1059,7 @@ async fn the_agent_and_the_server_understand_each_other() -> Result<()> {
     assert_eq!(result.await??, Outcome::Done { text: String::new() });
     // The server stops: the waiting request does not hold it.
     calls.close();
-    stop.send(())?;
+    stop.send(false)?;
     assert_eq!(agent.await??, sentinel_agent::engine::End::Stopped);
     assert!(!dir.path().join("install-token").exists());
     let agent = c.agent("trusted").await?;

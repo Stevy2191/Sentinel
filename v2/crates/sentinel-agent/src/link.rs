@@ -1,5 +1,6 @@
 //! The way to the server: a signed message there, a signed answer back.
 
+use std::net::IpAddr;
 use std::time::Duration;
 
 use sentinel_core::agent::frame::{FrameError, MAX_FRAME, Unverified, open_answer, seal};
@@ -27,6 +28,11 @@ pub enum LinkError {
 /// Something that brings bytes to the server and back.
 pub trait Carry {
     fn carry(&self, frame: Vec<u8>, patience: Duration) -> Result<Vec<u8>, LinkError>;
+
+    /// This host's address on the way to the server.
+    fn own_address(&self) -> Option<IpAddr> {
+        None
+    }
 }
 
 /// Over HTTPS.
@@ -72,6 +78,10 @@ fn tls() -> TlsConfig {
 }
 
 impl Carry for Https {
+    fn own_address(&self) -> Option<IpAddr> {
+        crate::machine::address_toward(&self.url)
+    }
+
     fn carry(&self, frame: Vec<u8>, patience: Duration) -> Result<Vec<u8>, LinkError> {
         let away = |e: ureq::Error| LinkError::Unreachable(e.to_string());
         let mut answer = self

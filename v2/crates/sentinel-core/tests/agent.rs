@@ -41,6 +41,7 @@ fn enroll() -> Enroll {
             arch: "x86_64".into(),
             uuid: Some("00000000-0000-4000-8000-000000000001".into()),
             macs: vec![[2, 0, 0, 0, 0, 1]],
+            address: Some([10, 20, 4, 11].into()),
         },
     }
 }
@@ -285,6 +286,8 @@ fn a_newer_server_does_not_confuse_an_older_agent() -> Result {
 
     let done: Done = serde_json::from_str(r#"{"id":2,"outcome":"tomorrow","at":9}"#)?;
     assert_eq!(done.outcome, Outcome::Cannot);
+    let leave: Leave = serde_json::from_str(r#"{"why":"bored"}"#)?;
+    assert_eq!(leave.why, Why::Stopped);
     let wait: Wait = serde_json::from_str(r#"{"settings":3}"#)?;
     assert_eq!(wait, WAIT);
 

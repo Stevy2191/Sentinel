@@ -6,7 +6,9 @@
 pub mod calls;
 pub mod intake;
 mod machine;
+pub mod reach;
 pub mod reports;
+pub mod silence;
 pub mod tokens;
 
 use sentinel_core::agent::frame::KeyPair;
@@ -20,6 +22,7 @@ use zeroize::Zeroizing;
 use crate::access::Access;
 use crate::hosts::{CheckMode, HostError, HostInput, Hosts};
 use crate::secrets::{KeyRing, SecretsError};
+use crate::services::{ServiceError, Services};
 
 /// Why something about agents was refused. Messages are shown to people.
 #[derive(Debug, thiserror::Error)]
@@ -36,6 +39,8 @@ pub enum AgentError {
     NotNow(&'static str),
     #[error(transparent)]
     Host(#[from] HostError),
+    #[error(transparent)]
+    Service(#[from] ServiceError),
     #[error(transparent)]
     Secrets(#[from] SecretsError),
     #[error("Could not make a random key.")]
@@ -123,11 +128,13 @@ impl Agents {
             store::decide(&mut tx, old, &stands("revoked", "replaced", Some(host))).await?;
         }
         store::decide(&mut tx, id, &stands("trusted", "", Some(host))).await?;
+        Services::add_agent_reports(&mut tx, host, actor, origin).await?;
         let detail = json!({
             "hosts": [host], "replaced": replaced, "waited_because": agent.reason, "address": address(&agent),
         });
         log(&mut tx, (actor, origin), "agent.approve", &agent, detail).await?;
         tx.commit().await?;
+        reach::try_ping(&self.store, host);
         Ok(host)
     }
 
@@ -140,6 +147,9 @@ impl Agents {
             return Err(AgentError::NotNow("This agent is revoked already."));
         }
         store::decide(&mut tx, id, &stands("revoked", "by_person", agent.host_id)).await?;
+        if let Some(host) = agent.host_id {
+            Services::remove_agent_reports(&mut tx, host, who.0, who.1).await?;
+        }
         let detail = json!({ "was": agent.state, "address": address(&agent) });
         log(&mut tx, who, "agent.revoke", &agent, detail).await?;
         tx.commit().await?;

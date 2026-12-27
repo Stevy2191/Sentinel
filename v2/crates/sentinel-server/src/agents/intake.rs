@@ -13,6 +13,7 @@ use super::machine::{self, Said};
 use super::{AgentError, log, new_host, stands, tokens};
 use crate::access::Access;
 use crate::hosts::HostError;
+use crate::services::Services;
 
 /// How long an agent that waits for approval waits before it asks again.
 const ASK_AGAIN: u32 = 60;
@@ -203,6 +204,10 @@ async fn try_enroll(
         machine_uuid: asked.machine.uuid.as_deref().and_then(machine::uuid),
         macs: &macs,
         address: origin.ip,
+        // Another one here means that something in between changed it.
+        reach: origin
+            .ip
+            .filter(|ip| asked.machine.address == Some(*ip) && !ip.is_loopback()),
     };
     let enrolled = Answer::Ok(Enrolled { settings: settings() });
 
@@ -282,11 +287,13 @@ async fn try_enroll(
     if let Next::Taken(run) = next(&[], header) {
         store::heard(&mut tx, id, &run, origin.ip).await?;
     }
+    Services::add_agent_reports(&mut tx, host, &actor, origin).await?;
     if let Some(agent) = store::get(&mut tx, id).await? {
         let detail = json!({ "hosts": [host], "new_host": new, "token": token.name });
         log(&mut tx, (&actor, origin), "agent.enroll", &agent, detail).await?;
     }
     tx.commit().await?;
+    super::reach::try_ping(store, host);
     Ok(enrolled)
 }
 

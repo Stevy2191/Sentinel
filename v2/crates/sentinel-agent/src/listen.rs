@@ -23,8 +23,8 @@ const SHORTEST: u32 = 5;
 /// What the engine hears between its own tasks.
 #[derive(Debug)]
 pub enum Event {
-    /// Someone stops the agent.
-    Stop,
+    /// Someone stops the agent, or the whole system.
+    Stop { system: bool },
     /// From the listener with this number; an older one does not count.
     Heard(u64, Heard),
 }

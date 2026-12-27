@@ -206,6 +206,8 @@ pub struct About<'a> {
     /// `00:00:5e:00:53:01`.
     pub macs: &'a [String],
     pub address: Option<IpAddr>,
+    /// The same, when the machine has that address itself.
+    pub reach: Option<IpAddr>,
 }
 
 /// What was decided about an agent.
@@ -277,8 +279,8 @@ pub async fn add(
     Ok(sqlx::query_scalar!(
         "INSERT INTO agents
             (public_key, state, reason, host_id, match_host_id, match_by, version, hostname, os,
-             os_name, kernel, arch, machine_uuid, macs, address)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14::TEXT[]::MACADDR[], $15)
+             os_name, kernel, arch, machine_uuid, macs, address, reach)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14::TEXT[]::MACADDR[], $15, $16)
          RETURNING id",
         key.as_slice(),
         standing.state,
@@ -294,7 +296,8 @@ pub async fn add(
         about.arch,
         about.machine_uuid,
         about.macs,
-        about.address.map(IpNet::from) as Option<IpNet>
+        about.address.map(IpNet::from) as Option<IpNet>,
+        about.reach.map(IpNet::from) as Option<IpNet>
     )
     .fetch_one(&mut *conn)
     .await?)
@@ -304,7 +307,7 @@ pub async fn add(
 pub async fn describe(conn: &mut PgConnection, id: i64, about: &About<'_>) -> Result<(), StoreError> {
     sqlx::query!(
         "UPDATE agents SET version = $2, hostname = $3, os = $4, os_name = $5, kernel = $6, arch = $7,
-                machine_uuid = $8, macs = $9::TEXT[]::MACADDR[], address = $10, last_seen_at = now()
+                machine_uuid = $8, macs = $9::TEXT[]::MACADDR[], address = $10, reach = $11, last_seen_at = now()
          WHERE id = $1",
         id,
         about.version,
@@ -315,7 +318,8 @@ pub async fn describe(conn: &mut PgConnection, id: i64, about: &About<'_>) -> Re
         about.arch,
         about.machine_uuid,
         about.macs,
-        about.address.map(IpNet::from) as Option<IpNet>
+        about.address.map(IpNet::from) as Option<IpNet>,
+        about.reach.map(IpNet::from) as Option<IpNet>
     )
     .execute(&mut *conn)
     .await?;
@@ -345,6 +349,63 @@ pub async fn decide(conn: &mut PgConnection, id: i64, standing: &Standing<'_>) -
 pub async fn of_host(conn: &mut PgConnection, host: i64) -> Result<Option<i64>, StoreError> {
     Ok(sqlx::query_scalar!(
         "SELECT id FROM agents WHERE host_id = $1 AND state = 'trusted' FOR UPDATE",
+        host
+    )
+    .fetch_optional(&mut *conn)
+    .await?)
+}
+
+/// What is known of the agent of a host that goes silent.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Silent {
+    /// `trusted` or `renew`.
+    pub state: String,
+    pub reason: String,
+    /// What it said when it stopped: `stopped` or `shutdown`.
+    pub left_why: Option<String>,
+}
+
+/// The agent of a host, for whoever wonders why it does not report.
+pub async fn silent(conn: &mut PgConnection, host: i64) -> Result<Option<Silent>, StoreError> {
+    Ok(sqlx::query_as!(
+        Silent,
+        "SELECT state, reason, left_why FROM agents
+         WHERE host_id = $1 AND state IN ('trusted', 'renew')
+         ORDER BY state = 'trusted' DESC, state_since DESC LIMIT 1",
+        host
+    )
+    .fetch_optional(&mut *conn)
+    .await?)
+}
+
+/// Writes down that an agent stops, or with `None` that it is back.
+pub async fn left(conn: &mut PgConnection, agent: i64, why: Option<&str>) -> Result<(), StoreError> {
+    sqlx::query!(
+        "UPDATE agents SET left_why = $2 WHERE id = $1 AND left_why IS DISTINCT FROM $2",
+        agent,
+        why
+    )
+    .execute(&mut *conn)
+    .await?;
+    Ok(())
+}
+
+/// Where Sentinel may reach the host of a trusted agent.
+pub async fn reach(conn: &mut PgConnection, host: i64) -> Result<Option<IpAddr>, StoreError> {
+    let found = sqlx::query_scalar!(
+        r#"SELECT reach AS "reach!: IpNet" FROM agents WHERE host_id = $1 AND state = 'trusted' AND reach IS NOT NULL"#,
+        host
+    )
+    .fetch_optional(&mut *conn)
+    .await?;
+    Ok(found.map(|a| a.addr()))
+}
+
+/// The name of a host's "Agent reports", when it is turned on.
+pub async fn reports_check(conn: &mut PgConnection, host: i64) -> Result<Option<String>, StoreError> {
+    Ok(sqlx::query_scalar!(
+        "SELECT name FROM services
+         WHERE host_id = $1 AND kind = 'agent' AND params ->> 'part' = 'reports' AND state = 'enabled'",
         host
     )
     .fetch_optional(&mut *conn)

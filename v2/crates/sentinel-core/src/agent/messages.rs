@@ -9,6 +9,8 @@
 //! What the server says is checked too: an agent does not hurt its host
 //! because a server asks for it.
 
+use std::net::IpAddr;
+
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
@@ -91,6 +93,9 @@ pub struct Machine {
     /// Hardware addresses of the network cards.
     #[serde(default)]
     pub macs: Vec<[u8; 6]>,
+    /// The address that it speaks to the server from.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub address: Option<IpAddr>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -271,6 +276,33 @@ impl Message for Wait {
 impl Ask for Wait {
     const KIND: u8 = 4;
     type Reply = ToDo;
+}
+
+/// The last message before the agent stops.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Leave {
+    pub why: Why,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Why {
+    /// The whole system stops or starts again.
+    Shutdown,
+    /// Only the agent does, as far as this server knows.
+    #[serde(other)]
+    Stopped,
+}
+
+impl Message for Leave {
+    fn check(&self) -> Result<(), Unfit> {
+        Ok(())
+    }
+}
+
+impl Ask for Leave {
+    const KIND: u8 = 6;
+    type Reply = Noted;
 }
 
 /// What came of an [`Instruction`].

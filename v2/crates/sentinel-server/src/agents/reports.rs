@@ -9,10 +9,11 @@ use sentinel_core::agent::catalog::{self, Metric};
 use sentinel_core::agent::frame::Verified;
 use sentinel_core::agent::messages::{Answer, Ask, Is, Late, Pace, Refusal, Report, Taken};
 use sentinel_store::audit::Origin;
-use sentinel_store::{Store, hosts};
+use sentinel_store::{Store, agents as store_agents, hosts};
 
 use super::AgentError;
 use super::intake::{self, Admitted};
+use super::silence;
 use crate::devices::values::{self, Reading, Values};
 use crate::ingest::{CheckResult, Ingest};
 use crate::push::Windows;
@@ -108,19 +109,23 @@ impl Reports {
                 last_number: None,
             });
         };
-        let enabled = hosts::get(&mut tx, host, false)
+        let about = hosts::get(&mut tx, host, false)
             .await?
-            .is_some_and(|h| h.state == "enabled");
+            .filter(|h| h.state == "enabled");
         let clock = Clock {
             now: jiff::Timestamp::now().as_millisecond(),
             theirs: frame.header().time,
         };
         // Of a paused host nothing is kept, as with every other check.
-        let found = if enabled {
-            Found::new(host, &clock, sent.into())
-        } else {
-            Found::default()
-        };
+        let mut found = Found::default();
+        if let Some(about) = about {
+            found = Found::new(host, &clock, sent.into());
+            if !late {
+                store_agents::left(&mut tx, agent, None).await?;
+                let here = silence::here(&mut tx, host, &about.check_mode, clock.now / 1000).await?;
+                found.graphs.extend(here);
+            }
+        }
 
         let taken = Answer::Ok(Taken {
             late: pace(ingest.stats().queued, ingest.stats().capacity),
@@ -195,7 +200,7 @@ impl Clock {
 struct Found {
     /// How it is now, and when that was (seconds).
     now: Option<(i64, Vec<Reading>)>,
-    /// What is kept as graphs.
+    /// What goes on to be judged and kept as graphs.
     graphs: Vec<CheckResult>,
 }
 
