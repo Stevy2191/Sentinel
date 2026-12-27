@@ -93,3 +93,12 @@ impl System {
         }
     }
 }
+
+#[allow(clippy::cast_precision_loss, reason = "sizes are far below 2^52 bytes")]
+fn float(n: u64) -> f64 {
+    n as f64
+}
+
+fn percent(part: u64, total: u64) -> f64 {
+    100.0 * float(part) / float(total)
+}

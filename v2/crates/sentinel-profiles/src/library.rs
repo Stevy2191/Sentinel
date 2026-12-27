@@ -37,6 +37,7 @@ const SHIPPED: &[&str] = &[
     include_str!("../profiles/unifi-gateway.yaml"),
     include_str!("../profiles/unifi-switch.yaml"),
     include_str!("../profiles/ups.yaml"),
+    include_str!("../profiles/windows.yaml"),
 ];
 
 /// What a profile keeps for itself.

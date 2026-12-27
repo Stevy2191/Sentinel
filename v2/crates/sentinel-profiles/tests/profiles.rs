@@ -374,6 +374,8 @@ fn a_server_gets_the_profile_of_its_system() -> Result<(), ProfileError> {
     let shipped = Library::new([])?;
     let linux = shipped.pick_agent(AgentOs::Linux).map(|p| p.id.as_str());
     assert_eq!(linux, Some("linux"));
+    let windows = shipped.pick_agent(AgentOs::Windows).map(|p| p.id.as_str());
+    assert_eq!(windows, Some("windows"));
     // One of people's own comes first.
     let own = "format: 1\nid: our-servers\nname: Our servers\nextends: linux\nmatch: [{ agent: linux }]\nchecks: { processor: { thresholds: { high: { warning: 70, critical: 80 } } } }\n";
     let both = Library::new([own])?;
