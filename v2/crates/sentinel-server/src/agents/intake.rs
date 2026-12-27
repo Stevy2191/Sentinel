@@ -223,6 +223,9 @@ async fn try_enroll(
                 store::describe(&mut tx, agent.id, &about).await?;
             }
             tx.commit().await?;
+            if let Admitted::Yes { host, .. } = admitted {
+                super::reach::try_ping(store, host, asked.machine.address);
+            }
             return Ok(admitted.answer().unwrap_or(enrolled));
         }
         store::describe(&mut tx, agent.id, &about).await?;
@@ -310,7 +313,7 @@ async fn try_enroll(
         log(&mut tx, (&actor, origin), "agent.enroll", &agent, detail).await?;
     }
     tx.commit().await?;
-    super::reach::try_ping(store, host);
+    super::reach::try_ping(store, host, asked.machine.address);
     Ok(enrolled)
 }
 

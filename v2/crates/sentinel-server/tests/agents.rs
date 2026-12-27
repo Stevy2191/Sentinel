@@ -1190,6 +1190,36 @@ async fn a_host_that_answers_is_pinged() -> Result<()> {
     );
     reach::use_ping(&store, web_id, "10.20.4.12".parse()?).await?;
     assert_eq!(host("web-01").await?.2, Some("10.20.4.11".into()));
+
+    // Its own address, once, and no ping: that may be another device here.
+    let far_has = async |address: &str| -> Result<bool> {
+        for _ in 0..100 {
+            if host("far-01").await? == (far_id, "agent".into(), Some(address.into())) {
+                return Ok(true);
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+        Ok(false)
+    };
+    assert!(far_has("192.168.7.7").await?);
+    // One that was there before gets it when its agent starts again.
+    sqlx::query("UPDATE hosts SET address = NULL WHERE id = $1")
+        .bind(far_id)
+        .execute(store.pool())
+        .await?;
+    assert!(matches!(far.enroll(&c, None).await?, Answer::Ok(_)));
+    assert!(far_has("192.168.7.7").await?);
+    // Neither over what a person wrote, nor one that leads nowhere.
+    reach::use_address(&store, far_id, "10.20.4.13".parse()?).await?;
+    assert_eq!(host("far-01").await?.2, Some("192.168.7.7".into()));
+    sqlx::query("UPDATE hosts SET address = NULL WHERE id = $1")
+        .bind(far_id)
+        .execute(store.pool())
+        .await?;
+    for odd in ["127.0.0.1", "169.254.3.4", "fe80::1", "0.0.0.0"] {
+        reach::use_address(&store, far_id, odd.parse()?).await?;
+    }
+    assert_eq!(host("far-01").await?.2, None);
     drop(conn);
     db.drop_db().await?;
     Ok(())

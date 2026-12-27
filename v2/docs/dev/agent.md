@@ -429,7 +429,10 @@ agent is revoked; people can pause it, not delete it.
   the same rule. When the agent's own address is also where it spoke from, nobody
   translated it, so Sentinel tries a ping (`agents/reach.rs`). With an answer the
   host is checked with ping from then on, which tells a dead host from an agent
-  that does not run. A host that was there before keeps its check.
+  that does not run. A host that was there before keeps its check. Without an
+  answer, or when something translated the address (a reverse proxy is enough), the
+  host gets the agent's own address and stays `agent`: at another site the same
+  private address may be another device here, which would answer the ping.
 - **On purpose.** An agent that is told to stop says `Leave`, and whether the whole
   system stops. Then both checks, and a ping that fails, begin with "The host was
   shut down or restarted on purpose." Windows says so itself. On Linux the agent
