@@ -28,6 +28,11 @@ function Command([hashtable]$With) {
     'nothing'
   } catch { "$_" }
 }
+# Every build has a number of its own, which Windows knows it by.
+function Listed {
+  $all = Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*'
+  , @($all | Where-Object { $_.PSObject.Properties['DisplayName'] -and $_.DisplayName -eq 'Sentinel Agent' })
+}
 function Runs { (Get-Service SentinelAgent).Status -eq 'Running' }
 
 $Folder = (Resolve-Path $Folder).Path
@@ -73,7 +78,7 @@ try {
   Expect 'another build takes its place' ($code -eq 0) $code
   Expect 'which runs' (Runs)
   Expect 'with the same key' ((Get-FileHash "$state\agent.key").Hash -eq $key)
-  $listed = @(Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*' | Where-Object { $_.PSObject.Properties['DisplayName'] -and $_.DisplayName -eq 'Sentinel Agent' })
+  $listed = Listed
   Expect 'and is listed once' ($listed.Count -eq 1) $listed
   $lines = Select-String -Path "$Folder\update.log" -SimpleMatch 'TOKEN' | ForEach-Object Line
   Expect 'its log names the token' $lines
@@ -86,6 +91,8 @@ try {
   $said = Command @{}
   Expect 'the command again, without a token' ($said -match 'does not report yet') $said
 
+  $listed = Listed
+  Expect 'and it is still listed once' ($listed.Count -eq 1) $listed
   $code = Installer @('/x', $listed[0].PSChildName)
   Expect 'removed' ($code -eq 0) $code
   Expect 'without its service' (-not (Get-Service SentinelAgent -ErrorAction SilentlyContinue))
