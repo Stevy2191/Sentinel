@@ -88,7 +88,8 @@ function Detail({ host }: { host: Host }) {
   // Quiet devices are asked for only when nobody says who it is.
   const quiet = useConnected(host.id, around?.neighbors.length === 0).data?.stations.length
   const config = useHostConfig(host.id, isDevice(host.kind)).data
-  const offers = useOffers(host.id, !!device).data
+  const hasAgent = !!list?.some((s) => s.kind === 'agent')
+  const offers = useOffers(host.id, !!device || hasAgent).data
   // Something to decide about, there or gone.
   const changes = offers ? offers.offers.filter((o) => o.status === 'new').length + offers.gone.length : 0
   const model = device && [modelText(device.facts), versionText(device.facts)].filter(Boolean).join(' · ')
@@ -171,7 +172,7 @@ function Detail({ host }: { host: Host }) {
           ...(tab === 'config' || config?.system ? [{ key: 'config' as const, label: 'Configuration', bad: config?.broken.length }] : []),
           ...(device && (inventory?.parts.length || inventory?.changes.length) ? [{ key: 'inventory' as const, label: 'Inventory' }] : []),
           ...(tab === 'neighbors' || around?.neighbors.length || quiet || around?.bundles.some((b) => b.ports.length > 0) ? [{ key: 'neighbors' as const, label: 'Neighbors', count: around?.neighbors.filter((n) => !n.gone).length || quiet }] : []),
-          ...(device ? [{ key: 'data' as const, label: 'All data', count: changes || undefined }] : []),
+          ...(device || hasAgent ? [{ key: 'data' as const, label: 'All data', count: changes || undefined }] : []),
           { key: 'triggers', label: 'Triggers' },
           { key: 'history', label: 'History' },
           { key: 'settings', label: 'Settings' },

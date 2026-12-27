@@ -627,8 +627,8 @@ async fn offers_are_decided_where_people_may_change_things() -> Result<()> {
             .as_secs(),
     )?;
     for host in [annex_host, hq_host] {
-        device_offers::sync(&mut conn, host, &first, now).await?;
-        device_offers::sync(&mut conn, host, &later, now + 60).await?;
+        device_offers::sync(&mut conn, host, device_offers::SNMP, &first, now).await?;
+        device_offers::sync(&mut conn, host, device_offers::SNMP, &later, now + 60).await?;
     }
     let part = sentinel_store::host_inventory::Facts::from([
         ("kind".to_owned(), "power_supply".to_owned()),

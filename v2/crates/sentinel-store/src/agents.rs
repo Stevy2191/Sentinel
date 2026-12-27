@@ -422,6 +422,38 @@ pub async fn trusted(conn: &mut PgConnection) -> Result<Vec<(i64, i64)>, StoreEr
     Ok(rows.into_iter().map(|r| (r.id, r.host_id)).collect())
 }
 
+/// The system of the host's agent, as the agent says.
+pub async fn system(conn: &mut PgConnection, host: i64) -> Result<Option<String>, StoreError> {
+    Ok(sqlx::query_scalar!(
+        "SELECT os FROM agents WHERE host_id = $1 AND state = 'trusted' ORDER BY id DESC LIMIT 1",
+        host
+    )
+    .fetch_optional(conn)
+    .await?)
+}
+
+/// A check of something that an agent reports.
+#[derive(Debug, Clone, PartialEq)]
+pub struct HealthCheck {
+    /// Its name.
+    pub name: String,
+    /// Its settings.
+    pub params: serde_json::Value,
+}
+
+/// The checks of what the agent of a host reports that are on.
+pub async fn health_checks(conn: &mut PgConnection, host: i64) -> Result<Vec<HealthCheck>, StoreError> {
+    Ok(sqlx::query_as!(
+        HealthCheck,
+        "SELECT name, params FROM services
+         WHERE host_id = $1 AND kind = 'agent' AND params ->> 'part' = 'health' AND state = 'enabled'
+         ORDER BY id",
+        host
+    )
+    .fetch_all(conn)
+    .await?)
+}
+
 /// Whether the agent of a host was found on two machines, and nobody has
 /// chosen one of them yet.
 pub async fn is_cloned(conn: &mut PgConnection, host: i64) -> Result<bool, StoreError> {

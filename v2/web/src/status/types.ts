@@ -68,6 +68,8 @@ export interface ServiceStatus {
   id: number
   name: string
   kind: string
+  /** Sentinel adds and removes it: nobody edits or deletes it. */
+  automatic: boolean
   host: { id: number; name: string }
   in_downtime: boolean
   site: SiteRef | null

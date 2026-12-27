@@ -24,6 +24,9 @@ a package and starts it. At the end it says whether the server reports.
 
 Behind a proxy, add `--proxy http://proxy.example.org:3128`.
 
+Its first checks are there about a minute later. See
+[What Sentinel checks on a server](server-checks.md).
+
 ## Does it work?
 
 On the server:

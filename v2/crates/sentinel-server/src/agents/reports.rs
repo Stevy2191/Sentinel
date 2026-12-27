@@ -12,11 +12,14 @@ use sentinel_store::audit::Origin;
 use sentinel_store::{Store, agents as store_agents, hosts};
 
 use super::AgentError;
+use super::calls::Calls;
+use super::checks::{Checks, Reported};
 use super::intake::{self, Admitted};
 use super::silence;
 use crate::devices::values::{self, Reading, Values};
 use crate::ingest::{CheckResult, Ingest};
 use crate::push::Windows;
+use crate::secrets::KeyRing;
 
 /// Messages with reports that one agent may send in a minute, late ones apart.
 const PER_MINUTE: u32 = 20;
@@ -51,6 +54,14 @@ impl From<Late> for Sent {
     }
 }
 
+/// What it takes to take a report.
+#[derive(Debug, Clone, Copy)]
+pub struct With<'a> {
+    pub ingest: Option<&'a Ingest>,
+    pub calls: &'a Calls,
+    pub keys: &'a Arc<KeyRing>,
+}
+
 /// Takes the reports of all agents. Cheap to clone.
 #[derive(Clone, Default)]
 pub struct Reports(Arc<Inner>);
@@ -61,6 +72,7 @@ struct Inner {
     /// By host.
     names: Mutex<HashMap<i64, Names>>,
     values: Values,
+    checks: Checks,
 }
 
 /// What a host has had more than one of today.
@@ -96,6 +108,7 @@ impl Default for Inner {
             limits: Mutex::new(Windows::new(PER_MINUTE)),
             names: Mutex::default(),
             values: Values::default(),
+            checks: Checks::default(),
         }
     }
 }
@@ -113,7 +126,7 @@ impl Reports {
     pub async fn take<A>(
         &self,
         store: &Store,
-        ingest: Option<&Ingest>,
+        with: With<'_>,
         frame: &Verified<'_>,
         origin: &Origin,
     ) -> Result<Answer<Taken>, AgentError>
@@ -132,7 +145,7 @@ impl Reports {
         if let Some(wait) = self.over(agent, late) {
             return Ok(Answer::Later { seconds: wait });
         }
-        let Some(ingest) = ingest else {
+        let Some(ingest) = with.ingest else {
             return Ok(Answer::Later { seconds: BUSY });
         };
         let Ok(sent) = frame.read::<A>() else {
@@ -179,11 +192,30 @@ impl Reports {
             tx.commit().await?;
             room.fill(found.graphs);
         }
-        if let Some((at, readings)) = found.now
-            && let Err(e) = self.0.values.keep(store, host, at, &readings).await
-        {
-            // The next report brings them again.
-            tracing::warn!(host, error = %e, "keeping what an agent reported failed");
+        // It counts as taken: what fails from here on, the next report makes
+        // up for.
+        if let Some((at, readings)) = found.now {
+            if let Err(e) = self.0.values.keep(store, host, at, &readings).await {
+                tracing::warn!(host, error = %e, "keeping what an agent reported failed");
+            }
+            let reported = Reported {
+                host,
+                at,
+                readings: &readings,
+            };
+            let judged = async {
+                let eval = with.calls.rules(store).await?;
+                self.0.checks.judge(store, with.keys, &eval, reported).await
+            };
+            match judged.await {
+                Ok(results) if results.is_empty() => {}
+                Ok(results) => {
+                    if let Ok(room) = ingest.room() {
+                        room.fill(results);
+                    }
+                }
+                Err(e) => tracing::warn!(host, error = %e, "judging what an agent reported failed"),
+            }
         }
         Ok(taken)
     }

@@ -9,6 +9,7 @@ rust-version.workspace = true
 
 [dependencies]
 regex.workspace = true
+sentinel-core.workspace = true
 sentinel-state.workspace = true
 serde.workspace = true
 serde-saphyr = { version = "3", default-features = false, features = ["deserialize"] }

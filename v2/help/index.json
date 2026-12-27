@@ -11,6 +11,7 @@
     ["add-a-device", "how-to"],
     ["add-several", "how-to"],
     ["install-the-agent", "how-to"],
+    ["server-checks", "how-to"],
     ["discovery", "how-to"],
     ["moving-from-nagios", "how-to"],
     ["hosts", "how-to"],

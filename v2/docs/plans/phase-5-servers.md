@@ -277,7 +277,7 @@ and **S** is Should, as in the feature list.
 | ID | Task | Needs | | Status |
 | --- | --- | --- | --- | --- |
 | D1 | System values on both systems: CPU with per core, steal and waiting for disk; load, memory, swap, disk space, inodes, disk speed and delay, network, uptime, processes, signed-in users, clock difference | B2 | M | Linux done, Windows with C2 |
-| D2 | Profiles for Linux and Windows Server **(T)**: found, recommended and default thresholds, in phase 3's format. By default: CPU, memory, disks with "full in N days", services set to start by themselves, failed units, restart, updates | D1 | M | todo |
+| D2 | Profiles for Linux and Windows Server **(T)**: found, recommended and default thresholds, in phase 3's format. By default: CPU, memory, disks with "full in N days", services set to start by themselves, failed units, restart, updates | D1 | M | Linux done; Windows with C2, services and failed units with D3 and D5, updates with F1 |
 | D3 | Found on the host: file systems, network cards, systemd units, Windows services, containers, listening ports; new and gone go through phase 3's service changes. Temporary and per-user things are left out by default | D2 | M | todo |
 | D4 | Hardware and software inventory with history: CPU, memory, disks, cards, BIOS, serial; installed packages and programs, sent only when they changed (Must since K needs them) | D1 | M | todo |
 | D5 | Linux: failed units, RAID, SMART, time sync | D2 | M | todo |
@@ -700,8 +700,11 @@ All settled by the owner on 2026-12-24.
 - B3: TLS is rustls on Linux and Windows' own on Windows, so the Windows code can
   still be checked from Linux. The installers (C1, C2) write `agent.toml`,
   `install-token` and, on Linux, `machine-uuid`, which only root can read.
-- B4: the agent keeps values, not states. D2 has to say how the server works out,
-  from late values, that a problem came and went, without an alert.
+- B4: the agent keeps values, not states. From late values D2 makes graphs only: a
+  problem that came and went while the server was away is not in the history. If
+  that is missed, judge late reports apart and write closed problems.
+- D2: a host page shows the checks of an agent like all others. I3 has the tiles.
+  Rules by "kind of check" call them `agent`.
 - B5: instructions have a time and a size limit in the protocol, and the server
   gives up after it. Stopping a job on the agent comes with the first one that
   takes time (E6); "Check now" takes a moment.

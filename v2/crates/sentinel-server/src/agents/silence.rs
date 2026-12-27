@@ -5,11 +5,12 @@
 
 use sentinel_core::agent::messages::Why;
 use sentinel_state::{HostState, ServiceState};
-use sentinel_store::{StoreError, agents as store};
+use sentinel_store::{StoreError, agents as store, device_offers};
 use serde_json::{Value, json};
 use sqlx::PgConnection;
 
 use super::intake::REPORT_SECONDS;
+use crate::devices::remember;
 use crate::ingest::{CheckResult, Verdict};
 use crate::rules::Evaluator;
 
@@ -63,7 +64,18 @@ pub(crate) async fn here(
         found.push(of(String::new(), Verdict::Host(HostState::Up)));
     }
     if let Some(name) = store::reports_check(conn, host).await? {
-        found.push(of(name, Verdict::Service(ServiceState::Ok)));
+        let gone = device_offers::gone(conn, host).await?;
+        let gone = gone.iter().filter(|g| g.kind == device_offers::AGENT);
+        let gone: Vec<&str> = gone.map(|g| g.name.as_str()).collect();
+        let mut said = of(name, Verdict::Service(ServiceState::Ok));
+        if !gone.is_empty() {
+            said.verdict = Verdict::Service(ServiceState::Warning);
+            said.output = format!(
+                "The agent reports. Not there any more: {}.",
+                remember::named(gone)
+            );
+        }
+        found.push(said);
     }
     Ok(found)
 }

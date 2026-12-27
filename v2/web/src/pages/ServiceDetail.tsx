@@ -18,7 +18,7 @@ import { StateChanges } from '../host/StateChanges'
 import { TriggersTab } from '../host/TriggersTab'
 import { DependenciesCard } from '../service/DependenciesCard'
 import { DeleteServiceDialog } from '../service/DeleteServiceDialog'
-import { isMeasured, kindDef, ownKind } from '../service/kinds'
+import { isAutomatic, isMeasured, kindDef } from '../service/kinds'
 import { LimitsCard } from '../service/LimitsCard'
 import { RunbookCard } from '../service/RunbookCard'
 import { PushUrl } from '../service/PushUrl'
@@ -76,7 +76,7 @@ function Detail({ service, host }: { service: Service; host: Host }) {
     ...(service.kind === 'push' ? [{ key: 'push' as const, label: 'New push URL…' }] : []),
     ...(service.state !== 'paused' ? [{ key: 'paused' as const, label: 'Pause…' }] : []),
     ...(service.state !== 'disabled' ? [{ key: 'disabled' as const, label: 'Disable…' }] : []),
-    ...(ownKind(service.kind) ? [] : [{ key: 'delete' as const, label: 'Delete…' }]),
+    ...(isAutomatic(service) ? [] : [{ key: 'delete' as const, label: 'Delete…' }]),
   ]
   const off = host.state !== 'enabled' ? host : service.state !== 'enabled' ? service : null
   return (
@@ -113,7 +113,7 @@ function Detail({ service, host }: { service: Service; host: Host }) {
                   Turn on
                 </Button>
               )}
-              {!ownKind(service.kind) && <Button onClick={() => setDialog('edit')}>Edit</Button>}
+              {!isAutomatic(service) && <Button onClick={() => setDialog('edit')}>Edit</Button>}
               <Popover label="More" title="More actions">
                 {(shut) => (
                   <ul>

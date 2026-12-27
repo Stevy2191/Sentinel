@@ -127,17 +127,18 @@ is not a change.
 
 ## All data
 
-Everything a device tells over SNMP, except its ports: how it is now, and the
-lowest and highest of the last 24 hours. Only what is **watched** can become a
-problem. **Watch** adds a check for a value; **Open** shows its graph.
+Everything a device tells over SNMP, except its ports, or a server's
+[agent](server-checks.md) reports: how it is now, and the lowest and highest of
+the last 24 hours. Only what is **watched** can become a problem. **Watch** adds a
+check for a value; **Open** shows its graph.
 
-A number beside the tab says that the device changed:
+A number beside the tab says that something changed:
 
 - **New**: it has something worth watching that was not there before, such as
   a second power supply. Watch it, or ignore it and say why.
 - **Not there any more**: a check looks at something the device no longer has.
-  Its problem is closed, and "SNMP answers" warns instead. Delete the check,
-  or leave it: it starts again by itself when the thing is back.
+  Its problem is closed, and "SNMP answers" or "Agent reports" warns
+  instead. Delete the check, or leave it: it starts again by itself when the thing is back.
 
 ## Quick actions
 

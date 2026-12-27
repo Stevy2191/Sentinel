@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde_json::{Map, Value};
 
 use crate::ProfileError;
-use crate::format::{MAX_BYTES, Match, Oid, Profile};
+use crate::format::{AgentOs, MAX_BYTES, Match, Oid, Profile};
 
 /// The profile of devices that no other fits.
 pub const GENERIC: &str = "generic";
@@ -29,6 +29,7 @@ const SHIPPED: &[&str] = &[
     include_str!("../profiles/fortiswitch.yaml"),
     include_str!("../profiles/generic.yaml"),
     include_str!("../profiles/hp-switch.yaml"),
+    include_str!("../profiles/linux.yaml"),
     include_str!("../profiles/printer.yaml"),
     include_str!("../profiles/tripp-lite-ups.yaml"),
     include_str!("../profiles/unifi-ap.yaml"),
@@ -212,9 +213,10 @@ impl Library {
     pub fn pick(&self, object_id: Option<&Oid>, description: &str, has: &[Oid]) -> Option<Picked<'_>> {
         let description = description.to_lowercase();
         let fits = |m: &Match| {
-            m.object_id
-                .as_ref()
-                .is_none_or(|under| object_id.is_some_and(|o| o.is_under(under)))
+            m.agent.is_none()
+                && m.object_id
+                    .as_ref()
+                    .is_none_or(|under| object_id.is_some_and(|o| o.is_under(under)))
                 && m.description
                     .as_ref()
                     .is_none_or(|d| description.contains(&d.to_lowercase()))
@@ -226,6 +228,21 @@ impl Library {
                 m.description.as_ref().map_or(0, String::len),
             )
         };
+        self.best(fits, weight)
+            .or_else(|| self.get(GENERIC).map(|profile| Picked { profile, by: None }))
+    }
+
+    /// The profile of a server with an agent. One of people's own wins over
+    /// the one that ships.
+    pub fn pick_agent(&self, os: AgentOs) -> Option<&Profile> {
+        self.best(|m| m.agent == Some(os), |_| 0).map(|p| p.profile)
+    }
+
+    fn best<W: Ord>(
+        &self,
+        fits: impl Fn(&Match) -> bool,
+        weight: impl Fn(&Match) -> W,
+    ) -> Option<Picked<'_>> {
         let found: Vec<(&Profile, &Match)> = self
             .seen()
             .filter_map(|p| {
@@ -234,14 +251,11 @@ impl Library {
             })
             .collect();
         let below: BTreeSet<&str> = found.iter().flat_map(|(p, _)| self.ancestors(&p.id)).collect();
-        let best = found
+        found
             .into_iter()
             .filter(|(p, _)| !below.contains(p.id.as_str()))
-            .max_by_key(|(p, m)| (weight(m), !self.shipped.contains(&p.id)));
-        match best {
-            Some((profile, m)) => Some(Picked { profile, by: Some(m) }),
-            None => self.get(GENERIC).map(|profile| Picked { profile, by: None }),
-        }
+            .max_by_key(|(p, m)| (weight(m), !self.shipped.contains(&p.id)))
+            .map(|(profile, m)| Picked { profile, by: Some(m) })
     }
 
     /// The profiles that one builds on, nearest first.

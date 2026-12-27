@@ -1,0 +1,133 @@
+# A Linux server with the Sentinel agent. What an agent can say is listed in
+# crates/sentinel-core/src/agent/catalog.rs; the metric's name is all it needs.
+format: 1
+id: linux
+name: Linux server
+about: What the Sentinel agent reports of a Linux server.
+
+match:
+  - agent: linux
+
+checks:
+  processor:
+    name: CPU
+    metric: cpu_pct
+    unit: "%"
+    recommend: watch
+    agent: true
+    # A backup or an update may use all of it for a while.
+    thresholds:
+      high: { warning: 90, critical: 98 }
+      for_minutes: 15
+  memory:
+    name: Memory
+    metric: memory_pct
+    unit: "%"
+    recommend: watch
+    agent: true
+    thresholds:
+      high: { warning: 90, critical: 97 }
+      for_minutes: 10
+  storage:
+    name: "Storage {label}"
+    metric: storage_pct
+    unit: "%"
+    recommend: watch
+    agent: true
+    thresholds:
+      high: { warning: 85, critical: 95 }
+      full_in_days: { warning: 7, critical: 2 }
+  files:
+    name: "Places for files {label}"
+    metric: storage_inodes_pct
+    unit: "%"
+    recommend: watch
+    agent: true
+    thresholds:
+      high: { warning: 90, critical: 97 }
+  restart:
+    name: Restarted
+    metric: uptime
+    unit: s
+    recommend: watch
+    agent: true
+  clock:
+    name: Clock
+    metric: clock_difference
+    unit: s
+    recommend: watch
+    agent: true
+    # Sign-ins and certificates begin to fail at five minutes.
+    thresholds:
+      high: { warning: 30, critical: 240 }
+      low: { warning: -30, critical: -240 }
+      for_minutes: 5
+
+  swap:
+    name: Swap
+    metric: swap_pct
+    unit: "%"
+    # Full swap is how some servers live; what counts is the memory.
+    recommend: offer
+    agent: true
+    thresholds:
+      high: { warning: 80, critical: 95 }
+      for_minutes: 15
+  load:
+    name: Load
+    metric: load_5
+    recommend: offer
+    agent: true
+  waiting:
+    name: CPU waiting for a disk
+    metric: cpu_iowait_pct
+    unit: "%"
+    recommend: offer
+    agent: true
+    thresholds:
+      high: { warning: 30, critical: 60 }
+      for_minutes: 15
+  stolen:
+    name: CPU taken by the hypervisor
+    metric: cpu_steal_pct
+    unit: "%"
+    recommend: offer
+    agent: true
+    thresholds:
+      high: { warning: 10, critical: 25 }
+      for_minutes: 15
+  disk_busy:
+    name: "Disk {label} busy"
+    metric: disk_busy_pct
+    unit: "%"
+    recommend: offer
+    agent: true
+    thresholds:
+      high: { warning: 90 }
+      for_minutes: 30
+  network_errors:
+    name: "Network errors {label}"
+    metric: network_errors
+    unit: /s
+    recommend: offer
+    agent: true
+    thresholds:
+      high: { warning: 1, critical: 10 }
+      for_minutes: 10
+  network_in:
+    name: "Network in {label}"
+    metric: network_in
+    unit: bps
+    recommend: offer
+    agent: true
+  network_out:
+    name: "Network out {label}"
+    metric: network_out
+    unit: bps
+    recommend: offer
+    agent: true
+  processes:
+    name: Processes
+    metric: processes
+    recommend: offer
+    agent: true
