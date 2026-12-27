@@ -1,6 +1,6 @@
 # Printers
 
-Add a printer or copier by its address: **Configure > Add host > Printer**. It
+Add a printer or copier by its address: **Monitor > Hosts > Add host > Printer**. It
 needs SNMP turned on, which most printers have from the start, and Sentinel a
 [credential](credentials.md) for it. Sentinel then offers what the printer tells,
 with the useful things chosen already. This works with any brand that follows the

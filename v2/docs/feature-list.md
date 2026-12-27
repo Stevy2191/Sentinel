@@ -44,7 +44,7 @@ Each row joins its section when the build plan for that phase is written. Phases
 | NAS and SAN storage | Synology, NetApp and similar over SNMP or API: health, capacity, latency | SolarWinds | 5 | Should |
 | Agentless Windows (WinRM) | For Windows boxes that can't run the agent; off by default. Moved to Later by the owner, 2026-12-24: those are watched with ping, ports and SNMP | OpenNMS | Later | Later |
 | Live per-second view | "Live" switch on a host page streams one-second CPU, disk and traffic from the agent for 10 minutes, then stops | Netdata | 5 | Should |
-| Monitoring gaps report | Hosts missing obvious checks: server without a disk check, switch without uplink alerts, no parent, no owner tag | PRTG | 5 | Should |
+| Missing checks | Hosts missing obvious checks: server without a disk check, switch without uplink alerts, no parent, no owner tag | PRTG | 5 | Should |
 | Time-limited share link | Read-only link to a dashboard or problem for someone without an account; expires (1 hour to 7 days); audited. Problems and reports in phase 5, dashboards in phase 8 | Checkmk | 5, 8 | Should |
 | Outage heatmap widget | Sites or categories by how much downtime they had | OpenNMS | 8 | Should |
 | Explain with AI | Button on a problem: likely cause from the evidence and suggested fix steps, optionally in alerts too. Uses the AI the admin allows (same settings as AI assistants); off by default; device text treated as untrusted | Checkmk, Auvik | 6 | Should |

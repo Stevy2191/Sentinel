@@ -245,13 +245,13 @@ Every page has a mockup, and the owner reviewed and locked them all on 2026-12-1
 | Tools | Find a device | `/tools/find` | Search by name, IP, MAC or vendor; where it is plugged in |
 | Tools | Network tools | `/tools/net` | Ping, traceroute, DNS, port check, SNMP get/walk, from the server or an agent |
 | Tools | MIB browser | `/tools/mibs` | Now "Custom SNMP checks" under Configure: upload a MIB, see what devices answer, turn values into checks; tree browser under Advanced |
-| Configure | Add host | `/config/hosts/new` | What do you want to monitor? Then a form for that. A device is Nagios-style: address, detect, check what to monitor, save |
+| Monitor | Add host (a button on Hosts, no menu item) | `/config/hosts/new` | What do you want to monitor? Then a form for that. A device is Nagios-style: address, detect, check what to monitor, save |
 | Configure | Discovery | `/config/discovery` | Subnet scans and schedules, detection policies, results to accept, new-device alerts |
 | Configure | Folders and sites | `/config/folders` | Folder tree with inherited settings |
 | Configure | Rules | `/config/rules`, `/:set` | Page named "Thresholds and settings": rule sets by topic with matching rules |
 | Configure | Tags and labels | `/config/tags` | Tag groups and label rules |
 | Configure | Credentials | `/config/credentials` | SNMP, SSH, HTTP, API credentials |
-| Configure | Agents | `/config/agents` | Agent list, versions, install commands, self-update |
+| Monitor | Agents (a tab of Hosts) | `/hosts/agents` | Agent list, versions, install commands, self-update |
 | Configure | Device profiles (advanced) | `/config/profiles` | Built-in and custom profiles: what each offers and recommends |
 | Configure | Integrations | `/config/integrations` | Alert channels plus data integrations: ticketing (Zoho Desk), Rackpath, NetBox, SIEM, config backup, Grafana, Active Directory, Webex Calling, webhooks, AI assistants (MCP) |
 | Alerting | Actions | `/alerting/actions` | Zabbix-style actions: conditions, escalation steps, operations, recovery and update messages |
