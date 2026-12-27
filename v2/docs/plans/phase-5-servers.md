@@ -528,12 +528,13 @@ What each can report, tried on test servers on 2026-12-27; how is in
 - **Silo** ([siloserver.org](https://siloserver.org/)) has a permission for keys made for
   this, [`admin:monitor:read`](https://github.com/Silo-Server/silo-server/pull/3182):
   read only, and without paths, logs and settings. Start with that one; a full
-  administrator's key can also change things. Silo's own page cannot make a key with a
-  permission, only its API can, so the Help article has to show how. It is a pre-release:
+  administrator's key can also change things. Current versions let a person choose
+  it on the page where the key is made, although Silo's documentation still says that
+  only the API can; the Help article shows where. It is a pre-release:
   a field that is gone gives "not reported", never an error for the whole server.
 - **Jellyfin and Plex:** a Jellyfin key can change everything (tried), and for Plex no
-  read-only token was found. The page says so
-  where the key is entered, and Sentinel only ever sends requests that read.
+  read-only token was found. The page says so where the key is entered, and Sentinel
+  only ever sends requests that read.
 - **What a service does not report comes from the agent** on the same machine (D1). They
   are one host when a person says so; an address alone does not prove it.
 - **HTTPS.** Website checks refuse to send a password without it, and media servers at
