@@ -23,6 +23,7 @@ contents:
     dst: /usr/lib/sysusers.d/sentinel-agent.conf
     file_info: { mode: 0644 }
 scripts:
+  preinstall: before-install.sh
   postinstall: after-install.sh
   preremove: before-remove.sh
   postremove: after-remove.sh

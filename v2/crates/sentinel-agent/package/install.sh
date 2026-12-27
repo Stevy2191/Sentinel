@@ -82,12 +82,16 @@ main() {
   get "$server/agent/sha256.txt" "$dir/sha256.txt" || stop "The agent could not be downloaded from $server."
   (cd "$dir" && grep " $file\$" sha256.txt | sha256sum -c - > /dev/null) || stop "The download is damaged. Try again."
 
+  if grep -qsx 'ExecStart=/usr/local/bin/sentinel-agent' /etc/systemd/system/sentinel-agent.service; then
+    echo "The agent of Sentinel 1 is here too. It keeps running, and is called sentinel-v1-agent from now on."
+  fi
   echo "Installing it"
   case "$kind" in
     deb) dpkg -i "$dir/$file" > "$dir/log" 2>&1 || { cat "$dir/log" >&2; stop "The package could not be installed."; } ;;
     rpm) rpm -U --replacepkgs --oldpackage "$dir/$file" || stop "The package could not be installed." ;;
     tar.gz)
       tar -xzf "$dir/$file" -C "$dir"
+      sh "$dir/before-install.sh"
       # A running program cannot be written to, only replaced.
       install -m 0755 "$dir/sentinel-agent" /usr/bin/sentinel-agent.new
       mv /usr/bin/sentinel-agent.new /usr/bin/sentinel-agent
@@ -97,12 +101,14 @@ main() {
       ;;
   esac
 
-  sentinel-agent setup --server "$server" ${token:+--token "$token"} ${proxy:+--proxy "$proxy"}
+  # By its place: another program with this name may come first.
+  agent=/usr/bin/sentinel-agent
+  "$agent" setup --server "$server" ${token:+--token "$token"} ${proxy:+--proxy "$proxy"}
   systemctl enable --quiet sentinel-agent.service
   systemctl restart sentinel-agent.service
   echo
   result=0
-  sentinel-agent status --wait 30 || result=$?
+  "$agent" status --wait 30 || result=$?
   # 3: it waits for approval, which is no mistake.
   [ "$result" = 3 ] && result=0
   echo "Look again any time with: sudo sentinel-agent status"

@@ -66,6 +66,26 @@ msiexec /i sentinel-agent_amd64.msi /qn SERVER=https://sentinel.example.org TOKE
 `PROXY=http://proxy.example.org:3128` can be added. The file is not signed yet, so Windows
 may warn when someone opens it by hand after a download; the command above does not.
 
+## The agent of Sentinel 1 is there too
+
+Both have the same name. The command gives the old one another, and it goes on beside the
+new one, so that your old Sentinel stays up to date until you are done with it:
+`sentinel-v1-agent` on Linux, `SentinelV1Agent` on Windows. The installer file for Windows
+does not do that on its own: there, use the command.
+
+Do not use the old Sentinel's install command on that server again: it puts the old agent
+back in the place of the new one. If that happened, run the new command once more.
+
+No longer need the old one?
+
+- **Linux:** `sudo systemctl disable --now sentinel-v1-agent`, then delete
+  `/usr/local/bin/sentinel-v1-agent`, `/etc/systemd/system/sentinel-v1-agent.service`
+  and `/etc/sentinel/agent.conf`.
+- **Windows:** `Stop-Service SentinelV1Agent; sc.exe delete SentinelV1Agent`, then delete
+  the folder `C:\Program Files\SentinelAgent`.
+
+Delete the server in the old Sentinel too, or it is shown as down there.
+
 ## What happens
 
 The agent comes from your Sentinel, not from the internet. It is installed as a
