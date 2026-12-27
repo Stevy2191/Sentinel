@@ -103,3 +103,5 @@ try {
   Get-ChildItem $env:ProgramFiles -Filter 'Sentinel Agent installer*' | ForEach-Object { Get-Content "$($_.FullName)\install.log" -Tail 60 | Out-Host }
 }
 Write-Host 'The agent can be installed on this Windows.'
+# The last program that ran, such as `reg`, said 1: not found, as it should.
+exit 0
