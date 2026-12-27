@@ -1,8 +1,12 @@
 use std::io;
 
+use windows_sys::Wdk::System::SystemInformation::{
+    NtQuerySystemInformation, SystemProcessorPerformanceInformation,
+};
 use windows_sys::Win32::Foundation::FILETIME;
 use windows_sys::Win32::System::SystemInformation::{GetSystemFirmwareTable, RSMB};
 use windows_sys::Win32::System::Threading::GetSystemTimes;
+use windows_sys::Win32::System::WindowsProgramming::SYSTEM_PROCESSOR_PERFORMANCE_INFORMATION;
 
 /// Processor time of the whole system since it started, over all cores, in
 /// steps of 100 nanoseconds.
@@ -31,6 +35,38 @@ pub fn cpu_times() -> io::Result<CpuTimes> {
         // Kernel time has the idle time in it.
         total: steps(kernel).saturating_add(steps(user)),
     })
+}
+
+/// The same for each core. Of a server with more than 64, those of the group of
+/// 64 that this program runs in.
+pub fn core_times() -> io::Result<Vec<CpuTimes>> {
+    const MOST: usize = 64;
+    const ONE: usize = size_of::<SYSTEM_PROCESSOR_PERFORMANCE_INFORMATION>();
+    let mut cores = [SYSTEM_PROCESSOR_PERFORMANCE_INFORMATION::default(); MOST];
+    let mut written = 0;
+    // SAFETY: the buffer and `written` are local values that outlive the call,
+    // and the size is the buffer's real one.
+    let status = unsafe {
+        NtQuerySystemInformation(
+            SystemProcessorPerformanceInformation,
+            cores.as_mut_ptr().cast(),
+            (ONE * MOST) as u32,
+            &mut written,
+        )
+    };
+    if status < 0 {
+        return Err(io::Error::other(format!("status {status:#010x}")));
+    }
+    let count = (written as usize / ONE).min(MOST);
+    let steps = |t: i64| u64::try_from(t).unwrap_or(0);
+    Ok(cores[..count]
+        .iter()
+        .map(|c| CpuTimes {
+            idle: steps(c.IdleTime),
+            // Kernel time has the idle time in it.
+            total: steps(c.KernelTime).saturating_add(steps(c.UserTime)),
+        })
+        .collect())
 }
 
 /// What the machine's firmware says about it (SMBIOS), as Windows hands it out.

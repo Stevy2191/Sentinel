@@ -134,6 +134,24 @@ needs the internet.
 - Averages count each sample as long as it lasted. A counter that went back
   started again: that sample is left out.
 
+### What it reads on Windows (P5-D1)
+
+`system/windows.rs`, through `sentinel-winapi`. No value needs an administrator.
+
+| Values | From | Note |
+| --- | --- | --- |
+| CPU, each core | `GetSystemTimes`, `NtQuerySystemInformation` | Of a server with more than 64 cores, those of one group of 64 |
+| Uptime | `GetTickCount64` | |
+| Memory | `GlobalMemoryStatusEx` | What Windows would give back does not count as used |
+| Page file, as `swap_pct` | `K32EnumPageFilesW` | Nothing when there is none |
+| Volumes: space | `FindFirstVolumeW` and on | Fixed disks that have a letter or a folder; the instance is `C:`. Not the recovery and start partitions, and not a locked one |
+| Disks: read, written, busy, delay | `IOCTL_DISK_PERFORMANCE` | The instance is the number that Disk Management shows |
+| Network cards: in, out, errors, dropped | `GetIfTable2` | Connected ones that are hardware; without any, as in a container, what there is |
+| Processes, people signed in | `K32GetPerformanceInfo`, `WTSEnumerateSessionsW` | Sessions, also those that were closed without signing out |
+
+Windows has no load, no places for files, and does not say what waited for a disk
+or what the hypervisor kept. The checks are in `profiles/windows.yaml`.
+
 ### While the server is away (P5-B4)
 
 `backlog.rs` keeps a file for each minute in `waiting/` in the state folder: the
@@ -390,7 +408,7 @@ agent is revoked; people can pause it, not delete it.
 ## Checks of what it reports (P5-D2)
 
 `agents/checks.rs`. What a server is watched for is in a profile, as for a device:
-`crates/sentinel-profiles/profiles/linux.yaml`. Its `match` is `agent: linux`, and a
+`linux.yaml` and `windows.yaml` in `crates/sentinel-profiles/profiles/`. `match` is `agent: linux` or `agent: windows`, and a
 check says `agent: true` and the metric; the catalog in `sentinel-core` knows the
 rest. One of people's own for the same system comes first.
 
