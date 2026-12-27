@@ -121,6 +121,11 @@ impl Identity {
     }
 }
 
+/// Whether the agent in this folder was installed for some server.
+pub fn knows_a_server(dir: &Path) -> bool {
+    dir.join(SERVER).exists() || dir.join(TOKEN).exists()
+}
+
 fn new_key(dir: &Path) -> Result<KeyPair, IdentityError> {
     let key = KeyPair::generate()?;
     write(&dir.join(KEY), key.secret().as_slice())?;

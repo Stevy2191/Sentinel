@@ -265,7 +265,7 @@ and **S** is Should, as in the feature list.
 
 | ID | Task | Needs | | Status |
 | --- | --- | --- | --- | --- |
-| C1 | Linux: `.deb`, `.rpm` and one install command; own user; `sentinel-agent status` tells in plain words what is wrong (name, certificate, proxy, clock, token, waiting) | B3 | M | todo |
+| C1 | Linux: `.deb`, `.rpm` and one install command; own user; `sentinel-agent status` tells in plain words what is wrong (name, certificate, proxy, clock, token, waiting) | B3 | M | done |
 | C2 | Windows: MSI with server and token, quiet install, Group Policy; the token never stays readable in a log or the registry | B3 | M | todo |
 | C3 | Signed releases: agent packages signed with a release key that is **not** on the Sentinel server, so a break-in there cannot send software to every server; the packages ship inside Sentinel's image, so no internet is needed; Windows code signing (choice 6); how to replace the key | A2 | M | todo |
 | C4 | Self-update: Update one, a test group, then all, spread out; back to the old version by itself when the new one has not reported within 5 minutes | C1, C2, C3, B5 | M | todo |
@@ -650,3 +650,7 @@ All settled by the owner on 2026-12-24.
 - B6: whether a real server says "on purpose" when it shuts down or restarts has
   to be tried with A1, on Debian or Ubuntu, a Red Hat relative and Windows. Tests
   here only cover the conversation.
+- C1: the packages are files beside the web interface (`/agent/`), and
+  `sha256.txt` names them. C3 signs them; C4 has to see from there which version
+  Sentinel has. `sentinel-agent status` reads `status.json`; what D and E add
+  can leave a word there too.

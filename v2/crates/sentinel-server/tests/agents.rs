@@ -1068,3 +1068,37 @@ async fn the_agent_and_the_server_understand_each_other() -> Result<()> {
     db.drop_db().await?;
     Ok(())
 }
+
+#[tokio::test]
+async fn the_installer_knows_its_server() -> Result<()> {
+    let Some(db) = TestDb::migrated().await? else {
+        return Ok(());
+    };
+    let mut c = Client::new(&db).await?;
+    async fn script(c: &Client) -> Result<String> {
+        let mut req = Request::get("/install.sh")
+            .header(header::HOST, "monitor.example.org")
+            .body(Body::empty())?;
+        let addr: SocketAddr = "10.20.4.11:40000".parse()?;
+        req.extensions_mut().insert(ConnectInfo(addr));
+        let res = app(c.state.clone()).oneshot(req).await?;
+        assert_eq!(res.status(), StatusCode::OK);
+        Ok(String::from_utf8(
+            res.into_body().collect().await?.to_bytes().to_vec(),
+        )?)
+    }
+    assert!(
+        script(&c)
+            .await?
+            .contains("\nserver='http://monitor.example.org'\n")
+    );
+    // The address in the settings is the one that others reach.
+    let url = json!({"changes": {"general.external_url": "https://sentinel.example.org"}});
+    c.ok("PUT", "/api/v2/settings", Some(url)).await?;
+    assert!(
+        script(&c)
+            .await?
+            .contains("\nserver='https://sentinel.example.org'\n")
+    );
+    Ok(())
+}

@@ -45,6 +45,8 @@ the agent, where it can be tested on Linux too.
 
 ```
 sentinel-agent run [--config FILE] [--state FOLDER]    # Linux: what systemd starts
+sentinel-agent status [--wait SECONDS]                 # does it report, and if not, why
+sentinel-agent setup --server ... --token ...          # Linux: writes agent.toml and the token
 sentinel-agent service                                 # Windows: only its service manager starts this
 ```
 
@@ -65,12 +67,15 @@ Everything else is set in Sentinel. Plain `http` only works to the same machine.
 | `sample.rs` | What is measured; averages over a minute |
 | `leaving.rs` | Whether the whole system stops |
 | `listen.rs` | The request that waits at the server |
+| `status.rs` | `sentinel-agent status`. The agent leaves `status.json` in its folder; the way to the server is tried at that moment |
+| `setup.rs` | `sentinel-agent setup` |
 | `backlog.rs` | What waits on disk while the server is away |
 | `budget.rs` | Under 2 % of one core and 64 MB |
 
 - **Certificates** are checked against those the system trusts, so a company's
   own authority works. Linux uses rustls; Windows its own TLS, which also takes
-  the proxy that Windows is set to. On Linux a proxy comes from `HTTPS_PROXY`.
+  the proxy that Windows is set to. `proxy` in `agent.toml` wins; without it, on
+  Linux, `HTTPS_PROXY`, which a service usually does not have.
 - **When the server is away** the agent tries again after 5 s, then up to every
   minute, each agent a little different, so that they do not all return at
   once. What it measured meanwhile waits on disk, see below.
@@ -80,8 +85,30 @@ Everything else is set in Sentinel. Plain `http` only works to the same machine.
   the service manager starts it again.
 - **Stopping** (SIGTERM, Windows' stop, Ctrl+C) takes at most as long as a
   request that is under way, 30 s.
-- `service/sentinel-agent.service` is the systemd unit. The service in Windows
+- `package/sentinel-agent.service` is the systemd unit. The service in Windows
   is called `SentinelAgent`; its `extern` entry is in `sentinel-winapi`.
+
+### Packages for Linux (P5-C1)
+
+`crates/sentinel-agent/package/` has all of it: `nfpm.yaml` describes the `.deb`
+and the `.rpm`, `install.sh` is the one command. `scripts/package-agent.sh` makes
+the packages, and a `.tar.gz` for systems with neither. The `Dockerfile` builds
+the agent for both processors with Zig as the C compiler, and puts the packages
+beside the web interface, so Sentinel hands them out at `/agent/` and nobody
+needs the internet.
+
+- `GET /install.sh` (`agents/install.rs`) is the script with this server's
+  address in it: `general.external_url`, or the address it was asked at. Only
+  characters that a shell does not read otherwise get in.
+- The package makes the user `sentinel-agent` (systemd-sysusers), the state folder
+  and `machine-uuid`. The service starts only after `setup`.
+- Running the script again updates the agent, without a token.
+- Removing the package keeps key and settings; `purge` (Debian) removes them.
+- `status` ends with 0 when the host reports, 1 when something is wrong and 3
+  when it waits, for approval or for the first answer.
+- `scripts/try-agent.ts` installs it for real, in containers with systemd, against
+  an empty server. CI runs it with the image that it has built
+  (`v2-image.yml`).
 
 ### While the server is away (P5-B4)
 
@@ -334,5 +361,5 @@ agent is revoked; people can pause it, not delete it.
 
 ## Not here yet
 
-Packages and the installer: section C. The Agents page and
+The installer for Windows: C2. Signed packages: C3. The Agents page and
 its Help article: I1.

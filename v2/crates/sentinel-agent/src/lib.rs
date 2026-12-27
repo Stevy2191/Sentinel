@@ -15,6 +15,9 @@ pub mod listen;
 pub mod logs;
 pub mod machine;
 pub mod sample;
+#[cfg(unix)]
+pub mod setup;
+pub mod status;
 pub mod usage;
 
 use std::sync::mpsc::{Receiver, channel};
@@ -31,7 +34,12 @@ pub fn work(paths: &config::Paths, stop: Receiver<bool>) -> anyhow::Result<engin
     let me = identity::Identity::open(&paths.state)?;
     tracing::info!("sentinel-agent {} reports to {}", sentinel_version(), config.url);
     let backlog = backlog::Backlog::open(&paths.state)?;
-    let engine = engine::Engine::new(link::Https::new(&config.url), me, backlog, paths.state.clone());
+    let engine = engine::Engine::new(
+        link::Https::new(&config.url, config.proxy.as_deref()),
+        me,
+        backlog,
+        paths.state.clone(),
+    );
     let (events, inbox) = channel();
     let stops = events.clone();
     std::thread::spawn(move || {
