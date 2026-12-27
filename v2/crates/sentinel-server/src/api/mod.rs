@@ -63,6 +63,7 @@ pub mod request;
 pub mod retired;
 pub mod rules;
 pub mod security;
+pub mod server_page;
 pub mod services;
 pub mod settings;
 pub mod setup;
@@ -380,6 +381,7 @@ pub struct AppState {
         find::list,
         find::details,
         ports::values,
+        server_page::server,
         webhooks::list,
         webhooks::read,
         webhooks::create,
@@ -801,6 +803,8 @@ pub struct AppState {
         offers::OfferDecision,
         offers::ChangedDevice,
         ports::Port,
+        server_page::ServerView,
+        server_page::DiskView,
         ports::PortMonth,
         ports::PortMonths,
         ports::RoleRequest,

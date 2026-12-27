@@ -61,7 +61,7 @@ export const SETTINGS: SettingDef[] = [
   { key: 'levels.cpu_pct', name: 'Processor', about: '', kind: 'levels', unit: '%', side: 'high', moves: true },
   { key: 'levels.memory_pct', name: 'Memory', about: '', kind: 'levels', unit: '%', side: 'high' },
   { key: 'levels.storage_pct', name: 'Storage', about: '', kind: 'levels', unit: '%', side: 'high', fills: true },
-  { key: 'levels.storage_inodes_pct', name: 'Places for files', about: '', kind: 'levels', unit: '%', side: 'high' },
+  { key: 'levels.storage_inodes_pct', name: 'File count', about: '', kind: 'levels', unit: '%', side: 'high' },
   { key: 'levels.swap_pct', name: 'Swap', about: '', kind: 'levels', unit: '%', side: 'high' },
   { key: 'levels.clock_difference', name: 'Clock is off by', about: '', kind: 'levels', unit: 's', side: 'both' },
   { key: 'levels.temperature', name: 'Temperature', about: '', kind: 'levels', unit: '°C', side: 'both', moves: true },

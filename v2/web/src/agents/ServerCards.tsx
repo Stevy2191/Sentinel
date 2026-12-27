@@ -1,0 +1,149 @@
+import type { ReactNode } from 'react'
+import { Link } from 'react-router'
+import { useOffers } from '../devices/offers'
+import { useDeviceValues } from '../devices/ports'
+import { bytes, count, uptime } from '../system/health'
+import { Tile } from '../system/Tiles'
+import { formatValue } from '../status/graph'
+import type { ServiceStatus } from '../status/types'
+import { Time } from '../time/Time'
+import { Card, cx } from '../ui'
+import { checkOf, clockText, fullIn, type Disk, type Server } from './server'
+
+/** What the agent said last, by the name of the value. */
+function useNow(host: number) {
+  const values = useDeviceValues(host).data
+  return (metric: string) => values?.find((v) => v.metric === metric && v.instance === '' && v.value !== null)
+}
+
+/** A server at a glance: only what its agent says. */
+export function ServerTiles({ host }: { host: number }) {
+  const now = useNow(host)
+  const number = (metric: string) => now(metric)?.value ?? null
+  const cpu = now('cpu_pct')
+  const [memory, used, total, swap, load, people] = ['memory_pct', 'memory_used', 'memory_total', 'swap_pct', 'load_5', 'signed_in_users'].map(number)
+  const up = now('uptime')
+  const joined = (...parts: Array<string | false>) => parts.filter(Boolean).join(' · ')
+  return (
+    <dl className="grid grid-cols-2 gap-3 empty:hidden sm:grid-cols-4">
+      {cpu?.value != null && (
+        <Tile small name="CPU" value={formatValue(Math.round(cpu.value), '%')}>
+          {joined(load != null && `load ${load.toFixed(1)}`, cpu.high !== null && `24 h high ${formatValue(Math.round(cpu.high), '%')}`)}
+        </Tile>
+      )}
+      {memory != null && (
+        <Tile small name="Memory" value={formatValue(Math.round(memory), '%')}>
+          {joined(used != null && total != null && `${bytes(used)} of ${bytes(total)}`, swap != null && `swap ${Math.round(swap)}%`)}
+        </Tile>
+      )}
+      {up?.value != null && (
+        <Tile small name="Uptime" value={uptime(up.value + Math.max(0, Date.now() / 1000 - up.at))}>
+          since <Time at={up.at - up.value} />
+        </Tile>
+      )}
+      {people != null && (
+        <Tile small name="Signed in now" value={people === 0 ? 'Nobody' : count(people, 'user')}>
+          {''}
+        </Tile>
+      )}
+    </dl>
+  )
+}
+
+const BAR = { OK: 'bg-brand', WARNING: 'bg-warn', CRITICAL: 'bg-crit' } as Record<string, string>
+const TEXT = { WARNING: 'text-warn', CRITICAL: 'text-crit' } as Record<string, string>
+
+/** How full each disk is, and when it is full. The color is that of its check. */
+export function DisksCard({ host, disks, services }: { host: number; disks: Disk[]; services: ServiceStatus[] | undefined }) {
+  const offers = useOffers(host).data?.offers ?? []
+  if (disks.length === 0) return null
+  return (
+    <Card tight title="Disks">
+      <div className="overflow-x-auto">
+        <table className="w-full text-sm" aria-label="Disks">
+          <thead>
+            <tr className="border-b border-line text-left text-xs text-muted">
+              <th className="py-1.5 pr-4 font-medium">Disk</th>
+              <th className="w-2/5 py-1.5 pr-4 font-medium">Used</th>
+              <th className="py-1.5 pr-4 font-medium">Space</th>
+              <th className="py-1.5 font-medium">Full in</th>
+            </tr>
+          </thead>
+          <tbody>
+            {disks.map((d) => {
+              const check = checkOf(d, offers, services ?? [])
+              const state = check?.state ?? ''
+              return (
+                <tr key={d.name} className="border-b border-line/60 last:border-0">
+                  <th scope="row" className="break-all py-2 pr-4 text-left font-mono text-xs font-normal">
+                    {check ? (
+                      <Link to={`/services/${check.id}`} className="text-brand hover:underline">
+                        {d.name}
+                      </Link>
+                    ) : (
+                      d.name
+                    )}
+                  </th>
+                  <td className="py-2 pr-4">
+                    <div className="flex items-center gap-3">
+                      <div aria-hidden className="h-2 min-w-12 flex-1 overflow-hidden rounded-full bg-raised">
+                        <div className={cx('h-full rounded-full', BAR[state] ?? 'bg-brand')} style={{ width: `${Math.min(100, d.percent)}%` }} />
+                      </div>
+                      <span className={cx('w-12 text-right tabular-nums', TEXT[state])}>
+                        {TEXT[state] && <span aria-hidden>▲ </span>}
+                        {Math.round(d.percent)}%
+                      </span>
+                    </div>
+                  </td>
+                  <td className="whitespace-nowrap py-2 pr-4 text-muted">{d.used_bytes !== null && d.total_bytes !== null ? `${bytes(d.used_bytes)} of ${bytes(d.total_bytes)}` : '—'}</td>
+                  <td className={cx('py-2', d.full_in_days !== null && d.full_in_days < 7 ? 'text-warn' : d.full_in_days === null && 'text-muted')}>{fullIn(d)}</td>
+                </tr>
+              )
+            })}
+          </tbody>
+        </table>
+      </div>
+    </Card>
+  )
+}
+
+/** How the agent itself is doing. */
+export function AgentCard({ host, server }: { host: number; server: Server }) {
+  const now = useNow(host)
+  const [cpu, memory, waiting, clock] = ['agent_cpu', 'agent_memory', 'agent_waiting', 'clock_difference'].map((m) => now(m)?.value ?? null)
+  const rows: Array<[string, ReactNode]> = [
+    [
+      'Last report',
+      <span key="seen" className={cx(server.silent && 'text-crit')}>
+        {server.silent && '✕ Silent, '}
+        <Time at={server.last_seen_at} style="relative" />
+      </span>,
+    ],
+    ['Version', server.version],
+    ['Its own use', cpu != null && memory != null && !server.silent ? `${formatValue(cpu, '%')} CPU, ${bytes(memory)} memory` : null],
+    ['Reports waiting', waiting ? waiting.toLocaleString('en-US') : null],
+    ['Clock', clock != null && !server.silent ? clockText(clock) : null],
+  ]
+  return (
+    <Card
+      tight
+      title="Agent"
+      actions={
+        <Link to="/hosts/agents" className="text-brand hover:underline">
+          All agents
+        </Link>
+      }
+    >
+      <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-1.5 text-sm">
+        {rows
+          .filter(([, v]) => v)
+          .map(([k, v]) => (
+            <div key={k} className="contents">
+              <dt className="text-muted">{k}</dt>
+              <dd className="break-words">{v}</dd>
+            </div>
+          ))}
+      </dl>
+    </Card>
+  )
+}
