@@ -7,10 +7,11 @@ list, and what Sentinel checks about it are its **services**.
 
 | Choose | For | You type |
 | --- | --- | --- |
+| Server | A Linux server: CPU, memory, disks and more, from a small program on it | One command, on the server |
 | Network device | A switch, router, firewall or access point, read over SNMP | Its address, then pick what to watch |
 | UPS | A battery backup with a network card, read over SNMP | The same |
 | Printer | A printer or copier, read over SNMP | The same |
-| Device on the network | A server, NAS, camera, phone: anything else with an address | Its address, then pick the checks |
+| Device on the network | A NAS, camera, phone, a server without the agent: anything else with an address | Its address, then pick the checks |
 | Website | A page loads, in time and with the right content | Its web address |
 | Domain name | Its registration is about to run out | The domain |
 | Certificate | A TLS (SSL) certificate is about to end or is not valid | Where it is |
@@ -26,6 +27,21 @@ server? Open that host and use **Add service** instead: see
 
 To add many at once, use [a list](add-several.md) or
 [scan your subnets](discovery.md).
+
+## A server
+
+1. Choose the **folder** it goes in, and whether you add one server or several.
+2. **Show the command** asks for your second step and shows one line. Copy it and run it
+   on the server. See [Install the agent](install-the-agent.md) for what it needs.
+3. The page waits, and says when the server has arrived. Its name, address and checks
+   come from the server itself.
+4. Check what to watch. What fits the server is checked already; more is under **More**.
+   **Save** opens the host.
+
+You can leave the page after step 2: the server is added with the checks that fit it.
+
+The command works for 24 hours, for one server or for up to 50. An agent that comes too
+late waits under **Hosts > Agents**; see [Agents](agents.md).
 
 ## A network device, UPS or printer
 

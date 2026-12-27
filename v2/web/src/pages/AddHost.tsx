@@ -5,7 +5,7 @@ import { Link, useNavigate, useSearchParams } from 'react-router'
 import { AddTabs } from '../add/AddTabs'
 import { errorOf, titleOf, toService, withCheck, type Pick } from '../add/picks'
 import { PickRow } from '../add/PickRow'
-import { WHATS, fitting, mainOf, proposedName, targetOf, type What } from '../add/whats'
+import { SERVER, WHATS, fitting, mainOf, proposedName, targetOf, type What } from '../add/whats'
 import { api, ApiError } from '../api/client'
 import { fieldError } from '../api/field-error'
 import { PageHeader } from '../app/PageHeader'
@@ -23,6 +23,7 @@ import { KINDS, kindDef } from '../service/kinds'
 import { PushUrlsDialog } from '../service/PushUrlsDialog'
 import { ServiceFields } from '../service/ServiceFields'
 import type { Service } from '../service/service'
+import { AddServer } from './AddServer'
 import { Button, Card, Popover, Select, TextInput, buttonClass, cx, useToast } from '../ui'
 
 type Made = Host & { services: Service[] }
@@ -30,12 +31,13 @@ type Made = Host & { services: Service[] }
 /** First what to monitor, then a form for just that. */
 export function AddHost() {
   const [params] = useSearchParams()
+  if (params.get('what') === SERVER.id) return <AddServer back={hrefOf(params)} />
   const what = WHATS.find((w) => w.id === params.get('what'))
   return what ? <AddForm key={what.id} what={what} /> : <Choose />
 }
 
 /** This page with another answer (or none yet), in the same folder. */
-function hrefOf(params: URLSearchParams, what?: What): string {
+function hrefOf(params: URLSearchParams, what?: { id: string }): string {
   const next = new URLSearchParams(params)
   if (what) next.set('what', what.id)
   else next.delete('what')
@@ -54,7 +56,7 @@ function Choose() {
       <AddTabs at="one" />
       <Card title="What do you want to monitor?">
         <ul aria-label="What to monitor" className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-          {WHATS.map((w) => (
+          {[SERVER, ...WHATS].map((w) => (
             <li key={w.id}>
               <Link to={hrefOf(params, w)} className="block h-full rounded-lg border border-line px-4 py-3 hover:border-brand hover:bg-raised">
                 <span className="block font-medium">{w.title}</span>

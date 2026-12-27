@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT id, state, reason, host_id, match_host_id, match_by, version, hostname, os, os_name,\n                  kernel, arch, address AS \"address: IpNet\",\n                  to_char(state_since AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS \"state_since!\",\n                  to_char(first_seen_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS \"first_seen_at!\",\n                  to_char(last_seen_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS \"last_seen_at!\"\n           FROM agents\n           WHERE ($1::BIGINT IS NULL OR id = $1)\n           ORDER BY state <> 'waiting', lower(hostname), id",
+  "query": "SELECT id, state, reason, host_id, match_host_id, match_by, version, hostname, os, os_name,\n                  kernel, arch, address AS \"address: IpNet\", token_id,\n                  to_char(state_since AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS \"state_since!\",\n                  to_char(first_seen_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS \"first_seen_at!\",\n                  to_char(last_seen_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS \"last_seen_at!\"\n           FROM agents\n           WHERE ($1::BIGINT IS NULL OR id = $1)\n           ORDER BY state <> 'waiting', lower(hostname), id",
   "describe": {
     "columns": [
       {
@@ -148,18 +148,29 @@
       },
       {
         "ordinal": 13,
+        "name": "token_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "agents",
+            "name": "token_id"
+          }
+        }
+      },
+      {
+        "ordinal": 14,
         "name": "state_since!",
         "type_info": "Text",
         "origin": "Expression"
       },
       {
-        "ordinal": 14,
+        "ordinal": 15,
         "name": "first_seen_at!",
         "type_info": "Text",
         "origin": "Expression"
       },
       {
-        "ordinal": 15,
+        "ordinal": 16,
         "name": "last_seen_at!",
         "type_info": "Text",
         "origin": "Expression"
@@ -184,10 +195,11 @@
       false,
       false,
       true,
+      true,
       null,
       null,
       null
     ]
   },
-  "hash": "04979cd4c28ade7c69d16953b4451f4859942b92dbc6cfd05fb1cca189080dd9"
+  "hash": "6a032e93da88d22f951f65d397658ad95476313b067c80b2bde69ee609736857"
 }

@@ -1,0 +1,55 @@
+import { expect, test } from 'vitest'
+import { byName, installCommand, lookOf, matches, reachable, reasonOf, rootCommand, type Agent } from './agents'
+
+const AGENT: Agent = {
+  id: 1,
+  state: 'trusted',
+  reason: '',
+  state_since: '',
+  host: { id: 7, name: 'app-01' },
+  may_be: null,
+  hostname: 'app-01.example.org',
+  os: 'linux',
+  os_name: 'Debian GNU/Linux 13 (trixie)',
+  version: '2.0.0',
+  address: '10.20.4.11',
+  addresses: [],
+  token_id: 3,
+  first_seen_at: '',
+  last_seen_at: '',
+  silent: false,
+  cpu_percent: 0.2,
+  memory_bytes: 16e6,
+  waiting: 0,
+}
+
+test('the command has the address and the token', () => {
+  expect(installCommand('https://sentinel.example.org', 'snta_x')).toBe('curl -fsS https://sentinel.example.org/install.sh | sudo sh -s -- --token snta_x')
+  expect(rootCommand('https://sentinel.example.org', 'snta_x')).toBe('wget -qO- https://sentinel.example.org/install.sh | sh -s -- --token snta_x')
+})
+
+test('an agent needs https, except on the same machine', () => {
+  expect(['https://sentinel.example.org', 'http://localhost:3101', 'http://127.0.0.1'].map(reachable)).toEqual([true, true, true])
+  expect(['http://sentinel.example.org', 'http://localhost.example.org', 'http://10.20.0.5:3101'].map(reachable)).toEqual([false, false, false])
+})
+
+test('only a trusted agent can be silent', () => {
+  expect(lookOf(AGENT)).toBe('reports')
+  expect(lookOf({ state: 'trusted', silent: true })).toBe('silent')
+  expect(lookOf({ state: 'revoked', silent: false })).toBe('revoked')
+})
+
+test('a reason of a newer server is shown as it is', () => {
+  expect(reasonOf('used_token').short).toBe('Token used up')
+  expect(reasonOf('odd_clock')).toEqual({ short: 'odd clock', long: '' })
+})
+
+test('an agent is found by what the list shows', () => {
+  expect(['APP-01', '10.20.4', 'debian', ''].map((t) => matches(AGENT, t))).toEqual([true, true, true, true])
+  expect(matches(AGENT, 'web')).toBe(false)
+})
+
+test('the list is in the order of the names it shows', () => {
+  const named = (hostname: string, host: string | null): Agent => ({ ...AGENT, hostname, host: host === null ? null : { id: 1, name: host } })
+  expect([named('a', 'web-10'), named('b', 'web-2'), named('app-01', null)].sort(byName).map((a) => a.hostname)).toEqual(['app-01', 'b', 'a'])
+})

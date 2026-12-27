@@ -142,6 +142,14 @@ pub async fn token_by_hash(conn: &mut PgConnection, hash: &[u8; 32]) -> Result<O
     }
 }
 
+/// Notes the token that an agent came with, also when it did not let it in.
+pub async fn came_with(conn: &mut PgConnection, agent: i64, token: i64) -> Result<(), StoreError> {
+    sqlx::query!("UPDATE agents SET token_id = $2 WHERE id = $1", agent, token)
+        .execute(&mut *conn)
+        .await?;
+    Ok(())
+}
+
 /// Counts one use of a token.
 pub async fn use_token(conn: &mut PgConnection, id: i64) -> Result<(), StoreError> {
     sqlx::query!("UPDATE agent_tokens SET uses = uses + 1 WHERE id = $1", id)
@@ -186,6 +194,8 @@ pub struct Agent {
     pub kernel: String,
     pub arch: String,
     pub address: Option<IpNet>,
+    /// The install token it came with, while that is kept.
+    pub token_id: Option<i64>,
     /// RFC 3339, UTC.
     pub first_seen_at: String,
     /// RFC 3339, UTC.
@@ -224,7 +234,7 @@ pub async fn list(conn: &mut PgConnection, id: Option<i64>) -> Result<Vec<Agent>
     Ok(sqlx::query_as!(
         Agent,
         r#"SELECT id, state, reason, host_id, match_host_id, match_by, version, hostname, os, os_name,
-                  kernel, arch, address AS "address: IpNet",
+                  kernel, arch, address AS "address: IpNet", token_id,
                   to_char(state_since AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS "state_since!",
                   to_char(first_seen_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS "first_seen_at!",
                   to_char(last_seen_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS "last_seen_at!"
@@ -234,6 +244,31 @@ pub async fn list(conn: &mut PgConnection, id: Option<i64>) -> Result<Vec<Agent>
         id
     )
     .fetch_all(&mut *conn)
+    .await?)
+}
+
+/// How the agent of a host is doing itself.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Own {
+    pub host_id: i64,
+    pub cpu_percent: Option<f64>,
+    pub memory_bytes: Option<f64>,
+    /// Reports that wait on the host.
+    pub waiting: Option<f64>,
+}
+
+/// The same for all agents, as they said last.
+pub async fn own_use(conn: &mut PgConnection) -> Result<Vec<Own>, StoreError> {
+    Ok(sqlx::query_as!(
+        Own,
+        r#"SELECT host_id,
+                  max(value) FILTER (WHERE metric = 'agent_cpu') AS cpu_percent,
+                  max(value) FILTER (WHERE metric = 'agent_memory') AS memory_bytes,
+                  max(value) FILTER (WHERE metric = 'agent_waiting') AS waiting
+           FROM device_values WHERE metric IN ('agent_cpu', 'agent_memory', 'agent_waiting')
+           GROUP BY host_id"#
+    )
+    .fetch_all(conn)
     .await?)
 }
 

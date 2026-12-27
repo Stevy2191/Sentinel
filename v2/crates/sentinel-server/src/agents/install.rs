@@ -9,23 +9,19 @@ use axum::response::{IntoResponse, Response};
 
 use crate::api::AppState;
 use crate::api::security::ClientInfo;
-use crate::settings::SettingDef;
+use crate::settings::{SettingDef, SettingsError};
 
 const SCRIPT: &str = include_str!("../../../sentinel-agent/package/install.sh");
 
 /// The script. Without a sign-in: it holds nothing secret.
 pub async fn script(State(state): State<AppState>, client: Option<Extension<ClientInfo>>) -> Response {
-    let mut address = None;
-    if let Some(def) = SettingDef::find("general.external_url") {
-        match state.settings.get(def).await {
-            Ok(value) => address = value.as_str().and_then(plain),
-            Err(e) => {
-                tracing::error!(error = %e, "the address of this server could not be read");
-                return StatusCode::SERVICE_UNAVAILABLE.into_response();
-            }
+    let address = match address(&state, client.as_ref().map(|Extension(c)| c)).await {
+        Ok(address) => address,
+        Err(e) => {
+            tracing::error!(error = %e, "the address of this server could not be read");
+            return StatusCode::SERVICE_UNAVAILABLE.into_response();
         }
-    }
-    let address = address.or_else(|| client.and_then(|Extension(c)| asked_for(&c)));
+    };
     let script = SCRIPT.replace("@SERVER@", &address.unwrap_or_default());
     (
         [
@@ -35,6 +31,16 @@ pub async fn script(State(state): State<AppState>, client: Option<Extension<Clie
         script,
     )
         .into_response()
+}
+
+/// Where servers reach Sentinel: the address in the settings, or else the one
+/// that this request used.
+pub async fn address(state: &AppState, client: Option<&ClientInfo>) -> Result<Option<String>, SettingsError> {
+    let mut set = None;
+    if let Some(def) = SettingDef::find("general.external_url") {
+        set = state.settings.get(def).await?.as_str().and_then(plain);
+    }
+    Ok(set.or_else(|| client.and_then(asked_for)))
 }
 
 /// The address that the one who asks has used.

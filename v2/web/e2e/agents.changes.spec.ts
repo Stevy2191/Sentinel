@@ -1,0 +1,69 @@
+import { sql } from './seed'
+import { expect, test } from './test'
+
+test('a server is added with the agent, and chosen what to watch', async ({ page }) => {
+  await page.goto('/hosts')
+  await page.getByRole('link', { name: 'Add host' }).click()
+  await page.getByRole('list', { name: 'What to monitor' }).getByRole('link', { name: /^Server/ }).click()
+  await expect(page.getByRole('heading', { level: 1, name: 'Add a server' })).toBeVisible()
+  await page.getByLabel('Folder').selectOption({ label: 'HQ' })
+  await page.getByRole('button', { name: 'Show the command' }).click()
+  await expect(page.getByText('It says that curl or sudo is not found?')).toBeVisible()
+  await expect(page.getByText(/^curl -fsS http\S+\/install\.sh \| sudo sh -s -- --token snta_\S+$/)).toBeVisible()
+  await expect(page.getByText('Works once, for 24 hours')).toBeVisible()
+  await expect(page.getByText('Run the command on the server.')).toBeVisible()
+
+  // The server arrives, and its first report a little later.
+  sql(`
+    WITH h AS (INSERT INTO hosts (folder_id, name, address, check_mode) SELECT folder_id, 'app-01', '10.20.4.11', 'agent' FROM agent_tokens ORDER BY id DESC LIMIT 1 RETURNING id)
+    INSERT INTO agents (public_key, state, host_id, version, hostname, os, os_name, kernel, arch, address, token_id)
+    SELECT decode(repeat('a1', 32), 'hex'), 'trusted', h.id, '2.0.0', 'app-01', 'linux', 'Debian GNU/Linux 13 (trixie)', '6.12', 'x86_64', '10.20.4.11', (SELECT max(id) FROM agent_tokens) FROM h;`)
+  await expect(page.getByRole('status').getByRole('link', { name: 'app-01' })).toBeVisible()
+  await expect(page.getByText('Its first full report is on the way.')).toBeVisible()
+  sql(`
+    INSERT INTO services (host_id, name, kind, params) SELECT h.id, v.name, 'agent', v.params::jsonb FROM hosts h,
+      (VALUES ('Agent reports', '{"part": "answers"}'), ('CPU', '{"part": "health", "metric": "cpu", "instance": ""}'), ('Memory', '{"part": "health", "metric": "memory", "instance": ""}')) v (name, params) WHERE h.name = 'app-01';
+    INSERT INTO device_offers (host_id, kind, metric, name, recommend, first_seen) SELECT h.id, 'agent', v.metric, v.name, v.recommend, now() FROM hosts h,
+      (VALUES ('cpu', 'CPU', 'watch'), ('memory', 'Memory', 'watch'), ('swap', 'Swap', 'offer')) v (metric, name, recommend) WHERE h.name = 'app-01';
+    INSERT INTO device_values (host_id, metric, kind, unit, value, at) SELECT id, 'swap', 'gauge', '%', 12, now() FROM hosts WHERE name = 'app-01';`)
+  const watch = page.getByRole('region', { name: 'What should Sentinel watch on app-01?' })
+  await expect(watch.getByRole('checkbox', { name: 'CPU' })).toBeChecked()
+  await watch.getByRole('checkbox', { name: 'Memory' }).uncheck()
+  await watch.getByText('More: CPU, memory and storage').click()
+  await expect(watch.getByText('12%')).toBeVisible()
+  await watch.getByRole('checkbox', { name: 'Swap' }).check()
+  await watch.getByRole('button', { name: 'Save' }).click()
+  await expect(page.getByRole('heading', { level: 1, name: 'app-01' })).toBeVisible()
+  const services = page.getByRole('table', { name: 'Services' })
+  await expect(services.getByRole('link', { name: 'Swap', exact: true })).toBeVisible()
+  await expect(services.getByRole('link', { name: 'Memory', exact: true })).toHaveCount(0)
+})
+
+test('an agent waits for approval, and one is revoked', async ({ page }) => {
+  sql(`
+    WITH h AS (INSERT INTO hosts (folder_id, name, address, check_mode) VALUES (1, 'agent-old-01', '10.20.4.21', 'agent') RETURNING id)
+    INSERT INTO agents (public_key, state, reason, host_id, version, hostname, os, os_name, kernel, arch, address)
+    SELECT decode(repeat('b1', 32), 'hex'), 'trusted', '', h.id, '2.0.0', 'agent-old-01', 'linux', 'Ubuntu 24.04 LTS', '6.8', 'x86_64', '10.20.4.21'::inet FROM h
+    UNION ALL SELECT decode(repeat('b2', 32), 'hex'), 'waiting', 'used_token', NULL, '2.0.0', 'agent-new-01', 'linux', 'Ubuntu 24.04 LTS', '6.8', 'x86_64', '10.20.4.22'::inet;`)
+  await page.goto('/hosts')
+  await page.getByRole('navigation', { name: 'Parts of Hosts' }).getByRole('link', { name: 'Agents 1 waiting' }).click()
+  const waiting = page.getByRole('region', { name: 'Waiting for approval' })
+  await expect(waiting).toContainText('Token used up')
+  await waiting.getByRole('button', { name: 'Approve agent-new-01' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Approve agent-new-01' })
+  await expect(dialog.getByRole('radio', { name: 'A new host' })).toBeChecked()
+  await dialog.getByRole('textbox', { name: 'Name' }).fill('app-02')
+  await dialog.getByRole('button', { name: 'Approve' }).click()
+  await expect(dialog).toBeHidden()
+  await expect(waiting).toBeHidden()
+  const agents = page.getByRole('table', { name: 'Agents' })
+  await expect(agents.getByRole('row', { name: /app-02/ })).toContainText('Reports')
+
+  const old = agents.getByRole('row', { name: /agent-old-01/ })
+  await old.getByRole('button', { name: 'More' }).click()
+  await page.getByRole('button', { name: /^Revoke…/ }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Revoke' }).click()
+  await expect(old).toContainText('Revoked')
+  await page.getByLabel('State').selectOption('revoked')
+  await expect(agents.getByRole('row', { name: /app-02/ })).toHaveCount(0)
+})

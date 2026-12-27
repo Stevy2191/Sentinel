@@ -117,6 +117,11 @@ for (const system of wanted) {
     const shown = has.map((v) => `${v.metric}${v.instance && ` ${v.instance}`} ${v.value}`).join('\n')
     expect('its values', need.every((m) => has.some((v) => v.metric === m)), shown)
     console.log(shown)
+    // Its checks came with the first whole report.
+    const { items } = await c.call<{ items: { name: string; state: string; output: string }[] }>('GET', `/status/services?host_id=${mine[0]?.host?.id}&limit=100`)
+    const checks = items.map((s) => `${s.name}: ${s.state} ${s.output}`).join('\n')
+    expect('its checks', ['Agent reports', 'CPU', 'Memory', 'Restarted'].every((n) => items.some((s) => s.name === n)), checks)
+    console.log(checks)
     sh('if command -v dpkg > /dev/null && dpkg -s sentinel-agent > /dev/null 2>&1; then dpkg -P sentinel-agent; elif rpm -q sentinel-agent; then rpm -e sentinel-agent; else systemctl disable --now sentinel-agent; fi >&2')
     expect('stopped', sh('systemctl is-active sentinel-agent || true').trim() !== 'active', '')
     await c.call('DELETE', `/hosts/${mine[0]?.host?.id}`)
