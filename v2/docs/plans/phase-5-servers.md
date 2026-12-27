@@ -276,7 +276,7 @@ and **S** is Should, as in the feature list.
 
 | ID | Task | Needs | | Status |
 | --- | --- | --- | --- | --- |
-| D1 | System values on both systems: CPU with per core, steal and waiting for disk; load, memory, swap, disk space, inodes, disk speed and delay, network, uptime, processes, signed-in users, clock difference | B2 | M | done; on a real Windows server still to be tried (A1) |
+| D1 | System values on both systems: CPU with per core, steal and waiting for disk; load, memory, swap, disk space, inodes, disk speed and delay, network, uptime, processes, signed-in users, clock difference | B2 | M | done; not who is signed in on Windows, which its account may not see; on a real Windows server still to be tried (A1) |
 | D2 | Profiles for Linux and Windows Server **(T)**: found, recommended and default thresholds, in phase 3's format. By default: CPU, memory, disks with "full in N days", services set to start by themselves, failed units, restart, updates | D1 | M | done for both; services and failed units come with D3 and D5, updates with F1 and F2 |
 | D3 | Found on the host: file systems, network cards, systemd units, Windows services, containers, listening ports; new and gone go through phase 3's service changes. Temporary and per-user things are left out by default | D2 | M | todo |
 | D4 | Hardware and software inventory with history: CPU, memory, disks, cards, BIOS, serial; installed packages and programs, sent only when they changed (Must since K needs them) | D1 | M | todo |

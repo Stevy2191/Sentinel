@@ -36,9 +36,4 @@ mod network;
 pub use network::{NetworkCard, network_cards};
 
 #[cfg(windows)]
-mod sessions;
-#[cfg(windows)]
-pub use sessions::signed_in;
-
-#[cfg(windows)]
 pub mod service;

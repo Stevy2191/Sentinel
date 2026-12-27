@@ -29,8 +29,6 @@ pub fn read(system: &mut System, out: &mut Snapshot) {
     add(system.try_read("the volumes", sentinel_winapi::volumes().map(volumes)));
     let processes = sentinel_winapi::processes().map(|n| vec![Point::new(catalog::PROCESSES, f64::from(n))]);
     add(system.try_read("the processes", processes));
-    let people = sentinel_winapi::signed_in().map(|n| vec![Point::new(catalog::SIGNED_IN, float(n as u64))]);
-    add(system.try_read("who is signed in", people));
 
     out.disks = sentinel_winapi::disks()
         .into_iter()
@@ -142,7 +140,6 @@ mod tests {
         assert!(of(catalog::STORAGE_TOTAL, "C:") > Some(1e9), "{:?}", now.levels);
         assert!(of(catalog::PROCESSES, "") > Some(5.0), "{:?}", now.levels);
         assert!(of(catalog::UPTIME, "") > Some(1.0), "{:?}", now.levels);
-        assert!(of(catalog::SIGNED_IN, "").is_some(), "{:?}", now.levels);
         assert!(now.cpu.is_some_and(|c| c.total > c.idle));
         assert!(now.cores.contains_key("0"), "{:?}", now.cores);
         assert!(

@@ -178,7 +178,7 @@ Microsoft's is needed to build.
 | Volumes: space | `FindFirstVolumeW` and on | Fixed disks that have a letter or a folder; the instance is `C:`. Not the recovery and start partitions, and not a locked one |
 | Disks: read, written, busy, delay | `IOCTL_DISK_PERFORMANCE` | The instance is the number that Disk Management shows |
 | Network cards: in, out, errors, dropped | `GetIfTable2` | Connected ones that are hardware; without any, as in a container, what there is |
-| Processes, people signed in | `K32GetPerformanceInfo`, `WTSEnumerateSessionsW` | Sessions, also those that were closed without signing out |
+| Processes | `K32GetPerformanceInfo` | People signed in are left out: Windows shows the sessions of others only to administrators, and to the agent's account it says that there are none (error 259) |
 
 Windows has no load, no places for files, and does not say what waited for a disk
 or what the hypervisor kept. The checks are in `profiles/windows.yaml`.
