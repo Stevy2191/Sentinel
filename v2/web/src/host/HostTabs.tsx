@@ -89,7 +89,7 @@ export function OverviewTab({ host, services, device, server, onTab, onAdd, onSn
         </div>
         <div className="grid min-w-0 content-start gap-4 md:grid-cols-2 xl:grid-cols-1">
           {server && <AgentCard host={host.id} server={server} />}
-          <AboutCard host={host} device={device} short />
+          <AboutCard host={host} device={device} server={!!server} short />
           <TagsCard host={host.id} />
           {!['none', 'self'].includes(host.check_mode) && <RelativesCard host={host} />}
           <HostFieldsCard host={host.id} />
@@ -114,9 +114,9 @@ export function OverviewTab({ host, services, device, server, onTab, onAdd, onSn
 }
 
 /** `short` leaves out what the top of the page says. */
-function AboutCard({ host, device, short, onEdit }: { host: Host; device?: KnownDevice | null; short?: boolean; onEdit?: () => void }) {
+function AboutCard({ host, device, server, short, onEdit }: { host: Host; device?: KnownDevice | null; server?: boolean; short?: boolean; onEdit?: () => void }) {
   const rows: Array<[string, string | null]> = [
-    ['Type', hostKind(host.kind).title],
+    ['Type', server && host.kind === 'device' ? 'Server' : hostKind(host.kind).title],
     ['Model', device && !short ? modelText(device.facts) || null : null],
     ['Version', device && !short ? versionText(device.facts) || null : null],
     ['Serial number', device?.facts.serial ?? null],
@@ -241,12 +241,12 @@ function ChangesCard({ host }: { host: number }) {
   )
 }
 
-export function SettingsTab({ host, onEdit }: { host: Host; onEdit: () => void }) {
+export function SettingsTab({ host, server, onEdit }: { host: Host; server: boolean; onEdit: () => void }) {
   const mayEdit = can(useMe(), 'inventory.edit')
   return (
     <div className="grid gap-5">
       <div className="grid items-start gap-5 xl:grid-cols-2">
-        <AboutCard host={host} onEdit={mayEdit ? onEdit : undefined} />
+        <AboutCard host={host} server={server} onEdit={mayEdit ? onEdit : undefined} />
         <TagsCard host={host.id} />
       </div>
       <SettingsCard host={host.id} kind={host.kind} />

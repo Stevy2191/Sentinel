@@ -193,7 +193,7 @@ function Detail({ host }: { host: Host }) {
         {tab === 'data' && <AllDataTab host={host.id} name={host.name} />}
         {tab === 'triggers' && <TriggersTab host={host.id} services={list?.map((s) => s.name) ?? []} />}
         {tab === 'history' && <HistoryTab host={host.id} />}
-        {tab === 'settings' && <SettingsTab host={host} onEdit={() => setDialog('edit')} />}
+        {tab === 'settings' && <SettingsTab host={host} server={!!server} onEdit={() => setDialog('edit')} />}
       </Tabs>
       {dialog === 'service' && <ServiceDialog host={host.id} onClose={close} />}
       {dialog === 'snmp' && <SnmpDialog host={host} onClose={close} />}

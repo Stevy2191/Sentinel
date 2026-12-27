@@ -58,6 +58,7 @@ test('a server is added with the agent, and chosen what to watch', async ({ page
   await expect(disks.getByRole('link', { name: '/var' })).toHaveAttribute('href', /^\/services\/\d+$/)
   const agent = page.getByRole('region', { name: 'Agent', exact: true })
   await expect(agent).toContainText('On time')
+  await expect(page.getByRole('region', { name: 'About' })).toContainText('TypeServer')
   await expect(agent.getByRole('link', { name: 'All agents' })).toBeVisible()
   if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/server.png`, fullPage: true })
 })
