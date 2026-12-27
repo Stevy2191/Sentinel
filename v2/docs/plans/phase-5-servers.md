@@ -354,6 +354,21 @@ vulnerabilities" below.
 | K6 | System out of support, also for servers without an agent | K5 | M | todo |
 | K7 | The other basic settings (see the table below), each with why it matters and how to fix it | D3, D5, D6 | S | todo |
 
+### L. Media and game servers
+
+Asked for by the owner on 2026-12-27: everything a media server can say about
+itself, as with a server that has the agent, not only up or down. How it works is
+under "Media and game servers" below. Nothing is installed on them.
+
+| ID | Task | Needs | | Status |
+| --- | --- | --- | --- | --- |
+| L1 | Spike on real servers, findings in `v2/spikes/README.md`: what Silo, Jellyfin and Plex answer, with which key and from which version; what stays closed to Silo's monitoring permission; recorded answers for tests, scrubbed | none | S | todo |
+| L2 | Base: a media server as a collector (one poll, many results), its key as a credential limited to folders, addresses without HTTPS (see below), one set of values for all three, limits on what is read | L1, phase 3 B1, B3 | M | todo |
+| L3 | Silo | L2 | M | todo |
+| L4 | Jellyfin | L2 | S | todo |
+| L5 | Plex | L2 | S | todo |
+| L6 | Game server check: Steam's server query over UDP, straight to the server and without a Steam key. Up or down, name, map, players and the limit, players as a graph | none | S | todo |
+
 ### I. Pages
 
 | ID | Task | Design | Needs | Status |
@@ -367,6 +382,7 @@ vulnerabilities" below.
 | I7 | Reports: the page with its Incidents part, the incident report editor, the viewer. The other report kinds appear in phase 8, not as empty cards | Reports, Incident report, Report viewer | H1 to H4 | todo |
 | I8 | Missing checks, a tab of Hosts, and the end of a shared link as a visitor sees it | [missing-checks.png](../mockups/phase-5/missing-checks.png); link to be approved | H5, H6 | todo |
 | I9 | Security: servers with exploited vulnerabilities first, then by severity; by vulnerability ("which servers have this one?") and by server; which update fixes it; a Security part on the host page | To be drawn | K5 | todo |
+| I10 | Host page for a media server: who is watching, bandwidth, library totals, space, health, tasks, errors; only what this one reports. Hosts > Add host > Media server and Game server | To be drawn, shown to the owner first | L3 for a first version; L4 to L6 to finish | todo |
 
 ### J. Finish
 
@@ -490,6 +506,40 @@ Phase 9 adds the makers' own advisories for switches and firewalls, matched
 on the exact version that phase 3 stores. Its row said NVD, which is no longer
 a good base for that.
 
+## Media and game servers (L)
+
+What each can report, from documentation and project pages (2026-12-27). **None of it
+was tried on a real server yet**; L1 does that, and corrects this table.
+
+| | Silo | Jellyfin | Plex |
+| --- | --- | --- | --- |
+| Who is watching | Yes | Yes | Yes |
+| Transcodes, bandwidth per stream | Transcodes yes, bandwidth to confirm | To confirm | Yes |
+| Playback history | Yes | Not found | Yes |
+| Library totals | Yes, key to confirm | Yes | Yes, with size |
+| Disk space | Yes | Newer versions | Not found |
+| CPU and memory | Yes | Not found | With Plex Pass |
+| Tasks and scans | To confirm | Yes | Yes |
+| Errors | To confirm | Activity log | Not found |
+| Version | To confirm | Yes | Yes, and a waiting update |
+| Uptime, database health | To confirm | Not found | Not found |
+
+- **Silo** ([siloserver.org](https://siloserver.org/)) has a permission for keys made for
+  this, [`admin:monitor:read`](https://github.com/Silo-Server/silo-server/pull/3182):
+  read only, and without paths, logs and settings. Start with that one; a full
+  administrator's key can also change things. Silo's own page cannot make a key with a
+  permission, only its API can, so the Help article has to show how. It is a pre-release:
+  a field that is gone gives "not reported", never an error for the whole server.
+- **Jellyfin and Plex:** no read-only key was found for either. The page says so
+  where the key is entered, and Sentinel only ever sends requests that read.
+- **What a service does not report comes from the agent** on the same machine (D1). They
+  are one host when a person says so; an address alone does not prove it.
+- **HTTPS.** Website checks refuse to send a password without it, and media servers at
+  home often have none. L2 proposes how to handle that, and the owner decides.
+- **Who watches what is private.** Names, titles and addresses of viewers are for people
+  with a permission, never in alerts, and L2 proposes how long they are kept.
+- **Games that do not answer Steam's query**, Minecraft for one, are not in this phase.
+
 ## Order and parallel work
 
 1. **Groundwork and engine:** A1 to A3, B1 to B6. One thread. A0 beside it.
@@ -502,6 +552,9 @@ a good base for that.
    - reports: H1 to H4, I7. Needs nothing from this phase except A1's
      findings, so it can also **start first** if leadership reports are
      wanted sooner.
+   - media and game servers (owner, 2026-12-27): L1 to L6 and I10, once the Linux agent
+     can be installed from Sentinel (C1, D1, D2, I1, I2). Silo first, then
+     Jellyfin, Plex and the game server check. It does not wait for Windows.
 4. **Then the security view:** K1 to K6 and I9, once D4, F1 and F2 are in. It
    comes at the end of this phase, so it does not hold up the first servers.
 5. **E7 last of the Musts**, after its threat model.
@@ -552,7 +605,7 @@ that nobody has to search for it (2026-12-26). Discovery stays in Configure.
 
 **No design yet**, to be drawn in A0 and shown to the owner first: the server
 parts of the host page, Updates and its change ticket, Security, Virtualization, a
-shared link's page.
+shared link's page, the page of a media server.
 
 | Help article | Covers |
 | --- | --- |
@@ -564,6 +617,7 @@ shared link's page.
 | `os-updates.md`, `change-tickets.md` | Waiting updates, change tickets |
 | `known-vulnerabilities.md`, `server-settings-checks.md` | What is checked, what cannot be seen, who may look |
 | `proxmox.md`, `nutanix.md`, `hardware-health.md` | The read-only account in each, adding machines |
+| `media-servers.md`, `game-servers.md` | Making the key in each, what is read and what is not |
 | `incident-reports.md`, `incident-summary.md`, `share-a-link.md` | Reports for leadership |
 | `moving-from-v1-agents.md` | Replacing the old agent |
 
@@ -622,6 +676,8 @@ All settled by the owner on 2026-12-24.
     this phase, because it needs the package and update lists first.
 13. **Who sees vulnerabilities.** Decided: administrators at
     first; they give the permission to others.
+14. **When to build media and game servers.** Decided on 2026-12-27: in this phase,
+    after the Linux agent, Silo first.
 
 ## Notes for later tasks
 
