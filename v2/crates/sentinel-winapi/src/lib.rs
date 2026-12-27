@@ -13,7 +13,27 @@ pub use process::{OwnUsage, own_usage};
 #[cfg(windows)]
 mod system;
 #[cfg(windows)]
-pub use system::{CpuTimes, cpu_times, firmware_table};
+pub use system::{CpuTimes, core_times, cpu_times, firmware_table};
+
+#[cfg(windows)]
+mod memory;
+#[cfg(windows)]
+pub use memory::{Memory, memory, page_files, processes, uptime_ms};
+
+#[cfg(windows)]
+mod disks;
+#[cfg(windows)]
+pub use disks::{DiskCounters, Volume, disks, volumes};
+
+#[cfg(windows)]
+mod network;
+#[cfg(windows)]
+pub use network::{NetworkCard, network_cards};
+
+#[cfg(windows)]
+mod sessions;
+#[cfg(windows)]
+pub use sessions::signed_in;
 
 #[cfg(windows)]
 pub mod service;

@@ -6,8 +6,8 @@ use std::path::Path;
 
 use sentinel_core::agent::catalog;
 
-use super::Disk;
-use super::linux::{float, from, percent};
+use super::linux::from;
+use super::{Disk, float, percent};
 use crate::sample::Point;
 
 /// File systems that are on a disk here. One from another host is left out:

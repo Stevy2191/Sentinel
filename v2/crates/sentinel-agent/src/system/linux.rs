@@ -7,7 +7,7 @@ use std::path::Path;
 
 use sentinel_core::agent::catalog;
 
-use super::{Card, Snapshot, System, Times, disks};
+use super::{Card, Snapshot, System, Times, disks, float, percent};
 use crate::sample::Point;
 
 /// More than this many is a mistake somewhere, or nothing for a person.
@@ -188,15 +188,6 @@ fn card(line: &str) -> Option<(&str, Card)> {
         dropped: n[3].checked_add(*n.get(11)?)?,
     };
     Some((name.trim(), card))
-}
-
-#[allow(clippy::cast_precision_loss, reason = "sizes are far below 2^52 bytes")]
-pub(super) fn float(n: u64) -> f64 {
-    n as f64
-}
-
-pub(super) fn percent(part: u64, total: u64) -> f64 {
-    100.0 * float(part) / float(total)
 }
 
 #[cfg(test)]
