@@ -3,12 +3,18 @@
 
 use std::process::ExitCode;
 use std::sync::mpsc::channel;
+use std::time::{Duration, Instant};
 
 use sentinel_agent::config::Paths;
 use sentinel_agent::engine::End;
+use sentinel_agent::status::{self, Verdict};
 use sentinel_agent::{logs, sentinel_version, work};
 
 const HELP: &str = "
+  sentinel-agent status [--wait SECONDS]
+      Says whether this host reports to Sentinel, and what is wrong if not.
+  sentinel-agent setup --server ADDRESS [--token TOKEN] [--proxy ADDRESS]
+      Says where this host reports to (Linux; the installer does it).
   sentinel-agent run [--config FILE] [--state FOLDER]
       Works until it is stopped (Ctrl+C). This is what the service starts.
   sentinel-agent version
@@ -26,6 +32,13 @@ fn main() -> ExitCode {
             println!("sentinel-agent {}", sentinel_version());
             ExitCode::SUCCESS
         }
+        ["status"] => status(Duration::ZERO),
+        ["status", "--wait", seconds] => match seconds.parse() {
+            Ok(seconds) => status(Duration::from_secs(seconds)),
+            Err(_) => wrong(),
+        },
+        #[cfg(unix)]
+        ["setup", rest @ ..] => setup(rest),
         #[cfg(windows)]
         ["service"] => windows::service(),
         ["run", rest @ ..] => match paths(rest) {
@@ -39,6 +52,48 @@ fn main() -> ExitCode {
 fn wrong() -> ExitCode {
     eprintln!("sentinel-agent does not know that.\n{HELP}");
     ExitCode::from(2)
+}
+
+/// Looks again until it works or something is wrong, at most this long. What
+/// is wrong may also need a moment: the agent has just been started.
+fn status(wait: Duration) -> ExitCode {
+    let start = Instant::now();
+    loop {
+        let (verdict, text) = status::look(&Paths::usual());
+        if verdict == Verdict::Works || start.elapsed() >= wait {
+            print!("{text}");
+            return match verdict {
+                Verdict::Works => ExitCode::SUCCESS,
+                Verdict::Wrong => ExitCode::FAILURE,
+                Verdict::NotYet => ExitCode::from(3),
+            };
+        }
+        std::thread::sleep(Duration::from_secs(1));
+    }
+}
+
+#[cfg(unix)]
+fn setup(mut args: &[&str]) -> ExitCode {
+    let (mut server, mut token, mut proxy) = (None, None, None);
+    while let [name, value, rest @ ..] = args {
+        match *name {
+            "--server" => server = Some(*value),
+            "--token" => token = Some(*value),
+            "--proxy" => proxy = Some(*value),
+            _ => return wrong(),
+        }
+        args = rest;
+    }
+    let (Some(server), []) = (server, args) else {
+        return wrong();
+    };
+    match sentinel_agent::setup::setup(&Paths::usual(), server, token, proxy) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("{e:#}");
+            ExitCode::FAILURE
+        }
+    }
 }
 
 fn paths(mut args: &[&str]) -> Option<Paths> {

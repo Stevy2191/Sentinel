@@ -7,6 +7,8 @@
 ARG RUST_IMAGE=rust:1.100-slim-bookworm
 ARG NODE_IMAGE=node:22.21-alpine3.22
 ARG PG_IMAGE=postgres:16.16-bookworm
+ARG PYTHON_IMAGE=python:3.14-slim-bookworm
+ARG NFPM_IMAGE=goreleaser/nfpm:v2.49.2
 ARG RUNTIME_IMAGE=gcr.io/distroless/cc-debian12:nonroot
 
 # --- Web interface ---
@@ -32,6 +34,26 @@ RUN cargo build --release --locked -p sentinel-server \
  && mkdir -p /out/secrets /out/backups \
  && cp target/release/sentinel-server /out/
 
+# --- The agent for Linux, as packages that this image hands out. Zig is the C
+# compiler for both processors; the program needs no libraries of the system.
+FROM ${NFPM_IMAGE} AS nfpm
+FROM ${PYTHON_IMAGE} AS zig
+RUN pip install --no-cache-dir --target /opt/zig ziglang==0.17.1 cargo-zigbuild==0.25.1
+FROM ${RUST_IMAGE} AS agent
+RUN rustup target add x86_64-unknown-linux-musl aarch64-unknown-linux-musl
+COPY --from=nfpm /usr/bin/nfpm /usr/bin/nfpm
+COPY --from=zig /opt/zig /opt/zig
+WORKDIR /src
+ENV PATH=/opt/zig/bin:/opt/zig/ziglang:$PATH CARGO_TERM_COLOR=never
+COPY Cargo.toml Cargo.lock ./
+COPY crates/ crates/
+COPY spikes/ spikes/
+COPY scripts/package-agent.sh scripts/
+RUN cargo zigbuild --release --locked -p sentinel-agent \
+      --target x86_64-unknown-linux-musl --target aarch64-unknown-linux-musl \
+ && ./scripts/package-agent.sh amd64 target/x86_64-unknown-linux-musl/release/sentinel-agent /out/agent \
+ && ./scripts/package-agent.sh arm64 target/aarch64-unknown-linux-musl/release/sentinel-agent /out/agent
+
 # --- PostgreSQL's pg_dump and pg_restore, for backups, with the libraries
 # they need. The C library is the runtime's: both are Debian 12.
 FROM ${PG_IMAGE} AS pg
@@ -48,6 +70,8 @@ LABEL org.opencontainers.image.title="Sentinel" \
       org.opencontainers.image.licenses="AGPL-3.0-only"
 COPY --from=server /out/sentinel-server /usr/bin/sentinel-server
 COPY --from=web /src/web/dist /usr/share/sentinel/web
+# /install.sh and the agent's packages.
+COPY --from=agent /out/agent /usr/share/sentinel/web/agent
 # The secret key lives here; mount a volume on it and back it up.
 COPY --from=server --chown=65532:65532 /out/secrets /var/lib/sentinel/secrets
 # Backups go here; mount a volume on it too.

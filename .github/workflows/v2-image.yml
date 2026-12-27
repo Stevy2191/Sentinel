@@ -6,7 +6,7 @@ name: v2 (image)
 # ghcr.io/stevy2191/sentinel:edge (and :sha-<commit>).
 on:
   pull_request:
-    paths: ["v2/Dockerfile", "v2/.dockerignore", "v2/deploy/**", "v2/Cargo.lock", ".github/workflows/v2-image.yml"]
+    paths: ["v2/Dockerfile", "v2/.dockerignore", "v2/deploy/**", "v2/Cargo.lock", "v2/crates/sentinel-agent/**", "v2/scripts/*-agent.*", ".github/workflows/v2-image.yml"]
   push:
     branches: [v2]
     paths: ["v2/**", ".github/workflows/v2-image.yml"]
@@ -91,6 +91,15 @@ jobs:
           is host "$(sql "SELECT name FROM hosts")" from-the-backup
           is workers "$(sql "SELECT count(*) FROM pg_stat_activity WHERE datname = 'sentinel' AND backend_type LIKE '%Worker Scheduler'")" 1
           [ "$(sentinel backup-key | sed -n 's/^Backup key: //p')" = "$key" ] || { echo "another backup key"; exit 1; }
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install the agent on several Linux systems
+        working-directory: v2
+        run: |
+          # Of the last start: the code is another one after the restore.
+          code="$(docker compose -f deploy/compose.yaml logs sentinel | sed -n 's/.*setup_code=\([A-Z0-9-]*\).*/\1/p' | tail -1)"
+          SENTINEL_DEMO_PORT=3101 node scripts/try-agent.ts "$code" here debian alma opensuse arch
       - name: Logs
         if: failure()
         working-directory: v2/deploy

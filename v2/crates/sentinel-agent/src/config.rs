@@ -38,13 +38,20 @@ impl Paths {
 #[serde(deny_unknown_fields)]
 struct File {
     server: String,
+    #[serde(default)]
+    proxy: Option<String>,
 }
 
 /// What `agent.toml` says.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Config {
+    /// The server's address, without a slash at the end.
+    pub server: String,
     /// Where messages go.
     pub url: String,
+    /// `http://proxy.example.org:3128`, when the server is only reached
+    /// through one.
+    pub proxy: Option<String>,
 }
 
 /// Why the settings cannot be used, in words for whoever reads the log.
@@ -62,7 +69,7 @@ impl Config {
         Self::parse(&text).map_err(|e| ConfigError::Wrong(path.into(), e))
     }
 
-    fn parse(text: &str) -> Result<Self, String> {
+    pub fn parse(text: &str) -> Result<Self, String> {
         let file: File = toml::from_str(text).map_err(|e| e.message().to_owned())?;
         let server = file.server.trim().trim_end_matches('/');
         let host = match server.split_once("://") {
@@ -74,9 +81,31 @@ impl Config {
         if host.is_empty() || host.contains(['@', '?', '#', ' ']) {
             return Err(format!("{server} is not the address of a server"));
         }
+        let proxy = file.proxy.map(|p| p.trim().to_owned()).filter(|p| !p.is_empty());
+        if let Some(proxy) = &proxy
+            && ureq::Proxy::new(proxy).is_err()
+        {
+            return Err("proxy must be an address such as http://proxy.example.org:3128".to_owned());
+        }
         Ok(Self {
             url: format!("{server}/api/v2/agent"),
+            server: server.to_owned(),
+            proxy,
         })
+    }
+
+    /// The text of `agent.toml` that says this.
+    pub fn text(&self) -> String {
+        // TOML quotes a text as JSON does.
+        let quoted = |text: &str| serde_json::Value::from(text).to_string();
+        let mut text = format!(
+            "# Where the Sentinel agent reports to. Everything else is set in Sentinel.\nserver = {}\n",
+            quoted(&self.server)
+        );
+        if let Some(proxy) = &self.proxy {
+            text.push_str(&format!("proxy = {}\n", quoted(proxy)));
+        }
+        text
     }
 }
 
@@ -115,6 +144,16 @@ mod tests {
         ] {
             assert_eq!(url(wrong), None, "{wrong}");
         }
+    }
+
+    #[test]
+    fn what_is_written_can_be_read() -> Result<(), String> {
+        let text = "server = 'https://sentinel.example.org/'\nproxy = 'http://proxy.example.org:3128'";
+        let config = Config::parse(text)?;
+        assert_eq!(config.server, "https://sentinel.example.org");
+        assert_eq!(Config::parse(&config.text())?, config);
+        assert!(Config::parse("server = 'https://example.org'\nproxy = 'ftp://x'").is_err());
+        Ok(())
     }
 
     #[test]

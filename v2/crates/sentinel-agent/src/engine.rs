@@ -17,6 +17,7 @@ use crate::identity::Identity;
 use crate::link::{Carry, LinkError, ask, ask_for};
 use crate::listen::{Event, Heard, Listener};
 use crate::sample::Sampler;
+use crate::status::{self, Note, Standing};
 use crate::usage::{self, Usage};
 use crate::{clock, machine, sentinel_version};
 
@@ -43,17 +44,6 @@ pub enum End {
     Restart,
 }
 
-/// How the agent stands with its server.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Standing {
-    /// It has not said hello since it started, or has a new key.
-    New,
-    /// A person must approve it.
-    Waiting,
-    Trusted,
-    Revoked,
-}
-
 pub struct Engine<C> {
     way: C,
     me: Identity,
@@ -72,6 +62,11 @@ pub struct Engine<C> {
     late: Option<(Instant, u32)>,
     /// In a row.
     failures: u32,
+    /// What went wrong the last time, and when the server last answered.
+    problem: Option<String>,
+    answered: Option<i64>,
+    /// What `sentinel-agent status` reads.
+    note: Option<Note>,
     sampler: Sampler,
     budget: Budget,
     used: Option<(Instant, Usage)>,
@@ -96,6 +91,9 @@ impl<C: Carry> Engine<C> {
             backlog,
             late: None,
             failures: 0,
+            problem: None,
+            answered: None,
+            note: None,
             sampler: Sampler::default(),
             budget: Budget::default(),
             used: None,
@@ -133,6 +131,7 @@ impl<C: Carry> Engine<C> {
                 // From the start of this one, so that reports keep their beat.
                 talk = now + self.talk(now);
             }
+            self.write_note(false);
             self.keep_listening(events);
             // After the report, so that the host is seen as up first.
             if let Some((when, most)) = self.late
@@ -153,6 +152,7 @@ impl<C: Carry> Engine<C> {
                 Ok(Event::Stop { system }) => {
                     self.put_away();
                     self.leave(system);
+                    self.write_note(true);
                     return End::Stopped;
                 }
                 Err(RecvTimeoutError::Disconnected) => {
@@ -161,6 +161,32 @@ impl<C: Carry> Engine<C> {
                 }
             }
         }
+    }
+
+    /// Leaves word of how it stands, when that changed or some time passed.
+    fn write_note(&mut self, stopped: bool) {
+        let note = Note {
+            at: clock::now(),
+            stopped,
+            standing: self.standing,
+            answered: self.answered,
+            problem: self.problem.clone(),
+            waiting: u32::try_from(self.backlog.len()).unwrap_or(u32::MAX),
+        };
+        let same = self.note.as_ref().is_some_and(|last| {
+            (last.stopped, last.standing, &last.problem) == (note.stopped, note.standing, &note.problem)
+                && (0..status::EVERY / 2).contains(&(note.at - last.at))
+        });
+        if same {
+            return;
+        }
+        // It works without, as on a full disk.
+        if let Err(e) = note.write(&self.state)
+            && self.note.is_none()
+        {
+            tracing::warn!(error = %e, "the agent cannot write down how it stands");
+        }
+        self.note = Some(note);
     }
 
     /// Says goodbye, when the server listens. Nobody waits long for it.
@@ -300,6 +326,8 @@ impl<C: Carry> Engine<C> {
                     tracing::info!("the server can be reached again");
                 }
                 self.failures = 0;
+                self.problem = None;
+                self.answered = Some(clock::now());
                 next
             }
             Err(e) => {
@@ -308,6 +336,7 @@ impl<C: Carry> Engine<C> {
                     tracing::warn!("{e}; the agent keeps trying");
                 }
                 self.failures = self.failures.saturating_add(1);
+                self.problem = Some(e.to_string());
                 retry(self.failures, chance())
             }
         }
@@ -702,7 +731,7 @@ mod tests {
         events.send(Event::Stop { system: false })?;
         // Nobody listens there.
         let engine = Engine::new(
-            crate::link::Https::new("https://127.0.0.1:9"),
+            crate::link::Https::new("https://127.0.0.1:9", None),
             Identity::open(dir.path())?,
             Backlog::open(dir.path())?,
             dir.path().into(),
@@ -793,7 +822,7 @@ mod tests {
         let server = KeyPair::generate()?.public();
         std::fs::write(dir.path().join(TOKEN), &*InstallToken::generate(server)?.text())?;
         let me = Identity::open(dir.path())?;
-        let way = crate::link::Https::new("https://127.0.0.1:9");
+        let way = crate::link::Https::new("https://127.0.0.1:9", None);
         let engine = Engine::new(way, me, Backlog::open(dir.path())?, dir.path().into());
         assert!(!engine.counts());
         Ok(())
