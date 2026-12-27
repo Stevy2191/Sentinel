@@ -356,6 +356,10 @@ pub enum Answer<T> {
     Waiting {
         /// Ask again after this long.
         seconds: u32,
+        /// Why, such as `same_name`; only said to an agent with a token that
+        /// works, or about its token.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        reason: Option<String>,
     },
     /// The server is busy. Keep it, and send it again.
     Later {
@@ -397,7 +401,10 @@ impl<T: Message> Message for Answer<T> {
     fn check(&self) -> Result<(), Unfit> {
         match self {
             Self::Ok(inner) => inner.check(),
-            Self::Waiting { seconds } | Self::Later { seconds } => {
+            Self::Waiting {
+                reason: Some(reason), ..
+            } if reason.len() > 40 => Err(Unfit("a reason is too long")),
+            Self::Waiting { seconds, .. } | Self::Later { seconds } => {
                 if (1..=MAX_WAIT_SECONDS).contains(seconds) {
                     Ok(())
                 } else {

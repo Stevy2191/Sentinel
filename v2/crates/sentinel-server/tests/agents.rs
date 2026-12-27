@@ -287,6 +287,14 @@ fn waits<T>(answer: &Answer<T>) -> bool {
     matches!(answer, Answer::Waiting { .. })
 }
 
+/// What the agent is told about why it waits.
+fn told<T>(answer: &Answer<T>) -> Option<&str> {
+    match answer {
+        Answer::Waiting { reason, .. } => reason.as_deref(),
+        _ => None,
+    }
+}
+
 fn refused<T>(answer: &Answer<T>) -> Option<Refusal> {
     match answer {
         Answer::Refused { reason, .. } => Some(*reason),
@@ -458,6 +466,11 @@ async fn a_machine_finds_its_host() -> Result<()> {
 
     // Only its name says that this is print-01: a person has to.
     let mut p = Server::new(&token, "PRINT-01", 2)?;
+    let answer = p.enroll(&c, Some(&token)).await?;
+    assert_eq!(told(&answer), Some("same_name"));
+    // Who has no token that works does not learn that the name exists.
+    let answer = p.enroll(&c, None).await?;
+    assert_eq!((waits(&answer), told(&answer)), (true, Some("no_token")));
     assert!(waits(&p.enroll(&c, Some(&token)).await?));
     let waiting = c.agent("waiting").await?;
     assert_eq!(waiting["reason"], "same_name");

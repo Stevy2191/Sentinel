@@ -220,8 +220,8 @@ over HTTPS and the server answers; the server never calls.
 | `Late`: reports from while the server was away | 3 | `Taken` |
 | `Wait`: which settings it has | 4 | `ToDo`: new settings, things to do |
 
-Every answer is an `Answer`: `ok` with the above, `waiting` (for approval),
-`later` (busy, keep it) or `refused` with a reason.
+Every answer is an `Answer`: `ok` with the above, `waiting` (for approval, with
+the reason when the agent's token works, or when the token is the reason), `later` (busy, keep it) or `refused` with a reason.
 
 ### The envelope
 

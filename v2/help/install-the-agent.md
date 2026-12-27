@@ -117,7 +117,7 @@ On Windows, in a PowerShell that was opened as an administrator:
 | this host does not know who issued its certificate | Add your own certificate authority to this server: on Debian and Ubuntu put it in `/usr/local/share/ca-certificates/` as a `.crt` file and run `update-ca-certificates`; on Red Hat in `/etc/pki/ca-trust/source/anchors/`, then `update-ca-trust`; on Windows import it into **Trusted Root Certification Authorities** of the **computer**. Then restart the agent |
 | its certificate is not valid yet, or has expired | Check this server's clock first, then the certificate |
 | what answers at this address is not Sentinel | The address leads somewhere else, such as a sign-in page before Sentinel |
-| an administrator has to approve this host | The token was used before or has ended, or a host like this one exists. Approve it under [Hosts > Agents](agents.md) |
+| open Hosts > Agents in Sentinel, and approve this server there | Nothing is wrong. The next line says why it waits: mostly because a host with this name is there already. Approve it under [Hosts > Agents](agents.md), and choose that host if it is the same server |
 | this agent was revoked | Install it again with a new token |
 | does not run | Linux: `sudo systemctl restart sentinel-agent`. Windows: `Restart-Service SentinelAgent`. Then look in the log |
 
