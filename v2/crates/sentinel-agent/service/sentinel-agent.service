@@ -1,0 +1,39 @@
+# The agent as a service of systemd. The packages (C1) install it.
+[Unit]
+Description=Sentinel agent
+Documentation=https://github.com/Stevy2191/Sentinel
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+ExecStart=/usr/bin/sentinel-agent run
+User=sentinel-agent
+StateDirectory=sentinel-agent
+StateDirectoryMode=0700
+UMask=0077
+Restart=always
+RestartSec=10
+TimeoutStopSec=40
+
+# Should the agent's own budget fail, systemd holds it back.
+CPUWeight=20
+Nice=10
+MemoryMax=128M
+
+# It reads, and writes only to its own folder.
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=read-only
+PrivateTmp=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+CapabilityBoundingSet=
+SystemCallArchitectures=native
+
+[Install]
+WantedBy=multi-user.target
