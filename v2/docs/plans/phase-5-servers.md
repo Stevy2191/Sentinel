@@ -363,11 +363,16 @@ under "Media and game servers" below. Nothing is installed on them.
 | ID | Task | Needs | | Status |
 | --- | --- | --- | --- | --- |
 | L1 | Spike on real servers, findings in `v2/spikes/README.md`: what Silo, Jellyfin and Plex answer, with which key and from which version; what stays closed to Silo's monitoring permission; recorded answers for tests, scrubbed | none | S | in progress; done on test servers, open: a real one with somebody watching |
-| L2 | Base: a media server as a collector (one poll, many results), its key as a credential limited to folders, addresses without HTTPS (see below), one set of values for all three, limits on what is read | L1, phase 3 B1, B3 | M | todo |
+| L2 | Base: a media server as a collector (one poll, many results), its key as a credential limited to folders, addresses without HTTPS (see below), one set of values for all of them, limits on what is read | L1, phase 3 B1, B3 | M | todo |
 | L3 | Silo | L2 | M | todo |
 | L4 | Jellyfin | L2 | S | todo |
 | L5 | Plex | L2 | S | todo |
 | L6 | Game server check: Steam's server query over UDP, straight to the server and without a Steam key. Up or down, answer time, name, map, players and the limit, players as a graph. Tries the usual other ports when the given one is silent. Option: Steam lists it, which needs a key | none | S | todo |
+| L7 | Emby (owner, 2026-12-27) | L4 | S | todo |
+| L8 | Audiobookshelf (owner, 2026-12-27) | L2 | S | todo |
+| L9 | Navidrome (owner, 2026-12-27) | L2 | S | todo |
+| L10 | Media automation, first part: Sonarr, Radarr and Prowlarr, which are built alike. The problems they report themselves, queue and stuck downloads, missing titles, space, late tasks, indexers that fail. Reads only (owner asked for it, 2026-12-27) | L2 | M | todo |
+| L11 | Media automation, second part: Seerr. Up or down, version, requests waiting and failed, open issues, tasks (owner asked for it, 2026-12-27) | L10 | S | todo |
 
 ### I. Pages
 
@@ -382,7 +387,7 @@ under "Media and game servers" below. Nothing is installed on them.
 | I7 | Reports: the page with its Incidents part, the incident report editor, the viewer. The other report kinds appear in phase 8, not as empty cards | Reports, Incident report, Report viewer | H1 to H4 | todo |
 | I8 | Missing checks, a tab of Hosts, and the end of a shared link as a visitor sees it | [missing-checks.png](../mockups/phase-5/missing-checks.png); link to be approved | H5, H6 | todo |
 | I9 | Security: servers with exploited vulnerabilities first, then by severity; by vulnerability ("which servers have this one?") and by server; which update fixes it; a Security part on the host page | To be drawn | K5 | todo |
-| I10 | Host page for a media server: who is watching, bandwidth, library totals, space, health, tasks, errors; only what this one reports. Hosts > Add host has Media server and Game server as two choices of their own (owner, 2026-12-27) | To be drawn, shown to the owner first | L3 for a first version; L4 to L6 to finish | todo |
+| I10 | Host page for a media server: who is watching, bandwidth, library totals, space, health, tasks, errors; only what this one reports. Hosts > Add host has Media server, Media automation and Game server as choices of their own; a game server is not a media server (owner, 2026-12-27) | To be drawn, shown to the owner first | L3 for a first version; L4 to L11 to finish | todo |
 
 ### J. Finish
 
@@ -535,6 +540,12 @@ What each can report, tried on test servers on 2026-12-27; how is in
 - **Jellyfin and Plex:** a Jellyfin key can change everything (tried), and for Plex no
   read-only token was found. The page says so where the key is entered, and Sentinel
   only ever sends requests that read.
+- **Emby, Audiobookshelf and Navidrome** answered on empty test servers. Emby is asked
+  nearly the same questions as Jellyfin. Navidrome gives its totals and last scan only
+  when its metrics are turned on. Not tried with somebody listening.
+- **Sonarr, Radarr, Prowlarr and Seerr** are not media servers, so they get a choice of
+  their own. The key of the first three can change everything (tried), and Seerr's key
+  acts as its administrator (its code). Seerr answers only its version until it is set up.
 - **What a service does not report comes from the agent** on the same machine (D1). They
   are one host when a person says so; an address alone does not prove it.
 - **HTTPS.** Website checks refuse to send a password without it, and media servers at
@@ -559,9 +570,10 @@ What each can report, tried on test servers on 2026-12-27; how is in
    - reports: H1 to H4, I7. Needs nothing from this phase except A1's
      findings, so it can also **start first** if leadership reports are
      wanted sooner.
-   - media and game servers (owner, 2026-12-27): L1 to L6 and I10, once the Linux agent
+   - media and game servers (owner, 2026-12-27): L1 to L11 and I10, once the Linux agent
      can be installed from Sentinel (C1, D1, D2, I1, I2). Silo first, then
-     Jellyfin, Plex and the game server check. It does not wait for Windows.
+     Jellyfin, Emby, Plex, Audiobookshelf, Navidrome, the game server check (L6), and
+     media automation (L10, L11). It does not wait for Windows.
 4. **Then the security view:** K1 to K6 and I9, once D4, F1 and F2 are in. It
    comes at the end of this phase, so it does not hold up the first servers.
 5. **E7 last of the Musts**, after its threat model.

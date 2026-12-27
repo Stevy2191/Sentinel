@@ -241,3 +241,22 @@ library (`/media/providers?includeStorage=1`), tasks (`/butler`), work going on
 - CPU, memory and total bandwidth (`/statistics/...`) answered 404 without Plex Pass.
 - Without `Accept: application/json` the answers are XML.
 - Not there: free disk space, uptime, errors.
+
+## Later additions: go, tried on empty servers
+
+- **Emby 4.10.3.0**, key in `X-Emby-Token`, paths under `/emby`: `/System/Info`, `/Sessions`,
+  `/Items/Counts`, `/ScheduledTasks`, `/System/ActivityLog/Entries`,
+  `/Library/VirtualFolders`, `/Users/Query`.
+- **Audiobookshelf**, bearer token: `/healthcheck` and `/status` without one; under `/api`
+  `users/online`, `sessions`, `sessions/open`, `tasks`, `backups`. Tried with a person's
+  sign-in, not yet with an API key.
+- **Navidrome 0.66.0**: `/ping` without a sign-in, `/rest/getNowPlaying` with a user and
+  password, `/metrics` when it is turned on.
+- **Sonarr 4.0.20 and Radarr 7.1.2** (`/api/v3`), **Prowlarr 3.2.1** (`/api/v1`), key in
+  `X-Api-Key`; `/ping` needs none. `system/status`, `health`, `history`; Sonarr and Radarr
+  also `diskspace`, `queue/status`, `wanted/missing`, `system/task`, `system/backup`;
+  Prowlarr `indexer`, `indexerstatus`, `indexerstats`, `applications`. The same key made a
+  tag (201), so it is not read-only. `update` gave 500 here: do not depend on it.
+- **Seerr 3.5.2**, `X-Api-Key`: `/api/v1/status` without one. `request/count`,
+  `issue/count`, `settings/about`, `settings/jobs` gave 403 until there was an
+  administrator (added to its database by hand for this test).
