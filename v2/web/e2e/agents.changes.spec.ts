@@ -41,6 +41,26 @@ test('a server is added with the agent, and chosen what to watch', async ({ page
   await expect(services.getByRole('link', { name: 'Memory', exact: true })).toHaveCount(0)
 })
 
+test('a host that is there already gets the agent', async ({ page }) => {
+  sql(`INSERT INTO hosts (folder_id, name, address) SELECT id, 'files-09', '10.20.4.39' FROM folders WHERE name = 'HQ';`)
+  await page.goto('/hosts?q=files-09')
+  await page.getByRole('link', { name: 'files-09', exact: true }).click()
+  await page.getByRole('button', { name: 'More', exact: true }).click()
+  await page.getByRole('link', { name: 'Install the agent' }).click()
+  await expect(page.getByRole('heading', { level: 1, name: 'Install the agent on files-09' })).toBeVisible()
+  await expect(page.getByText('The host keeps its history, checks and settings.')).toBeVisible()
+  await page.getByRole('button', { name: 'Show the command' }).click()
+  await expect(page.getByText('Works once, for 24 hours')).toBeVisible()
+  // Its token is for that host alone.
+  sql(`
+    INSERT INTO agents (public_key, state, host_id, version, hostname, os, os_name, kernel, arch, address, token_id)
+    SELECT decode(repeat('a9', 32), 'hex'), 'trusted', t.host_id, '2.0.0', 'files-09', 'linux', 'Debian GNU/Linux 13 (trixie)', '6.12', 'x86_64', '10.20.4.39', t.id FROM agent_tokens t ORDER BY t.id DESC LIMIT 1;`)
+  await expect(page.getByRole('status').getByRole('link', { name: 'files-09' })).toBeVisible()
+  await expect(page.getByRole('region', { name: 'What should Sentinel watch on files-09?' })).toBeVisible()
+  await page.getByRole('link', { name: 'Back to the host' }).click()
+  await expect(page.getByRole('heading', { level: 1, name: 'files-09' })).toBeVisible()
+})
+
 test('an agent waits for approval, and one is revoked', async ({ page }) => {
   sql(`
     WITH h AS (INSERT INTO hosts (folder_id, name, address, check_mode) VALUES (1, 'agent-old-01', '10.20.4.21', 'agent') RETURNING id)

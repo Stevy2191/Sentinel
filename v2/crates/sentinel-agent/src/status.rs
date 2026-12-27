@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::config::{Config, Paths};
 use crate::link::Https;
-use crate::{clock, identity, sentinel_version};
+use crate::{clock, sentinel_version};
 
 const NOTE: &str = "status.json";
 /// The agent writes at least this often (milliseconds).
@@ -41,6 +41,9 @@ pub struct Note {
     /// It ended by itself or was told to.
     pub stopped: bool,
     pub standing: Standing,
+    /// Why it waits for approval, as the server calls it.
+    #[serde(default)]
+    pub reason: Option<String>,
     /// When the server last answered.
     pub answered: Option<i64>,
     /// Why it does not, since the last answer.
@@ -134,8 +137,7 @@ pub fn look(paths: &Paths) -> (Verdict, String) {
             return finish(lines, None);
         }
     };
-    let token = paths.state.join(identity::TOKEN).exists();
-    let standing = agent_lines(&mut lines, note.as_ref(), token, clock::now());
+    let standing = agent_lines(&mut lines, note.as_ref(), clock::now());
     finish(lines, standing)
 }
 
@@ -147,6 +149,9 @@ fn finish(lines: Lines, standing: Option<Standing>) -> (Verdict, String) {
     };
     let end = match verdict {
         Verdict::Works => "This host reports to Sentinel.",
+        Verdict::NotYet if standing == Some(Standing::Waiting) => {
+            "Nothing is wrong. This host reports as soon as it is approved."
+        }
         Verdict::NotYet => "This host does not report yet.",
         Verdict::Wrong => "Something is wrong; see above.",
     };
@@ -169,7 +174,7 @@ fn clock_line(lines: &mut Lines, ahead: Option<i64>) {
     lines.add("note", "Clock", &text);
 }
 
-fn agent_lines(lines: &mut Lines, note: Option<&Note>, token: bool, now: i64) -> Option<Standing> {
+fn agent_lines(lines: &mut Lines, note: Option<&Note>, now: i64) -> Option<Standing> {
     let Some(note) = note else {
         lines.wrong("Agent", "has not run yet; start it, or look in its log");
         log_line(lines);
@@ -198,15 +203,15 @@ fn agent_lines(lines: &mut Lines, note: Option<&Note>, token: bool, now: i64) ->
                 );
             }
         }
-        Standing::Waiting if token => lines.wait(
-            "Approval",
-            "an administrator has to approve this host in Sentinel, under Hosts; the install \
-             token was used before, has ended, or fits a host that is there already",
-        ),
-        Standing::Waiting => lines.wait(
-            "Approval",
-            "an administrator has to approve this host in Sentinel, under Hosts",
-        ),
+        Standing::Waiting => {
+            lines.wait(
+                "Approval",
+                "open Hosts > Agents in Sentinel, and approve this server there",
+            );
+            if let Some(why) = note.reason.as_deref().and_then(why) {
+                lines.add("", "", why);
+            }
+        }
         Standing::Revoked => lines.wrong(
             "Approval",
             "this agent was revoked in Sentinel; remove it, or install it again with a new token",
@@ -218,6 +223,27 @@ fn agent_lines(lines: &mut Lines, note: Option<&Note>, token: bool, now: i64) ->
         }
     }
     Some(note.standing)
+}
+
+/// Why it waits, and what to do about it. `None` for what only a newer server knows.
+fn why(reason: &str) -> Option<&'static str> {
+    Some(match reason {
+        "same_name" => "Sentinel has a host with this name already. If that is this server, choose that host",
+        "host_has_agent" => {
+            "the host in Sentinel had an agent before. If this server was installed again, choose that host"
+        }
+        "several_hosts" => "more than one host in Sentinel fits this server. Choose the right one",
+        "other_host" => "the command was made for another host. Choose the right one",
+        "no_name" => "this server has no name",
+        "clone" => "it is a copy of another server. Approve each of the two",
+        "no_token" => "it was installed without an install token",
+        "unknown_token" => "Sentinel does not know the install token",
+        "revoked_token" => "the install token was taken back",
+        "used_token" => "the install token was used for as many servers as it is for",
+        "expired_token" => "the install token has expired",
+        "wrong_address" => "the install token may not be used from this server's address",
+        _ => return None,
+    })
 }
 
 fn log_line(lines: &mut Lines) {
@@ -250,15 +276,16 @@ mod tests {
             at: NOW - 5_000,
             stopped: false,
             standing,
+            reason: None,
             answered: Some(NOW - 20_000),
             problem: None,
             waiting: 0,
         }
     }
 
-    fn says(note: Option<&Note>, token: bool) -> (Verdict, String) {
+    fn says(note: Option<&Note>) -> (Verdict, String) {
         let mut lines = Lines::default();
-        let standing = agent_lines(&mut lines, note, token, NOW);
+        let standing = agent_lines(&mut lines, note, NOW);
         finish(lines, standing)
     }
 
@@ -278,48 +305,26 @@ mod tests {
             stopped: true,
             ..trusted.clone()
         };
-        for (note, token, verdict, words) in [
-            (
-                Some(&trusted),
-                false,
-                Verdict::Works,
-                "took the last one 20 s ago",
-            ),
-            (Some(&away), false, Verdict::Wrong, "12 minutes wait on disk"),
-            (
-                Some(&old),
-                false,
-                Verdict::Wrong,
-                "does not run; it did 10 min ago",
-            ),
-            (Some(&stopped), false, Verdict::Wrong, "does not run"),
-            (None, true, Verdict::Wrong, "has not run yet"),
+        let same_name = Note {
+            reason: Some("same_name".to_owned()),
+            ..note(Standing::Waiting)
+        };
+        for (note, verdict, words) in [
+            (Some(&trusted), Verdict::Works, "took the last one 20 s ago"),
+            (Some(&away), Verdict::Wrong, "12 minutes wait on disk"),
+            (Some(&old), Verdict::Wrong, "does not run; it did 10 min ago"),
+            (Some(&stopped), Verdict::Wrong, "does not run"),
+            (None, Verdict::Wrong, "has not run yet"),
             (
                 Some(&note(Standing::Waiting)),
-                false,
                 Verdict::NotYet,
-                "approve this host",
+                "approve this server there",
             ),
-            (
-                Some(&note(Standing::Waiting)),
-                true,
-                Verdict::NotYet,
-                "was used before",
-            ),
-            (
-                Some(&note(Standing::Revoked)),
-                false,
-                Verdict::Wrong,
-                "was revoked",
-            ),
-            (
-                Some(&note(Standing::New)),
-                true,
-                Verdict::NotYet,
-                "not heard from",
-            ),
+            (Some(&same_name), Verdict::NotYet, "a host with this name already"),
+            (Some(&note(Standing::Revoked)), Verdict::Wrong, "was revoked"),
+            (Some(&note(Standing::New)), Verdict::NotYet, "not heard from"),
         ] {
-            let (is, text) = says(note, token);
+            let (is, text) = says(note);
             assert_eq!(is, verdict, "{text}");
             assert!(text.contains(words), "{words}: {text}");
         }

@@ -40,7 +40,10 @@ impl Admitted {
     pub fn answer<T>(self) -> Option<Answer<T>> {
         match self {
             Self::Yes { .. } => None,
-            Self::Waiting => Some(Answer::Waiting { seconds: ASK_AGAIN }),
+            Self::Waiting => Some(Answer::Waiting {
+                seconds: ASK_AGAIN,
+                reason: None,
+            }),
             Self::Refused(reason, last_number) => Some(Answer::Refused { reason, last_number }),
         }
     }
@@ -241,6 +244,8 @@ async fn try_enroll(
     let (token, host) = match verdict {
         Verdict::Trust { token, host } => (token, host),
         Verdict::Wait { reason, matched } => {
+            // Without a token that works, it does not learn which hosts exist.
+            let tell = token.map_or_else(|why| why == reason, |_| true);
             let standing = Standing {
                 state: "waiting",
                 reason,
@@ -266,7 +271,10 @@ async fn try_enroll(
                 store::came_with(&mut tx, id, token).await?;
             }
             tx.commit().await?;
-            return Ok(Answer::Waiting { seconds: ASK_AGAIN });
+            return Ok(Answer::Waiting {
+                seconds: ASK_AGAIN,
+                reason: tell.then(|| reason.to_owned()),
+            });
         }
     };
 

@@ -291,12 +291,17 @@ impl<'a> Watched<'a> {
             });
         };
         mem.missing.remove(self.name);
-        let (state, output) = if sample.metric == UPTIME {
-            restarted(sample.value.unwrap_or_default(), at)
-        } else {
-            let levels = mem.levels.entry(self.name.to_owned()).or_default();
-            sample.judge(at, self.own, None, levels, mem.past.get_mut(self.name))
-        };
+        if sample.metric == UPTIME {
+            let (state, output) = restarted(sample.value.unwrap_or_default(), at);
+            let verdict = match state {
+                // Servers start again for updates all the time.
+                ServiceState::Warning => Verdict::Notice,
+                state => Verdict::Service(state),
+            };
+            return Some((verdict, output));
+        }
+        let levels = mem.levels.entry(self.name.to_owned()).or_default();
+        let (state, output) = sample.judge(at, self.own, None, levels, mem.past.get_mut(self.name));
         Some((Verdict::Service(state), output))
     }
 }

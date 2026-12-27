@@ -53,7 +53,7 @@ sentinel-agent service                                 # Windows: only its servi
 | File | Linux | Windows |
 | --- | --- | --- |
 | `agent.toml`: `server = "https://sentinel.example.org"` | `/etc/sentinel-agent/` | `%ProgramData%\Sentinel Agent\` |
-| `agent.key` (the private key), `server.key` (whom to believe), `install-token` until the agent is trusted, `machine-uuid` (Linux, from the installer) | `/var/lib/sentinel-agent/` | `state\` beside it |
+| `agent.key` (the private key), `server.key` (whom to believe), `install-token` until the agent is trusted, `machine-uuid` (Linux, from the installer; not in a container, which has the number of the server below) | `/var/lib/sentinel-agent/` | `state\` beside it |
 | Log | The journal | `state\agent.log`, 5 MB and the one before |
 
 Everything else is set in Sentinel. Plain `http` only works to the same machine.
@@ -222,8 +222,8 @@ over HTTPS and the server answers; the server never calls.
 | `Late`: reports from while the server was away | 3 | `Taken` |
 | `Wait`: which settings it has | 4 | `ToDo`: new settings, things to do |
 
-Every answer is an `Answer`: `ok` with the above, `waiting` (for approval),
-`later` (busy, keep it) or `refused` with a reason.
+Every answer is an `Answer`: `ok` with the above, `waiting` (for approval, with
+the reason when the agent's token works, or when the token is the reason), `later` (busy, keep it) or `refused` with a reason.
 
 ### The envelope
 
@@ -454,7 +454,9 @@ rest. One of people's own for the same system comes first.
   added by itself; what is new is an offer (`device_offers`, kind `agent`).
 - **Offers and things that are gone** work as with devices, and share
   `devices/remember.rs`: three reports have to say the same.
-- **"Restarted"** is a warning while the uptime is under 15 minutes.
+- **"Restarted"** is a WARNING while the uptime is under 15 minutes, and its problem
+  is only Information (`Verdict::Notice`; owner, 2026-12-27). On a network device
+  it stays a problem of severity Warning.
 - **Silence:** they become unknown after the same time as "Agent reports", on which
   they depend.
 - **Late reports become graphs only.** A problem that came and went while the

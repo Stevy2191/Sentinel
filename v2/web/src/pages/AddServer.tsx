@@ -25,15 +25,16 @@ const HOURS = 24
 const SEVERAL = 50
 
 /** Shows the command that installs the agent, waits for the server, and then
- * asks what to watch. `back`: to the other things that can be added. */
-export function AddServer({ back }: { back: string }) {
+ * asks what to watch. `back`: to the other things that can be added.
+ * `on`: a host that is there already, and gets it. */
+export function AddServer({ back, on }: { back: string; on?: { id: number; name: string; folder_id: number } }) {
   const guard = useStepUp()
   const folders = useFolders()
   const [folder, setFolder] = useState('')
   const [several, setSeveral] = useState(false)
-  const folderId = folder || String(folders.data?.[0]?.id ?? '')
+  const folderId = on ? String(on.folder_id) : folder || String(folders.data?.[0]?.id ?? '')
   const make = useMutation({
-    mutationFn: () => guard(() => api<NewToken>('POST', '/agents/tokens', { name: several ? 'Add several servers' : 'Add a server', folder_id: Number(folderId), max_uses: several ? SEVERAL : 1, hours: HOURS })),
+    mutationFn: () => guard(() => api<NewToken>('POST', '/agents/tokens', { name: several ? 'Add several servers' : on ? 'Install the agent' : 'Add a server', folder_id: Number(folderId), host_id: on?.id, max_uses: several ? SEVERAL : 1, hours: HOURS })),
   })
   const made = make.data
   const agents = useAgents(made && 3_000).data
@@ -42,10 +43,10 @@ export function AddServer({ back }: { back: string }) {
   return (
     <div className="grid gap-5">
       <PageHeader
-        title="Add a server"
+        title={on ? `Install the agent on ${on.name}` : 'Add a server'}
         actions={
           <Link to={back} className={buttonClass('secondary')}>
-            Monitor something else
+            {on ? 'Back to the host' : 'Monitor something else'}
           </Link>
         }
       />
@@ -66,26 +67,30 @@ export function AddServer({ back }: { back: string }) {
                 What it needs
               </Link>
             </p>
-            <div className="grid gap-4 sm:grid-cols-2 xl:max-w-3xl">
-              <Select
-                label="Folder"
-                value={folderId}
-                onChange={(e) => setFolder(e.target.value)}
-                options={(folders.data ?? []).map((f) => ({ value: String(f.id), label: folderPath(f) }))}
-                help="It takes its settings and who gets its alerts from here."
-                error={fieldError(make.error, 'folder_id')}
-              />
-              <Select
-                label="How many"
-                value={several ? 'several' : 'one'}
-                onChange={(e) => setSeveral(e.target.value === 'several')}
-                options={[
-                  { value: 'one', label: 'One server' },
-                  { value: 'several', label: `Several, up to ${SEVERAL}` },
-                ]}
-                help={several ? 'The same command for all of them.' : undefined}
-              />
-            </div>
+            {on ? (
+              <p className="text-sm">The host keeps its history, checks and settings. The checks of the agent come on top.</p>
+            ) : (
+              <div className="grid gap-4 sm:grid-cols-2 xl:max-w-3xl">
+                <Select
+                  label="Folder"
+                  value={folderId}
+                  onChange={(e) => setFolder(e.target.value)}
+                  options={(folders.data ?? []).map((f) => ({ value: String(f.id), label: folderPath(f) }))}
+                  help="It takes its settings and who gets its alerts from here."
+                  error={fieldError(make.error, 'folder_id')}
+                />
+                <Select
+                  label="How many"
+                  value={several ? 'several' : 'one'}
+                  onChange={(e) => setSeveral(e.target.value === 'several')}
+                  options={[
+                    { value: 'one', label: 'One server' },
+                    { value: 'several', label: `Several, up to ${SEVERAL}` },
+                  ]}
+                  help={several ? 'The same command for all of them.' : undefined}
+                />
+              </div>
+            )}
             <FormError error={make.error} shown={['folder_id']} />
             <Button variant="primary" type="submit" busy={make.isPending} disabled={!folderId}>
               Show the command
@@ -94,7 +99,7 @@ export function AddServer({ back }: { back: string }) {
         </Card>
       )}
       {made && <Arrivals agents={arrived} several={several} />}
-      {one && <WatchCard key={one.id} host={one} onAnother={() => make.reset()} />}
+      {one && <WatchCard key={one.id} host={one} onAnother={on ? undefined : () => make.reset()} />}
     </div>
   )
 }

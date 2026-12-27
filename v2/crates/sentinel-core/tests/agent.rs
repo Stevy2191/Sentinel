@@ -320,7 +320,10 @@ fn every_answer_survives_the_way() -> Result {
             }],
         }),
         Answer::Ok(ToDo::default()),
-        Answer::Waiting { seconds: 60 },
+        Answer::Waiting {
+            seconds: 60,
+            reason: None,
+        },
         Answer::Later { seconds: 5 },
         Answer::Refused {
             reason: Refusal::OldNumber,
@@ -360,7 +363,14 @@ fn an_agent_does_not_take_odd_settings_from_its_server() -> Result {
     let answer: Answer<ToDo> = serde_json::from_str(text)?;
     assert!(answer.check().is_err());
     assert!(Answer::<ToDo>::Later { seconds: 0 }.check().is_err());
-    assert!(Answer::<ToDo>::Waiting { seconds: u32::MAX }.check().is_err());
+    assert!(
+        Answer::<ToDo>::Waiting {
+            seconds: u32::MAX,
+            reason: None
+        }
+        .check()
+        .is_err()
+    );
     let endless = Instruction {
         id: 1,
         seconds: MAX_JOB_SECONDS + 1,

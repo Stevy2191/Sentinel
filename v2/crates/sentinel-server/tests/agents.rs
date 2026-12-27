@@ -287,6 +287,14 @@ fn waits<T>(answer: &Answer<T>) -> bool {
     matches!(answer, Answer::Waiting { .. })
 }
 
+/// What the agent is told about why it waits.
+fn told<T>(answer: &Answer<T>) -> Option<&str> {
+    match answer {
+        Answer::Waiting { reason, .. } => reason.as_deref(),
+        _ => None,
+    }
+}
+
 fn refused<T>(answer: &Answer<T>) -> Option<Refusal> {
     match answer {
         Answer::Refused { reason, .. } => Some(*reason),
@@ -458,6 +466,11 @@ async fn a_machine_finds_its_host() -> Result<()> {
 
     // Only its name says that this is print-01: a person has to.
     let mut p = Server::new(&token, "PRINT-01", 2)?;
+    let answer = p.enroll(&c, Some(&token)).await?;
+    assert_eq!(told(&answer), Some("same_name"));
+    // Who has no token that works does not learn that the name exists.
+    let answer = p.enroll(&c, None).await?;
+    assert_eq!((waits(&answer), told(&answer)), (true, Some("no_token")));
     assert!(waits(&p.enroll(&c, Some(&token)).await?));
     let waiting = c.agent("waiting").await?;
     assert_eq!(waiting["reason"], "same_name");
@@ -1046,6 +1059,18 @@ async fn a_server_gets_its_checks() -> Result<()> {
             ("Storage /srv", "CRITICAL"),
         ]
     );
+
+    // That it started again is only good to know.
+    for _ in 0..2 {
+        web.say(&c, &server(&web, &two, 330.0)?).await?;
+        checks(&c).await?;
+    }
+    let severity: Vec<(String, String)> =
+        sqlx::query_as("SELECT service, severity FROM problems WHERE closed_at IS NULL ORDER BY service")
+            .fetch_all(&pool)
+            .await?;
+    let severity: Vec<(&str, &str)> = severity.iter().map(|(n, s)| (n.as_str(), s.as_str())).collect();
+    assert_eq!(severity, [("Restarted", "information"), ("Storage /srv", "high")]);
 
     // What is not watched is offered, and can be.
     let path = format!("/api/v2/hosts/{host}/offers");

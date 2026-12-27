@@ -33,6 +33,17 @@ function Listed {
   $all = Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*'
   , @($all | Where-Object { $_.PSObject.Properties['DisplayName'] -and $_.DisplayName -eq 'Sentinel Agent' })
 }
+# The agent of Sentinel 1, the way its installer left it.
+function Install-Old {
+  $place = "$env:ProgramFiles\SentinelAgent"
+  New-Item -ItemType Directory -Force $place, "$env:ProgramData\SentinelAgent" | Out-Null
+  Copy-Item "$Folder\v1.exe" "$place\sentinel-agent.exe"
+  New-Service SentinelAgent -BinaryPathName "`"$place\sentinel-agent.exe`"" -DisplayName 'Sentinel Monitoring Agent' -StartupType Automatic | Out-Null
+  $settings = 'SENTINEL_URL=http://127.0.0.1:9', 'AGENT_ID=agent_trial', 'SERVER_TOKEN=srv_trial', 'SERVER_NAME=trial', 'OS_TYPE=windows'
+  Set-ItemProperty HKLM:\SYSTEM\CurrentControlSet\Services\SentinelAgent -Name Environment -Value $settings -Type MultiString
+  Start-Service SentinelAgent
+}
+function OldRuns { (Get-Service SentinelV1Agent).Status -eq 'Running' }
 function Runs { (Get-Service SentinelAgent).Status -eq 'Running' }
 
 $Folder = (Resolve-Path $Folder).Path
@@ -47,7 +58,9 @@ try {
   Expect 'a wrong token is not taken' ($said -match 'could not be installed') $said
   Expect 'and nothing is left' (-not (Get-Service SentinelAgent -ErrorAction SilentlyContinue))
 
+  Install-Old
   $said = Command @{ Token = $token }
+  Expect 'the agent of Sentinel 1 goes on beside it' (OldRuns)
   Expect 'installed; it says that this is not Sentinel' ($said -match 'does not report yet') $said
   Expect 'no installer left' (-not (Get-ChildItem $env:ProgramFiles -Filter 'Sentinel Agent installer*' | Where-Object { -not (Test-Path "$($_.FullName)\install.log") }))
   $service = Get-CimInstance Win32_Service -Filter "Name='SentinelAgent'"
@@ -69,7 +82,7 @@ try {
   $log | Out-Host
   Expect 'every value can be read by its account' (-not ($log -match 'cannot be read')) $log
 
-  Get-Process sentinel-agent | Stop-Process -Force
+  Get-Process sentinel-agent | Where-Object Path -eq $agent | Stop-Process -Force
   Start-Sleep 15
   Expect 'Windows starts it again' (Runs)
 
@@ -95,6 +108,7 @@ try {
   Expect 'and it is still listed once' ($listed.Count -eq 1) $listed
   $code = Installer @('/x', $listed[0].PSChildName)
   Expect 'removed' ($code -eq 0) $code
+  Expect 'the agent of Sentinel 1 still runs' (OldRuns)
   Expect 'without its service' (-not (Get-Service SentinelAgent -ErrorAction SilentlyContinue))
   Expect 'and its program' (-not (Test-Path $agent))
   Expect 'its key stays' (Test-Path "$state\agent.key")

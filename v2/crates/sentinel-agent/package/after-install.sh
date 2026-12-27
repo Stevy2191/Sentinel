@@ -7,8 +7,11 @@ systemd-sysusers sentinel-agent.conf
 if [ ! -d "$state" ]; then
   install -d -m 0700 -o sentinel-agent -g sentinel-agent "$state"
 fi
-# Only root may read which machine this is, and the agent is not root.
-if [ -r /sys/class/dmi/id/product_uuid ]; then
+# Only root may read which machine this is, and the agent is not root. In a
+# container it is the number of the server below, which is another host.
+if systemd-detect-virt --quiet --container; then
+  rm -f "$state/machine-uuid"
+elif [ -r /sys/class/dmi/id/product_uuid ]; then
   (umask 077 && cat /sys/class/dmi/id/product_uuid > "$state/machine-uuid")
   chown sentinel-agent:sentinel-agent "$state/machine-uuid"
 fi
