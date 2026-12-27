@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Link } from 'react-router'
 import { HostsTabs } from '../agents/HostsTabs'
+import { RemoveAgentDialog } from '../agents/RemoveAgentDialog'
 import { WaitingAgents } from '../agents/WaitingAgents'
 import { byName, canUpdate, lookOf, matches, reasonOf, useAgents, type Agent, type AgentLook } from '../agents/agents'
 import { api } from '../api/client'
@@ -22,7 +23,7 @@ const LOOKS: Record<Exclude<AgentLook, 'waiting'>, { kind: 'ok' | 'warn' | 'crit
   reports: { kind: 'ok', icon: '✓', word: 'Reports' },
   silent: { kind: 'crit', icon: '✕', word: 'Silent' },
   renew: { kind: 'warn', icon: '!', word: 'Needs a new key' },
-  revoked: { kind: 'warn', icon: '✕', word: 'Revoked' },
+  revoked: { kind: 'warn', icon: '✕', word: 'Removed' },
 }
 
 const FILTERS = ['q', 'state'] as const
@@ -94,7 +95,7 @@ export function Agents() {
   const mayEdit = can(useMe(), 'inventory.edit')
   const { state, setFilters, setPage, setAll } = useListState(FILTERS, SORTS)
   const agents = useAgents(30_000)
-  const [asking, setAsking] = useState<{ agent: Agent; what: 'revoke' | 'new-key' }>()
+  const [asking, setAsking] = useState<{ agent: Agent; what: 'remove' | 'new-key' }>()
   const [updating, setUpdating] = useState<Agent[]>()
   const waiting = agents.data?.filter((a) => a.state === 'waiting') ?? []
   const known = agents.data?.filter((a) => a.state !== 'waiting')
@@ -102,14 +103,14 @@ export function Agents() {
   const trusted = known?.filter((a) => a.state !== 'revoked').length ?? 0
   const reporting = known?.filter((a) => lookOf(a) === 'reports').length ?? 0
   const act = useMutation({
-    mutationFn: ({ agent, what }: NonNullable<typeof asking>) => guard(() => api('POST', `/agents/${agent.id}/${what}`)),
-    onSuccess: async (_, { agent, what }) => {
+    mutationFn: (agent: Agent) => guard(() => api('POST', `/agents/${agent.id}/new-key`)),
+    onSuccess: async (_, agent) => {
       await client.invalidateQueries()
       setAsking(undefined)
-      if (what === 'new-key') toast.push({ kind: 'success', title: `${agent.hostname} makes a new key`, detail: 'Then it waits here for your approval.' })
+      toast.push({ kind: 'success', title: `${agent.hostname} makes a new key`, detail: 'Then it waits here for your approval.' })
     },
   })
-  const ask = (agent: Agent, what: 'revoke' | 'new-key') => {
+  const ask = (agent: Agent, what: 'remove' | 'new-key') => {
     act.reset()
     setAsking({ agent, what })
   }
@@ -153,7 +154,7 @@ export function Agents() {
               )}
               {(
                 [
-                  ['revoke', 'Revoke…', 'Sentinel refuses what it sends.'],
+                  ['remove', 'Remove the agent…', 'The host and its history stay.'],
                   ...(a.state === 'trusted' ? [['new-key', 'New key…', 'If its key may be in wrong hands.'] as const] : []),
                 ] as const
               ).map(([what, label, about]) => (
@@ -244,19 +245,10 @@ export function Agents() {
           The agent starts again, and the server itself does not. If the new agent does not reach Sentinel within 5 minutes, the old one comes back.
         </Confirm>
       )}
-      {asking && (
-        <Confirm
-          title={asking.what === 'revoke' ? `Revoke the agent of ${asking.agent.host?.name ?? asking.agent.hostname}?` : `A new key for ${asking.agent.host?.name ?? asking.agent.hostname}?`}
-          action={asking.what === 'revoke' ? 'Revoke' : 'Ask for a new key'}
-          danger={asking.what === 'revoke'}
-          busy={act.isPending}
-          error={act.error}
-          onConfirm={() => act.mutate(asking)}
-          onClose={() => setAsking(undefined)}
-        >
-          {asking.what === 'revoke'
-            ? 'Sentinel refuses everything it sends from now on. The host and its history stay. To use the agent again, install it with a new token.'
-            : 'The agent makes a new key and waits for your approval. Nothing it sends is kept until then.'}
+      {asking?.what === 'remove' && <RemoveAgentDialog agent={asking.agent.id} name={asking.agent.host?.name ?? asking.agent.hostname} os={asking.agent.os} osName={asking.agent.os_name} onClose={() => setAsking(undefined)} />}
+      {asking?.what === 'new-key' && (
+        <Confirm title={`A new key for ${asking.agent.host?.name ?? asking.agent.hostname}?`} action="Ask for a new key" danger={false} busy={act.isPending} error={act.error} onConfirm={() => act.mutate(asking.agent)} onClose={() => setAsking(undefined)}>
+          The agent makes a new key and waits for your approval. Nothing it sends is kept until then.
         </Confirm>
       )}
     </div>

@@ -606,7 +606,7 @@ impl<C: Carry> Engine<C> {
                     self.me.forget_token();
                     if self.standing != Standing::Revoked {
                         tracing::error!(
-                            "this agent was revoked in Sentinel; remove it, or install it again with a new token"
+                            "this agent was removed in Sentinel; uninstall it, or install it again with a new token"
                         );
                     }
                     self.standing = Standing::Revoked;

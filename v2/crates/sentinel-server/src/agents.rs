@@ -143,21 +143,30 @@ impl Agents {
     }
 
     /// Takes away an agent's trust, or turns away one that waits. What it
-    /// sends next is refused.
-    pub async fn revoke(&self, id: i64, who: (&Actor, &Origin)) -> Result<(), AgentError> {
+    /// sends next is refused. Its checks go, and the host is pinged from now
+    /// on if it answers. Returns the host that has no agent any more.
+    pub async fn revoke(&self, id: i64, who: (&Actor, &Origin)) -> Result<Option<i64>, AgentError> {
         let mut tx = self.store.pool().begin().await?;
         let agent = store::get(&mut tx, id).await?.ok_or(AgentError::NotFound)?;
         if agent.state == "revoked" {
             return Err(AgentError::NotNow("This agent is revoked already."));
         }
         store::decide(&mut tx, id, &stands("revoked", "by_person", agent.host_id)).await?;
-        if let Some(host) = agent.host_id {
-            Services::remove_agent_reports(&mut tx, host, who.0, who.1).await?;
+        // One that was a copy may have another beside it, which stays.
+        let host = match agent.host_id {
+            Some(host) if store::of_host(&mut tx, host).await?.is_none() => Some(host),
+            _ => None,
+        };
+        if let Some(host) = host {
+            Services::remove_agent_checks(&mut tx, host, who.0, who.1).await?;
         }
         let detail = json!({ "was": agent.state, "address": address(&agent) });
         log(&mut tx, who, "agent.revoke", &agent, detail).await?;
         tx.commit().await?;
-        Ok(())
+        if let Some(host) = host {
+            reach::without_agent(&self.store, host, who).await?;
+        }
+        Ok(host)
     }
 
     /// Has a trusted agent make a new key. It then waits for approval.

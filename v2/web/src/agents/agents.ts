@@ -84,6 +84,15 @@ export const isProxmox = (host: { name: string; web_link: string | null; links: 
 export const windowsCommand = (address: string, token: string) =>
   `[Net.ServicePointManager]::SecurityProtocol = 'Tls12'; & ([scriptblock]::Create((irm ${address}/install.ps1))) -Token ${token}`
 
+/** Takes the agent off a Linux server. The package differs, and a system that
+ * we do not know got none. */
+export function uninstallCommand(osName: string): string {
+  if (/debian|ubuntu|proxmox|mint|raspbian|kali|pop!_os/i.test(osName)) return 'sudo apt purge sentinel-agent'
+  if (/suse/i.test(osName)) return 'sudo zypper remove sentinel-agent'
+  if (/red hat|alma|rocky|centos|fedora|oracle|amazon/i.test(osName)) return 'sudo dnf remove sentinel-agent'
+  return "sudo sh -c 'systemctl disable --now sentinel-agent-update.path sentinel-agent; rm -rf /usr/bin/sentinel-agent /usr/libexec/sentinel-agent /etc/systemd/system/sentinel-agent.service /etc/systemd/system/sentinel-agent-update.* /var/lib/sentinel-agent /etc/sentinel-agent'"
+}
+
 /** The agent speaks nothing else, but to the machine it runs on. */
 export const reachable = (address: string) => /^(https:\/\/|http:\/\/(127\.0\.0\.1|localhost)(:|$))/.test(address)
 
@@ -113,7 +122,7 @@ const REASONS: Record<string, Reason> = {
   clone: { short: 'Copied machine', long: 'Two servers use one key, so one is a copy of the other. Approve each one.' },
   copy: { short: 'Copy of a server', long: 'It was copied from another server, with the agent in it. The original goes on as before.' },
   asked: { short: 'New key asked for', long: 'Someone asked it for a new key.' },
-  by_person: { short: 'Revoked', long: 'Someone revoked it.' },
+  by_person: { short: 'Removed', long: 'Someone removed it here, or rejected it.' },
   replaced: { short: 'Replaced', long: 'The host has a newer agent.' },
 }
 

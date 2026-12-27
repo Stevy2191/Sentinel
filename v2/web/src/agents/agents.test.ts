@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { byName, installCommand, isProxmox, lookOf, looksLike, matches, placeOf, reachable, reasonOf, wgetCommand, windowsCommand, withoutSudo, type Agent } from './agents'
+import { byName, installCommand, isProxmox, lookOf, looksLike, matches, placeOf, reachable, reasonOf, uninstallCommand, wgetCommand, windowsCommand, withoutSudo, type Agent } from './agents'
 
 const AGENT: Agent = {
   id: 1,
@@ -71,6 +71,13 @@ test('where a server is: its own address, and where it connects from', () => {
 test('the list is in the order of the names it shows', () => {
   const named = (hostname: string, host: string | null): Agent => ({ ...AGENT, hostname, host: host === null ? null : { id: 1, name: host } })
   expect([named('a', 'web-10'), named('b', 'web-2'), named('app-01', null)].sort(byName).map((a) => a.hostname)).toEqual(['app-01', 'b', 'a'])
+})
+
+test('an agent is taken off with what put it there', () => {
+  expect(uninstallCommand('Debian GNU/Linux 13 (trixie)')).toBe('sudo apt purge sentinel-agent')
+  expect(uninstallCommand('openSUSE Leap 15.6')).toContain('zypper')
+  expect(uninstallCommand('AlmaLinux 9.6')).toContain('dnf')
+  expect(uninstallCommand('Arch Linux')).toContain('systemctl disable --now sentinel-agent')
 })
 
 test('an agent that looks like a host is a question', () => {

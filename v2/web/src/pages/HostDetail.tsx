@@ -28,6 +28,7 @@ import { realPorts, useDevice, usePorts } from '../devices/ports'
 import { ErrorState } from '../feedback/ErrorState'
 import { Loading } from '../feedback/Loading'
 import { GraphsTab } from '../graphs/GraphsTab'
+import { RemoveAgentDialog } from '../agents/RemoveAgentDialog'
 import { useServer } from '../agents/server'
 import { reachBy, useHost, useHostServices, useHostStatus, useProblems, type Host } from '../host/host'
 import { isDevice } from '../host/host-kinds'
@@ -45,7 +46,7 @@ import { Button, Popover, Tabs, buttonClass, useToast } from '../ui'
 
 const TABS = ['overview', 'services', 'interfaces', 'tunnels', 'qos', 'ip-sla', 'neighbors', 'graphs', 'inventory', 'config', 'data', 'triggers', 'history', 'settings'] as const
 type Tab = (typeof TABS)[number]
-type Dialog = 'downtime' | 'edit' | 'clone' | 'delete' | 'paused' | 'disabled' | 'service' | 'snmp'
+type Dialog = 'downtime' | 'edit' | 'clone' | 'delete' | 'paused' | 'disabled' | 'service' | 'snmp' | 'agent'
 
 export function HostDetail() {
   const { id = '' } = useParams()
@@ -143,7 +144,7 @@ function Detail({ host }: { host: Host }) {
           {mayEdit && (
             <>
               <Button onClick={() => setDialog('edit')}>Edit</Button>
-              <HostMenu host={host} alerts={status?.alerts} noAgent={!!list && !hasAgent} onPick={setDialog} />
+              <HostMenu host={host} alerts={status?.alerts} noAgent={!!list && !hasAgent} hasAgent={!!server} onPick={setDialog} />
             </>
           )}
         </div>
@@ -200,13 +201,14 @@ function Detail({ host }: { host: Host }) {
       {dialog === 'downtime' && <DowntimeForm targets={[hostTarget(host)]} onClose={close} />}
       {dialog === 'edit' && <EditHostDialog host={host} onClose={close} />}
       {dialog === 'clone' && <CloneHostDialog host={host} onClose={close} />}
-      {dialog === 'delete' && <DeleteHostDialog host={host} services={list?.length ?? 0} onClose={close} />}
+      {dialog === 'agent' && server && <RemoveAgentDialog agent={server.agent_id} name={host.name} os={server.os} osName={server.os_name} onClose={close} />}
+      {dialog === 'delete' && <DeleteHostDialog host={host} services={list?.length ?? 0} agent={server} onClose={close} />}
       {(dialog === 'paused' || dialog === 'disabled') && <OnOffDialog path={`/hosts/${host.id}`} name={host.name} to={dialog} onClose={close} />}
     </div>
   )
 }
 
-function HostMenu({ host, alerts, noAgent, onPick }: { host: Host; alerts?: boolean; noAgent: boolean; onPick: (d: Dialog) => void }) {
+function HostMenu({ host, alerts, noAgent, hasAgent, onPick }: { host: Host; alerts?: boolean; noAgent: boolean; hasAgent: boolean; onPick: (d: Dialog) => void }) {
   const client = useQueryClient()
   const toast = useToast()
   const tell = useMutation({
@@ -221,6 +223,7 @@ function HostMenu({ host, alerts, noAgent, onPick }: { host: Host; alerts?: bool
     { key: 'clone', label: 'Clone…' },
     ...(host.state !== 'paused' ? [{ key: 'paused' as const, label: 'Pause…' }] : []),
     ...(host.state !== 'disabled' ? [{ key: 'disabled' as const, label: 'Disable…' }] : []),
+    ...(hasAgent ? [{ key: 'agent' as const, label: 'Remove the agent…' }] : []),
     { key: 'delete', label: 'Delete…' },
   ]
   return (

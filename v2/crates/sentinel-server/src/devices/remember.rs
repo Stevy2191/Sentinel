@@ -234,6 +234,11 @@ impl Offered {
         }))
     }
 
+    /// What the host offered is not written down any more.
+    pub fn forget(&self, host: i64) {
+        self.hosts().remove(&host);
+    }
+
     /// It is written down now.
     pub fn written(&self, news: News) {
         let there = news.offers.into_iter().map(|o| (o.metric, o.instance));

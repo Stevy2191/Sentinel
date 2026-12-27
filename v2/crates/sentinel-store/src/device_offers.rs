@@ -178,6 +178,18 @@ pub async fn decided(
     Ok(())
 }
 
+/// Whoever offered this is gone for good.
+pub async fn forget(conn: &mut PgConnection, host: i64, kind: &str) -> Result<(), StoreError> {
+    sqlx::query!(
+        "DELETE FROM device_offers WHERE host_id = $1 AND kind = $2",
+        host,
+        kind
+    )
+    .execute(&mut *conn)
+    .await?;
+    Ok(())
+}
+
 /// These are watched in another way: nobody has to decide about them.
 pub async fn not_new(
     conn: &mut PgConnection,

@@ -27,6 +27,8 @@ const STALE: i64 = 1800;
 /// The agent of a host, and what only a server has.
 #[derive(Debug, Serialize, ToSchema)]
 pub struct ServerView {
+    /// Its agent.
+    pub agent_id: i64,
     /// `linux`, `windows` or `unknown`.
     pub os: String,
     /// Such as `Debian GNU/Linux 13 (trixie)`.
@@ -111,6 +113,7 @@ pub async fn server(
         });
     }
     Ok(Json(Some(ServerView {
+        agent_id: agent.id,
         os: agent.os,
         os_name: agent.os_name,
         version: agent.version,
