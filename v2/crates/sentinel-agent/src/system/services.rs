@@ -15,6 +15,8 @@ const EVERY: Duration = Duration::from_secs(25);
 /// Which of them start by themselves seldom changes, and systemd reads many
 /// files to say it.
 const FILES_EVERY: Duration = Duration::from_secs(600);
+/// A busy system takes seconds to look through its unit files.
+const PATIENCE: Duration = Duration::from_secs(10);
 /// More than this many is nothing for a person.
 const MOST: usize = 300;
 /// How many of those in trouble are named.
@@ -58,7 +60,7 @@ impl Services {
         if self.asked.is_none_or(|at| now.duration_since(at) >= EVERY) {
             self.found.clear();
             self.asked = Some(now);
-            self.found = match Systemd::connect() {
+            self.found = match Systemd::connect(PATIENCE) {
                 Ok(mut systemd) => self.ask(&mut systemd, now)?,
                 // Without a bus there is nobody to ask, as in a container.
                 Err(e) if e.kind() == io::ErrorKind::NotFound => Vec::new(),
@@ -96,8 +98,12 @@ impl Services {
                 continue;
             }
             let name = unit.name.strip_suffix(SERVICE).unwrap_or(&unit.name).to_owned();
-            let Some((state, bad)) = self.state(systemd, &unit)? else {
-                continue;
+            let (state, bad) = match self.state(systemd, &unit) {
+                Ok(Some(how)) => how,
+                Ok(None) => continue,
+                // It is gone since the list was made.
+                Err(e) if e.kind() == io::ErrorKind::Unsupported => continue,
+                Err(e) => return Err(e),
             };
             if bad {
                 trouble.push(format!("{name} ({state})"));
@@ -252,6 +258,7 @@ mod tests {
             &row("db.service", "inactive", "dead"),
             &row("fsck.service", "inactive", "dead"),
             &row("getty@tty1.service", "active", "running"),
+            &row("gone.service", "failed", "failed"),
             &row("hello.service", "inactive", "dead"),
             &row("loop.service", "activating", "auto-restart"),
             &row("once.service", "active", "exited"),
@@ -266,11 +273,12 @@ mod tests {
             files,
             units,
             failed,
-            // backup: why; db: how it runs; hello; vm-tools.
+            // backup: why; db: how it runs; gone; hello; vm-tools.
             word("exit-code"),
             number(3),
             word("notify"),
             yes(1),
+            says(3, b""),
             word("simple"),
             word("no"),
             yes(1),

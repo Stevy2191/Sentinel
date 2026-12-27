@@ -4,6 +4,7 @@
 /// systemd knows. Whatever goes wrong, the answer is no.
 #[cfg(unix)]
 pub fn system_stops() -> bool {
-    let state = crate::dbus::Systemd::connect().and_then(|mut s| s.system_state());
+    let soon = std::time::Duration::from_secs(1);
+    let state = crate::dbus::Systemd::connect(soon).and_then(|mut s| s.system_state());
     state.is_ok_and(|state| state == "stopping")
 }

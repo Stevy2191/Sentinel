@@ -53,9 +53,10 @@ pub struct Systemd<S> {
 }
 
 impl Systemd<UnixStream> {
-    pub fn connect() -> io::Result<Self> {
+    /// `long` is how long one answer may take.
+    pub fn connect(long: Duration) -> io::Result<Self> {
         let bus = UnixStream::connect("/run/dbus/system_bus_socket")?;
-        let long = Some(Duration::from_secs(1));
+        let long = Some(long);
         bus.set_read_timeout(long)?;
         bus.set_write_timeout(long)?;
         Self::new(bus, rustix::process::geteuid().as_raw())
