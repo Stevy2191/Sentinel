@@ -32,6 +32,21 @@ await c.call('POST', '/auth/mfa/authenticator/confirm', { code: totp(secret) })
 await c.call('POST', '/setup/basics', { server_name: 'Trial', time_zone: 'America/Chicago' })
 await c.call('POST', '/setup/finish')
 
+/** The system's packages come from a mirror that somebody else runs. It takes
+ *  about a minute; when one hangs, the next try may get another. */
+function build(image: string, file: string) {
+  for (let left = 2; ; left--) {
+    try {
+      // What it says goes to the log, so that one sees where it hangs.
+      execFileSync('docker', ['build', '--progress=plain', '-t', image, '-'], { input: file, stdio: ['pipe', 'inherit', 'inherit'], timeout: 180_000 })
+      return
+    } catch (e) {
+      if (left === 0) throw e
+      console.log(`${image} could not be built; trying again`)
+    }
+  }
+}
+
 /** Runs a line there as root. */
 type Shell = (line: string) => string
 
@@ -42,7 +57,7 @@ async function start(system: string): Promise<{ sh: Shell; stop: () => void }> {
   let image = process.env[`TRY_AGENT_${system.toUpperCase()}`] ?? it.image
   if (it.prepare && image === it.image) {
     image = `sentinel-try-${system}`
-    run('docker', ['build', '-q', '-t', image, '-'], `FROM ${it.image}\nRUN ${it.prepare}\n`)
+    build(image, `FROM ${it.image}\nRUN ${it.prepare}\n`)
   }
   const name = `sentinel-try-${system}-${process.pid}`
   // Its network is this machine's: only there does the agent speak plain http.
