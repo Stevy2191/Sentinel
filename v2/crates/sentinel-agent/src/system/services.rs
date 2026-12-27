@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 
 use sentinel_core::agent::catalog;
 
-use super::Word;
+use super::{Word, named};
 
 #[cfg(target_os = "linux")]
 mod systemd;
@@ -25,8 +25,6 @@ const EVERY: Duration = Duration::from_secs(25);
 const FILES_EVERY: Duration = Duration::from_secs(600);
 /// More than this many is nothing for a person.
 const MOST: usize = 300;
-/// How many of those in trouble are named.
-const NAMED: usize = 20;
 
 /// One that starts by itself, or is in trouble.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
@@ -79,22 +77,6 @@ fn words(mut all: Vec<Service>) -> Vec<Word> {
     words
 }
 
-fn named(trouble: &[String]) -> String {
-    if trouble.is_empty() {
-        return "none".to_owned();
-    }
-    let mut names = trouble
-        .iter()
-        .take(NAMED)
-        .map(String::as_str)
-        .collect::<Vec<_>>()
-        .join(", ");
-    if let Some(more) = trouble.len().checked_sub(NAMED).filter(|n| *n > 0) {
-        names.push_str(&format!(" and {more} more"));
-    }
-    names
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -125,12 +107,5 @@ mod tests {
                 ("", "backup (failed, exit code 3), db (stopped)"),
             ]
         );
-    }
-
-    #[test]
-    fn many_in_trouble_are_counted() {
-        assert_eq!(named(&[]), "none");
-        let many: Vec<String> = (0..23).map(|n| n.to_string()).collect();
-        assert!(named(&many).ends_with("18, 19 and 3 more"));
     }
 }

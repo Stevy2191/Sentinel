@@ -96,6 +96,17 @@ pub const SIGNED_IN: Metric = number("signed_in_users", "");
 pub const SERVICE_STATE: Metric = each(word("service_state"));
 /// Those that should run and do not, by name, or `none`.
 pub const SERVICES_TROUBLE: Metric = word("services_trouble");
+/// A container of Docker: `running`, `starting`, `unhealthy`, `restarting`,
+/// `stopped` (and should run), `ended` (and may), `failed` or `paused`; some
+/// say more after a comma.
+pub const CONTAINER_STATE: Metric = each(word("container_state"));
+/// Those that should run and do not, or are not well, by name; or `none`.
+pub const CONTAINERS_TROUBLE: Metric = word("containers_trouble");
+/// Of all cores together.
+pub const CONTAINER_CPU: Metric = each(graph("container_cpu_pct", "%"));
+pub const CONTAINER_MEMORY: Metric = each(graph("container_memory", "B"));
+/// How often Docker started it again since it was made.
+pub const CONTAINER_RESTARTS: Metric = each(number("container_restarts", ""));
 /// What the agent uses itself, of one core.
 pub const AGENT_CPU: Metric = graph("agent_cpu", "%");
 pub const AGENT_MEMORY: Metric = graph("agent_memory", "B");
@@ -105,7 +116,7 @@ pub const AGENT_WAITING: Metric = graph("agent_waiting", "");
 pub const CLOCK_DIFFERENCE: Metric = graph("clock_difference", "s");
 
 /// What an agent may put in a report. The others are filled in by the server.
-const REPORTED: [Metric; 28] = [
+const REPORTED: [Metric; 33] = [
     CPU,
     CPU_IOWAIT,
     CPU_STEAL,
@@ -134,6 +145,11 @@ const REPORTED: [Metric; 28] = [
     SIGNED_IN,
     SERVICE_STATE,
     SERVICES_TROUBLE,
+    CONTAINER_STATE,
+    CONTAINERS_TROUBLE,
+    CONTAINER_CPU,
+    CONTAINER_MEMORY,
+    CONTAINER_RESTARTS,
 ];
 
 /// The value with this name, if an agent may send it.

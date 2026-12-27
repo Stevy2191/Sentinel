@@ -76,6 +76,33 @@ checks:
     recommend: offer
     agent: true
 
+  # Only of a server whose agent may ask Docker.
+  containers:
+    name: Containers
+    metric: containers_trouble
+    recommend: watch
+    agent: true
+  container:
+    name: "Container {label}"
+    metric: container_state
+    recommend: offer
+    agent: true
+  container_cpu:
+    name: "Container {label} CPU"
+    metric: container_cpu_pct
+    unit: "%"
+    recommend: offer
+    agent: true
+    thresholds:
+      high: { warning: 80, critical: 95 }
+      for_minutes: 15
+  container_memory:
+    name: "Container {label} memory"
+    metric: container_memory
+    unit: B
+    recommend: offer
+    agent: true
+
   swap:
     name: Swap
     metric: swap_pct

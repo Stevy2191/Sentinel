@@ -8,7 +8,7 @@ import { formatValue } from '../status/graph'
 import type { ServiceStatus } from '../status/types'
 import { Time } from '../time/Time'
 import { Card, cx } from '../ui'
-import { checkOf, clockText, fullIn, servicesOf, type Disk, type Server } from './server'
+import { checkOf, clockText, containersOf, fullIn, servicesOf, type Container, type Disk, type Server, type SystemService } from './server'
 
 /** What the agent said last, by the name of the value. */
 function useNow(host: number) {
@@ -107,20 +107,29 @@ export function DisksCard({ host, disks, services }: { host: number; disks: Disk
   )
 }
 
-/** How many services are shown before someone asks for all. */
+/** How many are shown before someone asks for all. */
 const FEW = 5
-const LOOKS = { failed: ['✕ ', 'text-crit'], stopped: ['✕ ', 'text-crit'], restarting: ['▲ ', 'text-warn'], running: ['✓ ', 'text-ok'] } as Record<string, [string, string]>
+const LOOKS = { failed: ['✕ ', 'text-crit'], stopped: ['✕ ', 'text-crit'], unhealthy: ['✕ ', 'text-crit'], restarting: ['▲ ', 'text-warn'], running: ['✓ ', 'text-ok'] } as Record<string, [string, string]>
 
-/** The services of its system: those in trouble first. */
-export function ServicesCard({ host, services }: { host: number; services: ServiceStatus[] | undefined }) {
+interface ListProps<T> {
+  title: string
+  /** What one is called, over the names. */
+  one: string
+  found: T[]
+  /** The check that watches one. */
+  check: (name: string) => ServiceStatus | undefined
+  /** More columns, all numbers. */
+  more?: Array<[string, (it: T) => string]>
+}
+
+/** What runs on a server, with its state: those in trouble first. */
+function StatesCard<T extends SystemService>({ title, one, found, check, more = [] }: ListProps<T>) {
   const [all, setAll] = useState(false)
-  const offers = useOffers(host).data?.offers ?? []
-  const found = servicesOf(useDeviceValues(host).data ?? [])
   if (found.length === 0) return null
   return (
     <Card
       tight
-      title="Services of the system"
+      title={title}
       actions={
         found.length > FEW && (
           <button type="button" aria-expanded={all} className="text-brand hover:underline" onClick={() => setAll(!all)}>
@@ -129,43 +138,74 @@ export function ServicesCard({ host, services }: { host: number; services: Servi
         )
       }
     >
-      <table className="w-full text-sm" aria-label="Services of the system">
-        <thead>
-          <tr className="border-b border-line text-left text-xs text-muted">
-            <th className="w-2/5 py-1.5 pr-4 font-medium">Now</th>
-            <th className="py-1.5 font-medium">Service</th>
-          </tr>
-        </thead>
-        <tbody>
-          {(all ? found : found.slice(0, FEW)).map((s) => {
-            const check = checkOf('service_state', s.name, offers, services ?? [])
-            const [mark, color] = LOOKS[s.state] ?? ['', 'text-muted']
-            return (
-              <tr key={s.name} className="border-b border-line/60 last:border-0">
-                <td className="py-2 pr-4">
-                  <span className={color}>
-                    <span aria-hidden>{mark}</span>
-                    {s.state.charAt(0).toUpperCase() + s.state.slice(1)}
-                  </span>
-                  {s.more && <span className="text-muted">, {s.more}</span>}
-                </td>
-                <th scope="row" className="break-all py-2 text-left font-mono text-xs font-normal">
-                  {check ? (
-                    <Link to={`/services/${check.id}`} className="text-brand hover:underline">
-                      {s.name}
-                    </Link>
-                  ) : (
-                    s.name
-                  )}
+      <div className="overflow-x-auto">
+        <table className="w-full text-sm" aria-label={title}>
+          <thead>
+            <tr className="border-b border-line text-left text-xs text-muted">
+              <th className="w-2/5 py-1.5 pr-4 font-medium">Now</th>
+              <th className="py-1.5 font-medium">{one}</th>
+              {more.map(([name]) => (
+                <th key={name} className="py-1.5 pl-4 text-right font-medium">
+                  {name}
                 </th>
-              </tr>
-            )
-          })}
-        </tbody>
-      </table>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {(all ? found : found.slice(0, FEW)).map((s) => {
+              const watched = check(s.name)
+              const [mark, color] = LOOKS[s.state] ?? ['', 'text-muted']
+              return (
+                <tr key={s.name} className="border-b border-line/60 last:border-0">
+                  <td className="py-2 pr-4">
+                    <span className={color}>
+                      <span aria-hidden>{mark}</span>
+                      {s.state.charAt(0).toUpperCase() + s.state.slice(1)}
+                    </span>
+                    {s.more && <span className="text-muted">, {s.more}</span>}
+                  </td>
+                  <th scope="row" className="break-all py-2 text-left font-mono text-xs font-normal">
+                    {watched ? (
+                      <Link to={`/services/${watched.id}`} className="text-brand hover:underline">
+                        {s.name}
+                      </Link>
+                    ) : (
+                      s.name
+                    )}
+                  </th>
+                  {more.map(([name, text]) => (
+                    <td key={name} className="whitespace-nowrap py-2 pl-4 text-right tabular-nums">
+                      {text(s)}
+                    </td>
+                  ))}
+                </tr>
+              )
+            })}
+          </tbody>
+        </table>
+      </div>
     </Card>
   )
 }
+
+/** The services of its system, and the containers of Docker. */
+export function RunningCards({ host, services }: { host: number; services: ServiceStatus[] | undefined }) {
+  const offers = useOffers(host).data?.offers ?? []
+  const values = useDeviceValues(host).data ?? []
+  const check = (metric: 'service_state' | 'container_state') => (name: string) => checkOf(metric, name, offers, services ?? [])
+  return (
+    <>
+      <StatesCard title="Services of the system" one="Service" found={servicesOf(values)} check={check('service_state')} />
+      <StatesCard title="Containers" one="Container" found={containersOf(values)} check={check('container_state')} more={USE} />
+    </>
+  )
+}
+
+const USE: Array<[string, (c: Container) => string]> = [
+  ['CPU', (c) => (c.cpu === null ? '—' : formatValue(Math.round(c.cpu * 10) / 10, '%'))],
+  ['Memory', (c) => (c.memory === null ? '—' : bytes(c.memory))],
+  ['Restarts', (c) => c.restarts?.toLocaleString('en-US') ?? '—'],
+]
 
 /** How the agent itself is doing. */
 export function AgentCard({ host, server }: { host: number; server: Server }) {

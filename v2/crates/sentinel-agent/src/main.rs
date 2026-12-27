@@ -15,6 +15,8 @@ const HELP: &str = "
       Says whether this host reports to Sentinel, and what is wrong if not.
   sentinel-agent setup --server ADDRESS [--token TOKEN] [--proxy ADDRESS]
       Says where this host reports to. The installer does it.
+  sentinel-agent docker on|off
+      Linux: whether it reports the containers of Docker. Off at first.
   sentinel-agent run [--config FILE] [--state FOLDER]
       Works until it is stopped (Ctrl+C). This is what the service starts.
   sentinel-agent version
@@ -37,6 +39,8 @@ fn main() -> ExitCode {
             Ok(seconds) => status(Duration::from_secs(seconds)),
             Err(_) => wrong(),
         },
+        #[cfg(unix)]
+        ["docker", on @ ("on" | "off")] => docker(*on == "on"),
         ["setup", rest @ ..] => setup(rest),
         #[cfg(windows)]
         ["service"] => windows::service(),
@@ -98,6 +102,20 @@ fn setup(mut args: &[&str]) -> ExitCode {
             ExitCode::FAILURE
         }
     }
+}
+
+#[cfg(unix)]
+fn docker(on: bool) -> ExitCode {
+    if let Err(e) = sentinel_agent::setup::docker(&Paths::usual(), on) {
+        eprintln!("{e:#}");
+        return ExitCode::FAILURE;
+    }
+    let (word, change) = match on {
+        true => ("on", "usermod -aG docker sentinel-agent"),
+        false => ("off", "gpasswd -d sentinel-agent docker"),
+    };
+    println!("Containers are {word} after this:\n  sudo {change}\n  sudo systemctl restart sentinel-agent");
+    ExitCode::SUCCESS
 }
 
 fn paths(mut args: &[&str]) -> Option<Paths> {

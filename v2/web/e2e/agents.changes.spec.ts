@@ -51,6 +51,10 @@ test('a server is added with the agent, and chosen what to watch', async ({ page
       WHERE h.name = 'app-01';
     INSERT INTO device_values (host_id, metric, instance, kind, unit, text, at) SELECT h.id, 'service_state', v.instance, 'gauge', '', v.text, now() FROM hosts h,
       (VALUES ('cron', 'running'), ('backup-sync', 'failed, exit code 1'), ('docker', 'running'), ('nginx', 'running'), ('postgresql', 'running'), ('ssh', 'running'), ('chrony', 'running')) v (instance, text)
+      WHERE h.name = 'app-01';
+    INSERT INTO device_values (host_id, metric, instance, kind, unit, value, text, at) SELECT h.id, v.metric, v.instance, 'gauge', '', v.value, v.text, now() FROM hosts h,
+      (VALUES ('container_state', 'web', NULL, 'running'), ('container_cpu_pct', 'web', 4.0, NULL), ('container_memory', 'web', 310e6, NULL), ('container_restarts', 'web', 0, NULL),
+        ('container_state', 'mailer', NULL, 'restarting, exit code 1'), ('container_cpu_pct', 'mailer', 0, NULL), ('container_memory', 'mailer', 12e6, NULL), ('container_restarts', 'mailer', 7, NULL)) v (metric, instance, value, text)
       WHERE h.name = 'app-01';`)
   await page.reload()
   await expect(page.getByText('43 days')).toBeVisible()
@@ -64,6 +68,9 @@ test('a server is added with the agent, and chosen what to watch', async ({ page
   await expect(system.getByRole('row')).toHaveCount(6)
   await page.getByRole('button', { name: 'Show all 7' }).click()
   await expect(system.getByRole('row', { name: /ssh/ })).toContainText('Running')
+  const containers = page.getByRole('table', { name: 'Containers' })
+  await expect(containers.getByRole('row').nth(1)).toContainText('Restarting, exit code 1mailer')
+  await expect(containers.getByRole('row', { name: /web/ })).toContainText('4%296 MB0')
   const agent = page.getByRole('region', { name: 'Agent', exact: true })
   await expect(agent).toContainText('On time')
   await expect(page.getByRole('region', { name: 'About' })).toContainText('TypeServer')

@@ -41,7 +41,7 @@ export function fullIn({ full_in_days: days, pace_known }: Pick<Disk, 'full_in_d
 }
 
 /** The check that watches one of the agent's values, if there is one. */
-export function checkOf(metric: 'storage_pct' | 'service_state', instance: string, offers: DeviceOffer[], services: ServiceStatus[]): ServiceStatus | undefined {
+export function checkOf(metric: 'storage_pct' | 'service_state' | 'container_state', instance: string, offers: DeviceOffer[], services: ServiceStatus[]): ServiceStatus | undefined {
   const offer = offers.find((o) => o.kind === 'agent' && o.metric === metric && o.instance === instance)
   return offer && services.find((s) => s.id === offer.service_id)
 }
@@ -55,14 +55,33 @@ export interface SystemService {
   more: string
 }
 
+export interface Container extends SystemService {
+  cpu: number | null
+  memory: number | null
+  restarts: number | null
+}
+
 /** The worst first. */
-const WORST = ['failed', 'stopped', 'restarting', 'starting', 'ended', 'running']
+const WORST = ['failed', 'stopped', 'unhealthy', 'restarting', 'starting', 'paused', 'running', 'ended', 'created', 'removing']
 /** What is this much older than the newest is not there any more (seconds). */
 const STALE = 1800
 
 /** The services that start by themselves or are in trouble. */
-export function servicesOf(values: DeviceValue[]): SystemService[] {
-  const all = values.filter((v) => v.metric === 'service_state' && v.text !== null)
+export const servicesOf = (values: DeviceValue[]) => statesOf('service_state', values)
+
+/** The containers of Docker, with what each uses. */
+export function containersOf(values: DeviceValue[]): Container[] {
+  const found = statesOf('container_state', values)
+  const rest = new Map(values.filter((v) => v.metric.startsWith('container_')).map((v) => [`${v.metric} ${v.instance}`, v.value]))
+  return found.map((c) => {
+    // One that does not run uses nothing; what is left is from before.
+    const now = (metric: string) => (c.state === 'stopped' || c.state === 'ended' || c.state === 'failed' ? null : (rest.get(`${metric} ${c.name}`) ?? null))
+    return { ...c, cpu: now('container_cpu_pct'), memory: now('container_memory'), restarts: rest.get(`container_restarts ${c.name}`) ?? null }
+  })
+}
+
+function statesOf(metric: string, values: DeviceValue[]): SystemService[] {
+  const all = values.filter((v) => v.metric === metric && v.text !== null)
   const newest = Math.max(...all.map((v) => v.at))
   const rank = (s: SystemService) => WORST.indexOf(s.state)
   return all

@@ -61,6 +61,10 @@ On Linux:
 A server that had its agent before this check existed gets it as an offer: it is
 marked **New** under **All data**.
 
+## Containers
+
+They are read when you [turn that on](docker.md).
+
 ## When a disk is added or removed
 
 - **A new one** is marked **New** under **All data**. Watch it, or ignore it.

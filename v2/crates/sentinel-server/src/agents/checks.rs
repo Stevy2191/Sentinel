@@ -35,8 +35,9 @@ const WHOLE: &str = "cpu_pct";
 /// what counts.
 const UPTIME: &str = "uptime";
 
-/// The services that should run and do not, by name.
+/// The services and containers that should run and do not, by name.
 const SERVICES: &str = "services_trouble";
+const CONTAINERS: &str = "containers_trouble";
 
 /// The checks of all agents.
 #[derive(Debug)]
@@ -102,18 +103,23 @@ fn samples(library: &Library, os: AgentOs, readings: &[Reading]) -> Vec<Sample> 
 /// What a word of an agent means, and how a check says it.
 fn meaning(metric: &str, text: &str) -> (State, String) {
     let said = |state| (state, text.to_owned());
-    if metric == SERVICES {
-        return if text == "none" {
-            (State::Ok, "Every service that should run does".to_owned())
-        } else {
-            said(State::Warning)
+    let all = match metric {
+        SERVICES => Some("Every service that should run does"),
+        CONTAINERS => Some("Every container that should run does, and is well"),
+        _ => None,
+    };
+    if let Some(all) = all {
+        return match text {
+            "none" => (State::Ok, all.to_owned()),
+            _ => said(State::Warning),
         };
     }
     // "failed, exit code 1"
     match text.split(',').next() {
         Some("running" | "starting") => said(State::Ok),
         Some("restarting") => (State::Critical, "it ends and starts again and again".to_owned()),
-        Some("stopped" | "ended" | "failed") => said(State::Critical),
+        Some("paused") => said(State::Warning),
+        Some("stopped" | "ended" | "failed" | "unhealthy") => said(State::Critical),
         _ => said(State::Unknown),
     }
 }
@@ -416,6 +422,13 @@ mod tests {
             )
         );
         assert_eq!(meaning(SERVICES, "none").0, State::Ok);
+        assert_eq!(meaning(CONTAINERS, "none").0, State::Ok);
+        assert_eq!(meaning(CONTAINERS, "web (unhealthy)").0, State::Warning);
+        assert_eq!(meaning("container_state", "unhealthy").0, State::Critical);
+        assert_eq!(
+            meaning("container_state", "restarting, exit code 1").0,
+            State::Critical
+        );
     }
 
     #[test]

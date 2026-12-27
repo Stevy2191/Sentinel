@@ -41,7 +41,8 @@ pub fn work(paths: &config::Paths, stop: Receiver<bool>) -> anyhow::Result<engin
         me,
         backlog,
         paths.state.clone(),
-    );
+    )
+    .with_docker(config.docker);
     let (events, inbox) = channel();
     let stops = events.clone();
     std::thread::spawn(move || {
