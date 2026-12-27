@@ -362,7 +362,7 @@ under "Media and game servers" below. Nothing is installed on them.
 
 | ID | Task | Needs | | Status |
 | --- | --- | --- | --- | --- |
-| L1 | Spike on real servers, findings in `v2/spikes/README.md`: what Silo, Jellyfin and Plex answer, with which key and from which version; what stays closed to Silo's monitoring permission; recorded answers for tests, scrubbed | none | S | todo |
+| L1 | Spike on real servers, findings in `v2/spikes/README.md`: what Silo, Jellyfin and Plex answer, with which key and from which version; what stays closed to Silo's monitoring permission; recorded answers for tests, scrubbed | none | S | in progress; done on test servers, open: a real one with somebody watching |
 | L2 | Base: a media server as a collector (one poll, many results), its key as a credential limited to folders, addresses without HTTPS (see below), one set of values for all three, limits on what is read | L1, phase 3 B1, B3 | M | todo |
 | L3 | Silo | L2 | M | todo |
 | L4 | Jellyfin | L2 | S | todo |
@@ -508,21 +508,22 @@ a good base for that.
 
 ## Media and game servers (L)
 
-What each can report, from documentation and project pages (2026-12-27). **None of it
-was tried on a real server yet**; L1 does that, and corrects this table.
+What each can report, tried on test servers on 2026-12-27; how is in
+`v2/spikes/README.md` (L1). Silo's column is for the read-only key.
 
 | | Silo | Jellyfin | Plex |
 | --- | --- | --- | --- |
 | Who is watching | Yes | Yes | Yes |
-| Transcodes, bandwidth per stream | Transcodes yes, bandwidth to confirm | To confirm | Yes |
-| Playback history | Yes | Not found | Yes |
-| Library totals | Yes, key to confirm | Yes | Yes, with size |
-| Disk space | Yes | Newer versions | Not found |
-| CPU and memory | Yes | Not found | With Plex Pass |
-| Tasks and scans | To confirm | Yes | Yes |
-| Errors | To confirm | Activity log | Not found |
-| Version | To confirm | Yes | Yes, and a waiting update |
-| Uptime, database health | To confirm | Not found | Not found |
+| Transcodes, bandwidth per stream | Yes (fields seen, not tried) | Yes | Yes (documented, not tried) |
+| Bandwidth sent, over time | Yes | No | With Plex Pass |
+| Playback history | Yes | No | Yes |
+| Library totals | Titles per library; files and size by adding up the pages | Films, shows, episodes | Number and size per library |
+| Disk space | Yes | Free and used per library | No |
+| CPU and memory | Yes | No | With Plex Pass |
+| Tasks and scans | Full key only | Yes | Yes |
+| Errors | Number in 24 hours | Activity log | No |
+| Version | Yes, as a commit | Yes | Yes, and a waiting update |
+| Uptime, database health | Yes | No | No |
 
 - **Silo** ([siloserver.org](https://siloserver.org/)) has a permission for keys made for
   this, [`admin:monitor:read`](https://github.com/Silo-Server/silo-server/pull/3182):
@@ -530,7 +531,8 @@ was tried on a real server yet**; L1 does that, and corrects this table.
   administrator's key can also change things. Silo's own page cannot make a key with a
   permission, only its API can, so the Help article has to show how. It is a pre-release:
   a field that is gone gives "not reported", never an error for the whole server.
-- **Jellyfin and Plex:** no read-only key was found for either. The page says so
+- **Jellyfin and Plex:** a Jellyfin key can change everything (tried), and for Plex no
+  read-only token was found. The page says so
   where the key is entered, and Sentinel only ever sends requests that read.
 - **What a service does not report comes from the agent** on the same machine (D1). They
   are one host when a person says so; an address alone does not prove it.
