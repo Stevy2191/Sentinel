@@ -178,6 +178,27 @@ pub async fn decided(
     Ok(())
 }
 
+/// These are watched in another way: nobody has to decide about them.
+pub async fn not_new(
+    conn: &mut PgConnection,
+    host: i64,
+    kind: &str,
+    keys: &BTreeSet<Key>,
+) -> Result<(), StoreError> {
+    let (metrics, instances): (Vec<String>, Vec<String>) = keys.iter().cloned().unzip();
+    sqlx::query!(
+        "UPDATE device_offers d SET is_new = false FROM unnest($2::TEXT[], $3::TEXT[]) AS o (metric, instance)
+         WHERE d.host_id = $1 AND d.kind = $4 AND d.is_new AND d.metric = o.metric AND d.instance = o.instance",
+        host,
+        &metrics,
+        &instances,
+        kind
+    )
+    .execute(&mut *conn)
+    .await?;
+    Ok(())
+}
+
 /// Nobody wants to hear of these. Returns the names of those there are.
 pub async fn ignore(
     conn: &mut PgConnection,

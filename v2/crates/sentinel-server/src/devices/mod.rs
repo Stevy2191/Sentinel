@@ -463,7 +463,7 @@ impl Shared {
         self.recall(spec.host_id, at).await;
         self.usual(spec.host_id, &device, &samples).await;
         self.before(spec.host_id, &device, &samples, &ports, at).await;
-        let findings = {
+        let mut findings = {
             let mut checks = lock(&self.checks);
             let mem = checks.entry(spec.host_id).or_default();
             let there = |name: &str| device.checks.iter().any(|c| c.name == name);
@@ -479,6 +479,20 @@ impl Shared {
             };
             judge(&device, opened, &read, at, mem)
         };
+        let restart = |name: &str| {
+            device
+                .checks
+                .iter()
+                .any(|c| c.name == name && part(&c.params) == RESTART)
+        };
+        let again = findings
+            .iter_mut()
+            .find(|f| f.verdict == Verdict::Service(ServiceState::Warning) && restart(&f.service));
+        if let Some(f) = again
+            && self.is_server(spec.host_id).await
+        {
+            f.verdict = Verdict::Notice;
+        }
         let results = findings
             .into_iter()
             .map(|f| CheckResult {
@@ -493,6 +507,22 @@ impl Shared {
             .chain(values::graphs(spec.host_id, at, &readings))
             .collect();
         Collected { ok, results }
+    }
+
+    /// Whether an agent runs on it. Servers start again for updates all the
+    /// time, and a network device does not.
+    async fn is_server(&self, host: i64) -> bool {
+        let asked = async {
+            let mut conn = self.store.pool().acquire().await?;
+            sentinel_store::agents::last_heard(&mut conn, host).await
+        };
+        match asked.await {
+            Ok(agent) => agent.is_some(),
+            Err(e) => {
+                tracing::warn!(error = %e, host_id = host, "looking for the agent of a device failed");
+                false
+            }
+        }
     }
 
     /// What it means when something is not listed any more, by metric.

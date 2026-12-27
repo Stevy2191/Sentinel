@@ -7,7 +7,7 @@ use axum::extract::{Path, State};
 use axum::routing::get;
 use axum::{Json, Router};
 use sentinel_store::audit::{AuditEvent, Outcome};
-use sentinel_store::{device_offers as saved, hosts};
+use sentinel_store::{device_offers as saved, hosts, services};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use utoipa::ToSchema;
@@ -240,7 +240,7 @@ pub async fn decide(
             .iter()
             .find(|o| (&o.kind, &o.metric, &o.instance) == (&k.kind, &k.metric, &k.instance))
     };
-    let services = Services::new(state.store.clone(), state.settings.key_ring());
+    let adding = Services::new(state.store.clone(), state.settings.key_ring());
     for key in &body.watch {
         let Some(o) = find(key).filter(|o| o.gone_at.is_none()) else {
             return Err(field_error("watch", "The device does not have this any more."));
@@ -248,8 +248,19 @@ pub async fn decide(
         if o.service_id.is_some() {
             continue;
         }
+        let there = services::for_host(&mut tx, id)
+            .await
+            .map_err(ApiError::internal)?;
+        let taken = |s: &services::Service| s.name.to_lowercase() == o.name.to_lowercase();
+        // Someone wants both: the same over SNMP and from the agent.
+        let more = match o.kind.as_str() {
+            _ if !there.iter().any(|s| s.kind != o.kind && taken(s)) => "",
+            saved::AGENT => " (agent)",
+            _ => " (SNMP)",
+        };
+        let short: String = o.name.chars().take(128 - more.len()).collect();
         let input = ServiceInput {
-            name: o.name.chars().take(128).collect(),
+            name: format!("{short}{more}"),
             kind: if o.kind == saved::AGENT {
                 ServiceKind::Agent
             } else {
@@ -258,7 +269,7 @@ pub async fn decide(
             params: devices::health_params(&o.metric, &o.instance),
             secrets: Default::default(),
         };
-        services
+        adding
             .create_in(&mut tx, id, &input, &actor, &origin)
             .await
             .map_err(service_error)?;
