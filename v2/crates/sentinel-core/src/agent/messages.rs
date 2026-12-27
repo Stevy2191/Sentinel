@@ -280,6 +280,9 @@ pub enum Refusal {
     Revoked,
     /// The server does not know this key: enroll first.
     NotEnrolled,
+    /// Two machines have this key, or a person asked for another one: make a
+    /// new key and enroll with it.
+    NewKey,
     /// The number was not above the last one.
     OldNumber,
     /// The server could not read the content.

@@ -315,6 +315,14 @@ export function notes(e: AuditEntry): string[] {
       return [`Can do: ${scopeName(String(d.scope) as TokenScope)}`, `Works for ${count(d.days, 'day')}`]
     case 'api_token.revoke':
       return d.owner && d.owner !== e.actor ? [`It belonged to ${String(d.owner)}`] : []
+    case 'agent.cloned':
+      return [`Heard from ${Array.isArray(d.addresses) ? d.addresses.join(' and ') : ''}; both must be approved again`]
+    case 'agent.approve':
+      return [...(d.address ? [`From ${String(d.address)}`] : []), ...(d.replaced ? ['It replaced the one before'] : [])]
+    case 'agent.enroll':
+      return [`Token: ${String(d.token)}`, ...(d.new_host === true ? ['As a new host'] : [])]
+    case 'agent_token.create':
+      return [`For ${count(d.max_uses, 'server')}`, `Works for ${count(d.hours, 'hour')}`]
     case 'hosts.clone':
       return [`Copy of ${String(d.from_name)}`]
     case 'hosts.nagios_import':

@@ -56,6 +56,8 @@ fn actions(kind: &str) -> Option<&'static [&'static str]> {
         "hosts" => &[
             "host",
             "hosts",
+            "agent",
+            "agent_token",
             "host_setting",
             "host_bulk_edit",
             "service",

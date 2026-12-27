@@ -172,7 +172,7 @@ async fn openapi_describes_the_api_and_every_documented_path_is_served() -> Resu
 /// A new endpoint needs a sign-in, or a line here and in the threat model.
 #[tokio::test]
 async fn everything_but_a_few_needs_a_sign_in() -> Result<()> {
-    const OPEN: [&str; 22] = [
+    const OPEN: [&str; 23] = [
         "get /api/v2/health",
         "get /api/v2/setup",
         "post /api/v2/setup/account",
@@ -195,6 +195,8 @@ async fn everything_but_a_few_needs_a_sign_in() -> Result<()> {
         "post /api/v2/acknowledge/check",
         "post /api/v2/acknowledge",
         "post /api/v2/push/{token}",
+        // Signed by the agent instead.
+        "post /api/v2/agent",
     ];
     // These two refuse the empty body first; the session comes after.
     const BODY_FIRST: [&str; 2] = [
