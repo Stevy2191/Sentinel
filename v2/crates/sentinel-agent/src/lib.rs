@@ -5,6 +5,8 @@ pub mod backlog;
 pub mod budget;
 pub mod clock;
 pub mod config;
+#[cfg(unix)]
+mod dbus;
 pub mod engine;
 mod files;
 pub mod identity;

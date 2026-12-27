@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import { Link } from 'react-router'
 import { useOffers } from '../devices/offers'
 import { useDeviceValues } from '../devices/ports'
@@ -8,7 +8,7 @@ import { formatValue } from '../status/graph'
 import type { ServiceStatus } from '../status/types'
 import { Time } from '../time/Time'
 import { Card, cx } from '../ui'
-import { checkOf, clockText, fullIn, type Disk, type Server } from './server'
+import { checkOf, clockText, fullIn, servicesOf, type Disk, type Server } from './server'
 
 /** What the agent said last, by the name of the value. */
 function useNow(host: number) {
@@ -71,7 +71,7 @@ export function DisksCard({ host, disks, services }: { host: number; disks: Disk
           </thead>
           <tbody>
             {disks.map((d) => {
-              const check = checkOf(d, offers, services ?? [])
+              const check = checkOf('storage_pct', d.name, offers, services ?? [])
               const state = check?.state ?? ''
               return (
                 <tr key={d.name} className="border-b border-line/60 last:border-0">
@@ -103,6 +103,66 @@ export function DisksCard({ host, disks, services }: { host: number; disks: Disk
           </tbody>
         </table>
       </div>
+    </Card>
+  )
+}
+
+/** How many services are shown before someone asks for all. */
+const FEW = 5
+const LOOKS = { failed: ['✕ ', 'text-crit'], stopped: ['✕ ', 'text-crit'], restarting: ['▲ ', 'text-warn'], running: ['✓ ', 'text-ok'] } as Record<string, [string, string]>
+
+/** The services of its system: those in trouble first. */
+export function ServicesCard({ host, services }: { host: number; services: ServiceStatus[] | undefined }) {
+  const [all, setAll] = useState(false)
+  const offers = useOffers(host).data?.offers ?? []
+  const found = servicesOf(useDeviceValues(host).data ?? [])
+  if (found.length === 0) return null
+  return (
+    <Card
+      tight
+      title="Services of the system"
+      actions={
+        found.length > FEW && (
+          <button type="button" aria-expanded={all} className="text-brand hover:underline" onClick={() => setAll(!all)}>
+            {all ? 'Show fewer' : `Show all ${found.length}`}
+          </button>
+        )
+      }
+    >
+      <table className="w-full text-sm" aria-label="Services of the system">
+        <thead>
+          <tr className="border-b border-line text-left text-xs text-muted">
+            <th className="w-2/5 py-1.5 pr-4 font-medium">Now</th>
+            <th className="py-1.5 font-medium">Service</th>
+          </tr>
+        </thead>
+        <tbody>
+          {(all ? found : found.slice(0, FEW)).map((s) => {
+            const check = checkOf('service_state', s.name, offers, services ?? [])
+            const [mark, color] = LOOKS[s.state] ?? ['', 'text-muted']
+            return (
+              <tr key={s.name} className="border-b border-line/60 last:border-0">
+                <td className="py-2 pr-4">
+                  <span className={color}>
+                    <span aria-hidden>{mark}</span>
+                    {s.state.charAt(0).toUpperCase() + s.state.slice(1)}
+                  </span>
+                  {s.more && <span className="text-muted">, {s.more}</span>}
+                </td>
+                <th scope="row" className="break-all py-2 text-left font-mono text-xs font-normal">
+                  {check ? (
+                    <Link to={`/services/${check.id}`} className="text-brand hover:underline">
+                      {s.name}
+                    </Link>
+                  ) : (
+                    s.name
+                  )}
+                </th>
+              </tr>
+            )
+          })}
+        </tbody>
+      </table>
     </Card>
   )
 }

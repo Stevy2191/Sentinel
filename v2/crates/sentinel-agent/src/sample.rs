@@ -69,6 +69,7 @@ impl Sampler {
     pub fn take_extra(&mut self, now: Instant) {
         let last = self.last.as_ref();
         if last.is_none_or(|(at, _)| now.duration_since(*at) >= EXTRA) {
+            self.system.hurry();
             self.take(now);
         }
     }
@@ -101,7 +102,12 @@ impl Sampler {
             instance: p.instance.clone(),
             is: Is::Number(short(p.value)),
         };
-        self.now.iter().map(value).collect()
+        let words = self.last.iter().flat_map(|(_, s)| &s.words).map(|w| Value {
+            metric: w.metric.name.to_owned(),
+            instance: w.instance.clone(),
+            is: Is::Text(w.text.clone()),
+        });
+        self.now.iter().map(value).chain(words).collect()
     }
 
     /// The averages, when a minute is over; then it starts again.

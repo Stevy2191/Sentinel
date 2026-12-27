@@ -40,6 +40,13 @@ const fn graph(name: &'static str, unit: &'static str) -> Metric {
     }
 }
 
+const fn word(name: &'static str) -> Metric {
+    Metric {
+        text: true,
+        ..number(name, "")
+    }
+}
+
 const fn each(metric: Metric) -> Metric {
     Metric { many: true, ..metric }
 }
@@ -83,6 +90,12 @@ pub const UPTIME: Metric = number("uptime", "s");
 pub const PROCESSES: Metric = graph("processes", "");
 /// People, and not their sessions.
 pub const SIGNED_IN: Metric = number("signed_in_users", "");
+/// A service that starts by itself, or is in trouble: `running`, `starting`,
+/// `restarting` (again and again), `stopped`, `ended` (by itself, as it may) or
+/// `failed`, which may say why after a comma.
+pub const SERVICE_STATE: Metric = each(word("service_state"));
+/// Those that should run and do not, by name, or `none`.
+pub const SERVICES_TROUBLE: Metric = word("services_trouble");
 /// What the agent uses itself, of one core.
 pub const AGENT_CPU: Metric = graph("agent_cpu", "%");
 pub const AGENT_MEMORY: Metric = graph("agent_memory", "B");
@@ -92,7 +105,7 @@ pub const AGENT_WAITING: Metric = graph("agent_waiting", "");
 pub const CLOCK_DIFFERENCE: Metric = graph("clock_difference", "s");
 
 /// What an agent may put in a report. The others are filled in by the server.
-const REPORTED: [Metric; 26] = [
+const REPORTED: [Metric; 28] = [
     CPU,
     CPU_IOWAIT,
     CPU_STEAL,
@@ -119,6 +132,8 @@ const REPORTED: [Metric; 26] = [
     UPTIME,
     PROCESSES,
     SIGNED_IN,
+    SERVICE_STATE,
+    SERVICES_TROUBLE,
 ];
 
 /// The value with this name, if an agent may send it.

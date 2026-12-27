@@ -3,6 +3,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { api } from '../api/client'
 import type { DeviceOffer } from '../devices/offers'
+import type { DeviceValue } from '../devices/ports'
 import { LIVE } from '../live/live'
 import type { ServiceStatus } from '../status/types'
 
@@ -39,10 +40,38 @@ export function fullIn({ full_in_days: days, pace_known }: Pick<Disk, 'full_in_d
   return `About ${n} ${unit}${n === 1 ? '' : 's'}`
 }
 
-/** The check that watches how full a disk is, if it has one. */
-export function checkOf(disk: Disk, offers: DeviceOffer[], services: ServiceStatus[]): ServiceStatus | undefined {
-  const offer = offers.find((o) => o.kind === 'agent' && o.metric === 'storage_pct' && o.instance === disk.name)
+/** The check that watches one of the agent's values, if there is one. */
+export function checkOf(metric: 'storage_pct' | 'service_state', instance: string, offers: DeviceOffer[], services: ServiceStatus[]): ServiceStatus | undefined {
+  const offer = offers.find((o) => o.kind === 'agent' && o.metric === metric && o.instance === instance)
   return offer && services.find((s) => s.id === offer.service_id)
+}
+
+/** A service of the server's system, such as `nginx`. */
+export interface SystemService {
+  name: string
+  /** `running`, `failed` and so on; see `SERVICE_STATE` in the agent's catalog. */
+  state: string
+  /** What else is known, such as `exit code 1`. */
+  more: string
+}
+
+/** The worst first. */
+const WORST = ['failed', 'stopped', 'restarting', 'starting', 'ended', 'running']
+/** What is this much older than the newest is not there any more (seconds). */
+const STALE = 1800
+
+/** The services that start by themselves or are in trouble. */
+export function servicesOf(values: DeviceValue[]): SystemService[] {
+  const all = values.filter((v) => v.metric === 'service_state' && v.text !== null)
+  const newest = Math.max(...all.map((v) => v.at))
+  const rank = (s: SystemService) => WORST.indexOf(s.state)
+  return all
+    .filter((v) => newest - v.at < STALE)
+    .map((v) => {
+      const [state = '', ...more] = (v.text ?? '').split(', ')
+      return { name: v.instance, state, more: more.join(', ') }
+    })
+    .sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name))
 }
 
 /** How far the clock is off, in words. */

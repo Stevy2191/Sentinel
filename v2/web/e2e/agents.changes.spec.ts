@@ -48,6 +48,9 @@ test('a server is added with the agent, and chosen what to watch', async ({ page
       (VALUES ('cpu_pct', '', '%', 27.0), ('load_5', '', '', 1.1), ('memory_pct', '', '%', 64), ('memory_used', '', 'B', 10e9), ('memory_total', '', 'B', 16e9), ('swap_pct', '', '%', 0),
         ('uptime', '', 's', 3715200), ('signed_in_users', '', '', 2), ('agent_cpu', '', '%', 0.3), ('agent_memory', '', 'B', 19e6), ('agent_waiting', '', '', 0), ('clock_difference', '', 's', 0.04),
         ('storage_pct', '/', '%', 35), ('storage_used', '/', 'B', 21e9), ('storage_total', '/', 'B', 60e9), ('storage_pct', '/var', '%', 91), ('storage_used', '/var', 'B', 182e9), ('storage_total', '/var', 'B', 200e9)) v (metric, instance, unit, value)
+      WHERE h.name = 'app-01';
+    INSERT INTO device_values (host_id, metric, instance, kind, unit, text, at) SELECT h.id, 'service_state', v.instance, 'gauge', '', v.text, now() FROM hosts h,
+      (VALUES ('cron', 'running'), ('backup-sync', 'failed, exit code 1'), ('docker', 'running'), ('nginx', 'running'), ('postgresql', 'running'), ('ssh', 'running'), ('chrony', 'running')) v (instance, text)
       WHERE h.name = 'app-01';`)
   await page.reload()
   await expect(page.getByText('43 days')).toBeVisible()
@@ -56,6 +59,11 @@ test('a server is added with the agent, and chosen what to watch', async ({ page
   await expect(disks.getByRole('row', { name: /^\/ / })).toContainText('35%')
   await expect(disks.getByRole('row', { name: /^\/var/ })).toContainText('Known after two days')
   await expect(disks.getByRole('link', { name: '/var' })).toHaveAttribute('href', /^\/services\/\d+$/)
+  const system = page.getByRole('table', { name: 'Services of the system' })
+  await expect(system.getByRole('row').nth(1)).toContainText('Failed, exit code 1')
+  await expect(system.getByRole('row')).toHaveCount(6)
+  await page.getByRole('button', { name: 'Show all 7' }).click()
+  await expect(system.getByRole('row', { name: /ssh/ })).toContainText('Running')
   const agent = page.getByRole('region', { name: 'Agent', exact: true })
   await expect(agent).toContainText('On time')
   await expect(page.getByRole('region', { name: 'About' })).toContainText('TypeServer')

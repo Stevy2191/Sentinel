@@ -55,6 +55,8 @@ const NAMES: Record<string, string> = {
   disk_busy_pct: 'Disk, busy',
   network_in: 'Network in',
   network_out: 'Network out',
+  service_state: 'Service',
+  services_trouble: 'Services that should run and do not',
   signed_in_users: 'People signed in',
   agent_cpu: 'CPU of the agent',
   agent_memory: 'Memory of the agent',
