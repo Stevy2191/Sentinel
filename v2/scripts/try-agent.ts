@@ -55,7 +55,8 @@ async function start(system: string): Promise<{ sh: Shell; stop: () => void }> {
   const sh: Shell = (line) => run('docker', ['exec', name, 'sh', '-c', line])
   const stop = () => run('docker', ['rm', '-f', name])
   try {
-    for (let i = 0; sh('systemctl is-system-running || true').match(/offline|initializing|starting/); i++) {
+    // At first nobody answers at all, and that is not started either.
+    for (let i = 0; !/running|degraded/.test(sh('systemctl is-system-running || true')); i++) {
       if (i > 60) throw new Error(`${system} does not start`)
       await sleep(500)
     }
