@@ -10,6 +10,8 @@ test('a server is added with the agent, and chosen what to watch', async ({ page
   await page.getByRole('button', { name: 'Show the command' }).click()
   await expect(page.getByText('It says that curl or sudo is not found?')).toBeVisible()
   await expect(page.getByText(/^curl -fsS http\S+\/install\.sh \| sudo sh -s -- --token snta_\S+$/)).toBeVisible()
+  await page.getByRole('tab', { name: 'Windows' }).click()
+  await expect(page.getByText(/\(irm http\S+\/install\.ps1\)\)\) -Token snta_\S+$/)).toBeVisible()
   await expect(page.getByText('Works once, for 24 hours')).toBeVisible()
   await expect(page.getByText('Run the command on the server.')).toBeVisible()
 

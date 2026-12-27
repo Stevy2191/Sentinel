@@ -1237,8 +1237,8 @@ async fn the_installer_knows_its_server() -> Result<()> {
         return Ok(());
     };
     let mut c = Client::new(&db).await?;
-    async fn script(c: &Client) -> Result<String> {
-        let mut req = Request::get("/install.sh")
+    async fn script(c: &Client, path: &str) -> Result<String> {
+        let mut req = Request::get(path)
             .header(header::HOST, "monitor.example.org")
             .body(Body::empty())?;
         let addr: SocketAddr = "10.20.4.11:40000".parse()?;
@@ -1250,7 +1250,7 @@ async fn the_installer_knows_its_server() -> Result<()> {
         )?)
     }
     assert!(
-        script(&c)
+        script(&c, "/install.sh")
             .await?
             .contains("\nserver='http://monitor.example.org'\n")
     );
@@ -1258,9 +1258,14 @@ async fn the_installer_knows_its_server() -> Result<()> {
     let url = json!({"changes": {"general.external_url": "https://sentinel.example.org"}});
     c.ok("PUT", "/api/v2/settings", Some(url)).await?;
     assert!(
-        script(&c)
+        script(&c, "/install.sh")
             .await?
             .contains("\nserver='https://sentinel.example.org'\n")
+    );
+    assert!(
+        script(&c, "/install.ps1")
+            .await?
+            .contains("[string]$Server = 'https://sentinel.example.org',\n")
     );
     let ask = json!({"name": "Servers", "folder_id": 1});
     let made = c.ok("POST", "/api/v2/agents/tokens", Some(ask)).await?;

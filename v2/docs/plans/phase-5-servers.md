@@ -266,7 +266,7 @@ and **S** is Should, as in the feature list.
 | ID | Task | Needs | | Status |
 | --- | --- | --- | --- | --- |
 | C1 | Linux: `.deb`, `.rpm` and one install command; own user; `sentinel-agent status` tells in plain words what is wrong (name, certificate, proxy, clock, token, waiting) | B3 | M | done |
-| C2 | Windows: MSI with server and token, quiet install, Group Policy; the token never stays readable in a log or the registry | B3 | M | todo |
+| C2 | Windows: MSI with server and token, quiet install, Group Policy; the token never stays readable in a log or the registry | B3 | M | done; tried on a domain with A1 |
 | C3 | Signed releases: agent packages signed with a release key that is **not** on the Sentinel server, so a break-in there cannot send software to every server; the packages ship inside Sentinel's image, so no internet is needed; Windows code signing (choice 6); how to replace the key | A2 | M | todo |
 | C4 | Self-update: Update one, a test group, then all, spread out; back to the old version by itself when the new one has not reported within 5 minutes | C1, C2, C3, B5 | M | todo |
 | C5 | Uninstall from Sentinel ("Remove from host") and on the host; the host keeps its history | B5 | M | todo |
@@ -276,7 +276,7 @@ and **S** is Should, as in the feature list.
 
 | ID | Task | Needs | | Status |
 | --- | --- | --- | --- | --- |
-| D1 | System values on both systems: CPU with per core, steal and waiting for disk; load, memory, swap, disk space, inodes, disk speed and delay, network, uptime, processes, signed-in users, clock difference | B2 | M | done; on a real Windows server still to be tried (A1) |
+| D1 | System values on both systems: CPU with per core, steal and waiting for disk; load, memory, swap, disk space, inodes, disk speed and delay, network, uptime, processes, signed-in users, clock difference | B2 | M | done; not who is signed in on Windows, which its account may not see; on a real Windows server still to be tried (A1) |
 | D2 | Profiles for Linux and Windows Server **(T)**: found, recommended and default thresholds, in phase 3's format. By default: CPU, memory, disks with "full in N days", services set to start by themselves, failed units, restart, updates | D1 | M | done for both; services and failed units come with D3 and D5, updates with F1 and F2 |
 | D3 | Found on the host: file systems, network cards, systemd units, Windows services, containers, listening ports; new and gone go through phase 3's service changes. Temporary and per-user things are left out by default | D2 | M | todo |
 | D4 | Hardware and software inventory with history: CPU, memory, disks, cards, BIOS, serial; installed packages and programs, sent only when they changed (Must since K needs them) | D1 | M | todo |
@@ -359,7 +359,7 @@ vulnerabilities" below.
 | ID | Task | Design | Needs | Status |
 | --- | --- | --- | --- | --- |
 | I1 | Agents, a tab of Hosts: waiting for approval first, list, version, own CPU and memory, install and uninstall help per system, revoke, update | Agents | B1 for a first version; C4, C5 to finish | Started: list, approval, revoking, new key; updating with C4 |
-| I2 | Hosts > Add host > Server: pick the system, copy the command, watch it arrive, choose what to watch, add your own checks (also later, on the server's page) | [add-server.png](../mockups/phase-5/add-server.png), [add-check.png](../mockups/phase-5/add-check.png) | C1, D3; D9, D10, D12, D13, E1 to finish | Started: Linux, and what the agent offers; Windows with C2, own checks with D9 to D13 and E1 |
+| I2 | Hosts > Add host > Server: pick the system, copy the command, watch it arrive, choose what to watch, add your own checks (also later, on the server's page) | [add-server.png](../mockups/phase-5/add-server.png), [add-check.png](../mockups/phase-5/add-check.png) | C1, D3; D9, D10, D12, D13, E1 to finish | Started: Linux, Windows, and what the agent offers; own checks with D9 to D13 and E1 |
 | I3 | Host page for a server: tiles, disks with forecast, services, containers, updates, inventory, live view; only what this host has | Host detail; server parts to be drawn | D2, D3 | todo |
 | I4 | Problem page for a server, with the looking and changing actions | Problem detail: disk full | E6 | todo |
 | I5 | Updates, with the next patch nights and their tickets | To be drawn | F4, F5 | todo |

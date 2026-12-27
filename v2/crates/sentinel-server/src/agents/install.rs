@@ -1,5 +1,5 @@
-//! `GET /install.sh`: the installer of the agent for Linux, with this
-//! server's address in it (phase 5, C1). The packages it downloads are files
+//! `GET /install.sh` and `GET /install.ps1`: the installers of the agent for
+//! Linux and Windows, with this server's address in them (phase 5, C1, C2). The packages it downloads are files
 //! beside the web interface (`/agent/...`), which the image brings along.
 
 use axum::Extension;
@@ -11,23 +11,34 @@ use crate::api::AppState;
 use crate::api::security::ClientInfo;
 use crate::settings::{SettingDef, SettingsError};
 
-const SCRIPT: &str = include_str!("../../../sentinel-agent/package/install.sh");
+const LINUX: &str = include_str!("../../../sentinel-agent/package/install.sh");
+const WINDOWS: &str = include_str!("../../../sentinel-agent/package/install.ps1");
 
-/// The script. Without a sign-in: it holds nothing secret.
-pub async fn script(State(state): State<AppState>, client: Option<Extension<ClientInfo>>) -> Response {
-    let address = match address(&state, client.as_ref().map(|Extension(c)| c)).await {
+/// Without a sign-in, as the other: it holds nothing secret.
+pub async fn linux(State(state): State<AppState>, client: Option<Extension<ClientInfo>>) -> Response {
+    script(&state, client, LINUX, "text/x-shellscript; charset=utf-8").await
+}
+
+pub async fn windows(State(state): State<AppState>, client: Option<Extension<ClientInfo>>) -> Response {
+    script(&state, client, WINDOWS, "text/plain; charset=utf-8").await
+}
+
+async fn script(
+    state: &AppState,
+    client: Option<Extension<ClientInfo>>,
+    text: &str,
+    kind: &'static str,
+) -> Response {
+    let address = match address(state, client.as_ref().map(|Extension(c)| c)).await {
         Ok(address) => address,
         Err(e) => {
             tracing::error!(error = %e, "the address of this server could not be read");
             return StatusCode::SERVICE_UNAVAILABLE.into_response();
         }
     };
-    let script = SCRIPT.replace("@SERVER@", &address.unwrap_or_default());
+    let script = text.replace("@SERVER@", &address.unwrap_or_default());
     (
-        [
-            (header::CONTENT_TYPE, "text/x-shellscript; charset=utf-8"),
-            (header::CACHE_CONTROL, "no-store"),
-        ],
+        [(header::CONTENT_TYPE, kind), (header::CACHE_CONTROL, "no-store")],
         script,
     )
         .into_response()
@@ -50,7 +61,8 @@ fn asked_for(client: &ClientInfo) -> Option<String> {
 }
 
 /// An address that is only that. It comes from outside and goes into a script
-/// that root runs, so nothing passes that a shell could read otherwise.
+/// that root runs, so nothing passes that a shell or PowerShell could read
+/// otherwise.
 fn plain(address: &str) -> Option<String> {
     let address = address.trim_end_matches('/');
     let safe = |c: char| c.is_ascii_alphanumeric() || "-._~:/[]".contains(c);
@@ -85,6 +97,10 @@ mod tests {
         ] {
             assert_eq!(asked(wrong, true), None, "{wrong}");
         }
-        assert_eq!(SCRIPT.matches("@SERVER@").count(), 1);
+        for script in [LINUX, WINDOWS] {
+            assert_eq!(script.matches("'@SERVER@'").count(), 1);
+            assert_eq!(script.matches("@SERVER@").count(), 1);
+        }
+        assert!(WINDOWS.is_ascii());
     }
 }

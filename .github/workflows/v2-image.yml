@@ -100,6 +100,20 @@ jobs:
           # Of the last start: the code is another one after the restore.
           code="$(docker compose -f deploy/compose.yaml logs sentinel | sed -n 's/.*setup_code=\([A-Z0-9-]*\).*/\1/p' | tail -1)"
           SENTINEL_DEMO_PORT=3101 node scripts/try-agent.ts "$code" here debian alma opensuse arch
+      - name: The agent's installer for Windows, and another build of it
+        working-directory: v2
+        run: |
+          sudo apt-get update && sudo apt-get install -y msitools wixl
+          mkdir -p windows/newer
+          docker compose -f deploy/compose.yaml cp sentinel:/usr/share/sentinel/web/agent windows/agent
+          cp crates/sentinel-agent/package/install.ps1 scripts/try-agent.ps1 windows/
+          msiextract -C "$RUNNER_TEMP/msi" windows/agent/sentinel-agent_amd64.msi
+          ./scripts/package-agent-windows.sh "$(find "$RUNNER_TEMP/msi" -name sentinel-agent.exe)" windows/newer
+      - uses: actions/upload-artifact@v4
+        with:
+          name: agent-windows
+          path: v2/windows
+          retention-days: 7
       - name: Logs
         if: failure()
         working-directory: v2/deploy
@@ -122,3 +136,24 @@ jobs:
             ghcr.io/stevy2191/sentinel:sha-${{ github.sha }}
           labels: org.opencontainers.image.source=https://github.com/${{ github.repository }}
           cache-from: type=gha
+
+  # On a real Windows: installing, the rights of its folders, updating, removing.
+  windows:
+    needs: image
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: agent-windows
+          path: windows
+      # PowerShell 5.1, which every Windows has.
+      - name: Install, update and remove the agent
+        shell: powershell
+        run: .\windows\try-agent.ps1 windows

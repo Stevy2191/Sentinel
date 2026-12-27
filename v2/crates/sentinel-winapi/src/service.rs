@@ -7,16 +7,38 @@ use std::sync::mpsc::{Receiver, channel};
 use std::time::Duration;
 
 use windows_service::service::{
-    ServiceControl, ServiceControlAccept, ServiceExitCode, ServiceState, ServiceStatus, ServiceType,
+    ServiceAccess, ServiceAction, ServiceActionType, ServiceControl, ServiceControlAccept, ServiceExitCode,
+    ServiceFailureActions, ServiceFailureResetPeriod, ServiceState, ServiceStatus, ServiceType,
 };
 use windows_service::service_control_handler::{self, ServiceControlHandlerResult};
 use windows_service::service_dispatcher;
+use windows_service::service_manager::{ServiceManager, ServiceManagerAccess};
 
 /// The service's work: goes on until it hears that it must stop, and whether
 /// that is because Windows does. The number is
 /// what Windows is told; anything but 0 is a failure, after which Windows
 /// starts the service again when it is set to.
 pub type Work = fn(Receiver<bool>) -> u32;
+
+/// Has Windows start the service `name` again when it ends by itself: after
+/// `first`, and after `later` when it goes on failing.
+pub fn start_again(name: &str, first: Duration, later: Duration) -> windows_service::Result<()> {
+    let services = ServiceManager::local_computer(None::<&str>, ServiceManagerAccess::CONNECT)?;
+    // Starting is a right that setting such an action needs.
+    let service = services.open_service(name, ServiceAccess::CHANGE_CONFIG | ServiceAccess::START)?;
+    let after = |delay| ServiceAction {
+        action_type: ServiceActionType::Restart,
+        delay,
+    };
+    service.update_failure_actions(ServiceFailureActions {
+        reset_period: ServiceFailureResetPeriod::After(Duration::from_secs(24 * 60 * 60)),
+        reboot_msg: None,
+        command: None,
+        actions: Some(vec![after(first), after(first), after(later)]),
+    })?;
+    // Also when it says itself that it failed, and not only when it crashed.
+    service.set_failure_actions_on_non_crash_failures(true)
+}
 
 static JOB: OnceLock<(&'static str, Work)> = OnceLock::new();
 
