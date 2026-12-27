@@ -107,3 +107,6 @@ EXPOSE 3101
 HEALTHCHECK --interval=30s --timeout=10s --start-period=120s --retries=3 \
   CMD ["/usr/bin/sentinel-server", "healthcheck"]
 ENTRYPOINT ["/usr/bin/sentinel-server"]
+# Which build this is, for System health. Last, so that nothing is built again for it.
+ARG BUILD=
+ENV SENTINEL_BUILD=${BUILD}

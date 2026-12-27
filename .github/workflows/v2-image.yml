@@ -138,6 +138,7 @@ jobs:
             ghcr.io/stevy2191/sentinel:edge
             ghcr.io/stevy2191/sentinel:sha-${{ github.sha }}
           labels: org.opencontainers.image.source=https://github.com/${{ github.repository }}
+          build-args: BUILD=${{ github.sha }} ${{ github.event.head_commit.timestamp }}
           cache-from: type=gha
 
   # On a real Windows: installing, the rights of its folders, updating, removing.

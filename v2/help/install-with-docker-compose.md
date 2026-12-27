@@ -131,6 +131,8 @@ Sentinel upgrades its database by itself when it starts, and makes a
 older Sentinel; that backup can: see
 [Go back to the version before an update](restore.md#go-back-to-the-version-before-an-update).
 
+**Admin > System health** then shows the new build and its day under the title.
+
 Pages that were open during the update say **Sentinel was updated. Reload**
 (see [Lists and live updates](lists-and-live-updates.md#when-sentinel-was-updated)).
 
