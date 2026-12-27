@@ -62,6 +62,23 @@ try {
     throw 'The download is damaged. Try again.'
   }
 
+  # The agent of Sentinel 1 has a service with the same name. It gets another
+  # name, and goes on.
+  $services = 'HKLM:\SYSTEM\CurrentControlSet\Services'
+  $old = Get-CimInstance Win32_Service -Filter "Name='SentinelAgent'"
+  if ($old -and $old.PathName -like '*\SentinelAgent\sentinel-agent.exe*') {
+    Write-Host 'The agent of Sentinel 1 is here too. It keeps running, and its service is called SentinelV1Agent from now on.'
+    if (-not (Get-Service SentinelV1Agent -ErrorAction SilentlyContinue)) {
+      New-Service SentinelV1Agent -BinaryPathName $old.PathName -DisplayName 'Sentinel 1 Agent' -StartupType Automatic | Out-Null
+    }
+    # Its settings are the variables of its service.
+    $settings = (Get-ItemProperty "$services\SentinelAgent").Environment
+    if ($settings) { Set-ItemProperty "$services\SentinelV1Agent" -Name Environment -Value $settings -Type MultiString }
+    Stop-Service SentinelAgent
+    sc.exe delete SentinelAgent | Out-Null
+    if ($old.State -eq 'Running') { Start-Service SentinelV1Agent }
+  }
+
   Write-Host 'Installing it'
   $ask = @('/i', "`"$msi`"", '/qn', '/norestart', '/l*v', "`"$log`"", "SERVER=$Server")
   if ($Token) { $ask += "TOKEN=$Token" }

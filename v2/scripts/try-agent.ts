@@ -7,6 +7,7 @@
 // "here" is this machine itself (needs sudo): only on a machine of CI's. The
 // others are containers with their own systemd, which need --privileged.
 import { execFileSync } from 'node:child_process'
+import { readFileSync } from 'node:fs'
 import { BASE_URL, Client, DEMO_USER, totp } from '../web/e2e/seed.ts'
 
 const SYSTEMS: Record<string, { image: string; prepare?: string }> = {
@@ -23,10 +24,28 @@ const SYSTEMS: Record<string, { image: string; prepare?: string }> = {
   arch: { image: 'archlinux:latest' },
 }
 
+/** The agent of Sentinel 1, when TRY_AGENT_V1 is its program: it has the same
+ *  names, and has to go on beside the new one. As its own installer left it. */
+const OLD = process.env.TRY_AGENT_V1
+const OLD_UNIT = `[Unit]
+Description=Sentinel monitoring agent
+
+[Service]
+Type=simple
+EnvironmentFile=/etc/sentinel/agent.conf
+ExecStart=/usr/local/bin/sentinel-agent
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target
+`
+const OLD_SETTINGS = 'SENTINEL_URL=http://127.0.0.1:9\nAGENT_ID=agent_trial\nSERVER_TOKEN=srv_trial\nSERVER_NAME=trial\n'
+
 const [code, ...wanted] = process.argv.slice(2)
 if (!code || wanted.length === 0) throw new Error('say the setup code and the systems')
 
-const run = (program: string, args: string[], input?: string) =>
+const run = (program: string, args: string[], input?: string | Buffer) =>
   execFileSync(program, args, { input, encoding: 'utf8', stdio: ['pipe', 'pipe', 'inherit'], timeout: 300_000 })
 const sleep = (ms: number) => new Promise((done) => setTimeout(done, ms))
 
@@ -53,10 +72,10 @@ function build(image: string, file: string) {
 }
 
 /** Runs a line there as root. */
-type Shell = (line: string) => string
+type Shell = (line: string, input?: string | Buffer) => string
 
 async function start(system: string): Promise<{ sh: Shell; stop: () => void }> {
-  if (system === 'here') return { sh: (line) => run('sudo', ['sh', '-c', line]), stop: () => undefined }
+  if (system === 'here') return { sh: (line, input) => run('sudo', ['sh', '-c', line], input), stop: () => undefined }
   const it = SYSTEMS[system]
   if (!it) throw new Error(`not known: ${system}`)
   let image = process.env[`TRY_AGENT_${system.toUpperCase()}`] ?? it.image
@@ -72,7 +91,7 @@ async function start(system: string): Promise<{ sh: Shell; stop: () => void }> {
   const groups = '[ -e /sys/fs/cgroup/cgroup.controllers ] || { umount -R /sys/fs/cgroup; mount -t cgroup2 none /sys/fs/cgroup; }'
   const init = ['--entrypoint=', '--name', name, image, 'sh', '-c', `${groups}; exec $(command -v /sbin/init || echo /usr/lib/systemd/systemd)`]
   run('docker', ['run', '-d', ...flags, ...init])
-  const sh: Shell = (line) => run('docker', ['exec', name, 'sh', '-c', line])
+  const sh: Shell = (line, input) => run('docker', ['exec', '-i', name, 'sh', '-c', line], input)
   const stop = () => run('docker', ['rm', '-f', name])
   try {
     // At first nobody answers at all, and that is not started either.
@@ -94,13 +113,21 @@ function expect(what: string, is: boolean, text: string) {
 for (const system of wanted) {
   console.log(`== ${system}`)
   const { sh, stop } = await start(system)
+  const oldRuns = () => sh('systemctl is-active sentinel-v1-agent || true').trim() === 'active'
   try {
+    if (OLD) {
+      sh('mkdir -p /etc/sentinel && cat > /usr/local/bin/sentinel-agent && chmod 755 /usr/local/bin/sentinel-agent', readFileSync(OLD))
+      sh('cat > /etc/sentinel/agent.conf', OLD_SETTINGS)
+      sh('cat > /etc/systemd/system/sentinel-agent.service', OLD_UNIT)
+      sh('systemctl daemon-reload && systemctl enable --now sentinel-agent')
+    }
     const ask = { name: `Trial ${system}`, folder_id: 1, max_uses: 1, hours: 1 }
     const { token } = await c.call<{ token: string }>('POST', '/agents/tokens', ask)
     const get = `if command -v curl > /dev/null; then curl -fsS --noproxy '*' ${BASE_URL}/install.sh; else wget -qO- ${BASE_URL}/install.sh; fi`
     const said = sh(`${get} | sh -s -- --token ${token}`)
     console.log(said)
     expect('installed', said.includes('This host reports to Sentinel.'), said)
+    if (OLD) expect('the agent of Sentinel 1 goes on beside it', oldRuns(), said)
     const user = sh('ps -o user= -C sentinel-agent 2>/dev/null || stat -c %U /proc/$(systemctl show -p MainPID --value sentinel-agent)')
     // `ps` cuts long names.
     expect('not root', /^sentinel/.test(user.trim()), user)
@@ -129,6 +156,7 @@ for (const system of wanted) {
     console.log(checks)
     sh('if command -v dpkg > /dev/null && dpkg -s sentinel-agent > /dev/null 2>&1; then dpkg -P sentinel-agent; elif rpm -q sentinel-agent; then rpm -e sentinel-agent; else systemctl disable --now sentinel-agent; fi >&2')
     expect('stopped', sh('systemctl is-active sentinel-agent || true').trim() !== 'active', '')
+    if (OLD) expect('the agent of Sentinel 1 still runs', oldRuns(), '')
     await c.call('DELETE', `/hosts/${mine[0]?.host?.id}`)
   } finally {
     stop()

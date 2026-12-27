@@ -31,6 +31,15 @@ wget -qO- https://sentinel.example.org/install.sh | sh -s -- --token snta_...
 
 Behind a proxy, add `--proxy http://proxy.example.org:3128`.
 
+## A server that is in Sentinel already
+
+Open its page and choose **More > Install the agent**. The command from there belongs to
+that host. It keeps its history, checks and settings, and the checks of the agent come on
+top. When a check with the same name is there already, the agent's has "(agent)" behind it.
+
+Is it there twice, because you used the other command? Delete the new one, and run the
+command from the page of the old one.
+
 ## Install it on Windows
 
 The page has a tab for **Windows**. On the server, right-click **PowerShell**, choose
@@ -56,6 +65,26 @@ msiexec /i sentinel-agent_amd64.msi /qn SERVER=https://sentinel.example.org TOKE
 
 `PROXY=http://proxy.example.org:3128` can be added. The file is not signed yet, so Windows
 may warn when someone opens it by hand after a download; the command above does not.
+
+## The agent of Sentinel 1 is there too
+
+Both have the same name. The command gives the old one another, and it goes on beside the
+new one, so that your old Sentinel stays up to date until you are done with it:
+`sentinel-v1-agent` on Linux, `SentinelV1Agent` on Windows. The installer file for Windows
+does not do that on its own: there, use the command.
+
+Do not use the old Sentinel's install command on that server again: it puts the old agent
+back in the place of the new one. If that happened, run the new command once more.
+
+No longer need the old one?
+
+- **Linux:** `sudo systemctl disable --now sentinel-v1-agent`, then delete
+  `/usr/local/bin/sentinel-v1-agent`, `/etc/systemd/system/sentinel-v1-agent.service`
+  and `/etc/sentinel/agent.conf`.
+- **Windows:** `Stop-Service SentinelV1Agent; sc.exe delete SentinelV1Agent`, then delete
+  the folder `C:\Program Files\SentinelAgent`.
+
+Delete the server in the old Sentinel too, or it is shown as down there.
 
 ## What happens
 
@@ -88,7 +117,7 @@ On Windows, in a PowerShell that was opened as an administrator:
 | this host does not know who issued its certificate | Add your own certificate authority to this server: on Debian and Ubuntu put it in `/usr/local/share/ca-certificates/` as a `.crt` file and run `update-ca-certificates`; on Red Hat in `/etc/pki/ca-trust/source/anchors/`, then `update-ca-trust`; on Windows import it into **Trusted Root Certification Authorities** of the **computer**. Then restart the agent |
 | its certificate is not valid yet, or has expired | Check this server's clock first, then the certificate |
 | what answers at this address is not Sentinel | The address leads somewhere else, such as a sign-in page before Sentinel |
-| an administrator has to approve this host | The token was used before or has ended, or a host like this one exists. Approve it under [Hosts > Agents](agents.md) |
+| open Hosts > Agents in Sentinel, and approve this server there | Nothing is wrong. The next line says why it waits: mostly because a host with this name is there already. Approve it under [Hosts > Agents](agents.md), and choose that host if it is the same server |
 | this agent was revoked | Install it again with a new token |
 | does not run | Linux: `sudo systemctl restart sentinel-agent`. Windows: `Restart-Service SentinelAgent`. Then look in the log |
 

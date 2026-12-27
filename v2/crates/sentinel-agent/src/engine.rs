@@ -49,6 +49,8 @@ pub struct Engine<C> {
     me: Identity,
     state: PathBuf,
     standing: Standing,
+    /// Why it waits for approval.
+    reason: Option<String>,
     settings: Settings,
     listener: Option<Listener>,
     /// How many listeners there were.
@@ -80,6 +82,7 @@ impl<C: Carry> Engine<C> {
             me,
             state,
             standing: Standing::New,
+            reason: None,
             settings: Settings {
                 version: 0,
                 report_seconds: 30,
@@ -169,12 +172,14 @@ impl<C: Carry> Engine<C> {
             at: clock::now(),
             stopped,
             standing: self.standing,
+            reason: self.reason.clone(),
             answered: self.answered,
             problem: self.problem.clone(),
             waiting: u32::try_from(self.backlog.len()).unwrap_or(u32::MAX),
         };
         let same = self.note.as_ref().is_some_and(|last| {
-            (last.stopped, last.standing, &last.problem) == (note.stopped, note.standing, &note.problem)
+            (last.stopped, last.standing, &last.reason, &last.problem)
+                == (note.stopped, note.standing, &note.reason, &note.problem)
                 && (0..status::EVERY / 2).contains(&(note.at - last.at))
         });
         if same {
@@ -473,11 +478,12 @@ impl<C: Carry> Engine<C> {
         let seconds = |s: u32| Duration::from_secs(s.into());
         match answer {
             Answer::Ok(_) => Duration::ZERO,
-            Answer::Waiting { seconds: s } => {
+            Answer::Waiting { seconds: s, reason } => {
                 if self.standing != Standing::Waiting {
                     tracing::info!("this agent waits for approval on the Agents page in Sentinel");
                 }
                 self.standing = Standing::Waiting;
+                self.reason.clone_from(reason);
                 seconds(*s)
             }
             Answer::Later { seconds: s } => seconds(*s),
@@ -627,7 +633,10 @@ mod tests {
 
     fn answer<T>(does: Does, ok: T) -> Answer<T> {
         match does {
-            Does::Wait => Answer::Waiting { seconds: 60 },
+            Does::Wait => Answer::Waiting {
+                seconds: 60,
+                reason: Some("same_name".to_owned()),
+            },
             Does::Refuse(reason, last_number) => Answer::Refused { reason, last_number },
             _ => Answer::Ok(ok),
         }

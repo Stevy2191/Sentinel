@@ -49,6 +49,9 @@ pub enum Verdict {
     Host(HostState),
     /// A service check.
     Service(ServiceState),
+    /// A WARNING of a service check that is only good to know: a problem of
+    /// severity Information.
+    Notice,
     /// What a service check looks at is not there any more: its problem
     /// closes, and the check waits.
     Gone,
@@ -503,7 +506,14 @@ impl Judge {
         if let Some(s) = warning {
             cfg.severity.warning = s;
         }
-        let events = match (r.verdict, r.service.is_empty()) {
+        let verdict = match r.verdict {
+            Verdict::Notice => {
+                cfg.severity.warning = Severity::Information;
+                Verdict::Service(ServiceState::Warning)
+            }
+            v => v,
+        };
+        let events = match (verdict, r.service.is_empty()) {
             (Verdict::Host(s), true) => {
                 let output = if s == HostState::Down {
                     silence::because(&mut *tx, r.host_id, r.output.clone()).await?

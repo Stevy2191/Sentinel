@@ -141,7 +141,7 @@ function Detail({ host }: { host: Host }) {
           {mayEdit && (
             <>
               <Button onClick={() => setDialog('edit')}>Edit</Button>
-              <HostMenu host={host} alerts={status?.alerts} onPick={setDialog} />
+              <HostMenu host={host} alerts={status?.alerts} noAgent={!!list && !hasAgent} onPick={setDialog} />
             </>
           )}
         </div>
@@ -204,7 +204,7 @@ function Detail({ host }: { host: Host }) {
   )
 }
 
-function HostMenu({ host, alerts, onPick }: { host: Host; alerts?: boolean; onPick: (d: Dialog) => void }) {
+function HostMenu({ host, alerts, noAgent, onPick }: { host: Host; alerts?: boolean; noAgent: boolean; onPick: (d: Dialog) => void }) {
   const client = useQueryClient()
   const toast = useToast()
   const tell = useMutation({
@@ -225,6 +225,13 @@ function HostMenu({ host, alerts, onPick }: { host: Host; alerts?: boolean; onPi
     <Popover label="More" title="More actions">
       {(close) => (
         <ul>
+          {noAgent && host.kind === 'device' && (
+            <li>
+              <Link to={`/config/hosts/new?what=server&host=${host.id}`} className="block rounded-md px-3 py-2 text-sm hover:bg-raised">
+                Install the agent
+              </Link>
+            </li>
+          )}
           {items.map((i) => (
             <li key={i.key}>
               <button

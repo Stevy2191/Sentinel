@@ -97,9 +97,11 @@ jobs:
       - name: Install the agent on several Linux systems
         working-directory: v2
         run: |
+          # The agent of Sentinel 1 is on some servers already, with the same names.
+          (cd ../backend && CGO_ENABLED=0 go build -o "$RUNNER_TEMP/agent-v1" ./cmd/agent)
           # Of the last start: the code is another one after the restore.
           code="$(docker compose -f deploy/compose.yaml logs sentinel | sed -n 's/.*setup_code=\([A-Z0-9-]*\).*/\1/p' | tail -1)"
-          SENTINEL_DEMO_PORT=3101 node scripts/try-agent.ts "$code" here debian alma opensuse arch
+          TRY_AGENT_V1="$RUNNER_TEMP/agent-v1" SENTINEL_DEMO_PORT=3101 node scripts/try-agent.ts "$code" here debian alma opensuse arch
       - name: The agent's installer for Windows, and another build of it
         working-directory: v2
         run: |
@@ -107,6 +109,7 @@ jobs:
           mkdir -p windows/newer
           docker compose -f deploy/compose.yaml cp sentinel:/usr/share/sentinel/web/agent windows/agent
           cp crates/sentinel-agent/package/install.ps1 scripts/try-agent.ps1 windows/
+          (cd ../backend && GOOS=windows CGO_ENABLED=0 go build -o ../v2/windows/v1.exe ./cmd/agent)
           msiextract -C "$RUNNER_TEMP/msi" windows/agent/sentinel-agent_amd64.msi
           ./scripts/package-agent-windows.sh "$(find "$RUNNER_TEMP/msi" -name sentinel-agent.exe)" windows/newer
       - uses: actions/upload-artifact@v4
