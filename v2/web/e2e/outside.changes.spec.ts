@@ -1,5 +1,8 @@
 import { expect, test } from './test'
 
+// One after the other: both add outside services, and the first counts them.
+test.describe.configure({ mode: 'default' })
+
 const shot = (page: import('@playwright/test').Page, name: string) => (process.env.SHOTS ? page.screenshot({ path: `${process.env.SHOTS}/${name}.png` }) : undefined)
 
 test('add an outside service, change it and take it off', async ({ page }) => {

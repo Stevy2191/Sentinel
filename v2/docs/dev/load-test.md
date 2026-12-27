@@ -54,6 +54,41 @@ the port, and hosts `lt-sw-0000` and on with their "SNMP answers". Whoever adds
 something to read from a device adds it there, and to `sentinel_simdevice::made`
 when the switches lack it.
 
+## Agents (phase 5, B7)
+
+300 made-up agents that enroll with keys of their own, report every 30 seconds,
+keep a request waiting, and bring kept reports from the last hours, one a
+minute. They speak as the real agent does but measure nothing.
+
+```
+$L agents --url http://127.0.0.1:3000 --install-token token.txt --agents 300 --hours 24 --minutes 60
+$L cleanup --url http://127.0.0.1:3000 --token sntl_...
+```
+
+`token.txt` holds an install token for at least that many servers (`POST
+/api/v2/agents/tokens` with `max_uses`). Every 30 seconds it prints how many
+reports got through, how long the answers took, what is left, and what was
+refused or lost. It fails when an agent was not let in, so run `cleanup`
+before a second run: a host that has an agent makes a new one wait. From one
+address at most 20 messages a minute may be turned away before the server stops
+listening to it; those that are let in do not count.
+
+All 300 returning after 24 hours, 2026-12-26, 4 vCPU, everything on one machine:
+
+| | |
+| --- | --- |
+| Letting 300 agents in | 30 s (that is how the tool spreads them); all of them |
+| Kept reports | 432,000, all in the database after 25 minutes; none lost or refused |
+| Live reports meanwhile | every 30 s, answered in 5 ms (median), 69 ms at worst for 99 of 100 |
+| Result queue | empty at every look: the pace stayed at 30 reports every 30 s for each agent |
+| Server CPU | 5 % of one core median |
+| Server memory | 44 MB before, 78 MB at the end |
+| Database | 2.2 million points, 340 MB before compression |
+| Problems from old data | none |
+
+An agent that was stopped meanwhile was noticed after 2 min 25 s: three missing
+reports, and the sweep looks once a minute.
+
 2026-12-24, 4 vCPU, everything on one machine, 500 switches of which 50 are
 dead, only "SNMP answers": poll lag p99 18 ms at worst, server CPU 4 % of a
 core at most, 39 MB of memory. Dead switches do not hold up the others.

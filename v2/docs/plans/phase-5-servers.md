@@ -259,7 +259,7 @@ and **S** is Should, as in the feature list.
 | B4 | Buffer on disk: survives a crash and a full disk, 24 hours, 200 MB; newest first, then the backlog at the server's pace; late data never alerts | B2, B3 | M | done |
 | B5 | The waiting request: Check now, changed settings within 5 seconds, one-off jobs with time and size limits | B2, B3 | M | done |
 | B6 | "Agent reports" check with its automatic dependency; the alert says when the host was restarted or shut down on purpose; host check mode chosen by itself: ping when Sentinel can reach the host, else the agent | B2 | M | done |
-| B7 | Load test tool: 300 agents, and all of them returning after 24 hours | B4 | M | todo |
+| B7 | Load test tool: 300 agents, and all of them returning after 24 hours | B4 | M | done |
 
 ### C. Install, update, remove
 
@@ -551,8 +551,8 @@ Whatever has to do with monitoring hosts is reached from Monitor > Hosts, so
 that nobody has to search for it (2026-12-26). Discovery stays in Configure.
 
 **No design yet**, to be drawn in A0 and shown to the owner first: the server
-parts of the host page, Updates and its change ticket, Security, Virtualization, Monitoring
-gaps, a shared link's page.
+parts of the host page, Updates and its change ticket, Security, Virtualization, a
+shared link's page.
 
 | Help article | Covers |
 | --- | --- |
