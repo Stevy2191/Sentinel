@@ -39,6 +39,7 @@ pub struct Word {
 }
 
 impl Word {
+    #[cfg(target_os = "linux")]
     pub fn of(metric: Metric, instance: &str, text: &str) -> Self {
         Self {
             metric,
