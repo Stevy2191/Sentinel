@@ -53,7 +53,7 @@ sentinel-agent service                                 # Windows: only its servi
 | File | Linux | Windows |
 | --- | --- | --- |
 | `agent.toml`: `server = "https://sentinel.example.org"` | `/etc/sentinel-agent/` | `%ProgramData%\Sentinel Agent\` |
-| `agent.key` (the private key), `server.key` (whom to believe), `install-token` until the agent is trusted, `machine-uuid` (Linux, from the installer) | `/var/lib/sentinel-agent/` | `state\` beside it |
+| `agent.key` (the private key), `server.key` (whom to believe), `install-token` until the agent is trusted, `machine-uuid` (Linux, from the installer; not in a container, which has the number of the server below) | `/var/lib/sentinel-agent/` | `state\` beside it |
 | Log | The journal | `state\agent.log`, 5 MB and the one before |
 
 Everything else is set in Sentinel. Plain `http` only works to the same machine.
