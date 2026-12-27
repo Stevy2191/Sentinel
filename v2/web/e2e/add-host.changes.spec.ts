@@ -121,6 +121,8 @@ test('a website is refused at its address, then added with its certificate', asy
 })
 
 test('a job, a port, a certificate and a DNS record are added', async ({ page }) => {
+  // Four hosts, each added and deleted again: 14 to 18 seconds where CI runs.
+  test.slow()
   const save = page.getByRole('button', { name: 'Save', exact: true })
   await page.goto('/config/hosts/new?what=job')
   await page.getByLabel('Name', { exact: false }).first().fill('nightly-backup')
