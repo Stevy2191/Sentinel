@@ -4,6 +4,7 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::io;
 use std::path::Path;
+use std::time::Instant;
 
 use sentinel_core::agent::catalog;
 
@@ -32,6 +33,9 @@ pub fn read(system: &mut System, out: &mut Snapshot) {
     add(system.try_read("the file systems", disks::file_systems()));
     add(system.try_read("the processes", processes(Path::new("/proc"))));
     add(system.try_read("who is signed in", signed_in(Path::new("/run/systemd/sessions"))));
+
+    let services = system.services.read(Instant::now());
+    out.words = system.try_read("the services", services).unwrap_or_default();
 
     let disks = system.try_read("the disks", disks::counters());
     out.disks = disks.unwrap_or_default();

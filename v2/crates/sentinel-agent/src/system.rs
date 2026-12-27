@@ -3,12 +3,16 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::io;
 
+use sentinel_core::agent::catalog::Metric;
+
 use crate::sample::Point;
 
 #[cfg(target_os = "linux")]
 mod disks;
 #[cfg(target_os = "linux")]
 mod linux;
+#[cfg(target_os = "linux")]
+mod services;
 #[cfg(windows)]
 mod windows;
 
@@ -22,6 +26,26 @@ pub struct Snapshot {
     pub cards: BTreeMap<String, Card>,
     /// What says something by itself.
     pub levels: Vec<Point>,
+    pub words: Vec<Word>,
+}
+
+/// Something that is a word and not a number.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Word {
+    pub metric: Metric,
+    /// Which service.
+    pub instance: String,
+    pub text: String,
+}
+
+impl Word {
+    pub fn of(metric: Metric, instance: &str, text: &str) -> Self {
+        Self {
+            metric,
+            instance: instance.to_owned(),
+            text: text.to_owned(),
+        }
+    }
 }
 
 /// Processor time since the system started, in whatever unit.
@@ -62,9 +86,17 @@ pub struct Card {
 pub struct System {
     /// What could not be read the last time, so that the log says it once.
     failing: BTreeSet<&'static str>,
+    #[cfg(target_os = "linux")]
+    services: services::Services,
 }
 
 impl System {
+    /// Somebody waits for how things are right now.
+    pub fn hurry(&mut self) {
+        #[cfg(target_os = "linux")]
+        self.services.hurry();
+    }
+
     /// How it is now, without what cannot be read.
     pub fn read(&mut self) -> Snapshot {
         let mut snapshot = Snapshot::default();

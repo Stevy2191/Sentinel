@@ -7,7 +7,7 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use sentinel_profiles::format::{AgentOs, Limits, Recommend};
+use sentinel_profiles::format::{AgentOs, Limits, Recommend, State};
 use sentinel_profiles::library::Library;
 use sentinel_state::ServiceState;
 use sentinel_store::agents::{self as store_agents, HealthCheck};
@@ -34,6 +34,9 @@ const WHOLE: &str = "cpu_pct";
 /// How long a server has been up. It has no level: that it started again is
 /// what counts.
 const UPTIME: &str = "uptime";
+
+/// The services that should run and do not, by name.
+const SERVICES: &str = "services_trouble";
 
 /// The checks of all agents.
 #[derive(Debug)]
@@ -83,14 +86,36 @@ fn samples(library: &Library, os: AgentOs, readings: &[Reading]) -> Vec<Sample> 
     agents
         .flat_map(|(id, c)| {
             of(&c.metric).filter_map(move |r| {
-                let value = Some(r.measured.value?);
-                Some(Sample {
+                let value = r.measured.value;
+                let word = r.measured.text.as_deref();
+                let word = word.map(|text| meaning(&c.metric, text));
+                (value.is_some() || word.is_some()).then(|| Sample {
                     value,
+                    word,
                     ..health::sample(id, c, &r.measured.instance)
                 })
             })
         })
         .collect()
+}
+
+/// What a word of an agent means, and how a check says it.
+fn meaning(metric: &str, text: &str) -> (State, String) {
+    let said = |state| (state, text.to_owned());
+    if metric == SERVICES {
+        return if text == "none" {
+            (State::Ok, "Every service that should run does".to_owned())
+        } else {
+            said(State::Warning)
+        };
+    }
+    // "failed, exit code 1"
+    match text.split(',').next() {
+        Some("running" | "starting") => said(State::Ok),
+        Some("restarting") => (State::Critical, "it ends and starts again and again".to_owned()),
+        Some("stopped" | "ended" | "failed") => said(State::Critical),
+        _ => said(State::Unknown),
+    }
 }
 
 /// A report of a host, to be judged.
@@ -342,6 +367,55 @@ mod tests {
         let all = samples(&profiles::current(), AgentOs::Linux, &readings());
         let names: Vec<&str> = all.iter().map(|s| s.name.as_str()).collect();
         assert_eq!(names, ["CPU", "Storage /", "Storage /srv"]);
+    }
+
+    #[test]
+    fn services_that_do_not_run_are_a_problem() {
+        let readings = [
+            Reading::text("service_state", "backup", "failed, exit code 3"),
+            Reading::text("service_state", "cron", "running"),
+            Reading::text("services_trouble", "", "backup (failed, exit code 3)"),
+        ];
+        let all = samples(&profiles::current(), AgentOs::Linux, &readings);
+        let mut mem = Remembered::default();
+        let mut judged: Vec<(&str, Recommend, ServiceState, String)> = all
+            .iter()
+            .map(|s| {
+                let (state, output) =
+                    s.judge(0, None, None, mem.levels.entry(String::new()).or_default(), None);
+                (s.name.as_str(), s.recommend, state, output)
+            })
+            .collect();
+        judged.sort_by_key(|j| j.0);
+        let is = |i: usize| (judged[i].0, judged[i].1, judged[i].2, judged[i].3.as_str());
+        assert_eq!(
+            is(0),
+            (
+                "Service backup",
+                Recommend::Offer,
+                ServiceState::Critical,
+                "backup: failed, exit code 3."
+            )
+        );
+        assert_eq!(
+            is(1),
+            (
+                "Service cron",
+                Recommend::Offer,
+                ServiceState::Ok,
+                "cron: running."
+            )
+        );
+        assert_eq!(
+            is(2),
+            (
+                "Services",
+                Recommend::Watch,
+                ServiceState::Warning,
+                "backup (failed, exit code 3)."
+            )
+        );
+        assert_eq!(meaning(SERVICES, "none").0, State::Ok);
     }
 
     #[test]

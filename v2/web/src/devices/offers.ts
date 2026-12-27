@@ -63,6 +63,7 @@ const GROUPS: Array<{ title: string; is: RegExp }> = [
   { title: 'Printer', is: /^(printer_|supply_|page_count)/ },
   { title: 'Power and battery', is: /^(battery|power|ups|input_|output_|self_test|outlet)/ },
   { title: 'CPU, memory and storage', is: /^(cpu|memory|storage|swap|load|disk)/ },
+  { title: 'Services', is: /^services?_/ },
   { title: 'Network', is: /^network_/ },
   { title: 'Environment and parts', is: /^(temperature|fan|part_|voltage|current|humidity|watts|airflow)/ },
 ]

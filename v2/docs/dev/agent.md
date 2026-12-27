@@ -66,6 +66,7 @@ Everything else is set in Sentinel. Plain `http` only works to the same machine.
 | `machine.rs` | Name, system, UUID, network cards |
 | `sample.rs` | From counters to speeds, and averages over a minute |
 | `system.rs`, `system/` | How the system is at one moment: what each system can say, without root |
+| `dbus.rs` | Questions to systemd over D-Bus, by hand |
 | `leaving.rs` | Whether the whole system stops |
 | `listen.rs` | The request that waits at the server |
 | `status.rs` | `sentinel-agent status`. The agent leaves `status.json` in its folder; the way to the server is tried at that moment |
@@ -153,10 +154,21 @@ Microsoft's is needed to build.
 | Disks: read, written, busy, delay | `/proc/diskstats` | Whole disks only (`/sys/block/*/device`), so nothing counts twice |
 | Network cards: in, out, errors, dropped | `/proc/net/dev` | Those that are hardware; in a container, where none is, what it has |
 | Processes, people signed in | `/proc`, `/run/systemd/sessions` | A person with three sessions counts once |
+| Services (P5-D3) | systemd over D-Bus | See below |
 
 - **Left out:** file systems from another host (asking about one waits forever
   when that host is away), those in memory, those of containers and snaps,
   sticks, and those that are mounted when someone looks (`autofs`).
+- **Services** (`system/services.rs`): asked every 25 seconds, and at once for **Check
+  now**. `service_state` has one word for each service that starts by itself (its file
+  is `enabled`), and for everything that failed or is restarted again and again, of any
+  kind of unit. `services_trouble` names those in trouble, or says `none`.
+  A stopped one is trouble when it is of a type that stays (`notify`, `forking`, or
+  `simple` that systemd would restart). Not told: `oneshot` and `dbus` ones that do not run,
+  those whose conditions do not fit the machine, and `user@`. `simple` with
+  `Restart=no` may end by itself, so it is `ended`. Files and types are read
+  again every 10 minutes, because systemd reads many files for that. Without D-Bus, as
+  in most containers, there are no services.
 - **ZFS:** the parts of a pool share its space, so a pool counts as one, at the
   first of its folders. Snapshots and the disks of virtual machines in the pool
   are not seen this way, so the percentage is too low there; what is left is
@@ -436,7 +448,7 @@ agent is revoked; people can pause it, not delete it.
 - **On purpose.** An agent that is told to stop says `Leave`, and whether the whole
   system stops. Then both checks, and a ping that fails, begin with "The host was
   shut down or restarted on purpose." Windows says so itself. On Linux the agent
-  asks systemd over D-Bus (`leaving.rs`), by hand, because it starts no programs.
+  asks systemd over D-Bus (`leaving.rs`, `dbus.rs`), by hand, because it starts no programs.
   Without an answer it says only that the agent stopped.
 
 ## Checks of what it reports (P5-D2)
@@ -455,6 +467,8 @@ rest. One of people's own for the same system comes first.
   added by itself; what is new is an offer (`device_offers`, kind `agent`).
 - **Offers and things that are gone** work as with devices, and share
   `devices/remember.rs`: three reports have to say the same.
+- **Services** are words. `meaning` in `agents/checks.rs` says which are a problem: the
+  one check for all is a warning, one for a single service is critical.
 - **"Restarted"** is a WARNING while the uptime is under 15 minutes, and its problem
   is only Information (`Verdict::Notice`; owner, 2026-12-27). On a network device
   it stays a problem of severity Warning.
@@ -491,6 +505,8 @@ come from `/hosts/{id}/values`, as for a device.
   days; known and without `full_in_days` means that the disk does not get fuller.
 - A disk whose value is half an hour older than the newest one is left out: it is
   gone, and its value is only kept for a week.
+- Services come from `/hosts/{id}/values` alone (`servicesOf` in `web/src/agents/server.ts`),
+  with the same half hour.
 - The web part is `web/src/agents/ServerCards.tsx`. The color of a disk is the
   state of its own check, so levels that people changed count.
 

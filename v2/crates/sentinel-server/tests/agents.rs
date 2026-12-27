@@ -1149,6 +1149,62 @@ async fn a_server_gets_its_checks() -> Result<()> {
     Ok(())
 }
 
+/// Services are words: one check for all of them, and one for each that
+/// somebody chooses (D3).
+#[tokio::test]
+async fn services_of_a_server_are_watched() -> Result<()> {
+    let Some(db) = TestDb::migrated().await? else {
+        return Ok(());
+    };
+    let mut c = Client::new(&db).await?;
+    let token = c.token(json!({})).await?;
+    let mut web = Server::new(&token, "web-01", 1)?;
+    web.enroll(&c, Some(&token)).await?;
+    let host: i64 = sqlx::query_scalar("SELECT id FROM hosts WHERE name = 'web-01'")
+        .fetch_one(c.state.store.pool())
+        .await?;
+    let with = |web: &Server, backup: &str, trouble: &str| -> Result<Report> {
+        let mut report = server(web, &[("/", 40.0)], 90_000.0)?;
+        let words = [
+            ("service_state", "backup", backup),
+            ("service_state", "cron", "running"),
+            ("services_trouble", "", trouble),
+        ];
+        report.values.extend(words.map(|(metric, instance, text)| Now {
+            metric: metric.to_owned(),
+            instance: instance.to_owned(),
+            is: Is::Text(text.to_owned()),
+        }));
+        Ok(report)
+    };
+    let failed = with(&web, "failed, exit code 3", "backup (failed, exit code 3)")?;
+    web.say(&c, &failed).await?;
+    async fn state(c: &Client, name: &str) -> Result<Option<String>> {
+        let found = checks(c).await?;
+        Ok(found.into_iter().find(|(n, _)| n == name).map(|(_, s)| s))
+    }
+    assert_eq!(state(&c, "Services").await?.as_deref(), Some("WARNING"));
+    assert_eq!(state(&c, "Service backup").await?, None);
+
+    let path = format!("/api/v2/hosts/{host}/offers");
+    let watch = json!({"watch": [{"kind": "agent", "metric": "service_state", "instance": "backup"}]});
+    c.ok("POST", &path, Some(watch)).await?;
+    let failed = with(&web, "failed, exit code 3", "backup (failed, exit code 3)")?;
+    web.say(&c, &failed).await?;
+    assert_eq!(state(&c, "Service backup").await?.as_deref(), Some("CRITICAL"));
+    let values = c.ok("GET", &format!("/api/v2/hosts/{host}/values"), None).await?;
+    let values = values.as_array().ok_or_else(|| anyhow!("no values"))?;
+    let backup = values.iter().find(|v| v["instance"] == "backup");
+    assert_eq!(backup.map(|v| &v["text"]), Some(&json!("failed, exit code 3")));
+
+    let fine = with(&web, "running", "none")?;
+    web.say(&c, &fine).await?;
+    assert_eq!(state(&c, "Services").await?.as_deref(), Some("OK"));
+    assert_eq!(state(&c, "Service backup").await?.as_deref(), Some("OK"));
+    db.drop_db().await?;
+    Ok(())
+}
+
 /// A new host that answers is pinged from then on; one that somebody changed
 /// stays as it is.
 #[tokio::test]

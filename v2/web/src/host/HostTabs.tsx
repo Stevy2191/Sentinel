@@ -1,6 +1,6 @@
 import { Link } from 'react-router'
 import type { Server } from '../agents/server'
-import { AgentCard, DisksCard, ServerTiles } from '../agents/ServerCards'
+import { AgentCard, DisksCard, ServerTiles, ServicesCard } from '../agents/ServerCards'
 import { can, useMe } from '../auth/session'
 import { BusiestPorts } from '../devices/BusiestPorts'
 import { DeviceTiles } from '../devices/DeviceTiles'
@@ -56,6 +56,7 @@ export function OverviewTab({ host, services, device, server, onTab, onAdd, onSn
         <div className="flex min-w-0 flex-col gap-4">
           {device && host.kind === 'printer' && <SuppliesCard host={host.id} />}
           {server && <DisksCard host={host.id} disks={server.disks} services={services} />}
+          {server && <ServicesCard host={host.id} services={services} />}
           <DayGraphs host={host.id} kind={host.kind} roomy={services !== undefined && services.length <= ROOMY} onAll={() => onTab('graphs')} />
           <Card
             tight
