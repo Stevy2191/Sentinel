@@ -146,6 +146,15 @@ fn now() -> i64 {
     sentinel_server::health::now()
 }
 
+/// A time zone in which it is about noon now, so that the nightly copy at 01:00
+/// is far away whenever the tests run. A round that is asked for later than it
+/// would copy until the real clock gets there.
+fn midday_zone() -> String {
+    let hour = now().rem_euclid(DAY) / 3_600;
+    // West of Greenwich is `+` in these names.
+    format!("Etc/GMT{:+}", hour - 12)
+}
+
 /// A signed-in client and what copies the devices.
 struct Setup {
     db: TestDb,
@@ -159,6 +168,12 @@ impl Setup {
             return Ok(None);
         };
         let mut c = Client::new(&db).await?;
+        c.ok(
+            "PUT",
+            "/api/v2/folders/1/settings/time_zone",
+            Some(json!({"value": midday_zone()})),
+        )
+        .await?;
         let ssh = json!({"name": "config-backup", "kind": "ssh", "user": "sentinel",
                          "password": "example-password", "enable": true, "enable_password": "example-enable",
                          "folders": [1]});
