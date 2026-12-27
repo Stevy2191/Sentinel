@@ -214,6 +214,8 @@ did not match. See [Thresholds and settings](thresholds-and-settings.md).
 - **Edit** changes the name, type, address, folder, host check, notes and links.
 - **Clone** makes a new host with the same setup; see
   [Bulk edit and Clone host](bulk-edit-and-clone.md).
+- **Install the agent**, for a server without one, shows the command that adds it to
+  this host. See [Install the agent](install-the-agent.md#a-server-that-is-in-sentinel-already).
 - **Pause** stops the checks for a while, **Disable** for good. You can say
   why, and everyone who opens the host reads it. **Turn on** starts them again.
 - **Turn alerts off** keeps checking the host, but nobody is told about its

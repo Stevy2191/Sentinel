@@ -11,7 +11,7 @@ import { Button, Card, Checkbox } from '../ui'
 import { changesOf, watchables, type Watchable } from './watching'
 
 /** What to watch on a server that just arrived. What fits it is checked. */
-export function WatchCard({ host, onAnother }: { host: { id: number; name: string }; onAnother: () => void }) {
+export function WatchCard({ host, onAnother }: { host: { id: number; name: string }; onAnother?: () => void }) {
   const client = useQueryClient()
   const navigate = useNavigate()
   const path = `/hosts/${host.id}/offers`
@@ -70,7 +70,7 @@ export function WatchCard({ host, onAnother }: { host: { id: number; name: strin
       <div className="mt-4 flex flex-wrap items-center gap-2">
         <p className="text-sm text-muted">Everything can be changed later on its page.</p>
         <div className="ml-auto flex gap-2">
-          <Button onClick={onAnother}>Add another</Button>
+          {onAnother && <Button onClick={onAnother}>Add another</Button>}
           <Button variant="primary" busy={save.isPending} onClick={() => save.mutate()}>
             Save
           </Button>

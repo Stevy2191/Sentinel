@@ -14,9 +14,11 @@ import { DetectPanel } from '../devices/DetectPanel'
 import { OfferList } from '../devices/OfferList'
 import { offerKey, recommended, toCheck, type Detected } from '../devices/devices'
 import { useDetect } from '../devices/use-detect'
+import { ErrorState } from '../feedback/ErrorState'
 import { FormError } from '../feedback/FormError'
+import { Loading } from '../feedback/Loading'
 import { UnsavedGuard } from '../feedback/UnsavedGuard'
-import type { CheckMode, Host } from '../host/host'
+import { useHost, type CheckMode, type Host } from '../host/host'
 import { hostKind, isDevice, readsSnmp } from '../host/host-kinds'
 import { folderPath, useFolders, useTagGroups } from '../inventory/queries'
 import { KINDS, kindDef } from '../service/kinds'
@@ -31,9 +33,17 @@ type Made = Host & { services: Service[] }
 /** First what to monitor, then a form for just that. */
 export function AddHost() {
   const [params] = useSearchParams()
-  if (params.get('what') === SERVER.id) return <AddServer back={hrefOf(params)} />
+  const on = Number(params.get('host'))
+  if (params.get('what') === SERVER.id) return on ? <AgentFor id={on} /> : <AddServer back={hrefOf(params)} />
   const what = WHATS.find((w) => w.id === params.get('what'))
   return what ? <AddForm key={what.id} what={what} /> : <Choose />
+}
+
+/** The agent for a host that is there already. */
+function AgentFor({ id }: { id: number }) {
+  const host = useHost(id)
+  if (host.error) return <ErrorState error={host.error} what="the host" onRetry={() => void host.refetch()} />
+  return host.data ? <AddServer on={host.data} back={`/hosts/${id}`} /> : <Loading full />
 }
 
 /** This page with another answer (or none yet), in the same folder. */

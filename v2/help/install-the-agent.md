@@ -31,6 +31,15 @@ wget -qO- https://sentinel.example.org/install.sh | sh -s -- --token snta_...
 
 Behind a proxy, add `--proxy http://proxy.example.org:3128`.
 
+## A server that is in Sentinel already
+
+Open its page and choose **More > Install the agent**. The command from there belongs to
+that host. It keeps its history, checks and settings, and the checks of the agent come on
+top. When a check with the same name is there already, the agent's has "(agent)" behind it.
+
+Is it there twice, because you used the other command? Delete the new one, and run the
+command from the page of the old one.
+
 ## Install it on Windows
 
 The page has a tab for **Windows**. On the server, right-click **PowerShell**, choose
