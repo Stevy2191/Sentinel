@@ -452,7 +452,9 @@ rest. One of people's own for the same system comes first.
   added by itself; what is new is an offer (`device_offers`, kind `agent`).
 - **Offers and things that are gone** work as with devices, and share
   `devices/remember.rs`: three reports have to say the same.
-- **"Restarted"** is a warning while the uptime is under 15 minutes.
+- **"Restarted"** is a WARNING while the uptime is under 15 minutes, and its problem
+  is only Information (`Verdict::Notice`; owner, 2026-12-27). On a network device
+  it stays a problem of severity Warning.
 - **Silence:** they become unknown after the same time as "Agent reports", on which
   they depend.
 - **Late reports become graphs only.** A problem that came and went while the

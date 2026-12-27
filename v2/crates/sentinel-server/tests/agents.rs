@@ -1042,6 +1042,18 @@ async fn a_server_gets_its_checks() -> Result<()> {
         ]
     );
 
+    // That it started again is only good to know.
+    for _ in 0..2 {
+        web.say(&c, &server(&web, &two, 330.0)?).await?;
+        checks(&c).await?;
+    }
+    let severity: Vec<(String, String)> =
+        sqlx::query_as("SELECT service, severity FROM problems WHERE closed_at IS NULL ORDER BY service")
+            .fetch_all(&pool)
+            .await?;
+    let severity: Vec<(&str, &str)> = severity.iter().map(|(n, s)| (n.as_str(), s.as_str())).collect();
+    assert_eq!(severity, [("Restarted", "information"), ("Storage /srv", "high")]);
+
     // What is not watched is offered, and can be.
     let path = format!("/api/v2/hosts/{host}/offers");
     let offers = c.ok("GET", &path, None).await?;
