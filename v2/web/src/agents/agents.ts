@@ -1,0 +1,103 @@
+// Agents and the tokens that let them in. The server part:
+// crates/sentinel-server/src/api/agents.rs.
+import { useQuery } from '@tanstack/react-query'
+import { api } from '../api/client'
+import { LIVE } from '../live/live'
+
+interface AgentHost {
+  id: number
+  name: string
+}
+
+export interface Agent {
+  id: number
+  state: 'waiting' | 'trusted' | 'revoked' | 'renew'
+  reason: string
+  state_since: string
+  host: AgentHost | null
+  /** While it waits: the host it may be, and what says so. */
+  may_be: { host: AgentHost; by: 'token' | 'uuid' | 'mac' | 'name' } | null
+  hostname: string
+  os: 'linux' | 'windows' | 'unknown'
+  os_name: string
+  version: string
+  address: string | null
+  /** Of a copied machine: where the two are. */
+  addresses: string[]
+  /** The install token it came with. */
+  token_id: number | null
+  first_seen_at: string
+  last_seen_at: string
+  silent: boolean
+  cpu_percent: number | null
+  memory_bytes: number | null
+  /** Reports that wait on the host. */
+  waiting: number | null
+}
+
+export interface InstallToken {
+  id: number
+  max_uses: number
+  uses: number
+  active: boolean
+  expires_at: string
+}
+
+/** Just made: the only time its text is there. */
+export interface NewToken extends InstallToken {
+  token: string
+  /** Where servers reach Sentinel. */
+  address: string | null
+}
+
+/** `every`: also ask again after so many milliseconds. */
+export const useAgents = (every?: number) => useQuery({ queryKey: ['agents'], queryFn: ({ signal }) => api<Agent[]>('GET', '/agents', undefined, signal), refetchInterval: every, meta: LIVE })
+
+/** What to run on the server. */
+export const installCommand = (address: string, token: string) => `curl -fsS ${address}/install.sh | sudo sh -s -- --token ${token}`
+
+/** The same for a small system that has neither curl nor sudo, such as Debian
+ * or Proxmox VE as they are installed. To be run by root. */
+export const rootCommand = (address: string, token: string) => `wget -qO- ${address}/install.sh | sh -s -- --token ${token}`
+
+/** The agent speaks nothing else, but to the machine it runs on. */
+export const reachable = (address: string) => /^(https:\/\/|http:\/\/(127\.0\.0\.1|localhost)(:|$))/.test(address)
+
+export type AgentLook = 'reports' | 'silent' | 'renew' | 'revoked' | 'waiting'
+
+export const lookOf = (a: Pick<Agent, 'state' | 'silent'>): AgentLook => (a.state === 'trusted' ? (a.silent ? 'silent' : 'reports') : a.state)
+
+/** `short`: its label. `long`: what it means, and what to do. */
+interface Reason {
+  short: string
+  long: string
+}
+
+const REASONS: Record<string, Reason> = {
+  no_token: { short: 'No install token', long: 'It was installed without a token.' },
+  unknown_token: { short: 'Token not known', long: 'Its token is not one of this Sentinel, or was deleted long ago.' },
+  revoked_token: { short: 'Token taken back', long: 'Its token was taken back, or the account that made it is disabled.' },
+  used_token: { short: 'Token used up', long: 'Its token was already used for another server.' },
+  expired_token: { short: 'Token expired', long: 'Its token was used after its time.' },
+  wrong_address: { short: 'Other network', long: 'Its token may not be used from this address.' },
+  same_name: { short: 'Name is taken', long: 'A host with this name exists. Is it the same server?' },
+  host_has_agent: { short: 'Host has an agent', long: 'That host already has an agent. Was the server installed again?' },
+  several_hosts: { short: 'Fits several hosts', long: 'More than one host fits this server.' },
+  other_host: { short: 'Another host', long: 'Its token was made for another host.' },
+  no_name: { short: 'No name', long: 'The server does not say its name.' },
+  clone: { short: 'Copied machine', long: 'Two servers use one key, so one is a copy of the other. Approve each one.' },
+  asked: { short: 'New key asked for', long: 'Someone asked it for a new key.' },
+  by_person: { short: 'Revoked', long: 'Someone revoked it.' },
+  replaced: { short: 'Replaced', long: 'The host has a newer agent.' },
+}
+
+/** What this page does not know yet is shown as it is. */
+export const reasonOf = (reason: string): Reason => REASONS[reason] ?? { short: reason.replaceAll('_', ' ') || 'Waiting', long: '' }
+
+export function matches(a: Agent, text: string): boolean {
+  const find = text.trim().toLowerCase()
+  return [a.host?.name, a.hostname, a.address, a.os_name, a.version].some((x) => x?.toLowerCase().includes(find))
+}
+
+/** By the name that the list shows. */
+export const byName = (a: Agent, b: Agent) => (a.host?.name ?? a.hostname).localeCompare(b.host?.name ?? b.hostname, 'en-US', { numeric: true })

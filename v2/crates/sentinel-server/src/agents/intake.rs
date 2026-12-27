@@ -229,6 +229,7 @@ async fn try_enroll(
         Some(text) => store::token_by_hash(&mut tx, &tokens::hash(text)).await?,
         None => None,
     };
+    let came = token.as_ref().map(|t| t.id);
     let token = match (&asked.token, &token) {
         (None, _) => Err("no_token"),
         (Some(_), None) => Err("unknown_token"),
@@ -246,8 +247,11 @@ async fn try_enroll(
                 host_id: None,
                 matched,
             };
-            match &known {
-                Some(agent) => store::decide(&mut tx, agent.id, &standing).await?,
+            let id = match &known {
+                Some(agent) => {
+                    store::decide(&mut tx, agent.id, &standing).await?;
+                    agent.id
+                }
                 None if store::waiting(&mut tx).await? >= MAX_WAITING => {
                     tracing::warn!("too many agents wait for approval; turned one away");
                     return Ok(Answer::Later { seconds: 3_600 });
@@ -255,7 +259,11 @@ async fn try_enroll(
                 None => {
                     let id = store::add(&mut tx, &header.sender.0, &about, &standing).await?;
                     tracing::info!(agent = id, reason, "an agent waits for approval");
+                    id
                 }
+            };
+            if let Some(token) = came {
+                store::came_with(&mut tx, id, token).await?;
             }
             tx.commit().await?;
             return Ok(Answer::Waiting { seconds: ASK_AGAIN });
@@ -283,6 +291,7 @@ async fn try_enroll(
         }
         None => store::add(&mut tx, &header.sender.0, &about, &standing).await?,
     };
+    store::came_with(&mut tx, id, token.id).await?;
     store::use_token(&mut tx, token.id).await?;
     if let Next::Taken(run) = next(&[], header) {
         store::heard(&mut tx, id, &run, origin.ip).await?;

@@ -90,7 +90,8 @@ export function metricName(s: Pick<GraphSeries, 'metric' | 'instance'>): string 
 }
 
 export function formatValue(v: number, unit: string): string {
-  return withUnit(Math.abs(v) >= 100 ? Math.round(v) : Math.round(v * 10) / 10, unit)
+  // Plus 0: a clock that is off by a hair would be "-0 s".
+  return withUnit((Math.abs(v) >= 100 ? Math.round(v) : Math.round(v * 10) / 10) + 0, unit)
 }
 
 /** A number as it is, such as a step of an axis. */

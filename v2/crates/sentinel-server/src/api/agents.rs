@@ -8,17 +8,19 @@ use std::collections::HashMap;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::routing::{delete, get, post};
-use axum::{Json, Router};
+use axum::{Extension, Json, Router};
 use sentinel_store::agents::{self as store, Agent, Token};
 use sentinel_store::hosts;
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
 use super::auth::{Caller, field_error};
+use super::security::ClientInfo;
 use super::{ApiError, ApiJson, AppState};
 use crate::access::Permission;
-use crate::agents::{AgentError, Agents, Place, tokens};
+use crate::agents::{AgentError, Agents, Place, install, silence, tokens};
 use crate::hosts::HostError;
+use crate::rules::Evaluator;
 
 /// Routes merged into `/api/v2`.
 pub fn routes() -> Router<AppState> {
@@ -84,7 +86,7 @@ pub struct AgentMatch {
 }
 
 /// An agent.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
+#[derive(Debug, Clone, PartialEq, Serialize, ToSchema)]
 pub struct AgentView {
     pub id: i64,
     /// `waiting` for approval, `trusted`, `revoked`, or `renew`: it must make
@@ -115,10 +117,20 @@ pub struct AgentView {
     pub address: Option<String>,
     /// Where it was heard from lately. For a clone these are the two machines.
     pub addresses: Vec<String>,
+    /// The install token it came with, also when a person had to let it in.
+    pub token_id: Option<i64>,
     /// RFC 3339, UTC.
     pub first_seen_at: String,
     /// RFC 3339, UTC.
     pub last_seen_at: String,
+    /// It is trusted, and was not heard from for longer than it may be quiet.
+    pub silent: bool,
+    /// Its own use of the processor, in percent of one core.
+    pub cpu_percent: Option<f64>,
+    /// Its own memory.
+    pub memory_bytes: Option<f64>,
+    /// Reports that wait on the host.
+    pub waiting: Option<f64>,
 }
 
 /// Agents, those that wait for approval first. Those without a host are only
@@ -141,6 +153,10 @@ pub async fn list(State(state): State<AppState>, caller: Caller) -> Result<Json<
         })
     };
     let all = need(&caller).is_ok();
+    let own = store::own_use(&mut conn).await.map_err(ApiError::internal)?;
+    let own: HashMap<i64, store::Own> = own.into_iter().map(|o| (o.host_id, o)).collect();
+    let eval = Evaluator::load(&mut conn).await.map_err(ApiError::internal)?;
+    let now = jiff::Timestamp::now().as_second();
     let mut views = Vec::new();
     for agent in store::list(&mut conn, None).await.map_err(ApiError::internal)? {
         let host = agent.host_id.and_then(named);
@@ -159,7 +175,17 @@ pub async fn list(State(state): State<AppState>, caller: Caller) -> Result<Json<
         } else {
             Vec::new()
         };
-        views.push(view(agent, host, may_be, addresses));
+        let mut view = view(agent, host, may_be, addresses);
+        if let Some(host) = view.host.as_ref().filter(|_| view.state == "trusted") {
+            let seen = view.last_seen_at.parse().map(jiff::Timestamp::as_second);
+            view.silent = seen.is_ok_and(|seen| now - seen >= silence::after(&eval, host.id));
+            if let Some(own) = own.get(&host.id).filter(|_| !view.silent) {
+                view.cpu_percent = own.cpu_percent;
+                view.memory_bytes = own.memory_bytes;
+                view.waiting = own.waiting;
+            }
+        }
+        views.push(view);
     }
     Ok(Json(views))
 }
@@ -180,8 +206,13 @@ fn view(a: Agent, host: Option<AgentHost>, may_be: Option<AgentMatch>, addresses
         version: a.version,
         address: a.address.map(|ip| ip.addr().to_string()),
         addresses,
+        token_id: a.token_id,
         first_seen_at: a.first_seen_at,
         last_seen_at: a.last_seen_at,
+        silent: false,
+        cpu_percent: None,
+        memory_bytes: None,
+        waiting: None,
     }
 }
 
@@ -361,6 +392,9 @@ pub struct InstallTokenRequest {
 pub struct NewInstallToken {
     /// The token. Copy it now; Sentinel keeps only a hash.
     pub token: String,
+    /// Where servers reach Sentinel, for the command that installs the agent:
+    /// the address in the settings, or else the one this request used.
+    pub address: Option<String>,
     #[serde(flatten)]
     pub details: InstallTokenView,
 }
@@ -385,6 +419,7 @@ pub async fn tokens(
 pub async fn create_token(
     State(state): State<AppState>,
     caller: Caller,
+    client: Option<Extension<ClientInfo>>,
     ApiJson(body): ApiJson<InstallTokenRequest>,
 ) -> Result<(StatusCode, Json<NewInstallToken>), ApiError> {
     need(&caller)?;
@@ -397,12 +432,16 @@ pub async fn create_token(
         hours: body.hours.unwrap_or(tokens::DEFAULT_HOURS),
         networks: body.networks,
     };
+    let address = install::address(&state, client.as_ref().map(|Extension(c)| c))
+        .await
+        .map_err(ApiError::internal)?;
     let who = (&caller.actor(), &caller.origin());
     let (token, made) = tokens::create(&state.store, state.settings.keys(), &caller.access, &wanted, who)
         .await
         .map_err(agent_error)?;
     let made = NewInstallToken {
         token: token.to_string(),
+        address,
         details: made.into(),
     };
     Ok((StatusCode::CREATED, Json(made)))

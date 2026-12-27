@@ -343,6 +343,10 @@ async fn a_token_lets_one_server_in() -> Result<()> {
         (&json!(1), &json!(false))
     );
     assert!(!tokens.to_string().contains(&token), "the token is shown once");
+    // Both came with it, also the one that a person had to let in.
+    for agent in c.agents().await? {
+        assert_eq!(agent["token_id"], tokens[0]["id"], "{agent}");
+    }
     for (action, times) in [
         ("agent_token.create", 1),
         ("agent.enroll", 1),
@@ -930,6 +934,13 @@ async fn a_silent_agent_is_one_problem() -> Result<()> {
         .await?;
     assert_eq!(links, [(id, true)]);
 
+    let list = async |c: &mut Client| c.agent("trusted").await.map(|a| a["silent"].clone());
+    assert_eq!(list(&mut c).await?, false);
+    sqlx::query("UPDATE agents SET last_seen_at = now() - interval '2 minutes'")
+        .execute(&pool)
+        .await?;
+    assert_eq!(list(&mut c).await?, true);
+
     // Three reports are missing.
     let now = jiff::Timestamp::now().as_second();
     let mut judge = Judge::default();
@@ -1251,5 +1262,8 @@ async fn the_installer_knows_its_server() -> Result<()> {
             .await?
             .contains("\nserver='https://sentinel.example.org'\n")
     );
+    let ask = json!({"name": "Servers", "folder_id": 1});
+    let made = c.ok("POST", "/api/v2/agents/tokens", Some(ask)).await?;
+    assert_eq!(made["address"], "https://sentinel.example.org");
     Ok(())
 }

@@ -373,8 +373,8 @@ under "Media and game servers" below. Nothing is installed on them.
 
 | ID | Task | Design | Needs | Status |
 | --- | --- | --- | --- | --- |
-| I1 | Agents, a tab of Hosts: waiting for approval first, list, version, own CPU and memory, install and uninstall help per system, revoke, update | Agents | B1 for a first version; C4, C5 to finish | todo |
-| I2 | Hosts > Add host > Server: pick the system, copy the command, watch it arrive, choose what to watch, add your own checks (also later, on the server's page) | [add-server.png](../mockups/phase-5/add-server.png), [add-check.png](../mockups/phase-5/add-check.png) | C1, D3; D9, D10, D12, D13, E1 to finish | todo |
+| I1 | Agents, a tab of Hosts: waiting for approval first, list, version, own CPU and memory, install and uninstall help per system, revoke, update | Agents | B1 for a first version; C4, C5 to finish | Started: list, approval, revoking, new key; updating with C4 |
+| I2 | Hosts > Add host > Server: pick the system, copy the command, watch it arrive, choose what to watch, add your own checks (also later, on the server's page) | [add-server.png](../mockups/phase-5/add-server.png), [add-check.png](../mockups/phase-5/add-check.png) | C1, D3; D9, D10, D12, D13, E1 to finish | Started: Linux, and what the agent offers; Windows with C2, own checks with D9 to D13 and E1 |
 | I3 | Host page for a server: tiles, disks with forecast, services, containers, updates, inventory, live view; only what this host has | Host detail; server parts to be drawn | D2, D3 | todo |
 | I4 | Problem page for a server, with the looking and changing actions | Problem detail: disk full | E6 | todo |
 | I5 | Updates, with the next patch nights and their tickets | To be drawn | F4, F5 | todo |

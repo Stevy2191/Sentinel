@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 import { keepPreviousData, useMutation, useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router'
+import { HostsTabs } from '../agents/HostsTabs'
 import { api } from '../api/client'
 import { PageHeader } from '../app/PageHeader'
 import { can, useMe } from '../auth/session'
@@ -173,6 +174,7 @@ export function Hosts() {
           )
         }
       />
+      <HostsTabs at="hosts" />
       <FilterBar label="Filter the hosts" on={[state.filters.state, state.filters.folder_id, state.filters.tag].filter(Boolean).length} search={<SearchFilter value={state.filters.q} onChange={(q) => setFilters({ q })} placeholder="Name, address or label" />}>
         <SelectFilter label="State" value={state.filters.state} onChange={(v) => setFilters({ state: v })} options={STATES} />
         <SiteFilter value={state.filters.folder_id} onChange={(v) => setFilters({ folder_id: v })} />

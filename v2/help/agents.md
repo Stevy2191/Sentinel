@@ -1,0 +1,48 @@
+# Agents
+
+**Hosts > Agents** shows the agent of each server: whether it reports, its version, and
+what it uses itself. To put one on a server, see
+[Install the agent](install-the-agent.md).
+
+## Waiting for approval
+
+An agent that brings a valid install token is let in at once. Any other one waits here,
+and nothing it sends is kept.
+
+| It says | What it means |
+| --- | --- |
+| No install token, Token not known, Token expired, Token used up, Token taken back | It has no token that still works |
+| Other network | The token may not be used from its address |
+| Name is taken | A host with this name exists, and nothing else shows that it is the same server |
+| Host has an agent | The server was probably installed again |
+| Another host | The token was made for one host and used on another |
+| Fits several hosts | More than one host has its address or name |
+| Copied machine | Two servers use one key: a virtual machine was cloned with the agent in it. Each makes a new key; approve both |
+
+**Approve** asks which host it is: one that is there, or a new one. If that host has an
+agent already, the new one replaces it. **Reject** turns it away for good; to let it in
+later, install it again with a new token.
+
+Approve only servers that you know. Both ask for your second step.
+
+## How the others are
+
+| State | What it means |
+| --- | --- |
+| Reports | All is well |
+| Silent | Nothing came for 90 seconds or longer. The host has a problem that says so |
+| Needs a new key | It makes one, and then waits for approval |
+| Revoked | Sentinel refuses what it sends |
+
+**Own CPU** and **Own memory** are what the agent itself uses. It stays under 2 % of the
+CPU and 64 MB.
+
+## Take away its trust
+
+**More > Revoke**: from then on Sentinel refuses everything from that agent. The host and
+its history stay.
+
+**More > New key**: when someone may have copied its key. The agent makes a new one and
+waits for your approval.
+
+Both are written to the [audit log](audit-log.md).

@@ -9,14 +9,22 @@ server is, about every 30 seconds. It opens no port, and it does not run as root
   (64-bit), Red Hat, Rocky, AlmaLinux, Oracle, Fedora, openSUSE, SUSE or Arch.
 - The server reaches Sentinel by **https**. See
   [Running behind a reverse proxy](reverse-proxy.md).
-- An install token from Sentinel. It works for a limited time.
+- A command from Sentinel, with an install token in it. It works for 24 hours.
 
 ## Install it
 
-Copy the command from Sentinel and run it on the server:
+In Sentinel open **Hosts > Add host > Server** and choose **Show the command**. Copy it
+and run it on the server:
 
 ```
 curl -fsS https://sentinel.example.org/install.sh | sudo sh -s -- --token snta_...
+```
+
+Does it say that `curl` or `sudo` is not found? Debian and Proxmox VE may not have them.
+Sign in as root and use `wget` instead; the page shows this line too:
+
+```
+wget -qO- https://sentinel.example.org/install.sh | sh -s -- --token snta_...
 ```
 
 It downloads the agent from your Sentinel, not from the internet, installs it as
@@ -43,7 +51,7 @@ sudo sentinel-agent status
 | this host does not know who issued its certificate | Add your own certificate authority to this server: on Debian and Ubuntu put it in `/usr/local/share/ca-certificates/` as a `.crt` file and run `update-ca-certificates`; on Red Hat in `/etc/pki/ca-trust/source/anchors/`, then `update-ca-trust`. Then restart the agent |
 | its certificate is not valid yet, or has expired | Check this server's clock first, then the certificate |
 | what answers at this address is not Sentinel | The address leads somewhere else, such as a sign-in page before Sentinel |
-| an administrator has to approve this host | The token was used before or has ended, or a host like this one exists. Approve it in Sentinel |
+| an administrator has to approve this host | The token was used before or has ended, or a host like this one exists. Approve it under [Hosts > Agents](agents.md) |
 | this agent was revoked | Install it again with a new token |
 | does not run | `sudo systemctl restart sentinel-agent`, and look in the log |
 
@@ -76,5 +84,5 @@ The host and its history stay in Sentinel until you delete them there.
 | `/var/lib/sentinel-agent/` | Its private key, and reports that wait while Sentinel is away (at most 24 hours and 200 MB) |
 
 Do not copy these files to another server, and clone a virtual machine before you
-install the agent. Sentinel notices two servers with one key and asks you which
-is the real one.
+install the agent. Sentinel notices two servers with one key and has
+both [make a new key](agents.md).

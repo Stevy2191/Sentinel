@@ -411,7 +411,22 @@ rest. One of people's own for the same system comes first.
 - A host with both SNMP and an agent has one value for a metric that both give:
   the newest. Its checks are apart.
 
+## The pages (P5-I1, I2)
+
+- **Hosts > Agents** (`web/src/pages/Agents.tsx`) reads `GET /api/v2/agents` whole and
+  filters in the browser: there are some hundreds at most. `silent`, and what the agent
+  uses itself, are worked out when asked: a trusted agent is silent after the same time
+  as "Agent reports".
+- **Add a server** (`web/src/pages/AddServer.tsx`) makes a token and shows the command.
+  The address in it comes with the token, and is the same as in `install.sh`.
+- `agents.token_id` is the token an agent came with, also when it did not let it in. The
+  page asks for the agents every 3 seconds and shows those with its own token, so two
+  people who add servers at the same time each see theirs.
+- The checks start with the first whole report, as without the page (`agents/checks.rs`).
+  The list on the page (`web/src/agents/watching.ts`) is `GET /hosts/{id}/offers`, and
+  saving sends only what was changed. Closing the page loses nothing.
+
 ## Not here yet
 
-The installer for Windows: C2. Signed packages: C3. The Agents page and
-its Help article: I1.
+The installer for Windows: C2. Signed packages: C3. Updating from the
+Agents page: C4.
