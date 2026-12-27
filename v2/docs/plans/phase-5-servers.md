@@ -367,7 +367,7 @@ under "Media and game servers" below. Nothing is installed on them.
 | L3 | Silo | L2 | M | todo |
 | L4 | Jellyfin | L2 | S | todo |
 | L5 | Plex | L2 | S | todo |
-| L6 | Game server check: Steam's server query over UDP, straight to the server and without a Steam key. Up or down, name, map, players and the limit, players as a graph | none | S | todo |
+| L6 | Game server check: Steam's server query over UDP, straight to the server and without a Steam key. Up or down, answer time, name, map, players and the limit, players as a graph. Tries the usual other ports when the given one is silent. Option: Steam lists it, which needs a key | none | S | todo |
 
 ### I. Pages
 
@@ -382,7 +382,7 @@ under "Media and game servers" below. Nothing is installed on them.
 | I7 | Reports: the page with its Incidents part, the incident report editor, the viewer. The other report kinds appear in phase 8, not as empty cards | Reports, Incident report, Report viewer | H1 to H4 | todo |
 | I8 | Missing checks, a tab of Hosts, and the end of a shared link as a visitor sees it | [missing-checks.png](../mockups/phase-5/missing-checks.png); link to be approved | H5, H6 | todo |
 | I9 | Security: servers with exploited vulnerabilities first, then by severity; by vulnerability ("which servers have this one?") and by server; which update fixes it; a Security part on the host page | To be drawn | K5 | todo |
-| I10 | Host page for a media server: who is watching, bandwidth, library totals, space, health, tasks, errors; only what this one reports. Hosts > Add host > Media server and Game server | To be drawn, shown to the owner first | L3 for a first version; L4 to L6 to finish | todo |
+| I10 | Host page for a media server: who is watching, bandwidth, library totals, space, health, tasks, errors; only what this one reports. Hosts > Add host has Media server and Game server as two choices of their own (owner, 2026-12-27) | To be drawn, shown to the owner first | L3 for a first version; L4 to L6 to finish | todo |
 
 ### J. Finish
 
@@ -541,6 +541,10 @@ What each can report, tried on test servers on 2026-12-27; how is in
   home often have none. L2 proposes how to handle that, and the owner decides.
 - **Who watches what is private.** Names, titles and addresses of viewers are for people
   with a permission, never in alerts, and L2 proposes how long they are kept.
+- **Game servers, next to Uptime Kuma** (its code, commit 45eaf9d). It has two checks:
+  "Steam Game Server" looks the public address up in Steam's list, with a Steam key,
+  and "GameDig" asks the server itself. Both keep only up or down, the name and the
+  time. We ask the server itself, and keep players and map too.
 - **Games that do not answer Steam's query**, Minecraft for one, are not in this phase.
 
 ## Order and parallel work
