@@ -38,7 +38,7 @@ checks:
       high: { warning: 85, critical: 95 }
       full_in_days: { warning: 7, critical: 2 }
   files:
-    name: "Places for files {label}"
+    name: "File count {label}"
     metric: storage_inodes_pct
     unit: "%"
     recommend: watch

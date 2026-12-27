@@ -1,4 +1,6 @@
 import { Link } from 'react-router'
+import type { Server } from '../agents/server'
+import { AgentCard, DisksCard, ServerTiles } from '../agents/ServerCards'
 import { can, useMe } from '../auth/session'
 import { BusiestPorts } from '../devices/BusiestPorts'
 import { DeviceTiles } from '../devices/DeviceTiles'
@@ -33,23 +35,27 @@ interface OverviewTabProps {
   services: ServiceStatus[] | undefined
   /** What it says of itself, when it is read over SNMP. */
   device: KnownDevice | null | undefined
+  /** What its agent says, when it has one. */
+  server: Server | null | undefined
   onTab: (tab: string) => void
   onAdd?: () => void
   /** Reads it over SNMP, or more of it. */
   onSnmp?: () => void
 }
 
-export function OverviewTab({ host, services, device, onTab, onAdd, onSnmp }: OverviewTabProps) {
+export function OverviewTab({ host, services, device, server, onTab, onAdd, onSnmp }: OverviewTabProps) {
   const ports = !!device && host.kind === 'network'
   return (
     <div className="grid gap-4">
       <QuickActions host={host} services={services} />
-      {device && <DeviceTiles host={host.id} device={device} printer={host.kind === 'printer'} />}
+      {server && <ServerTiles host={host.id} />}
+      {device && !server && <DeviceTiles host={host.id} device={device} printer={host.kind === 'printer'} />}
       {device && host.kind === 'network' && <FrontPanel host={host} device={device} />}
       <div className="grid gap-4 xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
         {/* As tall as the cards beside it: the graphs take what is left. */}
         <div className="flex min-w-0 flex-col gap-4">
           {device && host.kind === 'printer' && <SuppliesCard host={host.id} />}
+          {server && <DisksCard host={host.id} disks={server.disks} services={services} />}
           <DayGraphs host={host.id} kind={host.kind} roomy={services !== undefined && services.length <= ROOMY} onAll={() => onTab('graphs')} />
           <Card
             tight
@@ -82,7 +88,8 @@ export function OverviewTab({ host, services, device, onTab, onAdd, onSnmp }: Ov
           </Card>
         </div>
         <div className="grid min-w-0 content-start gap-4 md:grid-cols-2 xl:grid-cols-1">
-          <AboutCard host={host} device={device} short />
+          {server && <AgentCard host={host.id} server={server} />}
+          <AboutCard host={host} device={device} server={!!server} short />
           <TagsCard host={host.id} />
           {!['none', 'self'].includes(host.check_mode) && <RelativesCard host={host} />}
           <HostFieldsCard host={host.id} />
@@ -107,9 +114,9 @@ export function OverviewTab({ host, services, device, onTab, onAdd, onSnmp }: Ov
 }
 
 /** `short` leaves out what the top of the page says. */
-function AboutCard({ host, device, short, onEdit }: { host: Host; device?: KnownDevice | null; short?: boolean; onEdit?: () => void }) {
+function AboutCard({ host, device, server, short, onEdit }: { host: Host; device?: KnownDevice | null; server?: boolean; short?: boolean; onEdit?: () => void }) {
   const rows: Array<[string, string | null]> = [
-    ['Type', hostKind(host.kind).title],
+    ['Type', server && host.kind === 'device' ? 'Server' : hostKind(host.kind).title],
     ['Model', device && !short ? modelText(device.facts) || null : null],
     ['Version', device && !short ? versionText(device.facts) || null : null],
     ['Serial number', device?.facts.serial ?? null],
@@ -234,12 +241,12 @@ function ChangesCard({ host }: { host: number }) {
   )
 }
 
-export function SettingsTab({ host, onEdit }: { host: Host; onEdit: () => void }) {
+export function SettingsTab({ host, server, onEdit }: { host: Host; server: boolean; onEdit: () => void }) {
   const mayEdit = can(useMe(), 'inventory.edit')
   return (
     <div className="grid gap-5">
       <div className="grid items-start gap-5 xl:grid-cols-2">
-        <AboutCard host={host} onEdit={mayEdit ? onEdit : undefined} />
+        <AboutCard host={host} server={server} onEdit={mayEdit ? onEdit : undefined} />
         <TagsCard host={host.id} />
       </div>
       <SettingsCard host={host.id} kind={host.kind} />

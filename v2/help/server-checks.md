@@ -11,7 +11,7 @@ first report. You can change or delete each one, and add more.
 | CPU | Warning at 90 %, critical at 98 %, for 15 minutes |
 | Memory | Warning at 90 %, critical at 97 %, for 10 minutes. What the system keeps only to be faster does not count |
 | Storage, one for each file system | Warning at 85 %, critical at 95 %. Also when it will be full in 7 days (warning) or 2 days (critical) at the pace of the last week |
-| Places for files, one for each file system (Linux) | Warning at 90 %, critical at 97 %. A disk full of tiny files has space left and still takes no new file |
+| File count, one for each file system (Linux) | How much of the largest possible number of files (inodes) is used. Warning at 90 %, critical at 97 %. A disk full of tiny files has space left and still takes no new file |
 | Restarted | Information for 15 minutes after the server started again. Nobody gets a message unless you change your alerts |
 | Clock | Warning when it is 30 seconds off, critical at 4 minutes. Sign-ins begin to fail at 5 |
 

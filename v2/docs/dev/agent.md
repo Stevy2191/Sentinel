@@ -431,7 +431,10 @@ agent is revoked; people can pause it, not delete it.
   the same rule. When the agent's own address is also where it spoke from, nobody
   translated it, so Sentinel tries a ping (`agents/reach.rs`). With an answer the
   host is checked with ping from then on, which tells a dead host from an agent
-  that does not run. A host that was there before keeps its check.
+  that does not run. A host that was there before keeps its check. Without an
+  answer, or when something translated the address (a reverse proxy is enough), the
+  host gets the agent's own address and stays `agent`: at another site the same
+  private address may be another device here, which would answer the ping.
 - **On purpose.** An agent that is told to stop says `Leave`, and whether the whole
   system stops. Then both checks, and a ping that fails, begin with "The host was
   shut down or restarted on purpose." Windows says so itself. On Linux the agent
@@ -478,6 +481,20 @@ rest. One of people's own for the same system comes first.
 - The checks start with the first whole report, as without the page (`agents/checks.rs`).
   The list on the page (`web/src/agents/watching.ts`) is `GET /hosts/{id}/offers`, and
   saving sends only what was changed. Closing the page loses nothing.
+
+## A server's own page (P5-I3)
+
+`GET /hosts/{id}/server` (`api/server_page.rs`) says who the agent is and how its
+disks fill up; it is `null` for a host without an agent. The numbers in the tiles
+come from `/hosts/{id}/values`, as for a device.
+
+- `trend::filling` uses the same pace as "full in" of the checks: the last week,
+  and the slower of that and the last day. `pace_known` is false for the first two
+  days; known and without `full_in_days` means that the disk does not get fuller.
+- A disk whose value is half an hour older than the newest one is left out: it is
+  gone, and its value is only kept for a week.
+- The web part is `web/src/agents/ServerCards.tsx`. The color of a disk is the
+  state of its own check, so levels that people changed count.
 
 ## Not here yet
 

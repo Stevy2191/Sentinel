@@ -100,6 +100,17 @@ pub fn number(v: f64) -> String {
     if s == "-0" { "0".to_owned() } else { s.to_owned() }
 }
 
+/// A size in the unit that is easy to read: `50 kb/s`, not `49988.99 bps`.
+fn large(v: f64, units: [&str; 5]) -> String {
+    let (mut size, mut at) = (v, 0);
+    // 999,999 would be "1000 kb/s".
+    while size.abs() >= 999.95 && at + 1 < units.len() {
+        size /= 1000.0;
+        at += 1;
+    }
+    format!("{} {}", number((size * 10.0).round() / 10.0), units[at])
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Side {
     Upper,
@@ -131,7 +142,12 @@ impl Thresholds {
     }
 
     fn fmt(&self, v: f64) -> String {
-        format!("{}{}", number(v), self.unit)
+        match self.unit.trim() {
+            "bps" => large(v, ["b/s", "kb/s", "Mb/s", "Gb/s", "Tb/s"]),
+            "B" => large(v, ["B", "kB", "MB", "GB", "TB"]),
+            "B/s" => large(v, ["B/s", "kB/s", "MB/s", "GB/s", "TB/s"]),
+            _ => format!("{}{}", number(v), self.unit),
+        }
     }
 
     /// The value the levels compare, or the state and output when there is
@@ -264,6 +280,23 @@ mod tests {
 
     fn at(s: i64) -> Timestamp {
         Timestamp(s)
+    }
+
+    #[test]
+    fn sizes_are_easy_to_read() {
+        let shown = |v, unit: &str| {
+            let t = Thresholds {
+                unit: unit.to_owned(),
+                ..Thresholds::default()
+            };
+            t.fmt(v)
+        };
+        assert_eq!(shown(49_988.99, " bps"), "50 kb/s");
+        assert_eq!(shown(0.0, " bps"), "0 b/s");
+        assert_eq!(shown(999_960.0, " bps"), "1 Mb/s");
+        assert_eq!(shown(1_234_567_890.0, " B"), "1.2 GB");
+        assert_eq!(shown(2_500_000.0, " B/s"), "2.5 MB/s");
+        assert_eq!(shown(12.81, " %"), "12.81 %");
     }
 
     fn sample(s: i64, value: f64) -> Sample {

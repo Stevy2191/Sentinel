@@ -25,6 +25,16 @@ later, install it again with a new token.
 
 Approve only servers that you know. Both ask for your second step.
 
+## The address of a server
+
+A server without an address gets the one that its agent uses to reach Sentinel. An address
+that you wrote stays, and one that changes later is not followed: change it with **Edit**.
+
+A new server that Sentinel can reach directly is also pinged. When the agent comes through
+a reverse proxy, Sentinel cannot be sure that the address is the same server, and only goes
+by the agent's reports. To have it pinged, open the server, choose **Edit** and set the
+host check to **Ping**.
+
 ## How the others are
 
 | State | What it means |

@@ -136,7 +136,8 @@ impl Agents {
         });
         log(&mut tx, (actor, origin), "agent.approve", &agent, detail).await?;
         tx.commit().await?;
-        reach::try_ping(&self.store, host);
+        // The agent says its own address when it asks again.
+        reach::try_ping(&self.store, host, None);
         Ok(host)
     }
 

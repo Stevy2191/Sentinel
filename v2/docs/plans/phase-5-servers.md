@@ -365,7 +365,7 @@ vulnerabilities" below.
 | --- | --- | --- | --- | --- |
 | I1 | Agents, a tab of Hosts: waiting for approval first, list, version, own CPU and memory, install and uninstall help per system, revoke, update | Agents | B1 for a first version; C4, C5 to finish | Started: list, approval, revoking, new key; updating with C4 |
 | I2 | Hosts > Add host > Server: pick the system, copy the command, watch it arrive, choose what to watch, add your own checks (also later, on the server's page) | [add-server.png](../mockups/phase-5/add-server.png), [add-check.png](../mockups/phase-5/add-check.png) | C1, D3; D9, D10, D12, D13, E1 to finish | Started: Linux, Windows, and what the agent offers; own checks with D9 to D13 and E1 |
-| I3 | Host page for a server: tiles, disks with forecast, services, containers, updates, inventory, live view; only what this host has | Host detail; server parts to be drawn | D2, D3 | todo |
+| I3 | Host page for a server: tiles, disks with forecast, services, containers, updates, inventory, live view; only what this host has | Host detail; drawn and approved 2026-12-27 | D2, D3 | Started: tiles, disks with forecast, the agent; services and containers with D3, updates with F, inventory with D4, live view later |
 | I4 | Problem page for a server, with the looking and changing actions | Problem detail: disk full | E6 | todo |
 | I5 | Updates, with the next patch nights and their tickets | To be drawn | F4, F5 | todo |
 | I6 | Virtualization: clusters, nodes, machines; adding a cluster and picking machines | To be drawn | G5 | todo |
@@ -676,6 +676,9 @@ All settled by the owner on 2026-12-24.
 - B4: the agent keeps values, not states. From late values D2 makes graphs only: a
   problem that came and went while the server was away is not in the history. If
   that is missed, judge late reports apart and write closed problems.
+- I3: `/hosts/{id}/server` works out the forecast on each request, from a week of hourly
+  values for each disk. If a server with many file systems makes that slow, keep it
+  with the pace that the checks read once an hour.
 - D2: a host page shows the checks of an agent like all others. I3 has the tiles.
   Rules by "kind of check" call them `agent`.
 - B5: instructions have a time and a size limit in the protocol, and the server

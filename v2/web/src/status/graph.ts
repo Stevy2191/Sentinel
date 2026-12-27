@@ -49,7 +49,7 @@ const NAMES: Record<string, string> = {
   load_15: 'Load, 15 minutes',
   swap_pct: 'Swap',
   storage_total: 'Storage, size',
-  storage_inodes_pct: 'Places for files',
+  storage_inodes_pct: 'File count',
   disk_read: 'Disk, read',
   disk_write: 'Disk, written',
   disk_busy_pct: 'Disk, busy',
