@@ -251,7 +251,7 @@ Every page has a mockup, and the owner reviewed and locked them all on 2026-12-1
 | Configure | Rules | `/config/rules`, `/:set` | Page named "Thresholds and settings": rule sets by topic with matching rules |
 | Configure | Tags and labels | `/config/tags` | Tag groups and label rules |
 | Configure | Credentials | `/config/credentials` | SNMP, SSH, HTTP, API credentials |
-| Configure | Agents | `/config/agents` | Agent list, versions, install commands, self-update |
+| Monitor | Agents (a tab of Hosts) | `/hosts/agents` | Agent list, versions, install commands, self-update |
 | Configure | Device profiles (advanced) | `/config/profiles` | Built-in and custom profiles: what each offers and recommends |
 | Configure | Integrations | `/config/integrations` | Alert channels plus data integrations: ticketing (Zoho Desk), Rackpath, NetBox, SIEM, config backup, Grafana, Active Directory, Webex Calling, webhooks, AI assistants (MCP) |
 | Alerting | Actions | `/alerting/actions` | Zabbix-style actions: conditions, escalation steps, operations, recovery and update messages |

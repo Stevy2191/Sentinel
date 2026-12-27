@@ -287,6 +287,8 @@ and **S** is Should, as in the feature list.
 | D9 | Process checks: count, CPU and memory by name | D1 | M | todo |
 | D10 | Log file watch: pattern, lines around it, follows rotated files | D2 | S | todo |
 | D11 | Databases: connections, locks, age of the last backup, replication. SQL Server signs in with the agent's own account, PostgreSQL and MySQL over the local socket, so there is **no password to store** in the usual case; otherwise it is entered on the host and stays there. SQL Server uses [tiberius-ng](https://docs.rs/crate/tiberius-ng/latest), a community continuation of a driver that is no longer maintained: pinned and wrapped. Built as a separate program if it breaks the size limit. Oracle: choice 7 | D2 | M | todo |
+| D12 | Files and folders (owner, 2026-12-26): is it there, age of the newest, size, how many. Names, sizes and times only; the agent never reads what is in a file for this. Paths are typed on the server's page, with what was found shown before saving | D2 | M | todo |
+| D13 | Scheduled jobs (owner, 2026-12-26): systemd timers and Windows scheduled tasks with their last run and its result; warns when one fails or does not run. Cron keeps no result, so a line in the crontab gets a short command in front that tells Sentinel | D2 | M | todo |
 
 ### E. Your own checks, tools and actions
 
@@ -335,7 +337,7 @@ and **S** is Should, as in the feature list.
 | H3 | Follow-up actions: owner, date, ticket number, done; open ones stay listed until done | H1 | M | todo |
 | H4 | Incident summary of a month or quarter: count by severity and site, outage time, times to acknowledge and resolve against the period before, top causes, open follow-ups; sent on a schedule through phase 2's delivery | H2, H3 | M | todo |
 | H5 | Read-only link to a problem or incident report: 1 hour to 7 days, can be ended, in the audit log, never lists more than that one item | H1 | S | todo |
-| H6 | Monitoring gaps: a server without a disk check, a switch without uplink alerts, no parent, no owner, no agent; each with a button that fixes it | D2 | S | todo |
+| H6 | Missing checks ("Monitoring gaps" until 2026-12-26): a server without a disk check, a switch without uplink alerts, no parent, no owner, no agent; each with a button that fixes it | D2 | S | todo |
 
 ### K. Security view
 
@@ -356,14 +358,14 @@ vulnerabilities" below.
 
 | ID | Task | Design | Needs | Status |
 | --- | --- | --- | --- | --- |
-| I1 | Agents: waiting for approval first, list, version, own CPU and memory, install and uninstall help per system, revoke, update | Agents | B1 for a first version; C4, C5 to finish | todo |
-| I2 | Add host, "A server": pick the system, copy the command, watch it arrive, choose what to watch | Add device | C1, D3 | todo |
+| I1 | Agents, a tab of Hosts: waiting for approval first, list, version, own CPU and memory, install and uninstall help per system, revoke, update | Agents | B1 for a first version; C4, C5 to finish | todo |
+| I2 | Hosts > Add host > Server: pick the system, copy the command, watch it arrive, choose what to watch, add your own checks (also later, on the server's page) | Add device; own checks to be drawn | C1, D3; D9, D10, D12, D13, E1 to finish | todo |
 | I3 | Host page for a server: tiles, disks with forecast, services, containers, updates, inventory, live view; only what this host has | Host detail; server parts to be drawn | D2, D3 | todo |
 | I4 | Problem page for a server, with the looking and changing actions | Problem detail: disk full | E6 | todo |
 | I5 | Updates and patch rounds | To be drawn | F4, F5 | todo |
 | I6 | Virtualization: clusters, nodes, machines; adding a cluster and picking machines | To be drawn | G5 | todo |
 | I7 | Reports: the page with its Incidents part, the incident report editor, the viewer. The other report kinds appear in phase 8, not as empty cards | Reports, Incident report, Report viewer | H1 to H4 | todo |
-| I8 | Monitoring gaps, and the end of a shared link as a visitor sees it | To be drawn | H5, H6 | todo |
+| I8 | Missing checks, a tab of Hosts, and the end of a shared link as a visitor sees it | To be drawn | H5, H6 | todo |
 | I9 | Security: servers with exploited vulnerabilities first, then by severity; by vulnerability ("which servers have this one?") and by server; which update fixes it; a Security part on the host page | To be drawn | K5 | todo |
 
 ### J. Finish
@@ -540,6 +542,8 @@ page.
 The owner's changes since then win: Add host starts with "What do you want to
 monitor?", a page shows only what fits the kind of host, and long lists are
 50 rows per page in a box of fixed height.
+Whatever has to do with monitoring hosts is reached from Monitor > Hosts, so
+that nobody has to search for it (2026-12-26). Discovery stays in Configure.
 
 **No design yet**, to be drawn in A0 and shown to the owner first: the server
 parts of the host page, Updates and patch rounds, Security, Virtualization, Monitoring
