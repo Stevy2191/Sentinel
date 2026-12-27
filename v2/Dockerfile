@@ -51,9 +51,11 @@ COPY Cargo.toml Cargo.lock ./
 COPY crates/ crates/
 COPY spikes/ spikes/
 COPY scripts/package-agent.sh scripts/package-agent-windows.sh scripts/
+# Windows apart: in one command cargo gives every target the features of all, and
+# what Windows does for TLS would need OpenSSL on Linux.
 RUN cargo zigbuild --release --locked -p sentinel-agent \
       --target x86_64-unknown-linux-musl --target aarch64-unknown-linux-musl \
-      --target x86_64-pc-windows-gnu \
+ && cargo zigbuild --release --locked -p sentinel-agent --target x86_64-pc-windows-gnu \
  && ./scripts/package-agent-windows.sh target/x86_64-pc-windows-gnu/release/sentinel-agent.exe /out/agent \
  && ./scripts/package-agent.sh amd64 target/x86_64-unknown-linux-musl/release/sentinel-agent /out/agent \
  && ./scripts/package-agent.sh arm64 target/aarch64-unknown-linux-musl/release/sentinel-agent /out/agent
