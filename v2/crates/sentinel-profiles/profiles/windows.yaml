@@ -55,6 +55,18 @@ checks:
       low: { warning: -30, critical: -240 }
       for_minutes: 5
 
+  # One check for all of them: a server has dozens.
+  services:
+    name: Services
+    metric: services_trouble
+    recommend: watch
+    agent: true
+  # For those that matter most: this one is critical.
+  service:
+    name: "Service {label}"
+    metric: service_state
+    recommend: offer
+    agent: true
   page_file:
     name: Page file
     metric: swap_pct

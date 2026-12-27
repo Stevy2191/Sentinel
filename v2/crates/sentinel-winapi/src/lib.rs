@@ -37,3 +37,8 @@ pub use network::{NetworkCard, network_cards};
 
 #[cfg(windows)]
 pub mod service;
+
+#[cfg(windows)]
+mod services;
+#[cfg(windows)]
+pub use services::{ServiceNow, Services, Start, WindowsService};

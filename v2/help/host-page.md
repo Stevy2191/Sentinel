@@ -42,7 +42,7 @@ A server with the [agent](install-the-agent.md) also shows:
 - **Disks**: how full each one is, and when it is **Full in** at the pace of the
   last week. That takes two days to know. The color is that of the disk's check;
   click the name to open it.
-- **Services of the system** (Linux): the programs that the server starts by itself,
+- **Services of the system**: the programs that the server starts by itself,
   and whatever failed. Those in trouble come first. This is not the list of checks;
   that is **What's monitored**. See [what is checked](server-checks.md).
 - **Agent**: its last report, its version, what it uses itself, and whether the

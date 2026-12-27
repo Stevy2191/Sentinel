@@ -159,7 +159,7 @@ Microsoft's is needed to build.
 - **Left out:** file systems from another host (asking about one waits forever
   when that host is away), those in memory, those of containers and snaps,
   sticks, and those that are mounted when someone looks (`autofs`).
-- **Services** (`system/services.rs`): asked every 25 seconds, and at once for **Check
+- **Services** (`system/services.rs`, `system/services/systemd.rs`): asked every 25 seconds, and at once for **Check
   now**. `service_state` has one word for each service that starts by itself (its file
   is `enabled`), and for everything that failed or is restarted again and again, of any
   kind of unit. `services_trouble` names those in trouble, or says `none`.
@@ -190,7 +190,15 @@ Microsoft's is needed to build.
 | Volumes: space | `FindFirstVolumeW` and on | Fixed disks that have a letter or a folder; the instance is `C:`. Not the recovery and start partitions, and not a locked one |
 | Disks: read, written, busy, delay | `IOCTL_DISK_PERFORMANCE` | The instance is the number that Disk Management shows |
 | Network cards: in, out, errors, dropped | `GetIfTable2` | Connected ones that are hardware; without any, as in a container, what there is |
+| Services (P5-D3) | `EnumServicesStatusExW`, `QueryServiceConfigW` | See below |
 | Processes | `K32GetPerformanceInfo` | People signed in are left out: Windows shows the sessions of others only to administrators, and to the agent's account it says that there are none (error 259) |
+
+**Services** (`system/services/windows.rs`) have the same two values as on Linux, and
+the name that Windows shows, such as `Print Spooler`. Only those that start with Windows
+are told. One that is stopped is trouble, but not when it has a trigger (it runs when
+something happens), nor when it starts delayed and ended without an error, as updaters
+do: that is `ended`. In the first 10 minutes of Windows, one that was not started yet
+is `starting`. Those that each person has of their own are left out.
 
 Windows has no load, no places for files, and does not say what waited for a disk
 or what the hypervisor kept. The checks are in `profiles/windows.yaml`.

@@ -12,7 +12,7 @@ first report. You can change or delete each one, and add more.
 | Memory | Warning at 90 %, critical at 97 %, for 10 minutes. What the system keeps only to be faster does not count |
 | Storage, one for each file system | Warning at 85 %, critical at 95 %. Also when it will be full in 7 days (warning) or 2 days (critical) at the pace of the last week |
 | File count, one for each file system (Linux) | How much of the largest possible number of files (inodes) is used. Warning at 90 %, critical at 97 %. A disk full of tiny files has space left and still takes no new file |
-| Services (Linux) | Warning when something that should run does not. It names each one and says why, if the system knows |
+| Services | Warning when something that should run does not. It names each one and says why, if the system knows |
 | Restarted | Information for 15 minutes after the server started again. Nobody gets a message unless you change your alerts |
 | Clock | Warning when it is 30 seconds off, critical at 4 minutes. Sign-ins begin to fail at 5 |
 
@@ -32,17 +32,23 @@ busy each disk is, network traffic and errors, processes. **Watch** adds a check
 
 ## Services of the system
 
-**Services** is one check for all programs that Linux starts by itself. It warns about:
+**Services** is one check for all programs that Linux or Windows starts by itself. It warns about:
 
 - one that failed, or that ends and is started again and again;
 - one that should always run and is stopped.
 
-It leaves out what runs only now and then, such as a job at the start of the server.
+It leaves out what runs only now and then, such as a job at the start of the
+server, or an updater that looks and stops again.
 
 For one that matters most, choose **All data** on the host's page and **Watch** beside
 its name. That check is critical when the service does not run.
 
-A warning you do not want ends in one of these ways, on the server:
+A warning you do not want ends in one of these ways, on the server.
+
+On Windows, open **Services**, and start the service. If it should not run, set its
+**Startup type** to **Manual**.
+
+On Linux:
 
 | What you type | What it does |
 | --- | --- |
