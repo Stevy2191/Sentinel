@@ -15,7 +15,6 @@ pub mod listen;
 pub mod logs;
 pub mod machine;
 pub mod sample;
-#[cfg(unix)]
 pub mod setup;
 pub mod status;
 mod system;

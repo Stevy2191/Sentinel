@@ -34,13 +34,15 @@ RUN cargo build --release --locked -p sentinel-server \
  && mkdir -p /out/secrets /out/backups \
  && cp target/release/sentinel-server /out/
 
-# --- The agent for Linux, as packages that this image hands out. Zig is the C
-# compiler for both processors; the program needs no libraries of the system.
+# --- The agent, as packages that this image hands out. Zig is the C compiler
+# and linker for all three; on Linux the program needs no libraries of the
+# system. wixl makes the installer for Windows.
 FROM ${NFPM_IMAGE} AS nfpm
 FROM ${PYTHON_IMAGE} AS zig
 RUN pip install --no-cache-dir --target /opt/zig ziglang==0.17.1 cargo-zigbuild==0.25.1
 FROM ${RUST_IMAGE} AS agent
-RUN rustup target add x86_64-unknown-linux-musl aarch64-unknown-linux-musl
+RUN apt-get update && apt-get install -y --no-install-recommends msitools wixl \
+ && rustup target add x86_64-unknown-linux-musl aarch64-unknown-linux-musl x86_64-pc-windows-gnu
 COPY --from=nfpm /usr/bin/nfpm /usr/bin/nfpm
 COPY --from=zig /opt/zig /opt/zig
 WORKDIR /src
@@ -48,9 +50,11 @@ ENV PATH=/opt/zig/bin:/opt/zig/ziglang:$PATH CARGO_TERM_COLOR=never
 COPY Cargo.toml Cargo.lock ./
 COPY crates/ crates/
 COPY spikes/ spikes/
-COPY scripts/package-agent.sh scripts/
+COPY scripts/package-agent.sh scripts/package-agent-windows.sh scripts/
 RUN cargo zigbuild --release --locked -p sentinel-agent \
       --target x86_64-unknown-linux-musl --target aarch64-unknown-linux-musl \
+      --target x86_64-pc-windows-gnu \
+ && ./scripts/package-agent-windows.sh target/x86_64-pc-windows-gnu/release/sentinel-agent.exe /out/agent \
  && ./scripts/package-agent.sh amd64 target/x86_64-unknown-linux-musl/release/sentinel-agent /out/agent \
  && ./scripts/package-agent.sh arm64 target/aarch64-unknown-linux-musl/release/sentinel-agent /out/agent
 

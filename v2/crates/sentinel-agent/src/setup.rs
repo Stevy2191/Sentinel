@@ -2,7 +2,6 @@
 //! installer runs it as root; so can whoever installs the package by other
 //! means.
 
-use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::Path;
 
 use anyhow::{Context, bail};
@@ -27,20 +26,88 @@ pub fn setup(paths: &Paths, server: &str, token: Option<&str>, proxy: Option<&st
         bail!("this host needs an install token: make one in Sentinel, with Add host");
     }
     let folder = paths.config.parent().unwrap_or(Path::new("/"));
-    std::fs::create_dir_all(folder).with_context(|| format!("{} cannot be made", folder.display()))?;
-    std::fs::write(&paths.config, config.text())
-        .and_then(|()| std::fs::set_permissions(&paths.config, PermissionsExt::from_mode(0o644)))
-        .with_context(|| format!("{} cannot be written; use sudo", paths.config.display()))?;
+    folders(folder, &paths.state)?;
+    write_config(&paths.config, &config.text())
+        .with_context(|| format!("{} cannot be written; {AS_ROOT}", paths.config.display()))?;
     if let Some(token) = token {
-        // The package made this folder, and it belongs to the agent's user.
-        let owner = std::fs::metadata(&paths.state)
-            .with_context(|| format!("{} is not there; install the package", paths.state.display()))?;
         let file = paths.state.join(identity::TOKEN);
         write_private(&file, token.trim().as_bytes())
-            .and_then(|()| std::os::unix::fs::chown(&file, Some(owner.uid()), Some(owner.gid())))
-            .with_context(|| format!("{} cannot be written; use sudo", file.display()))?;
+            .and_then(|()| give_to_agent(&file, &paths.state))
+            .with_context(|| format!("{} cannot be written; {AS_ROOT}", file.display()))?;
     }
     Ok(())
+}
+
+#[cfg(unix)]
+use unix::{AS_ROOT, folders, give_to_agent, write_config};
+#[cfg(windows)]
+use windows::{AS_ROOT, folders, give_to_agent, write_config};
+
+#[cfg(unix)]
+mod unix {
+    use std::io;
+    use std::os::unix::fs::{MetadataExt, PermissionsExt};
+    use std::path::Path;
+
+    use anyhow::{Context, bail};
+
+    pub const AS_ROOT: &str = "use sudo";
+
+    pub fn folders(settings: &Path, state: &Path) -> anyhow::Result<()> {
+        std::fs::create_dir_all(settings)
+            .with_context(|| format!("{} cannot be made", settings.display()))?;
+        if !state.is_dir() {
+            bail!("{} is not there; install the package", state.display());
+        }
+        Ok(())
+    }
+
+    pub fn write_config(file: &Path, text: &str) -> io::Result<()> {
+        std::fs::write(file, text)?;
+        std::fs::set_permissions(file, PermissionsExt::from_mode(0o644))
+    }
+
+    /// The package made the state folder, and it belongs to the agent's user.
+    pub fn give_to_agent(file: &Path, state: &Path) -> io::Result<()> {
+        let owner = std::fs::metadata(state)?;
+        std::os::unix::fs::chown(file, Some(owner.uid()), Some(owner.gid()))
+    }
+}
+
+#[cfg(windows)]
+mod windows {
+    use std::io;
+    use std::path::Path;
+
+    use anyhow::Context;
+    use sentinel_winapi::private_folder;
+
+    pub const AS_ROOT: &str = "run it as an administrator";
+
+    /// Belongs to the administrators; only they and the system may do all.
+    const OURS: &str = "O:BAD:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)";
+    /// `NT SERVICE\SentinelAgent`, the account that the service runs as.
+    /// Windows makes the number from the name (`sc showsid SentinelAgent`).
+    const AGENT: &str = "S-1-5-80-2740271751-1964628467-255359229-3809823433-2765370874";
+
+    pub fn folders(settings: &Path, state: &Path) -> anyhow::Result<()> {
+        // The agent reads its settings, and changes only its own files.
+        for (folder, rights) in [(settings, "0x1200a9"), (state, "0x1301bf")] {
+            private_folder(folder, &format!("{OURS}(A;OICI;{rights};;;{AGENT})"))
+                .with_context(|| format!("{} cannot be used", folder.display()))?;
+        }
+        Ok(())
+    }
+
+    /// Who may read it comes from the folder.
+    pub fn write_config(file: &Path, text: &str) -> io::Result<()> {
+        std::fs::write(file, text)
+    }
+
+    #[allow(clippy::unnecessary_wraps, reason = "as on Linux")]
+    pub fn give_to_agent(_file: &Path, _state: &Path) -> io::Result<()> {
+        Ok(())
+    }
 }
 
 #[cfg(test)]
@@ -55,6 +122,8 @@ mod tests {
             config: dir.path().join("etc/agent.toml"),
             state: dir.path().join("state"),
         };
+        // On Linux the package makes it.
+        #[cfg(unix)]
         std::fs::create_dir(&paths.state)?;
         let token = InstallToken::generate(KeyPair::generate()?.public())?.text();
         let server = "https://sentinel.example.org";

@@ -30,7 +30,7 @@ const ON_DEVICES = [...pick('ping', { on: true }), ...pick('web'), ...pick('cert
 
 /** The first answer. It has a page of its own: the server brings its name,
  * address and checks itself. */
-export const SERVER = { id: 'server', title: 'Server', about: 'A Linux server: its CPU, memory, disks and network. A small program on it, the agent, reports them.' }
+export const SERVER = { id: 'server', title: 'Server', about: 'A Linux or Windows server: its CPU, memory, disks and network. A small program on it, the agent, reports them.' }
 
 /** In the order they are shown. */
 const FORMS: Array<Omit<What, 'title'>> = [

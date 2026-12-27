@@ -57,17 +57,18 @@ fn volume(name: &[u16; NAME]) -> Option<Volume> {
     if name.last() != Some(&0) {
         return None;
     }
-    // SAFETY: `name` ends with a 0 (above) and outlives the call.
-    let kind = unsafe { GetDriveTypeW(name.as_ptr()) };
+    // A drive letter is the shortest.
+    let path = places(name).ok()?.into_iter().min_by_key(String::len)?;
+    let wide: Vec<u16> = path.encode_utf16().chain([0]).collect();
+    // SAFETY: `wide` ends with a 0 and outlives the call.
+    let kind = unsafe { GetDriveTypeW(wide.as_ptr()) };
     if kind != FIXED {
         return None;
     }
-    // A drive letter is the shortest.
-    let path = places(name).ok()?.into_iter().min_by_key(String::len)?;
     let (mut own, mut total, mut free) = (0, 0, 0);
-    // SAFETY: `name` as above, and the three pointers are to local values that
+    // SAFETY: `wide` as above, and the three pointers are to local values that
     // outlive the call.
-    let ok = unsafe { GetDiskFreeSpaceExW(name.as_ptr(), &mut own, &mut total, &mut free) };
+    let ok = unsafe { GetDiskFreeSpaceExW(wide.as_ptr(), &mut own, &mut total, &mut free) };
     (ok != 0).then_some(Volume { path, total, free })
 }
 

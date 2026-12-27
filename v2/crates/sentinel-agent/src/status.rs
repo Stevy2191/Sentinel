@@ -119,7 +119,14 @@ pub fn look(paths: &Paths) -> (Verdict, String) {
     let note = match Note::read(&paths.state) {
         Ok(note) => note,
         Err(e) if e.kind() == io::ErrorKind::PermissionDenied => {
-            lines.wrong("Agent", "only root may see how it stands; use sudo");
+            lines.wrong(
+                "Agent",
+                if cfg!(windows) {
+                    "only administrators may see how it stands; open PowerShell as an administrator"
+                } else {
+                    "only root may see how it stands; use sudo"
+                },
+            );
             return finish(lines, None);
         }
         Err(e) => {
