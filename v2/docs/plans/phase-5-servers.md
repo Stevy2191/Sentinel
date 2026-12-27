@@ -359,13 +359,13 @@ vulnerabilities" below.
 | ID | Task | Design | Needs | Status |
 | --- | --- | --- | --- | --- |
 | I1 | Agents, a tab of Hosts: waiting for approval first, list, version, own CPU and memory, install and uninstall help per system, revoke, update | Agents | B1 for a first version; C4, C5 to finish | todo |
-| I2 | Hosts > Add host > Server: pick the system, copy the command, watch it arrive, choose what to watch, add your own checks (also later, on the server's page) | Add device; own checks to be drawn | C1, D3; D9, D10, D12, D13, E1 to finish | todo |
+| I2 | Hosts > Add host > Server: pick the system, copy the command, watch it arrive, choose what to watch, add your own checks (also later, on the server's page) | [add-server.png](../mockups/phase-5/add-server.png), [add-check.png](../mockups/phase-5/add-check.png) | C1, D3; D9, D10, D12, D13, E1 to finish | todo |
 | I3 | Host page for a server: tiles, disks with forecast, services, containers, updates, inventory, live view; only what this host has | Host detail; server parts to be drawn | D2, D3 | todo |
 | I4 | Problem page for a server, with the looking and changing actions | Problem detail: disk full | E6 | todo |
 | I5 | Updates and patch rounds | To be drawn | F4, F5 | todo |
 | I6 | Virtualization: clusters, nodes, machines; adding a cluster and picking machines | To be drawn | G5 | todo |
 | I7 | Reports: the page with its Incidents part, the incident report editor, the viewer. The other report kinds appear in phase 8, not as empty cards | Reports, Incident report, Report viewer | H1 to H4 | todo |
-| I8 | Missing checks, a tab of Hosts, and the end of a shared link as a visitor sees it | To be drawn | H5, H6 | todo |
+| I8 | Missing checks, a tab of Hosts, and the end of a shared link as a visitor sees it | [missing-checks.png](../mockups/phase-5/missing-checks.png); link to be approved | H5, H6 | todo |
 | I9 | Security: servers with exploited vulnerabilities first, then by severity; by vulnerability ("which servers have this one?") and by server; which update fixes it; a Security part on the host page | To be drawn | K5 | todo |
 
 ### J. Finish
