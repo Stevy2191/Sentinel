@@ -189,8 +189,40 @@ The audit log has `agent.enroll`, `agent.approve`, `agent.revoke`,
 `agent.new_key`, `agent.cloned`, `agent_token.create` and `agent_token.revoke`.
 An agent that only waits is not in it, or strangers could fill it.
 
+## Reports (P5-B2)
+
+`agents/reports.rs` takes `Report` and `Late`. One message is one transaction:
+its number counts as used only when there is room in the ingest queue for what
+it says ([ingest.md](ingest.md)). When the queue is full the agent hears
+`later` and can send the very same bytes again; nothing is lost, and nothing is
+counted twice.
+
+- **What values there are** is a list in `sentinel_core::agent::catalog`, used
+  by both sides. A name that is not in it is skipped. So an agent cannot fill
+  the database with names of its own, and may be newer than its server. Add a
+  value there first.
+- **Now and graphs.** What a report says about now goes to `device_values`
+  ("All data"). The averages over a minute become series of the service
+  `@device`, as with a device that is asked over SNMP.
+- **The host's clock is not trusted.** Each message says what time the host
+  has. All times in it are moved by the difference, and none is later than now.
+  The difference is kept as `clock_difference`, in seconds, above zero when the
+  host is ahead. A time inside a message is wrong when the host's clock was set
+  in between; the agent has to correct what it keeps (B4).
+- **Late reports never alert.** They become graphs and nothing else. So does a
+  `Report` that is more than 10 minutes old. Reports older than 25 hours are
+  dropped.
+- **How fast.** An agent may send 20 messages a minute with reports, and 20
+  with late ones. Each answer says how much of the backlog may come and when;
+  with the queue half full, none. B7 measures whether the numbers are right.
+- **A paused host's** agent is told that all is well, and nothing is kept.
+
+Migration 0201 makes the 5-minute and hourly averages again for the last 26 and
+30 hours, where something changed. Before, an outage of a few hours would have
+stayed a hole in every longer graph.
+
 ## Not here yet
 
-Reports are answered with "later" until B2. Keys on disk, the requests
+Waiting requests are answered with "later" until B5. Keys on disk, the requests
 themselves and everything the agent measures: B3 and later. The Agents page and
 its Help article: I1.

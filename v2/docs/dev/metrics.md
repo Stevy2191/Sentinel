@@ -14,7 +14,10 @@ table has retention" check) and `crates/sentinel-server/tests/retention.rs`.
 | `metrics_5m`, `metrics_1h`, `metrics_1d` | Continuous aggregates (`avg`, `min`, `max`, `samples`) of number points; 1 h and 1 d are built from the level below (the average is weighted by `samples`). Real-time (`materialized_only = false`), so recent buckets are right before a refresh. Compressed after 2 (chunks of 2 days, 0122), 30 and 90 days; kept 1 year, 5 years, forever |
 
 Created `WITH NO DATA` because a migration runs in one transaction; the
-refresh policies (every 5 min, 30 min, 6 h) fill them.
+refresh policies (every 5 min, 30 min, 6 h) fill them. They look back 26 hours,
+30 hours and 7 days (0201), because agents send late what they kept, and make
+only those again where something changed. The oldest first
+(`refresh_newest_first => false`), or a graph has a hole while a long run works.
 `refresh_continuous_aggregate` cannot run inside a transaction (tests
 call it on a plain connection).
 

@@ -254,6 +254,21 @@ impl Ingest {
         Ok(())
     }
 
+    /// Room for what an agent sent, before it is told that it was taken.
+    /// Refused when the channel is full; the agent then keeps it.
+    pub fn room(&self) -> Result<Room<'_>, Full> {
+        match self.tx.try_reserve() {
+            Ok(permit) => Ok(Room {
+                permit,
+                counters: &self.shared.counters,
+            }),
+            Err(_) => {
+                self.shared.counters.refused.fetch_add(1, Ordering::Relaxed);
+                Err(Full)
+            }
+        }
+    }
+
     /// Waits until everything submitted so far is judged and written.
     pub async fn flush(&self) {
         let (done, wait) = oneshot::channel();
@@ -287,6 +302,21 @@ impl Ingest {
             last_flush_ms: c.last_ms.load(Ordering::Relaxed),
             errors: c.errors.load(Ordering::Relaxed),
         }
+    }
+}
+
+/// A place in the channel; given back when it is dropped.
+pub struct Room<'a> {
+    permit: mpsc::Permit<'a, Msg>,
+    counters: &'a Counters,
+}
+
+impl Room<'_> {
+    /// Hands results over, as [`Ingest::submit_all`] does. Cannot fail.
+    pub fn fill(self, results: Vec<CheckResult>) {
+        let n = results.len() as u64;
+        self.permit.send(Msg::Together(results));
+        self.counters.accepted.fetch_add(n, Ordering::Relaxed);
     }
 }
 
@@ -936,7 +966,10 @@ impl Worker {
         let ids = self.series_ids(r).await;
         for (m, id) in r.values.iter().zip(ids) {
             let Some(id) = id else { continue };
-            if let Ok(mut latest) = self.shared.latest.write() {
+            if let Ok(mut latest) = self.shared.latest.write()
+                // What an agent sends late is not how it is now.
+                && latest.get(&id).is_none_or(|l| l.at <= r.at)
+            {
                 latest.insert(
                     id,
                     Latest {

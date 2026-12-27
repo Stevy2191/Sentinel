@@ -9,12 +9,12 @@ use axum::response::IntoResponse;
 use axum::routing::post;
 use axum::{Extension, Router};
 use sentinel_core::agent::frame::{KeyPair, Unverified, Verified, seal_answer};
-use sentinel_core::agent::messages::{Answer, Ask, Enroll, Late, Refusal, Report, Wait};
+use sentinel_core::agent::messages::{Answer, Ask, Enroll, Late, Refusal, Report, Taken, Wait};
 
 use super::security::ClientInfo;
 use super::{ApiError, AppState};
-use crate::agents::intake::{self, Admitted};
-use crate::agents::{AgentError, server_key};
+use crate::agents::reports::Sent;
+use crate::agents::{AgentError, intake, server_key};
 
 /// Where agents send to.
 pub const PATH: &str = "/api/v2/agent";
@@ -64,8 +64,8 @@ pub async fn speak(
 
     let answer = match frame.header().kind {
         Enroll::KIND => enroll(&state, &client, &frame, &me).await?,
-        Report::KIND => not_yet::<Report>(&state, &client, &frame, &me).await?,
-        Late::KIND => not_yet::<Late>(&state, &client, &frame, &me).await?,
+        Report::KIND => reports::<Report>(&state, &client, &frame, &me).await?,
+        Late::KIND => reports::<Late>(&state, &client, &frame, &me).await?,
         Wait::KIND => not_yet::<Wait>(&state, &client, &frame, &me).await?,
         kind => return Err(wrong(&format!("messages of kind {kind} are not known"))),
     };
@@ -103,7 +103,39 @@ async fn enroll(
     sealed::<Enroll>(frame, me, &answer)
 }
 
-/// Checks who it is; B2 and B5 take what is inside.
+async fn reports<A>(
+    state: &AppState,
+    client: &ClientInfo,
+    frame: &Verified<'_>,
+    me: &KeyPair,
+) -> Result<Vec<u8>, ApiError>
+where
+    A: Ask<Reply = Taken> + Into<Sent>,
+{
+    let push = &state.push;
+    let answer = push
+        .reports
+        .take::<A>(&state.store, push.ingest.as_ref(), frame, &client.audit_origin())
+        .await
+        .map_err(internal)?;
+    stranger(state, client, &answer);
+    sealed::<A>(frame, me, &answer)
+}
+
+/// Counts a message of an agent that nobody knows.
+fn stranger<T>(state: &AppState, client: &ClientInfo, answer: &Answer<T>) {
+    if matches!(
+        answer,
+        Answer::Refused {
+            reason: Refusal::NotEnrolled,
+            ..
+        }
+    ) {
+        state.push.miss(client.ip);
+    }
+}
+
+/// Checks who it is; B5 takes what is inside.
 async fn not_yet<A: Ask>(
     state: &AppState,
     client: &ClientInfo,
@@ -115,12 +147,7 @@ async fn not_yet<A: Ask>(
         .await
         .map_err(internal)?;
     tx.commit().await.map_err(ApiError::internal)?;
-    if admitted == Admitted::Refused(Refusal::NotEnrolled, None) {
-        state.push.miss(client.ip);
-    }
-    sealed::<A>(
-        frame,
-        me,
-        &admitted.answer().unwrap_or(Answer::Later { seconds: 60 }),
-    )
+    let answer = admitted.answer().unwrap_or(Answer::Later { seconds: 60 });
+    stranger(state, client, &answer);
+    sealed::<A>(frame, me, &answer)
 }

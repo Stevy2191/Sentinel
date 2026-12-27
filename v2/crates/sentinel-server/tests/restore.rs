@@ -21,15 +21,16 @@ use sentinel_store::testing::TestDb;
 use sqlx::AssertSqlSafe;
 
 /// Three days with a point a minute, some of it compressed; a problem that
-/// is open with a message on its way; a person who is signed in.
+/// is open with a message on its way; a person who is signed in. The jobs are
+/// off before there is anything for them to do: two cannot make averages at once.
 const DATA: &str = "
+    SELECT alter_job(job_id, scheduled => false) FROM timescaledb_information.jobs
+        WHERE proc_name LIKE 'policy_refresh%' OR proc_name LIKE 'policy_compression%';
     INSERT INTO users (username, display_name, password_hash) VALUES ('kim', 'Kim', 'x');
     INSERT INTO hosts (folder_id, name, check_mode) SELECT id, 'core-sw-01', 'agent' FROM folders WHERE parent_id IS NULL;
     INSERT INTO metrics (series_id, at, value)
         SELECT 1, now() - make_interval(mins => m), m FROM generate_series(1, 4320) m;
     SELECT compress_chunk(c) FROM show_chunks('metrics', older_than => INTERVAL '2 days') c;
-    SELECT alter_job(job_id, scheduled => false) FROM timescaledb_information.jobs
-        WHERE proc_name LIKE 'policy_refresh%' OR proc_name LIKE 'policy_compression%';
     CALL refresh_continuous_aggregate('metrics_5m', NULL, now() - INTERVAL '1 day');
     SELECT compress_chunk(c) FROM show_chunks('metrics_5m', older_than => INTERVAL '1 day') c;
     INSERT INTO problems (host_id, service, severity, output, opened_at, last_change_at, announced)

@@ -5,6 +5,7 @@
 //! the server answers; the server never calls. Developer notes:
 //! `v2/docs/dev/agent.md`.
 
+pub mod catalog;
 pub mod frame;
 pub mod messages;
 pub mod token;

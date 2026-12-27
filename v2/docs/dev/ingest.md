@@ -21,8 +21,9 @@ Ingest::submit ──► bounded channel (10,000) ──► one worker
 ```
 
 - **Back-pressure.** `submit` never waits: a full channel returns `Full`
-  and counts `refused`. `submit_wait` waits for room (agents' HTTP handler
-  should use `submit` and answer 503 so the agent buffers).
+  and counts `refused`. `submit_wait` waits for room. `room` takes a place
+  first and fills it later: agents are told "taken" only when there is one
+  ([agent.md](agent.md)).
 - **Many at once.** `submit_all` hands over what one poll of a device found.
   The results of a host are judged in one transaction, in their order, and
   `telling::settle` decides once at the end who is told.
@@ -75,5 +76,5 @@ warns about the queue and the late checks instead.
 ## Not here yet
 
 Notifications for `Notify`/`notify: true` events (phase 2), triggers on
-metrics (D9 / phase 2), the agent endpoint (phase 5). The scheduler (D4,
+metrics (D9 / phase 2), the "Agent reports" check (phase 5, B6). The scheduler (D4,
 `scheduler.md`) submits with `submit_wait`.
