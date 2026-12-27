@@ -12,7 +12,7 @@ use crate::{clock, files};
 
 const KEY: &str = "agent.key";
 const SERVER: &str = "server.key";
-/// The installer writes the token here. It is gone once the agent is trusted.
+/// The installer writes the token here. It is gone once the agent is trusted or turned away.
 pub const TOKEN: &str = "install-token";
 
 #[derive(Debug, thiserror::Error)]
@@ -111,8 +111,8 @@ impl Identity {
         Ok(())
     }
 
-    /// The agent is trusted: the token has done its work.
-    pub fn trusted(&mut self) {
+    /// The token has done its work: the agent is trusted, or was turned away.
+    pub fn forget_token(&mut self) {
         if self.token.take().is_some()
             && let Err(e) = std::fs::remove_file(self.dir.join(TOKEN))
         {
@@ -175,7 +175,7 @@ mod tests {
         let server = with_token(dir.path())?;
         let mut first = Identity::open(dir.path())?;
         assert_eq!(first.server, server);
-        first.trusted();
+        first.forget_token();
         assert!(!dir.path().join(TOKEN).exists());
 
         let mut again = Identity::open(dir.path())?;

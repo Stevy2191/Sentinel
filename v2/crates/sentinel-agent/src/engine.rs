@@ -356,7 +356,7 @@ impl<C: Carry> Engine<C> {
                 tracing::info!("the server trusts this agent");
                 self.standing = Standing::Trusted;
                 self.settings = enrolled.settings;
-                self.me.trusted();
+                self.me.forget_token();
                 Duration::ZERO
             }
             other => self.not_taken(&other),
@@ -467,6 +467,21 @@ impl<C: Carry> Engine<C> {
         }
     }
 
+    /// Makes a new key, and asks to be let in with it.
+    fn new_key(&mut self, why: &str) -> Duration {
+        match self.me.renew() {
+            Ok(()) => {
+                tracing::warn!("{why}");
+                self.standing = Standing::New;
+                Duration::from_secs(1)
+            }
+            Err(e) => {
+                tracing::error!(error = %e, "a new key could not be made");
+                LONGEST_RETRY
+            }
+        }
+    }
+
     /// What follows when the server did not take a message.
     fn not_taken<T>(&mut self, answer: &Answer<T>) -> Duration {
         let soon = Duration::from_secs(1);
@@ -491,20 +506,16 @@ impl<C: Carry> Engine<C> {
                     self.standing = Standing::New;
                     soon
                 }
-                Refusal::NewKey => match self.me.renew() {
-                    Ok(()) => {
-                        tracing::warn!(
-                            "the server asked for a new key; a person has to approve this agent again"
-                        );
-                        self.standing = Standing::New;
-                        soon
-                    }
-                    Err(e) => {
-                        tracing::error!(error = %e, "a new key could not be made");
-                        LONGEST_RETRY
-                    }
-                },
+                Refusal::NewKey => {
+                    self.new_key("the server asked for a new key; a person has to approve this agent again")
+                }
+                // Somebody installed it again: this token was not judged yet.
+                Refusal::Revoked if self.standing == Standing::New && self.me.token.is_some() => {
+                    self.new_key("this agent was turned away before; it asks again with its new token")
+                }
                 Refusal::Revoked => {
+                    // Or a restart would look like a new installation.
+                    self.me.forget_token();
                     if self.standing != Standing::Revoked {
                         tracing::error!(
                             "this agent was revoked in Sentinel; remove it, or install it again with a new token"
@@ -654,8 +665,10 @@ mod tests {
             standing.push(engine.standing);
             assert_eq!(
                 dir.path().join(TOKEN).exists(),
-                !standing.contains(&Standing::Trusted),
-                "the token goes when the agent is trusted, and not before"
+                !standing
+                    .iter()
+                    .any(|s| matches!(s, Standing::Trusted | Standing::Revoked)),
+                "the token goes when the agent is trusted or turned away, and not before"
             );
         }
         drop(engine);
@@ -689,6 +702,26 @@ mod tests {
         let revoked = Does::Refuse(Refusal::Revoked, None);
         let (next, _, standing) = talks(&[Does::Take, revoked, revoked])?;
         assert_eq!((next[1], next[2]), (HELPLESS, HELPLESS));
+        assert_eq!(standing[2], Standing::Revoked);
+        Ok(())
+    }
+
+    #[test]
+    fn a_new_token_brings_a_revoked_agent_back() -> Tested {
+        let revoked = Does::Refuse(Refusal::Revoked, None);
+        let (next, came, standing) = talks(&[revoked, Does::Take])?;
+        assert_eq!(next[0], Duration::from_secs(1));
+        assert_ne!(came[0].1, came[1].1, "the old key never works again");
+        assert_eq!(standing[1], Standing::Trusted);
+        Ok(())
+    }
+
+    #[test]
+    fn a_rejected_agent_does_not_ask_again() -> Tested {
+        let revoked = Does::Refuse(Refusal::Revoked, None);
+        let (next, came, standing) = talks(&[Does::Wait, revoked, revoked])?;
+        assert_eq!((next[1], next[2]), (HELPLESS, HELPLESS));
+        assert!(came.iter().all(|c| c.1 == came[0].1));
         assert_eq!(standing[2], Standing::Revoked);
         Ok(())
     }
