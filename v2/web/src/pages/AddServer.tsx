@@ -3,7 +3,7 @@ import { useMutation } from '@tanstack/react-query'
 import { Link } from 'react-router'
 import { Arrivals } from '../agents/Arrivals'
 import { WatchCard } from '../agents/WatchCard'
-import { installCommand, reachable, rootCommand, useAgents, type NewToken } from '../agents/agents'
+import { installCommand, reachable, rootCommand, useAgents, windowsCommand, type NewToken } from '../agents/agents'
 import { api } from '../api/client'
 import { fieldError } from '../api/field-error'
 import { PageHeader } from '../app/PageHeader'
@@ -11,8 +11,14 @@ import { useStepUp } from '../auth/step-up'
 import { FormError } from '../feedback/FormError'
 import { helpPath } from '../help/data'
 import { folderPath, useFolders } from '../inventory/queries'
-import { Button, Card, Select, buttonClass, useToast } from '../ui'
+import { Button, Card, Select, Tabs, buttonClass, useToast } from '../ui'
 import { copyText } from '../ui/copy'
+
+type System = 'linux' | 'windows'
+const SYSTEMS: { key: System; label: string }[] = [
+  { key: 'linux', label: 'Linux' },
+  { key: 'windows', label: 'Windows' },
+]
 
 const HOURS = 24
 /** Enough for a round of servers, and not a key to everything. */
@@ -46,7 +52,7 @@ export function AddServer({ back }: { back: string }) {
       {made ? (
         <Command made={made} several={several} onAgain={() => make.reset()} />
       ) : (
-        <Card title="Install the agent" detail="For Linux. Windows comes next.">
+        <Card title="Install the agent">
           <form
             className="space-y-4"
             onSubmit={(e) => {
@@ -109,18 +115,32 @@ function CopyLine({ text, main }: { text: string; main?: boolean }) {
 }
 
 function Command({ made, several, onAgain }: { made: NewToken; several: boolean; onAgain: () => void }) {
+  const [system, setSystem] = useState<System>('linux')
   const address = made.address ?? window.location.origin
   return (
     <Card title="Run this on the server" detail={several ? `Works for ${made.max_uses} servers, for ${HOURS} hours` : `Works once, for ${HOURS} hours`}>
       <div className="space-y-3 text-sm">
-        <CopyLine main text={installCommand(address, made.token)} />
-        <details>
-          <summary className="cursor-pointer text-muted">It says that curl or sudo is not found?</summary>
-          <div className="mt-2 space-y-2">
-            <p>Small systems such as Debian and Proxmox VE may not have them. Sign in as root and run this instead:</p>
-            <CopyLine text={rootCommand(address, made.token)} />
-          </div>
-        </details>
+        <Tabs label="System of the server" items={SYSTEMS} value={system} onChange={setSystem}>
+          {system === 'windows' ? (
+            <div className="space-y-3">
+              <p>
+                Right-click <strong className="font-semibold">PowerShell</strong> on the server, choose <strong className="font-semibold">Run as administrator</strong>, and paste this:
+              </p>
+              <CopyLine main text={windowsCommand(address, made.token)} />
+            </div>
+          ) : (
+            <div className="space-y-3">
+              <CopyLine main text={installCommand(address, made.token)} />
+              <details>
+                <summary className="cursor-pointer text-muted">It says that curl or sudo is not found?</summary>
+                <div className="mt-2 space-y-2">
+                  <p>Small systems such as Debian and Proxmox VE may not have them. Sign in as root and run this instead:</p>
+                  <CopyLine text={rootCommand(address, made.token)} />
+                </div>
+              </details>
+            </div>
+          )}
+        </Tabs>
         {!reachable(address) && (
           <p role="alert" className="rounded-lg bg-warn/15 px-4 py-3">
             <strong className="font-semibold">This will not work yet:</strong> the agent only speaks https, and {address} is not. Set up https first (

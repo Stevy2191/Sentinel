@@ -86,6 +86,11 @@ All 300 returning after 24 hours, 2026-12-26, 4 vCPU, everything on one machine:
 | Database | 2.2 million points, 340 MB before compression |
 | Problems from old data | none |
 
+The same again on 2026-12-27 with every value of D1, judged by the checks of D2: the
+432,000 kept reports were in after 25 minutes again, none lost. Live reports were
+answered in 6 ms (median), 191 ms at worst for 99 of 100. The server used 7 % of one
+core (median) meanwhile, 3 % afterward, and 88 MB of memory at most.
+
 An agent that was stopped meanwhile was noticed after 2 min 25 s: three missing
 reports, and the sweep looks once a minute.
 

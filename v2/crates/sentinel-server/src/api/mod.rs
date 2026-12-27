@@ -1216,7 +1216,8 @@ pub fn app(state: AppState) -> Router {
     Router::new()
         // Liveness for container health checks: no database, always fast.
         .route("/health", get(liveness))
-        .route("/install.sh", get(crate::agents::install::script))
+        .route("/install.sh", get(crate::agents::install::linux))
+        .route("/install.ps1", get(crate::agents::install::windows))
         .nest("/api/v2", routes())
         .fallback(crate::web::serve)
         .layer(middleware::from_fn_with_state(

@@ -7,7 +7,7 @@ list, and what Sentinel checks about it are its **services**.
 
 | Choose | For | You type |
 | --- | --- | --- |
-| Server | A Linux server: CPU, memory, disks and more, from a small program on it | One command, on the server |
+| Server | A Linux or Windows server: CPU, memory, disks and more, from a small program on it | One command, on the server |
 | Network device | A switch, router, firewall or access point, read over SNMP | Its address, then pick what to watch |
 | UPS | A battery backup with a network card, read over SNMP | The same |
 | Printer | A printer or copier, read over SNMP | The same |

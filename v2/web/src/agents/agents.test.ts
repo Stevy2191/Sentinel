@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { byName, installCommand, lookOf, matches, reachable, reasonOf, rootCommand, type Agent } from './agents'
+import { byName, installCommand, lookOf, matches, reachable, reasonOf, rootCommand, windowsCommand, type Agent } from './agents'
 
 const AGENT: Agent = {
   id: 1,
@@ -26,6 +26,7 @@ const AGENT: Agent = {
 test('the command has the address and the token', () => {
   expect(installCommand('https://sentinel.example.org', 'snta_x')).toBe('curl -fsS https://sentinel.example.org/install.sh | sudo sh -s -- --token snta_x')
   expect(rootCommand('https://sentinel.example.org', 'snta_x')).toBe('wget -qO- https://sentinel.example.org/install.sh | sh -s -- --token snta_x')
+  expect(windowsCommand('https://sentinel.example.org', 'snta_x')).toMatch(/ & \(\[scriptblock\]::Create\(\(irm https:\/\/sentinel\.example\.org\/install\.ps1\)\)\) -Token snta_x$/)
 })
 
 test('an agent needs https, except on the same machine', () => {

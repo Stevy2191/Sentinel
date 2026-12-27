@@ -10,7 +10,7 @@ grows with it.
 | --- | --- | --- |
 | Linux amd64 | `x86_64-unknown-linux-musl` | One static program, the same for every distribution |
 | Linux arm64 | `aarch64-unknown-linux-musl` | The same; built and tested on a real ARM machine in CI |
-| Windows amd64 | `x86_64-pc-windows-msvc` | Server 2016 and newer. The C runtime is inside (`.cargo/config.toml`), so nothing has to be installed first |
+| Windows amd64 | `x86_64-pc-windows-msvc` in CI's tests, `x86_64-pc-windows-gnu` in the image | Server 2016 and newer. The C runtime is inside (`.cargo/config.toml`), so nothing has to be installed first |
 
 `.github/workflows/v2-agent.yml` runs clippy and the tests on all three, builds
 the release program and runs `scripts/check-agent.sh` on it: it starts, is at
@@ -46,7 +46,7 @@ the agent, where it can be tested on Linux too.
 ```
 sentinel-agent run [--config FILE] [--state FOLDER]    # Linux: what systemd starts
 sentinel-agent status [--wait SECONDS]                 # does it report, and if not, why
-sentinel-agent setup --server ... --token ...          # Linux: writes agent.toml and the token
+sentinel-agent setup --server ... --token ...          # what the installers run: writes agent.toml and the token
 sentinel-agent service                                 # Windows: only its service manager starts this
 ```
 
@@ -69,7 +69,7 @@ Everything else is set in Sentinel. Plain `http` only works to the same machine.
 | `leaving.rs` | Whether the whole system stops |
 | `listen.rs` | The request that waits at the server |
 | `status.rs` | `sentinel-agent status`. The agent leaves `status.json` in its folder; the way to the server is tried at that moment |
-| `setup.rs` | `sentinel-agent setup` |
+| `setup.rs` | `sentinel-agent setup`: settings, token, and on Windows the folders |
 | `backlog.rs` | What waits on disk while the server is away |
 | `budget.rs` | Under 2 % of one core and 64 MB |
 
@@ -113,6 +113,37 @@ needs the internet.
   an empty server. CI runs it with the image that it has built
   (`v2-image.yml`).
 
+### The installer for Windows (P5-C2)
+
+`crates/sentinel-agent/package/windows.wxs`. `scripts/package-agent-windows.sh` makes
+the MSI on Linux with `wixl`, and the program comes from Zig too, so nothing of
+Microsoft's is needed to build.
+
+- **`install.ps1`** is the one command, as `install.sh` is on Linux. It downloads to a
+  folder under `Program Files`, where only administrators write, looks at the checksum
+  and starts the MSI. It never says `exit`, which would close the person's window.
+- **The MSI** takes `SERVER`, `TOKEN` and `PROXY`, installs the service `SentinelAgent`
+  under `NT SERVICE\SentinelAgent`, an account that Windows makes for it, and runs
+  `sentinel-agent setup` as the system. Without `SERVER` it only updates.
+- **`setup`** makes both folders in `C:\ProgramData` with rights of their own
+  (`sentinel_winapi::private_folder`): the agent reads its settings and changes only
+  `state\`; nobody else but administrators gets in. Everyone may make folders in
+  `C:\ProgramData`, so one that an ordinary user made is refused. It also has Windows start
+  the service again when it fails, which wixl cannot.
+- **The token** is hidden in the installer's log (`MsiHiddenProperties`, and a flag on
+  the action). wixl leaves both out without a word, so the script adds them and stops when
+  they are missing. The agent deletes it once it is trusted.
+- **Updating** removes the old agent first, whatever its version, also an older or
+  the same one: the server decides which agent fits it. Key and settings stay, also
+  after removing.
+- The account is not in Performance Monitor Users or Event Log Readers yet: no value
+  so far needs it (D6 does).
+- `scripts/try-agent.ps1` installs, updates and removes it on real Windows Servers in
+  CI, with the PowerShell 5.1 that comes along, and fails when a value cannot be read by
+  the service's account. On Linux, Wine runs the MSI and the agent well enough to look
+  around; it has no owners of files, and no page file.
+- **Not signed yet** (C3).
+
 ### What it reads on Linux (P5-D1)
 
 | Values | From | Note |
@@ -149,7 +180,7 @@ needs the internet.
 | Volumes: space | `FindFirstVolumeW` and on | Fixed disks that have a letter or a folder; the instance is `C:`. Not the recovery and start partitions, and not a locked one |
 | Disks: read, written, busy, delay | `IOCTL_DISK_PERFORMANCE` | The instance is the number that Disk Management shows |
 | Network cards: in, out, errors, dropped | `GetIfTable2` | Connected ones that are hardware; without any, as in a container, what there is |
-| Processes, people signed in | `K32GetPerformanceInfo`, `WTSEnumerateSessionsW` | Sessions, also those that were closed without signing out |
+| Processes | `K32GetPerformanceInfo` | People signed in are left out: Windows shows the sessions of others only to administrators, and to the agent's account it says that there are none (error 259) |
 
 Windows has no load, no places for files, and does not say what waited for a disk
 or what the hypervisor kept. The checks are in `profiles/windows.yaml`.
@@ -438,7 +469,7 @@ rest. One of people's own for the same system comes first.
   uses itself, are worked out when asked: a trusted agent is silent after the same time
   as "Agent reports".
 - **Add a server** (`web/src/pages/AddServer.tsx`) makes a token and shows the command.
-  The address in it comes with the token, and is the same as in `install.sh`.
+  The address in it comes with the token, and is the same as in `install.sh`; the tab for Windows has the same token.
 - `agents.token_id` is the token an agent came with, also when it did not let it in. The
   page asks for the agents every 3 seconds and shows those with its own token, so two
   people who add servers at the same time each see theirs.
@@ -448,5 +479,5 @@ rest. One of people's own for the same system comes first.
 
 ## Not here yet
 
-The installer for Windows: C2. Signed packages: C3. Updating from the
+Signed packages: C3. Updating from the
 Agents page: C4.

@@ -26,14 +26,14 @@ mod disks;
 pub use disks::{DiskCounters, Volume, disks, volumes};
 
 #[cfg(windows)]
+mod folder;
+#[cfg(windows)]
+pub use folder::private_folder;
+
+#[cfg(windows)]
 mod network;
 #[cfg(windows)]
 pub use network::{NetworkCard, network_cards};
-
-#[cfg(windows)]
-mod sessions;
-#[cfg(windows)]
-pub use sessions::signed_in;
 
 #[cfg(windows)]
 pub mod service;

@@ -53,12 +53,17 @@ export interface NewToken extends InstallToken {
 /** `every`: also ask again after so many milliseconds. */
 export const useAgents = (every?: number) => useQuery({ queryKey: ['agents'], queryFn: ({ signal }) => api<Agent[]>('GET', '/agents', undefined, signal), refetchInterval: every, meta: LIVE })
 
-/** What to run on the server. */
+/** What to run on a Linux server. */
 export const installCommand = (address: string, token: string) => `curl -fsS ${address}/install.sh | sudo sh -s -- --token ${token}`
 
 /** The same for a small system that has neither curl nor sudo, such as Debian
  * or Proxmox VE as they are installed. To be run by root. */
 export const rootCommand = (address: string, token: string) => `wget -qO- ${address}/install.sh | sh -s -- --token ${token}`
+
+/** For a Windows server, in a PowerShell that an administrator opened. Server
+ * 2016 speaks TLS 1.2 only when it is told to. */
+export const windowsCommand = (address: string, token: string) =>
+  `[Net.ServicePointManager]::SecurityProtocol = 'Tls12'; & ([scriptblock]::Create((irm ${address}/install.ps1))) -Token ${token}`
 
 /** The agent speaks nothing else, but to the machine it runs on. */
 export const reachable = (address: string) => /^(https:\/\/|http:\/\/(127\.0\.0\.1|localhost)(:|$))/.test(address)

@@ -14,7 +14,7 @@ const HELP: &str = "
   sentinel-agent status [--wait SECONDS]
       Says whether this host reports to Sentinel, and what is wrong if not.
   sentinel-agent setup --server ADDRESS [--token TOKEN] [--proxy ADDRESS]
-      Says where this host reports to (Linux; the installer does it).
+      Says where this host reports to. The installer does it.
   sentinel-agent run [--config FILE] [--state FOLDER]
       Works until it is stopped (Ctrl+C). This is what the service starts.
   sentinel-agent version
@@ -37,7 +37,6 @@ fn main() -> ExitCode {
             Ok(seconds) => status(Duration::from_secs(seconds)),
             Err(_) => wrong(),
         },
-        #[cfg(unix)]
         ["setup", rest @ ..] => setup(rest),
         #[cfg(windows)]
         ["service"] => windows::service(),
@@ -72,14 +71,15 @@ fn status(wait: Duration) -> ExitCode {
     }
 }
 
-#[cfg(unix)]
 fn setup(mut args: &[&str]) -> ExitCode {
     let (mut server, mut token, mut proxy) = (None, None, None);
     while let [name, value, rest @ ..] = args {
+        // Windows' installer always names all of them.
+        let value = Some(*value).filter(|v| !v.is_empty());
         match *name {
-            "--server" => server = Some(*value),
-            "--token" => token = Some(*value),
-            "--proxy" => proxy = Some(*value),
+            "--server" => server = value,
+            "--token" => token = value,
+            "--proxy" => proxy = value,
             _ => return wrong(),
         }
         args = rest;
@@ -88,7 +88,11 @@ fn setup(mut args: &[&str]) -> ExitCode {
         return wrong();
     };
     match sentinel_agent::setup::setup(&Paths::usual(), server, token, proxy) {
-        Ok(()) => ExitCode::SUCCESS,
+        Ok(()) => {
+            #[cfg(windows)]
+            windows::start_again();
+            ExitCode::SUCCESS
+        }
         Err(e) => {
             eprintln!("{e:#}");
             ExitCode::FAILURE
@@ -148,10 +152,20 @@ fn run(paths: &Paths) -> ExitCode {
 
 #[cfg(windows)]
 mod windows {
-    use super::{End, ExitCode, Paths, logs, work};
+    use super::{Duration, End, ExitCode, Paths, logs, work};
 
     /// The service's name in Windows; the installer (C2) uses it too.
     const NAME: &str = "SentinelAgent";
+
+    /// What systemd's `Restart=always` is on Linux. The installer cannot set it.
+    /// The agent works without it too, so an error does not end the installation.
+    pub fn start_again() {
+        let (first, later) = (Duration::from_secs(5), Duration::from_secs(60));
+        if let Err(e) = sentinel_winapi::service::start_again(NAME, first, later) {
+            let e = anyhow::Error::from(e);
+            eprintln!("Windows will not start the service {NAME} again if it fails: {e:#}");
+        }
+    }
 
     pub fn service() -> ExitCode {
         match sentinel_winapi::service::run(NAME, |stopped| {
