@@ -8,15 +8,19 @@ repository.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+base64.workspace = true
+ed25519-dalek.workspace = true
+flate2.workspace = true
+getrandom.workspace = true
 serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
 utoipa = { workspace = true, optional = true }
+zeroize.workspace = true
 
 [features]
 # OpenAPI schemas for the server's API documentation.
 openapi = ["dep:utoipa"]
-
-[dev-dependencies]
-serde_json.workspace = true
 
 [lints]
 workspace = true

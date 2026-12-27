@@ -3,6 +3,8 @@
 //! Anything that crosses the wire between them lives here, so both sides
 //! always agree on the format.
 
+pub mod agent;
+
 use serde::{Deserialize, Serialize};
 
 /// Version of this build, reported by `/health` and by agents on check-in.

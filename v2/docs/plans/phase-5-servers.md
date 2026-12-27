@@ -95,9 +95,11 @@ Statuses: `todo`, `in progress (PR #n)`, `done`, `dropped (reason)`.
 - **A valid install token means trusted.** An expired or used token, a host
   that already has an agent, and a cloned machine wait for approval, and
   nothing they send is kept until then.
-- **Clones are noticed, not guessed.** Two machines with one key break the
-  rising number. Both then wait for a person, and Sentinel says which
-  addresses they came from.
+- **Clones are noticed, not guessed.** Each start of an agent has an id. When
+  an earlier start speaks again after a later one, two machines have one key.
+  Both then wait for a person, and Sentinel says which addresses they came
+  from. (Changed in A3: the rising number alone would miss clones, or lock out
+  a machine that went back to a snapshot.)
 - **Revoking works at once.** It needs MFA, the next request is refused, and
   waiting requests are closed.
 - **Tokens for many servers** (Group Policy, scripts) have a limit: how many
@@ -245,7 +247,7 @@ and **S** is Should, as in the feature list.
 | A0 | Copy the page designs from the canvas into `v2/docs/mockups/phase-5/`, names scrubbed; draw the missing ones (see "Page designs") and show those to the owner before they are built | none | M | todo |
 | A1 | Spikes, findings in `v2/spikes/README.md`: every Windows value under the service account, also on a domain controller; what a Windows Update search costs, and whether the offline search returns Windows's own last look; signed requests and a 50 s wait through Nginx Proxy Manager and a Cloudflare Tunnel; Word and PDF output; Redfish, Proxmox and Prism Central v4 with read-only accounts; tools to build an MSI and their license terms (WiX now has a [maintenance fee](https://docs.firegiant.com/wix/osmf/)) | none | M | todo |
 | A2 | Build and CI: agent for Linux amd64 and arm64 (one static program, no libraries needed) and Windows amd64; tests on both systems; size limit; `sentinel-winapi` with its own rules. Rust's Windows builds need [Server 2016 or newer](https://doc.rust-lang.org/stable/rustc/platform-support/windows-msvc.html) (choice 5) | none | M | done |
-| A3 | Wire types in `sentinel-core`: enroll, report, wait, instruction, late data; version numbers so that a newer server speaks with older agents; size limits; fuzz tests | none | M | todo |
+| A3 | Wire types in `sentinel-core`: enroll, report, wait, instruction, late data; version numbers so that a newer server speaks with older agents; size limits; fuzz tests | none | M | done |
 
 ### B. Agent and server speak
 
@@ -618,3 +620,5 @@ All settled by the owner on 2026-12-24.
 - A2: the agent is built for musl and tested on that target, not on the
   developer's own. A dependency with C code needs `musl-tools` in
   `v2-agent.yml`, and ends checking the Windows code from Linux: prefer pure Rust.
+- A3: read a frame in the order `parse`, `verify`, agent trusted and number new,
+  `read`. The content is unpacked last, so an unknown sender costs little.
