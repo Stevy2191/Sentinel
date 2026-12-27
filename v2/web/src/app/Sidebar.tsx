@@ -6,7 +6,7 @@ import { useCurrentPage } from './current-page'
 import { Logo } from './Logo'
 import { MenuGroup } from './MenuGroup'
 import { menuItemClass } from './menu-item'
-import { groupOf, NAV_GROUPS, PAGES } from './pages'
+import { menuPageOf, NAV_GROUPS, PAGES } from './pages'
 
 /** Every page, by group. All groups start open; the list scrolls on its own.
  * Folding a group is remembered. `under`: the page to mark, when the address
@@ -15,9 +15,10 @@ export function Sidebar({ under, onNavigate }: { under?: string; onNavigate?: ()
   const me = useMe()
   const { prefs, update } = usePrefs()
   const { pathname } = useLocation()
-  const marked = (path: string) => (under ? path === under : path === '/' ? pathname === '/' : pathname === path || pathname.startsWith(`${path}/`))
+  const top = menuPageOf(useCurrentPage())
+  const marked = (path: string) => (under ? path === under : path === '/' ? pathname === '/' : path === top?.path || pathname.startsWith(`${path}/`))
 
-  const here = groupOf(useCurrentPage())
+  const here = top?.group
 
   const toggle = (group: string) =>
     update({

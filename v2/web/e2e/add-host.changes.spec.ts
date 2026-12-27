@@ -3,8 +3,11 @@ import { expect, test } from './test'
 
 test('a device is added with its checks', async ({ page }) => {
   await page.goto('/hosts')
-  await page.getByRole('link', { name: 'Add host' }).last().click()
+  await page.getByRole('link', { name: 'Add host' }).click()
   await expect(page.getByRole('heading', { name: 'Add host', level: 1 })).toBeVisible()
+  // It belongs to Hosts, in the line above the page and in the menu.
+  await expect(page.getByRole('navigation', { name: 'Where you are' })).toHaveText('Monitor / Hosts / Add host')
+  await expect(page.getByRole('navigation', { name: 'Pages' }).getByRole('link', { name: 'Hosts' })).toHaveAttribute('aria-current', 'page')
   await page.getByRole('link', { name: 'Device on the network' }).click()
   await expect(page.getByRole('heading', { name: 'Add a device', level: 1 })).toBeVisible()
   const name = page.getByLabel('Name', { exact: false }).nth(1)

@@ -1,6 +1,6 @@
 # Add something to monitor
 
-**Configure > Add host** (or **Add host** on the Hosts page) starts with one
+Open **Monitor > Hosts** and choose **Add host**. It starts with one
 question: **What do you want to monitor?** Choose an answer and you get a
 short form for just that. Everything you add becomes a **host** in the Hosts
 list, and what Sentinel checks about it are its **services**.

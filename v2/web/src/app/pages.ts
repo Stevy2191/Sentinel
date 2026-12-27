@@ -52,7 +52,7 @@ export const PAGES: PageDef[] = [
   { path: '/tools/addresses', title: 'Address use', group: 'Tools', help: 'address-use', load: async () => (await import('../pages/AddressUse')).AddressUse },
   { path: '/tools/addresses/:subnet', title: 'Subnet', parent: '/tools/addresses', help: 'address-use', load: async () => (await import('../pages/SubnetDetail')).SubnetDetail },
   { path: '/tools/configs', title: 'Config backup', group: 'Tools', help: 'config-backup', load: async () => (await import('../pages/ConfigBackup')).ConfigBackup },
-  { path: '/config/hosts/new', title: 'Add host', group: 'Configure', help: 'add-a-device', permission: 'inventory.edit', load: async () => (await import('../pages/AddHost')).AddHost },
+  { path: '/config/hosts/new', title: 'Add host', parent: '/hosts', help: 'add-a-device', permission: 'inventory.edit', load: async () => (await import('../pages/AddHost')).AddHost },
   { path: '/config/hosts/several', title: 'Add several hosts', parent: '/config/hosts/new', help: 'add-several', permission: 'inventory.edit', load: async () => (await import('../pages/AddSeveral')).AddSeveral },
   { path: '/config/discovery', title: 'Discovery', group: 'Configure', help: 'discovery', permission: 'inventory.edit', load: async () => (await import('../pages/Discovery')).Discovery },
   { path: '/config/nagios', title: 'Nagios import', parent: '/config/hosts/new', help: 'moving-from-nagios', permission: 'settings.manage', load: async () => (await import('../pages/NagiosImport')).NagiosImport },
@@ -87,11 +87,14 @@ export const PAGES: PageDef[] = [
   { path: '/profile', title: 'Your profile', help: 'your-profile', load: async () => (await import('../pages/Profile')).Profile },
 ]
 
-/** The sidebar group a page belongs to; a detail page has its parent's. */
-export function groupOf(page: PageDef | undefined): NavGroup | undefined {
-  if (!page || page.group) return page?.group
-  return groupOf(PAGES.find((p) => p.path === page.parent))
+/** The page in the sidebar that a page belongs to: itself, or the nearest one above it. */
+export function menuPageOf(page: PageDef | undefined): PageDef | undefined {
+  if (!page || page.group) return page
+  return menuPageOf(PAGES.find((p) => p.path === page.parent))
 }
+
+/** The sidebar group a page belongs to; a detail page has its parent's. */
+export const groupOf = (page: PageDef | undefined): NavGroup | undefined => menuPageOf(page)?.group
 
 /** What the shell knows about the current route (react-router `handle`). */
 export interface PageHandle {

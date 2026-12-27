@@ -1,7 +1,7 @@
 # Add several hosts
 
 When you have a list of devices, you can add them all at once. Go to
-**Configure > Add host** and choose **Several (paste or CSV)**.
+**Monitor > Hosts > Add host** and choose **Several (paste or CSV)**.
 
 1. **Your list:** type or paste it, or upload a file.
 2. Choose the **folder** for hosts whose site is not known.
