@@ -199,7 +199,7 @@ Statuses: `todo`, `in progress (PR #n)`, `done`, `dropped (reason)`.
 - **PDF and Word are made in the server** with no browser and no outside
   service. PDF with [Typst](https://docs.rs/crate/typst-as-lib/latest), a
   typesetting library in Rust; its helper crate says that its interface may
-  still change, so it is pinned and wrapped. A1 picks the Word library.
+  still change, so it is pinned and wrapped. Word with docx-rs (A1).
 
 ## Systems the agent runs on
 
@@ -245,7 +245,7 @@ and **S** is Should, as in the feature list.
 | ID | Task | Needs | | Status |
 | --- | --- | --- | --- | --- |
 | A0 | Copy the page designs from the canvas into `v2/docs/mockups/phase-5/`, names scrubbed; draw the missing ones (see "Page designs") and show those to the owner before they are built | none | M | todo |
-| A1 | Spikes, findings in `v2/spikes/README.md`: every Windows value under the service account, also on a domain controller; what a Windows Update search costs, and whether the offline search returns Windows's own last look; signed requests and a 50 s wait through Nginx Proxy Manager and a Cloudflare Tunnel; Word and PDF output; Redfish, Proxmox and Prism Central v4 with read-only accounts; tools to build an MSI and their license terms (WiX now has a [maintenance fee](https://docs.firegiant.com/wix/osmf/)) | none | M | todo |
+| A1 | Spikes, findings in `v2/spikes/README.md`: every Windows value under the service account, also on a domain controller; what a Windows Update search costs, and whether the offline search returns Windows's own last look; signed requests and a 50 s wait through Nginx Proxy Manager and a Cloudflare Tunnel; Word and PDF output; Redfish, Proxmox and Prism Central v4 with read-only accounts; tools to build an MSI and their license terms (WiX now has a [maintenance fee](https://docs.firegiant.com/wix/osmf/)) **Done without test machines:** Word, PDF, the MSI tool, the wait behind nginx | none | M | in progress |
 | A2 | Build and CI: agent for Linux amd64 and arm64 (one static program, no libraries needed) and Windows amd64; tests on both systems; size limit; `sentinel-winapi` with its own rules. Rust's Windows builds need [Server 2016 or newer](https://doc.rust-lang.org/stable/rustc/platform-support/windows-msvc.html) (choice 5) | none | M | done |
 | A3 | Wire types in `sentinel-core`: enroll, report, wait, instruction, late data; version numbers so that a newer server speaks with older agents; size limits; fuzz tests | none | M | done |
 

@@ -121,3 +121,66 @@ Notes for the build:
 Release builds of the phase 0 skeleton: `sentinel-server` 1.9 MB,
 `sentinel-agent` 0.35 MB (stripped, thin LTO). The agent budget is about
 10 MB.
+
+# Phase 5 spikes (A1)
+
+What could be tried without test machines, 2026-12-26. Still open, because they
+need real servers: every Windows value under the service account, what a
+Windows Update search costs, whether Windows and systemd say that a shutdown is
+on purpose, the wait through a real Cloudflare Tunnel, and Redfish, Proxmox and
+Prism Central with read-only accounts.
+
+## Word: docx-rs 0.4.22: go
+
+MIT, 870,000 downloads in 90 days. A report with a logo, a heading, a header,
+page numbers and a table of 60 rows took 1 ms; LibreOffice opened it and drew it
+right. The trial program was 4.5 MB in all. Hostile text (`<b>&"`) and Japanese
+came out as text. It has not been opened in Word itself yet.
+
+## PDF: Typst 0.15.1 through typst-as-lib 0.18.1: go, with two notes
+
+The same report took 20 ms (47 KB, fonts included). Text given as a value is
+never read as Typst code: `#read("/etc/passwd")` in a comment was printed as it
+is. So the template is ours and every word from people or devices goes in as a
+value, never into the template's text.
+
+- **It adds about 50 MB to the server's program**, with its fonts. Put it
+  behind a crate of its own (`sentinel-reports`), and look at which fonts are
+  needed.
+- **The fonts have no Japanese or Chinese**: boxes were printed. Say so in the
+  Help article, or let an administrator add a font.
+
+## MSI on Linux: wixl 0.103 (msitools): go
+
+LGPL, a program we only run while building, so it does not touch our license, and
+WiX with its maintenance fee is not needed. It made a 64-bit MSI with the
+service under its own account (`NT SERVICE\SentinelAgent`), upgrades, and
+registry values. It has not been installed on Windows yet. wixl leaves out some
+things without failing:
+
+- `Hidden` and `Secure` on a property are ignored, with only a message. Without
+  them the **install token would stand in the installer's log**. `msibuild -q`
+  can write `MsiHiddenProperties` and `SecureCustomProperties` afterward; the
+  build must check with `msiinfo` that both are there.
+- Restarting the service after a crash cannot be set. The agent does that
+  itself when it is installed.
+
+## The 50 second wait behind a proxy: go
+
+With the real agent and server:
+
+| In between | What happened |
+| --- | --- |
+| nginx 1.24 with its own settings (60 s) | Each wait is held for the full 50 s |
+| nginx that gives up after 30 s | One error 504, then the agent waits 25 s at a time by itself |
+
+Nginx Proxy Manager gives up after 90 s, and Cloudflare after
+[125 s](https://developers.cloudflare.com/fundamentals/reference/connection-limits/)
+below Enterprise, so both leave room.
+
+## Windows Update without a search
+
+Microsoft's page on
+[`Online`](https://learn.microsoft.com/en-us/windows/win32/api/wuapi/nf-wuapi-iupdatesearcher-put_online)
+only says that it decides whether a search goes online. Whether an offline
+search gives what Windows last found has to be tried on a real server.
