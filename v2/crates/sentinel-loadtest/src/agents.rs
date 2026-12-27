@@ -7,6 +7,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context, Result, anyhow, bail};
+use sentinel_core::agent::catalog::{self, Metric};
 use sentinel_core::agent::frame::{KeyPair, PublicKey, Stamp, Unverified, open_answer, seal};
 use sentinel_core::agent::messages::{
     Answer, Ask, Average, Enroll, HOLD_SECONDS, Is, Late, Machine, Os, Own, Pace, Report, Value, Wait,
@@ -17,6 +18,42 @@ use crate::Opts;
 
 /// Enrolling is spread over this long, and so are the first reports.
 const SPREAD: Duration = Duration::from_secs(30);
+
+/// What the graphs keep of a server with three file systems, two disks and two
+/// network cards.
+const TYPICAL: [(&[Metric], &[&str]); 4] = [
+    (
+        &[
+            catalog::CPU,
+            catalog::CPU_IOWAIT,
+            catalog::CPU_STEAL,
+            catalog::LOAD_5,
+            catalog::MEMORY,
+            catalog::SWAP,
+            catalog::PROCESSES,
+        ],
+        &[""],
+    ),
+    (&[catalog::STORAGE, catalog::INODES], &["/", "/home", "/srv"]),
+    (
+        &[
+            catalog::DISK_READ,
+            catalog::DISK_WRITE,
+            catalog::DISK_BUSY,
+            catalog::DISK_DELAY,
+        ],
+        &["sda", "sdb"],
+    ),
+    (
+        &[
+            catalog::NETWORK_IN,
+            catalog::NETWORK_OUT,
+            catalog::NETWORK_ERRORS,
+            catalog::NETWORK_DROPPED,
+        ],
+        &["eth0", "eth1"],
+    ),
+];
 
 pub async fn run(o: &Opts) -> Result<()> {
     let url = format!("{}/api/v2/agent", o.need("url")?.trim_end_matches('/'));
@@ -313,20 +350,34 @@ impl Agent {
     fn report(&self, at: i64, minute: bool, waiting: u32) -> Report {
         let seed = at / 60_000 + i64::try_from(self.n).unwrap_or(0) * 7;
         let percent = (seed as f64 / 9.0).sin().mul_add(30.0, 40.0) + (seed % 7) as f64 / 3.0;
-        let average = Average {
-            metric: "cpu_util".into(),
-            instance: String::new(),
-            average: percent,
-            highest: Some(percent + 12.0),
+        let values = || {
+            TYPICAL.iter().flat_map(|(metrics, which)| {
+                metrics
+                    .iter()
+                    .flat_map(move |m| which.iter().map(move |i| (m, *i)))
+            })
+        };
+        // What is not a share is large, as bytes a second are.
+        let of = |m: &Metric| if m.unit == "%" { percent } else { percent * 1e5 };
+        let average = |(m, instance): (&Metric, &str)| Average {
+            metric: m.name.into(),
+            instance: instance.into(),
+            average: of(m),
+            highest: m.highest.map(|_| percent + 12.0),
+        };
+        let value = |(m, instance): (&Metric, &str)| Value {
+            metric: m.name.into(),
+            instance: instance.into(),
+            is: Is::Number(of(m)),
         };
         Report {
             at,
-            values: vec![Value {
-                metric: "cpu_util".into(),
-                instance: String::new(),
-                is: Is::Number(percent),
-            }],
-            minute: if minute { vec![average] } else { Vec::new() },
+            values: values().map(value).collect(),
+            minute: if minute {
+                values().map(average).collect()
+            } else {
+                Vec::new()
+            },
             agent: Own {
                 cpu_percent: 0.1,
                 memory_bytes: 9_000_000,

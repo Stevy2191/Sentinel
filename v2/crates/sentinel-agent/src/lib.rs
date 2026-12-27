@@ -18,6 +18,7 @@ pub mod sample;
 #[cfg(unix)]
 pub mod setup;
 pub mod status;
+mod system;
 pub mod usage;
 
 use std::sync::mpsc::{Receiver, channel};

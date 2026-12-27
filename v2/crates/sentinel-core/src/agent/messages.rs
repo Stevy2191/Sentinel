@@ -143,7 +143,7 @@ pub struct Report {
 /// One value as it is now.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Value {
-    /// `cpu_util`.
+    /// `cpu_pct`.
     pub metric: String,
     /// Which one, such as a disk; empty when there is one.
     #[serde(default, skip_serializing_if = "String::is_empty")]

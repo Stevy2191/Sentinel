@@ -32,5 +32,8 @@ describe('small graphs', () => {
     expect(formatValue(12.345, 'ms')).toBe('12.3 ms')
     expect(formatValue(1234.5, '%')).toBe('1,235%')
     expect(formatValue(1536, 'B')).toBe('1.5 KB')
+    expect(formatValue(1536, 'B/s')).toBe('1.5 KB/s')
+    expect(formatValue(95_000, 's')).toBe('1 day 2 h')
+    expect(formatValue(-0.4, 's')).toBe('-0.4 s')
   })
 })

@@ -56,7 +56,7 @@ fn report(values: usize) -> Report {
         at: STAMP.time,
         values: (0..values).map(value).collect(),
         minute: vec![Average {
-            metric: "cpu_util".into(),
+            metric: "cpu_pct".into(),
             instance: String::new(),
             average: 12.5,
             highest: Some(80.0),
