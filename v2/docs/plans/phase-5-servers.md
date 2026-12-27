@@ -371,8 +371,6 @@ under "Media and game servers" below. Nothing is installed on them.
 | L7 | Emby (owner, 2026-12-27) | L4 | S | todo |
 | L8 | Audiobookshelf (owner, 2026-12-27) | L2 | S | todo |
 | L9 | Navidrome (owner, 2026-12-27) | L2 | S | todo |
-| L10 | Media automation, first part: Sonarr, Radarr and Prowlarr, which are built alike. The problems they report themselves, queue and stuck downloads, missing titles, space, late tasks, indexers that fail. Reads only (owner asked for it, 2026-12-27) | L2 | M | todo |
-| L11 | Media automation, second part: Seerr. Up or down, version, requests waiting and failed, open issues, tasks (owner asked for it, 2026-12-27) | L10 | S | todo |
 
 ### I. Pages
 
@@ -387,7 +385,7 @@ under "Media and game servers" below. Nothing is installed on them.
 | I7 | Reports: the page with its Incidents part, the incident report editor, the viewer. The other report kinds appear in phase 8, not as empty cards | Reports, Incident report, Report viewer | H1 to H4 | todo |
 | I8 | Missing checks, a tab of Hosts, and the end of a shared link as a visitor sees it | [missing-checks.png](../mockups/phase-5/missing-checks.png); link to be approved | H5, H6 | todo |
 | I9 | Security: servers with exploited vulnerabilities first, then by severity; by vulnerability ("which servers have this one?") and by server; which update fixes it; a Security part on the host page | To be drawn | K5 | todo |
-| I10 | Host page for a media server: who is watching, bandwidth, library totals, space, health, tasks, errors; only what this one reports. Hosts > Add host has Media server, Media automation and Game server as choices of their own; a game server is not a media server (owner, 2026-12-27) | To be drawn, shown to the owner first | L3 for a first version; L4 to L11 to finish | todo |
+| I10 | Host page for a media server: who is watching, bandwidth, library totals, space, health, tasks, errors; only what this one reports. Hosts > Add host has Media server and Game server as choices of their own; a game server is not a media server (owner, 2026-12-27) | To be drawn, shown to the owner first | L3 for a first version; L4 to L9 to finish | todo |
 
 ### J. Finish
 
@@ -543,8 +541,8 @@ What each can report, tried on test servers on 2026-12-27; how is in
 - **Emby, Audiobookshelf and Navidrome** answered on empty test servers. Emby is asked
   nearly the same questions as Jellyfin. Navidrome gives its totals and last scan only
   when its metrics are turned on. Not tried with somebody listening.
-- **Sonarr, Radarr, Prowlarr and Seerr** are not media servers, so they get a choice of
-  their own. The key of the first three can change everything (tried), and Seerr's key
+- **Sonarr, Radarr, Prowlarr and Seerr** are not media servers, and come later, not in this
+  phase (owner, 2026-12-27): "not important now". They get a choice of their own then. The key of the first three can change everything (tried), and Seerr's key
   acts as its administrator (its code). Seerr answers only its version until it is set up.
 - **What a service does not report comes from the agent** on the same machine (D1). They
   are one host when a person says so; an address alone does not prove it.
@@ -570,10 +568,9 @@ What each can report, tried on test servers on 2026-12-27; how is in
    - reports: H1 to H4, I7. Needs nothing from this phase except A1's
      findings, so it can also **start first** if leadership reports are
      wanted sooner.
-   - media and game servers (owner, 2026-12-27): L1 to L11 and I10, once the Linux agent
+   - media and game servers (owner, 2026-12-27): L1 to L9 and I10, once the Linux agent
      can be installed from Sentinel (C1, D1, D2, I1, I2). Silo first, then
-     Jellyfin, Emby, Plex, Audiobookshelf, Navidrome, the game server check (L6), and
-     media automation (L10, L11). It does not wait for Windows.
+     Jellyfin, Emby, Plex, Audiobookshelf, Navidrome and the game server check (L6). It does not wait for Windows.
 4. **Then the security view:** K1 to K6 and I9, once D4, F1 and F2 are in. It
    comes at the end of this phase, so it does not hold up the first servers.
 5. **E7 last of the Musts**, after its threat model.
