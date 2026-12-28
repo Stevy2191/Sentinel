@@ -6,6 +6,8 @@ import { FoundBox } from '../agents/FoundBox'
 import { toDraft, toParams } from '../agents/files'
 import { JobFields } from '../agents/JobFields'
 import { jobParams, jobsOf, toJob } from '../agents/jobs'
+import { ProgramFields } from '../agents/ProgramFields'
+import { programParams, toProgram } from '../agents/programs'
 import { api, ApiError } from '../api/client'
 import { useCrumb } from '../app/crumb'
 import { PageHeader } from '../app/PageHeader'
@@ -22,6 +24,7 @@ import { Button, Card, Select, buttonClass, cx, useToast } from '../ui'
 const WHATS = [
   { id: 'file', title: 'File or folder', about: 'Is it there, how old, how big, how many files' },
   { id: 'job', title: 'Scheduled job', about: 'Did it run, and did it work' },
+  { id: 'program', title: 'Program', about: 'Does it run, and what does it use' },
   { id: 'service', title: 'Service', about: 'Is it running' },
 ] as const
 
@@ -50,7 +53,7 @@ function Page({ host }: { host: Host }) {
     <div className="grid gap-5">
       <PageHeader title="Add a check" detail={host.name} />
       <div className="grid items-start gap-5 lg:grid-cols-[18rem_minmax(0,1fr)]">
-        <ul aria-label="What to check" className="grid gap-3 sm:grid-cols-3 lg:grid-cols-1">
+        <ul aria-label="What to check" className="grid gap-3 sm:grid-cols-2 lg:grid-cols-1">
           {WHATS.map((w) => (
             <li key={w.id}>
               <button type="button" aria-pressed={at === w.id} className={item(at === w.id)} onClick={() => setParams({ what: w.id }, { replace: true })}>
@@ -64,7 +67,7 @@ function Page({ host }: { host: Host }) {
             </button>
           </li>
         </ul>
-        {at === 'file' ? <FileForm host={host} /> : at === 'job' ? <JobForm host={host} onPush={() => setOther('push')} /> : <ServiceForm host={host} />}
+        {at === 'file' ? <FileForm host={host} /> : at === 'job' ? <JobForm host={host} onPush={() => setOther('push')} /> : at === 'program' ? <ProgramForm host={host} /> : <ServiceForm host={host} />}
       </div>
       {other && <ServiceDialog host={host.id} kind={other === 'push' ? 'push' : undefined} onClose={() => setOther(null)} />}
     </div>
@@ -122,6 +125,32 @@ function FileForm({ host }: { host: Host }) {
       <FoundBox host={host.id} path={draft.path} />
       {!taken && <FormError error={save.error} shown={save.error instanceof ApiError ? Object.keys(save.error.fields) : []} />}
       <Buttons host={host.id} busy={save.isPending} note="Sentinel sees names, sizes and times. It never reads what is in the files." />
+    </form>
+  )
+}
+
+function ProgramForm({ host }: { host: Host }) {
+  const added = useAdded(host.id)
+  const [name, setName] = useState('')
+  const [draft, setDraft] = useState(() => toProgram())
+  const save = useMutation({
+    mutationFn: () => api<Service>('POST', `/hosts/${host.id}/services`, { name: name.trim(), kind: 'agent', params: programParams(draft) }),
+    onSuccess: (made) => added(made.name),
+  })
+  const taken = save.error instanceof ApiError && save.error.status === 409 ? save.error.message : undefined
+  return (
+    <form
+      className="grid gap-4"
+      onSubmit={(e) => {
+        e.preventDefault()
+        save.mutate()
+      }}
+    >
+      <Card title="Program">
+        <ProgramFields host={host} name={name} onName={setName} draft={draft} onChange={setDraft} error={save.error} taken={taken} />
+      </Card>
+      {!taken && <FormError error={save.error} shown={save.error instanceof ApiError ? Object.keys(save.error.fields) : []} />}
+      <Buttons host={host.id} busy={save.isPending} note="Sentinel sees the names of programs and what they use. It never reads their command lines." />
     </form>
   )
 }

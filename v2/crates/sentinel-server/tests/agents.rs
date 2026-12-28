@@ -2053,3 +2053,85 @@ async fn agents_are_updated_one_first() -> Result<()> {
     assert_eq!(how(c.agents().await?), ["current", "failed", "-"]);
     Ok(())
 }
+
+/// A person says which programs have to run; the agent counts them (D9).
+#[tokio::test]
+async fn programs_of_a_server_are_watched() -> Result<()> {
+    let Some(db) = TestDb::migrated().await? else {
+        return Ok(());
+    };
+    let mut c = Client::new(&db).await?;
+    let token = c.token(json!({})).await?;
+    let mut web = Server::new(&token, "web-01", 1)?;
+    web.enroll(&c, Some(&token)).await?;
+    let host: i64 = sqlx::query_scalar("SELECT id FROM hosts WHERE name = 'web-01'")
+        .fetch_one(c.state.store.pool())
+        .await?;
+    let asks = |settings, seconds| Wait { settings, seconds };
+    let Answer::Ok(ToDo {
+        settings: Some(first),
+        ..
+    }) = web.say(&c, &asks(0, 1)).await?
+    else {
+        anyhow::bail!("no settings");
+    };
+    assert!(first.programs.is_empty());
+
+    // What runs now, while the agent has a request waiting.
+    let state = c.state.clone();
+    web.number += 2;
+    let number = web.number;
+    let wait = asks(first.version, 20);
+    let answers = async {
+        let Answer::Ok(to_do) = web.say_to(&state, &wait, number - 1).await? else {
+            anyhow::bail!("nothing to do");
+        };
+        let asked = to_do.instructions.first().ok_or_else(|| anyhow!("not asked"))?;
+        assert_eq!(asked.what, What::Programs);
+        let text = json!([{"name": "nginx", "count": 3, "memory": 4096}]).to_string();
+        let done = Done {
+            id: asked.id,
+            outcome: Outcome::Done { text },
+        };
+        web.say_to(&state, &done, number).await?;
+        anyhow::Ok(())
+    };
+    let path = format!("/api/v2/hosts/{host}/agent/programs");
+    let looks = async {
+        tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+        c.ok("POST", &path, None).await
+    };
+    let ((), found) = tokio::try_join!(answers, looks)?;
+    assert_eq!(found, json!([{"name": "nginx", "count": 3, "memory": 4096}]));
+
+    let services = format!("/api/v2/hosts/{host}/services");
+    let add = |name: &str| {
+        json!({"name": "Web server", "kind": "agent",
+            "params": {"part": "program", "program": name, "count_under": 2}})
+    };
+    let r = c.send("POST", &services, Some(add("/usr/sbin/nginx"))).await?;
+    assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", r.body);
+    c.ok("POST", &services, Some(add("nginx"))).await?;
+    let Answer::Ok(ToDo {
+        settings: Some(new), ..
+    }) = web.say(&c, &asks(first.version, 20)).await?
+    else {
+        anyhow::bail!("no new settings");
+    };
+    assert_eq!((new.programs, new.files), (vec!["nginx".to_owned()], Vec::new()));
+
+    for (count, state) in [(3.0, "OK"), (1.0, "WARNING"), (0.0, "CRITICAL")] {
+        let mut report = server(&web, &[("/", 40.0)], 90_000.0)?;
+        report.values.push(Now {
+            metric: "program_count".to_owned(),
+            instance: "nginx".to_owned(),
+            is: Is::Number(count),
+        });
+        web.say(&c, &report).await?;
+        let found = checks(&c).await?;
+        let is = found.into_iter().find(|(n, _)| n == "Web server").map(|(_, s)| s);
+        assert_eq!(is.as_deref(), Some(state), "{count}");
+    }
+    db.drop_db().await?;
+    Ok(())
+}

@@ -674,6 +674,17 @@ A path that is not there is critical. The levels are warnings. What the agent
 may not see is unknown: its account needs access, and its `/tmp` is one of its own
 (`PrivateTmp`).
 
+### Programs by name (P5-D9)
+
+`Settings.programs` has the names that somebody wants checked, and the agent counts them at each
+sample (`system/watch.rs`): `program_count`, `program_cpu_pct` and `program_memory`, by the name as it was typed.
+The check has part `program` (`agents/programs.rs` in the server). The list of what runs, `What::Programs`, is
+what the same look at the system finds; `POST /hosts/{id}/agent/programs` asks for it, for the page.
+
+- Only names, never command lines: they may have passwords in them. So two programs in Java look alike.
+- Linux keeps 15 bytes of a name, and a longer one that somebody typed is compared with those.
+- When the system hides its programs (`hidepid`), nothing is sent. A count of 0 would be a false alarm.
+
 ### Scheduled jobs (P5-D13)
 
 The agent asks systemd once a minute for its timers (`system/jobs.rs`): `job_state` is how what a
@@ -704,7 +715,7 @@ offered by itself, because a failed job is already named by the check "Services"
 
 - **Add a check** (`web/src/pages/AddCheck.tsx`) has a kind on the left for what works, and
   its form. A file is a check of its own (`agents/files.ts`, `FileFields`, `FoundBox`), and so is a scheduled job
-  (`agents/jobs.ts`, `JobFields`); `EditOwnDialog` changes both. A service is an offer that is watched. "From outside" is the dialog of any other host.
+  (`agents/jobs.ts`, `JobFields`) and a program (`agents/programs.ts`, `ProgramFields`); `EditOwnDialog` changes them. A service is an offer that is watched. "From outside" is the dialog of any other host.
 
 ## A server's own page (P5-I3)
 

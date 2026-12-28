@@ -15,6 +15,7 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
 use super::files::MAX_PATHS;
+use super::programs::MAX_WATCHED;
 
 /// Values in one report.
 pub const MAX_VALUES: usize = 10_000;
@@ -464,6 +465,9 @@ pub struct Settings {
     /// Files and folders to look at ([`super::files`]).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub files: Vec<String>,
+    /// Names of programs to count ([`super::programs`]).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub programs: Vec<String>,
 }
 
 impl Message for Settings {
@@ -473,6 +477,9 @@ impl Message for Settings {
         }
         if self.files.len() > MAX_PATHS {
             return Err(Unfit("too many files to look at"));
+        }
+        if self.programs.len() > MAX_WATCHED {
+            return Err(Unfit("too many programs to count"));
         }
         // What is wrong with one of them does not cost the others: the agent
         // leaves it out.
@@ -535,6 +542,8 @@ pub enum What {
     /// Look at a file or folder once, and tell what is there as [`Found`](super::files::Found).
     /// Never what is in a file.
     LookAt { path: String },
+    /// Tell which programs run, as a list of [`Running`](super::programs::Running).
+    Programs,
     /// Get the release of the agent that the server has, and update to it. The
     /// host takes only what is signed (`super::release`).
     Update,

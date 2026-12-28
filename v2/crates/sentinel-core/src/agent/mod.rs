@@ -9,6 +9,7 @@ pub mod catalog;
 pub mod files;
 pub mod frame;
 pub mod messages;
+pub mod programs;
 pub mod release;
 pub mod token;
 

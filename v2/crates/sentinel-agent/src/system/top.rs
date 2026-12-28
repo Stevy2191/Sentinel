@@ -21,6 +21,8 @@ pub type Id = (u32, u64);
 pub struct Program {
     pub id: Id,
     pub name: String,
+    /// `container shop-db`, when it runs in one.
+    pub container: Option<String>,
     /// Processor time since it started, in the unit of [`super::Times`].
     pub cpu: u64,
     /// Bytes that are its own.
@@ -61,12 +63,12 @@ fn most(programs: &[Program], of: impl Fn(&Program) -> u64, all: u64) -> Option<
     if all == 0 {
         return None;
     }
-    let mut sums: BTreeMap<&str, u64> = BTreeMap::new();
+    let mut sums: BTreeMap<(&str, Option<&str>), u64> = BTreeMap::new();
     for p in programs {
-        let sum = sums.entry(&p.name).or_default();
+        let sum = sums.entry((&p.name, p.container.as_deref())).or_default();
         *sum = sum.saturating_add(of(p));
     }
-    let mut sums: Vec<(&str, u64)> = sums
+    let mut sums: Vec<_> = sums
         .into_iter()
         .filter(|(_, n)| percent(*n, all) >= LEAST)
         .collect();
@@ -74,10 +76,12 @@ fn most(programs: &[Program], of: impl Fn(&Program) -> u64, all: u64) -> Option<
     let named: Vec<String> = sums
         .iter()
         .take(NAMED)
-        .map(|(name, n)| {
+        .map(|((name, container), n)| {
+            let within = container.map(|c| format!(" ({})", clean(c)));
             format!(
-                "{} {:.0} %",
+                "{}{} {:.0} %",
                 clean(name),
+                within.unwrap_or_default(),
                 (100.0 * float(*n) / float(all)).min(100.0)
             )
         })
@@ -99,6 +103,7 @@ mod tests {
         Program {
             id: (pid, 7),
             name: name.to_owned(),
+            container: None,
             cpu,
             memory,
         }

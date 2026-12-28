@@ -38,11 +38,6 @@ pub struct Settings {
     pub count_over: Option<u64>,
 }
 
-/// Whether these are the settings of such a check.
-pub fn is(params: &Value) -> bool {
-    params.get("part").and_then(Value::as_str) == Some(PART)
-}
-
 impl Settings {
     /// Reads and checks them.
     pub fn parse(params: &Value) -> Result<Self, ParamErrors> {
@@ -165,7 +160,7 @@ fn time(seconds: u64) -> String {
 }
 
 /// `812 MB`, `1.4 GB`, as on the pages.
-fn size(bytes: u64) -> String {
+pub(super) fn size(bytes: u64) -> String {
     #[expect(clippy::cast_precision_loss, reason = "only one digit is shown")]
     let mut n = bytes as f64;
     let mut units = ["bytes", "KB", "MB", "GB", "TB", "PB"].into_iter();

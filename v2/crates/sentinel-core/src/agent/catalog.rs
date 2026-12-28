@@ -149,6 +149,11 @@ pub const FILE_SIZE: Metric = each(graph("file_size", "B"));
 pub const JOB_STATE: Metric = each(word("job_state"));
 /// Since it began the last time.
 pub const JOB_AGE: Metric = each(number("job_age", "s"));
+/// Programs with a name that a person wants checked, by that name: how many
+/// run, and what they use together, of all cores.
+pub const PROGRAM_COUNT: Metric = each(graph("program_count", ""));
+pub const PROGRAM_CPU: Metric = each(graph("program_cpu_pct", "%"));
+pub const PROGRAM_MEMORY: Metric = each(graph("program_memory", "B"));
 /// The programs that use the most, by name with a percentage, while that is
 /// much. They explain a check and are not kept.
 pub const TOP_CPU: Metric = word("top_cpu");
@@ -162,7 +167,7 @@ pub const AGENT_WAITING: Metric = graph("agent_waiting", "");
 pub const CLOCK_DIFFERENCE: Metric = graph("clock_difference", "s");
 
 /// What an agent may put in a report. The others are filled in by the server.
-const REPORTED: [Metric; 55] = [
+const REPORTED: [Metric; 58] = [
     CPU,
     CPU_IOWAIT,
     CPU_STEAL,
@@ -216,6 +221,9 @@ const REPORTED: [Metric; 55] = [
     FILE_SIZE,
     JOB_STATE,
     JOB_AGE,
+    PROGRAM_COUNT,
+    PROGRAM_CPU,
+    PROGRAM_MEMORY,
     TOP_CPU,
     TOP_MEMORY,
 ];
