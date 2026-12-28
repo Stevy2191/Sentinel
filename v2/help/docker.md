@@ -46,7 +46,8 @@ shows the port of the server and then the one in the container; ports that only 
 containers can reach are left out.
 
 **Columns** has more to choose from: how much goes through its network and its disks
-right now, and its IP address. Your choice is remembered in this browser.
+right now, its IP address, and **Image age**: how long ago its image was made. An old image
+misses the security fixes that came since. Some images do not say how old they are. Your choice is remembered in this browser.
 
 If only state, CPU, memory and restarts are filled in, [update the agent](agents.md) on
 that server.

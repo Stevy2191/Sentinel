@@ -275,8 +275,9 @@ Microsoft's is needed to build.
   before 20.10 takes a second or two for each. These four are speeds between two questions
   and have no graphs. `container_state` still says `unhealthy` and `starting`, because checks
   and older servers use it; `container_health` also tells healthy from "has no health check".
-  Never add `Config.Env` to `Details`: it often holds passwords. The age of the image is not
-  read yet.
+  Never add `Config.Env` to `Details`: it often holds passwords. The age of the image comes
+  from `/images/{id}/json`, once for each image. Reproducible builds write 1970 or 1980 there, so
+  nothing before 2013 counts.
 - **Open ports** (`system/ports.rs`, `system/ports/sock_diag.rs`): one word for each in
   `listening_port`, every 25 seconds. The kernel lists them over netlink, as for `ss`, with the
   control group that opened each (Linux 5.8 and newer). That names the service or the container without

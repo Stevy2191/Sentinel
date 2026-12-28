@@ -114,6 +114,8 @@ pub const CONTAINER_HEALTH: Metric = each(word("container_health"));
 pub const CONTAINER_UPTIME: Metric = each(number("container_uptime", "s"));
 /// `nginx:1.29`, as it was asked for.
 pub const CONTAINER_IMAGE: Metric = each(word("container_image"));
+/// Since that image was made; not there when it does not say.
+pub const CONTAINER_IMAGE_AGE: Metric = each(number("container_image_age", "s"));
 /// Ports of the host that lead to it, such as `8080:80, 127.0.0.1:53:53/udp`;
 /// or `none`.
 pub const CONTAINER_PORTS: Metric = each(word("container_ports"));
@@ -140,7 +142,7 @@ pub const AGENT_WAITING: Metric = graph("agent_waiting", "");
 pub const CLOCK_DIFFERENCE: Metric = graph("clock_difference", "s");
 
 /// What an agent may put in a report. The others are filled in by the server.
-const REPORTED: [Metric; 45] = [
+const REPORTED: [Metric; 46] = [
     CPU,
     CPU_IOWAIT,
     CPU_STEAL,
@@ -177,6 +179,7 @@ const REPORTED: [Metric; 45] = [
     CONTAINER_HEALTH,
     CONTAINER_UPTIME,
     CONTAINER_IMAGE,
+    CONTAINER_IMAGE_AGE,
     CONTAINER_PORTS,
     CONTAINER_ADDRESS,
     CONTAINER_IN,

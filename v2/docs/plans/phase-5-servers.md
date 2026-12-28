@@ -290,7 +290,7 @@ and **S** is Should, as in the feature list.
 | D5 | Linux: failed units, RAID, SMART, time sync | D2 | M | todo |
 | D6 | Windows: event log checks (count or match, with filters), performance counters, IIS sites and pools. Shipping the logs themselves stays in phase 7 | D2 | M | todo |
 | D7 | Windows roles: AD replication, DNS server, DHCP server; DHCP scopes feed phase 4's IP address management | D6 | M | todo |
-| D8 | Docker: containers up or down, restarts, CPU and memory each, image age; off until turned on | D2 | M | Started: all but the age of the image, and also health, uptime, image, ports, addresses, network and disk of each (owner, 2026-12-28); Linux only |
+| D8 | Docker: containers up or down, restarts, CPU and memory each, image age; off until turned on | D2 | M | Built: also health, uptime, image, ports, addresses, network and disk of each (owner, 2026-12-28); Linux only |
 | D9 | Process checks: count, CPU and memory by name | D1 | M | todo |
 | D10 | Log file watch: pattern, lines around it, follows rotated files | D2 | S | todo |
 | D11 | Databases: connections, locks, age of the last backup, replication. SQL Server signs in with the agent's own account, PostgreSQL and MySQL over the local socket, so there is **no password to store** in the usual case; otherwise it is entered on the host and stays there. SQL Server uses [tiberius-ng](https://docs.rs/crate/tiberius-ng/latest), a community continuation of a driver that is no longer maintained: pinned and wrapped. Built as a separate program if it breaks the size limit. Oracle: choice 7 | D2 | M | todo |

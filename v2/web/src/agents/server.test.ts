@@ -43,7 +43,7 @@ test('containers, with what each uses', () => {
     value('container_memory', 'mailer', 5),
     value('container_restarts', 'mailer', 7),
   ])
-  const unknown = { health: null, up: null, image: null, ports: [], addresses: [], network: null, disk: null }
+  const unknown = { health: null, up: null, image: null, imageAge: null, ports: [], addresses: [], network: null, disk: null }
   expect(found).toEqual([
     { ...unknown, name: 'mailer', state: 'stopped', more: 'exit code 1', cpu: null, memory: null, restarts: 7 },
     { ...unknown, name: 'web', state: 'running', more: '', cpu: 4, memory: 3e8, restarts: 0 },
@@ -57,6 +57,7 @@ test('containers, with what a newer agent says about each', () => {
     value('container_health', 'web', 'healthy'),
     value('container_image', 'web', 'nginx:1.29'),
     value('container_ports', 'web', '127.0.0.1:53:53/udp, 8080:80'),
+    value('container_image_age', 'web', 9_000_000),
     value('container_address', 'web', '172.20.0.2'),
     value('container_uptime', 'web', 200_000),
     value('container_in', 'web', 800),
@@ -66,7 +67,7 @@ test('containers, with what a newer agent says about each', () => {
     value('container_state', 'api', 'unhealthy'),
     value('container_ports', 'api', 'none'),
   ])
-  expect(web).toMatchObject({ state: 'running', health: 'healthy', up: 200_000, image: 'nginx:1.29', addresses: ['172.20.0.2'], network: [800, 0], disk: null })
+  expect(web).toMatchObject({ state: 'running', health: 'healthy', up: 200_000, image: 'nginx:1.29', imageAge: 9_000_000, addresses: ['172.20.0.2'], network: [800, 0], disk: null })
   expect(web?.ports.map(portText)).toEqual(['127.0.0.1:53 → 53/udp', '8080 → 80'])
   // It runs, and is in trouble all the same.
   expect(api).toMatchObject({ state: 'running', health: 'unhealthy', ports: [] })

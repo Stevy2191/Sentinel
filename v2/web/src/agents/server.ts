@@ -131,6 +131,8 @@ export interface Container extends SystemService {
   /** Since it started (seconds). */
   up: number | null
   image: string | null
+  /** Since it was made (seconds). */
+  imageAge: number | null
   /** `8080:80`, from the host into the container. */
   ports: string[]
   addresses: string[]
@@ -207,6 +209,7 @@ export function containersOf(values: DeviceValue[]): Container[] {
       restarts: rest.get(`container_restarts ${c.name}`)?.value ?? null,
       up: now('container_uptime'),
       image: rest.get(`container_image ${c.name}`)?.text ?? null,
+      imageAge: rest.get(`container_image_age ${c.name}`)?.value ?? null,
       ports: list('container_ports'),
       addresses: list('container_address'),
       network: both('container_in', 'container_out'),

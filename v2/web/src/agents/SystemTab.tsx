@@ -90,5 +90,6 @@ const COLUMNS: Array<StateColumn<Container>> = [
   lines('Ports', (c) => c.ports.map(portText)),
   both('Network in / out', (c) => c.network, bits),
   both('Disk read / written', (c) => c.disk, (n) => formatValue(n, 'B/s')),
+  { ...number('Image age', (c) => c.imageAge, upFor), off: true },
   lines('IP address', (c) => c.addresses, true),
 ]
