@@ -290,7 +290,9 @@ main() {
   if [ "$choice" = caddy ]; then
     if [ -z "$(caddy)" ] && command -v ss > /dev/null; then
       for port in 80 443; do
-        [ -z "$(ss -Hltn "sport = :$port")" ] || stop "Another program uses port $port on this machine, and Caddy needs it. If that is a web server or a proxy, let it pass Sentinel on: run this again and choose your own proxy."
+        used="$(ss -Hltnp "sport = :$port")"
+        [ -z "$used" ] || stop "$used
+Another program uses port $port on this machine, and Caddy needs it. If that is a web server or a proxy, let it pass Sentinel on: run this again and choose your own proxy."
       done
     fi
     make_room compose.override.yaml Caddyfile
