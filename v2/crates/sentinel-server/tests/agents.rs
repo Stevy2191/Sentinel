@@ -1221,6 +1221,60 @@ async fn a_removed_agent_takes_its_checks_along() -> Result<()> {
     Ok(())
 }
 
+/// A processor that is too busy says which programs use it.
+#[tokio::test]
+async fn a_busy_server_says_why() -> Result<()> {
+    let Some(db) = TestDb::migrated().await? else {
+        return Ok(());
+    };
+    let mut c = Client::new(&db).await?;
+    let token = c.token(json!({})).await?;
+    let mut web = Server::new(&token, "web-01", 1)?;
+    web.enroll(&c, Some(&token)).await?;
+    let pool = c.state.store.pool().clone();
+    web.say(&c, &server(&web, &[], 90_000.0)?).await?;
+    checks(&c).await?;
+    let id: i64 = sqlx::query_scalar("SELECT id FROM services WHERE name = 'CPU'")
+        .fetch_one(&pool)
+        .await?;
+    let now = json!({"name": "CPU", "params": {"part": "health", "metric": "cpu_pct", "instance": "",
+                     "levels": {"high": {"warning": 90, "critical": 98}, "for_minutes": 0}}});
+    c.ok("PUT", &format!("/api/v2/services/{id}"), Some(now)).await?;
+
+    for (busy, said) in [
+        (
+            99.0,
+            "99 %, CRIT at 98 %. Using the most: ffmpeg (container media) 61 %, web 12 %.",
+        ),
+        (20.0, "20 %."),
+    ] {
+        let mut report = server(&web, &[], 90_000.0)?;
+        for v in report.values.iter_mut().filter(|v| v.metric == "cpu_pct") {
+            v.is = Is::Number(busy);
+        }
+        for v in report.minute.iter_mut().filter(|v| v.metric == "cpu_pct") {
+            v.average = busy;
+        }
+        report.values.push(Now {
+            metric: "top_cpu".to_owned(),
+            instance: String::new(),
+            is: Is::Text("ffmpeg (container media) 61 %, web 12 %".to_owned()),
+        });
+        web.say(&c, &report).await?;
+        checks(&c).await?;
+        let output: String = sqlx::query_scalar("SELECT output FROM check_status WHERE service = 'CPU'")
+            .fetch_one(&pool)
+            .await?;
+        assert_eq!(output, said);
+    }
+    // It is no value of its own.
+    let kept: i64 = sqlx::query_scalar("SELECT count(*) FROM device_values WHERE metric LIKE 'top_%'")
+        .fetch_one(&pool)
+        .await?;
+    assert_eq!(kept, 0);
+    Ok(())
+}
+
 /// What a host is checked for over SNMP gets no second check (C10).
 #[tokio::test]
 async fn an_agent_adds_only_what_is_missing() -> Result<()> {

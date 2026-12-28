@@ -8,6 +8,7 @@ use std::time::Instant;
 use sentinel_core::agent::catalog;
 use sentinel_winapi::{CpuTimes, DiskCounters, NetworkCard, Volume};
 
+use super::top::Program;
 use super::{Card, Disk, Snapshot, System, Times, float, percent};
 use crate::sample::Point;
 
@@ -34,12 +35,25 @@ pub fn read(system: &mut System, out: &mut Snapshot) {
     let services = system.services.read(Instant::now());
     out.words = system.try_read("the services", services).unwrap_or_default();
 
+    system.programs(out, |_| {
+        Ok(sentinel_winapi::programs()?.into_iter().map(program).collect())
+    });
+
     out.disks = sentinel_winapi::disks()
         .into_iter()
         .map(|(number, counters)| (number.to_string(), disk(counters)))
         .collect();
     let all = system.try_read("the network cards", sentinel_winapi::network_cards());
     out.cards = cards(all.unwrap_or_default());
+}
+
+fn program(p: sentinel_winapi::Program) -> Program {
+    Program {
+        id: (p.pid, p.started),
+        name: p.name,
+        cpu: p.cpu,
+        memory: p.memory,
+    }
 }
 
 /// Windows does not say what waited for a disk, nor what the hypervisor kept.
@@ -129,6 +143,7 @@ mod tests {
     #[test]
     fn this_windows_says_how_it_is() {
         let mut system = System::default();
+        system.was(100.0);
         let now = system.read();
         assert!(system.failing.is_empty(), "{:?}", system.failing);
         let of = |metric: catalog::Metric, place: &str| {
@@ -158,6 +173,18 @@ mod tests {
             "{:?}",
             now.words
         );
+        let top = |m| now.words.iter().find(|w| w.metric == m).map(|w| w.text.as_str());
+        assert!(
+            top(catalog::TOP_MEMORY).is_some_and(|t| t.contains(" %")),
+            "{:?}",
+            now.words
+        );
+        assert_eq!(top(catalog::TOP_CPU), None);
+        let busy = Instant::now();
+        while busy.elapsed().as_millis() < 300 {}
+        let next = system.read();
+        let cpu = next.words.iter().find(|w| w.metric == catalog::TOP_CPU);
+        assert!(cpu.is_some_and(|w| w.text.contains(" %")), "{:?}", next.words);
         assert!(now.cards.values().any(|c| c.in_bytes > 0), "{:?}", now.cards);
     }
 
