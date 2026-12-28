@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Sender;
 use std::time::{Duration, Instant};
 
-use sentinel_core::agent::messages::{Answer, HOLD_SECONDS, Refusal, ToDo, Wait};
+use sentinel_core::agent::messages::{Answer, HOLD_SECONDS, Outcome, Refusal, ToDo, Wait};
 
 use crate::engine::{LONGEST_RETRY, retry_soon};
 use crate::identity::Identity;
@@ -27,6 +27,8 @@ pub enum Event {
     Stop { system: bool },
     /// From the listener with this number; an older one does not count.
     Heard(u64, Heard),
+    /// What came of the instruction with this number, which took a while.
+    Finished(u64, Outcome),
 }
 
 #[derive(Debug)]

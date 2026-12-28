@@ -12,6 +12,7 @@ use sentinel_store::{Store, StoreError, agents as store_agents};
 use sha2::{Digest, Sha256};
 use tokio::sync::{oneshot, watch};
 
+use super::updates::Updates;
 use crate::push::Windows;
 use crate::rules::Evaluator;
 
@@ -51,6 +52,7 @@ struct Inner {
     changed: watch::Sender<u64>,
     known: tokio::sync::Mutex<Option<Arc<Known>>>,
     closing: AtomicBool,
+    updates: Updates,
 }
 
 impl std::fmt::Debug for Calls {
@@ -148,6 +150,11 @@ impl Here<'_> {
 }
 
 impl Calls {
+    /// The updates of agents that go on.
+    pub fn updates(&self) -> &Updates {
+        &self.0.updates
+    }
+
     /// Asks the agent of a host to do something, within so many seconds. What
     /// comes of it arrives in the receiver, or its other end is dropped when
     /// nothing came in time.

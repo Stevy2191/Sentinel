@@ -16,10 +16,13 @@ pub mod link;
 pub mod listen;
 pub mod logs;
 pub mod machine;
+pub mod release;
 pub mod sample;
 pub mod setup;
 pub mod status;
 mod system;
+pub mod update;
+pub mod updater;
 pub mod usage;
 
 use std::sync::mpsc::{Receiver, channel};
@@ -41,13 +44,17 @@ pub fn work(paths: &config::Paths, stop: Receiver<bool>) -> anyhow::Result<engin
         tracing::warn!("this is a copy of another server; the agent makes its own key and asks to be let in");
         backlog.clear();
     }
-    let engine = engine::Engine::new(
-        link::Https::new(&config.url, config.proxy.as_deref()),
-        me,
-        backlog,
-        paths.state.clone(),
-    )
-    .with_docker(config.docker);
+    let way = link::Https::new(&config.url, config.proxy.as_deref());
+    // Windows has no updater yet, so there the agent says that it cannot.
+    #[cfg(unix)]
+    let bring = {
+        let (way, server, state) = (way.clone(), config.server.clone(), paths.state.clone());
+        let keys = release::trusted(&paths.config);
+        move || update::bring(&way, &server, &state, &keys)
+    };
+    let engine = engine::Engine::new(way, me, backlog, paths.state.clone()).with_docker(config.docker);
+    #[cfg(unix)]
+    let engine = engine.with_updates(std::sync::Arc::new(bring));
     let (events, inbox) = channel();
     let stops = events.clone();
     std::thread::spawn(move || {

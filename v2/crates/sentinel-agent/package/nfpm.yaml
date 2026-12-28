@@ -22,6 +22,12 @@ contents:
   - src: sentinel-agent.service
     dst: /usr/lib/systemd/system/sentinel-agent.service
     file_info: { mode: 0644 }
+  - src: sentinel-agent-update.service
+    dst: /usr/lib/systemd/system/sentinel-agent-update.service
+    file_info: { mode: 0644 }
+  - src: sentinel-agent-update.path
+    dst: /usr/lib/systemd/system/sentinel-agent-update.path
+    file_info: { mode: 0644 }
   - src: sysusers.conf
     dst: /usr/lib/sysusers.d/sentinel-agent.conf
     file_info: { mode: 0644 }

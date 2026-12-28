@@ -38,6 +38,10 @@ export interface Agent {
   memory_bytes: number | null
   /** Reports that wait on the host. */
   waiting: number | null
+  /** How it stands to the release of the agent that Sentinel has; null when that is not known. */
+  update: 'current' | 'available' | 'by_hand' | 'going' | 'failed' | null
+  /** Why its last update did not work. */
+  update_failed: string | null
 }
 
 export interface InstallToken {
@@ -57,6 +61,9 @@ export interface NewToken extends InstallToken {
 
 /** `every`: also ask again after so many milliseconds. */
 export const useAgents = (every?: number) => useQuery({ queryKey: ['agents'], queryFn: ({ signal }) => api<Agent[]>('GET', '/agents', undefined, signal), refetchInterval: every, meta: LIVE })
+
+/** Those that Sentinel can update by itself. */
+export const canUpdate = (agent: Agent) => agent.update === 'available' || agent.update === 'failed'
 
 /** What to run on a Linux server. */
 export const installCommand = (address: string, token: string) => `curl -fsS ${address}/install.sh | sudo sh -s -- --token ${token}`

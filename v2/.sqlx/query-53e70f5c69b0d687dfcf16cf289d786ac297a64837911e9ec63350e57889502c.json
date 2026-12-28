@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT id, state, reason, host_id, match_host_id, match_by, version, hostname, os, os_name,\n                  kernel, arch, address AS \"address: IpNet\", own_address AS \"own_address: IpNet\", token_id,\n                  EXISTS (SELECT 1 FROM hosts h WHERE h.id = host_id AND h.created_at < first_seen_at) AS \"joined!\",\n                  to_char(state_since AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS \"state_since!\",\n                  to_char(first_seen_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS \"first_seen_at!\",\n                  to_char(last_seen_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS \"last_seen_at!\"\n           FROM agents\n           WHERE ($1::BIGINT IS NULL OR id = $1)\n           ORDER BY state <> 'waiting', lower(hostname), id",
+  "query": "SELECT id, state, reason, host_id, match_host_id, match_by, version, hostname, os, os_name,\n                  kernel, arch, address AS \"address: IpNet\", own_address AS \"own_address: IpNet\", token_id,\n                  program, update_failed,\n                  EXISTS (SELECT 1 FROM hosts h WHERE h.id = host_id AND h.created_at < first_seen_at) AS \"joined!\",\n                  to_char(state_since AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS \"state_since!\",\n                  to_char(first_seen_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS \"first_seen_at!\",\n                  to_char(last_seen_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS \"last_seen_at!\"\n           FROM agents\n           WHERE ($1::BIGINT IS NULL OR id = $1)\n           ORDER BY state <> 'waiting', lower(hostname), id",
   "describe": {
     "columns": [
       {
@@ -170,24 +170,46 @@
       },
       {
         "ordinal": 15,
+        "name": "program",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "agents",
+            "name": "program"
+          }
+        }
+      },
+      {
+        "ordinal": 16,
+        "name": "update_failed",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "agents",
+            "name": "update_failed"
+          }
+        }
+      },
+      {
+        "ordinal": 17,
         "name": "joined!",
         "type_info": "Bool",
         "origin": "Expression"
       },
       {
-        "ordinal": 16,
+        "ordinal": 18,
         "name": "state_since!",
         "type_info": "Text",
         "origin": "Expression"
       },
       {
-        "ordinal": 17,
+        "ordinal": 19,
         "name": "first_seen_at!",
         "type_info": "Text",
         "origin": "Expression"
       },
       {
-        "ordinal": 18,
+        "ordinal": 20,
         "name": "last_seen_at!",
         "type_info": "Text",
         "origin": "Expression"
@@ -214,11 +236,13 @@
       true,
       true,
       true,
+      true,
+      false,
       null,
       null,
       null,
       null
     ]
   },
-  "hash": "0b90236967ee40135c3824356caa1d1b6114737b1f16833ed5390b75e721dc1c"
+  "hash": "53e70f5c69b0d687dfcf16cf289d786ac297a64837911e9ec63350e57889502c"
 }

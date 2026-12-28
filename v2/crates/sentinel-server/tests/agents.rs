@@ -14,8 +14,8 @@ use http_body_util::BodyExt;
 use secrecy::SecretString;
 use sentinel_core::agent::frame::{Header, KeyPair, PublicKey, Stamp, Unverified, open_answer, seal};
 use sentinel_core::agent::messages::{
-    Answer, Ask, Average, Enroll, Enrolled, Is, Late, Leave, Machine, Os, Outcome, Own, Refusal, Report,
-    ToDo, Value as Now, Wait, What, Why,
+    Answer, Ask, Average, Done, Enroll, Enrolled, Is, Late, Leave, Machine, Os, Outcome, Own, Refusal,
+    Report, ToDo, Value as Now, Wait, What, Why,
 };
 use sentinel_core::agent::token::InstallToken;
 use sentinel_server::accounts::breach::BreachChecker;
@@ -253,6 +253,8 @@ impl Server {
             token: token.map(str::to_owned),
             version: "0.1.0".into(),
             copied: self.copied,
+            program: None,
+            update_failed: None,
             machine: self.machine.clone(),
         };
         self.say(c, &ask).await
@@ -1703,5 +1705,129 @@ async fn a_server_says_when_its_disks_are_full() -> Result<()> {
         .await?;
     assert_eq!(other, Value::Null);
     db.drop_db().await?;
+    Ok(())
+}
+
+/// The first agent goes alone, the next when it came back, and one that fails
+/// says why.
+#[tokio::test]
+async fn agents_are_updated_one_first() -> Result<()> {
+    let Some(db) = TestDb::migrated().await? else {
+        return Ok(());
+    };
+    let mut c = Client::new(&db).await?;
+    let web = tempfile::tempdir()?;
+    c.state.web_dir = Some(web.path().to_owned());
+    let (old, new) = ("a".repeat(64), "b".repeat(64));
+    let list =
+        format!("Sentinel agent release 1\nnumber 7\nversion 0.1.0\n{new}  linux-amd64/sentinel-agent\n");
+    std::fs::create_dir(web.path().join("agent"))?;
+    std::fs::write(web.path().join("agent/release.txt"), list)?;
+
+    let token = c.token(json!({"max_uses": 3})).await?;
+    let hello = |server: &Server, program: Option<&str>, failed: Option<&str>| Enroll {
+        token: Some(token.clone()),
+        version: "0.1.0".into(),
+        copied: false,
+        program: program.map(str::to_owned),
+        update_failed: failed.map(str::to_owned),
+        machine: server.machine.clone(),
+    };
+    let mut servers = Vec::new();
+    for (n, name) in [(1, "app-01"), (2, "db-01"), (3, "old-01")] {
+        let mut server = Server::new(&token, name, n)?;
+        // The last has an agent from before there were updates.
+        let ask = hello(&server, (n < 3).then_some(old.as_str()), None);
+        assert!(matches!(server.say(&c, &ask).await?, Answer::Ok(_)));
+        servers.push(server);
+    }
+    // Without a signature nobody could install it.
+    let how = |all: Vec<Value>| -> Vec<String> {
+        all.iter()
+            .map(|a| a["update"].as_str().unwrap_or("-").to_owned())
+            .collect()
+    };
+    assert_eq!(how(c.agents().await?), ["by_hand", "by_hand", "by_hand"]);
+    std::fs::write(web.path().join("agent/release.sig"), "signed\n")?;
+    assert_eq!(how(c.agents().await?), ["available", "available", "by_hand"]);
+
+    // Both have a request waiting at the server.
+    let settled = Wait {
+        settings: 0,
+        seconds: 1,
+    };
+    let mut waits = Vec::new();
+    for server in &mut servers[..2] {
+        let Answer::Ok(ToDo {
+            settings: Some(s), ..
+        }) = server.say(&c, &settled).await?
+        else {
+            anyhow::bail!("no settings");
+        };
+        waits.push(Wait {
+            settings: s.version,
+            seconds: 1,
+        });
+    }
+    let begun = c.ok("POST", "/api/v2/agents/update", Some(json!({}))).await?;
+    assert_eq!(begun["started"], 2);
+    assert_eq!(how(c.agents().await?), ["going", "going", "by_hand"]);
+    assert_eq!(c.audited("agent.update").await?, 2);
+
+    let asked = |answer: Answer<ToDo>| match answer {
+        Answer::Ok(to_do) => to_do.instructions.first().map(|i| (i.id, i.what.clone())),
+        _ => None,
+    };
+    let (app, db1) = servers.split_at_mut(1);
+    let (app, db1) = (&mut app[0], &mut db1[0]);
+    let Some((id, What::Update)) = asked(app.say(&c, &waits[0]).await?) else {
+        anyhow::bail!("the first was not asked");
+    };
+    assert_eq!(
+        asked(db1.say(&c, &waits[1]).await?),
+        None,
+        "not before the first came back"
+    );
+    let done = Done {
+        id,
+        outcome: Outcome::Done { text: String::new() },
+    };
+    app.say(&c, &done).await?;
+    let ask = hello(app, Some(&new), None);
+    app.say(&c, &ask).await?;
+
+    // Now the other, whose new agent does not work.
+    let mut second = None;
+    for _ in 0..20 {
+        second = asked(db1.say(&c, &waits[1]).await?);
+        if second.is_some() {
+            break;
+        }
+    }
+    let Some((id, What::Update)) = second else {
+        anyhow::bail!("the second was not asked");
+    };
+    let done = Done {
+        id,
+        outcome: Outcome::Done { text: String::new() },
+    };
+    db1.say(&c, &done).await?;
+    let ask = hello(db1, Some(&old), Some("the one before is back"));
+    db1.say(&c, &ask).await?;
+    let mut all = c.agents().await?;
+    for _ in 0..20 {
+        if all[1]["update"] != "going" {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+        all = c.agents().await?;
+    }
+    assert_eq!(all[1]["update_failed"], "the one before is back");
+    let last = all[2]["id"].clone();
+    assert_eq!(how(all), ["current", "failed", "by_hand"]);
+    // Nothing for one whose trust is gone.
+    c.ok("POST", &format!("/api/v2/agents/{last}/revoke"), None)
+        .await?;
+    assert_eq!(how(c.agents().await?), ["current", "failed", "-"]);
     Ok(())
 }

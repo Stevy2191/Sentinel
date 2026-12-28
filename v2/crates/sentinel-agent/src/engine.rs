@@ -3,6 +3,7 @@
 
 use std::collections::VecDeque;
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender};
 use std::time::{Duration, Instant};
 
@@ -18,6 +19,7 @@ use crate::link::{Carry, LinkError, ask, ask_for};
 use crate::listen::{Event, Heard, Listener};
 use crate::sample::Sampler;
 use crate::status::{self, Note, Standing};
+use crate::update;
 use crate::usage::{self, Usage};
 use crate::{clock, machine, sentinel_version};
 
@@ -44,6 +46,9 @@ pub enum End {
     Restart,
 }
 
+/// Gets a new release of the agent and has it installed.
+pub type Bring = Arc<dyn Fn() -> anyhow::Result<()> + Send + Sync>;
+
 pub struct Engine<C> {
     way: C,
     me: Identity,
@@ -57,6 +62,10 @@ pub struct Engine<C> {
     listeners: u64,
     /// What came of the last instructions.
     did: VecDeque<Done>,
+    /// How it updates itself, where it can, and the instruction to do so that
+    /// it follows right now.
+    bring: Option<Bring>,
+    bringing: Option<u64>,
     /// The last minute, until it was sent, and how long the system was up.
     fresh: Option<(Report, Duration)>,
     backlog: Backlog,
@@ -90,6 +99,8 @@ impl<C: Carry> Engine<C> {
             listener: None,
             listeners: 0,
             did: VecDeque::new(),
+            bring: None,
+            bringing: None,
             fresh: None,
             backlog,
             late: None,
@@ -112,6 +123,14 @@ impl<C: Carry> Engine<C> {
     pub fn with_docker(self, on: bool) -> Self {
         Self {
             sampler: Sampler::new(on),
+            ..self
+        }
+    }
+
+    /// It updates itself this way when the server asks for it.
+    pub fn with_updates(self, bring: Bring) -> Self {
+        Self {
+            bring: Some(bring),
             ..self
         }
     }
@@ -157,8 +176,12 @@ impl<C: Carry> Engine<C> {
                 Err(RecvTimeoutError::Timeout) => {}
                 Ok(Event::Heard(number, heard)) => {
                     if self.listener.as_ref().is_some_and(|l| l.number == number) {
-                        talk = self.hear(heard, talk);
+                        talk = self.hear(heard, talk, events);
                     }
+                }
+                Ok(Event::Finished(id, outcome)) => {
+                    self.bringing = None;
+                    self.say(Done { id, outcome });
                 }
                 Ok(Event::Stop { system }) => {
                     self.put_away();
@@ -234,7 +257,7 @@ impl<C: Carry> Engine<C> {
 
     /// Does what the listener brings. Returns when to speak next, which was
     /// going to be at `talk`.
-    fn hear(&mut self, heard: Heard, talk: Instant) -> Instant {
+    fn hear(&mut self, heard: Heard, talk: Instant, events: &Sender<Event>) -> Instant {
         let now = Instant::now();
         let to_do = match heard {
             Heard::ToDo(to_do) => to_do,
@@ -262,16 +285,20 @@ impl<C: Carry> Engine<C> {
             }
         }
         for instruction in instructions {
-            talk = self.follow(&instruction, talk);
+            talk = self.follow(&instruction, talk, events);
         }
         talk
     }
 
     /// Does one thing, unless it was done before, and says what came of it.
-    fn follow(&mut self, instruction: &Instruction, talk: Instant) -> Instant {
+    fn follow(&mut self, instruction: &Instruction, talk: Instant, events: &Sender<Event>) -> Instant {
         let now = Instant::now();
         let mut talk = talk;
         let known = self.did.iter().find(|d| d.id == instruction.id).cloned();
+        if known.is_none() && instruction.what == What::Update {
+            self.update(instruction.id, events);
+            return talk;
+        }
         let done = known.unwrap_or_else(|| {
             let outcome = match instruction.what {
                 What::CheckNow => {
@@ -279,7 +306,7 @@ impl<C: Carry> Engine<C> {
                     talk = now + self.talk(now);
                     Outcome::Done { text: String::new() }
                 }
-                What::Unknown => Outcome::Cannot,
+                What::Update | What::Unknown => Outcome::Cannot,
             };
             Done {
                 id: instruction.id,
@@ -290,6 +317,50 @@ impl<C: Carry> Engine<C> {
             // The report did not arrive. The server asks again.
             return talk;
         }
+        self.say(done);
+        talk
+    }
+
+    /// Starts to get a new release. It takes a while, and the reports go on.
+    fn update(&mut self, id: u64, events: &Sender<Event>) {
+        // The server asks again until it has a result.
+        if self.bringing == Some(id) {
+            return;
+        }
+        let outcome = match (&self.bring, self.bringing) {
+            (None, _) => Outcome::Cannot,
+            (Some(_), Some(_)) => Outcome::Failed {
+                why: "it is being updated already".to_owned(),
+            },
+            (Some(bring), None) => {
+                let (bring, events) = (bring.clone(), events.clone());
+                let work = move || {
+                    let outcome = match bring() {
+                        Ok(()) => Outcome::Done { text: String::new() },
+                        Err(e) => Outcome::Failed {
+                            why: format!("{e:#}"),
+                        },
+                    };
+                    let _ = events.send(Event::Finished(id, outcome));
+                };
+                match std::thread::Builder::new().name("update".into()).spawn(work) {
+                    Ok(_) => {
+                        tracing::info!("the server has a new release of the agent; getting it");
+                        self.bringing = Some(id);
+                        return;
+                    }
+                    Err(e) => Outcome::Failed { why: e.to_string() },
+                }
+            }
+        };
+        self.say(Done { id, outcome });
+    }
+
+    /// Tells the server what came of an instruction, and remembers it.
+    fn say(&mut self, done: Done) {
+        if let Outcome::Failed { why } = &done.outcome {
+            tracing::warn!("an instruction did not work: {why}");
+        }
         if !self.did.contains(&done) {
             self.did.truncate(REMEMBERED - 1);
             self.did.push_front(done.clone());
@@ -298,7 +369,6 @@ impl<C: Carry> Engine<C> {
         if let Err(e) = ask(&self.way, &mut self.me, &done) {
             tracing::info!("the result of an instruction could not be sent: {e}");
         }
-        talk
     }
 
     /// Looks at what the agent uses itself.
@@ -360,6 +430,8 @@ impl<C: Carry> Engine<C> {
             token: self.me.token.as_ref().map(|t| t.to_string()),
             version: sentinel_version().to_owned(),
             copied: self.me.copied,
+            program: update::own_program(),
+            update_failed: update::last_failure(),
             machine: Machine {
                 address: self.way.own_address(),
                 ..machine::this()
@@ -907,18 +979,40 @@ mod tests {
         };
         let kinds = || -> Vec<u8> { server.came.borrow().iter().map(|c| c.0).collect() };
         let far = Instant::now() + Duration::from_secs(3_000);
+        let (events, inbox) = std::sync::mpsc::channel();
 
         // A report at once, and then every 45 seconds as before.
-        let talk = engine.hear(asks(1, What::CheckNow), far);
+        let talk = engine.hear(asks(1, What::CheckNow), far, &events);
         assert!(talk < far);
         assert_eq!(kinds(), [Enroll::KIND, Report::KIND, Done::KIND]);
         // The result was lost, and the server asks again.
-        assert_eq!(engine.hear(asks(1, What::CheckNow), far), far);
-        engine.hear(asks(2, What::Unknown), far);
+        assert_eq!(engine.hear(asks(1, What::CheckNow), far, &events), far);
+        engine.hear(asks(2, What::Unknown), far, &events);
         assert_eq!(kinds()[3..], [Done::KIND, Done::KIND]);
         let done = server.done.borrow().clone();
         assert_eq!(done[0], done[1]);
         assert_eq!(done[2].outcome, Outcome::Cannot);
+
+        // An update takes a while: the result comes later, and asking again
+        // does not start another.
+        let times = Arc::new(std::sync::atomic::AtomicU32::new(0));
+        let count = times.clone();
+        engine.bring = Some(Arc::new(move || {
+            count.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            anyhow::bail!("no signed release")
+        }));
+        for _ in 0..2 {
+            assert_eq!(engine.hear(asks(3, What::Update), far, &events), far);
+        }
+        let Event::Finished(id, outcome) = inbox.recv_timeout(Duration::from_secs(10))? else {
+            return Err("something else happened".into());
+        };
+        engine.bringing = None;
+        let why = "no signed release".to_owned();
+        assert_eq!((id, &outcome), (3, &Outcome::Failed { why }));
+        engine.say(Done { id, outcome });
+        assert_eq!(times.load(std::sync::atomic::Ordering::Relaxed), 1);
+        assert_eq!(server.done.borrow().last().map(|d| d.id), Some(3));
 
         // New settings: the next report is not an hour away any more.
         let settings = Settings {
@@ -929,12 +1023,12 @@ mod tests {
             settings: Some(settings.clone()),
             instructions: Vec::new(),
         });
-        assert!(engine.hear(new, far) < Instant::now() + Duration::from_secs(11));
+        assert!(engine.hear(new, far, &events) < Instant::now() + Duration::from_secs(11));
         assert_eq!(engine.settings, settings);
 
         // Not trusted any more: it asks why at once.
         *server.does.borrow_mut() = vec![Does::Refuse(Refusal::Revoked, None)];
-        engine.hear(Heard::Refused, far);
+        engine.hear(Heard::Refused, far, &events);
         assert_eq!(engine.standing, Standing::Revoked);
 
         // A goodbye only from an agent that is trusted.

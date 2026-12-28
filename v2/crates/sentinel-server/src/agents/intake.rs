@@ -199,8 +199,12 @@ async fn try_enroll(
     let said = Said::new(&asked.machine);
     let macs = machine::macs(&asked.machine.macs);
     let version = sentinel_probes::tcp::printable(asked.version.as_bytes(), 32);
+    let update_failed = asked.update_failed.as_deref().unwrap_or_default();
+    let update_failed = sentinel_probes::tcp::printable(update_failed.as_bytes(), 500);
     let about = About {
         version: &version,
+        program: asked.program.as_deref().filter(|p| super::updates::is_sha256(p)),
+        update_failed: &update_failed,
         hostname: &said.hostname,
         os: said.os,
         os_name: &said.os_name,

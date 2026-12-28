@@ -19,6 +19,8 @@ const HELP: &str = "
       Linux: whether it reports the containers of Docker. Off at first.
   sentinel-agent run [--config FILE] [--state FOLDER]
       Works until it is stopped (Ctrl+C). This is what the service starts.
+  sentinel-agent release FOLDER
+      Whether the release of the agent in this folder is Sentinel's own.
   sentinel-agent version
 ";
 
@@ -42,6 +44,9 @@ fn main() -> ExitCode {
         #[cfg(unix)]
         ["docker", on @ ("on" | "off")] => docker(*on == "on"),
         ["setup", rest @ ..] => setup(rest),
+        #[cfg(unix)]
+        ["update"] => update(),
+        ["release", folder] => release(folder.as_ref()),
         #[cfg(windows)]
         ["service"] => windows::service(),
         ["run", rest @ ..] => match paths(rest) {
@@ -97,6 +102,36 @@ fn setup(mut args: &[&str]) -> ExitCode {
             windows::start_again();
             ExitCode::SUCCESS
         }
+        Err(e) => {
+            eprintln!("{e:#}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn release(folder: &std::path::Path) -> ExitCode {
+    match sentinel_agent::release::check(folder, &sentinel_agent::release::trusted(&Paths::usual().config)) {
+        Ok(release) => {
+            println!(
+                "Release {} of the agent, version {}, is signed and complete.",
+                release.number, release.version
+            );
+            ExitCode::SUCCESS
+        }
+        Err(e) => {
+            eprintln!("{e:#}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+/// What `sentinel-agent-update.service` runs, as root.
+#[cfg(unix)]
+fn update() -> ExitCode {
+    let paths = Paths::usual();
+    let keys = sentinel_agent::release::trusted(&paths.config);
+    match sentinel_agent::updater::run(&paths.state, &keys) {
+        Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
             eprintln!("{e:#}");
             ExitCode::FAILURE

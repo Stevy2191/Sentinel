@@ -1,3 +1,5 @@
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { sql } from './seed'
 import { expect, test } from './test'
 
@@ -172,4 +174,30 @@ test('an agent that looks like a host asks whether it is that one', async ({ pag
   const agents = page.getByRole('table', { name: 'Agents' })
   await expect(agents.getByRole('row', { name: /Mail 09/ })).toContainText('Reports')
   await expect(agents.getByRole('row', { name: /web-09/ })).toContainText('Reports')
+})
+
+test('an agent is updated, and says why that did not work', async ({ page }) => {
+  // The release that the image has beside the web pages.
+  const folder = join(import.meta.dirname, '../dist/agent')
+  const files = [join(folder, 'release.txt'), join(folder, 'release.sig')]
+  mkdirSync(folder, { recursive: true })
+  writeFileSync(files[0]!, `Sentinel agent release 1\nnumber 7\nversion 2.0.4\n${'b'.repeat(64)}  linux-amd64/sentinel-agent\n`)
+  writeFileSync(files[1]!, 'signed\n')
+  try {
+    sql(`
+      WITH h AS (INSERT INTO hosts (folder_id, name, address, check_mode) VALUES (1, 'update-01', '10.20.4.61', 'agent') RETURNING id)
+      INSERT INTO agents (public_key, state, host_id, version, hostname, os, os_name, kernel, arch, address, program)
+      SELECT decode(repeat('e1', 32), 'hex'), 'trusted', h.id, '2.0.3', 'update-01', 'linux', 'Ubuntu 24.04 LTS', '6.8', 'x86_64', '10.20.4.61'::inet, repeat('a', 64) FROM h;`)
+    await page.goto('/hosts/agents')
+    const row = page.getByRole('table', { name: 'Agents' }).getByRole('row', { name: /update-01/ })
+    await expect(row).toContainText('2.0.3Update')
+    await page.getByRole('button', { name: 'Update 1 agent' }).click()
+    await page.getByRole('dialog', { name: 'Update the agent of update-01?' }).getByRole('button', { name: 'Update' }).click()
+    await expect(page.getByText('The agent is being updated')).toBeVisible()
+    // Nobody is there: this agent is only a row in the database.
+    await page.reload()
+    await expect(row).toContainText('Update failed')
+  } finally {
+    for (const file of files) rmSync(file, { force: true })
+  }
 })

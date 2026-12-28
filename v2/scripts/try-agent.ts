@@ -53,6 +53,13 @@ const c = new Client()
 await c.call('POST', '/setup/account', { code, ...DEMO_USER })
 const { secret } = await c.call<{ secret: string }>('POST', '/auth/mfa/authenticator')
 await c.call('POST', '/auth/mfa/authenticator/confirm', { code: totp(secret) })
+let confirmed = Date.now()
+/** The second step lasts 5 minutes, and each code works once. */
+async function confirm() {
+  if (Date.now() - confirmed < 60_000) return
+  await c.call('POST', '/auth/mfa/step-up', { code: totp(secret) })
+  confirmed = Date.now()
+}
 await c.call('POST', '/setup/basics', { server_name: 'Trial', time_zone: 'America/Chicago' })
 await c.call('POST', '/setup/finish')
 
@@ -150,8 +157,50 @@ async function copiedAndInstalledAgain(sh: Shell, get: string, host: number | un
   await wait('it has its host back', (all) => all.some((a) => a.state === 'trusted' && a.host?.id === host) && all.some((a) => a.reason === 'replaced'))
 }
 
+/** What scripts/try-releases.sh makes: the releases `base`, `good` and `bad`, signed
+ *  with a key of their own. `RELEASE_TO` is the command that has the server hand
+ *  one out; it gets the folder as its last word. */
+const RELEASE = process.env.TRY_AGENT_RELEASE
+const RELEASE_TO = process.env.TRY_AGENT_RELEASE_TO ?? ''
+const hand = (release: string) => run('sh', ['-c', `${RELEASE_TO} "$1"`, 'sh', `${RELEASE}/${release}`])
+
+/** The agent updates itself, and with `bad` comes back from one that does not
+ *  work, which takes 5 minutes. */
+async function updates(sh: Shell, id: number, bad: boolean) {
+  type Listed = { id: number; update: string; update_failed: string | null }
+  const how = async () => (await c.call<Listed[]>('GET', '/agents')).find((a) => a.id === id)
+  const until = async (what: string, is: (a: Listed) => boolean) => {
+    for (let i = 0; i < 420; i++) {
+      const now = await how()
+      if (now && is(now)) return
+      await sleep(1000)
+    }
+    throw new Error(`${what}: ${JSON.stringify(await how())}\n${sh('journalctl -u sentinel-agent-update -u sentinel-agent --no-pager | tail -40')}`)
+  }
+  sh('cat > /etc/sentinel-agent/release-keys', readFileSync(`${RELEASE}/key.pub`))
+  sh('systemctl restart sentinel-agent')
+  const before = sh('sha256sum /usr/bin/sentinel-agent')
+  hand('good')
+  await until('a new release is there', (a) => a.update === 'available')
+  await confirm()
+  await c.call('POST', '/agents/update', { agents: [id] })
+  await until('it is updated', (a) => a.update === 'current')
+  const after = sh('sha256sum /usr/bin/sentinel-agent')
+  expect('another program', before !== after, after)
+  console.log('It updated itself.')
+  if (!bad) return
+  hand('bad')
+  await until('another release is there', (a) => a.update === 'available')
+  await confirm()
+  await c.call('POST', '/agents/update', { agents: [id] })
+  await until('it went back', (a) => a.update === 'failed')
+  expect('the program from before', sh('sha256sum /usr/bin/sentinel-agent') === after, '')
+  console.log(`It went back from one that does not work: ${(await how())?.update_failed}`)
+}
+
 for (const system of wanted) {
   console.log(`== ${system}`)
+  if (RELEASE) hand('base')
   const { sh, stop } = await start(system)
   const oldRuns = () => sh('systemctl is-active sentinel-v1-agent || true').trim() === 'active'
   try {
@@ -162,6 +211,7 @@ for (const system of wanted) {
       sh('systemctl daemon-reload && systemctl enable --now sentinel-agent')
     }
     const ask = { name: `Trial ${system}`, folder_id: 1, max_uses: 1, hours: 1 }
+    await confirm()
     const { token } = await c.call<{ token: string }>('POST', '/agents/tokens', ask)
     const get = `if command -v curl > /dev/null; then curl -fsS --noproxy '*' ${BASE_URL}/install.sh; else wget -qO- ${BASE_URL}/install.sh; fi`
     const said = sh(`${get} | sh -s -- --token ${token}`)
@@ -199,6 +249,7 @@ for (const system of wanted) {
     const checks = items.map((s) => `${s.name}: ${s.state} ${s.output}`).join('\n')
     expect('its checks', wants.every((n) => items.some((s) => s.name === n)), checks)
     console.log(checks)
+    if (RELEASE) await updates(sh, mine[0]!.id, system === wanted.at(-1))
     // Only root may read which machine this is, and in a container it would be
     // the one below.
     const uuid = sh('cat /run/sentinel-agent/machine-uuid 2>/dev/null || true').trim()

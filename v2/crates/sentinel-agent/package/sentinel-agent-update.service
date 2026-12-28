@@ -1,0 +1,10 @@
+# Installs a new release of the agent, as root, when Sentinel's release key
+# signed it. The agent itself may not install anything.
+[Unit]
+Description=Update of the Sentinel agent
+Documentation=https://github.com/Stevy2191/Sentinel
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/sentinel-agent update
+TimeoutStartSec=15min
