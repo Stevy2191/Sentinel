@@ -22,6 +22,8 @@ const AGENT: Agent = {
   silent: false,
   cpu_percent: 0.2,
   memory_bytes: 16e6,
+  update: 'current',
+  update_failed: null,
   waiting: 0,
 }
 

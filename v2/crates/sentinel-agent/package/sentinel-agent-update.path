@@ -1,0 +1,10 @@
+# Waits for a new release that the agent brought. To refuse updates from
+# Sentinel on this host: systemctl mask --now sentinel-agent-update.path
+[Unit]
+Description=Updates of the Sentinel agent
+
+[Path]
+PathExists=/var/lib/sentinel-agent/update-ready
+
+[Install]
+WantedBy=multi-user.target

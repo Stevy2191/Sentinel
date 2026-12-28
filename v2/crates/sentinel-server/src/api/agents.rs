@@ -18,6 +18,7 @@ use super::auth::{Caller, field_error};
 use super::security::ClientInfo;
 use super::{ApiError, ApiJson, AppState};
 use crate::access::Permission;
+use crate::agents::updates::{Ours, Update};
 use crate::agents::{AgentError, Agents, Place, install, silence, tokens};
 use crate::hosts::HostError;
 use crate::rules::Evaluator;
@@ -29,6 +30,7 @@ pub fn routes() -> Router<AppState> {
         .route("/agents/{id}/approve", post(approve))
         .route("/agents/{id}/revoke", post(revoke))
         .route("/agents/{id}/new-key", post(new_key))
+        .route("/agents/update", post(update))
         .route("/agents/tokens", get(tokens).post(create_token))
         .route("/agents/tokens/{id}", delete(revoke_token))
 }
@@ -135,6 +137,11 @@ pub struct AgentView {
     pub memory_bytes: Option<f64>,
     /// Reports that wait on the host.
     pub waiting: Option<f64>,
+    /// How it stands to the release of the agent that this server has; nothing
+    /// when that is not known.
+    pub update: Option<Update>,
+    /// Why its last update did not work.
+    pub update_failed: Option<String>,
 }
 
 /// Agents, those that wait for approval first. Those without a host are only
@@ -161,6 +168,7 @@ pub async fn list(State(state): State<AppState>, caller: Caller) -> Result<Json<
     let own: HashMap<i64, store::Own> = own.into_iter().map(|o| (o.host_id, o)).collect();
     let eval = Evaluator::load(&mut conn).await.map_err(ApiError::internal)?;
     let now = jiff::Timestamp::now().as_second();
+    let ours = Ours::read(state.web_dir.as_deref()).await;
     let mut views = Vec::new();
     for agent in store::list(&mut conn, None).await.map_err(ApiError::internal)? {
         let host = agent.host_id.and_then(named);
@@ -179,7 +187,11 @@ pub async fn list(State(state): State<AppState>, caller: Caller) -> Result<Json<
         } else {
             Vec::new()
         };
+        let update = state.push.calls.updates().look(ours.as_ref(), &agent);
         let mut view = view(agent, host, may_be, addresses);
+        if view.state == "trusted" {
+            (view.update, view.update_failed) = update;
+        }
         if let Some(host) = view.host.as_ref().filter(|_| view.state == "trusted") {
             let seen = view.last_seen_at.parse().map(jiff::Timestamp::as_second);
             view.silent = seen.is_ok_and(|seen| now - seen >= silence::after(&eval, host.id));
@@ -219,6 +231,8 @@ fn view(a: Agent, host: Option<AgentHost>, may_be: Option<AgentMatch>, addresses
         cpu_percent: None,
         memory_bytes: None,
         waiting: None,
+        update: None,
+        update_failed: None,
     }
 }
 
@@ -319,6 +333,61 @@ pub async fn new_key(
         .map_err(agent_error)?;
     state.push.calls.trust_changed().await;
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// Which agents to update.
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct UpdateRequest {
+    /// Their ids; all that can be updated when left out.
+    #[serde(default)]
+    pub agents: Option<Vec<i64>>,
+}
+
+/// What was begun.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct UpdatesView {
+    /// How many agents are being updated now. Others need nothing, or
+    /// cannot be updated from here.
+    pub started: usize,
+}
+
+/// Updates agents to the release that this server has: the first one alone, and
+/// the others when it came back. Needs a recent second step.
+#[utoipa::path(post, path = "/api/v2/agents/update", tag = "agents", request_body = UpdateRequest,
+    responses((status = 202, body = UpdatesView), (status = 403, body = super::ErrorBody),
+              (status = 409, body = super::ErrorBody)))]
+pub async fn update(
+    State(state): State<AppState>,
+    caller: Caller,
+    ApiJson(body): ApiJson<UpdateRequest>,
+) -> Result<(StatusCode, Json<UpdatesView>), ApiError> {
+    match body.agents.as_deref() {
+        Some([one]) => need_for(&state, &caller, *one).await?,
+        _ => need(&caller)?,
+    }
+    caller.require_recent_mfa()?;
+    let ours = Ours::read(state.web_dir.as_deref()).await;
+    let ours = ours.ok_or_else(|| ApiError::Conflict("This server has no agent to hand out.".to_owned()))?;
+    let mut conn = state.store.pool().acquire().await.map_err(ApiError::internal)?;
+    let mut agents = store::list(&mut conn, None).await.map_err(ApiError::internal)?;
+    drop(conn);
+    if let Some(ids) = &body.agents {
+        agents.retain(|a| ids.contains(&a.id));
+    }
+    let calls = &state.push.calls;
+    let who = (&caller.actor(), &caller.origin());
+    let started = calls
+        .updates()
+        .start(&state.store, calls, ours, agents, who)
+        .await
+        .map_err(ApiError::internal)?;
+    if started == 0 {
+        return Err(ApiError::Conflict(
+            "There is nothing to update from here.".to_owned(),
+        ));
+    }
+    Ok((StatusCode::ACCEPTED, Json(UpdatesView { started })))
 }
 
 // ---------------------------------------------------------------------------

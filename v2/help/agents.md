@@ -54,6 +54,31 @@ from the same address; hold the mouse over an address to see that one.
 **Own CPU** and **Own memory** are what the agent itself uses. It stays under 2 % of the
 CPU and 64 MB.
 
+## Update the agents
+
+A new version of Sentinel often brings a new agent. The list then says **Update** beside
+the version. **Update 5 agents** at the top updates all that Sentinel can update by itself;
+**More > Update** only one. It asks for your second step.
+
+One goes first. When it reports again, the others follow. Only the agent starts again, not
+the server. If the new agent does not reach Sentinel within 5 minutes, the old one comes
+back, and the list says **Update failed**; hold the mouse over it to see why. If the
+first one fails, the others are left alone.
+
+Two kinds need the install command on the server, without the token (see
+[Install the agent](install-the-agent.md#update-it)): agents on Windows, and those
+installed before Sentinel could update them.
+
+A server only takes an agent that is signed with the key of Sentinel's releases. That key is
+not on your Sentinel, so whoever breaks in there cannot send other software to your servers.
+An image of Sentinel that you built yourself is not signed.
+
+To refuse updates from Sentinel on one Linux server:
+
+```
+sudo systemctl mask --now sentinel-agent-update.path
+```
+
 ## Take away its trust
 
 **More > Revoke**: from then on Sentinel refuses everything from that agent. The host and

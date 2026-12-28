@@ -190,6 +190,18 @@ pub struct Seen {
 }
 
 impl Https {
+    /// Gets a file from the server, up to a size.
+    pub fn get(&self, url: &str, most: u64, patience: Duration) -> Result<Vec<u8>, LinkError> {
+        let away = |e: ureq::Error| LinkError::Unreachable(explain(&e));
+        let request = self.agent.get(url).config().timeout_global(Some(patience));
+        let mut answer = request.build().call().map_err(away)?;
+        if answer.status() != 200 {
+            return Err(LinkError::Status(answer.status().as_u16()));
+        }
+        let body = answer.body_mut().with_config().limit(most);
+        body.read_to_vec().map_err(away)
+    }
+
     /// Looks whether a Sentinel server is there (`GET /health`). For
     /// `sentinel-agent status`; the agent itself does not need it.
     pub fn look(&self, server: &str) -> Result<Seen, LinkError> {

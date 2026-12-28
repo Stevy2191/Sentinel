@@ -3,7 +3,7 @@
 case "$1" in
   remove | 0)
     if [ -d /run/systemd/system ]; then
-      systemctl disable --now sentinel-agent.service || true
+      systemctl disable --now sentinel-agent-update.path sentinel-agent.service || true
     fi
     ;;
 esac

@@ -153,6 +153,38 @@ tr '+/' '-_' | tr -d '='`.
 If the key was stolen, take the old public half out at once instead, and update the
 agents with the install command.
 
+### Updating itself (P5-C4)
+
+The server says "update" (`What::Update`) and nothing more. Then, on Linux:
+
+1. The agent (`update.rs`) gets `release.txt`, `release.sig` and its own kind of
+   package from `/agent/` on the server, checks them, puts them in its folder and
+   writes `update-ready`. It has no rights to do more. Reports go on meanwhile.
+2. systemd sees that file (`sentinel-agent-update.path`) and starts
+   `sentinel-agent update` as root (`updater.rs`). It takes the files out of the
+   agent's reach, checks them again, and refuses a release whose number is not
+   above the one in `/var/lib/sentinel-agent-update/number`.
+3. It keeps the program as `previous`, installs the package with `dpkg`, `rpm` or
+   `place.sh`, and starts the agent.
+4. The new agent must get an answer from the server within 5 minutes. Otherwise the
+   previous program comes back, and `failed` says why.
+
+`Enroll`, which every start sends, has the SHA-256 of the running program and what
+`failed` says. The server compares the first with its own `release.txt`.
+
+**On the server** (`agents/updates.rs`): `POST /agents/update` takes ids, or none for
+all, and writes `agent.update` in the audit log for each. One goes alone. When it is back
+with the new program, the others follow, one every 2 seconds; when it failed, they are
+left alone. What goes on is in memory: after a restart of the server, those not
+told yet are still behind and can be updated again.
+
+- `updater.rs` is the only place of the agent that starts programs (`clippy.toml`
+  refuses it everywhere else). None of its words come from the server or the agent.
+- `/etc/sentinel-agent/release-keys` holds more public keys, one on a line, for who
+  builds an image alone. CI uses it to try a real update.
+- An administrator turns updates from Sentinel off on a host with
+  `systemctl mask --now sentinel-agent-update.path`. The install command still works.
+
 ### The installer for Windows (P5-C2)
 
 `crates/sentinel-agent/package/windows.wxs`. `scripts/package-agent-windows.sh` makes
@@ -432,7 +464,7 @@ agents a minute from one address (shared with wrong push tokens), at most 500
 that wait, and those not heard of for a week are forgotten.
 
 The audit log has `agent.enroll`, `agent.approve`, `agent.revoke`,
-`agent.new_key`, `agent.cloned`, `agent_token.create` and `agent_token.revoke`.
+`agent.new_key`, `agent.update`, `agent.cloned`, `agent_token.create` and `agent_token.revoke`.
 An agent that only waits is not in it, or strangers could fill it.
 
 ## Reports (P5-B2)

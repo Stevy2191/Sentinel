@@ -198,6 +198,8 @@ impl Agent {
             token: Some(token),
             version: "0.0.0-loadtest".into(),
             copied: false,
+            program: None,
+            update_failed: None,
             machine: self.machine(),
         };
         let mut took = Duration::ZERO;
