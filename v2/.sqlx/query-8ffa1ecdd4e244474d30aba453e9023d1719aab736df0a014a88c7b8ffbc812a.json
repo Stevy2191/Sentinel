@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE scans SET next_at = to_timestamp($2::BIGINT) WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "8ffa1ecdd4e244474d30aba453e9023d1719aab736df0a014a88c7b8ffbc812a"
+}

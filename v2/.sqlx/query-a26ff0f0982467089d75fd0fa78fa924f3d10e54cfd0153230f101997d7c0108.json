@@ -1,0 +1,64 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT g.id, g.object_id, g.name,\n                  coalesce((SELECT array_agg(r.role_id ORDER BY r.role_id) FROM microsoft_group_roles r\n                            WHERE r.group_id = g.id), '{}') AS \"roles!\",\n                  coalesce((SELECT array_agg(f.folder_id ORDER BY f.folder_id) FROM microsoft_group_folders f\n                            WHERE f.group_id = g.id), '{}') AS \"scope!\"\n           FROM microsoft_groups g ORDER BY lower(g.name), g.id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "microsoft_groups",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "object_id",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "microsoft_groups",
+            "name": "object_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "microsoft_groups",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "roles!",
+        "type_info": "Int8Array",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 4,
+        "name": "scope!",
+        "type_info": "Int8Array",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      null,
+      null
+    ]
+  },
+  "hash": "a26ff0f0982467089d75fd0fa78fa924f3d10e54cfd0153230f101997d7c0108"
+}

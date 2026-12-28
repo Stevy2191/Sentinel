@@ -1,0 +1,17 @@
+# "U7-Pro 8.7.11.19419"
+format: 1
+id: unifi-ap
+name: UniFi access point
+about: Up or down, uptime and traffic. Wi-Fi clients and channels are not read.
+extends: generic
+match:
+  - object_id: 1.3.6.1.4.1.41112
+facts:
+  vendor:
+    - text: Ubiquiti
+  model:
+    - description: '^(U\w*(?:-\w+)*) \d'
+  version:
+    - description: '^U\S* (\d[\w.]*)'
+  kind: network
+  role: wireless_ap

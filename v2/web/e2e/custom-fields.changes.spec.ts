@@ -1,0 +1,48 @@
+import { expect, test } from './test'
+
+test('a field is added, filled in on a host, reminds, and is deleted', async ({ page }) => {
+  await page.goto('/config/tags')
+  await page.getByRole('tab', { name: 'Custom fields' }).click()
+  const fields = page.getByRole('table', { name: 'Custom fields' })
+  await expect(fields.getByRole('row', { name: /^Warranty ends/ })).toContainText('60 and 14 days before')
+  const dialog = page.getByRole('dialog')
+
+  await page.getByRole('button', { name: '+ Field' }).click()
+  await dialog.getByRole('textbox', { name: 'Name' }).fill('Support')
+  await dialog.getByLabel('Holds').selectOption('One of a list')
+  await dialog.getByLabel('Choice 1', { exact: true }).fill('Vendor')
+  await dialog.getByLabel('Choice 2', { exact: true }).fill('None')
+  await dialog.getByRole('button', { name: 'Add field' }).click()
+  await expect(dialog).toBeHidden()
+  await expect(fields.getByRole('row', { name: /^Support/ })).toContainText('Vendor, None')
+
+  await page.goto('/hosts?search=core-sw-01')
+  await page.getByRole('link', { name: 'core-sw-01', exact: true }).first().click()
+  const change = page.getByRole('button', { name: 'Change the custom fields' })
+  await change.click()
+  await dialog.getByLabel('Asset tag').fill('A-0117')
+  await dialog.getByLabel('Support').selectOption('Vendor')
+  await dialog.getByLabel('Warranty ends').fill('2020-03-01')
+  await dialog.getByRole('button', { name: 'Save' }).click()
+  await expect(dialog).toBeHidden()
+  await expect(page.getByText('Mar 1, 2020')).toBeVisible()
+  // The reminder is a service nobody edits by hand.
+  const services = page.getByRole('table', { name: 'Services' })
+  await expect(services.getByRole('link', { name: 'Warranty ends' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Edit Warranty ends' })).toHaveCount(0)
+
+  await page.goto('/hosts?search=a-0117')
+  await expect(page.getByRole('link', { name: 'core-sw-01', exact: true }).first()).toBeVisible()
+
+  await page.goto('/config/tags?tab=fields')
+  await page.getByRole('button', { name: 'Edit Support' }).click()
+  await dialog.getByLabel('Choice 1', { exact: true }).fill('Contract')
+  await dialog.getByRole('button', { name: 'Save' }).click()
+  await expect(dialog).toBeHidden()
+  await expect(fields.getByRole('row', { name: /^Support/ })).toContainText('Contract, None')
+  await page.getByRole('button', { name: 'Edit Support' }).click()
+  await dialog.getByRole('button', { name: 'Delete…' }).click()
+  await expect(dialog).toContainText('1 host')
+  await dialog.getByRole('button', { name: 'Delete field' }).click()
+  await expect(fields.getByRole('row', { name: /^Support/ })).toHaveCount(0)
+})

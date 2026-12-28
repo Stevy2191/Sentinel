@@ -1,0 +1,19 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO auto_added (rule_id, rule_name, host_id, host_name, address, added_at)\n         VALUES ((SELECT id FROM auto_add_rules WHERE id = $1), $2, $3, $4, $5::TEXT::INET, to_timestamp($6::BIGINT))",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text",
+        "Int8",
+        "Text",
+        "Text",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "563ee39c5390b7be625189e6e0fc9510061cf5c2b7bd1fcfd8eab565ca51c762"
+}

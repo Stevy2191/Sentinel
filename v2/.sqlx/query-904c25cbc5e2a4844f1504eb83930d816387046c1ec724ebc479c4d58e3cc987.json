@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT to_char(to_timestamp($1::BIGINT) AT TIME ZONE $2, 'Dy, Mon FMDD, FMHH12:MI AM') AS \"t!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "t!",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "904c25cbc5e2a4844f1504eb83930d816387046c1ec724ebc479c4d58e3cc987"
+}

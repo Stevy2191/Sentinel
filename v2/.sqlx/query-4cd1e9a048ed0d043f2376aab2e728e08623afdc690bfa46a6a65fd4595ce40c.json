@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO user_group_members (group_id, user_id) SELECT $1, id FROM users WHERE id = ANY($2)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8Array"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "4cd1e9a048ed0d043f2376aab2e728e08623afdc690bfa46a6a65fd4595ce40c"
+}

@@ -1,0 +1,42 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT h.id, h.name FROM problems p\n           CROSS JOIN LATERAL (\n               SELECT id FROM hosts_cut_off_by(p.host_id) AS b(id) WHERE p.service = ''\n               UNION\n               SELECT cs.host_id FROM check_status cs\n               WHERE cs.service = '' AND cs.state = 'UNREACHABLE' AND site_cut_off(cs.host_id) = p.id\n           ) AS c(id) JOIN hosts h ON h.id = c.id\n           WHERE p.id = $1 AND p.trigger = '' AND p.closed_at IS NULL\n             AND ($2::bigint[] IS NULL OR h.folder_id = ANY($2))\n           ORDER BY lower(h.name) LIMIT $3",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "hosts",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "hosts",
+            "name": "name"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8Array",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "58503ccd6eaa7fe911d169ee2e4cbfc2a5229ec07fab149b38cfc94c61661224"
+}

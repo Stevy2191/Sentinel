@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT c.name FROM credentials c JOIN credential_places p ON p.credential_id = c.id\n         WHERE p.folder_id = $1 ORDER BY lower(c.name)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "credentials",
+            "name": "name"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "3606d0420b73f6ba731b4e91823608e0a08113c68d0015e030acd12c1bddfc46"
+}

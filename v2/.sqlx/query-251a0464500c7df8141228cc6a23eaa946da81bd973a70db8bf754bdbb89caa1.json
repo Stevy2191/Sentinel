@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE tool_runs SET status = 'interrupted', finished_at = now() WHERE status = 'running'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "251a0464500c7df8141228cc6a23eaa946da81bd973a70db8bf754bdbb89caa1"
+}

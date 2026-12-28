@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE problems SET suppressed_until = to_timestamp($2::BIGINT) WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "0afaad4ca2000f90844010047b2b2e9dec284001ef0fd055260d0ec7a9757b78"
+}

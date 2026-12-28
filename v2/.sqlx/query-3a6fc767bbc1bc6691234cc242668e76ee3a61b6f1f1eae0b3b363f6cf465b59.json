@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE services SET push_token_hash = $2, updated_at = now() WHERE id = $1 AND kind = 'push'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Bytea"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "3a6fc767bbc1bc6691234cc242668e76ee3a61b6f1f1eae0b3b363f6cf465b59"
+}

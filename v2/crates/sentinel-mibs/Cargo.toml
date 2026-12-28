@@ -1,0 +1,19 @@
+[package]
+name = "sentinel-mibs"
+description = "Sentinel 2 MIB library: reads the files that name SNMP values, and those that ship (pure, no I/O)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+mib-rs.workspace = true
+thiserror.workspace = true
+zip.workspace = true
+
+[dev-dependencies]
+sentinel-simdevice.workspace = true
+
+[lints]
+workspace = true

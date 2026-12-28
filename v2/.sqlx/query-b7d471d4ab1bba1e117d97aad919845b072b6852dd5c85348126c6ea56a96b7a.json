@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT DISTINCT coalesce(media_id, -channel_id) AS \"id!\" FROM notifications\n           WHERE problem_id = $1 AND kind IN ('problem', 'repeat')\n             AND coalesce(media_id, channel_id) IS NOT NULL\n             AND (state IN ('sending', 'sent') OR (state = 'queued' AND NOT $2))",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Bool"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "b7d471d4ab1bba1e117d97aad919845b072b6852dd5c85348126c6ea56a96b7a"
+}

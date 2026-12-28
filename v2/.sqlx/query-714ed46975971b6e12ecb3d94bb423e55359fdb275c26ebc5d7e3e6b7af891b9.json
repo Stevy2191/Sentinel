@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO host_labels (host_id, key, value, source) VALUES ($1, $2, $3, 'manual')\n             ON CONFLICT (host_id, key) DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "714ed46975971b6e12ecb3d94bb423e55359fdb275c26ebc5d7e3e6b7af891b9"
+}

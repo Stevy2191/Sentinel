@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM scan_runs WHERE ended_at < to_timestamp($1::BIGINT) - INTERVAL '90 days'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "3968d6062ed983df962d107f3da76e88225e2f163c6de3b85153d9fb37afe6e8"
+}

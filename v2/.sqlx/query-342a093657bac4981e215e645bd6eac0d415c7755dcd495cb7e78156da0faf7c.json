@@ -1,0 +1,19 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE agents SET state = $2, reason = $3, host_id = $4, match_host_id = $5, match_by = $6,\n                state_since = CASE WHEN state = $2 THEN state_since ELSE now() END\n         WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text",
+        "Text",
+        "Int8",
+        "Int8",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "342a093657bac4981e215e645bd6eac0d415c7755dcd495cb7e78156da0faf7c"
+}

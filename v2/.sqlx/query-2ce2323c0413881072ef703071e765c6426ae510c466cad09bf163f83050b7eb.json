@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM interface_addresses WHERE host_id = $1 AND NOT (address = ANY($2::TEXT[]::INET[]))",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "TextArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "2ce2323c0413881072ef703071e765c6426ae510c466cad09bf163f83050b7eb"
+}

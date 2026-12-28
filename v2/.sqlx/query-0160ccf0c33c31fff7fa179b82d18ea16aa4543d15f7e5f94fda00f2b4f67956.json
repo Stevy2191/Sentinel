@@ -1,0 +1,35 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE config_rules SET name = $2, must = $3, lines = $4, regex = $5, systems = $6, state = $7,\n                        enabled = $8, updated_at = now(),\n                        revision = revision + (must <> $3 OR lines <> $4 OR regex <> $5)::INT\n                 WHERE id = $1 RETURNING id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "config_rules",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text",
+        "Bool",
+        "TextArray",
+        "Bool",
+        "TextArray",
+        "Text",
+        "Bool"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "0160ccf0c33c31fff7fa179b82d18ea16aa4543d15f7e5f94fda00f2b4f67956"
+}

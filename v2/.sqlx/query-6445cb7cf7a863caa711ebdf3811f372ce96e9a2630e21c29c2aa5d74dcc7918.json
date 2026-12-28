@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO host_settings (host_id, key, value) VALUES ($1, $2, $3)\n         ON CONFLICT (host_id, key) DO UPDATE SET value = $3, updated_at = now()",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text",
+        "Jsonb"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "6445cb7cf7a863caa711ebdf3811f372ce96e9a2630e21c29c2aa5d74dcc7918"
+}

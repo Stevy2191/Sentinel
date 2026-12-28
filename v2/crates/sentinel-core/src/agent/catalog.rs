@@ -1,0 +1,164 @@
+//! The values that agents send, by name. Both sides use this list: the agent
+//! to write them, the server to know what they are. A value that is not in it
+//! is skipped, so an agent cannot fill the database with names of its own, and
+//! a newer agent can send more than its server knows.
+//!
+//! What a network device has too is called the same (`cpu_pct`, `memory_pct`,
+//! `storage_pct`), so levels of a folder and graphs work for both.
+
+/// What a value is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Metric {
+    pub name: &'static str,
+    /// `%`, `B`, `s`; empty for a word or a plain count.
+    pub unit: &'static str,
+    /// A word, and not a number.
+    pub text: bool,
+    /// There is one for each disk, card or core.
+    pub many: bool,
+    /// Each minute is kept for the graphs. The others are kept as they are now.
+    pub graph: bool,
+    /// The highest sample of a minute is kept as well, under this name.
+    pub highest: Option<&'static str>,
+}
+
+const fn number(name: &'static str, unit: &'static str) -> Metric {
+    Metric {
+        name,
+        unit,
+        text: false,
+        many: false,
+        graph: false,
+        highest: None,
+    }
+}
+
+const fn graph(name: &'static str, unit: &'static str) -> Metric {
+    Metric {
+        graph: true,
+        ..number(name, unit)
+    }
+}
+
+const fn word(name: &'static str) -> Metric {
+    Metric {
+        text: true,
+        ..number(name, "")
+    }
+}
+
+const fn each(metric: Metric) -> Metric {
+    Metric { many: true, ..metric }
+}
+
+/// CPU in use, of all cores together.
+pub const CPU: Metric = Metric {
+    highest: Some("cpu_pct_highest"),
+    ..graph("cpu_pct", "%")
+};
+/// Waiting for a disk, while there was nothing else to do.
+pub const CPU_IOWAIT: Metric = graph("cpu_iowait_pct", "%");
+/// Wanted, but the hypervisor gave it to others.
+pub const CPU_STEAL: Metric = graph("cpu_steal_pct", "%");
+pub const CPU_CORE: Metric = each(number("cpu_core_pct", "%"));
+/// Programs that run or wait to, on average over 1, 5 and 15 minutes.
+pub const LOAD_1: Metric = number("load_1", "");
+pub const LOAD_5: Metric = graph("load_5", "");
+pub const LOAD_15: Metric = number("load_15", "");
+/// Memory that programs could not get any more.
+pub const MEMORY: Metric = graph("memory_pct", "%");
+pub const MEMORY_USED: Metric = number("memory_used", "B");
+pub const MEMORY_TOTAL: Metric = number("memory_total", "B");
+pub const SWAP: Metric = graph("swap_pct", "%");
+/// Of a file system: space in use, by its folder.
+pub const STORAGE: Metric = each(graph("storage_pct", "%"));
+pub const STORAGE_USED: Metric = each(number("storage_used", "B"));
+pub const STORAGE_TOTAL: Metric = each(number("storage_total", "B"));
+/// Places for files in use. Without one there can be no new file.
+pub const INODES: Metric = each(graph("storage_inodes_pct", "%"));
+pub const DISK_READ: Metric = each(graph("disk_read", "B/s"));
+pub const DISK_WRITE: Metric = each(graph("disk_write", "B/s"));
+/// Share of the time with something to do.
+pub const DISK_BUSY: Metric = each(graph("disk_busy_pct", "%"));
+/// How long one read or write takes, with its wait.
+pub const DISK_DELAY: Metric = each(graph("disk_delay", "ms"));
+pub const NETWORK_IN: Metric = each(graph("network_in", "bps"));
+pub const NETWORK_OUT: Metric = each(graph("network_out", "bps"));
+pub const NETWORK_ERRORS: Metric = each(graph("network_errors", "/s"));
+pub const NETWORK_DROPPED: Metric = each(graph("network_dropped", "/s"));
+pub const UPTIME: Metric = number("uptime", "s");
+pub const PROCESSES: Metric = graph("processes", "");
+/// People, and not their sessions.
+pub const SIGNED_IN: Metric = number("signed_in_users", "");
+/// A service that starts by itself, or is in trouble: `running`, `starting`,
+/// `restarting` (again and again), `stopped`, `ended` (by itself, as it may) or
+/// `failed`, which may say why after a comma.
+pub const SERVICE_STATE: Metric = each(word("service_state"));
+/// Those that should run and do not, by name, or `none`.
+pub const SERVICES_TROUBLE: Metric = word("services_trouble");
+/// A container of Docker: `running`, `starting`, `unhealthy`, `restarting`,
+/// `stopped` (and should run), `ended` (and may), `failed` or `paused`; some
+/// say more after a comma.
+pub const CONTAINER_STATE: Metric = each(word("container_state"));
+/// Those that should run and do not, or are not well, by name; or `none`.
+pub const CONTAINERS_TROUBLE: Metric = word("containers_trouble");
+/// Of all cores together.
+pub const CONTAINER_CPU: Metric = each(graph("container_cpu_pct", "%"));
+pub const CONTAINER_MEMORY: Metric = each(graph("container_memory", "B"));
+/// How often Docker started it again since it was made.
+pub const CONTAINER_RESTARTS: Metric = each(number("container_restarts", ""));
+/// What the agent uses itself, of one core.
+pub const AGENT_CPU: Metric = graph("agent_cpu", "%");
+pub const AGENT_MEMORY: Metric = graph("agent_memory", "B");
+/// Reports that wait on the host's disk.
+pub const AGENT_WAITING: Metric = graph("agent_waiting", "");
+/// How far the host's clock is ahead of the server's. The server measures it.
+pub const CLOCK_DIFFERENCE: Metric = graph("clock_difference", "s");
+
+/// What an agent may put in a report. The others are filled in by the server.
+const REPORTED: [Metric; 33] = [
+    CPU,
+    CPU_IOWAIT,
+    CPU_STEAL,
+    CPU_CORE,
+    LOAD_1,
+    LOAD_5,
+    LOAD_15,
+    MEMORY,
+    MEMORY_USED,
+    MEMORY_TOTAL,
+    SWAP,
+    STORAGE,
+    STORAGE_USED,
+    STORAGE_TOTAL,
+    INODES,
+    DISK_READ,
+    DISK_WRITE,
+    DISK_BUSY,
+    DISK_DELAY,
+    NETWORK_IN,
+    NETWORK_OUT,
+    NETWORK_ERRORS,
+    NETWORK_DROPPED,
+    UPTIME,
+    PROCESSES,
+    SIGNED_IN,
+    SERVICE_STATE,
+    SERVICES_TROUBLE,
+    CONTAINER_STATE,
+    CONTAINERS_TROUBLE,
+    CONTAINER_CPU,
+    CONTAINER_MEMORY,
+    CONTAINER_RESTARTS,
+];
+
+/// The value with this name, if an agent may send it.
+pub fn reported(name: &str) -> Option<Metric> {
+    REPORTED.into_iter().find(|m| m.name == name)
+}
+
+/// The value that is kept under this name, whoever measured it.
+pub fn kept(name: &str) -> Option<Metric> {
+    let own = [AGENT_CPU, AGENT_MEMORY, AGENT_WAITING, CLOCK_DIFFERENCE];
+    reported(name).or_else(|| own.into_iter().find(|m| m.name == name))
+}

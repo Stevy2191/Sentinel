@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE notifications SET state = $2, due_at = now() + make_interval(secs => $3),\n                finished_at = CASE WHEN $2 = 'queued' THEN NULL ELSE now() END\n         WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text",
+        "Float8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "ab3023784cdf41485c7299e0b44b78fec98341474e18031c85af426b008a07a9"
+}

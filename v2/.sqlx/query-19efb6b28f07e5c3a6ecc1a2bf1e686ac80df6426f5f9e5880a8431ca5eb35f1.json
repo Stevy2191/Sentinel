@@ -1,0 +1,131 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT metric, instance, label, kind, unit, value, text, low, high,\n                  extract(epoch FROM at)::BIGINT AS \"at!\"\n           FROM device_values WHERE host_id = $1 ORDER BY metric, instance",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "metric",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "device_values",
+            "name": "metric"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "instance",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "device_values",
+            "name": "instance"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "label",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "device_values",
+            "name": "label"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "kind",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "device_values",
+            "name": "kind"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "unit",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "device_values",
+            "name": "unit"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "value",
+        "type_info": "Float8",
+        "origin": {
+          "Table": {
+            "table": "device_values",
+            "name": "value"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "text",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "device_values",
+            "name": "text"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "low",
+        "type_info": "Float8",
+        "origin": {
+          "Table": {
+            "table": "device_values",
+            "name": "low"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "high",
+        "type_info": "Float8",
+        "origin": {
+          "Table": {
+            "table": "device_values",
+            "name": "high"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "at!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      true,
+      true,
+      null
+    ]
+  },
+  "hash": "19efb6b28f07e5c3a6ecc1a2bf1e686ac80df6426f5f9e5880a8431ca5eb35f1"
+}

@@ -1,0 +1,19 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO snmp_devices AS d (host_id, profile, object_id, description, booted_at, looked_at)\n         SELECT id, $2, $3, $4, to_timestamp($5::BIGINT), to_timestamp($6::BIGINT) FROM hosts WHERE id = $1\n         ON CONFLICT (host_id) DO UPDATE\n         SET profile = EXCLUDED.profile, object_id = EXCLUDED.object_id, description = EXCLUDED.description,\n             booted_at = coalesce(d.booted_at, EXCLUDED.booted_at), looked_at = EXCLUDED.looked_at",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text",
+        "Text",
+        "Text",
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "2213cead6523d43f299fcf74e1ee7f0e8546bee5f73952fdbd82896ef61db243"
+}

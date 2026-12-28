@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO settings (key, value, updated_by) VALUES ($1, $2, $3)\n         ON CONFLICT (key) DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Jsonb",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "13d66f7c9fd9cf0e8f594ba626f0e9d5a29fc65ca0a2723929620d0ca2dc9a62"
+}

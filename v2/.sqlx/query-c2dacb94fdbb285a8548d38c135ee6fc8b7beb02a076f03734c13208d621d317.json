@@ -1,0 +1,55 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH day AS MATERIALIZED (\n               SELECT s.host_id, s.interface_id, s.address, s.mac, s.since, s.id FROM arp_stays s JOIN hosts h ON h.id = s.host_id\n               WHERE coalesce(s.until, 'infinity') > to_timestamp($2::BIGINT) - INTERVAL '1 day' AND family(s.address) = 4\n                 AND ($1::BIGINT[] IS NULL OR h.folder_id = ANY($1))\n           ), several AS (\n               SELECT d.host_id, d.interface_id, d.address FROM day d\n               GROUP BY 1, 2, 3 HAVING count(DISTINCT d.mac) > 1 AND NOT EXISTS (\n                   SELECT 1 FROM interfaces i WHERE i.mac = ANY(array_agg(d.mac))\n                   GROUP BY i.host_id HAVING count(DISTINCT i.mac) = count(DISTINCT d.mac))\n           )\n           SELECT d.host_id, d.interface_id AS \"port_id?\", host(d.address) AS \"address!\", d.mac::TEXT AS \"mac!\"\n           FROM day d JOIN several s ON s.host_id = d.host_id AND s.address = d.address\n                AND s.interface_id IS NOT DISTINCT FROM d.interface_id\n           ORDER BY d.host_id, d.interface_id, d.address, d.since, d.id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "host_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "arp_stays",
+            "name": "host_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "port_id?",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "arp_stays",
+            "name": "interface_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "address!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "mac!",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8Array",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      true,
+      null,
+      null
+    ]
+  },
+  "hash": "c2dacb94fdbb285a8548d38c135ee6fc8b7beb02a076f03734c13208d621d317"
+}

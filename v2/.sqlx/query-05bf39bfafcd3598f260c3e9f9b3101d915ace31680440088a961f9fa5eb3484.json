@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO device_values (host_id, metric, instance, label, kind, unit, value, text, low, high, at)\n         SELECT $1, v.metric, v.instance, v.label, v.kind, v.unit, v.value, v.text, v.low, v.high,\n                to_timestamp(v.at)\n         FROM unnest($2::TEXT[], $3::TEXT[], $4::TEXT[], $5::TEXT[], $6::TEXT[], $7::FLOAT8[], $8::TEXT[],\n                     $9::FLOAT8[], $10::FLOAT8[], $11::BIGINT[])\n              AS v (metric, instance, label, kind, unit, value, text, low, high, at)\n         ON CONFLICT (host_id, metric, instance) DO UPDATE SET\n             label = EXCLUDED.label, kind = EXCLUDED.kind, unit = EXCLUDED.unit, value = EXCLUDED.value,\n             text = EXCLUDED.text, low = EXCLUDED.low, high = EXCLUDED.high, at = EXCLUDED.at",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "TextArray",
+        "TextArray",
+        "TextArray",
+        "TextArray",
+        "TextArray",
+        "Float8Array",
+        "TextArray",
+        "Float8Array",
+        "Float8Array",
+        "Int8Array"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "05bf39bfafcd3598f260c3e9f9b3101d915ace31680440088a961f9fa5eb3484"
+}

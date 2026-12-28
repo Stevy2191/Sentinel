@@ -1,0 +1,35 @@
+import { expect, test } from './test'
+
+test('the keyboard moves through the list, acts on a row and opens it', async ({ page }) => {
+  await page.goto('/problems')
+  const rows = page.getByRole('table', { name: 'Problems' }).locator('tbody tr')
+  await expect(rows.first()).toContainText('annex')
+  await page.keyboard.press('j')
+  await expect(rows.nth(0)).toBeFocused()
+  await page.keyboard.press('j')
+  await expect(rows.nth(1)).toBeFocused()
+  await page.keyboard.press('k')
+  await expect(rows.nth(0)).toBeFocused()
+
+  // On the row the keyboard is on; the letter does not land in the note.
+  await page.keyboard.press('c')
+  const dialog = page.getByRole('dialog')
+  await expect(dialog.getByLabel('Comment')).toHaveValue('')
+  await dialog.getByLabel('Comment').fill('a jacket')
+  await dialog.getByRole('button', { name: 'Cancel' }).click()
+  await expect(page.getByText('1 selected')).toBeVisible()
+
+  await rows.nth(0).focus()
+  await page.keyboard.press('Space')
+  await expect(page.getByText('1 selected')).toBeHidden()
+  await page.keyboard.press('Enter')
+  await expect(page).toHaveURL(/\/problems\/\d+$/)
+  await expect(page.getByRole('button', { name: 'Plan downtime' })).toBeVisible()
+  await page.keyboard.press('d')
+  await expect(page.getByRole('dialog', { name: 'Schedule downtime' })).toBeVisible()
+  await page.keyboard.press('Escape')
+  await page.keyboard.press('c')
+  await expect(page.getByRole('textbox', { name: /comment/i })).toBeFocused()
+  await page.keyboard.type('ad')
+  await expect(page.getByRole('dialog')).toBeHidden()
+})

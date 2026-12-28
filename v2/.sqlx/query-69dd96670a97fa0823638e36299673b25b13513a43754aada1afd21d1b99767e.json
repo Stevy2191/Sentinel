@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE problems SET trigger = $4 WHERE host_id = $1 AND service = $2 AND trigger = $3",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "69dd96670a97fa0823638e36299673b25b13513a43754aada1afd21d1b99767e"
+}

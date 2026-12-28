@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM backup_trials WHERE started_at < now() - INTERVAL '400 days'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "5363a8750e2dbf8f115975ccd4f1bd374cfbfb21bc4d4ab47ab23687a4dd6cdb"
+}

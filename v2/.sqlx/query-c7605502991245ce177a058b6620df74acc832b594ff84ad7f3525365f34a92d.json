@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE neighbors n SET gone_at = to_timestamp($2::BIGINT)\n             WHERE n.host_id = $1 AND n.gone_at IS NULL AND n.last_seen < to_timestamp($2::BIGINT)\n               AND NOT EXISTS (SELECT 1 FROM interfaces i\n                               WHERE i.id = n.interface_id AND i.if_index IS NOT NULL AND i.down_since IS NOT NULL)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "c7605502991245ce177a058b6620df74acc832b594ff84ad7f3525365f34a92d"
+}

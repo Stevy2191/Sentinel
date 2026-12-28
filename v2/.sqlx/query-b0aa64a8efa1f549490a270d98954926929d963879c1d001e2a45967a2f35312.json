@@ -1,0 +1,19 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO host_inventory_changes (host_id, item, field, before, after, at)\n             VALUES ($1, $2, $3, $4, $5, to_timestamp($6::BIGINT))",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "b0aa64a8efa1f549490a270d98954926929d963879c1d001e2a45967a2f35312"
+}

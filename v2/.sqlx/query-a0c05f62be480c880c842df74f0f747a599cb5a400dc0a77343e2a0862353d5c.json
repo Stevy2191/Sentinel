@@ -1,0 +1,52 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT affects, page, follow FROM outside_services WHERE host_id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "affects",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "outside_services",
+            "name": "affects"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "page",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "outside_services",
+            "name": "page"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "follow",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "outside_services",
+            "name": "follow"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "a0c05f62be480c880c842df74f0f747a599cb5a400dc0a77343e2a0862353d5c"
+}

@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT replacement_sealed FROM mfa_totp WHERE user_id = $1 AND confirmed_at IS NOT NULL",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "replacement_sealed",
+        "type_info": "Bytea",
+        "origin": {
+          "Table": {
+            "table": "mfa_totp",
+            "name": "replacement_sealed"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "4e12d9c664354fddf87ee1fd1a4c20d8e0cd982631941c26340df19ba62eb2b9"
+}

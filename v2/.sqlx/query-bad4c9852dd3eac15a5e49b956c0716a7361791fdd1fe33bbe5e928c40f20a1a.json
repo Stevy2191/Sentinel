@@ -1,0 +1,21 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT host_id AS \"id!\" FROM arp_stays WHERE until IS NULL AND interface_id IS NOT NULL\n         GROUP BY host_id HAVING count(DISTINCT interface_id) > 1\n         UNION SELECT host_id FROM device_values\n         WHERE metric IN ('bgp_neighbor_state', 'ospf_neighbor_state') AND at > now() - INTERVAL '1 day'\n         ORDER BY 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "bad4c9852dd3eac15a5e49b956c0716a7361791fdd1fe33bbe5e928c40f20a1a"
+}

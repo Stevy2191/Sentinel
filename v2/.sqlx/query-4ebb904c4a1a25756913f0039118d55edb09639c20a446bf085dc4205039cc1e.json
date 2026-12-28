@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM parents_declined d WHERE d.host_id = $1\n         AND EXISTS (SELECT 1 FROM host_parents hp WHERE hp.host_id = d.host_id AND hp.parent_id = d.parent_id)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "4ebb904c4a1a25756913f0039118d55edb09639c20a446bf085dc4205039cc1e"
+}

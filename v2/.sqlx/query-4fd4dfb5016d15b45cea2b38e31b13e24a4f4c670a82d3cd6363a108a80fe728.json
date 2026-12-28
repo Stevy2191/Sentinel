@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM parent_proposals WHERE host_id = $1 AND parent_id = $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "4fd4dfb5016d15b45cea2b38e31b13e24a4f4c670a82d3cd6363a108a80fe728"
+}

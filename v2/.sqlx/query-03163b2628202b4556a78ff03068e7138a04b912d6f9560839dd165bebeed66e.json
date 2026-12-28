@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE maps SET places_before = NULL, tidied_at = NULL, tidied_by = NULL\n             WHERE folder_id = $1 AND variant = $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "03163b2628202b4556a78ff03068e7138a04b912d6f9560839dd165bebeed66e"
+}

@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE mac_stays s SET until = greatest(s.since,\n                 (SELECT r.at FROM table_reads r WHERE r.host_id = s.host_id AND r.kind = 'mac' AND r.vlan = s.vlan))\n             WHERE s.id = ANY($1)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8Array"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "cdbb5d10dcf9961f0db962b55c3b6b626267c7ddb7d6ee561efffda51e5a4b74"
+}

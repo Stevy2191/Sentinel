@@ -1,0 +1,150 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT t.instance AS name, t.text AS \"word!\", extract(epoch FROM t.at)::BIGINT AS \"at!\",\n                  g.text AS \"gateway?\", l.text AS \"local?\", n.text AS \"networks?\",\n                  i.value AS \"bps_in?\", o.value AS \"bps_out?\",\n                  s.id AS \"service_id?\", s.state AS \"service_state?\", c.state AS \"status?\",\n                  (c.status ->> 'last_change')::BIGINT AS since\n           FROM device_values t\n           LEFT JOIN device_values g ON g.host_id = t.host_id AND g.instance = t.instance AND g.metric = 'tunnel_gateway'\n           LEFT JOIN device_values l ON l.host_id = t.host_id AND l.instance = t.instance AND l.metric = 'tunnel_local'\n           LEFT JOIN device_values n ON n.host_id = t.host_id AND n.instance = t.instance AND n.metric = 'tunnel_networks'\n           -- What went through an hour ago says nothing about now.\n           LEFT JOIN device_values i ON i.host_id = t.host_id AND i.instance = t.instance AND i.metric = 'tunnel_in'\n                                    AND i.at > t.at - INTERVAL '15 minutes'\n           LEFT JOIN device_values o ON o.host_id = t.host_id AND o.instance = t.instance AND o.metric = 'tunnel_out'\n                                    AND o.at > t.at - INTERVAL '15 minutes'\n           LEFT JOIN LATERAL (SELECT id, name, state FROM services\n                              WHERE host_id = t.host_id AND kind = 'snmp' AND params ->> 'metric' = 'tunnel_state'\n                                AND params ->> 'instance' = t.instance\n                              ORDER BY id LIMIT 1) s ON true\n           LEFT JOIN check_status c ON c.host_id = t.host_id AND c.service = s.name\n           WHERE t.host_id = $1 AND t.metric = 'tunnel_state' AND t.text IS NOT NULL\n             -- One that was deleted on the device.\n             AND t.at > (SELECT max(at) FROM device_values WHERE host_id = $1 AND metric = 'tunnel_state') - INTERVAL '30 minutes'\n           ORDER BY lower(t.instance), t.instance",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "device_values",
+            "name": "instance"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "word!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "device_values",
+            "name": "text"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "at!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "gateway?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "device_values",
+            "name": "text"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "local?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "device_values",
+            "name": "text"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "networks?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "device_values",
+            "name": "text"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "bps_in?",
+        "type_info": "Float8",
+        "origin": {
+          "Table": {
+            "table": "device_values",
+            "name": "value"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "bps_out?",
+        "type_info": "Float8",
+        "origin": {
+          "Table": {
+            "table": "device_values",
+            "name": "value"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "service_id?",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "services",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "service_state?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "services",
+            "name": "state"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "status?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "check_status",
+            "name": "state"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "since",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      true,
+      null,
+      true,
+      true,
+      true,
+      true,
+      true,
+      false,
+      false,
+      false,
+      null
+    ]
+  },
+  "hash": "b4496c5096e111df24f0266b26d16b77def0c64a395cd3cf0d20c884b368c128"
+}

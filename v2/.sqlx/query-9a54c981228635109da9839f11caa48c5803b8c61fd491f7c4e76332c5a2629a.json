@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE agents SET left_why = $2 WHERE id = $1 AND left_why IS DISTINCT FROM $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "9a54c981228635109da9839f11caa48c5803b8c61fd491f7c4e76332c5a2629a"
+}

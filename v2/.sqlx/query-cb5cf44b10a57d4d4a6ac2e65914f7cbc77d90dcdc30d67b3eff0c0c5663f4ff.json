@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM notifications WHERE created_at < now() - make_interval(days => $1)\n         AND state NOT IN ('queued', 'sending')",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int4"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "cb5cf44b10a57d4d4a6ac2e65914f7cbc77d90dcdc30d67b3eff0c0c5663f4ff"
+}

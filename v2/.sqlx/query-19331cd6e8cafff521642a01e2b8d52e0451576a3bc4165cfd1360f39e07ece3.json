@@ -1,0 +1,26 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE first_run SET failed_codes = failed_codes + 1 WHERE id = 1 RETURNING failed_codes",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "failed_codes",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "first_run",
+            "name": "failed_codes"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "19331cd6e8cafff521642a01e2b8d52e0451576a3bc4165cfd1360f39e07ece3"
+}

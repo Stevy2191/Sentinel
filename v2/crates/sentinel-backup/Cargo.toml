@@ -1,0 +1,27 @@
+[package]
+name = "sentinel-backup"
+description = "Sentinel 2 backups: the encrypted file, its key, and PostgreSQL's own dump and restore programs"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+aes-gcm.workspace = true
+getrandom.workspace = true
+hmac.workspace = true
+jiff.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+thiserror.workspace = true
+url.workspace = true
+zeroize = { workspace = true, features = ["serde"] }
+
+[dev-dependencies]
+anyhow.workspace = true
+tempfile = "3"
+
+[lints]
+workspace = true

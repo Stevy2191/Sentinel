@@ -1,0 +1,68 @@
+#config-version=FGT40F-7.4.4-FW-build0001-240101:opmode=0:vdom=0:user=sentinel
+#conf_file_ver=1234567890
+#buildno=0001
+#global_vdom=1
+config system global
+    set admintimeout 10
+    set hostname "fw-annex-01"
+    set timezone "America/Chicago"
+end
+config system interface
+    edit "wan"
+        set mode dhcp
+        set allowaccess ping
+    next
+    edit "lan"
+        set ip 10.20.40.1 255.255.255.0
+        set allowaccess ping https ssh snmp
+    next
+end
+config system admin
+    edit "sentinel"
+        set accprofile "read-only"
+        set password ENC madeUpForTests2222
+    next
+end
+config system ntp
+    set ntpsync enable
+end
+config system snmp community
+    edit 1
+        set name "example-ro"
+    next
+end
+config firewall policy
+    edit 1
+        set name "Office to internet"
+        set srcintf "lan"
+        set dstintf "wan"
+        set action accept
+        set srcaddr "all"
+        set dstaddr "all"
+        set schedule "always"
+        set service "HTTPS" "DNS"
+        set nat enable
+    next
+end
+config vpn ipsec phase1-interface
+    edit "to-hq"
+        set interface "wan"
+        set peertype any
+        set psksecret ENC madeUpForTests0000
+    next
+end
+config vpn certificate local
+    edit "example"
+        set password ENC madeUpForTests1111
+        set private-key "-----BEGIN ENCRYPTED PRIVATE KEY-----
+madeUpForTestsOnly
+-----END ENCRYPTED PRIVATE KEY-----"
+        set certificate "-----BEGIN CERTIFICATE-----
+madeUpForTestsOnly
+-----END CERTIFICATE-----"
+    next
+end
+config log syslogd setting
+    set status enable
+    set server "10.20.0.15"
+end

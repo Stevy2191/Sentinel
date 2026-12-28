@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE problems SET own_severity = NULL\n         WHERE host_id = $1 AND service = $2 AND trigger = $3 AND closed_at IS NULL\n           AND own_severity IS NOT NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "95fafa54dc8c929c3c47616ecc9c2d5cdbab0379341135f42fd056ce6da8aded"
+}

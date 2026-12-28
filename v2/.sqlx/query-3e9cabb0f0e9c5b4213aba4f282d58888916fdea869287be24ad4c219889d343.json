@@ -1,0 +1,76 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT c.id, c.name, f.name AS site, h.id AS \"host_id?\", h.folder_id AS \"host_folder_id?\"\n           FROM circuits c JOIN folders f ON f.id = c.folder_id\n           LEFT JOIN interfaces i ON i.id = c.interface_id\n           LEFT JOIN hosts h ON h.id = i.host_id\n           WHERE $1::BIGINT[] IS NULL OR c.folder_id = ANY($1)\n           ORDER BY lower(f.name), lower(c.name)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "circuits",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "circuits",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "site",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "folders",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "host_id?",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "hosts",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "host_folder_id?",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "hosts",
+            "name": "folder_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8Array"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "3e9cabb0f0e9c5b4213aba4f282d58888916fdea869287be24ad4c219889d343"
+}

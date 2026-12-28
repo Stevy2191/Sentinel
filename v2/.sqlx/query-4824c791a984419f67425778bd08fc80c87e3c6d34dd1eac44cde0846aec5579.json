@@ -1,0 +1,67 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT s.id, s.source_ip, s.user_agent,\n                      to_char(s.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS \"created_at!\",\n                      to_char(s.last_seen_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS \"last_seen_at!\"\n               FROM sessions s JOIN users u ON u.id = s.user_id\n               WHERE s.user_id = $1\n                 AND NOT s.mfa_pending\n                 AND s.expires_at > now()\n                 AND ($2::bigint = 0 OR s.last_seen_at > now() - make_interval(secs => $2::bigint::double precision))\n                 AND s.token_version = u.token_version\n               ORDER BY s.last_seen_at DESC, s.id DESC\n               LIMIT 100",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "sessions",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "source_ip",
+        "type_info": "Inet",
+        "origin": {
+          "Table": {
+            "table": "sessions",
+            "name": "source_ip"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "user_agent",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "sessions",
+            "name": "user_agent"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "created_at!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 4,
+        "name": "last_seen_at!",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      true,
+      true,
+      null,
+      null
+    ]
+  },
+  "hash": "4824c791a984419f67425778bd08fc80c87e3c6d34dd1eac44cde0846aec5579"
+}

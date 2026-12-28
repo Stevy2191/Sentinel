@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO mfa_totp (user_id, secret_sealed) VALUES ($1, $2)\n         ON CONFLICT (user_id) DO UPDATE\n            SET secret_sealed = EXCLUDED.secret_sealed, created_at = now(), last_used_step = 0\n            WHERE mfa_totp.confirmed_at IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Bytea"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "711c9e8b7ef948925b3e45b1729bb308f32a2469c4a00969e927b5e219c6e611"
+}

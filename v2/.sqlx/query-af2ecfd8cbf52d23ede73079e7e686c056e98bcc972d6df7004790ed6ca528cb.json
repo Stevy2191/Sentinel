@@ -1,0 +1,30 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT DISTINCT ON (a.address) host(a.address) AS \"address!\", a.mac::TEXT AS \"mac!\"\n           FROM arp_stays a\n           WHERE a.until IS NULL AND a.address = ANY($1::TEXT[]::INET[])\n             AND (SELECT count(DISTINCT o.address) FROM arp_stays o\n                  WHERE o.mac = a.mac AND o.until IS NULL AND family(o.address) = 4) <= 4\n           ORDER BY a.address, a.since DESC",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "address!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "mac!",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "TextArray"
+      ]
+    },
+    "nullable": [
+      null,
+      null
+    ]
+  },
+  "hash": "af2ecfd8cbf52d23ede73079e7e686c056e98bcc972d6df7004790ed6ca528cb"
+}

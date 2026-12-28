@@ -1,0 +1,19 @@
+# "EdgeSwitch 48-Port 500W, 1.9.3.5372984"
+format: 1
+id: edgeswitch
+name: EdgeSwitch
+about: Ubiquiti EdgeSwitch, with 8 to 48 ports and the 16 XG. Written from its MIB files.
+extends: broadcom-switch
+match:
+  - object_id: 1.3.6.1.4.1.4413
+    description: EdgeSwitch
+facts:
+  vendor:
+    - text: Ubiquiti
+  model:
+    - value: 1.3.6.1.4.1.4413.1.1.1.1.1.3.0
+    - chassis: model
+    - description: '^(EdgeSwitch [^,]+)'
+  version:
+    - description: '^EdgeSwitch [^,]*, (\d[\w.]*)'
+    - value: 1.3.6.1.4.1.4413.1.1.1.1.1.13.0

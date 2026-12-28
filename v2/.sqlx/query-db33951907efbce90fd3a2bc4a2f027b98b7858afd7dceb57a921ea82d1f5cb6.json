@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT extract(epoch FROM (date_trunc('month', now() AT TIME ZONE $1) - interval '11 months')\n                                     AT TIME ZONE $1)::BIGINT AS \"start!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "start!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "db33951907efbce90fd3a2bc4a2f027b98b7858afd7dceb57a921ea82d1f5cb6"
+}

@@ -1,0 +1,36 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT h.id, host(h.address) AS \"address!\" FROM hosts h\n           JOIN check_status cs ON cs.host_id = h.id AND cs.service = '' AND cs.state = 'UP'\n           LEFT JOIN paths_traced t ON t.host_id = h.id\n           WHERE h.state = 'enabled' AND h.address IS NOT NULL\n             AND h.kind IN ('device', 'network', 'ups', 'printer')\n             AND (t.at IS NULL OR t.at < to_timestamp($1::BIGINT) - INTERVAL '1 day')\n             AND NOT EXISTS (SELECT 1 FROM sentinel_place s WHERE s.host_id = h.id)\n             AND NOT EXISTS (SELECT 1 FROM host_parents hp WHERE hp.host_id = h.id)\n             AND NOT EXISTS (SELECT 1 FROM parent_proposals pp WHERE pp.host_id = h.id)\n             AND NOT EXISTS (SELECT 1 FROM links l WHERE NOT l.hidden AND h.id IN (l.a_host_id, l.b_host_id))\n           ORDER BY t.at NULLS FIRST, h.id LIMIT $2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "hosts",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "address!",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      null
+    ]
+  },
+  "hash": "7be1c6cc59f782c3146d5d72ca54825c521366866cc7f7aa2f43d8f638739c1e"
+}

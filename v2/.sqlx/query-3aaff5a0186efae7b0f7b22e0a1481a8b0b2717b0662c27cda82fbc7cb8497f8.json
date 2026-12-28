@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO passkey_ceremonies (id, kind, user_id, state, expires_at)\n         VALUES ($1, $2, $3, $4, now() + make_interval(secs => $5::bigint::double precision))",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Int8",
+        "Jsonb",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "3aaff5a0186efae7b0f7b22e0a1481a8b0b2717b0662c27cda82fbc7cb8497f8"
+}

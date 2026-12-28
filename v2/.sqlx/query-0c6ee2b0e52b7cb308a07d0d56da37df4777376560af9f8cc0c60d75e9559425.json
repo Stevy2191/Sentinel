@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE api_tokens SET last_used_at = now(), last_used_ip = $2 WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Inet"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "0c6ee2b0e52b7cb308a07d0d56da37df4777376560af9f8cc0c60d75e9559425"
+}

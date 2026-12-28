@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT in_time_period($1, to_timestamp($2::BIGINT)) AS \"in!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "in!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "8f5342f520d30230f4d7fa504399884832c839ee90729a2b2594661740cbce4f"
+}

@@ -1,0 +1,49 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO audit_log\n            (actor_kind, actor_id, actor_name, action, outcome, target_type, target_id,\n             source_ip, request_id, detail, prev_hash, hash, chain_seq)\n         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, '', '', 0)\n         RETURNING id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "audit_log",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        {
+          "Custom": {
+            "name": "actor_kind",
+            "kind": {
+              "Enum": [
+                "system",
+                "user",
+                "api_token",
+                "agent"
+              ]
+            }
+          }
+        },
+        "Int8",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Inet",
+        "Text",
+        "Jsonb"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "0e98b4e6361dd02700eb114b59abb1adb67b08b922a2a316f4b3f4ba7cfccb35"
+}

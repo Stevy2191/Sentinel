@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH RECURSIVE down AS (\n               SELECT id, is_site FROM folders WHERE parent_id = $1\n               UNION ALL\n               SELECT f.id, f.is_site FROM folders f JOIN down ON f.parent_id = down.id\n           )\n           SELECT EXISTS (SELECT 1 FROM down WHERE is_site) AS \"found!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "found!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "531e7de1252f44fe2ced42eb814fc8cc6b267c71575827f3c3e74a30a9684d53"
+}

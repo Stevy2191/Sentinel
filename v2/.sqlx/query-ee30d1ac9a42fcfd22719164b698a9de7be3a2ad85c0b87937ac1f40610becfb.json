@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO alert_templates (channel_id, event, subject, body) VALUES ($1, $2, $3, $4)\n         ON CONFLICT ON CONSTRAINT alert_templates_one\n         DO UPDATE SET subject = excluded.subject, body = excluded.body, updated_at = now()",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "ee30d1ac9a42fcfd22719164b698a9de7be3a2ad85c0b87937ac1f40610becfb"
+}

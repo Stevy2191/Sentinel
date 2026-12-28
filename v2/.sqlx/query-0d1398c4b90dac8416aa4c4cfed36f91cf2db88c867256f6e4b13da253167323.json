@@ -1,0 +1,33 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT DISTINCT ON (h.id) h.id, s.vlan::BIGINT AS \"vlan!\"\n           FROM hosts h\n           JOIN arp_stays a ON a.address = h.address AND a.until IS NULL\n           JOIN mac_stays s ON s.mac = a.mac AND s.until IS NULL AND s.vlan > 0\n           GROUP BY h.id, s.vlan\n           ORDER BY h.id, count(*) DESC, s.vlan",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "hosts",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "vlan!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false,
+      null
+    ]
+  },
+  "hash": "0d1398c4b90dac8416aa4c4cfed36f91cf2db88c867256f6e4b13da253167323"
+}

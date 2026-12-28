@@ -1,0 +1,124 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH ends AS (\n               SELECT t.host_id, t.instance AS tunnel, t.text AS word, t.at, g.text AS gateway, l.text AS local\n               FROM device_values t\n               JOIN device_values g ON g.host_id = t.host_id AND g.instance = t.instance AND g.metric = 'tunnel_gateway'\n               LEFT JOIN device_values l ON l.host_id = t.host_id AND l.instance = t.instance AND l.metric = 'tunnel_local'\n               WHERE t.metric = 'tunnel_state' AND t.text IS NOT NULL AND g.text IS NOT NULL\n                 -- Not one that was deleted on the device.\n                 AND t.at > (SELECT max(at) FROM device_values WHERE host_id = t.host_id AND metric = 'tunnel_state')\n                            - INTERVAL '30 minutes'\n           )\n           SELECT DISTINCT ON (e.host_id, e.tunnel) e.host_id AS \"host_id!\", e.tunnel AS \"tunnel!\",\n                  h.id AS peer_id, e.gateway AS \"gateway!\", e.local, e.word AS \"word!\",\n                  extract(epoch FROM e.at)::BIGINT AS \"at!\", i.value AS \"bps_in?\", o.value AS \"bps_out?\",\n                  EXISTS (SELECT 1 FROM services s WHERE s.host_id = e.host_id AND s.kind = 'snmp' AND s.state = 'enabled'\n                            AND s.params ->> 'metric' = 'tunnel_state' AND s.params ->> 'instance' = e.tunnel) AS \"watched!\"\n           FROM ends e\n           JOIN hosts h ON h.id <> e.host_id\n                AND (host(h.address) = e.gateway OR EXISTS (\n                    SELECT 1 FROM ends f WHERE f.host_id = h.id AND f.local = e.gateway AND f.gateway = e.local))\n           -- What went through an hour ago says nothing about now.\n           LEFT JOIN device_values i ON i.host_id = e.host_id AND i.instance = e.tunnel AND i.metric = 'tunnel_in'\n                                    AND i.at > e.at - INTERVAL '15 minutes'\n           LEFT JOIN device_values o ON o.host_id = e.host_id AND o.instance = e.tunnel AND o.metric = 'tunnel_out'\n                                    AND o.at > e.at - INTERVAL '15 minutes'\n           ORDER BY e.host_id, e.tunnel, (host(h.address) IS NOT DISTINCT FROM e.gateway) DESC, h.id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "host_id!",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "device_values",
+            "name": "host_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "tunnel!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "device_values",
+            "name": "instance"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "peer_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "hosts",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "gateway!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "device_values",
+            "name": "text"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "local",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "device_values",
+            "name": "text"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "word!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "device_values",
+            "name": "text"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "at!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 7,
+        "name": "bps_in?",
+        "type_info": "Float8",
+        "origin": {
+          "Table": {
+            "table": "device_values",
+            "name": "value"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "bps_out?",
+        "type_info": "Float8",
+        "origin": {
+          "Table": {
+            "table": "device_values",
+            "name": "value"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "watched!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      true,
+      true,
+      true,
+      null,
+      true,
+      true,
+      null
+    ]
+  },
+  "hash": "6b0ec5482da343d08740bf1f40eee52ee5800f1ad957ae5b2c10acc3ced0f273"
+}

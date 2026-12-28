@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE mfa_totp SET confirmed_at = now(), last_used_step = $2\n         WHERE user_id = $1 AND confirmed_at IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "a92bee12f2a65cc88bea010e610a3df3cb3080339fcb3d0b4f8a854a9ef0b9ba"
+}

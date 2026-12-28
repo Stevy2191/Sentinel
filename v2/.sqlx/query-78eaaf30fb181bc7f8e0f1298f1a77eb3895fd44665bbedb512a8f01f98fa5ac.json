@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE webhook_deliveries SET state = 'failed', finished_at = now(),\n                answer = coalesce(answer, 'It could not be sent within a day.')\n         WHERE webhook_id = $1 AND state IN ('queued', 'sending') AND due_at <= now() AND give_up_at <= now()",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "78eaaf30fb181bc7f8e0f1298f1a77eb3895fd44665bbedb512a8f01f98fa5ac"
+}

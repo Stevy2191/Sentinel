@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM agent_runs WHERE agent_id = $1 AND id NOT IN\n                (SELECT id FROM agent_runs WHERE agent_id = $1 ORDER BY id DESC LIMIT $2)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "ec22c47eca81b279697cf8bf86d061d8bf4ce5f7ebb8b9bd5c91539b0f152865"
+}

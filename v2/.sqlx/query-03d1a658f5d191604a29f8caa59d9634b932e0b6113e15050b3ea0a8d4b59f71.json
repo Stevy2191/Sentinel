@@ -1,0 +1,115 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH all_checks AS (\n               SELECT s.host_id, s.id AS service_id, s.name AS service, s.kind, s.state AS \"on\"\n               FROM services s WHERE s.host_id = ANY($1)\n               UNION ALL\n               SELECT h.id, NULL, '', h.check_mode, h.state FROM hosts h\n               WHERE h.id = ANY($1) AND h.check_mode <> 'none')\n           SELECT a.host_id AS \"host_id!\", a.service_id AS \"service_id?\", a.service AS \"service!\",\n                  a.kind AS \"kind!\", a.\"on\" AS \"on!\", nullif(cs.state, 'PENDING') AS \"state?\",\n                  cs.state_type AS \"state_type?\", cs.output AS \"output?\",\n                  (cs.status ->> 'last_change')::BIGINT AS \"since?\",\n                  extract(epoch FROM cs.last_check)::BIGINT AS \"last_check?\",\n                  t.now_ms AS \"now_ms?\", u.usual_ms AS \"usual_ms?\"\n           FROM all_checks a\n           LEFT JOIN check_status cs ON cs.host_id = a.host_id AND cs.service = a.service\n           LEFT JOIN series x ON x.host_id = a.host_id AND x.service = a.service AND x.instance = ''\n                AND x.metric = CASE a.kind WHEN 'http' THEN 'response_time' WHEN 'latency' THEN 'rtt_median'\n                                           WHEN 'icmp' THEN 'rtt_avg' WHEN 'tcp' THEN 'connect_time' END\n           LEFT JOIN LATERAL (SELECT m.value AS now_ms FROM metrics m\n                WHERE m.series_id = x.id AND m.value IS NOT NULL AND m.at > now() - interval '10 minutes'\n                ORDER BY m.at DESC LIMIT 1) t ON true\n           LEFT JOIN LATERAL (SELECT percentile_cont(0.5) WITHIN GROUP (ORDER BY m.avg) AS usual_ms\n                FROM metrics_1h m WHERE m.series_id = x.id AND m.bucket > now() - interval '7 days') u ON true\n           ORDER BY a.host_id, a.service",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "host_id!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "service_id?",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "service!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "kind!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 4,
+        "name": "on!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 5,
+        "name": "state?",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 6,
+        "name": "state_type?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "check_status",
+            "name": "state_type"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "output?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "check_status",
+            "name": "output"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "since?",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 9,
+        "name": "last_check?",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 10,
+        "name": "now_ms?",
+        "type_info": "Float8",
+        "origin": {
+          "Table": {
+            "table": "metrics",
+            "name": "value"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "usual_ms?",
+        "type_info": "Float8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8Array"
+      ]
+    },
+    "nullable": [
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      true,
+      true,
+      null,
+      null,
+      true,
+      true
+    ]
+  },
+  "hash": "03d1a658f5d191604a29f8caa59d9634b932e0b6113e15050b3ea0a8d4b59f71"
+}

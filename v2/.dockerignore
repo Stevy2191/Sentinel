@@ -1,0 +1,11 @@
+# Only what the image build needs: sources, lock files, migrations, help.
+target
+web/node_modules
+web/dist
+web/e2e/.state*
+web/test-results
+web/playwright-report
+spikes/*/target
+docs
+**/.env
+**/*.key

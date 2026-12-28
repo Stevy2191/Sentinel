@@ -1,0 +1,40 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT id, route_to AS \"route_to!\" FROM redundancy_groups\n           WHERE route_to IS NOT NULL AND (route_at IS NULL OR route_at <= to_timestamp($1::BIGINT))\n           ORDER BY id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "redundancy_groups",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "route_to!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "redundancy_groups",
+            "name": "route_to"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      true
+    ]
+  },
+  "hash": "8551cf8370abe0840ba0887318fc1800322e0ae2d6b70bf01d631377a5ae670d"
+}

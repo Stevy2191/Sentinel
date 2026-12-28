@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE device_offers d SET gone_at = to_timestamp($4::BIGINT)\n         WHERE d.host_id = $1 AND d.kind = $5 AND d.gone_at IS NULL\n           AND NOT EXISTS (SELECT 1 FROM unnest($2::TEXT[], $3::TEXT[]) AS o (metric, instance)\n                           WHERE o.metric = d.metric AND o.instance = d.instance)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "TextArray",
+        "TextArray",
+        "Int8",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "56a443ee72dcfe67467888b91566c013f5089cd2718dadc068cd97e24a3664d9"
+}

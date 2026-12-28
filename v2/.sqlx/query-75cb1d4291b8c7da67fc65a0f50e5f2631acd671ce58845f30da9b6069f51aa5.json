@@ -1,0 +1,186 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT id, name, method, ranges, exclusions, credential_ids, policy_id, folder_id, rate, repeat,\n                  to_char(at_time, 'HH24:MI') AS at_time, weekday, every_hours, certificates,\n                  extract(epoch FROM next_at)::BIGINT AS next_at\n           FROM scans WHERE $1::BIGINT IS NULL OR id = $1 ORDER BY lower(name)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "scans",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "scans",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "method",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "scans",
+            "name": "method"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "ranges",
+        "type_info": "TextArray",
+        "origin": {
+          "Table": {
+            "table": "scans",
+            "name": "ranges"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "exclusions",
+        "type_info": "TextArray",
+        "origin": {
+          "Table": {
+            "table": "scans",
+            "name": "exclusions"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "credential_ids",
+        "type_info": "Int8Array",
+        "origin": {
+          "Table": {
+            "table": "scans",
+            "name": "credential_ids"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "policy_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "scans",
+            "name": "policy_id"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "folder_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "scans",
+            "name": "folder_id"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "rate",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "scans",
+            "name": "rate"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "repeat",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "scans",
+            "name": "repeat"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "at_time",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 11,
+        "name": "weekday",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "scans",
+            "name": "weekday"
+          }
+        }
+      },
+      {
+        "ordinal": 12,
+        "name": "every_hours",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "scans",
+            "name": "every_hours"
+          }
+        }
+      },
+      {
+        "ordinal": 13,
+        "name": "certificates",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "scans",
+            "name": "certificates"
+          }
+        }
+      },
+      {
+        "ordinal": 14,
+        "name": "next_at",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      false,
+      true,
+      null,
+      true,
+      true,
+      false,
+      null
+    ]
+  },
+  "hash": "75cb1d4291b8c7da67fc65a0f50e5f2631acd671ce58845f30da9b6069f51aa5"
+}

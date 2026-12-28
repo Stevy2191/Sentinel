@@ -1,250 +1,186 @@
+<p><img src="v2/docs/assets/sentinel-logo.png" alt="Sentinel logo: a watchful eye of fire on a tower" width="160" height="160"></p>
+
 # Sentinel
 
-**Advanced Uptime Monitoring with Reporting**
+**Self-hosted network and server monitoring, written in Rust.** Switches, routers,
+firewalls, Wi-Fi, UPSes, Linux and Windows servers, websites and business services, in
+one place, with alerts that reach the right person and reports you can hand to
+leadership.
 
-Sentinel is a lightweight, self-hosted uptime monitoring system with a focus on
-advanced historical reporting and analytics. Built for DevOps teams and small
-businesses, it delivers the uptime insights you need while keeping resource
-consumption minimal thanks to a compiled **Go** backend.
+[![v2 (Rust)](https://github.com/Stevy2191/Sentinel/actions/workflows/v2.yml/badge.svg?branch=main)](https://github.com/Stevy2191/Sentinel/actions/workflows/v2.yml)
+![Status: in development](https://img.shields.io/badge/status-in%20development-orange)
+![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue)
 
----
+![The Overview: a one-line verdict, the active problems and how many there were over the day](v2/docs/screenshots/overview.png)
 
-## Key Features
+Sentinel 2 takes the best ideas from Zabbix, LibreNMS, Nagios, Checkmk and OpenNMS and
+keeps them simple: add a device, pick what to watch, and get sensible defaults without
+working through templates. One central server does the polling; a small Rust agent on
+each Linux or Windows server pushes its data in. It runs on your own hardware, and works
+just as well for a homelab as for a multi-site organization.
 
-- 📊 **Advanced historical reporting** with custom date ranges, saved report definitions, scheduled delivery, and PDF/CSV export
-- ✅ **Uptime percentage tracking** and SLA compliance monitoring
-- 🔔 **Multi-channel notifications** — Email, ntfy, Slack, Discord, Telegram, and custom webhooks
-- 🌐 **Public shareable status pages** for your users and stakeholders
-- 🖥️ **Server agents** — install a lightweight agent on a host to report CPU, memory, disk, and Docker container status
-- 🔒 **SSL certificate monitoring** and domain registration/expiry tracking
-- 🔎 **Network discovery** to find and add monitors from your local network
-- 👥 **User accounts, roles, and invitations**, with optional TOTP two-factor authentication and an audit log of admin actions
-- 💾 **One-click database backup and restore**
-- 🔌 **RESTful API** for integrations and automation
-- 🪶 **Lightweight Go backend** with minimal RAM usage
-- 🐳 **Docker-first deployment**
+> **This is Sentinel 2, still in development.** It has been on `main` since December 2026.
+> The screenshots show the real app with made-up sample data; pages that arrive in later
+> phases are shown as design previews and labeled that way. Do not open it to the internet
+> yet: its security testing before production is still to come. Sentinel 1 (Go) gets no
+> more updates; its code is on the [`v1`](https://github.com/Stevy2191/Sentinel/tree/v1)
+> branch.
 
----
+## Download
 
-## Tech Stack
+**[Install with Docker Compose](v2/help/install-with-docker-compose.md)**: the server, its
+web UI and PostgreSQL with TimescaleDB, in about 15 minutes. There is no numbered release
+yet; the image `edge` is the newest state of `main`. The agents for Linux and Windows come
+with it (**Hosts > Add host > Server**). `.deb` and `.rpm` packages that run the server
+without Docker are planned for later. Progress by phase is in the
+**[plan](v2/docs/plan.md)**.
 
-| Layer     | Technology   |
-| --------- | ------------ |
-| Backend   | Go           |
-| Frontend  | React        |
-| Database  | PostgreSQL   |
-| Packaging | Docker       |
+## Your first device in five steps
 
----
+1. **Run first-time setup**: create your local admin account (Active Directory and
+   Microsoft sign-in are optional, added later under Integrations).
+2. **Add a device**: type its name or address, or paste a list, or scan a subnet.
+   Sentinel shows what it found and you **pick what to monitor** before saving.
+3. **Install the agent** on your servers with the one-line command Sentinel gives you,
+   and approve it if its token wasn't pre-trusted.
+4. **Say who gets alerts**: each person sets their own media (email, Teams, Webex, SMS,
+   phone call) and hours; the first to acknowledge a problem claims it.
+5. **Watch it work**: the Overview, the network map and the Problems page fill in on
+   their own, and the TV wall dashboard is ready for the NOC screen.
 
-## Quick Start
+## Highlights
 
-Get Sentinel running in three steps:
+**Monitoring**
+- SNMP, ping, HTTP, DNS, TCP, certificate and SSH checks, agent metrics for Linux and
+  Windows, and the Nagios plugins you already have.
+- Device profiles that know what to collect, with a preview before anything is imported.
+- Hypervisors (Nutanix and Proxmox first), UPSes, Wi-Fi, firewalls and HA pairs.
+- Custom SNMP checks from a MIB file, without a tree browser unless you want one.
 
-```bash
-# 1. Clone the repository
-git clone https://github.com/Stevy2191/Sentinel.git
-cd Sentinel
+**Problems and alerting**
+- One problem per real fault: a downed site becomes "Site unreachable", not 200 alerts.
+- Event rules with a test against the last 7 or 30 days, a dry run, versions and a
+  "Why did or didn't this alert?" trace.
+- Alerts by email, Teams, Webex, SMS, voice call and webhooks; on-call rotations are
+  optional.
+- Vendor-neutral ticketing: one ticket per problem, routed by tags to the right person.
 
-# 2. Run the installer
-./install.sh
-```
+**Network**
+- Automatic network maps (organization and site level) with a layout that never
+  overlaps.
+- NetFlow, sFlow and IPFIX traffic with application names.
+- Find a device: who is signed in, which port and wall jack, and its history.
+- Network tools, guided troubleshooting and packet capture with a decoded view.
+- Redundancy watch: know when traffic moves to a backup link or HA member.
 
-Then **open [http://localhost:3000](http://localhost:3000)** (or whatever
-`FRONTEND_PORT` you chose) in your browser and create the first admin account.
-Sentinel requires sign-in — the first account created bootstraps the admin;
-after that, self-registration stays closed until an admin opens it under
-**Settings -> Security**.
+**Reports**
+- Incident reports for leadership, with an editable summary and root cause over locked
+  facts, exported to PDF or Word.
+- Availability, SLA and capacity reports, scheduled or on demand.
 
----
+**Security**
+- Sentinel is treated as a tier-0 system: read-only by default, a write kill switch,
+  MFA everywhere, secrets outside the database, mutual TLS for agents and a
+  tamper-evident audit log.
+- Switch port actions (bounce, shut, PoE, VLAN) exist but are off by default and need
+  their own login.
 
-## Installation
-
-For detailed installation instructions — including manual setup, environment
-configuration, and production deployment — see
-**[GETTING_STARTED.md](GETTING_STARTED.md)**.
-
-> Upgrading an existing install? The database now runs on TimescaleDB. See
-> "Upgrading to TimescaleDB" in GETTING_STARTED.md.
-
----
-
-## API
-
-Sentinel exposes a RESTful API (base URL `/api/v1`) for managing monitors,
-retrieving reports, and integrating with your existing tooling. Requests
-require a Bearer JWT obtained from `/api/v1/auth/login` (or a scoped API
-token). There is no published API reference yet; see `backend/internal/api/`
-for the route handlers.
-
----
-
-## Notifications
-
-Sentinel supports Email, ntfy, Slack, Discord, Telegram, and custom webhooks.
-Channels are configured per-instance under **Settings -> Notifications**; see
-**[GETTING_STARTED.md](GETTING_STARTED.md#setting-up-notifications-optional)**
-for configuration details for each channel.
-
----
-
-## Supported Monitors
-
-Sentinel can monitor a wide range of services:
-
-- **HTTP/HTTPS** — endpoint availability, status codes, and response times
-- **TCP** — port connectivity checks
-- **Ping** — ICMP host reachability
-- **DNS** — record resolution monitoring
-- **Webhooks** — inbound heartbeat / push monitoring
-
----
+The full list is in **[v2/docs/feature-list.md](v2/docs/feature-list.md)**, and the phases
+are in the **[plan](v2/docs/plan.md)**.
 
 ## Screenshots
 
-_Screenshots coming soon._
+The real app, running with made-up sites, devices and people.
 
-<!-- TODO: Add dashboard, reporting, and status page screenshots here. -->
+<table>
+  <tr>
+    <td colspan="2"><a href="v2/docs/screenshots/sign-in.png"><img src="v2/docs/screenshots/sign-in.png" alt="Sign-in page with the watchtower eye above the form and circuit lines behind it"></a><br><sub>Sign in, with a password or a passkey</sub></td>
+  </tr>
+  <tr>
+    <td colspan="2"><a href="v2/docs/screenshots/problems.png"><img src="v2/docs/screenshots/problems.png" alt="Problems list, the worst first, with who is working on what"></a><br><sub>Problems, the worst first</sub></td>
+  </tr>
+  <tr>
+    <td colspan="2"><a href="v2/docs/screenshots/problem.png"><img src="v2/docs/screenshots/problem.png" alt="A switch that is down: what happened, quick actions and a graph with the start marked"></a><br><sub>One problem, with everything known about it</sub></td>
+  </tr>
+  <tr>
+    <td width="50%"><a href="v2/docs/screenshots/hosts.png"><img src="v2/docs/screenshots/hosts.png" alt="Hosts list grouped by site, with states and labels"></a><br><sub>Hosts, grouped by site</sub></td>
+    <td width="50%"><a href="v2/docs/screenshots/host-detail.png"><img src="v2/docs/screenshots/host-detail.png" alt="One host with its services, quick actions and recent events"></a><br><sub>Host detail with quick actions</sub></td>
+  </tr>
+  <tr>
+    <td width="50%"><a href="v2/docs/screenshots/service-detail.png"><img src="v2/docs/screenshots/service-detail.png" alt="A ping check with graphs of round trip and packet loss"></a><br><sub>Service detail with graphs</sub></td>
+    <td width="50%"><a href="v2/docs/screenshots/add-host.png"><img src="v2/docs/screenshots/add-host.png" alt="Choosing what to monitor"></a><br><sub>Choose what to monitor, then fill in a short form</sub></td>
+  </tr>
+  <tr>
+    <td width="50%"><a href="v2/docs/screenshots/folders.png"><img src="v2/docs/screenshots/folders.png" alt="Folders and sites with the settings their hosts take from them"></a><br><sub>Folders and sites</sub></td>
+    <td width="50%"><a href="v2/docs/screenshots/audit.png"><img src="v2/docs/screenshots/audit.png" alt="Audit log of who changed what, and from where"></a><br><sub>Audit log</sub></td>
+  </tr>
+  <tr>
+    <td colspan="2"><a href="v2/docs/screenshots/help.png"><img src="v2/docs/screenshots/help.png" alt="Help wiki home with search and articles by topic"></a><br><sub>Built-in Help wiki</sub></td>
+  </tr>
+</table>
 
----
+<details>
+<summary>Design previews of pages that are not built yet</summary>
 
-## Deployment (Docker Compose)
+<table>
+  <tr>
+    <td colspan="2"><a href="v2/docs/screenshots/previews/network-map.png"><img src="v2/docs/screenshots/previews/network-map.png" alt="Design preview: organization network map with every site and its links"></a><br><sub>Design preview: network map, the whole organization (phase 4)</sub></td>
+  </tr>
+  <tr>
+    <td colspan="2"><a href="v2/docs/screenshots/previews/tv-wall.png"><img src="v2/docs/screenshots/previews/tv-wall.png" alt="Design preview: TV wall dashboard with one row per site"></a><br><sub>Design preview: TV wall dashboard (later phase)</sub></td>
+  </tr>
+  <tr>
+    <td width="50%"><a href="v2/docs/screenshots/previews/network-map-site.png"><img src="v2/docs/screenshots/previews/network-map-site.png" alt="Design preview: site network map in tiers"></a><br><sub>Design preview: network map, one site (phase 4)</sub></td>
+    <td width="50%"><a href="v2/docs/screenshots/previews/find-a-device.png"><img src="v2/docs/screenshots/previews/find-a-device.png" alt="Design preview: finding a device by user, port, wall jack and history"></a><br><sub>Design preview: Find a device (phase 4)</sub></td>
+  </tr>
+  <tr>
+    <td width="50%"><a href="v2/docs/screenshots/previews/flows.png"><img src="v2/docs/screenshots/previews/flows.png" alt="Design preview: traffic flows by application and talker"></a><br><sub>Design preview: traffic flows (phase 6)</sub></td>
+    <td width="50%"><a href="v2/docs/screenshots/previews/event-rules.png"><img src="v2/docs/screenshots/previews/event-rules.png" alt="Design preview: event rule builder with a plain-words summary and test results"></a><br><sub>Design preview: event rules (phase 7)</sub></td>
+  </tr>
+  <tr>
+    <td colspan="2"><a href="v2/docs/screenshots/previews/incident-report.png"><img src="v2/docs/screenshots/previews/incident-report.png" alt="Design preview: incident report ready for leadership"></a><br><sub>Design preview: incident report (later phase)</sub></td>
+  </tr>
+</table>
 
-### Prerequisites
+<sub>Drawn from the approved page designs with sample data. The built pages will follow
+them closely but may differ in detail.</sub>
 
-- Docker Engine 20.10+
-- Docker Compose v2+
+</details>
 
-### Local deployment
+## Something not working?
 
-```bash
-git clone https://github.com/Stevy2191/Sentinel.git
-cd Sentinel
+Check **[Troubleshooting](v2/help/troubleshooting.md)** first, for example when the
+sign-in page's animation does not move. It is also in Sentinel's own Help. If your
+problem is not there, [open an issue](https://github.com/Stevy2191/Sentinel/issues).
+Report security problems privately: see [SECURITY.md](SECURITY.md).
 
-# Configure environment
-cp .env.example .env
-# Edit .env (at minimum set DB_PASSWORD; add SMTP/Slack/etc. as needed)
+## Building from source
 
-# Build and start all services
-docker compose up -d --build
+```sh
+git clone https://github.com/Stevy2191/Sentinel
+cd Sentinel/v2
+cargo build --release          # server and agent
+cd web && npm ci && npm run build
 ```
 
-Services:
+Needs a recent stable Rust (1.88 or newer) and Node 20. Checks, layout and the rules for
+contributors are in **[v2/README.md](v2/README.md)** and **[v2/CLAUDE.md](v2/CLAUDE.md)**.
 
-| Service  | URL                              | Notes                          |
-| -------- | -------------------------------- | ------------------------------ |
-| Web UI   | http://localhost:3000            | Frontend (nginx)               |
-| Backend  | http://localhost:3001/api/v1     | REST API                       |
-| Adminer  | http://localhost:8080            | Database admin (server: `postgres`) |
+## Documentation
 
-The frontend reaches the API through nginx (relative `/api`), which proxies to
-the backend container — no CORS or API URL configuration needed.
-
-> **Ports:** the frontend is published on host port `3000` (override with
-> `FRONTEND_PORT` in `.env`) and the backend on `3001` (`BACKEND_PORT`), the
-> backend on loopback only (`BACKEND_BIND`). Behind another reverse proxy, set
-> `UPSTREAM_PROXIES` to its address so client IPs are recorded correctly. If a
-> port is already in use, set e.g. `FRONTEND_PORT=3005` in `.env` (or use
-> `install.sh`, which prompts for both).
-
-### Using published images
-
-Once the CI has pushed images to GHCR, you can pull instead of building:
-
-```bash
-docker compose pull
-docker compose up -d
-```
-
-Images are published to:
-
-- `ghcr.io/stevy2191/sentinel-backend:latest`
-- `ghcr.io/stevy2191/sentinel-frontend:latest`
-- `ghcr.io/stevy2191/sentinel-frontend-caddy:latest` (Caddy HTTPS mode)
-
-For private images, authenticate first: `docker login ghcr.io` (GitHub username +
-a personal access token with `read:packages`).
-
-### Logs, update, teardown
-
-```bash
-docker compose logs -f backend      # follow logs
-docker compose pull && docker compose up -d   # update to latest images
-docker compose down                 # stop
-docker compose down -v              # stop and DELETE the database volume
-                                     # (in Caddy mode, this also deletes
-                                     # caddy_data - a fresh Let's Encrypt
-                                     # cert will be re-requested next
-                                     # start, and LE rate-limits repeated
-                                     # issuance for the same domain)
-```
-
-### HTTPS
-
-Three ways to serve Sentinel, in order of how much Sentinel itself does:
-
-1. **Your own reverse proxy** (nginx, Traefik, Nginx Proxy Manager, etc.) in
-   front, terminating TLS there. Nothing to configure here — the bundled
-   frontend already serves plain HTTP and honors `X-Forwarded-Proto` for its
-   security headers.
-2. **No HTTPS.** Plain HTTP, the default — fine for local testing or a
-   network you already trust.
-3. **Caddy**, letting Sentinel own HTTPS itself — two variants, matching
-   which override file you layer on top of `docker-compose.yml`
-   (`install.sh` picks the right one for you based on your answers):
-
-   ```bash
-   # Let's Encrypt: DOMAIN=<real public domain>, LETSENCRYPT_EMAIL=...
-   docker compose -f docker-compose.yml -f docker-compose.caddy.yml up -d
-
-   # Self-signed: DOMAIN=<anything - a hostname or a bare IP>
-   docker compose -f docker-compose.yml -f docker-compose.caddy-selfsigned.yml up -d
-   ```
-
-   `TLS_MODE=letsencrypt` gets a real, publicly-trusted certificate, but only
-   works when `DOMAIN` is a real public domain and this server is reachable
-   from the internet on ports 80 and 443 during issuance (the standard
-   HTTP-01 challenge — there is no DNS-01 support, so an internal-only server
-   with a real domain still can't use this mode). It always uses ports 80
-   and 443 — 80 to answer the challenge and to redirect, 443 for HTTPS
-   itself — since Caddy's automatic redirect always targets 443 with no
-   port suffix, and anything else would break it.
-
-   `TLS_MODE=selfsigned` uses Caddy's own internal CA instead: works
-   anywhere, including entirely internal networks or a bare IP address (no
-   real hostname needed), at the cost of a browser warning until someone
-   trusts the certificate manually. Unlike Let's Encrypt, there's no
-   external CA to satisfy, so this variant publishes only **one** port —
-   `HTTPS_PORT`, defaulting to 443 but settable to anything (e.g. `3000`),
-   and that's the port you browse to directly over HTTPS
-   (`https://<host>:<HTTPS_PORT>`) with no separate plain-HTTP listener at
-   all.
-
-   Either way, renewal is automatic — no cron job or extra container to
-   maintain.
-
-### CI/CD
-
-`.github/workflows/docker-build.yml` builds and pushes all three images
-(`sentinel-backend`, `sentinel-frontend`, `sentinel-frontend-caddy`) to GHCR
-on every push to `main` and on `v*` tags. Pull requests build but do not push.
-
----
-
-## Contributing
-
-Contributions are welcome! Open an issue to discuss a change before starting
-significant work, and open pull requests against `main`.
-
----
+| Read this | For |
+|---|---|
+| [v2/docs/plan.md](v2/docs/plan.md) | The Sentinel 2 plan: goals, design decisions, security design, the 10 build phases |
+| [v2/docs/feature-list.md](v2/docs/feature-list.md) | Every planned feature, with its phase and priority |
+| [v2/README.md](v2/README.md) | The Rust workspace and web UI layout, and how to run the checks |
+| [v2/CLAUDE.md](v2/CLAUDE.md) | Build rules for everyone working on Sentinel 2 |
+| [v2/spikes/README.md](v2/spikes/README.md) | Phase 0 findings on the SNMP, flow and syslog libraries |
+| [GETTING_STARTED.md](GETTING_STARTED.md) | Installing Sentinel 1, which gets no more updates |
+| [docs/README-v1.md](docs/README-v1.md) | Sentinel 1 features, API and deployment |
+| [SECURITY.md](SECURITY.md) | Reporting a vulnerability privately |
 
 ## License
 
-Sentinel is licensed under the **GNU Affero General Public License v3.0
-(AGPL-3.0)**. See the [LICENSE](LICENSE) file for details. Notably, the AGPL
-requires that if you run a modified version of Sentinel as a network service,
-you make the modified source available to its users.
-
----
-
-Maintained by **Stevy2191**.
+Sentinel is licensed under the **GNU Affero General Public License v3.0** (see
+[LICENSE](LICENSE)). If you run a modified version as a network service, you must offer
+its source to the people who use it.

@@ -1,0 +1,22 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE rules SET host_name = $2, settings = $3, enabled = $4,\n                expires_at = $5::TEXT::TIMESTAMPTZ, note = $6, check_name = $7, check_types = $8, port_roles = $9,\n                updated_at = now()\n         WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text",
+        "Jsonb",
+        "Bool",
+        "Text",
+        "Text",
+        "Text",
+        "TextArray",
+        "TextArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "35d9f5420ac1a7726a54b79cd2af6d987997367bef5e38476335900d3ab51a4d"
+}

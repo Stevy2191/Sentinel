@@ -1,0 +1,31 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT\n             (SELECT count(*) FROM password_resets\n              WHERE user_id = $1 AND created_at > now() - interval '1 hour') AS \"user!\",\n             (SELECT count(*) FROM password_resets\n              WHERE $2::inet IS NOT NULL AND requested_ip = $2\n                AND created_at > now() - interval '1 hour') AS \"ip!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "user!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "ip!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Inet"
+      ]
+    },
+    "nullable": [
+      null,
+      null
+    ]
+  },
+  "hash": "cca6c42df078f290c6fca4475e63c60dd87d39b342b8d9dd908bc64bf0b51bb8"
+}

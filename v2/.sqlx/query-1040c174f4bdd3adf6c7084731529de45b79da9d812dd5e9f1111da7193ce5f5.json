@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE tag_groups SET name = shipped_name, description = shipped_description,\n                hidden = false, position = id, updated_at = now()\n         WHERE built_in IS NOT NULL AND shipped_name IS NOT NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "1040c174f4bdd3adf6c7084731529de45b79da9d812dd5e9f1111da7193ce5f5"
+}

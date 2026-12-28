@@ -1,0 +1,40 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT DISTINCT r.rule_set, r.position FROM rules r JOIN rule_conditions c ON c.rule_id = r.id\n         WHERE c.host_group_id = $1 ORDER BY r.rule_set, r.position",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "rule_set",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "rules",
+            "name": "rule_set"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "position",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "rules",
+            "name": "position"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "9fd8fedd6159abb08360fa835302e57d639017fa8e154a1986dc5173b5b4a8b7"
+}

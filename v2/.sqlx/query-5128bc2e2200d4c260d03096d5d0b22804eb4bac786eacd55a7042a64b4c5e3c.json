@@ -1,0 +1,71 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT code_hash, failed_codes, admin_user_id,\n                      account_created_at IS NOT NULL AS \"account_created!\",\n                      completed_at IS NOT NULL AS \"completed!\",\n                      EXISTS (SELECT 1 FROM users) AS \"any_users!\"\n               FROM first_run WHERE id = 1 FOR UPDATE",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "code_hash",
+        "type_info": "Bytea",
+        "origin": {
+          "Table": {
+            "table": "first_run",
+            "name": "code_hash"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "failed_codes",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "first_run",
+            "name": "failed_codes"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "admin_user_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "first_run",
+            "name": "admin_user_id"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "account_created!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 4,
+        "name": "completed!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 5,
+        "name": "any_users!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      true,
+      false,
+      true,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "5128bc2e2200d4c260d03096d5d0b22804eb4bac786eacd55a7042a64b4c5e3c"
+}

@@ -1,0 +1,60 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH ports AS (\n               SELECT DISTINCT i.mac, i.host_id FROM interfaces i\n               WHERE i.mac = ANY($1::TEXT[]::MACADDR[]) AND i.if_index IS NOT NULL\n           ), held AS (\n               SELECT DISTINCT s.mac, host(s.address) AS address FROM arp_stays s\n               WHERE s.mac = ANY($1::TEXT[]::MACADDR[])\n                 AND coalesce(s.until, to_timestamp($2::BIGINT)) > to_timestamp($2::BIGINT) - INTERVAL '1 day'\n                 AND (s.until IS NULL OR NOT EXISTS (\n                     SELECT 1 FROM arp_stays n WHERE n.address = s.address AND n.mac <> s.mac\n                     AND coalesce(n.until, 'infinity') > s.until))\n           ), routers AS (\n               SELECT a.mac, h.id AS host_id, a.address FROM held a JOIN hosts h ON host(h.address) = a.address\n               WHERE NOT EXISTS (SELECT 1 FROM ports p WHERE p.mac = a.mac)\n           ), owners AS (\n               SELECT mac, min(host_id) AS host_id FROM ports GROUP BY mac HAVING count(*) = 1\n               UNION ALL\n               SELECT mac, host_id FROM routers\n               WHERE mac IN (SELECT mac FROM routers GROUP BY mac HAVING count(DISTINCT address) = 1)\n           )\n           SELECT o.mac::TEXT AS \"mac!\", h.id AS host_id, h.name, h.folder_id\n           FROM owners o JOIN hosts h ON h.id = o.host_id ORDER BY o.mac, h.id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "mac!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "host_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "hosts",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "hosts",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "folder_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "hosts",
+            "name": "folder_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "TextArray",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      null,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "fd4934e1d072c29dbd1237d182e11015f556357cd8e535362bacbd10b6124a21"
+}

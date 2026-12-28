@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM on_call_covers WHERE ends_at < now() - interval '30 days'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "d5c8be1cb180e982e60315c4204515aeb8c9fd196b71db5dfecaea80a8ed821b"
+}

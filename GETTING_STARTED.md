@@ -1,4 +1,7 @@
-# Getting Started with Sentinel
+# Getting Started with Sentinel 1
+
+> Sentinel 1 gets no more updates. To install the current version, see
+> [Install with Docker Compose](v2/help/install-with-docker-compose.md).
 
 ## What is Sentinel?
 

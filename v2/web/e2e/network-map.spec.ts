@@ -1,0 +1,190 @@
+import { expect, test } from './test'
+
+test('the map shows the network, and what is behind a click', async ({ page }) => {
+  await page.goto('/map')
+  await expect(page.getByRole('heading', { name: 'Network map' })).toBeVisible()
+  const map = page.getByRole('group', { name: 'Map of All hosts' })
+  // One is down, and what is behind it is cut off.
+  await expect(map.getByRole('button', { name: /^annex-dist-01, Down/ })).toBeVisible()
+  await expect(map.getByRole('button', { name: /^annex-acc-01, Unreachable/ })).toBeVisible()
+  await expect(map.getByRole('button', { name: 'Link core-sw-01 to core-sw-02, 62% · 2×10G' })).toBeAttached()
+  await expect(map.getByRole('button', { name: 'Link core-sw-01 to annex-dist-01, down' })).toBeAttached()
+
+  await map.getByRole('button', { name: /^core-sw-01,/ }).click()
+  const card = page.getByRole('region', { name: 'core-sw-01' })
+  await expect(card).toContainText('0/1 to fw-hq-01 lan1')
+  await expect(card).toContainText('0/25 to core-sw-02 0/25')
+  await expect(card).toContainText('2 network devices')
+  await expect(card.getByRole('link', { name: 'Host page' })).toHaveAttribute('href', /\/hosts\/\d+$/)
+
+  await map.getByRole('button', { name: /^Link core-sw-01 to core-sw-02/ }).press('Enter')
+  const link = page.getByRole('region', { name: 'core-sw-01 to core-sw-02' })
+  await expect(link).toContainText('2 cables')
+  await expect(link).toContainText('Both ends (LLDP, CDP)')
+  await link.getByRole('button', { name: 'Close' }).click()
+  await expect(link).toBeHidden()
+
+  // The list of what is down leads there.
+  await page.getByRole('button', { name: '2 down' }).click()
+  await page.getByRole('list', { name: 'Down' }).getByRole('button', { name: 'annex-dist-01' }).click()
+  await expect(page.getByRole('region', { name: 'annex-dist-01' })).toContainText('Problem')
+})
+
+test('the map is searched, zoomed and moved', async ({ page }) => {
+  await page.goto('/map')
+  const map = page.getByRole('group', { name: 'Map of All hosts' })
+  const core = map.getByRole('button', { name: /^core-sw-01,/ })
+  await expect(core).toBeVisible()
+  const search = page.getByRole('searchbox', { name: 'Find on map' })
+  await search.fill('nowhere')
+  await expect(page.getByText('Not on this map')).toBeVisible()
+  await search.fill('10.20.40.')
+  await expect(page.getByText('2 found')).toBeVisible()
+  await search.press('Enter')
+  await expect(page.getByRole('region', { name: 'annex-acc-01' })).toBeVisible()
+  await search.press('Enter')
+  await expect(page.getByRole('region', { name: 'annex-dist-01' })).toBeVisible()
+  await search.press('Escape')
+  await page.getByRole('button', { name: 'Close' }).click()
+
+  await page.getByRole('button', { name: 'Fit' }).click()
+  const before = await core.boundingBox()
+  await page.getByRole('button', { name: 'Zoom in' }).click()
+  await expect.poll(async () => (await core.boundingBox())?.width).toBeGreaterThan((before?.width ?? 0) * 1.2)
+  await page.getByRole('button', { name: 'Fit' }).click()
+  await expect.poll(async () => await core.boundingBox()).toEqual(before)
+  // A drag moves it, and chooses nothing, even when it begins on a device.
+  if (!before) throw new Error('no device')
+  const [x, y] = [before.x + before.width / 2, before.y + before.height / 2]
+  await page.mouse.move(x, y)
+  await page.mouse.down()
+  await page.mouse.move(x + 60, y + 30, { steps: 4 })
+  await page.mouse.up()
+  await expect.poll(async () => Math.round(((await core.boundingBox())?.x ?? 0) - before.x)).toBe(60)
+  await expect(page.getByRole('region', { name: 'core-sw-01' })).toBeHidden()
+})
+
+test('a map of one site, with servers, and in other colors', async ({ page }) => {
+  await page.goto('/map')
+  await page.getByRole('combobox', { name: 'Map', exact: true }).selectOption({ label: '\u00a0\u00a0HQ' })
+  await expect(page).toHaveURL(/folder=\d+/)
+  const map = page.getByRole('group', { name: 'Map of HQ' })
+  await expect(map.getByRole('button', { name: /^fw-hq-01,/ })).toBeVisible()
+  await expect(map.getByRole('button', { name: /^annex/ })).toHaveCount(0)
+  await expect(map.getByText('Other sites', { exact: true })).toBeVisible()
+  await page.getByRole('combobox', { name: 'Color of links' }).selectOption('errors')
+  await expect(page.getByRole('list', { name: 'Links' })).toContainText('1 per second or more')
+  await expect(map.getByRole('button', { name: 'Link Internet to fw-hq-01, no errors' })).toBeAttached()
+
+  await page.getByRole('button', { name: 'Map settings' }).click()
+  await page.getByLabel('Servers and hypervisors').check()
+  await expect(map.getByRole('button', { name: /^dc01,/ })).toBeVisible()
+  // It is remembered.
+  await page.reload()
+  await expect(map.getByRole('button', { name: /^dc01,/ })).toBeVisible()
+})
+
+test('the map by role, by VLAN, and with only what routes', async ({ page }) => {
+  await page.goto('/map')
+  const boxes = page.getByRole('group', { name: /^Map of/ })
+  await expect(boxes.getByRole('button', { name: /^core-sw-01,/ })).toBeVisible()
+  const group = page.getByRole('combobox', { name: 'Group by' })
+  await group.selectOption({ label: 'Group by VLAN' })
+  await expect(boxes.getByText(/^VLAN /).first()).toBeVisible()
+  // Places by hand are those among all devices, by site.
+  await expect(page.getByRole('button', { name: 'Edit layout' })).toBeDisabled()
+  await group.selectOption({ label: 'Group by role' })
+  await expect(boxes.getByText(/^VLAN /)).toHaveCount(0)
+  await page.getByRole('combobox', { name: 'Layer' }).selectOption({ label: 'Layer 3 only' })
+  await expect(boxes.getByRole('button', { name: /^annex-acc-01,/ })).toHaveCount(0)
+  // It is remembered.
+  await page.reload()
+  await expect(page.getByRole('combobox', { name: 'Layer' })).toHaveValue('3')
+  await page.getByRole('combobox', { name: 'Layer' }).selectOption({ label: 'Layer 2 + 3' })
+  await group.selectOption({ label: 'Group by site' })
+  await expect(page.getByRole('button', { name: 'Edit layout' })).toBeEnabled()
+})
+
+test('a host and its problem lead to the map', async ({ page }) => {
+  await page.goto('/map')
+  // Turned off, access switches still show when somebody asks for one.
+  await page.getByRole('button', { name: 'Map settings' }).click()
+  await page.getByLabel('Access switches').uncheck()
+  await expect(page.getByRole('button', { name: /^annex-acc-01,/ })).toHaveCount(0)
+  await page.goto('/hosts?q=annex-acc-01')
+  await page.getByRole('table', { name: 'Hosts' }).getByRole('link', { name: 'annex-acc-01', exact: true }).click()
+  await page.getByRole('link', { name: 'Show on map' }).click()
+  await expect(page).toHaveURL(/\/map\?folder=\d+&host=\d+$/)
+  await expect(page.getByRole('group', { name: 'Map of Annex' })).toBeVisible()
+  const card = page.getByRole('region', { name: 'annex-acc-01' })
+  await expect(card.getByRole('button', { name: 'Ping', exact: true })).toBeVisible()
+  // It is on the map already.
+  await expect(card.getByRole('link', { name: 'Show on map' })).toHaveCount(0)
+
+  await page.goto('/problems')
+  await page.getByRole('row').filter({ hasText: 'annex-dist-01' }).getByRole('link', { name: 'Host is down' }).click()
+  await page.getByRole('link', { name: 'Show on map' }).click()
+  await expect(page.getByRole('region', { name: 'annex-dist-01' })).toContainText('Problem')
+
+  // A server is on no map by itself.
+  await page.goto('/hosts?q=dc01')
+  await page.getByRole('table', { name: 'Hosts' }).getByRole('link', { name: 'dc01', exact: true }).click()
+  // Not "Edit Ping", which comes a moment later.
+  await expect(page.getByRole('button', { name: 'Ping', exact: true })).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Show on map' })).toHaveCount(0)
+})
+
+test('the map is on the page of its site, and on a TV', async ({ page }) => {
+  await page.goto('/sites')
+  await page.getByRole('link', { name: 'Annex', exact: true }).first().click()
+  const card = page.getByRole('region', { name: 'Site map' })
+  await expect(card).toContainText('2 down')
+  await expect(card.locator('svg title', { hasText: /^annex-dist-01, Down/ })).toBeAttached()
+  await card.getByRole('link', { name: 'Open full map' }).click()
+  await expect(page.getByRole('group', { name: 'Map of Annex' })).toBeVisible()
+
+  await page.setViewportSize({ width: 1920, height: 1080 })
+  await page.getByRole('button', { name: 'TV mode' }).click()
+  await expect(page).toHaveURL(/\/tv\/map\?folder=\d+$/)
+  await expect(page.getByRole('heading', { name: 'Network map: Annex' })).toBeVisible()
+  await expect(page.getByRole('navigation', { name: 'Pages' })).toBeHidden()
+  await expect(page.getByRole('region', { name: 'Map' })).toContainText('2 down annex-dist-01, annex-acc-01')
+  expect(await page.evaluate(() => [document.documentElement.scrollWidth - innerWidth, document.documentElement.scrollHeight - innerHeight])).toEqual([0, 0])
+  await page.keyboard.press('Escape')
+  await expect(page).toHaveURL(/\/map\?folder=\d+$/)
+})
+
+test('the traffic moves on the map when a person wants it to', async ({ page }) => {
+  /** The picture of the moving traffic, as it is now. */
+  const now = () => page.locator('canvas').evaluate((c: HTMLCanvasElement) => c.toDataURL())
+  await page.emulateMedia({ reducedMotion: 'no-preference' })
+  await page.goto('/map')
+  const map = page.getByRole('group', { name: 'Map of All hosts' })
+  await expect(map.getByRole('button', { name: /^core-sw-01,/ })).toBeVisible()
+  await expect(page.locator('canvas')).toHaveCount(0)
+
+  const show = page.getByRole('button', { name: 'Show traffic' })
+  await show.click()
+  await expect(show).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.locator('canvas')).toHaveAttribute('data-moving', /^[1-9]/)
+  const before = await now()
+  await expect.poll(now).not.toBe(before)
+  // The map under it can still be used.
+  await map.getByRole('button', { name: /^core-sw-01,/ }).click()
+  await expect(page.getByRole('region', { name: 'core-sw-01' })).toBeVisible()
+
+  // It is remembered, also on a TV, and stands still for a person who asked
+  // for less movement.
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await page.goto('/tv/map')
+  await expect(page.locator('canvas')).toHaveAttribute('data-moving', /^[1-9]/)
+  await page.evaluate(() => document.fonts.ready)
+  await page.waitForTimeout(500)
+  const still = await now()
+  await page.waitForTimeout(500)
+  expect(await now()).toBe(still)
+
+  await page.goto('/map')
+  await show.click()
+  await expect(page.locator('canvas')).toHaveCount(0)
+})

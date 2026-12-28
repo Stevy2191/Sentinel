@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE ticket_jobs SET due_at = now() + make_interval(secs => $2),\n                attempts = attempts - CASE WHEN $3 THEN 1 ELSE 0 END WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Float8",
+        "Bool"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "12c6f55305eeebece8f4a015ad1b5b27751d33453a0a9dcd5aa57788e5e51497"
+}

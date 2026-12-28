@@ -1,0 +1,98 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT h.id AS host_id, h.name AS host, h.folder_id, i.id AS port_id, i.name AS port, j.room, j.jack\n         FROM wall_jacks j JOIN interfaces i ON i.id = j.interface_id JOIN hosts h ON h.id = i.host_id\n         ORDER BY lower(h.name), h.id, i.if_index NULLS LAST, i.id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "host_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "hosts",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "host",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "hosts",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "folder_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "hosts",
+            "name": "folder_id"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "port_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "interfaces",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "port",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "interfaces",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "room",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "wall_jacks",
+            "name": "room"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "jack",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "wall_jacks",
+            "name": "jack"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "b07e43e39054dff27f7c85d7e69659a31823a9c6703ad88d0b2e94e82fcc3c4e"
+}

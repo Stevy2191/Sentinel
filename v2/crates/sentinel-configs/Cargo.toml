@@ -1,0 +1,20 @@
+[package]
+name = "sentinel-configs"
+description = "Sentinel 2: configurations of network devices: cleaned, compared, with secrets hidden, checked against rules (pure)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+regex.workspace = true
+similar.workspace = true
+serde.workspace = true
+utoipa.workspace = true
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+sentinel-simdevice.workspace = true

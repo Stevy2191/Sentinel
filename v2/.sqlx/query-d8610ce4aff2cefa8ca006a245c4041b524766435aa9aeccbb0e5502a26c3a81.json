@@ -1,0 +1,110 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT id, host_id, service, shown_severity AS \"severity!\", output,\n                  extract(epoch FROM opened_at)::bigint AS \"from!\",\n                  extract(epoch FROM closed_at)::bigint AS \"to\",\n                  announced AS told, downtime_id IS NOT NULL AS \"downtime!\"\n           FROM problems\n           WHERE trigger = '' AND opened_at <= to_timestamp($2::bigint)\n             AND (closed_at IS NULL OR closed_at >= to_timestamp($1::bigint))\n           ORDER BY opened_at, id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "problems",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "host_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "problems",
+            "name": "host_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "service",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "problems",
+            "name": "service"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "severity!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "problems",
+            "name": "shown_severity"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "output",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "problems",
+            "name": "output"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "from!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 6,
+        "name": "to",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 7,
+        "name": "told",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "problems",
+            "name": "announced"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "downtime!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      null,
+      null,
+      false,
+      null
+    ]
+  },
+  "hash": "d8610ce4aff2cefa8ca006a245c4041b524766435aa9aeccbb0e5502a26c3a81"
+}

@@ -1,0 +1,58 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH these AS (\n               SELECT id AS port_id, id AS via FROM interfaces WHERE id = ANY($1)\n               UNION SELECT bundle_id, id FROM interfaces WHERE bundle_id = ANY($1)\n               UNION SELECT id, bundle_id FROM interfaces WHERE id = ANY($1) AND bundle_id IS NOT NULL\n           )\n           SELECT t.port_id AS \"port_id!\", n.kind AS \"kind!\", n.peer_id AS host_id, h.name AS \"host?\", h.folder_id AS \"folder_id?\",\n                  n.name AS \"name!\"\n           FROM these t JOIN neighbors n ON n.interface_id = t.via AND n.gone_at IS NULL\n           LEFT JOIN hosts h ON h.id = n.peer_id\n           UNION\n           SELECT t.port_id, CASE WHEN h.kind = 'network' OR EXISTS (SELECT 1 FROM mac_stays m WHERE m.host_id = h.id)\n                                  THEN 'switch' ELSE 'other' END, h.id, h.name, h.folder_id, ''\n           FROM these t\n           JOIN links l ON t.via IN (l.a_port_id, l.b_port_id) AND NOT l.hidden AND NOT l.faded\n           JOIN hosts h ON h.id = CASE WHEN l.a_port_id = t.via THEN l.b_host_id ELSE l.a_host_id END\n           WHERE NOT EXISTS (SELECT 1 FROM neighbors n WHERE n.interface_id = t.via AND n.gone_at IS NULL AND n.peer_id = h.id)\n           ORDER BY 1, 2, 6, 3",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "port_id!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "kind!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "host_id",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "host?",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 4,
+        "name": "folder_id?",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 5,
+        "name": "name!",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8Array"
+      ]
+    },
+    "nullable": [
+      null,
+      null,
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "a9251ae99b548a695dfbb5ef24e9ae850af736db843ba62a70dc0e66eef67d0b"
+}

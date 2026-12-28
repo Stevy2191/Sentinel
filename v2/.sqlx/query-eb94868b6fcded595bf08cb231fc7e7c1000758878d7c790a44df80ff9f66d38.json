@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE alert_steps SET done_times = done_times + 1, due_at = to_timestamp($3::BIGINT)\n         WHERE escalation_id = $1 AND step = $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int4",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "eb94868b6fcded595bf08cb231fc7e7c1000758878d7c790a44df80ff9f66d38"
+}

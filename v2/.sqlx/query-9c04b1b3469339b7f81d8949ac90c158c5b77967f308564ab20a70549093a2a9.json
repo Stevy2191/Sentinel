@@ -1,0 +1,111 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT id, extract(epoch FROM starts_at)::BIGINT AS \"starts_at!\",\n                  extract(epoch FROM ends_at)::BIGINT AS \"ends_at!\", reason, author,\n                  extract(epoch FROM created_at)::BIGINT AS \"created_at!\",\n                  extract(epoch FROM ended_at)::BIGINT AS ended_at, ended_by,\n                  series_id, series_day::text AS series_day\n           FROM downtimes WHERE ended_at IS NULL AND ends_at > to_timestamp($1::BIGINT) ORDER BY id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "downtimes",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "starts_at!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "ends_at!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "reason",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "downtimes",
+            "name": "reason"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "author",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "downtimes",
+            "name": "author"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "created_at!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 6,
+        "name": "ended_at",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 7,
+        "name": "ended_by",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "downtimes",
+            "name": "ended_by"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "series_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "downtimes",
+            "name": "series_id"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "series_day",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      null,
+      null,
+      false,
+      false,
+      null,
+      null,
+      true,
+      true,
+      null
+    ]
+  },
+  "hash": "9c04b1b3469339b7f81d8949ac90c158c5b77967f308564ab20a70549093a2a9"
+}

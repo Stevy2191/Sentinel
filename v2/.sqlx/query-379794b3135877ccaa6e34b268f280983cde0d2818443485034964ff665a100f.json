@@ -1,0 +1,67 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT v.id, extract(epoch FROM v.at)::bigint AS \"at!\", v.people,\n                  extract(epoch FROM r.at)::bigint AS restored_from, v.changes\n           FROM config_versions v LEFT JOIN config_versions r ON r.id = v.restored_from\n           WHERE $1::bigint IS NULL OR v.id < $1\n           ORDER BY v.id DESC LIMIT $2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "config_versions",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "at!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "people",
+        "type_info": "TextArray",
+        "origin": {
+          "Table": {
+            "table": "config_versions",
+            "name": "people"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "restored_from",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 4,
+        "name": "changes",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "config_versions",
+            "name": "changes"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      null,
+      false,
+      null,
+      false
+    ]
+  },
+  "hash": "379794b3135877ccaa6e34b268f280983cde0d2818443485034964ff665a100f"
+}

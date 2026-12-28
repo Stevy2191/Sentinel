@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM outside_routes WHERE at < now() - INTERVAL '30 days'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "10bffbf31882485bd551afa97aca40a3aa936b79565c9dbb8d6205ed6143f9bf"
+}

@@ -1,0 +1,99 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT c.host_id, extract(epoch FROM c.tried_at)::BIGINT AS tried_at,\n                  extract(epoch FROM c.worked_at)::BIGINT AS worked_at, c.error, c.failed_nights,\n                  c.credential_id, extract(epoch FROM c.asked_at)::BIGINT AS asked_at,\n                  c.running_since IS NOT NULL AS \"running!\", k.new_kind IS NOT NULL AS \"new_key!\"\n           FROM config_copies c LEFT JOIN ssh_keys k ON k.host_id = c.host_id\n           WHERE $1::BIGINT[] IS NULL OR c.host_id = ANY($1)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "host_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "config_copies",
+            "name": "host_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "tried_at",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "worked_at",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "error",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "config_copies",
+            "name": "error"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "failed_nights",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "config_copies",
+            "name": "failed_nights"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "credential_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "config_copies",
+            "name": "credential_id"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "asked_at",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 7,
+        "name": "running!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 8,
+        "name": "new_key!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8Array"
+      ]
+    },
+    "nullable": [
+      false,
+      null,
+      null,
+      false,
+      false,
+      true,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "a39dc9e017bd69dc651ae0cc1e0168781009f57ae89da220c1d0662ae3a4d94f"
+}

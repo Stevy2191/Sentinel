@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE interfaces SET admin_status = $2, oper_status = $3, speed_bps = $4,\n                down_since = CASE WHEN $3 IN ('up', 'unknown') THEN NULL ELSE coalesce(down_since, now()) END\n         WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text",
+        "Text",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "04f265fe2c970c36de14a927effc26e0234ee30da716bb6091ef1a4220af0c9c"
+}

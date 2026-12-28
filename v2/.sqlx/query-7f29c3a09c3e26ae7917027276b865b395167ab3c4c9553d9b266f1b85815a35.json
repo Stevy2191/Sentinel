@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT (EXISTS (SELECT 1 FROM host_tags WHERE choice_id = $1)\n                OR EXISTS (SELECT 1 FROM folder_tags WHERE choice_id = $1)) AS \"used!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "used!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "7f29c3a09c3e26ae7917027276b865b395167ab3c4c9553d9b266f1b85815a35"
+}

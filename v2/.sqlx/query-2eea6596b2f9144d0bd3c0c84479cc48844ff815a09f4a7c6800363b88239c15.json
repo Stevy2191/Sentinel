@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM device_offers WHERE gone_at < now() - INTERVAL '30 days' AND ignored_at IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "2eea6596b2f9144d0bd3c0c84479cc48844ff815a09f4a7c6800363b88239c15"
+}

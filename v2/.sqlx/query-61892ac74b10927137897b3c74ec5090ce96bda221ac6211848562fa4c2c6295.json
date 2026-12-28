@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE downtimes SET series_day = NULL WHERE series_id = $1 AND series_day IS NOT NULL\n           AND coalesce(ended_at, ends_at) <= to_timestamp($2::BIGINT)\n           AND coalesce(ended_at >= starts_at, true)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "61892ac74b10927137897b3c74ec5090ce96bda221ac6211848562fa4c2c6295"
+}

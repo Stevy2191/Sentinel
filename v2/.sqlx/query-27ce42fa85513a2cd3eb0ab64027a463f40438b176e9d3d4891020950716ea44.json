@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT DISTINCT h.id AS \"id!\" FROM hosts h CROSS JOIN LATERAL unnest(h.addresses || h.address) AS a (address)\n           WHERE host(a.address) = $1\n           UNION\n           SELECT DISTINCT i.host_id FROM arp_stays s JOIN interfaces i ON i.mac = s.mac\n           WHERE host(s.address) = $1 AND s.until IS NULL\n           LIMIT 2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "27ce42fa85513a2cd3eb0ab64027a463f40438b176e9d3d4891020950716ea44"
+}

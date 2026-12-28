@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM links WHERE id = ANY($1) AND by_person",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8Array"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "6eab59d0206eb53cd5a67a57cb26257e3418346d9f31ff68d25945f22ff86680"
+}

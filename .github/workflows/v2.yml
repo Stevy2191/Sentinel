@@ -1,0 +1,231 @@
+name: v2 (Rust)
+
+# Sentinel 2 workspace: formatting, clippy with warnings as errors, tests,
+# dependency checks.
+on:
+  pull_request:
+    paths: ["v2/**", ".github/workflows/v2.yml"]
+  push:
+    branches: [main]
+    paths: ["v2/**", ".github/workflows/v2.yml"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: v2-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  rust:
+    runs-on: ubuntu-latest
+    # About 18 without a cache, and then saving that takes a few more.
+    timeout-minutes: 35
+    defaults:
+      run:
+        working-directory: v2
+    services:
+      # Throwaway TimescaleDB for the database integration tests; same image
+      # as scripts/test-db.sh.
+      db:
+        image: timescale/timescaledb:2.30.1-pg16
+        env:
+          POSTGRES_USER: sentinel
+          POSTGRES_PASSWORD: test
+          POSTGRES_DB: sentinel
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U sentinel -d sentinel"
+          --health-interval 2s --health-timeout 5s --health-retries 30
+    env:
+      CARGO_TERM_COLOR: always
+      # Query macros use the committed .sqlx/ cache, never a live database.
+      SQLX_OFFLINE: "true"
+      SENTINEL_TEST_DATABASE_URL: postgres://sentinel:test@127.0.0.1:5432/sentinel?sslmode=disable
+      # Database tests fail instead of skipping when the database is missing.
+      SENTINEL_TEST_REQUIRE_DB: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - name: Toolchain
+        run: rustup show active-toolchain && rustc --version
+      - name: Wait for the database
+        # The image starts a temporary server for initdb and then the real
+        # one; both pass pg_isready, so wait for the second "ready" line.
+        run: |
+          for _ in $(seq 1 120); do
+            n="$(docker logs ${{ job.services.db.id }} 2>&1 | grep -c 'database system is ready to accept connections' || true)"
+            [ "${n:-0}" -ge 2 ] && exit 0
+            sleep 0.5
+          done
+          echo "TimescaleDB did not become ready" >&2
+          exit 1
+      - name: More background workers
+        # TimescaleDB runs one for each database, and allows 16. The tests make
+        # more databases than that, and test that a restored one has its own.
+        run: |
+          db="${{ job.services.db.id }}"
+          docker exec "$db" psql -q -U sentinel -d sentinel \
+            -c "ALTER SYSTEM SET timescaledb.max_background_workers = 100" \
+            -c "ALTER SYSTEM SET max_worker_processes = 130"
+          docker restart "$db"
+          for _ in $(seq 1 60); do
+            docker exec "$db" pg_isready -q -h 127.0.0.1 -U sentinel && exit 0
+            sleep 0.5
+          done
+          exit 1
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            v2/target
+          key: v2-${{ runner.os }}-${{ hashFiles('v2/Cargo.lock') }}
+      # As the packages and Docker do it: the tests of the tools send pings.
+      - run: sudo sysctl -w net.ipv4.ping_group_range="0 2147483647"
+      - run: cargo fmt --all --check
+      - run: cargo clippy --all-targets --locked -- -D warnings
+      - name: PostgreSQL's programs, as in the image
+        # The runner's own are of a newer PostgreSQL, whose pg_restore does
+        # not work with version 16.
+        run: |
+          docker build -q --target pg -t sentinel-pg .
+          id="$(docker create sentinel-pg)"
+          docker cp "$id:/out" "$RUNNER_TEMP/pg"
+          docker rm "$id"
+          echo "SENTINEL_PG_DIR=$RUNNER_TEMP/pg" >> "$GITHUB_ENV"
+      - name: A share and S3 storage, for the copies of backups
+        run: ./scripts/offsite-servers.sh >> "$GITHUB_ENV"
+      - run: cargo test --locked
+
+  sqlx:
+    # The .sqlx/ query cache must match the queries and the migrations.
+    # If this fails, run ./scripts/test-db.sh --prepare and commit .sqlx/.
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: v2
+    services:
+      db:
+        image: timescale/timescaledb:2.30.1-pg16
+        env:
+          POSTGRES_USER: sentinel
+          POSTGRES_PASSWORD: test
+          POSTGRES_DB: sentinel
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U sentinel -d sentinel"
+          --health-interval 2s --health-timeout 5s --health-retries 30
+    env:
+      CARGO_TERM_COLOR: always
+      DATABASE_URL: postgres://sentinel:test@127.0.0.1:5432/sentinel?sslmode=disable
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            ~/.cargo/bin/sqlx
+            ~/.cargo/bin/cargo-sqlx
+            v2/target
+          key: v2-sqlx-${{ runner.os }}-${{ hashFiles('v2/Cargo.lock') }}
+      - name: Install sqlx-cli
+        run: |
+          command -v cargo-sqlx >/dev/null ||
+            cargo install sqlx-cli --version 0.9.1 --no-default-features --features postgres,rustls --locked
+      - name: Wait for the database
+        run: |
+          for _ in $(seq 1 120); do
+            n="$(docker logs ${{ job.services.db.id }} 2>&1 | grep -c 'database system is ready to accept connections' || true)"
+            [ "${n:-0}" -ge 2 ] && exit 0
+            sleep 0.5
+          done
+          echo "TimescaleDB did not become ready" >&2
+          exit 1
+      - run: sqlx migrate run --source migrations
+      - run: cargo sqlx prepare --workspace --check -- --all-targets
+
+  deps:
+    # Dependency checks: licenses, sources and duplicates (deny.toml) and
+    # RustSec advisories. Exceptions go in deny.toml with a reason.
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: v2
+    steps:
+      - uses: actions/checkout@v4
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-deny@0.22.3,cargo-audit@0.23.0
+      - run: cargo deny --locked check
+      - run: cargo audit
+
+  web:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: v2/web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: v2/web/package-lock.json
+      - run: npm ci --no-audit --no-fund
+      # Advisories: none allowed in what the browser loads, high or
+      # critical blocks in the build tools too (threat-model.md).
+      - run: npm audit --omit=dev
+      - run: npm audit --audit-level=high
+      - run: npx tsc --noEmit
+      - run: npx eslint src build e2e --max-warnings 0
+      - run: npx vitest run
+      - run: npx vite build --logLevel error
+
+  e2e:
+    # Every page in a real browser, against the server with the demo database.
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: v2/web
+    env:
+      CARGO_TERM_COLOR: always
+      SQLX_OFFLINE: "true"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: v2/web/package-lock.json
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            v2/target
+          key: v2-e2e-${{ runner.os }}-${{ hashFiles('v2/Cargo.lock') }}
+      - run: npm ci --no-audit --no-fund
+      - run: npx vite build --logLevel error
+      - run: npx playwright install --with-deps chromium-headless-shell firefox
+      # As the packages and Docker do it: the network tools send real pings.
+      - run: sudo sysctl -w net.ipv4.ping_group_range="0 2147483647"
+      - run: npx playwright test
+      - name: What the page and the server said
+        if: failure()
+        run: |
+          find test-results -name error-context.md -exec cat {} +
+          grep -E "WARN|ERROR" e2e/.state/server.log | tail -50 || true
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: playwright-report
+          path: |
+            v2/web/playwright-report
+            v2/web/e2e/.state/server.log
+            v2/web/e2e/.state-setup/server.log
+          retention-days: 7

@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE tag_choices SET name = shipped_name, position = shipped_position\n         WHERE built_in IS NOT NULL AND shipped_name IS NOT NULL AND shipped_position IS NOT NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "4c8404b9e23fc284965a74bbbc2084dd9948730ec48c0b5ffaaada9c4a84f527"
+}

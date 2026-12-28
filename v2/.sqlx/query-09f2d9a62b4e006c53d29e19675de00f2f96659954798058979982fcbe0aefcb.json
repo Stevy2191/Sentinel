@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT w.id FROM webhooks w\n         WHERE w.id <> ALL ($1) AND (w.paused_until IS NULL OR w.paused_until <= now())\n           AND EXISTS (SELECT 1 FROM webhook_deliveries d\n                       WHERE d.webhook_id = w.id AND d.state IN ('queued', 'sending') AND d.due_at <= now())",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "webhooks",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8Array"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "09f2d9a62b4e006c53d29e19675de00f2f96659954798058979982fcbe0aefcb"
+}

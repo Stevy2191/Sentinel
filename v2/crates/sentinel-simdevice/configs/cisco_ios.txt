@@ -1,0 +1,134 @@
+Building configuration...
+
+Current configuration : 4312 bytes
+!
+! Last configuration change at 08:14:02 CST Thu Dec 24 2026 by netadmin
+! NVRAM config last updated at 08:14:09 CST Thu Dec 24 2026 by netadmin
+!
+version 15.0
+no service pad
+service timestamps debug datetime msec
+service timestamps log datetime msec
+service password-encryption
+!
+hostname acc-sw-01
+!
+boot-start-marker
+boot-end-marker
+!
+enable secret 5 $1$made$upHashForTestsOnly0000
+!
+username netadmin privilege 15 secret 5 $1$made$upHashForTestsOnly1111
+username sentinel privilege 3 password 7 00000000000000
+aaa new-model
+!
+clock timezone CST -6 0
+system mtu routing 1500
+!
+ip domain-name example.org
+ip name-server 10.20.0.10
+!
+crypto pki trustpoint TP-self-signed-1
+ enrollment selfsigned
+ rsakeypair TP-self-signed-1
+!
+crypto pki certificate chain TP-self-signed-1
+ certificate self-signed 01
+  30820101 00000000 00000000 00000000 00000000 00000000 00000000 00000000
+  00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000
+  	quit
+!
+spanning-tree mode rapid-pvst
+!
+vlan internal allocation policy ascending
+!
+ip ssh version 2
+!
+interface GigabitEthernet1/0/1
+ description Front desk
+ switchport access vlan 20
+ switchport mode access
+ spanning-tree portfast
+!
+interface GigabitEthernet1/0/2
+ description Printer room
+ switchport access vlan 20
+ switchport mode access
+ spanning-tree portfast
+!
+interface GigabitEthernet1/0/3
+ description Lobby camera
+ switchport access vlan 30
+ switchport mode access
+ spanning-tree portfast
+!
+interface GigabitEthernet1/0/4
+ description Meeting room
+ switchport access vlan 20
+ switchport mode access
+ spanning-tree portfast
+!
+interface GigabitEthernet1/0/5
+ description Spare
+ switchport access vlan 99
+ switchport mode access
+ spanning-tree portfast
+!
+interface GigabitEthernet1/0/6
+ description Badge reader
+ switchport access vlan 30
+ switchport mode access
+ spanning-tree portfast
+!
+interface GigabitEthernet1/0/7
+ description Break room
+ switchport access vlan 20
+ switchport mode access
+ spanning-tree portfast
+!
+interface GigabitEthernet1/0/8
+ description Workshop
+ switchport access vlan 20
+ switchport mode access
+ spanning-tree portfast
+!
+interface GigabitEthernet1/0/24
+ description Uplink to core-sw-01
+ switchport mode trunk
+!
+interface Vlan1
+ no ip address
+ shutdown
+!
+interface Vlan99
+ ip address 10.20.99.11 255.255.255.0
+!
+ip default-gateway 10.20.99.1
+no ip http server
+ip http secure-server
+!
+logging host 10.20.0.15
+snmp-server community example-ro RO
+snmp-server location HQ
+snmp-server host 10.20.0.15 version 2c example-trap
+tacacs-server host 10.20.0.16 key 7 0000000000
+radius server HQ
+ address ipv4 10.20.0.17 auth-port 1812 acct-port 1813
+ key 7 1111111111
+!
+banner motd ^C
+Authorized use only.
+^C
+!
+line con 0
+line vty 0 4
+ password 7 2222222222
+ login local
+ transport input ssh
+line vty 5 15
+ login local
+ transport input ssh
+!
+ntp clock-period 22518901
+ntp server 10.20.0.10
+end

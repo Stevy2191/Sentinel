@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM downtime_targets WHERE downtime_id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "155dabda43e9f85074acf823ba1bddcc717b8cdc07eb528c4ef32392f2c0f61e"
+}

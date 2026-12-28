@@ -1,0 +1,59 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT v.host_id, v.field_id, f.name,\n                  jsonb_build_object('field_id', f.id, 'date', v.value,\n                                     'warn_days', f.warn_days, 'high_days', f.high_days) AS \"params!\"\n           FROM host_custom_fields v\n           JOIN custom_fields f ON f.id = v.field_id\n           JOIN hosts h ON h.id = v.host_id\n           WHERE f.holds = 'date' AND f.warn_days IS NOT NULL AND custom_field_fits(f.shown_on, h.kind)\n             AND ($1::bigint IS NULL OR v.host_id = $1)\n           ORDER BY v.host_id, v.field_id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "host_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "host_custom_fields",
+            "name": "host_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "field_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "host_custom_fields",
+            "name": "field_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "custom_fields",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "params!",
+        "type_info": "Jsonb",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      null
+    ]
+  },
+  "hash": "c99e5bb8abb41798770674ac620c4ae1f6b54086929b8fa775ec5ea25bee0486"
+}

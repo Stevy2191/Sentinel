@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO microsoft_group_members (group_id, user_id) SELECT unnest($2::BIGINT[]), $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8Array"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "e731a9e245c9d372ea3dabbe99c207a943a1d3d07bd8c0f089ed40982b5e2244"
+}

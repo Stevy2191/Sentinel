@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE redundancy_members SET on_route = id = ANY($2) WHERE group_id = $1 AND on_route <> (id = ANY($2))",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8Array"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "c336775557c50daa58f63fa437cb23d5c5bee12beff124a1db502cfbeaf55fea"
+}

@@ -1,0 +1,19 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE user_media SET channel_id = $2, address = $3, min_severity = $4, time_period_id = $5,\n                enabled = $6 WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8",
+        "Text",
+        "Text",
+        "Int8",
+        "Bool"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "66c105df3b56c5906fd11befae2c144004ac9ed75647cc972905f95969e6fb0c"
+}

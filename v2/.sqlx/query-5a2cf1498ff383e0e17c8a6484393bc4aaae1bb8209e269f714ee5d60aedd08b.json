@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO settings (key, value, updated_by) VALUES ($1, $2, $3)\n         ON CONFLICT (key) DO UPDATE\n         SET value = EXCLUDED.value, updated_by = EXCLUDED.updated_by, updated_at = now()",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Jsonb",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "5a2cf1498ff383e0e17c8a6484393bc4aaae1bb8209e269f714ee5d60aedd08b"
+}

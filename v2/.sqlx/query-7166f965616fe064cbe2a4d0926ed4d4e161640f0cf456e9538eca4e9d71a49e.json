@@ -1,0 +1,138 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT id, name, kind, settings, secrets,\n                  ARRAY(SELECT p.folder_id FROM credential_places p\n                        WHERE p.credential_id = c.id AND p.folder_id IS NOT NULL ORDER BY 1) AS \"folders!\",\n                  ARRAY(SELECT p.host_group_id FROM credential_places p\n                        WHERE p.credential_id = c.id AND p.host_group_id IS NOT NULL ORDER BY 1) AS \"host_groups!\",\n                  extract(epoch FROM last_worked_at)::BIGINT AS last_worked_at, last_worked_host,\n                  extract(epoch FROM last_failed_at)::BIGINT AS last_failed_at, last_failed_host, last_error\n           FROM credentials c ORDER BY lower(name)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "credentials",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "credentials",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "kind",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "credentials",
+            "name": "kind"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "settings",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "credentials",
+            "name": "settings"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "secrets",
+        "type_info": "Bytea",
+        "origin": {
+          "Table": {
+            "table": "credentials",
+            "name": "secrets"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "folders!",
+        "type_info": "Int8Array",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 6,
+        "name": "host_groups!",
+        "type_info": "Int8Array",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 7,
+        "name": "last_worked_at",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 8,
+        "name": "last_worked_host",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "credentials",
+            "name": "last_worked_host"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "last_failed_at",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 10,
+        "name": "last_failed_host",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "credentials",
+            "name": "last_failed_host"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "last_error",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "credentials",
+            "name": "last_error"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      true,
+      null,
+      null,
+      null,
+      true,
+      null,
+      true,
+      true
+    ]
+  },
+  "hash": "7166f965616fe064cbe2a4d0926ed4d4e161640f0cf456e9538eca4e9d71a49e"
+}

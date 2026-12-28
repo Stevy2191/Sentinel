@@ -1,0 +1,46 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT r.seq AS \"seq!\", r.kind AS \"kind!\", r.id AS \"id!\",\n                  coalesce(\n                      (SELECT coalesce(c.after->>'name', c.before->>'name')\n                       FROM config_changes c\n                       WHERE c.object_type = r.kind AND c.object_id = r.id AND c.at <= a.at\n                       ORDER BY c.at DESC, c.id DESC LIMIT 1),\n                      CASE r.kind\n                          WHEN 'folder' THEN (SELECT f.name FROM folders f WHERE f.id = r.id::bigint)\n                          WHEN 'host' THEN (SELECT h.name FROM hosts h WHERE h.id = r.id::bigint)\n                          WHEN 'role' THEN (SELECT o.name FROM roles o WHERE o.id = r.id::bigint)\n                          WHEN 'host_group' THEN (SELECT g.name FROM host_groups g WHERE g.id = r.id::bigint)\n                          WHEN 'tag_group' THEN (SELECT t.name FROM tag_groups t WHERE t.id = r.id::bigint)\n                          WHEN 'tag_choice' THEN (\n                              SELECT CASE WHEN t.built_in = 'site'\n                                          THEN (SELECT f.name FROM folders f\n                                                WHERE f.id = split_part(r.id, ':', 2)::bigint)\n                                          ELSE (SELECT o.name FROM tag_choices o\n                                                WHERE o.group_id = t.id\n                                                  AND o.id = split_part(r.id, ':', 2)::bigint) END\n                              FROM tag_groups t WHERE t.id = split_part(r.id, ':', 1)::bigint)\n                      END) AS name\n           FROM unnest($1::bigint[], $2::text[], $3::text[]) AS r(seq, kind, id)\n           JOIN audit_log a ON a.chain_seq = r.seq",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "seq!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "kind!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "id!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "name",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8Array",
+        "TextArray",
+        "TextArray"
+      ]
+    },
+    "nullable": [
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "03f0c093467fe478b526c0d3b748664c3ac03d308dba8eb38ac2030c148c6615"
+}

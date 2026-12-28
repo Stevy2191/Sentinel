@@ -1,0 +1,90 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT firing, unknown, extract(epoch FROM since)::BIGINT AS since,\n                  extract(epoch FROM last_eval)::BIGINT AS \"last_eval!\", output, calls, dismissed\n           FROM trigger_state WHERE trigger_id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "firing",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "trigger_state",
+            "name": "firing"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "unknown",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "trigger_state",
+            "name": "unknown"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "since",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "last_eval!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 4,
+        "name": "output",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "trigger_state",
+            "name": "output"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "calls",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "trigger_state",
+            "name": "calls"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "dismissed",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "trigger_state",
+            "name": "dismissed"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      null,
+      null,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "ef2faed08e8a9372067a64e6e83c9c2faaccb9c4f3fcde448e45bed276cf96dd"
+}

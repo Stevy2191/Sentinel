@@ -1,0 +1,26 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT DISTINCT m.device_id AS \"id!\" FROM problems_held p\n           CROSS JOIN LATERAL redundancy_awaited(p.host_id, p.service, p.since) AS w (group_id)\n           JOIN redundancy_parts m ON m.group_id = w.group_id\n           WHERE p.waits AND p.trigger = '' AND m.device_id IS NOT NULL",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id!",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "redundancy_parts",
+            "name": "device_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "e853de81fbe17d889fbb2309702babb53da169d3e0608bac56e59fa38aa9450b"
+}

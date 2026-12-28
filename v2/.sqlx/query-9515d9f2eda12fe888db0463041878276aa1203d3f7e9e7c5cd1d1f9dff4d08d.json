@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM config_versions WHERE at < now() - INTERVAL '365 days'\n         AND id NOT IN (SELECT id FROM config_versions ORDER BY id DESC LIMIT 50)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "9515d9f2eda12fe888db0463041878276aa1203d3f7e9e7c5cd1d1f9dff4d08d"
+}

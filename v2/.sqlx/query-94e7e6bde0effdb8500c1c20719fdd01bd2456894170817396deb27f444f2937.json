@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE interfaces SET role = coalesce($2, 'access'), role_set = $2 IS NOT NULL, role_reason = ''\n         WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "94e7e6bde0effdb8500c1c20719fdd01bd2456894170817396deb27f444f2937"
+}

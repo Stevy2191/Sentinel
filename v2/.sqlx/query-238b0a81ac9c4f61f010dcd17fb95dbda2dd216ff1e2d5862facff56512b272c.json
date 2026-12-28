@@ -1,0 +1,45 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT s.mac::TEXT AS \"mac!\", min(s.interface_id) AS port_id,\n                  extract(epoch FROM min(s.since))::BIGINT AS \"since!\",\n                  extract(epoch FROM max(coalesce(r.at, s.since)))::BIGINT AS \"seen!\"\n           FROM arp_stays s LEFT JOIN table_reads r ON r.host_id = s.host_id AND r.kind = 'arp' AND r.vlan = 0\n           WHERE s.host_id = $1 AND s.until IS NULL\n             AND NOT EXISTS (SELECT 1 FROM mac_stays m WHERE m.mac = s.mac\n                             AND coalesce(m.until, to_timestamp($2::BIGINT)) > to_timestamp($2::BIGINT) - INTERVAL '1 day')\n             AND NOT EXISTS (SELECT 1 FROM interfaces i WHERE i.host_id = $1 AND i.mac = s.mac)\n           GROUP BY s.mac ORDER BY s.mac",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "mac!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "port_id",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "since!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "seen!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "238b0a81ac9c4f61f010dcd17fb95dbda2dd216ff1e2d5862facff56512b272c"
+}

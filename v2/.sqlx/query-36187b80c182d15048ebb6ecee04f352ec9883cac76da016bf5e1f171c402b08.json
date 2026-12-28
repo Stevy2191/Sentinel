@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH found AS (\n               SELECT host_id AS id FROM agents\n               WHERE macs && $1::TEXT[]::MACADDR[] AND host_id IS NOT NULL\n               UNION\n               SELECT h.id FROM arp_stays a JOIN hosts h ON host(h.address) = host(a.address)\n               WHERE a.mac = ANY($1::TEXT[]::MACADDR[]) AND a.until IS NULL)\n           SELECT id AS \"id!\" FROM found f\n           WHERE $2::UUID IS NULL OR NOT EXISTS (\n               SELECT 1 FROM agents a\n               WHERE a.host_id = f.id AND a.machine_uuid IS NOT NULL AND a.machine_uuid <> $2)\n           LIMIT 2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "TextArray",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "36187b80c182d15048ebb6ecee04f352ec9883cac76da016bf5e1f171c402b08"
+}

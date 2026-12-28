@@ -1,0 +1,31 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT\n             EXISTS (SELECT 1 FROM users WHERE lower(username) = lower($1))\n             OR EXISTS (SELECT 1 FROM invitations\n                        WHERE lower(username) = lower($1) AND accepted_at IS NULL\n                          AND revoked_at IS NULL AND expires_at > now()\n                          AND lower(email) <> lower($2)) AS \"username!\",\n             EXISTS (SELECT 1 FROM users WHERE lower(email) = lower($2)) AS \"email!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "username!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "email!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      null,
+      null
+    ]
+  },
+  "hash": "e2f2b1fbd26e9c677661d12e568b6e04fd6ec063b32d98df2d31c348a0e3f69d"
+}

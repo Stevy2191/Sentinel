@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO microsoft_group_folders (group_id, folder_id) SELECT $1, unnest($2::BIGINT[])",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8Array"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "d34438830ffdf3c25633e80ba38908528bca7c324fa54c28f2f637f123392a2c"
+}

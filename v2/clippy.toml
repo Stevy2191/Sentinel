@@ -1,0 +1,7 @@
+# Sentinel starts no other programs, with one exception: PostgreSQL's
+# pg_dump and pg_restore, in crates/sentinel-backup/src/pg.rs. See
+# docs/dev/backups.md before you add another.
+disallowed-types = [
+    { path = "std::process::Command", reason = "Sentinel starts no programs but pg_dump and pg_restore (sentinel-backup/src/pg.rs)" },
+    { path = "tokio::process::Command", allow-invalid = true, reason = "Sentinel starts no programs but pg_dump and pg_restore (sentinel-backup/src/pg.rs)" },
+]

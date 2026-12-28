@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO tag_suggestions (host_id, group_id, choice_id, reason) VALUES ($1, $2, $3, $4)\n         ON CONFLICT (host_id, group_id) DO UPDATE\n           SET choice_id = EXCLUDED.choice_id, reason = EXCLUDED.reason, dismissed = false, created_at = now()\n           WHERE tag_suggestions.choice_id <> EXCLUDED.choice_id OR NOT tag_suggestions.dismissed",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8",
+        "Int8",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "2a23a1dcd4ad7564f1db3951ff033ad902a7b133e1e43f4d2dd5df10d54d6b4d"
+}

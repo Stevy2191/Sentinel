@@ -1,0 +1,61 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH readings AS (\n               SELECT series_id = ANY($1) AS coming, bucket, avg,\n                      lead(bucket) OVER (PARTITION BY series_id ORDER BY bucket) AS next\n               FROM metrics_5m\n               WHERE series_id = ANY($1::BIGINT[] || $2::BIGINT[]) AND bucket >= to_timestamp($3::BIGINT)\n           ), slots AS (\n               SELECT coming, slot, sum(avg) AS bps\n               FROM (SELECT coming, bucket AS slot, avg FROM readings\n                     UNION ALL\n                     SELECT r.coming, r.bucket + n * interval '5 minutes', r.avg\n                     FROM readings r, generate_series(1, 2) n\n                     WHERE r.next > r.bucket + n * interval '5 minutes' AND r.next <= r.bucket + interval '15 minutes') x\n               GROUP BY coming, slot\n           ), months AS (\n               SELECT date_trunc('month', slot AT TIME ZONE $4) AS month,\n                      percentile_cont(0.95) WITHIN GROUP (ORDER BY bps) FILTER (WHERE coming) AS in_p95,\n                      percentile_cont(0.95) WITHIN GROUP (ORDER BY bps) FILTER (WHERE NOT coming) AS out_p95,\n                      sum(bps) FILTER (WHERE coming) * 300 / 8 AS in_bytes,\n                      sum(bps) FILTER (WHERE NOT coming) * 300 / 8 AS out_bytes,\n                      greatest(count(*) FILTER (WHERE coming), count(*) FILTER (WHERE NOT coming)) * 300 AS seconds\n               FROM slots GROUP BY 1\n           )\n           SELECT to_char(month, 'YYYY-MM') AS \"month!\", in_p95, out_p95, in_bytes, out_bytes,\n                  least(1, seconds / greatest(300, extract(epoch FROM\n                      least(now(), (month + interval '1 month') AT TIME ZONE $4) - month AT TIME ZONE $4)))::FLOAT8 AS \"measured!\"\n           FROM months ORDER BY month DESC",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "month!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "in_p95",
+        "type_info": "Float8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "out_p95",
+        "type_info": "Float8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "in_bytes",
+        "type_info": "Float8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 4,
+        "name": "out_bytes",
+        "type_info": "Float8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 5,
+        "name": "measured!",
+        "type_info": "Float8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8Array",
+        "Int8Array",
+        "Int8",
+        "Text"
+      ]
+    },
+    "nullable": [
+      null,
+      null,
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "42043e9860cddf37d967ac587c9da94fd97ccc66c99e28a6601cecf07d93ad98"
+}

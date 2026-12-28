@@ -1,0 +1,82 @@
+format: 1
+id: cisco-ios
+name: Cisco IOS
+about: Catalyst switches and routers with IOS.
+extends: cisco
+match:
+  - object_id: 1.3.6.1.4.1.9
+    description: "Cisco IOS"
+  - object_id: 1.3.6.1.4.1.9
+    description: "Cisco Internetwork Operating System"
+facts:
+  os:
+    - text: Cisco IOS
+
+checks:
+  memory:
+    name: "Memory {label}"
+    metric: memory_pct
+    unit: "%"
+    recommend: watch
+    snmp:
+      # CISCO-MEMORY-POOL-MIB. The other pools, such as "I/O", are nearly full
+      # when all is well.
+      value: 1.3.6.1.4.1.9.9.48.1.1.1.5
+      free: 1.3.6.1.4.1.9.9.48.1.1.1.6
+      only:
+        - oid: 1.3.6.1.4.1.9.9.48.1.1.1.2
+          is: ["Processor"]
+    thresholds:
+      high: { warning: 90, critical: 97 }
+      for_minutes: 15
+
+  # CISCO-ENVMON-MIB. The state is part of many names there.
+  temperature_state:
+    name: "Temperature state {label}"
+    metric: temperature_state
+    recommend: watch
+    snmp:
+      value: 1.3.6.1.4.1.9.9.13.1.3.1.6
+      label: 1.3.6.1.4.1.9.9.13.1.3.1.2
+      label_without: &state '(?i)[,\s]+(green|yellow|red|black|normal|warning|critical|shutdown|bad|faulty|failed|no input power|not ?present|not ?exist(ing)?|not ?functioning)\b'
+      states: &states { 1: ok, 2: warning, 3: critical, 4: critical, 5: skip, 6: critical }
+      words:
+        1: Normal
+        2: Too warm
+        3: Much too hot
+        4: So hot that it shuts down
+        6: The sensor does not work
+  temperature:
+    name: "Temperature {label}"
+    metric: temperature
+    unit: C
+    recommend: graph
+    snmp:
+      value: 1.3.6.1.4.1.9.9.13.1.3.1.3
+      label: 1.3.6.1.4.1.9.9.13.1.3.1.2
+      label_without: *state
+  fans:
+    name: "Fan {label}"
+    metric: fan_state
+    recommend: watch
+    snmp:
+      value: 1.3.6.1.4.1.9.9.13.1.4.1.3
+      label: 1.3.6.1.4.1.9.9.13.1.4.1.2
+      label_without: *state
+      states: *states
+      words: &words
+        1: Works
+        2: Not as it should be
+        3: Failed
+        4: Is off
+        6: Does not work
+  power_supplies:
+    name: "Power supply {label}"
+    metric: power_supply_state
+    recommend: watch
+    snmp:
+      value: 1.3.6.1.4.1.9.9.13.1.5.1.3
+      label: 1.3.6.1.4.1.9.9.13.1.5.1.2
+      label_without: *state
+      states: *states
+      words: *words

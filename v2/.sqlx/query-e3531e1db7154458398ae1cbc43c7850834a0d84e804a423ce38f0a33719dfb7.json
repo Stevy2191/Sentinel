@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE rules r SET position = o.n - 1, updated_at = now()\n         FROM unnest($2::BIGINT[]) WITH ORDINALITY AS o(id, n)\n         WHERE r.id = o.id AND r.rule_set = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Int8Array"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "e3531e1db7154458398ae1cbc43c7850834a0d84e804a423ce38f0a33719dfb7"
+}

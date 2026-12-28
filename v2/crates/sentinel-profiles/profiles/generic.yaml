@@ -1,0 +1,160 @@
+# Every device that speaks SNMP, and what all other profiles build on.
+# Only standard MIBs. The format: v2/docs/dev/device-profiles.md
+format: 1
+id: generic
+name: Any SNMP device
+about: What nearly every device can say, from the standard MIBs.
+
+facts:
+  model:
+    - chassis: model
+  version:
+    - chassis: version
+  serial:
+    - chassis: serial
+
+checks:
+  answers:
+    name: SNMP answers
+    recommend: watch
+    built_in: answers
+  restart:
+    name: Restarted
+    recommend: watch
+    built_in: restart
+  ports:
+    name: Interfaces
+    recommend: graph
+    built_in: ports
+  sensors:
+    name: Sensors
+    recommend: watch
+    built_in: sensors
+
+  # HOST-RESOURCES-MIB: printers, servers and many small devices.
+  processor:
+    name: CPU
+    metric: cpu_pct
+    unit: "%"
+    recommend: watch
+    snmp:
+      value: 1.3.6.1.2.1.25.3.3.1.2
+      average: true
+    thresholds:
+      high: { warning: 90, critical: 98 }
+      for_minutes: 10
+  storage:
+    name: "Storage {label}"
+    metric: storage_pct
+    unit: "%"
+    recommend: offer
+    snmp:
+      value: 1.3.6.1.2.1.25.2.3.1.6
+      of: 1.3.6.1.2.1.25.2.3.1.5
+      label: 1.3.6.1.2.1.25.2.3.1.3
+      # Fixed disks and flash memory.
+      only:
+        - oid: 1.3.6.1.2.1.25.2.3.1.2
+          is: ["1.3.6.1.2.1.25.2.1.4", "1.3.6.1.2.1.25.2.1.9"]
+    thresholds:
+      high: { warning: 85, critical: 95 }
+      full_in_days: { warning: 7, critical: 2 }
+  memory:
+    name: "Memory {label}"
+    metric: memory_pct
+    unit: "%"
+    recommend: graph
+    snmp:
+      value: 1.3.6.1.2.1.25.2.3.1.6
+      of: 1.3.6.1.2.1.25.2.3.1.5
+      label: 1.3.6.1.2.1.25.2.3.1.3
+      # What the device calls RAM. Linux counts its file cache as used, so
+      # there are no thresholds here.
+      only:
+        - oid: 1.3.6.1.2.1.25.2.3.1.2
+          is: ["1.3.6.1.2.1.25.2.1.2"]
+
+  # ENTITY-STATE-MIB: modules, power supplies, fans and stack members.
+  parts:
+    name: "Part {label}"
+    metric: part_state
+    recommend: watch
+    snmp:
+      value: 1.3.6.1.2.1.131.1.1.1.3
+      label: 1.3.6.1.2.1.47.1.1.1.1.7
+      only:
+        # Chassis, power supply, fan, module.
+        - oid: 1.3.6.1.2.1.47.1.1.1.1.5
+          is: ["3", "6", "7", "9"]
+      states: { 1: skip, 2: critical, 3: ok, 4: warning }
+      words: { 2: does not work, 3: works, 4: is being tested }
+
+  # POWER-ETHERNET-MIB: what a switch gives its phones and access points, of
+  # what it can.
+  poe:
+    name: "PoE power {label}"
+    metric: poe_pct
+    unit: "%"
+    recommend: watch
+    snmp:
+      value: 1.3.6.1.2.1.105.1.3.1.1.4
+      of: 1.3.6.1.2.1.105.1.3.1.1.2
+    thresholds:
+      high: { warning: 85, critical: 95 }
+      for_minutes: 10
+
+  # Which way traffic goes, on devices that pass it on. `usual`: what the check
+  # saw first is how it should be. `lost`: a neighbor that is not listed any
+  # more is a problem.
+  default_route:
+    name: Default route
+    metric: default_route
+    recommend: watch
+    built_in: default_route
+    usual: true
+    lost: critical
+  # BGP4-MIB: IPv4 only.
+  bgp:
+    name: "BGP neighbor {label}"
+    metric: bgp_neighbor_state
+    recommend: watch
+    lost: critical
+    snmp:
+      value: 1.3.6.1.2.1.15.3.1.2
+      label: 1.3.6.1.2.1.15.3.1.7
+      states: { 1: critical, 2: critical, 3: critical, 4: critical, 5: critical, 6: ok }
+      words: { 1: Idle, 2: Connecting, 3: Not connected, 4: Starting, 5: Starting, 6: Established }
+  # OSPF-MIB. Two routers that both are not the designated one stay at 2-way.
+  ospf:
+    name: "OSPF neighbor {label}"
+    metric: ospf_neighbor_state
+    recommend: watch
+    lost: critical
+    snmp:
+      value: 1.3.6.1.2.1.14.10.1.6
+      label: 1.3.6.1.2.1.14.10.1.1
+      states: { 1: critical, 2: critical, 3: critical, 4: ok, 5: warning, 6: warning, 7: warning, 8: ok }
+      words: { 1: Down, 2: Down, 3: Heard only one way, 4: 2-way, 5: Starting, 6: Starting, 7: Loading routes, 8: Full }
+  # VRRP-MIB and VRRPV3-MIB: which router of a pair is in charge.
+  vrrp:
+    name: "VRRP group {label}"
+    metric: vrrp_state
+    recommend: watch
+    usual: true
+    lost: warning
+    snmp:
+      value: 1.3.6.1.2.1.68.1.3.1.3
+      label_index: 2
+      states: { 1: warning, 2: ok, 3: ok }
+      words: { 1: Not running, 2: Standby, 3: In charge }
+  vrrp3:
+    name: "VRRP v3 group {label}"
+    metric: vrrp3_state
+    recommend: watch
+    usual: true
+    lost: warning
+    snmp:
+      value: 1.3.6.1.2.1.207.1.1.1.1.6
+      label_index: 2
+      states: { 1: warning, 2: ok, 3: ok }
+      words: { 1: Not running, 2: Standby, 3: In charge }

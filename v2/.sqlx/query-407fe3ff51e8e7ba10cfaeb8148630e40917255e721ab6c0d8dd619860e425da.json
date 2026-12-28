@@ -1,0 +1,258 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT id, key, name, long_name, description, mac::TEXT AS mac, if_index, if_type, speed_bps,\n                  admin_status, oper_status, kind, duplex, vlan, tagged_vlans, bundle_id,\n                  extract(epoch FROM down_since)::BIGINT AS down_since, role, role_reason, role_set,\n                  usual_speed_bps\n           FROM interfaces WHERE host_id = $1 ORDER BY if_index NULLS LAST, key",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "interfaces",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "key",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "interfaces",
+            "name": "key"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "interfaces",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "long_name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "interfaces",
+            "name": "long_name"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "description",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "interfaces",
+            "name": "description"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "mac",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 6,
+        "name": "if_index",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "interfaces",
+            "name": "if_index"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "if_type",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "interfaces",
+            "name": "if_type"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "speed_bps",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "interfaces",
+            "name": "speed_bps"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "admin_status",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "interfaces",
+            "name": "admin_status"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "oper_status",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "interfaces",
+            "name": "oper_status"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "kind",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "interfaces",
+            "name": "kind"
+          }
+        }
+      },
+      {
+        "ordinal": 12,
+        "name": "duplex",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "interfaces",
+            "name": "duplex"
+          }
+        }
+      },
+      {
+        "ordinal": 13,
+        "name": "vlan",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "interfaces",
+            "name": "vlan"
+          }
+        }
+      },
+      {
+        "ordinal": 14,
+        "name": "tagged_vlans",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "interfaces",
+            "name": "tagged_vlans"
+          }
+        }
+      },
+      {
+        "ordinal": 15,
+        "name": "bundle_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "interfaces",
+            "name": "bundle_id"
+          }
+        }
+      },
+      {
+        "ordinal": 16,
+        "name": "down_since",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 17,
+        "name": "role",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "interfaces",
+            "name": "role"
+          }
+        }
+      },
+      {
+        "ordinal": 18,
+        "name": "role_reason",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "interfaces",
+            "name": "role_reason"
+          }
+        }
+      },
+      {
+        "ordinal": 19,
+        "name": "role_set",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "interfaces",
+            "name": "role_set"
+          }
+        }
+      },
+      {
+        "ordinal": 20,
+        "name": "usual_speed_bps",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "interfaces",
+            "name": "usual_speed_bps"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      null,
+      true,
+      true,
+      true,
+      false,
+      false,
+      false,
+      true,
+      true,
+      false,
+      true,
+      null,
+      false,
+      false,
+      false,
+      true
+    ]
+  },
+  "hash": "407fe3ff51e8e7ba10cfaeb8148630e40917255e721ab6c0d8dd619860e425da"
+}

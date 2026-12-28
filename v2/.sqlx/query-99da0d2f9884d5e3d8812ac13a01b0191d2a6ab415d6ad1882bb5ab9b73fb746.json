@@ -1,0 +1,54 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT DISTINCT ON (lower(h.name), c.host_id, c.service) c.host_id, h.name AS host, c.service\n           FROM downtime_hosts c JOIN hosts h ON h.id = c.host_id\n           WHERE c.downtime_id = $1 AND ($2::bigint[] IS NULL OR h.folder_id = ANY($2))\n           ORDER BY lower(h.name), c.host_id, c.service LIMIT $3",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "host_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "downtime_hosts",
+            "name": "host_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "host",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "hosts",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "service",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "downtime_hosts",
+            "name": "service"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8Array",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "99da0d2f9884d5e3d8812ac13a01b0191d2a6ab415d6ad1882bb5ab9b73fb746"
+}

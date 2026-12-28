@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO folder_tags (folder_id, group_id, choice_id) VALUES ($1, $2, $3)\n         ON CONFLICT (folder_id, group_id) DO UPDATE SET choice_id = EXCLUDED.choice_id",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "c9bc31ee7cb57b9bc29f55ad02c3c0d05295000d324c76fc4f0c8dad3e91e5c6"
+}

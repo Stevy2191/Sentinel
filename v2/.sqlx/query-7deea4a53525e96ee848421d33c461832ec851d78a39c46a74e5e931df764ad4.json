@@ -1,0 +1,134 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH told AS (\n               SELECT instance,\n                      max(text) FILTER (WHERE metric = 'sla_state') AS word,\n                      max(at) FILTER (WHERE metric = 'sla_state') AS at,\n                      max(text) FILTER (WHERE metric = 'sla_kind') AS kind,\n                      max(text) FILTER (WHERE metric = 'sla_target') AS target,\n                      max(text) FILTER (WHERE metric = 'sla_every') AS every\n               FROM device_values WHERE host_id = $1 AND metric LIKE 'sla\\_%' GROUP BY instance\n           ), latest AS (SELECT max(at) AS at FROM told)\n           SELECT t.instance AS \"name!\", t.word AS \"word!\", extract(epoch FROM t.at)::BIGINT AS \"at!\",\n                  t.kind, t.target, t.every, n.rtt, n.jitter, n.loss, n.mos,\n                  s.id AS \"service_id?\", s.state AS \"service_state?\", c.state AS \"status?\",\n                  (c.status ->> 'last_change')::BIGINT AS since\n           FROM told t CROSS JOIN latest\n           -- What was measured before it failed says nothing about now.\n           LEFT JOIN LATERAL (\n               SELECT max(value) FILTER (WHERE metric = 'sla_rtt') AS rtt,\n                      max(value) FILTER (WHERE metric = 'sla_jitter') AS jitter,\n                      max(value) FILTER (WHERE metric = 'sla_loss_pct') AS loss,\n                      max(value) FILTER (WHERE metric = 'sla_mos') AS mos\n               FROM device_values WHERE host_id = $1 AND instance = t.instance AND metric LIKE 'sla\\_%'\n                 AND at > t.at - INTERVAL '30 seconds') n ON true\n           LEFT JOIN LATERAL (SELECT id, name, state FROM services\n                              WHERE host_id = $1 AND kind = 'snmp' AND params ->> 'metric' = 'sla_state'\n                                AND params ->> 'instance' = t.instance\n                              ORDER BY id LIMIT 1) s ON true\n           LEFT JOIN check_status c ON c.host_id = $1 AND c.service = s.name\n           -- Not one that was deleted on the device.\n           WHERE t.word IS NOT NULL AND t.at > latest.at - INTERVAL '30 minutes'\n           ORDER BY lower(t.instance), t.instance",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "name!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "device_values",
+            "name": "instance"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "word!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "at!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "kind",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 4,
+        "name": "target",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 5,
+        "name": "every",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 6,
+        "name": "rtt",
+        "type_info": "Float8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 7,
+        "name": "jitter",
+        "type_info": "Float8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 8,
+        "name": "loss",
+        "type_info": "Float8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 9,
+        "name": "mos",
+        "type_info": "Float8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 10,
+        "name": "service_id?",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "services",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "service_state?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "services",
+            "name": "state"
+          }
+        }
+      },
+      {
+        "ordinal": 12,
+        "name": "status?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "check_status",
+            "name": "state"
+          }
+        }
+      },
+      {
+        "ordinal": 13,
+        "name": "since",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      false,
+      false,
+      false,
+      null
+    ]
+  },
+  "hash": "7deea4a53525e96ee848421d33c461832ec851d78a39c46a74e5e931df764ad4"
+}

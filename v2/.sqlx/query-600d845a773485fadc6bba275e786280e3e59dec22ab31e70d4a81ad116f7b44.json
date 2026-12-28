@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE problems SET acked_at = NULL, acked_by_id = NULL, acked_by = NULL WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "600d845a773485fadc6bba275e786280e3e59dec22ab31e70d4a81ad116f7b44"
+}

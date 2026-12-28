@@ -1,0 +1,25 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT count(*) AS \"n!\" FROM state_changes\n           WHERE host_id = $1\n             AND ($2::TEXT IS NULL OR service = $2)\n             AND (NOT $3 OR state_type = 'hard')",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "n!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text",
+        "Bool"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "e8ff28382763eb219223684686bc93b12372bd89d1c1f067c1e0df1a938a6ad2"
+}

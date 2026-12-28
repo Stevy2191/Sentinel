@@ -1,0 +1,48 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT m.id, m.on_route,\n                  CASE WHEN m.host_id IS NOT NULL THEN\n                      EXISTS (SELECT 1 FROM hosts h WHERE h.id = m.host_id\n                                AND (h.address = ANY(r.way) OR h.addresses && r.way))\n                      OR EXISTS (SELECT 1 FROM interface_addresses i WHERE i.host_id = m.host_id\n                                   AND host(i.address)::INET = ANY(r.way))\n                  ELSE\n                      EXISTS (SELECT 1 FROM interface_addresses i WHERE i.interface_id = p.interface_id\n                                AND host(i.address)::INET = ANY(r.way))\n                      OR EXISTS (SELECT 1 FROM arp_stays a WHERE a.interface_id = p.interface_id\n                                   AND a.until IS NULL AND a.address = ANY(r.way))\n                  END AS \"now!\"\n           FROM redundancy_members m\n           JOIN redundancy_parts p ON p.id = m.id\n           CROSS JOIN (SELECT $2::TEXT[]::INET[] AS way) r\n           WHERE m.group_id = $1 ORDER BY m.place, m.id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "redundancy_members",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "on_route",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "redundancy_members",
+            "name": "on_route"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "now!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "TextArray"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      null
+    ]
+  },
+  "hash": "7145b1e13ecac540a78abc7cf7533495b1e9d949f558436dee3eac049c44779a"
+}

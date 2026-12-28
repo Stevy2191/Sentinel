@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO restores (backup_at, contents, file, asked_by)\n             VALUES (to_timestamp($1::BIGINT), $2, $3, $4)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "e22db364ca446c87546254fbc1a7c48688a65a5ab1458f4a44718e76d06e0ef9"
+}

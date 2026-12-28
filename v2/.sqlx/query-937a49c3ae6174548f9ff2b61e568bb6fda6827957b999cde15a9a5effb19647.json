@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE outside_services SET route_tried_at = to_timestamp($2::BIGINT), route_error = left($3, 500)\n         WHERE host_id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "937a49c3ae6174548f9ff2b61e568bb6fda6827957b999cde15a9a5effb19647"
+}

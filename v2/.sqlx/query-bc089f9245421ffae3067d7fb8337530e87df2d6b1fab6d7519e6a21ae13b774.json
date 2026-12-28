@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT chain_seq AS \"chain_seq!\", problem AS \"problem!\" FROM audit_log_verify()",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "chain_seq!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "problem!",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      null,
+      null
+    ]
+  },
+  "hash": "bc089f9245421ffae3067d7fb8337530e87df2d6b1fab6d7519e6a21ae13b774"
+}

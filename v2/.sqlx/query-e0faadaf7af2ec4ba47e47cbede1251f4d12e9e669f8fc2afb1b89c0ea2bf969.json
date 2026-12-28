@@ -1,0 +1,30 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE problems SET acked_at = NULL, acked_by = NULL, acked_by_id = NULL\n         WHERE host_id = $1 AND service = $2 AND trigger = $3 AND closed_at IS NULL\n           AND acked_at IS NOT NULL AND NOT ack_sticky RETURNING id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "problems",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "e0faadaf7af2ec4ba47e47cbede1251f4d12e9e669f8fc2afb1b89c0ea2bf969"
+}

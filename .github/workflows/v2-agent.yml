@@ -1,0 +1,79 @@
+name: v2 (agent)
+
+# The agent on every system it is built for: clippy and tests there, then the
+# release program, its size and that it needs no libraries. Formatting and the
+# rest of the workspace are in v2.yml.
+on:
+  pull_request:
+    paths: &paths
+      - "v2/crates/sentinel-agent/**"
+      - "v2/crates/sentinel-core/**"
+      - "v2/crates/sentinel-winapi/**"
+      - "v2/.cargo/**"
+      - "v2/Cargo.toml"
+      - "v2/Cargo.lock"
+      - "v2/rust-toolchain.toml"
+      - "v2/scripts/check-agent.sh"
+      - ".github/workflows/v2-agent.yml"
+  push:
+    branches: [main]
+    paths: *paths
+
+permissions:
+  contents: read
+
+concurrency:
+  group: v2-agent-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  agent:
+    name: agent (${{ matrix.name }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: linux-amd64
+            os: ubuntu-24.04
+            target: x86_64-unknown-linux-musl
+            program: sentinel-agent
+          - name: linux-arm64
+            os: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-musl
+            program: sentinel-agent
+          - name: windows-amd64
+            os: windows-2022
+            target: x86_64-pc-windows-msvc
+            program: sentinel-agent.exe
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+        working-directory: v2
+    env:
+      CARGO_TERM_COLOR: always
+      AGENT: -p sentinel-agent -p sentinel-core -p sentinel-winapi --target ${{ matrix.target }} --locked
+    steps:
+      - uses: actions/checkout@v4
+      - name: Toolchain
+        run: rustup target add ${{ matrix.target }} && rustc --version
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            v2/target
+          key: v2-agent-${{ matrix.name }}-${{ hashFiles('v2/Cargo.lock') }}
+      - name: C compiler for musl
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y musl-tools
+      - run: cargo clippy $AGENT --all-targets -- -D warnings
+      - run: cargo test $AGENT
+      - run: cargo build $AGENT --release
+      - run: ./scripts/check-agent.sh target/${{ matrix.target }}/release/${{ matrix.program }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sentinel-agent-${{ matrix.name }}
+          path: v2/target/${{ matrix.target }}/release/${{ matrix.program }}
+          retention-days: 7

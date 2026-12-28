@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE scan_runs SET position = 0, answered = 0, known = 0, found = 0 WHERE id = $1 AND ended_at IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "1ca66ffdfa0c8dea4b613b2dc8f649ab6691561acb66ca24b48ad487e4587030"
+}

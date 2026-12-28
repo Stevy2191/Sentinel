@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO map_revisions (folder_id, n, changed_by) VALUES ($1, 1, $2)\n         ON CONFLICT (folder_id) DO UPDATE SET n = map_revisions.n + 1, changed_by = EXCLUDED.changed_by,\n                                               changed_at = now()",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "d8a5d7d6f2b8c39e3f8d948dd427f676bf32112e2e3b564d090de6020303e18f"
+}

@@ -1,0 +1,21 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE links SET a_port_id = (SELECT id FROM interfaces WHERE id = $2),\n                b_port_id = (SELECT id FROM interfaces WHERE id = $3), basis = $4, sources = $5,\n                last_seen = to_timestamp($6::BIGINT), unseen_since = to_timestamp($7::BIGINT), faded = $8\n         WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8",
+        "Int8",
+        "Text",
+        "TextArray",
+        "Int8",
+        "Int8",
+        "Bool"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "c77770eb8c0e4879817204e065e6006cd446f9a1764fda67c59459a12111163d"
+}

@@ -1,0 +1,59 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT id, vlan, mac::TEXT AS \"mac!\", interface_id FROM mac_stays WHERE host_id = $1 AND until IS NULL",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "mac_stays",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "vlan",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "mac_stays",
+            "name": "vlan"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "mac!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "interface_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "mac_stays",
+            "name": "interface_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      null,
+      false
+    ]
+  },
+  "hash": "04bcff00448b70df085c9edd53fa71348c22db45805bb59ff1d023fb8b4fdcaf"
+}

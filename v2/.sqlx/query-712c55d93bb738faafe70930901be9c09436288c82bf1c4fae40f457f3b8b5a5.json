@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT found FROM tool_runs WHERE id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "found",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "tool_runs",
+            "name": "found"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "712c55d93bb738faafe70930901be9c09436288c82bf1c4fae40f457f3b8b5a5"
+}

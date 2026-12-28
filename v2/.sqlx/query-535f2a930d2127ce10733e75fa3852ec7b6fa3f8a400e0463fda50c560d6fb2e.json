@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT pg_notify('sentinel_live', host_id::text) AS \"n: ()\" FROM (\n               SELECT DISTINCT host_id FROM downtime_hosts\n               WHERE (starts_at > to_timestamp($1::BIGINT) AND starts_at <= to_timestamp($2::BIGINT))\n                  OR (ends_at > to_timestamp($1::BIGINT) AND ends_at <= to_timestamp($2::BIGINT))) h",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "n: ()",
+        "type_info": "Void",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "535f2a930d2127ce10733e75fa3852ec7b6fa3f8a400e0463fda50c560d6fb2e"
+}

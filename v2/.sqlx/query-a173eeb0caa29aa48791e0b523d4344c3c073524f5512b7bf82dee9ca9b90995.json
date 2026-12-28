@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM detection_policies p WHERE id = $1 AND NOT EXISTS (SELECT 1 FROM scans WHERE policy_id = p.id)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "a173eeb0caa29aa48791e0b523d4344c3c073524f5512b7bf82dee9ca9b90995"
+}

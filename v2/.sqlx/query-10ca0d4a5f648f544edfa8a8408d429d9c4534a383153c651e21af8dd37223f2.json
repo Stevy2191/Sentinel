@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE redundancy_groups\n         SET since = CASE WHEN $2::TEXT IS NULL OR $2 = state THEN since ELSE to_timestamp($5::BIGINT) END,\n             state = coalesce($2, state), known = $2 IS NOT NULL, pending = $3,\n             read_at = to_timestamp($4::BIGINT)\n         WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text",
+        "Bool",
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "10ca0d4a5f648f544edfa8a8408d429d9c4534a383153c651e21af8dd37223f2"
+}

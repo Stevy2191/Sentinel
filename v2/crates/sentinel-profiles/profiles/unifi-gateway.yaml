@@ -1,0 +1,18 @@
+format: 1
+id: unifi-gateway
+name: UniFi gateway
+about: Dream Machines, Dream Routers, Cloud Gateways and other UniFi gateways.
+extends: unifi-console
+match:
+  - object_id: 1.3.6.1.4.1.8072.3.2.10
+    description: "Ubiquiti UniFi UDM"
+  - object_id: 1.3.6.1.4.1.8072.3.2.10
+    description: "Ubiquiti UniFi UDR"
+  - object_id: 1.3.6.1.4.1.8072.3.2.10
+    description: "Ubiquiti UniFi UDW"
+  - object_id: 1.3.6.1.4.1.8072.3.2.10
+    description: "Ubiquiti UniFi UCG"
+  - object_id: 1.3.6.1.4.1.8072.3.2.10
+    description: "Ubiquiti UniFi UXG"
+facts:
+  role: firewall

@@ -1,0 +1,35 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT key AS \"mac!\", min(name) AS \"name!\" FROM neighbors\n           WHERE gone_at IS NULL AND name <> '' AND key = ANY($1) GROUP BY key HAVING count(DISTINCT name) = 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "mac!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "neighbors",
+            "name": "key"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "name!",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "TextArray"
+      ]
+    },
+    "nullable": [
+      false,
+      null
+    ]
+  },
+  "hash": "e2362664c4a79e2dbcde28b6b072554a1d92a1e06fa2e82e3b271cd6bbfd76f6"
+}

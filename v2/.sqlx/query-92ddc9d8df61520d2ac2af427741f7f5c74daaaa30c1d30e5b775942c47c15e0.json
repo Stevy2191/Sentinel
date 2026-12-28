@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM password_history WHERE user_id = $1 AND id NOT IN\n            (SELECT id FROM password_history WHERE user_id = $1 ORDER BY id DESC LIMIT $2)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "92ddc9d8df61520d2ac2af427741f7f5c74daaaa30c1d30e5b775942c47c15e0"
+}

@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE host_custom_fields v SET value = r.new\n         FROM unnest($2::text[], $3::text[]) AS r (old, new)\n         WHERE v.field_id = $1 AND v.value = r.old",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "TextArray",
+        "TextArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "4cb15e1f5b4273eb687fd6ba854f288a9c91e7de65b5cb587facd72482aa318d"
+}

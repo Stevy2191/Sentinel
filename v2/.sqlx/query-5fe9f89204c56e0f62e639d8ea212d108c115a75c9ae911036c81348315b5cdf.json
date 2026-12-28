@@ -1,0 +1,189 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT m.id, m.user_id, coalesce(nullif(u.display_name, ''), u.username) AS \"user!\",\n                  u.disabled AS user_disabled,\n                  coalesce(u.preferences ->> 'time_zone',\n                           (SELECT value #>> '{}' FROM folder_settings WHERE folder_id = 1 AND key = 'time_zone'),\n                           'UTC') AS \"time_zone!\",\n                  m.channel_id, c.kind AS channel_kind, c.name AS channel, c.enabled AS channel_enabled,\n                  m.address, coalesce(m.address, CASE WHEN c.kind = 'email' THEN u.email END) AS send_to,\n                  m.min_severity, m.time_period_id, t.name AS time_period, m.enabled,\n                  in_time_period(m.time_period_id, to_timestamp($2::BIGINT)) AS \"in_hours!\"\n           FROM user_media m\n           JOIN users u ON u.id = m.user_id\n           JOIN alert_channels c ON c.id = m.channel_id\n           JOIN time_periods t ON t.id = m.time_period_id\n           WHERE $1::BIGINT IS NULL OR m.user_id = $1\n           ORDER BY m.user_id, m.id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "user_media",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "user_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "user_media",
+            "name": "user_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "user!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "user_disabled",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "users",
+            "name": "disabled"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "time_zone!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 5,
+        "name": "channel_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "user_media",
+            "name": "channel_id"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "channel_kind",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "alert_channels",
+            "name": "kind"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "channel",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "alert_channels",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "channel_enabled",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "alert_channels",
+            "name": "enabled"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "address",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "user_media",
+            "name": "address"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "send_to",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 11,
+        "name": "min_severity",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "user_media",
+            "name": "min_severity"
+          }
+        }
+      },
+      {
+        "ordinal": 12,
+        "name": "time_period_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "user_media",
+            "name": "time_period_id"
+          }
+        }
+      },
+      {
+        "ordinal": 13,
+        "name": "time_period",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "time_periods",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 14,
+        "name": "enabled",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "user_media",
+            "name": "enabled"
+          }
+        }
+      },
+      {
+        "ordinal": 15,
+        "name": "in_hours!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      null,
+      false,
+      null,
+      false,
+      false,
+      false,
+      false,
+      true,
+      null,
+      false,
+      false,
+      false,
+      false,
+      null
+    ]
+  },
+  "hash": "5fe9f89204c56e0f62e639d8ea212d108c115a75c9ae911036c81348315b5cdf"
+}

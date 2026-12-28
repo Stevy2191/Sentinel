@@ -1,0 +1,22 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE auto_add_rules SET name = $2, enabled = $3, ranges = $4, maker = $5, name_like = $6,\n                    folder_id = $7, daily_limit = $8, tell_user_id = $9, updated_at = now()\n             WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text",
+        "Bool",
+        "TextArray",
+        "Text",
+        "Text",
+        "Int8",
+        "Int4",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "5480df76974c9b0fd4c4cc5277d952f206edffe2fa6de5fcd771a5b45fd6d63d"
+}

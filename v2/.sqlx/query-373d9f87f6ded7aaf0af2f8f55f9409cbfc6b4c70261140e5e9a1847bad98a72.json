@@ -1,0 +1,19 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH new AS (\n                 SELECT * FROM unnest($2::INTEGER[], $3::TEXT[]::MACADDR[], $4::BIGINT[]) AS n (vlan, mac, port)\n             ), last AS (\n                 SELECT DISTINCT ON (s.vlan, s.mac) s.id, s.vlan, s.mac, s.interface_id, s.until\n                 FROM mac_stays s WHERE s.host_id = $1 AND s.mac = ANY($3::TEXT[]::MACADDR[]) AND s.until IS NOT NULL\n                 ORDER BY s.vlan, s.mac, s.until DESC, s.id DESC\n             ), back AS (\n                 UPDATE mac_stays s SET until = NULL FROM last l JOIN new n\n                     ON n.vlan = l.vlan AND n.mac = l.mac AND n.port = l.interface_id\n                 WHERE s.id = l.id AND l.until > to_timestamp($5::BIGINT - $6::BIGINT)\n                 RETURNING s.vlan, s.mac\n             )\n             INSERT INTO mac_stays (host_id, interface_id, vlan, mac, since)\n             SELECT $1, n.port, n.vlan, n.mac, to_timestamp($5::BIGINT) FROM new n\n             WHERE NOT EXISTS (SELECT 1 FROM back b WHERE b.vlan = n.vlan AND b.mac = n.mac)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int4Array",
+        "TextArray",
+        "Int8Array",
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "373d9f87f6ded7aaf0af2f8f55f9409cbfc6b4c70261140e5e9a1847bad98a72"
+}

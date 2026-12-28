@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO host_settings (host_id, key, value)\n         SELECT $2, key, value FROM host_settings WHERE host_id = $1\n         ON CONFLICT (host_id, key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "e2a80e1320e2f3188a5fdc32b1d5cc2f1e7cd6cd825b27a82c372a97bf1ec370"
+}

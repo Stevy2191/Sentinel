@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE arp_stays s SET until = greatest(s.since,\n                 (SELECT r.at FROM table_reads r WHERE r.host_id = s.host_id AND r.kind = 'arp' AND r.vlan = 0))\n             WHERE s.id = ANY($1)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8Array"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "2bc66b724ac1b06531c707e1b2f358f4ba3ad0b2d4ff38552b76a96d958ff77b"
+}

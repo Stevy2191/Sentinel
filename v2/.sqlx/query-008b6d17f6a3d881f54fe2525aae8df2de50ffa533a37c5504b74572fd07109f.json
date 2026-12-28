@@ -1,0 +1,25 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT percentile_cont(0.95) WITHIN GROUP (ORDER BY avg) FROM metrics_5m\n         WHERE series_id = $1 AND bucket >= to_timestamp($2::BIGINT) AND bucket < to_timestamp($3::BIGINT)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "percentile_cont",
+        "type_info": "Float8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "008b6d17f6a3d881f54fe2525aae8df2de50ffa533a37c5504b74572fd07109f"
+}

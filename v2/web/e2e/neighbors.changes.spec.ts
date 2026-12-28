@@ -1,0 +1,93 @@
+import { expect, test } from './test'
+
+test('what is on the ports of a switch, and what a port is for', async ({ page }) => {
+  await page.setViewportSize({ width: 1512, height: 860 })
+  await page.goto('/hosts?q=core-sw-02')
+  await page.getByRole('link', { name: 'core-sw-02', exact: true }).first().click()
+  await page.getByRole('tab', { name: 'Neighbors5' }).click()
+
+  const bundles = page.getByRole('table', { name: 'Link bundles' })
+  await expect(bundles.locator('tbody tr')).toHaveText(/2 of 2 up3\/1core-sw-01.*0\/25, 0\/2620 Gb\/s/)
+  const near = page.getByRole('table', { name: 'Neighbors' })
+  await expect(near.locator('tbody tr')).toHaveCount(6)
+  await expect(near.getByRole('row').filter({ hasText: '0/25' }).first()).toContainText('LLDP')
+  await expect(near.getByRole('row').filter({ hasText: 'old-sw-07' })).toContainText('Gone')
+  await expect(near.getByRole('row').filter({ hasText: 'nvr-hq-01' })).toContainText('▲ 3 h ago')
+  await expect(near.getByRole('link', { name: /^Add host/ })).toHaveCount(2)
+  const file = page.waitForEvent('download')
+  await page.getByRole('button', { name: 'Export CSV' }).click()
+  expect((await file).suggestedFilename()).toBe('core-sw-02-neighbors.csv')
+
+  // Its name and address are filled in on the form.
+  await near.getByRole('link', { name: 'Add host ap-hq-12' }).click()
+  await expect(page.getByLabel('Address or DNS name')).toHaveValue('10.20.30.12')
+  await expect(page.getByRole('textbox', { name: 'Name', exact: true })).toHaveValue('ap-hq-12')
+  await page.goBack()
+
+  await page.getByRole('tab', { name: /^Interfaces/ }).click()
+  const ports = page.getByRole('table', { name: 'Interfaces' })
+  await page.getByRole('searchbox', { name: 'Search' }).fill('ap-hq')
+  await expect(ports.locator('tbody tr:has(td)')).toHaveCount(1)
+  await page.getByRole('searchbox', { name: 'Search' }).fill('')
+  // One list, in the order of the ports.
+  for (const [n, name] of ['0/1', '0/2', '0/3'].entries()) await expect(ports.locator('tbody tr').nth(n).getByRole('link').first()).toHaveText(name)
+  await expect(page.getByLabel('Role')).toBeHidden()
+  await ports.getByText('0/4', { exact: true }).click()
+  await expect(page.getByRole('heading', { name: '0/4', level: 1 })).toBeVisible()
+  const port = page.getByRole('region', { name: 'Details' })
+  await expect(port).toContainText('SEP001122334455')
+  const role = port.getByLabel('Role')
+  await expect(role.locator('option:checked')).toHaveText('Not set')
+  await role.selectOption('Phone')
+  await expect(role.locator('option:checked')).toHaveText('Phone')
+
+  // Someone wants to hear about this one too.
+  await port.getByRole('button', { name: 'Turn on' }).click()
+  await expect(port.getByRole('link', { name: 'Its check' })).toBeVisible()
+  await expect(page.getByRole('table', { name: 'Thresholds' })).toBeVisible()
+  await page.goBack()
+  // The page of the port has a Role too.
+  await expect(ports).toBeVisible()
+  await page.getByLabel('Role').selectOption('Phone')
+  await expect(ports.locator('tbody tr:has(td)')).toHaveCount(1)
+  await page.getByLabel('Role').selectOption('Any')
+  await expect(ports.locator('tbody tr').filter({ hasText: 'SEP001122334455' })).toContainText('On')
+
+  // Several at once, back to how they were.
+  await ports.getByRole('checkbox', { name: 'Select 0/4', exact: true }).check()
+  await ports.getByRole('checkbox', { name: 'Select 0/6', exact: true }).check()
+  await page.getByRole('button', { name: 'Change role or alerts' }).click()
+  const several = page.getByRole('dialog', { name: 'Change 2 ports' })
+  await several.getByLabel('Role').selectOption('Server')
+  await several.getByLabel('Alerts').selectOption('Off')
+  await expect(several).toContainText('Deletes 1 check with its settings.')
+  await several.getByRole('button', { name: 'Change', exact: true }).click()
+  await expect(page.getByText('2 ports changed')).toBeVisible()
+  await page.getByLabel('Role').selectOption('Server')
+  await expect(ports.locator('tbody tr:has(td)')).toHaveCount(2)
+  await expect(ports.locator('tbody tr').filter({ hasText: 'SEP001122334455' })).toContainText('Off')
+
+  // Two at once: one is added, the other says why not and can be corrected.
+  await page.getByRole('tab', { name: /^Neighbors/ }).click()
+  await near.getByRole('checkbox', { name: 'Select ap-hq-12' }).check()
+  await near.getByRole('checkbox', { name: 'Select nvr-hq-01' }).check()
+  await page.getByRole('button', { name: 'Add 2 hosts' }).click()
+  const add = page.getByRole('dialog', { name: 'Add 2 hosts' })
+  await expect(add.getByText('No answer over SNMP')).toHaveCount(2, { timeout: 30_000 })
+  await expect(add.getByLabel('Type of 10.20.30.12')).toHaveValue('network')
+  await expect(add.getByLabel('Name of 10.20.30.12')).toHaveValue('ap-hq-12')
+  await add.getByLabel('Name of 10.20.30.40').fill('core-sw-02')
+  await add.getByRole('button', { name: 'Add 2 hosts' }).click()
+  await expect(page.getByText('1 host was added')).toBeVisible()
+  const left = page.getByRole('dialog', { name: 'Add 1 host' })
+  await expect(left.getByLabel('Name of 10.20.30.40')).toHaveAttribute('aria-invalid', 'true')
+  await left.getByRole('button', { name: 'Cancel' }).click()
+  await expect(near.getByRole('link', { name: /^Add host/ })).toHaveCount(1)
+
+  // After adding one, the list is there again for the next.
+  await near.getByRole('link', { name: 'Add host nvr-hq-01' }).click()
+  await expect(page.getByLabel('Address or DNS name')).toHaveValue('10.20.30.40')
+  await page.getByRole('button', { name: 'Save', exact: true }).click()
+  await expect(page).toHaveURL(/\/hosts\/\d+\?tab=neighbors$/)
+  await expect(near.getByRole('row').filter({ hasText: 'nvr-hq-01' })).toBeVisible()
+})

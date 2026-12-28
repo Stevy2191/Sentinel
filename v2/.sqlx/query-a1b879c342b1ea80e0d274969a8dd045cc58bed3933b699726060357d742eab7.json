@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH RECURSIVE up (id) AS (\n               SELECT $2::bigint\n               UNION\n               SELECT d.service_id FROM up JOIN service_links d ON d.depends_on_id = up.id\n           )\n           SELECT EXISTS (SELECT 1 FROM up WHERE id = $1) AS \"x!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "x!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "a1b879c342b1ea80e0d274969a8dd045cc58bed3933b699726060357d742eab7"
+}

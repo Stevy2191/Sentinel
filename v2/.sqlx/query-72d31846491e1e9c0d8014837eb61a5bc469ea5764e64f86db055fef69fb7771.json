@@ -1,0 +1,35 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT host_id, facts ->> 'serial' AS \"serial!\" FROM host_inventory\n           WHERE host_id = ANY($1) AND item = 'device' AND gone_at IS NULL AND facts ->> 'serial' <> ''",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "host_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "host_inventory",
+            "name": "host_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "serial!",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8Array"
+      ]
+    },
+    "nullable": [
+      false,
+      null
+    ]
+  },
+  "hash": "72d31846491e1e9c0d8014837eb61a5bc469ea5764e64f86db055fef69fb7771"
+}

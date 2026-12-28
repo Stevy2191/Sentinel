@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE host_inventory SET gone_at = to_timestamp($3::BIGINT) WHERE host_id = $1 AND item = $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "da491e0bbae6a74038767c6c3dea442d9775a4c13edec8336cb690ffb493fcc8"
+}

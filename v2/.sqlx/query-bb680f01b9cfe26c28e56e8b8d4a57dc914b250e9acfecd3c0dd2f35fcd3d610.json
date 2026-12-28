@@ -1,0 +1,43 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT s.instance AS \"instance!\", extract(epoch FROM time_bucket('15 minutes', m.bucket))::BIGINT AS \"at!\",\n                  avg(m.avg) AS \"value!\"\n           FROM series s JOIN metrics_5m m ON m.series_id = s.id AND m.bucket > now() - INTERVAL '24 hours'\n           WHERE s.host_id = $1 AND s.service = '@device' AND s.metric = $2 AND m.avg IS NOT NULL\n           GROUP BY 1, 2 ORDER BY 1, 2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "instance!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "series",
+            "name": "instance"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "at!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "value!",
+        "type_info": "Float8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      null,
+      null
+    ]
+  },
+  "hash": "bb680f01b9cfe26c28e56e8b8d4a57dc914b250e9acfecd3c0dd2f35fcd3d610"
+}

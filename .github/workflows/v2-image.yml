@@ -1,0 +1,163 @@
+name: v2 (image)
+
+# Builds the Sentinel 2 server image (v2/Dockerfile) and checks that it
+# starts with deploy/compose.yaml and answers its health check. On a push
+# to main the tested image is then published to GitHub Packages as
+# ghcr.io/stevy2191/sentinel:edge (and :sha-<commit>).
+on:
+  pull_request:
+    paths: ["v2/Dockerfile", "v2/.dockerignore", "v2/deploy/**", "v2/Cargo.lock", "v2/crates/sentinel-agent/**", "v2/scripts/*-agent.*", ".github/workflows/v2-image.yml"]
+  push:
+    branches: [main]
+    paths: ["v2/**", ".github/workflows/v2-image.yml"]
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: v2-image-${{ github.ref }}
+  # On main a build that has begun is finished and published, or merges in quick
+  # succession would keep new images from ever coming out; of those waiting
+  # only the newest runs.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - name: Build
+        uses: docker/build-push-action@v6
+        with:
+          context: v2
+          load: true
+          tags: sentinel:ci
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - name: Start with Compose
+        working-directory: v2/deploy
+        run: |
+          printf 'POSTGRES_PASSWORD=%s\nSENTINEL_IMAGE=sentinel:ci\n' "$(openssl rand -hex 24)" > .env
+          docker compose up -d --no-build
+          for _ in $(seq 1 60); do
+            [ "$(docker inspect -f '{{.State.Health.Status}}' sentinel-sentinel-1)" = healthy ] && break
+            sleep 5
+          done
+          docker compose ps
+          docker compose logs sentinel | grep setup_code >/dev/null
+          curl -fsS http://127.0.0.1:3101/health
+      - name: Back up, with the image's own pg_dump
+        working-directory: v2/deploy
+        run: |
+          sentinel() { docker compose exec -T sentinel /usr/bin/sentinel-server "$@"; }
+          sentinel backup
+          sentinel backups | tee /dev/stderr | grep -- '-manual.backup .* MB  full' >/dev/null
+          sentinel backup-key | grep -E '^Backup key: ([0-9A-Z]{4}-){13}[0-9A-Z]{4}$' >/dev/null
+      - name: Lose the server, and restore onto a new one
+        working-directory: v2/deploy
+        run: |
+          # No `grep -q` or `head` after a pipe: they stop reading at the first
+          # match, and the command before them then fails.
+          sentinel() { docker compose exec -T sentinel /usr/bin/sentinel-server "$@"; }
+          healthy() {
+            for _ in $(seq 1 60); do
+              curl -fsS http://127.0.0.1:3101/health && return
+              sleep 2
+            done
+            return 1
+          }
+          sql() { docker compose exec -T db psql -U sentinel -d sentinel -Atc "$1"; }
+          # Says what is wrong; a bare `[` only fails.
+          is() { [ "$2" = "$3" ] || { echo "$1: \"$2\" instead of \"$3\""; return 1; }; }
+          sql "INSERT INTO metrics (series_id, at, value) SELECT 999999, now() - make_interval(mins => m), m FROM generate_series(1, 4000) m"
+          sql "UPDATE hosts SET name = 'from-the-backup'"
+          sentinel backup
+          key="$(sentinel backup-key | sed -n 's/^Backup key: //p')"
+          name="$(sentinel backups 2>/dev/null | sed -n 1p | cut -d' ' -f1)"
+          docker compose cp "sentinel:/var/lib/sentinel/backups/$name" .
+          docker compose down -v
+          docker compose up -d --no-build
+          healthy
+          chmod 644 "$name"
+          docker compose cp "$name" sentinel:/var/lib/sentinel/backups/
+          printf 'yes\n%s\n' "$key" | sentinel restore "$name" | tee /dev/stderr | grep '^Restored: 1 hosts' >/dev/null
+          sleep 5
+          healthy
+          docker compose logs sentinel | grep 'a restore replaced the database' >/dev/null || { echo "the server did not notice"; exit 1; }
+          is measurements "$(sql "SELECT count(*) || ' ' || sum(value) FROM metrics WHERE series_id = 999999")" "4000 8002000"
+          is host "$(sql "SELECT name FROM hosts")" from-the-backup
+          is workers "$(sql "SELECT count(*) FROM pg_stat_activity WHERE datname = 'sentinel' AND backend_type LIKE '%Worker Scheduler'")" 1
+          [ "$(sentinel backup-key | sed -n 's/^Backup key: //p')" = "$key" ] || { echo "another backup key"; exit 1; }
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install the agent on several Linux systems
+        working-directory: v2
+        run: |
+          # The agent of Sentinel 1 is on some servers already, with the same names.
+          (cd ../backend && CGO_ENABLED=0 go build -o "$RUNNER_TEMP/agent-v1" ./cmd/agent)
+          # Of the last start: the code is another one after the restore.
+          code="$(docker compose -f deploy/compose.yaml logs sentinel | sed -n 's/.*setup_code=\([A-Z0-9-]*\).*/\1/p' | tail -1)"
+          TRY_AGENT_V1="$RUNNER_TEMP/agent-v1" SENTINEL_DEMO_PORT=3101 node scripts/try-agent.ts "$code" here debian alma opensuse arch
+      - name: The agent's installer for Windows, and another build of it
+        working-directory: v2
+        run: |
+          sudo apt-get update && sudo apt-get install -y msitools wixl
+          mkdir -p windows/newer
+          docker compose -f deploy/compose.yaml cp sentinel:/usr/share/sentinel/web/agent windows/agent
+          cp crates/sentinel-agent/package/install.ps1 scripts/try-agent.ps1 windows/
+          (cd ../backend && GOOS=windows CGO_ENABLED=0 go build -o ../v2/windows/v1.exe ./cmd/agent)
+          msiextract -C "$RUNNER_TEMP/msi" windows/agent/sentinel-agent_amd64.msi
+          ./scripts/package-agent-windows.sh "$(find "$RUNNER_TEMP/msi" -name sentinel-agent.exe)" windows/newer
+      - uses: actions/upload-artifact@v4
+        with:
+          name: agent-windows
+          path: v2/windows
+          retention-days: 7
+      - name: Logs
+        if: failure()
+        working-directory: v2/deploy
+        run: docker compose logs
+      - name: Sign in to GitHub Packages
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Publish
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: docker/build-push-action@v6
+        with:
+          context: v2
+          push: true
+          tags: |
+            ghcr.io/stevy2191/sentinel:edge
+            ghcr.io/stevy2191/sentinel:sha-${{ github.sha }}
+          labels: org.opencontainers.image.source=https://github.com/${{ github.repository }}
+          build-args: BUILD=${{ github.sha }} ${{ github.event.head_commit.timestamp }}
+          cache-from: type=gha
+
+  # On a real Windows: installing, the rights of its folders, updating, removing.
+  windows:
+    needs: image
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: agent-windows
+          path: windows
+      # PowerShell 5.1, which every Windows has.
+      - name: Install, update and remove the agent
+        shell: powershell
+        run: .\windows\try-agent.ps1 windows

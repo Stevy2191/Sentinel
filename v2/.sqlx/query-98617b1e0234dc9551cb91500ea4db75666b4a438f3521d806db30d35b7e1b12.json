@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT extract(epoch FROM d.ends_at)::BIGINT AS \"t!\" FROM problems p\n           JOIN downtimes d ON d.id = downtime_at(p.host_id, p.service, to_timestamp($2::BIGINT))\n           WHERE p.id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "t!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "98617b1e0234dc9551cb91500ea4db75666b4a438f3521d806db30d35b7e1b12"
+}

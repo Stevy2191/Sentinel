@@ -1,0 +1,26 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT extversion AS \"v!\" FROM pg_extension WHERE extname = 'timescaledb'",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "v!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "pg_extension",
+            "name": "extversion"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "af9c0a92a355599e9e0a7eb4d0d288de12c7cb0c553392c587e4c3b171c5b57f"
+}

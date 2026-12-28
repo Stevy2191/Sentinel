@@ -1,0 +1,20 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE time_periods SET name = $2, description = $3, time_zone = $4, outside_of = $5,\n                hours = $6, dates = $7, updated_at = now() WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text",
+        "Text",
+        "Text",
+        "Int8",
+        "Jsonb",
+        "Jsonb"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "12ecb97b94ade4cfe72dc99ef5369e179997090d4c7c469789cdfa7288838379"
+}

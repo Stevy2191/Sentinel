@@ -1,0 +1,130 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH told AS (\n               SELECT instance,\n                      max(text) FILTER (WHERE metric = 'qos_port') AS port,\n                      max(text) FILTER (WHERE metric = 'qos_way') AS way,\n                      max(text) FILTER (WHERE metric = 'qos_class') AS class,\n                      max(at) FILTER (WHERE metric = 'qos_class') AS at\n               FROM device_values WHERE host_id = $1 AND metric LIKE 'qos\\_%' GROUP BY instance\n           ), latest AS (SELECT max(at) AS at FROM told)\n           SELECT t.instance AS \"instance!\", t.port AS \"port!\", i.id AS \"port_id?\", i.description AS \"description?\",\n                  t.way AS \"way!\", t.class AS \"class!\", extract(epoch FROM t.at)::BIGINT AS \"at!\",\n                  n.bps, n.dropped, s.id AS \"service_id?\", s.state AS \"service_state?\", c.state AS \"status?\"\n           FROM told t CROSS JOIN latest\n           LEFT JOIN interfaces i ON i.host_id = $1 AND i.key = t.port AND i.gone_at IS NULL\n           -- What went through an hour ago says nothing about now.\n           LEFT JOIN LATERAL (\n               SELECT max(value) FILTER (WHERE metric = 'qos_offered') AS bps,\n                      max(value) FILTER (WHERE metric = 'qos_dropped_pct') AS dropped\n               FROM device_values WHERE host_id = $1 AND instance = t.instance AND metric LIKE 'qos\\_%'\n                 AND at > t.at - INTERVAL '15 minutes') n ON true\n           LEFT JOIN LATERAL (SELECT id, name, state FROM services\n                              WHERE host_id = $1 AND kind = 'snmp' AND params ->> 'metric' = 'qos_dropped_pct'\n                                AND params ->> 'instance' = t.instance\n                              ORDER BY id LIMIT 1) s ON true\n           LEFT JOIN check_status c ON c.host_id = $1 AND c.service = s.name\n           WHERE t.port IS NOT NULL AND t.way IS NOT NULL AND t.class IS NOT NULL\n             AND t.at > latest.at - INTERVAL '30 minutes'\n           ORDER BY i.if_index NULLS LAST, t.port, t.way DESC, t.class",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "instance!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "device_values",
+            "name": "instance"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "port!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "port_id?",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "interfaces",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "description?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "interfaces",
+            "name": "description"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "way!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 5,
+        "name": "class!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 6,
+        "name": "at!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 7,
+        "name": "bps",
+        "type_info": "Float8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 8,
+        "name": "dropped",
+        "type_info": "Float8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 9,
+        "name": "service_id?",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "services",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "service_state?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "services",
+            "name": "state"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "status?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "check_status",
+            "name": "state"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      null,
+      false,
+      false,
+      null,
+      null,
+      null,
+      null,
+      null,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "f2e846273a2985cc05f307ce173a47e8aacdc3362fcd77c6fab2501e24863a8a"
+}

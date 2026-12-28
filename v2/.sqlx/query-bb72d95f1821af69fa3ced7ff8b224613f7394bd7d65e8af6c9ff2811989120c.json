@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE problems SET acked_at = now(), acked_by_id = $2, acked_by = $3, ack_sticky = $4,\n                ack_stops_escalation = $5 WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8",
+        "Text",
+        "Bool",
+        "Bool"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "bb72d95f1821af69fa3ced7ff8b224613f7394bd7d65e8af6c9ff2811989120c"
+}

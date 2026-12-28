@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO ticket_problems (problem_id, ticket_id) VALUES ($1, $2)\n         ON CONFLICT (problem_id) DO UPDATE SET ticket_id = $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "e05c938ec503e0984f27882ea6cda65e2e5476429dd9d4d2f39c6586fc3ecefe"
+}

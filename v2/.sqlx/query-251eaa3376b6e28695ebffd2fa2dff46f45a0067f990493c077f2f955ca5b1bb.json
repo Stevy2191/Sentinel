@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE host_pauses SET ended_at = now() WHERE host_id = $1 AND ended_at IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "251eaa3376b6e28695ebffd2fa2dff46f45a0067f990493c077f2f955ca5b1bb"
+}

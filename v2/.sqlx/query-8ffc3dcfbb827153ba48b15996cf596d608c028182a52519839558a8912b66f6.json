@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO outside_routes (host_id, at, address, reached, steps)\n         SELECT h.id, to_timestamp($2::BIGINT), $3::TEXT::INET, $4, $5 FROM hosts h WHERE h.id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8",
+        "Text",
+        "Bool",
+        "Jsonb"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "8ffc3dcfbb827153ba48b15996cf596d608c028182a52519839558a8912b66f6"
+}

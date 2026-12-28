@@ -1,12 +1,14 @@
-name: CI
+name: v1 (Go)
 
-# Runs on every pull request and on pushes to main and dev: Go vet, the full
+# Sentinel 1, only when its code changes: Go vet, the full
 # Go test suite with the race detector (database tests included, against a
 # throwaway TimescaleDB container), and the frontend check from CLAUDE.md.
 on:
   pull_request:
+    paths: &paths ["backend/**", "frontend/**", "deploy/snmpsim/**", ".github/workflows/ci.yml"]
   push:
-    branches: [main, dev]
+    branches: [main]
+    paths: *paths
 
 permissions:
   contents: read

@@ -1,0 +1,59 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT m.group_id, m.used_for = 'backup' AS \"backup!\", g.state = 'on_backup' AS \"on_backup!\",\n                  m.host_id, coalesce(m.interface_id, c.interface_id) AS port_id\n           FROM redundancy_members m\n           JOIN redundancy_groups g ON g.id = m.group_id\n           LEFT JOIN circuits c ON c.id = m.circuit_id\n           ORDER BY m.group_id, m.place, m.id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "group_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "redundancy_members",
+            "name": "group_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "backup!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "on_backup!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "host_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "redundancy_members",
+            "name": "host_id"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "port_id",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false,
+      null,
+      null,
+      true,
+      null
+    ]
+  },
+  "hash": "cdd072150d456722dce57ae53afcef7f5021152a55291e0af02e88aa9e244b96"
+}

@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO host_custom_fields (host_id, field_id, value) VALUES ($1, $2, $3)\n                 ON CONFLICT (host_id, field_id) DO UPDATE SET value = EXCLUDED.value",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "9414c19e0ae1e2bea7eb33334954476ab47d4f70fe3aca74ec3aa9f7238da038"
+}

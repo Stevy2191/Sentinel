@@ -1,0 +1,74 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT s.mac::TEXT AS \"mac!\", s.host_id, s.interface_id AS port_id, s.vlan,\n                  extract(epoch FROM s.since)::BIGINT AS \"since!\",\n                  extract(epoch FROM coalesce(s.until, r.at, s.since))::BIGINT AS \"seen!\"\n           FROM mac_stays s JOIN interfaces i ON i.id = s.interface_id AND i.kind <> 'virtual'\n           LEFT JOIN table_reads r ON r.host_id = s.host_id AND r.kind = 'mac' AND r.vlan = s.vlan\n           WHERE s.mac IN (SELECT mac FROM mac_stays WHERE host_id = $1)\n             AND coalesce(s.until, r.at, s.since) > to_timestamp($2::BIGINT) - INTERVAL '1 day'\n           ORDER BY s.id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "mac!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "host_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "mac_stays",
+            "name": "host_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "port_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "mac_stays",
+            "name": "interface_id"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "vlan",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "mac_stays",
+            "name": "vlan"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "since!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 5,
+        "name": "seen!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      null,
+      false,
+      false,
+      false,
+      null,
+      null
+    ]
+  },
+  "hash": "a6050655f4e8b28c0fe5551e6460d6ad1f734df48274de3745dc4020e205350d"
+}

@@ -1,0 +1,35 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO sessions (token_hash, user_id, token_version, expires_at, source_ip, user_agent,\n                               mfa_pending, mfa_at)\n         VALUES ($1, $2, $3, now() + make_interval(secs => $4::bigint::double precision), $5, $6,\n                 $7, CASE WHEN $8 THEN now() END)\n         RETURNING id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "sessions",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Bytea",
+        "Int8",
+        "Int8",
+        "Int8",
+        "Inet",
+        "Text",
+        "Bool",
+        "Bool"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "c8fa9e3bdc0fdab95c00bd898ee7de3eab3d8fea402fb67a8e6dae93f6bef62c"
+}

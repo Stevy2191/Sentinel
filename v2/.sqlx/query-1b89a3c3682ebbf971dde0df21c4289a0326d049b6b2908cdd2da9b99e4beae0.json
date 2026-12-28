@@ -1,0 +1,63 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT COALESCE((SELECT value FROM settings WHERE key = 'backup.nightly') <> 'false', true) AS \"nightly!\",\n                  (SELECT extract(epoch FROM max(started_at))::BIGINT FROM backup_runs WHERE error IS NULL) AS made_at,\n                  (SELECT error FROM backup_runs ORDER BY started_at DESC, id DESC LIMIT 1) AS failed,\n                  (SELECT error FROM backup_trials ORDER BY started_at DESC, id DESC LIMIT 1) AS trial_failed,\n                  (SELECT error FROM backup_copies\n                   WHERE failing_since < now() - INTERVAL '2 hours'\n                     AND EXISTS (SELECT 1 FROM settings WHERE key = 'backup.copies' AND value <> '\"none\"'))\n                      AS copies_failed,\n                  (SELECT extract(epoch FROM min(created_at))::BIGINT FROM users) AS first_account,\n                  (SELECT extract(epoch FROM max(at))::BIGINT FROM restores) AS restored_at",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "nightly!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "made_at",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "failed",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "trial_failed",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 4,
+        "name": "copies_failed",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 5,
+        "name": "first_account",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 6,
+        "name": "restored_at",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "1b89a3c3682ebbf971dde0df21c4289a0326d049b6b2908cdd2da9b99e4beae0"
+}

@@ -1,0 +1,52 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT interface_id, room, jack FROM wall_jacks WHERE interface_id = ANY($1)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "interface_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "wall_jacks",
+            "name": "interface_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "room",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "wall_jacks",
+            "name": "room"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "jack",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "wall_jacks",
+            "name": "jack"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8Array"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "8ed8c35dfb6e238cdb3eee62647909ca100f605160e1d9fcec4977ab31c124df"
+}

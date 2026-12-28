@@ -1,0 +1,65 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT h.id AS \"id!\", coalesce(host(h.address), CASE WHEN lower(h.dns_name) = lower($4) THEN $5 END, '') AS \"address!\",\n                  ARRAY(SELECT host(a) FROM unnest(h.addresses) a) AS \"addresses!\",\n                  (SELECT v.facts ->> 'serial' FROM host_inventory v WHERE v.host_id = h.id AND v.item = 'device') AS serial,\n                  d.chassis\n           FROM hosts h LEFT JOIN snmp_devices d ON d.host_id = h.id\n           WHERE h.address = ANY($1::TEXT[]::INET[]) OR h.addresses && $1::TEXT[]::INET[] OR d.chassis = $2\n              OR (h.address IS NULL AND lower(h.dns_name) = lower($4))\n              OR EXISTS (SELECT 1 FROM host_inventory v\n                         WHERE v.host_id = h.id AND v.item = 'device' AND v.facts ->> 'serial' = $3)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id!",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "hosts",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "address!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "addresses!",
+        "type_info": "TextArray",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "serial",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 4,
+        "name": "chassis",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "snmp_devices",
+            "name": "chassis"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "TextArray",
+        "Text",
+        "Text",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      true,
+      null,
+      null,
+      null,
+      true
+    ]
+  },
+  "hash": "a504f6b03944dc23d19e905f219adf5b547ad85928dd3dcceea97191cb42df1e"
+}

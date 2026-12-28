@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE downtimes SET ended_at = to_timestamp($2::BIGINT), ended_by = $3 WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "f0b25a9afc14ab5aff56bd42441e833a549f4aff60e055ef6d5dbc9f3d91eed9"
+}

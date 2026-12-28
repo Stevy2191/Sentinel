@@ -1,0 +1,59 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT s.id, s.name, s.host_id,\n                  CASE WHEN s.state <> 'enabled' OR h.state <> 'enabled' THEN 'off'\n                       ELSE lower(coalesce(cs.state, 'PENDING')) END AS \"state!\"\n           FROM services s JOIN hosts h ON h.id = s.host_id\n           LEFT JOIN check_status cs ON cs.host_id = s.host_id AND cs.service = s.name\n           WHERE s.id = ANY($1) ORDER BY s.id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "services",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "services",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "host_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "services",
+            "name": "host_id"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "state!",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8Array"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      null
+    ]
+  },
+  "hash": "4049599bdf02c915a19f31bfd50e89e713f89314d617131a64b7b8943c504df8"
+}

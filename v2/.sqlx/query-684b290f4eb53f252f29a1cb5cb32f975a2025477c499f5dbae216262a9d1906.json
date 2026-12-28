@@ -1,0 +1,41 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT chassis AS \"chassis!\", host_id FROM snmp_devices WHERE chassis = ANY($1) AND host_id <> $2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "chassis!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "snmp_devices",
+            "name": "chassis"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "host_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "snmp_devices",
+            "name": "host_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "TextArray",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      true,
+      false
+    ]
+  },
+  "hash": "684b290f4eb53f252f29a1cb5cb32f975a2025477c499f5dbae216262a9d1906"
+}

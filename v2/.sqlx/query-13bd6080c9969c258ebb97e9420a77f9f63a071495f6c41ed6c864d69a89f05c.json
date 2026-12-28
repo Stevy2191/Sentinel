@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE tag_groups SET name = '~' || id WHERE built_in IS NOT NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "13bd6080c9969c258ebb97e9420a77f9f63a071495f6c41ed6c864d69a89f05c"
+}

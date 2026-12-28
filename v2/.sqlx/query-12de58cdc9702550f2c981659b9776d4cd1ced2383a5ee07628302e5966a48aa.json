@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT f.name FROM redundancy_problems g JOIN folders f ON f.id = g.cuts_off\n         WHERE g.state = 'all_down' AND g.problem_id IS NOT NULL AND host_within($1, f.id)\n         ORDER BY g.problem_id LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "folders",
+            "name": "name"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "12de58cdc9702550f2c981659b9776d4cd1ced2383a5ee07628302e5966a48aa"
+}

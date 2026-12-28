@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO check_status (host_id, service, state, state_type, output, last_check, status, gone_at)\n         VALUES ($1, $2, 'PENDING', 'hard', $4, to_timestamp($3::BIGINT), '{}', to_timestamp($3::BIGINT))\n         ON CONFLICT (host_id, service) DO UPDATE\n         SET state = EXCLUDED.state, state_type = EXCLUDED.state_type, output = EXCLUDED.output,\n             last_check = EXCLUDED.last_check, status = EXCLUDED.status, gone_at = EXCLUDED.gone_at,\n             updated_at = now()",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text",
+        "Int8",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "d1d6bf5774657fe3f2db8f7972f5e11919f63c7881ed14fa767b2f758f0dcbbf"
+}

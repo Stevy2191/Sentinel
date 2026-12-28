@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT DISTINCT g.name FROM host_groups g JOIN host_group_conditions c ON c.group_id = g.id\n         JOIN tag_groups t ON t.built_in = 'site'\n         WHERE c.folder_id = $1 OR (c.tag_group_id = t.id AND c.choice_id = $1)\n         ORDER BY g.name",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "host_groups",
+            "name": "name"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "cac94a77c0679c1c652ea7d7475db1ee0bc8fd0197a13195127533089ac89f7f"
+}
