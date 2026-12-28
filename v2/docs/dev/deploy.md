@@ -6,6 +6,8 @@
 | `.dockerignore` | Keeps `target/`, `node_modules`, docs and any `.env` or key out of the build context |
 | `deploy/compose.yaml` | `db` (TimescaleDB 2.30.1-pg16, no published port) and `sentinel` |
 | `deploy/example.env` | The settings people copy to `.env` |
+| `deploy/setup.sh` | Asks how Sentinel is reached (own proxy, Caddy, only http), writes `.env` and starts it. For Caddy it writes `compose.override.yaml` and `Caddyfile`, with a first line by which it knows them as its own; files of others it sets aside only after a yes |
+| `scripts/try-setup.sh` | Runs `setup.sh` with every choice against a real Docker; `.github/workflows/v2-setup.yml` does so on changes |
 | `.github/workflows/v2-image.yml` | Builds the image and starts it with Compose until healthy; on a push to `main`, publishes it as `ghcr.io/stevy2191/sentinel:edge` and `:sha-<commit>` |
 
 The image is about 115 MB: the server binary, the built web UI in
@@ -27,6 +29,12 @@ Sentinel's own backups: [backups.md](backups.md). By hand: `pg_dump -Fc` of the 
 volume; restore runs between `timescaledb_pre_restore()` and
 `timescaledb_post_restore()`. Both were tried end to end (wipe, restore,
 same key id, data back). The user guide is `help/install-with-docker-compose.md`.
+
+With Caddy, `setup.sh` takes `Strict-Transport-Security` out of the answers: a
+browser that trusted the certificate once would otherwise refuse the address for
+a year when the certificate is lost or HTTPS is turned off. Sentinel sees a proxy
+on the same machine as an address of the Compose network, never as `127.0.0.1`,
+so the script asks Docker for that network.
 
 Building behind a TLS-inspecting proxy (like the build sandbox) needs the
 proxy's CA in both build stages (`NODE_EXTRA_CA_CERTS`,

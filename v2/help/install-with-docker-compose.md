@@ -16,8 +16,8 @@ commands on the machine (over SSH or its console).
   your system: [docs.docker.com/engine/install](https://docs.docker.com/engine/install/).
   Check it works with `docker compose version`.
 - **Internet access** from the machine, to download Sentinel.
-- **A DNS name** for Sentinel, such as `monitor.example.org`, if you will
-  reach it over HTTPS through a reverse proxy (recommended).
+- **A DNS name** for Sentinel, such as `monitor.example.org`, if you want
+  HTTPS (recommended; without it no agents can be installed on servers).
 
 ## Proxmox VM
 
@@ -38,7 +38,96 @@ the Debian 12 template, and under **Options > Features** turn on
 **nesting** and **keyctl** (Docker needs both). A VM keeps Docker apart
 from the Proxmox host and is the simpler choice.
 
-## 1. Download
+## 1. Run the setup script
+
+```
+curl -fsSLO https://raw.githubusercontent.com/Stevy2191/Sentinel/main/v2/deploy/setup.sh
+sh setup.sh
+```
+
+Does it say that Docker does not answer? Then put `sudo` before `sh`.
+
+It asks how people and servers will reach Sentinel:
+
+| Choice | When | What you get |
+| --- | --- | --- |
+| **1. Your own proxy** | You have Nginx Proxy Manager, Traefik, Caddy or another one | HTTPS from your proxy. See [Your own proxy](#your-own-proxy) |
+| **2. Caddy, next to Sentinel** | You have no proxy, or Sentinel stays inside your network | HTTPS with a certificate that Caddy makes itself. See [Trust the certificate of Caddy](#trust-the-certificate-of-caddy) |
+| **3. Only http** | A quick look | Nothing is encrypted, passwords included, and **no agents**: they only speak HTTPS |
+
+The script puts its files in `~/sentinel`, makes a database password, gives
+the database half of the machine's memory, and starts Sentinel. At the end it
+shows the address and the **setup code**.
+
+Open the address in a browser, enter the setup code and follow
+[First-run setup](first-run-setup.md) to make your admin account.
+
+**To choose something else later**, run it again. Your password, other
+settings and data stay. If you filled in **External URL** under
+**Admin > Settings**, change it to the new address.
+
+Without questions, for example from another script:
+`sh setup.sh --https caddy --name monitor.example.org` (see `sh setup.sh --help`).
+
+## 2. Finish HTTPS
+
+### Your own proxy
+
+Let it pass your name on to the address that the script shows.
+[Running behind a reverse proxy](reverse-proxy.md) has the details for nginx,
+Caddy and Traefik.
+
+**Nginx Proxy Manager:** add a **Proxy Host**:
+
+| Field | Value |
+| --- | --- |
+| Domain Names | `monitor.example.org` |
+| Scheme | `http` |
+| Forward Hostname / IP | The address that the script shows |
+| Forward Port | `3101` |
+| Block Common Exploits | On |
+| SSL tab | Request a new certificate, **Force SSL** and **HTTP/2** on |
+
+Is the proxy in a container or on another machine? Then port 3101 is open to
+your network: let only the proxy reach it. `ufw` does not hold back the ports
+of Docker; use the firewall of your network or of the virtual machine.
+
+### Trust the certificate of Caddy
+
+Nobody knows the certificate that Caddy makes, so browsers warn and agents do
+not install. That ends on each computer and server that trusts
+`~/sentinel/sentinel-ca.crt`. Copy the file there (it is not secret), and run
+as an administrator or as root:
+
+| System | Command |
+| --- | --- |
+| Windows | `certutil -addstore -f Root sentinel-ca.crt` |
+| Debian, Ubuntu, Proxmox VE | `cp sentinel-ca.crt /usr/local/share/ca-certificates/ && update-ca-certificates` |
+| Red Hat and relatives | `cp sentinel-ca.crt /etc/pki/ca-trust/source/anchors/ && update-ca-trust` |
+
+- **Many Windows computers:** with Group Policy, import it under **Computer
+  Configuration > Policies > Windows Settings > Security Settings > Public Key
+  Policies > Trusted Root Certification Authorities**.
+- **Do it before you install an agent.** On a server where the agent runs
+  already, restart the agent afterward.
+- Caddy renews its certificates by itself; `sentinel-ca.crt` stays good for
+  about ten years. It is in the volume `sentinel_caddy-data`: if that is
+  deleted, Caddy makes a new one and every computer has to trust it again.
+- Does your organization have its own certificate authority? Its computers
+  trust that already, so a proxy with a certificate from there saves this step.
+
+## Settings
+
+They are in `~/sentinel/.env`. After a change, run `docker compose up -d` there.
+
+| Setting | What it is |
+| --- | --- |
+| `POSTGRES_PASSWORD` | The password of the database. Do not change it after the first start: the database keeps the first one |
+| `SENTINEL_PORT` | Where Sentinel listens: `127.0.0.1:3101` for this machine only, `3101` for the network |
+| `TRUSTED_PROXIES` | The proxies that Sentinel believes: an address such as `10.20.0.15`, or the Docker network when the proxy runs on this machine |
+| `DB_MEMORY` | Memory for the database, such as `2GB`. It counts at the first start only |
+
+## Without the script
 
 ```
 mkdir -p ~/sentinel && cd ~/sentinel
@@ -47,63 +136,13 @@ curl -fsSL https://raw.githubusercontent.com/Stevy2191/Sentinel/main/v2/deploy/e
 chmod 600 .env
 ```
 
-## 2. Settings
-
-Open `.env` in an editor (`nano .env`) and set at least the database
-password. To make a good one:
-
-```
-openssl rand -hex 32
-```
-
-You can also pick your own. Any characters work; if it has a `$`, put the
-whole password in single quotes in `.env`.
-
-| Setting | What to put |
-| --- | --- |
-| `POSTGRES_PASSWORD` | The password you just made. Sentinel and the database use it; you never type it again |
-| `SENTINEL_PORT` | `127.0.0.1:3101` when the reverse proxy runs on this machine. `3101` when it runs on another machine (then allow only the proxy to reach port 3101 in your firewall) |
-| `TRUSTED_PROXIES` | Your reverse proxy's address, such as `10.20.0.15` |
-| `DB_MEMORY` | About half the machine's memory, such as `2GB` |
-
-## 3. First start
+Set the [settings](#settings) in `.env` (`openssl rand -hex 32` makes a good
+password; if yours has a `$`, put it in single quotes), then:
 
 ```
 docker compose up -d
-docker compose ps
-```
-
-Wait until both lines say **healthy** (about a minute the first time).
-Then find the setup code:
-
-```
 docker compose logs sentinel | grep setup_code
 ```
-
-Open Sentinel in a browser (through your reverse proxy, see the next
-step, or with an SSH tunnel: `ssh -L 3101:127.0.0.1:3101 you@the-vm`,
-then `http://localhost:3101`). Enter the setup code and follow
-[First-run setup](first-run-setup.md) to make your admin account.
-
-## 4. Turn on HTTPS
-
-Sentinel serves plain HTTP on port 3101 and leaves HTTPS to a proxy in
-front of it. [Running behind a reverse proxy](reverse-proxy.md) has the details
-for nginx, Caddy and Traefik.
-
-**Nginx Proxy Manager:** add a **Proxy Host**:
-
-| Field | Value |
-| --- | --- |
-| Domain Names | `monitor.example.org` |
-| Scheme | `http` |
-| Forward Hostname / IP | The Sentinel VM's address (or `127.0.0.1` on the same machine) |
-| Forward Port | `3101` |
-| Block Common Exploits | On |
-| SSL tab | Request a new certificate, **Force SSL** and **HTTP/2** on |
-
-Then put Nginx Proxy Manager's address in `TRUSTED_PROXIES` in `.env` and
-run `docker compose up -d` again.
 
 ## Backups
 
@@ -146,12 +185,15 @@ Pages that were open during the update say **Sentinel was updated. Reload**
 
 | What you see | What to do |
 | --- | --- |
-| `set POSTGRES_PASSWORD in .env` | `.env` is missing or the password is empty: see step 2 |
+| `set POSTGRES_PASSWORD in .env` | `.env` is missing or the password is empty: run the setup script again |
+| `Sentinel has a database on this machine already` | Sentinel is in another folder. Run the script in that folder, or add `--dir` and the folder |
+| `Another program uses port 443` | A web server or proxy runs on this machine. Choose your own proxy, and let that one pass Sentinel on |
+| The browser warns about the certificate | See [Trust the certificate of Caddy](#trust-the-certificate-of-caddy) |
 | `sentinel` stays **starting** or **unhealthy** | `docker compose logs sentinel` shows why; most often the database is still starting, so wait a minute |
 | No setup code in the logs | Run `docker compose exec sentinel /usr/bin/sentinel-server setup-code`. If it says an account exists, someone already made it: sign in |
 | The page loads but sign-in says the request came from another site | The proxy does not pass the `Host` header: see [Running behind a reverse proxy](reverse-proxy.md) |
 | Ping checks fail with a permission error | Keep the `sysctls` lines in `compose.yaml`; they let Sentinel ping without root |
-| Every visitor shows the proxy's address in the audit log | Put the proxy's address in `TRUSTED_PROXIES` |
+| Every visitor shows the proxy's address in the audit log | Run the setup script again and choose where the proxy is |
 
 The container runs as a non-root user with a read-only file system and no
 extra privileges. Only Sentinel can reach the database; it has no port of
