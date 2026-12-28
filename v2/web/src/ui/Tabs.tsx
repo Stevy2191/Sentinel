@@ -76,7 +76,8 @@ export function Tabs<K extends string>({ items, value, onChange, children, label
               onClick={() => onChange(t.key)}
               onKeyDown={(e) => onKey(e, i)}
               className={cx(
-                'whitespace-nowrap border-b-2 px-4 py-2 text-sm font-medium transition-colors',
+                // Holds the text for screen readers, which would widen a phone's page.
+                'relative whitespace-nowrap border-b-2 px-4 py-2 text-sm font-medium transition-colors',
                 selected ? 'border-brand text-fg' : 'border-transparent text-muted hover:text-fg',
               )}
             >
