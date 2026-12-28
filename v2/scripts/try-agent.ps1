@@ -45,6 +45,10 @@ function Install-Old {
 }
 # What the agent does with a release that it took from Sentinel.
 function Bring {
+  # The updater says how it went, and starts the agent again before it ends.
+  # Until then Windows does not start another one.
+  $over = Wait-For { -not (Get-Process updater -ErrorAction SilentlyContinue) } 60
+  Expect 'no update is running' $over (Get-Process updater -ErrorAction SilentlyContinue)
   Copy-Item "$Folder\signed\release.txt" "$state\update-release.txt"
   Copy-Item "$Folder\signed\release.sig" "$state\update-release.sig"
   Copy-Item "$Folder\signed\sentinel-agent_amd64.msi" "$state\update-package"
