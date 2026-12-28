@@ -62,6 +62,9 @@ export interface DataTableProps<T> {
   selection?: Selection
   /** Buttons at the right of the footer. */
   actions?: ReactNode
+  /** As many rows as fit: they are lower, and there is a footer only when it
+   * has something to say. For a page that shows the count elsewhere. */
+  compact?: boolean
   /** Nothing matches: say why, and what to do. */
   empty: ReactNode
 }
@@ -72,7 +75,7 @@ export interface DataTableProps<T> {
  * cards on a phone, where the page scrolls instead of the list. For short lists that are all in the page, use `Table`.
  */
 export function DataTable<T>(props: DataTableProps<T>) {
-  const { columns, hidden, rows, total, page, onPage, error, onRetry, stale, empty, label, noun, actions } = props
+  const { columns, hidden, rows, total, page, onPage, error, onRetry, stale, empty, label, noun, actions, compact } = props
   const narrow = useNarrow()
   /** On a phone the footer follows along with what the ticked rows need. */
   const acting = narrow && Boolean(props.selection?.selected.size)
@@ -88,6 +91,8 @@ export function DataTable<T>(props: DataTableProps<T>) {
   }
   const pages = Math.max(1, Math.ceil((total ?? 0) / PAGE_SIZE))
   const first = (page - 1) * PAGE_SIZE + 1
+  // Not while it loads: a footer that comes and goes moves the list.
+  const quiet = compact && !error && !acting && pages === 1 && page === 1
   return (
     <div className={narrow ? undefined : 'flex h-full min-h-0 flex-col rounded-lg border border-line bg-surface'}>
       <div aria-busy={!rows || stale || undefined} className={cx('transition-opacity', !narrow && 'min-h-0 flex-1 overflow-auto', stale && 'opacity-60')}>
@@ -96,8 +101,8 @@ export function DataTable<T>(props: DataTableProps<T>) {
       </div>
       <footer
         className={cx(
-          'flex flex-wrap items-center gap-x-4 gap-y-2 text-sm text-muted',
-          !narrow ? 'border-t border-line px-4 py-2' : acting ? 'sticky -bottom-4 z-10 -mx-4 -mb-4 mt-3 border-t border-line bg-surface px-4 py-3' : 'px-1 pt-3',
+          quiet ? 'sr-only' : 'flex flex-wrap items-center gap-x-4 gap-y-2 text-sm text-muted',
+          quiet ? undefined : !narrow ? 'border-t border-line px-4 py-2' : acting ? 'sticky -bottom-4 z-10 -mx-4 -mb-4 mt-3 border-t border-line bg-surface px-4 py-3' : 'px-1 pt-3',
         )}
       >
         <span role="status" className={cx('tabular-nums', acting && 'sr-only')}>
@@ -136,7 +141,8 @@ export function DataTable<T>(props: DataTableProps<T>) {
   )
 }
 
-function Rows<T>({ columns, rows, rowKey, label, sort, onSort, groupOf, selection }: DataTableProps<T>) {
+function Rows<T>({ columns, rows, rowKey, label, sort, onSort, groupOf, selection, compact }: DataTableProps<T>) {
+  const pad = compact ? 'py-1.5' : 'py-2'
   const keys = rows?.map(rowKey) ?? []
   const all = keys.length > 0 && keys.every((k) => selection?.selected.has(k))
   const some = keys.some((k) => selection?.selected.has(k))
@@ -184,7 +190,7 @@ function Rows<T>({ columns, rows, rowKey, label, sort, onSort, groupOf, selectio
                 key={c.key}
                 scope="col"
                 aria-sort={active ? (sort.dir === 'asc' ? 'ascending' : 'descending') : undefined}
-                className={cx('whitespace-nowrap border-b border-line px-3 py-2.5 xl:px-4 text-left font-medium text-muted', c.className)}
+                className={cx('whitespace-nowrap border-b border-line px-3 xl:px-4 text-left font-medium text-muted', compact ? 'py-2' : 'py-2.5', c.className)}
               >
                 {c.sortable ? (
                   <button type="button" onClick={() => onSort(c.key)} className="inline-flex items-center gap-1 hover:text-fg">
@@ -231,7 +237,7 @@ function Rows<T>({ columns, rows, rowKey, label, sort, onSort, groupOf, selectio
                   </td>
                 )}
                 {columns.map((c) => (
-                  <td key={c.key} data-open={c.opens || undefined} className={cx('px-3 py-2 xl:px-4', c.className)}>
+                  <td key={c.key} data-open={c.opens || undefined} className={cx('px-3 xl:px-4', pad, c.className)}>
                     {c.render(row)}
                   </td>
                 ))}
@@ -367,13 +373,18 @@ export function ListSort<T>({ columns, sort, onSort }: { columns: DataColumn<T>[
 export function ColumnPicker<T>({ columns, hidden, onToggle }: { columns: DataColumn<T>[]; hidden: readonly string[]; onToggle: (key: string) => void }) {
   return (
     <Popover label="Columns" title="Columns to show">
-      {() => (
-        <div className="space-y-2">
-          {columns.map((c) => (
-            <Checkbox key={c.key} label={c.header} disabled={c.fixed} checked={c.fixed || !hidden.includes(c.key)} onChange={() => onToggle(c.key)} />
-          ))}
-        </div>
-      )}
+      {() => <ColumnBoxes columns={columns} hidden={hidden} onToggle={onToggle} />}
     </Popover>
+  )
+}
+
+/** The same boxes, for a panel that holds more. */
+export function ColumnBoxes<T>({ columns, hidden, onToggle, wide }: { columns: DataColumn<T>[]; hidden: readonly string[]; onToggle: (key: string) => void; wide?: boolean }) {
+  return (
+    <div className={wide ? 'grid grid-cols-2 gap-2' : 'space-y-2'}>
+      {columns.map((c) => (
+        <Checkbox key={c.key} label={c.header} disabled={c.fixed} checked={c.fixed || !hidden.includes(c.key)} onChange={() => onToggle(c.key)} />
+      ))}
+    </div>
   )
 }

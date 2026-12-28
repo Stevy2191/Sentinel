@@ -5,6 +5,14 @@ import { sql } from './seed'
 
 const rows = (page: Page, name: string) => page.getByRole('table', { name }).locator('tbody tr:not(:has(th))')
 
+/** Leaves the Hosts list with a column that is hidden to begin with. */
+async function showColumns(page: Page, name: string) {
+  await page.goto('/hosts')
+  await page.getByRole('button', { name: 'View' }).click()
+  await page.getByRole('checkbox', { name, exact: true }).check()
+  await page.keyboard.press('Escape')
+}
+
 test.describe('hosts', () => {
   test('lists the worst first, fills the page and counts all', async ({ page }) => {
     const errors: string[] = []
@@ -14,12 +22,19 @@ test.describe('hosts', () => {
     await expect(first).toContainText('DOWN')
     await expect(first).toContainText('annex-dist-01')
     await expect(first).toContainText('2 CRIT')
-    await expect(page.getByText('1–16 of 16 hosts')).toBeVisible()
-    const gap = await page.evaluate(() => {
-      const main = document.querySelector('main')
-      const footer = main?.querySelector('footer')
-      return main && footer ? main.getBoundingClientRect().bottom - footer.getBoundingClientRect().bottom : -1
+    // Everything is on one page: the count is in the tab, and no footer takes a row's place.
+    await expect(page.getByRole('navigation', { name: 'Parts of Hosts' }).getByRole('link', { name: 'All hosts 16', exact: true })).toBeVisible()
+    await expect(page.getByRole('status').filter({ hasText: '1–16 of 16 hosts' })).toHaveCount(1)
+    const { gap, top, rowsSeen } = await page.evaluate(() => {
+      const main = document.querySelector('main')!.getBoundingClientRect()
+      const table = document.querySelector('main table')!
+      const box = table.parentElement!.parentElement!.getBoundingClientRect()
+      const seen = [...table.querySelectorAll('tr[data-row]')].filter((r) => r.getBoundingClientRect().bottom <= main.bottom)
+      return { gap: main.bottom - box.bottom, top: box.top - main.top, rowsSeen: seen.length }
     })
+    // One row of controls, then the list.
+    expect(top).toBeLessThan(80)
+    expect(rowsSeen).toBe(16)
     expect(gap).toBeGreaterThanOrEqual(0)
     expect(gap).toBeLessThan(40)
     expect(errors).toEqual([])
@@ -42,8 +57,12 @@ test.describe('hosts', () => {
     await page.goto('/hosts')
     await page.getByRole('searchbox').fill('annex')
     await expect(page).toHaveURL('/hosts?q=annex')
-    await page.getByLabel('State', { exact: true }).selectOption({ label: 'State: unreachable' })
+    await page.getByRole('button', { name: 'Filters' }).click()
+    await page.getByRole('dialog', { name: 'Filter the hosts' }).getByLabel('State', { exact: true }).selectOption({ label: 'Unreachable' })
+    await page.keyboard.press('Escape')
+    await expect(page.getByRole('button', { name: /^Filters\s*1/ })).toBeVisible()
     await expect(rows(page, 'Hosts')).toHaveCount(2)
+    await expect(page.getByRole('link', { name: 'All hosts 2 of 16', exact: true })).toBeVisible()
     await page.getByRole('button', { name: 'Host', exact: true }).click()
     await page.getByRole('button', { name: 'Host', exact: true }).click()
     await expect(page).toHaveURL('/hosts?q=annex&state=unreachable&sort=name&dir=desc')
@@ -58,17 +77,43 @@ test.describe('hosts', () => {
 
   test('groups by site, the one in trouble first', async ({ page }) => {
     await page.goto('/hosts')
+    await expect(rows(page, 'Hosts')).toHaveCount(16)
     const heads = page.getByRole('table', { name: 'Hosts' }).locator('tbody th')
+    await expect(heads).toHaveCount(0)
+    await page.getByLabel('Group by').selectOption({ label: 'Group by: site' })
     await expect(heads).toHaveText(['Annex3', 'Data center5', 'HQ8'])
+    await expect(page).toHaveURL('/hosts?group=site')
     await page.getByLabel('Group by').selectOption({ label: 'Group by: nothing' })
     await expect(heads).toHaveCount(0)
-    await expect(page).toHaveURL('/hosts?group=none')
+    // From before lists were ungrouped to begin with.
+    await page.goto('/hosts?group=none')
+    await expect(rows(page, 'Hosts')).toHaveCount(16)
+    await expect(page.getByLabel('Group by')).toHaveValue('')
+  })
+
+  test('sorts, groups and filters by kind', async ({ page }) => {
+    await page.goto('/hosts')
+    await page.getByRole('button', { name: 'Kind', exact: true }).click()
+    await expect(page).toHaveURL('/hosts?sort=kind')
+    await expect(rows(page, 'Hosts')).toHaveCount(16)
+    const kind = async () => rows(page, 'Hosts').locator('td:nth-child(4)').allTextContents()
+    await expect.poll(async () => (await kind())[0]).toBe('Access switch')
+    const sorted = await kind()
+    expect(sorted).toEqual([...sorted].sort((a, b) => a.localeCompare(b, 'en')))
+    await page.getByLabel('Group by').selectOption({ label: 'Group by: kind' })
+    await expect(page.getByRole('table', { name: 'Hosts' }).locator('tbody th').first()).toHaveText(/^Access switch\d+$/)
+    await page.getByRole('button', { name: 'Filters' }).click()
+    await page.getByRole('dialog', { name: 'Filter the hosts' }).getByLabel('Kind').selectOption('Core switch')
+    await expect(page).toHaveURL(/kind=Core\+switch/)
+    await expect.poll(async () => [...new Set(await kind())]).toEqual(['Core switch'])
+    await page.getByRole('button', { name: 'Clear filters' }).click()
+    await expect(rows(page, 'Hosts')).toHaveCount(16)
   })
 
   test('no filter cuts off its choice', async ({ page }) => {
-    for (const path of ['/hosts', '/hosts?state=none', '/services', '/services?kind=domain']) {
+    for (const path of ['/hosts', '/hosts?group=kind', '/services', '/services?kind=domain']) {
       await page.goto(path)
-      const filters = page.getByRole('search').getByRole('combobox')
+      const filters = path.startsWith('/hosts') ? page.getByLabel('Group by') : page.getByRole('search').getByRole('combobox')
       await expect(filters.first()).toBeVisible()
       // The width the shown choice needs, next to what the box gives it beside its arrow.
       const cut = await filters.evaluateAll((all) =>
@@ -89,11 +134,12 @@ test.describe('hosts', () => {
 
   test('filters by tag and downloads what matches', async ({ page }) => {
     await page.goto('/hosts')
-    await page.getByRole('button', { name: 'Tags: any' }).click()
-    await page.getByRole('dialog', { name: 'Filter by tag' }).getByLabel('Environment').selectOption({ index: 2 })
+    await page.getByRole('button', { name: 'Filters' }).click()
+    await page.getByRole('dialog', { name: 'Filter the hosts' }).getByLabel('Environment').selectOption({ index: 2 })
     await expect(page.getByRole('heading', { name: 'No host matches' })).toBeVisible()
     await page.goto('/hosts?q=annex')
     await expect(rows(page, 'Hosts')).toHaveCount(3)
+    await page.getByRole('button', { name: 'View' }).click()
     const download = page.waitForEvent('download')
     await page.getByRole('link', { name: 'Export CSV' }).click()
     const file = await download
@@ -102,6 +148,7 @@ test.describe('hosts', () => {
   })
 
   test('shows its own tags first, and the others on request', async ({ page }) => {
+    await showColumns(page, 'Tags')
     await page.goto('/hosts?q=sql-01')
     const row = rows(page, 'Hosts').first()
     await expect(row.getByText('Role: server')).toHaveAttribute('title', 'Role: server, set on this host')
@@ -113,6 +160,7 @@ test.describe('hosts', () => {
   })
 
   test('changes many hosts after a preview', async ({ page }) => {
+    await showColumns(page, 'Labels')
     await page.goto('/hosts?q=ahv')
     await page.getByRole('checkbox', { name: 'Select ahv-01' }).check()
     await expect(page.getByText('1 selected')).toBeVisible()
@@ -145,13 +193,30 @@ test.describe('hosts', () => {
   })
 
   test('hides a column and remembers it', async ({ page }) => {
-    await page.goto('/hosts?group=none')
-    await page.getByRole('button', { name: 'Columns' }).click()
-    await page.getByRole('checkbox', { name: 'Site' }).uncheck()
+    await showColumns(page, 'Site')
+    await expect(page.getByRole('columnheader', { name: 'Site' })).toBeVisible()
+    await page.getByRole('button', { name: 'View' }).click()
+    await page.getByRole('checkbox', { name: 'Address' }).uncheck()
     await page.keyboard.press('Escape')
     await page.reload()
     await expect(rows(page, 'Hosts')).toHaveCount(16)
-    await expect(page.getByRole('columnheader', { name: 'Site' })).toHaveCount(0)
+    await expect(page.getByRole('columnheader', { name: 'Address' })).toHaveCount(0)
+    await expect(page.getByRole('columnheader', { name: 'Site' })).toBeVisible()
+  })
+
+  test('saves a view of the hosts', async ({ page }) => {
+    await page.goto('/hosts?sort=kind')
+    await page.getByRole('button', { name: 'View' }).click()
+    await page.getByLabel('Save what you see as').fill('By kind')
+    await page.getByRole('button', { name: 'Save view' }).click()
+    await page.getByRole('button', { name: 'Default', exact: true }).click()
+    await expect(page).toHaveURL('/hosts')
+    await page.getByRole('button', { name: 'View' }).click()
+    await page.getByRole('button', { name: 'By kind', exact: true }).click()
+    await expect(page).toHaveURL('/hosts?sort=kind')
+    await page.getByRole('button', { name: 'View' }).click()
+    await page.getByRole('button', { name: 'Delete the view By kind' }).click()
+    await expect(page.getByRole('button', { name: 'By kind', exact: true })).toHaveCount(0)
   })
 
   test('shows cards on a phone', async ({ page }) => {

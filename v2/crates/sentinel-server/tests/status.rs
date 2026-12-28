@@ -549,6 +549,82 @@ async fn lists_are_grouped_and_filtered_by_tag() -> Result<()> {
 }
 
 #[tokio::test]
+async fn hosts_have_a_kind_to_sort_group_and_filter_by() -> Result<()> {
+    let Some(db) = TestDb::migrated().await? else {
+        return Ok(());
+    };
+    let mut c = Client::new(&db).await?;
+    let (core, _, annex) = inventory(&mut c).await?;
+    let kinds = |r: &Value| -> Vec<(String, String)> {
+        r["items"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|h| Some((h["name"].as_str()?.to_owned(), h["kind"].as_str()?.to_owned())))
+            .collect()
+    };
+    let pair = |name: &str, kind: &str| (name.to_owned(), kind.to_owned());
+
+    // Without a Role, what it was added as. A Role says more.
+    sqlx::query("UPDATE hosts SET kind = 'ups' WHERE name = 'core-sw-02'")
+        .execute(c.state.store.pool())
+        .await?;
+    let groups = c.ok("GET", "/api/v2/tags/groups", None).await?;
+    let role = groups
+        .as_array()
+        .and_then(|g| g.iter().find(|g| g["built_in"] == "role"))
+        .context("no role")?;
+    let choice = role["choices"]
+        .as_array()
+        .and_then(|c| c.iter().find(|c| c["built_in"] == "core"))
+        .context("no core")?;
+    c.ok(
+        "PUT",
+        &format!("/api/v2/hosts/{core}/tags/{}", role["id"]),
+        Some(json!({"choice_id": choice["id"]})),
+    )
+    .await?;
+    let r = c.ok("GET", "/api/v2/status/hosts?sort=kind", None).await?;
+    assert_eq!(
+        kinds(&r),
+        [
+            pair("core-sw-01", "Core switch"),
+            pair("annex_01", "Device"),
+            pair("core-sw-02", "UPS"),
+        ]
+    );
+    // Grouped, the kind with the worst host comes first.
+    let r = c.ok("GET", "/api/v2/status/hosts?group=kind", None).await?;
+    assert_eq!(names(&r), ["annex_01", "core-sw-01", "core-sw-02"]);
+    assert_eq!(r["items"][0]["group_total"], 1);
+    let r = c
+        .ok("GET", "/api/v2/status/hosts?kind=core%20switch", None)
+        .await?;
+    assert_eq!((names(&r), &r["total"]), (vec!["core-sw-01"], &json!(1)));
+    let r = c.ok("GET", "/api/v2/status/hosts?kind=Printer", None).await?;
+    assert_eq!(r["total"], 0);
+
+    // A name people gave the Role is shown as they wrote it.
+    sqlx::query("UPDATE tag_choices SET name = 'backbone' WHERE built_in = 'core'")
+        .execute(c.state.store.pool())
+        .await?;
+    let r = c.ok("GET", "/api/v2/status/host-kinds", None).await?;
+    assert_eq!(
+        r,
+        json!([{"name": "Backbone", "hosts": 1}, {"name": "Device", "hosts": 1}, {"name": "UPS", "hosts": 1}])
+    );
+    let r = c
+        .ok("GET", "/api/v2/status/host-kinds?outside=true", None)
+        .await?;
+    assert_eq!(r, json!([]));
+    // Only of what they may see.
+    limit_to(&c, annex).await?;
+    let r = c.ok("GET", "/api/v2/status/host-kinds", None).await?;
+    assert_eq!(r, json!([{"name": "Device", "hosts": 1}]));
+    Ok(())
+}
+
+#[tokio::test]
 async fn everything_that_matches_is_downloaded() -> Result<()> {
     let Some(db) = TestDb::migrated().await? else {
         return Ok(());

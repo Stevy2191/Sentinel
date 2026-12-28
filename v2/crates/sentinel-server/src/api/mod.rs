@@ -223,6 +223,7 @@ pub struct AppState {
         status::hosts,
         status::services,
         status::hosts_csv,
+        status::host_kinds,
         status::services_csv,
         status::host_graph,
         status::service_graph,
