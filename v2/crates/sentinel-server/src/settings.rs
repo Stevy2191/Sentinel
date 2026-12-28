@@ -276,6 +276,13 @@ pub static REGISTRY: &[SettingDef] = &[
         secret: true,
     },
     SettingDef {
+        key: crate::updates::SETTING,
+        env: Some("SENTINEL_UPDATES_LOOK"),
+        kind: Kind::Bool,
+        default: yes,
+        secret: false,
+    },
+    SettingDef {
         key: crate::on_call::SETTING,
         env: None,
         kind: Kind::Bool,

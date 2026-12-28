@@ -166,6 +166,11 @@ pub fn mark_start() {
     started();
 }
 
+/// Seconds since the start.
+pub fn uptime() -> u64 {
+    started().elapsed().as_secs()
+}
+
 static TRIGGERS_LAST_RUN: AtomicI64 = AtomicI64::new(0);
 
 /// The trigger evaluator finished a run at `at` (Unix seconds).
@@ -549,7 +554,7 @@ pub async fn snapshot(
     let now = now();
     Ok(SystemHealth {
         version: version(),
-        uptime_seconds: started().elapsed().as_secs(),
+        uptime_seconds: uptime(),
         host_id,
         checks_per_second: r.checks_per_second,
         results_per_minute: r.results_per_minute,

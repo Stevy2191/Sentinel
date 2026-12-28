@@ -29,13 +29,7 @@ pub async fn db_stats(conn: &mut PgConnection) -> Result<DbStats, StoreError> {
     let metrics_bytes: Option<i64> = sqlx::query_scalar("SELECT hypertable_size('metrics')::BIGINT")
         .fetch_one(&mut *conn)
         .await?;
-    let postgres: String = sqlx::query_scalar("SELECT current_setting('server_version')")
-        .fetch_one(&mut *conn)
-        .await?;
-    let timescale: Option<String> =
-        sqlx::query_scalar("SELECT extversion::TEXT FROM pg_extension WHERE extname = 'timescaledb'")
-            .fetch_optional(&mut *conn)
-            .await?;
+    let (postgres, timescale) = db_versions(&mut *conn).await?;
     let cache_hit: Option<f64> = sqlx::query_scalar(
         "SELECT (sum(blks_hit)::FLOAT8 / NULLIF(sum(blks_hit) + sum(blks_read), 0))
          FROM pg_stat_database WHERE datname = current_database()",
@@ -45,10 +39,23 @@ pub async fn db_stats(conn: &mut PgConnection) -> Result<DbStats, StoreError> {
     Ok(DbStats {
         size_bytes,
         metrics_bytes: metrics_bytes.unwrap_or_default(),
-        postgres: postgres.split_whitespace().next().unwrap_or_default().to_owned(),
-        timescale: timescale.unwrap_or_default(),
+        postgres,
+        timescale,
         cache_hit,
     })
+}
+
+/// The versions of PostgreSQL (`16.6`) and TimescaleDB (`2.17.2`; empty without it).
+pub async fn db_versions(conn: &mut PgConnection) -> Result<(String, String), StoreError> {
+    let postgres: String = sqlx::query_scalar("SELECT current_setting('server_version')")
+        .fetch_one(&mut *conn)
+        .await?;
+    let timescale: Option<String> =
+        sqlx::query_scalar("SELECT extversion::TEXT FROM pg_extension WHERE extname = 'timescaledb'")
+            .fetch_optional(&mut *conn)
+            .await?;
+    let postgres = postgres.split_whitespace().next().unwrap_or_default().to_owned();
+    Ok((postgres, timescale.unwrap_or_default()))
 }
 
 /// How many hosts, services and triggers are monitored (enabled).
