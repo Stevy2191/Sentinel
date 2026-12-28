@@ -25,7 +25,7 @@ use super::PublicKey;
 
 /// The keys that a release may be signed with: the one in use, and while it is
 /// replaced also the next. How to replace it: `docs/dev/agent.md`.
-pub const RELEASE_KEYS: &[&str] = &[];
+pub const RELEASE_KEYS: &[&str] = &["77b8NesDoErq40g640SKFkEFNbmjHhvDRvDZY1NzYgA"];
 
 const FIRST_LINE: &str = "Sentinel agent release 1";
 /// A list of a dozen files is far smaller.
