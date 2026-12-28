@@ -4,11 +4,25 @@ import { fullTitle } from '../problems/problems'
 import { Card, ScrollBox, STICKY_HEAD, cx } from '../ui'
 import { percent, type Figures } from './figures'
 
+/** How many are shown at first. */
+const FEW = 4
+
 /** The checks that raised the most problems, ten at most: ones to fix or
  * tune. */
 export function Noisiest({ rows }: { rows: Figures['noisiest'] }) {
+  const [all, setAll] = useState(false)
   return (
-    <Card title="Noisiest" detail="last 7 days">
+    <Card
+      title="Noisiest"
+      detail="last 7 days"
+      actions={
+        rows.length > FEW && (
+          <button type="button" aria-expanded={all} onClick={() => setAll(!all)} className="text-brand hover:underline">
+            {all ? 'Show fewer' : `Show all ${rows.length}`}
+          </button>
+        )
+      }
+    >
       {rows.length === 0 ? (
         <p className="text-sm text-muted">Nothing was raised.</p>
       ) : (
@@ -20,7 +34,7 @@ export function Noisiest({ rows }: { rows: Figures['noisiest'] }) {
             </tr>
           </thead>
           <tbody>
-            {rows.map((n) => (
+            {rows.slice(0, all ? undefined : FEW).map((n) => (
               <tr key={n.problem_id} className="border-b border-line/60 last:border-0">
                 <td className="break-words py-2 pr-3">
                   <Link to={`/problems/${n.problem_id}`} className="hover:text-brand hover:underline">
