@@ -1,5 +1,6 @@
-// Loading messages and other small jokes. Never in alerts, reports, TV mode,
+// Loading messages and other small jokes. Never in reports, TV mode,
 // status pages or the audit log; off per person in their preferences.
+// Those in alerts are the server's (alerts/jokes.rs), with a switch of their own.
 
 export const LOADING_LINES = [
   'Asking the switches nicely…',

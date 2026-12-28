@@ -34,7 +34,7 @@ const ALERTS = [
   ['alerts.digest_seconds', 'Seconds between two messages'],
   ['alerts.storm_messages', 'Messages in 10 minutes'],
 ] as const
-const KEYS = ['changes.review_all', 'general.server_name', 'general.external_url', 'look.theme', 'look.fun', 'look.eye', 'maps.tiles', 'maps.tiles_url', 'maps.tiles_credit', ...ALERTS.map(([k]) => k), 'alerts.ack_link_hours', 'tools.targets', ...MAIL, 'heartbeat.url', ...RETENTION.map(([k]) => k), ...CONCURRENCY.map(([k]) => k)]
+const KEYS = ['changes.review_all', 'general.server_name', 'general.external_url', 'look.theme', 'look.fun', 'look.eye', 'maps.tiles', 'maps.tiles_url', 'maps.tiles_credit', ...ALERTS.map(([k]) => k), 'alerts.ack_link_hours', 'alerts.jokes', 'tools.targets', ...MAIL, 'heartbeat.url', ...RETENTION.map(([k]) => k), ...CONCURRENCY.map(([k]) => k)]
 
 /** Everything about the server itself, on one page. */
 export function Settings() {
@@ -93,7 +93,8 @@ export function Settings() {
                       { value: 'system', label: 'Follow each computer' },
                     ]}
                   />
-                  <SettingCheck form={form} of="look.fun" label="Jokes" help="In loading messages and other harmless places. Never in problems, alerts or reports. People can pick for themselves." />
+                  <SettingCheck form={form} of="look.fun" label="Jokes" help="In loading messages and other harmless places. Never in problems or reports. People can pick for themselves." />
+                  <SettingCheck form={form} of="alerts.jokes" label="Jokes in alerts" help="One funny line at the end, after the facts. Never on a Disaster, in a text message, a ticket or a report." />
                   <SettingCheck form={form} of="look.eye" label="Living eye" help="The eye on the sign-in page burns, looks around and reacts as people sign in. The one in the logo moves a little too. Off: both stand still." />
                 </div>
               </Card>

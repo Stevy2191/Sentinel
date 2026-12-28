@@ -681,6 +681,35 @@ async fn it_got_worse_only_when_it_is_worse_than_what_people_heard() -> Result<(
     Ok(w.db.drop_db().await?)
 }
 
+/// A funny last line comes only when somebody turned it on.
+#[tokio::test]
+async fn jokes_come_last_and_only_when_wanted() -> Result<()> {
+    let Some(db) = TestDb::migrated().await? else {
+        return Ok(());
+    };
+    let mut w = World::new(db).await?;
+    let core = w.host("core-sw-01", 1).await?;
+    let mut last = Vec::new();
+    for on in [false, true] {
+        let set = json!({"changes": {"alerts.jokes": on}});
+        w.c.ok("PUT", "/api/v2/settings", Some(set)).await?;
+        w.result(core, HostState::Down).await?;
+        w.later(5).await?;
+        let body: String = sqlx::query_scalar("SELECT body FROM notifications ORDER BY id DESC LIMIT 1")
+            .fetch_one(w.db.store.pool())
+            .await?;
+        last.push(body.trim().lines().last().unwrap_or_default().to_owned());
+        w.result(core, HostState::Up).await?;
+        w.later(5).await?;
+    }
+    assert!(last[0].starts_with("Since: "), "{last:?}");
+    assert!(
+        !last[1].contains(": ") && last[1].ends_with(['.', '?']),
+        "{last:?}"
+    );
+    Ok(w.db.drop_db().await?)
+}
+
 #[tokio::test]
 async fn failed_messages_are_tried_again() -> Result<()> {
     let Some(db) = TestDb::migrated().await? else {
