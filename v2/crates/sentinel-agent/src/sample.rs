@@ -58,6 +58,14 @@ pub struct Sampler {
 }
 
 impl Sampler {
+    /// `docker` is whether an administrator let the agent ask Docker.
+    pub fn new(docker: bool) -> Self {
+        Self {
+            system: System::new(docker),
+            ..Self::default()
+        }
+    }
+
     /// Takes one sample. What cannot be read is left out, and tried again.
     pub fn take(&mut self, now: Instant) {
         let snapshot = self.system.read();
@@ -152,6 +160,13 @@ fn rates(from: &Snapshot, to: &Snapshot, seconds: f64, out: &mut Vec<Point>) {
         if let Some(a) = from.disks.get(name) {
             disk(name, *a, *b, seconds, out);
         }
+    }
+    // Of all cores together, as the host's own CPU.
+    let cores = float(to.cores.len().max(1) as u64);
+    for (name, b) in &to.containers {
+        let used = from.containers.get(name).and_then(|a| up(*a, *b));
+        let percent = used.map(|micros| (micros / 10_000.0 / seconds / cores).min(100.0));
+        out.extend(percent.map(|p| Point::of(catalog::CONTAINER_CPU, name, p)));
     }
     for (name, b) in &to.cards {
         if let Some(a) = from.cards.get(name) {
@@ -292,6 +307,23 @@ mod tests {
         let over = s.minute(start + MINUTE);
         assert_eq!(over.len(), 1);
         assert_eq!((over[0].average, over[0].highest), (20.0, None));
+    }
+
+    #[test]
+    fn a_container_has_its_share_of_the_whole_server() {
+        let snapshot = |micros| Snapshot {
+            cores: (0..4).map(|n| (n.to_string(), times(0, 0))).collect(),
+            containers: BTreeMap::from([("web".to_owned(), micros)]),
+            ..Snapshot::default()
+        };
+        let mut out = Vec::new();
+        // One of four cores for 10 seconds.
+        rates(&snapshot(5), &snapshot(10_000_005), 10.0, &mut out);
+        assert_eq!(value(&out, catalog::CONTAINER_CPU), Some(25.0));
+        // It started again.
+        let mut out = Vec::new();
+        rates(&snapshot(500), &snapshot(5), 10.0, &mut out);
+        assert_eq!(value(&out, catalog::CONTAINER_CPU), None);
     }
 
     #[test]

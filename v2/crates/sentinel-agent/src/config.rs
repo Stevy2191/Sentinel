@@ -40,6 +40,8 @@ struct File {
     server: String,
     #[serde(default)]
     proxy: Option<String>,
+    #[serde(default)]
+    docker: bool,
 }
 
 /// What `agent.toml` says.
@@ -52,6 +54,8 @@ pub struct Config {
     /// `http://proxy.example.org:3128`, when the server is only reached
     /// through one.
     pub proxy: Option<String>,
+    /// Whether it may ask Docker about containers.
+    pub docker: bool,
 }
 
 /// Why the settings cannot be used, in words for whoever reads the log.
@@ -91,6 +95,7 @@ impl Config {
             url: format!("{server}/api/v2/agent"),
             server: server.to_owned(),
             proxy,
+            docker: file.docker,
         })
     }
 
@@ -104,6 +109,9 @@ impl Config {
         );
         if let Some(proxy) = &self.proxy {
             text.push_str(&format!("proxy = {}\n", quoted(proxy)));
+        }
+        if self.docker {
+            text.push_str("# Whether it asks Docker about containers.\ndocker = true\n");
         }
         text
     }

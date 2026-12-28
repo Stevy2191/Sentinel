@@ -18,6 +18,8 @@ pub fn setup(paths: &Paths, server: &str, token: Option<&str>, proxy: Option<&st
         server: server.to_owned(),
         url: String::new(),
         proxy: proxy.map(str::to_owned),
+        // What was turned on stays on.
+        docker: Config::read(&paths.config).is_ok_and(|c| c.docker),
     };
     let config = Config::parse(&wanted.text()).map_err(anyhow::Error::msg)?;
     if let Some(token) = token {
@@ -36,6 +38,15 @@ pub fn setup(paths: &Paths, server: &str, token: Option<&str>, proxy: Option<&st
             .with_context(|| format!("{} cannot be written; {AS_ROOT}", file.display()))?;
     }
     Ok(())
+}
+
+/// Turns containers on or off, in `agent.toml`.
+#[cfg(unix)]
+pub fn docker(paths: &Paths, on: bool) -> anyhow::Result<()> {
+    let mut config = Config::read(&paths.config)?;
+    config.docker = on;
+    write_config(&paths.config, &config.text())
+        .with_context(|| format!("{} cannot be written; {AS_ROOT}", paths.config.display()))
 }
 
 #[cfg(unix)]
@@ -143,9 +154,13 @@ mod tests {
         let me = identity::Identity::open(&paths.state)?;
         assert!(me.token.is_some());
 
+        #[cfg(unix)]
+        docker(&paths, true)?;
         // Later, with a new address and no token.
         setup(&paths, "https://new.example.org", None, None)?;
         assert_eq!(Config::read(&paths.config)?.server, "https://new.example.org");
+        #[cfg(unix)]
+        assert!(Config::read(&paths.config)?.docker, "what was on stays on");
         Ok(())
     }
 }

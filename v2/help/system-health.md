@@ -5,6 +5,8 @@
 
 ## What it shows
 
+- **The version**, under the title, with the build and its day, and how long Sentinel has
+  been up. After an [update](install-with-docker-compose.md#updates) both are new.
 - **CPU, memory and disk** of the machine Sentinel runs on, with the last
   24 hours. In a container this is the whole machine (or VM), not only
   Sentinel's share. Memory used for caching counts as free. Disk is the

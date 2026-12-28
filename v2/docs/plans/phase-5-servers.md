@@ -283,12 +283,12 @@ and **S** is Should, as in the feature list.
 | --- | --- | --- | --- | --- |
 | D1 | System values on both systems: CPU with per core, steal and waiting for disk; load, memory, swap, disk space, inodes, disk speed and delay, network, uptime, processes, signed-in users, clock difference | B2 | M | done; not who is signed in on Windows, which its account may not see; on a real Windows server still to be tried (A1) |
 | D2 | Profiles for Linux and Windows Server **(T)**: found, recommended and default thresholds, in phase 3's format. By default: CPU, memory, disks with "full in N days", services set to start by themselves, failed units, restart, updates | D1 | M | done for both; services and failed units with D3, updates with F1 and F2 |
-| D3 | Found on the host: file systems, network cards, systemd units, Windows services, containers, listening ports; new and gone go through phase 3's service changes. Temporary and per-user things are left out by default | D2 | M | Started: file systems, network cards, systemd units, Windows services; containers (D8) and listening ports to come |
+| D3 | Found on the host: file systems, network cards, systemd units, Windows services, containers, listening ports; new and gone go through phase 3's service changes. Temporary and per-user things are left out by default | D2 | M | Started: file systems, network cards, systemd units, Windows services, containers (D8); listening ports to come |
 | D4 | Hardware and software inventory with history: CPU, memory, disks, cards, BIOS, serial; installed packages and programs, sent only when they changed (Must since K needs them) | D1 | M | todo |
 | D5 | Linux: failed units, RAID, SMART, time sync | D2 | M | todo |
 | D6 | Windows: event log checks (count or match, with filters), performance counters, IIS sites and pools. Shipping the logs themselves stays in phase 7 | D2 | M | todo |
 | D7 | Windows roles: AD replication, DNS server, DHCP server; DHCP scopes feed phase 4's IP address management | D6 | M | todo |
-| D8 | Docker: containers up or down, restarts, CPU and memory each, image age; off until turned on | D2 | M | todo |
+| D8 | Docker: containers up or down, restarts, CPU and memory each, image age; off until turned on | D2 | M | Started: all but the age of the image; Linux only |
 | D9 | Process checks: count, CPU and memory by name | D1 | M | todo |
 | D10 | Log file watch: pattern, lines around it, follows rotated files | D2 | S | todo |
 | D11 | Databases: connections, locks, age of the last backup, replication. SQL Server signs in with the agent's own account, PostgreSQL and MySQL over the local socket, so there is **no password to store** in the usual case; otherwise it is entered on the host and stays there. SQL Server uses [tiberius-ng](https://docs.rs/crate/tiberius-ng/latest), a community continuation of a driver that is no longer maintained: pinned and wrapped. Built as a separate program if it breaks the size limit. Oracle: choice 7 | D2 | M | todo |
@@ -308,6 +308,7 @@ and **S** is Should, as in the feature list.
 | E7 | Changing: restart a service, run an approved script, also as a step of an action; both switches, kill switch, MFA, audit (choice 3). Last of this list, after its part of the threat model | E6 | M | todo |
 | E8 | Live view: one value a second for 10 minutes, then it stops by itself | B5 | S | todo |
 | E9 | Internet speed test (owner, 2026-12-25): download, upload and latency of an internet line, by a button on the circuit (phase 3, F1) or on a schedule; off by default, a few runs a day at most, since each run fills the line. Runs from the server for its own line, or from an agent at a site for that site's line (built on E4). Results graphed on the circuit against the speed entered there; warn when the line stays well under it. Settle before building: which test service (its terms must allow automated tests; a self-hosted test server is an option) and how the page shows that a result is capped by the testing machine's own connection | E4 | M | todo |
+| E10 | Containers: stop, start and restart one from the server's page, and as a step of an action. The same safeguards as E7; only on a server where D8 is on. Asked for by the owner on 2026-12-27. Installing updates and backing up a container's data were looked at the same day and are not in this phase | E7, D8 | S | todo |
 
 ### F. Updates and change tickets
 
@@ -365,7 +366,7 @@ vulnerabilities" below.
 | --- | --- | --- | --- | --- |
 | I1 | Agents, a tab of Hosts: waiting for approval first, list, version, own CPU and memory, install and uninstall help per system, revoke, update | Agents | B1 for a first version; C4, C5 to finish | Started: list, approval, revoking, new key; updating with C4 |
 | I2 | Hosts > Add host > Server: pick the system, copy the command, watch it arrive, choose what to watch, add your own checks (also later, on the server's page) | [add-server.png](../mockups/phase-5/add-server.png), [add-check.png](../mockups/phase-5/add-check.png) | C1, D3; D9, D10, D12, D13, E1 to finish | Started: Linux, Windows, and what the agent offers; own checks with D9 to D13 and E1 |
-| I3 | Host page for a server: tiles, disks with forecast, services, containers, updates, inventory, live view; only what this host has | Host detail; drawn and approved 2026-12-27 | D2, D3 | Started: tiles, disks with forecast, the agent, services; containers with D8, updates with F, inventory with D4, live view later |
+| I3 | Host page for a server: tiles, disks with forecast, services, containers, updates, inventory, live view; only what this host has | Host detail; drawn and approved 2026-12-27 | D2, D3 | Started: tiles, disks with forecast, the agent, services, containers; updates with F, inventory with D4, live view later |
 | I4 | Problem page for a server, with the looking and changing actions | Problem detail: disk full | E6 | todo |
 | I5 | Updates, with the next patch nights and their tickets | To be drawn | F4, F5 | todo |
 | I6 | Virtualization: clusters, nodes, machines; adding a cluster and picking machines | To be drawn | G5 | todo |
@@ -530,7 +531,7 @@ Joining by itself is for hosts without an agent that is trusted and reports.
      wanted sooner.
 4. **Then the security view:** K1 to K6 and I9, once D4, F1 and F2 are in. It
    comes at the end of this phase, so it does not hold up the first servers.
-5. **E7 last of the Musts**, after its threat model.
+5. **E7 last of the Musts**, after its threat model, and E10 right after it.
 6. **Shoulds** (D10, E5, E8, G6, G8, H5, H6, K7) fill gaps
    and can slip without holding up J.
 

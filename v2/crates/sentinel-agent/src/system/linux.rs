@@ -37,6 +37,12 @@ pub fn read(system: &mut System, out: &mut Snapshot) {
     let services = system.services.read(Instant::now());
     out.words = system.try_read("the services", services).unwrap_or_default();
 
+    let containers = system.docker.read(Instant::now());
+    let containers = system.try_read("Docker", containers).unwrap_or_default();
+    out.words.extend(containers.words);
+    out.levels.extend(containers.levels);
+    out.containers = containers.cpu;
+
     let disks = system.try_read("the disks", disks::counters());
     out.disks = disks.unwrap_or_default();
     let net = Path::new("/sys/class/net");

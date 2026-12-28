@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest'
 import type { DeviceValue } from '../devices/ports'
-import { clockText, fullIn, servicesOf } from './server'
+import { clockText, containersOf, fullIn, servicesOf } from './server'
 
 test('when a disk is full', () => {
   const days = (full_in_days: number | null, pace_known = true) => fullIn({ full_in_days, pace_known })
@@ -28,4 +28,21 @@ test('services, the worst first', () => {
     { name: 'cron', state: 'running', more: '' },
   ])
   expect(servicesOf([])).toEqual([])
+})
+
+test('containers, with what each uses', () => {
+  const value = (metric: string, instance: string, said: string | number) => ({ metric, instance, text: typeof said === 'string' ? said : null, value: typeof said === 'number' ? said : null, at: 10_000 }) as DeviceValue
+  const found = containersOf([
+    value('container_state', 'web', 'running'),
+    value('container_cpu_pct', 'web', 4),
+    value('container_memory', 'web', 3e8),
+    value('container_restarts', 'web', 0),
+    value('container_state', 'mailer', 'stopped, exit code 1'),
+    value('container_memory', 'mailer', 5),
+    value('container_restarts', 'mailer', 7),
+  ])
+  expect(found).toEqual([
+    { name: 'mailer', state: 'stopped', more: 'exit code 1', cpu: null, memory: null, restarts: 7 },
+    { name: 'web', state: 'running', more: '', cpu: 4, memory: 3e8, restarts: 0 },
+  ])
 })

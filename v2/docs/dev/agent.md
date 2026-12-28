@@ -171,6 +171,14 @@ Microsoft's is needed to build.
   `Restart=no` may end by itself, so it is `ended`. Files and types are read
   again every 10 minutes, because systemd reads many files for that. Without D-Bus, as
   in most containers, there are no services.
+- **Containers** (`system/docker.rs`, P5-D8): only with `docker = true` in `agent.toml`,
+  which `sentinel-agent docker on` writes; without it the socket is never opened. The
+  group is given by hand, because the agent starts no programs. A group in the unit file
+  would keep the agent from starting where there is no Docker. It asks for the list
+  every 25 seconds, and for the details of each (restart policy, restarts, health)
+  when its state changed or after 2 minutes, with `GET` over HTTP 1.0. CPU and memory come from the
+  control groups, old and new, and not from Docker, whose `stats` are slow. The age of the image
+  is not read yet.
 - **ZFS:** the parts of a pool share its space, so a pool counts as one, at the
   first of its folders. Snapshots and the disks of virtual machines in the pool
   are not seen this way, so the percentage is too low there; what is left is
@@ -485,7 +493,7 @@ rest. One of people's own for the same system comes first.
   added by itself; what is new is an offer (`device_offers`, kind `agent`).
 - **Offers and things that are gone** work as with devices, and share
   `devices/remember.rs`: three reports have to say the same.
-- **Services** are words. `meaning` in `agents/checks.rs` says which are a problem: the
+- **Services and containers** are words. `meaning` in `agents/checks.rs` says which are a problem: the
   one check for all is a warning, one for a single service is critical.
 - **"Restarted"** is a WARNING while the uptime is under 15 minutes, and its problem
   is only Information (`Verdict::Notice`; owner, 2026-12-27). On a network device
@@ -523,7 +531,7 @@ come from `/hosts/{id}/values`, as for a device.
   days; known and without `full_in_days` means that the disk does not get fuller.
 - A disk whose value is half an hour older than the newest one is left out: it is
   gone, and its value is only kept for a week.
-- Services come from `/hosts/{id}/values` alone (`servicesOf` in `web/src/agents/server.ts`),
+- Services and containers come from `/hosts/{id}/values` alone (`servicesOf` and `containersOf` in `web/src/agents/server.ts`),
   with the same half hour.
 - The web part is `web/src/agents/ServerCards.tsx`. The color of a disk is the
   state of its own check, so levels that people changed count.

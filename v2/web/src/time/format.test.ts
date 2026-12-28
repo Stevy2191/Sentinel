@@ -18,6 +18,9 @@ describe('times', () => {
   })
   it('says how long ago', () => {
     expect(relative(at, plus(10))).toBe('just now')
+    // The server's clock is a little ahead.
+    expect(relative(at, plus(-3))).toBe('just now')
+    expect(relative(at, plus(-30))).toBe('in a moment')
     expect(relative(at, plus(50))).toBe('1 min ago')
     expect(relative(at, plus(720))).toBe('12 min ago')
     expect(relative(at, plus(3580))).toBe('1 h ago')

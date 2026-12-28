@@ -10,6 +10,8 @@ use crate::sample::Point;
 #[cfg(target_os = "linux")]
 mod disks;
 #[cfg(target_os = "linux")]
+mod docker;
+#[cfg(target_os = "linux")]
 mod linux;
 #[cfg(any(target_os = "linux", windows))]
 mod services;
@@ -27,6 +29,8 @@ pub struct Snapshot {
     /// What says something by itself.
     pub levels: Vec<Point>,
     pub words: Vec<Word>,
+    /// Processor time of each container since it started, in microseconds.
+    pub containers: BTreeMap<String, u64>,
 }
 
 /// Something that is a word and not a number.
@@ -88,13 +92,27 @@ pub struct System {
     failing: BTreeSet<&'static str>,
     #[cfg(any(target_os = "linux", windows))]
     services: services::Services,
+    #[cfg(target_os = "linux")]
+    docker: docker::Docker,
 }
 
 impl System {
+    /// `docker` is whether an administrator let the agent ask Docker.
+    #[cfg_attr(not(target_os = "linux"), allow(unused_variables))]
+    pub fn new(docker: bool) -> Self {
+        Self {
+            #[cfg(target_os = "linux")]
+            docker: docker::Docker::new(docker),
+            ..Self::default()
+        }
+    }
+
     /// Somebody waits for how things are right now.
     pub fn hurry(&mut self) {
         #[cfg(any(target_os = "linux", windows))]
         self.services.hurry();
+        #[cfg(target_os = "linux")]
+        self.docker.hurry();
     }
 
     /// How it is now, without what cannot be read.
@@ -133,4 +151,36 @@ fn float(n: u64) -> f64 {
 
 fn percent(part: u64, total: u64) -> f64 {
     100.0 * float(part) / float(total)
+}
+
+/// How many of those in trouble are named.
+const NAMED: usize = 20;
+
+/// Those in trouble in one line, or `none`.
+fn named(trouble: &[String]) -> String {
+    if trouble.is_empty() {
+        return "none".to_owned();
+    }
+    let mut names = trouble
+        .iter()
+        .take(NAMED)
+        .map(String::as_str)
+        .collect::<Vec<_>>()
+        .join(", ");
+    if let Some(more) = trouble.len().checked_sub(NAMED).filter(|n| *n > 0) {
+        names.push_str(&format!(" and {more} more"));
+    }
+    names
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn many_in_trouble_are_counted() {
+        assert_eq!(named(&[]), "none");
+        let many: Vec<String> = (0..23).map(|n| n.to_string()).collect();
+        assert!(named(&many).ends_with("18, 19 and 3 more"));
+    }
 }

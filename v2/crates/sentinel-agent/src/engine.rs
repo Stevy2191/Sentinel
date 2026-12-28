@@ -108,6 +108,14 @@ impl<C: Carry> Engine<C> {
         }
     }
 
+    /// Containers are reported when an administrator turned that on.
+    pub fn with_docker(self, on: bool) -> Self {
+        Self {
+            sampler: Sampler::new(on),
+            ..self
+        }
+    }
+
     /// Works until it hears that it must stop. `events` is the way into
     /// `inbox`, for its listener.
     pub fn run(mut self, inbox: &Receiver<Event>, events: &Sender<Event>) -> End

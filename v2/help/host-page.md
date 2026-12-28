@@ -45,6 +45,7 @@ A server with the [agent](install-the-agent.md) also shows:
 - **Services of the system**: the programs that the server starts by itself,
   and whatever failed. Those in trouble come first. This is not the list of checks;
   that is **What's monitored**. See [what is checked](server-checks.md).
+- **Containers**: those of Docker, when [that is turned on](docker.md).
 - **Agent**: its last report, its version, what it uses itself, and whether the
   server's clock is right. **Reports waiting** shows only while it catches up.
 
