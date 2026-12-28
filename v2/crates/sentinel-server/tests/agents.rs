@@ -548,6 +548,11 @@ async fn a_server_joins_the_host_with_its_name_and_address() -> Result<()> {
     let mut other = server("app-07", 3, "10.20.4.22")?;
     assert_eq!(told(&other.enroll(&c, Some(&token)).await?), Some("same_address"));
     let agent = who(&mut c, "app-07").await?;
+    // Behind a router all of them speak from one address, and have their own.
+    assert_eq!(
+        (&agent["address"], &agent["own_address"]),
+        (&json!("10.20.4.11"), &json!("10.20.4.22"))
+    );
     assert_eq!(
         (&agent["may_be"]["host"]["id"], &agent["may_be"]["by"]),
         (&shop, &json!("address"))
@@ -555,7 +560,11 @@ async fn a_server_joins_the_host_with_its_name_and_address() -> Result<()> {
     // An address that every machine has says nothing.
     let mut new = server("app-08", 4, "127.0.0.1")?;
     assert!(matches!(new.enroll(&c, Some(&token)).await?, Answer::Ok(_)));
-    assert_eq!(who(&mut c, "app-08").await?["joined"], false);
+    let agent = who(&mut c, "app-08").await?;
+    assert_eq!(
+        (&agent["joined"], &agent["own_address"]),
+        (&json!(false), &Value::Null)
+    );
     // Another site has the address of a host whose agent is there: no question.
     let mut far = server("far-01", 5, "10.20.4.20")?;
     assert!(matches!(far.enroll(&c, Some(&token)).await?, Answer::Ok(_)));

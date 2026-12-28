@@ -471,6 +471,8 @@ agent is revoked; people can pause it, not delete it.
   answer, or when something translated the address (a reverse proxy is enough), the
   host gets the agent's own address and stays `agent`: at another site the same
   private address may be another device here, which would answer the ping.
+- **Two addresses.** `agents.address` is where it spoke from, `own_address` (C13) what the
+  machine says it has. Lists show the second; never decide by it alone, it is only a claim.
 - **On purpose.** An agent that is told to stop says `Leave`, and whether the whole
   system stops. Then both checks, and a ping that fails, begin with "The host was
   shut down or restarted on purpose." Windows says so itself. On Linux the agent

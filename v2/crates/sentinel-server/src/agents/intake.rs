@@ -213,6 +213,10 @@ async fn try_enroll(
         reach: origin
             .ip
             .filter(|ip| asked.machine.address == Some(*ip) && !ip.is_loopback()),
+        own: asked
+            .machine
+            .address
+            .filter(|ip| super::reach::leads_somewhere(*ip)),
     };
     let enrolled = Answer::Ok(Enrolled { settings: settings() });
 

@@ -7,7 +7,7 @@ import { Time } from '../time/Time'
 import { Button, Card } from '../ui'
 import { Chip } from '../ui/Chip'
 import { LetIn } from './LetIn'
-import { reasonOf, type Agent } from './agents'
+import { placeOf, reasonOf, type Agent } from './agents'
 
 /** Agents that nobody let in yet, and why. */
 export function WaitingAgents({ agents, mayEdit }: { agents: Agent[]; mayEdit: boolean }) {
@@ -31,7 +31,7 @@ export function WaitingAgents({ agents, mayEdit }: { agents: Agent[]; mayEdit: b
             <li key={a.id} className="flex flex-wrap items-center gap-x-4 gap-y-2 py-3 first:pt-0 last:pb-0">
               <div className="min-w-0 flex-1 basis-64">
                 <p className="break-words">
-                  <strong className="font-semibold">{name}</strong> <span className="text-muted">{[a.os_name, a.address].filter(Boolean).join(', ')}, first seen <Time at={a.first_seen_at} style="relative" /></span>
+                  <strong className="font-semibold">{name}</strong> <span className="text-muted">{[a.os_name, placeOf(a)].filter(Boolean).join(', ')}, first seen <Time at={a.first_seen_at} style="relative" /></span>
                 </p>
                 <p className="mt-1 flex flex-wrap items-center gap-2">
                   <Chip kind="warn">{why.short}</Chip>

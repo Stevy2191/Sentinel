@@ -277,6 +277,7 @@ and **S** is Should, as in the feature list.
 | C10 | No second check for what the host is already checked for over SNMP | D2 | M | todo |
 | C11 | "Remove the agent" on the host, without leftovers; deleting a host whose agent still runs says so and shows the uninstall command | I2 | M | todo |
 | C12 | The Linux commands with and without `sudo`: Proxmox VE signs people in as root and has no `sudo` | I1 | S | done |
+| C13 | The lists of agents show the server's own address: behind a router all of them connect from one | I1 | S | done |
 
 ### D. What the agent reads
 

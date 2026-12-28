@@ -59,7 +59,7 @@ const COLUMNS: DataColumn<Agent>[] = [
   },
   { key: 'state', header: 'State', phone: 'mark', render: (a) => <State agent={a} /> },
   { key: 'os', header: 'System', render: (a) => a.os_name || '—' },
-  { key: 'address', header: 'Address', render: (a) => <span className="font-mono text-xs">{a.address ?? '—'}</span> },
+  { key: 'address', header: 'Address', render: (a) => <span className="font-mono text-xs" title={a.address ? `Connects from ${a.address}` : undefined}>{a.own_address ?? a.address ?? '—'}</span> },
   { key: 'version', header: 'Version', phone: 'small', render: (a) => a.version },
   { key: 'seen', header: 'Last report', phone: 'small', render: (a) => <Time at={a.last_seen_at} style="relative" /> },
   { key: 'cpu', header: 'Own CPU', phone: 'small', render: (a) => (a.cpu_percent === null ? '—' : formatValue(a.cpu_percent, '%')) },
