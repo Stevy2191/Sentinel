@@ -2,10 +2,12 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::io;
+use std::time::Instant;
 
 use sentinel_core::agent::catalog::{self, Metric};
 
 use crate::sample::Point;
+use crate::watched::Watched;
 
 #[cfg(target_os = "linux")]
 mod disks;
@@ -107,6 +109,7 @@ pub struct System {
     docker: docker::Docker,
     #[cfg(any(target_os = "linux", windows))]
     top: top::Top,
+    files: Watched,
     /// The processor was that busy at the last look.
     busy: bool,
 }
@@ -122,8 +125,14 @@ impl System {
         }
     }
 
+    /// Files and folders to look at from now on.
+    pub fn watch(&self, files: &[String]) {
+        self.files.set(files);
+    }
+
     /// Somebody waits for how things are right now.
     pub fn hurry(&mut self) {
+        self.files.hurry();
         #[cfg(any(target_os = "linux", windows))]
         {
             self.services.hurry();
@@ -175,6 +184,9 @@ impl System {
         linux::read(self, &mut snapshot);
         #[cfg(windows)]
         windows::read(self, &mut snapshot);
+        let (words, levels) = self.files.read(Instant::now());
+        snapshot.words.extend(words);
+        snapshot.levels.extend(levels);
         snapshot
     }
 
@@ -198,7 +210,7 @@ impl System {
 }
 
 #[allow(clippy::cast_precision_loss, reason = "sizes are far below 2^52 bytes")]
-fn float(n: u64) -> f64 {
+pub(crate) fn float(n: u64) -> f64 {
     n as f64
 }
 

@@ -649,6 +649,31 @@ control characters and commas are taken out, and pages and messages treat it as 
 The server puts the words behind what the CPU and Memory checks say while they are a
 problem, and does not keep them as values.
 
+### Files and folders (P5-D12)
+
+A check of kind `agent` with part `file`: a path that a person typed, and what is wrong
+there (`agents/files.rs` in the server, with the settings and how they are judged).
+
+- **Where.** `check_path` in `sentinel-core` says which paths an agent may be asked for, and
+  the server, the agent's `Watched::set` and `LookAt` all use it. It wants a whole path, `*` and `?`
+  only in the last part, no `..`, and never one that begins with `//` or `\\`: that is another server, and Windows
+  would sign in there. At most 50 on one server.
+- **How the agent gets them.** They are in its `Settings`, so it has them within
+  seconds. An old agent leaves them out; after three reports the check says that it may need an update.
+- **How it looks** (`watched.rs`). In a thread of its own, because a share that is away
+  holds whoever asks. After two minutes the check says that the disk gave no answer; the rest of the
+  report is not late. It looks once a minute, or a hundred times less often than a look
+  takes. It stops at 100,000 files or 20 seconds, and the state then is `there, not all of it`: what depends on the
+  newest file is then unknown, and not a problem.
+- The path itself may be a link; links in a folder are not followed. Only what
+  the system says about a file is read (`metadata`), never the file.
+- **Before saving**, `POST /hosts/{id}/agent/look` asks the agent (`What::LookAt`), so a
+  person sees what is there. It is for those who may change the host.
+
+A path that is not there is critical. The levels are warnings. What the agent
+may not see is unknown: its account needs access, and its `/tmp` is one of its own
+(`PrivateTmp`).
+
 ## The pages (P5-I1, I2)
 
 - **Hosts > Agents** (`web/src/pages/Agents.tsx`) reads `GET /api/v2/agents` whole and

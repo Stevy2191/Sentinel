@@ -8,15 +8,16 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use secrecy::ExposeSecret;
+use sentinel_core::agent::files::MAX_PATHS;
 use sentinel_store::audit::{self, Actor, ActorKind, Change, ChangeAction, Origin};
 use sentinel_store::services::{self, NAME_TAKEN, Service};
-use sentinel_store::{Store, StoreError, device_offers, hosts, interfaces, problems};
+use sentinel_store::{Store, StoreError, agents, device_offers, hosts, interfaces, problems};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use utoipa::ToSchema;
 
 use crate::access::Scope;
-use crate::agents::silence;
+use crate::agents::{files, silence};
 use crate::devices;
 use crate::hosts::HostState;
 use crate::probes::{HTTP_SECRETS, HttpParams, ParamErrors, check_params, secret_context, secret_label};
@@ -311,6 +312,7 @@ fn check_settings(kind: ServiceKind, params: &Value, errors: &mut ParamErrors) {
     }
     let result = match ProbeKind::parse(kind.as_str()) {
         Some(probe) => check_params(probe, params),
+        None if kind == ServiceKind::Agent && files::is(params) => files::Settings::parse(params).map(drop),
         None if kind == ServiceKind::Agent => devices::check_health(params),
         None => crate::push::PushParams::parse(params).map(|_| ()),
     };
@@ -672,6 +674,14 @@ impl Services {
         if !errors.is_empty() {
             return Err(ServiceError::Invalid(errors));
         }
+        if input.kind == ServiceKind::Agent && files::is(&input.params) {
+            let have = agents::file_checks(&mut *tx, host_id).await?;
+            if usize::try_from(have).is_ok_and(|n| n >= MAX_PATHS) {
+                let why = format!("A server can have {MAX_PATHS} checks of files and folders.");
+                errors.insert("params.path".to_owned(), why);
+                return Err(ServiceError::Invalid(errors));
+            }
+        }
         if let Some(port) = devices::port_id(&input.params).filter(|_| input.kind == ServiceKind::Snmp) {
             // Sentinel itself leaves it open whether a person wants it.
             let there = if actor.kind == ActorKind::System {
@@ -970,8 +980,10 @@ impl Services {
             {
                 p.remove("levels");
                 p.remove(devices::USUAL);
-                // One value: a person chose it, and may choose another.
-                if p.get("part").and_then(Value::as_str) == Some(devices::single::VALUE) {
+                // One value, or a file: a person chose it, and may choose
+                // another.
+                let part = p.get("part").and_then(Value::as_str);
+                if matches!(part, Some(devices::single::VALUE | files::PART)) {
                     p.retain(|k, _| k == "part");
                 }
             }
