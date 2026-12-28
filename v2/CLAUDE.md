@@ -116,7 +116,7 @@ Never run npm as root. Simulator for SNMP work: `deploy/snmpsim` (`SNMPSIM_VERSI
 | `crates/sentinel-simdevice` | Simulated devices for tests (SNMP, and a command line over SSH), and the tool that records a real device without its private data (see `docs/dev/simulated-devices.md`) |
 | `crates/sentinel-loadtest` | Load test tool: synthetic targets, seeding, push senders, report (test servers only; see `docs/dev/load-test.md`) |
 | `crates/sentinel-offsite` | Copies of the backups on a share (SMB) or in S3 storage (see `docs/dev/backups.md`) |
-| `crates/sentinel-backup` | Backups: encrypted file, backup key, which to keep, and `pg_dump`, the only program Sentinel may start (see `docs/dev/backups.md`) |
+| `crates/sentinel-backup` | Backups: encrypted file, backup key, which to keep, and `pg_dump`, the only program the server may start; the agent's updater runs the package manager (see `docs/dev/backups.md`) |
 | `crates/sentinel-agent` | Linux and Windows agent; footprint budget under 2 % CPU, 64 MB, ~10 MB binary |
 | `crates/sentinel-winapi` | Windows calls of the agent that have no safe wrapper; the only crate that may use `unsafe` (see `docs/dev/agent.md`) |
 | `web/` | React UI (see `docs/dev/web.md`); pages listed in `web/src/app/pages.ts`, kit in `web/src/ui` |

@@ -6,7 +6,7 @@ use std::path::Path;
 
 use anyhow::{Context, Result, bail};
 use sentinel_core::agent::PublicKey;
-use sentinel_core::agent::release::Release;
+use sentinel_core::agent::release::{Release, keys};
 use sha2::{Digest, Sha256};
 
 /// Opens the release in a folder and looks at each package of it.
@@ -20,6 +20,14 @@ pub fn check(folder: &Path, keys: &[PublicKey]) -> Result<Release> {
         }
     }
     Ok(release)
+}
+
+/// The keys that this host trusts for releases: Sentinel's own, and those in
+/// `release-keys` beside `agent.toml`, for whoever builds Sentinel's image
+/// alone. Only root may write there.
+pub fn trusted(config: &Path) -> Vec<PublicKey> {
+    let mine = std::fs::read_to_string(config.with_file_name("release-keys"));
+    keys(&mine.unwrap_or_default())
 }
 
 /// The SHA-256 of a file.
@@ -60,7 +68,8 @@ mod tests {
     #[test]
     fn a_release_is_checked_file_by_file() {
         let dir = folder();
-        let keys = [KEY.parse().unwrap()];
+        std::fs::write(dir.path().join("release-keys"), KEY).unwrap();
+        let keys = trusted(&dir.path().join("agent.toml"));
         assert_eq!(check(dir.path(), &keys).unwrap().number, 7);
         assert!(
             check(dir.path(), &[])

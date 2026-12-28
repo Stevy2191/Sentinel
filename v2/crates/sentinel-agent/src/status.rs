@@ -61,7 +61,7 @@ impl Note {
         std::fs::rename(new, state.join(NOTE))
     }
 
-    fn read(state: &Path) -> io::Result<Option<Self>> {
+    pub(crate) fn read(state: &Path) -> io::Result<Option<Self>> {
         match std::fs::read(state.join(NOTE)) {
             Ok(bytes) => Ok(serde_json::from_slice(&bytes).ok()),
             Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),

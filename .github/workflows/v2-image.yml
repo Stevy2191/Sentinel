@@ -134,6 +134,24 @@ jobs:
           (cd ../backend && GOOS=windows CGO_ENABLED=0 go build -o ../v2/windows/v1.exe ./cmd/agent)
           msiextract -C "$RUNNER_TEMP/msi" windows/agent/sentinel-agent_amd64.msi
           ./scripts/package-agent-windows.sh "$(find "$RUNNER_TEMP/msi" -name sentinel-agent.exe)" windows/newer
+      # Releases with a key of their own: the real one is not here. The last of
+      # them does not work, and the agent has to go back; that takes 5 minutes.
+      - name: Update the agent from Sentinel
+        working-directory: v2
+        run: |
+          docker create --name nfpm goreleaser/nfpm:v2.49.2 >/dev/null
+          mkdir -p "$RUNNER_TEMP/bin" "$RUNNER_TEMP/program" "$RUNNER_TEMP/handed"
+          docker cp nfpm:/usr/bin/nfpm "$RUNNER_TEMP/bin/nfpm"
+          tar -xzf windows/agent/sentinel-agent_amd64.tar.gz -C "$RUNNER_TEMP/program" sentinel-agent
+          PATH="$RUNNER_TEMP/bin:$PATH" ./scripts/try-releases.sh "$RUNNER_TEMP/program/sentinel-agent" "$RUNNER_TEMP/releases"
+          printf 'services:\n  sentinel:\n    volumes:\n      - %s:/usr/share/sentinel/web/agent:ro\n' "$RUNNER_TEMP/handed" > "$RUNNER_TEMP/handed.yaml"
+          sentinel() { docker compose -f deploy/compose.yaml -f "$RUNNER_TEMP/handed.yaml" "$@"; }
+          sentinel down -v
+          sentinel up -d --no-build --wait
+          code="$(sentinel logs sentinel | sed -n 's/.*setup_code=\([A-Z0-9-]*\).*/\1/p' | tail -1)"
+          printf '#!/bin/sh\ncp "$1"/* "%s/"\n' "$RUNNER_TEMP/handed" > "$RUNNER_TEMP/hand-out"
+          chmod +x "$RUNNER_TEMP/hand-out"
+          TRY_AGENT_RELEASE="$RUNNER_TEMP/releases" TRY_AGENT_RELEASE_TO="$RUNNER_TEMP/hand-out" SENTINEL_DEMO_PORT=3101 node scripts/try-agent.ts "$code" debian alma arch
       - uses: actions/upload-artifact@v4
         with:
           name: agent-windows

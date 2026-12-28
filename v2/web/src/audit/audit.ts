@@ -107,6 +107,7 @@ const ACTIONS: Record<string, string> = {
   'agent.enroll': 'Let in by an install token: the agent of',
   'agent.approve': 'Approved the agent of',
   'agent.revoke': 'Revoked the agent of',
+  'agent.update': 'Updated the agent of',
   'agent.new_key': 'Asked for a new key from the agent of',
   'agent.cloned': 'Found one agent on two machines:',
   'hosts.clone': 'Cloned a host',

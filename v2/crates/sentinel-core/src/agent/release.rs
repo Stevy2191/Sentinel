@@ -102,9 +102,15 @@ impl Release {
     }
 }
 
-/// The keys of [`RELEASE_KEYS`].
-pub fn keys() -> Vec<PublicKey> {
-    RELEASE_KEYS.iter().filter_map(|key| key.parse().ok()).collect()
+/// The keys of [`RELEASE_KEYS`], and those in `more`, one on a line.
+pub fn keys(more: &str) -> Vec<PublicKey> {
+    let more = more.lines().map(str::trim);
+    RELEASE_KEYS
+        .iter()
+        .copied()
+        .chain(more)
+        .filter_map(|key| key.parse().ok())
+        .collect()
 }
 
 /// A line as `sha256sum` writes it.
@@ -221,7 +227,15 @@ mod tests {
 
     #[test]
     fn the_keys_of_this_build_are_keys() {
-        assert_eq!(keys().len(), RELEASE_KEYS.len());
-        assert!(keys().iter().all(|key| VerifyingKey::from_bytes(&key.0).is_ok()));
+        assert_eq!(keys("").len(), RELEASE_KEYS.len());
+        assert_eq!(
+            keys("# mine\nSi6WfSfA_YspgjicxRyLAEdFbmFeZp7PWByEEezfPao\n").len(),
+            RELEASE_KEYS.len() + 1
+        );
+        assert!(
+            keys("")
+                .iter()
+                .all(|key| VerifyingKey::from_bytes(&key.0).is_ok())
+        );
     }
 }

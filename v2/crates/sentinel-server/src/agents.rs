@@ -12,6 +12,7 @@ pub mod reach;
 pub mod reports;
 pub mod silence;
 pub mod tokens;
+pub mod updates;
 
 use sentinel_core::agent::frame::KeyPair;
 use sentinel_store::agents::{self as store, Agent, Standing};

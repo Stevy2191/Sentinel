@@ -77,6 +77,13 @@ pub struct Enroll {
     /// It found itself on another machine than before, and made a new key.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub copied: bool,
+    /// The SHA-256 of its program, by which the server knows whether it has a
+    /// newer one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub program: Option<String>,
+    /// Why its last update did not work.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub update_failed: Option<String>,
     pub machine: Machine,
 }
 
@@ -114,8 +121,12 @@ impl Message for Enroll {
     fn check(&self) -> Result<(), Unfit> {
         let m = &self.machine;
         let texts = [&self.version, &m.hostname, &m.os_name, &m.kernel, &m.arch];
-        for text in texts.into_iter().chain(&self.token).chain(&m.uuid) {
+        let more = self.token.iter().chain(&self.program).chain(&m.uuid);
+        for text in texts.into_iter().chain(more) {
             name(text)?;
+        }
+        if let Some(why) = &self.update_failed {
+            fits(why, MAX_TEXT, Unfit("a text is too long"))?;
         }
         if m.macs.len() > MAX_MACS {
             return Err(Unfit("too many network cards"));
@@ -512,6 +523,9 @@ pub struct Instruction {
 pub enum What {
     /// Look at everything now and report.
     CheckNow,
+    /// Get the release of the agent that the server has, and update to it. The
+    /// host takes only what is signed (`super::release`).
+    Update,
     /// From a newer server: say that this agent cannot.
     #[serde(other)]
     Unknown,

@@ -129,7 +129,9 @@ The log: `journalctl -u sentinel-agent` on Linux,
 
 ## Update it
 
-Run the same command again, without the token:
+On Linux, Sentinel does it: see [Update the agents](agents.md#update-the-agents). An agent
+that was installed before it could do that needs the command once more, and so does Windows
+for now. Run the same command again, without the token:
 
 ```
 curl -fsS https://sentinel.example.org/install.sh | sudo sh

@@ -1,7 +1,9 @@
-# Sentinel starts no other programs, with one exception: PostgreSQL's
-# pg_dump and pg_restore, in crates/sentinel-backup/src/pg.rs. See
-# docs/dev/backups.md before you add another.
+# Sentinel starts no other programs, with two exceptions: PostgreSQL's
+# pg_dump and pg_restore, in crates/sentinel-backup/src/pg.rs, and on a host the
+# package manager for a signed update of the agent, in
+# crates/sentinel-agent/src/updater.rs. See docs/dev/backups.md before you add
+# another.
 disallowed-types = [
-    { path = "std::process::Command", reason = "Sentinel starts no programs but pg_dump and pg_restore (sentinel-backup/src/pg.rs)" },
-    { path = "tokio::process::Command", allow-invalid = true, reason = "Sentinel starts no programs but pg_dump and pg_restore (sentinel-backup/src/pg.rs)" },
+    { path = "std::process::Command", reason = "Sentinel starts no programs but pg_dump and pg_restore, and the agent's updater (see clippy.toml)" },
+    { path = "tokio::process::Command", allow-invalid = true, reason = "Sentinel starts no programs but pg_dump and pg_restore, and the agent's updater (see clippy.toml)" },
 ]

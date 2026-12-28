@@ -200,6 +200,10 @@ pub struct Agent {
     pub own_address: Option<IpNet>,
     /// The install token it came with, while that is kept.
     pub token_id: Option<i64>,
+    /// SHA-256 of its program; nothing from one that cannot update itself.
+    pub program: Option<String>,
+    /// Why its last update did not work; empty when it did.
+    pub update_failed: String,
     /// Its host was in Sentinel before it.
     pub joined: bool,
     /// RFC 3339, UTC.
@@ -226,6 +230,8 @@ pub struct About<'a> {
     pub reach: Option<IpAddr>,
     /// The one the machine says it has.
     pub own: Option<IpAddr>,
+    pub program: Option<&'a str>,
+    pub update_failed: &'a str,
 }
 
 /// What was decided about an agent.
@@ -243,6 +249,7 @@ pub async fn list(conn: &mut PgConnection, id: Option<i64>) -> Result<Vec<Agent>
         Agent,
         r#"SELECT id, state, reason, host_id, match_host_id, match_by, version, hostname, os, os_name,
                   kernel, arch, address AS "address: IpNet", own_address AS "own_address: IpNet", token_id,
+                  program, update_failed,
                   EXISTS (SELECT 1 FROM hosts h WHERE h.id = host_id AND h.created_at < first_seen_at) AS "joined!",
                   to_char(state_since AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS "state_since!",
                   to_char(first_seen_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS "first_seen_at!",
@@ -323,8 +330,9 @@ pub async fn add(
     Ok(sqlx::query_scalar!(
         "INSERT INTO agents
             (public_key, state, reason, host_id, match_host_id, match_by, version, hostname, os,
-             os_name, kernel, arch, machine_uuid, macs, address, reach, own_address)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14::TEXT[]::MACADDR[], $15, $16, $17)
+             os_name, kernel, arch, machine_uuid, macs, address, reach, own_address, program, update_failed)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14::TEXT[]::MACADDR[], $15, $16, $17,
+                 $18, $19)
          RETURNING id",
         key.as_slice(),
         standing.state,
@@ -342,7 +350,9 @@ pub async fn add(
         about.macs,
         about.address.map(IpNet::from) as Option<IpNet>,
         about.reach.map(IpNet::from) as Option<IpNet>,
-        about.own.map(IpNet::from) as Option<IpNet>
+        about.own.map(IpNet::from) as Option<IpNet>,
+        about.program,
+        about.update_failed
     )
     .fetch_one(&mut *conn)
     .await?)
@@ -352,7 +362,8 @@ pub async fn add(
 pub async fn describe(conn: &mut PgConnection, id: i64, about: &About<'_>) -> Result<(), StoreError> {
     sqlx::query!(
         "UPDATE agents SET version = $2, hostname = $3, os = $4, os_name = $5, kernel = $6, arch = $7,
-                machine_uuid = $8, macs = $9::TEXT[]::MACADDR[], address = $10, reach = $11, own_address = $12, last_seen_at = now()
+                machine_uuid = $8, macs = $9::TEXT[]::MACADDR[], address = $10, reach = $11, own_address = $12,
+                program = $13, update_failed = $14, last_seen_at = now()
          WHERE id = $1",
         id,
         about.version,
@@ -365,10 +376,20 @@ pub async fn describe(conn: &mut PgConnection, id: i64, about: &About<'_>) -> Re
         about.macs,
         about.address.map(IpNet::from) as Option<IpNet>,
         about.reach.map(IpNet::from) as Option<IpNet>,
-        about.own.map(IpNet::from) as Option<IpNet>
+        about.own.map(IpNet::from) as Option<IpNet>,
+        about.program,
+        about.update_failed
     )
     .execute(&mut *conn)
     .await?;
+    Ok(())
+}
+
+/// Forgets why the last update did not work: there is another one now.
+pub async fn update_begins(conn: &mut PgConnection, id: i64) -> Result<(), StoreError> {
+    sqlx::query!("UPDATE agents SET update_failed = '' WHERE id = $1", id)
+        .execute(&mut *conn)
+        .await?;
     Ok(())
 }
 
