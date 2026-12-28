@@ -529,11 +529,36 @@ pub async fn health_checks(conn: &mut PgConnection, host: i64) -> Result<Vec<Hea
     Ok(sqlx::query_as!(
         HealthCheck,
         "SELECT name, params FROM services
-         WHERE host_id = $1 AND kind = 'agent' AND params ->> 'part' = 'health' AND state = 'enabled'
+         WHERE host_id = $1 AND kind = 'agent' AND params ->> 'part' IN ('health', 'file')
+               AND state = 'enabled'
          ORDER BY id",
         host
     )
     .fetch_all(conn)
+    .await?)
+}
+
+/// The files and folders to look at, with their hosts.
+pub async fn watched_files(conn: &mut PgConnection) -> Result<Vec<(i64, String)>, StoreError> {
+    let rows = sqlx::query!(
+        r#"SELECT DISTINCT host_id, params ->> 'path' AS "path!" FROM services
+           WHERE kind = 'agent' AND params ->> 'part' = 'file' AND params ->> 'path' IS NOT NULL
+             AND state = 'enabled'
+           ORDER BY 1, 2"#
+    )
+    .fetch_all(conn)
+    .await?;
+    Ok(rows.into_iter().map(|r| (r.host_id, r.path)).collect())
+}
+
+/// How many checks of files and folders a host has, on or not.
+pub async fn file_checks(conn: &mut PgConnection, host: i64) -> Result<i64, StoreError> {
+    Ok(sqlx::query_scalar!(
+        r#"SELECT count(*) AS "n!" FROM services
+           WHERE host_id = $1 AND kind = 'agent' AND params ->> 'part' = 'file'"#,
+        host
+    )
+    .fetch_one(conn)
     .await?)
 }
 

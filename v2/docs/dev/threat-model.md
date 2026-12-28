@@ -336,6 +336,9 @@ One address without a sign-in, `POST /api/v2/agent`. Details:
   agent's folder, takes only what Sentinel's release key signed, and nothing older
   than what is there. The server can say "update now", and not what to install.
   The release key is in the GitHub repository's secrets, not on a Sentinel server.
+- Who may change a host can ask its agent what is at a path: whether it is there, how
+  many files, how large, and the name of the newest. Never what is in a file, only what
+  the agent's own account may see, and never on another server.
 - What is left: an agent on a host that was broken into can report lies about
   that host, and only that one. Whoever can push to the repository or change its
   secrets can sign a release.

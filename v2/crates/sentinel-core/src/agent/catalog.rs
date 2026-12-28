@@ -133,6 +133,17 @@ pub const CONTAINER_WRITTEN: Metric = each(number("container_written", "B/s"));
 /// A port on which a program waits, such as `443/tcp`: `open to the network`
 /// or `this server only`, and after a comma the program, if it is known.
 pub const LISTENING_PORT: Metric = each(word("listening_port"));
+/// A file or folder that a person wants checked, by its path: `there`, `not
+/// there`, `no access` or `no answer`; `there, not all of it` when it could
+/// not look at everything. The others are only there with `there`.
+pub const FILE_STATE: Metric = each(word("file_state"));
+pub const FILE_COUNT: Metric = each(graph("file_count", ""));
+/// All of them together.
+pub const FILE_TOTAL: Metric = each(graph("file_total", "B"));
+/// The one that was changed last: its name, how long ago, and how large.
+pub const FILE_NEWEST: Metric = each(word("file_newest"));
+pub const FILE_AGE: Metric = each(number("file_age", "s"));
+pub const FILE_SIZE: Metric = each(graph("file_size", "B"));
 /// The programs that use the most, by name with a percentage, while that is
 /// much. They explain a check and are not kept.
 pub const TOP_CPU: Metric = word("top_cpu");
@@ -146,7 +157,7 @@ pub const AGENT_WAITING: Metric = graph("agent_waiting", "");
 pub const CLOCK_DIFFERENCE: Metric = graph("clock_difference", "s");
 
 /// What an agent may put in a report. The others are filled in by the server.
-const REPORTED: [Metric; 47] = [
+const REPORTED: [Metric; 53] = [
     CPU,
     CPU_IOWAIT,
     CPU_STEAL,
@@ -192,6 +203,12 @@ const REPORTED: [Metric; 47] = [
     CONTAINER_READ,
     CONTAINER_WRITTEN,
     LISTENING_PORT,
+    FILE_STATE,
+    FILE_COUNT,
+    FILE_TOTAL,
+    FILE_NEWEST,
+    FILE_AGE,
+    FILE_SIZE,
     TOP_CPU,
     TOP_MEMORY,
 ];

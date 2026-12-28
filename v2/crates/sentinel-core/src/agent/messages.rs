@@ -14,6 +14,8 @@ use std::net::IpAddr;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
+use super::files::MAX_PATHS;
+
 /// Values in one report.
 pub const MAX_VALUES: usize = 10_000;
 /// Late reports in one message.
@@ -459,15 +461,22 @@ pub struct Settings {
     pub version: u64,
     /// Time between reports.
     pub report_seconds: u32,
+    /// Files and folders to look at ([`super::files`]).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub files: Vec<String>,
 }
 
 impl Message for Settings {
     fn check(&self) -> Result<(), Unfit> {
-        if (10..=3_600).contains(&self.report_seconds) {
-            Ok(())
-        } else {
-            Err(Unfit("an odd time between reports"))
+        if !(10..=3_600).contains(&self.report_seconds) {
+            return Err(Unfit("an odd time between reports"));
         }
+        if self.files.len() > MAX_PATHS {
+            return Err(Unfit("too many files to look at"));
+        }
+        // What is wrong with one of them does not cost the others: the agent
+        // leaves it out.
+        Ok(())
     }
 }
 
@@ -523,6 +532,9 @@ pub struct Instruction {
 pub enum What {
     /// Look at everything now and report.
     CheckNow,
+    /// Look at a file or folder once, and tell what is there as [`Found`](super::files::Found).
+    /// Never what is in a file.
+    LookAt { path: String },
     /// Get the release of the agent that the server has, and update to it. The
     /// host takes only what is signed (`super::release`).
     Update,

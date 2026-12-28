@@ -7,6 +7,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
+use sentinel_core::agent::files::MAX_PATHS;
 use sentinel_core::agent::messages::{Answer, Instruction, Outcome, Settings, ToDo, Wait, What};
 use sentinel_store::{Store, StoreError, agents as store_agents};
 use sha2::{Digest, Sha256};
@@ -94,12 +95,22 @@ impl Known {
         let mut conn = store.pool().acquire().await?;
         let trusted = store_agents::trusted(&mut conn).await?;
         let eval = Evaluator::load(&mut conn).await?;
+        let mut files: HashMap<i64, Vec<String>> = HashMap::new();
+        for (host, path) in store_agents::watched_files(&mut conn).await? {
+            files.entry(host).or_default().push(path);
+        }
         let settings = trusted
             .into_iter()
             .map(|(agent, host)| {
                 let every = eval.value(host, "agent.report_interval_seconds");
                 let every = every.and_then(|v| u32::try_from(v.as_u64()?).ok());
-                (agent, settings(every.unwrap_or(super::intake::REPORT_SECONDS)))
+                (
+                    agent,
+                    settings(
+                        every.unwrap_or(super::intake::REPORT_SECONDS),
+                        files.remove(&host).unwrap_or_default(),
+                    ),
+                )
             })
             .collect();
         Ok(Self {
@@ -111,10 +122,12 @@ impl Known {
 }
 
 /// The version stands for the content, so that nobody has to count.
-fn settings(report_seconds: u32) -> Settings {
+fn settings(report_seconds: u32, mut files: Vec<String>) -> Settings {
+    files.truncate(MAX_PATHS);
     let mut settings = Settings {
         version: 0,
         report_seconds: report_seconds.clamp(10, 3_600),
+        files,
     };
     let hash: [u8; 32] = Sha256::digest(serde_json::to_vec(&settings).unwrap_or_default()).into();
     let mut version = [0; 8];
@@ -328,9 +341,14 @@ mod tests {
 
     #[test]
     fn settings_have_a_version_of_their_own() {
-        assert_eq!(settings(30), settings(30));
-        assert_ne!(settings(30).version, settings(60).version);
-        assert_eq!(settings(1).report_seconds, 10);
+        let settings = |seconds, files: &[&str]| {
+            super::settings(seconds, files.iter().map(|f| (*f).to_owned()).collect())
+        };
+        assert_eq!(settings(30, &[]), settings(30, &[]));
+        assert_ne!(settings(30, &[]).version, settings(60, &[]).version);
+        assert_ne!(settings(30, &[]).version, settings(30, &["/srv"]).version);
+        assert_eq!(settings(1, &[]).report_seconds, 10);
+        assert_eq!(settings(30, &["/a"; MAX_PATHS + 1]).files.len(), MAX_PATHS);
     }
 
     #[test]

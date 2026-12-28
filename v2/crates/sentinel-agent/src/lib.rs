@@ -24,6 +24,7 @@ mod system;
 pub mod update;
 pub mod updater;
 pub mod usage;
+mod watched;
 
 use std::sync::mpsc::{Receiver, channel};
 

@@ -5,6 +5,7 @@
 
 pub mod calls;
 pub mod checks;
+pub mod files;
 pub mod install;
 pub mod intake;
 mod machine;

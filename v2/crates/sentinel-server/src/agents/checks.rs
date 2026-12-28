@@ -17,6 +17,7 @@ use sentinel_store::snmp_devices::Uptime;
 use sentinel_store::{Store, StoreError, device_offers};
 use sqlx::PgConnection;
 
+use super::files;
 use crate::devices::health::{self, Sample};
 use crate::devices::remember::{self, News, Offered, Remembered};
 use crate::devices::trend::{Graph, Past};
@@ -203,11 +204,33 @@ impl Checks {
 
         let mut all = self.remembered();
         let mem = all.entry(host).or_default();
-        let there = |name: &str| watched.iter().any(|w| w.name == name);
+        let files = |c: &HealthCheck| files::is(&c.params).then(|| files::Settings::parse(&c.params).ok())?;
+        let files: Vec<(&str, files::Settings)> = checks
+            .iter()
+            .filter_map(|c| Some((c.name.as_str(), files(c)?)))
+            .collect();
+        let there = |name: &str| {
+            watched.iter().any(|w| w.name == name) || files.iter().any(|(file, _)| *file == name)
+        };
         mem.levels.retain(|name, _| there(name));
         mem.missing.retain(|name, _| there(name));
         mem.past.retain(|name, _| there(name));
-        let judged = watched.iter().filter_map(|w| {
+        let result = |name: &str, verdict, output| CheckResult {
+            host_id: host,
+            service: name.to_owned(),
+            at,
+            verdict,
+            output,
+            values: Vec::new(),
+            passive: false,
+        };
+        let mut judged: Vec<CheckResult> = Vec::new();
+        for (name, settings) in &files {
+            if let Some((state, output)) = settings.judge(name, readings, mem) {
+                judged.push(result(name, Verdict::Service(state), output));
+            }
+        }
+        judged.extend(watched.iter().filter_map(|w| {
             let (verdict, mut output) = w.judge(at, mem)?;
             let bad = matches!(
                 verdict,
@@ -216,17 +239,9 @@ impl Checks {
             if let Some(why) = w.sample.filter(|_| bad).and_then(|s| why(&s.metric, readings)) {
                 output = format!("{output} Using the most: {why}.");
             }
-            Some(CheckResult {
-                host_id: host,
-                service: w.name.to_owned(),
-                at,
-                verdict,
-                output,
-                values: Vec::new(),
-                passive: false,
-            })
-        });
-        Ok(judged.collect())
+            Some(result(w.name, verdict, output))
+        }));
+        Ok(judged)
     }
 
     /// Reads what was before, for checks that compare with it.
