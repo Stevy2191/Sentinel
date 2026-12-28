@@ -82,6 +82,9 @@ What the map under **Visualize > Maps** stands on: nothing, streets from
 OpenStreetMap, or your own map server. Only an Administrator can change it, because
 that server then sees who looks at which place. See [Maps](maps.md).
 
+**Address search** is who finds the position of a site's address: OpenStreetMap, your own
+search server, or nobody. See [Search for an address](maps.md#search-for-an-address).
+
 ## Advanced
 
 How many checks of each kind may run at once. The defaults suit hundreds

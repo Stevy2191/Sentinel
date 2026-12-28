@@ -34,7 +34,7 @@ const ALERTS = [
   ['alerts.digest_seconds', 'Seconds between two messages'],
   ['alerts.storm_messages', 'Messages in 10 minutes'],
 ] as const
-const KEYS = ['changes.review_all', 'general.server_name', 'general.external_url', 'look.theme', 'look.fun', 'look.eye', 'maps.tiles', 'maps.tiles_url', 'maps.tiles_credit', ...ALERTS.map(([k]) => k), 'alerts.ack_link_hours', 'alerts.jokes', 'tools.targets', ...MAIL, 'heartbeat.url', ...RETENTION.map(([k]) => k), ...CONCURRENCY.map(([k]) => k)]
+const KEYS = ['changes.review_all', 'general.server_name', 'general.external_url', 'look.theme', 'look.fun', 'look.eye', 'maps.tiles', 'maps.tiles_url', 'maps.tiles_credit', 'maps.search', 'maps.search_url', ...ALERTS.map(([k]) => k), 'alerts.ack_link_hours', 'alerts.jokes', 'tools.targets', ...MAIL, 'heartbeat.url', ...RETENTION.map(([k]) => k), ...CONCURRENCY.map(([k]) => k)]
 
 /** Everything about the server itself, on one page. */
 export function Settings() {
@@ -125,9 +125,10 @@ export function Settings() {
   )
 }
 
-/** What the map of the sites stands on. */
+/** What the map of the sites stands on, and who finds addresses for it. */
 function Background({ form }: { form: SettingsForm }) {
   const from = form.value('maps.tiles')
+  const search = form.value('maps.search')
   return (
     <Card title="Map of the sites">
       <div className="space-y-4">
@@ -148,6 +149,18 @@ function Background({ form }: { form: SettingsForm }) {
             <SettingText form={form} of="maps.tiles_credit" label="Credit" help="Shown on the map. Most maps ask for one." />
           </>
         )}
+        <SettingSelect
+          form={form}
+          of="maps.search"
+          label="Address search"
+          help={search === 'openstreetmap' ? 'OpenStreetMap gets the address of a site when someone chooses Search beside it, never by itself.' : undefined}
+          options={[
+            { value: 'off', label: 'Off' },
+            { value: 'openstreetmap', label: 'OpenStreetMap' },
+            { value: 'own', label: 'Your own search server' },
+          ]}
+        />
+        {search === 'own' && <SettingText form={form} of="maps.search_url" label="Address of the search" placeholder="https://nominatim.example.org/search" help="A server that runs Nominatim." />}
       </div>
     </Card>
   )

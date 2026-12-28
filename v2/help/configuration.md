@@ -90,6 +90,8 @@ Some have no variable:
   `look.eye` (the living eye), under **Look** in [Settings](settings.md).
 - `maps.tiles` (`off`, `openstreetmap` or `own`), `maps.tiles_url` and
   `maps.tiles_credit`: what the [map of the sites](maps.md) stands on.
+- `maps.search` (`openstreetmap`, `off` or `own`) and `maps.search_url`: who
+  [finds addresses](maps.md#search-for-an-address).
 - `on_call.enabled`: people take turns, on the [On-call](on-call.md) page.
 - `backup.copies` (`none`, `share` or `s3`); `backup.share_path`,
   `backup.share_user`, `backup.share_password` (stored encrypted);

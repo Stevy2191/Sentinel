@@ -455,3 +455,110 @@ async fn concurrent_moves_cannot_make_a_cycle() -> Result<()> {
     assert_eq!(roots, 3, "every folder is still reachable from the root");
     Ok(())
 }
+
+#[tokio::test]
+async fn the_position_of_an_address_is_found() -> Result<()> {
+    let Some(db) = TestDb::migrated().await? else {
+        return Ok(());
+    };
+    let mut c = Client::new(&db).await?;
+    let path = "/api/v2/maps/address-search";
+    let ask = |address: &str| Some(json!({ "address": address }));
+    let set = |changes: Value| Some(json!({ "changes": changes }));
+
+    // On from the start, with OpenStreetMap.
+    let r = c.send("GET", path, None).await?;
+    assert_eq!(r.body, json!({"service": "openstreetmap"}));
+
+    // A server of one's own needs a name.
+    for bad in [
+        json!({"maps.search": "own"}),
+        json!({"maps.search": "own", "maps.search_url": "nominatim"}),
+    ] {
+        let r = c.send("PUT", "/api/v2/settings", set(bad)).await?;
+        assert!(
+            r.body["error"]["fields"]["maps.search_url"].is_string(),
+            "{}",
+            r.body
+        );
+    }
+
+    let asked = Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
+    let seen = asked.clone();
+    let server = axum::Router::new().route(
+        "/search",
+        axum::routing::get(
+            move |uri: axum::http::Uri, headers: axum::http::HeaderMap| async move {
+                let query = uri.query().unwrap_or_default().to_owned();
+                let agent = headers[header::USER_AGENT]
+                    .to_str()
+                    .unwrap_or_default()
+                    .to_owned();
+                let broken = query.contains("broken");
+                seen.lock().expect("lock").push(format!("{agent} {query}"));
+                if broken {
+                    return "<html>".to_owned();
+                }
+                json!([{
+                    "lat": "29.76", "lon": "-95.36", "display_name": "100, Main Street, Springfield",
+                    "address": {"house_number": "100", "road": "Main Street", "city": "Springfield",
+                                "ISO3166-2-lvl4": "US-TX", "postcode": "77001", "country_code": "us"},
+                }])
+                .to_string()
+            },
+        ),
+    );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+    let url = format!("http://{}/search", listener.local_addr()?);
+    tokio::spawn(async move { axum::serve(listener, server).await });
+    let r = c
+        .send(
+            "PUT",
+            "/api/v2/settings",
+            set(json!({"maps.search": "own", "maps.search_url": url})),
+        )
+        .await?;
+    assert!(r.status.is_success(), "{}", r.body);
+    assert_eq!(c.send("GET", path, None).await?.body, json!({"service": "own"}));
+
+    let started = std::time::Instant::now();
+    let r = c.send("POST", path, ask(" 100 Main St,  Springfield ")).await?;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    assert_eq!(
+        r.body,
+        json!([{
+            "label": "100, Main Street, Springfield",
+            "address": "100 Main Street, Springfield, TX 77001",
+            "exact": true, "latitude": 29.76, "longitude": -95.36,
+        }])
+    );
+    // The same again is not asked twice; another one waits a second.
+    c.send("POST", path, ask("100 Main St, Springfield")).await?;
+    let r = c.send("POST", path, ask("broken")).await?;
+    assert_eq!(r.status, StatusCode::CONFLICT, "{}", r.body);
+    assert!(started.elapsed() >= std::time::Duration::from_secs(1));
+    let asked = asked.lock().expect("lock").clone();
+    assert_eq!(asked.len(), 2, "{asked:?}");
+    assert!(asked[0].starts_with("Sentinel/"), "{asked:?}");
+    assert!(
+        asked[0].contains("q=100+Main+St%2C+Springfield&format=jsonv2"),
+        "{asked:?}"
+    );
+
+    let r = c.send("POST", path, ask("x")).await?;
+    assert!(r.body["error"]["fields"]["address"].is_string(), "{}", r.body);
+
+    c.send("PUT", "/api/v2/settings", set(json!({"maps.search": "off"})))
+        .await?;
+    assert_eq!(c.send("GET", path, None).await?.body, json!({"service": null}));
+    let r = c.send("POST", path, ask("100 Main St")).await?;
+    assert_eq!(r.status, StatusCode::CONFLICT);
+
+    // Only who may change sites can search.
+    sqlx::query("UPDATE user_roles SET role_id = (SELECT id FROM roles WHERE name = 'Viewer')")
+        .execute(c.state.store.pool())
+        .await?;
+    let r = c.send("POST", path, ask("100 Main St")).await?;
+    assert_eq!(r.status, StatusCode::FORBIDDEN, "{}", r.body);
+    Ok(())
+}
