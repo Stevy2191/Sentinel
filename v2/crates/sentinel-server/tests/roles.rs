@@ -1255,3 +1255,65 @@ async fn the_audit_log_can_be_read_and_checked() -> Result<()> {
     let _ = hq;
     Ok(())
 }
+
+/// Whether an account needs a second step is up to an administrator.
+#[tokio::test]
+async fn the_second_step_can_be_turned_off_per_person() -> Result<()> {
+    let Some(db) = TestDb::migrated().await? else {
+        return Ok(());
+    };
+    let (state, _) = state(&db).await?;
+    let (noc_id, mut noc) = admin(&state).await?;
+    let ann = account(&state, "ann").await?;
+    let next = async |name: &str| -> Result<Value> {
+        let mut c = Client {
+            state: state.clone(),
+            cookie: String::new(),
+        };
+        let body = json!({"username": name, "password": PASSWORD});
+        Ok(c.send("POST", "/api/v2/auth/sign-in", Some(body)).await?.body["next"].clone())
+    };
+    assert_eq!(next("ann").await?, "mfa_setup");
+
+    let mut a = sign_in(&state, "ann").await?;
+    let path = format!("/api/v2/users/{ann}");
+    let off = json!({"second_step_required": false});
+    let r = a.send("PUT", &path, Some(off.clone())).await?;
+    assert_eq!(r.status, StatusCode::FORBIDDEN, "{}", r.body);
+    let r = noc.send("PUT", &path, Some(off.clone())).await?;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    assert_eq!(r.body["second_step_required"], false);
+    assert_eq!(next("ann").await?, "done");
+
+    // Left out, it stays as it is.
+    let r = noc
+        .send("PUT", &path, Some(json!({"display_name": "Ann"})))
+        .await?;
+    assert_eq!(r.body["second_step_required"], false, "{}", r.body);
+    let r = noc
+        .send("PUT", &path, Some(json!({"second_step_required": true})))
+        .await?;
+    assert_eq!(r.body["second_step_required"], true, "{}", r.body);
+    assert_eq!(next("ann").await?, "mfa_setup");
+
+    // One's own too.
+    let r = noc
+        .send("PUT", &format!("/api/v2/users/{noc_id}"), Some(off.clone()))
+        .await?;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+
+    // An account from Microsoft has its own rules.
+    sqlx::query("UPDATE users SET source = 'entra', password_hash = NULL, external_id = 'x' WHERE id = $1")
+        .bind(ann)
+        .execute(state.store.pool())
+        .await?;
+    let r = noc
+        .send(
+            "PUT",
+            &path,
+            Some(json!({"display_name": "", "second_step_required": false})),
+        )
+        .await?;
+    assert_eq!(r.status, StatusCode::CONFLICT, "{}", r.body);
+    Ok(())
+}

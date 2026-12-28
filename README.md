@@ -113,7 +113,7 @@ Sentinel makes a backup of its database before an update changes it.
 - Tickets in [Zoho Desk](v2/help/zoho-desk.md), one for each problem.
 
 **Security and care**
-- Two-step sign-in for everyone, with an authenticator app or a
+- Two-step sign-in, on or off per person, with an authenticator app or a
   [passkey](v2/help/passkeys.md); [sign-in with Microsoft](v2/help/sign-in-with-microsoft.md)
   is optional.
 - [Roles](v2/help/users-and-roles.md) for each site, an [audit log](v2/help/audit-log.md),

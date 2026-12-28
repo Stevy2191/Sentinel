@@ -15,7 +15,7 @@ affected. If this happens to everyone at once behind a reverse proxy, the
 proxy is probably missing from `SENTINEL_TRUSTED_PROXIES`, so all sign-ins
 seem to come from it; see [Running behind a reverse proxy](reverse-proxy.md).
 
-After the password, Sentinel asks for the second step you set up: a code
+If your account needs a second step, Sentinel asks for it after the password: a code
 from your authenticator app, or a passkey (**Use a passkey**). A recovery
 code (**Use a recovery code**) works too. You have 10 minutes; after that, start with the
 password again. The first time, Sentinel helps you set a second step up.

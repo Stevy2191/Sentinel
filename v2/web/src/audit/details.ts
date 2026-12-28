@@ -70,6 +70,7 @@ const NAMES: Record<string, string> = {
   disabled: 'turned off',
   display_name: 'full name',
   must_change_password: 'must change the password',
+  second_step_required: 'asked for a second step',
   role_ids: 'roles',
   scope: 'where',
   secrets_set: 'stored secrets',
@@ -283,7 +284,7 @@ const REASONS: Record<string, string> = {
   not_recent: 'Not signed in again there',
 }
 
-const METHODS: Record<string, string> = { microsoft: 'Microsoft', passkey: 'Passkey', totp: 'Authenticator app', authenticator: 'Authenticator app', recovery_code: 'Recovery code', recovery: 'Recovery code' }
+const METHODS: Record<string, string> = { password: 'Password', microsoft: 'Microsoft', passkey: 'Passkey', totp: 'Authenticator app', authenticator: 'Authenticator app', recovery_code: 'Recovery code', recovery: 'Recovery code' }
 
 const count = (n: unknown, one: string, many = `${one}s`) => `${String(n)} ${n === 1 ? one : many}`
 

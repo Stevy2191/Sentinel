@@ -32,6 +32,7 @@ export function EditPerson({ person, roles, onClose, onPassword, onSecondStep }:
   const [name, setName] = useState(person.display_name)
   const [email, setEmail] = useState(person.email ?? '')
   const [disabled, setDisabled] = useState(person.disabled)
+  const [secondStep, setSecondStep] = useState(person.second_step_required)
   const [access, setAccess] = useState<AccessDraft>({ roles: person.roles.map((r) => r.id), scope: person.scope.length > 0 ? person.scope.map((s) => s.id) : null })
   const [tried, setTried] = useState(false)
   const problem = accessProblem(access, roles)
@@ -48,7 +49,8 @@ export function EditPerson({ person, roles, onClose, onPassword, onSecondStep }:
     ))
   const save = useMutation({
     mutationFn: async () => {
-      if (name !== person.display_name || email !== (person.email ?? '') || disabled !== person.disabled) await guard(() => api('PUT', `/users/${person.id}`, { display_name: name, email, disabled }))
+      if (name !== person.display_name || email !== (person.email ?? '') || disabled !== person.disabled || secondStep !== person.second_step_required)
+        await guard(() => api('PUT', `/users/${person.id}`, { display_name: name, email, disabled, ...(local && { second_step_required: secondStep }) }))
       if (newAccess) await guard(() => api('PUT', `/users/${person.id}/access`, wanted))
     },
     onSuccess: async () => {
@@ -57,6 +59,14 @@ export function EditPerson({ person, roles, onClose, onPassword, onSecondStep }:
       onClose()
     },
   })
+  const askSecondStep = local && (
+    <Checkbox
+      label="Ask for a second step"
+      help={secondStep ? 'After the password: a code from an authenticator app, or a passkey.' : 'Off: the password alone signs in.'}
+      checked={secondStep}
+      onChange={(e) => setSecondStep(e.target.checked)}
+    />
+  )
   return (
     <Modal
       open
@@ -97,9 +107,12 @@ export function EditPerson({ person, roles, onClose, onPassword, onSecondStep }:
             Signing in
           </h3>
           {own ? (
-            <p className="text-muted">
-              Change your own password and second step on <Link to="/profile" className="text-brand hover:underline">your profile</Link>.
-            </p>
+            <>
+              <p className="text-muted">
+                Change your own password, authenticator app and passkeys on <Link to="/profile" className="text-brand hover:underline">your profile</Link>.
+              </p>
+              {askSecondStep}
+            </>
           ) : (
             <>
               {person.locked && <p>Too many wrong passwords or codes: locked for a few minutes. A new password ends it now.</p>}
@@ -115,6 +128,7 @@ export function EditPerson({ person, roles, onClose, onPassword, onSecondStep }:
                   </Button>
                 )}
               </div>
+              {askSecondStep}
               <Checkbox label="Turned off" help="They are signed out and cannot sign in. Their history stays." checked={disabled} onChange={(e) => setDisabled(e.target.checked)} />
             </>
           )}
@@ -200,8 +214,8 @@ export function SecondStepDialog({ person, onClose }: { person: Person; onClose:
   })
   return (
     <Confirm title="Remove their second step?" action="Remove it" busy={reset.isPending} error={reset.error} onConfirm={() => reset.mutate()} onClose={onClose}>
-      {person.display_name || person.username} loses their authenticator app, passkeys and recovery codes, is signed out, and sets up a new second step at the next sign-in. Until then their password alone gets in, so make sure it is really them
-      asking.
+      {person.display_name || person.username} loses their authenticator app, passkeys and recovery codes, and is signed out.
+      {person.second_step_required && ' They set up a new one at the next sign-in. Until then their password alone gets in, so make sure it is really them asking.'}
     </Confirm>
   )
 }

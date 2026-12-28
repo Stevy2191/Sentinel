@@ -42,6 +42,9 @@ change their password there. See
 - **New codes** makes 10 new recovery codes; the old ones stop working.
   Do this when only a few are left.
 
+If your password alone signs you in, setting up an app or a passkey here turns
+on two-step sign-in for you, and shows your recovery codes once.
+
 See [Two-step sign-in](two-step-sign-in.md).
 
 ## Passkeys

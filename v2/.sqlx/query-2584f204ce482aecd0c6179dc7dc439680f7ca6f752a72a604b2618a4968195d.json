@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT id, username, display_name, email, source, must_change_password, disabled,\n                  token_version, password_hash,\n                  CASE WHEN locked_until > now()\n                       THEN ceil(extract(epoch FROM locked_until - now()))::bigint END\n                    AS locked_for_seconds\n           FROM users WHERE lower(username) = lower($1)",
+  "query": "SELECT id, username, display_name, email, source, must_change_password, disabled,\n                  token_version, second_step_required, password_hash,\n                  CASE WHEN locked_until > now()\n                       THEN ceil(extract(epoch FROM locked_until - now()))::bigint END\n                    AS locked_for_seconds\n           FROM users WHERE lower(username) = lower($1)",
   "describe": {
     "columns": [
       {
@@ -93,6 +93,17 @@
       },
       {
         "ordinal": 8,
+        "name": "second_step_required",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "users",
+            "name": "second_step_required"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
         "name": "password_hash",
         "type_info": "Text",
         "origin": {
@@ -103,7 +114,7 @@
         }
       },
       {
-        "ordinal": 9,
+        "ordinal": 10,
         "name": "locked_for_seconds",
         "type_info": "Int8",
         "origin": "Expression"
@@ -123,9 +134,10 @@
       false,
       false,
       false,
+      false,
       true,
       null
     ]
   },
-  "hash": "08b1b57b133f9e9e19f71eb889f660eeb1a1439fa41322eb6294f8c979f49683"
+  "hash": "2584f204ce482aecd0c6179dc7dc439680f7ca6f752a72a604b2618a4968195d"
 }

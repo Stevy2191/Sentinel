@@ -60,7 +60,7 @@ export function PeopleTab({ roles, onEdit, onDelete }: { roles: Role[]; onEdit: 
                   <span><Roles list={p.roles} roles={roles} /></span>
                 </td>
                 <td data-h="Sites" className="px-3 py-2.5">{p.scope.map((s) => s.path).join(', ') || 'Every site'}</td>
-                <td data-h="Second step" className="px-3 py-2.5"><span>{p.mfa ? <Chip kind="ok">On</Chip> : <Chip kind="warn">Not set up yet</Chip>}</span></td>
+                <td data-h="Second step" className="px-3 py-2.5"><span>{p.source === 'local' && !p.second_step_required ? <Chip kind="plain">Off</Chip> : p.mfa ? <Chip kind="ok">On</Chip> : <Chip kind="warn">Not set up yet</Chip>}</span></td>
                 <td data-h="Last sign-in" className="px-3 py-2.5">{p.last_sign_in_at ? <Time at={p.last_sign_in_at} style="relative" /> : <span className="text-muted">Never</span>}</td>
                 <td className="whitespace-nowrap py-2 pr-5 text-right">
                   {p.disabled && (

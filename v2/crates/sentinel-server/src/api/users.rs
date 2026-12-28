@@ -202,6 +202,10 @@ pub struct UserRequest {
     /// Cannot sign in.
     #[serde(default)]
     pub disabled: bool,
+    /// Signing in needs a second step after the password (local accounts).
+    /// Left out: not changed.
+    #[serde(default)]
+    pub second_step_required: Option<bool>,
 }
 
 /// A new password for someone.
@@ -376,8 +380,8 @@ pub async fn create_user(
     Ok((StatusCode::CREATED, Json(user)))
 }
 
-/// Changes an account's name, email and whether it may sign in. Disabling
-/// it signs it out.
+/// Changes an account's name, email, whether it may sign in and whether it
+/// needs a second step for that. Disabling it signs it out.
 #[utoipa::path(put, path = "/api/v2/users/{id}", tag = "users", request_body = UserRequest,
     params(("id" = i64, Path, description = "User id")),
     responses((status = 200, body = UserAccessView), (status = 403, body = super::ErrorBody),
@@ -394,6 +398,7 @@ pub async fn update_user(
         display_name: body.display_name,
         email: body.email,
         disabled: body.disabled,
+        second_step_required: body.second_step_required,
     };
     Ok(Json(
         Roles::new(state.store)

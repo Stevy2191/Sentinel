@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT u.id, u.username, u.display_name, u.email, u.source, u.must_change_password,\n                u.disabled, u.token_version\n         FROM password_resets r JOIN users u ON u.id = r.user_id\n         WHERE r.token_hash = $1 AND r.used_at IS NULL AND r.expires_at > now()\n           AND u.source = 'local' AND NOT u.disabled",
+  "query": "SELECT u.id, u.username, u.display_name, u.email, u.source, u.must_change_password,\n                u.disabled, u.token_version, u.second_step_required\n         FROM password_resets r JOIN users u ON u.id = r.user_id\n         WHERE r.token_hash = $1 AND r.used_at IS NULL AND r.expires_at > now()\n           AND u.source = 'local' AND NOT u.disabled",
   "describe": {
     "columns": [
       {
@@ -90,6 +90,17 @@
             "name": "token_version"
           }
         }
+      },
+      {
+        "ordinal": 8,
+        "name": "second_step_required",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "users",
+            "name": "second_step_required"
+          }
+        }
       }
     ],
     "parameters": {
@@ -105,8 +116,9 @@
       false,
       false,
       false,
+      false,
       false
     ]
   },
-  "hash": "4120aa04624633844243c4bce26928f22099e04a900bf35d2fc5778954296147"
+  "hash": "703f410d592b9764d191afa7bae7a2e58538462fb437ba3515dc4b368f61ba04"
 }

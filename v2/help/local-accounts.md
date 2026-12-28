@@ -20,8 +20,9 @@ long people stay signed in without doing anything (see
   appeared in public data breaches, because attackers try those first.
 - **Not one of your last five passwords** for this account.
 
-A second step (an authenticator app, later also a passkey) is always
-required as well; see [Two-step sign-in](two-step-sign-in.md).
+A second step (an authenticator app or a passkey) is asked for as well,
+unless an administrator turned that off for the account; see
+[Two-step sign-in](two-step-sign-in.md).
 
 ## How the breached-password check works
 

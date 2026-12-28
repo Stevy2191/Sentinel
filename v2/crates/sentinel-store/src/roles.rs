@@ -456,6 +456,8 @@ pub struct UserRow {
     pub scope: Vec<i64>,
     /// Has an authenticator app or a passkey.
     pub mfa: bool,
+    /// Needs one after the password (local accounts).
+    pub second_step_required: bool,
     /// Last sign-in (RFC 3339, UTC).
     pub last_sign_in_at: Option<String>,
 }
@@ -472,6 +474,7 @@ pub async fn users(conn: &mut PgConnection) -> Result<Vec<UserRow>, StoreError> 
                             WHERE s.user_id = u.id), '{}') AS "scope!",
                   (EXISTS (SELECT 1 FROM mfa_totp t WHERE t.user_id = u.id AND t.confirmed_at IS NOT NULL)
                    OR EXISTS (SELECT 1 FROM passkeys p WHERE p.user_id = u.id)) AS "mfa!",
+                  u.second_step_required,
                   to_char(u.last_sign_in_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS last_sign_in_at
            FROM users u ORDER BY lower(u.username)"#
     )

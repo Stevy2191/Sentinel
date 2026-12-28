@@ -1,7 +1,7 @@
 //! First-run setup: on a new server, `/setup` creates the first admin (a
-//! local account; never Active Directory), who then sets up a second
-//! step (authenticator app or passkey, with recovery codes) through the
-//! normal MFA endpoints. The remaining steps (server basics, first
+//! local account; never Active Directory) and signs them in. That account
+//! needs only its password; a second step can be turned on later, as for
+//! everyone in Users and roles. The remaining steps (server basics, first
 //! devices, alerts) can each be skipped.
 //!
 //! Creating the admin needs the **setup code** the server prints to its
@@ -259,7 +259,7 @@ impl Setup {
         // The row lock is held while the account is created, so a second
         // request waits and then finds setup closed.
         let mut tx = self.with_code(input.code, "setup.admin_create", origin).await?;
-        let (user, _) = accounts
+        let (mut user, _) = accounts
             .create_local(
                 &NewAccount {
                     username: input.username,
@@ -273,6 +273,8 @@ impl Setup {
             )
             .await?;
         first_run::set_admin(&mut tx, user.id).await?;
+        sentinel_store::users::set_second_step_required(&mut tx, user.id, false).await?;
+        user.second_step_required = false;
         sentinel_store::roles::set_new_user_access(&mut tx, user.id, &[sentinel_store::roles::ADMIN], &[])
             .await?;
         audit::audit(
@@ -283,7 +285,7 @@ impl Setup {
                 action: "setup.admin_create",
                 outcome: Outcome::Success,
                 target: Some(("user", &user.id.to_string())),
-                detail: json!({ "username": user.username }),
+                detail: json!({ "username": user.username, "second_step_required": false }),
             },
         )
         .await?;

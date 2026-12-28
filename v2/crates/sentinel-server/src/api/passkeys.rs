@@ -97,7 +97,7 @@ async fn registrant(
             .mfa_status(session.user.id)
             .await
             .map_err(ApiError::internal)?;
-        if status.authenticator || status.passkeys > 0 {
+        if status.any() {
             return Err(ApiError::Conflict(AccountError::SecondStepExists.to_string()));
         }
         return Ok(Registrant {
@@ -265,7 +265,7 @@ pub async fn register_finish(
 }
 
 /// Removes a passkey. Needs a recent second step; the last second step of
-/// an account cannot be removed.
+/// an account that needs one cannot be removed.
 #[utoipa::path(
     delete, path = "/api/v2/auth/passkeys/{id}", tag = "auth",
     params(("id" = i64, Path, description = "Passkey id")),

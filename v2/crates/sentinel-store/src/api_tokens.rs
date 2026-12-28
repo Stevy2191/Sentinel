@@ -158,7 +158,7 @@ pub async fn find(conn: &mut PgConnection, token_hash: &[u8; 32]) -> Result<Opti
         r#"SELECT t.id AS token_id, t.name AS token_name, t.scope,
                   (t.last_used_at IS NULL OR t.last_used_at < now() - interval '1 minute') AS "stale!",
                   u.id, u.username, u.display_name, u.email, u.source,
-                  u.must_change_password, u.disabled, u.token_version
+                  u.must_change_password, u.disabled, u.token_version, u.second_step_required
            FROM api_tokens t JOIN users u ON u.id = t.user_id
            WHERE t.token_hash = $1 AND t.revoked_at IS NULL AND t.expires_at > now()
              AND NOT u.disabled
@@ -183,6 +183,7 @@ pub async fn find(conn: &mut PgConnection, token_hash: &[u8; 32]) -> Result<Opti
             must_change_password: r.must_change_password,
             disabled: r.disabled,
             token_version: r.token_version,
+            second_step_required: r.second_step_required,
         },
     }))
 }

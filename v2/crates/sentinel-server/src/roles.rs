@@ -184,6 +184,8 @@ pub struct UserAccessView {
     pub scope: Vec<ScopeFolder>,
     /// Has a second step (authenticator app or passkey).
     pub mfa: bool,
+    /// Needs one after the password (local accounts).
+    pub second_step_required: bool,
     /// Last sign-in (RFC 3339, UTC).
     pub last_sign_in_at: Option<String>,
 }
@@ -255,6 +257,8 @@ pub struct UserInput {
     pub email: Option<String>,
     /// Cannot sign in.
     pub disabled: bool,
+    /// Needs a second step after the password; `None`: not changed.
+    pub second_step_required: Option<bool>,
 }
 
 /// An invitation as given by a person.
@@ -572,6 +576,7 @@ impl Roles {
                 roles: role_refs(&u.roles, &names),
                 scope: scope_view(&u.scope, &paths),
                 mfa: u.mfa,
+                second_step_required: u.second_step_required,
                 last_sign_in_at: u.last_sign_in_at,
             })
             .collect())
@@ -802,6 +807,16 @@ impl Roles {
                 Some(users::EMAIL_TAKEN) => AccountError::EmailTaken.into(),
                 _ => RoleError::Store(e),
             })?;
+        if let Some(required) = input
+            .second_step_required
+            .filter(|r| *r != before.second_step_required)
+        {
+            // Theirs is up to Microsoft and the settings for it.
+            if before.source != "local" {
+                return Err(AccountError::NotLocal.into());
+            }
+            users::set_second_step_required(&mut tx, user_id, required).await?;
+        }
         // Reset links went to the old address.
         if before.email.as_deref() != email {
             links::end_resets(&mut tx, user_id).await?;

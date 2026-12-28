@@ -266,7 +266,8 @@ async fn first_sign_in_sets_up_an_authenticator() -> Result<()> {
     let status = api(&state, "GET", "/api/v2/auth/mfa", Some(&full), None).await?;
     assert_eq!(
         status.body,
-        json!({"authenticator": true, "passkeys": 0, "recovery_codes_left": 10, "recent": true, "microsoft": false})
+        json!({"authenticator": true, "passkeys": 0, "recovery_codes_left": 10, "recent": true, "microsoft": false,
+               "required": true, "password": false})
     );
 
     // A second setup is refused once one is confirmed.
@@ -567,7 +568,8 @@ async fn the_authenticator_can_be_replaced_from_the_profile() -> Result<()> {
     let r = post(CONFIRM, &full, Some(json!({"code": code(&old, 1)}))).await?;
     assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY);
     let r = post(CONFIRM, &full, Some(json!({"code": code(&new, 0)}))).await?;
-    assert_eq!(r.status, StatusCode::NO_CONTENT, "{}", r.body);
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    assert_eq!(r.body["recovery_codes"], Value::Null);
     let (_, pending) = sign_in(&state).await?;
     let r = post(
         "/api/v2/auth/mfa/verify",
@@ -602,5 +604,79 @@ async fn the_authenticator_can_be_replaced_from_the_profile() -> Result<()> {
         (r.status, r.code()),
         (StatusCode::FORBIDDEN, "mfa_step_up_required")
     );
+    Ok(())
+}
+
+#[tokio::test]
+async fn an_account_can_do_without_a_second_step() -> Result<()> {
+    let Some(db) = TestDb::migrated().await? else {
+        return Ok(());
+    };
+    let state = setup(&db).await?;
+    let post = async |path: &str, cookie: &str, body: Option<Value>| {
+        api(&state, "POST", path, Some(cookie), body).await
+    };
+    const STEP_UP: &str = "/api/v2/auth/mfa/step-up";
+    let old = async || {
+        sqlx::query("UPDATE sessions SET mfa_at = now() - interval '10 minutes'")
+            .execute(db.store.pool())
+            .await
+    };
+    sqlx::query("UPDATE users SET second_step_required = false")
+        .execute(db.store.pool())
+        .await?;
+
+    // The password signs in fully.
+    let (r, full) = sign_in(&state).await?;
+    assert_eq!(r.body["next"], "done", "{}", r.body);
+    let me = api(&state, "GET", "/api/v2/auth/me", Some(&full), None).await?;
+    assert_eq!(me.status, StatusCode::OK);
+
+    // Sensitive actions still ask, for the password.
+    old().await?;
+    let r = post("/api/v2/auth/authenticator", &full, None).await?;
+    assert_eq!(r.code(), "mfa_step_up_required");
+    let r = post(STEP_UP, &full, Some(json!({"password": "not the password"}))).await?;
+    assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert!(r.body["error"]["fields"]["password"].is_string(), "{}", r.body);
+    let r = post(STEP_UP, &full, Some(json!({"password": PASSWORD}))).await?;
+    assert_eq!(r.status, StatusCode::NO_CONTENT, "{}", r.body);
+
+    // Setting up an app turns the second step on, with recovery codes.
+    let r = post("/api/v2/auth/authenticator", &full, None).await?;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    let secret = base32_decode(r.body["secret"].as_str().unwrap_or_default());
+    let r = post(
+        "/api/v2/auth/authenticator/confirm",
+        &full,
+        Some(json!({"code": code(&secret, 0)})),
+    )
+    .await?;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    assert_eq!(r.body["recovery_codes"].as_array().map(Vec::len), Some(10));
+    let (r, pending) = sign_in(&state).await?;
+    assert_eq!(r.body["next"], "mfa", "{}", r.body);
+    let me = api(&state, "GET", "/api/v2/auth/me", Some(&pending), None).await?;
+    assert_eq!(me.status, StatusCode::UNAUTHORIZED);
+
+    // From then on the password confirms nothing.
+    old().await?;
+    let r = post(STEP_UP, &full, Some(json!({"password": PASSWORD}))).await?;
+    assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", r.body);
+
+    // Turned off again, the app that is there is not asked for.
+    sqlx::query("UPDATE users SET second_step_required = false")
+        .execute(db.store.pool())
+        .await?;
+    let (r, _) = sign_in(&state).await?;
+    assert_eq!(r.body["next"], "done", "{}", r.body);
+
+    let audited: Vec<String> = sqlx::query_scalar(
+        "SELECT outcome FROM audit_log WHERE action = 'auth.mfa' AND detail->>'method' = 'password' ORDER BY id",
+    )
+    .fetch_all(db.store.pool())
+    .await?;
+    assert_eq!(audited, ["failure", "success"]);
+    db.drop_db().await?;
     Ok(())
 }

@@ -36,11 +36,9 @@ A **local account** on this Sentinel: your name, a user name, an email
 Active Directory; it can be connected later in **Configure >
 Integrations**, and this account keeps working alongside it.
 
-Then choose your **second step at sign-in**: an **authenticator app**
-(scan the QR code) or a **passkey** (Windows Hello, a phone, a security
-key; it needs Sentinel's address set or HTTPS, see
-[Passkeys](passkeys.md)). You get 10 **recovery codes**: print or save
-them. See [Two-step sign-in](two-step-sign-in.md).
+This account signs in with its password alone, so make it a strong one. To
+protect it with an authenticator app or a passkey as well, set one up later in
+[Your profile](your-profile.md). See [Two-step sign-in](two-step-sign-in.md).
 
 ## 2. Server basics (optional)
 
@@ -73,8 +71,7 @@ and **Alerting**; see [Alert channels](alert-channels.md) and
 - *"The setup code is wrong"*: use the newest code in the log, or print a
   fresh one as above.
 - *"This Sentinel is already set up"*: an account exists; sign in. If you
-  lost the admin's password and second step, see
+  lost the admin's second step, see
   [Two-step sign-in](two-step-sign-in.md).
-- You created the account but closed the browser before setting up the
-  second step: sign in with the user name and password; Sentinel asks for
-  the second step first, then takes you back to the rest of setup.
+- You created the account but closed the browser before the end: sign in with
+  the user name and password; Sentinel takes you back to the rest of setup.

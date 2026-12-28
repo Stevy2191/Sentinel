@@ -25,6 +25,7 @@ use crate::microsoft::Microsoft;
 use crate::settings::{SettingDef, Settings};
 use address_limit::{AddressLimit, Attempt, Blocked, FAILURES, WINDOW};
 use breach::{BreachChecker, BreachStatus};
+use mfa::MfaCheck;
 use password::{HashError, Hasher, PasswordProblem, local_problems};
 
 /// Failed passwords in a row that lock an account.
@@ -343,6 +344,38 @@ impl Accounts {
         password: &SecretString,
         origin: &Origin,
     ) -> Result<PasswordSignIn, AccountError> {
+        self.check_password_for("auth.password", username, password, origin)
+            .await
+    }
+
+    /// Checks the password of someone who is signed in, to confirm it is
+    /// them, only where [`mfa::password_confirms`] says so. The same lockout
+    /// as at sign-in; the audit log has it as a second step.
+    pub async fn confirm_password(
+        &self,
+        user: &User,
+        password: &SecretString,
+        origin: &Origin,
+    ) -> Result<MfaCheck, AccountError> {
+        Ok(
+            match self
+                .check_password_for("auth.mfa", &user.username, password, origin)
+                .await?
+            {
+                PasswordSignIn::Ok(_) => MfaCheck::Ok,
+                PasswordSignIn::Failed | PasswordSignIn::Disabled => MfaCheck::Failed,
+                PasswordSignIn::Locked(seconds) => MfaCheck::Locked(seconds),
+            },
+        )
+    }
+
+    async fn check_password_for(
+        &self,
+        action: &'static str,
+        username: &str,
+        password: &SecretString,
+        origin: &Origin,
+    ) -> Result<PasswordSignIn, AccountError> {
         let username = username.trim();
         let connect = async || self.store.pool().acquire().await.map_err(StoreError::from);
         // No connection is kept while hashing or while another is taken for
@@ -366,8 +399,15 @@ impl Accounts {
                 id: None,
                 name: shown.to_owned(),
             };
-            self.audit_sign_in(&actor, origin, Outcome::Failure, "unknown_user", json!({}))
-                .await?;
+            self.audit_password(
+                action,
+                &actor,
+                origin,
+                Outcome::Failure,
+                "unknown_user",
+                json!({}),
+            )
+            .await?;
             return Ok(PasswordSignIn::Failed);
         };
         let user = record.user;
@@ -376,7 +416,7 @@ impl Accounts {
             // Same time as a wrong password, so a lockout does not show
             // that the name exists.
             self.hasher.verify_dummy(password).await?;
-            self.audit_sign_in(&actor, origin, Outcome::Denied, "locked", json!({}))
+            self.audit_password(action, &actor, origin, Outcome::Denied, "locked", json!({}))
                 .await?;
             return Ok(PasswordSignIn::Locked(seconds));
         }
@@ -390,8 +430,15 @@ impl Accounts {
                 LOCK_SECONDS,
             )
             .await?;
-            self.audit_sign_in(&actor, origin, Outcome::Failure, "wrong_password", json!({}))
-                .await?;
+            self.audit_password(
+                action,
+                &actor,
+                origin,
+                Outcome::Failure,
+                "wrong_password",
+                json!({}),
+            )
+            .await?;
             if let Some(seconds) = count.locked_for_seconds {
                 self.store
                     .audit(
@@ -409,7 +456,7 @@ impl Accounts {
             return Ok(PasswordSignIn::Failed);
         }
         if user.disabled {
-            self.audit_sign_in(&actor, origin, Outcome::Denied, "disabled", json!({}))
+            self.audit_password(action, &actor, origin, Outcome::Denied, "disabled", json!({}))
                 .await?;
             return Ok(PasswordSignIn::Disabled);
         }
@@ -418,13 +465,14 @@ impl Accounts {
             users::upgrade_password_hash(&mut *connect().await?, user.id, &stored, &new).await?;
         }
         users::record_sign_in(&mut *connect().await?, user.id).await?;
-        self.audit_sign_in(&actor, origin, Outcome::Success, "password", json!({}))
+        self.audit_password(action, &actor, origin, Outcome::Success, "password", json!({}))
             .await?;
         Ok(PasswordSignIn::Ok(user))
     }
 
-    async fn audit_sign_in(
+    async fn audit_password(
         &self,
+        action: &str,
         actor: &Actor,
         origin: &Origin,
         outcome: Outcome,
@@ -432,13 +480,19 @@ impl Accounts {
         mut detail: serde_json::Value,
     ) -> Result<(), StoreError> {
         detail["reason"] = json!(reason);
+        if action == "auth.mfa" {
+            detail["method"] = json!("password");
+            if outcome == Outcome::Success {
+                detail["reason"] = json!("ok");
+            }
+        }
         let target = actor.id.map(|id| id.to_string());
         self.store
             .audit(
                 actor,
                 origin,
                 &AuditEvent {
-                    action: "auth.password",
+                    action,
                     outcome,
                     target: target.as_deref().map(|id| ("user", id)),
                     detail,

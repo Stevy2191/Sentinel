@@ -16,7 +16,7 @@ import { Time } from '../time/Time'
 import { Button, Modal, TextInput, useToast } from '../ui'
 
 const KEY = ['your-security']
-type Open = { what: 'password' } | { what: 'authenticator' } | { what: 'passkey' } | { what: 'codes'; codes: string[] } | { what: 'remove'; passkey: Passkey } | null
+type Open = { what: 'password' } | { what: 'authenticator' } | { what: 'passkey' } | { what: 'codes'; codes: string[]; first?: boolean } | { what: 'remove'; passkey: Passkey } | null
 
 /** How you sign in, and where you are signed in. */
 export function ProfileSecurity() {
@@ -26,10 +26,17 @@ export function ProfileSecurity() {
   const guard = useStepUp()
   const [open, setOpen] = useState<Open>(null)
   const close = () => setOpen(null)
+  // A dialog also says it closed when the recovery codes take its place.
+  const closeSetup = () => setOpen((o) => (o?.what === 'codes' ? o : null))
   const done = (title: string, detail?: string) => {
     close()
     toast.push({ kind: 'success', title, detail })
     void client.invalidateQueries({ queryKey: KEY })
+  }
+  /** A first second step comes with recovery codes, and is asked for from then on. */
+  const added = (title: string, codes: string[] | null, detail?: string) => {
+    done(title, codes ? 'Sentinel asks for it at every sign-in from now on.' : detail)
+    if (codes) setOpen({ what: 'codes', codes, first: true })
   }
   const failed = (title: string) => (e: Error) => toast.push({ kind: 'error', title, detail: e.message })
 
@@ -51,11 +58,14 @@ export function ProfileSecurity() {
     onError: failed('Could not sign out there'),
   })
 
+  const firstCodes = open?.what === 'codes' && open.first
   const error = mfa.error ?? passkeys.error ?? sessions.error
   let body: ReactNode = <Loading />
   if (error) {
     body = <ErrorState error={error} what="your security settings" onRetry={() => void client.refetchQueries({ queryKey: KEY })} />
   } else if (mfa.data && passkeys.data && sessions.data) {
+    // Recovery codes stand in for a second step: without one there is nothing to recover.
+    const own = mfa.data.authenticator || mfa.data.passkeys > 0
     const others = sessions.data.filter((s) => !s.current).length
     body = (
       <div className="divide-y divide-line text-sm">
@@ -70,9 +80,10 @@ export function ProfileSecurity() {
             </Button>
           }
         >
-          {mfa.data.authenticator ? <span className="text-ok">✓ On</span> : 'Not set up'}
+          {mfa.data.authenticator ? <span className="text-ok">✓ {mfa.data.required ? 'On' : 'Set up'}</span> : 'Not set up'}
+          {!mfa.data.required && <span className="block text-muted">{own ? 'Sentinel does not ask for it: an administrator turned that off for you.' : 'Your password alone signs you in. Setting up an app or a passkey turns on a second step.'}</span>}
         </Item>
-        <Item
+        {own && <Item
           name="Recovery codes"
           action={
             <Button size="sm" busy={newCodes.isPending} onClick={() => newCodes.mutate()}>
@@ -84,7 +95,7 @@ export function ProfileSecurity() {
             {mfa.data.recovery_codes_left < 3 && '⚠ '}
             {mfa.data.recovery_codes_left} left
           </span>
-        </Item>
+        </Item>}
         <Item
           name="Passkeys"
           action={
@@ -152,7 +163,7 @@ export function ProfileSecurity() {
       </Modal>
       <Modal
         open={open?.what === 'authenticator'}
-        onClose={close}
+        onClose={closeSetup}
         title={mfa.data?.authenticator ? 'Replace your authenticator app' : 'Set up an authenticator app'}
         description={mfa.data?.authenticator ? 'The one you use now keeps working until you confirm the new one.' : undefined}
         size="sm"
@@ -160,15 +171,15 @@ export function ProfileSecurity() {
         <AuthenticatorSetup
           start={() => guard(() => api('POST', '/auth/authenticator'))}
           confirm={async (code) => {
-            await guard(() => api('POST', '/auth/authenticator/confirm', { code }))
-            done('Authenticator app set up', 'Use it from now on. Your recovery codes did not change.')
+            const { recovery_codes } = await guard(() => api<{ recovery_codes: string[] | null }>('POST', '/auth/authenticator/confirm', { code }))
+            added('Authenticator app set up', recovery_codes, 'Use it from now on. Your recovery codes did not change.')
           }}
         />
       </Modal>
-      <Modal open={open?.what === 'passkey'} onClose={close} title="Add a passkey" size="sm">
-        <AddPasskey onDone={() => done('Passkey added')} />
+      <Modal open={open?.what === 'passkey'} onClose={closeSetup} title="Add a passkey" size="sm">
+        <AddPasskey onDone={(codes) => added('Passkey added', codes)} />
       </Modal>
-      <Modal open={open?.what === 'codes'} onClose={close} title="New recovery codes" description="Your old codes stopped working." size="sm">
+      <Modal open={open?.what === 'codes'} onClose={close} title={firstCodes ? 'Recovery codes' : 'New recovery codes'} description={firstCodes ? undefined : 'Your old codes stopped working.'} size="sm">
         {open?.what === 'codes' && <RecoveryCodes codes={open.codes} onDone={close} action="Done" />}
       </Modal>
       {open?.what === 'remove' && <RemovePasskey passkey={open.passkey} onClose={close} onDone={() => done('Passkey removed', 'Also delete it on the device, so it is not offered there any more.')} />}
@@ -194,7 +205,7 @@ function TextButton({ label, disabled, onClick, children }: { label: string; dis
   )
 }
 
-function AddPasskey({ onDone }: { onDone: () => void }) {
+function AddPasskey({ onDone }: { onDone: (codes: string[] | null) => void }) {
   const guard = useStepUp()
   const [name, setName] = useState(() => deviceName())
   const add = useMutation({ mutationFn: () => guard(() => registerPasskey(name.trim())), onSuccess: onDone })

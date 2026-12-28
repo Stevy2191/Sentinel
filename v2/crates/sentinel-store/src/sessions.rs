@@ -96,7 +96,7 @@ impl Store {
                       s.mfa_pending,
                       floor(extract(epoch FROM now() - s.mfa_at))::bigint AS mfa_age_seconds,
                       u.id, u.username, u.display_name, u.email, u.source,
-                      u.must_change_password, u.disabled, u.token_version
+                      u.must_change_password, u.disabled, u.token_version, u.second_step_required
                FROM sessions s JOIN users u ON u.id = s.user_id
                WHERE s.token_hash = $1
                  AND s.expires_at > now()
@@ -122,6 +122,7 @@ impl Store {
                 must_change_password: r.must_change_password,
                 disabled: r.disabled,
                 token_version: r.token_version,
+                second_step_required: r.second_step_required,
             },
         }))
     }

@@ -28,7 +28,7 @@ use utoipa::ToSchema;
 use super::security::ClientInfo;
 use super::{ApiError, ApiJson, AppState};
 use crate::access::{Access, GrantView, Permission, RoleRef, Scope, TokenScope};
-use crate::accounts::mfa::{MfaCheck, MfaStatus, SecondStep, TotpSetup};
+use crate::accounts::mfa::{MfaCheck, MfaStatus, SecondStep, TotpSetup, password_confirms};
 use crate::accounts::preferences::Preferences;
 use crate::accounts::{AccountError, PasswordSignIn};
 use crate::settings::SettingDef;
@@ -533,7 +533,7 @@ where
 pub(super) enum Stage {
     /// After the password: only MFA endpoints accept it.
     MfaPending,
-    /// After the second step.
+    /// After the second step, or the password of an account without one.
     Full,
     /// A replacement for a full session (after a password change).
     Renewed,
@@ -603,6 +603,8 @@ pub enum NextStep {
     /// /api/v2/auth/mfa/authenticator`, then `.../confirm`) or a passkey
     /// (`POST /api/v2/auth/passkeys/register/start`, then `.../finish`).
     MfaSetup,
+    /// Nothing: signed in. The account needs no second step.
+    Done,
 }
 
 /// The second steps an account has set up. Said only after a right password.
@@ -614,7 +616,7 @@ pub struct SecondSteps {
     pub passkey: bool,
 }
 
-/// The password was right; the second step comes next.
+/// The password was right; `next` says whether a second step comes next.
 #[derive(Debug, Serialize, ToSchema)]
 pub struct SignInView {
     /// The user.
@@ -666,7 +668,7 @@ pub(super) async fn next_step(state: &AppState, user: i64) -> Result<(NextStep, 
         authenticator: status.authenticator,
         passkey: status.passkeys > 0,
     };
-    let next = if second_steps.authenticator || second_steps.passkey {
+    let next = if status.any() {
         NextStep::Mfa
     } else {
         NextStep::MfaSetup
@@ -675,12 +677,13 @@ pub(super) async fn next_step(state: &AppState, user: i64) -> Result<(NextStep, 
 }
 
 /// Checks the user name and password and sets a session cookie that only
-/// the second step accepts (for 10 minutes).
+/// the second step accepts (for 10 minutes). An account that needs no second
+/// step is signed in at once (`next`: `done`).
 #[utoipa::path(
     post, path = "/api/v2/auth/sign-in", tag = "auth",
     request_body = SignInRequest,
     responses(
-        (status = 200, description = "Password right; a cookie for the second step is set", body = SignInView),
+        (status = 200, description = "Password right; a cookie for the second step, or for the session, is set", body = SignInView),
         (status = 401, description = "Wrong user name or password, or locked (`invalid_credentials`)", body = super::ErrorBody),
         (status = 403, description = "The account is disabled (`account_disabled`)", body = super::ErrorBody),
         (status = 429, description = "Too many failed sign-ins from this address (`rate_limited`, with `Retry-After`)", body = super::ErrorBody),
@@ -701,9 +704,14 @@ pub async fn sign_in(
             .map_err(ApiError::internal)
     })
     .await?;
-    let (next, second_steps) = next_step(&state, user.id).await?;
+    let (mut next, second_steps) = next_step(&state, user.id).await?;
+    let mut stage = Stage::MfaPending;
+    if user.source == "local" && !user.second_step_required {
+        next = NextStep::Done;
+        stage = Stage::Full;
+    }
     let agent = headers.get(USER_AGENT).and_then(|v| v.to_str().ok());
-    let cookie = start_session(&state, &user, &client, agent, Stage::MfaPending).await?;
+    let cookie = start_session(&state, &user, &client, agent, stage).await?;
     let mut res = Json(SignInView {
         user: (&user).into(),
         next,
@@ -1015,6 +1023,11 @@ pub struct MfaView {
     /// The account signs in with Microsoft, which can confirm it too
     /// (`POST /api/v2/auth/microsoft/confirm`).
     pub microsoft: bool,
+    /// Signing in asks for a second step after the password.
+    pub required: bool,
+    /// The password confirms sensitive actions (`password` in
+    /// `POST /api/v2/auth/mfa/step-up`), as no second step is asked for.
+    pub password: bool,
 }
 
 /// The signed-in user's MFA state.
@@ -1026,12 +1039,15 @@ pub struct MfaView {
     )
 )]
 pub async fn mfa_status(State(state): State<AppState>, session: SignedIn) -> Result<Json<MfaView>, ApiError> {
+    let status = state
+        .accounts
+        .mfa_status(session.user.id)
+        .await
+        .map_err(ApiError::internal)?;
     Ok(Json(MfaView {
-        status: state
-            .accounts
-            .mfa_status(session.user.id)
-            .await
-            .map_err(ApiError::internal)?,
+        password: password_confirms(&session.user, &status),
+        required: session.user.source != "local" || session.user.second_step_required,
+        status,
         recent: session.mfa_age_seconds.is_some_and(|age| age <= STEP_UP_SECONDS),
         microsoft: session.user.source == "entra",
     }))
@@ -1164,11 +1180,63 @@ pub async fn mfa_authenticator_confirm(
     Ok(res)
 }
 
+async fn step_up_with_password(
+    state: &AppState,
+    session: &SignedIn,
+    password: &SecretString,
+) -> Result<(), ApiError> {
+    let status = state
+        .accounts
+        .mfa_status(session.user.id)
+        .await
+        .map_err(ApiError::internal)?;
+    if !password_confirms(&session.user, &status) {
+        return Err(field_error(
+            "password",
+            "This account confirms with its second step, not with the password.",
+        ));
+    }
+    match state
+        .accounts
+        .confirm_password(&session.user, password, &session.origin())
+        .await
+        .map_err(ApiError::internal)?
+    {
+        MfaCheck::Ok => {}
+        MfaCheck::Failed => return Err(field_error("password", "The password is wrong.")),
+        MfaCheck::Locked(_) => {
+            return Err(field_error(
+                "password",
+                "Too many wrong passwords. Wait 15 minutes and try again.",
+            ));
+        }
+    }
+    state
+        .store
+        .mark_session_mfa(session.session_id)
+        .await
+        .map_err(ApiError::internal)
+}
+
+/// A second step, or the password of an account that needs none.
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct StepUpRequest {
+    /// The code.
+    #[serde(flatten)]
+    pub step: MfaCodeRequest,
+    /// The password, instead of a code, when `GET /api/v2/auth/mfa` says
+    /// `password`.
+    #[serde(default)]
+    #[schema(value_type = Option<String>, format = Password)]
+    pub password: Option<SecretString>,
+}
+
 /// Passes the second step again in this session, for actions that need a
-/// recent one (`mfa_step_up_required`).
+/// recent one (`mfa_step_up_required`). An account that needs no second step
+/// gives its password.
 #[utoipa::path(
     post, path = "/api/v2/auth/mfa/step-up", tag = "auth",
-    request_body = MfaCodeRequest,
+    request_body = StepUpRequest,
     responses(
         (status = 204, description = "Recent second step recorded"),
         (status = 401, description = "Not signed in", body = super::ErrorBody),
@@ -1178,9 +1246,13 @@ pub async fn mfa_authenticator_confirm(
 pub async fn mfa_step_up(
     State(state): State<AppState>,
     CurrentUser(session): CurrentUser,
-    ApiJson(body): ApiJson<MfaCodeRequest>,
+    ApiJson(body): ApiJson<StepUpRequest>,
 ) -> Result<Response, ApiError> {
-    let step = body.step()?;
+    if let Some(password) = &body.password {
+        step_up_with_password(&state, &session, password).await?;
+        return Ok(axum::http::StatusCode::NO_CONTENT.into_response());
+    }
+    let step = body.step.step()?;
     match state
         .accounts
         .check_second_step(&session.user, step, &session.origin())

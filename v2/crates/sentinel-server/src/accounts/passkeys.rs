@@ -243,6 +243,8 @@ impl Accounts {
             let (codes, hashes) =
                 totp::new_recovery_codes().map_err(|e| AccountError::Random(e.to_string()))?;
             mfa::replace_recovery_codes(&mut tx, user.id, &hashes).await?;
+            super::mfa::require_from_now_on(&mut tx, user.id, &Actor::user(user.id, &user.username), origin)
+                .await?;
             Some(codes)
         } else {
             None
@@ -264,7 +266,7 @@ impl Accounts {
     }
 
     /// Removes one of the user's passkeys, unless it is their only second
-    /// step.
+    /// step and they need one.
     pub async fn passkey_remove(&self, user: &User, id: i64, origin: &Origin) -> Result<(), PasskeyError> {
         let mut tx = self.store.pool().begin().await.map_err(StoreError::from)?;
         // Lock the user row so two removals cannot both pass the check.
@@ -276,7 +278,10 @@ impl Accounts {
             .into_iter()
             .find(|p| p.id == id)
             .map(|p| p.name);
-        if !has_totp && store::count(&mut tx, user.id).await? <= 1 {
+        let required = users::get(&mut tx, user.id)
+            .await?
+            .is_none_or(|u| u.second_step_required);
+        if required && !has_totp && store::count(&mut tx, user.id).await? <= 1 {
             return Err(PasskeyError::LastFactor);
         }
         if !store::delete(&mut tx, user.id, id).await? {

@@ -109,8 +109,8 @@ export function setupCode(state = STATE): string {
 
 /** Runs SQL in the demo database. Checks are off there, so nothing else
  * gives hosts a state. */
-export function sql(text: string): void {
-  execFileSync(join(STATE, 'psql'), { input: text })
+export function sql(text: string, state = STATE): void {
+  execFileSync(join(state, 'psql'), { input: text })
 }
 
 /** Adds the demo data once; later calls do nothing. */
@@ -118,8 +118,9 @@ export async function seed(): Promise<void> {
   if (existsSync(DEMO_FILE)) return
   const c = new Client()
   await c.call('POST', '/setup/account', { code: setupCode(), ...DEMO_USER })
-  const { secret } = await c.call<{ secret: string }>('POST', '/auth/mfa/authenticator')
-  const { recovery_codes } = await c.call<{ recovery_codes: string[] }>('POST', '/auth/mfa/authenticator/confirm', { code: totp(secret) })
+  // The first account needs no second step; setting one up turns it on.
+  const { secret } = await c.call<{ secret: string }>('POST', '/auth/authenticator')
+  const { recovery_codes } = await c.call<{ recovery_codes: string[] }>('POST', '/auth/authenticator/confirm', { code: totp(secret) })
   await c.call('POST', '/setup/basics', { server_name: 'Sentinel demo', time_zone: 'America/Chicago' })
   await c.call('POST', '/setup/finish')
 

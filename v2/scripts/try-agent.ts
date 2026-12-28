@@ -51,8 +51,8 @@ const sleep = (ms: number) => new Promise((done) => setTimeout(done, ms))
 
 const c = new Client()
 await c.call('POST', '/setup/account', { code, ...DEMO_USER })
-const { secret } = await c.call<{ secret: string }>('POST', '/auth/mfa/authenticator')
-await c.call('POST', '/auth/mfa/authenticator/confirm', { code: totp(secret) })
+const { secret } = await c.call<{ secret: string }>('POST', '/auth/authenticator')
+await c.call('POST', '/auth/authenticator/confirm', { code: totp(secret) })
 let confirmed = Date.now()
 /** The second step lasts 5 minutes, and each code works once. */
 async function confirm() {
