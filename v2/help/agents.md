@@ -65,9 +65,9 @@ the server. If the new agent does not reach Sentinel within 5 minutes, the old o
 back, and the list says **Update failed**; hold the mouse over it to see why. If the
 first one fails, the others are left alone.
 
-Two kinds need the install command on the server, without the token (see
-[Install the agent](install-the-agent.md#update-it)): agents on Windows, and those
-installed before Sentinel could update them.
+Agents that were installed before Sentinel could update them need the install command on
+the server once more, without the token (see
+[Install the agent](install-the-agent.md#update-it)).
 
 A server only takes an agent that is signed with the key of Sentinel's releases. That key is
 not on your Sentinel, so whoever breaks in there cannot send other software to your servers.
@@ -77,6 +77,13 @@ To refuse updates from Sentinel on one Linux server:
 
 ```
 sudo systemctl mask --now sentinel-agent-update.path
+```
+
+On a Windows server, in a PowerShell that was opened as an administrator (the install
+command turns it on again):
+
+```
+Set-Service SentinelAgentUpdate -StartupType Disabled
 ```
 
 ## Remove an agent

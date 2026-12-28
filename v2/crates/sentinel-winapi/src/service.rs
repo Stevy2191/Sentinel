@@ -2,6 +2,7 @@
 //! because its macro writes an `unsafe` function.
 
 use std::ffi::OsString;
+use std::io;
 use std::sync::OnceLock;
 use std::sync::mpsc::{Receiver, channel};
 use std::time::Duration;
@@ -13,6 +14,10 @@ use windows_service::service::{
 use windows_service::service_control_handler::{self, ServiceControlHandlerResult};
 use windows_service::service_dispatcher;
 use windows_service::service_manager::{ServiceManager, ServiceManagerAccess};
+use windows_sys::Win32::Security::DACL_SECURITY_INFORMATION;
+use windows_sys::Win32::System::Services::SetServiceObjectSecurity;
+
+use crate::folder::Descriptor;
 
 /// The service's work: goes on until it hears that it must stop, and whether
 /// that is because Windows does. The number is
@@ -38,6 +43,65 @@ pub fn start_again(name: &str, first: Duration, later: Duration) -> windows_serv
     })?;
     // Also when it says itself that it failed, and not only when it crashed.
     service.set_failure_actions_on_non_crash_failures(true)
+}
+
+/// Starts the service `name`.
+pub fn start(name: &str) -> io::Result<()> {
+    let start = || {
+        let services = ServiceManager::local_computer(None::<&str>, ServiceManagerAccess::CONNECT)?;
+        services
+            .open_service(name, ServiceAccess::START)?
+            .start::<&str>(&[])
+    };
+    start().map_err(plain)
+}
+
+/// Stops the service `name`, and waits until it has.
+pub fn stop(name: &str) -> io::Result<()> {
+    const NOT_RUNNING: i32 = 1062;
+    let services =
+        ServiceManager::local_computer(None::<&str>, ServiceManagerAccess::CONNECT).map_err(plain)?;
+    let service = services
+        .open_service(name, ServiceAccess::STOP | ServiceAccess::QUERY_STATUS)
+        .map_err(plain)?;
+    match service.stop().map_err(plain) {
+        Err(e) if e.raw_os_error() != Some(NOT_RUNNING) => return Err(e),
+        _ => {}
+    }
+    for _ in 0..240 {
+        if service.query_status().map_err(plain)?.current_state == ServiceState::Stopped {
+            return Ok(());
+        }
+        std::thread::sleep(Duration::from_millis(250));
+    }
+    Err(io::Error::from(io::ErrorKind::TimedOut))
+}
+
+/// The error of Windows, with its number.
+fn plain(e: windows_service::Error) -> io::Error {
+    match e {
+        windows_service::Error::Winapi(e) => e,
+        e => io::Error::other(e),
+    }
+}
+
+/// Says who may do what with the service `name`, in Windows' own words for it
+/// (SDDL).
+pub fn rights(name: &str, who: &str) -> io::Result<()> {
+    let rights = Descriptor::parse(who)?;
+    let services =
+        ServiceManager::local_computer(None::<&str>, ServiceManagerAccess::CONNECT).map_err(plain)?;
+    let service = services
+        .open_service(name, ServiceAccess::WRITE_DAC)
+        .map_err(plain)?;
+    // SAFETY: the service is open as long as `service`, and what Windows made
+    // from `who` as long as `rights`.
+    let ok =
+        unsafe { SetServiceObjectSecurity(service.raw_handle(), DACL_SECURITY_INFORMATION, rights.raw()) };
+    match ok {
+        0 => Err(io::Error::last_os_error()),
+        _ => Ok(()),
+    }
 }
 
 static JOB: OnceLock<(&'static str, Work)> = OnceLock::new();

@@ -12,7 +12,6 @@ use crate::config::{Config, Paths};
 use crate::link::Https;
 use crate::{clock, sentinel_version};
 
-const NOTE: &str = "status.json";
 /// The agent writes at least this often (milliseconds).
 pub(crate) const EVERY: i64 = 60_000;
 /// A note older than this is from an agent that does not run any more. It may
@@ -53,16 +52,24 @@ pub struct Note {
 }
 
 impl Note {
+    /// Its file, in the agent's folder.
+    pub(crate) const FILE: &str = "status.json";
+
+    /// Of one that another program wrote.
+    pub(crate) fn parse(file: std::fs::File) -> Option<Self> {
+        serde_json::from_reader(io::Read::take(file, 64 * 1024)).ok()
+    }
+
     pub fn write(&self, state: &Path) -> io::Result<()> {
         // Not `write_private`: there is no harm in losing it, and it would
         // wake a sleeping disk every minute.
         let new = state.join("status.new");
         std::fs::write(&new, serde_json::to_vec(self)?)?;
-        std::fs::rename(new, state.join(NOTE))
+        std::fs::rename(new, state.join(Self::FILE))
     }
 
     pub(crate) fn read(state: &Path) -> io::Result<Option<Self>> {
-        match std::fs::read(state.join(NOTE)) {
+        match std::fs::read(state.join(Self::FILE)) {
             Ok(bytes) => Ok(serde_json::from_slice(&bytes).ok()),
             Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
             Err(e) => Err(e),

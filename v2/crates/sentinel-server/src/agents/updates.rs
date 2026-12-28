@@ -86,8 +86,7 @@ impl Ours {
         if agent.program.as_ref() == Some(&wanted) {
             return Some(Update::Current);
         }
-        // Windows gets its own updater later.
-        let alone = self.signed && agent.program.is_some() && agent.os == "linux";
+        let alone = self.signed && agent.program.is_some();
         Some(match (alone, agent.update_failed.is_empty()) {
             (false, _) => Update::ByHand,
             (true, false) => Update::Failed,

@@ -129,9 +129,8 @@ The log: `journalctl -u sentinel-agent` on Linux,
 
 ## Update it
 
-On Linux, Sentinel does it: see [Update the agents](agents.md#update-the-agents). An agent
-that was installed before it could do that needs the command once more, and so does Windows
-for now. Run the same command again, without the token:
+Sentinel does it: see [Update the agents](agents.md#update-the-agents). An agent that was
+installed before it could do that needs the command once more. Run the same command again, without the token:
 
 ```
 curl -fsS https://sentinel.example.org/install.sh | sudo sh
@@ -146,7 +145,7 @@ On Windows it is the same: the command from above, without `-Token` and what fol
 | Debian, Ubuntu, Proxmox VE | `sudo apt purge sentinel-agent` |
 | Red Hat and relatives | `sudo dnf remove sentinel-agent` |
 | openSUSE, SUSE | `sudo zypper remove sentinel-agent` |
-| Windows | **Settings > Apps**, or **Programs and Features**: Sentinel Agent. Then delete the folder `C:\ProgramData\Sentinel Agent` if you do not want to install it again |
+| Windows | **Settings > Apps**, or **Programs and Features**: Sentinel Agent. Then delete the folders `C:\Program Files\Sentinel Agent` and `C:\ProgramData\Sentinel Agent` if you do not want to install it again |
 | Other Linux | `sudo systemctl disable --now sentinel-agent-update.path sentinel-agent`, then delete `/usr/bin/sentinel-agent`, `/usr/libexec/sentinel-agent` and the files `sentinel-agent*` in `/etc/systemd/system` |
 
 In Sentinel, open the host and choose **More > Remove the agent**: its checks go, and the host

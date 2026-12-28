@@ -108,10 +108,10 @@ fn worked(error: u32) -> io::Result<()> {
 }
 
 /// One that Windows made, freed at the end.
-struct Descriptor(PSECURITY_DESCRIPTOR);
+pub(crate) struct Descriptor(PSECURITY_DESCRIPTOR);
 
 impl Descriptor {
-    fn parse(text: &str) -> io::Result<Self> {
+    pub(crate) fn parse(text: &str) -> io::Result<Self> {
         let text: Vec<u16> = text.encode_utf16().chain([0]).collect();
         let mut made = Self(std::ptr::null_mut());
         // SAFETY: `text` ends with a 0, and both pointers are to local values
@@ -128,6 +128,10 @@ impl Descriptor {
             return Err(io::Error::last_os_error());
         }
         Ok(made)
+    }
+
+    pub(crate) fn raw(&self) -> PSECURITY_DESCRIPTOR {
+        self.0
     }
 
     /// Who may do what. Lives as long as this.

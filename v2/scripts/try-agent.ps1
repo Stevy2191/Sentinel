@@ -2,7 +2,7 @@
 # Only for a machine of CI's (v2-image.yml), as an administrator:
 #   .\try-agent.ps1 FOLDER
 # FOLDER has install.ps1, agent\ as in the image, and newer\ with another build
-# of the installer. Nothing answers as Sentinel here, so the agent keeps asking.
+# of the installer, and signed\ with a release of it (key.pub is its key). Nothing answers as Sentinel here, so the agent keeps asking.
 param([string]$Folder)
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
@@ -42,6 +42,30 @@ function Install-Old {
   $settings = 'SENTINEL_URL=http://127.0.0.1:9', 'AGENT_ID=agent_trial', 'SERVER_TOKEN=srv_trial', 'SERVER_NAME=trial', 'OS_TYPE=windows'
   Set-ItemProperty HKLM:\SYSTEM\CurrentControlSet\Services\SentinelAgent -Name Environment -Value $settings -Type MultiString
   Start-Service SentinelAgent
+}
+# What the agent does with a release that it took from Sentinel.
+function Bring {
+  Copy-Item "$Folder\signed\release.txt" "$state\update-release.txt"
+  Copy-Item "$Folder\signed\release.sig" "$state\update-release.sig"
+  Copy-Item "$Folder\signed\sentinel-agent_amd64.msi" "$state\update-package"
+}
+# Runs sc.exe as the agent's own account.
+function AsAgent([string]$Ask) {
+  $does = New-ScheduledTaskAction -Execute "$env:SystemRoot\System32\sc.exe" -Argument $Ask
+  $who = New-ScheduledTaskPrincipal -UserId 'NT SERVICE\SentinelAgent' -LogonType ServiceAccount
+  Register-ScheduledTask TrySentinel -Action $does -Principal $who -Force | Out-Null
+  Start-ScheduledTask TrySentinel
+  Start-Sleep 3
+  Write-Host "    sc.exe $Ask`: $((Get-ScheduledTaskInfo TrySentinel).LastTaskResult)"
+  Unregister-ScheduledTask TrySentinel -Confirm:$false
+}
+function Wait-For([scriptblock]$Is, [int]$Seconds) {
+  $end = (Get-Date).AddSeconds($Seconds)
+  while ((Get-Date) -lt $end) {
+    if (& $Is) { return $true }
+    Start-Sleep -Milliseconds 300
+  }
+  $false
 }
 function OldRuns { (Get-Service SentinelV1Agent).Status -eq 'Running' }
 function Runs { (Get-Service SentinelAgent).Status -eq 'Running' }
@@ -104,6 +128,39 @@ try {
   $said = Command @{}
   Expect 'the command again, without a token' ($said -match 'does not report yet') $said
 
+  # An update from Sentinel, from where the agent has brought the files. It has
+  # the right to start the updater, and no more.
+  $update = "$env:ProgramFiles\Sentinel Agent\update"
+  $before = (Get-FileHash $agent).Hash
+  Copy-Item "$Folder\signed\key.pub" "$home_\release-keys"
+  Bring
+  AsAgent 'config SentinelAgentUpdate start= disabled'
+  AsAgent 'stop SentinelAgent'
+  Expect 'the agent changes no service' ((Runs) -and (Get-Service SentinelAgentUpdate).StartType -eq 'Manual')
+  AsAgent 'start SentinelAgentUpdate'
+  Expect 'it does not reach Sentinel' (Wait-For { Test-Path "$update\failed" } 480) (Get-ChildItem $update)
+  Expect 'and says so' ((Get-Content "$update\failed") -match 'did not reach Sentinel') (Get-Content "$update\failed")
+  Expect 'the agent from before is back' ((Get-FileHash $agent).Hash -eq $before)
+  Expect 'and runs' (Wait-For { Runs } 30)
+
+  Bring
+  AsAgent 'start SentinelAgentUpdate'
+  # Nothing answers here, so this says that Sentinel did.
+  $done = Wait-For {
+    $now = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
+    try { [IO.File]::WriteAllText("$state\status.json", "{`"at`":$now,`"stopped`":false,`"standing`":`"trusted`",`"answered`":$now,`"problem`":null,`"waiting`":0}") } catch { }
+    Test-Path "$update\number"
+  } 240
+  Expect 'updated' $done (Get-ChildItem $update)
+  Expect 'to the program of the release' ((Get-FileHash $agent).Hash -eq (Get-Content "$Folder\signed\programs.txt").Split(' ')[0])
+  Expect 'nothing went wrong' (Wait-For { -not (Test-Path "$update\failed") } 10)
+  Expect 'the new one runs' (Runs)
+  Expect 'and may be updated again' ((sc.exe sdshow SentinelAgentUpdate) -join '' -match 'RP[A-Z]*;;;S-1-5-80-')
+
+  Bring
+  AsAgent 'start SentinelAgentUpdate'
+  Expect 'the same release is not taken again' (Wait-For { (Test-Path "$update\failed") -and (Get-Content "$update\failed") -match 'not newer' } 60)
+
   $listed = Listed
   Expect 'and it is still listed once' ($listed.Count -eq 1) $listed
   $code = Installer @('/x', $listed[0].PSChildName)
@@ -114,6 +171,7 @@ try {
   Expect 'its key stays' (Test-Path "$state\agent.key")
 } finally {
   Stop-Process $web.Id
+  if (Test-Path "$env:ProgramFiles\Sentinel Agent\update\install.log") { Get-Content "$env:ProgramFiles\Sentinel Agent\update\install.log" -Tail 60 | Out-Host }
   Get-ChildItem $env:ProgramFiles -Filter 'Sentinel Agent installer*' | ForEach-Object { Get-Content "$($_.FullName)\install.log" -Tail 60 | Out-Host }
 }
 Write-Host 'The agent can be installed on this Windows.'

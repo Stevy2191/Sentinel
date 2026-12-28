@@ -50,9 +50,16 @@ pub fn docker(paths: &Paths, on: bool) -> anyhow::Result<()> {
 }
 
 #[cfg(unix)]
-use unix::{AS_ROOT, folders, give_to_agent, write_config};
+pub(crate) use unix::AS_ROOT;
 #[cfg(windows)]
-use windows::{AS_ROOT, folders, give_to_agent, write_config};
+pub(crate) use windows::AS_ROOT;
+#[cfg(windows)]
+pub use windows::service_rights;
+
+#[cfg(unix)]
+use unix::{folders, give_to_agent, write_config};
+#[cfg(windows)]
+use windows::{folders, give_to_agent, write_config};
 
 #[cfg(unix)]
 mod unix {
@@ -89,9 +96,10 @@ mod unix {
 mod windows {
     use std::io;
     use std::path::Path;
+    use std::time::Duration;
 
     use anyhow::Context;
-    use sentinel_winapi::private_folder;
+    use sentinel_winapi::{private_folder, service};
 
     pub const AS_ROOT: &str = "run it as an administrator";
 
@@ -100,6 +108,26 @@ mod windows {
     /// `NT SERVICE\SentinelAgent`, the account that the service runs as.
     /// Windows makes the number from the name (`sc showsid SentinelAgent`).
     const AGENT: &str = "S-1-5-80-2740271751-1964628467-255359229-3809823433-2765370874";
+
+    /// What the installer cannot say about the services: Windows starts the agent
+    /// again when it fails, as systemd's `Restart=always` does, and the agent
+    /// may start the one that updates it. Both work without that, so an error
+    /// does not end the installation.
+    pub fn service_rights() {
+        let (first, later) = (Duration::from_secs(5), Duration::from_secs(60));
+        if let Err(e) = service::start_again("SentinelAgent", first, later) {
+            eprintln!("Windows will not start the agent again if it fails: {e}");
+        }
+        // As Windows gives them to every service, and one more: the agent may
+        // start this one and ask how it is.
+        let rights = format!(
+            "D:(A;;CCLCSWRPWPDTLOCRRC;;;SY)(A;;CCDCLCSWRPWPDTLOCRSDRCWDWO;;;BA)\
+             (A;;CCLCSWLOCRRC;;;IU)(A;;CCLCSWLOCRRC;;;SU)(A;;RPLC;;;{AGENT})"
+        );
+        if let Err(e) = service::rights(crate::updater::SERVICE, &rights) {
+            eprintln!("Sentinel cannot update this agent: {e}");
+        }
+    }
 
     pub fn folders(settings: &Path, state: &Path) -> anyhow::Result<()> {
         // The agent reads its settings, and changes only its own files.
