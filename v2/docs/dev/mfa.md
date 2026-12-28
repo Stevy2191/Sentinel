@@ -9,7 +9,8 @@ User-facing: `v2/help/two-step-sign-in.md`.
 
 `users.second_step_required` (default true). An administrator changes it with
 `PUT /users/{id}` (local accounts only; left out, it stays). First-run setup
-creates its admin with false. Where it is false, a right password starts a
+creates its admin with false. Migration 0180 also sets it to false for a
+first admin who had not set a second step up yet. Where it is false, a right password starts a
 full session at once (`next: "done"`), whatever second steps exist. Setting up
 a first authenticator or passkey sets it to true
 (`accounts::mfa::require_from_now_on`) and returns recovery codes.
