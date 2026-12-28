@@ -10,7 +10,7 @@ use sentinel_core::agent::catalog;
 
 use super::docker::Docker;
 use super::top::Program;
-use super::{Card, Snapshot, System, Times, disks, float, percent};
+use super::{Card, Snapshot, System, Times, disks, float, percent, raid};
 use crate::sample::Point;
 
 /// More than this many is a mistake somewhere, or nothing for a person.
@@ -44,6 +44,9 @@ pub fn read(system: &mut System, out: &mut Snapshot) {
     out.words.extend(containers.words);
     out.levels.extend(containers.levels);
     out.containers = containers.cpu;
+
+    out.words
+        .extend(system.try_read("RAID", raid::read()).unwrap_or_default());
 
     let docker = &system.docker;
     let ports = system

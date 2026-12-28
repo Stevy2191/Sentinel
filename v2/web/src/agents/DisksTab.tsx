@@ -8,17 +8,21 @@ import { bytes } from '../system/health'
 import type { ServiceStatus } from '../status/types'
 import { Card, cx } from '../ui'
 import { FlowsCard } from './FlowsCard'
-import { checkOf, flowsOf, fullIn, type Disk, type Server } from './server'
+import { checkOf, failedText, flowsOf, fullIn, raidOf, type Disk, type Server } from './server'
+import { StatesCard } from './StatesCard'
 
 const drawn = (v: GraphValue) => ['storage_pct', 'disk_busy_pct', 'disk_read', 'disk_write'].includes(v.metric)
 
 /** How full the disks are, and how hard they work. */
 export function DisksTab({ host, server, services }: { host: number; server: Server; services: ServiceStatus[] | undefined }) {
-  const work = flowsOf(useDeviceValues(host).data ?? [], ['disk_busy_pct', 'disk_read', 'disk_write', 'disk_delay'])
+  const offers = useOffers(host).data?.offers ?? []
+  const values = useDeviceValues(host).data ?? []
+  const [raid, work] = [raidOf(values), flowsOf(values, ['disk_busy_pct', 'disk_read', 'disk_write', 'disk_delay'])]
   if (server.disks.length === 0 && work.length === 0) return <EmptyState title="No disks yet">They show a minute after the agent&rsquo;s first report.</EmptyState>
   return (
     <div className="grid gap-4">
       <Folders host={host} disks={server.disks} services={services} />
+      <StatesCard title="RAID and ZFS pools" detail={failedText(raid)} one="Array" found={raid} check={(name) => checkOf('raid_state', name, offers, services ?? [])} />
       <FlowsCard
         title="Reading and writing"
         one="Disk"

@@ -53,6 +53,7 @@ const NAMES: Record<string, string> = {
   disk_read: 'Disk, read',
   disk_write: 'Disk, written',
   disk_busy_pct: 'Disk, busy',
+  raid_state: 'RAID',
   network_in: 'Network in',
   network_out: 'Network out',
   service_state: 'Service',

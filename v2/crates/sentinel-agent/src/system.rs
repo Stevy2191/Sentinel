@@ -15,6 +15,8 @@ mod docker;
 mod linux;
 #[cfg(any(target_os = "linux", windows))]
 mod ports;
+#[cfg(target_os = "linux")]
+mod raid;
 #[cfg(any(target_os = "linux", windows))]
 mod services;
 #[cfg(any(target_os = "linux", windows))]

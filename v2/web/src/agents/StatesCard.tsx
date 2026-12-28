@@ -9,7 +9,7 @@ import { narrowed, stateChoices, worstOf, type SystemService } from './server'
 /** How many are shown before someone asks for all. More than these can be
  * searched and filtered. */
 const FEW = 10
-const LOOKS = { failed: ['✕ ', 'text-crit'], stopped: ['✕ ', 'text-crit'], unhealthy: ['✕ ', 'text-crit'], restarting: ['▲ ', 'text-warn'], running: ['✓ ', 'text-ok'] } as Record<string, [string, string]>
+const LOOKS = { failed: ['✕ ', 'text-crit'], stopped: ['✕ ', 'text-crit'], unhealthy: ['✕ ', 'text-crit'], restarting: ['▲ ', 'text-warn'], degraded: ['✕ ', 'text-crit'], rebuilding: ['▲ ', 'text-warn'], healthy: ['✓ ', 'text-ok'], running: ['✓ ', 'text-ok'] } as Record<string, [string, string]>
 const NOW = 'State'
 /** Those in trouble first. */
 const USUAL: SortState = { key: NOW, dir: 'asc' }
