@@ -513,6 +513,8 @@ rest. One of people's own for the same system comes first.
   as "Agent reports".
 - **Add a server** (`web/src/pages/AddServer.tsx`) makes a token and shows the command.
   The address in it comes with the token, and is the same as in `install.sh`; the tab for Windows has the same token.
+  Commands for Linux are written with sudo, and `LinuxCommand` takes it out for root. It starts
+  that way on a host that looks like Proxmox VE (`isProxmox`: its name, or a web page on port 8006).
 - `agents.token_id` is the token an agent came with, also when it did not let it in. The
   page asks for the agents every 3 seconds and shows those with its own token, so two
   people who add servers at the same time each see theirs.

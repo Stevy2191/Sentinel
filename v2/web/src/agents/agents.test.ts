@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { byName, installCommand, lookOf, looksLike, matches, reachable, reasonOf, rootCommand, windowsCommand, type Agent } from './agents'
+import { byName, installCommand, isProxmox, lookOf, looksLike, matches, reachable, reasonOf, wgetCommand, windowsCommand, withoutSudo, type Agent } from './agents'
 
 const AGENT: Agent = {
   id: 1,
@@ -26,8 +26,15 @@ const AGENT: Agent = {
 
 test('the command has the address and the token', () => {
   expect(installCommand('https://sentinel.example.org', 'snta_x')).toBe('curl -fsS https://sentinel.example.org/install.sh | sudo sh -s -- --token snta_x')
-  expect(rootCommand('https://sentinel.example.org', 'snta_x')).toBe('wget -qO- https://sentinel.example.org/install.sh | sh -s -- --token snta_x')
+  expect(withoutSudo(installCommand('https://sentinel.example.org', 'snta_x'))).toBe('curl -fsS https://sentinel.example.org/install.sh | sh -s -- --token snta_x')
+  expect(withoutSudo(wgetCommand('https://sentinel.example.org', 'snta_x'))).toBe('wget -qO- https://sentinel.example.org/install.sh | sh -s -- --token snta_x')
   expect(windowsCommand('https://sentinel.example.org', 'snta_x')).toMatch(/ & \(\[scriptblock\]::Create\(\(irm https:\/\/sentinel\.example\.org\/install\.ps1\)\)\) -Token snta_x$/)
+})
+
+test('Proxmox VE is known by its name or its web page', () => {
+  const host = (name: string, web_link: string | null = null, urls: string[] = []) => isProxmox({ name, web_link, links: urls.map((url) => ({ url })) })
+  expect([host('Proxmox 01'), host('pve-01'), host('vm-01', 'https://10.20.4.5:8006'), host('vm-01', null, ['https://vm-01.example.org:8006/'])]).toEqual([true, true, true, true])
+  expect([host('files-01'), host('files-01', 'https://10.20.4.5:8443/8006')]).toEqual([false, false])
 })
 
 test('an agent needs https, except on the same machine', () => {

@@ -22,12 +22,11 @@ and run it on the server:
 curl -fsS https://sentinel.example.org/install.sh | sudo sh -s -- --token snta_...
 ```
 
-Does it say that `curl` or `sudo` is not found? Debian and Proxmox VE may not have them.
-Sign in as root and use `wget` instead; the page shows this line too:
+Signed in as root, as on Proxmox VE? Choose **Without sudo** above the command. Proxmox VE
+and Debian may not have `sudo` at all. Leave it out of the other commands in this article too.
 
-```
-wget -qO- https://sentinel.example.org/install.sh | sh -s -- --token snta_...
-```
+Does it say that `curl` is not found? Open the line below the command: it has the same
+command with `wget`.
 
 Behind a proxy, add `--proxy http://proxy.example.org:3128`.
 
