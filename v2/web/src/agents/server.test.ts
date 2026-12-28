@@ -2,7 +2,7 @@ import { expect, test } from 'vitest'
 import type { DeviceValue } from '../devices/ports'
 import type { DeviceOffer } from '../devices/offers'
 import type { ServiceStatus } from '../status/types'
-import { clockText, containersOf, diskTrouble, flowsOf, fullIn, narrowed, networkTrouble, portText, servicesOf, stateChoices, systemTrouble, upFor } from './server'
+import { clockText, containersOf, diskTrouble, flowsOf, fullIn, narrowed, networkTrouble, openText, portText, portsOf, servicesOf, stateChoices, systemTrouble, upFor } from './server'
 
 test('when a disk is full', () => {
   const days = (full_in_days: number | null, pace_known = true) => fullIn({ full_in_days, pace_known })
@@ -74,6 +74,30 @@ test('containers, with what a newer agent says about each', () => {
   expect(narrowed([api!, web!], 'NGINX', '')).toEqual([web])
   expect(upFor(200_000)).toBe('2 days')
   expect(upFor(7_500)).toBe('2 h 5 min')
+})
+
+test('open ports, with the container that is behind one of Docker', () => {
+  const value = (metric: string, instance: string, text: string) => ({ metric, instance, text, value: null, at: 10_000 }) as DeviceValue
+  const values = [
+    value('listening_port', '5432/tcp', 'this server only, postgresql'),
+    value('listening_port', '8080/tcp', 'open to the network, docker'),
+    value('listening_port', '443/tcp', 'open to the network, nginx'),
+    value('listening_port', '53/udp', 'this server only, docker'),
+    value('listening_port', '53/tcp', 'open to the network'),
+    value('container_state', 'web', 'running'),
+    value('container_ports', 'web', '127.0.0.1:53:5353/udp, 8080:80'),
+  ]
+  const ports = portsOf(values, containersOf(values))
+  expect(ports.map((p) => [p.name, p.state, p.program])).toEqual([
+    ['53/tcp', 'open to the network', ''],
+    ['443/tcp', 'open to the network', 'nginx'],
+    ['8080/tcp', 'open to the network', 'container web'],
+    ['53/udp', 'this server only', 'container web'],
+    ['5432/tcp', 'this server only', 'postgresql'],
+  ])
+  expect(openText(ports)).toBe('3 open to the network')
+  expect(narrowed(ports, 'nginx', '')).toHaveLength(1)
+  expect(stateChoices(ports).map((c) => c.label)).toEqual(['open to the network (3)', 'this server only (2)'])
 })
 
 test('a long list is searched and filtered by state', () => {

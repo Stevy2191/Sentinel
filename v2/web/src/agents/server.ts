@@ -66,15 +66,16 @@ export const diskTrouble = (offers: DeviceOffer[], services: ServiceStatus[]) =>
 export const networkTrouble = (offers: DeviceOffer[], services: ServiceStatus[]) => sum(troubledChecks((m) => m.startsWith('network_'), offers, services))
 
 /** One check can stand for all services, and another for one of them: each
- * service or container counts once. Nobody hears of what no check watches,
+ * service, container or port counts once. Nobody hears of what no check watches,
  * so it does not count. */
 export function systemTrouble(values: DeviceValue[], offers: DeviceOffer[], services: ServiceStatus[]): Trouble {
-  const found = troubledChecks((m) => /^(services?|containers?)_/.test(m), offers, services)
+  const found = troubledChecks((m) => /^(services?|containers?|listening)_/.test(m), offers, services)
+  const closed = found.filter((f) => f.metric === 'listening_port').length
   const of = (all: string, one: string, states: SystemService[]) => {
     const single = found.filter((f) => f.metric.startsWith(one)).length
     return found.some((f) => f.metric === all) ? Math.max(1, single, states.filter((s) => BAD.includes(stateOf(s))).length) : single
   }
-  return sum(found, of('services_trouble', 'service_', servicesOf(values)) + of('containers_trouble', 'container_', containersOf(values)))
+  return sum(found, of('services_trouble', 'service_', servicesOf(values)) + of('containers_trouble', 'container_', containersOf(values)) + closed)
 }
 
 /** What the agent said last of something there is one of. */
@@ -111,6 +112,13 @@ export interface SystemService {
   /** Only containers have one. */
   health?: string | null
   image?: string | null
+  /** Only ports have one. */
+  program?: string
+}
+
+/** A port on which a program of the server listens, such as `443/tcp`. */
+export interface OpenPort extends SystemService {
+  program: string
 }
 
 export interface Container extends SystemService {
@@ -133,7 +141,7 @@ export interface Container extends SystemService {
 }
 
 /** The worst first. */
-const WORST = ['failed', 'stopped', 'unhealthy', 'restarting', 'starting', 'paused', 'running', 'ended', 'created', 'removing']
+const WORST = ['failed', 'stopped', 'unhealthy', 'restarting', 'starting', 'paused', 'running', 'ended', 'created', 'removing', 'open to the network', 'this server only']
 /** Those that need somebody. */
 const BAD = ['failed', 'stopped', 'unhealthy', 'restarting']
 /** What is this much older than the newest is not there any more (seconds). */
@@ -151,14 +159,16 @@ const TROUBLE = 'trouble'
 /** Those with the words in their name or image, in this state. */
 export function narrowed<T extends SystemService>(found: T[], words: string, state: string): T[] {
   const parts = words.toLowerCase().split(/\s+/)
-  return found.filter((s) => parts.every((p) => `${s.name} ${s.image ?? ''}`.toLowerCase().includes(p)) && (state === '' || (state === TROUBLE ? BAD.includes(stateOf(s)) : s.state === state)))
+  return found.filter((s) => parts.every((p) => `${s.name} ${s.image ?? ''} ${s.program ?? ''}`.toLowerCase().includes(p)) && (state === '' || (state === TROUBLE ? BAD.includes(stateOf(s)) : s.state === state)))
 }
 
 /** The states there are, to choose from, with how many have each. */
 export function stateChoices(found: SystemService[]): Array<{ value: string; label: string }> {
   const count = (state: string) => narrowed(found, '', state).length
   const states = [...new Set(found.map((s) => s.state))].sort((a, b) => WORST.indexOf(a) - WORST.indexOf(b))
-  return [{ value: TROUBLE, label: `in trouble (${count(TROUBLE)})` }, ...states.map((s) => ({ value: s, label: `${s} (${count(s)})` }))]
+  const choices = states.map((s) => ({ value: s, label: `${s} (${count(s)})` }))
+  // A port is never in trouble by itself.
+  return states.includes('open to the network') || states.includes('this server only') ? choices : [{ value: TROUBLE, label: `in trouble (${count(TROUBLE)})` }, ...choices]
 }
 
 /** Whole days once there is one. */
@@ -205,6 +215,25 @@ export function containersOf(values: DeviceValue[]): Container[] {
   })
 }
 
+/** The ports on which something listens. Docker itself listens for its
+ * containers, so the container is named that a port leads to. */
+export function portsOf(values: DeviceValue[], containers: Container[]): OpenPort[] {
+  const behind = new Map(containers.flatMap((c) => c.ports.map((p) => [hostPort(p), c.name])))
+  return statesOf('listening_port', values).map((p) => {
+    const container = p.more === 'docker' ? behind.get(p.name) : undefined
+    return { ...p, more: '', program: container ? `container ${container}` : p.more }
+  })
+}
+
+/** `127.0.0.1:53:5353/udp` is `53/udp` on the host. */
+function hostPort(port: string): string {
+  const [way = '', protocol = 'tcp'] = port.split('/')
+  return `${way.split(':').at(-2) ?? ''}/${protocol}`
+}
+
+/** "3 open to the network" */
+export const openText = (ports: OpenPort[]) => `${ports.filter((p) => p.state === 'open to the network').length} open to the network`
+
 function statesOf(metric: string, values: DeviceValue[]): SystemService[] {
   const all = values.filter((v) => v.metric === metric && v.text !== null)
   const newest = Math.max(...all.map((v) => v.at))
@@ -214,7 +243,7 @@ function statesOf(metric: string, values: DeviceValue[]): SystemService[] {
       const [state = '', ...more] = (v.text ?? '').split(', ')
       return { name: v.instance, state, more: more.join(', ') }
     })
-    .sort((a, b) => worstOf(a) - worstOf(b) || a.name.localeCompare(b.name))
+    .sort((a, b) => worstOf(a) - worstOf(b) || a.name.localeCompare(b.name, 'en', { numeric: true }))
 }
 
 /** How far the clock is off, in words. */

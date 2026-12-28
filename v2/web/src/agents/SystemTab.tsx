@@ -4,7 +4,7 @@ import { EmptyState } from '../feedback/EmptyState'
 import { bytes } from '../system/health'
 import { bits, formatValue } from '../status/graph'
 import type { ServiceStatus } from '../status/types'
-import { checkOf, containersOf, failedText, runningText, portText, servicesOf, upFor, type Container, type Server } from './server'
+import { checkOf, containersOf, failedText, openText, portsOf, portText, runningText, servicesOf, upFor, type Container, type OpenPort, type Server } from './server'
 import { StatesCard, type StateColumn } from './StatesCard'
 
 const TITLES = { linux: 'Linux services', windows: 'Windows services', unknown: 'Services of the system' }
@@ -17,11 +17,13 @@ export function SystemTab({ host, server, services }: { host: number; server: Se
   const check = (metric: string) => (name: string) => checkOf(metric, name, offers, services ?? [])
   if (values.isPending) return <div className="h-40 animate-pulse rounded-xl bg-raised" />
   const [containers, system] = [containersOf(values.data ?? []), servicesOf(values.data ?? [])]
-  if (containers.length + system.length === 0) return <EmptyState title="Nothing read yet">The services show a minute after the agent&rsquo;s first report.</EmptyState>
+  const ports = portsOf(values.data ?? [], containers)
+  if (containers.length + system.length + ports.length === 0) return <EmptyState title="Nothing read yet">The services show a minute after the agent&rsquo;s first report.</EmptyState>
   return (
     <div className="grid gap-4">
       <StatesCard title="Docker containers" detail={runningText(containers)} one="Container" found={containers} check={check('container_state')} more={COLUMNS} />
       <StatesCard title={TITLES[server.os]} detail={failedText(system)} one="Service" found={system} check={check('service_state')} />
+      <StatesCard title="Open ports" detail={openText(ports)} one="Port" found={ports} check={check('listening_port')} more={PROGRAM} />
     </div>
   )
 }
@@ -61,6 +63,8 @@ const lines = (name: string, value: (c: Container) => string[], off?: boolean): 
           </span>
         )),
 })
+
+const PROGRAM: Array<StateColumn<OpenPort>> = [{ name: 'Program', look: 'break-words font-mono text-xs', value: (p) => p.program || null, render: (p) => p.program || NONE }]
 
 const COLUMNS: Array<StateColumn<Container>> = [
   {

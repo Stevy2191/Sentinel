@@ -71,6 +71,7 @@ const NAMES: Record<string, string> = {
   container_out: 'Container, network out',
   container_read: 'Container, disk read',
   container_written: 'Container, disk written',
+  listening_port: 'Open port',
   signed_in_users: 'People signed in',
   agent_cpu: 'CPU of the agent',
   agent_memory: 'Memory of the agent',

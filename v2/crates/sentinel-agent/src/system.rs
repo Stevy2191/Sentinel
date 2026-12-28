@@ -14,6 +14,8 @@ mod docker;
 #[cfg(target_os = "linux")]
 mod linux;
 #[cfg(any(target_os = "linux", windows))]
+mod ports;
+#[cfg(any(target_os = "linux", windows))]
 mod services;
 #[cfg(any(target_os = "linux", windows))]
 mod top;
@@ -97,6 +99,8 @@ pub struct System {
     failing: BTreeSet<&'static str>,
     #[cfg(any(target_os = "linux", windows))]
     services: services::Services,
+    #[cfg(any(target_os = "linux", windows))]
+    ports: ports::Ports,
     #[cfg(target_os = "linux")]
     docker: docker::Docker,
     #[cfg(any(target_os = "linux", windows))]
@@ -119,7 +123,10 @@ impl System {
     /// Somebody waits for how things are right now.
     pub fn hurry(&mut self) {
         #[cfg(any(target_os = "linux", windows))]
-        self.services.hurry();
+        {
+            self.services.hurry();
+            self.ports.hurry();
+        }
         #[cfg(target_os = "linux")]
         self.docker.hurry();
     }
