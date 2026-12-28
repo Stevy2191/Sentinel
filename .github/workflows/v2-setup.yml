@@ -30,7 +30,9 @@ jobs:
           export DOCKER_HOST=unix:///tmp/ports.sock
           timeout 60 sh -c 'until docker info > /dev/null 2>&1; do sleep 1; done'
           pid="$(env -u DOCKER_HOST docker inspect ports -f '{{.State.Pid}}')"
-          sudo nsenter -t "$pid" -n sudo -u "$USER" DOCKER_HOST="$DOCKER_HOST" v2/scripts/try-setup.sh
+          # As this user again, and without a trace of sudo, which setup.sh looks for.
+          sudo nsenter -t "$pid" -n setpriv --reuid "$(id -u)" --regid "$(id -g)" --init-groups \
+            env -u SUDO_USER -u SUDO_UID -u SUDO_GID HOME="$HOME" DOCKER_HOST="$DOCKER_HOST" v2/scripts/try-setup.sh
   update:
     runs-on: ubuntu-latest
     timeout-minutes: 20
