@@ -62,7 +62,7 @@ function troubledChecks(is: (metric: string) => boolean, offers: DeviceOffer[], 
 
 const sum = (found: Array<{ critical: boolean }>, bad = found.length): Trouble => ({ bad, mild: !found.some((f) => f.critical) })
 
-export const diskTrouble = (offers: DeviceOffer[], services: ServiceStatus[]) => sum(troubledChecks((m) => /^(storage|disk)_/.test(m), offers, services))
+export const diskTrouble = (offers: DeviceOffer[], services: ServiceStatus[]) => sum(troubledChecks((m) => /^(storage|disk|raid)_/.test(m), offers, services))
 export const networkTrouble = (offers: DeviceOffer[], services: ServiceStatus[]) => sum(troubledChecks((m) => m.startsWith('network_'), offers, services))
 
 /** One check can stand for all services, and another for one of them: each
@@ -143,9 +143,9 @@ export interface Container extends SystemService {
 }
 
 /** The worst first. */
-const WORST = ['failed', 'stopped', 'unhealthy', 'restarting', 'starting', 'paused', 'running', 'ended', 'created', 'removing', 'open to the network', 'this server only']
+const WORST = ['failed', 'degraded', 'rebuilding', 'stopped', 'unhealthy', 'restarting', 'starting', 'paused', 'running', 'healthy', 'ended', 'created', 'removing', 'open to the network', 'this server only']
 /** Those that need somebody. */
-const BAD = ['failed', 'stopped', 'unhealthy', 'restarting']
+const BAD = ['failed', 'degraded', 'rebuilding', 'stopped', 'unhealthy', 'restarting']
 /** What is this much older than the newest is not there any more (seconds). */
 const STALE = 1800
 
@@ -181,6 +181,9 @@ export const portText = (port: string) => port.replace(/:([^:]*)$/, ' → $1')
 
 /** The services that start by themselves or are in trouble. */
 export const servicesOf = (values: DeviceValue[]) => statesOf('service_state', values)
+
+/** Arrays and ZFS pools: disks of which one may break. */
+export const raidOf = (values: DeviceValue[]) => statesOf('raid_state', values)
 
 /** The containers of Docker, with what each uses. */
 export function containersOf(values: DeviceValue[]): Container[] {

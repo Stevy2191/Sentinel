@@ -2,7 +2,7 @@ import { expect, test } from 'vitest'
 import type { DeviceValue } from '../devices/ports'
 import type { DeviceOffer } from '../devices/offers'
 import type { ServiceStatus } from '../status/types'
-import { clockText, containersOf, diskTrouble, flowsOf, fullIn, narrowed, networkTrouble, openText, portText, portsOf, servicesOf, stateChoices, systemTrouble, upFor } from './server'
+import { clockText, containersOf, diskTrouble, failedText, flowsOf, fullIn, narrowed, networkTrouble, openText, portText, portsOf, raidOf, servicesOf, stateChoices, systemTrouble, upFor } from './server'
 
 test('when a disk is full', () => {
   const days = (full_in_days: number | null, pace_known = true) => fullIn({ full_in_days, pace_known })
@@ -99,6 +99,17 @@ test('open ports, with the container that is behind one of Docker', () => {
   expect(openText(ports)).toBe('3 open to the network')
   expect(narrowed(ports, 'nginx', '')).toHaveLength(1)
   expect(stateChoices(ports).map((c) => c.label)).toEqual(['open to the network (3)', 'this server only (2)'])
+})
+
+test('disks that work together, the worst first', () => {
+  const value = (instance: string, text: string) => ({ metric: 'raid_state', instance, text, value: null, at: 10_000 }) as DeviceValue
+  const found = raidOf([value('md0', 'healthy, being checked 25 %'), value('md1', 'rebuilding, 12 %'), value('tank', 'degraded, see zpool status')])
+  expect(found.map((r) => [r.name, r.state, r.more])).toEqual([
+    ['tank', 'degraded', 'see zpool status'],
+    ['md1', 'rebuilding', '12 %'],
+    ['md0', 'healthy', 'being checked 25 %'],
+  ])
+  expect(failedText(found)).toBe('2 in trouble')
 })
 
 test('a long list is searched and filtered by state', () => {

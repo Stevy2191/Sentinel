@@ -45,7 +45,7 @@ A tab carries **▲** or **✕** and a number when checks of what is in it are i
 - **Disks**: how full each one is, and when it is **Full in** at the pace of the
   last week. That takes two days to know. The color is that of the disk's check;
   click the name to open it. Below it, how busy each disk is with reading and
-  writing.
+  writing. **RAID and ZFS pools** is there on a Linux server that has them.
 - **Network**: what goes in and out through each network card.
 - **System services**: what runs on the server. **Docker containers** are there when
   [that is turned on](docker.md); **Linux services** or **Windows services** are
