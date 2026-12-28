@@ -344,6 +344,9 @@ export function notes(e: AuditEntry): string[] {
     case 'tags.group.create':
     case 'tags.group.update':
       return [`Choices: ${valueText(d.choices)}`, ...(d.hidden === true ? ['Hidden'] : [])]
+    case 'own_credential.device':
+      return [...(d.to ? [`At ${String(d.to)}`] : []), ...(d.fingerprint ? [String(d.fingerprint)] : [])]
+    case 'own_credential.test':
     case 'credential.test':
       return [...(d.to ? [`To ${String(d.to)}`] : []), ...(d.error ? [String(d.error)] : [])]
     case 'tools.ping':
@@ -352,7 +355,7 @@ export function notes(e: AuditEntry): string[] {
     case 'tools.dns':
     case 'tools.ports':
     case 'tools.certificate':
-      return [...(d.to ? [`To ${String(d.to)}`] : []), ...(d.why ? [String(d.why)] : [])]
+      return [...(d.to ? [`To ${String(d.to)}`] : []), ...(d.sign_in === 'own' ? ['With their own credential'] : []), ...(d.why ? [String(d.why)] : [])]
     case 'problem.acknowledge':
     case 'problem.unacknowledge':
     case 'problem.comment':

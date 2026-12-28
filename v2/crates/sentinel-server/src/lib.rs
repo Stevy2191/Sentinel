@@ -39,6 +39,7 @@ pub mod microsoft;
 pub mod nagios;
 pub mod on_call;
 pub mod outside;
+pub mod own_credentials;
 pub mod parents;
 pub mod probes;
 pub mod problems;

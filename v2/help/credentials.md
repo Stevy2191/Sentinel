@@ -7,6 +7,10 @@ configuration over SSH. You find them under
 They are stored encrypted. A community or password is never shown again after
 saving, not even to an administrator.
 
+Everyone with the permission sees that these exist, and others can have Sentinel use them.
+For a sign-in that only you use, add it to
+[your profile](your-credentials.md) instead.
+
 ## Add one
 
 1. Choose **+ Credential** and give it a name, such as `network-ro`.

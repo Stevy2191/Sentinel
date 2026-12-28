@@ -8,6 +8,7 @@ import { Loading } from '../feedback/Loading'
 import { LiveProvider } from '../live/LiveProvider'
 import { PrefsProvider } from '../prefs/PrefsProvider'
 import { MeContext } from './session'
+import { MeetDeviceProvider } from '../own-credentials/MeetDeviceProvider'
 import { StepUpProvider } from './StepUpProvider'
 
 /** Lets signed-in users through; everyone else goes to sign-in, or to
@@ -40,9 +41,11 @@ export function SessionGate() {
       <MeContext.Provider value={me.data}>
         <PrefsProvider stored={me.data.preferences} server={me.data.server}>
           <StepUpProvider>
-            <LiveProvider>
-              <Outlet />
-            </LiveProvider>
+            <MeetDeviceProvider>
+              <LiveProvider>
+                <Outlet />
+              </LiveProvider>
+            </MeetDeviceProvider>
           </StepUpProvider>
         </PrefsProvider>
       </MeContext.Provider>

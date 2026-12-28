@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react'
 import { ApiError } from '../api/client'
 import { FormError } from '../feedback/FormError'
+import { signInFor, signInOptions, SHARED, useOwnCredentials } from '../own-credentials/own'
 import { Button, Select, TextInput } from '../ui'
 import { fromDevice, MOST_FROM_DEVICE, placeName, RECORDS, usePlaces, type From, type Options, type Tool } from './tools'
 
@@ -53,12 +54,14 @@ const WITH = [
 ]
 
 /** What to ask, how, and from where. */
-export function ToolForm({ tool, target, options, from, busy, error, onRun, onTarget }: { tool: Tool; target: string; options: Options; from: From | undefined; busy: boolean; error: Error | null; onRun: (target: string, options: Options, from?: From) => void; onTarget: (target: string) => void }) {
+export function ToolForm({ tool, target, options, from, signIn, before, onSignIn, busy, error, onRun, onTarget }: { tool: Tool; target: string; options: Options; from: From | undefined; signIn: string; /** The run in the form used one of your own. */ before: boolean; onSignIn: (to: string) => void; busy: boolean; error: Error | null; onRun: (target: string, options: Options, from?: From) => void; onTarget: (target: string) => void }) {
   const [typed, setTyped] = useState(() => typedOf(tool, options))
   const [host, setHost] = useState(String(from?.host ?? ''))
   const [address, setAddress] = useState(from?.address ?? '')
   const places = usePlaces(tool).data ?? []
   const place = fromDevice(tool) ? places.find((p) => String(p.host.id) === host) : undefined
+  const own = useOwnCredentials().data ?? []
+  const ownId = place && signInFor(signIn, own, place.shared, before)
   const about = ABOUT[tool]
   const fields = error instanceof ApiError ? error.fields : {}
   const set = (key: keyof Typed) => (e: { target: { value: string } }) => setTyped({ ...typed, [key]: e.target.value })
@@ -66,7 +69,7 @@ export function ToolForm({ tool, target, options, from, busy, error, onRun, onTa
     e.preventDefault()
     if (!place) return onRun(target.trim(), optionsOf(tool, typed))
     // The device decides about the rest.
-    onRun(target.trim(), tool === 'ping' ? { count: Number(typed.count) } : {}, { host: place.host.id, ...(address && { address }) })
+    onRun(target.trim(), tool === 'ping' ? { count: Number(typed.count) } : {}, { host: place.host.id, ...(address && { address }), ...(ownId && { own_credential: ownId }) })
   }
   const count = <TextInput label={tool === 'ping' ? 'Pings' : 'Rounds'} type="number" required min={1} max={place ? MOST_FROM_DEVICE : 100} value={typed.count} onChange={set('count')} error={fields.count} />
   const every = <Select label="How often" options={EVERY} value={typed.every} onChange={set('every')} error={fields.every_ms} />
@@ -99,6 +102,11 @@ export function ToolForm({ tool, target, options, from, busy, error, onRun, onTa
         {place && place.addresses.length > 0 && (
           <div className="min-w-0 flex-[2_1_14rem]">
             <Select label="VLAN or port" options={[{ value: '', label: 'The device chooses' }, ...place.addresses.map((a) => ({ value: a.address, label: placeName(a) }))]} value={address} onChange={(e) => setAddress(e.target.value)} />
+          </div>
+        )}
+        {place && own.length > 0 && (
+          <div className="min-w-0 flex-[1_1_12rem]">
+            <Select label="Sign in as" options={signInOptions(own, place.shared)} value={ownId ? String(ownId) : SHARED} onChange={(e) => onSignIn(e.target.value)} />
           </div>
         )}
         {(tool === 'ping' || tool === 'mtr') && (

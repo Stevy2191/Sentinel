@@ -79,6 +79,7 @@
   ],
   "Accounts": [
     ["your-profile", "how-to"],
+    ["your-credentials", "how-to"],
     ["users-and-roles", "how-to"],
     ["user-groups", "how-to"],
     ["local-accounts", "reference"],

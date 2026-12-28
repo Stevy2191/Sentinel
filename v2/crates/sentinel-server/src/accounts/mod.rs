@@ -537,6 +537,11 @@ impl Accounts {
             return Err(AccountError::Password(problems));
         }
         users::set_password(&mut tx, user_id, &hash, must_change, PASSWORD_HISTORY).await?;
+        // Whoever chose it could sign in as this person, and use what is theirs.
+        let by_self = actor.kind == ActorKind::User && actor.id == Some(user_id);
+        if !by_self {
+            sentinel_store::user_credentials::forget(&mut tx, user_id).await?;
+        }
         // A link mailed earlier must not undo this.
         sentinel_store::links::end_resets(&mut tx, user_id).await?;
         audit::audit(

@@ -57,6 +57,8 @@ write memory
 
 If your switches use TACACS+ or RADIUS, give the user the same rights there.
 
+To sign in as yourself for this, use [your own credentials](your-credentials.md).
+
 ### FortiGate and FortiSwitch
 
 Under **System > Administrators**, add an administrator with a profile that may

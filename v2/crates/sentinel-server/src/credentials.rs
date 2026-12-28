@@ -81,7 +81,7 @@ const AUTH: [&str; 5] = ["sha1", "sha224", "sha256", "sha384", "sha512"];
 /// to make the longer keys.
 const PRIVACY: [&str; 6] = ["none", "aes128", "aes192", "aes256", "aes192c", "aes256c"];
 
-type Object = Map<String, Value>;
+pub(crate) type Object = Map<String, Value>;
 
 /// Why something was refused. Messages are shown to people.
 #[derive(Debug, thiserror::Error)]
@@ -109,7 +109,7 @@ impl From<sqlx::Error> for CredentialError {
     }
 }
 
-fn wrong(field: &str, why: &str) -> CredentialError {
+pub(crate) fn wrong(field: &str, why: &str) -> CredentialError {
     CredentialError::Invalid(BTreeMap::from([(field.to_owned(), why.to_owned())]))
 }
 
@@ -409,7 +409,7 @@ pub(crate) fn login_of(keys: &KeyRing, c: &store::Sealed) -> Result<Login, SnmpE
 }
 
 /// A sign-in for the SSH reader.
-fn ssh_login(settings: &Value, secrets: &Object) -> sentinel_ssh::Login {
+pub(crate) fn ssh_login(settings: &Value, secrets: &Object) -> sentinel_ssh::Login {
     let secret = |key: &str| secrets.get(key).and_then(Value::as_str).unwrap_or_default();
     let user = settings.get("user").and_then(Value::as_str).unwrap_or_default();
     let login = if settings.get("sign_in").and_then(Value::as_str) == Some("key") {
@@ -562,11 +562,11 @@ pub async fn trial_of_any(
     })
 }
 
-fn text(settings: &Value, key: &str) -> Option<String> {
+pub(crate) fn text(settings: &Value, key: &str) -> Option<String> {
     settings.get(key).and_then(Value::as_str).map(str::to_owned)
 }
 
-fn when(seconds: i64) -> String {
+pub(crate) fn when(seconds: i64) -> String {
     Timestamp::from_second(seconds)
         .unwrap_or(Timestamp::UNIX_EPOCH)
         .to_string()
@@ -876,10 +876,10 @@ pub(crate) fn in_words(value: &Value, names: &HashMap<i64, String>) -> String {
 // ---------------------------------------------------------------------------
 // Changing
 
-struct Checked {
-    name: String,
-    settings: Value,
-    secrets: Object,
+pub(crate) struct Checked {
+    pub(crate) name: String,
+    pub(crate) settings: Value,
+    pub(crate) secrets: Object,
     folders: Vec<i64>,
     host_groups: Vec<i64>,
 }
@@ -905,7 +905,7 @@ fn private_key(given: Option<&str>, saved: &Object) -> Result<(String, String), 
 }
 
 /// Checks the input; `saved` are the secrets there are.
-fn check(input: &CredentialInput, saved: &Object) -> Result<Checked, CredentialError> {
+pub(crate) fn check(input: &CredentialInput, saved: &Object) -> Result<Checked, CredentialError> {
     let mut e = BTreeMap::new();
     let mut bad = |field: &str, why: &str| {
         e.entry(field.to_owned()).or_insert_with(|| why.to_owned());

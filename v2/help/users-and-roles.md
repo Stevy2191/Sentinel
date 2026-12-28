@@ -111,7 +111,8 @@ come from their Microsoft groups.
 **Edit** next to their name has what they need:
 
 - **New password** for a forgotten one. It also ends a lockout and signs
-  them out everywhere. They pick their own at the next sign-in.
+  them out everywhere. They pick their own at the next sign-in. It also deletes
+  [their own credentials](your-credentials.md), so that nobody else can use them.
 - **Lost their second step** removes their authenticator app, passkeys
   and recovery codes. They set up a new one at the next sign-in. Until
   then their password alone gets in, so be sure it is really them asking.

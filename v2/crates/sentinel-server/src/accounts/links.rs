@@ -461,6 +461,9 @@ impl Accounts {
             return Err(LinkError::InvalidLink);
         }
         users::set_password(&mut tx, user.id, &password_hash, false, PASSWORD_HISTORY).await?;
+        // An administrator can have the link sent elsewhere, by changing the
+        // address first.
+        sentinel_store::user_credentials::forget(&mut tx, user.id).await?;
         let actor = Actor::user(user.id, &user.username);
         audit::audit(
             &mut tx,

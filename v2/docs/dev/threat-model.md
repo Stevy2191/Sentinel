@@ -199,6 +199,16 @@ and physical access.
   add hosts there can name their own computer, and a **password** arrives there
   readable. So: narrow places, a user that can only read, and a private key where
   the device takes one, since that cannot be reused.
+- A person's own credentials (`user_credentials`) have no places. Instead, their owner
+  says yes to each device once, by its SSH key, with a recent second step; before
+  that, not even the user name is sent. A host whose address somebody changes to their own
+  computer has another key, so the owner is asked again. What others accepted (`ssh_keys`) does not count.
+- They are looked up by owner and id together, so another person's id is "not found",
+  for administrators too. API tokens get 403. The audit log has no name or user of them.
+- An administrator can give somebody a new password, or change their address and have a
+  link sent there, and then sign in as them. Both delete that person's own
+  credentials and devices. Accepted: whoever has the server and its secret key can read them,
+  as every sealed secret.
 - Old encryption is off. It is allowed for one host or folder, by someone with
   *Edit inventory*; new encryption still goes first.
 - What a device sends has a longest size, number of lines and time, and loses its control

@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE config_copies SET tried_at = now(), worked_at = now(), error = '',\n                running_since = NULL, shared_worked = shared_worked OR $2::BIGINT IS NOT NULL,\n                failed_nights = CASE WHEN $2::BIGINT IS NULL THEN failed_nights ELSE 0 END,\n                credential_id = CASE WHEN $2::BIGINT IS NULL THEN credential_id\n                                     ELSE (SELECT id FROM credentials WHERE id = $2) END\n         WHERE host_id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "104a9c55964c0b8eb4d43551c3d10bebcb31671f458191981abff5e6e158cfe9"
+}

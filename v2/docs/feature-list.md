@@ -446,6 +446,7 @@ Built on Zabbix's notification model, which the owner named as the one to copy.
 | Feature | Detail | Source | Phase | Priority |
 | --- | --- | --- | --- | --- |
 | Secrets encrypted | Credentials and channel secrets encrypted with a generated key (#16) | v1 | 0, 1 | Must |
+| Credentials of one's own | SSH sign-ins under Your profile that only their owner sees and uses, for ping and traceroute from a device and for one copy of a configuration (owner, 2026-12-28) | C | 4 | Should |
 | Audit log | Every config change, login, ack, tool run and export with actor, IP and diff; page in Admin (#78) | v1, Z | 1 | Must |
 | Rate limiting | Login and API rate limits; trusted proxy list instead of trusting X-Forwarded-For (#13) | new | 0, 1 | Must |
 | CSRF and headers | Origin check, JSON-only mutations, CSP, HSTS when HTTPS | Rust draft | 1 | Must |

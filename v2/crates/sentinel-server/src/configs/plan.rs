@@ -88,6 +88,7 @@ impl Plan {
         }
         match row {
             Some(r) if r.running => CopyState::Running,
+            Some(r) if r.asked_at.is_some() && r.own_credential_id.is_some() => CopyState::Waiting,
             _ if self.credentials.is_empty() => CopyState::NoSignIn,
             Some(r) if r.asked_at.is_some() => CopyState::Waiting,
             Some(r) if r.new_key => CopyState::KeyChanged,
