@@ -56,18 +56,29 @@ await c.call('POST', '/auth/mfa/authenticator/confirm', { code: totp(secret) })
 await c.call('POST', '/setup/basics', { server_name: 'Trial', time_zone: 'America/Chicago' })
 await c.call('POST', '/setup/finish')
 
-/** The system's packages come from a mirror that somebody else runs. It takes
- *  about a minute; when one hangs, the next try may get another. */
-function build(image: string, file: string) {
+/** Images, and the packages in them, come from servers that somebody else runs.
+ *  It takes about a minute; when one hangs or fails, the next try may work. */
+async function makeImage(image: string, args: string[], input = '') {
   for (let left = 2; ; left--) {
     try {
       // What it says goes to the log, so that one sees where it hangs.
-      execFileSync('docker', ['build', '--progress=plain', '-t', image, '-'], { input: file, stdio: ['pipe', 'inherit', 'inherit'], timeout: 180_000 })
+      execFileSync('docker', args, { input, stdio: ['pipe', 'inherit', 'inherit'], timeout: 180_000 })
       return
     } catch (e) {
       if (left === 0) throw e
-      console.log(`${image} could not be built; trying again`)
+      console.log(`no ${image}; trying again`)
+      await sleep(15_000)
     }
+  }
+}
+
+/** Only fetched when it is not here: one can be made by hand. */
+function isHere(image: string): boolean {
+  try {
+    execFileSync('docker', ['image', 'inspect', image], { stdio: 'ignore' })
+    return true
+  } catch {
+    return false
   }
 }
 
@@ -81,7 +92,9 @@ async function start(system: string): Promise<{ sh: Shell; stop: () => void }> {
   let image = process.env[`TRY_AGENT_${system.toUpperCase()}`] ?? it.image
   if (it.prepare && image === it.image) {
     image = `sentinel-try-${system}`
-    build(image, `FROM ${it.image}\nRUN ${it.prepare}\n`)
+    await makeImage(image, ['build', '--progress=plain', '-t', image, '-'], `FROM ${it.image}\nRUN ${it.prepare}\n`)
+  } else if (!isHere(image)) {
+    await makeImage(image, ['pull', image])
   }
   const name = `sentinel-try-${system}-${process.pid}`
   // Its network is this machine's: only there does the agent speak plain http.
