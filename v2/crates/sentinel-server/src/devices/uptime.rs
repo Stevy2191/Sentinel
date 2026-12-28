@@ -113,8 +113,8 @@ pub fn judge(up: Option<&Uptime>, at: i64) -> (ServiceState, String) {
             let before = up
                 .up_before
                 .map_or_else(String::new, |b| format!(", after {}", long(b)));
-            let ago = long(at - when);
-            (ServiceState::Warning, format!("Restarted {ago} ago{before}."))
+            // Not how long ago: the text stays with the problem, which says since when.
+            (ServiceState::Warning, format!("It started again{before}."))
         }
         _ => (ServiceState::Ok, format!("Up for {}.", long(at - up.booted_at))),
     }
@@ -171,7 +171,7 @@ mod tests {
             judge(Some(&t.now), 1_000_300),
             (
                 ServiceState::Warning,
-                "Restarted a minute ago, after 41 days.".to_owned()
+                "It started again, after 41 days.".to_owned()
             )
         );
         assert_eq!(judge(Some(&t.now), 1_000_000 + DAY).0, ServiceState::Ok);

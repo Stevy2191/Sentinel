@@ -48,7 +48,7 @@ export function OverviewTab({ host, services, device, server, onTab, onAdd, onSn
   return (
     <div className="grid gap-4">
       <QuickActions host={host} services={services} />
-      {server && <ServerTiles host={host.id} />}
+      {server && <ServerTiles host={host.id} server={server} />}
       {device && !server && <DeviceTiles host={host.id} device={device} printer={host.kind === 'printer'} />}
       {device && host.kind === 'network' && <FrontPanel host={host} device={device} />}
       <div className="grid gap-4 xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">

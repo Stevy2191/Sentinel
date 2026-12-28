@@ -1227,8 +1227,26 @@ async fn a_server_gets_its_checks() -> Result<()> {
     assert_eq!(offers["gone"][0]["name"], "Archive");
 
     // Without reports nothing is known, and only the agent is the problem.
+    // It is, from the first moment on: what it found was measured a little before
+    // its last report came, so those checks are quiet for longer.
     let now = jiff::Timestamp::now().as_second();
-    Judge::default().sweep_stale(&c.state.store, now + 95).await?;
+    let last = "UPDATE check_status SET last_check = to_timestamp(l.at),
+                       status = jsonb_set(status, '{last_check}', to_jsonb(l.at))
+                FROM (SELECT host_id AS h, service AS s,
+                             $1::BIGINT - CASE WHEN service IN ('', 'Agent reports') THEN 0 ELSE 5 END AS at
+                      FROM check_status) l
+                WHERE host_id = l.h AND service = l.s";
+    sqlx::query(last).bind(now).execute(&pool).await?;
+    let mut judge = Judge::default();
+    judge.sweep_stale(&c.state.store, now + 88).await?;
+    // How many say that nothing is known, and how many of them stand alone.
+    let open = "SELECT count(*), count(*) FILTER (WHERE root_id IS NULL) FROM problems
+                WHERE closed_at IS NULL AND output LIKE 'Not known%'";
+    let count = async || sqlx::query_as::<_, (i64, i64)>(open).fetch_one(&pool).await;
+    assert_eq!(count().await?, (0, 0));
+    judge.sweep_stale(&c.state.store, now + 91).await?;
+    let (all, alone) = count().await?;
+    assert!(all > 3 && alone == 0, "{all}, {alone}");
     let found = checks(&c).await?;
     let state = |name: &str| found.iter().find(|(n, _)| n == name).map(|(_, s)| s.as_str());
     assert_eq!(state("Agent reports"), Some("CRITICAL"));

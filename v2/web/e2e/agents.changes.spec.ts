@@ -76,6 +76,26 @@ test('a server is added with the agent, and chosen what to watch', async ({ page
   await expect(page.getByRole('region', { name: 'About' })).toContainText('TypeServer')
   await expect(agent.getByRole('link', { name: 'All agents' })).toBeVisible()
   if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/server.png`, fullPage: true })
+
+  // Someone stops the agent: one problem, and what it said before is old.
+  sql(`
+    UPDATE agents SET last_seen_at = now() - interval '5 minutes' WHERE hostname = 'app-01';
+    WITH down AS (INSERT INTO problems (host_id, service, severity, output, opened_at, last_change_at)
+      SELECT id, '', 'high', 'Someone stopped the agent on the host. No report for 5 min.', now(), now() FROM hosts WHERE name = 'app-01' RETURNING id, host_id)
+    INSERT INTO problems (host_id, service, severity, output, opened_at, last_change_at, root_id)
+      SELECT host_id, v.service, 'average', 'Not known: the agent does not report.', now(), now(), id FROM down, (VALUES ('CPU'), ('Swap')) v (service);`)
+  await page.reload()
+  const open = page.getByRole('region', { name: 'Open problems' })
+  await expect(open.getByRole('listitem')).toHaveCount(1)
+  await expect(open).toContainText('The agent was stopped')
+  await expect(open).toContainText('2 other checks are not OK because of this.')
+  await expect(page.getByText('These values are old.')).toBeVisible()
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/silent.png`, fullPage: true })
+  await open.getByRole('button', { name: 'Show' }).click()
+  await expect(open.getByRole('listitem')).toHaveCount(3)
+  await open.getByRole('link', { name: 'The agent was stopped' }).click()
+  await expect(page.getByRole('heading', { level: 1, name: 'The agent on app-01 was stopped' })).toBeVisible()
+  sql(`DELETE FROM problems WHERE host_id = (SELECT id FROM hosts WHERE name = 'app-01'); UPDATE agents SET last_seen_at = now() WHERE hostname = 'app-01';`)
 })
 
 test('a host that is there already gets the agent', async ({ page }) => {

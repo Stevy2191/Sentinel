@@ -462,7 +462,12 @@ agent is revoked; people can pause it, not delete it.
 - **OK** with every report. **CRITICAL** when three are missing, 90 seconds at
   least; the stale sweep looks once a minute.
 - **One problem.** Whatever else an agent finds (kind `agent`, another part)
-  depends on it by itself (view `service_links`), as with "SNMP answers".
+  depends on it by itself (view `service_links`), as with "SNMP answers". The sweep
+  judges the agent first, and its other checks only with it: they were measured a
+  little before the report came, and would be quiet a sweep earlier. One that a
+  reporting agent does not find any more is unknown after twice the time.
+- **"The agent on web-01 was stopped"** is the title when the agent said so before it
+  left (`silence::STOPPED`): the server itself may well run. The host is DOWN all the same.
 - **The host check.** A new host is `agent`: up while its agent reports, down with
   the same rule. When the agent's own address is also where it spoke from, nobody
   translated it, so Sentinel tries a ping (`agents/reach.rs`). With an answer the

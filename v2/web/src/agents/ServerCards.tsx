@@ -16,15 +16,29 @@ function useNow(host: number) {
   return (metric: string) => values?.find((v) => v.metric === metric && v.instance === '' && v.value !== null)
 }
 
+/** Over everything that the agent said, once it says nothing any more. */
+function OldValues({ server }: { server: Server }) {
+  return (
+  <p className="rounded-xl border border-line bg-surface px-5 py-3 text-sm">
+    <span aria-hidden className="text-warn">▲ </span>
+    <strong className="font-semibold">These values are old.</strong> The agent reported last <Time at={server.last_seen_at} style="relative" />, and nothing below is newer than that.
+  </p>
+  )
+}
+
 /** A server at a glance: only what its agent says. */
-export function ServerTiles({ host }: { host: number }) {
+export function ServerTiles({ host, server }: { host: number; server: Server }) {
   const now = useNow(host)
   const number = (metric: string) => now(metric)?.value ?? null
   const cpu = now('cpu_pct')
   const [memory, used, total, swap, load, people] = ['memory_pct', 'memory_used', 'memory_total', 'swap_pct', 'load_5', 'signed_in_users'].map(number)
   const up = now('uptime')
   const joined = (...parts: Array<string | false>) => parts.filter(Boolean).join(' · ')
+  // While the agent is silent it is not known how long the server has been up.
+  const since = up && !server.silent ? Math.max(0, Date.now() / 1000 - up.at) : 0
   return (
+    <>
+    {server.silent && <OldValues server={server} />}
     <dl className="grid grid-cols-2 gap-3 empty:hidden sm:grid-cols-4">
       {cpu?.value != null && (
         <Tile small name="CPU" value={formatValue(Math.round(cpu.value), '%')}>
@@ -37,16 +51,17 @@ export function ServerTiles({ host }: { host: number }) {
         </Tile>
       )}
       {up?.value != null && (
-        <Tile small name="Uptime" value={uptime(up.value + Math.max(0, Date.now() / 1000 - up.at))}>
+        <Tile small name="Uptime" value={uptime(up.value + since)}>
           since <Time at={up.at - up.value} />
         </Tile>
       )}
       {people != null && (
-        <Tile small name="Signed in now" value={people === 0 ? 'Nobody' : count(people, 'user')}>
+        <Tile small name={server.silent ? 'Signed in' : 'Signed in now'} value={people === 0 ? 'Nobody' : count(people, 'user')}>
           {''}
         </Tile>
       )}
     </dl>
+    </>
   )
 }
 

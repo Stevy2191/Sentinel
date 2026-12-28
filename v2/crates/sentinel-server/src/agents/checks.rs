@@ -456,7 +456,7 @@ mod tests {
         let (state, output) = restarted(300.0, 1_000_000);
         assert_eq!(
             (state, output.as_str()),
-            (ServiceState::Warning, "Restarted 5 minutes ago.")
+            (ServiceState::Warning, "It started again.")
         );
         let (state, output) = restarted(864_000.0, 1_000_000);
         assert_eq!((state, output.as_str()), (ServiceState::Ok, "Up for 10 days."));

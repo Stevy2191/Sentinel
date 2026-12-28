@@ -119,6 +119,8 @@ pub struct PastProblemView {
     pub close_note: String,
     /// Times raised while open.
     pub times_fired: i32,
+    /// The problem that causes it: nobody is told about this one.
+    pub root_id: Option<i64>,
 }
 
 /// A configuration change.
@@ -251,6 +253,7 @@ pub async fn problems(
                 closed_at: p.closed_at,
                 close_note: p.close_note,
                 times_fired: p.times_fired,
+                root_id: p.root_id,
             })
             .collect(),
         total,

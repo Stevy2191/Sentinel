@@ -1328,7 +1328,7 @@ async fn a_restart_is_noticed_after_sentinel_was_off() -> Result<()> {
     let got = lab.collector().collect(&spec, LIMIT).await;
     assert_eq!(
         of(&got, "Restarted"),
-        "Restarted a minute ago, after 14 days.",
+        "It started again, after 14 days.",
         "it is told until some minutes later"
     );
     let mut conn = lab.db.store.pool().acquire().await?;

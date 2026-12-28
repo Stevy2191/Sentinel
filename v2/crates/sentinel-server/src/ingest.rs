@@ -17,7 +17,7 @@
 //! refuses [`Ingest::submit`] (counted) or makes [`Ingest::submit_wait`]
 //! wait: that is the back-pressure. Developer notes: `v2/docs/dev/ingest.md`.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fmt::Write as _;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, RwLock};
@@ -612,7 +612,7 @@ impl Judge {
             .unwrap_or(1);
         // Agents have a time of their own.
         let longest = limit(shortest).min(silence::AT_LEAST);
-        let rows = services::quiet(&mut conn, now - longest).await?;
+        let mut rows = services::quiet(&mut conn, now - longest).await?;
         if rows.is_empty() {
             return Ok(0);
         }
@@ -622,21 +622,35 @@ impl Judge {
             .map(|w| ((w.host_id, w.name.clone()), w))
             .collect();
         drop(conn);
+        let is_reports = |q: &services::Quiet| {
+            q.service.is_empty()
+                || enabled
+                    .get(&(q.host_id, q.service.clone()))
+                    .is_some_and(|s| silence::is(&s.kind, &s.params))
+        };
+        // The agent itself first: it is what causes the others.
+        rows.sort_by_key(|q| (q.host_id, !is_reports(q)));
+        let gone: HashSet<i64> = rows
+            .iter()
+            .filter(|q| is_reports(q) && now - q.last_check >= silence::after(&eval, q.host_id))
+            .map(|q| q.host_id)
+            .collect();
         let mut n = 0;
         for q in rows {
+            let reports = is_reports(&q);
             let (host_id, service) = (q.host_id, q.service);
             // Most have a longer interval than the shortest one: no need to
             // look closer.
             // What it finds is as old as its last report.
             let agent = service.is_empty() || q.kind.as_deref() == Some("agent");
-            let reports = service.is_empty()
-                || enabled
-                    .get(&(host_id, service.clone()))
-                    .is_some_and(|s| silence::is(&s.kind, &s.params));
             let silent = now - q.last_check;
             let after = silence::after(&eval, host_id);
             if agent {
-                if silent < after {
+                // What it finds was measured before the report came, and would be
+                // quiet a little earlier: a problem of its own for each check.
+                // Only what a reporting agent does not find any more counts alone.
+                let known = reports || gone.contains(&host_id);
+                if silent < if known { after } else { 2 * after } {
                     continue;
                 }
             } else if q.kind.as_deref() != Some("push") {
