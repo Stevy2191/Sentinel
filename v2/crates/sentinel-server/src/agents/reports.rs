@@ -63,6 +63,9 @@ pub struct With<'a> {
     pub keys: &'a Arc<KeyRing>,
 }
 
+/// Only for what a check says; as a value it would soon be old.
+const EXPLAIN: [&str; 2] = [catalog::TOP_CPU.name, catalog::TOP_MEMORY.name];
+
 /// Takes the reports of all agents. Cheap to clone.
 #[derive(Clone, Default)]
 pub struct Reports(Arc<Inner>);
@@ -201,7 +204,9 @@ impl Reports {
         // It counts as taken: what fails from here on, the next report makes
         // up for.
         if let Some((at, readings)) = found.now {
-            if let Err(e) = self.0.values.keep(store, host, at, &readings).await {
+            let mut kept = readings.clone();
+            kept.retain(|r| !EXPLAIN.contains(&r.measured.metric.as_str()));
+            if let Err(e) = self.0.values.keep(store, host, at, &kept).await {
                 tracing::warn!(host, error = %e, "keeping what an agent reported failed");
             }
             let reported = Reported {

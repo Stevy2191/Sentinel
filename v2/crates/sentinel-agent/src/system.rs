@@ -3,7 +3,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::io;
 
-use sentinel_core::agent::catalog::Metric;
+use sentinel_core::agent::catalog::{self, Metric};
 
 use crate::sample::Point;
 
@@ -15,8 +15,13 @@ mod docker;
 mod linux;
 #[cfg(any(target_os = "linux", windows))]
 mod services;
+#[cfg(any(target_os = "linux", windows))]
+mod top;
 #[cfg(windows)]
 mod windows;
+
+/// From this much on, in percent, it says which programs use the most.
+const HIGH: f64 = 70.0;
 
 /// What the system says at one moment. A counter says something only next to
 /// an earlier one.
@@ -94,6 +99,10 @@ pub struct System {
     services: services::Services,
     #[cfg(target_os = "linux")]
     docker: docker::Docker,
+    #[cfg(any(target_os = "linux", windows))]
+    top: top::Top,
+    /// The processor was that busy at the last look.
+    busy: bool,
 }
 
 impl System {
@@ -113,6 +122,41 @@ impl System {
         self.services.hurry();
         #[cfg(target_os = "linux")]
         self.docker.hurry();
+    }
+
+    /// How busy the processor was, in percent.
+    pub fn was(&mut self, cpu: f64) {
+        self.busy = cpu >= HIGH;
+    }
+
+    /// Whether to look which programs use the most: now and at the next look,
+    /// because that takes two.
+    #[cfg(any(target_os = "linux", windows))]
+    fn look(&self, levels: &[Point]) -> bool {
+        let full = |p: &Point| p.metric == catalog::MEMORY && p.value >= HIGH;
+        self.busy || levels.iter().any(full)
+    }
+
+    /// Which programs use the most, while something is high.
+    #[cfg(any(target_os = "linux", windows))]
+    fn programs(&mut self, out: &mut Snapshot, read: impl FnOnce(&Self) -> io::Result<Vec<top::Program>>) {
+        if !self.look(&out.levels) {
+            self.top.rest();
+            return;
+        }
+        let programs = read(self);
+        let Some(programs) = self.try_read("the programs", programs) else {
+            return;
+        };
+        let memory = out.levels.iter().find(|p| p.metric == catalog::MEMORY_TOTAL);
+        #[allow(
+            clippy::cast_possible_truncation,
+            clippy::cast_sign_loss,
+            reason = "bytes of memory"
+        )]
+        let memory = memory.map_or(0, |p| p.value as u64);
+        let total = out.cpu.map_or(0, |c| c.total);
+        out.words.extend(self.top.words(&programs, total, memory));
     }
 
     /// How it is now, without what cannot be read.

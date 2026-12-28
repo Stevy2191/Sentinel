@@ -184,6 +184,14 @@ impl Docker {
         }
     }
 
+    /// The name of one that runs.
+    pub fn name(&self, id: &str) -> Option<&str> {
+        self.running
+            .iter()
+            .find(|(_, i)| *i == id)
+            .map(|(name, _)| name.as_str())
+    }
+
     pub fn hurry(&mut self) {
         self.asked = None;
     }

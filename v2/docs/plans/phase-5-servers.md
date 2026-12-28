@@ -296,6 +296,7 @@ and **S** is Should, as in the feature list.
 | D11 | Databases: connections, locks, age of the last backup, replication. SQL Server signs in with the agent's own account, PostgreSQL and MySQL over the local socket, so there is **no password to store** in the usual case; otherwise it is entered on the host and stays there. SQL Server uses [tiberius-ng](https://docs.rs/crate/tiberius-ng/latest), a community continuation of a driver that is no longer maintained: pinned and wrapped. Built as a separate program if it breaks the size limit. Oracle: choice 7 | D2 | M | todo |
 | D12 | Files and folders (owner, 2026-12-26): is it there, age of the newest, size, how many. Names, sizes and times only; the agent never reads what is in a file for this. Paths are typed on the server's page, with what was found shown before saving | D2 | M | todo |
 | D13 | Scheduled jobs (owner, 2026-12-26): systemd timers and Windows scheduled tasks with their last run and its result; warns when one fails or does not run. Cron keeps no result, so a line in the crontab gets a short command in front that tells Sentinel | D2 | M | todo |
+| D14 | CPU and memory problems name the five programs or containers that use the most (owner, 2026-12-28): names and percentages, never command lines | D1, D2, D8 | S | done |
 
 ### E. Your own checks, tools and actions
 

@@ -601,6 +601,20 @@ rest. One of people's own for the same system comes first.
 - A host with both SNMP and an agent has one value for a metric that both give:
   the newest. Its checks are apart.
 
+### Which programs use the most (P5-D14)
+
+While CPU or memory is at 70 % or more, `system/top.rs` in the agent adds two words to
+the report: `top_cpu` and `top_memory`, up to five programs with their percentage of the
+whole server. Processor time takes two looks, 10 seconds apart. Linux reads `stat`, `status`
+and `cgroup` of each process, Windows gives the list in one call (`sentinel_winapi::programs`).
+Below 70 % nothing of this runs. Memory is what a program has for itself (`RssAnon`, the private
+working set), so shared memory does not count more than once.
+
+Names only: a command line can have a password in it. A program chooses its own name, so
+control characters and commas are taken out, and pages and messages treat it as any other text from a host.
+The server puts the words behind what the CPU and Memory checks say while they are a
+problem, and does not keep them as values.
+
 ## The pages (P5-I1, I2)
 
 - **Hosts > Agents** (`web/src/pages/Agents.tsx`) reads `GET /api/v2/agents` whole and

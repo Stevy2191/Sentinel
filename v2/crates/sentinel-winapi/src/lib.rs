@@ -16,6 +16,11 @@ mod system;
 pub use system::{CpuTimes, core_times, cpu_times, firmware_table};
 
 #[cfg(windows)]
+mod programs;
+#[cfg(windows)]
+pub use programs::{Program, programs};
+
+#[cfg(windows)]
 mod memory;
 #[cfg(windows)]
 pub use memory::{Memory, memory, page_files, processes, uptime_ms};

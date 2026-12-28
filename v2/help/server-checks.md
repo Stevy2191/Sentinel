@@ -16,6 +16,12 @@ first report. You can change or delete each one, and add more.
 | Restarted | Information for 15 minutes after the server started again. Nobody gets a message unless you change your alerts |
 | Clock | Warning when it is 30 seconds off, critical at 4 minutes. Sign-ins begin to fail at 5 |
 
+When CPU or memory is a problem, the check and the alert also name the five programs that use
+the most, for example `Using the most: ffmpeg (container media) 61 %, postgres 12 %`. Programs with the
+same name count together. The agent looks only while CPU or memory is above 70 %, and it
+sends names, never command lines, because those can have passwords in them. The name of a
+container is there when [Docker](docker.md) is turned on for the agent.
+
 Disks that come and go, such as USB sticks and network shares, are left out.
 
 ## Change when it warns
