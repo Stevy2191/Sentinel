@@ -6,14 +6,13 @@ import { Confirm } from '../feedback/Confirm'
 import { Time } from '../time/Time'
 import { Button, Card } from '../ui'
 import { Chip } from '../ui/Chip'
-import { ApproveDialog } from './ApproveDialog'
+import { LetIn } from './LetIn'
 import { reasonOf, type Agent } from './agents'
 
 /** Agents that nobody let in yet, and why. */
 export function WaitingAgents({ agents, mayEdit }: { agents: Agent[]; mayEdit: boolean }) {
   const client = useQueryClient()
   const guard = useStepUp()
-  const [approving, setApproving] = useState<Agent>()
   const [rejecting, setRejecting] = useState<Agent>()
   const reject = useMutation({
     mutationFn: (a: Agent) => guard(() => api('POST', `/agents/${a.id}/revoke`)),
@@ -43,10 +42,8 @@ export function WaitingAgents({ agents, mayEdit }: { agents: Agent[]; mayEdit: b
                 </p>
               </div>
               {mayEdit && (
-                <div className="flex gap-2">
-                  <Button size="sm" aria-label={`Approve ${name}`} onClick={() => setApproving(a)}>
-                    Approve…
-                  </Button>
+                <div className="flex flex-wrap gap-2">
+                  <LetIn agent={a} />
                   <Button
                     size="sm"
                     aria-label={`Reject ${name}`}
@@ -63,7 +60,6 @@ export function WaitingAgents({ agents, mayEdit }: { agents: Agent[]; mayEdit: b
           )
         })}
       </ul>
-      {approving && <ApproveDialog agent={approving} onClose={() => setApproving(undefined)} />}
       {rejecting && (
         <Confirm title={`Reject ${rejecting.hostname || 'this server'}?`} action="Reject" busy={reject.isPending} error={reject.error} onConfirm={() => reject.mutate(rejecting)} onClose={() => setRejecting(undefined)}>
           Sentinel refuses everything it sends. To let it in later, install the agent again with a new token.

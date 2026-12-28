@@ -229,6 +229,9 @@ fn agent_lines(lines: &mut Lines, note: Option<&Note>, now: i64) -> Option<Stand
 fn why(reason: &str) -> Option<&'static str> {
     Some(match reason {
         "same_name" => "Sentinel has a host with this name already. If that is this server, choose that host",
+        "same_address" => {
+            "Sentinel has a host with this address already. If that is this server, choose that host"
+        }
         "host_has_agent" => {
             "the host in Sentinel had an agent before. If this server was installed again, choose that host"
         }

@@ -321,14 +321,15 @@ account of the person who made it is disabled.
 ### Who is trusted
 
 `intake.rs` looks for the host first: by the token (made for one host), then
-the machine's UUID, then its network cards, then its name.
+the machine's UUID, then its network cards, then name and address together, then
+either of them (`hosts_alike`).
 
 | Token | Host found | What happens |
 | --- | --- | --- |
 | Good | None | A new host in the token's folder; trusted |
-| Good | By token, UUID or card, without an agent | That host; trusted |
+| Good | By token, UUID, card, or name and address, without an agent | That host; trusted |
 | Good | It has an agent | Waits: `host_has_agent`. Approving replaces the old one |
-| Good | Only by name | Waits: `same_name` |
+| Good | Only by name, or only by address | Waits: `same_name`, `same_address` |
 | Good | More than one, or another than the token's | Waits: `several_hosts`, `other_host` |
 | Any | Its agent was found on two machines | Waits: `clone` |
 | None, unknown, used, expired, revoked, wrong network | Any | Waits, with that as the reason |
@@ -339,6 +340,13 @@ Nothing else it sends is taken.
 - **UUIDs** are kept in the lower of their two byte orders, so both ways to
   write one are equal. Those that makers left in many machines do not count
   (`machine.rs`), nor do cards that many have, such as Docker's.
+- **Names** count up to their first dot, and all that is no letter or number is
+  one dash: `Files 01` is `files-01.example.org`.
+- **The address** is the one that the machine says it has, not where its message
+  came from, which may be a proxy. Alone it does not find a host whose own agent is
+  trusted: two sites can have the same private addresses.
+- **Name and address** are easy to claim, so together they only let an agent join a
+  host while the token's maker may still approve agents. Otherwise it waits: `same_name`.
 - **Cards** also match a host without an agent, when a router has its address
   on that card (`arp_stays`). Not when that host's agent gave another UUID.
 

@@ -63,6 +63,7 @@ pub struct Token {
     pub networks: Vec<IpNet>,
     /// Who made it.
     pub created_by: String,
+    pub created_by_id: i64,
     /// RFC 3339, UTC.
     pub created_at: String,
     /// RFC 3339, UTC.
@@ -114,7 +115,7 @@ pub async fn tokens(conn: &mut PgConnection, id: Option<i64>) -> Result<Vec<Toke
     Ok(sqlx::query_as!(
         Token,
         r#"SELECT t.id, t.name, t.prefix, t.folder_id, t.host_id, t.max_uses, t.uses,
-                  t.networks AS "networks: Vec<IpNet>", u.username AS created_by,
+                  t.networks AS "networks: Vec<IpNet>", u.username AS created_by, u.id AS created_by_id,
                   to_char(t.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS "created_at!",
                   to_char(t.expires_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS "expires_at!",
                   (t.expires_at <= now()) AS "expired!",
@@ -185,7 +186,7 @@ pub struct Agent {
     pub host_id: Option<i64>,
     /// While it waits: the host it may be.
     pub match_host_id: Option<i64>,
-    /// `token`, `uuid`, `mac` or `name`.
+    /// `token`, `uuid`, `mac`, `name_address`, `name` or `address`.
     pub match_by: Option<String>,
     pub version: String,
     pub hostname: String,
@@ -196,6 +197,8 @@ pub struct Agent {
     pub address: Option<IpNet>,
     /// The install token it came with, while that is kept.
     pub token_id: Option<i64>,
+    /// Its host was in Sentinel before it.
+    pub joined: bool,
     /// RFC 3339, UTC.
     pub first_seen_at: String,
     /// RFC 3339, UTC.
@@ -235,6 +238,7 @@ pub async fn list(conn: &mut PgConnection, id: Option<i64>) -> Result<Vec<Agent>
         Agent,
         r#"SELECT id, state, reason, host_id, match_host_id, match_by, version, hostname, os, os_name,
                   kernel, arch, address AS "address: IpNet", token_id,
+                  EXISTS (SELECT 1 FROM hosts h WHERE h.id = host_id AND h.created_at < first_seen_at) AS "joined!",
                   to_char(state_since AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS "state_since!",
                   to_char(first_seen_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS "first_seen_at!",
                   to_char(last_seen_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS "last_seen_at!"
@@ -542,16 +546,43 @@ pub async fn hosts_by_mac(
     .await?)
 }
 
-/// Hosts with this name, whole or up to its first dot: `web-01` is also
-/// `web-01.example.org`. The whole name first.
-pub async fn hosts_by_name(conn: &mut PgConnection, name: &str) -> Result<Vec<i64>, StoreError> {
-    Ok(sqlx::query_scalar!(
-        r#"SELECT id FROM hosts
-           WHERE lower(name) = lower($1) OR dns_name = lower($1)
-              OR lower(split_part(name, '.', 1)) = lower(split_part($1, '.', 1))
-              OR split_part(dns_name, '.', 1) = lower(split_part($1, '.', 1))
-           ORDER BY lower(name) <> lower($1), id LIMIT 1"#,
-        name
+/// A host that a machine may be, going by what people wrote down.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Alike {
+    pub id: i64,
+    pub same_name: bool,
+    pub same_address: bool,
+}
+
+/// Hosts with this name or address. Names count up to their first dot, and
+/// `Files 01` is `files-01`; one that is the same to the letter comes first.
+/// By its address alone no host is found whose own agent is trusted: that is
+/// another machine, such as one at another site.
+pub async fn hosts_alike(
+    conn: &mut PgConnection,
+    name: &str,
+    address: Option<IpAddr>,
+) -> Result<Vec<Alike>, StoreError> {
+    Ok(sqlx::query_as!(
+        Alike,
+        r#"WITH plain AS (
+               SELECT h.id, lower(h.name) = lower($1) AS whole,
+                      trim('-' FROM regexp_replace(lower(split_part($1, '.', 1)), '[^[:alnum:]]+', '-', 'g')) AS said,
+                      trim('-' FROM regexp_replace(lower(split_part(h.name, '.', 1)), '[^[:alnum:]]+', '-', 'g')) AS name,
+                      split_part(h.dns_name, '.', 1) AS dns,
+                      COALESCE(host(h.address) = host($2::INET) OR $2::INET = ANY(h.addresses), false) AS placed
+               FROM hosts h),
+           alike AS (
+               SELECT id, whole, placed,
+                      whole OR (said <> '' AND (name = said OR COALESCE(dns = said, false))) AS named
+               FROM plain)
+           SELECT id, named AS "same_name!", placed AS "same_address!"
+           FROM alike a
+           WHERE named OR (placed AND NOT EXISTS (
+               SELECT 1 FROM agents g WHERE g.host_id = a.id AND g.state = 'trusted'))
+           ORDER BY whole DESC, id"#,
+        name,
+        address.map(IpNet::from) as Option<IpNet>
     )
     .fetch_all(&mut *conn)
     .await?)

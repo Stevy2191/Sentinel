@@ -272,7 +272,7 @@ and **S** is Should, as in the feature list.
 | C5 | Uninstall from Sentinel ("Remove from host") and on the host; the host keeps its history | B5 | M | todo |
 | C6 | Replace v1's agents **(T)**: v1's agent cannot update itself, so `plan.md`'s "through self-update" will not work. The new installer finds the v1 agent and removes it once the host reports to v2 and a person says so; v1's thresholds for that server are offered for the new checks; a list shows which servers still run v1's. When it is empty, v1 can be switched off for servers | C1, C2 | M | todo |
 | C7 | A new token lets an agent back in that was rejected, revoked or replaced (see "How a server finds its host") | C1 | M | done |
-| C8 | A server joins the host that is there when name and address both match; the page asks "Same server" or "New server" when only one does | B1, I1 | M | todo |
+| C8 | A server joins the host that is there when name and address both match; the page asks "Same server" or "New server" when only one does | B1, I1 | M | done |
 | C9 | A server that was installed again takes its host back when the old agent is silent; of a cloned machine only the copy asks | C8 | M | todo |
 | C10 | No second check for what the host is already checked for over SNMP | D2 | M | todo |
 | C11 | "Remove the agent" on the host, without leftovers; deleting a host whose agent still runs says so and shows the uninstall command | I2 | M | todo |

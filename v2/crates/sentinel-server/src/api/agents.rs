@@ -80,8 +80,8 @@ pub struct AgentHost {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
 pub struct AgentMatch {
     pub host: AgentHost,
-    /// What says so: `token` (made for that host), `uuid`, `mac`, or only
-    /// its `name`.
+    /// What says so: `token` (made for that host), `uuid`, `mac`,
+    /// `name_address`, or only its `name` or its `address`.
     pub by: String,
 }
 
@@ -94,13 +94,15 @@ pub struct AgentView {
     pub state: String,
     /// Why. Waiting: `no_token`, `unknown_token`, `revoked_token`,
     /// `used_token`, `expired_token`, `wrong_address`, `same_name`,
-    /// `host_has_agent`, `several_hosts`, `other_host`, `no_name` or `clone`.
+    /// `same_address`, `host_has_agent`, `several_hosts`, `other_host`, `no_name` or `clone`.
     /// Renew: `clone` or `asked`. Revoked: `by_person` or `replaced`.
     pub reason: String,
     /// RFC 3339, UTC.
     pub state_since: String,
     /// The host it reports for.
     pub host: Option<AgentHost>,
+    /// That host was in Sentinel before the agent.
+    pub joined: bool,
     /// While it waits: the host it may be.
     pub may_be: Option<AgentMatch>,
     /// What the machine calls itself.
@@ -207,6 +209,7 @@ fn view(a: Agent, host: Option<AgentHost>, may_be: Option<AgentMatch>, addresses
         address: a.address.map(|ip| ip.addr().to_string()),
         addresses,
         token_id: a.token_id,
+        joined: a.joined,
         first_seen_at: a.first_seen_at,
         last_seen_at: a.last_seen_at,
         silent: false,

@@ -508,6 +508,89 @@ async fn a_machine_finds_its_host() -> Result<()> {
     Ok(())
 }
 
+/// Hosts that people wrote down, before any agent (C8).
+#[tokio::test]
+async fn a_server_joins_the_host_with_its_name_and_address() -> Result<()> {
+    let Some(db) = TestDb::migrated().await? else {
+        return Ok(());
+    };
+    let mut c = Client::new(&db).await?;
+    let host = async |c: &mut Client, name: &str, address: &str| -> Result<Value> {
+        let body = json!({"folder_id": 1, "name": name, "address": address});
+        Ok(c.ok("POST", "/api/v2/hosts", Some(body)).await?["id"].clone())
+    };
+    let files = host(&mut c, "Files 01", "10.20.4.20").await?;
+    let mail = host(&mut c, "Mail 01", "10.20.4.21").await?;
+    let shop = host(&mut c, "Webshop", "10.20.4.22").await?;
+    let token = c.token(json!({"max_uses": 20})).await?;
+    let server = |name: &str, n: u8, address: &str| -> Result<Server> {
+        let mut server = Server::new(&token, name, n)?;
+        server.machine.address = Some(address.parse()?);
+        Ok(server)
+    };
+    let who = async |c: &mut Client, name: &str| -> Result<Value> {
+        let mut all = c.agents().await?;
+        all.retain(|a| a["hostname"] == name);
+        all.pop().ok_or_else(|| anyhow!("no {name}"))
+    };
+
+    // Both are the same: in, without a question.
+    let mut fs = server("files-01.example.org", 1, "10.20.4.20")?;
+    // It needs a token all the same.
+    assert_eq!(told(&fs.enroll(&c, None).await?), Some("no_token"));
+    assert!(matches!(fs.enroll(&c, Some(&token)).await?, Answer::Ok(_)));
+    let agent = who(&mut c, "files-01.example.org").await?;
+    assert_eq!((&agent["host"]["id"], &agent["joined"]), (&files, &json!(true)));
+
+    // One of them: a person has to say.
+    let mut other = server("mail-01", 2, "10.20.4.99")?;
+    assert_eq!(told(&other.enroll(&c, Some(&token)).await?), Some("same_name"));
+    let mut other = server("app-07", 3, "10.20.4.22")?;
+    assert_eq!(told(&other.enroll(&c, Some(&token)).await?), Some("same_address"));
+    let agent = who(&mut c, "app-07").await?;
+    assert_eq!(
+        (&agent["may_be"]["host"]["id"], &agent["may_be"]["by"]),
+        (&shop, &json!("address"))
+    );
+    // An address that every machine has says nothing.
+    let mut new = server("app-08", 4, "127.0.0.1")?;
+    assert!(matches!(new.enroll(&c, Some(&token)).await?, Answer::Ok(_)));
+    assert_eq!(who(&mut c, "app-08").await?["joined"], false);
+    // Another site has the address of a host whose agent is there: no question.
+    let mut far = server("far-01", 5, "10.20.4.20")?;
+    assert!(matches!(far.enroll(&c, Some(&token)).await?, Answer::Ok(_)));
+    assert_eq!(who(&mut c, "far-01").await?["joined"], false);
+    // The same name and address on another machine: the host has its agent.
+    let mut twin = server("files-01", 6, "10.20.4.20")?;
+    assert_eq!(
+        told(&twin.enroll(&c, Some(&token)).await?),
+        Some("host_has_agent")
+    );
+    // Two hosts at one address.
+    host(&mut c, "Webshop test", "10.20.4.22").await?;
+    let mut either = server("app-09", 7, "10.20.4.22")?;
+    assert_eq!(
+        told(&either.enroll(&c, Some(&token)).await?),
+        Some("several_hosts")
+    );
+
+    // Whoever made the token may not approve agents any more.
+    sqlx::query("DELETE FROM user_roles")
+        .execute(db.store.pool())
+        .await?;
+    let mut ms = server("mail-01", 8, "10.20.4.21")?;
+    assert_eq!(told(&ms.enroll(&c, Some(&token)).await?), Some("same_name"));
+    let by: (i64, String) = sqlx::query_as(
+        "SELECT match_host_id, match_by FROM agents WHERE machine_uuid = '4c4c4544-0051-3010-8052-b4c04f4b3108'
+            OR machine_uuid = '44454c4c-5100-1030-8052-b4c04f4b3108'",
+    )
+    .fetch_one(db.store.pool())
+    .await?;
+    assert_eq!((json!(by.0), by.1.as_str()), (mail, "name"));
+    db.drop_db().await?;
+    Ok(())
+}
+
 #[tokio::test]
 async fn a_copied_machine_is_noticed() -> Result<()> {
     let Some(db) = TestDb::migrated().await? else {
