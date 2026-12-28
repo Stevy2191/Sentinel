@@ -219,7 +219,7 @@ impl Updates {
                 return Came::Wrong;
             }
             Ok(Outcome::Cannot) => {
-                wrong("This agent cannot update itself.".to_owned());
+                wrong("This agent cannot update itself. Run the install command there once more.".to_owned());
                 return Came::Away;
             }
             // It may have been stopped by its own update before it said so.
