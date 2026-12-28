@@ -132,7 +132,7 @@ useMutation({ mutationFn: () => guard(() => api('DELETE', `/auth/passkeys/${id}`
 ```
 
 When the server answers `mfa_step_up_required`, it asks for the second step
-(whichever the account has set up) in a dialog and sends the request again.
+(whichever the account has set up; the password if it needs none) in a dialog and sends the request again.
 
 ## Search
 

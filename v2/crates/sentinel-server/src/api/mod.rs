@@ -599,6 +599,7 @@ pub struct AppState {
         HealthState,
         auth::SignInRequest,
         auth::MfaView,
+        auth::StepUpRequest,
         nagios::ImportRunRequest,
         crate::nagios::ImportRequest,
         crate::nagios::PlanView,

@@ -115,8 +115,11 @@ come from their Microsoft groups.
 - **Lost their second step** removes their authenticator app, passkeys
   and recovery codes. They set up a new one at the next sign-in. Until
   then their password alone gets in, so be sure it is really them asking.
+- **Ask for a second step** decides whether they need an authenticator app or
+  a passkey after their password. It is on for everyone you add; see
+  [Two-step sign-in](two-step-sign-in.md#turning-it-on-or-off-for-someone).
 
-You change your own password and second step in
+You change your own password, authenticator app and passkeys in
 [Your profile](your-profile.md).
 
 ## When someone leaves

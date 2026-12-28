@@ -38,9 +38,9 @@ syncs between them.
 ## Removing one
 
 In [Your profile](your-profile.md), choose **Remove** next to the passkey. Sentinel asks
-you to confirm it is you if you have not in the last 5 minutes. You cannot
-remove your only second step; add another passkey or an authenticator app
-first.
+you to confirm it is you if you have not in the last 5 minutes. If your
+account needs a second step you cannot remove the only one; add another
+passkey or an authenticator app first.
 
 ## Lost device
 

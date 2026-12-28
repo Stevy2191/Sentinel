@@ -1,10 +1,12 @@
 import { useCallback, useState, type ReactNode } from 'react'
-import { useQuery } from '@tanstack/react-query'
+import { useMutation, useQuery } from '@tanstack/react-query'
 import { ApiError, api } from '../api/client'
+import { fieldError } from '../api/field-error'
 import type { MfaStatus } from '../api/types'
 import { ErrorState } from '../feedback/ErrorState'
+import { FormError } from '../feedback/FormError'
 import { Loading } from '../feedback/Loading'
-import { Modal } from '../ui'
+import { Button, Modal, PasswordInput } from '../ui'
 import { ConfirmWithMicrosoft } from './ConfirmWithMicrosoft'
 import { SecondStepForm } from './SecondStepForm'
 import { StepUpContext, type StepUp } from './step-up'
@@ -41,7 +43,7 @@ export function StepUpProvider({ children }: { children: ReactNode }) {
           setWaiting(null)
         }}
         title="Confirm it’s you"
-        description="This is a sensitive change, so Sentinel asks for your second step again."
+        description="This is a sensitive change, so Sentinel asks you to confirm it."
         size="sm"
       >
         <ConfirmForm
@@ -55,9 +57,10 @@ export function StepUpProvider({ children }: { children: ReactNode }) {
   )
 }
 
-/** Asks for a second step this account has. */
+/** Asks for a second step this account has, or for its password if it needs none. */
 function ConfirmForm({ onDone }: { onDone: () => void }) {
   const mfa = useQuery({ queryKey: ['step-up', 'mfa'], queryFn: ({ signal }) => api<MfaStatus>('GET', '/auth/mfa', undefined, signal), gcTime: 0 })
+  if (mfa.data?.password) return <ConfirmPassword onDone={onDone} />
   if (mfa.data) {
     const own = mfa.data.authenticator || mfa.data.passkeys > 0
     return (
@@ -69,4 +72,24 @@ function ConfirmForm({ onDone }: { onDone: () => void }) {
   }
   if (mfa.error) return <ErrorState error={mfa.error} what="your second steps" onRetry={() => void mfa.refetch()} />
   return <Loading />
+}
+
+function ConfirmPassword({ onDone }: { onDone: () => void }) {
+  const [password, setPassword] = useState('')
+  const confirm = useMutation({ mutationFn: () => api('POST', '/auth/mfa/step-up', { password }), onSuccess: onDone, onError: () => setPassword('') })
+  return (
+    <form
+      onSubmit={(e) => {
+        e.preventDefault()
+        confirm.mutate()
+      }}
+      className="space-y-4"
+    >
+      <PasswordInput label="Your password" autoComplete="current-password" autoFocus value={password} onChange={(e) => setPassword(e.target.value)} error={fieldError(confirm.error, 'password')} />
+      <FormError error={confirm.error} shown={['password']} />
+      <Button type="submit" variant="primary" className="w-full" busy={confirm.isPending} disabled={!password}>
+        Continue
+      </Button>
+    </form>
+  )
 }

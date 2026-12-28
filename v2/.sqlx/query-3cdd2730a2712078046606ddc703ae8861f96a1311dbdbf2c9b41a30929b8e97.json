@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT id, username, display_name, email, source, must_change_password, disabled,\n                token_version\n         FROM users WHERE id = $1",
+  "query": "SELECT id, username, display_name, email, source, must_change_password, disabled,\n                token_version, second_step_required\n         FROM users\n         WHERE (lower(username) = lower($1) OR lower(email) = lower($1))\n           AND source = 'local' AND NOT disabled AND email IS NOT NULL\n         ORDER BY lower(username) = lower($1) DESC\n         LIMIT 1",
   "describe": {
     "columns": [
       {
@@ -90,11 +90,22 @@
             "name": "token_version"
           }
         }
+      },
+      {
+        "ordinal": 8,
+        "name": "second_step_required",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "users",
+            "name": "second_step_required"
+          }
+        }
       }
     ],
     "parameters": {
       "Left": [
-        "Int8"
+        "Text"
       ]
     },
     "nullable": [
@@ -105,8 +116,9 @@
       false,
       false,
       false,
+      false,
       false
     ]
   },
-  "hash": "d58bc2483803e620b56e4d36d85e10da82f31bb9af6360a65e20e83879c03fc8"
+  "hash": "3cdd2730a2712078046606ddc703ae8861f96a1311dbdbf2c9b41a30929b8e97"
 }

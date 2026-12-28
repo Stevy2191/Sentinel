@@ -209,7 +209,7 @@ pub async fn resettable_user(conn: &mut PgConnection, login: &str) -> Result<Opt
     let row = sqlx::query_as!(
         User,
         "SELECT id, username, display_name, email, source, must_change_password, disabled,
-                token_version
+                token_version, second_step_required
          FROM users
          WHERE (lower(username) = lower($1) OR lower(email) = lower($1))
            AND source = 'local' AND NOT disabled AND email IS NOT NULL
@@ -277,7 +277,7 @@ pub async fn reset_user(conn: &mut PgConnection, token_hash: &[u8; 32]) -> Resul
     let row = sqlx::query_as!(
         User,
         "SELECT u.id, u.username, u.display_name, u.email, u.source, u.must_change_password,
-                u.disabled, u.token_version
+                u.disabled, u.token_version, u.second_step_required
          FROM password_resets r JOIN users u ON u.id = r.user_id
          WHERE r.token_hash = $1 AND r.used_at IS NULL AND r.expires_at > now()
            AND u.source = 'local' AND NOT u.disabled",

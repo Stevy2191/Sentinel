@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT u.id, u.username, u.display_name, u.email, u.source, u.disabled,\n                  coalesce(u.locked_until > now(), false) AS \"locked!\",\n                  coalesce((SELECT array_agg(r.role_id ORDER BY r.role_id) FROM user_roles r\n                            WHERE r.user_id = u.id), '{}') AS \"roles!\",\n                  coalesce((SELECT array_agg(s.folder_id ORDER BY s.folder_id) FROM user_scopes s\n                            WHERE s.user_id = u.id), '{}') AS \"scope!\",\n                  (EXISTS (SELECT 1 FROM mfa_totp t WHERE t.user_id = u.id AND t.confirmed_at IS NOT NULL)\n                   OR EXISTS (SELECT 1 FROM passkeys p WHERE p.user_id = u.id)) AS \"mfa!\",\n                  to_char(u.last_sign_in_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS last_sign_in_at\n           FROM users u ORDER BY lower(u.username)",
+  "query": "SELECT id, username, display_name, email, source, must_change_password, disabled,\n                token_version, second_step_required\n         FROM users WHERE id = $1",
   "describe": {
     "columns": [
       {
@@ -60,6 +60,17 @@
       },
       {
         "ordinal": 5,
+        "name": "must_change_password",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "users",
+            "name": "must_change_password"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
         "name": "disabled",
         "type_info": "Bool",
         "origin": {
@@ -70,38 +81,32 @@
         }
       },
       {
-        "ordinal": 6,
-        "name": "locked!",
-        "type_info": "Bool",
-        "origin": "Expression"
-      },
-      {
         "ordinal": 7,
-        "name": "roles!",
-        "type_info": "Int8Array",
-        "origin": "Expression"
+        "name": "token_version",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "users",
+            "name": "token_version"
+          }
+        }
       },
       {
         "ordinal": 8,
-        "name": "scope!",
-        "type_info": "Int8Array",
-        "origin": "Expression"
-      },
-      {
-        "ordinal": 9,
-        "name": "mfa!",
+        "name": "second_step_required",
         "type_info": "Bool",
-        "origin": "Expression"
-      },
-      {
-        "ordinal": 10,
-        "name": "last_sign_in_at",
-        "type_info": "Text",
-        "origin": "Expression"
+        "origin": {
+          "Table": {
+            "table": "users",
+            "name": "second_step_required"
+          }
+        }
       }
     ],
     "parameters": {
-      "Left": []
+      "Left": [
+        "Int8"
+      ]
     },
     "nullable": [
       false,
@@ -110,12 +115,10 @@
       true,
       false,
       false,
-      null,
-      null,
-      null,
-      null,
-      null
+      false,
+      false,
+      false
     ]
   },
-  "hash": "b7edf564452b9c61f0f33f948e5f18d2c8e34bfe410b8d98e0e6d5acbba31000"
+  "hash": "d5ff53c41e97efd83988555bd84028791ce587585981f01ba5351b9aad16ec79"
 }

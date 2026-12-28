@@ -1,14 +1,38 @@
 # Two-step sign-in (authenticator app and recovery codes)
 
-Every account signs in with two steps: the password, then a 6-digit code
-from an authenticator app or a passkey (Windows Hello, a phone, a password
-manager or a security key; see [Passkeys](passkeys.md)). This is always
-on; it cannot be turned off.
+With two-step sign-in, an account signs in with its password and then a
+6-digit code from an authenticator app or a passkey (Windows Hello, a phone,
+a password manager or a security key; see [Passkeys](passkeys.md)).
+
+It is on for everyone you add. The account made in
+[first-run setup](first-run-setup.md) starts without it: its password is
+enough.
+
+## Turning it on or off for someone
+
+An administrator chooses **Edit** next to the person in
+**Admin > Users and roles** and ticks or clears **Ask for a second step**. It
+counts from their next sign-in.
+
+- **Off:** the password alone signs them in. An app or passkey they have stays,
+  but Sentinel does not ask for it; **Sign in with a passkey** still works.
+- **On:** if they have no app or passkey yet, Sentinel helps them set one up at
+  the next sign-in.
+
+Someone without it turns it on for themselves by setting up an app or a
+passkey in [Your profile](your-profile.md).
+
+Anyone who learns the password of an account without a second step has the
+account. Keep it on for administrators that people use every day, above all
+if Sentinel can be reached from the internet.
+
+People who [sign in with Microsoft](sign-in-with-microsoft.md#second-step) do
+not have this switch.
 
 ## Setting up your authenticator app
 
-The first time you sign in, Sentinel asks you to set up an app (or a
-passkey instead):
+If your account needs a second step, Sentinel asks you to set up an app (or a
+passkey instead) the first time you sign in:
 
 1. Install any authenticator app (for example Microsoft Authenticator,
    Google Authenticator, 1Password, Bitwarden, or Aegis).
@@ -70,7 +94,8 @@ After **5 wrong codes in a row**, the account is locked for **15 minutes**
 
 Some actions (new recovery codes, another authenticator app, adding or removing a
 passkey; network changes later) ask for a code again if you have not entered one
-in the last 5 minutes.
+in the last 5 minutes. Without two-step sign-in, they ask for your password
+instead.
 
 ## Lost phone and no recovery codes
 

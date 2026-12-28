@@ -5,6 +5,16 @@ Code: `crates/sentinel-server/src/accounts/{totp,mfa}.rs`, endpoints in
 `migrations/0005_mfa.sql`. Tests: `crates/sentinel-server/tests/mfa.rs`.
 User-facing: `v2/help/two-step-sign-in.md`.
 
+## Who needs one
+
+`users.second_step_required` (default true). An administrator changes it with
+`PUT /users/{id}` (local accounts only; left out, it stays). First-run setup
+creates its admin with false. Where it is false, a right password starts a
+full session at once (`next: "done"`), whatever second steps exist. Setting up
+a first authenticator or passkey sets it to true
+(`accounts::mfa::require_from_now_on`) and returns recovery codes.
+Microsoft accounts ignore it (`microsoft-sign-in.md`).
+
 ## Flow
 
 1. `POST /auth/sign-in` checks the password and starts a session with
@@ -53,6 +63,10 @@ right password does not, or someone who knows it could try codes forever.
 step within `STEP_UP_SECONDS` (5 minutes), else 403
 `mfa_step_up_required`. The UI asks for a code and calls
 `POST /auth/mfa/step-up`, which sets `sessions.mfa_at`, then retries.
+An account that needs no second step sends its `password` there instead
+(`accounts::mfa::password_confirms`; also for a session from before the step
+was turned on, with none set up yet), with the lockout of sign-in and audited
+as `auth.mfa` with method `password`. `GET /auth/mfa` says so (`password`).
 People from Microsoft can confirm there instead
 (`microsoft-sign-in.md`). `GET /auth/mfa` says whether a session is
 `recent`, and whether it can confirm with `microsoft`.
@@ -70,6 +84,6 @@ second step, during sign-in.
 
 ## Audit actions
 
-`auth.mfa` (success, failure, denied; `detail.method` authenticator or
-recovery_code), `auth.mfa_enrolled` (`detail.replaced`), `auth.recovery_codes_regenerated`,
+`auth.mfa` (success, failure, denied; `detail.method` authenticator,
+recovery_code or password), `auth.mfa_enrolled` (`detail.replaced`), `auth.recovery_codes_regenerated`,
 `auth.lockout` (`detail.step = "mfa"`).

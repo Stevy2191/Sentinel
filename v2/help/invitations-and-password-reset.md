@@ -42,7 +42,7 @@ message whether or not the account exists, so the page cannot be used to
 find out who has an account.
 
 - Choosing a new password signs you out everywhere.
-- You still need your second step (authenticator app, passkey or recovery
+- If your account has a second step, you still need it (authenticator app, passkey or recovery
   code) to sign in. If you lost that too, ask an administrator (see
   [Two-step sign-in](two-step-sign-in.md)).
 - At most 3 links per account per hour; asking again makes the earlier

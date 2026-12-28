@@ -19,7 +19,7 @@ type Stage = { at: 'password' } | { at: 'second'; steps: SecondSteps } | { at: '
 
 const after = (r: SignInAnswer): Stage => (r.next === 'mfa' ? { at: 'second', steps: r.second_steps } : { at: 'setup' })
 
-/** Signing in: password, then the second step; or a passkey alone. */
+/** Signing in: password, then the second step if the account needs one; or a passkey alone. */
 export function SignIn() {
   // Someone who comes back from Microsoft without a second step starts there.
   const from = useLocation().state as SignInAnswer | null
@@ -35,7 +35,7 @@ export function SignIn() {
 
   switch (stage.at) {
     case 'password':
-      return <Password notice={notice} next={params.get('next')} onNext={(r) => setStage(after(r))} onDone={() => void done()} />
+      return <Password notice={notice} next={params.get('next')} onNext={(r) => (r.next === 'done' ? void done() : setStage(after(r)))} onDone={() => void done()} />
     case 'second':
       return <SecondStep steps={stage.steps} onDone={() => void done()} onRestart={restart} />
     case 'setup':

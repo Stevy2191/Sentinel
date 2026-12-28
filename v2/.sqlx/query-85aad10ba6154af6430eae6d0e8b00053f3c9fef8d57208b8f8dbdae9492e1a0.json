@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT s.id AS session_id, s.last_seen_at < now() - interval '1 minute' AS \"stale!\",\n                      s.mfa_pending,\n                      floor(extract(epoch FROM now() - s.mfa_at))::bigint AS mfa_age_seconds,\n                      u.id, u.username, u.display_name, u.email, u.source,\n                      u.must_change_password, u.disabled, u.token_version\n               FROM sessions s JOIN users u ON u.id = s.user_id\n               WHERE s.token_hash = $1\n                 AND s.expires_at > now()\n                 AND ($2::bigint = 0 OR s.last_seen_at > now() - make_interval(secs => $2::bigint::double precision))\n                 AND s.token_version = u.token_version\n                 AND NOT u.disabled",
+  "query": "SELECT s.id AS session_id, s.last_seen_at < now() - interval '1 minute' AS \"stale!\",\n                      s.mfa_pending,\n                      floor(extract(epoch FROM now() - s.mfa_at))::bigint AS mfa_age_seconds,\n                      u.id, u.username, u.display_name, u.email, u.source,\n                      u.must_change_password, u.disabled, u.token_version, u.second_step_required\n               FROM sessions s JOIN users u ON u.id = s.user_id\n               WHERE s.token_hash = $1\n                 AND s.expires_at > now()\n                 AND ($2::bigint = 0 OR s.last_seen_at > now() - make_interval(secs => $2::bigint::double precision))\n                 AND s.token_version = u.token_version\n                 AND NOT u.disabled",
   "describe": {
     "columns": [
       {
@@ -124,6 +124,17 @@
             "name": "token_version"
           }
         }
+      },
+      {
+        "ordinal": 12,
+        "name": "second_step_required",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "users",
+            "name": "second_step_required"
+          }
+        }
       }
     ],
     "parameters": {
@@ -144,8 +155,9 @@
       false,
       false,
       false,
+      false,
       false
     ]
   },
-  "hash": "57583fee6d7e7e9eca13906e86f2b71a2b5847baa62d239f62749f9c36b5b533"
+  "hash": "85aad10ba6154af6430eae6d0e8b00053f3c9fef8d57208b8f8dbdae9492e1a0"
 }

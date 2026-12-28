@@ -1,7 +1,7 @@
 import { api } from '../api/client'
 import type { SecondSteps } from '../api/types'
 
-export type SignInAnswer = { next: 'mfa' | 'mfa_setup'; second_steps: SecondSteps }
+export type SignInAnswer = { next: 'mfa' | 'mfa_setup' | 'done'; second_steps: SecondSteps }
 
 export interface MicrosoftTest {
   username: string

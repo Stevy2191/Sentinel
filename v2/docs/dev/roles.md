@@ -94,7 +94,7 @@ pub async fn update(State(s): State<AppState>, user: Caller, ...) -> Result<...,
 | `GET`, `POST /roles`; `PUT`, `DELETE /roles/{id}` | built-ins: only `start_page` can change, else 409 |
 | `GET /users` | accounts with role, scope (with paths), MFA, last sign-in |
 | `POST /users` | a local account with a first password its owner must change (`{username, display_name, email, password, role_ids, scope}`) |
-| `PUT /users/{id}` | `{display_name, email, disabled}`; name and email only on local accounts |
+| `PUT /users/{id}` | `{display_name, email, disabled, second_step_required}`; name, email and second step only on local accounts; `second_step_required` can be left out |
 | `DELETE /users/{id}` | 409 unless the account is disabled; 204 |
 | `POST /users/{id}/password` | a new first password; ends sessions, lockout and open reset links |
 | `POST /users/{id}/second-step/reset` | deletes the authenticator app, passkeys and recovery codes; ends sessions |

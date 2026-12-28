@@ -86,6 +86,10 @@ export interface MfaStatus {
   recent: boolean
   /** Can confirm at Microsoft. */
   microsoft: boolean
+  /** Signing in asks for a second step. */
+  required: boolean
+  /** Confirms with the password, as no second step is asked for. */
+  password: boolean
 }
 
 export interface Passkey {

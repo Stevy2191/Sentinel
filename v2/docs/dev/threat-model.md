@@ -95,7 +95,10 @@ and physical access.
   Unknown names, wrong passwords and locked accounts take the same time
   and give the same answer (G3 fixed the locked case, which skipped the
   hash and so answered faster).
-- MFA is always on for local accounts (TOTP or passkey, recovery codes);
+- MFA is on by default for local accounts (TOTP or passkey, recovery codes).
+  An administrator can turn it off per account, and the first account starts
+  without it (owner, 2026-12-28): those rest on the password rules and the
+  lockout alone, and confirm sensitive actions with the password. Audited;
   changes to MFA, tokens and roles need a recent second step (step-up).
 - Sign in with Microsoft (`microsoft-sign-in.md`): code flow with PKCE,
   state and nonce sealed in the browser's own cookie; signature, issuer,
