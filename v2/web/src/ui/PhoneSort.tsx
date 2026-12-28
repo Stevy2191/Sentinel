@@ -16,7 +16,9 @@ export function PhoneSort({ columns, sort, onSort, usual }: PhoneSortProps) {
       aria-label="Sort by"
       value={sort ? `${sort.dir} ${sort.key}` : ''}
       onChange={(e) => {
-        const [dir, key] = e.target.value.split(' ')
+        // A key may have spaces of its own.
+        const [dir, ...rest] = e.target.value.split(' ')
+        const key = rest.join(' ')
         onSort(key ? { key, dir: dir === 'desc' ? 'desc' : 'asc' } : null)
       }}
       className="h-10 w-full min-w-0 rounded-md border border-line bg-bg px-3 text-sm text-fg"

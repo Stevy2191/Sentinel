@@ -6,7 +6,8 @@ when one is in trouble. This is off until you turn it on.
 ## Before you turn it on
 
 A program that may talk to Docker can do anything on that server, as root can. The
-agent only reads, but its account then has that right. Turn it on where you want to
+agent only reads, and never sends the environment of a container, where passwords
+often are. But its account then has that right. Turn it on where you want to
 watch containers, and leave it off elsewhere.
 
 ## Turn it on
@@ -28,22 +29,30 @@ If the server was there before, its **Containers** check is marked **New** under
 
 **System services** on the [server's page](host-page.md) lists each container, those in trouble first:
 
-| Now | Means |
+| State | Means |
 | --- | --- |
-| Running | It runs. If it checks its own health, that is good, too |
-| Starting | It runs, and its health is not known yet |
-| Unhealthy | It runs, but its own health check fails |
+| Running | It runs. Whether it is well is under **Health** |
 | Restarting | It ends and Docker starts it again and again |
 | Stopped | It should always run (restart policy `always` or `unless-stopped`) and does not |
 | Failed | Docker tried to start it again and gave up (`on-failure`) |
 | Ended | It ended, and may: no restart policy says otherwise |
 | Paused | Someone paused it |
 
-**CPU** is the share of the whole server. **Restarts** counts how often Docker started
-it again since it was made.
+**Health** is what the container's own health check says: healthy, unhealthy, or
+starting while that is not known yet. A line means that it has no health check.
+**Up for** is the time since it started. **CPU** is the share of the whole server.
+**Restarts** counts how often Docker started it again since it was made. **Ports**
+shows the port of the server and then the one in the container; ports that only other
+containers can reach are left out.
+
+**Columns** has more to choose from: how much goes through its network and its disks
+right now, and its IP address. Your choice is remembered in this browser.
+
+If only state, CPU, memory and restarts are filled in, [update the agent](agents.md) on
+that server.
 
 With more than 10 containers, the list starts with 10 and **Show all** opens the rest.
-Type a part of a name to find one, or choose a **State**; **in trouble** shows only
+Type a part of a name or an image to find one, or choose a **State**; **in trouble** shows only
 those that need somebody. Click a column's name to sort by it: one click on **CPU** or
 **Memory** puts the highest first. The list of Linux or Windows services works the
 same way.

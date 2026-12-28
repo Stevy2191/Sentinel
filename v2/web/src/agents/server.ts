@@ -6,6 +6,7 @@ import type { DeviceOffer } from '../devices/offers'
 import type { DeviceValue } from '../devices/ports'
 import { LIVE } from '../live/live'
 import type { ServiceStatus } from '../status/types'
+import { uptime } from '../system/health'
 
 export interface Disk {
   /** `/var` or `C:`. */
@@ -71,7 +72,7 @@ export function systemTrouble(values: DeviceValue[], offers: DeviceOffer[], serv
   const found = troubledChecks((m) => /^(services?|containers?)_/.test(m), offers, services)
   const of = (all: string, one: string, states: SystemService[]) => {
     const single = found.filter((f) => f.metric.startsWith(one)).length
-    return found.some((f) => f.metric === all) ? Math.max(1, single, states.filter((s) => BAD.includes(s.state)).length) : single
+    return found.some((f) => f.metric === all) ? Math.max(1, single, states.filter((s) => BAD.includes(stateOf(s))).length) : single
   }
   return sum(found, of('services_trouble', 'service_', servicesOf(values)) + of('containers_trouble', 'container_', containersOf(values)))
 }
@@ -107,12 +108,28 @@ export interface SystemService {
   state: string
   /** What else is known, such as `exit code 1`. */
   more: string
+  /** Only containers have one. */
+  health?: string | null
+  image?: string | null
 }
 
 export interface Container extends SystemService {
   cpu: number | null
   memory: number | null
   restarts: number | null
+  /** `healthy`, `unhealthy` or `starting`; `null` without a check of its own,
+   * or when its agent is too old to say. */
+  health: string | null
+  /** Since it started (seconds). */
+  up: number | null
+  image: string | null
+  /** `8080:80`, from the host into the container. */
+  ports: string[]
+  addresses: string[]
+  /** Bits a second, in and out. */
+  network: [number, number] | null
+  /** Bytes a second, read and written. */
+  disk: [number, number] | null
 }
 
 /** The worst first. */
@@ -122,16 +139,19 @@ const BAD = ['failed', 'stopped', 'unhealthy', 'restarting']
 /** What is this much older than the newest is not there any more (seconds). */
 const STALE = 1800
 
+/** Whether it is well counts for more than that it runs. */
+const stateOf = (s: SystemService) => (s.health === 'unhealthy' ? s.health : s.state)
+
 /** Sorts by state: the lower, the worse. */
-export const worstOf = (s: SystemService) => WORST.indexOf(s.state)
+export const worstOf = (s: SystemService) => WORST.indexOf(stateOf(s))
 
 /** Not a state, but all those that need somebody. */
 const TROUBLE = 'trouble'
 
-/** Those with the words in their name, in this state. */
+/** Those with the words in their name or image, in this state. */
 export function narrowed<T extends SystemService>(found: T[], words: string, state: string): T[] {
   const parts = words.toLowerCase().split(/\s+/)
-  return found.filter((s) => parts.every((p) => s.name.toLowerCase().includes(p)) && (state === '' || (state === TROUBLE ? BAD.includes(s.state) : s.state === state)))
+  return found.filter((s) => parts.every((p) => `${s.name} ${s.image ?? ''}`.toLowerCase().includes(p)) && (state === '' || (state === TROUBLE ? BAD.includes(stateOf(s)) : s.state === state)))
 }
 
 /** The states there are, to choose from, with how many have each. */
@@ -141,17 +161,47 @@ export function stateChoices(found: SystemService[]): Array<{ value: string; lab
   return [{ value: TROUBLE, label: `in trouble (${count(TROUBLE)})` }, ...states.map((s) => ({ value: s, label: `${s} (${count(s)})` }))]
 }
 
+/** Whole days once there is one. */
+export const upFor = (seconds: number) => uptime(seconds < 86_400 ? seconds : seconds - (seconds % 86_400))
+
+/** `8080:80` as `8080 → 80`; the last colon is the one between them. */
+export const portText = (port: string) => port.replace(/:([^:]*)$/, ' → $1')
+
 /** The services that start by themselves or are in trouble. */
 export const servicesOf = (values: DeviceValue[]) => statesOf('service_state', values)
 
 /** The containers of Docker, with what each uses. */
 export function containersOf(values: DeviceValue[]): Container[] {
   const found = statesOf('container_state', values)
-  const rest = new Map(values.filter((v) => v.metric.startsWith('container_')).map((v) => [`${v.metric} ${v.instance}`, v.value]))
+  const about = values.filter((v) => v.metric.startsWith('container_'))
+  const newest = Math.max(...about.map((v) => v.at))
+  const rest = new Map(about.filter((v) => newest - v.at < STALE).map((v) => [`${v.metric} ${v.instance}`, v]))
   return found.map((c) => {
+    const said = (metric: string) => rest.get(`${metric} ${c.name}`)?.text ?? 'none'
+    const list = (metric: string) => (said(metric) === 'none' ? [] : said(metric).split(', '))
     // One that does not run uses nothing; what is left is from before.
-    const now = (metric: string) => (c.state === 'stopped' || c.state === 'ended' || c.state === 'failed' ? null : (rest.get(`${metric} ${c.name}`) ?? null))
-    return { ...c, cpu: now('container_cpu_pct'), memory: now('container_memory'), restarts: rest.get(`container_restarts ${c.name}`) ?? null }
+    const runs = !['stopped', 'ended', 'failed'].includes(c.state)
+    const now = (metric: string) => (runs ? (rest.get(`${metric} ${c.name}`)?.value ?? null) : null)
+    const both = (a: string, b: string): [number, number] | null => {
+      const [one, two] = [now(a), now(b)]
+      return one === null || two === null ? null : [one, two]
+    }
+    // The agent has one word for both, and an old one no other.
+    const well = c.state === 'unhealthy' || c.state === 'starting' ? c.state : said('container_health')
+    return {
+      ...c,
+      state: c.state === well ? 'running' : c.state,
+      health: !runs || well === 'none' ? null : well,
+      cpu: now('container_cpu_pct'),
+      memory: now('container_memory'),
+      restarts: rest.get(`container_restarts ${c.name}`)?.value ?? null,
+      up: now('container_uptime'),
+      image: rest.get(`container_image ${c.name}`)?.text ?? null,
+      ports: list('container_ports'),
+      addresses: list('container_address'),
+      network: both('container_in', 'container_out'),
+      disk: both('container_read', 'container_written'),
+    }
   })
 }
 
@@ -180,6 +230,6 @@ export const runningText = (found: SystemService[]) => `${found.filter((c) => c.
 
 /** "none failed", "2 in trouble" */
 export function failedText(found: SystemService[]): string {
-  const bad = found.filter((s) => BAD.includes(s.state)).length
+  const bad = found.filter((s) => BAD.includes(stateOf(s))).length
   return bad === 0 ? 'none in trouble' : `${bad} in trouble`
 }

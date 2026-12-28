@@ -107,6 +107,23 @@ pub const CONTAINER_CPU: Metric = each(graph("container_cpu_pct", "%"));
 pub const CONTAINER_MEMORY: Metric = each(graph("container_memory", "B"));
 /// How often Docker started it again since it was made.
 pub const CONTAINER_RESTARTS: Metric = each(number("container_restarts", ""));
+/// What its own health check says: `healthy`, `unhealthy` or `starting`;
+/// `none` without one, and when it does not run.
+pub const CONTAINER_HEALTH: Metric = each(word("container_health"));
+/// Since Docker started it the last time.
+pub const CONTAINER_UPTIME: Metric = each(number("container_uptime", "s"));
+/// `nginx:1.29`, as it was asked for.
+pub const CONTAINER_IMAGE: Metric = each(word("container_image"));
+/// Ports of the host that lead to it, such as `8080:80, 127.0.0.1:53:53/udp`;
+/// or `none`.
+pub const CONTAINER_PORTS: Metric = each(word("container_ports"));
+/// Its addresses in Docker's networks, or `none`.
+pub const CONTAINER_ADDRESS: Metric = each(word("container_address"));
+/// How much goes through it now. There are no graphs of these.
+pub const CONTAINER_IN: Metric = each(number("container_in", "bps"));
+pub const CONTAINER_OUT: Metric = each(number("container_out", "bps"));
+pub const CONTAINER_READ: Metric = each(number("container_read", "B/s"));
+pub const CONTAINER_WRITTEN: Metric = each(number("container_written", "B/s"));
 /// What the agent uses itself, of one core.
 pub const AGENT_CPU: Metric = graph("agent_cpu", "%");
 pub const AGENT_MEMORY: Metric = graph("agent_memory", "B");
@@ -116,7 +133,7 @@ pub const AGENT_WAITING: Metric = graph("agent_waiting", "");
 pub const CLOCK_DIFFERENCE: Metric = graph("clock_difference", "s");
 
 /// What an agent may put in a report. The others are filled in by the server.
-const REPORTED: [Metric; 33] = [
+const REPORTED: [Metric; 42] = [
     CPU,
     CPU_IOWAIT,
     CPU_STEAL,
@@ -150,6 +167,15 @@ const REPORTED: [Metric; 33] = [
     CONTAINER_CPU,
     CONTAINER_MEMORY,
     CONTAINER_RESTARTS,
+    CONTAINER_HEALTH,
+    CONTAINER_UPTIME,
+    CONTAINER_IMAGE,
+    CONTAINER_PORTS,
+    CONTAINER_ADDRESS,
+    CONTAINER_IN,
+    CONTAINER_OUT,
+    CONTAINER_READ,
+    CONTAINER_WRITTEN,
 ];
 
 /// The value with this name, if an agent may send it.

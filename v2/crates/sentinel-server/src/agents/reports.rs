@@ -30,9 +30,10 @@ const NOW: i64 = 10 * 60 * 1000;
 /// The oldest late report that is kept: what an agent keeps, and an hour. The
 /// averages are only made again for this long (migration 0201).
 const OLDEST: i64 = 25 * 3600 * 1000;
-/// Values of disks, cards and cores that one host may have in a day. Each
-/// becomes a series, so an agent that makes up names must end somewhere.
-const NAMES: usize = 1_000;
+/// Values of disks, cards, services and containers that one host may have in a
+/// day. Some become a series, so an agent that makes up names must end
+/// somewhere. 100 containers have 1,300 and 300 services as many.
+const NAMES: usize = 2_000;
 const DAY: i64 = 24 * 3600 * 1000;
 
 /// What came in one message.
