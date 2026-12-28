@@ -370,16 +370,31 @@ mod windows {
 
     /// Installs the package, which also starts the new agent.
     pub fn put(_kind: Kind, new: &Path, name: &str) -> Result<()> {
+        let (_, program) = place()?;
+        let before = sha256(&program)?;
+        let package = new.join(name);
+        call_installer(&package, &[])?;
+        // After [`go_back`], Windows still takes this package for installed,
+        // and leaves the program alone unless it is told to put it there again.
+        if sha256(&program)? == before {
+            call_installer(&package, &["REINSTALL=ALL", "REINSTALLMODE=vamus"])?;
+        }
+        Ok(())
+    }
+
+    fn call_installer(package: &Path, more: &[&str]) -> Result<()> {
         const BUSY: i32 = 1618;
         /// It is installed, and something else waits for a restart.
         const LATER: i32 = 3010;
         let windows = std::env::var_os("SystemRoot").unwrap_or_else(|| r"C:\Windows".into());
+        let (home, _) = place()?;
+        let log = home.join(LOG);
         let mut tries = 1;
         loop {
-            let log = new.with_file_name(LOG);
             let status = Command::new(Path::new(&windows).join(r"System32\msiexec.exe"))
                 .arg("/i")
-                .arg(new.join(name))
+                .arg(package)
+                .args(more)
                 .args(["/qn", "/norestart", "/l*v"])
                 .arg(&log)
                 .creation_flags(NO_WINDOW)

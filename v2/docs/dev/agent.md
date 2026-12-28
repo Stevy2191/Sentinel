@@ -178,6 +178,9 @@ The server says "update" (`What::Update`) and nothing more. Then:
 - That service only starts a copy of the program, `update\updater.exe`, and ends: the
   installer has to stop both services and to replace the program. The copy runs
   `msiexec`, whose log is `update\install.log`.
+- After going back, Windows still takes the new package for installed: installing it once
+  more changes nothing. So when the program is the same afterward, the updater, and
+  `install.ps1` too, ask again with `REINSTALL=ALL`.
 - The updater's folder is `C:\Program Files\Sentinel Agent\update`, not in
   `C:\ProgramData`, where anyone may make a folder first.
 - The updater deletes nothing in the agent's folder: with links, whoever has the agent's

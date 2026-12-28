@@ -128,6 +128,15 @@ try {
   $said = Command @{}
   Expect 'the command again, without a token' ($said -match 'does not report yet') $said
 
+  # Windows takes the package for installed, and the program is another one.
+  $right = (Get-FileHash $agent).Hash
+  Stop-Service SentinelAgent
+  Start-Sleep 2
+  [IO.File]::AppendAllText($agent, 'x')
+  Command @{} | Out-Null
+  Expect 'the command puts its program back' ((Get-FileHash $agent).Hash -eq $right)
+  Expect 'which runs again' (Wait-For { Runs } 30)
+
   # An update from Sentinel, from where the agent has brought the files. It has
   # the right to start the updater, and no more.
   $update = "$env:ProgramFiles\Sentinel Agent\update"
