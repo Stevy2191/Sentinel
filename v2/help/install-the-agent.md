@@ -37,8 +37,8 @@ the host are those of the server. `Files 01` and `files-01` are one name. When o
 the two is the same, Sentinel asks whether it is the same server.
 
 To be sure, open the page of the host and choose **More > Install the agent**. The command from there belongs to
-that host. It keeps its history, checks and settings, and the checks of the agent come on
-top. When a check with the same name is there already, the agent's has "(agent)" behind it.
+that host. It keeps its history, checks and settings, and the agent adds only the
+[checks that are missing](server-checks.md).
 
 Is it there twice, because you used the other command? Delete the new one, and run the
 command from the page of the old one.

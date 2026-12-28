@@ -8,6 +8,7 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 use sentinel_profiles::format::Recommend;
 use sentinel_state::threshold::Memory;
 use sentinel_state::{ServiceState, Timestamp};
+use sentinel_store::services::{self, Service};
 use sentinel_store::{Store, StoreError, device_offers, problems};
 use sqlx::PgConnection;
 
@@ -124,9 +125,45 @@ pub struct News {
 }
 
 impl News {
-    /// Writes it down.
-    pub async fn write(&self, tx: &mut PgConnection, at: i64) -> Result<(), StoreError> {
-        device_offers::sync(tx, self.host, self.kind, &self.offers, at).await
+    /// Writes it down. Returns those that a check of another kind watches
+    /// already: they are no news, and need no second check.
+    pub async fn write(
+        &self,
+        tx: &mut PgConnection,
+        at: i64,
+    ) -> Result<BTreeSet<device_offers::Key>, StoreError> {
+        device_offers::sync(tx, self.host, self.kind, &self.offers, at).await?;
+        let there = services::for_host(tx, self.host).await?;
+        let twice: BTreeSet<_> = self
+            .offers
+            .iter()
+            .filter(|o| there.iter().any(|s| s.kind != self.kind && watches(s, o)))
+            .map(|o| (o.metric.clone(), o.instance.clone()))
+            .collect();
+        device_offers::not_new(tx, self.host, self.kind, &twice).await?;
+        Ok(twice)
+    }
+}
+
+/// Whether a check that is there looks at the same as an offer of another
+/// kind: by what it reads, or because it has the name.
+fn watches(check: &Service, offer: &device_offers::Offered) -> bool {
+    if check.name.to_lowercase() == offer.name.to_lowercase() {
+        return true;
+    }
+    match super::wants(&check.params) {
+        Some((metric, instance)) => metric == offer.metric && place(&instance) == place(&offer.instance),
+        None => super::part(&check.params) == super::RESTART && offer.metric == "uptime",
+    }
+}
+
+/// Windows says `C:\ Label:System  Serial Number 1a2b3c4d` over SNMP, and an
+/// agent `C:`.
+fn place(instance: &str) -> String {
+    let mut letters = instance.chars();
+    match (letters.next(), letters.next()) {
+        (Some(drive), Some(':')) if drive.is_ascii_alphabetic() => format!("{}:", drive.to_ascii_uppercase()),
+        _ => instance.to_owned(),
     }
 }
 

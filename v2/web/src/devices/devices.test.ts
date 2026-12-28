@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { bits } from '../status/graph'
-import { groupOffers, modelText, offerKey, recommended, type DeviceFacts, type Offer } from './devices'
+import { groupOffers, modelText, offerKey, recommended, sameKey, type DeviceFacts, type Offer } from './devices'
 import { busiest, errorsOf, loadOf, portState, realPorts, type Port } from './ports'
 import { highest, powerWord } from './values'
 
@@ -41,6 +41,12 @@ describe('offers', () => {
     const temps = ['1', '2', '3', '4', '5'].map((n) => offer('temperature', n))
     const groups = groupOffers([answers, ...temps, offer('cpu_pct', '')])
     expect(groups.map((g) => [g.title, g.offers.length, g.fold])).toEqual([['Basics', 1, false], ['Health', 1, false], ['Temperature', 5, true]])
+  })
+  it('are the same over SNMP and from an agent', () => {
+    const disk = (instance: string) => sameKey({ part: 'health', metric: 'storage_pct', instance })
+    expect(disk('C:\\ Label:System  Serial Number 1a2b3c4d')).toBe(disk('C:'))
+    expect(disk('/srv')).not.toBe(disk('/'))
+    expect(sameKey({ part: 'restart' })).toBe(sameKey({ part: 'health', metric: 'uptime', instance: '' }))
   })
   it('are recommended or not', () => {
     expect(recommended([answers, offer('memory_pct', '', 'graph'), offer('storage_pct', '/', 'offer')]).size).toBe(1)

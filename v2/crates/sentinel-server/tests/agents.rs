@@ -1179,6 +1179,66 @@ async fn checks(c: &Client) -> Result<Vec<(String, String)>> {
     .await?)
 }
 
+/// What a host is checked for over SNMP gets no second check (C10).
+#[tokio::test]
+async fn an_agent_adds_only_what_is_missing() -> Result<()> {
+    let Some(db) = TestDb::migrated().await? else {
+        return Ok(());
+    };
+    let mut c = Client::new(&db).await?;
+    let pool = c.state.store.pool().clone();
+    let host = json!({"folder_id": 1, "name": "files-01", "check_mode": "none"});
+    let host = c.ok("POST", "/api/v2/hosts", Some(host)).await?["id"].clone();
+    let path = format!("/api/v2/hosts/{host}/services");
+    let health =
+        |metric: &str, instance: &str| json!({"part": "health", "metric": metric, "instance": instance});
+    for (name, params) in [
+        ("cpu", health("cpu_pct", "")),
+        ("Restarts", json!({"part": "restart"})),
+        (
+            "System disk",
+            health("storage_pct", "C:\\ Label:System  Serial Number 1a2b3c4d"),
+        ),
+    ] {
+        let check = json!({"name": name, "kind": "snmp", "params": params});
+        c.ok("POST", &path, Some(check)).await?;
+    }
+    // It has been here for longer than an hour, so what comes now is new.
+    sqlx::query("UPDATE hosts SET created_at = now() - interval '1 day'")
+        .execute(&pool)
+        .await?;
+
+    let token = c.token(json!({"host_id": host})).await?;
+    let mut fs = Server::new(&token, "files-01", 1)?;
+    fs.enroll(&c, Some(&token)).await?;
+    let disks = [("C:", 40.0), ("D:", 40.0)];
+    fs.say(&c, &server(&fs, &disks, 3_000.0)?).await?;
+    let names: Vec<String> = checks(&c).await?.into_iter().map(|(n, _)| n).collect();
+    let want = [
+        "Agent reports",
+        "Clock",
+        "Memory",
+        "Restarts",
+        "SNMP answers",
+        "Storage D:",
+        "System disk",
+        "cpu",
+    ];
+    assert_eq!(names, want);
+
+    // Nobody is asked about the others, and who wants both can have them.
+    let path = format!("/api/v2/hosts/{host}/offers");
+    let offers = c.ok("GET", &path, None).await?;
+    let all = offers["offers"].as_array().ok_or_else(|| anyhow!("no offers"))?;
+    assert!(all.iter().all(|o| o["status"] != "new"), "{all:?}");
+    let watch = json!({"watch": [{"kind": "agent", "metric": "cpu_pct"}]});
+    c.ok("POST", &path, Some(watch)).await?;
+    let names = checks(&c).await?;
+    assert!(names.iter().any(|(n, _)| n == "CPU (agent)"), "{names:?}");
+    db.drop_db().await?;
+    Ok(())
+}
+
 /// The first report brings the checks that are worth having (D2).
 #[tokio::test]
 async fn a_server_gets_its_checks() -> Result<()> {

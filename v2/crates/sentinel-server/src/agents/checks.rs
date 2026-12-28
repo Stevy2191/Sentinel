@@ -244,7 +244,8 @@ impl Checks {
 }
 
 /// Writes down what a host offers. The first time it also adds the checks
-/// that are worth having, all or none.
+/// that are worth having, all or none, but for what is watched already: one
+/// full disk is one problem.
 async fn write(
     store: &Store,
     keys: &Arc<KeyRing>,
@@ -255,18 +256,14 @@ async fn write(
 ) -> Result<(), StoreError> {
     let mut tx = store.pool().begin().await?;
     let first = !device_offers::any(&mut tx, host, KIND).await?;
-    news.write(&mut tx, at).await?;
+    let twice = news.write(&mut tx, at).await?;
     if first {
-        let there = sentinel_store::services::for_host(&mut tx, host).await?;
-        let taken = |name: &str| there.iter().any(|s| s.name.to_lowercase() == name.to_lowercase());
         let services = Services::new(store.clone(), Arc::clone(keys));
         let (actor, origin) = (Actor::system("agents"), Origin::default());
-        for s in samples.iter().filter(|s| s.recommend == Recommend::Watch) {
-            // The same can be read over SNMP already.
-            let more = if taken(&s.name) { " (agent)" } else { "" };
-            let short: String = s.name.chars().take(128 - more.len()).collect();
+        let wanted = samples.iter().filter(|s| s.recommend == Recommend::Watch);
+        for s in wanted.filter(|s| !twice.contains(&(s.metric.clone(), s.instance.clone()))) {
             let input = ServiceInput {
-                name: format!("{short}{more}"),
+                name: s.name.chars().take(128).collect(),
                 kind: ServiceKind::Agent,
                 params: s.params(),
                 secrets: Default::default(),

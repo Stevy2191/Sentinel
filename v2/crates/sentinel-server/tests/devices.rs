@@ -1331,6 +1331,21 @@ async fn a_restart_is_noticed_after_sentinel_was_off() -> Result<()> {
         "It started again, after 14 days.",
         "it is told until some minutes later"
     );
+    // With an agent on it, it is a server: only good to know.
+    let verdict = |got: &Collected| {
+        let found = got.results.iter().find(|r| r.service == "Restarted");
+        found.map(|r| r.verdict)
+    };
+    assert_eq!(verdict(&got), Some(Verdict::Service(ServiceState::Warning)));
+    sqlx::query(
+        "INSERT INTO agents (public_key, state, host_id, version, hostname, os, os_name, kernel, arch)
+         VALUES (decode(repeat('01', 32), 'hex'), 'trusted', $1, '0.1.0', 'sw', 'linux', '', '', '')",
+    )
+    .bind(lab.host)
+    .execute(lab.db.store.pool())
+    .await?;
+    let got = lab.collector().collect(&spec, LIMIT).await;
+    assert_eq!(verdict(&got), Some(Verdict::Notice));
     let mut conn = lab.db.store.pool().acquire().await?;
     let up = sentinel_store::snmp_devices::uptime(&mut conn, lab.host).await?;
     let known = sentinel_store::snmp_devices::get(&mut conn, lab.host).await?;

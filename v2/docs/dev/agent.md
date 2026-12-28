@@ -574,7 +574,9 @@ rest. One of people's own for the same system comes first.
   check, of a rule or folder, or of the profile. Rules are at most 3 seconds old.
 - **The first whole report adds the checks** that the profile recommends (kind
   `agent`, part `health`), all in one transaction. Whole means with `cpu_pct`: the
-  first report after a start lacks what takes two samples. After that nothing is
+  first report after a start lacks what takes two samples. What another check watches
+  already gets none, and is not new: the same metric and instance over SNMP, or the same
+  name (`News::write`; owner, 2026-12-27). After that nothing is
   added by itself; what is new is an offer (`device_offers`, kind `agent`).
 - **Offers and things that are gone** work as with devices, and share
   `devices/remember.rs`: three reports have to say the same.
@@ -582,7 +584,8 @@ rest. One of people's own for the same system comes first.
   one check for all is a warning, one for a single service is critical.
 - **"Restarted"** is a WARNING while the uptime is under 15 minutes, and its problem
   is only Information (`Verdict::Notice`; owner, 2026-12-27). On a network device
-  it stays a problem of severity Warning.
+  it stays a problem of severity Warning. A host with an agent is a server, also when
+  the check reads it over SNMP (`Shared::is_server`).
 - **Silence:** they become unknown after the same time as "Agent reports", on which
   they depend.
 - **Late reports become graphs only.** A problem that came and went while the
