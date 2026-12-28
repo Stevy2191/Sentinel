@@ -270,6 +270,9 @@ and physical access.
   to another server (`merge`). The same holds for the mail password.
 - Changing a channel takes *Manage settings* for all sites and a recent
   second step.
+- The address search (`maps/search.rs`) sends a site's address to OpenStreetMap, only when someone
+  chooses Search. Only an Administrator can name another server, as the setting starts with `maps.`; the answer
+  is read as places and nothing else of it is shown.
 - Anyone who is signed in can add an address or phone number to their own
   media and send a test there: one per half minute and 30 a day per person
   (H2), since texts cost money. The log says who.

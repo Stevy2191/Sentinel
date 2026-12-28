@@ -27,6 +27,8 @@ const SERVER_SETTINGS: Record<string, string> = {
   'maps.tiles': 'Background of the site map',
   'maps.tiles_url': 'Map server',
   'maps.tiles_credit': 'Credit of the map server',
+  'maps.search': 'Address search',
+  'maps.search_url': 'Address search server',
   'smtp.host': 'Mail server',
   'smtp.port': 'Mail port',
   'smtp.security': 'Mail encryption',

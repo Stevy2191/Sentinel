@@ -126,6 +126,10 @@ fn storm_messages() -> Value {
     Value::from(20)
 }
 
+fn openstreetmap() -> Value {
+    json!("openstreetmap")
+}
+
 fn tiles_off() -> Value {
     json!("off")
 }
@@ -223,6 +227,22 @@ pub static REGISTRY: &[SettingDef] = &[
         key: "maps.tiles_credit",
         env: None,
         kind: Kind::Text(200),
+        default: null,
+        secret: false,
+    },
+    // On from the start, unlike the map: nothing is sent until somebody
+    // chooses Search, with the name of who gets the address below it.
+    SettingDef {
+        key: "maps.search",
+        env: None,
+        kind: Kind::Choice(&["off", "openstreetmap", "own"]),
+        default: openstreetmap,
+        secret: false,
+    },
+    SettingDef {
+        key: "maps.search_url",
+        env: None,
+        kind: Kind::Text(500),
         default: null,
         secret: false,
     },
@@ -728,6 +748,10 @@ fn place_error(key: &str, value: &Value) -> Option<String> {
         let ok = value.as_str().is_some_and(crate::maps::tiles::is_template);
         return (!ok).then(|| "Write it like https://maps.example.org/{z}/{x}/{y}.png.".to_owned());
     }
+    if key == "maps.search_url" {
+        let ok = value.as_str().is_some_and(crate::maps::search::is_server);
+        return (!ok).then(|| "Write it like https://nominatim.example.org/search.".to_owned());
+    }
     let path = value.as_str().filter(|_| key == "backup.share_path")?;
     sentinel_offsite::Smb::new(path, "anybody", "").err()?;
     Some(r"Write it like \\server\share\folder.".to_owned())
@@ -981,11 +1005,19 @@ impl Settings {
             }
         }
         wrong.extend(self.retype(&ready).await?);
-        if self.no_map_server(&ready).await? && wrong.iter().all(|(k, _)| *k != "maps.tiles_url") {
-            wrong.push((
-                "maps.tiles_url",
-                "Type the address of your map server.".to_owned(),
-            ));
+        for (keys, why) in [
+            (
+                ["maps.tiles", "maps.tiles_url"],
+                "Type the address of your map server.",
+            ),
+            (
+                ["maps.search", "maps.search_url"],
+                "Type the address of your search server.",
+            ),
+        ] {
+            if self.no_own_server(&ready, keys).await? && wrong.iter().all(|(k, _)| *k != keys[1]) {
+                wrong.push((keys[1], why.to_owned()));
+            }
         }
         if !wrong.is_empty() {
             return Err(SettingsError::Several(wrong));
@@ -1000,10 +1032,14 @@ impl Settings {
         Ok(())
     }
 
-    /// Whether the maps would use a server of their own that nobody named.
-    async fn no_map_server(&self, ready: &[(&'static SettingDef, Value)]) -> Result<bool, SettingsError> {
+    /// Whether the first of these would be a server of one's own that nobody
+    /// named in the second.
+    async fn no_own_server(
+        &self,
+        ready: &[(&'static SettingDef, Value)],
+        keys: [&'static str; 2],
+    ) -> Result<bool, SettingsError> {
         let mut now = [Value::Null, Value::Null];
-        let keys = ["maps.tiles", "maps.tiles_url"];
         if !ready.iter().any(|(d, _)| keys.contains(&d.key)) {
             return Ok(false);
         }
