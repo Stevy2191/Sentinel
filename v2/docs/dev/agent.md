@@ -248,8 +248,13 @@ Microsoft's is needed to build.
   would keep the agent from starting where there is no Docker. It asks for the list
   every 25 seconds, and for the details of each (restart policy, restarts, health)
   when its state changed or after 2 minutes, with `GET` over HTTP 1.0. CPU and memory come from the
-  control groups, old and new, and not from Docker, whose `stats` are slow. The age of the image
-  is not read yet.
+  control groups, old and new. What goes through network and disks comes from `stats` with
+  `one-shot`, about 10 ms for each, and never for longer than 2 seconds together: a Docker
+  before 20.10 takes a second or two for each. These four are speeds between two questions
+  and have no graphs. `container_state` still says `unhealthy` and `starting`, because checks
+  and older servers use it; `container_health` also tells healthy from "has no health check".
+  Never add `Config.Env` to `Details`: it often holds passwords. The age of the image is not
+  read yet.
 - **ZFS:** the parts of a pool share its space, so a pool counts as one, at the
   first of its folders. Snapshots and the disks of virtual machines in the pool
   are not seen this way, so the percentage is too low there; what is left is

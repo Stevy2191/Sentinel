@@ -2,7 +2,7 @@ import { expect, test } from 'vitest'
 import type { DeviceValue } from '../devices/ports'
 import type { DeviceOffer } from '../devices/offers'
 import type { ServiceStatus } from '../status/types'
-import { clockText, containersOf, diskTrouble, flowsOf, fullIn, narrowed, networkTrouble, servicesOf, stateChoices, systemTrouble } from './server'
+import { clockText, containersOf, diskTrouble, flowsOf, fullIn, narrowed, networkTrouble, portText, servicesOf, stateChoices, systemTrouble, upFor } from './server'
 
 test('when a disk is full', () => {
   const days = (full_in_days: number | null, pace_known = true) => fullIn({ full_in_days, pace_known })
@@ -43,10 +43,37 @@ test('containers, with what each uses', () => {
     value('container_memory', 'mailer', 5),
     value('container_restarts', 'mailer', 7),
   ])
+  const unknown = { health: null, up: null, image: null, ports: [], addresses: [], network: null, disk: null }
   expect(found).toEqual([
-    { name: 'mailer', state: 'stopped', more: 'exit code 1', cpu: null, memory: null, restarts: 7 },
-    { name: 'web', state: 'running', more: '', cpu: 4, memory: 3e8, restarts: 0 },
+    { ...unknown, name: 'mailer', state: 'stopped', more: 'exit code 1', cpu: null, memory: null, restarts: 7 },
+    { ...unknown, name: 'web', state: 'running', more: '', cpu: 4, memory: 3e8, restarts: 0 },
   ])
+})
+
+test('containers, with what a newer agent says about each', () => {
+  const value = (metric: string, instance: string, said: string | number, at = 10_000) => ({ metric, instance, text: typeof said === 'string' ? said : null, value: typeof said === 'number' ? said : null, at }) as DeviceValue
+  const [api, web] = containersOf([
+    value('container_state', 'web', 'running'),
+    value('container_health', 'web', 'healthy'),
+    value('container_image', 'web', 'nginx:1.29'),
+    value('container_ports', 'web', '127.0.0.1:53:53/udp, 8080:80'),
+    value('container_address', 'web', '172.20.0.2'),
+    value('container_uptime', 'web', 200_000),
+    value('container_in', 'web', 800),
+    value('container_out', 'web', 0),
+    value('container_read', 'web', 5, 5_000),
+    value('container_written', 'web', 5),
+    value('container_state', 'api', 'unhealthy'),
+    value('container_ports', 'api', 'none'),
+  ])
+  expect(web).toMatchObject({ state: 'running', health: 'healthy', up: 200_000, image: 'nginx:1.29', addresses: ['172.20.0.2'], network: [800, 0], disk: null })
+  expect(web?.ports.map(portText)).toEqual(['127.0.0.1:53 → 53/udp', '8080 → 80'])
+  // It runs, and is in trouble all the same.
+  expect(api).toMatchObject({ state: 'running', health: 'unhealthy', ports: [] })
+  expect(narrowed([api!, web!], '', 'trouble')).toEqual([api])
+  expect(narrowed([api!, web!], 'NGINX', '')).toEqual([web])
+  expect(upFor(200_000)).toBe('2 days')
+  expect(upFor(7_500)).toBe('2 h 5 min')
 })
 
 test('a long list is searched and filtered by state', () => {

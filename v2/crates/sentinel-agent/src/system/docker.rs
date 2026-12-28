@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::io::{self, Read, Write};
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use sentinel_core::agent::catalog;
 use serde::Deserialize;
@@ -21,8 +21,13 @@ const EVERY: Duration = Duration::from_secs(25);
 const DETAILS_EVERY: Duration = Duration::from_secs(120);
 /// Docker may hang, and the agent has more to do.
 const PATIENCE: Duration = Duration::from_secs(2);
+/// What went through all of them is asked no longer than this. An old Docker
+/// (before 20.10) takes a second or two for each.
+const TRAFFIC_WITHIN: Duration = Duration::from_secs(2);
 /// More than this many is nothing for a person.
 const MOST: usize = 100;
+/// Of the ports of one.
+const MOST_PORTS: usize = 20;
 /// An answer longer than this is not read.
 const LONGEST: u64 = 16 * 1024 * 1024;
 
@@ -36,6 +41,19 @@ struct Listed {
     state: String,
     #[serde(default)]
     labels: Option<HashMap<String, String>>,
+    #[serde(default)]
+    ports: Option<Vec<Port>>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(rename_all = "PascalCase", default)]
+struct Port {
+    #[serde(rename = "IP")]
+    ip: String,
+    private_port: u16,
+    /// Of the host; without one it is only for other containers.
+    public_port: Option<u16>,
+    r#type: String,
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -44,6 +62,67 @@ struct Details {
     state: State,
     restart_count: u32,
     host_config: HostConfig,
+    config: Config,
+    network_settings: NetworkSettings,
+}
+
+/// Never add its environment here: it often holds passwords.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "PascalCase", default)]
+struct Config {
+    image: String,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "PascalCase", default)]
+struct NetworkSettings {
+    networks: Option<BTreeMap<String, Network>>,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default)]
+struct Network {
+    #[serde(rename = "IPAddress")]
+    address: String,
+}
+
+/// What went through one since it started. Docker names these in small letters.
+#[derive(Debug, Default, Deserialize)]
+#[serde(default)]
+struct Stats {
+    /// Not there when it uses the network of the host.
+    networks: Option<HashMap<String, Traffic>>,
+    blkio_stats: Blocks,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(default)]
+struct Traffic {
+    rx_bytes: u64,
+    tx_bytes: u64,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(default)]
+struct Blocks {
+    io_service_bytes_recursive: Option<Vec<Block>>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(default)]
+struct Block {
+    op: String,
+    value: u64,
+}
+
+/// Bytes since it started.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+struct Through {
+    /// In and out.
+    network: Option<(u64, u64)>,
+    /// Read and written; `None` when the kernel counted nothing, which it also
+    /// says where it does not count at all.
+    disk: Option<(u64, u64)>,
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -52,6 +131,7 @@ struct State {
     exit_code: i64,
     #[serde(rename = "OOMKilled")]
     oom_killed: bool,
+    started_at: String,
     health: Option<Health>,
 }
 
@@ -81,6 +161,8 @@ pub struct Docker {
     details: HashMap<String, (Instant, String, Details)>,
     /// Those that run, by name, with their identity.
     running: BTreeMap<String, String>,
+    /// What had gone through each, by identity.
+    through: HashMap<String, (Instant, Through)>,
     words: Vec<Word>,
     levels: Vec<Point>,
 }
@@ -123,7 +205,9 @@ impl Docker {
             self.words.clear();
             self.levels.clear();
             self.running.clear();
-            self.ask(&mut |path| get(Path::new(SOCKET), path), now)?;
+            let mut ask = |path: &str| get(Path::new(SOCKET), path);
+            self.ask(&mut ask, now)?;
+            self.traffic(&mut ask);
         }
         let mut found = Containers {
             words: self.words.clone(),
@@ -160,13 +244,57 @@ impl Docker {
                 self.running.insert(name.to_owned(), container.id.clone());
             }
             self.words.push(Word::of(catalog::CONTAINER_STATE, name, &state));
+            for (metric, text) in [
+                (catalog::CONTAINER_HEALTH, health(&container.state, &details)),
+                (catalog::CONTAINER_IMAGE, details.config.image.as_str()),
+                (catalog::CONTAINER_PORTS, &ports(container)),
+                (catalog::CONTAINER_ADDRESS, &addresses(&details)),
+            ] {
+                if !text.is_empty() {
+                    self.words.push(Word::of(metric, name, text));
+                }
+            }
             let restarts = f64::from(details.restart_count);
             self.levels
                 .push(Point::of(catalog::CONTAINER_RESTARTS, name, restarts));
+            let up = (container.state == "running")
+                .then_some(&details.state.started_at)
+                .and_then(|at| SystemTime::now().duration_since(moment(at)?).ok());
+            self.levels
+                .extend(up.map(|t| Point::of(catalog::CONTAINER_UPTIME, name, float(t.as_secs()))));
         }
         self.words
             .push(Word::of(catalog::CONTAINERS_TROUBLE, "", &named(&trouble)));
         Ok(())
+    }
+
+    /// How much goes through those that run. Nothing else depends on it, so
+    /// what fails is only left out.
+    fn traffic(&mut self, get: &mut dyn FnMut(&str) -> io::Result<Vec<u8>>) {
+        let began = Instant::now();
+        let mut found = HashMap::new();
+        for (name, id) in &self.running {
+            if began.elapsed() >= TRAFFIC_WITHIN {
+                break;
+            }
+            let path = format!("/containers/{id}/stats?stream=false&one-shot=true");
+            let stats = match get(&path).and_then(|body| parse::<Stats>(&body)) {
+                Ok(stats) => stats,
+                // It went away since it was listed.
+                Err(e) if e.kind() == io::ErrorKind::NotFound => continue,
+                Err(e) => {
+                    tracing::debug!(error = %e, "Docker does not say what goes through containers");
+                    break;
+                }
+            };
+            let (at, now) = (Instant::now(), through(&stats));
+            if let Some((before, last)) = self.through.get(id) {
+                let seconds = at.duration_since(*before).as_secs_f64();
+                self.levels.extend(speeds(name, last, &now, seconds));
+            }
+            found.insert(id.clone(), (at, now));
+        }
+        self.through = found;
     }
 
     fn details(
@@ -209,6 +337,111 @@ fn of_a_build(container: &Listed) -> bool {
     let labels = container.labels.as_ref();
     labels.is_some_and(|l| l.contains_key("com.docker.buildx"))
         || name(container).starts_with("buildx_buildkit_")
+}
+
+/// What its own health check says.
+fn health<'a>(state: &str, details: &'a Details) -> &'a str {
+    match details.state.health.as_ref().map(|h| h.status.as_str()) {
+        Some(status @ ("healthy" | "unhealthy" | "starting")) if state == "running" => status,
+        _ => "none",
+    }
+}
+
+/// `8080:80, 127.0.0.1:53:53/udp`
+fn ports(container: &Listed) -> String {
+    let mut found = Vec::new();
+    for port in container.ports.iter().flatten() {
+        let Some(public) = port.public_port else { continue };
+        let ip = match port.ip.as_str() {
+            // Every address of the host, of either kind.
+            "" | "0.0.0.0" | "::" => String::new(),
+            ip if ip.contains(':') => format!("[{ip}]:"),
+            ip => format!("{ip}:"),
+        };
+        let kind = match port.r#type.as_str() {
+            "" | "tcp" => String::new(),
+            kind => format!("/{kind}"),
+        };
+        found.push((public, format!("{ip}{public}:{}{kind}", port.private_port)));
+    }
+    found.sort();
+    found.dedup();
+    or_none(found.into_iter().take(MOST_PORTS).map(|(_, text)| text))
+}
+
+fn addresses(details: &Details) -> String {
+    let networks = details.network_settings.networks.iter().flatten();
+    or_none(networks.map(|(_, n)| n.address.clone()).filter(|a| !a.is_empty()))
+}
+
+fn or_none(all: impl Iterator<Item = String>) -> String {
+    let text = all.collect::<Vec<_>>().join(", ");
+    if text.is_empty() { "none".to_owned() } else { text }
+}
+
+/// Of `2026-12-15T09:30:00.123Z`, as Docker writes it, always in UTC.
+fn moment(text: &str) -> Option<SystemTime> {
+    let (date, time) = text.strip_suffix('Z')?.split_once('T')?;
+    let numbers = |text: &str, by: char| -> Option<[u64; 3]> {
+        let all: Vec<u64> = text.split(by).map(|n| n.parse().ok()).collect::<Option<_>>()?;
+        all.try_into().ok()
+    };
+    let [year, month, day] = numbers(date, '-')?;
+    let [hour, minute, second] = numbers(time.split('.').next()?, ':')?;
+    // "0001-01-01" says that it never started.
+    if !(1970..=9999).contains(&year) || !(1..=12).contains(&month) || !(1..=31).contains(&day) {
+        return None;
+    }
+    // Years that begin in March, so that a leap day is the last one.
+    let (y, m) = if month > 2 {
+        (year, month - 3)
+    } else {
+        (year - 1, month + 9)
+    };
+    let days = y * 365 + y / 4 - y / 100 + y / 400 + (m * 153 + 2) / 5 + day - 1;
+    let seconds = days.checked_sub(719_468)? * 86_400 + hour * 3_600 + minute * 60 + second;
+    UNIX_EPOCH.checked_add(Duration::from_secs(seconds))
+}
+
+fn through(stats: &Stats) -> Through {
+    let blocks = stats
+        .blkio_stats
+        .io_service_bytes_recursive
+        .as_deref()
+        .unwrap_or_default();
+    let disk = |op: &str| {
+        let of = blocks.iter().filter(|b| b.op.eq_ignore_ascii_case(op));
+        of.fold(0_u64, |sum, b| sum.saturating_add(b.value))
+    };
+    let network = stats.networks.as_ref().map(|all| {
+        all.values().fold((0_u64, 0_u64), |(i, o), t| {
+            (i.saturating_add(t.rx_bytes), o.saturating_add(t.tx_bytes))
+        })
+    });
+    Through {
+        network,
+        disk: (!blocks.is_empty()).then(|| (disk("read"), disk("write"))),
+    }
+}
+
+/// Between two moments; nothing for a counter that started again.
+fn speeds(name: &str, from: &Through, to: &Through, seconds: f64) -> Vec<Point> {
+    let network = from.network.zip(to.network);
+    let disk = from.disk.zip(to.disk);
+    let all = [
+        (catalog::CONTAINER_IN, network.map(|(a, b)| (a.0, b.0)), 8.0),
+        (catalog::CONTAINER_OUT, network.map(|(a, b)| (a.1, b.1)), 8.0),
+        (catalog::CONTAINER_READ, disk.map(|(a, b)| (a.0, b.0)), 1.0),
+        (catalog::CONTAINER_WRITTEN, disk.map(|(a, b)| (a.1, b.1)), 1.0),
+    ];
+    all.into_iter()
+        .filter(|_| seconds > 0.0)
+        .filter_map(|(metric, counts, times)| {
+            let (from, to) = counts?;
+            let more = float(to.checked_sub(from)?);
+            Some(Point::of(metric, name, more * times / seconds))
+        })
+        .collect()
 }
 
 /// How one is, and whether that is a problem.
@@ -323,7 +556,11 @@ mod tests {
     #[test]
     fn containers_that_should_run_are_told() -> io::Result<()> {
         let list = r#"[
-            {"Id": "a1", "Names": ["/web"], "State": "running", "Labels": {}},
+            {"Id": "a1", "Names": ["/web"], "State": "running", "Labels": {}, "Ports": [
+                {"IP": "0.0.0.0", "PrivatePort": 80, "PublicPort": 8080, "Type": "tcp"},
+                {"IP": "::", "PrivatePort": 80, "PublicPort": 8080, "Type": "tcp"},
+                {"IP": "127.0.0.1", "PrivatePort": 53, "PublicPort": 53, "Type": "udp"},
+                {"PrivatePort": 443, "Type": "tcp"}]},
             {"Id": "a2", "Names": ["/mailer"], "State": "restarting"},
             {"Id": "a3", "Names": ["/once"], "State": "exited", "Labels": null},
             {"Id": "a4", "Names": ["/cache"], "State": "exited"},
@@ -335,7 +572,8 @@ mod tests {
             asked.push(path.to_owned());
             let id = path.trim_start_matches("/containers/").trim_end_matches("/json");
             Ok(match id {
-                "a1" => r#"{"State": {"Health": {"Status": "healthy"}}, "RestartCount": 2, "HostConfig": {"RestartPolicy": {"Name": "always"}}}"#,
+                "a1" => r#"{"State": {"Health": {"Status": "healthy"}, "StartedAt": "2026-01-01T00:00:00.5Z"}, "Config": {"Image": "nginx:1.29", "Env": ["PASSWORD=secret"]},
+                    "NetworkSettings": {"Networks": {"back": {"IPAddress": "172.20.0.2"}, "front": {"IPAddress": "172.21.0.2"}, "none": {"IPAddress": ""}}}, "RestartCount": 2, "HostConfig": {"RestartPolicy": {"Name": "always"}}}"#,
                 "a2" => r#"{"State": {"ExitCode": 1}, "RestartCount": 7, "HostConfig": {"RestartPolicy": {"Name": "always"}}}"#,
                 "a3" => r#"{"State": {"ExitCode": 0}, "HostConfig": {"RestartPolicy": {"Name": "no"}}}"#,
                 "a4" => r#"{"State": {"ExitCode": 137, "OOMKilled": true}, "HostConfig": {"RestartPolicy": {"Name": "unless-stopped"}}}"#,
@@ -349,9 +587,11 @@ mod tests {
         let mut docker = Docker::new(true);
         let now = Instant::now();
         docker.ask(&mut get, now)?;
+        let states = [catalog::CONTAINER_STATE, catalog::CONTAINERS_TROUBLE];
         let words: Vec<(&str, &str)> = docker
             .words
             .iter()
+            .filter(|w| states.contains(&w.metric))
             .map(|w| (w.instance.as_str(), w.text.as_str()))
             .collect();
         assert_eq!(
@@ -369,12 +609,93 @@ mod tests {
                 ),
             ]
         );
-        assert_eq!(docker.levels[5].value, 2.0);
+        let level = |metric, name: &str| {
+            let of = |p: &&Point| p.metric == metric && p.instance == name;
+            docker.levels.iter().find(of).map(|p| p.value)
+        };
+        assert_eq!(level(catalog::CONTAINER_RESTARTS, "web"), Some(2.0));
+        assert!(level(catalog::CONTAINER_UPTIME, "web").is_some_and(|s| s > 86_400.0));
+        assert_eq!(level(catalog::CONTAINER_UPTIME, "cache"), None);
+        let word = |metric, name: &str| {
+            let of = |w: &&Word| w.metric == metric && w.instance == name;
+            docker.words.iter().find(of).map(|w| w.text.as_str())
+        };
+        for (metric, web, api, mailer) in [
+            (catalog::CONTAINER_HEALTH, "healthy", "unhealthy", "none"),
+            (
+                catalog::CONTAINER_PORTS,
+                "127.0.0.1:53:53/udp, 8080:80",
+                "none",
+                "none",
+            ),
+            (
+                catalog::CONTAINER_ADDRESS,
+                "172.20.0.2, 172.21.0.2",
+                "none",
+                "none",
+            ),
+        ] {
+            let said = ["web", "api", "mailer"].map(|name| word(metric, name));
+            assert_eq!(said, [Some(web), Some(api), Some(mailer)], "{}", metric.name);
+        }
+        assert_eq!(word(catalog::CONTAINER_IMAGE, "web"), Some("nginx:1.29"));
+        assert_eq!(word(catalog::CONTAINER_IMAGE, "api"), None);
+        assert!(docker.words.iter().all(|w| !w.text.contains("secret")));
         assert_eq!(docker.running.len(), 3);
         // The details are not asked for again right away.
         docker.ask(&mut get, now + EVERY)?;
         assert_eq!(asked.len(), 1 + 6 + 1);
         Ok(())
+    }
+
+    #[test]
+    fn what_goes_through_one_is_a_speed() -> io::Result<()> {
+        let said = [
+            r#"{"networks": {"eth0": {"rx_bytes": 100, "tx_bytes": 9}, "eth1": {"rx_bytes": 5}},
+                "blkio_stats": {"io_service_bytes_recursive": [{"op": "read", "value": 1}, {"op": "Write", "value": 50}, {"op": "Total", "value": 51}]}}"#,
+            r#"{"networks": {"eth0": {"rx_bytes": 1100, "tx_bytes": 4}, "eth1": {"rx_bytes": 5}},
+                "blkio_stats": {"io_service_bytes_recursive": [{"op": "write", "value": 70}, {"op": "read", "value": 1}, {"op": "write", "value": 80}]}}"#,
+        ];
+        let [a, b] = said.map(|s| parse::<Stats>(s.as_bytes()).map(|s| through(&s)));
+        let found: Vec<_> = speeds("web", &a?, &b?, 10.0)
+            .into_iter()
+            .map(|p| (p.metric.name, p.value))
+            .collect();
+        // What it sent went back: it started again.
+        assert_eq!(
+            found,
+            [
+                ("container_in", 800.0),
+                ("container_read", 0.0),
+                ("container_written", 10.0)
+            ]
+        );
+        // In the host's network, and on a disk that says nothing.
+        let host = through(&parse(
+            br#"{"blkio_stats": {"io_service_bytes_recursive": null}}"#,
+        )?);
+        assert_eq!(host, Through::default());
+        assert!(speeds("web", &host, &host, 0.0).is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn moments_are_read() {
+        let seconds = |text| {
+            let since = moment(text)?.duration_since(UNIX_EPOCH).ok()?;
+            Some(since.as_secs())
+        };
+        assert_eq!(seconds("1970-01-01T00:00:00Z"), Some(0));
+        assert_eq!(seconds("2024-02-29T23:59:59.123456789Z"), Some(1_709_251_199));
+        assert_eq!(seconds("2026-12-28T14:38:56.164821464Z"), Some(1_798_468_736));
+        for odd in [
+            "0001-01-01T00:00:00Z",
+            "",
+            "2026-13-01T00:00:00Z",
+            "2026-12-28T14:38:56+01:00",
+        ] {
+            assert_eq!(seconds(odd), None, "{odd}");
+        }
     }
 
     #[test]

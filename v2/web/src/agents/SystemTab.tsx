@@ -2,10 +2,10 @@ import { useOffers } from '../devices/offers'
 import { useDeviceValues } from '../devices/ports'
 import { EmptyState } from '../feedback/EmptyState'
 import { bytes } from '../system/health'
-import { formatValue } from '../status/graph'
+import { bits, formatValue } from '../status/graph'
 import type { ServiceStatus } from '../status/types'
-import { checkOf, containersOf, failedText, runningText, servicesOf, type Container, type Server } from './server'
-import { StatesCard, type NumberColumn } from './StatesCard'
+import { checkOf, containersOf, failedText, runningText, portText, servicesOf, upFor, type Container, type Server } from './server'
+import { StatesCard, type StateColumn } from './StatesCard'
 
 const TITLES = { linux: 'Linux services', windows: 'Windows services', unknown: 'Services of the system' }
 
@@ -20,14 +20,71 @@ export function SystemTab({ host, server, services }: { host: number; server: Se
   if (containers.length + system.length === 0) return <EmptyState title="Nothing read yet">The services show a minute after the agent&rsquo;s first report.</EmptyState>
   return (
     <div className="grid gap-4">
-      <StatesCard title="Docker containers" detail={runningText(containers)} one="Container" found={containers} check={check('container_state')} more={USE} />
+      <StatesCard title="Docker containers" detail={runningText(containers)} one="Container" found={containers} check={check('container_state')} more={COLUMNS} />
       <StatesCard title={TITLES[server.os]} detail={failedText(system)} one="Service" found={system} check={check('service_state')} />
     </div>
   )
 }
 
-const USE: Array<NumberColumn<Container>> = [
-  { name: 'CPU', value: (c) => c.cpu, text: (n) => formatValue(Math.round(n * 10) / 10, '%') },
-  { name: 'Memory', value: (c) => c.memory, text: bytes },
-  { name: 'Restarts', value: (c) => c.restarts, text: (n) => n.toLocaleString('en-US') },
+const NONE = <span className="text-muted">—</span>
+const HEALTH: Record<string, [string, string]> = { healthy: ['✓', 'text-ok'], unhealthy: ['✕', 'text-crit'], starting: ['…', 'text-muted'] }
+/** The worst first. */
+const HEALTHS = ['unhealthy', 'starting', 'healthy']
+
+const number = (name: string, value: (c: Container) => number | null, text: (n: number) => string): StateColumn<Container> => ({
+  name,
+  value,
+  right: true,
+  render: (c) => {
+    const n = value(c)
+    return n === null ? NONE : text(n)
+  },
+})
+const both = (name: string, value: (c: Container) => [number, number] | null, text: (n: number) => string): StateColumn<Container> => ({
+  name,
+  off: true,
+  right: true,
+  value: (c) => value(c)?.reduce((a, b) => a + b) ?? null,
+  render: (c) => value(c)?.map((n) => (n === 0 ? '0' : text(n))).join(' / ') ?? NONE,
+})
+const lines = (name: string, value: (c: Container) => string[], off?: boolean): StateColumn<Container> => ({
+  name,
+  off,
+  look: 'whitespace-nowrap font-mono text-xs',
+  value: (c) => value(c)[0] ?? null,
+  render: (c) =>
+    value(c).length === 0
+      ? NONE
+      : value(c).map((line) => (
+          <span key={line} className="block">
+            {line}
+          </span>
+        )),
+})
+
+const COLUMNS: Array<StateColumn<Container>> = [
+  {
+    name: 'Health',
+    look: 'whitespace-nowrap',
+    value: (c) => (c.health ? HEALTHS.indexOf(c.health) : null),
+    render: (c) => {
+      const [mark, color] = HEALTH[c.health ?? ''] ?? []
+      if (!c.health) return NONE
+      return (
+        <span className={color}>
+          <span aria-hidden>{mark} </span>
+          {c.health.charAt(0).toUpperCase() + c.health.slice(1)}
+        </span>
+      )
+    },
+  },
+  number('Up for', (c) => c.up, upFor),
+  number('Restarts', (c) => c.restarts, (n) => n.toLocaleString('en-US')),
+  number('CPU', (c) => c.cpu, (n) => formatValue(Math.round(n * 10) / 10, '%')),
+  number('Memory', (c) => c.memory, bytes),
+  { name: 'Image', look: 'min-w-40 break-all font-mono text-xs', value: (c) => c.image, render: (c) => c.image ?? NONE },
+  lines('Ports', (c) => c.ports.map(portText)),
+  both('Network in / out', (c) => c.network, bits),
+  both('Disk read / written', (c) => c.disk, (n) => formatValue(n, 'B/s')),
+  lines('IP address', (c) => c.addresses, true),
 ]

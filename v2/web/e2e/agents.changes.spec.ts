@@ -63,6 +63,7 @@ test('a server is added with the agent, and chosen what to watch', async ({ page
       WHERE h.name = 'app-01';
     INSERT INTO device_values (host_id, metric, instance, kind, unit, value, text, at) SELECT h.id, v.metric, v.instance, 'gauge', '', v.value, v.text, now() FROM hosts h,
       (VALUES ('container_state', 'web', NULL, 'running'), ('container_cpu_pct', 'web', 4.0, NULL), ('container_memory', 'web', 310e6, NULL), ('container_restarts', 'web', 0, NULL),
+        ('container_health', 'web', NULL, 'healthy'), ('container_uptime', 'web', 1123200, NULL), ('container_image', 'web', NULL, 'nginx:1.29'), ('container_ports', 'web', NULL, '8080:80, 8443:443'), ('container_address', 'web', NULL, '172.20.0.2'),
         ('container_state', 'mailer', NULL, 'restarting, exit code 1'), ('container_cpu_pct', 'mailer', 0, NULL), ('container_memory', 'mailer', 12e6, NULL), ('container_restarts', 'mailer', 7, NULL)) v (metric, instance, value, text)
       WHERE h.name = 'app-01';`)
   await page.getByRole('tab', { name: 'Overview' }).click()
@@ -91,7 +92,11 @@ test('a server is added with the agent, and chosen what to watch', async ({ page
   await expect(system.getByRole('row', { name: /ssh/ })).toContainText('Running')
   const containers = page.getByRole('table', { name: 'Docker containers' })
   await expect(containers.getByRole('row').nth(1)).toContainText('mailer▲ Restarting, exit code 1')
-  await expect(containers.getByRole('row', { name: /web/ })).toContainText('4%296 MB0')
+  await expect(containers.getByRole('row', { name: /web/ })).toContainText('✓ Healthy13 days04%296 MBnginx:1.298080 → 808443 → 443')
+  await page.getByRole('button', { name: 'Columns' }).click()
+  await page.getByRole('checkbox', { name: 'IP address' }).check()
+  await page.keyboard.press('Escape')
+  await expect(containers.getByRole('row', { name: /web/ })).toContainText('172.20.0.2')
   // Two are no long list; the services can be searched, filtered and sorted.
   await expect(page.getByRole('searchbox', { name: 'Find a container' })).toHaveCount(0)
   await containers.getByRole('button', { name: 'CPU' }).click()
