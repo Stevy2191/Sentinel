@@ -275,7 +275,7 @@ and **S** is Should, as in the feature list.
 | C8 | A server joins the host that is there when name and address both match; the page asks "Same server" or "New server" when only one does | B1, I1 | M | done |
 | C9 | A server that was installed again takes its host back when the old agent is silent; of a cloned machine only the copy asks | C8 | M | done |
 | C10 | No second check for what the host is already checked for over SNMP | D2 | M | done |
-| C11 | "Remove the agent" on the host, without leftovers; deleting a host whose agent still runs says so and shows the uninstall command | I2 | M | todo |
+| C11 | "Remove the agent" on the host, without leftovers; deleting a host whose agent still runs says so and shows the uninstall command | I2 | M | done |
 | C12 | The Linux commands with and without `sudo`: Proxmox VE signs people in as root and has no `sudo` | I1 | S | done |
 | C13 | The lists of agents show the server's own address: behind a router all of them connect from one | I1 | S | done |
 
@@ -513,7 +513,7 @@ cannot know.
 | Cloned with the agent in it | The agent keeps the UUID that its key was made on. On another machine it makes a new key by itself and asks, so the original never stops. A container has no UUID of its own: there the server notices two with one key, and both ask | C9 |
 | Renamed | Nothing: the key says who it is. The host keeps its name in Sentinel | |
 | Rejected, revoked or replaced, then installed again | The new token counts, with a new key. Without a new token it stays out | C7 |
-| The agent is taken off a server | One button on the host revokes the agent, removes its checks and gives the host a ping check when it has an address. The history stays. It shows the uninstall command | C11 |
+| The agent is taken off a server | One button on the host revokes the agent, removes its checks and pings the host from then on, when only the agent said whether it is up and it answers. The history stays. It shows the uninstall command | C11 |
 | The host is deleted, and its agent still runs | The dialog says so and shows the uninstall command. Otherwise the agent comes back as one that waits | C11 |
 
 All of it needs an install token that works; without one an agent always waits.

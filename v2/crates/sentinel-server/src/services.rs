@@ -781,32 +781,33 @@ impl Services {
         Self::add_own(tx, (host_id, &name, "agent", &silence::params()), actor, origin).await
     }
 
-    /// Removes "Agent reports" of a host whose agent is gone for good.
-    pub(crate) async fn remove_agent_reports(
+    /// Removes all checks of a host's agent, which is gone for good.
+    pub(crate) async fn remove_agent_checks(
         tx: &mut sqlx::PgConnection,
         host_id: i64,
         actor: &Actor,
         origin: &Origin,
     ) -> Result<(), ServiceError> {
         let all = services::for_host(&mut *tx, host_id).await?;
-        let Some(s) = all.into_iter().find(|s| silence::is(&s.kind, &s.params)) else {
-            return Ok(());
-        };
-        let (id, name) = (s.id, s.name.clone());
-        let before = Self::view(&mut *tx, s).await?;
-        remove_in(&mut *tx, id, host_id, &name, "The agent was revoked").await?;
-        let none = SecretChanges::new();
-        record(
-            tx,
-            actor,
-            origin,
-            id,
-            ChangeAction::Delete,
-            Some(&before),
-            None,
-            &none,
-        )
-        .await?;
+        for s in all.into_iter().filter(|s| s.kind == device_offers::AGENT) {
+            let (id, name) = (s.id, s.name.clone());
+            let before = Self::view(&mut *tx, s).await?;
+            remove_in(&mut *tx, id, host_id, &name, "The agent was removed").await?;
+            let none = SecretChanges::new();
+            record(
+                &mut *tx,
+                actor,
+                origin,
+                id,
+                ChangeAction::Delete,
+                Some(&before),
+                None,
+                &none,
+            )
+            .await?;
+        }
+        // With the next agent it starts as a new host does.
+        device_offers::forget(tx, host_id, device_offers::AGENT).await?;
         Ok(())
     }
 

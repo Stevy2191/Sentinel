@@ -121,7 +121,7 @@ On Windows, in a PowerShell that was opened as an administrator:
 | its certificate is not valid yet, or has expired | Check this server's clock first, then the certificate |
 | what answers at this address is not Sentinel | The address leads somewhere else, such as a sign-in page before Sentinel |
 | open Hosts > Agents in Sentinel, and approve this server there | Nothing is wrong. The next line says why it waits: mostly because a host with this name is there already. Approve it under [Hosts > Agents](agents.md), and choose that host if it is the same server |
-| this agent was revoked | Install it again with a new token |
+| this agent was removed | Install it again with a new token |
 | does not run | Linux: `sudo systemctl restart sentinel-agent`. Windows: `Restart-Service SentinelAgent`. Then look in the log |
 
 The log: `journalctl -u sentinel-agent` on Linux,
@@ -147,9 +147,11 @@ On Windows it is the same: the command from above, without `-Token` and what fol
 | Red Hat and relatives | `sudo dnf remove sentinel-agent` |
 | openSUSE, SUSE | `sudo zypper remove sentinel-agent` |
 | Windows | **Settings > Apps**, or **Programs and Features**: Sentinel Agent. Then delete the folder `C:\ProgramData\Sentinel Agent` if you do not want to install it again |
-| Other Linux | `sudo systemctl disable --now sentinel-agent`, then delete `/usr/bin/sentinel-agent`, `/usr/libexec/sentinel-agent` and `/etc/systemd/system/sentinel-agent.service` |
+| Other Linux | `sudo systemctl disable --now sentinel-agent-update.path sentinel-agent`, then delete `/usr/bin/sentinel-agent`, `/usr/libexec/sentinel-agent` and the files `sentinel-agent*` in `/etc/systemd/system` |
 
-The host and its history stay in Sentinel until you delete them there.
+In Sentinel, open the host and choose **More > Remove the agent**: its checks go, and the host
+and its history stay. That window, and the one that deletes a host, show the right command
+for the server.
 
 ## Where its files are
 

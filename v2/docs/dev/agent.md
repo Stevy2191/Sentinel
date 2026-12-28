@@ -535,7 +535,10 @@ seconds are over. "Check now" does not need that.
 
 `agents/silence.rs`. Every host with an agent has this check (kind `agent`, part
 `reports`). Sentinel adds it when the agent is trusted and removes it when the
-agent is revoked; people can pause it, not delete it.
+agent is revoked; people can pause it, not delete it. Revoking ("Remove the agent")
+takes all checks of kind `agent` and the offers along, so that the next agent starts
+as a new one does. A host of check mode `agent` is pinged from then on, or not
+checked when it does not answer (`reach::without_agent`).
 
 - **OK** with every report. **CRITICAL** when three are missing, 90 seconds at
   least; the stale sweep looks once a minute.

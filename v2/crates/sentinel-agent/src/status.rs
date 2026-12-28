@@ -214,7 +214,7 @@ fn agent_lines(lines: &mut Lines, note: Option<&Note>, now: i64) -> Option<Stand
         }
         Standing::Revoked => lines.wrong(
             "Approval",
-            "this agent was revoked in Sentinel; remove it, or install it again with a new token",
+            "this agent was removed in Sentinel; uninstall it, or install it again with a new token",
         ),
         Standing::New => {
             if note.problem.is_none() {
@@ -325,7 +325,11 @@ mod tests {
                 "approve this server there",
             ),
             (Some(&same_name), Verdict::NotYet, "a host with this name already"),
-            (Some(&note(Standing::Revoked)), Verdict::Wrong, "was revoked"),
+            (
+                Some(&note(Standing::Revoked)),
+                Verdict::Wrong,
+                "was removed in Sentinel",
+            ),
             (Some(&note(Standing::New)), Verdict::NotYet, "not heard from"),
         ] {
             let (is, text) = says(note);

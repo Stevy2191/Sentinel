@@ -28,6 +28,7 @@ import { realPorts, useDevice, usePorts } from '../devices/ports'
 import { ErrorState } from '../feedback/ErrorState'
 import { Loading } from '../feedback/Loading'
 import { GraphsTab } from '../graphs/GraphsTab'
+import { RemoveAgentDialog } from '../agents/RemoveAgentDialog'
 import { useServer } from '../agents/server'
 import { DisksTab } from '../agents/DisksTab'
 import { NetworkTab } from '../agents/NetworkTab'
@@ -58,7 +59,7 @@ const TABS = ['overview', 'services', 'disks', 'network', 'system', 'interfaces'
 type Tab = (typeof TABS)[number]
 /** Where the values of the agent are shown. */
 const TOLD: Tab[] = ['overview', 'disks', 'network', 'system']
-type Dialog = 'downtime' | 'edit' | 'clone' | 'delete' | 'paused' | 'disabled' | 'service' | 'snmp'
+type Dialog = 'downtime' | 'edit' | 'clone' | 'delete' | 'paused' | 'disabled' | 'service' | 'snmp' | 'agent'
 
 export function HostDetail() {
   const { id = '' } = useParams()
@@ -163,7 +164,7 @@ function Detail({ host }: { host: Host }) {
           {mayEdit && host.state !== 'enabled' && <TurnOn host={host} />}
           <HostToolsMenu host={host} tools={tools} />
           {(mayEdit || (mayAct && !status?.is_sentinel)) && (
-            <HostMenu host={host} alerts={status?.alerts} noAgent={!!list && !hasAgent} mayEdit={mayEdit} mayPlan={mayAct && !status?.is_sentinel} onPick={setDialog} />
+            <HostMenu host={host} alerts={status?.alerts} noAgent={!!list && !hasAgent} hasAgent={!!server} mayEdit={mayEdit} mayPlan={mayAct && !status?.is_sentinel} onPick={setDialog} />
           )}
         </div>
       </div>
@@ -246,7 +247,8 @@ function Detail({ host }: { host: Host }) {
       {dialog === 'downtime' && <DowntimeForm targets={[hostTarget(host)]} onClose={close} />}
       {dialog === 'edit' && <EditHostDialog host={host} onClose={close} />}
       {dialog === 'clone' && <CloneHostDialog host={host} onClose={close} />}
-      {dialog === 'delete' && <DeleteHostDialog host={host} services={list?.length ?? 0} onClose={close} />}
+      {dialog === 'agent' && server && <RemoveAgentDialog agent={server.agent_id} name={host.name} os={server.os} osName={server.os_name} onClose={close} />}
+      {dialog === 'delete' && <DeleteHostDialog host={host} services={list?.length ?? 0} agent={server} onClose={close} />}
       {(dialog === 'paused' || dialog === 'disabled') && <OnOffDialog path={`/hosts/${host.id}`} name={host.name} to={dialog} onClose={close} />}
     </div>
   )
@@ -256,13 +258,14 @@ interface HostMenuProps {
   host: Host
   alerts?: boolean
   noAgent: boolean
+  hasAgent: boolean
   mayEdit: boolean
   /** Planned downtime. */
   mayPlan: boolean
   onPick: (d: Dialog) => void
 }
 
-function HostMenu({ host, alerts, noAgent, mayEdit, mayPlan, onPick }: HostMenuProps) {
+function HostMenu({ host, alerts, noAgent, hasAgent, mayEdit, mayPlan, onPick }: HostMenuProps) {
   const client = useQueryClient()
   const toast = useToast()
   const tell = useMutation({
@@ -308,6 +311,7 @@ function HostMenu({ host, alerts, noAgent, mayEdit, mayPlan, onPick }: HostMenuP
             )}
             {mayEdit && change.map((c) => item(c.label, () => onPick(c.key)))}
             {mayEdit && alerts !== undefined && item(alerts ? 'Turn alerts off' : 'Turn alerts on', () => tell.mutate(!alerts))}
+            {mayEdit && hasAgent && item('Remove the agent…', () => onPick('agent'))}
             {mayEdit && item('Delete…', () => onPick('delete'))}
           </ul>
         )

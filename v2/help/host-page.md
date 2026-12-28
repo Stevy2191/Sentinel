@@ -250,6 +250,8 @@ These are under **More**.
   why, and everyone who opens the host reads it. **Turn on** starts them again.
 - **Turn alerts off** keeps checking the host, but nobody is told about its
   problems.
+- **Remove the agent** takes the [Sentinel agent](agents.md#remove-an-agent) off a server. The
+  host and its history stay.
 - **Delete** also removes its services, graphs and settings. Its past
   problems stay, see [Problems](problems.md#deleted-hosts). It cannot be
   undone.

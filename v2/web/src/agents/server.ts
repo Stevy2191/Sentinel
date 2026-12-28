@@ -19,6 +19,7 @@ export interface Disk {
 }
 
 export interface Server {
+  agent_id: number
   os: 'linux' | 'windows' | 'unknown'
   os_name: string
   version: string

@@ -120,6 +120,11 @@ impl std::fmt::Debug for Reports {
 }
 
 impl Reports {
+    /// The host has no agent any more.
+    pub fn forget(&self, host: i64) {
+        self.0.checks.forget(host);
+    }
+
     /// Takes a message, all of it or nothing: its number counts as used only
     /// when there is room for what it says. So an agent that hears `Later`
     /// can send the same one again.

@@ -162,7 +162,7 @@ test('a host that is there already gets the agent', async ({ page }) => {
   await expect(page.getByRole('heading', { level: 1, name: 'files-09' })).toBeVisible()
 })
 
-test('an agent waits for approval, and one is revoked', async ({ page }) => {
+test('an agent waits for approval, and one is removed', async ({ page }) => {
   sql(`
     WITH h AS (INSERT INTO hosts (folder_id, name, address, check_mode) VALUES (1, 'agent-old-01', '10.20.4.21', 'agent') RETURNING id)
     INSERT INTO agents (public_key, state, reason, host_id, version, hostname, os, os_name, kernel, arch, address)
@@ -184,9 +184,11 @@ test('an agent waits for approval, and one is revoked', async ({ page }) => {
 
   const old = agents.getByRole('row', { name: /agent-old-01/ })
   await old.getByRole('button', { name: 'More' }).click()
-  await page.getByRole('button', { name: /^Revoke…/ }).click()
-  await page.getByRole('dialog').getByRole('button', { name: 'Revoke' }).click()
-  await expect(old).toContainText('Revoked')
+  await page.getByRole('button', { name: /^Remove the agent…/ }).click()
+  const remove = page.getByRole('dialog', { name: 'Remove the agent of agent-old-01?' })
+  await expect(remove).toContainText('sudo apt purge sentinel-agent')
+  await remove.getByRole('button', { name: 'Remove the agent' }).click()
+  await expect(old).toContainText('Removed')
   await page.getByLabel('State').selectOption('revoked')
   await expect(agents.getByRole('row', { name: /app-02/ })).toHaveCount(0)
 })
@@ -236,4 +238,38 @@ test('an agent is updated, and says why that did not work', async ({ page }) => 
   } finally {
     for (const file of files) rmSync(file, { force: true })
   }
+})
+
+test('the agent is taken off a host, and a host with one is deleted', async ({ page }) => {
+  sql(`
+    WITH h AS (INSERT INTO hosts (folder_id, name, check_mode) VALUES (1, 'files-19', 'agent'), (1, 'files-20', 'agent') RETURNING id, name),
+      s AS (INSERT INTO services (host_id, name, kind, params) SELECT h.id, v.name, v.kind, v.params::jsonb FROM h, (VALUES ('Agent reports', 'agent', '{"part": "reports"}'), ('CPU', 'agent', '{"part": "health", "metric": "cpu_pct", "instance": ""}'), ('Files', 'tcp', '{"port": 445}')) v (name, kind, params))
+    INSERT INTO agents (public_key, state, host_id, version, hostname, os, os_name, kernel, arch)
+    SELECT decode(repeat('d' || right(h.name, 1), 32), 'hex'), 'trusted', h.id, '2.0.0', h.name, 'linux', 'AlmaLinux 9.6', '5.14', 'x86_64' FROM h;`)
+  await page.goto('/hosts?q=files-19')
+  await page.getByRole('link', { name: 'files-19', exact: true }).click()
+  const menu = page.getByRole('button', { name: 'More', exact: true })
+  await menu.click()
+  await page.getByRole('button', { name: 'Remove the agent…' }).click()
+  const remove = page.getByRole('dialog', { name: 'Remove the agent of files-19?' })
+  await expect(remove).toContainText('sudo dnf remove sentinel-agent')
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/remove-agent.png` })
+  await remove.getByRole('button', { name: 'Remove the agent' }).click()
+  await expect(remove).toBeHidden()
+  const services = page.getByRole('table', { name: 'Services' })
+  await expect(services.getByRole('link', { name: 'Files', exact: true })).toBeVisible()
+  await expect(services.getByRole('link', { name: 'CPU', exact: true })).toHaveCount(0)
+  await menu.click()
+  await expect(page.getByRole('link', { name: 'Install the agent' })).toBeVisible()
+
+  await page.goto('/hosts?q=files-20')
+  await page.getByRole('link', { name: 'files-20', exact: true }).click()
+  await menu.click()
+  await page.getByRole('button', { name: 'Delete…' }).click()
+  const gone = page.getByRole('dialog', { name: 'Delete files-20?' })
+  await expect(gone).toContainText('An agent runs on it.')
+  await expect(gone).toContainText('sudo dnf remove sentinel-agent')
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/delete-host.png` })
+  await gone.getByRole('button', { name: 'Delete host' }).click()
+  await expect(page.getByText('files-20 was deleted')).toBeVisible()
 })
