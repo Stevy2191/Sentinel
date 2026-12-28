@@ -45,7 +45,9 @@ actions name it in the same round.
 `told` (media with a message that a problem is open) decides the rest: who
 hears "still open" instead of the first message, who hears updates and
 "resolved". When a problem gets worse, people a finished step did not
-concern before are told at once.
+concern before are told at once. Those who were told hear "Now Disaster" only when
+it is worse than anything they heard about this problem (`told_severities`), so a
+value that crosses a level back and forth is one message.
 
 A step can also name a channel itself (`Recipient::Channel`): one that says
 where its messages go (`channels::is_shared`). `World::load` adds those as

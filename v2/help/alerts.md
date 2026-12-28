@@ -24,7 +24,7 @@ announced.
 | **High: core-sw-01 is down** | A problem people should hear of |
 | **Still open after 30 minutes** | Nobody has acknowledged it yet |
 | **Alex is on it** | Someone acknowledged it. The others can lean back; repeats stop |
-| **Now Disaster** | It got worse |
+| **Now Disaster** | It got worse than what you were last told. When it only goes back and forth, you hear of it once |
 | **Resolved** | It is over. Only those who were told get this one |
 
 You hear only of hosts you may see. Someone limited to the Annex gets
