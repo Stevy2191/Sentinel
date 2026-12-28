@@ -636,10 +636,20 @@ async fn tell_updates(
         else {
             continue;
         };
+        // One that falls below a level and comes back got no worse for those
+        // who heard of that level before.
+        let heard = match event {
+            Event::Worse => store::told_severities(conn, p.id).await?,
+            _ => Vec::new(),
+        };
+        let news = |m: &Media| {
+            let before = heard.iter().filter(|(id, _)| *id == m.id);
+            before.map(|(_, s)| rank(s)).max() < Some(rank(&p.severity))
+        };
         let to: Vec<Media> = w
             .media
             .iter()
-            .filter(|m| told.contains(&m.id) && Some(m.user_id) != u.actor_id)
+            .filter(|m| told.contains(&m.id) && Some(m.user_id) != u.actor_id && news(m))
             .cloned()
             .collect();
         for m in &to {

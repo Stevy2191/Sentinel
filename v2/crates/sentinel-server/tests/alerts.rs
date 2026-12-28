@@ -653,6 +653,34 @@ async fn people_choose_how_they_are_reached() -> Result<()> {
     Ok(w.db.drop_db().await?)
 }
 
+/// A value that goes back and forth across a level is news only once.
+#[tokio::test]
+async fn it_got_worse_only_when_it_is_worse_than_what_people_heard() -> Result<()> {
+    let Some(db) = TestDb::migrated().await? else {
+        return Ok(());
+    };
+    let mut w = World::new(db).await?;
+    let core = w.host("core-sw-01", 1).await?;
+    w.result(core, HostState::Down).await?;
+    assert_eq!(w.later(5).await?.len(), 1);
+    // As a check does it, not a person.
+    for (severity, told) in [
+        ("warning", 0),
+        ("high", 0),
+        ("disaster", 1),
+        ("high", 0),
+        ("disaster", 0),
+    ] {
+        sqlx::query("UPDATE problems SET severity = $1, last_change_at = now()")
+            .bind(severity)
+            .execute(w.db.store.pool())
+            .await?;
+        let got = w.later(5).await?;
+        assert_eq!(got.len(), told, "{severity}: {got:?}");
+    }
+    Ok(w.db.drop_db().await?)
+}
+
 #[tokio::test]
 async fn failed_messages_are_tried_again() -> Result<()> {
     let Some(db) = TestDb::migrated().await? else {
