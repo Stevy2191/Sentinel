@@ -2,7 +2,7 @@ import { expect, test } from 'vitest'
 import type { DeviceValue } from '../devices/ports'
 import type { DeviceOffer } from '../devices/offers'
 import type { ServiceStatus } from '../status/types'
-import { clockText, containersOf, diskTrouble, flowsOf, fullIn, networkTrouble, servicesOf, systemTrouble } from './server'
+import { clockText, containersOf, diskTrouble, flowsOf, fullIn, narrowed, networkTrouble, servicesOf, stateChoices, systemTrouble } from './server'
 
 test('when a disk is full', () => {
   const days = (full_in_days: number | null, pace_known = true) => fullIn({ full_in_days, pace_known })
@@ -47,6 +47,16 @@ test('containers, with what each uses', () => {
     { name: 'mailer', state: 'stopped', more: 'exit code 1', cpu: null, memory: null, restarts: 7 },
     { name: 'web', state: 'running', more: '', cpu: 4, memory: 3e8, restarts: 0 },
   ])
+})
+
+test('a long list is searched and filtered by state', () => {
+  const found = Object.entries({ mailer: 'stopped', 'web-api': 'unhealthy', web: 'running', 'old-job': 'ended' }).map(([name, state]) => ({ name, state, more: '' }))
+  const names = (words: string, state: string) => narrowed(found, words, state).map((s) => s.name)
+  expect(names('', '')).toHaveLength(4)
+  expect(names('API  web', '')).toEqual(['web-api'])
+  expect(names('', 'trouble')).toEqual(['mailer', 'web-api'])
+  expect(names('web', 'running')).toEqual(['web'])
+  expect(stateChoices(found).map((c) => c.label)).toEqual(['in trouble (2)', 'stopped (1)', 'unhealthy (1)', 'running (1)', 'ended (1)'])
 })
 
 test('what goes through each card, without one that is gone', () => {
