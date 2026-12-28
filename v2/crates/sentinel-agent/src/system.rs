@@ -14,6 +14,8 @@ mod disks;
 #[cfg(target_os = "linux")]
 mod docker;
 #[cfg(target_os = "linux")]
+mod jobs;
+#[cfg(target_os = "linux")]
 mod linux;
 #[cfg(any(target_os = "linux", windows))]
 mod ports;
@@ -107,6 +109,8 @@ pub struct System {
     ports: ports::Ports,
     #[cfg(target_os = "linux")]
     docker: docker::Docker,
+    #[cfg(target_os = "linux")]
+    jobs: jobs::Jobs,
     #[cfg(any(target_os = "linux", windows))]
     top: top::Top,
     files: Watched,
@@ -139,7 +143,10 @@ impl System {
             self.ports.hurry();
         }
         #[cfg(target_os = "linux")]
-        self.docker.hurry();
+        {
+            self.docker.hurry();
+            self.jobs.hurry();
+        }
     }
 
     /// How busy the processor was, in percent.

@@ -1,13 +1,13 @@
 import { useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { EditFileDialog } from '../agents/EditFileDialog'
+import { EditOwnDialog } from '../agents/EditOwnDialog'
 import { api, ApiError } from '../api/client'
 import { fieldError } from '../api/field-error'
 import { FormError } from '../feedback/FormError'
 import { Button, Modal, TextInput } from '../ui'
 import { SettingField } from '../inventory/SettingDialog'
 import { SETTINGS, parseSetting, settingInput } from '../inventory/settings'
-import { KINDS, SNMP_VALUE, draftToParams, isFile, isValue, kindDef, paramsToDraft, type KindDef, type ParamDraft } from './kinds'
+import { KINDS, SNMP_VALUE, draftToParams, isFile, isJob, isValue, kindDef, paramsToDraft, type Kind, type KindDef, type ParamDraft } from './kinds'
 import { PushUrl } from './PushUrl'
 import type { Service } from './service'
 import { ServiceFields } from './ServiceFields'
@@ -16,18 +16,20 @@ interface ServiceDialogProps {
   host: number
   /** To change it; without one, a new service is added. */
   service?: Service
+  /** The kind of the new one, when that is clear already. */
+  kind?: Kind
   onClose: () => void
 }
 
 /** Adds a check to a host, or changes one. */
 export function ServiceDialog(props: ServiceDialogProps) {
   const { service, onClose } = props
-  return service && isFile(service) ? <EditFileDialog service={service} onClose={onClose} /> : <AnyDialog {...props} />
+  return service && (isFile(service) || isJob(service)) ? <EditOwnDialog service={service} onClose={onClose} /> : <AnyDialog {...props} />
 }
 
-function AnyDialog({ host, service, onClose }: ServiceDialogProps) {
+function AnyDialog({ host, service, kind, onClose }: ServiceDialogProps) {
   const client = useQueryClient()
-  const [def, setDef] = useState<KindDef | undefined>(() => service && kindDef(service.kind, service.params))
+  const [def, setDef] = useState<KindDef | undefined>(() => (service ? kindDef(service.kind, service.params) : kind && kindDef(kind)))
   const [name, setName] = useState(service?.name ?? '')
   const [params, setParams] = useState<ParamDraft>(() => (service && def ? paramsToDraft(def, service.params) : {}))
   // A value of a device can have levels of its own, and a port has three.

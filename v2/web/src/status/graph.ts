@@ -74,6 +74,8 @@ const NAMES: Record<string, string> = {
   container_read: 'Container, disk read',
   container_written: 'Container, disk written',
   listening_port: 'Open port',
+  job_state: 'Scheduled job',
+  job_age: 'Scheduled job, last began',
   file_state: 'File or folder',
   file_count: 'Files',
   file_total: 'Size of all files',

@@ -1,11 +1,12 @@
 import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router'
 import { fileRows } from '../agents/files'
+import { jobRows } from '../agents/jobs'
 import { api } from '../api/client'
 import { sourceText, type RuleSetExplain } from '../host/settings-source'
 import { settingName, settingText } from '../inventory/settings'
 import { Card } from '../ui'
-import { applies, isFile, kindDef, paramText, paramsToDraft } from './kinds'
+import { applies, isFile, isJob, kindDef, paramText, paramsToDraft } from './kinds'
 import type { Service } from './service'
 
 const TIMING = ['check.interval_seconds', 'check.retry_interval_seconds', 'check.max_attempts']
@@ -41,7 +42,7 @@ export function LimitsCard({ service }: { service: Service }) {
             const { text, own: set } = paramText(f, service.params)
             return row(f.key, f.label, text, set ? (service.kind === 'date' ? 'The custom field' : 'Set on this service') : f.standard === undefined ? 'Not set' : `Default for ${def?.name}`)
           })}
-          {isFile(service) && fileRows(service.params).map(([label, value]) => row(label, label, value, 'Set on this service'))}
+          {(isFile(service) ? fileRows(service.params) : isJob(service) ? jobRows(service.params) : []).map(([label, value]) => row(label, label, value, 'Set on this service'))}
           {levels.map((s) => row(s.key, settingName(s.key), s.value === null ? 'Measured only, never a problem' : settingText(s.key, s.value), s.value === null ? 'Not set' : sourceText(s.source, sets.data)))}
           {timing.map((s) =>
             service.kind === 'date' && s.key === 'check.interval_seconds' && Number(s.value) < 3600

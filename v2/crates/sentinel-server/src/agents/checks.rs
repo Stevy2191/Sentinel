@@ -17,7 +17,7 @@ use sentinel_store::snmp_devices::Uptime;
 use sentinel_store::{Store, StoreError, device_offers};
 use sqlx::PgConnection;
 
-use super::files;
+use super::own::Own;
 use crate::devices::health::{self, Sample};
 use crate::devices::remember::{self, News, Offered, Remembered};
 use crate::devices::trend::{Graph, Past};
@@ -204,14 +204,12 @@ impl Checks {
 
         let mut all = self.remembered();
         let mem = all.entry(host).or_default();
-        let files = |c: &HealthCheck| files::is(&c.params).then(|| files::Settings::parse(&c.params).ok())?;
-        let files: Vec<(&str, files::Settings)> = checks
+        let own: Vec<(&str, Own)> = checks
             .iter()
-            .filter_map(|c| Some((c.name.as_str(), files(c)?)))
+            .filter_map(|c| Some((c.name.as_str(), Own::parse(&c.params)?.ok()?)))
             .collect();
-        let there = |name: &str| {
-            watched.iter().any(|w| w.name == name) || files.iter().any(|(file, _)| *file == name)
-        };
+        let there =
+            |name: &str| watched.iter().any(|w| w.name == name) || own.iter().any(|(own, _)| *own == name);
         mem.levels.retain(|name, _| there(name));
         mem.missing.retain(|name, _| there(name));
         mem.past.retain(|name, _| there(name));
@@ -225,7 +223,7 @@ impl Checks {
             passive: false,
         };
         let mut judged: Vec<CheckResult> = Vec::new();
-        for (name, settings) in &files {
+        for (name, settings) in &own {
             if let Some((state, output)) = settings.judge(name, readings, mem) {
                 judged.push(result(name, Verdict::Service(state), output));
             }
