@@ -79,5 +79,7 @@ They are read when you [turn that on](docker.md).
 
 ## A server that is also read over SNMP
 
-Both can stay. When a check with the same name is there already, the agent's has
-"(agent)" behind its name. Delete the one you do not need.
+Both can stay. What is checked over SNMP already gets no second check, so one full disk
+is one problem. The agent adds only what is missing. To let the agent take over, delete the
+SNMP check, then choose **Watch** under **All data**. With both, the agent's has
+"(agent)" behind its name.

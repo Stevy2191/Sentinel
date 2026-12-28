@@ -60,6 +60,14 @@ export const versionText = (f: DeviceFacts) => both(f.os, f.version)
 /** Tells offers and checks apart: what they are about, whatever their name. */
 export const offerKey = (params: Record<string, unknown>) => JSON.stringify([params.part, params.metric ?? '', params.instance ?? ''])
 
+/** The same for whoever reads it, over SNMP or as an agent. Windows calls a
+ * drive `C:\\ Label:System` over SNMP, and an agent `C:`. */
+export function sameKey(params: Record<string, unknown>) {
+  if (params.part === 'restart' || params.metric === 'uptime') return 'restart'
+  const drive = /^[a-z]:/i.exec(String(params.instance ?? ''))?.[0].toUpperCase()
+  return offerKey(drive ? { ...params, instance: drive } : params)
+}
+
 export const ANSWERS = offerKey({ part: 'answers' })
 
 export const recommended = (offers: Offer[]) => new Set(offers.filter((o) => o.recommend === 'watch').map((o) => offerKey(o.params)))

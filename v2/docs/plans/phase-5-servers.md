@@ -274,7 +274,7 @@ and **S** is Should, as in the feature list.
 | C7 | A new token lets an agent back in that was rejected, revoked or replaced (see "How a server finds its host") | C1 | M | done |
 | C8 | A server joins the host that is there when name and address both match; the page asks "Same server" or "New server" when only one does | B1, I1 | M | done |
 | C9 | A server that was installed again takes its host back when the old agent is silent; of a cloned machine only the copy asks | C8 | M | done |
-| C10 | No second check for what the host is already checked for over SNMP | D2 | M | todo |
+| C10 | No second check for what the host is already checked for over SNMP | D2 | M | done |
 | C11 | "Remove the agent" on the host, without leftovers; deleting a host whose agent still runs says so and shows the uninstall command | I2 | M | todo |
 | C12 | The Linux commands with and without `sudo`: Proxmox VE signs people in as root and has no `sudo` | I1 | S | done |
 | C13 | The lists of agents show the server's own address: behind a router all of them connect from one | I1 | S | done |
