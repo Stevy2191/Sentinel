@@ -134,6 +134,16 @@ jobs:
           (cd ../backend && GOOS=windows CGO_ENABLED=0 go build -o ../v2/windows/v1.exe ./cmd/agent)
           msiextract -C "$RUNNER_TEMP/msi" windows/agent/sentinel-agent_amd64.msi
           ./scripts/package-agent-windows.sh "$(find "$RUNNER_TEMP/msi" -name sentinel-agent.exe)" windows/newer
+          # A release of it, signed with a key of its own. What comes after the
+          # program itself does not matter to Windows.
+          mkdir -p "$RUNNER_TEMP/signed/windows-amd64" windows/signed
+          { cat "$(find "$RUNNER_TEMP/msi" -name sentinel-agent.exe)"; echo good; } > "$RUNNER_TEMP/signed/windows-amd64/sentinel-agent.exe"
+          ./scripts/package-agent-windows.sh "$RUNNER_TEMP/signed/windows-amd64/sentinel-agent.exe" windows/signed
+          (cd "$RUNNER_TEMP/signed" && sha256sum windows-amd64/sentinel-agent.exe) > windows/signed/programs.txt
+          (cd windows/signed && sha256sum sentinel-agent_amd64.msi > sha256.txt)
+          openssl genpkey -algorithm ed25519 -out "$RUNNER_TEMP/signed/key.pem"
+          openssl pkey -in "$RUNNER_TEMP/signed/key.pem" -pubout -outform DER | tail -c 32 | base64 | tr '+/' '-_' | tr -d '=' > windows/signed/key.pub
+          ./scripts/sign-agent-release.sh windows/signed 1 "$RUNNER_TEMP/signed/key.pem"
       # Releases with a key of their own: the real one is not here. The last of
       # them does not work, and the agent has to go back; that takes 5 minutes.
       - name: Update the agent from Sentinel
@@ -197,7 +207,7 @@ jobs:
       matrix:
         os: [windows-2022, windows-2025]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
+    timeout-minutes: 30
     permissions:
       contents: read
     steps:

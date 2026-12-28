@@ -155,7 +155,7 @@ agents with the install command.
 
 ### Updating itself (P5-C4)
 
-The server says "update" (`What::Update`) and nothing more. Then, on Linux:
+The server says "update" (`What::Update`) and nothing more. Then:
 
 1. The agent (`update.rs`) gets `release.txt`, `release.sig` and its own kind of
    package from `/agent/` on the server, checks them, puts them in its folder and
@@ -168,6 +168,25 @@ The server says "update" (`What::Update`) and nothing more. Then, on Linux:
    `place.sh`, and starts the agent.
 4. The new agent must get an answer from the server within 5 minutes. Otherwise the
    previous program comes back, and `failed` says why.
+
+**On Windows** it is the same with other means:
+
+- `update-ready` is not needed. The agent's account may start one service,
+  `SentinelAgentUpdate`, which runs as the system, and has no other right over it.
+  `sentinel-agent service-rights` says so to Windows; the MSI runs it on every
+  installation, because an update makes the services anew.
+- That service only starts a copy of the program, `update\updater.exe`, and ends: the
+  installer has to stop both services and to replace the program. The copy runs
+  `msiexec`, whose log is `update\install.log`.
+- After going back, Windows still takes the new package for installed: installing it once
+  more changes nothing. So when the program is the same afterward, the updater, and
+  `install.ps1` too, ask again with `REINSTALL=ALL`.
+- The updater's folder is `C:\Program Files\Sentinel Agent\update`, not in
+  `C:\ProgramData`, where anyone may make a folder first.
+- The updater deletes nothing in the agent's folder: with links, whoever has the agent's
+  account could have it delete other files. The agent tidies up when it starts.
+- `scripts/try-agent.ps1` tries it in CI, also going back. Nothing answers as Sentinel
+  there, so the test writes that part of `status.json` itself.
 
 `Enroll`, which every start sends, has the SHA-256 of the running program and what
 `failed` says. The server compares the first with its own `release.txt`.
@@ -183,7 +202,8 @@ told yet are still behind and can be updated again.
 - `/etc/sentinel-agent/release-keys` holds more public keys, one on a line, for who
   builds an image alone. CI uses it to try a real update.
 - An administrator turns updates from Sentinel off on a host with
-  `systemctl mask --now sentinel-agent-update.path`. The install command still works.
+  `systemctl mask --now sentinel-agent-update.path`, or by disabling the service
+  `SentinelAgentUpdate`, which the next installation turns on again. The install command still works.
 
 ### The installer for Windows (P5-C2)
 
@@ -200,8 +220,9 @@ Microsoft's is needed to build.
 - **`setup`** makes both folders in `C:\ProgramData` with rights of their own
   (`sentinel_winapi::private_folder`): the agent reads its settings and changes only
   `state\`; nobody else but administrators gets in. Everyone may make folders in
-  `C:\ProgramData`, so one that an ordinary user made is refused. It also has Windows start
-  the service again when it fails, which wixl cannot.
+  `C:\ProgramData`, so one that an ordinary user made is refused.
+- **`service-rights`** has Windows start the service again when it fails, which wixl
+  cannot, and lets the agent start its updater.
 - **The token** is hidden in the installer's log (`MsiHiddenProperties`, and a flag on
   the action). wixl leaves both out without a word, so the script adds them and stops when
   they are missing. The agent deletes it once it is trusted.

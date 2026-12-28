@@ -44,11 +44,18 @@ fn main() -> ExitCode {
         #[cfg(unix)]
         ["docker", on @ ("on" | "off")] => docker(*on == "on"),
         ["setup", rest @ ..] => setup(rest),
-        #[cfg(unix)]
         ["update"] => update(),
         ["release", folder] => release(folder.as_ref()),
         #[cfg(windows)]
         ["service"] => windows::service(),
+        #[cfg(windows)]
+        ["update-service"] => windows::update_service(),
+        // The installer runs it, each time.
+        #[cfg(windows)]
+        ["service-rights"] => {
+            sentinel_agent::setup::service_rights();
+            ExitCode::SUCCESS
+        }
         ["run", rest @ ..] => match paths(rest) {
             Some(paths) => run(&paths),
             None => wrong(),
@@ -97,11 +104,7 @@ fn setup(mut args: &[&str]) -> ExitCode {
         return wrong();
     };
     match sentinel_agent::setup::setup(&Paths::usual(), server, token, proxy) {
-        Ok(()) => {
-            #[cfg(windows)]
-            windows::start_again();
-            ExitCode::SUCCESS
-        }
+        Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
             eprintln!("{e:#}");
             ExitCode::FAILURE
@@ -125,8 +128,8 @@ fn release(folder: &std::path::Path) -> ExitCode {
     }
 }
 
-/// What `sentinel-agent-update.service` runs, as root.
-#[cfg(unix)]
+/// What `sentinel-agent-update.service` runs as root, and on Windows the service
+/// `SentinelAgentUpdate` as the system.
 fn update() -> ExitCode {
     let paths = Paths::usual();
     let keys = sentinel_agent::release::trusted(&paths.config);
@@ -205,20 +208,12 @@ fn run(paths: &Paths) -> ExitCode {
 
 #[cfg(windows)]
 mod windows {
-    use super::{Duration, End, ExitCode, Paths, logs, work};
+    use sentinel_agent::updater;
+
+    use super::{End, ExitCode, Paths, logs, work};
 
     /// The service's name in Windows; the installer (C2) uses it too.
     const NAME: &str = "SentinelAgent";
-
-    /// What systemd's `Restart=always` is on Linux. The installer cannot set it.
-    /// The agent works without it too, so an error does not end the installation.
-    pub fn start_again() {
-        let (first, later) = (Duration::from_secs(5), Duration::from_secs(60));
-        if let Err(e) = sentinel_winapi::service::start_again(NAME, first, later) {
-            let e = anyhow::Error::from(e);
-            eprintln!("Windows will not start the service {NAME} again if it fails: {e:#}");
-        }
-    }
 
     pub fn service() -> ExitCode {
         match sentinel_winapi::service::run(NAME, |stopped| {
@@ -240,6 +235,20 @@ mod windows {
             Ok(()) => ExitCode::SUCCESS,
             Err(e) => {
                 eprintln!("Only Windows starts this, as the service {NAME}: {e}");
+                ExitCode::FAILURE
+            }
+        }
+    }
+
+    /// The agent may start this one. It starts the updater, and ends.
+    pub fn update_service() -> ExitCode {
+        match sentinel_winapi::service::run(updater::SERVICE, |_| u32::from(updater::begin().is_err())) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(e) => {
+                eprintln!(
+                    "Only the agent starts this, as the service {}: {e}",
+                    updater::SERVICE
+                );
                 ExitCode::FAILURE
             }
         }

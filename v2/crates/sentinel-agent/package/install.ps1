@@ -80,10 +80,19 @@ try {
   }
 
   Write-Host 'Installing it'
+  $agent = "$programs\Sentinel Agent\sentinel-agent.exe"
+  $before = if (Test-Path $agent) { (Get-FileHash $agent).Hash }
   $ask = @('/i', "`"$msi`"", '/qn', '/norestart', '/l*v', "`"$log`"", "SERVER=$Server")
   if ($Token) { $ask += "TOKEN=$Token" }
   if ($Proxy) { $ask += "PROXY=$Proxy" }
   $code = (Start-Process msiexec.exe -ArgumentList $ask -Wait -PassThru).ExitCode
+  # Windows leaves the program alone when it takes this package for installed.
+  # The program may be another one all the same: an update that did not work
+  # brings the one before back.
+  if ($code -in 0, 3010 -and $before -and (Get-FileHash $agent).Hash -eq $before) {
+    $ask += 'REINSTALL=ALL', 'REINSTALLMODE=vamus'
+    $code = (Start-Process msiexec.exe -ArgumentList $ask -Wait -PassThru).ExitCode
+  }
   if ($code -eq 1618) {
     throw 'Windows is installing something else. Wait until that is done, and try again.'
   }
@@ -96,7 +105,6 @@ try {
   if (-not $keep) { Remove-Item -Recurse -Force $dir }
 }
 
-$agent = "$programs\Sentinel Agent\sentinel-agent.exe"
 & $agent status --wait 30
 $code = $LASTEXITCODE
 Write-Host "Look again any time with: & '$agent' status"

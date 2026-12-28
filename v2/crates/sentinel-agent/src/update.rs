@@ -1,6 +1,7 @@
 //! The agent brings a new release of itself, when the server asks for it
 //! (phase 5, C4). It may not install anything: it only puts the files down and
-//! leaves word. A service of its own does the rest, as root, and trusts neither
+//! leaves word. A service of its own does the rest, as root (on Windows as the
+//! system), and trusts neither
 //! the server nor the agent: it takes what Sentinel's release key signed, and
 //! nothing older than what it has. See [`crate::updater`].
 
@@ -20,7 +21,8 @@ use crate::release::sha256;
 pub const LIST: &str = "update-release.txt";
 pub const SIGNATURE: &str = "update-release.sig";
 pub const PACKAGE: &str = "update-package";
-/// Comes last, and starts the updater.
+/// Comes last, and starts the updater on Linux.
+#[cfg(unix)]
 pub const READY: &str = "update-ready";
 
 /// A package is about 5 MB.
@@ -29,6 +31,7 @@ const MAX_LIST: u64 = 16 * 1024;
 /// A slow line has this long for a package.
 const PATIENCE: Duration = Duration::from_secs(480);
 /// The updater picks files up at once, if it is there.
+#[cfg(unix)]
 const PICKED_UP: Duration = Duration::from_secs(20);
 
 /// How the agent was installed, which is how it is updated.
@@ -37,10 +40,18 @@ pub enum Kind {
     Deb,
     Rpm,
     Files,
+    Msi,
 }
 
 impl Kind {
     /// Of this host; nothing when the agent cannot tell.
+    #[cfg(windows)]
+    pub fn here(_root: &Path) -> Option<Self> {
+        Some(Self::Msi)
+    }
+
+    /// Of this host; nothing when the agent cannot tell.
+    #[cfg(unix)]
     pub fn here(root: &Path) -> Option<Self> {
         let is = |path: &str| root.join(path).exists();
         if is("var/lib/dpkg/info/sentinel-agent.list") {
@@ -65,6 +76,7 @@ impl Kind {
             Self::Deb => "deb",
             Self::Rpm => "rpm",
             Self::Files => "tar.gz",
+            Self::Msi => "msi",
         };
         Some(format!("sentinel-agent_{arch}.{ending}"))
     }
@@ -86,6 +98,7 @@ pub fn bring(way: &Https, server: &str, state: &Path, keys: &[PublicKey]) -> Res
     let wanted = release
         .sha256(&package)
         .with_context(|| format!("the release has no {package}"))?;
+    #[cfg(unix)]
     let _ = std::fs::remove_file(state.join(READY));
     write_private(&state.join(PACKAGE), &get(&package, MAX_PACKAGE)?)?;
     if sha256(&state.join(PACKAGE))? != *wanted {
@@ -94,11 +107,41 @@ pub fn bring(way: &Https, server: &str, state: &Path, keys: &[PublicKey]) -> Res
     }
     write_private(&state.join(LIST), &list)?;
     write_private(&state.join(SIGNATURE), &signature)?;
+    hand_over(state)
+}
+
+#[cfg(unix)]
+fn hand_over(state: &Path) -> Result<()> {
     write_private(&state.join(READY), b"")?;
     picked_up(state, PICKED_UP)
 }
 
+/// The agent has the right to start the updater, and no other over it.
+#[cfg(windows)]
+fn hand_over(_state: &Path) -> Result<()> {
+    const RUNS: i32 = 1056;
+    const DISABLED: i32 = 1058;
+    let Err(e) = sentinel_winapi::service::start(crate::updater::SERVICE) else {
+        return Ok(());
+    };
+    match e.raw_os_error() {
+        Some(RUNS) => bail!("another update is being installed"),
+        Some(DISABLED) => bail!("updates from Sentinel are turned off on this host"),
+        _ => Err(e).context("the part that installs updates could not be started"),
+    }
+}
+
+/// Takes away what an update left. The updater does not: on Windows somebody
+/// who has the agent's account could have it delete other files.
+#[cfg(windows)]
+pub fn tidy(state: &Path) {
+    for file in [PACKAGE, LIST, SIGNATURE] {
+        let _ = std::fs::remove_file(state.join(file));
+    }
+}
+
 /// Whether the updater runs: it takes the word away first.
+#[cfg(unix)]
 fn picked_up(state: &Path, patience: Duration) -> Result<()> {
     let step = Duration::from_millis(250);
     let mut waited = Duration::ZERO;
@@ -125,13 +168,13 @@ pub fn own_program() -> Option<String> {
 /// Why the last update did not work, when it did not.
 pub fn last_failure() -> Option<String> {
     let mut text = String::new();
-    let file = std::fs::File::open(Path::new(crate::updater::HOME).join(crate::updater::FAILED)).ok()?;
+    let file = std::fs::File::open(crate::updater::home()?.join(crate::updater::FAILED)).ok()?;
     file.take(1_000).read_to_string(&mut text).ok()?;
     let text = text.trim();
     (!text.is_empty()).then(|| text.to_owned())
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 #[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;

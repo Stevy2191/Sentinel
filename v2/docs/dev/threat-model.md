@@ -326,7 +326,7 @@ One address without a sign-in, `POST /api/v2/agent`. Details:
 - At most 20 wrong messages or unknown agents a minute from one address, and at
   most 500 agents that wait.
 - An update of the agent is installed by a service of its own on the host, as
-  root. It trusts neither the server nor the agent: it copies the files out of the
+  root or the system. It trusts neither the server nor the agent: it copies the files out of the
   agent's folder, takes only what Sentinel's release key signed, and nothing older
   than what is there. The server can say "update now", and not what to install.
   The release key is in the GitHub repository's secrets, not on a Sentinel server.

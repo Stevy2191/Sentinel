@@ -33,6 +33,11 @@
                             Description="Reports how this server is to Sentinel." Type="ownProcess" Start="auto"
                             ErrorControl="normal" Account="NT SERVICE\SentinelAgent" Arguments="service" Vital="yes" />
             <ServiceControl Id="control" Name="SentinelAgent" Start="install" Stop="both" Remove="uninstall" Wait="yes" />
+            <!-- Installs an update that the agent brought, when the agent starts it. -->
+            <ServiceInstall Id="updater" Name="SentinelAgentUpdate" DisplayName="Sentinel Agent Update"
+                            Description="Installs updates of the Sentinel agent that Sentinel's release key signed."
+                            Type="ownProcess" Start="demand" ErrorControl="normal" Arguments="update-service" Vital="yes" />
+            <ServiceControl Id="updaterControl" Name="SentinelAgentUpdate" Stop="both" Remove="uninstall" Wait="yes" />
           </Component>
         </Directory>
       </Directory>
@@ -42,8 +47,12 @@
          Sentinel is. Settings and key stay when the agent is removed. -->
     <CustomAction Id="Setup" FileKey="agent" Execute="deferred" Impersonate="no" Return="check"
                   ExeCommand="setup --server &quot;[SERVER]&quot; --token &quot;[TOKEN]&quot; --proxy &quot;[PROXY]&quot;" />
+    <!-- What Windows' installer cannot say about services. -->
+    <CustomAction Id="Rights" FileKey="agent" Execute="deferred" Impersonate="no" Return="check"
+                  ExeCommand="service-rights" />
     <InstallExecuteSequence>
       <Custom Action="Setup" After="InstallServices">SERVER AND NOT REMOVE</Custom>
+      <Custom Action="Rights" After="Setup">NOT REMOVE</Custom>
     </InstallExecuteSequence>
 
     <Feature Id="All" Level="1">

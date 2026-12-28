@@ -34,7 +34,9 @@ has() {
 has Property '^MsiHiddenProperties	TOKEN$'
 has Property '^SecureCustomProperties	SERVER;TOKEN;PROXY;WIX_UPGRADE_DETECTED$'
 has CustomAction '^Setup	11282	'
+has CustomAction '^Rights	3090	'
 has Upgrade '	0\.0\.0			257		WIX_UPGRADE_DETECTED$'
 [ "$(msiinfo export "$msi" Upgrade | grep -c WIX_)" = 1 ] || { echo "The installer has another row in Upgrade" >&2; exit 1; }
 has InstallExecuteSequence '^RemoveExistingProducts		1501$'
+has ServiceInstall '	SentinelAgentUpdate	'
 has ServiceInstall '	NT SERVICE\\SentinelAgent	'
