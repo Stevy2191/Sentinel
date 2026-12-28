@@ -246,6 +246,7 @@ Microsoft's is needed to build.
 | Memory, swap | `/proc/meminfo` | In use is what programs cannot get any more: total less `MemAvailable` |
 | File systems: space and places for files | `/proc/self/mountinfo`, `statvfs` | As `df` counts: what is kept for root is not free |
 | Disks: read, written, busy, delay | `/proc/diskstats` | Whole disks only (`/sys/block/*/device`), so nothing counts twice |
+| RAID, ZFS pools (P5-D5) | `/sys/block/md*/md`, `/proc/spl/kstat/zfs/*/state` | `raid_state`. Not in a container (`/run/systemd/container`), which sees those of its host. The state of a pool stays `ONLINE` while it counts errors, and does not tell of a resilver |
 | Network cards: in, out, errors, dropped | `/proc/net/dev` | Those that are hardware; in a container, where none is, what it has |
 | Processes, people signed in | `/proc`, `/run/systemd/sessions` | A person with three sessions counts once |
 | Services (P5-D3) | systemd over D-Bus | See below |

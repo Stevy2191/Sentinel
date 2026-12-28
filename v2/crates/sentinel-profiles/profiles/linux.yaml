@@ -45,6 +45,11 @@ checks:
     agent: true
     thresholds:
       high: { warning: 90, critical: 97 }
+  raid:
+    name: "RAID {label}"
+    metric: raid_state
+    recommend: watch
+    agent: true
   restart:
     name: Restarted
     metric: uptime

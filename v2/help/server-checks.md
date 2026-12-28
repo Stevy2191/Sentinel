@@ -12,6 +12,7 @@ first report. You can change or delete each one, and add more.
 | Memory | Warning at 90 %, critical at 97 %, for 10 minutes. What the system keeps only to be faster does not count |
 | Storage, one for each file system | Warning at 85 %, critical at 95 %. Also when it will be full in 7 days (warning) or 2 days (critical) at the pace of the last week |
 | File count, one for each file system (Linux) | How much of the largest possible number of files (inodes) is used. Warning at 90 %, critical at 97 %. A disk full of tiny files has space left and still takes no new file |
+| RAID, one for each array or ZFS pool (Linux) | Critical when it is degraded or failed, warning while it is rebuilding. See [below](#raid-and-zfs) |
 | Services | Warning when something that should run does not. It names each one and says why, if the system knows |
 | Restarted | Information for 15 minutes after the server started again. Nobody gets a message unless you change your alerts |
 | Clock | Warning when it is 30 seconds off, critical at 4 minutes. Sign-ins begin to fail at 5 |
@@ -70,6 +71,23 @@ marked **New** under **Everything it reports**.
 ## Containers
 
 They are read when you [turn that on](docker.md).
+
+## RAID and ZFS
+
+The disks of a RAID or a ZFS pool work together, so that one of them may break without a loss.
+**Disks** on the server's page shows how each is:
+
+| State | Means |
+| --- | --- |
+| Healthy | All its disks work. It may be busy with its regular check |
+| Rebuilding | A new disk is being filled. Until that is done, one more broken disk can lose everything |
+| Degraded | A disk is missing or broken. Replace it soon |
+| Failed | It does not work any more |
+
+`cat /proc/mdstat` or `zpool status` on the server shows which disk it is.
+
+RAID that a controller card does by itself is not seen, nor is that of Windows. In an LXC
+container there is no such check: its host has it.
 
 ## Open ports
 

@@ -82,6 +82,10 @@ pub const DISK_WRITE: Metric = each(graph("disk_write", "B/s"));
 pub const DISK_BUSY: Metric = each(graph("disk_busy_pct", "%"));
 /// How long one read or write takes, with its wait.
 pub const DISK_DELAY: Metric = each(graph("disk_delay", "ms"));
+/// Disks that work together, by the name of their array or ZFS pool:
+/// `healthy`, `rebuilding`, `degraded` (one more that breaks may be the end) or
+/// `failed`; some say more after a comma.
+pub const RAID_STATE: Metric = each(word("raid_state"));
 pub const NETWORK_IN: Metric = each(graph("network_in", "bps"));
 pub const NETWORK_OUT: Metric = each(graph("network_out", "bps"));
 pub const NETWORK_ERRORS: Metric = each(graph("network_errors", "/s"));
@@ -142,7 +146,7 @@ pub const AGENT_WAITING: Metric = graph("agent_waiting", "");
 pub const CLOCK_DIFFERENCE: Metric = graph("clock_difference", "s");
 
 /// What an agent may put in a report. The others are filled in by the server.
-const REPORTED: [Metric; 46] = [
+const REPORTED: [Metric; 47] = [
     CPU,
     CPU_IOWAIT,
     CPU_STEAL,
@@ -162,6 +166,7 @@ const REPORTED: [Metric; 46] = [
     DISK_WRITE,
     DISK_BUSY,
     DISK_DELAY,
+    RAID_STATE,
     NETWORK_IN,
     NETWORK_OUT,
     NETWORK_ERRORS,

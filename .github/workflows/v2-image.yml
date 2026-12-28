@@ -191,6 +191,10 @@ jobs:
             ghcr.io/stevy2191/sentinel:edge
             ghcr.io/stevy2191/sentinel:sha-${{ github.sha }}
           labels: org.opencontainers.image.source=https://github.com/${{ github.repository }}
+          # By these every Sentinel sees whether there is a newer one (updates.rs).
+          annotations: |
+            index:org.opencontainers.image.revision=${{ github.sha }}
+            index:org.opencontainers.image.created=${{ github.event.head_commit.timestamp }}
           build-args: |
             BUILD=${{ github.sha }} ${{ github.event.head_commit.timestamp }}
             RELEASE=${{ steps.release.outputs.number }}

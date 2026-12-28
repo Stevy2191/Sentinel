@@ -123,10 +123,10 @@ fn meaning(metric: &str, text: &str) -> (State, String) {
     }
     // "failed, exit code 1"
     match text.split(',').next() {
-        Some("running" | "starting") => said(State::Ok),
+        Some("running" | "starting" | "healthy") => said(State::Ok),
         Some("restarting") => (State::Critical, "it ends and starts again and again".to_owned()),
-        Some("paused") => said(State::Warning),
-        Some("stopped" | "ended" | "failed" | "unhealthy") => said(State::Critical),
+        Some("paused" | "rebuilding") => said(State::Warning),
+        Some("stopped" | "ended" | "failed" | "unhealthy" | "degraded") => said(State::Critical),
         _ => said(State::Unknown),
     }
 }
@@ -459,6 +459,14 @@ mod tests {
                 "backup (failed, exit code 3)."
             )
         );
+        for (text, state) in [
+            ("healthy, being checked 25 %", State::Ok),
+            ("rebuilding, 12 %", State::Warning),
+            ("degraded, 1 disk is missing", State::Critical),
+            ("failed, inactive", State::Critical),
+        ] {
+            assert_eq!(meaning("raid_state", text), (state, text.to_owned()));
+        }
         assert_eq!(meaning(SERVICES, "none").0, State::Ok);
         assert_eq!(meaning(CONTAINERS, "none").0, State::Ok);
         assert_eq!(meaning(CONTAINERS, "web (unhealthy)").0, State::Warning);

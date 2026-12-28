@@ -276,6 +276,8 @@ pub struct AppState {
         system::read,
         system::history,
         system::heartbeat,
+        system::about,
+        system::check_updates,
         parents::place,
         parents::set_place,
         parents::list,
