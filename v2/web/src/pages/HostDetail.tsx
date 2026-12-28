@@ -30,22 +30,35 @@ import { Loading } from '../feedback/Loading'
 import { GraphsTab } from '../graphs/GraphsTab'
 import { RemoveAgentDialog } from '../agents/RemoveAgentDialog'
 import { useServer } from '../agents/server'
+import { DisksTab } from '../agents/DisksTab'
+import { NetworkTab } from '../agents/NetworkTab'
+import { OldValues } from '../agents/OldValues'
+import { ServerOverview } from '../agents/ServerOverview'
+import { ServerLinks } from '../agents/ServerLinks'
+import { SystemTab } from '../agents/SystemTab'
+import { UpFor } from '../agents/UpFor'
+import { useTroubles } from '../agents/use-troubles'
 import { reachBy, useHost, useHostServices, useHostStatus, useProblems, type Host } from '../host/host'
 import { isDevice } from '../host/host-kinds'
 import { CloneHostDialog, DeleteHostDialog, EditHostDialog } from '../host/HostDialogs'
 import { HistoryTab, OverviewTab, ServicesTab, SettingsTab } from '../host/HostTabs'
+import { useHostTools } from '../host/host-tools'
+import { HostToolsMenu } from '../host/HostToolsMenu'
 import { OnOffDialog } from '../host/OnOffDialog'
 import { OpenProblems } from '../host/Problems'
+import { ToolResult } from '../host/ToolResult'
 import { TypeOffer } from '../host/TypeOffer'
 import { TriggersTab } from '../host/TriggersTab'
 import { ServiceDialog } from '../service/ServiceDialog'
 import { StateBadge } from '../status/StateBadge'
 import { Time } from '../time/Time'
 import { Chip } from '../ui/Chip'
-import { Button, Popover, Tabs, buttonClass, useToast } from '../ui'
+import { Button, MENU_ITEM, Popover, Tabs, buttonClass, useToast } from '../ui'
 
-const TABS = ['overview', 'services', 'interfaces', 'tunnels', 'qos', 'ip-sla', 'neighbors', 'graphs', 'inventory', 'config', 'data', 'triggers', 'history', 'settings'] as const
+const TABS = ['overview', 'services', 'disks', 'network', 'system', 'interfaces', 'tunnels', 'qos', 'ip-sla', 'neighbors', 'graphs', 'inventory', 'config', 'data', 'triggers', 'history', 'settings'] as const
 type Tab = (typeof TABS)[number]
+/** Where the values of the agent are shown. */
+const TOLD: Tab[] = ['overview', 'disks', 'network', 'system']
 type Dialog = 'downtime' | 'edit' | 'clone' | 'delete' | 'paused' | 'disabled' | 'service' | 'snmp' | 'agent'
 
 export function HostDetail() {
@@ -91,7 +104,15 @@ function Detail({ host }: { host: Host }) {
   const quiet = useConnected(host.id, around?.neighbors.length === 0).data?.stations.length
   const config = useHostConfig(host.id, isDevice(host.kind)).data
   const hasAgent = !!list?.some((s) => s.kind === 'agent')
-  const server = useServer(host.id, hasAgent).data
+  const agent = useServer(host.id, hasAgent)
+  const server = agent.data
+  // Its page is that of a server, also while the agent's part still loads.
+  const isServer = hasAgent && server !== null && !agent.isError
+  const trouble = useTroubles(host.id, server, list)
+  const tools = useHostTools(host, list)
+  // Those two have no tab on a server's page: Services leads to them.
+  const inServices = isServer && (tab === 'data' || tab === 'triggers')
+  const servicesTab = { key: 'services' as const, label: 'Services', count: list?.length }
   const offers = useOffers(host.id, !!device || hasAgent).data
   // Something to decide about, there or gone.
   const changes = offers ? offers.offers.filter((o) => o.status === 'new').length + offers.gone.length : 0
@@ -131,6 +152,7 @@ function Detail({ host }: { host: Host }) {
           <Link to={`/hosts?folder_id=${host.folder_id}`} title="Hosts in this folder" className="hover:text-fg hover:underline">
             {host.folder_path.join(' / ') || 'All hosts'}
           </Link>
+          {server && !server.silent && <UpFor host={host.id} />}
           {status?.last_check && (
             <>
               {' · checked '}
@@ -138,17 +160,15 @@ function Detail({ host }: { host: Host }) {
             </>
           )}
         </p>
-        <div className="ml-auto flex gap-2">
+        <div className="ml-auto flex flex-wrap gap-2">
           {mayEdit && host.state !== 'enabled' && <TurnOn host={host} />}
-          {mayAct && !status?.is_sentinel && <Button onClick={() => setDialog('downtime')}>Plan downtime</Button>}
-          {mayEdit && (
-            <>
-              <Button onClick={() => setDialog('edit')}>Edit</Button>
-              <HostMenu host={host} alerts={status?.alerts} noAgent={!!list && !hasAgent} hasAgent={!!server} onPick={setDialog} />
-            </>
+          <HostToolsMenu host={host} tools={tools} />
+          {(mayEdit || (mayAct && !status?.is_sentinel)) && (
+            <HostMenu host={host} alerts={status?.alerts} noAgent={!!list && !hasAgent} hasAgent={!!server} mayEdit={mayEdit} mayPlan={mayAct && !status?.is_sentinel} onPick={setDialog} />
           )}
         </div>
       </div>
+      <ToolResult host={host} tools={tools} />
       {host.state !== 'enabled' && (
         <p className="rounded-xl border border-line bg-surface px-5 py-3 text-sm">
           <strong className="font-semibold">{host.state === 'paused' ? 'Paused' : 'Disabled'}</strong> since <Time at={host.state_since} />
@@ -162,11 +182,17 @@ function Detail({ host }: { host: Host }) {
       {mayEdit && device?.kind && device.kind !== host.kind && <TypeOffer key={device.kind} host={host} kind={device.kind} />}
       <Tabs<Tab>
         label="About this host"
-        value={tab}
+        value={inServices ? 'services' : tab}
         onChange={setTab}
         items={[
           { key: 'overview', label: 'Overview' },
-          { key: 'services', label: 'Services', count: list?.length },
+          ...(isServer
+            ? [
+                { key: 'disks' as const, label: 'Disks', ...trouble?.disks },
+                { key: 'network' as const, label: 'Network', ...trouble?.network },
+                { key: 'system' as const, label: 'System services', ...trouble?.system },
+              ]
+            : [servicesTab]),
           ...(ports?.length ? [{ key: 'interfaces' as const, label: 'Interfaces', count: (realPorts(ports).length ? realPorts(ports) : ports).filter((p) => !p.gone).length }] : []),
           ...(tab === 'tunnels' || tunnels?.length ? [{ key: 'tunnels' as const, label: 'VPN tunnels', count: tunnels?.length, bad: troubled(tunnels ?? []) }] : []),
           ...(tab === 'qos' || qos?.length ? [{ key: 'qos' as const, label: 'QoS', bad: dropping(qos ?? []) }] : []),
@@ -175,14 +201,34 @@ function Detail({ host }: { host: Host }) {
           ...(tab === 'config' || config?.system ? [{ key: 'config' as const, label: 'Configuration', bad: config?.broken.length }] : []),
           ...(device && (inventory?.parts.length || inventory?.changes.length) ? [{ key: 'inventory' as const, label: 'Inventory' }] : []),
           ...(tab === 'neighbors' || around?.neighbors.length || quiet || around?.bundles.some((b) => b.ports.length > 0) ? [{ key: 'neighbors' as const, label: 'Neighbors', count: around?.neighbors.filter((n) => !n.gone).length || quiet }] : []),
-          ...(device || hasAgent ? [{ key: 'data' as const, label: 'All data', count: changes || undefined }] : []),
-          { key: 'triggers', label: 'Triggers' },
+          ...(isServer ? [] : [...(device ? [{ key: 'data' as const, label: 'All data', count: changes || undefined }] : []), { key: 'triggers' as const, label: 'Triggers' }]),
           { key: 'history', label: 'History' },
+          // A server's page is about the server first, and then about its checks.
+          ...(isServer ? [servicesTab] : []),
           { key: 'settings', label: 'Settings' },
         ]}
       >
-        {tab === 'overview' && <OverviewTab host={host} services={list} device={device} server={server} onTab={setTab} onAdd={onAdd} onSnmp={onSnmp} />}
-        {tab === 'services' && <ServicesTab services={list} error={services.error} onRetry={() => void services.refetch()} onAdd={onAdd} />}
+        {server?.silent && TOLD.includes(tab) && <OldValues server={server} />}
+        {inServices && (
+          <button type="button" className="mb-4 text-sm text-brand hover:underline" onClick={() => setTab('services')}>
+            <span aria-hidden>← </span>What Sentinel checks
+          </button>
+        )}
+        {isServer && !server && TOLD.includes(tab) && <div className="h-60 animate-pulse rounded-xl bg-raised" />}
+        {tab === 'overview' && !isServer && <OverviewTab host={host} services={list} device={device} onTab={setTab} onAdd={onAdd} onSnmp={onSnmp} />}
+        {tab === 'overview' && server && <ServerOverview host={host.id} server={server} services={list} problems={problems.data} onTab={setTab} />}
+        {tab === 'services' && (
+          <ServicesTab
+            services={list}
+            error={services.error}
+            onRetry={() => void services.refetch()}
+            onAdd={onAdd}
+            links={isServer && <ServerLinks host={host.id} changes={changes} onTab={setTab} onSnmp={onSnmp} snmp={!!device} />}
+          />
+        )}
+        {tab === 'disks' && server && <DisksTab host={host.id} server={server} services={list} />}
+        {tab === 'network' && server && <NetworkTab host={host.id} />}
+        {tab === 'system' && server && <SystemTab host={host.id} server={server} services={list} />}
         {tab === 'interfaces' && <InterfacesTab host={host.id} />}
         {tab === 'tunnels' && <TunnelsTab host={host.id} />}
         {tab === 'qos' && <QosTab host={host.id} />}
@@ -194,7 +240,7 @@ function Detail({ host }: { host: Host }) {
         {tab === 'data' && <AllDataTab host={host.id} name={host.name} />}
         {tab === 'triggers' && <TriggersTab host={host.id} services={list?.map((s) => s.name) ?? []} />}
         {tab === 'history' && <HistoryTab host={host.id} />}
-        {tab === 'settings' && <SettingsTab host={host} server={!!server} onEdit={() => setDialog('edit')} />}
+        {tab === 'settings' && <SettingsTab host={host} server={server} device={device} onEdit={() => setDialog('edit')} />}
       </Tabs>
       {dialog === 'service' && <ServiceDialog host={host.id} onClose={close} />}
       {dialog === 'snmp' && <SnmpDialog host={host} onClose={close} />}
@@ -208,7 +254,18 @@ function Detail({ host }: { host: Host }) {
   )
 }
 
-function HostMenu({ host, alerts, noAgent, hasAgent, onPick }: { host: Host; alerts?: boolean; noAgent: boolean; hasAgent: boolean; onPick: (d: Dialog) => void }) {
+interface HostMenuProps {
+  host: Host
+  alerts?: boolean
+  noAgent: boolean
+  hasAgent: boolean
+  mayEdit: boolean
+  /** Planned downtime. */
+  mayPlan: boolean
+  onPick: (d: Dialog) => void
+}
+
+function HostMenu({ host, alerts, noAgent, hasAgent, mayEdit, mayPlan, onPick }: HostMenuProps) {
   const client = useQueryClient()
   const toast = useToast()
   const tell = useMutation({
@@ -219,54 +276,46 @@ function HostMenu({ host, alerts, noAgent, hasAgent, onPick }: { host: Host; ale
     },
     onError: (e) => toast.push({ kind: 'error', title: 'Could not change the alerts', detail: e.message }),
   })
-  const items: Array<{ key: Dialog; label: string }> = [
+  const change: Array<{ key: Dialog; label: string }> = [
     { key: 'clone', label: 'Clone…' },
     ...(host.state !== 'paused' ? [{ key: 'paused' as const, label: 'Pause…' }] : []),
     ...(host.state !== 'disabled' ? [{ key: 'disabled' as const, label: 'Disable…' }] : []),
-    ...(hasAgent ? [{ key: 'agent' as const, label: 'Remove the agent…' }] : []),
-    { key: 'delete', label: 'Delete…' },
   ]
   return (
     <Popover label="More" title="More actions">
-      {(close) => (
-        <ul>
-          {noAgent && host.kind === 'device' && (
-            <li>
-              <Link to={`/config/hosts/new?what=server&host=${host.id}`} className="block rounded-md px-3 py-2 text-sm hover:bg-raised">
-                Install the agent
-              </Link>
-            </li>
-          )}
-          {items.map((i) => (
-            <li key={i.key}>
-              <button
-                type="button"
-                className="w-full rounded-md px-3 py-2 text-left text-sm hover:bg-raised"
-                onClick={() => {
-                  close()
-                  onPick(i.key)
-                }}
-              >
-                {i.label}
-              </button>
-            </li>
-          ))}
-          {alerts !== undefined && (
-            <li>
-              <button
-                type="button"
-                className="w-full rounded-md px-3 py-2 text-left text-sm hover:bg-raised"
-                onClick={() => {
-                  close()
-                  tell.mutate(!alerts)
-                }}
-              >
-                {alerts ? 'Turn alerts off' : 'Turn alerts on'}
-              </button>
-            </li>
-          )}
-        </ul>
-      )}
+      {(close) => {
+        const item = (label: string, run: () => void) => (
+          <li key={label}>
+            <button
+              type="button"
+              className={MENU_ITEM}
+              onClick={() => {
+                close()
+                run()
+              }}
+            >
+              {label}
+            </button>
+          </li>
+        )
+        return (
+          <ul>
+            {mayEdit && item('Edit…', () => onPick('edit'))}
+            {mayPlan && item('Plan downtime…', () => onPick('downtime'))}
+            {mayEdit && noAgent && host.kind === 'device' && (
+              <li>
+                <Link to={`/config/hosts/new?what=server&host=${host.id}`} className={MENU_ITEM}>
+                  Install the agent
+                </Link>
+              </li>
+            )}
+            {mayEdit && change.map((c) => item(c.label, () => onPick(c.key)))}
+            {mayEdit && alerts !== undefined && item(alerts ? 'Turn alerts off' : 'Turn alerts on', () => tell.mutate(!alerts))}
+            {mayEdit && hasAgent && item('Remove the agent…', () => onPick('agent'))}
+            {mayEdit && item('Delete…', () => onPick('delete'))}
+          </ul>
+        )
+      }}
     </Popover>
   )
 }

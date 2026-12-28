@@ -76,6 +76,24 @@ export function openProblems<P extends Pick<PastProblem, 'id' | 'closed_at' | 'r
   return { open: all.filter((p) => !isCaused(p)), caused: all.filter(isCaused) }
 }
 
+/** A problem that began, or one that ended. */
+export interface HostEvent<P> {
+  at: string
+  ended: boolean
+  problem: P
+}
+
+/** The latest of what went wrong and what came right again, newest first.
+ * What another problem caused is left out: that one says it. */
+export function latestEvents<P extends Pick<PastProblem, 'id' | 'opened_at' | 'closed_at' | 'root_id'>>(problems: P[], most: number): HostEvent<P>[] {
+  const here = new Set(problems.map((p) => p.id))
+  return problems
+    .filter((p) => p.root_id === null || !here.has(p.root_id))
+    .flatMap((p) => [{ at: p.opened_at, ended: false, problem: p }, ...(p.closed_at ? [{ at: p.closed_at, ended: true, problem: p }] : [])])
+    .sort((a, b) => Date.parse(b.at) - Date.parse(a.at))
+    .slice(0, most)
+}
+
 export interface ConfigChange {
   id: number
   at: string

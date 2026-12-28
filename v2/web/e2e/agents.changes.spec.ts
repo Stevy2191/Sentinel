@@ -43,6 +43,7 @@ test('a server is added with the agent, and chosen what to watch', async ({ page
   await watch.getByRole('checkbox', { name: 'Swap' }).check()
   await watch.getByRole('button', { name: 'Save' }).click()
   await expect(page.getByRole('heading', { level: 1, name: 'app-01' })).toBeVisible()
+  await page.getByRole('tab', { name: /^Services/ }).click()
   const services = page.getByRole('table', { name: 'Services' })
   await expect(services.getByRole('link', { name: 'Swap', exact: true })).toBeVisible()
   await expect(services.getByRole('link', { name: 'Memory', exact: true })).toHaveCount(0)
@@ -54,35 +55,57 @@ test('a server is added with the agent, and chosen what to watch', async ({ page
     INSERT INTO device_values (host_id, metric, instance, kind, unit, value, high, at) SELECT h.id, v.metric, v.instance, 'gauge', v.unit, v.value, v.value, now() FROM hosts h,
       (VALUES ('cpu_pct', '', '%', 27.0), ('load_5', '', '', 1.1), ('memory_pct', '', '%', 64), ('memory_used', '', 'B', 10e9), ('memory_total', '', 'B', 16e9), ('swap_pct', '', '%', 0),
         ('uptime', '', 's', 3715200), ('signed_in_users', '', '', 2), ('agent_cpu', '', '%', 0.3), ('agent_memory', '', 'B', 19e6), ('agent_waiting', '', '', 0), ('clock_difference', '', 's', 0.04),
-        ('storage_pct', '/', '%', 35), ('storage_used', '/', 'B', 21e9), ('storage_total', '/', 'B', 60e9), ('storage_pct', '/var', '%', 91), ('storage_used', '/var', 'B', 182e9), ('storage_total', '/var', 'B', 200e9)) v (metric, instance, unit, value)
+        ('storage_pct', '/', '%', 35), ('storage_used', '/', 'B', 21e9), ('storage_total', '/', 'B', 60e9), ('storage_pct', '/var', '%', 91), ('storage_used', '/var', 'B', 182e9), ('storage_total', '/var', 'B', 200e9),
+        ('network_in', 'eno1', 'bps', 12.1e6), ('network_out', 'eno1', 'bps', 3e6)) v (metric, instance, unit, value)
       WHERE h.name = 'app-01';
     INSERT INTO device_values (host_id, metric, instance, kind, unit, text, at) SELECT h.id, 'service_state', v.instance, 'gauge', '', v.text, now() FROM hosts h,
-      (VALUES ('cron', 'running'), ('backup-sync', 'failed, exit code 1'), ('docker', 'running'), ('nginx', 'running'), ('postgresql', 'running'), ('ssh', 'running'), ('chrony', 'running')) v (instance, text)
+      (VALUES ('cron', 'running'), ('backup-sync', 'failed, exit code 1'), ('docker', 'running'), ('nginx', 'running'), ('postgresql', 'running'), ('ssh', 'running'), ('chrony', 'running'), ('dbus', 'running'), ('polkit', 'running'), ('rsyslog', 'running'), ('smartd', 'running')) v (instance, text)
       WHERE h.name = 'app-01';
     INSERT INTO device_values (host_id, metric, instance, kind, unit, value, text, at) SELECT h.id, v.metric, v.instance, 'gauge', '', v.value, v.text, now() FROM hosts h,
       (VALUES ('container_state', 'web', NULL, 'running'), ('container_cpu_pct', 'web', 4.0, NULL), ('container_memory', 'web', 310e6, NULL), ('container_restarts', 'web', 0, NULL),
         ('container_state', 'mailer', NULL, 'restarting, exit code 1'), ('container_cpu_pct', 'mailer', 0, NULL), ('container_memory', 'mailer', 12e6, NULL), ('container_restarts', 'mailer', 7, NULL)) v (metric, instance, value, text)
       WHERE h.name = 'app-01';`)
+  await page.getByRole('tab', { name: 'Overview' }).click()
   await page.reload()
-  await expect(page.getByText('43 days')).toBeVisible()
-  await expect(page.getByText('2 users')).toBeVisible()
+  await expect(page.getByText(/Debian GNU\/Linux 13 .*.* · up 43 days/)).toBeVisible()
+  // The server first, then its checks; a tab in trouble has its count behind the name.
+  await expect(page.getByRole('tablist', { name: 'About this host' }).getByRole('tab')).toHaveText([/^Overview/, /^Disks/, /^Network/, /^System services/, /^Graphs/, /^History/, /^Services/, /^Settings/])
+  // The first page has four numbers; each opens the tab with the rest.
+  const glance = page.getByRole('list', { name: 'At a glance' })
+  await expect(glance.getByRole('link')).toHaveCount(4)
+  await expect(glance.getByRole('link', { name: /^Network/ })).toContainText('12.1 Mb/s in3 Mb/s out')
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/server.png`, fullPage: true })
+  await glance.getByRole('link', { name: /^Fullest disk/ }).click()
+  await expect(page).toHaveURL(/\?tab=disks$/)
   const disks = page.getByRole('table', { name: 'Disks' })
   await expect(disks.getByRole('row', { name: /^\/ / })).toContainText('35%')
   await expect(disks.getByRole('row', { name: /^\/var/ })).toContainText('Known after two days')
   await expect(disks.getByRole('link', { name: '/var' })).toHaveAttribute('href', /^\/services\/\d+$/)
-  const system = page.getByRole('table', { name: 'Services of the system' })
-  await expect(system.getByRole('row').nth(1)).toContainText('Failed, exit code 1')
-  await expect(system.getByRole('row')).toHaveCount(6)
-  await page.getByRole('button', { name: 'Show all 7' }).click()
+  await page.getByRole('tab', { name: 'Network' }).click()
+  await expect(page.getByRole('table', { name: 'Network cards' }).getByRole('row', { name: /^eno1/ })).toContainText('12.1 Mb/s3 Mb/s')
+  await page.getByRole('tab', { name: 'System services' }).click()
+  const system = page.getByRole('table', { name: 'Linux services' })
+  await expect(system.getByRole('row').nth(1)).toContainText('backup-sync✕ Failed, exit code 1')
+  await expect(system.getByRole('row')).toHaveCount(11)
+  await page.getByRole('button', { name: 'Show all 11' }).click()
   await expect(system.getByRole('row', { name: /ssh/ })).toContainText('Running')
-  const containers = page.getByRole('table', { name: 'Containers' })
-  await expect(containers.getByRole('row').nth(1)).toContainText('Restarting, exit code 1mailer')
+  const containers = page.getByRole('table', { name: 'Docker containers' })
+  await expect(containers.getByRole('row').nth(1)).toContainText('mailer▲ Restarting, exit code 1')
   await expect(containers.getByRole('row', { name: /web/ })).toContainText('4%296 MB0')
+  // What had tabs of its own is behind the services.
+  await page.getByRole('tab', { name: /^Services/ }).click()
+  await page.getByRole('button', { name: /^Everything it reports \(\d+\)$/ }).click()
+  await expect(page.getByRole('table', { name: 'All data' })).toBeVisible()
+  await page.getByRole('button', { name: 'What Sentinel checks' }).click()
+  await page.getByRole('button', { name: 'Triggers' }).click()
+  await expect(page.getByText('No triggers yet')).toBeVisible()
+  await page.getByRole('tab', { name: 'Settings' }).click()
   const agent = page.getByRole('region', { name: 'Agent', exact: true })
   await expect(agent).toContainText('On time')
+  await expect(agent).toContainText('2 users')
   await expect(page.getByRole('region', { name: 'About' })).toContainText('TypeServer')
   await expect(agent.getByRole('link', { name: 'All agents' })).toBeVisible()
-  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/server.png`, fullPage: true })
+  await page.getByRole('tab', { name: 'Overview' }).click()
 
   // Someone stops the agent: one problem, and what it said before is old.
   sql(`

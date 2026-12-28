@@ -100,8 +100,8 @@ export const notTwice = <P extends Pick<Port, 'id' | 'bundle'>>(ports: P[]): P[]
 
 export const portPath = (host: number, port: number) => `/hosts/${host}/ports/${port}`
 
-export const useDeviceValues = (host: number) =>
-  useQuery({ queryKey: ['host', host, 'values'], queryFn: ({ signal }) => api<DeviceValue[]>('GET', `/hosts/${host}/values`, undefined, signal), meta: LIVE })
+export const useDeviceValues = (host: number, enabled = true) =>
+  useQuery({ enabled, queryKey: ['host', host, 'values'], queryFn: ({ signal }) => api<DeviceValue[]>('GET', `/hosts/${host}/values`, undefined, signal), meta: LIVE })
 
 export type PortState = 'up' | 'down' | 'off' | 'gone'
 

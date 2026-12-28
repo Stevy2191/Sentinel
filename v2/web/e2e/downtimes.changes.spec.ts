@@ -46,7 +46,8 @@ test('downtime is planned for a tag and a host, changed and canceled', async ({ 
 test('a host goes into downtime from its page', async ({ page }) => {
   await page.goto('/hosts?q=ahv-04')
   await page.getByRole('table', { name: 'Hosts' }).getByRole('link', { name: 'ahv-04', exact: true }).click()
-  await page.getByRole('button', { name: 'Plan downtime' }).click()
+  await page.getByRole('button', { name: 'More', exact: true }).click()
+  await page.getByRole('button', { name: 'Plan downtime…' }).click()
   const form = page.getByRole('dialog', { name: 'Schedule downtime' })
   await expect(form.getByRole('list', { name: 'Chosen' })).toContainText('ahv-04')
   await form.getByLabel('Reason').fill('Memory upgrade')

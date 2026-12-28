@@ -8,6 +8,8 @@ export interface TabItem<K extends string> {
   count?: number
   /** So many are in trouble; shown instead of the count. */
   bad?: number
+  /** None of those is critical. */
+  mild?: boolean
 }
 
 export interface TabsProps<K extends string> {
@@ -79,7 +81,16 @@ export function Tabs<K extends string>({ items, value, onChange, children, label
               )}
             >
               {t.label}
-              {!!t.bad && <> <span className="ml-1 rounded-full border border-crit/50 bg-crit/15 px-2 py-0.5 text-xs text-crit">{t.bad}<span className="sr-only"> in trouble</span></span></>}
+              {!!t.bad && (
+                <>
+                  {' '}
+                  <span className={cx('ml-1 tabular-nums', t.mild ? 'text-warn' : 'text-crit')}>
+                    <span aria-hidden>{t.mild ? '▲' : '✕'} </span>
+                    {t.bad}
+                    <span className="sr-only"> in trouble</span>
+                  </span>
+                </>
+              )}
               {!t.bad && t.count !== undefined && (
                 <span className="ml-2 rounded-full bg-raised px-2 py-0.5 text-xs text-muted">{t.count}</span>
               )}
