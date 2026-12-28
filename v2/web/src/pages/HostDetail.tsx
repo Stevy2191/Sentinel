@@ -111,6 +111,7 @@ function Detail({ host }: { host: Host }) {
   const tools = useHostTools(host, list)
   // Those two have no tab on a server's page: Services leads to them.
   const inServices = isServer && (tab === 'data' || tab === 'triggers')
+  const servicesTab = { key: 'services' as const, label: 'Services', count: list?.length }
   const offers = useOffers(host.id, !!device || hasAgent).data
   // Something to decide about, there or gone.
   const changes = offers ? offers.offers.filter((o) => o.status === 'new').length + offers.gone.length : 0
@@ -184,14 +185,13 @@ function Detail({ host }: { host: Host }) {
         onChange={setTab}
         items={[
           { key: 'overview', label: 'Overview' },
-          { key: 'services', label: 'Services', count: list?.length },
           ...(isServer
             ? [
                 { key: 'disks' as const, label: 'Disks', ...trouble?.disks },
                 { key: 'network' as const, label: 'Network', ...trouble?.network },
                 { key: 'system' as const, label: 'System services', ...trouble?.system },
               ]
-            : []),
+            : [servicesTab]),
           ...(ports?.length ? [{ key: 'interfaces' as const, label: 'Interfaces', count: (realPorts(ports).length ? realPorts(ports) : ports).filter((p) => !p.gone).length }] : []),
           ...(tab === 'tunnels' || tunnels?.length ? [{ key: 'tunnels' as const, label: 'VPN tunnels', count: tunnels?.length, bad: troubled(tunnels ?? []) }] : []),
           ...(tab === 'qos' || qos?.length ? [{ key: 'qos' as const, label: 'QoS', bad: dropping(qos ?? []) }] : []),
@@ -202,6 +202,8 @@ function Detail({ host }: { host: Host }) {
           ...(tab === 'neighbors' || around?.neighbors.length || quiet || around?.bundles.some((b) => b.ports.length > 0) ? [{ key: 'neighbors' as const, label: 'Neighbors', count: around?.neighbors.filter((n) => !n.gone).length || quiet }] : []),
           ...(isServer ? [] : [...(device ? [{ key: 'data' as const, label: 'All data', count: changes || undefined }] : []), { key: 'triggers' as const, label: 'Triggers' }]),
           { key: 'history', label: 'History' },
+          // A server's page is about the server first, and then about its checks.
+          ...(isServer ? [servicesTab] : []),
           { key: 'settings', label: 'Settings' },
         ]}
       >

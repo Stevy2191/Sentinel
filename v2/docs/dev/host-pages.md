@@ -25,7 +25,8 @@ own and loaded again on live changes (`meta: LIVE`):
 **A server** (a host with an agent) has its own Overview and the tabs Disks,
 Network and System services, drawn in `docs/mockups/layouts/`. The rule: the first
 page has only what tells whether something is wrong; a new kind of data goes in
-the tab it belongs to. Its tabs have no All data and Triggers: `?tab=data` and
+the tab it belongs to. Services, the list of checks, comes after History, just before
+Settings; other hosts have it second. Its tabs have no All data and Triggers: `?tab=data` and
 `?tab=triggers` still work and open under Services, which links to them.
 `useTroubles` (`agents/use-troubles.ts`) counts the checks in trouble behind each
 tab; what no check watches does not count.

@@ -42,8 +42,6 @@ A tab carries **▲** or **✕** and a number when checks of what is in it are i
 - **Overview**: CPU, memory, the fullest disk and the network right now, a day of
   CPU and memory, and the **Latest events**: what went wrong, and what came right
   again. Click a number for the rest.
-- **Services**: what Sentinel checks, the worst first. **Triggers** and
-  **Everything it reports** (called All data on other hosts) open from here.
 - **Disks**: how full each one is, and when it is **Full in** at the pace of the
   last week. That takes two days to know. The color is that of the disk's check;
   click the name to open it. Below it, how busy each disk is with reading and
@@ -54,6 +52,8 @@ A tab carries **▲** or **✕** and a number when checks of what is in it are i
   the programs that the server starts by itself, and whatever failed. Those in
   trouble come first. This is not the list of checks; that is **Services**. See
   [what is checked](server-checks.md).
+- **Services**: what Sentinel checks, the worst first. **Triggers** and
+  **Everything it reports** (called All data on other hosts) open from here.
 - **Settings**: also About, tags and labels, its place in the network, and the
   **Agent**: its last report, its version, what it uses itself, whether the
   server's clock is right and how many people are signed in. **Reports waiting**

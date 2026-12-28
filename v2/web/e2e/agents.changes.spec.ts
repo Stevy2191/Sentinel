@@ -68,6 +68,8 @@ test('a server is added with the agent, and chosen what to watch', async ({ page
   await page.getByRole('tab', { name: 'Overview' }).click()
   await page.reload()
   await expect(page.getByText(/Debian GNU\/Linux 13 .*.* · up 43 days/)).toBeVisible()
+  // The server first, then its checks; a tab in trouble has its count behind the name.
+  await expect(page.getByRole('tablist', { name: 'About this host' }).getByRole('tab')).toHaveText([/^Overview/, /^Disks/, /^Network/, /^System services/, /^Graphs/, /^History/, /^Services/, /^Settings/])
   // The first page has four numbers; each opens the tab with the rest.
   const glance = page.getByRole('list', { name: 'At a glance' })
   await expect(glance.getByRole('link')).toHaveCount(4)
