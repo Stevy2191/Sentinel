@@ -11,6 +11,8 @@ use sentinel_store::alerts::Problem;
 use serde::Serialize;
 use utoipa::ToSchema;
 
+use crate::agents::silence::STOPPED;
+
 /// Why a message is sent.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Event<'a> {
@@ -218,14 +220,17 @@ pub fn lasted(seconds: i64) -> String {
 /// How the check of a port begins when that is down.
 const PORT_DOWN: &str = "The port is down";
 
-/// `core-sw-01 is down`, `nas-01: Backup` or `nas-01: Disk almost full`.
+/// `core-sw-01 is down`, `The agent on web-01 was stopped`, `nas-01: Backup` or `nas-01: Disk almost full`.
 pub fn title(p: &Problem) -> String {
     let what = if p.trigger.is_empty() {
         &p.service
     } else {
         &p.trigger
     };
-    if what.is_empty() {
+    if what.is_empty() && p.output.starts_with(STOPPED) {
+        // The server itself may well run.
+        format!("The agent on {} was stopped", line(&p.host, 100))
+    } else if what.is_empty() {
         format!("{} is down", line(&p.host, 100))
     } else {
         // "nas-01: Interface 0/26 (Camera) is down" says more than its name.
@@ -473,6 +478,16 @@ mod tests {
         assert_eq!(title(&p), "core-sw-01: Interface 0/26 (Kitchen camera) is down");
         p.output = "Up, 1 Gbit/s.".to_owned();
         assert_eq!(title(&p), "core-sw-01: Interface 0/26 (Kitchen camera)");
+    }
+
+    #[test]
+    fn a_stopped_agent_is_not_a_server_that_is_down() {
+        let (mut p, _) = example();
+        (p.host, p.service, p.trigger) = ("web-01".to_owned(), String::new(), String::new());
+        p.output = format!("{STOPPED} No report for 1 min 45 s.");
+        assert_eq!(title(&p), "The agent on web-01 was stopped");
+        p.output = "The host was shut down or restarted on purpose. No report for 2 min.".to_owned();
+        assert_eq!(title(&p), "web-01 is down");
     }
 
     #[test]

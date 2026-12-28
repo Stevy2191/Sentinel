@@ -385,8 +385,8 @@ one.
 - The device's own uptime (`hrSystemUptime`) counts where it makes sense, as
   `sysUpTime` begins again when only the SNMP agent does. When the source
   changes, nothing is compared.
-- A check with `{"part": "restart"}` is a WARNING for 15 minutes, "Restarted 3
-  minutes ago, after 41 days."
+- A check with `{"part": "restart"}` is a WARNING for 15 minutes, "It started
+  again, after 41 days."
 - After a restart the device is looked at again (it may run a new version), and
   all its ports are read.
 

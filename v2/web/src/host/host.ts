@@ -64,6 +64,16 @@ export interface PastProblem {
   closed_at: string | null
   close_note: string
   times_fired: number
+  /** The problem that causes it: nobody is told about this one. */
+  root_id: number | null
+}
+
+/** The open problems, and apart from them those that one of them causes. */
+export function openProblems<P extends Pick<PastProblem, 'id' | 'closed_at' | 'root_id'>>(problems: P[]): { open: P[]; caused: P[] } {
+  const all = problems.filter((p) => !p.closed_at)
+  const here = new Set(all.map((p) => p.id))
+  const isCaused = (p: P) => p.root_id !== null && here.has(p.root_id)
+  return { open: all.filter((p) => !isCaused(p)), caused: all.filter(isCaused) }
 }
 
 export interface ConfigChange {

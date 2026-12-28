@@ -65,10 +65,16 @@ export interface ProblemPage extends PageOf<Problem> {
 /** Worst first. */
 export const WORST_FIRST = [...SEVERITIES].reverse()
 
+type Titled = Pick<Problem, 'service' | 'trigger'> & Partial<Pick<Problem, 'output'>>
+
+/** Only the agent is known to be stopped; the server itself may well run. The
+ * words are those of `silence.rs`. */
+export const agentStopped = (p: Titled) => !p.service && !p.trigger && !!p.output?.startsWith('Someone stopped the agent on the host.')
+
 /** What is wrong, in a few words; the host is named beside it. */
-export function problemTitle(p: Pick<Problem, 'service' | 'trigger'>): string {
+export function problemTitle(p: Titled): string {
   if (p.trigger) return p.service ? `${p.service}: ${p.trigger}` : p.trigger
-  return p.service || 'Host is down'
+  return p.service || (agentStopped(p) ? 'The agent was stopped' : 'Host is down')
 }
 
 export const PROBLEM_FILTERS = ['q', 'severity', 'folder_id', 'tag', 'state', 'acked', 'suppressed', 'symptoms', 'outside', 'host_id'] as const
@@ -80,7 +86,8 @@ export type ProblemFilter = (typeof PROBLEM_FILTERS)[number]
 export const usualSort = (f: Record<ProblemFilter, string>): SortState | null => (f.state === 'closed' ? { key: 'opened', dir: 'desc' } : null)
 
 /** The same with the host in it, for a page of its own. */
-export function fullTitle(p: Pick<Problem, 'service' | 'trigger'>, host: string): string {
+export function fullTitle(p: Titled, host: string): string {
+  if (agentStopped(p)) return `The agent on ${host} was stopped`
   return p.trigger || p.service ? `${host}: ${problemTitle(p)}` : `${host} is down`
 }
 

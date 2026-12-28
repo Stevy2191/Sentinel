@@ -7,7 +7,7 @@ first report. You can change or delete each one, and add more.
 
 | Check | When it is a problem |
 | --- | --- |
-| Agent reports | Critical when nothing came for 90 seconds or longer. Everything below waits for it, so a silent server is one problem |
+| Agent reports | Critical when nothing came for 90 seconds or longer. Everything below waits for it, so a silent server is one problem. When someone stopped the agent, the problem says that and not that the server is down |
 | CPU | Warning at 90 %, critical at 98 %, for 15 minutes |
 | Memory | Warning at 90 %, critical at 97 %, for 10 minutes. What the system keeps only to be faster does not count |
 | Storage, one for each file system | Warning at 85 %, critical at 95 %. Also when it will be full in 7 days (warning) or 2 days (critical) at the pace of the last week |

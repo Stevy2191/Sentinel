@@ -47,6 +47,10 @@ describe('problems', () => {
   it('names a problem with its host', () => {
     expect(fullTitle({ service: '', trigger: '' }, 'core-sw-01')).toBe('core-sw-01 is down')
     expect(fullTitle({ service: 'Ping', trigger: '' }, 'core-sw-01')).toBe('core-sw-01: Ping')
+    const stopped = { service: '', trigger: '', output: 'Someone stopped the agent on the host. No report for 2 min.' }
+    expect(fullTitle(stopped, 'web-01')).toBe('The agent on web-01 was stopped')
+    expect(problemTitle(stopped)).toBe('The agent was stopped')
+    expect(fullTitle({ ...stopped, output: 'No reply.' }, 'web-01')).toBe('web-01 is down')
   })
 
   it('tells what happened', () => {

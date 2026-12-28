@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT p.id, p.service, s.id AS \"service_id?\", p.trigger, p.severity, p.output,\n                  to_char(p.opened_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS \"opened_at!\",\n                  to_char(p.closed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS closed_at,\n                  p.close_note, p.times_fired\n           FROM problems p\n           LEFT JOIN services s ON s.host_id = p.host_id AND s.name = p.service\n           WHERE p.host_id = $1 AND ($2::TEXT IS NULL OR p.service = $2)\n           ORDER BY (p.closed_at IS NULL) DESC, p.opened_at DESC, p.id DESC\n           LIMIT $3 OFFSET $4",
+  "query": "SELECT p.id, p.service, s.id AS \"service_id?\", p.trigger, p.severity, p.output,\n                  to_char(p.opened_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS \"opened_at!\",\n                  to_char(p.closed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS closed_at,\n                  p.close_note, p.times_fired, p.root_id\n           FROM problems p\n           LEFT JOIN services s ON s.host_id = p.host_id AND s.name = p.service\n           WHERE p.host_id = $1 AND ($2::TEXT IS NULL OR p.service = $2)\n           ORDER BY (p.closed_at IS NULL) DESC, p.opened_at DESC, p.id DESC\n           LIMIT $3 OFFSET $4",
   "describe": {
     "columns": [
       {
@@ -102,6 +102,17 @@
             "name": "times_fired"
           }
         }
+      },
+      {
+        "ordinal": 10,
+        "name": "root_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "problems",
+            "name": "root_id"
+          }
+        }
       }
     ],
     "parameters": {
@@ -122,8 +133,9 @@
       null,
       null,
       false,
-      false
+      false,
+      true
     ]
   },
-  "hash": "427be618e54460c720aa775f00ae39fd79b5fe7fcba5952c0f39539a9882ebc8"
+  "hash": "39318f3771b2aab68229a5c5257bb48f8d4dd1569d8c8cc844f059ff09ce1e57"
 }

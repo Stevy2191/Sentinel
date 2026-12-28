@@ -1,21 +1,24 @@
+import { useState } from 'react'
 import { Link } from 'react-router'
+import { agentStopped } from '../problems/problems'
 import { SeverityBadge } from '../status/SeverityBadge'
 import { Time } from '../time/Time'
 import { ScrollBox, STICKY_HEAD } from '../ui'
-import type { PastProblem } from './host'
+import { openProblems, type PastProblem } from './host'
 import { PastBox } from './PastBox'
 
-const what = (p: PastProblem) => [p.service || 'Host check', p.trigger].filter(Boolean).join(': ')
+const what = (p: PastProblem) => [p.service || (agentStopped(p) ? 'The agent was stopped' : 'Host check'), p.trigger].filter(Boolean).join(': ')
 
 /** What is wrong right now; nothing when nothing is. */
 export function OpenProblems({ problems }: { problems: PastProblem[] }) {
-  const open = problems.filter((p) => !p.closed_at)
+  const [all, setAll] = useState(false)
+  const { open, caused } = openProblems(problems)
   if (open.length === 0) return null
   return (
     <section aria-label="Open problems" className="rounded-xl border border-crit/50 bg-surface">
       <ScrollBox label="Open problems, a list" low>
       <ul className="divide-y divide-line/60">
-        {open.map((p) => (
+        {[...open, ...(all ? caused : [])].map((p) => (
           <li key={p.id} className="flex flex-wrap items-baseline gap-x-3 gap-y-1 px-5 py-3 text-sm">
             <SeverityBadge severity={p.severity} />
             <strong className="font-semibold"><Link to={`/problems/${p.id}`} className="hover:underline">{what(p)}</Link></strong>
@@ -27,6 +30,14 @@ export function OpenProblems({ problems }: { problems: PastProblem[] }) {
         ))}
       </ul>
       </ScrollBox>
+      {caused.length > 0 && (
+        <p className="flex flex-wrap items-baseline gap-x-3 border-t border-line/60 px-5 py-3 text-sm text-muted">
+          {caused.length === 1 ? '1 other check is not OK because of this.' : `${caused.length} other checks are not OK because of this.`}
+          <button type="button" aria-expanded={all} className="text-brand hover:underline" onClick={() => setAll(!all)}>
+            {all ? 'Hide' : 'Show'}
+          </button>
+        </p>
+      )}
     </section>
   )
 }
