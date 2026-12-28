@@ -49,7 +49,7 @@ from the same address; hold the mouse over an address to see that one.
 | Reports | All is well |
 | Silent | Nothing came for 90 seconds or longer. The host has a problem that says so |
 | Needs a new key | It makes one, and then waits for approval |
-| Revoked | Sentinel refuses what it sends |
+| Removed | Someone removed or rejected it, or a newer agent replaced it. Sentinel refuses what it sends |
 
 **Own CPU** and **Own memory** are what the agent itself uses. It stays under 2 % of the
 CPU and 64 MB.
@@ -79,10 +79,16 @@ To refuse updates from Sentinel on one Linux server:
 sudo systemctl mask --now sentinel-agent-update.path
 ```
 
-## Take away its trust
+## Remove an agent
 
-**More > Revoke**: from then on Sentinel refuses everything from that agent. The host and
-its history stay.
+**More > Remove the agent**, here or on the page of the host. Sentinel refuses everything it sends
+from then on, and deletes the checks that came from it. The host, its history and its other
+checks stay. A host that only the agent watched is pinged from then on, if it answers.
+Uninstall the agent on the server too; the window shows how.
+
+To use it again, install it with a new token.
+
+## Give it a new key
 
 **More > New key**: when someone may have copied its key. The agent makes a new one and
 waits for your approval.

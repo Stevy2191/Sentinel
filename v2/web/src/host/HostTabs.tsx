@@ -1,6 +1,7 @@
+import type { ReactNode } from 'react'
 import { Link } from 'react-router'
 import type { Server } from '../agents/server'
-import { AgentCard, DisksCard, RunningCards, ServerTiles } from '../agents/ServerCards'
+import { AgentCard } from '../agents/AgentCard'
 import { can, useMe } from '../auth/session'
 import { BusiestPorts } from '../devices/BusiestPorts'
 import { DeviceTiles } from '../devices/DeviceTiles'
@@ -20,7 +21,6 @@ import { changeLines, hostCheckText, reachBy, type ConfigChange, type Host } fro
 import { hostKind, isDevice } from './host-kinds'
 import { PastBox } from './PastBox'
 import { ProblemTable } from './Problems'
-import { QuickActions } from './QuickActions'
 import { RelativesCard } from './RelativesCard'
 import { ServiceTable } from './ServiceTable'
 import { SettingsCard } from './SettingsCard'
@@ -35,28 +35,22 @@ interface OverviewTabProps {
   services: ServiceStatus[] | undefined
   /** What it says of itself, when it is read over SNMP. */
   device: KnownDevice | null | undefined
-  /** What its agent says, when it has one. */
-  server: Server | null | undefined
   onTab: (tab: string) => void
   onAdd?: () => void
   /** Reads it over SNMP, or more of it. */
   onSnmp?: () => void
 }
 
-export function OverviewTab({ host, services, device, server, onTab, onAdd, onSnmp }: OverviewTabProps) {
+export function OverviewTab({ host, services, device, onTab, onAdd, onSnmp }: OverviewTabProps) {
   const ports = !!device && host.kind === 'network'
   return (
     <div className="grid gap-4">
-      <QuickActions host={host} services={services} />
-      {server && <ServerTiles host={host.id} server={server} />}
-      {device && !server && <DeviceTiles host={host.id} device={device} printer={host.kind === 'printer'} />}
+      {device && <DeviceTiles host={host.id} device={device} printer={host.kind === 'printer'} />}
       {device && host.kind === 'network' && <FrontPanel host={host} device={device} />}
       <div className="grid gap-4 xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
         {/* As tall as the cards beside it: the graphs take what is left. */}
         <div className="flex min-w-0 flex-col gap-4">
           {device && host.kind === 'printer' && <SuppliesCard host={host.id} />}
-          {server && <DisksCard host={host.id} disks={server.disks} services={services} />}
-          {server && <RunningCards host={host.id} services={services} />}
           <DayGraphs host={host.id} kind={host.kind} roomy={services !== undefined && services.length <= ROOMY} onAll={() => onTab('graphs')} />
           <Card
             tight
@@ -89,8 +83,7 @@ export function OverviewTab({ host, services, device, server, onTab, onAdd, onSn
           </Card>
         </div>
         <div className="grid min-w-0 content-start gap-4 md:grid-cols-2 xl:grid-cols-1">
-          {server && <AgentCard host={host.id} server={server} />}
-          <AboutCard host={host} device={device} server={!!server} short />
+          <AboutCard host={host} device={device} short />
           <TagsCard host={host.id} />
           {!['none', 'self'].includes(host.check_mode) && <RelativesCard host={host} />}
           <HostFieldsCard host={host.id} />
@@ -173,9 +166,11 @@ interface ServicesTabProps {
   error: unknown
   onRetry: () => void
   onAdd?: () => void
+  /** To what else is known, beside Add service. */
+  links?: ReactNode
 }
 
-export function ServicesTab({ services, error, onRetry, onAdd }: ServicesTabProps) {
+export function ServicesTab({ services, error, onRetry, onAdd, links }: ServicesTabProps) {
   if (!services && error) return <ErrorState error={error} what="the services" onRetry={onRetry} />
   if (!services) return <div className="h-40 animate-pulse rounded-xl bg-raised" />
   const add = onAdd && (
@@ -190,7 +185,16 @@ export function ServicesTab({ services, error, onRetry, onAdd }: ServicesTabProp
       </EmptyState>
     )
   return (
-    <Card title="Services" detail="the worst first" actions={add}>
+    <Card
+      title={links ? 'What Sentinel checks' : 'Services'}
+      detail="the worst first"
+      actions={
+        <>
+          {links}
+          {add}
+        </>
+      }
+    >
       <ServiceTable services={services} times />
     </Card>
   )
@@ -242,13 +246,25 @@ function ChangesCard({ host }: { host: number }) {
   )
 }
 
-export function SettingsTab({ host, server, onEdit }: { host: Host; server: boolean; onEdit: () => void }) {
+interface SettingsTabProps {
+  host: Host
+  /** Its agent, when it has one. Its page says here what others say on their
+   * Overview. */
+  server: Server | null | undefined
+  device?: KnownDevice | null
+  onEdit: () => void
+}
+
+export function SettingsTab({ host, server, device, onEdit }: SettingsTabProps) {
   const mayEdit = can(useMe(), 'inventory.edit')
   return (
     <div className="grid gap-5">
       <div className="grid items-start gap-5 xl:grid-cols-2">
-        <AboutCard host={host} server={server} onEdit={mayEdit ? onEdit : undefined} />
+        <AboutCard host={host} device={server ? device : undefined} server={!!server} onEdit={mayEdit ? onEdit : undefined} />
+        {server && <AgentCard host={host.id} server={server} />}
         <TagsCard host={host.id} />
+        {server && !['none', 'self'].includes(host.check_mode) && <RelativesCard host={host} />}
+        {server && <HostFieldsCard host={host.id} />}
       </div>
       <SettingsCard host={host.id} kind={host.kind} />
       <p className="text-sm text-muted">

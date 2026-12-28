@@ -150,6 +150,12 @@ impl Checks {
         self.remembered.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
+    /// The host has no agent any more; the next one starts anew.
+    pub fn forget(&self, host: i64) {
+        self.offered.forget(host);
+        self.remembered().remove(&host);
+    }
+
     /// What a report means for the checks of its host.
     pub async fn judge(
         &self,

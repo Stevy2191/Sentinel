@@ -19,6 +19,7 @@ export interface Disk {
 }
 
 export interface Server {
+  agent_id: number
   os: 'linux' | 'windows' | 'unknown'
   os_name: string
   version: string
@@ -41,9 +42,62 @@ export function fullIn({ full_in_days: days, pace_known }: Pick<Disk, 'full_in_d
 }
 
 /** The check that watches one of the agent's values, if there is one. */
-export function checkOf(metric: 'storage_pct' | 'service_state' | 'container_state', instance: string, offers: DeviceOffer[], services: ServiceStatus[]): ServiceStatus | undefined {
+export function checkOf(metric: string, instance: string, offers: DeviceOffer[], services: ServiceStatus[]): ServiceStatus | undefined {
   const offer = offers.find((o) => o.kind === 'agent' && o.metric === metric && o.instance === instance)
   return offer && services.find((s) => s.id === offer.service_id)
+}
+
+/** How many are in trouble, for a tab; `mild` when none is critical. */
+export interface Trouble {
+  bad: number
+  mild: boolean
+}
+
+/** The checks in trouble of the agent's values that `is` picks. */
+function troubledChecks(is: (metric: string) => boolean, offers: DeviceOffer[], services: ServiceStatus[]) {
+  const ids = new Map(offers.filter((o) => o.kind === 'agent' && is(o.metric)).map((o) => [o.service_id, o.metric]))
+  return services.filter((s) => ids.has(s.id) && (s.state === 'critical' || s.state === 'warning')).map((s) => ({ metric: ids.get(s.id) ?? '', critical: s.state === 'critical' }))
+}
+
+const sum = (found: Array<{ critical: boolean }>, bad = found.length): Trouble => ({ bad, mild: !found.some((f) => f.critical) })
+
+export const diskTrouble = (offers: DeviceOffer[], services: ServiceStatus[]) => sum(troubledChecks((m) => /^(storage|disk)_/.test(m), offers, services))
+export const networkTrouble = (offers: DeviceOffer[], services: ServiceStatus[]) => sum(troubledChecks((m) => m.startsWith('network_'), offers, services))
+
+/** One check can stand for all services, and another for one of them: each
+ * service or container counts once. Nobody hears of what no check watches,
+ * so it does not count. */
+export function systemTrouble(values: DeviceValue[], offers: DeviceOffer[], services: ServiceStatus[]): Trouble {
+  const found = troubledChecks((m) => /^(services?|containers?)_/.test(m), offers, services)
+  const of = (all: string, one: string, states: SystemService[]) => {
+    const single = found.filter((f) => f.metric.startsWith(one)).length
+    return found.some((f) => f.metric === all) ? Math.max(1, single, states.filter((s) => BAD.includes(s.state)).length) : single
+  }
+  return sum(found, of('services_trouble', 'service_', servicesOf(values)) + of('containers_trouble', 'container_', containersOf(values)))
+}
+
+/** What the agent said last of something there is one of. */
+export const valueOf = (values: DeviceValue[] | undefined, metric: string) => values?.find((v) => v.metric === metric && v.instance === '' && v.value !== null)
+
+/** One disk or network card, with what goes through it. */
+export interface Flow {
+  name: string
+  /** By metric. */
+  now: Partial<Record<string, number>>
+}
+
+/** By name: every instance of these metrics that is still there. */
+export function flowsOf(values: DeviceValue[], metrics: string[]): Flow[] {
+  const all = values.filter((v) => metrics.includes(v.metric) && v.value !== null)
+  const newest = Math.max(...all.map((v) => v.at))
+  const flows = new Map<string, Flow>()
+  for (const v of all) {
+    if (newest - v.at >= STALE) continue
+    const flow = flows.get(v.instance) ?? { name: v.instance, now: {} }
+    flow.now[v.metric] = v.value ?? undefined
+    flows.set(v.instance, flow)
+  }
+  return [...flows.values()].sort((a, b) => a.name.localeCompare(b.name, 'en', { numeric: true }))
 }
 
 /** A service of the server's system, such as `nginx`. */
@@ -63,8 +117,29 @@ export interface Container extends SystemService {
 
 /** The worst first. */
 const WORST = ['failed', 'stopped', 'unhealthy', 'restarting', 'starting', 'paused', 'running', 'ended', 'created', 'removing']
+/** Those that need somebody. */
+const BAD = ['failed', 'stopped', 'unhealthy', 'restarting']
 /** What is this much older than the newest is not there any more (seconds). */
 const STALE = 1800
+
+/** Sorts by state: the lower, the worse. */
+export const worstOf = (s: SystemService) => WORST.indexOf(s.state)
+
+/** Not a state, but all those that need somebody. */
+const TROUBLE = 'trouble'
+
+/** Those with the words in their name, in this state. */
+export function narrowed<T extends SystemService>(found: T[], words: string, state: string): T[] {
+  const parts = words.toLowerCase().split(/\s+/)
+  return found.filter((s) => parts.every((p) => s.name.toLowerCase().includes(p)) && (state === '' || (state === TROUBLE ? BAD.includes(s.state) : s.state === state)))
+}
+
+/** The states there are, to choose from, with how many have each. */
+export function stateChoices(found: SystemService[]): Array<{ value: string; label: string }> {
+  const count = (state: string) => narrowed(found, '', state).length
+  const states = [...new Set(found.map((s) => s.state))].sort((a, b) => WORST.indexOf(a) - WORST.indexOf(b))
+  return [{ value: TROUBLE, label: `in trouble (${count(TROUBLE)})` }, ...states.map((s) => ({ value: s, label: `${s} (${count(s)})` }))]
+}
 
 /** The services that start by themselves or are in trouble. */
 export const servicesOf = (values: DeviceValue[]) => statesOf('service_state', values)
@@ -83,14 +158,13 @@ export function containersOf(values: DeviceValue[]): Container[] {
 function statesOf(metric: string, values: DeviceValue[]): SystemService[] {
   const all = values.filter((v) => v.metric === metric && v.text !== null)
   const newest = Math.max(...all.map((v) => v.at))
-  const rank = (s: SystemService) => WORST.indexOf(s.state)
   return all
     .filter((v) => newest - v.at < STALE)
     .map((v) => {
       const [state = '', ...more] = (v.text ?? '').split(', ')
       return { name: v.instance, state, more: more.join(', ') }
     })
-    .sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name))
+    .sort((a, b) => worstOf(a) - worstOf(b) || a.name.localeCompare(b.name))
 }
 
 /** How far the clock is off, in words. */
@@ -99,4 +173,13 @@ export function clockText(seconds: number): string {
   if (off < 1) return 'On time'
   const n = off < 120 ? `${Math.round(off)} seconds` : `${Math.round(off / 60)} minutes`
   return `${n === '1 seconds' ? '1 second' : n} ${seconds > 0 ? 'ahead' : 'behind'}`
+}
+
+/** "8 of 9 running" */
+export const runningText = (found: SystemService[]) => `${found.filter((c) => c.state === 'running').length} of ${found.length} running`
+
+/** "none failed", "2 in trouble" */
+export function failedText(found: SystemService[]): string {
+  const bad = found.filter((s) => BAD.includes(s.state)).length
+  return bad === 0 ? 'none in trouble' : `${bad} in trouble`
 }

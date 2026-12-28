@@ -8,19 +8,20 @@ interface ConfirmProps {
   busy: boolean
   /** False for what does no harm. */
   danger?: boolean
+  size?: 'sm' | 'md'
   error: unknown
   onConfirm: () => void
   onClose: () => void
   children: ReactNode
 }
 
-export function Confirm({ title, action, danger = true, busy, error, onConfirm, onClose, children }: ConfirmProps) {
+export function Confirm({ title, action, danger = true, size = 'sm', busy, error, onConfirm, onClose, children }: ConfirmProps) {
   return (
     <Modal
       open
       onClose={onClose}
       title={title}
-      size="sm"
+      size={size}
       footer={
         <>
           <Button onClick={onClose}>Cancel</Button>
@@ -31,7 +32,7 @@ export function Confirm({ title, action, danger = true, busy, error, onConfirm, 
       }
     >
       <div className="space-y-3 text-sm">
-        <p>{children}</p>
+        {typeof children === 'string' ? <p>{children}</p> : children}
         <FormError error={error} />
       </div>
     </Modal>

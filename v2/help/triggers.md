@@ -8,7 +8,7 @@ single check is not enough, for example "CPU averaged over 90 % for
 
 ## Add a trigger
 
-Open the host, then **Triggers**, then **Add trigger**:
+Open the host, then **Triggers** (on a server it is under **Services**), then **Add trigger**:
 
 | Field | What it does |
 | --- | --- |

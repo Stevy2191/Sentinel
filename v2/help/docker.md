@@ -19,14 +19,14 @@ sudo usermod -aG docker sentinel-agent
 sudo systemctl restart sentinel-agent
 ```
 
-The containers appear on the server's page within a minute.
+The containers appear on the server's page under **System services** within a minute.
 
 If the server was there before, its **Containers** check is marked **New** under
-**All data**. Choose **Watch** beside it.
+**Services**, then **Everything it reports**. Choose **Watch** beside it.
 
 ## What you see
 
-**Containers** on the [host's page](host-page.md) lists each one, those in trouble first:
+**System services** on the [server's page](host-page.md) lists each container, those in trouble first:
 
 | Now | Means |
 | --- | --- |
@@ -42,12 +42,18 @@ If the server was there before, its **Containers** check is marked **New** under
 **CPU** is the share of the whole server. **Restarts** counts how often Docker started
 it again since it was made.
 
+With more than 10 containers, the list starts with 10 and **Show all** opens the rest.
+Type a part of a name to find one, or choose a **State**; **in trouble** shows only
+those that need somebody. Click a column's name to sort by it: one click on **CPU** or
+**Memory** puts the highest first. The list of Linux or Windows services works the
+same way.
+
 ## What it warns about
 
 **Containers** is one check for all of them. It warns when one is unhealthy, restarting,
 stopped or failed, and names it.
 
-For one that matters most, choose **All data** on the host's page and **Watch** beside
+For one that matters most, choose **Everything it reports** on the server's page and **Watch** beside
 its name. That check is critical when the container does not run or is not healthy. Its CPU
 and memory can be watched, too.
 

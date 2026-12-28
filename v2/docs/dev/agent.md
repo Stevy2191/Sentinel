@@ -535,7 +535,10 @@ seconds are over. "Check now" does not need that.
 
 `agents/silence.rs`. Every host with an agent has this check (kind `agent`, part
 `reports`). Sentinel adds it when the agent is trusted and removes it when the
-agent is revoked; people can pause it, not delete it.
+agent is revoked; people can pause it, not delete it. Revoking ("Remove the agent")
+takes all checks of kind `agent` and the offers along, so that the next agent starts
+as a new one does. A host of check mode `agent` is pinged from then on, or not
+checked when it does not answer (`reach::without_agent`).
 
 - **OK** with every report. **CRITICAL** when three are missing, 90 seconds at
   least; the stale sweep looks once a minute.
@@ -637,8 +640,9 @@ come from `/hosts/{id}/values`, as for a device.
   gone, and its value is only kept for a week.
 - Services and containers come from `/hosts/{id}/values` alone (`servicesOf` and `containersOf` in `web/src/agents/server.ts`),
   with the same half hour.
-- The web part is `web/src/agents/ServerCards.tsx`. The color of a disk is the
-  state of its own check, so levels that people changed count.
+- The web part is one file for each tab in `web/src/agents/` (`ServerOverview`,
+  `DisksTab`, `NetworkTab`, `SystemTab`); see [host-pages.md](host-pages.md). The color
+  of a disk is the state of its own check, so levels that people changed count.
 
 ## Not here yet
 

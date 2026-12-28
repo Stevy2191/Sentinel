@@ -15,8 +15,17 @@ import { useWindow } from './use-window'
 /** Ports drawn without being asked for. */
 const BUSY = 6
 
+interface GraphsTabProps {
+  host: number
+  device: boolean
+  /** On the Graphs page itself. */
+  compact?: boolean
+  /** Only these, below something else about them. */
+  only?: (v: GraphValue) => boolean
+}
+
 /** What is measured on a host, laid out by itself. */
-export function GraphsTab({ host, device, compact }: { host: number; device: boolean; /** On the Graphs page itself. */ compact?: boolean }) {
+export function GraphsTab({ host, device, compact, only }: GraphsTabProps) {
   const [hours, setHours] = useState(24)
   const [between, setBetween] = useState<[number, number] | null>(null)
   const [from, to] = useWindow(hours, between)
@@ -25,7 +34,8 @@ export function GraphsTab({ host, device, compact }: { host: number; device: boo
   if (values.isError) return <ErrorState error={values.error} what="the graphs" onRetry={() => void values.refetch()} />
   if (values.isPending || (device && ports.isPending)) return <div className="h-60 animate-pulse rounded-xl bg-raised" />
   const busy = busiest(ports.data ?? [], BUSY).map((p) => p.name || p.long_name)
-  const layout = defaultLayout(values.data, busy)
+  const layout = defaultLayout(only ? values.data.filter(only) : values.data, busy)
+  if (layout.length === 0 && only) return null
   if (layout.length === 0) return <EmptyState title="Nothing measured yet">Graphs appear a few minutes after the first check.</EmptyState>
   const time = between ? `from=${from}&to=${to}` : `hours=${hours}`
   return (

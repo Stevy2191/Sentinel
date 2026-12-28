@@ -1179,6 +1179,48 @@ async fn checks(c: &Client) -> Result<Vec<(String, String)>> {
     .await?)
 }
 
+/// "Remove the agent" leaves nothing of it but the history (C11).
+#[tokio::test]
+async fn a_removed_agent_takes_its_checks_along() -> Result<()> {
+    let Some(db) = TestDb::migrated().await? else {
+        return Ok(());
+    };
+    let mut c = Client::new(&db).await?;
+    let token = c.token(json!({"max_uses": 5})).await?;
+    let mut web = Server::new(&token, "web-01", 1)?;
+    web.enroll(&c, Some(&token)).await?;
+    let host = c.agent("trusted").await?["host"]["id"].clone();
+    let own = json!({"name": "Website", "kind": "tcp", "params": {"port": 443}});
+    c.ok("POST", &format!("/api/v2/hosts/{host}/services"), Some(own))
+        .await?;
+    let disks = [("/", 40.0)];
+    web.say(&c, &server(&web, &disks, 3_000.0)?).await?;
+    let names = async |c: &Client| -> Result<Vec<String>> {
+        Ok(checks(c).await?.into_iter().map(|(n, _)| n).collect())
+    };
+    let before = names(&c).await?;
+    assert!(before.len() > 5, "{before:?}");
+
+    let about = c.ok("GET", &format!("/api/v2/hosts/{host}/server"), None).await?;
+    let path = format!("/api/v2/agents/{}/revoke", about["agent_id"]);
+    c.ok("POST", &path, None).await?;
+    assert_eq!(names(&c).await?, ["Website"]);
+    let offers = c.ok("GET", &format!("/api/v2/hosts/{host}/offers"), None).await?;
+    assert_eq!(offers["offers"], json!([]));
+    // It has no address, so nothing says whether it is up. It is not down.
+    let now = c.ok("GET", &format!("/api/v2/hosts/{host}"), None).await?;
+    assert_eq!(now["check_mode"], "none");
+    assert_eq!(refused(&web.report(&c).await?), Some(Refusal::Revoked));
+
+    // Installed again, it has all of them again.
+    let mut back = Server::new(&token, "web-01", 1)?;
+    assert!(matches!(back.enroll(&c, Some(&token)).await?, Answer::Ok(_)));
+    back.say(&c, &server(&back, &disks, 3_000.0)?).await?;
+    assert_eq!(names(&c).await?, before);
+    db.drop_db().await?;
+    Ok(())
+}
+
 /// A processor that is too busy says which programs use it.
 #[tokio::test]
 async fn a_busy_server_says_why() -> Result<()> {

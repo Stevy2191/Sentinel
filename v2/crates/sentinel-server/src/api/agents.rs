@@ -294,7 +294,9 @@ pub async fn approve(
 }
 
 /// Takes away an agent's trust, or turns away one that waits. Its next message
-/// is refused. Needs a recent second step.
+/// is refused. The checks of its host that come from it are deleted, and a host
+/// that only the agent watched is pinged if it answers. Needs a recent second
+/// step.
 #[utoipa::path(post, path = "/api/v2/agents/{id}/revoke", tag = "agents",
     params(("id" = i64, Path, description = "Agent id")),
     responses((status = 204), (status = 403, body = super::ErrorBody),
@@ -306,10 +308,13 @@ pub async fn revoke(
 ) -> Result<StatusCode, ApiError> {
     need_for(&state, &caller, id).await?;
     caller.require_recent_mfa()?;
-    Agents::new(state.store)
+    let host = Agents::new(state.store)
         .revoke(id, (&caller.actor(), &caller.origin()))
         .await
         .map_err(agent_error)?;
+    if let Some(host) = host {
+        state.push.reports.forget(host);
+    }
     state.push.calls.trust_changed().await;
     Ok(StatusCode::NO_CONTENT)
 }

@@ -66,6 +66,49 @@ pub async fn use_address(store: &Store, host: i64, address: IpAddr) -> Result<()
     fill(store, host, address, CheckMode::Agent).await
 }
 
+/// The agent said whether the host is up, and it is gone. Ping does from now
+/// on, if the host answers; else nothing does, or it would be down at once.
+pub(super) async fn without_agent(
+    store: &Store,
+    host: i64,
+    (actor, origin): (&Actor, &Origin),
+) -> Result<(), AgentError> {
+    let hosts = Hosts::new(store.clone());
+    let now = hosts.get(&Scope::All, host).await?;
+    if now.check_mode != CheckMode::Agent {
+        return Ok(());
+    }
+    let address: Option<IpAddr> = match (&now.address, &now.dns_name) {
+        (Some(address), _) => address.parse().ok(),
+        (None, Some(name)) => match tokio::net::lookup_host((name.as_str(), 0)).await {
+            Ok(mut found) => found.next().map(|a| a.ip()),
+            Err(_) => None,
+        },
+        (None, None) => None,
+    };
+    let answers = match address {
+        Some(address) => Pinger::new()
+            .ping(address, PingOptions::default())
+            .await
+            .is_ok_and(|found| found.received > 0),
+        None => false,
+    };
+    let input = HostInput {
+        name: now.name,
+        kind: Some(now.kind),
+        dns_name: now.dns_name,
+        address: now.address,
+        addresses: now.addresses,
+        check_mode: if answers { CheckMode::Icmp } else { CheckMode::None },
+        check_port: None,
+        check_target: None,
+        notes: now.notes,
+        links: now.links,
+    };
+    hosts.update(&Scope::All, host, &input, actor, origin).await?;
+    Ok(())
+}
+
 /// Not an address that every machine has, or none.
 pub(super) fn leads_somewhere(address: IpAddr) -> bool {
     let link_local = match address {
