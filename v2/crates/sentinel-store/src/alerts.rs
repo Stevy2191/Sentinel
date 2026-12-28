@@ -59,7 +59,7 @@ pub struct ChannelCount {
 }
 
 /// One of a person's media.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Media {
     /// Id.
     pub id: i64,
@@ -157,7 +157,7 @@ pub struct ActionFields<'a> {
 }
 
 /// A problem people are to be told about, locked.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct Problem {
     /// Id.
     pub id: i64,

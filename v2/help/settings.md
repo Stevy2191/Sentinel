@@ -64,6 +64,11 @@ Named hours that alerts use, such as Business hours. See
 The theme and jokes for everyone who has not picked their own in
 [Your profile](your-profile.md).
 
+**Jokes in alerts** puts one funny line at the end of alerts about a new problem and one
+that is over, after all the facts: "Somewhere a fan is giving everything it has." It is off
+until you turn it on. A Disaster never has one, and neither do text messages, webhooks,
+tickets and reports.
+
 **Living eye** lets the eye on the sign-in page burn, look around and
 react as people sign in: it shuts while a password is typed, for example,
 and turns red when it is wrong. The small

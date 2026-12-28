@@ -85,7 +85,7 @@ over the variable.)
 
 Some have no variable:
 
-- `look.theme` (`dark`, `light` or `system`), `look.fun` (jokes) and
+- `look.theme` (`dark`, `light` or `system`), `look.fun` (jokes), `alerts.jokes` (a funny last line in alerts, off by default) and
   `look.eye` (the living eye), under **Look** in [Settings](settings.md).
 - `maps.tiles` (`off`, `openstreetmap` or `own`), `maps.tiles_url` and
   `maps.tiles_credit`: what the [map of the sites](maps.md) stands on.

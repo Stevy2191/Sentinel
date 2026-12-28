@@ -60,8 +60,9 @@ For small IT teams and homelabs alike.
    and sends live port state back (phase 7 connector).
 9. **List pages fill the page height** (no empty space below a table). The
    network map must never overlap boxes or labels; layout is tested.
-10. **Easter eggs** are welcome but never in alerts, reports, tickets, TV mode,
-    status pages or the audit log, and always switch-off-able.
+10. **Easter eggs** are welcome but never in reports, tickets, TV mode,
+    status pages or the audit log, and always switch-off-able. In alerts only the
+    last line, off until an administrator turns it on (owner, 2026-12-28).
 
 ## Branches and workflow
 

@@ -33,6 +33,9 @@ nothing about HQ.
 Emails say what broke, where, since when and what the check said, with a
 button that opens the problem.
 
+**Jokes in alerts** in **Admin > Settings** puts a funny line below all that. It is off
+until you turn it on, and a Disaster never has one.
+
 ## Acknowledge from the message
 
 Messages that go to you also have an **Acknowledge** button. It opens a page
