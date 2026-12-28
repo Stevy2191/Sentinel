@@ -157,7 +157,7 @@ func AcceptInvitationHandler(invitationService *services.InvitationService, auth
 			return
 		}
 		// Issue a token so the new user is logged in immediately.
-		token, err := authService.GenerateJWT(user.ID, user.Username, user.IsAdmin)
+		token, err := authService.GenerateJWT(user)
 		if err != nil {
 			respondError(c, http.StatusInternalServerError, "user created but could not issue token")
 			return

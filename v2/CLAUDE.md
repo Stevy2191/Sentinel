@@ -65,10 +65,14 @@ For small IT teams and homelabs alike.
 
 ## Branches and workflow
 
-- Sentinel 2 is built on the **`v2`** branch, in the `v2/` folder.
-- Feature work: branch from `v2`, open a PR into `v2`. CI must be green.
-- When Sentinel 2 is ready: `v2` -> `dev` -> `main`, then `v2` is deleted.
-- v1 fixes go to `dev` on their own branches, separate from v2 work.
+- Sentinel 2 is on **`main`**, in the `v2/` folder (owner, 2026-12-28; until
+  then on the branch `v2`, which takes no more changes).
+- Feature work: branch from `main`, open a PR into `main`. CI must be green.
+  Every merge is published as the `edge` image that installs run.
+- v1 gets no more changes. Its code is kept on the branch `v1`; in `main` it
+  stays until nothing in v2 uses it (the image test builds its agent, and
+  `tests/compare_v1.rs` reads its migrations).
+- No tag `v2.x` before numbered releases exist (phase 4 plan, H8).
 - Each phase ends with a sandbox deploy the owner signs off before the next.
 - Ask the owner before merging, before changing production, and before
   anything outward-facing.
@@ -100,7 +104,7 @@ Never run npm as root. Simulator for SNMP work: `deploy/snmpsim` (`SNMPSIM_VERSI
 | `crates/sentinel-tickets` | Ticketing connectors: Zoho Desk first (see `docs/dev/ticketing.md`) |
 | `crates/sentinel-state` | State engine: states, thresholds, soft/hard, flapping, stale, trigger expressions (pure; see `docs/dev/state-engine.md`, `docs/dev/triggers.md`) |
 | `crates/sentinel-store` | Database: sqlx pool, migration runner, queries (see `docs/dev/database.md`) |
-| `migrations/` | SQL migrations `NNNN_name.sql`; never edit one already on `v2` |
+| `migrations/` | SQL migrations `NNNN_name.sql`; never edit one already on `main` |
 | `.sqlx/` | Cached query metadata so builds need no database; commit it |
 | `scripts/` | `test-db.sh` (tests against a throwaway TimescaleDB), `demo.sh` (server with demo data) |
 | `help/` | Help articles (Markdown) for administrators and users; list each one in `help/index.json` or the web build fails |

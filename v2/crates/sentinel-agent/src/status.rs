@@ -232,8 +232,9 @@ fn why(reason: &str) -> Option<&'static str> {
         "same_address" => {
             "Sentinel has a host with this address already. If that is this server, choose that host"
         }
+        "copy" => "it is a copy of another server, with the agent in it",
         "host_has_agent" => {
-            "the host in Sentinel had an agent before. If this server was installed again, choose that host"
+            "the host in Sentinel has another agent that reports. If this server was installed again, choose that host"
         }
         "several_hosts" => "more than one host in Sentinel fits this server. Choose the right one",
         "other_host" => "the command was made for another host. Choose the right one",

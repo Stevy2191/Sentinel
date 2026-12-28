@@ -211,7 +211,7 @@ retention policy, or a line with a reason in `NO_RETENTION`
 
 ## Changing it
 
-1. Write the next migration; never edit one that is on `v2`
+1. Write the next migration; never edit one that is on `main`
    ([database.md](database.md)).
 2. Give a new table retention or a reason (above).
 3. If a query changed, run `./scripts/test-db.sh --prepare` and commit

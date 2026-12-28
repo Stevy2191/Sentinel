@@ -39,7 +39,7 @@ Startup is refused, with a message an administrator can act on, when:
   one, nor the other way round.
 - They are compiled into the binary (`sqlx::migrate!`) and applied once, in
   order; sqlx records each in `_sqlx_migrations` with a checksum.
-- **Never edit a migration once it is on the `v2` branch.** Add a new one.
+- **Never edit a migration once it is on `main`.** Add a new one.
   An edited migration stops every server that already applied it.
 - Each file runs in one transaction. TimescaleDB continuous aggregates must
   therefore be created `WITH NO DATA` (and refreshed by a policy).

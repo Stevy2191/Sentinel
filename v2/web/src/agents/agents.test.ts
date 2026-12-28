@@ -76,5 +76,5 @@ test('an agent that looks like a host is a question', () => {
   const asks = (reason: string, state: Agent['state'] = 'waiting') => looksLike({ state, reason, may_be: { host, by: 'name' } })
   expect(['same_name', 'same_address', 'host_has_agent'].map((r) => asks(r))).toEqual([host, host, host])
   // Something else is wrong with these.
-  expect([asks('used_token'), asks('clone'), asks('same_name', 'revoked')]).toEqual([undefined, undefined, undefined])
+  expect([asks('used_token'), asks('clone'), asks('copy'), asks('same_name', 'revoked')]).toEqual([undefined, undefined, undefined, undefined])
 })

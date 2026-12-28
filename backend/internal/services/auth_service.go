@@ -134,9 +134,16 @@ func (s *AuthService) VerifyPassword(ctx context.Context, username, password str
 	if err != nil {
 		return nil, errors.New("invalid username or password")
 	}
+	// A locked account is refused before the password is even checked, so
+	// guesses made during the lockout reveal nothing.
+	if wait, locked := lockedFor(user.LoginLockedUntil, time.Now()); locked {
+		return nil, &AccountLockedError{RetryAfter: wait}
+	}
 	if err := bcrypt.CompareHashAndPassword([]byte(user.PasswordHash), []byte(password)); err != nil {
+		s.recordFailure(ctx, user.ID, "failed_login_count", "login_locked_until", maxFailedLogins, loginLockout)
 		return nil, errors.New("invalid username or password")
 	}
+	s.resetFailures(ctx, user.ID, "failed_login_count", "login_locked_until")
 
 	now := time.Now()
 	if err := s.db.WithContext(ctx).Model(&models.User{}).
@@ -150,13 +157,16 @@ func (s *AuthService) VerifyPassword(ctx context.Context, username, password str
 	return user, nil
 }
 
-// GenerateJWT issues a signed HS256 token for a user.
-func (s *AuthService) GenerateJWT(userID uuid.UUID, username string, isAdmin bool) (string, error) {
+// GenerateJWT issues a signed HS256 token for a user. The token carries the
+// user's token_version, so bumping it later revokes the token.
+func (s *AuthService) GenerateJWT(user *models.User) (string, error) {
+	userID, username := user.ID, user.Username
 	now := time.Now()
 	claims := jwt.MapClaims{
 		"user_id":  userID.String(),
 		"username": username,
-		"is_admin": isAdmin,
+		"is_admin": user.IsAdmin,
+		"tv":       user.TokenVersion,
 		"sub":      userID.String(),
 		"iat":      now.Unix(),
 		"exp":      now.Add(s.jwtExpiry).Unix(),
@@ -189,6 +199,7 @@ func (s *AuthService) VerifyJWT(tokenString string) (map[string]interface{}, err
 		"user_id":  claims["user_id"],
 		"username": claims["username"],
 		"is_admin": claims["is_admin"],
+		"tv":       claims["tv"],
 		"exp":      claims["exp"],
 	}, nil
 }
@@ -199,24 +210,16 @@ func (s *AuthService) RefreshJWT(ctx context.Context, oldTokenString string) (st
 	if err != nil {
 		return "", err
 	}
-	userIDStr, _ := claims["user_id"].(string)
-	userID, err := uuid.Parse(userIDStr)
-	if err != nil {
-		return "", fmt.Errorf("invalid user_id in token: %w", err)
-	}
-
-	// Re-read the user rather than carrying the old token's claims forward.
-	// Copying is_admin from the expiring token meant a demoted administrator
-	// kept administrator rights for as long as they kept refreshing, which is
-	// indefinitely. The row is already being fetched to confirm the account
-	// still exists, so this costs nothing.
-	user, err := s.GetUserByID(ctx, userID)
+	// Re-read the user rather than carrying the old token's claims forward,
+	// and refuse a revoked token: refreshing must not outlive a password
+	// change, a demotion or "sign out everywhere".
+	user, err := s.UserForToken(ctx, claims)
 	if err != nil {
 		return "", err
 	}
 
 	s.logger.Printf("[auth] JWT refreshed for: %s", user.Username)
-	return s.GenerateJWT(user.ID, user.Username, user.IsAdmin)
+	return s.GenerateJWT(user)
 }
 
 // SetupMFA generates a TOTP secret and backup codes for a user and enables MFA.
@@ -266,7 +269,9 @@ func (s *AuthService) ConfirmMFASetup(ctx context.Context, userID uuid.UUID, tot
 	if user.MFASecret == "" {
 		return errors.New("MFA is not set up for this user")
 	}
-	if !totp.Validate(totpCode, user.MFASecret) {
+	if ok, err := s.useTOTPOnce(ctx, user, totpCode); err != nil {
+		return err
+	} else if !ok {
 		return errors.New("Invalid TOTP code")
 	}
 
@@ -280,7 +285,9 @@ func (s *AuthService) ConfirmMFASetup(ctx context.Context, userID uuid.UUID, tot
 	return nil
 }
 
-// VerifyMFA validates a 6-digit TOTP code (with the standard 30s window).
+// VerifyMFA validates a 6-digit TOTP code (with the standard 30s window). A
+// code is accepted once only. Sign-in uses VerifySecondFactor, which adds the
+// per-account limit and backup codes.
 func (s *AuthService) VerifyMFA(ctx context.Context, userID uuid.UUID, totpCode string) (bool, error) {
 	user, err := s.GetUserByID(ctx, userID)
 	if err != nil {
@@ -289,11 +296,14 @@ func (s *AuthService) VerifyMFA(ctx context.Context, userID uuid.UUID, totpCode 
 	if user.MFASecret == "" {
 		return false, errors.New("MFA is not set up for this user")
 	}
-	if totp.Validate(totpCode, user.MFASecret) {
-		s.logger.Printf("[auth] MFA verified for: %s", user.Username)
-		return true, nil
+	ok, err := s.useTOTPOnce(ctx, user, totpCode)
+	if err != nil {
+		return false, err
 	}
-	return false, nil
+	if ok {
+		s.logger.Printf("[auth] MFA verified for: %s", user.Username)
+	}
+	return ok, nil
 }
 
 // VerifyMFABackupCode checks a one-time backup code, consuming it on success.
@@ -351,9 +361,16 @@ func (s *AuthService) ChangePassword(ctx context.Context, userID uuid.UUID, curr
 	if err != nil {
 		return fmt.Errorf("hashing new password: %w", err)
 	}
-	if err := s.db.WithContext(ctx).Model(&models.User{}).
-		Where("id = ?", userID).
-		Updates(map[string]interface{}{"password_hash": string(hash), "updated_at": time.Now()}).Error; err != nil {
+	// The new hash and the session revocation land together: every other
+	// session ends, and the caller is issued a fresh token.
+	if err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := tx.Model(&models.User{}).
+			Where("id = ?", userID).
+			Updates(map[string]interface{}{"password_hash": string(hash), "updated_at": time.Now()}).Error; err != nil {
+			return err
+		}
+		return bumpTokenVersion(tx, userID)
+	}); err != nil {
 		return fmt.Errorf("updating password: %w", err)
 	}
 	s.logger.Printf("[auth] password changed for user %s", userID)

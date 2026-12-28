@@ -24,7 +24,7 @@ The differences:
 - The owner's standing auto-merge rule from phase 1 carries over (confirmed
   2026-12-23): merge when CI is green and the PR is clean, then start the
   next task. Post only milestones and blockers.
-- Test installs run the `edge` image, rebuilt on every merge to `v2`: every
+- Test installs run the `edge` image, rebuilt on every merge to `main`: every
   merge must work and upgrade safely by itself.
 - Migrations: run `ls v2/migrations | tail -1` and take the next free
   number. Two threads may build at once, so claim the number in the PR

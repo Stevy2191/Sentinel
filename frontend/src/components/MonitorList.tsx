@@ -5,7 +5,8 @@ import { getStatusBgColor } from '@/utils/formatters'
 
 interface Props {
   monitors: StatusPageMonitorView[]
-  onRemove: (monitorId: string) => void
+  // Omitted for read-only viewers: no remove buttons are shown.
+  onRemove?: (monitorId: string) => void
   // When provided, the position column becomes an editable (debounced) input.
   onUpdatePosition?: (monitorId: string, position: number) => Promise<void> | void
 }
@@ -90,13 +91,15 @@ export default function MonitorList({ monitors, onRemove, onUpdatePosition }: Pr
               </td>
               <td className="px-4 py-3">
                 <div className="flex justify-end">
-                  <button
-                    className="btn-secondary !px-2 !py-1 text-error-600"
-                    title="Remove from page"
-                    onClick={() => onRemove(m.id)}
-                  >
-                    <Trash2 className="h-4 w-4" />
-                  </button>
+                  {onRemove && (
+                    <button
+                      className="btn-secondary !px-2 !py-1 text-error-600"
+                      title="Remove from page"
+                      onClick={() => onRemove(m.id)}
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </button>
+                  )}
                 </div>
               </td>
             </tr>

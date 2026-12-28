@@ -145,7 +145,7 @@ On Windows it is the same: the command from above, without `-Token` and what fol
 | Red Hat and relatives | `sudo dnf remove sentinel-agent` |
 | openSUSE, SUSE | `sudo zypper remove sentinel-agent` |
 | Windows | **Settings > Apps**, or **Programs and Features**: Sentinel Agent. Then delete the folder `C:\ProgramData\Sentinel Agent` if you do not want to install it again |
-| Other Linux | `sudo systemctl disable --now sentinel-agent`, then delete `/usr/bin/sentinel-agent` and `/etc/systemd/system/sentinel-agent.service` |
+| Other Linux | `sudo systemctl disable --now sentinel-agent`, then delete `/usr/bin/sentinel-agent`, `/usr/libexec/sentinel-agent` and `/etc/systemd/system/sentinel-agent.service` |
 
 The host and its history stay in Sentinel until you delete them there.
 
@@ -157,6 +157,6 @@ The host and its history stay in Sentinel until you delete them there.
 | `/var/lib/sentinel-agent/` | Its private key, and reports that wait while Sentinel is away (at most 24 hours and 200 MB) |
 | `C:\ProgramData\Sentinel Agent\` | Both of these on Windows. Only administrators and the agent can open it |
 
-Do not copy these files to another server, and clone a virtual machine before you
-install the agent. Sentinel notices two servers with one key and has
-both [make a new key](agents.md).
+Do not copy these files to another server. You can clone a virtual machine with the
+agent in it: the original goes on, and the clone [waits for your approval](agents.md).
+A cloned container looks the same as its original, so there both wait.

@@ -16,7 +16,7 @@ on:
       - "v2/scripts/check-agent.sh"
       - ".github/workflows/v2-agent.yml"
   push:
-    branches: [v2]
+    branches: [main]
     paths: *paths
 
 permissions:

@@ -43,6 +43,15 @@ pub(crate) fn after(eval: &Evaluator, host: i64) -> i64 {
     (MISSING * every).max(AT_LEAST)
 }
 
+/// Whether the trusted agent of a host is gone: silent, or stopped on the host,
+/// as when it is removed. A host that restarts comes back.
+pub(super) async fn gone(conn: &mut PgConnection, host: i64) -> Result<bool, StoreError> {
+    let Some((seconds, why)) = store::last_heard(conn, host).await? else {
+        return Ok(false);
+    };
+    Ok(why.as_deref() == Some(word(Why::Stopped)) || seconds >= after(&Evaluator::load(conn).await?, host))
+}
+
 /// What a report says about the host by coming at all.
 pub(crate) async fn here(
     conn: &mut PgConnection,

@@ -1,4 +1,6 @@
-# Sentinel
+# Sentinel 1
+
+> Sentinel 1 gets no more updates. The current version is [Sentinel 2](../README.md).
 
 **Advanced Uptime Monitoring with Reporting**
 
@@ -141,7 +143,9 @@ The frontend reaches the API through nginx (relative `/api`), which proxies to
 the backend container — no CORS or API URL configuration needed.
 
 > **Ports:** the frontend is published on host port `3000` (override with
-> `FRONTEND_PORT` in `.env`) and the backend on `3001` (`BACKEND_PORT`). If a
+> `FRONTEND_PORT` in `.env`) and the backend on `3001` (`BACKEND_PORT`), the
+> backend on loopback only (`BACKEND_BIND`). Behind another reverse proxy, set
+> `UPSTREAM_PROXIES` to its address so client IPs are recorded correctly. If a
 > port is already in use, set e.g. `FRONTEND_PORT=3005` in `.env` (or use
 > `install.sh`, which prompts for both).
 

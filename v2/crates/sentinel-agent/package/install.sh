@@ -95,6 +95,7 @@ main() {
       # A running program cannot be written to, only replaced.
       install -m 0755 "$dir/sentinel-agent" /usr/bin/sentinel-agent.new
       mv /usr/bin/sentinel-agent.new /usr/bin/sentinel-agent
+      install -D -m 0755 "$dir/which-machine.sh" /usr/libexec/sentinel-agent/which-machine
       install -D -m 0644 "$dir/sentinel-agent.service" /etc/systemd/system/sentinel-agent.service
       install -D -m 0644 "$dir/sysusers.conf" /etc/sysusers.d/sentinel-agent.conf
       sh "$dir/after-install.sh"

@@ -424,6 +424,22 @@ pub async fn silent(conn: &mut PgConnection, host: i64) -> Result<Option<Silent>
     .await?)
 }
 
+/// How many seconds ago the trusted agent of a host was heard, and whether it
+/// said that it stops (`left_why`).
+pub async fn last_heard(
+    conn: &mut PgConnection,
+    host: i64,
+) -> Result<Option<(i64, Option<String>)>, StoreError> {
+    let found = sqlx::query!(
+        r#"SELECT extract(epoch FROM now() - last_seen_at)::BIGINT AS "seconds!", left_why
+           FROM agents WHERE host_id = $1 AND state = 'trusted'"#,
+        host
+    )
+    .fetch_optional(&mut *conn)
+    .await?;
+    Ok(found.map(|f| (f.seconds, f.left_why)))
+}
+
 /// Writes down that an agent stops, or with `None` that it is back.
 pub async fn left(conn: &mut PgConnection, agent: i64, why: Option<&str>) -> Result<(), StoreError> {
     sqlx::query!(

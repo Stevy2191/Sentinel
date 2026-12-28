@@ -53,7 +53,7 @@ sentinel-agent service                                 # Windows: only its servi
 | File | Linux | Windows |
 | --- | --- | --- |
 | `agent.toml`: `server = "https://sentinel.example.org"` | `/etc/sentinel-agent/` | `%ProgramData%\Sentinel Agent\` |
-| `agent.key` (the private key), `server.key` (whom to believe), `install-token` until the agent is trusted, `machine-uuid` (Linux, from the installer; not in a container, which has the number of the server below) | `/var/lib/sentinel-agent/` | `state\` beside it |
+| `agent.key` (the private key), `server.key` (whom to believe), `install-token` until the agent is trusted, `agent.machine` (the UUID that the key was made on) | `/var/lib/sentinel-agent/` | `state\` beside it |
 | Log | The journal | `state\agent.log`, 5 MB and the one before |
 
 Everything else is set in Sentinel. Plain `http` only works to the same machine.
@@ -104,8 +104,12 @@ needs the internet.
 - `GET /install.sh` (`agents/install.rs`) is the script with this server's
   address in it: `general.external_url`, or the address it was asked at. Only
   characters that a shell does not read otherwise get in.
-- The package makes the user `sentinel-agent` (systemd-sysusers), the state folder
-  and `machine-uuid`. The service starts only after `setup`.
+- The package makes the user `sentinel-agent` (systemd-sysusers), the state folder.
+  The service starts only after `setup`.
+- Before each start `which-machine.sh` writes the machine's UUID to
+  `/run/sentinel-agent/` as root, since the agent may not read it. The folder is
+  root's: in one of the agent's own, a link could lead root to another file. In a
+  container it writes none, because that is the UUID of the server below.
 - Running the script again updates the agent, without a token.
 - Removing the package keeps key and settings; `purge` (Debian) removes them.
 - `status` ends with 0 when the host reports, 1 when something is wrong and 3
@@ -371,10 +375,12 @@ either of them (`hosts_alike`).
 | --- | --- | --- |
 | Good | None | A new host in the token's folder; trusted |
 | Good | By token, UUID, card, or name and address, without an agent | That host; trusted |
-| Good | It has an agent | Waits: `host_has_agent`. Approving replaces the old one |
+| Good | By token, UUID or card; its agent is silent, or said that it stops | That host; trusted. The old agent is `revoked`, `replaced` |
+| Good | It has an agent otherwise | Waits: `host_has_agent`. Approving replaces the old one |
 | Good | Only by name, or only by address | Waits: `same_name`, `same_address` |
 | Good | More than one, or another than the token's | Waits: `several_hosts`, `other_host` |
 | Any | Its agent was found on two machines | Waits: `clone` |
+| None | Any; the agent says that it was copied | Waits: `copy` |
 | None, unknown, used, expired, revoked, wrong network | Any | Waits, with that as the reason |
 
 While an agent waits it asks again every minute, and is judged anew each time.
@@ -400,6 +406,11 @@ the table above in code, with two additions: a new run must begin above every
 number before, so that nothing of a forgotten run comes back; and a message of
 an earlier run that is older than the later one's start is only late, not a
 second machine.
+
+The agent notices most copies itself: `Identity::is_on` compares the UUID with the
+one that the key was made on. On another machine it makes a new key, drops the
+original's reports and enrolls with `copied`. So the original never stops. What
+follows is for copies that keep the UUID or have none, such as containers.
 
 When two machines have one key, the agent goes to `renew`. Both are told
 `new_key`, make one, and enroll again. Then there are two that wait, each with

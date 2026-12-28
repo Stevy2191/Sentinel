@@ -320,7 +320,7 @@ export function notes(e: AuditEntry): string[] {
     case 'agent.approve':
       return [...(d.address ? [`From ${String(d.address)}`] : []), ...(d.replaced ? ['It replaced the one before'] : [])]
     case 'agent.enroll':
-      return [`Token: ${String(d.token)}`, ...(d.new_host === true ? ['As a new host'] : [])]
+      return [`Token: ${String(d.token)}`, ...(d.new_host === true ? ['As a new host'] : []), ...(d.replaced ? ['It replaced the one before'] : [])]
     case 'agent_token.create':
       return [`For ${count(d.max_uses, 'server')}`, `Works for ${count(d.hours, 'hour')}`]
     case 'hosts.clone':
