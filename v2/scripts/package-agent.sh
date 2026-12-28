@@ -17,5 +17,5 @@ for kind in deb rpm; do
 done
 # For systems with neither.
 tar -czf "$out/sentinel-agent_$arch.tar.gz" --owner=0 --group=0 \
-  sentinel-agent.service sysusers.conf before-install.sh after-install.sh -C "$(dirname "$program")" sentinel-agent
+  sentinel-agent.service sysusers.conf which-machine.sh before-install.sh after-install.sh -C "$(dirname "$program")" sentinel-agent
 (cd "$out" && sha256sum sentinel-agent_* > sha256.txt)

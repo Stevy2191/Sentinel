@@ -15,10 +15,11 @@ and nothing it sends is kept.
 | No install token, Token not known, Token expired, Token used up, Token taken back | It has no token that still works |
 | Other network | The token may not be used from its address |
 | Same name, Same address | A host with this name or this address exists, and nothing else shows that it is the same server |
-| Host has an agent | The server was probably installed again |
+| Host has an agent | That host has an agent that still reports. A server that you installed again waits only until the old agent is silent, then it takes its host back by itself |
+| Copy of a server | It was cloned from a server with the agent in it. The original goes on as before; approve the copy as a new host |
 | Another host | The token was made for one host and used on another |
 | Fits several hosts | More than one host has its address or name |
-| Copied machine | Two servers use one key: a virtual machine was cloned with the agent in it. Each makes a new key; approve both |
+| Copied machine | Two servers use one key, such as a container that was cloned with the agent in it. Each makes a new key; approve both |
 
 When it looks like a host that is there, choose **Same server** or **New server**. As the
 same server it joins that host, which keeps its history, checks and settings. Otherwise

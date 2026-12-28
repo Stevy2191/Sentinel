@@ -193,6 +193,7 @@ struct Server {
     sentinel: PublicKey,
     machine: Machine,
     address: &'static str,
+    copied: bool,
     run: u64,
     number: u64,
 }
@@ -214,6 +215,7 @@ impl Server {
                 address: None,
             },
             address: "10.20.4.11",
+            copied: false,
             run: 1,
             number: 100,
         })
@@ -250,6 +252,7 @@ impl Server {
         let ask = Enroll {
             token: token.map(str::to_owned),
             version: "0.1.0".into(),
+            copied: self.copied,
             machine: self.machine.clone(),
         };
         self.say(c, &ask).await
@@ -596,6 +599,65 @@ async fn a_server_joins_the_host_with_its_name_and_address() -> Result<()> {
     .fetch_one(db.store.pool())
     .await?;
     assert_eq!((json!(by.0), by.1.as_str()), (mail, "name"));
+    db.drop_db().await?;
+    Ok(())
+}
+
+/// Installed again, it is the same machine with a new key (C9).
+#[tokio::test]
+async fn a_server_that_was_installed_again_takes_its_host_back() -> Result<()> {
+    let Some(db) = TestDb::migrated().await? else {
+        return Ok(());
+    };
+    let mut c = Client::new(&db).await?;
+    let token = c.token(json!({"max_uses": 20})).await?;
+    let quiet = async |minutes: i32| -> Result<()> {
+        sqlx::query(
+            "UPDATE agents SET last_seen_at = now() - $1 * interval '1 minute' WHERE state = 'trusted'",
+        )
+        .bind(minutes)
+        .execute(db.store.pool())
+        .await?;
+        Ok(())
+    };
+    let mut first = Server::new(&token, "web-01", 1)?;
+    first.enroll(&c, Some(&token)).await?;
+    let host = c.agent("trusted").await?["host"].clone();
+
+    // The first one still reports: a person has to say. Then it is silent, and
+    // the second gets in when it asks again.
+    let mut second = Server::new(&token, "web-01", 1)?;
+    assert_eq!(
+        told(&second.enroll(&c, Some(&token)).await?),
+        Some("host_has_agent")
+    );
+    quiet(5).await?;
+    // Not without a token, however silent the first one is.
+    assert_eq!(told(&second.enroll(&c, None).await?), Some("no_token"));
+    assert!(matches!(second.enroll(&c, Some(&token)).await?, Answer::Ok(_)));
+    let agent = c.agent("trusted").await?;
+    assert_eq!((&agent["host"], &agent["joined"]), (&host, &json!(true)));
+    assert_eq!(c.agent("revoked").await?["reason"], "replaced");
+    assert_eq!(refused(&first.report(&c).await?), Some(Refusal::Revoked));
+    assert!(matches!(second.report(&c).await?, Answer::Ok(_)));
+
+    // The package was removed: the agent said that it stops, so nobody waits.
+    let mut third = Server::new(&token, "web-01", 1)?;
+    second.say(&c, &Leave { why: Why::Shutdown }).await?;
+    assert!(waits(&third.enroll(&c, Some(&token)).await?), "it may come back");
+    second.say(&c, &Leave { why: Why::Stopped }).await?;
+    assert!(matches!(third.enroll(&c, Some(&token)).await?, Answer::Ok(_)));
+
+    // Another machine with its name does not get the host, silent or not.
+    quiet(5).await?;
+    let mut other = Server::new(&token, "web-01", 2)?;
+    assert_eq!(told(&other.enroll(&c, Some(&token)).await?), Some("same_name"));
+
+    // A copy with the agent in it made its own key: it asks, the original goes on.
+    let mut copy = Server::new(&token, "web-01", 3)?;
+    copy.copied = true;
+    assert_eq!(told(&copy.enroll(&c, None).await?), Some("copy"));
+    assert!(matches!(third.report(&c).await?, Answer::Ok(_)));
     db.drop_db().await?;
     Ok(())
 }

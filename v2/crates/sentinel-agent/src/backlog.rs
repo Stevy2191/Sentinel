@@ -88,6 +88,14 @@ impl Backlog {
         Ok(all)
     }
 
+    /// Forgets all of it: it is about another machine.
+    pub fn clear(&mut self) {
+        self.sent(&Part {
+            reports: Vec::new(),
+            files: self.kept.len(),
+        });
+    }
+
     pub fn len(&self) -> usize {
         self.kept.len()
     }
