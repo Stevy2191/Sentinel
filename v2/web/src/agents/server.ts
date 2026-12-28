@@ -121,6 +121,25 @@ const BAD = ['failed', 'stopped', 'unhealthy', 'restarting']
 /** What is this much older than the newest is not there any more (seconds). */
 const STALE = 1800
 
+/** Sorts by state: the lower, the worse. */
+export const worstOf = (s: SystemService) => WORST.indexOf(s.state)
+
+/** Not a state, but all those that need somebody. */
+const TROUBLE = 'trouble'
+
+/** Those with the words in their name, in this state. */
+export function narrowed<T extends SystemService>(found: T[], words: string, state: string): T[] {
+  const parts = words.toLowerCase().split(/\s+/)
+  return found.filter((s) => parts.every((p) => s.name.toLowerCase().includes(p)) && (state === '' || (state === TROUBLE ? BAD.includes(s.state) : s.state === state)))
+}
+
+/** The states there are, to choose from, with how many have each. */
+export function stateChoices(found: SystemService[]): Array<{ value: string; label: string }> {
+  const count = (state: string) => narrowed(found, '', state).length
+  const states = [...new Set(found.map((s) => s.state))].sort((a, b) => WORST.indexOf(a) - WORST.indexOf(b))
+  return [{ value: TROUBLE, label: `in trouble (${count(TROUBLE)})` }, ...states.map((s) => ({ value: s, label: `${s} (${count(s)})` }))]
+}
+
 /** The services that start by themselves or are in trouble. */
 export const servicesOf = (values: DeviceValue[]) => statesOf('service_state', values)
 
@@ -138,14 +157,13 @@ export function containersOf(values: DeviceValue[]): Container[] {
 function statesOf(metric: string, values: DeviceValue[]): SystemService[] {
   const all = values.filter((v) => v.metric === metric && v.text !== null)
   const newest = Math.max(...all.map((v) => v.at))
-  const rank = (s: SystemService) => WORST.indexOf(s.state)
   return all
     .filter((v) => newest - v.at < STALE)
     .map((v) => {
       const [state = '', ...more] = (v.text ?? '').split(', ')
       return { name: v.instance, state, more: more.join(', ') }
     })
-    .sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name))
+    .sort((a, b) => worstOf(a) - worstOf(b) || a.name.localeCompare(b.name))
 }
 
 /** How far the clock is off, in words. */

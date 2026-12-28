@@ -42,6 +42,12 @@ If the server was there before, its **Containers** check is marked **New** under
 **CPU** is the share of the whole server. **Restarts** counts how often Docker started
 it again since it was made.
 
+With more than 10 containers, the list starts with 10 and **Show all** opens the rest.
+Type a part of a name to find one, or choose a **State**; **in trouble** shows only
+those that need somebody. Click a column's name to sort by it: one click on **CPU** or
+**Memory** puts the highest first. The list of Linux or Windows services works the
+same way.
+
 ## What it warns about
 
 **Containers** is one check for all of them. It warns when one is unhealthy, restarting,
