@@ -270,6 +270,9 @@ and physical access.
   to another server (`merge`). The same holds for the mail password.
 - Changing a channel takes *Manage settings* for all sites and a recent
   second step.
+- The address search (`maps/search.rs`) sends a site's address to OpenStreetMap, only when someone
+  chooses Search. Only an Administrator can name another server, as the setting starts with `maps.`; the answer
+  is read as places and nothing else of it is shown.
 - Anyone who is signed in can add an address or phone number to their own
   media and send a test there: one per half minute and 30 a day per person
   (H2), since texts cost money. The log says who.
@@ -335,6 +338,9 @@ One address without a sign-in, `POST /api/v2/agent`. Details:
   The release key is in the GitHub repository's secrets, not on a Sentinel server.
 - The button that updates Sentinel gives its container no rights on the host: it can
   only ask a service of the host for the published image. See `updates.md`.
+- Who may change a host can ask its agent what is at a path: whether it is there, how
+  many files, how large, and the name of the newest. Never what is in a file, only what
+  the agent's own account may see, and never on another server.
 - What is left: an agent on a host that was broken into can report lies about
   that host, and only that one. Whoever can push to the repository or change its
   secrets can sign a release.

@@ -6,6 +6,7 @@
 //! `v2/docs/dev/agent.md`.
 
 pub mod catalog;
+pub mod files;
 pub mod frame;
 pub mod messages;
 pub mod release;

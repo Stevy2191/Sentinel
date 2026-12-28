@@ -8,6 +8,7 @@
 //!   `/api/v2/openapi.json` describes the whole API. A test checks that
 //!   every documented path is served.
 
+pub mod address_search;
 pub mod address_use;
 pub mod agent;
 pub mod agents;
@@ -286,6 +287,8 @@ pub struct AppState {
         overview::read,
         surveillance::read,
         maps::list,
+        address_search::read,
+        address_search::find,
         site_map::places,
         site_map::read,
         maps::of_host,
@@ -534,6 +537,7 @@ pub struct AppState {
         agents::revoke,
         agents::new_key,
         agents::update,
+        agents::look,
         agents::tokens,
         agents::create_token,
         agents::revoke_token,
@@ -677,6 +681,10 @@ pub struct AppState {
         overview::Availability,
         overview::AvailabilityOf,
         maps::MapChoice,
+        address_search::AddressSearch,
+        address_search::AddressQuery,
+        crate::maps::search::Found,
+        crate::maps::search::Service,
         site_map::Places,
         site_map::SiteLink,
         site_map::SiteCircuit,
@@ -992,6 +1000,9 @@ pub struct AppState {
         agents::ApproveRequest,
         agents::ApprovedView,
         agents::UpdateRequest,
+        agents::LookRequest,
+        agents::LookView,
+        agents::NewestFile,
         agents::UpdatesView,
         agents::InstallTokenView,
         agents::InstallTokenRequest,

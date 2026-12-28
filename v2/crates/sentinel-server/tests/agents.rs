@@ -1540,6 +1540,132 @@ async fn services_of_a_server_are_watched() -> Result<()> {
     Ok(())
 }
 
+/// A person says which files matter; the agent looks at them (D12).
+#[tokio::test]
+async fn files_of_a_server_are_watched() -> Result<()> {
+    let Some(db) = TestDb::migrated().await? else {
+        return Ok(());
+    };
+    let mut c = Client::new(&db).await?;
+    let token = c.token(json!({})).await?;
+    let mut web = Server::new(&token, "web-01", 1)?;
+    web.enroll(&c, Some(&token)).await?;
+    let host: i64 = sqlx::query_scalar("SELECT id FROM hosts WHERE name = 'web-01'")
+        .fetch_one(c.state.store.pool())
+        .await?;
+    let asks = |settings, seconds| Wait { settings, seconds };
+    let Answer::Ok(ToDo {
+        settings: Some(first),
+        ..
+    }) = web.say(&c, &asks(0, 1)).await?
+    else {
+        anyhow::bail!("no settings");
+    };
+    assert!(first.files.is_empty());
+
+    // Look there first, while the agent has a request waiting.
+    let look = format!("/api/v2/hosts/{host}/agent/look");
+    let r = c.send("POST", &look, Some(json!({"path": "backup"}))).await?;
+    assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", r.body);
+    let state = c.state.clone();
+    web.number += 2;
+    let number = web.number;
+    let wait = asks(first.version, 20);
+    let answers = async {
+        let Answer::Ok(to_do) = web.say_to(&state, &wait, number - 1).await? else {
+            anyhow::bail!("nothing to do");
+        };
+        let asked = to_do.instructions.first().ok_or_else(|| anyhow!("not asked"))?;
+        assert_eq!(
+            asked.what,
+            What::LookAt {
+                path: "/srv/*.dump".to_owned()
+            }
+        );
+        let text = json!({"state": "there", "files": 2, "bytes": 30,
+            "newest": {"name": "b.dump", "age": 60, "bytes": 10}});
+        let done = Done {
+            id: asked.id,
+            outcome: Outcome::Done {
+                text: text.to_string(),
+            },
+        };
+        web.say_to(&state, &done, number).await?;
+        anyhow::Ok(())
+    };
+    let looks = async {
+        tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+        c.ok("POST", &look, Some(json!({"path": "/srv/*.dump"}))).await
+    };
+    let ((), found) = tokio::try_join!(answers, looks)?;
+    assert_eq!((&found["state"], &found["files"]), (&json!("there"), &json!(2)));
+    assert_eq!(found["newest"]["name"], "b.dump");
+
+    // The check: its agent hears of the path.
+    let add = |path: &str| {
+        json!({"name": "Database dump", "kind": "agent",
+            "params": {"part": "file", "path": path, "older_than": 90_000}})
+    };
+    let services = format!("/api/v2/hosts/{host}/services");
+    let r = c.send("POST", &services, Some(add("../dump"))).await?;
+    assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", r.body);
+    let made = c.ok("POST", &services, Some(add("/srv/*.dump"))).await?;
+    let Answer::Ok(ToDo {
+        settings: Some(new), ..
+    }) = web.say(&c, &asks(first.version, 20)).await?
+    else {
+        anyhow::bail!("no new settings");
+    };
+    assert_eq!(new.files, ["/srv/*.dump"]);
+
+    // What it finds.
+    let with = |web: &Server, path: &str, age: f64| -> Result<Report> {
+        let mut report = server(web, &[("/", 40.0)], 90_000.0)?;
+        let text = |t: &str| Is::Text(t.to_owned());
+        let found = [
+            ("file_state", text("there")),
+            ("file_count", Is::Number(2.0)),
+            ("file_total", Is::Number(30.0)),
+            ("file_newest", text("b.dump")),
+            ("file_age", Is::Number(age)),
+            ("file_size", Is::Number(10.0)),
+        ];
+        report.values.extend(found.map(|(metric, is)| Now {
+            metric: metric.to_owned(),
+            instance: path.to_owned(),
+            is,
+        }));
+        Ok(report)
+    };
+    async fn state_of(c: &Client) -> Result<Option<String>> {
+        let found = checks(c).await?;
+        Ok(found
+            .into_iter()
+            .find(|(n, _)| n == "Database dump")
+            .map(|(_, s)| s))
+    }
+    let fine = with(&web, "/srv/*.dump", 60.0)?;
+    web.say(&c, &fine).await?;
+    assert_eq!(state_of(&c).await?.as_deref(), Some("OK"));
+    let old = with(&web, "/srv/*.dump", 90_001.0)?;
+    web.say(&c, &old).await?;
+    assert_eq!(state_of(&c).await?.as_deref(), Some("WARNING"));
+
+    // Somebody chooses another path.
+    let path = format!("/api/v2/services/{}", made["id"]);
+    let other = json!({"name": "Database dump", "params": {"part": "file", "path": "/srv/new"}});
+    c.ok("PUT", &path, Some(other)).await?;
+    let Answer::Ok(ToDo {
+        settings: Some(last), ..
+    }) = web.say(&c, &asks(new.version, 20)).await?
+    else {
+        anyhow::bail!("no new settings");
+    };
+    assert_eq!(last.files, ["/srv/new"]);
+    db.drop_db().await?;
+    Ok(())
+}
+
 /// A new host that answers is pinged from then on; one that somebody changed
 /// stays as it is.
 #[tokio::test]

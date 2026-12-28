@@ -7,6 +7,7 @@ use std::sync::Arc;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender};
 use std::time::{Duration, Instant};
 
+use sentinel_core::agent::files::check_path;
 use sentinel_core::agent::messages::{
     Answer, Done, Enroll, Instruction, Late, Leave, Machine, Outcome, Own, Pace, Refusal, Report, Settings,
     ToDo, What, Why,
@@ -21,7 +22,7 @@ use crate::sample::Sampler;
 use crate::status::{self, Note, Standing};
 use crate::update;
 use crate::usage::{self, Usage};
-use crate::{clock, machine, sentinel_version};
+use crate::{clock, machine, sentinel_version, watched};
 
 /// Between two samples.
 const SAMPLE: Duration = Duration::from_secs(10);
@@ -37,6 +38,9 @@ const HELPLESS: Duration = Duration::from_secs(3_600);
 
 /// Instructions that it remembers, to do nothing twice.
 const REMEMBERED: usize = 100;
+
+/// Files that it looks at at the same time because somebody asks.
+const LOOKS: usize = 3;
 
 /// Why the agent ended.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -66,6 +70,8 @@ pub struct Engine<C> {
     /// it follows right now.
     bring: Option<Bring>,
     bringing: Option<u64>,
+    /// The instructions to look at a file that it follows right now.
+    looking: Vec<u64>,
     /// The last minute, until it was sent, and how long the system was up.
     fresh: Option<(Report, Duration)>,
     backlog: Backlog,
@@ -95,12 +101,14 @@ impl<C: Carry> Engine<C> {
             settings: Settings {
                 version: 0,
                 report_seconds: 30,
+                files: Vec::new(),
             },
             listener: None,
             listeners: 0,
             did: VecDeque::new(),
             bring: None,
             bringing: None,
+            looking: Vec::new(),
             fresh: None,
             backlog,
             late: None,
@@ -180,7 +188,8 @@ impl<C: Carry> Engine<C> {
                     }
                 }
                 Ok(Event::Finished(id, outcome)) => {
-                    self.bringing = None;
+                    self.bringing = self.bringing.filter(|b| *b != id);
+                    self.looking.retain(|l| *l != id);
                     self.say(Done { id, outcome });
                 }
                 Ok(Event::Stop { system }) => {
@@ -278,6 +287,7 @@ impl<C: Carry> Engine<C> {
                 "the server changed the settings: a report every {} s",
                 every.as_secs()
             );
+            self.sampler.watch(&settings.files);
             self.settings = settings;
             // While the server is away, the next attempt stays when it is.
             if self.failures == 0 {
@@ -299,6 +309,10 @@ impl<C: Carry> Engine<C> {
             self.update(instruction.id, events);
             return talk;
         }
+        if let (None, What::LookAt { path }) = (&known, &instruction.what) {
+            self.look_at(instruction.id, path, events);
+            return talk;
+        }
         let done = known.unwrap_or_else(|| {
             let outcome = match instruction.what {
                 What::CheckNow => {
@@ -306,7 +320,7 @@ impl<C: Carry> Engine<C> {
                     talk = now + self.talk(now);
                     Outcome::Done { text: String::new() }
                 }
-                What::Update | What::Unknown => Outcome::Cannot,
+                What::Update | What::LookAt { .. } | What::Unknown => Outcome::Cannot,
             };
             Done {
                 id: instruction.id,
@@ -354,6 +368,36 @@ impl<C: Carry> Engine<C> {
             }
         };
         self.say(Done { id, outcome });
+    }
+
+    /// Starts to look at a file or folder. A disk may take long to answer.
+    fn look_at(&mut self, id: u64, path: &str, events: &Sender<Event>) {
+        if self.looking.contains(&id) {
+            return;
+        }
+        let failed = |why: String| Done {
+            id,
+            outcome: Outcome::Failed { why },
+        };
+        if let Err(e) = check_path(path) {
+            self.say(failed(e.to_string()));
+            return;
+        }
+        if self.looking.len() >= LOOKS {
+            self.say(failed(
+                "it still waits for a disk that does not answer".to_owned(),
+            ));
+            return;
+        }
+        let (path, events) = (path.to_owned(), events.clone());
+        let work = move || {
+            let text = serde_json::to_string(&watched::look(&path)).unwrap_or_default();
+            let _ = events.send(Event::Finished(id, Outcome::Done { text }));
+        };
+        match std::thread::Builder::new().name("look".into()).spawn(work) {
+            Ok(_) => self.looking.push(id),
+            Err(e) => self.say(failed(e.to_string())),
+        }
     }
 
     /// Tells the server what came of an instruction, and remembers it.
@@ -441,6 +485,7 @@ impl<C: Carry> Engine<C> {
             Answer::Ok(enrolled) => {
                 tracing::info!("the server trusts this agent");
                 self.standing = Standing::Trusted;
+                self.sampler.watch(&enrolled.settings.files);
                 self.settings = enrolled.settings;
                 self.me.forget_token();
                 self.me.settled();
@@ -695,6 +740,7 @@ mod tests {
                     settings: Settings {
                         version: 1,
                         report_seconds: 45,
+                        files: Vec::new(),
                     },
                 };
                 seal_answer::<Enroll>(&key, asked, 0, &answer(does, ok))
@@ -1014,10 +1060,35 @@ mod tests {
         assert_eq!(times.load(std::sync::atomic::Ordering::Relaxed), 1);
         assert_eq!(server.done.borrow().last().map(|d| d.id), Some(3));
 
+        // It looks at a file, also while an update goes on; but only at what a
+        // server may ask for.
+        engine.bringing = Some(3);
+        let note = dir.path().join("note");
+        std::fs::write(&note, "x")?;
+        let at = note.to_string_lossy().into_owned();
+        engine.hear(asks(4, What::LookAt { path: at }), far, &events);
+        let Event::Finished(id, Outcome::Done { text }) = inbox.recv_timeout(Duration::from_secs(10))? else {
+            return Err("it did not look".into());
+        };
+        let found: sentinel_core::agent::files::Found = serde_json::from_str(&text)?;
+        assert_eq!((id, found.files), (4, 1));
+        let path = "//files/share".to_owned();
+        engine.hear(asks(5, What::LookAt { path }), far, &events);
+        let last = server.done.borrow().last().cloned();
+        assert!(matches!(
+            last,
+            Some(Done {
+                id: 5,
+                outcome: Outcome::Failed { .. }
+            })
+        ));
+        engine.bringing = None;
+
         // New settings: the next report is not an hour away any more.
         let settings = Settings {
             version: 5,
             report_seconds: 10,
+            files: Vec::new(),
         };
         let new = Heard::ToDo(ToDo {
             settings: Some(settings.clone()),

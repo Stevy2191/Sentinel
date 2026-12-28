@@ -63,3 +63,42 @@ test('a folder is added, given settings and tags, moved and deleted', async ({ p
   await dialog.getByRole('button', { name: 'Save' }).click()
   await expect(settings.getByRole('row', { name: /^Tags/ })).not.toContainText('Environment')
 })
+
+test('the address of a site is searched, and fills in the position', async ({ page }) => {
+  // No test asks OpenStreetMap: the answer is made up here.
+  const asked: string[] = []
+  await page.route('**/api/v2/maps/address-search', async (route) => {
+    if (route.request().method() === 'GET') return route.fulfill({ json: { service: 'openstreetmap' } })
+    const { address } = route.request().postDataJSON() as { address: string }
+    asked.push(address)
+    const place = (label: string, exact: boolean) => ({ label, address: '100 Main Street, Springfield, TX 77001', exact, latitude: 29.76, longitude: -95.36 })
+    return route.fulfill({ json: address === 'Nowhere' ? [] : [place('100, Main Street, Springfield, Texas, 77001, United States', true), { ...place('Main Street, Springfield, Texas, United States', false), latitude: 29.5 }] })
+  })
+  await page.goto('/config/folders')
+  await page.getByRole('button', { name: '+ Site' }).click()
+  const dialog = page.getByRole('dialog')
+  const address = dialog.getByRole('textbox', { name: 'Address' })
+  const search = dialog.getByRole('button', { name: 'Search for this address' })
+  const places = dialog.getByRole('list', { name: 'Places found' })
+  await expect(search).toBeDisabled()
+  await address.fill('Nowhere')
+  expect(asked).toEqual([])
+  await search.click()
+  await expect(dialog.getByRole('status')).toContainText('Nothing was found')
+
+  await address.fill('100 main st')
+  await search.click()
+  await expect(places.getByRole('button')).toHaveCount(2)
+  await expect(dialog.getByRole('link', { name: '© OpenStreetMap contributors' })).toBeVisible()
+  await places.getByRole('button', { name: /^Main Street/ }).click()
+  await expect(address).toHaveValue('100 main st')
+  await expect(dialog.getByRole('status')).toContainText('not the number')
+  await expect(dialog.getByRole('textbox', { name: 'Latitude' })).toHaveValue('29.5')
+
+  await search.click()
+  await places.getByRole('button', { name: /^100, Main Street/ }).click()
+  await expect(places).toBeHidden()
+  await expect(address).toHaveValue('100 Main Street, Springfield, TX 77001')
+  await expect(dialog.getByRole('textbox', { name: 'Latitude' })).toHaveValue('29.76')
+  await expect(dialog.getByRole('textbox', { name: 'Longitude' })).toHaveValue('-95.36')
+})

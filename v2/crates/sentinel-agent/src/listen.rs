@@ -194,6 +194,7 @@ mod tests {
                     settings: Some(Settings {
                         version: 77,
                         report_seconds: 60,
+                        files: Vec::new(),
                     }),
                     instructions: vec![Instruction {
                         id: 1,

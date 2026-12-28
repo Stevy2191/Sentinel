@@ -57,6 +57,8 @@ pub fn settings() -> Settings {
     Settings {
         version: 0,
         report_seconds: REPORT_SECONDS,
+        // They come with the first waiting request.
+        files: Vec::new(),
     }
 }
 

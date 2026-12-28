@@ -36,6 +36,10 @@ pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/", get(list))
         .route("/places", get(super::site_map::places))
+        .route(
+            "/address-search",
+            get(super::address_search::read).post(super::address_search::find),
+        )
         .route("/{folder}", get(read))
         .route("/{folder}/sites", get(super::site_map::read))
         .route("/{folder}/tidy", post(tidy).delete(undo))

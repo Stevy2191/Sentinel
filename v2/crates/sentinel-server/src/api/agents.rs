@@ -9,6 +9,8 @@ use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::routing::{delete, get, post};
 use axum::{Extension, Json, Router};
+use sentinel_core::agent::files::{self, Found};
+use sentinel_core::agent::messages::{Outcome, What};
 use sentinel_store::agents::{self as store, Agent, Token};
 use sentinel_store::hosts;
 use serde::{Deserialize, Serialize};
@@ -31,6 +33,7 @@ pub fn routes() -> Router<AppState> {
         .route("/agents/{id}/revoke", post(revoke))
         .route("/agents/{id}/new-key", post(new_key))
         .route("/agents/update", post(update))
+        .route("/hosts/{id}/agent/look", post(look))
         .route("/agents/tokens", get(tokens).post(create_token))
         .route("/agents/tokens/{id}", delete(revoke_token))
 }
@@ -393,6 +396,96 @@ pub async fn update(
         ));
     }
     Ok((StatusCode::ACCEPTED, Json(UpdatesView { started })))
+}
+
+/// Seconds for an agent to look at a file or folder.
+const LOOK_SECONDS: u32 = 30;
+
+/// Where to look.
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct LookRequest {
+    /// The whole path on the server; `*` and `?` in the last part.
+    pub path: String,
+}
+
+/// What the agent found there: names, sizes and times, never what is in a
+/// file.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct LookView {
+    /// `there`, `missing`, `no_access` (the agent's account may not look
+    /// there) or `no_answer` (the disk or share said nothing).
+    #[schema(value_type = String)]
+    pub state: files::State,
+    /// How many files, also in the folders inside.
+    pub files: u64,
+    /// All of them together (bytes).
+    pub bytes: u64,
+    /// There are more: too many to count, or in folders that the agent may
+    /// not open.
+    pub more: bool,
+    /// The file that was changed last.
+    pub newest: Option<NewestFile>,
+}
+
+/// The file that was changed last.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct NewestFile {
+    pub name: String,
+    /// Seconds since it was changed.
+    pub age: u64,
+    /// Its size.
+    pub bytes: u64,
+}
+
+/// Asks the agent of a host what is at a path, before a check of it is added.
+#[utoipa::path(post, path = "/api/v2/hosts/{id}/agent/look", tag = "agents", request_body = LookRequest,
+    params(("id" = i64, Path, description = "Host id")),
+    responses((status = 200, body = LookView), (status = 404, body = super::ErrorBody),
+              (status = 409, description = "The agent is not connected, or too old", body = super::ErrorBody),
+              (status = 422, body = super::ErrorBody)))]
+pub async fn look(
+    State(state): State<AppState>,
+    caller: Caller,
+    Path(id): Path<i64>,
+    ApiJson(body): ApiJson<LookRequest>,
+) -> Result<Json<LookView>, ApiError> {
+    caller
+        .require_on_host(&state.store, Permission::InventoryEdit, id)
+        .await?;
+    files::check_path(&body.path).map_err(|e| field_error("path", &format!("{e}.")))?;
+    let what = What::LookAt { path: body.path };
+    let conflict = |why: &str| ApiError::Conflict(why.to_owned());
+    let asked = state.push.calls.ask(id, what, LOOK_SECONDS);
+    let asked = asked.map_err(|e| ApiError::Conflict(e.to_string()))?;
+    let wait = std::time::Duration::from_secs(LOOK_SECONDS.into());
+    let text = match tokio::time::timeout(wait, asked).await {
+        Ok(Ok(Outcome::Done { text })) => text,
+        Ok(Ok(Outcome::Failed { why })) => {
+            return Err(ApiError::Conflict(format!("The agent could not look: {why}")));
+        }
+        Ok(Ok(Outcome::Cannot)) => {
+            return Err(conflict(
+                "The agent on this server is too old for this. Update it first.",
+            ));
+        }
+        Ok(Ok(Outcome::TooLong) | Err(_)) | Err(_) => {
+            return Err(conflict("The agent did not answer in time. Try again."));
+        }
+    };
+    let found: Found = serde_json::from_str(&text)
+        .map_err(|_| conflict("The agent gave an answer that nobody can read."))?;
+    Ok(Json(LookView {
+        state: found.state,
+        files: found.files,
+        bytes: found.bytes,
+        more: found.more,
+        newest: found.newest.map(|n| NewestFile {
+            name: n.name,
+            age: n.age,
+            bytes: n.bytes,
+        }),
+    }))
 }
 
 // ---------------------------------------------------------------------------

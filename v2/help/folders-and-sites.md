@@ -17,6 +17,8 @@ Choose **+ Site** (or **Edit** a folder and check **This is a site**) and
 fill in what you know:
 
 - **Address**, and **latitude** and **longitude**, for the [map of the sites](maps.md).
+  Choose **Search** beside the address, then the right place in the list: it fills in
+  all three. See [Search for an address](maps.md#search-for-an-address).
 - **Networks** at the site, such as `10.20.0.0/16`. Writing an address
   inside a network (`10.20.1.7/24`) is fine; Sentinel keeps the network
   (`10.20.1.0/24`).

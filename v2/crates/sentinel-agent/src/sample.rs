@@ -66,6 +66,11 @@ impl Sampler {
         }
     }
 
+    /// Files and folders to look at from now on.
+    pub fn watch(&self, files: &[String]) {
+        self.system.watch(files);
+    }
+
     /// Takes one sample. What cannot be read is left out, and tried again.
     pub fn take(&mut self, now: Instant) {
         let snapshot = self.system.read();

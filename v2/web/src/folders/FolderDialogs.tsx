@@ -7,6 +7,7 @@ import { FormError } from '../feedback/FormError'
 import { folderPath, type Folder } from '../inventory/queries'
 import { pair } from '../map/geo'
 import { Button, Checkbox, Field, Modal, Select, TextInput, useToast } from '../ui'
+import { AddressField } from './AddressField'
 import { moveTargets } from './tree'
 
 const ROOT = 1
@@ -87,7 +88,15 @@ export function FolderDialog({ folders, folder, parent, site, onClose }: FormPro
         {folder && folder.id !== ROOT && <Checkbox label="This is a site" help="A place, such as HQ. Its details below are cleared if you turn this off." checked={isSite} onChange={(e) => setIsSite(e.target.checked)} />}
         {isSite && (
           <>
-            <TextInput label="Address" value={address} onChange={(e) => setAddress(e.target.value)} error={fieldError(save.error, 'address')} />
+            <AddressField
+              value={address}
+              onChange={setAddress}
+              onPosition={(lat, lon) => {
+                setLatitude(String(lat))
+                setLongitude(String(lon))
+              }}
+              error={fieldError(save.error, 'address')}
+            />
             <div className="grid gap-4 sm:grid-cols-2">
               <TextInput
                 label="Latitude"
