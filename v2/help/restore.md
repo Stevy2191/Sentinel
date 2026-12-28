@@ -17,11 +17,8 @@ command, which asks for that key.
 
 ## With the command
 
-The commands on this page start in the folder of `compose.yaml`:
-
-```
-cd ~/sentinel
-```
+The commands on this page start in the folder of `compose.yaml`. Not sure which that is?
+`docker compose ls` shows it.
 
 1. List the backups, newest first:
 

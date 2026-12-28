@@ -47,7 +47,12 @@ sh setup.sh
 
 Does it say that Docker does not answer? Then put `sudo` before `sh`.
 
-It asks how people and servers will reach Sentinel:
+It asks **where to install** first. It shows the folder you are in, and Enter
+takes that one (in your home folder: a new folder `sentinel` in it). You can also type another, such as
+`/srv/docker/sentinel`; the script makes it if it is not there. If only root
+may write there, it offers to make the folder yours.
+
+Then it asks how people and servers will reach Sentinel:
 
 | Choice | When | What you get |
 | --- | --- | --- |
@@ -55,7 +60,7 @@ It asks how people and servers will reach Sentinel:
 | **2. Caddy, next to Sentinel** | You have no proxy, or Sentinel stays inside your network | HTTPS with a certificate that Caddy makes itself. See [Trust the certificate of Caddy](#trust-the-certificate-of-caddy) |
 | **3. Only http** | A quick look | Nothing is encrypted, passwords included, and **no agents**: they only speak HTTPS |
 
-The script puts its files in `~/sentinel`, makes a database password, gives
+The script makes a database password, gives
 the database half of the machine's memory, and starts Sentinel. At the end it
 shows the address and the **setup code**.
 
@@ -66,8 +71,12 @@ Open the address in a browser, enter the setup code and follow
 settings and data stay. If you filled in **External URL** under
 **Admin > Settings**, change it to the new address.
 
+**To move it to another folder**, move `.env`, `compose.yaml` and the other files
+there, then run the script in the new folder. The database is not in the folder
+and stays where it is.
+
 Without questions, for example from another script:
-`sh setup.sh --https caddy --name monitor.example.org` (see `sh setup.sh --help`).
+`sh setup.sh --dir /srv/docker/sentinel --https caddy --name monitor.example.org` (see `sh setup.sh --help`).
 
 ## 2. Finish HTTPS
 
@@ -96,7 +105,7 @@ of Docker; use the firewall of your network or of the virtual machine.
 
 Nobody knows the certificate that Caddy makes, so browsers warn and agents do
 not install. That ends on each computer and server that trusts
-`~/sentinel/sentinel-ca.crt`. Copy the file there (it is not secret), and run
+`sentinel-ca.crt` from the folder of Sentinel. Copy the file there (it is not secret), and run
 as an administrator or as root:
 
 | System | Command |
@@ -118,7 +127,7 @@ as an administrator or as root:
 
 ## Settings
 
-They are in `~/sentinel/.env`. After a change, run `docker compose up -d` there.
+They are in `.env` in the folder of Sentinel. After a change, run `docker compose up -d` there.
 
 | Setting | What it is |
 | --- | --- |
@@ -130,7 +139,7 @@ They are in `~/sentinel/.env`. After a change, run `docker compose up -d` there.
 ## Without the script
 
 ```
-mkdir -p ~/sentinel && cd ~/sentinel
+mkdir sentinel && cd sentinel
 curl -fsSLO https://raw.githubusercontent.com/Stevy2191/Sentinel/main/v2/deploy/compose.yaml
 curl -fsSL https://raw.githubusercontent.com/Stevy2191/Sentinel/main/v2/deploy/example.env -o .env
 chmod 600 .env
@@ -159,8 +168,9 @@ else. The key and one backup are all it takes: see
 
 ## Updates
 
+In the folder of Sentinel:
+
 ```
-cd ~/sentinel
 docker compose pull
 docker compose up -d
 ```
