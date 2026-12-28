@@ -249,6 +249,7 @@ Microsoft's is needed to build.
 | Network cards: in, out, errors, dropped | `/proc/net/dev` | Those that are hardware; in a container, where none is, what it has |
 | Processes, people signed in | `/proc`, `/run/systemd/sessions` | A person with three sessions counts once |
 | Services (P5-D3) | systemd over D-Bus | See below |
+| Open ports (P5-D3) | `sock_diag` of the kernel | See below |
 
 - **Left out:** file systems from another host (asking about one waits forever
   when that host is away), those in memory, those of containers and snaps,
@@ -276,6 +277,13 @@ Microsoft's is needed to build.
   and older servers use it; `container_health` also tells healthy from "has no health check".
   Never add `Config.Env` to `Details`: it often holds passwords. The age of the image is not
   read yet.
+- **Open ports** (`system/ports.rs`, `system/ports/sock_diag.rs`): one word for each in
+  `listening_port`, every 25 seconds. The kernel lists them over netlink, as for `ss`, with the
+  control group that opened each (Linux 5.8 and newer). That names the service or the container without
+  a look into the programs of others, which only root may do. On an older kernel, or with
+  control groups of version 1 only, there is no name. Left out: the ports of `ip_local_port_range`, because
+  programs get other ones there after each start, but for WireGuard's 51820; and what is in
+  `user.slice`. Docker listens itself for its containers; the page finds the container by its ports (`portsOf`).
 - **ZFS:** the parts of a pool share its space, so a pool counts as one, at the
   first of its folders. Snapshots and the disks of virtual machines in the pool
   are not seen this way, so the percentage is too low there; what is left is
@@ -297,6 +305,7 @@ Microsoft's is needed to build.
 | Volumes: space | `FindFirstVolumeW` and on | Fixed disks that have a letter or a folder; the instance is `C:`. Not the recovery and start partitions, and not a locked one |
 | Disks: read, written, busy, delay | `IOCTL_DISK_PERFORMANCE` | The instance is the number that Disk Management shows |
 | Network cards: in, out, errors, dropped | `GetIfTable2` | Connected ones that are hardware; without any, as in a container, what there is |
+| Open ports (P5-D3) | `GetExtendedTcpTable`, `GetExtendedUdpTable` | From 49152 on they are left out: Windows gives those out. The name is that of the service when its program runs only one, else of the program |
 | Services (P5-D3) | `EnumServicesStatusExW`, `QueryServiceConfigW` | See below |
 | Processes | `K32GetPerformanceInfo` | People signed in are left out: Windows shows the sessions of others only to administrators, and to the agent's account it says that there are none (error 259) |
 
@@ -611,6 +620,8 @@ rest. One of people's own for the same system comes first.
   `devices/remember.rs`: three reports have to say the same.
 - **Services and containers** are words. `meaning` in `agents/checks.rs` says which are a problem: the
   one check for all is a warning, one for a single service is critical.
+- **A port** (`listening_port`) is only offered. When it is missing in three reports that have other ports, its
+  check is critical and not "gone": that it closed is what the check is for.
 - **"Restarted"** is a WARNING while the uptime is under 15 minutes, and its problem
   is only Information (`Verdict::Notice`; owner, 2026-12-27). On a network device
   it stays a problem of severity Warning. A host with an agent is a server, also when

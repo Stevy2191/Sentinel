@@ -106,6 +106,7 @@ mod tests {
                 name: "Spooler".to_owned(),
                 title: "Print Spooler".to_owned(),
                 now,
+                pid: 0,
                 code,
             };
             state(&service, start, young)

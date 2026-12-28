@@ -75,6 +75,12 @@ checks:
     metric: service_state
     recommend: offer
     agent: true
+  # Critical when nothing listens there any more.
+  port:
+    name: "Port {label}"
+    metric: listening_port
+    recommend: offer
+    agent: true
 
   # Only of a server whose agent may ask Docker.
   containers:

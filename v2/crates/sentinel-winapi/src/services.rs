@@ -34,6 +34,8 @@ pub struct WindowsService {
     /// `Print Spooler`, in the language of Windows.
     pub title: String,
     pub now: ServiceNow,
+    /// The number of its program; 0 when it does not run.
+    pub pid: u32,
     /// Why it stopped: 0 is as it should be, 1077 is not started since Windows did.
     pub code: u32,
 }
@@ -110,6 +112,7 @@ impl Services {
                         SERVICE_STOPPED => ServiceNow::Stopped,
                         _ => ServiceNow::Other,
                     },
+                    pid: status.dwProcessId,
                     code: status.dwWin32ExitCode,
                 });
             }

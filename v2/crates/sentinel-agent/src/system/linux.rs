@@ -45,6 +45,13 @@ pub fn read(system: &mut System, out: &mut Snapshot) {
     out.levels.extend(containers.levels);
     out.containers = containers.cpu;
 
+    let docker = &system.docker;
+    let ports = system
+        .ports
+        .read(Instant::now(), |id| docker.name(id).map(str::to_owned));
+    out.words
+        .extend(system.try_read("the open ports", ports).unwrap_or_default());
+
     system.programs(out, |s| programs(Path::new("/proc"), &s.docker));
 
     let disks = system.try_read("the disks", disks::counters());
@@ -187,7 +194,7 @@ fn program(pid: u32, stat: &str) -> Option<Program> {
 }
 
 /// The identity of the container of Docker that a control group belongs to.
-fn container(groups: &str) -> Option<&str> {
+pub(super) fn container(groups: &str) -> Option<&str> {
     groups.lines().find_map(|line| {
         let (_, rest) = line
             .split_once("docker-")

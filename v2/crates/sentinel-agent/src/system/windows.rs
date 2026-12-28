@@ -35,6 +35,10 @@ pub fn read(system: &mut System, out: &mut Snapshot) {
     let services = system.services.read(Instant::now());
     out.words = system.try_read("the services", services).unwrap_or_default();
 
+    let ports = system.ports.read(Instant::now(), |_| None);
+    out.words
+        .extend(system.try_read("the open ports", ports).unwrap_or_default());
+
     system.programs(out, |_| {
         Ok(sentinel_winapi::programs()?.into_iter().map(program).collect())
     });

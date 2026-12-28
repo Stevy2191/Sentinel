@@ -124,6 +124,9 @@ pub const CONTAINER_IN: Metric = each(number("container_in", "bps"));
 pub const CONTAINER_OUT: Metric = each(number("container_out", "bps"));
 pub const CONTAINER_READ: Metric = each(number("container_read", "B/s"));
 pub const CONTAINER_WRITTEN: Metric = each(number("container_written", "B/s"));
+/// A port on which a program waits, such as `443/tcp`: `open to the network`
+/// or `this server only`, and after a comma the program, if it is known.
+pub const LISTENING_PORT: Metric = each(word("listening_port"));
 /// The programs that use the most, by name with a percentage, while that is
 /// much. They explain a check and are not kept.
 pub const TOP_CPU: Metric = word("top_cpu");
@@ -137,7 +140,7 @@ pub const AGENT_WAITING: Metric = graph("agent_waiting", "");
 pub const CLOCK_DIFFERENCE: Metric = graph("clock_difference", "s");
 
 /// What an agent may put in a report. The others are filled in by the server.
-const REPORTED: [Metric; 44] = [
+const REPORTED: [Metric; 45] = [
     CPU,
     CPU_IOWAIT,
     CPU_STEAL,
@@ -180,6 +183,7 @@ const REPORTED: [Metric; 44] = [
     CONTAINER_OUT,
     CONTAINER_READ,
     CONTAINER_WRITTEN,
+    LISTENING_PORT,
     TOP_CPU,
     TOP_MEMORY,
 ];
