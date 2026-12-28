@@ -8,7 +8,7 @@ import { helpPath, useHelp } from '../help/data'
 import { OWN_GROUP } from '../help/own'
 import { HelpResults } from '../help/HelpResults'
 
-const DEV_DOCS = 'https://github.com/Stevy2191/Sentinel/tree/v2/v2/docs/dev'
+const DEV_DOCS = 'https://github.com/Stevy2191/Sentinel/tree/main/v2/docs/dev'
 
 /** The Help wiki's front page: search first, then every article by group. */
 export function HelpHome() {

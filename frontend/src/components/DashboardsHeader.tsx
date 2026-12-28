@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { ChevronDown, Plus } from 'lucide-react'
+import { useAuthContext } from '@/context/AuthContext'
 
 type Tab = 'dashboards' | 'status'
 
@@ -16,6 +17,9 @@ const TABS: { key: Tab; to: string; label: string }[] = [
 export default function DashboardsHeader({ active, onNewDashboard }: { active: Tab; onNewDashboard?: () => void }) {
   const navigate = useNavigate()
   const [open, setOpen] = useState(false)
+  // Status pages can only be created by admins.
+  const { currentUser } = useAuthContext()
+  const isAdmin = !!currentUser?.is_admin
 
   const newDashboard = () => {
     setOpen(false)
@@ -65,13 +69,15 @@ export default function DashboardsHeader({ active, onNewDashboard }: { active: T
               >
                 Dashboard
               </button>
-              <button
-                role="menuitem"
-                className="block w-full px-4 py-2 text-left text-sm text-slate-200 hover:bg-white/5"
-                onClick={newStatusPage}
-              >
-                Status page
-              </button>
+              {isAdmin && (
+                <button
+                  role="menuitem"
+                  className="block w-full px-4 py-2 text-left text-sm text-slate-200 hover:bg-white/5"
+                  onClick={newStatusPage}
+                >
+                  Status page
+                </button>
+              )}
             </div>
           )}
         </div>

@@ -20,6 +20,7 @@ import type { StatusPageInput } from '@/types'
 import ShimmerStatCard from '@/components/ShimmerStatCard'
 import DashboardsHeader from '@/components/DashboardsHeader'
 import { useCardShimmer } from '@/hooks/useCardShimmer'
+import { useAuthContext } from '@/context/AuthContext'
 
 type Mode = 'list' | 'create' | 'detail' | 'edit'
 
@@ -34,6 +35,9 @@ export default function StatusPages({ mode = 'list' }: { mode?: Mode }) {
 // ---------------------------------------------------------------------------
 function StatusPageList() {
   const navigate = useNavigate()
+  // Only admins may change status pages; everyone else can view them.
+  const { currentUser } = useAuthContext()
+  const isAdmin = !!currentUser?.is_admin
   const { pages, loading, error, refetch } = useStatusPages()
   const { delete: deletePage } = useDeleteStatusPage()
   const { toasts, push } = useToasts()
@@ -161,18 +165,22 @@ function StatusPageList() {
                 <button className="btn-secondary !py-1" onClick={() => navigate(`/status-pages/${p.slug}/detail`)}>
                   Manage
                 </button>
-                <button
-                  className="btn-secondary !py-1"
-                  onClick={() => navigate(`/status-pages/${p.slug}/edit`)}
-                >
-                  <Pencil className="h-4 w-4" />
-                </button>
-                <button
-                  className="btn-secondary !py-1 text-error-600"
-                  onClick={() => setConfirmSlug(p.slug)}
-                >
-                  <Trash2 className="h-4 w-4" />
-                </button>
+                {isAdmin && (
+                  <>
+                    <button
+                      className="btn-secondary !py-1"
+                      onClick={() => navigate(`/status-pages/${p.slug}/edit`)}
+                    >
+                      <Pencil className="h-4 w-4" />
+                    </button>
+                    <button
+                      className="btn-secondary !py-1 text-error-600"
+                      onClick={() => setConfirmSlug(p.slug)}
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </button>
+                  </>
+                )}
               </div>
             </div>
           ))}
@@ -269,6 +277,8 @@ function StatusPageEditor({ mode }: { mode: 'create' | 'edit' }) {
 // ---------------------------------------------------------------------------
 function StatusPageDetailView() {
   const navigate = useNavigate()
+  const { currentUser } = useAuthContext()
+  const isAdmin = !!currentUser?.is_admin
   const { slug } = useParams<{ slug: string }>()
   const { toasts, push } = useToasts()
 
@@ -421,9 +431,11 @@ function StatusPageDetailView() {
           </span>
         </div>
         <div className="flex flex-wrap gap-2">
-          <button className="btn-secondary" onClick={() => navigate(`/status-pages/${slug}/edit`)}>
-            <Pencil className="h-4 w-4" /> Edit
-          </button>
+          {isAdmin && (
+            <button className="btn-secondary" onClick={() => navigate(`/status-pages/${slug}/edit`)}>
+              <Pencil className="h-4 w-4" /> Edit
+            </button>
+          )}
           <a
             href={`/public/status/${page.slug}`}
             target="_blank"
@@ -442,14 +454,16 @@ function StatusPageDetailView() {
       <div className="card p-5">
         <div className="mb-3 flex items-center justify-between">
           <h2 className="font-semibold">Monitors on this page</h2>
-          <button className="btn-primary !py-1.5" onClick={() => setShowAdd(true)}>
-            <Plus className="h-4 w-4" /> Add Monitor
-          </button>
+          {isAdmin && (
+            <button className="btn-primary !py-1.5" onClick={() => setShowAdd(true)}>
+              <Plus className="h-4 w-4" /> Add Monitor
+            </button>
+          )}
         </div>
         <MonitorList
           monitors={monitors}
-          onRemove={(id) => void handleRemove(id)}
-          onUpdatePosition={handleUpdatePosition}
+          onRemove={isAdmin ? (id) => void handleRemove(id) : undefined}
+          onUpdatePosition={isAdmin ? handleUpdatePosition : undefined}
         />
       </div>
 

@@ -42,6 +42,16 @@ type User struct {
 	// NetTools grants the network tools to a non-admin; admins may always use
 	// them, whatever it says. No gorm default, for the reason IsAdmin has none.
 	NetTools bool `json:"net_tools" gorm:"column:net_tools"`
+
+	// TokenVersion is copied into sign-in tokens; bumping it ends every
+	// session the user has. Lockout counters and the last accepted TOTP step
+	// are managed by AuthService with atomic SQL updates, never by Save.
+	TokenVersion     int        `json:"-" gorm:"column:token_version;->"`
+	FailedLoginCount int        `json:"-" gorm:"column:failed_login_count;->"`
+	LoginLockedUntil *time.Time `json:"-" gorm:"column:login_locked_until;->"`
+	FailedMFACount   int        `json:"-" gorm:"column:failed_mfa_count;->"`
+	MFALockedUntil   *time.Time `json:"-" gorm:"column:mfa_locked_until;->"`
+	LastTOTPStep     int64      `json:"-" gorm:"column:last_totp_step;->"`
 }
 
 // TableName tells GORM which table backs the User model.

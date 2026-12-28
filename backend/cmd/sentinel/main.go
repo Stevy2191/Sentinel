@@ -5,8 +5,6 @@ package main
 
 import (
 	"context"
-	"crypto/rand"
-	"encoding/base64"
 	"errors"
 	"fmt"
 	"log"
@@ -116,13 +114,19 @@ func run() error {
 	// Backups dump only tables; say so if anything else has appeared in public.
 	database.WarnNonTableObjects(db)
 
+	// Secrets: env vars win; otherwise generated once and kept in SECRETS_DIR.
+	jwtSecret, err := setupSecrets(context.Background(), db)
+	if err != nil {
+		return err
+	}
+
 	// 3. Services.
 	monitorService := services.NewMonitorService(db)
 	checkService := services.NewCheckService(db)
 	incidentService := services.NewIncidentService(db)
 	statusPageService := services.NewStatusPageService(db)
 	notificationManager := notifications.NewNotificationManager(db)
-	authService := services.NewAuthService(db, resolveJWTSecret())
+	authService := services.NewAuthService(db, jwtSecret)
 	settingsService := services.NewSettingsService(db)
 	// Resolved at each use, not captured here, so an admin editing the base URL
 	// in Settings -> System changes the next email rather than needing a restart.
@@ -418,7 +422,7 @@ func run() error {
 	api.RegisterIncidentRoutes(v1, incidentService, monitorService, siteService, db)
 	api.RegisterMonitorGroupRoutes(v1, monitorService, incidentService)
 	api.RegisterMonitorSharingRoutes(v1, monitorService, authService)
-	api.RegisterStatusPageRoutes(v1, statusPageService, incidentService)
+	api.RegisterStatusPageRoutes(v1, statusPageService, incidentService, monitorService, auditService, authService)
 	api.RegisterNotificationRoutes(v1, notificationManager, monitorService, agentService, deviceService, siteService, authService)
 	api.RegisterSettingsRoutes(v1, settingsService, models.DefaultMonitorCheckInterval, authService, reportScheduler)
 	api.RegisterSSLCertificateRoutes(v1, sslChecker, authService)
@@ -1146,34 +1150,12 @@ func getenv(key, fallback string) string {
 	return fallback
 }
 
-// resolveJWTSecret returns JWT_SECRET, or a random per-process secret (with a
-// warning) if it is unset so the server still runs in development.
-func resolveJWTSecret() string {
-	if s := os.Getenv("JWT_SECRET"); s != "" {
-		return s
-	}
-	b := make([]byte, 32)
-	if _, err := rand.Read(b); err != nil {
-		// crypto/rand failing means the OS's secure entropy source is broken.
-		// There is no safe fallback for a JWT signing secret in that state -
-		// continuing with a hardcoded, publicly-known string would let anyone
-		// forge admin tokens. Refuse to start instead.
-		log.Fatalf("FATAL: could not generate a random JWT secret (crypto/rand failed: %v). "+
-			"Set JWT_SECRET explicitly and restart.", err)
-	}
-	log.Printf("WARNING: JWT_SECRET is not set; using a random per-process secret (all sessions reset on restart). Set JWT_SECRET in production.")
-	return base64.StdEncoding.EncodeToString(b)
-}
-
-// resolveTrustedProxies returns the CIDR ranges Gin should trust
-// X-Forwarded-For/X-Real-IP from - i.e. the reverse proxy (nginx) sitting in
-// front of this service, not arbitrary clients. Without this, Gin's default
-// is to trust every peer, which makes c.ClientIP() spoofable via a
-// client-supplied X-Forwarded-For header - harmless today (it only affects
-// log lines) but would become a real bypass if IP-based rate limiting is
-// ever added without this fixed first. Defaults to the private ranges Docker
-// commonly assigns to bridge networks; set TRUSTED_PROXIES (comma-separated
-// CIDRs) to override if you front Sentinel with a different reverse proxy.
+// resolveTrustedProxies returns the CIDR ranges Gin trusts X-Forwarded-For
+// from. TRUSTED_PROXIES (comma-separated) wins. Otherwise only the networks
+// this container is attached to are trusted, i.e. the compose network the
+// frontend nginx sits on, and not the whole LAN: the frontend sends a
+// single clean address (see frontend/nginx.conf), and the backend port is
+// published on loopback only, so clients cannot reach it to plant a header.
 func resolveTrustedProxies() []string {
 	if v := os.Getenv("TRUSTED_PROXIES"); v != "" {
 		var out []string
@@ -1184,7 +1166,36 @@ func resolveTrustedProxies() []string {
 		}
 		return out
 	}
-	return []string{"172.16.0.0/12", "192.168.0.0/16", "10.0.0.0/8"}
+	nets := localNetworks()
+	log.Printf("TRUSTED_PROXIES not set; trusting forwarded client addresses only from this host's own networks: %v", nets)
+	return nets
+}
+
+// localNetworks lists the non-loopback networks of this host's interfaces.
+func localNetworks() []string {
+	addrs, err := net.InterfaceAddrs()
+	if err != nil {
+		log.Printf("listing interface addresses: %v; trusting no proxies", err)
+		return nil
+	}
+	return networksOf(addrs)
+}
+
+func networksOf(addrs []net.Addr) []string {
+	seen := map[string]bool{}
+	var out []string
+	for _, a := range addrs {
+		ipn, ok := a.(*net.IPNet)
+		if !ok || ipn.IP.IsLoopback() || ipn.IP.IsLinkLocalUnicast() {
+			continue
+		}
+		n := (&net.IPNet{IP: ipn.IP.Mask(ipn.Mask), Mask: ipn.Mask}).String()
+		if !seen[n] {
+			seen[n] = true
+			out = append(out, n)
+		}
+	}
+	return out
 }
 
 func getenvInt(key string, fallback int) int {

@@ -21,6 +21,7 @@ import (
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
 
+	"github.com/Stevy2191/Sentinel/backend/internal/cryptutil"
 	"github.com/Stevy2191/Sentinel/backend/internal/database"
 )
 
@@ -41,6 +42,11 @@ func Open(t *testing.T) *gorm.DB {
 	raw := os.Getenv(EnvURL)
 	if raw == "" {
 		t.Skipf("%s not set; run `make test-db` for database tests", EnvURL)
+	}
+	// There is no built-in encryption key anymore; models that encrypt on
+	// save need one, as the server configures at startup.
+	if !cryptutil.Configured() {
+		_ = cryptutil.Configure("sentinel-test-encryption-key")
 	}
 
 	admin, err := gorm.Open(postgres.Open(raw), &gorm.Config{Logger: logger.Discard})
