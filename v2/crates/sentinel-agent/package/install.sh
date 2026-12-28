@@ -111,7 +111,8 @@ main() {
   "$agent" status --wait 30 || result=$?
   # 3: it waits for approval, which is no mistake.
   [ "$result" = 3 ] && result=0
-  echo "Look again any time with: sudo sentinel-agent status"
+  # Root may have no sudo.
+  echo "Look again any time with: ${SUDO_USER:+sudo }sentinel-agent status"
   exit "$result"
 }
 

@@ -58,9 +58,16 @@ export const useAgents = (every?: number) => useQuery({ queryKey: ['agents'], qu
 /** What to run on a Linux server. */
 export const installCommand = (address: string, token: string) => `curl -fsS ${address}/install.sh | sudo sh -s -- --token ${token}`
 
-/** The same for a small system that has neither curl nor sudo, such as Debian
- * or Proxmox VE as they are installed. To be run by root. */
-export const rootCommand = (address: string, token: string) => `wget -qO- ${address}/install.sh | sh -s -- --token ${token}`
+/** The same for a small system without curl, such as Debian as it is installed. */
+export const wgetCommand = (address: string, token: string) => `wget -qO- ${address}/install.sh | sudo sh -s -- --token ${token}`
+
+/** The same command for someone who is signed in as root. Proxmox VE and Debian
+ * may not even have sudo. */
+export const withoutSudo = (command: string) => command.replace(/\bsudo /g, '')
+
+/** People sign in to Proxmox VE as root. Its web page is on port 8006. */
+export const isProxmox = (host: { name: string; web_link: string | null; links: { url: string }[] }) =>
+  /proxmox|\bpve/i.test(host.name) || [host.web_link, ...host.links.map((l) => l.url)].some((url) => /^https?:\/\/[^/]+:8006(\/|$)/.test(url ?? ''))
 
 /** For a Windows server, in a PowerShell that an administrator opened. Server
  * 2016 speaks TLS 1.2 only when it is told to. */
