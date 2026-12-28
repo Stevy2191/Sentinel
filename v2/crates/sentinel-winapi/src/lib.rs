@@ -41,6 +41,11 @@ mod network;
 pub use network::{NetworkCard, network_cards};
 
 #[cfg(windows)]
+mod ports;
+#[cfg(windows)]
+pub use ports::{OpenPort, open_ports};
+
+#[cfg(windows)]
 pub mod service;
 
 #[cfg(windows)]

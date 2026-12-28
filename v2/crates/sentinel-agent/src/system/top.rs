@@ -86,7 +86,7 @@ fn most(programs: &[Program], of: impl Fn(&Program) -> u64, all: u64) -> Option<
 }
 
 /// A program chooses its own name, and could put anything in it.
-fn clean(name: &str) -> String {
+pub(super) fn clean(name: &str) -> String {
     let plain = |c: char| if c.is_control() || c == ',' { '?' } else { c };
     name.chars().take(LONGEST).map(plain).collect()
 }

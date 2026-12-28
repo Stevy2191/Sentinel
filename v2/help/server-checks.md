@@ -71,6 +71,24 @@ marked **New** under **Everything it reports**.
 
 They are read when you [turn that on](docker.md).
 
+## Open ports
+
+**System services** on the server's page lists the ports on which a program waits for
+others, with the program where the server says so.
+
+| State | Means |
+| --- | --- |
+| Open to the network | Other computers can reach it, unless a firewall is in the way |
+| This server only | Only programs on the server itself can reach it |
+
+Left out are ports that the server hands out for a moment (from 32768 to 60999 on most Linux
+servers, from 49152 on Windows), and on Linux what a signed-in person started. WireGuard's
+usual port, 51820, is listed.
+
+No port is checked by itself. To watch one, choose **Everything it reports** and **Watch**
+beside it. That check is critical when nothing listens on the port any more. To know
+whether it can be reached from outside, add a [port check](ping-and-port-checks.md) too.
+
 ## When a disk is added or removed
 
 - **A new one** is marked **New** under **Everything it reports**. Watch it, or ignore it.

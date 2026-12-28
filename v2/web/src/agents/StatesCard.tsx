@@ -65,7 +65,7 @@ export function StatesCard<T extends SystemService>({ title, detail, one, found,
     </th>
   )
 
-  const columns = every.length > 0 && (
+  const columns = every.length > 1 && (
     <Popover label="Columns" title="Columns to show">
       {() => (
         <div className="space-y-2">

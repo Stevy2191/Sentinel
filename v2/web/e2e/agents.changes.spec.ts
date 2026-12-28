@@ -61,6 +61,9 @@ test('a server is added with the agent, and chosen what to watch', async ({ page
     INSERT INTO device_values (host_id, metric, instance, kind, unit, text, at) SELECT h.id, 'service_state', v.instance, 'gauge', '', v.text, now() FROM hosts h,
       (VALUES ('cron', 'running'), ('backup-sync', 'failed, exit code 1'), ('docker', 'running'), ('nginx', 'running'), ('postgresql', 'running'), ('ssh', 'running'), ('chrony', 'running'), ('dbus', 'running'), ('polkit', 'running'), ('rsyslog', 'running'), ('smartd', 'running')) v (instance, text)
       WHERE h.name = 'app-01';
+    INSERT INTO device_values (host_id, metric, instance, kind, unit, text, at) SELECT h.id, 'listening_port', v.instance, 'gauge', '', v.text, now() FROM hosts h,
+      (VALUES ('22/tcp', 'open to the network, ssh'), ('443/tcp', 'open to the network, nginx'), ('5432/tcp', 'this server only, postgresql'), ('8080/tcp', 'open to the network, docker')) v (instance, text)
+      WHERE h.name = 'app-01';
     INSERT INTO device_values (host_id, metric, instance, kind, unit, value, text, at) SELECT h.id, v.metric, v.instance, 'gauge', '', v.value, v.text, now() FROM hosts h,
       (VALUES ('container_state', 'web', NULL, 'running'), ('container_cpu_pct', 'web', 4.0, NULL), ('container_memory', 'web', 310e6, NULL), ('container_restarts', 'web', 0, NULL),
         ('container_health', 'web', NULL, 'healthy'), ('container_uptime', 'web', 1123200, NULL), ('container_image', 'web', NULL, 'nginx:1.29'), ('container_ports', 'web', NULL, '8080:80, 8443:443'), ('container_address', 'web', NULL, '172.20.0.2'),
@@ -97,6 +100,11 @@ test('a server is added with the agent, and chosen what to watch', async ({ page
   await page.getByRole('checkbox', { name: 'IP address' }).check()
   await page.keyboard.press('Escape')
   await expect(containers.getByRole('row', { name: /web/ })).toContainText('172.20.0.2')
+  const ports = page.getByRole('table', { name: 'Open ports' })
+  await expect(ports.getByRole('row')).toHaveCount(5)
+  await expect(ports.getByRole('row').nth(3)).toContainText('8080/tcpOpen to the networkcontainer web')
+  await expect(ports.getByRole('row').nth(4)).toContainText('5432/tcpThis server onlypostgresql')
+  if (process.env.SHOTS) await page.locator('section', { has: ports }).last().screenshot({ path: `${process.env.SHOTS}/ports.png` })
   // Two are no long list; the services can be searched, filtered and sorted.
   await expect(page.getByRole('searchbox', { name: 'Find a container' })).toHaveCount(0)
   await containers.getByRole('button', { name: 'CPU' }).click()

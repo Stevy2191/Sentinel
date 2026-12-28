@@ -36,6 +36,9 @@ const WHOLE: &str = "cpu_pct";
 /// what counts.
 const UPTIME: &str = "uptime";
 
+/// Ports on which something listens.
+const PORTS: &str = catalog::LISTENING_PORT.name;
+
 /// The services and containers that should run and do not, by name.
 const SERVICES: &str = "services_trouble";
 const CONTAINERS: &str = "containers_trouble";
@@ -114,6 +117,9 @@ fn meaning(metric: &str, text: &str) -> (State, String) {
             "none" => (State::Ok, all.to_owned()),
             _ => said(State::Warning),
         };
+    }
+    if metric == PORTS {
+        return said(State::Ok);
     }
     // "failed, exit code 1"
     match text.split(',').next() {
@@ -316,6 +322,8 @@ struct Watched<'a> {
     own: Option<Limits>,
     /// `None`: the report does not have it.
     sample: Option<&'a Sample>,
+    /// The port, when that is what it looks at and the agent named others.
+    port: Option<String>,
 }
 
 impl<'a> Watched<'a> {
@@ -326,12 +334,14 @@ impl<'a> Watched<'a> {
             kind: KIND,
             port_role: None,
         };
+        let ports = metric == PORTS && samples.iter().any(|s| s.metric == PORTS);
         Some(Self {
             name: &c.name,
             own: devices::levels(eval, host, check, &c.params).remove(&metric),
             sample: samples
                 .iter()
                 .find(|s| (&s.metric, &s.instance) == (&metric, &instance)),
+            port: ports.then_some(instance),
         })
     }
 
@@ -339,6 +349,12 @@ impl<'a> Watched<'a> {
     fn judge(&self, at: i64, mem: &mut Remembered) -> Option<(Verdict, String)> {
         let Some(sample) = self.sample else {
             return remember::missed(&mut mem.missing, self.name).then(|| {
+                // A port closes when its program stops: that is what this
+                // check is for.
+                if let Some(port) = &self.port {
+                    let output = format!("{port}: nothing listens on it any more.");
+                    return (Verdict::Service(ServiceState::Critical), output);
+                }
                 let output = "The server does not have this any more.";
                 (Verdict::Gone, output.to_owned())
             });
@@ -461,6 +477,7 @@ mod tests {
             name: "Storage /srv",
             own: None,
             sample: all.get(2),
+            port: None,
         };
         let judged = full.judge(0, &mut mem);
         assert_eq!(
@@ -471,6 +488,44 @@ mod tests {
         assert!(gone.judge(60, &mut mem).is_none());
         assert!(gone.judge(120, &mut mem).is_none());
         assert_eq!(gone.judge(180, &mut mem).map(|j| j.0), Some(Verdict::Gone));
+    }
+
+    #[test]
+    fn a_port_that_closed_is_critical() {
+        let readings = |ports: &[&str]| -> Vec<Reading> {
+            let open = |p: &&str| Reading::text("listening_port", *p, "open to the network, nginx");
+            ports.iter().map(open).collect()
+        };
+        let all = samples(
+            &profiles::current(),
+            AgentOs::Linux,
+            &readings(&["22/tcp", "443/tcp"]),
+        );
+        let check = |sample| Watched {
+            name: "Port 443/tcp",
+            own: None,
+            sample,
+            port: Some("443/tcp".to_owned()),
+        };
+        assert_eq!(
+            (all[1].name.as_str(), all[1].recommend),
+            ("Port 443/tcp", Recommend::Offer)
+        );
+        let mut mem = Remembered::default();
+        let ok = Verdict::Service(ServiceState::Ok);
+        assert_eq!(
+            check(all.get(1)).judge(0, &mut mem),
+            Some((ok, "443/tcp: open to the network, nginx.".to_owned()))
+        );
+        assert_eq!(check(None).judge(60, &mut mem), None);
+        assert_eq!(check(None).judge(120, &mut mem), None);
+        assert_eq!(
+            check(None).judge(180, &mut mem),
+            Some((
+                Verdict::Service(ServiceState::Critical),
+                "443/tcp: nothing listens on it any more.".to_owned()
+            ))
+        );
     }
 
     #[test]
