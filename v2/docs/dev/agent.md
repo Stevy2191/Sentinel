@@ -623,8 +623,9 @@ come from `/hosts/{id}/values`, as for a device.
   gone, and its value is only kept for a week.
 - Services and containers come from `/hosts/{id}/values` alone (`servicesOf` and `containersOf` in `web/src/agents/server.ts`),
   with the same half hour.
-- The web part is `web/src/agents/ServerCards.tsx`. The color of a disk is the
-  state of its own check, so levels that people changed count.
+- The web part is one file for each tab in `web/src/agents/` (`ServerOverview`,
+  `DisksTab`, `NetworkTab`, `SystemTab`); see [host-pages.md](host-pages.md). The color
+  of a disk is the state of its own check, so levels that people changed count.
 
 ## Not here yet
 

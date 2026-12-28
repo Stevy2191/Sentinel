@@ -28,6 +28,8 @@ interface ChartProps {
   stack?: boolean
   sum?: boolean
   height?: number
+  /** The axis goes up to here at least. */
+  upTo?: number
   /** Someone dragged over a piece of time. */
   onZoom?: (from: number, to: number) => void
 }
@@ -43,7 +45,7 @@ interface Drawn {
 }
 
 /** Values over time on one axis. Drag over a piece of it to look closer. */
-export function Chart({ title, lines, colors, from, to, step, spans = [], before, draw = 'line', fit, stack, sum, height = 240, onZoom }: ChartProps) {
+export function Chart({ title, lines, colors, from, to, step, spans = [], before, draw = 'line', fit, stack, sum, height = 240, upTo, onZoom }: ChartProps) {
   const zone = useTimeZone()
   const box = useRef<HTMLDivElement>(null)
   const [width, setWidth] = useState(0)
@@ -79,7 +81,7 @@ export function Chart({ title, lines, colors, from, to, step, spans = [], before
 
   const seen = drawn.flatMap((d) => d.points.map((p) => p[1]))
   const low = seen.length ? seen.reduce((a, b) => Math.min(a, b)) : 0
-  const high = seen.length ? seen.reduce((a, b) => Math.max(a, b)) : 1
+  const high = Math.max(seen.length ? seen.reduce((a, b) => Math.max(a, b)) : 1, upTo ?? -Infinity)
   const ticks = yTicks(low, high, 5, fit && !stack)
   const bottom = ticks[0] ?? 0
   const top = ticks[ticks.length - 1] ?? 1

@@ -27,7 +27,7 @@ A check that you delete does not come back by itself.
 
 ## Watch more
 
-**All data** on the host's page has everything the agent reports: swap or page file, load (Linux), how
+**Services**, then **Everything it reports** on the server's page has everything the agent reports: swap or page file, load (Linux), how
 busy each disk is, network traffic and errors, processes. **Watch** adds a check.
 
 ## Services of the system
@@ -40,7 +40,7 @@ busy each disk is, network traffic and errors, processes. **Watch** adds a check
 It leaves out what runs only now and then, such as a job at the start of the
 server, or an updater that looks and stops again.
 
-For one that matters most, choose **All data** on the host's page and **Watch** beside
+For one that matters most, choose **Everything it reports** on the server's page and **Watch** beside
 its name. That check is critical when the service does not run.
 
 A warning you do not want ends in one of these ways, on the server.
@@ -59,7 +59,7 @@ On Linux:
 `systemctl status NAME` shows why it failed.
 
 A server that had its agent before this check existed gets it as an offer: it is
-marked **New** under **All data**.
+marked **New** under **Everything it reports**.
 
 ## Containers
 
@@ -67,7 +67,7 @@ They are read when you [turn that on](docker.md).
 
 ## When a disk is added or removed
 
-- **A new one** is marked **New** under **All data**. Watch it, or ignore it.
+- **A new one** is marked **New** under **Everything it reports**. Watch it, or ignore it.
 - **One that is gone** closes its problem, and "Agent reports" warns that it is not
   there any more. Delete its check, or leave it for when the disk is back.
 

@@ -113,6 +113,7 @@ test('a host and its problem lead to the map', async ({ page }) => {
   await expect(page.getByRole('button', { name: /^annex-acc-01,/ })).toHaveCount(0)
   await page.goto('/hosts?q=annex-acc-01')
   await page.getByRole('table', { name: 'Hosts' }).getByRole('link', { name: 'annex-acc-01', exact: true }).click()
+  await page.getByRole('main').getByRole('button', { name: 'Tools', exact: true }).click()
   await page.getByRole('link', { name: 'Show on map' }).click()
   await expect(page).toHaveURL(/\/map\?folder=\d+&host=\d+$/)
   await expect(page.getByRole('group', { name: 'Map of Annex' })).toBeVisible()
@@ -129,7 +130,7 @@ test('a host and its problem lead to the map', async ({ page }) => {
   // A server is on no map by itself.
   await page.goto('/hosts?q=dc01')
   await page.getByRole('table', { name: 'Hosts' }).getByRole('link', { name: 'dc01', exact: true }).click()
-  // Not "Edit Ping", which comes a moment later.
+  await page.getByRole('main').getByRole('button', { name: 'Tools', exact: true }).click()
   await expect(page.getByRole('button', { name: 'Ping', exact: true })).toBeVisible()
   await expect(page.getByRole('link', { name: 'Show on map' })).toHaveCount(0)
 })

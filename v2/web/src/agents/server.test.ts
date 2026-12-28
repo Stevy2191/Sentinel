@@ -1,6 +1,8 @@
 import { expect, test } from 'vitest'
 import type { DeviceValue } from '../devices/ports'
-import { clockText, containersOf, fullIn, servicesOf } from './server'
+import type { DeviceOffer } from '../devices/offers'
+import type { ServiceStatus } from '../status/types'
+import { clockText, containersOf, diskTrouble, flowsOf, fullIn, networkTrouble, servicesOf, systemTrouble } from './server'
 
 test('when a disk is full', () => {
   const days = (full_in_days: number | null, pace_known = true) => fullIn({ full_in_days, pace_known })
@@ -45,4 +47,28 @@ test('containers, with what each uses', () => {
     { name: 'mailer', state: 'stopped', more: 'exit code 1', cpu: null, memory: null, restarts: 7 },
     { name: 'web', state: 'running', more: '', cpu: 4, memory: 3e8, restarts: 0 },
   ])
+})
+
+test('what goes through each card, without one that is gone', () => {
+  const value = (metric: string, instance: string, n: number, at = 10_000) => ({ metric, instance, text: null, value: n, at }) as DeviceValue
+  const found = flowsOf([value('network_in', 'eth10', 5), value('network_in', 'eth2', 1), value('network_out', 'eth2', 2), value('network_in', 'old0', 9, 5_000), value('cpu_pct', '', 9)], ['network_in', 'network_out'])
+  expect(found).toEqual([
+    { name: 'eth2', now: { network_in: 1, network_out: 2 } },
+    { name: 'eth10', now: { network_in: 5 } },
+  ])
+  expect(flowsOf([], ['network_in'])).toEqual([])
+})
+
+test('what is wrong behind a tab', () => {
+  const offer = (metric: string, service_id: number | null, kind = 'agent') => ({ kind, metric, instance: '', service_id }) as DeviceOffer
+  const check = (id: number, state: string) => ({ id, state }) as ServiceStatus
+  const word = (metric: string, instance: string, text: string) => ({ metric, instance, text, value: null, at: 10_000 }) as DeviceValue
+  const offers = [offer('storage_pct', 1), offer('disk_busy_pct', 2), offer('network_errors', 3), offer('storage_pct', 4, 'snmp'), offer('services_trouble', 5), offer('service_state', 6), offer('container_state', 7), offer('containers_trouble', null)]
+  expect(diskTrouble(offers, [check(1, 'warning'), check(2, 'ok'), check(4, 'critical')])).toEqual({ bad: 1, mild: true })
+  expect(networkTrouble(offers, [check(3, 'critical')])).toEqual({ bad: 1, mild: false })
+  const values = [word('service_state', 'backup', 'failed'), word('service_state', 'sync', 'stopped'), word('service_state', 'cron', 'running'), word('container_state', 'web', 'stopped')]
+  // The check of all services and that of one of them are about the same two.
+  expect(systemTrouble(values, offers, [check(5, 'critical'), check(6, 'critical')])).toEqual({ bad: 2, mild: false })
+  // The container is stopped, but no check watches it.
+  expect(systemTrouble(values, offers, [check(5, 'ok'), check(7, 'ok')])).toEqual({ bad: 0, mild: true })
 })

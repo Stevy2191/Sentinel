@@ -110,7 +110,7 @@ Every setting is explained with its kind of check:
 
 A domain is not a device that is up or down, so in the Hosts list these
 show how their services are, such as **OK** or **WARN**. Their page offers
-only what fits; see [A host's page](host-page.md#quick-actions).
+only what fits; see [A host's page](host-page.md#check-now-and-tools).
 
 For a job, saving shows the address the job must call, **once**. Copy it.
 
